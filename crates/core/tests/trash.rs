@@ -443,6 +443,7 @@ fn the_trash_ends_only_the_claim_that_was_shown() {
         [ToTrash {
             kind: TrashKind::Issue,
             id: id.clone(),
+            had: Default::default(),
             held_by: Some(had.clone()),
         }]
     };
@@ -479,6 +480,7 @@ fn issues_that_somebody_has_go_once_the_owner_knows_who() {
         let one = |(id, name): (&String, &Option<&str>)| ToTrash {
             kind: TrashKind::Issue,
             id: id.clone(),
+            had: Default::default(),
             held_by: name.map(|name| Had {
                 crew: name.into(),
                 since: b.shown(id).map_or(0, |had| had.since),
@@ -608,6 +610,7 @@ fn an_agent_hears_at_its_next_step_that_its_issue_went_into_the_trash() {
     let to_trash = |name: &str| ToTrash {
         kind: TrashKind::Issue,
         id: id.clone(),
+        had: Default::default(),
         held_by: Some(Had {
             crew: name.into(),
             since: b.shown(&id).map_or(0, |had| had.since),
@@ -698,13 +701,16 @@ fn an_issue_goes_together_with_whoever_has_it() {
         ToTrash {
             kind: TrashKind::Issue,
             id: id.clone(),
+            had: Default::default(),
             held_by: b.shown(&id),
         },
-        TrashId {
-            kind: TrashKind::Crew,
-            id: a.id.to_string(),
-        }
-        .into(),
+        common::bin::seen(
+            &b,
+            TrashId {
+                kind: TrashKind::Crew,
+                id: a.id.to_string(),
+            },
+        ),
     ];
     let events = b.store.trash_all(&owner_ctx(), &both).unwrap();
     let undone = b.store.undo(&owner_ctx(), events[0], None).unwrap();
@@ -737,6 +743,7 @@ fn a_project_or_a_team_that_somebody_works_in_stays_whatever_is_said() {
         let one = |kind, id: &str| ToTrash {
             kind,
             id: id.into(),
+            had: Default::default(),
             held_by: b.shown(id),
         };
         for these in [
@@ -1350,6 +1357,16 @@ fn retiring_somebody_with_work_ends_its_claims() {
         .collect();
     assert_eq!(has, [("TST-1", false), ("TST-2", true)]);
 
+    let mut retire = common::bin::seen(
+        &b,
+        TrashId {
+            kind: TrashKind::Crew,
+            id: a.id.to_string(),
+        },
+    );
+    retire.had.remove(&ids[1]);
+    let (_, unseen) = held(b.store.trash_all(&owner_ctx(), &[retire]));
+    assert_eq!(unseen, before.held[1..]);
     let event = {
         trash(&b, TrashKind::Crew, a.id);
         newest_that_goes_back(&b)

@@ -218,8 +218,20 @@ impl Store {
     /// The verdict of whoever checks an issue. The owner's
     /// needs no claim.
     pub fn check(&self, ctx: &Ctx, id: &str, pass: bool, text: &str) -> Result<Outcome, CoreError> {
+        self.check_as_shown(ctx, id, pass, text, None)
+    }
+
+    /// The owner can overrule a checker only after seeing that very claim.
+    pub fn check_as_shown(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        pass: bool,
+        text: &str,
+        had: Option<&Had>,
+    ) -> Result<Outcome, CoreError> {
         let fits = at_most(LONG, text, "What a check found", ATTACH);
-        self.write(ctx, "check", &(id, pass, text), |tx| {
+        self.write(ctx, "check", &(id, pass, text, had), |tx| {
             fits?;
             let issue = find_to_change(tx, id)?;
             if status_kind(tx.conn, issue.id)? != NEEDS_CHECK {
@@ -244,6 +256,11 @@ impl Store {
             };
             if text.trim().is_empty() {
                 return Err(CoreError::Invalid("Say what you found.".into()));
+            }
+            if tx.ctx.actor == Actor::Owner
+                && let Some(claim) = holder(tx.conn, issue.id)?
+            {
+                claims::was_shown(tx.conn, &claim, had)?;
             }
             if pass {
                 accept(tx, &issue, text)?;

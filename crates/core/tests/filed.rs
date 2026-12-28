@@ -487,12 +487,20 @@ fn once_something_has_happened_to_it_a_filing_isnt_taken_back() {
         let a = b.agent("agent-a", "one");
         let new = new_issue("Soon changed");
         let filed = b.store.file(&owner_ctx(), new, false, &[]).unwrap();
+        // The newest put-back and the original filing must make the same decision.
+        let mut back = filed.events[0];
+        for _ in 0..3 {
+            let gone = undo(&b, back).unwrap();
+            back = undo(&b, gone.events[0]).unwrap().events[0];
+        }
         happens(&b, &a, &filed.id);
         let after = (common::asked::all(&b), newest_event(&b));
-        assert_eq!(invalid(undo(&b, filed.events[0])), HAPPENED, "{what}");
-        // And no yes changes that.
-        let anyway = b.store.undo(&owner_ctx(), filed.events[0], Some("yes"));
-        assert_eq!(invalid(anyway), HAPPENED, "{what}");
+        for event in [filed.events[0], back] {
+            assert_eq!(invalid(undo(&b, event)), HAPPENED, "{what}");
+            // And no yes changes that.
+            let anyway = b.store.undo(&owner_ctx(), event, Some("yes"));
+            assert_eq!(invalid(anyway), HAPPENED, "{what}");
+        }
         assert_eq!((common::asked::all(&b), newest_event(&b)), after, "{what}");
     }
     // One that went into the trash by hand is there already, and that is all there is to say.
@@ -555,8 +563,17 @@ fn whoever_files_for_the_window_hears_the_event_too() {
     let again = b.store.file(&ctx, new.clone(), false, &[]).unwrap();
     assert_eq!((again, counts(&b)), (filed.clone(), after));
     // Whoever only asks for the ID gets the same issue for the same request.
-    assert_eq!(b.store.create_issue(&ctx, new, false).unwrap(), filed.id);
+    assert_eq!(
+        b.store.create_issue(&ctx, new.clone(), false).unwrap(),
+        filed.id
+    );
     assert_eq!(counts(&b), after);
+    // Even if the issue went into the trash before the window heard the answer.
+    undo(&b, filed.events[0]).unwrap();
+    let at = newest_event(&b);
+    assert_eq!(b.store.file(&ctx, new, false, &[]).unwrap(), filed);
+    assert_eq!(newest_event(&b), at);
+    assert!(b.store.view_issue(&filed.id).is_err());
 }
 
 /// A new issue comes with so many files and no more, as every list has its end.

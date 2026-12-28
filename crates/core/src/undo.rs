@@ -23,7 +23,7 @@ use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
 use crate::issues::{is_there, issue_name};
-use crate::label_join::{can_be_parted, held_up_by, lies_in_the_trash, turned_around, worn_again};
+use crate::label_join::{current_join, held_up_by, lies_in_the_trash, turned_around, worn_again};
 use crate::moved_issues::{Moving, move_back};
 use crate::owner_name::called_again;
 use crate::relations::tie_again;
@@ -93,26 +93,32 @@ impl Event {
 }
 
 fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> {
-    let verdict = verdict_on(tx.conn, event)?.map_err(|why| CoreError::Invalid(why.into()))?;
+    let at = newest_event(tx.conn)?;
+    let for_event = |id| verdict_on(tx.conn, id)?.map_err(|why| CoreError::Invalid(why.into()));
+    let mut verdict = for_event(event)?;
+    let mut joining_again = false;
+    if let Some(&(id, _)) = verdict.ways.iter().find(|(_, way)| *way == Way::Joined) {
+        let (latest, again) = current_join(tx.conn, &Event::read(tx.conn, id)?, at)?;
+        joining_again = again;
+        if verdict.ways[0].0 != latest {
+            verdict = for_event(latest)?;
+        }
+    }
     let step = verdict.ways.first().map(|(first, _)| *first);
     let call = tx.call.map(|call| Call {
         undoes: step,
         ..call
     });
     let tx = &Tx { call, ..*tx };
-    let at = newest_event(tx.conn)?;
     let step: Vec<i64> = verdict.ways.iter().map(|(id, _)| *id).collect();
     let marks = Marks::of(tx.conn, &step)?;
     let since = RefCell::default();
     let mut said = Told::default();
     let mut went_too = Vec::new();
+    let mut join_mark = None;
     for (id, way) in &verdict.ways {
         if *way == Way::Trash {
             let_go_first(tx, &Event::read(tx.conn, *id)?)?;
-        }
-        // Before anything of a join goes back, so that this is what the refusal says.
-        if *way == Way::Joined {
-            can_be_parted(tx.conn, &Event::read(tx.conn, *id)?)?;
         }
     }
     for (id, way) in verdict.ways.iter().rev() {
@@ -131,6 +137,8 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                     said.edited(&back, &event);
                 }
             }
+            // A repeat join works out all the changes together, just like a new join.
+            Way::Worn(_) if joining_again => {}
             Way::Worn(kind) => {
                 let done = if lies_in_the_trash(tx.conn, &event)? {
                     worn_again(tx, &event).map(|more| went_too.extend(more))
@@ -143,9 +151,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 done.map_err(|why| held_up_by(tx.conn, &event, why))?;
             }
             Way::Joined => {
-                let (so, more) = turned_around(tx, &event, &step)?;
+                let (so, mark) = turned_around(tx, &event, &step, &mut went_too)?;
                 said.also.push((None, so));
-                went_too.extend(more);
+                join_mark = mark;
             }
             Way::Called => {
                 let (so, more) = called_again(tx, &event, at)?;
@@ -190,7 +198,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         over.push(one.said);
         said.ended.push((one.issue, one.crew));
     }
-    let shown = mark_of(&over, step.first().copied());
+    let shown = mark_of(&over, step.first().copied(), join_mark);
     if !over.is_empty() && anyway != Some(shown.as_str()) {
         return Err(CoreError::ChangedSince {
             changed: over,
@@ -323,7 +331,7 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
 /// did that at another time.
 ///
 /// Where an issue stands by now is shown and isn't part of the mark. Where it would go is.
-fn mark_of(over: &[ChangedSince], step: Option<i64>) -> String {
+fn mark_of(over: &[ChangedSince], step: Option<i64>, join: Option<String>) -> String {
     let one = |one: &ChangedSince| {
         let ChangedSince {
             what,
@@ -343,6 +351,7 @@ fn mark_of(over: &[ChangedSince], step: Option<i64>) -> String {
         json!([what, field, called, now, back, by, also, at]).to_string()
     };
     let mut all: Vec<String> = over.iter().map(one).collect();
+    all.extend(join);
     all.sort_unstable();
     hex(&Sha256::digest(json!([step, all]).to_string())[..8])
 }

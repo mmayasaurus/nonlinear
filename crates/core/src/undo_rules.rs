@@ -406,6 +406,16 @@ fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError> {
     Ok(undone)
 }
 
+/// Follow an undo back to the decision it belongs to. UNION stops even on a loop.
+pub(crate) fn original_step(conn: &Connection, event: i64) -> Result<Option<i64>, CoreError> {
+    let sql = "WITH RECURSIVE up(step, undoes) AS (
+                   SELECT step, undoes FROM events WHERE id = ?1
+                   UNION SELECT it.step, it.undoes FROM up
+                   JOIN events it ON it.id = up.undoes)
+               SELECT min(step) FROM up";
+    Ok(conn.prepare_cached(sql)?.query_row([event], |r| r.get(0))?)
+}
+
 /// Whether the decision that a step is about held right after the step `at`. The step can have
 /// made it, taken it back or done it again: all of those are about the same decision, and the
 /// last one of them says whether it holds. One that was made later didn't hold then.
@@ -413,21 +423,28 @@ fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError> {
 /// `is_undone` can't say that. It only knows what came of one step, and somebody can take back
 /// a decision by its own line although another step has done it again.
 pub(crate) fn held_after(conn: &Connection, step: i64, at: i64) -> Result<bool, CoreError> {
-    // Up to the step that made it, and from there down to all that are about it. `UNION` leaves
-    // out what was found already, so both come to an end in a damaged database too.
+    let Some(first) = original_step(conn, step)? else {
+        return Ok(false);
+    };
+    Ok(last_about(conn, first, at)?.is_some_and(|(_, holds)| holds))
+}
+
+/// The last step about a decision and whether it left that decision in force.
+pub(crate) fn last_about(
+    conn: &Connection,
+    first: i64,
+    at: i64,
+) -> Result<Option<(i64, bool)>, CoreError> {
     let sql = "WITH RECURSIVE
-                 up(step, undoes) AS (
-                   SELECT step, undoes FROM events WHERE id = ?1
-                   UNION SELECT it.step, it.undoes FROM up
-                   JOIN events it ON it.id = up.undoes),
                  about_it(step, holds) AS (
-                   SELECT min(step), 1 FROM up
+                   SELECT ?1, 1
                    UNION SELECT it.step, NOT holds FROM about_it
                    JOIN events it ON it.undoes = about_it.step)
-               SELECT holds FROM about_it WHERE step <= ?2 ORDER BY step DESC LIMIT 1";
+               SELECT step, holds FROM about_it WHERE step <= ?2 ORDER BY step DESC LIMIT 1";
     let mut statement = conn.prepare_cached(sql)?;
-    let held = statement.query_row([step, at], |r| r.get(0)).optional()?;
-    Ok(held.unwrap_or(false))
+    Ok(statement
+        .query_row([first, at], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?)
 }
 
 #[cfg(test)]

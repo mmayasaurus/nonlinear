@@ -826,6 +826,7 @@ async fn what_is_said_about_a_run() {
     let b = s.agent("agent-b").await;
     let _: ClaimReply = ask(&s, &b, claim(&checked)).await;
     let done = Op::Done {
+        had: None,
         id: checked.clone(),
         text: "Done".into(),
     };
@@ -897,10 +898,12 @@ async fn the_end_of_the_work() {
     let (a, b) = (s.agent("agent-a").await, s.agent("agent-b").await);
     let _: String = ask(&s, &b, sign_on()).await;
     let done = |text: &str| Op::Done {
+        had: None,
         id: id.clone(),
         text: text.into(),
     };
     let check = |pass, text: &str| Op::Check {
+        had: None,
         id: id.clone(),
         pass,
         text: text.into(),
@@ -1865,4 +1868,80 @@ async fn which_account_and_which_hooks() {
     let list: Vec<HookPlace> = ask(&s, &window, Op::Window(WindowOp::Hooks)).await;
     assert!(!list[0].added && list[1].added);
     assert!(!home.join(".claude/settings.json").exists());
+}
+
+#[tokio::test]
+async fn the_window_sees_the_claim_before_done() {
+    finish_from_the_window(None).await;
+}
+
+#[tokio::test]
+async fn the_window_sees_the_claim_before_passing_a_check() {
+    finish_from_the_window(Some(true)).await;
+}
+
+#[tokio::test]
+async fn the_window_sees_the_claim_before_failing_a_check() {
+    finish_from_the_window(Some(false)).await;
+}
+
+async fn finish_from_the_window(pass: Option<bool>) {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let id = s.issue("One").await;
+    let a = s.agent("agent-a").await;
+    let mut op = if let Some(pass) = pass {
+        let b = s.agent("agent-b").await;
+        let _: String = ask(&s, &b, sign_on()).await;
+        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+        s.call(&a, json!({"done":{"id":id,"text":"Done"}}))
+            .await
+            .ok();
+        assert!(view(&s, &id).await.claim.is_none());
+        let _: ClaimReply = ask(&s, &b, claim(&id)).await;
+        json!({"check":{"id":id,"pass":pass,"text":"Checked"}})
+    } else {
+        assert!(view(&s, &id).await.claim.is_none());
+        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+        json!({"done":{"id":id,"text":"Done"}})
+    };
+    let before = view(&s, &id).await;
+    let reply = s.call(&window, op.clone()).await;
+    assert_eq!(reply.status, 409, "{op} {}", reply.body);
+    let now = &reply.body["detail"]["now"]["had"];
+    let held = before.claim.as_ref().unwrap();
+    assert_eq!(now, &json!({"crew":held.crew,"since":held.since}));
+    let call = if pass.is_some() { "check" } else { "done" };
+    op[call]["had"] = json!({"crew":held.crew,"since":held.since-1});
+    assert_eq!(s.call(&window, op.clone()).await.status, 409);
+    assert_eq!(view(&s, &id).await.claim, before.claim);
+    op[call]["had"] = now.clone();
+    s.call(&window, op).await.ok();
+    assert!(view(&s, &id).await.claim.is_none());
+}
+
+#[tokio::test]
+async fn the_window_sees_the_claims_before_retiring_somebody() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let id = s.issue("One").await;
+    let a = s.agent("agent-a").await;
+    let crew = TrashId {
+        kind: TrashKind::Crew,
+        id: s.one::<i64>("SELECT id FROM crew").to_string(),
+    };
+    let before = Op::Window(WindowOp::BeforeTrash(crew.clone()));
+    let shown: BeforeTrash = ask(&s, &window, before.clone()).await;
+    assert!(shown.held.is_empty());
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    let mut op = json!({"owner":{"trash":[crew]}});
+    let reply = s.call(&window, op.clone()).await;
+    assert_eq!(reply.status, 409, "{}", reply.body);
+    let shown: BeforeTrash = ask(&s, &window, before).await;
+    let held = &shown.held[0];
+    assert_eq!(held.id, id);
+    op["owner"]["trash"][0]["had"] = json!({&id:{"crew":held.crew,"since":held.since-1}});
+    assert_eq!(s.call(&window, op.clone()).await.status, 409);
+    assert!(view(&s, &id).await.claim.is_some());
+    op["owner"]["trash"][0]["had"][&id]["since"] = json!(held.since);
+    s.call(&window, op).await.ok();
+    assert!(view(&s, &id).await.claim.is_none());
 }

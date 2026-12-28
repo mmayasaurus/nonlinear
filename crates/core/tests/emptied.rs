@@ -719,6 +719,7 @@ fn the_name_of_a_folder_goes_once_its_agent_has_signed_off() {
         let goes = ToTrash {
             kind: TrashKind::Issue,
             id: id.clone(),
+            had: Default::default(),
             held_by: b.shown(&id),
         };
         b.store.trash_all(&owner_ctx(), &[goes]).unwrap();
@@ -801,6 +802,7 @@ fn the_history_says_once_that_agents_are_still_at_work_in_such_folders() {
     let goes = ToTrash {
         kind: TrashKind::Issue,
         id: id.clone(),
+        had: Default::default(),
         held_by: b.shown(&id),
     };
     b.store.trash_all(&owner_ctx(), &[goes]).unwrap();

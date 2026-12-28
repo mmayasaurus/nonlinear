@@ -1,5 +1,6 @@
 //! The trash: what is in it, what goes along, and what stands in the way.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -64,6 +65,10 @@ pub struct ToTrash {
     /// project or a team goes only when nobody works there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_by: Option<Had>,
+    // For retirement, the claims in `BeforeTrash::held`, by issue ID. If another
+    // claim would end, look again before retiring this crew member.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub had: BTreeMap<String, Had>,
 }
 
 impl From<TrashId> for ToTrash {
@@ -72,6 +77,7 @@ impl From<TrashId> for ToTrash {
             kind,
             id,
             held_by: None,
+            had: BTreeMap::new(),
         }
     }
 }

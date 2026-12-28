@@ -198,6 +198,9 @@ pub enum Op {
     /// Answers an `Outcome`.
     Check {
         id: String,
+        // Who had the issue when the owner saw it in the window.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        had: Option<Had>,
         pass: bool,
         text: String,
     },
@@ -267,6 +270,9 @@ pub enum Op {
     /// Answers an `Outcome`.
     Done {
         id: String,
+        // Who had the issue when the owner saw it in the window.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        had: Option<Had>,
         text: String,
     },
     /// Answers the fact's number.

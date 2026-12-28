@@ -942,3 +942,186 @@ fn a_label_on_a_thousand_issues_is_joined_in_one_step() {
     undo(&b, events[0]).unwrap();
     assert_eq!(rows_with(&b, old), wearers);
 }
+
+#[test]
+fn joining_again_finds_out_who_still_has_both_labels() {
+    let w = World::new();
+    let (b, old, new) = (&w.b, w.old, w.new);
+    let project = What::Project(w.project);
+    let change = |what, add: &[i64], remove: &[i64]| {
+        let to = json!({"add":add,"remove":remove});
+        common::edits::change_it(b, what, Field::Labels, json!(null), to).unwrap();
+    };
+    change(project.clone(), &[new], &[]);
+    let first = join(b, old, new).unwrap()[0];
+    let back = undo(b, first).unwrap().events[0];
+    change(What::Issue(w.ids[2].clone()), &[], &[new]);
+    change(project, &[], &[new]);
+    // Somebody else took the first label off altogether. Leave that issue alone.
+    change(What::Issue(w.ids[0].clone()), &[], &[old]);
+    let before = w.all();
+    undo(b, back).unwrap();
+    assert_eq!(worn(b, &w.ids[2]), set_of(&[new]));
+    assert_eq!(worn_by_project(b, w.project), set_of(&[new]));
+    assert_eq!(worn(b, &w.ids[0]), set_of(&[w.other]));
+    // Even by the original line, take back what was actually done this time.
+    undo(b, first).unwrap();
+    assert_eq!(w.all(), before);
+}
+
+#[test]
+fn joining_again_asks_about_every_label_that_would_go() {
+    let b = Bench::quick();
+    let a = label(&b, "A");
+    let big = label_of(&b, Some("TST"), Some("Size"), "Big");
+    let small = label_of(&b, Some("TST"), Some("Size"), "Small");
+    let first = join(&b, a, big).unwrap()[0];
+    let back = undo(&b, first).unwrap().events[0];
+    let id = issue(&b, "Later", &[a]);
+    let CoreError::ChangedSince { shown, .. } = undo(&b, back).unwrap_err() else {
+        panic!()
+    };
+    put(&b, &id, &[small]);
+    let answer = b.store.undo(&owner_ctx(), back, Some(&shown));
+    let CoreError::ChangedSince {
+        changed,
+        shown: again,
+    } = answer.unwrap_err()
+    else {
+        panic!()
+    };
+    assert_ne!(again, shown);
+    assert!(
+        changed.iter().any(|one| one
+            .also
+            .as_deref()
+            .is_some_and(|s| s.contains("Small") && s.contains(&id))),
+        "{changed:?}"
+    );
+    assert_eq!(worn(&b, &id), set_of(&[a, small]));
+    let done = b.store.undo(&owner_ctx(), back, Some(&again)).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[big]));
+    undo(&b, done.events[0]).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[a, small]));
+}
+
+#[test]
+fn joining_again_checks_the_names_beyond_the_first_ten() {
+    let b = Bench::quick();
+    let (a, into) = (label(&b, "A"), label(&b, "B"));
+    let first = join(&b, a, into).unwrap()[0];
+    let back = undo(&b, first).unwrap().events[0];
+    let later: Vec<_> = (0..11)
+        .map(|n| issue(&b, &format!("Later {n}"), &[a]))
+        .collect();
+    let CoreError::ChangedSince { shown, .. } = undo(&b, back).unwrap_err() else {
+        panic!()
+    };
+    set(
+        &b,
+        &later[10],
+        Field::Labels,
+        json!(null),
+        json!({"remove":[a]}),
+    )
+    .unwrap();
+    let other = issue(&b, "Another", &[a]);
+    let answer = b.store.undo(&owner_ctx(), back, Some(&shown));
+    assert!(
+        matches!(answer, Err(CoreError::ChangedSince { .. })),
+        "{answer:?}"
+    );
+    assert_eq!(worn(&b, &other), set_of(&[a]));
+}
+
+#[test]
+fn parting_in_the_trash_asks_when_two_labels_no_longer_fit() {
+    let b = Bench::quick();
+    let a = label_of(&b, Some("TST"), Some("Kind"), "A");
+    let big = label_of(&b, Some("TST"), Some("Size"), "Big");
+    let small = label_of(&b, Some("TST"), Some("Size"), "Small");
+    let id = issue(&b, "Both", &[a, small]);
+    let yes = b.store.before_join(a, big).unwrap().mark;
+    let event = b
+        .store
+        .join_labels(&owner_ctx(), a, big, Some(&yes))
+        .unwrap()[0];
+    trash(&b, TrashKind::Issue, &id);
+    common::edits::change_it(
+        &b,
+        What::Label(small),
+        Field::Group,
+        json!("Size"),
+        json!("Kind"),
+    )
+    .unwrap();
+    let CoreError::ChangedSince { changed, .. } = undo(&b, event).unwrap_err() else {
+        panic!()
+    };
+    assert_eq!(changed[0].what, id);
+    assert!(changed[0].also.as_deref().unwrap().contains("only one"));
+    assert_eq!(worn(&b, &id), set_of(&[big]));
+    undo_anyway(&b, event).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[small]));
+}
+
+#[test]
+fn putting_a_label_back_by_hand_doesnt_take_back_its_join() {
+    let b = Bench::quick();
+    let (a, middle, c) = (label(&b, "A"), label(&b, "B"), label(&b, "C"));
+    let id = issue(&b, "One", &[a]);
+    let first = join(&b, a, middle).unwrap()[0];
+    let second = join(&b, middle, c).unwrap()[0];
+    put_back(&b, TrashKind::Label, middle);
+    assert_eq!(
+        invalid(undo(&b, first)),
+        "The label \"B\" was joined into \"C\" since then. Take that back first, then this."
+    );
+    assert_eq!(worn(&b, &id), set_of(&[c]));
+    trash(&b, TrashKind::Label, middle);
+    undo(&b, second).unwrap();
+    undo(&b, first).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[a]));
+}
+
+#[test]
+fn the_last_join_into_the_same_label_goes_back_first() {
+    let b = Bench::quick();
+    let (a, into, c) = (label(&b, "A"), label(&b, "B"), label(&b, "C"));
+    let id = issue(&b, "One", &[a, c]);
+    let first = join(&b, a, into).unwrap()[0];
+    let second = join(&b, c, into).unwrap()[0];
+    let why = "The label \"C\" was joined into \"B\" since then. Take that back first, then this.";
+    assert_eq!(invalid(undo(&b, first)), why);
+    assert_eq!(worn(&b, &id), set_of(&[into]));
+    let back = undo(&b, second).unwrap().events[0];
+    let earlier = undo(&b, first).unwrap().events[0];
+    undo(&b, back).unwrap();
+    assert_eq!(invalid(undo(&b, earlier)), why);
+    assert_eq!(worn(&b, &id), set_of(&[a, into]));
+}
+
+#[test]
+fn the_first_line_takes_back_the_latest_join_including_a_project_in_the_trash() {
+    let b = Bench::quick();
+    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let first = join(&b, old, new).unwrap()[0];
+    let back = undo(&b, first).unwrap().events[0];
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Later"))
+        .unwrap();
+    common::edits::change_it(
+        &b,
+        What::Project(project),
+        Field::Labels,
+        json!(null),
+        json!({"add":[old]}),
+    )
+    .unwrap();
+    trash(&b, TrashKind::Project, project);
+    undo_anyway(&b, back).unwrap();
+    assert_eq!(worn_by_project(&b, project), set_of(&[new]));
+    undo(&b, first).unwrap();
+    assert_eq!(worn_by_project(&b, project), set_of(&[old]));
+}

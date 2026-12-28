@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, shown};
 use nonlinear_core::{
-    CoreError, Ctx, HeldIssue, Home, Store, ToTrash, TrashId, TrashItem, TrashKind, What,
+    CoreError, Ctx, Had, HeldIssue, Home, Store, ToTrash, TrashId, TrashItem, TrashKind, What,
 };
 use rusqlite::Connection;
 
@@ -16,7 +16,35 @@ pub fn issue(id: &str) -> What {
 }
 
 pub fn trash(b: &Bench, kind: TrashKind, id: impl ToString) {
-    b.store.trash(&owner_ctx(), kind, &id.to_string()).unwrap();
+    let id = id.to_string();
+    if kind == TrashKind::Crew {
+        b.store
+            .trash_all(&owner_ctx(), &[seen(b, TrashId { kind, id })])
+            .unwrap();
+    } else {
+        b.store.trash(&owner_ctx(), kind, &id).unwrap();
+    }
+}
+
+/// What the window sends after showing who works there.
+pub fn seen(b: &Bench, one: TrashId) -> ToTrash {
+    let mut shown = ToTrash::from(one);
+    if let Ok(before) = b.store.before_trash(shown.kind, &shown.id) {
+        for held in before.held {
+            let had = Had {
+                crew: held.crew,
+                since: held.since,
+            };
+            match shown.kind {
+                TrashKind::Issue => shown.held_by = Some(had),
+                TrashKind::Crew => {
+                    shown.had.insert(held.id, had);
+                }
+                _ => {}
+            }
+        }
+    }
+    shown
 }
 
 pub fn put_back(b: &Bench, kind: TrashKind, id: impl ToString) {

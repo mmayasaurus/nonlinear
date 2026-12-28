@@ -586,7 +586,12 @@ impl Asked<'_> {
                 text,
                 attachment,
             } => value(store.prove(ctx, &id, line, &text, attachment)),
-            Op::Check { id, pass, text } => value(store.check(ctx, &id, pass, &text)),
+            Op::Check {
+                id,
+                pass,
+                text,
+                had,
+            } => value(store.check_as_shown(ctx, &id, pass, &text, had.as_ref())),
             Op::Ask(new) => value(store.ask(ctx, new)),
             Op::AskList => value(store.open_asks()),
             Op::AskAnswered { issue, answer } => {
@@ -608,7 +613,10 @@ impl Asked<'_> {
             Op::Relate { from, kind, to } => value(store.relate(ctx, &from, &kind, &to)),
             Op::Unrelate { from, kind, to } => value(store.unrelate(ctx, &from, &kind, &to)),
             Op::Resolve { id, text } => value(store.resolve(ctx, &id, &text)),
-            Op::Done { id, text } => value(store.done(ctx, &id, &text)),
+            Op::Done { id, text, had } => match self.caller {
+                Caller::Window => value(store.mark_done(ctx, &id, &text, had.as_ref())),
+                _ => value(store.done(ctx, &id, &text)),
+            },
             Op::Learn {
                 kind,
                 text,

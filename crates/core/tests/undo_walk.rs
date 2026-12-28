@@ -18,7 +18,7 @@ use common::edits::{
 use common::{LABELS, Step, World, create, new_issue, newest_event, parts, row_id, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    ChangedSince, CoreError, Edit, Field, Had, HadIt, HistoryLine, IssueRow, LabelView, NewFile,
+    ChangedSince, CoreError, Edit, Field, HadIt, HistoryLine, IssueRow, LabelView, NewFile,
     NewIssue, NewLabel, Part, Rows, ToTrash, TrashId, TrashKind, Undone, What,
 };
 use proptest::prelude::*;
@@ -400,17 +400,7 @@ impl Walk {
             }
             Call::Trash(things) => {
                 // The owner has seen who has which issue. In a project or a team that says nothing.
-                let seen = |one: TrashId| {
-                    let before = b.store.before_trash(one.kind, &one.id);
-                    let held = before.map(|before| before.held).unwrap_or_default();
-                    ToTrash {
-                        held_by: held.first().map(|held| Had {
-                            crew: held.crew.clone(),
-                            since: held.since,
-                        }),
-                        ..one.into()
-                    }
-                };
+                let seen = |one| common::bin::seen(b, one);
                 let these: Vec<_> = these(things, false).into_iter().map(seen).collect();
                 let _ = b.store.trash_all(&owner, &these);
             }
@@ -751,6 +741,11 @@ fn comes_of_what_stays(one: &ChangedSince, retired: bool) -> bool {
     let labels = |names: &str| names.split(", ").all(|name| name.starts_with("the label "));
     match one.called.as_str() {
         "status" => retired,
+        // Repeating a join asks again about every other label that would go.
+        _ if one.field == Some(Field::Labels) => one
+            .also
+            .as_deref()
+            .is_some_and(|why| why.contains("would lose ") && why.contains("only one label")),
         // What got the first of two labels before they were joined again.
         "contents" if one.what.starts_with("the label \"") => true,
         "contents" => one.now.as_deref().is_some_and(labels),
@@ -1250,6 +1245,23 @@ proptest! {
             the_trash_hides_what_is_in_it(&walk, &shown(b));
             // And there again.
             if let Some(event) = undone.events.first() {
+                // After a later change, a repeat join must give exactly what a fresh
+                // join gives. A label the owner agreed to give up when parting the
+                // two, for example, isn't on the issue to be joined again.
+                let expected = if matches!(call, Call::Join(..)) {
+                    let made = common::edits::events_after(b, at);
+                    let apart = made.iter().find(|e| e.kind == "label.unjoin").unwrap();
+                    let from = apart.before["label"].as_i64().unwrap();
+                    let into = apart.after["into"].as_i64().unwrap();
+                    let seen = b.store.before_join(from, into).unwrap();
+                    let fresh = b.store.join_labels(&owner_ctx(), from, into, Some(&seen.mark)).unwrap();
+                    let expected = values(b);
+                    undo(b, fresh[0]).unwrap();
+                    prop_assert_eq!(another(&now, &values(b), false), [""; 0]);
+                    expected
+                } else {
+                    theirs
+                };
                 if let Err(why) = goes_back(&walk, *event, retires(&lines)) {
                     // What somebody put in the trash in between can't be put on again, and
                     // nobody who was retired gets an open issue back.
@@ -1257,7 +1269,7 @@ proptest! {
                     prop_assert!(gone.iter().any(|it| why.contains(it)), "{}", why);
                     continue;
                 }
-                let [there, again] = [theirs, values(b)].map(|all| that_stay(all, &now));
+                let [there, again] = [expected, values(b)].map(|all| that_stay(all, &now));
                 prop_assert_eq!(another(&there, &again, retires(&lines)), [""; 0], "{:?}", undone);
             }
         }
@@ -1481,6 +1493,7 @@ impl Walk {
                     true => {
                         let one = ToTrash {
                             kind: TrashKind::Issue,
+                            had: Default::default(),
                             held_by: b.shown(&id),
                             id,
                         };
@@ -1800,4 +1813,158 @@ fn questions_about(
         }
     }
     Ok(())
+}
+
+// ---- Several joins that have a label in common ----
+
+#[derive(Clone, Debug)]
+enum Turn {
+    Undo(usize, bool),
+    Restore(usize),
+    Wear(bool),
+}
+
+/// Follow each original label through the joins that still hold. Check after every turn:
+/// the last undo can hide a loss in the middle.
+fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
+    let b = Bench::quick();
+    let [a, middle, c, d] = ["A", "B", "C", "D"].map(|name| {
+        let new = NewLabel {
+            team: Some("TST".into()),
+            group: None,
+            name: name.into(),
+            color: None,
+        };
+        b.store.add_label_to_team(&owner_ctx(), new).unwrap()
+    });
+    let mut joins = vec![(a, middle), if chain { (middle, c) } else { (c, middle) }];
+    if three {
+        joins.push((d, joins[1].1));
+    }
+    let untouched = [
+        (b.issue("One"), vec![a]),
+        (b.issue("Several"), vec![a, c, d]),
+    ];
+    let both = b.issue("Both");
+    for (id, labels) in &untouched {
+        common::edits::set(&b, id, Field::Labels, json!(null), add(json!(labels))).unwrap();
+    }
+    common::edits::set(
+        &b,
+        &both,
+        Field::Labels,
+        json!(null),
+        add(json!([a, middle])),
+    )
+    .unwrap();
+    let first: Vec<_> = joins
+        .iter()
+        .map(|&(from, into)| b.store.join_labels(&owner_ctx(), from, into, None).unwrap()[0])
+        .collect();
+    let mut next = first.clone();
+    let mut holds = vec![true; joins.len()];
+    for turn in turns {
+        match *turn {
+            Turn::Restore(n) => {
+                let n = n % joins.len();
+                if !holds[n] {
+                    continue;
+                }
+                let from = joins[n].0;
+                if !basics(&b).labels.iter().any(|label| label.id == from) {
+                    common::bin::put_back(&b, TrashKind::Label, from);
+                } else {
+                    common::bin::trash(&b, TrashKind::Label, from);
+                }
+            }
+            Turn::Wear(on) => {
+                // Only B is changed by hand. A must still be there or have a successor.
+                if holds[0] || (chain && holds[1]) {
+                    continue;
+                }
+                let to = if on {
+                    add(json!([middle]))
+                } else {
+                    common::edits::remove(json!([middle]))
+                };
+                common::edits::set(&b, &both, Field::Labels, json!(null), to).unwrap();
+            }
+            Turn::Undo(n, original) => {
+                let n = n % joins.len();
+                let event = if original && holds[n] {
+                    first[n]
+                } else {
+                    next[n]
+                };
+                let mut answer = undo(&b, event);
+                if let Err(CoreError::ChangedSince { shown, .. }) = &answer {
+                    answer = b.store.undo(&owner_ctx(), event, Some(shown));
+                }
+                match answer {
+                    Ok(done) => {
+                        next[n] = done.events[0];
+                        holds[n] = !holds[n];
+                    }
+                    Err(why) => assert!(is_in_the_way(&why.to_string()), "{why}"),
+                }
+            }
+        }
+        let became = |mut label| {
+            for (&(from, into), &active) in joins.iter().zip(&holds) {
+                if active && label == from {
+                    label = into;
+                }
+            }
+            label
+        };
+        for (id, labels) in &untouched {
+            let expected: BTreeSet<_> = labels.iter().copied().map(became).collect();
+            let actual: BTreeSet<_> = row(&b, id).labels.into_iter().collect();
+            assert_eq!(actual, expected, "{id} after {turn:?}, {holds:?}");
+        }
+        assert!(
+            row(&b, &both).labels.contains(&became(a)),
+            "lost A after {turn:?}, {holds:?}"
+        );
+    }
+}
+
+#[test]
+fn joined_walk_after_taking_the_second_label_off() {
+    use Turn::*;
+    joined_walk(
+        false,
+        false,
+        &[Undo(1, false), Undo(0, false), Wear(false), Undo(0, false)],
+    );
+}
+
+#[test]
+fn joined_walk_after_restoring_the_middle_label() {
+    use Turn::*;
+    joined_walk(
+        true,
+        false,
+        &[Restore(1), Restore(1), Restore(1), Undo(0, false)],
+    );
+}
+
+#[test]
+fn joined_walk_with_a_shared_destination() {
+    joined_walk(false, false, &[Turn::Undo(0, false)]);
+}
+
+proptest! {
+    #![proptest_config(worlds(12))]
+    #[test]
+    fn joined_walk_in_any_order(
+        chain in any::<bool>(), three in any::<bool>(),
+        turns in prop::collection::vec(prop_oneof![
+            6 => (0..3usize,any::<bool>()).prop_map(|(n,old)| Turn::Undo(n,old)),
+            2 => (0..3usize).prop_map(Turn::Restore),
+            2 => any::<bool>().prop_map(Turn::Wear),
+        ], 5..20),
+    ) {
+        joined_walk(chain,three,&turns);
+    }
 }

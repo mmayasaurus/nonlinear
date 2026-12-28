@@ -56,14 +56,8 @@ impl Store {
         anyway: bool,
         blocked_by: &[String],
     ) -> Result<String, CoreError> {
-        // Before the change, which makes everyone else wait.
-        let given = Given::read(&new);
-        let given = given.map(|given| given.with(self.brought(ctx, &new.files)));
-        self.write(ctx, "create_issue", &(&new, anyway, blocked_by), |tx| {
-            let issue = insert_issue(tx, &new, given?, anyway)?;
-            set_blockers(tx, &issue, blocked_by, &[])?;
-            Ok(issue.name)
-        })
+        self.file(ctx, new, anyway, blocked_by)
+            .map(|filed| filed.id)
     }
 
     /// The same for whoever may want to take it back at once: with the number of the event
@@ -75,19 +69,24 @@ impl Store {
         anyway: bool,
         blocked_by: &[String],
     ) -> Result<Filed, CoreError> {
-        let id = self.file_issue(ctx, new, anyway, blocked_by)?;
-        // It is looked up afterwards, so that a repeated request hears it too. That an issue
-        // was filed never changes.
-        let events = self.read(|conn| {
-            let issue = find_issue(conn, &id)?.id;
-            // Only the owner's own filing can be taken back.
-            let sql = "SELECT id FROM events
-                       WHERE issue_id = ?1 AND kind = 'issue.create' AND actor = 'owner'";
-            let mut statement = conn.prepare(sql)?;
-            let found = statement.query_map([issue], |r| r.get(0))?;
-            Ok(found.collect::<Result<Vec<i64>, _>>()?)
-        })?;
-        Ok(Filed { id, events })
+        // Before the change, which makes everyone else wait.
+        let given = Given::read(&new);
+        let given = given.map(|given| given.with(self.brought(ctx, &new.files)));
+        self.write(ctx, "create_issue", &(&new, anyway, blocked_by), |tx| {
+            let (issue, event) = insert_issue(tx, &new, given?, anyway)?;
+            set_blockers(tx, &issue, blocked_by, &[])?;
+            // Keep the whole answer with the request. The issue may be in the trash
+            // by the time the window hears it.
+            let events = if ctx.actor == Actor::Owner {
+                vec![event]
+            } else {
+                Vec::new()
+            };
+            Ok(Filed {
+                id: issue.name,
+                events,
+            })
+        })
     }
 
     /// Adds a comment, kept exactly as written, and gives back its id.
@@ -373,7 +372,12 @@ pub(crate) fn area_key(area: Option<&str>) -> Result<Option<String>, CoreError> 
     Ok(area.map(name_key).filter(|area| !area.is_empty()))
 }
 
-fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<Found, CoreError> {
+fn insert_issue(
+    tx: &Tx,
+    new: &NewIssue,
+    given: Given,
+    anyway: bool,
+) -> Result<(Found, i64), CoreError> {
     let Given {
         title,
         kind,
@@ -476,6 +480,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<F
         Value::Null,
         json!({ "issue": issue.name, "title": title }),
     )?;
+    let event = tx.conn.last_insert_rowid();
     // All that it is to have from the start, in the same step: if any of it is refused,
     // there is no issue, and its number is the next one's.
     from_the_start(tx, &issue, new, status)?;
@@ -485,7 +490,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<F
     for label in labels {
         team_labels.put(tx, &issue, label)?;
     }
-    Ok(issue)
+    Ok((issue, event))
 }
 
 /// Gives a new issue the status, the owners and the day that it was filed with, each as an

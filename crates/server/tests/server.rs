@@ -491,6 +491,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (
             Op::Done {
+                had: None,
                 id: id(),
                 text: text(),
             },
@@ -498,6 +499,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (
             Op::Check {
+                had: None,
                 id: id(),
                 pass: true,
                 text: text(),

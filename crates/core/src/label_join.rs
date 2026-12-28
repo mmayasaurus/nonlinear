@@ -6,6 +6,8 @@
 //! each issue and project by itself: so what somebody changed on one of them since is seen, as
 //! with any other change to labels.
 
+use std::collections::BTreeSet;
+
 use nonlinear_wire::hex;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -22,7 +24,7 @@ use crate::store::newest_event;
 use crate::things::{Thing, begin};
 use crate::trash::{Binned, put_in};
 use crate::undo::Event;
-use crate::undo_rules::events_of_step;
+use crate::undo_rules::{events_of_step, last_about, original_step};
 use crate::{Actor, ChangedSince, CoreError, Ctx, Field, Joining, Store, TrashKind, Tx, What};
 
 impl Store {
@@ -72,9 +74,7 @@ impl Store {
             // The one that goes stands before, and the one that everything has instead after.
             let done = json!({ "into": into, "issues": now.issues, "projects": now.projects });
             tx.event(JOIN, None, json!({ "label": from }), done)?;
-            for wearer in &plan.wearers {
-                wearer.change(tx, into)?;
-            }
+            plan.apply(tx)?;
             let gone = Binned::numbered(tx.conn, TrashKind::Label, from)?.outside(tx.conn)?;
             put_in(tx, &gone, None)?;
             events_of_step(tx.conn, since)
@@ -229,6 +229,13 @@ impl Plan {
         })
     }
 
+    fn apply(&self, tx: &Tx) -> Result<(), CoreError> {
+        for wearer in &self.wearers {
+            wearer.change(tx, self.into.id)?;
+        }
+        Ok(())
+    }
+
     fn joining(&self) -> Joining {
         let count = |issues: bool, which: &dyn Fn(&Wearer) -> bool| {
             let of_kind = |wearer: &&Wearer| matches!(wearer.on, On::Issue(_)) == issues;
@@ -242,14 +249,18 @@ impl Plan {
             projects: count(false, &gets),
             lose_issues: count(true, &loses),
             lose_projects: count(false, &loses),
-            mark: self.mark(),
+            mark: self.mark(false),
         }
     }
 
     /// A short mark of what would lose which label: each such issue and project with the
     /// labels that come off it. For these two labels only.
-    fn mark(&self) -> String {
-        let losing = self.wearers.iter().filter(|wearer| wearer.off.len() > 1);
+    /// On a repeat join, the question covers everyone, even beyond the names shown.
+    fn mark(&self, everyone: bool) -> String {
+        let losing = self
+            .wearers
+            .iter()
+            .filter(|wearer| everyone || wearer.off.len() > 1);
         let one = |wearer: &Wearer| {
             let (is_issue, id) = match wearer.on {
                 On::Issue(id) => (true, id),
@@ -257,7 +268,11 @@ impl Plan {
             };
             let mut off = wearer.off.clone();
             off.sort_unstable();
-            json!([is_issue, id, off]).to_string()
+            if everyone {
+                json!([is_issue, id, off, wearer.gets]).to_string()
+            } else {
+                json!([is_issue, id, off]).to_string()
+            }
         };
         let mut all: Vec<String> = losing.map(one).collect();
         all.sort_unstable();
@@ -354,18 +369,21 @@ pub(crate) fn worn_again(tx: &Tx, event: &Event) -> Result<Option<ChangedSince>,
     }
     let was = shown_now(tx.conn, on)?;
     let meant = |label: &i64| back.remove.contains(&json!(label));
+    let all_fit = labels.all_come_on(&swap, &back);
     let loses_more = !swap.off.iter().all(meant);
     let came = labels.do_swap(tx, on, team, &swap)?;
     said_of(tx, on, &came, &swap.off)?;
-    if !loses_more {
+    if all_fit && !loses_more {
         return Ok(None);
     }
     let what = on.called(tx.conn)?;
+    let why = if all_fit {
+        "It would lose another label, because a group allows only one."
+    } else {
+        "Some labels can't come back together. Their group allows only one, so only the last would come back."
+    };
     Ok(Some(ChangedSince {
-        also: Some(format!(
-            "{what} is in the trash. It would lose another label, because a group allows only \
-             one."
-        )),
+        also: Some(format!("{what} is in the trash. {why}")),
         what,
         field: Some(Field::Labels),
         called: Field::Labels.called().into(),
@@ -386,7 +404,8 @@ pub(crate) fn turned_around(
     tx: &Tx,
     event: &Event,
     step: &[i64],
-) -> Result<(String, Option<ChangedSince>), CoreError> {
+    over: &mut Vec<ChangedSince>,
+) -> Result<(String, Option<String>), CoreError> {
     let (from, into) = (&event.before["label"], &event.after["into"]);
     let name = |label: &Value| -> Result<String, CoreError> {
         let sql = "SELECT grp, name FROM labels WHERE id = ?1";
@@ -415,9 +434,53 @@ pub(crate) fn turned_around(
     if kind == APART {
         return Ok((so, None));
     }
-    let later = join_the_later_ones(tx, from, into, step)?;
+    // The old changes say who got the first label back, but only today's labels
+    // say what has to change. Even something that had both may need the second now.
+    let plan = Plan::of(
+        tx.conn,
+        from.as_i64().unwrap_or_default(),
+        into.as_i64().unwrap_or_default(),
+    )?;
+    let mut statement = tx.conn.prepare(
+        "SELECT issue_id, after ->> 'project' FROM events
+         WHERE step = ?1 AND kind IN ('issue.label', 'project.labels')
+         AND ?2 IN (SELECT value FROM json_each(after, '$.fields.labels.add'))",
+    )?;
+    let earlier = statement
+        .query_map(params![step.first(), plan.from], |row| {
+            Ok(match row.get(0)? {
+                Some(id) => On::Issue(id),
+                None => On::Project(row.get(1)?),
+            })
+        })?
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    let mut later = Vec::new();
+    for wearer in &plan.wearers {
+        if !earlier.contains(&wearer.on) {
+            later.push(wearer.on.called(tx.conn)?);
+        }
+        if wearer.off.len() > 1 {
+            let what = wearer.on.called(tx.conn)?;
+            let extra: Vec<_> = wearer.off.iter().filter(|id| **id != plan.from).collect();
+            let lost = label_names(tx.conn, &json!(extra))?.unwrap_or_default();
+            over.push(ChangedSince {
+                also: Some(format!(
+                    "{what} would lose \"{lost}\" because its group allows only one label."
+                )),
+                what,
+                field: Some(Field::Labels),
+                called: Field::Labels.called().into(),
+                now: Some(lost),
+                back: Some(second.clone()),
+                by: None,
+                at: None,
+            });
+        }
+    }
+    let mark = Some(plan.mark(true));
+    plan.apply(tx)?;
     if later.is_empty() {
-        return Ok((so, None));
+        return Ok((so, mark));
     }
     let which = some_of(&later);
     so.push_str(&format!(
@@ -438,47 +501,59 @@ pub(crate) fn turned_around(
         by: None,
         at: None,
     };
-    Ok((so, Some(since)))
+    over.push(since);
+    Ok((so, mark))
 }
 
-/// Refuses to part two labels while the second one is itself joined into another, or in the
-/// trash for another reason. What got the second label by the join would get the first one
-/// back and keep whatever the second has become since, and nobody would have been asked. So
-/// the later join goes back first. `event` says that the two were joined.
-pub(crate) fn can_be_parted(conn: &Connection, event: &Event) -> Result<(), CoreError> {
-    if event.kind != JOIN {
-        return Ok(());
-    }
-    let into = &event.after["into"];
-    let sql = "SELECT grp, name, trashed_at IS NOT NULL FROM labels WHERE id = ?1";
-    let (group, name, in_the_trash): (Option<String>, String, bool) =
-        conn.query_row(sql, [into.as_i64()], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })?;
-    if !in_the_trash {
-        return Ok(());
-    }
-    let second = in_group(group.as_deref(), &name);
-    // The last word on whether it is joined into another one.
-    let sql = "SELECT kind, after ->> 'into' FROM events
-               WHERE kind IN (?1, ?2) AND before ->> 'label' = ?3 ORDER BY id DESC LIMIT 1";
-    let last: Option<(String, i64)> = conn
-        .query_row(sql, params![JOIN, APART, into.as_i64()], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
-        .optional()?;
-    Err(CoreError::Invalid(match last {
-        Some((kind, third)) if kind == JOIN => {
-            let third = label_names(conn, &json!([third]))?.unwrap_or_default();
-            format!(
-                "The label \"{second}\" was joined into \"{third}\" since then. Take that back \
-                 first, then this."
-            )
+/// A label can come out of the trash by hand while its join still holds. Only the
+/// history says which joins hold. Work backwards through joins that share a label,
+/// even when the owner asks to do one again.
+pub(crate) fn current_join(
+    conn: &Connection,
+    event: &Event,
+    at: i64,
+) -> Result<(i64, bool), CoreError> {
+    let first = original_step(conn, event.id)?
+        .ok_or_else(|| CoreError::Invalid("This join can't be found.".into()))?;
+    let from = event.before["label"].as_i64();
+    let into = event.after["into"].as_i64();
+    let mut later = conn.prepare(
+        "SELECT step, before ->> 'label', after ->> 'into' FROM events
+         WHERE kind = ?1 AND undoes IS NULL AND step > ?2
+           AND (before ->> 'label' IN (?3, ?4) OR after ->> 'into' IN (?3, ?4))
+         ORDER BY step DESC",
+    )?;
+    let mut rows = later.query(params![JOIN, first, from, into])?;
+    while let Some(row) = rows.next()? {
+        if let Some((_, true)) = last_about(conn, row.get(0)?, at)? {
+            let name = |id: i64| label_names(conn, &json!([id])).map(Option::unwrap_or_default);
+            let (left, right) = (name(row.get(1)?)?, name(row.get(2)?)?);
+            return Err(CoreError::Invalid(format!(
+                "The label \"{left}\" was joined into \"{right}\" since then. Take that back first, then this."
+            )));
         }
-        _ => format!(
-            "The label \"{second}\" is in the trash. Put it back first, then take this back."
-        ),
-    }))
+    }
+    let Some((latest, holds)) =
+        last_about(conn, first, at)?.filter(|(_, holds)| *holds == (event.kind == JOIN))
+    else {
+        return Err(CoreError::Invalid(
+            "This was taken back already, so nothing changed.".into(),
+        ));
+    };
+    if holds {
+        let sql = "SELECT grp, name FROM labels WHERE id = ?1 AND trashed_at IS NOT NULL";
+        let gone: Option<(Option<String>, String)> = conn
+            .query_row(sql, [into], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        if let Some((group, name)) = gone {
+            let second = in_group(group.as_deref(), &name);
+            return Err(CoreError::Invalid(format!(
+                "The label \"{second}\" is in the trash. Put it back first, then take this back."
+            )));
+        }
+    }
+    // An earlier line can be used again. Only the latest step knows who wore what then.
+    Ok((latest, !holds))
 }
 
 /// A few of these by name, and how many more there are.
@@ -494,36 +569,4 @@ fn some_of(names: &[String]) -> String {
         some.push_str(&format!(" and {} more", names.len() - NAMED));
     }
     some
-}
-
-/// Gives the second label to whatever got the first one after the two were parted: it isn't
-/// in the step that is taken back, and would be left with a label that is in the trash. By
-/// the same rules as the join itself. Gives back what each of them is called.
-fn join_the_later_ones(
-    tx: &Tx,
-    from: &Value,
-    into: &Value,
-    step: &[i64],
-) -> Result<Vec<String>, CoreError> {
-    let number = |label: &Value| label.as_i64().unwrap_or_default();
-    let plan = Plan::of(tx.conn, number(from), number(into))?;
-    let sql = "SELECT EXISTS(SELECT 1 FROM events WHERE id IN (SELECT value FROM json_each(?1))
-                   AND iif(?2, kind = 'issue.label' AND issue_id = ?3,
-                       kind = 'project.labels' AND after ->> 'project' = ?3))";
-    let mut later = Vec::new();
-    for wearer in &plan.wearers {
-        let (is_issue, id) = match wearer.on {
-            On::Issue(id) => (true, id),
-            On::Project(id) => (false, id),
-        };
-        let step = json!(step).to_string();
-        let is_of_the_step: bool = tx
-            .conn
-            .query_row(sql, params![step, is_issue, id], |r| r.get(0))?;
-        if !is_of_the_step {
-            wearer.change(tx, plan.into.id)?;
-            later.push(wearer.on.called(tx.conn)?);
-        }
-    }
-    Ok(later)
 }

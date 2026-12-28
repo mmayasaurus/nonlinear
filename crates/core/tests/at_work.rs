@@ -323,7 +323,13 @@ fn the_owners_verdict_isnt_the_agents() {
         status(&b, &id, "needs_check");
         claim(&b, &one, &id);
         b.store
-            .check(&owner_ctx(), &id, pass, "I looked myself.")
+            .check_as_shown(
+                &owner_ctx(),
+                &id,
+                pass,
+                "I looked myself.",
+                b.shown(&id).as_ref(),
+            )
             .unwrap();
         assert_eq!(work(&b, &one).lately[0].what, Became::LetGo, "{pass}");
     }
@@ -380,9 +386,7 @@ fn a_retired_agent_has_no_line_and_comes_back_to_its_account() {
     let before = account(&one);
 
     let kind = nonlinear_core::TrashKind::Crew;
-    b.store
-        .trash(&owner_ctx(), kind, &one.id.to_string())
-        .unwrap();
+    common::bin::trash(&b, kind, one.id);
     let names = || -> Vec<String> {
         let crew = b.store.crew_at_work().unwrap().into_iter();
         crew.map(|one| one.crew.name).collect()

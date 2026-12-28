@@ -1034,7 +1034,9 @@ fn the_owner_fails_anyones_check() {
     let (b, id, a, z) = two();
     work(&b, &id, &a);
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
-    b.store.check(&owner_ctx(), &id, false, "Not yet.").unwrap();
+    b.store
+        .check_as_shown(&owner_ctx(), &id, false, "Not yet.", b.shown(&id).as_ref())
+        .unwrap();
     let v = view(&b, &id);
     assert_eq!(v.status_kind, "todo");
     assert_eq!(v.claim, None);

@@ -17,4 +17,4 @@ id: string,
  * agent with a later claim, nothing goes into the trash. It counts for nothing else: a
  * project or a team goes only when nobody works there.
  */
-held_by?: Had | null, };
+held_by?: Had | null, had?: { [key in string]: Had }, };
