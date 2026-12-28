@@ -38,7 +38,14 @@ impl Store {
     pub fn save_blob(&self, ctx: &Ctx, from: impl Read) -> Result<(String, u64), CoreError> {
         // Here, before anything is written: there is no change to refuse it.
         may_attach(ctx)?;
-        let note = |sha: &str, written| self.note_sent(ctx, sha, written);
+        // It would be in the folder from before alone.
+        self.takes_changes()?;
+        let note = |sha: &str, written| {
+            // The pause may have begun while the body arrived. The naming lock
+            // holds off its backup until both the note and the file are there.
+            self.takes_changes()?;
+            self.note_sent(ctx, sha, written)
+        };
         save(self.dir(), from, MAX_FILE, &self.naming, note)
     }
 
@@ -676,54 +683,78 @@ pub(crate) struct StoredFile {
     pub size: u64,
 }
 
+/// Each place a database can name a file it keeps. Backups need the rows. To decide
+/// what can go we ask for every hash, even one whose owner can't be found.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FileTable {
+    Versions,
+    Chats,
+}
+
+impl FileTable {
+    pub(crate) fn names(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Versions => ("attachment_versions", "versions_by_sha"),
+            Self::Chats => ("chat_files", "chat_files_by_sha"),
+        }
+    }
+}
+
+pub(crate) const FILE_TABLES: &[FileTable] = &[FileTable::Versions, FileTable::Chats];
+
+/// Only the first version had no chats. If the table is there, read it even if
+/// the version says otherwise. A wrong version must never hide a file.
+pub(crate) fn file_tables(
+    conn: &Connection,
+    version: i64,
+) -> rusqlite::Result<&'static [FileTable]> {
+    if version == 1 {
+        let has_chats: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = ?1)",
+            [FileTable::Chats.names().0],
+            |row| row.get(0),
+        )?;
+        if !has_chats {
+            return Ok(&[FileTable::Versions]);
+        }
+    }
+    Ok(FILE_TABLES)
+}
+
 /// Every version of every attachment and every file of a chat, in the trash or not. A backup
 /// needs exactly these. For what may go there is `sent::needed`.
-///
-/// The database can be one of an earlier version: a backup is read before anything upgrades
-/// it. So a table that came later is asked for before it is read.
 pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile>> {
-    // No file has a size below nothing, so this fits none.
-    let size = |size: i64| u64::try_from(size).unwrap_or(u64::MAX);
-    let mut files: Vec<StoredFile> = conn
-        .prepare(
-            "SELECT a.id, a.name, v.sha, v.size
-             FROM attachment_versions v JOIN attachments a ON a.id = v.attachment_id
-             WHERE a.emptied_at IS NULL ORDER BY a.id, v.version",
-        )?
-        .query_map([], |row| {
-            Ok(StoredFile {
-                of: Of::Attachment(row.get(0)?),
-                name: row.get(1)?,
-                sha: row.get(2)?,
-                size: size(row.get(3)?),
-            })
-        })?
-        .collect::<Result<_, _>>()?;
-    // A backup that an earlier version made has no chats, and this reads it as it is.
-    let has_chats: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'chat_files')",
-        [],
-        |row| row.get(0),
-    )?;
-    if !has_chats {
-        return Ok(files);
-    }
-    // What was removed for good has no rows here any more.
-    let mut of_chats = conn.prepare(
-        "SELECT s.chat_id, f.sha, f.size FROM chat_files f JOIN chat_said s ON s.id = f.said_id
-         ORDER BY s.chat_id, f.id",
-    )?;
-    let of_chats = of_chats.query_map([], |row| {
-        let chat: i64 = row.get(0)?;
-        Ok(StoredFile {
-            of: Of::Chat(chat),
-            name: file_of_chat(chat),
-            sha: row.get(1)?,
-            size: size(row.get(2)?),
-        })
-    })?;
-    for file in of_chats {
-        files.push(file?);
+    let version = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let mut files = Vec::new();
+    for &source in file_tables(conn, version)? {
+        let (table, _) = source.names();
+        let sql = match source {
+            FileTable::Versions => format!(
+                "SELECT a.id, v.sha, v.size, a.name
+                 FROM {table} v JOIN attachments a ON a.id = v.attachment_id
+                 WHERE a.emptied_at IS NULL ORDER BY a.id, v.version"
+            ),
+            FileTable::Chats => format!(
+                "SELECT s.chat_id, f.sha, f.size FROM {table} f JOIN chat_said s ON s.id = f.said_id
+                 ORDER BY s.chat_id, f.id"
+            ),
+        };
+        let mut rows = conn.prepare(&sql)?;
+        let mut rows = rows.query([])?;
+        while let Some(row) = rows.next()? {
+            let id = row.get(0)?;
+            let (of, name) = match source {
+                FileTable::Versions => (Of::Attachment(id), row.get(3)?),
+                FileTable::Chats => (Of::Chat(id), file_of_chat(id)),
+            };
+            files.push(StoredFile {
+                of,
+                name,
+                sha: row.get(1)?,
+                // No file has a size below nothing, so this fits none.
+                size: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(u64::MAX),
+            });
+        }
     }
     Ok(files)
 }

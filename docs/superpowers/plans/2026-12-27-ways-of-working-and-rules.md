@@ -30,8 +30,8 @@ A way is made of these. Each has who does it (a job, or somebody by name), how o
 | **Show me** | Whether you look before it goes on | Code: a picture, a link, or the sentence why there is none |
 | **Open the pull request** | Draft or ready. At most so many changed lines, else split | Code opens it |
 | **Comments on GitHub** | Whose are waited for, how long (30 minutes at first, or "No end"), how many rounds (3) | Code, by stage 3 |
-| **Check that it works** | A level of the team's page "Proof", from "Nobody" to you. Never less than the team's, unless you say "Different here" | Code, by stage 6 |
-| **Merge** | By itself when clean and proven; ask me; ask me from "look closer" on | Code, by stage 6. The stricter of this and the yes counts |
+| **Check that it works** | One of the three levels on the team's page "Proof" (`Checks`, `Another agent`, `You`), or `"Nobody has to check"` under `"Who checks"` *(updated on 2026-12-28 in [One page, several plans](2026-12-28-one-page-several-plans.md): three proof levels stay)*. Never less than the team's, unless you say "Different here" | Code, by stage 6 |
+| **Merge** | By itself when clean and proven (only in a goal, and only where the owner turned goal merging on for that repository; see [One page, several plans](2026-12-28-one-page-several-plans.md)); ask me; ask me from "look closer" on | Code, by stage 6. The stricter of this and the yes counts |
 | **Afterwards** | A note for the shared brain, open ends as issues in Triage, the worktree onto stage 3's list of finished ones | The note and the issues are suggestions. Whether the worktree goes by itself or after your yes is set there |
 
 **If a step doesn't succeed:** back to whoever built it, in the same conversation. After so many times it counts as one failed try of stage 6, and somebody else goes on. After three failed tries you are asked. Going back inside of a step is no failed try. Both numbers are settings, and a way can't go past the second one by itself.
@@ -149,7 +149,7 @@ A rule is for all, for a team, for a project or for certain agents. If several f
 | **Also for agents that I open myself** | Off | "An agent can stand still until you look." |
 | **Reviews for pull requests of agents that you opened,** for each repository | A press begins them. Or "By themselves", 10 a day at first | "They use your plan while nobody looks." |
 
-Beside it are two ways to go: to "Proof" at a team (whether somebody else checks, whether that is another kind of model, and "Nobody"), and to "What agents may change", where you give an agent the right to change ways, rules, commands and numbers.
+Beside it are two ways to go: to "Proof" at a team (whether somebody else checks, whether that is another kind of model, and `"Nobody has to check"` under `"Who checks"`, see [One page, several plans](2026-12-28-one-page-several-plans.md)), and to "What agents may change", where you give an agent the right to change ways, rules, commands and numbers.
 
 **The numbers** are folded under "More options":
 
@@ -157,12 +157,12 @@ Beside it are two ways to go: to "Proof" at a team (whether somebody else checks
 |---|---|---|
 | Agents at once | 4 | "Each one uses your plan, and this Mac's memory." |
 | Tries before you are asked | 3 | "Each try uses your plan again." |
-| Share of a plan that goals may use, and what happens when it can't be read | 80 %; it waits | "Then less is left for you." |
+| Share of an allowance that goals may use, and what happens when it can't be read | 80 % used (20 % left); it waits | "Then less is left for you." |
 | Thinking turns in an hour, questions handed on for one message, small tasks for one run | 10, 3, 10 | "A mistake that goes round in circles stops later." |
 | Second opinions for one piece | 1 | "Each uses a plan, and two seldom know more than one." |
 | How long a yes counts | 7 days. Or "Until the goal is done" | "A yes that is weeks old may cover something that you would decide another way today." |
 | Pieces of a plan, parts of a split piece, issues made from notes | 20, 3, 50 | "A long list is harder to look through before you say yes." |
-| When a run rests (share of a plan), counts as hanging, its command counts as hanging, is looked at for going in circles | 95 %, 10 minutes, 30 minutes, 3 hours. Each time also "Never by itself" | "One that is stuck uses your plan longer." |
+| When a run rests (share of an allowance), counts as hanging, its command counts as hanging, is looked at for going in circles | 95 % used (5 % left), 10 minutes, 30 minutes, 3 hours. Each time also "Never by itself" | "One that is stuck uses your plan longer." |
 | When a rule gets stronger: times broken, days in between | 3, 7. Or "No end": then it does so once | "Agents hear less often what you want." |
 | Letters of rules that are said at one moment | 2,000 | "It uses your plan, and long texts are followed worse." |
 
@@ -578,7 +578,7 @@ the_card_says_it_and_it_isnt_clean()                   // `Not([Steps])`; whoeve
 only_what_nonlinear_saw_counts_as_done()               // "I ran the tests" is "Not known"; reviews, comments, checks and proof are seen
 a_round_can_be_asked_for_and_taken_by_somebody_on_shift()     // `non next` offers it after checks and before new work; never to whoever had a part
 they_can_be_done_afterwards()                          // then: "Reviewed after it was opened: 3 rounds", and it can be clean
-merged_too_early_waits_for_a_check()                   // also at the level "checks are enough", and not at "Nobody"; one line in the Inbox; what a later round finds becomes issues
+merged_too_early_waits_for_a_check()                   // also at the level "checks are enough", and not when "Who checks" is "Nobody has to check"; one line in the Inbox; what a later round finds becomes issues
 reviews_begin_by_themselves_only_where_it_is_on()      // the pane alone turns it on; the 11th of a day waits, and at 80 % none, as long as those are the numbers
 held_back_only_where_the_owner_turned_it_on()          // `mine_too`: "Not yet: adversarial review, 3 rounds. Ask for one with `non next step --ask`." for `gh pr create`, `gh pr merge` and each `Checked` that a command or a file can break, in each program's own form; `non pr` exits 2 with the same words; off, for another team, or once the steps are done: nothing is held
 a_hook_without_an_answer_holds_nothing()               // the server gone, or slower than 2 s; the page names the programs that can't take it, and says for Muse Code "Not tried yet"
@@ -599,6 +599,8 @@ with_nonlinear_closed_the_usual_message_and_nothing_else()
 - [ ] **Step 2: Run, implement, run.** Expected: 6 passed. **Step 3: Commit.** `git commit -m "core: say what a way of working costs and what is missing for it"`
 
 ### Task 54: Web: "Ways of working", rules, and the steps on an issue
+
+*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): once Crew and accounts switches to the grouped left list, `Ways of working` and `Rules` are separate items under **Crew**, with `Instructions` behind a top switch on `Rules` and `What protects you` always in sight on `Rules`, waiting for the owner.)*
 
 **Files:** Create: `web/src/screens/ways/{Ways,Way,WayStep,Rules,RuleOwn}.tsx`, `web/src/parts/Steps.tsx`. Modify: the tabs of "Crew and accounts", the issue's page, `Work.tsx` (12b), `Pieces.tsx`, "Waiting on you". Test: `web/tests/{ways,rules}.spec.ts`
 
@@ -711,15 +713,15 @@ These plans change none of them themselves. "With" says which task brings the ch
 | | Task 3, `RunKind`, `for_run` | `Reviews`, `Plans`; one entry for a helper | 40, 49, 51 |
 | | Tasks 10 and 11 | `ForWhom` in `NewPiece`; `ModelPick` is defined in Task 26; `WhoYes`, `most_week`, `most_cents`, `ways` in `Covers`; a plan of one piece beside a running goal | 26, 38, 40 |
 | | Task 13 | `runs.told`; `OpenPull` answers `Kept` while steps are open | 30, 51 |
-| | Tasks 14, 15 | `Do::GoOnWithKey`; `Room` lies in `wire`; `Room::NotTold` for a company that never tells; "nothing goes to another account by itself" gets "but between accounts where the owner turned that on" | 27, 39 |
-| | "The orchestrator has our tools and no others"; Task 3; decision 5 | "… or the owner chose one that can't be kept to them, and then it runs in an empty folder inside of the fence". Decision 5 becomes the choice at the account, by "More AI programs" | 37 |
+| | Tasks 14, 15 | `Do::GoOnWithKey`; `Room` lies in `wire` and calls stage 1b's `may_begin` on `Allowance`; `Room::NotTold` for a company that never tells; "nothing goes to another account by itself" gets "but between accounts where the owner turned that on" (another allowance on the same account stays usable without moving) | 27, 39 |
+| | "The orchestrator has our tools and no others"; Task 3; decision 5 | "… or the owner chose one that can't be kept to them, and then it runs in an empty folder inside of the fence". Decision 5 becomes the choice at the account, by "More AI programs" (Google's Antigravity plan begins with "Also by itself" with no warning since 2026-12-28) | 37 |
 | | "What it may do by itself", the column "Never"; its numbers (4 at once, 3 tries, 80 %, 95 %, 10 turns, 7 days, 20 pieces, 3 parts, 10 and 30 minutes, 3 hours, 50 issues from notes) | `Protections` with these fields is made there, in its Task 10, because it is built before 6d. Shown on the plan's "Permissions", without a highest number | stage 6; 45 adds the rest |
 | | "Second opinions": never the same family, one, once for each piece | How it is at first, by the team's switch about another kind of model | stage 6 |
 | | Task 4, and "What a typed message may set off" | Nothing from here. The project's "May Nonlinear begin work by itself?" and "My yes in the chat counts" are made there, and 6c goes by them | stage 6 |
 | 9c | Tasks 2, 3, 4 | Come before 6d and not after 9b | 43 |
 | | Task 3 | `ReviewOf` in place of `pull`; its `Way` (quick, thorough) gets the name `Read`; `shows` at a finding; `review_rules` is taken over, with numbers, names and repositories | 45, 49 |
 | | Tasks 6b, 8 | Its page of rules is "Ways of working"; Task 8 is Task 52 here | 52, 54 |
-| The core, before the last task of 1b | "What agents may change"; the team's two switches about who checks; the level "Nobody"; joining | Six more ticks: who does which job, instructions, ways, rules, commands, numbers. The rest is only read here | 26, 29, 44, 45, 50 |
+| The core, before the last task of 1b | "What agents may change"; the team's switches about who checks (including `"Nobody has to check"` under `"Who checks"`, keeping three proof levels; see [One page, several plans](2026-12-28-one-page-several-plans.md)); joining | Six more ticks: who does which job, instructions, ways, rules, commands, numbers. The rest is only read here | 26, 29, 44, 45, 50 |
 | | Its files `src/ways.rs` and `tests/ways.rs` for the switches | Nothing. Task 44's are `src/own_ways.rs` and `tests/own_ways.rs` | 44 |
 | 9b | Task 3; Task 10 | "Don't start without 'Done means'" is its setting. "Put agents in order" is made there, and "Why?" goes by it | 28, 45 |
 | | "How each measure is counted", Task 9 | Three lines; `By::{Job, Model, Effort}`; `job_counts.rs` moves to `measures.rs` | 9b's Task 9 |
@@ -746,9 +748,9 @@ These plans change none of them themselves. "With" says which task brings the ch
 | `docs/linear-parity.md` | "Choosing the model for each job" (42); "Instructions for agents" (34); "The rules for agents and the settings as one file"; "Your own script before every change" | 6c; 6c, for everything, a team and one agent; 6d, last; 6d as own commands | 34, 42, 55, 57 |
 | `docs/mockups/README.md` | The tabs of "Crew and accounts" | Three more | the drawings |
 | | `MainAgent` | Gemini and GLM can be chosen, each with its sentence. **Somebody else changes this drawing** | before 41 |
-| | `JobsTurnOn` | "Only for questions" at Gemini becomes its choice; sharing work between two accounts for every company that has two, not only Claude. What a company says goes: only a picked choice that puts the account at risk has one sentence | before 28 |
+| | `JobsTurnOn` | "Only for questions" at Gemini is gone (Google's Antigravity plan begins with "Also by itself" since 2026-12-28; Kimi keeps "Only what I start and follow"); sharing work between two accounts for every company that has two, not only Claude. What a company says goes: only a picked choice that puts the account at risk has one sentence | before 28 |
 | | `Ways`, `WaysMore` (the eighth) | The folded heading "What no rule can turn off" goes. "What protects you" is in sight under the rules, with "Also for agents that I open myself", and "More options" has the numbers | before 54 |
-| | `WayMore` | The four settings of a round, "Different here" at the check, and the level "Nobody" | before 54 |
+| | `WayMore` | The four settings of a round, "Different here" at the check, and `"Nobody has to check"` under `"Who checks"` (three proof levels stay; see [One page, several plans](2026-12-28-one-page-several-plans.md)) | before 54 |
 | | `Instructions`, `InstructionsSeen`; `HandedWhy`; `IssueSteps`; `IssueRunsOn` | "In" and "Left out" at Nonlinear's own part, and "Copy all of it"; the others in an order, where that is on; "Go on with somebody else now", and who joined; "Don't wait" | before 34, 41 and 54 |
 | | `JobWho` | "In any case: never whoever built it" becomes "Somebody who didn't build it", with a way to the setting | before 41 |
 | `docs/guide/for-agents.md`, `for-you.md` | | `non next step`, `non rule`; the three pages | 34, 52, 56 |

@@ -25,17 +25,56 @@ use crate::{
     SignOn, Spot, Store, TrashId, Tx,
 };
 
+/// A file that only a chat names.
+pub fn chat_with_file(store: &Store, content: &[u8]) -> (i64, String) {
+    use crate::{AiProgram, ChatPlace, NewChat, NewChatFile};
+
+    let new = NewChat {
+        place: ChatPlace::Account {
+            program: AiProgram::ALL[0],
+            account: None,
+        },
+        model: "model-a".into(),
+    };
+    let chat = store.chat_new(&owner_ctx(), &new).unwrap();
+    let (sha, _) = store.save_blob(&owner_ctx(), content).unwrap();
+    let file = NewChatFile {
+        name: "notes.txt".into(),
+        sha: sha.clone(),
+    };
+    store.chat_say(&owner_ctx(), chat, "", &[file]).unwrap();
+    (chat, sha)
+}
+
 /// A clock that moves only when told to.
-pub struct TestClock(AtomicI64);
+pub struct TestClock {
+    now: AtomicI64,
+    awake: AtomicI64,
+    elapsed: AtomicI64,
+}
 
 impl TestClock {
     pub fn new() -> TestClock {
-        TestClock(AtomicI64::new(1_700_000_000_000))
+        TestClock {
+            now: AtomicI64::new(1_700_000_000_000),
+            awake: AtomicI64::new(0),
+            elapsed: AtomicI64::new(0),
+        }
     }
 
     /// Moves the time on, or back if negative.
     pub fn advance(&self, ms: Ms) {
-        self.0.fetch_add(ms, Ordering::SeqCst);
+        self.awake.fetch_add(ms.max(0), Ordering::SeqCst);
+        self.sleep(ms);
+    }
+
+    pub fn sleep(&self, ms: Ms) {
+        self.elapsed.fetch_add(ms.max(0), Ordering::SeqCst);
+        self.now.fetch_add(ms, Ordering::SeqCst);
+    }
+
+    pub fn set(&self, at: Ms) {
+        self.now.store(at, Ordering::SeqCst);
     }
 }
 
@@ -46,8 +85,15 @@ impl Default for TestClock {
 }
 
 impl Clock for TestClock {
+    fn elapsed(&self) -> (Ms, Ms) {
+        (
+            self.awake.load(Ordering::SeqCst),
+            self.elapsed.load(Ordering::SeqCst),
+        )
+    }
+
     fn now(&self) -> Ms {
-        self.0.load(Ordering::SeqCst)
+        self.now.load(Ordering::SeqCst)
     }
 }
 
@@ -282,7 +328,7 @@ impl Bench {
 
     /// One jump with no ticks: the computer slept.
     pub fn sleep(&self, ms: Ms) {
-        self.clock.advance(ms);
+        self.clock.sleep(ms);
     }
 }
 

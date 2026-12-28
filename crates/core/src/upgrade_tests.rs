@@ -132,7 +132,7 @@ fn a_start_that_is_refused_folds_nothing_in() {
     // then, after the rest.
     let ways: [(&str, u8, bool, Step); 5] = [
         ("the copy before an upgrade", 2, false, |folder, _| {
-            fs::create_dir(folder.join("before-upgrade.partial")).unwrap();
+            std::os::unix::fs::symlink("missing", folder.join(copy_of_newest())).unwrap();
             M::up(SECOND)
         }),
         ("the upgrade", 2, false, |_, _| M::up("CREATE TABLE")),
@@ -265,7 +265,8 @@ fn an_upgrade_never_goes_by_somebody_elses_log() {
 #[test]
 fn a_backup_of_each_earlier_version_is_put_back() {
     for before in 1..MIGRATIONS.len() {
-        let dir = TempDir::new().unwrap();
+        let root = TempDir::new().unwrap();
+        let dir = TempDir::new_in(root.path()).unwrap();
         let old = open(&dir, &MIGRATIONS[..before]);
         old.start_worked().unwrap();
         old.add_team(&owner_ctx(), "TST", "Test").unwrap();
@@ -321,6 +322,24 @@ fn a_backup_of_each_earlier_version_is_put_back() {
         assert_eq!(fs::read(new.blob_path(&sha).unwrap()).unwrap(), b"kept");
         // And the next backup, of the newest version, has the file too.
         new.back_up().unwrap();
+
+        // Go back in the running app too, with that earlier version's file set aside.
+        let top = dir.path().join("backups");
+        fs::create_dir(top.join("set-aside")).unwrap();
+        fs::rename(top.join("files"), top.join("set-aside/files")).unwrap();
+        let live = Arc::new(open(&dir, MIGRATIONS));
+        live.start_worked().unwrap();
+        let ready = live.get_ready_to_go_back(&snapshot.dir).unwrap();
+        assert!(ready.missing.is_empty() && ready.has_the_backups);
+        drop(live);
+        crate::go_back(ready, Home::open(dir.path()).unwrap()).unwrap();
+        let back = open(&dir, MIGRATIONS);
+        back.start_worked().unwrap();
+        back.after_going_back().unwrap().unwrap();
+        assert_eq!(fs::read(back.blob_path(&sha).unwrap()).unwrap(), b"kept");
+        let opened = back.open_backup(&snapshot.dir).unwrap();
+        assert!(opened.missing.is_empty());
+        crate::close_backup(&opened.folder).unwrap();
     }
 }
 
@@ -429,4 +448,42 @@ fn an_upgrade_that_a_rule_refuses_says_what_to_do() {
     let what_to_do = "Put back a backup from a time when it still started, or ask whoever gave you \
                       this folder.\n> ";
     assert!(said.contains(what_to_do), "{said}");
+}
+
+#[test]
+fn only_an_unchanged_upgrade_copy_goes_when_the_window_closes() {
+    let dir = TempDir::new().unwrap();
+    let store = open(&dir, MIGRATIONS);
+    let snapshot = store.back_up().unwrap();
+    for changed in [false, true] {
+        let folder = store.open_backup(&snapshot.dir).unwrap().folder;
+        let copy = folder.join(copy_of_newest());
+        let home = Home::open(&folder).unwrap();
+        let opened =
+            Store::open_with(home, Arc::new(SystemClock), Limits::default(), &one_more()).unwrap();
+        opened.start_worked().unwrap();
+        assert!(opened.close().is_some());
+        assert!(copy.is_file());
+        if changed {
+            let mut bytes = fs::read(&copy).unwrap();
+            bytes[0] ^= 1;
+            fs::write(&copy, bytes).unwrap();
+        }
+        let count = crate::others_in_copy(&folder);
+        let stayed = crate::close_backup(&folder).unwrap();
+        assert_eq!(copy.exists(), changed);
+        assert_eq!(count, usize::from(changed));
+        assert_eq!(stayed.is_some(), changed);
+    }
+}
+
+#[test]
+fn an_upgrade_doesnt_throw_away_an_unknown_partial_file() {
+    let dir = TempDir::new().unwrap();
+    drop(open(&dir, MIGRATIONS));
+    let mine = dir.path().join("before-upgrade.partial");
+    fs::write(&mine, "mine").unwrap();
+    let home = Home::open(dir.path()).unwrap();
+    let _ = Store::open_with(home, Arc::new(SystemClock), Limits::default(), &one_more());
+    assert_eq!(fs::read(mine).unwrap(), b"mine");
 }

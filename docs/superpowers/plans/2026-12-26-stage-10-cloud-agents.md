@@ -268,6 +268,7 @@ the_non_for_the_mac_has_no_way_to_the_internet()         // looks into the built
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "server, non: set up an agent in the cloud with one text"`
 
 ### Task 9: The page on the Mac
+*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): Cloud agents tickets and stays sit as a section on `Crew and accounts > Who is there`, keeping Crew and accounts at nine pages in the grouped left list.)*
 **The walk `cloud-agent`,** in the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter `Agents`. `Connection` gets `CloudAgent`. The page has no other steps than these.
 
 | Step | Looked at by | Most likely goes wrong, and what to try first |

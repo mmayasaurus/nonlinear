@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-use nonlinear_server::{Desk, NoticeKind, Told};
+use nonlinear_core::GoingBack;
+use nonlinear_server::{Desk, NoticeKind, Opened, Told};
 use nonlinear_wire::{AiProgram, MacShows, SignInTo};
 use tempfile::TempDir;
 
@@ -45,6 +46,10 @@ impl Outside for Noted {
         self.note(format!("inside {}", folder.display()));
         Ok(())
     }
+    fn to_the_trash(&self, folder: &Path) -> Result<(), String> {
+        self.note(format!("trash {}", folder.display()));
+        Ok(())
+    }
     fn open_notice_settings(&self) -> Result<(), String> {
         self.note("notice settings");
         Ok(())
@@ -83,6 +88,22 @@ impl Front for Noted {
     }
     fn quit(&self) {
         self.note("quit");
+    }
+    fn look_inside(&self, copy: Opened) -> Result<(), String> {
+        self.note(format!("look inside {} {}", copy.port, copy.of));
+        Ok(())
+    }
+    fn close_copy(&self, port: u16) {
+        self.note(format!("close copy {port}"));
+    }
+    fn before_going_back(&self) -> Result<Vec<String>, String> {
+        self.note("ask the pages");
+        Ok(vec!["more-0".into()])
+    }
+    fn go_back(&self, ready: GoingBack, _: Vec<String>) -> Result<(), String> {
+        self.note(format!("go back {}", ready.to));
+        ready.give_up();
+        Ok(())
     }
 }
 
@@ -212,6 +233,35 @@ fn signing_in_runs_one_of_four_fixed_commands() {
 }
 
 #[test]
+fn a_terminal_sign_in_holds_the_folder_and_never_recreates_it() {
+    let dir = TempDir::new().unwrap();
+    let folder = dir.path().join("account");
+    fs::create_dir(&folder).unwrap();
+    let to = SignInTo::Ai {
+        program: AiProgram::Codex,
+        account: Some(1),
+    };
+    let words = r#"#!/bin/sh
+echo started
+/usr/bin/lockf -kns -t 0 "$CODEX_HOME" /usr/bin/true || echo held"#;
+    let script = super::in_its_folder(to, words, &folder).unwrap();
+    let run = || {
+        Command::new("/bin/sh")
+            .env_clear()
+            .args(["-c", &script])
+            .output()
+            .unwrap()
+    };
+    assert_eq!(run().stdout, b"started\nheld\n");
+    let removal = fs::File::open(&folder).unwrap();
+    removal.try_lock().unwrap();
+    assert!(!run().status.success());
+    fs::rename(&folder, dir.path().join("elsewhere")).unwrap();
+    assert!(!run().status.success());
+    assert!(!folder.exists());
+}
+
+#[test]
 fn a_second_account_signs_in_in_its_own_folder() {
     let folder = Path::new("/a home/it's $(id)/claude-1");
     let to = |program| SignInTo::Ai {
@@ -243,7 +293,7 @@ fn a_second_account_signs_in_in_its_own_folder() {
         assert_eq!(lines[1], export);
         // A token of the owner's shell would sign in to the account that it is from.
         assert_eq!(lines[2], unset);
-        assert_eq!(*lines.last().unwrap(), format!("exec {line}"));
+        assert!(text.contains(&format!("\nexec {line}\n")));
         // Whatever is in the path, the shell gives back the same. Only the first two lines
         // are run, and those start nothing.
         let said = Command::new("/bin/sh")
@@ -287,17 +337,19 @@ fn what_belongs_to_the_app_goes_to_the_app() {
     b.mac.new_window("/issues/TST-1").unwrap();
     b.mac.badge(3);
     b.mac.quit();
+    assert_eq!(b.mac.before_going_back().unwrap(), ["more-0"]);
     b.mac.open_link("https://example.com/").unwrap();
     let chosen = b.mac.pick_folder("Which one?").unwrap();
     assert_eq!(chosen, b.dir.path().join("chosen"));
     let did = b.did();
-    let (all, last) = did.split_at(4);
+    let (all, last) = did.split_at(5);
     assert_eq!(
         all,
         [
             "window /issues/TST-1",
             "waiting 3",
             "quit",
+            "ask the pages",
             "link https://example.com/"
         ]
     );
@@ -326,4 +378,19 @@ fn what_is_about_notices_goes_to_the_mac() {
         assert!(why.starts_with("The Mac"), "{why}");
         assert!(why.ends_with("Details: it hangs"), "{why}");
     }
+}
+
+#[test]
+fn a_window_on_a_copy_of_a_backup_is_the_apps_to_open_and_to_close() {
+    let b = bench(true, None);
+    let copy = Opened {
+        port: 4321,
+        key: "nlw_the-key-of-that-window".into(),
+        of: 5,
+        closed: Arc::new(|| ()),
+    };
+    b.mac.look_inside(copy).unwrap();
+    b.mac.close_copy(4321);
+    // The key goes to the window and nowhere else.
+    assert_eq!(b.did(), ["look inside 4321 5", "close copy 4321"]);
 }

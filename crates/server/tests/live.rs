@@ -297,6 +297,32 @@ fn a_finished_backup_is_told_without_an_event() {
 }
 
 #[test]
+fn the_trash_hears_when_a_backup_leaves_files_and_when_it_clears_the_warning() {
+    let s = open();
+    let mut following = s.follow(newest(&s.store));
+    assert_eq!(names(&following.changes(), "parts"), AT_THE_START);
+    let warnings = || s.asks(&json!("trash")).ok()["files_may_stay_longer"].clone();
+    assert_eq!(warnings(), json!([]));
+    let dir = s.store.dir().join("backups/files/00");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("0".repeat(64));
+    fs::write(&file, b"changed").unwrap();
+    for left in [true, false] {
+        if !left {
+            fs::remove_file(&file).unwrap();
+        }
+        s.clock.advance(61_000);
+        s.window(&json!({ "owner": "back_up_now" })).ok();
+        let mut parts = BTreeSet::new();
+        while !parts.contains("backups") {
+            parts.extend(names(&following.changes(), "parts"));
+        }
+        assert_eq!(!warnings().as_array().unwrap().is_empty(), left);
+        assert!(parts.contains("trash"), "{parts:?}");
+    }
+}
+
+#[test]
 fn a_quiet_stream_stays_open_and_gives_a_sign() {
     // Made before, because a new folder is asked about, and here no request may take long.
     let dir = open().leave();

@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 
 use common::events::{Session, claude, codex};
 use common::fake::{Answer, Fake, write_server_file};
-use common::{Agent, Said, Server, Team, again, in_time, non, program, run, until_read};
+use common::{
+    Agent, Said, Server, Team, again, in_time, non, program, run, until_read, when_no_backup_runs,
+};
 use nonlinear_server::{StandIn, Window};
 use nonlinear_wire::{CopyKind, OUTSIDE, hex};
 use serde_json::{Value, json};
@@ -1673,9 +1675,11 @@ fn a_server_that_comes_back_hears_from_the_agent_again() {
     assert!(said.out.contains("You're stopping"), "{said:?}");
 }
 
-/// Somebody has opened a backup to look into it, and an agent's program finds that one.
+/// Somebody has opened a backup to look into it. No program of an agent's finds that server,
+/// not even one whose data folder it is: it says in no file where it listens, and an agent's
+/// key opens nothing there. So to such a program Nonlinear isn't running.
 #[test]
-fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
+fn a_backup_that_is_looked_into_is_never_found_by_an_agents_program() {
     let server = Arc::new(Server::start());
     let (hook, start, events, mark) = {
         let team = Team::on(Arc::clone(&server));
@@ -1700,6 +1704,7 @@ fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
     let dir = Arc::into_inner(server).unwrap().stop();
     let window = Window::new(Arc::new(StandIn::default()), CopyKind::Backup { of: 1 });
     let server = Server::with(dir, Some(window.unwrap()));
+    assert!(!server.home.join("server.json").exists());
     let about = || -> String {
         let all = "SELECT (SELECT max(id) FROM events) || (SELECT json_group_array(json_array(
                        id, folder, external_id, hooked, wrapped, last_heard, expires_at, ended_at,
@@ -1715,13 +1720,62 @@ fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
         let got = (said.code, said.out.as_str(), said.err.as_str());
         assert_eq!(got, (Some(0), "", ""), "{event}");
     }
+    // As with no Nonlinear at all: the agent's program isn't held up.
     let said = run(again(&start), None);
-    let only = "This is a backup that was opened to look into";
-    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
-    assert!(said.err.starts_with(only), "{said:?}");
-    assert!(said.err.ends_with("\nNothing was started.\n"), "{said:?}");
-    assert!(!mark.exists());
+    let words = "Nonlinear isn't running. Carry on with your work and try again later.\nThe \
+                 program starts all the same, on its usual sign-in. If this agent has an account \
+                 with a folder of its own, this run isn't on it.\n";
+    assert_eq!((said.code, said.out.as_str()), (Some(0), ""), "{said:?}");
+    assert_eq!(said.err, words);
+    assert!(mark.exists());
+    // And nothing in the backup has changed.
     assert_eq!(about(), before);
+    assert!(!server.home.join("server.json").exists());
+}
+
+/// From the press on "Go back" to the stop, Nonlinear takes no changes: they would be gone
+/// without a word. A command says so, and when to try again. A hook says nothing and holds
+/// nobody up. Looking goes on.
+#[test]
+fn while_nonlinear_goes_back_to_a_backup_a_command_says_so_and_a_hook_says_nothing() {
+    const WAIT: &str =
+        "Nonlinear is going back to a backup, so nothing was saved. Try again in a minute.";
+    // A server of its own: nobody else's test may meet this.
+    let server = Arc::new(Server::start());
+    let team = Team::on(Arc::clone(&server));
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    let session = claude("run-1");
+    starts(&a, session);
+    a.does(&["claim", &id]);
+    let snapshot = when_no_backup_runs(|| server.store.back_up());
+    let ready = when_no_backup_runs(|| server.store.get_ready_to_go_back(&snapshot.dir));
+
+    // An error like any other: nobody has to stand down, and nothing is unsure.
+    assert_eq!(a.fails(1, &["comment", &id, "Hello"]), format!("{WAIT}\n"));
+    let (code, value) = a.json(&["done", &id, "--summary", "It is done."]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["error"]["stand_down"], Value::Null);
+    // A report that wasn't saved is one to keep, as with every other refusal.
+    let kept = format!("{WAIT}\nYour report wasn't saved, so keep it.");
+    assert_eq!(value["error"]["message"], kept);
+    let events = [
+        session.starts_a_command(&a.folder),
+        session.used_a_tool(&a.folder),
+        session.ends(&a.folder, "other"),
+        session.starts(&a.folder, "resume"),
+    ];
+    for event in &events {
+        // `hook` holds that it ends with 0 and writes no error.
+        hook(&a, session, event);
+    }
+    // Looking still works, and the claim is as it was.
+    assert_eq!(a.ok(&["view", &id])["comments"], json!([]));
+    assert_ne!(who_has(&a, &id), Value::Null);
+
+    // Nothing comes of it: changes go on at once.
+    ready.give_up();
+    a.does(&["comment", &id, "Hello"]);
 }
 
 #[test]
@@ -1772,4 +1826,121 @@ fn whoever_asks_for_help_gets_it() {
     let said = team.nobody().does(&["hook", "--help"]);
     assert!(said.contains("It isn't for you to type"), "{said}");
     assert!(said.contains("non hooks show"), "{said}");
+}
+
+/// What Grok Build sets for each hook, by the user guide in its repository. A program that
+/// such a hook starts has it too.
+fn set_by_grok(event: &str, folder: &Path) -> [(&'static str, String); 5] {
+    let folder = folder.to_str().unwrap().to_owned();
+    [
+        ("GROK_HOOK_EVENT", event.to_owned()),
+        ("GROK_HOOK_NAME", "settings".to_owned()),
+        ("GROK_SESSION_ID", "run-1".to_owned()),
+        ("GROK_WORKSPACE_ROOT", folder.clone()),
+        ("CLAUDE_PROJECT_DIR", folder),
+    ]
+}
+
+/// The hooks of an agent whose program was started in a Grok session.
+fn in_grok<'a>(a: &Agent<'a>, event: &str) -> Agent<'a> {
+    let set = set_by_grok(event, &a.folder);
+    let with = |agent: Agent<'a>, (name, value): &(&str, String)| agent.with(name, value);
+    set.iter().fold(a.with("NON_TEST_LONGEST", "60"), with)
+}
+
+#[test]
+fn nobody_is_asked_about_a_grok_session() {
+    for program in ["claude", "codex"] {
+        let (dir, _) = stand_in();
+        let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+        let fake = hears_hooks(&home);
+        let command = |event: &str| {
+            let mut command = non(&home, &work);
+            command
+                .env("TMPDIR", dir.path())
+                .env("NONLINEAR_AGENT", "agent-a")
+                .envs(set_by_grok(event, &work))
+                .args(["hook", "--program", program]);
+            command
+        };
+        let all = common::events::a_grok_session("run-1", &work);
+        for event in &all {
+            let own = event["hookEventName"].as_str().unwrap();
+            unnoticed(command(own), Some(event.to_string().as_bytes()), own);
+            assert!(fake.seen().is_empty(), "{program} was heard: {own}");
+            // Nor is it counted. After the end nothing would be left to see of that.
+            let counted = fs::read_dir(dir.path()).unwrap().filter(|file| {
+                let name = file.as_ref().unwrap().file_name();
+                name.to_str().unwrap().starts_with("nonlinear-hook-")
+            });
+            assert_eq!(counted.count(), 0, "{program}: {own}");
+        }
+        // What is on the standard input isn't enough. The variable has to be there, and
+        // one that is empty says nothing.
+        let ends = all.last().unwrap().to_string();
+        for set in [Some(""), None] {
+            let mut command = command("");
+            command.env("NON_TEST_LONGEST", "60");
+            if set.is_none() {
+                command.env_remove("GROK_HOOK_EVENT");
+            }
+            let before = fake.asked().len();
+            let said = run(command, Some(ends.as_bytes()));
+            let got = (said.code, said.out.as_str(), said.err.as_str());
+            assert_eq!(got, (Some(0), "", ""), "{set:?}");
+            // Whose run it is gets asked first. Only what comes after that is the end.
+            let asked = &fake.asked()[before..];
+            let ended = |seen: &common::fake::Seen| seen.json()["op"] == json!({ "run": "ended" });
+            assert!(asked.iter().any(ended), "{program} wasn't heard: {set:?}");
+        }
+    }
+}
+
+#[test]
+fn a_grok_session_signs_nobody_on_but_a_program_that_it_starts_is_heard() {
+    for session in [claude("run-2"), codex("run-2")] {
+        let team = Team::new();
+        let a = agent(&team, "agent-a");
+        for event in common::events::a_grok_session("run-1", &a.folder) {
+            let hooks = in_grok(&a, event["hookEventName"].as_str().unwrap());
+            assert_eq!(hook(&hooks, session, &event), None, "{event}");
+        }
+        assert_eq!(a.ok(&["whoami"])["session"], Value::Null);
+        // It has the variable from the hook that started it. But what it writes is its own.
+        let hooks = in_grok(&a, "session_start");
+        assert!(starts(&hooks, session).starts_with(HERE));
+        assert!(about::<bool>(&a, "iif(hooked, 'true', 'false')"));
+        let before: i64 = about(&a, "program_heard");
+        let mut used = session.used_a_tool(&a.folder);
+        // Whatever somebody works on isn't who somebody is.
+        used["tool_input"] = json!({ "hookEventName": "post_tool_use" });
+        assert_eq!(hook(&hooks, session, &used), None);
+        assert!(about::<i64>(&a, "program_heard") > before);
+    }
+}
+
+#[test]
+fn in_a_grok_session_an_input_that_is_no_event_is_harmless_too() {
+    let (dir, mut command) = stand_in();
+    let fake = Fake::on(&dir.path().join("home"), |_| Answer::ok(json!(null)));
+    command.envs(set_by_grok("session_start", &dir.path().join("work")));
+    for input in [
+        &b""[..],
+        b"rubbish",
+        b"[]",
+        b"{\"hookEventName\": 7}",
+        b"{\"hookEventName\": \"session_start\"",
+        b"{\"hookEventName\": \"session_start\", \"sessionId\": \"run-1\"}",
+    ] {
+        unnoticed(again(&command), Some(input), "rubbish");
+    }
+    in_time(LONGEST, "one that never comes", || {
+        let mut child = again(&command).stdin(Stdio::piped()).spawn().unwrap();
+        let open = child.stdin.take().unwrap();
+        let said = child.wait_with_output().unwrap();
+        let got = (said.status.code(), said.stdout, said.stderr);
+        assert_eq!(got, (Some(0), vec![], vec![]));
+        drop(open);
+    });
+    assert!(fake.seen().is_empty(), "somebody was asked");
 }

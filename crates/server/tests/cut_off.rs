@@ -1291,10 +1291,25 @@ fn every_start_after_a_hard_stop_goes_on() {
     let place = Place::new();
     let (server, id, mut all) = at_work(&place.top);
     drop(server);
+    let (sha, snapshot) = {
+        let store = Store::open(Home::open(&place.data).unwrap(), Arc::new(SystemClock)).unwrap();
+        let (_, sha) = nonlinear_core::testing::chat_with_file(&store, b"only a chat");
+        let made = store.back_up().unwrap();
+        assert!(store.files_may_stay_longer().is_empty());
+        let kept = place.data.join("backups/kept by hand");
+        fs::rename(made.dir, &kept).unwrap();
+        (sha, kept)
+    };
+    let file = Path::new("files").join(&sha[..2]).join(&sha);
     let mut found = BTreeMap::new();
+    let since = Instant::now();
+    let seconds = number("HARD_STOP_SECONDS", u64::MAX);
     for round in 0..number("HARD_STOPS", 40) {
+        if since.elapsed().as_secs() >= seconds {
+            break;
+        }
         let mut new = None;
-        let when = match round % 6 {
+        let when = match round % 7 {
             0 => {
                 let folder = new.insert(Place::new());
                 let server = Running::begin(&folder.top);
@@ -1358,6 +1373,21 @@ fn every_start_after_a_hard_stop_goes_on() {
                 server.stop_hard();
                 "a start after an orderly stop"
             }
+            5 => {
+                // With no dated backup, the next start makes one and looks at its files.
+                let top = place.data.join("backups");
+                for name in names(&top) {
+                    if name.starts_with(|c: char| c.is_ascii_digit()) && !name.ends_with(".partial")
+                    {
+                        fs::rename(top.join(&name), top.join(format!("kept-{round}-{name}")))
+                            .unwrap();
+                    }
+                }
+                let server = Running::begin(&place.top).listens(&place.top).unwrap();
+                chance.sleeps_below(250);
+                server.stop_hard();
+                "a backup"
+            }
             _ => {
                 let server = Running::begin(&place.top).listens(&place.top).unwrap();
                 all.push(format!("round {round}"));
@@ -1417,6 +1447,13 @@ fn every_start_after_a_hard_stop_goes_on() {
         // A hard stop too.
         drop(server);
         assert!(on.is_sound(), "{which}");
+        for dir in [place.data.clone(), place.data.join("backups")] {
+            assert_eq!(
+                fs::read(dir.join(&file)).unwrap(),
+                b"only a chat",
+                "{which}"
+            );
+        }
     }
     // A stop can have come before an old copy was taken away. The next start that makes one
     // does it.
@@ -1425,8 +1462,13 @@ fn every_start_after_a_hard_stop_goes_on() {
     drop(server);
     Running::start(&place.top).stops();
     assert!(place.copies().len() <= 20);
+    let into = place.top.join("restored");
+    let restored = nonlinear_core::restore_into(&snapshot, &into).unwrap();
+    assert!(restored.missing.is_empty());
+    assert_eq!(fs::read(into.join(file)).unwrap(), b"only a chat");
     println!(
-        "{} were answered with yes. Then a start said: {found:#?}",
+        "{} rounds. {} were answered with yes. Then a start said: {found:#?}",
+        found.values().sum::<usize>(),
         all.len()
     );
 }

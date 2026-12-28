@@ -2646,6 +2646,179 @@ fn going_back_to_a_copy_keeps_the_files_that_no_backup_has() {
     assert!(text.contains(leave), "{text}");
 }
 
+/// A data folder with an issue, a backup of that, and one more issue after it.
+fn with_a_backup() -> (Mac, PathBuf) {
+    let mac = Mac::new();
+    let mut backup = None;
+    mac.fill(|bench| {
+        bench.issue("in the backup");
+        backup = Some(bench.store.back_up().unwrap().dir);
+        bench.issue("after it");
+    });
+    (mac, backup.unwrap())
+}
+
+/// What is beside the data folder under a name that begins like this.
+fn beside(mac: &Mac, begins: &str) -> Vec<String> {
+    let all = fs::read_dir(mac.dir.path()).unwrap();
+    let names = all.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    names.filter(|name| name.starts_with(begins)).collect()
+}
+
+/// The titles of the first two issues, as a window's own server has them.
+fn titles(app: &App, window: &str) -> Vec<String> {
+    let rows = json!({ "window": { "rows": { "these": ["TST-1", "TST-2"] } } });
+    let answer = app.call(window, &rows);
+    assert_eq!(answer["status"], 200, "{answer}");
+    let rows = answer["body"]["ok"]["rows"].as_array().unwrap().clone();
+    let title = |row: &Value| row["title"].as_str().unwrap().to_owned();
+    rows.iter().map(title).collect()
+}
+
+/// A backup is looked into in a window of its own, which a second server in the app shows
+/// from a copy beside the data folder. When that window is gone, however it went, the server
+/// ends and the copy goes. The backup itself is never opened.
+#[test]
+fn a_window_on_a_copy_of_a_backup_opens_and_closing_it_takes_the_copy_away() {
+    const COPY: &str = "Opened backup of Nonlinear ";
+    let (mac, backup) = with_a_backup();
+    let backups = mac.data().join("backups");
+    let whole = |folder: &Path| -> Vec<(PathBuf, Vec<u8>)> {
+        let mut all: Vec<_> = files_in(folder)
+            .into_iter()
+            .map(|file| (file.clone(), fs::read(file).unwrap()))
+            .collect();
+        all.sort();
+        all
+    };
+    let before = whole(&backups);
+    assert!(!before.is_empty());
+    let app = mac.start();
+    let page = app.page();
+    let look = json!({ "window": { "look_inside": { "backup": backup } } });
+    let both = ["in the backup", "after it"];
+
+    let answer = app.call(&page, &look);
+    assert_eq!(answer["status"], 200, "{answer}");
+    let copy = app.window("copy-");
+    app.loaded(&copy);
+    // It shows the backup, from a server of its own. The window of every day is as it was.
+    assert_eq!(titles(&app, &copy), ["in the backup"]);
+    assert_eq!(titles(&app, &page), both);
+    assert_ne!(
+        app.js(&copy, "location.port"),
+        app.js(&page, "location.port")
+    );
+    assert_eq!(beside(&mac, COPY).len(), 1);
+    // Nothing in it can be changed, and there is one at a time.
+    let new = json!({ "create": { "issue": { "title": "into the backup" } } });
+    assert_eq!(app.call(&copy, &new)["status"], 403);
+    assert_eq!(app.call(&page, &look)["status"], 429);
+
+    // The red button closes this window for good, and its copy goes with it.
+    app.with(&copy, "red");
+    until("the window on the copy to go", || {
+        app.windows().get(&copy).is_none().then_some(())
+    });
+    until("the copy to go", || {
+        beside(&mac, COPY).is_empty().then_some(())
+    });
+    assert_eq!(titles(&app, &page), both);
+
+    // Once more, and this time the page closes it, as its bar does.
+    let answer = app.call(&page, &look);
+    assert_eq!(answer["status"], 200, "{answer}");
+    let copy = app.window("copy-");
+    app.loaded(&copy);
+    assert_eq!(titles(&app, &copy), ["in the backup"]);
+    app.key(&copy);
+    // Nobody waits for the answer: the window that asked is gone by then.
+    app.js(
+        &copy,
+        "fetch('/v1/call', { method: 'POST', headers: { Authorization: 'Bearer ' + \
+         window.keptKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ \
+         request_id: crypto.randomUUID(), place: { program: 'window', folder: '/' }, op: { \
+         window: 'close_copy' } }) }); 1",
+    );
+    until("the window on the copy to go", || {
+        app.windows().get(&copy).is_none().then_some(())
+    });
+    until("the copy to go", || {
+        beside(&mac, COPY).is_empty().then_some(())
+    });
+    assert_eq!(titles(&app, &page), both);
+    // The backups are byte for byte what they were.
+    assert!(whole(&backups) == before, "the backups changed");
+    let log = app.log();
+    assert!(!log.contains("couldn't"), "{log}");
+}
+
+/// Going back in the app itself: the server stops, the copy of the backup takes the place of
+/// the data folder, and the app starts again with a new window on the backup. Everything
+/// from before is whole in a folder beside it, and the owner is told.
+#[test]
+fn going_back_ends_in_a_new_window_on_the_backup_with_the_folder_from_before_beside_it() {
+    let (mac, backup) = with_a_backup();
+    let mut app = mac.start();
+    let page = app.page();
+    assert_eq!(titles(&app, &page), ["in the backup", "after it"]);
+
+    let go = json!({ "window": { "go_back": { "backup": backup } } });
+    let answer = app.call(&page, &go);
+    assert_eq!(answer["status"], 200, "{answer}");
+    // A new window, on a new server. The old one shows what is no longer so, and goes.
+    let new = until("a new window on the backup", || {
+        let all = app.windows();
+        let mut all = all.as_object()?.iter();
+        let is_new = |label: &str| label.starts_with("page-") && label != page;
+        all.find(|(label, seen)| is_new(label) && seen["visible"] == true)
+            .map(|(label, _)| label.clone())
+    });
+    app.loaded(&new);
+    assert_eq!(titles(&app, &new), ["in the backup"]);
+    until("the old window to go", || {
+        app.windows().get(&page).is_none().then_some(())
+    });
+
+    // Beside the data folder: everything from before, whole, and nothing else of this.
+    let before = beside(&mac, "Nonlinear before ");
+    assert_eq!(before.len(), 1, "{before:?}");
+    let kept = mac.dir.path().join(&before[0]);
+    assert!(kept.join("nonlinear.db").is_file());
+    assert!(kept.join("backups").is_dir());
+    assert_eq!(beside(&mac, ".restoring-"), [] as [&str; 0]);
+    // The window is told where that is, and the earlier backups came along.
+    let view = app.call(&new, &json!({ "window": "backups" }));
+    assert_eq!(view["status"], 200, "{view}");
+    let view = &view["body"]["ok"];
+    assert_eq!(view["before"][0]["name"], json!(before[0]), "{view}");
+    assert_eq!(view["before"][0]["is_there"], true);
+    assert!(view["snapshots"].as_array().unwrap().len() >= 2, "{view}");
+    assert_eq!(view["leftover"], Value::Null);
+    let log = app.log();
+    assert!(log.contains("went back to a backup"), "{log}");
+    assert!(!log.contains("didn't go back"), "{log}");
+
+    // It ends in order, and the data folder that is there now says what happened.
+    assert!(app.shut_down());
+    assert!(app.ended().success());
+    assert!(!mac.data().join(".going-back").exists());
+    let home = Home::open(&mac.data()).unwrap();
+    let store = Store::open(home, Arc::new(SystemClock)).unwrap();
+    let told = store.open_asks().unwrap();
+    let about = "Nonlinear went back to a backup.";
+    let told: Vec<_> = told
+        .iter()
+        .filter(|ask| ask.question.starts_with(about))
+        .collect();
+    assert_eq!(told.len(), 1);
+    assert!(
+        told[0].question.contains(&before[0]),
+        "{}",
+        told[0].question
+    );
+}
+
 /// The time of the newest backup, as the clock of this Mac shows it.
 #[test]
 fn a_time_is_shown_as_the_mac_shows_it() {
@@ -3964,6 +4137,45 @@ fn a_window_whose_page_said_nothing_once_is_asked_again_at_the_next_try() {
     until("a closed window", || {
         app.windows().get("more-0").is_none().then_some(())
     });
+}
+
+#[test]
+fn going_back_asks_every_window_before_preparing_and_again_before_stopping() {
+    let (mac, backup) = with_a_backup();
+    let app = mac.start();
+    let page = app.page();
+    let new = json!({ "window": { "new_window": { "address": "/" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    app.loaded("more-0");
+    answers(&app, &page, "done");
+    answers(&app, "more-0", "needs_you");
+    let go = json!({ "window": { "go_back": { "backup": backup } } });
+    let refused = app.call(&page, &go);
+    assert_eq!(refused["status"], 502, "{refused}");
+    assert!(refused.to_string().contains("isn't saved yet"), "{refused}");
+    for window in [&*page, "more-0"] {
+        until("the page to hear that it stays", || {
+            hows(&app, window).ends_with("stayed").then_some(())
+        });
+    }
+    // This time the last letters come while the copy is being prepared.
+    app.js(
+        "more-0",
+        "window.hows = [];
+        Object.defineProperty(window, 'says', { configurable: true, get() {
+          return window.hows.filter(h => h === 'begin').length < 2 ? 'done' : 'needs_you'
+        }}); 1",
+    );
+    assert_eq!(app.call(&page, &go)["status"], 200);
+    let texts = app.alert()["texts"].to_string();
+    assert!(texts.contains("isn't saved yet"), "{texts}");
+    app.press("OK");
+    assert!(hows(&app, "more-0").ends_with("stayed"));
+    assert_eq!(beside(&mac, ".restoring-"), [] as [&str; 0]);
+    assert_eq!(titles(&app, &page), ["in the backup", "after it"]);
+    let save = json!({ "window": { "set_pref": { "key": "draft", "value": "more" } } });
+    assert_eq!(app.call("more-0", &save)["status"], 200);
+    app.js("more-0", "delete window.says; window.says = 'done'; 1");
 }
 
 /// The Mac must be able to shut down, and the owner to get out.
