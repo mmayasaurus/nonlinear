@@ -19,9 +19,14 @@ export function anchorFor(ids: readonly string[]) {
   let last: Element | null = null
   const isIt = (one: Element | null) => one?.isConnected === true && (!(one instanceof HTMLElement) || one.dataset['issue'] === undefined || ids.includes(one.dataset['issue']))
   return {
-    /** Where the focus goes if what had it before is another element by then, as the line of an
-        issue that went to another group. Nothing if none of the lines is on the page. */
-    line: (): HTMLElement | null => ids.map((id) => document.querySelector<HTMLElement>(`main [data-issue="${CSS.escape(id)}"]`)).find((one) => one !== null) ?? null,
+    /** Gives the focus to one of the lines, if what had it before is another element by then, as
+        the card of an issue that went to another column. A list of React Aria doesn't take the
+        focus back to a line that it is told, so this gives it. Nothing if none is on the page. */
+    line: (): HTMLElement | null => {
+      const its = ids.map((id) => document.querySelector<HTMLElement>(`main [data-issue="${CSS.escape(id)}"]`)).find((one) => one !== null) ?? null
+      its?.focus()
+      return its
+    },
     get current(): Element | null {
       if (isIt(last)) return last
       const main = document.querySelector('main')

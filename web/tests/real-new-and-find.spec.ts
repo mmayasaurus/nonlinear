@@ -375,6 +375,14 @@ test.describe('Search', () => {
     await expect(page.getByRole('heading', { name: /^Nothing found/ })).toHaveCount(0)
     await nonlinear.startAgain()
     await expect(page.getByRole('heading', { name: 'Nothing found for “goat”' })).toBeVisible()
+    // A no says why, and it is asked again by itself.
+    let isBroken = true
+    await page.route('**/v1/call', (route) =>
+      isBroken && (route.request().postData() ?? '').includes('"search"') ? route.fulfill({ status: 500, json: { message: 'It broke.', detail: null, life: null } }) : route.fallback())
+    await search(page).fill('lamb')
+    await expect(page.getByText('It broke.')).toBeVisible()
+    isBroken = false
+    await expect(page.getByRole('heading', { name: 'Nothing found for “lamb”' })).toBeVisible()
   })
 
   test.describe('of very many', () => {
@@ -528,6 +536,19 @@ test.describe('the command menu about issues', () => {
     await expect(row(page, first)).toBeFocused()
     await toast(page).getByRole('button', { name: 'Undo' }).click()
     await has(nonlinear, first, { status: 'To do' })
+    // On the board the card is another one in the other column, and the focus is on that.
+    await page.mouse.move(3, 3)
+    await page.getByRole('radio', { name: 'Board' }).click({ force: true })
+    await seen(page)
+    await row(page, first).focus()
+    await openMenu(page)
+    await page.keyboard.press('Enter')
+    await expect(statuses).toBeVisible()
+    await page.mouse.move(3, 3)
+    await statuses.getByRole('menuitemradio', { name: 'In progress' }).click()
+    await has(nonlinear, first, { status: 'In progress' })
+    await expect(row(page, first)).toBeFocused()
+    await page.getByRole('radio', { name: 'List' }).click({ force: true })
     // Several labels or owners in one go: that menu stays open.
     await seen(page)
     await row(page, first).focus()
@@ -643,6 +664,17 @@ test('the list of shortcuts names only keys that do something here, and each doe
   const named = await list.locator('.shortcuts-line dt').allTextContents()
   await page.keyboard.press('Escape')
   await expect(list).toHaveCount(0)
+  // A line that leads somewhere is there exactly if the place is.
+  await page.keyboard.press('Meta+k')
+  await expect(menu(page)).toBeVisible()
+  const places = await menu(page).getByRole('menuitem').allTextContents()
+  const isPlace = (name: string) => places.some((one) => one.startsWith(name))
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.veil')).toHaveCount(0)
+  const leads = ['Waiting on you', 'Inbox', 'My issues', 'All issues', 'Crew and accounts']
+  expect(named.filter((name) => leads.includes(name)).sort()).toEqual(leads.filter(isPlace).sort())
+  // And what is done to an issue in a list, if there is a list.
+  if (!isPlace('All issues') && !isPlace('My issues')) expect(named).not.toContain('Up and down')
   /** Each line, what to press for it, and how one sees that it did something. */
   const does: Record<string, () => Promise<void>> = {
     'Do something, or find an issue': async () => {
@@ -681,7 +713,7 @@ test('the list of shortcuts names only keys that do something here, and each doe
     },
   }
   // Those of other screens come with them, and are tried there.
-  const others = ['Waiting on you', 'Inbox', 'My issues', 'All issues', 'Crew and accounts', 'Up and down', 'Open it', 'Select it', 'Select all', 'Pick a card up, and put it down', 'Move the card you picked up', 'Status', 'Priority', 'Label', 'Owner']
+  const others = [...leads, 'Up and down', 'Open it', 'Select it', 'Select all', 'Pick a card up, and put it down', 'Move the card you picked up', 'Status', 'Priority', 'Label', 'Owner']
   expect(named.filter((name) => !others.includes(name)).sort()).toEqual(Object.keys(does).sort())
   for (const it of Object.values(does)) await it()
 })
