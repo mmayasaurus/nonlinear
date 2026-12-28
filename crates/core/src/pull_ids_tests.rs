@@ -104,6 +104,23 @@ fn a_description_has_to_say_that_it_fixes_it() {
     assert_eq!(named("", "", "Fixes TST-1, TST-2"), ["TST-1"]);
 }
 
+/// GitHub shows a backslash unless a sign comes after it, and it parts the words beside it.
+#[test]
+fn a_stroke_goes_away_only_before_a_sign() {
+    for body in [
+        "Fi\\xes TST-1",
+        "Fixes T\\ST-1",
+        "Fixes TST\\ -1",
+        "Fix\\é TST-1",
+        "Fixes\\\nTST-1",
+    ] {
+        assert_eq!(named("", "", body), [""; 0], "{body}");
+    }
+    for body in ["Fixes TST\\-1", "Fixes\\: TST-1", "Fixes TST-1\\2"] {
+        assert_eq!(named("", "", body), ["TST-1"], "{body}");
+    }
+}
+
 #[test]
 fn a_revert_names_nothing() {
     let title = "Revert \"TST-12 Say hello\"";

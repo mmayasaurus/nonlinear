@@ -202,8 +202,13 @@ impl<'a> Reader<'a> {
                 }
                 '`' if self.html != Html::Surely => self.code_in_a_line()?,
                 '\\' => {
+                    let behind = self.rest()[1..].chars().next();
                     // Whatever this does to a sign of code: it is safer not to know.
-                    self.ticks |= self.rest()[1..].starts_with('`');
+                    self.ticks |= behind == Some('`');
+                    // Before anything but a sign it stands there itself, between the letters.
+                    if behind.is_some_and(|next| !next.is_ascii_punctuation() && next != '\n') {
+                        self.say("\\");
+                    }
                     self.at += 1;
                 }
                 '<' => self.sign()?,
