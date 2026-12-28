@@ -42,7 +42,7 @@ const words = (name: string, label: string, says: string): ChatSetting => ({ wor
 const switched = (name: string, label: string, says: string, isOn = false): ChatSetting => ({ switch: { name, label, says, on: isOn } })
 const pick = (name: string, label: string, says: string, usual: string, ...labels: string[]): ChatSetting => ({ pick: { name, label, says, choices: steps(...labels), usual } })
 
-const claude = [effort('high', 'Low', 'Medium', 'High', 'Extra high', 'Max'), switched('fast_mode', 'Fast mode', 'Answers sooner.')]
+const claude = [effort('high', 'Low', 'Medium', 'High', 'Extra high', 'Max'), switched('fast_mode', 'Fast mode', 'Answers sooner.'), switched('credits', 'Paid credits', 'It goes on with them once your plan is used up.')]
 const own = [
   pick('thinks', 'Thinks first', 'Thinking makes better answers, and slower ones.', 'a_little', 'Off', 'A little', 'Long'),
   number('temperature', 'Imagination', 'Temperature. Low sticks to the likely, high surprises.', 0, 2, 0.7),
@@ -74,10 +74,10 @@ export const models: readonly ModelView[] = [
 ]
 
 export const more: MoreOfModels = {
-  1: { money: ['fast_mode'], pictures: true },
-  2: { money: ['fast_mode'], pictures: true },
-  3: { money: ['fast_mode'], pictures: true },
-  4: { money: ['fast_mode'], pictures: true },
+  1: { money: ['fast_mode', 'credits'], pictures: true },
+  2: { money: ['fast_mode', 'credits'], pictures: true },
+  3: { money: ['fast_mode', 'credits'], pictures: true },
+  4: { money: ['fast_mode', 'credits'], pictures: true },
   5: { pictures: true },
   6: {
     runs: { is: 'shut_in' }, note: 'Splash · Running', pictures: false,

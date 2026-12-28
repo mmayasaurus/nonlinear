@@ -80,7 +80,7 @@ export function Fine({ model, more, tuning: given, saving, onTune, onUsual, onMo
           <SettingRow key={setting.name} setting={setting} tuning={tuning} onChange={change} />
         ))}
       </ul>
-      {money.length > 0 && <Money settings={money} tuning={given} onMoney={onMoney} />}
+      {money.length > 0 && <Money settings={money} tuning={given} onMoney={onMoney} asking={saving.money} />}
     </Dialog>
   )
 }

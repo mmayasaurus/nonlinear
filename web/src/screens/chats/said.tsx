@@ -44,7 +44,7 @@ export const Said = memo(function Said({ one, model, waitsFor, isLast, pictureOf
   return (
     <li className="said-model" aria-busy={state === 'coming' || undefined}>
       <span className="unseen"><Words>{name}</Words>:</span>
-      {state === 'coming' ? <Coming text={words} /> : <Whole text={words} />}
+      <Answer text={words} isComing={state === 'coming'} />
       {state !== 'coming' && words !== '' && <Copy text={words} />}
       {!isLast && (state === 'stopped' || typeof state === 'object') && <p className="said-state">Stopped here</p>}
     </li>
@@ -54,26 +54,23 @@ export const Said = memo(function Said({ one, model, waitsFor, isLast, pictureOf
 /** Read once, and then never again as long as its text is the same. */
 const Part = memo(Markdown)
 
-function Whole({ text }: { text: string }) {
-  const parts = useMemo(() => wholeInPieces(text), [text])
-  return <div className="said-parts">{parts.map((part, i) => <Part key={i} text={part} />)}</div>
-}
-
-/** What is just being written. What is finished of it is read once. The rest stands below as it
-    is written, so a long answer doesn't make the page stand still. */
-function Coming({ text }: { text: string }) {
-  const { done, coming } = inPieces(text)
+/** An answer. What is finished of it is read once, and stays when the answer is over. The rest
+    stands below as it is written, so a long answer doesn't make the page stand still. */
+function Answer({ text, isComing }: { text: string; isComing: boolean }) {
+  const { done, coming } = useMemo(() => (isComing ? inPieces(text) : { done: wholeInPieces(text), coming: '' }), [text, isComing])
   const blocks = inBlocks(coming)
   return (
     <div className="said-parts">
       {done.map((part, i) => <Part key={i} text={part} />)}
-      <div className="said-coming">
-        {blocks.slice(0, -1).map((block, i) => <Block key={i} text={block} />)}
-        <div className="said-block">
-          <Words>{blocks.at(-1) ?? ''}</Words>
-          <span className="said-caret" />
+      {isComing && (
+        <div className="said-coming">
+          {blocks.slice(0, -1).map((block, i) => <Block key={i} text={block} />)}
+          <div className="said-block">
+            <Words>{blocks.at(-1) ?? ''}</Words>
+            <span className="said-caret" />
+          </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }

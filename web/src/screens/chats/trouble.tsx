@@ -113,7 +113,7 @@ export function Trouble({ page, accounts, model, more, moreOfChat, isActing, onO
       const { until } = waits.limit
       const plan = accountOf(chat.place, accounts)?.account.label ?? who
       return (
-        <Halt icon="stats" color="prog" title={limit ? `“${limit.name}” of ${plan} is used up` : `The plan of ${plan} is used up`} actions={other}>
+        <Halt icon="stats" color="prog" title={limit && limit.used >= 100 ? `“${limit.name}” of ${plan} is used up` : `The plan of ${plan} is used up`} actions={other}>
           {until === null ? 'It didn’t say when it starts again.' : <StartsAgain at={until} />} {kept} Nonlinear never goes on with paid credits by itself.
         </Halt>
       )

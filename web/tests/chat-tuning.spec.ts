@@ -108,6 +108,23 @@ test('what costs real money is off, in sight, and changes only after the Mac’s
   await expect(button(page, 'Model: Opus 5.6, High, Fast mode')).toBeVisible()
 })
 
+test('a no to what costs money is said there, and nothing has changed', async ({ page }) => {
+  await open(page, 'chats/code', { wait: '1' })
+  await press(page, /^Model: Opus/)
+  const credits = page.getByRole('switch', { name: 'Paid credits. This is real money, also on a plan.' })
+  await credits.focus()
+  await page.keyboard.press('Space')
+  await expect(small(page)).toContainText('Say yes in the small window of the Mac.')
+  // One question at a time.
+  await page.getByRole('switch', { name: /^Fast mode/ }).focus()
+  await page.keyboard.press('Space')
+  expect(await did(page)).toEqual([['money', { setting: 'credits', isOn: true }]])
+  await tell(page, 'gallery-answer', 'You said no in the window of the Mac.')
+  await expect(small(page)).toContainText('Not changed. You said no in the window of the Mac.')
+  await expect(small(page)).not.toContainText('Say yes in the small window')
+  await expect(credits).not.toBeChecked()
+})
+
 test('what costs real money never goes along: not into new chats, and no “Reset” touches it', async ({ page }) => {
   await open(page, 'chats/code')
   await press(page, /^Model: Opus/)
@@ -158,6 +175,8 @@ async function openFine(page: Page, look: Record<string, string> = {}) {
   await press(page, /^Model: Gemma/)
   await press(page, /^Everything there is to set… 9 more/)
   await expect(page.getByRole('dialog', { name: 'Tuning Gemma 27B' })).toBeVisible()
+  // It has the same sliders, and fades away.
+  await expect(small(page)).toHaveCount(0)
   return said
 }
 

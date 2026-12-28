@@ -244,10 +244,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
                 selectedKeys={marked === undefined ? [] : [marked]}
                 onSelectionChange={(chosen) => {
                   const [key] = chosen === 'all' ? [] : chosen
-                  const one = offs.find(({ id }) => id === key)
                   if (typeof key === 'string') setWent(key)
-                  // Its line is there for nothing else.
-                  if (one && off === undefined) signIn(one)
                 }}
               >
                 {groups.map((group) => (
@@ -263,11 +260,21 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
                 ))}
                 {offs.length > 0 && (
                   <ListBoxSection key="off" id="off" aria-label="Not to be used now" className="pick-offs">
-                    {offs.map(({ id, account: { account }, why }) => (
-                      <ListBoxItem key={id} id={id} data-key={id} className="pick-line pick-off" textValue={`${account.label}. ${whyWords[why].state}. ${whyWords[why].does ?? ''}`}>
-                        <span className="pick-name"><Words>{account.label}</Words></span>
-                        <span className="pick-state">{whyWords[why].state}</span>
-                        {whyWords[why].does !== undefined && <span className="pick-sign-in">{whyWords[why].does}</span>}
+                    {offs.map((one) => (
+                      <ListBoxItem
+                        key={one.id}
+                        id={one.id}
+                        data-key={one.id}
+                        className="pick-line pick-off"
+                        textValue={`${one.account.account.label}. ${whyWords[one.why].state}. ${whyWords[one.why].does ?? ''}`}
+                        // Its line is there for nothing else. A choice says nothing if it is marked already.
+                        onPress={() => {
+                          if (off === undefined) signIn(one)
+                        }}
+                      >
+                        <span className="pick-name"><Words>{one.account.account.label}</Words></span>
+                        <span className="pick-state">{whyWords[one.why].state}</span>
+                        {whyWords[one.why].does !== undefined && <span className="pick-sign-in">{whyWords[one.why].does}</span>}
                       </ListBoxItem>
                     ))}
                   </ListBoxSection>

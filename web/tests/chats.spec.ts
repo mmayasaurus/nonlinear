@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, MOST, palettes } from './gallery.ts'
+import { expectNoBarriers, heldIn, MOST, palettes, pointAt } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 // Chats with made-up models and no server: `gallery.html?only=chats`. Everything is done with
@@ -96,6 +96,17 @@ test('an account that isn’t signed in stands last, and its line signs in', asy
   await which(page).fill('google')
   await expect(page.getByRole('option')).toHaveCount(1)
   await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([['sign in', { account: { program: 'antigravity', account: null } }]])
+})
+
+test('a press on “Sign in…” signs in, also if its line is marked already', async ({ page }) => {
+  await open(page, 'chats')
+  await press(page, 'New chat')
+  await which(page).fill('google')
+  await expect(page.getByRole('option')).toHaveAttribute('aria-selected', 'true')
+  await pointAt(page, page.getByText('Sign in…'))
+  await page.mouse.down()
+  await page.mouse.up()
   expect(await did(page)).toEqual([['sign in', { account: { program: 'antigravity', account: null } }]])
 })
 
@@ -245,8 +256,21 @@ for (const [what, text] of [
     console.log(`    ${what}: ${String(Math.round(longest))} ms at the most`)
     expect(longest).toBeLessThan(MOST)
     await expect.poll(() => toEnd(page)).toBeLessThan(5)
-    await tell(page, 'gallery-end')
+    // What was read already stays as it is when the answer is over, and isn't read again.
+    const parts = page.locator('.said-model').last().locator('.said-parts > .markdown')
+    const [first, count] = [await parts.first().elementHandle({ timeout: 1000 }).catch(() => null), await parts.count()]
+    const end = await page.evaluate(async () => {
+      const began = performance.now()
+      window.dispatchEvent(new CustomEvent('gallery-end'))
+      await new Promise(requestAnimationFrame)
+      await new Promise((done) => setTimeout(done))
+      return performance.now() - began
+    })
+    console.log(`    ${what}, its end: ${String(Math.round(end))} ms`)
+    expect(end).toBeLessThan(MOST)
     await expect(page.locator('.said-coming')).toHaveCount(0)
+    if (count > 1) expect(await first?.evaluate((one) => one === [...document.querySelectorAll('.said-model')].at(-1)?.querySelector('.markdown'))).toBe(true)
+    else expect(what).toContain('one line')
     await expect(field(page)).toBeEditable()
   })
 }

@@ -195,7 +195,7 @@ function All({ place }: { place: string }) {
       onUsual: (tuning, then) => { did('usual', tuning); sends(id, 'usual', then) },
       onMoney: (setting, isOn) => {
         did('money', { setting, isOn })
-        ask({ yes: () => { tune({ ...page.tuning, [setting]: isOn }) }, no: () => undefined })
+        sends(id, 'money', () => { change(id, (it) => ({ ...it, page: { ...it.page, tuning: { ...it.page.tuning, [setting]: isOn } } })) })
       },
       onOtherModel: (model) => {
         did('model', model.id)

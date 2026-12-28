@@ -28,7 +28,7 @@ export interface GoingAlong {
 
 /** What can be on its way in a chat. Each has a `Sending` of its own, so that a no stands where
     it belongs. */
-export type ChatPlaceOfNo = 'say' | 'act' | 'rename' | 'tune' | 'usual' | 'model'
+export type ChatPlaceOfNo = 'say' | 'act' | 'rename' | 'tune' | 'usual' | 'model' | 'money'
 export type ChatSaving = Partial<Record<ChatPlaceOfNo, Sending>>
 
 /** What somebody does in a chat. `then` is called once the server has it, and not before: it
@@ -49,7 +49,8 @@ export interface ChatDoes {
   /** New chats with this model begin like this. */
   onUsual: (tuning: Tuning, then: () => void) => void
   /** A switch that costs real money. The Mac asks in a window of its own, so nothing has
-      changed before `page.tuning` says so. */
+      changed before `page.tuning` says so. `saving.money` is on its way as long as the Mac asks,
+      and has the reason if nothing came of it. */
   onMoney: (name: string, isOn: boolean) => void
   /** This chat goes on with another model. */
   onOtherModel: (model: ModelView) => void

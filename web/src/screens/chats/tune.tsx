@@ -3,7 +3,7 @@ import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
-import { textOf, type Drafting } from '../../parts/drafts.ts'
+import { textOf, type Drafting, type Sending } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Popup } from '../../parts/popup.tsx'
@@ -150,7 +150,7 @@ function Sheet({ page, model, accounts, more, saving, does, onTune, onOther, onF
         {small.length > 0 && <p className="tune-says">This counts from your next message on.</p>}
         <Refused what="Not changed.">{saving.tune?.refused}</Refused>
         {money.length > 0 && (
-          <Money settings={money} tuning={page.tuning} onMoney={does.onMoney} />
+          <Money settings={money} tuning={page.tuning} onMoney={does.onMoney} asking={saving.money} />
         )}
         {others > 0 && (
           <Further icon="display" onPress={onFine}>
@@ -208,10 +208,8 @@ function Further({ icon, onPress, children }: { icon: IconName; onPress: () => v
 
 /** What costs money beyond the plan. It is off at first, and in sight also while it is off. The
     Mac asks in a window of its own before anything changes. */
-export function Money({ settings, tuning, onMoney }: { settings: ModelView['can']; tuning: Tuning; onMoney: ChatDoes['onMoney'] }) {
-  /** What was pressed, and what it was then. */
-  const [asked, setAsked] = useState<{ name: string; tuning: Tuning } | null>(null)
-  const waits = asked?.tuning === tuning ? asked.name : undefined
+export function Money({ settings, tuning, onMoney, asking }: { settings: ModelView['can']; tuning: Tuning; onMoney: ChatDoes['onMoney']; asking: Sending | undefined }) {
+  const isAsking = asking?.isSaving ?? false
   return (
     <section className="tune-money" aria-label="What costs money">
       {settings.map(plainSetting).map((setting) => (
@@ -224,8 +222,8 @@ export function Money({ settings, tuning, onMoney }: { settings: ModelView['can'
             label={`${setting.label}. ${REAL_MONEY}`}
             isSelected={valueOf(setting, tuning) === true}
             onChange={(isOn) => {
-              setAsked({ name: setting.name, tuning })
-              onMoney(setting.name, isOn)
+              // One question at a time.
+              if (!isAsking) onMoney(setting.name, isOn)
             }}
           >
             {''}
@@ -236,9 +234,10 @@ export function Money({ settings, tuning, onMoney }: { settings: ModelView['can'
         <Icon name="key" size={16} />
         <strong>{REAL_MONEY}</strong>
       </p>
-      <span role="status" className={waits === undefined ? 'unseen' : 'tune-says'}>
-        {waits !== undefined && 'Say yes in the small window of the Mac. Nothing changes before that.'}
+      <span role="status" className={isAsking ? 'tune-says' : 'unseen'}>
+        {isAsking && 'Say yes in the small window of the Mac. Nothing changes before that.'}
       </span>
+      <Refused what="Not changed.">{asking?.refused}</Refused>
     </section>
   )
 }
