@@ -57,5 +57,8 @@ export function nameOfFocus(at: Element, within: Element): Place['focus'] {
 export function findFocus(focus: NonNullable<Place['focus']>, within: Element): HTMLElement | undefined {
   const box = focus.place === undefined ? within : within.querySelector(`[data-place="${CSS.escape(focus.place)}"]`)
   const found = box?.querySelector(`[data-key="${CSS.escape(focus.key)}"]`)
-  return found instanceof HTMLElement ? found : undefined
+  if (!(found instanceof HTMLElement)) return undefined
+  // Many lines can't have the focus themselves, only the link or the buttons in them.
+  if (found.hasAttribute('tabindex')) return found
+  return found.querySelector<HTMLElement>('a[href], button:not(:disabled), [tabindex]') ?? found
 }

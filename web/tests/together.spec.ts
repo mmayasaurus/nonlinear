@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, expectBigEnough, expectNoBarriers, expectWellMade, looks, picture, test } from './nonlinear.ts'
 
-// The real page of an issue and two real lists inside the window: what the screens and the frame
+// The real page of an issue, two real lists, the crew and the trash inside the window: what the screens and the frame
 // around them do to each other. They are in src/screens/shell/made-up/real.tsx.
 
 test.use({ issues: 60 })
@@ -50,7 +50,7 @@ const hears = (page: Page) =>
   })
 const heard = (page: Page) => page.evaluate(() => (window as unknown as { heard: string[] }).heard)
 
-test('at a value of an issue a letter is a shortcut first, and changes nothing', async ({ openWindow }) => {
+test('at a value of an issue a letter is a shortcut or nothing, and changes nothing', async ({ openWindow }) => {
   const page = await openWindow({ shows: 'shell', path: '/real/issue' })
   const status = fact(page, 'status')
   await expect(status).toHaveText('In progress')
@@ -59,10 +59,20 @@ test('at a value of an issue a letter is a shortcut first, and changes nothing',
   await page.keyboard.press('c')
   await closesNew(page)
   await expect(status).toHaveText('In progress')
-  // A letter that is no shortcut there still picks. "High" comes after "Urgent".
-  await fact(page, 'priority').focus()
-  await page.keyboard.press('h')
-  await expect(fact(page, 'priority')).toHaveText('High')
+  // With Shift it is none, and an agent has this issue: nobody is asked whether to end its claim.
+  await status.focus()
+  await rested(page)
+  await page.keyboard.press('Shift+C')
+  await rested(page)
+  await expect(page.locator('.pop, .veil')).toHaveCount(0)
+  await expect(status).toHaveText('In progress')
+  // Not "High" and "Low", which begin with these.
+  const priority = fact(page, 'priority')
+  for (const key of ['h', 'Shift+H', 'l', 'Shift+L']) {
+    await priority.focus()
+    await page.keyboard.press(key)
+    await expect(priority, key).toHaveText('Urgent')
+  }
   await status.focus()
   await page.keyboard.press('g')
   await page.keyboard.press('i')
@@ -140,6 +150,53 @@ test('a menu that is open while the window goes elsewhere closes, and leaves the
   await expect(page.locator('.pop')).toHaveCount(0)
   await expect.poll(hasFocus).toBe(true)
 })
+
+/** What the window should find again on each screen, the last of its kind: a line that can't have
+    the focus itself, only the link or the buttons in it. */
+const places = [
+  ['/real/issue', 'a tie', '.issue-other-link'],
+  ['/real/issue', 'a comment', '.issue-said button'],
+  ['/real/crew', 'an agent', '.crew-line'],
+  ['/real/trash', 'something thrown away', '.thrown-line button'],
+] as const
+
+for (const size of ['usual', 'least'] as const) {
+  test(`whoever comes back to a real screen has the focus on their line again: ${size}`, async ({ openWindow }) => {
+    const page = await openWindow({ shows: 'shell', path: places[0][0], size })
+    await expect(page.locator('main .issue-page')).toBeVisible()
+    for (const [address, what, at] of places) {
+      await lead(page, address)
+      await expect.poll(() => path(page), what).toBe(address)
+      const one = page.locator(`main ${at}`).last()
+      await one.focus()
+      const key = await one.evaluate((it) => it.closest<HTMLElement>('[data-key]')?.dataset['key'] ?? '')
+      await rested(page)
+      await lead(page, '/inbox')
+      await expect(page.getByRole('main'), what).toBeFocused()
+      await page.keyboard.press('Meta+[')
+      await expect.poll(() => path(page), what).toBe(address)
+      await expect(page.locator(`main li[data-key="${key}"]:focus-within`), what).toHaveCount(1)
+      await expect(page.locator(':focus'), what).toBeInViewport()
+    }
+  })
+
+  test(`whoever comes back to the page of an issue finds it as far down as it was: ${size}`, async ({ openWindow }) => {
+    const page = await openWindow({ shows: 'shell', path: '/real/issue', size })
+    // What stands at the right only scrolls in a small window.
+    const all = [['.issue-page', 500], ...(size === 'least' ? [['.issue-aside', 40] as const] : [])] as const
+    for (const [box, top] of all) {
+      await page.locator(box).evaluate((one, to) => { one.scrollTop = to }, top)
+      expect(await page.locator(box).evaluate((one) => one.scrollTop), box).toBe(top)
+    }
+    await rested(page)
+    await lead(page, '/inbox')
+    await expect.poll(() => path(page)).toBe('/inbox')
+    await rested(page)
+    await page.keyboard.press('Meta+[')
+    await expect(page.locator('.issue-page')).toBeVisible()
+    for (const [box, top] of all) await expect.poll(() => page.locator(box).evaluate((one) => one.scrollTop), box).toBe(top)
+  })
+}
 
 test('only what scrolls has a place that the window keeps, and no two have the same name', async ({ openWindow }) => {
   const page = await openWindow({ shows: 'shell', path: '/real/issue' })

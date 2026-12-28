@@ -1,15 +1,19 @@
 // Screens as they will be, in the window that is made up, so that what the two do to each other can
 // be tried before anybody puts them into ../../all.ts. The rows come from the server of the test,
-// and the issue is one of the gallery's.
+// and the issue and the crew are the gallery's.
 import { useMemo, useState } from 'react'
+import { accounts, members } from '../../../gallery/crew-samples.ts'
 import { OneIssue } from '../../../gallery/issue.tsx'
 import { dayAt } from '../../../parts/days.ts'
 import { Empty } from '../../../parts/empty.tsx'
 import { toast } from '../../../parts/toast.tsx'
 import { useBasics, useRows } from '../../../store/hooks.tsx'
+import type { TrashItem } from '../../../wire/TrashItem.ts'
+import { CrewPage } from '../../crew/crew-page.tsx'
 import { Issues } from '../../issues/issues.tsx'
 import { usualView, type View } from '../../issues/view.ts'
 import { Opened, PaneList, Panes, Screen } from '../../panes/panes.tsx'
+import { Trash } from '../../trash/trash.tsx'
 import { useGo } from '../router.tsx'
 import type { Line } from '../screen.ts'
 
@@ -79,8 +83,53 @@ function RealPanes() {
   )
 }
 
+const CREW = '/real/crew'
+function RealCrew() {
+  return (
+    <CrewPage
+      members={members}
+      retired={[]}
+      accounts={accounts}
+      links={{ issue: () => ISSUE, pull: () => ISSUE, agent: () => CREW, questions: () => CREW, crew: CREW, accounts: CREW, hooks: CREW }}
+      writing={{ drafts: {}, write: nothing, putAway: nothing, throwAway: nothing }}
+      onAdd={nothing}
+      onChange={nothing}
+      onShowSignOn={nothing}
+      onRetire={nothing}
+      onBringBack={nothing}
+    />
+  )
+}
+
+const thrown = ['An older layout', 'A second try', 'Written twice'].map((title, at): TrashItem => ({
+  kind: 'issue',
+  id: `TST-${String(at + 1)}`,
+  title,
+  by: 'owner',
+  at: Date.now() - (at + 1) * 3_600_000,
+  holds: { open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0 },
+  on: null,
+  author: null,
+  fact: null,
+  project: null,
+  outside: false,
+}))
+
+function RealTrash() {
+  return (
+    <Trash
+      trash={{ items: thrown, in_backups_until: null, other_copies: 0, unfinished: false, files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: 0 } }}
+      puttingBack={[]}
+      onPutBack={nothing}
+      onEmpty={nothing}
+    />
+  )
+}
+
 export const real: readonly Line[] = [
   { address: '/real/list', name: 'The real list', screen: RealList },
   { address: ISSUE, name: 'The real page of an issue', screen: RealIssue },
   { address: '/real/panes', name: 'Real panes', screen: RealPanes },
+  { address: CREW, name: 'The real crew', screen: RealCrew },
+  { address: '/real/trash', name: 'The real trash', screen: RealTrash },
 ]

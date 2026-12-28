@@ -131,7 +131,7 @@ function OneIssue(props: IssuePageProps) {
           <SavingNote place="trash" writing={writing} />
           <div className="issue-both">
             <div className="issue-main">
-              <article ref={page} className="issue-page" aria-label={issue.id}>
+              <article ref={page} className="issue-page" data-place="issue" aria-label={issue.id}>
                 <div className="issue-top" ref={top}>
                   <BelongsTo issue={issue} statuses={choices.statuses} to={to} writing={writing} onUntie={props.onUntie} />
                   <TitleInPlace
@@ -217,7 +217,7 @@ function OneIssue(props: IssuePageProps) {
                 </div>
               )}
             </div>
-            <aside ref={aside} className="issue-aside" aria-label="About it">
+            <aside ref={aside} className="issue-aside" data-place="about" aria-label="About it">
               <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} onEndClaim={props.onEndClaim} onGive={props.onGive} />
               <ClaimQuestion
                 rows={rows}
