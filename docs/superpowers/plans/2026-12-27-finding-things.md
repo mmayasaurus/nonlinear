@@ -167,7 +167,7 @@ docs/notes/               finding-trial.md finding-results.md
 ```
 A   1 trial ─ 3 passages, joined ─ 4 finder and its work ─ 5 one search ─┬─ 6 non, MCP, briefs ─┬─ 8 attack, prove A
     2 drawings ──────────────────────────────────────────────────────────┴─ 7 screens ──────────┘
-B   9 the map of the code ─ 10 non, MCP, ⌘K ─ 11 code by meaning ─ 12 prove B
+B   (after 4)  9 the map of the code ─ 10 non, MCP, ⌘K ─ 11 code by meaning ─ 12 prove B
 ```
 
 **What each part waits for.** Whatever isn't merged yet is left out of the task and comes as a small pull request of its own, by whoever is second. Each part works without the others.
@@ -178,7 +178,7 @@ B   9 the map of the code ─ 10 non, MCP, ⌘K ─ 11 code by meaning ─ 12 pr
 | 5 with issues, comments, decisions and attached texts | 1b's Task 20, and 9e's Task 2, which is built first if it isn't there |
 | 4 with Apple's model | 1 · with an engine of the owner's: stage 12's Tasks 2 and 5 |
 | 5 and 6 with pages, 7's map | 7a's Tasks 4 to 6 · with folders: 7b's Tasks 14 and 15 |
-| 9 | 11a · `code search` in 10: 11b's Task 13 · opening a line in the editor: 11b · "exact" by a language server: 11d's Task 19 |
+| 9 | Task 4, which makes `crates/finder` and `finding.db`, or only that half of it if meaning isn't built; and 11a · `code search` in 10: 11b's Task 13 · opening a line in the editor: 11b · "exact" by a language server: 11d's Task 19 |
 
 | Shared place | Who else | How |
 |---|---|---|
@@ -198,7 +198,7 @@ B   9 the map of the code ─ 10 non, MCP, ⌘K ─ 11 code by meaning ─ 12 pr
 - [ ] **Step 3: Measure,** each by itself and joined: words; Apple's model; EmbeddingGemma 2 (text) with 256 and with 768 numbers, in an engine that is on this Mac already, or after the owner's yes to load it. Also: the map alone, by a script that takes the three pages whose lines have the most words of the question.
 - [ ] **Step 4: Measure what it costs:** time for 5,000 pages, memory, warmth of the Mac by `powermetrics` if it can be read without a password, size of the file with one and with four bytes for each number, and whether one byte finds less; time for one question when the model is warm and when it has to be started; 200,000 passages compared in a plain table; tags for a repository of 50,000 files; claims and saves with and without all this going on.
 - [ ] **Step 5: Try the parts:** a crash of `finder` in the middle, Apple's model on a Mac where it isn't there yet, Apple's model and tree-sitter with everything shut but reading their input (`sandbox-exec`, as for the engines of stage 12): if one of them can't live there, that one isn't built. tree-sitter's tags for Rust, TypeScript, Python, Go, Swift and Java: which bring `queries/tags.scm`, with which license, and what do they miss? The Mac's PDFKit for the text of a PDF.
-- [ ] **Step 6: Write what came out, pick, commit.** If the bar isn't reached: take meaning out of this plan, keep words, the map and Part B. `git commit -m "docs: try finding by meaning before building it"`
+- [ ] **Step 6: Write what came out, pick, commit.** If the bar isn't reached: take meaning out of this plan, keep words, the map and Part B, and of Task 4 what Part B needs: `finder`, shut in, and its file. `git commit -m "docs: try finding by meaning before building it"`
 
 ### Task 2: Drawings
 
