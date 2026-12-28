@@ -20,12 +20,16 @@
 # Something there that cannot be read as a file is exit 2.
 exec python3 -I -X utf8 - "$@" <<'PY'
 import collections
+import functools
+import hashlib
 import html
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import unicodedata
+from contextlib import closing
 
 LIST_VARIABLE = "NONLINEAR_PRIVATE_WORDS"
 APOSTROPHE_ENTITY = re.compile(
@@ -34,6 +38,7 @@ APOSTROPHE_ENTITY = re.compile(
 APOSTROPHES = dict.fromkeys(map(ord, "\u2018\u2019\u201a\u201b\u02bc\u2032\uff07\u00b4"), "'")
 COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 FOLDER, SUBMODULE = "040000", "160000"  # Git's modes for entries with no text
+GIT_ERROR = "Git could not read what was asked for."
 
 
 class Problem(Exception):
@@ -58,9 +63,24 @@ def normalise(text):
 patterns = []
 
 
-def matches(text):
+def check_line(text):
+    # Keep only fingerprints in the temporary file, never the words themselves.
+    key = hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest()
+    saved = cache.execute("SELECT hit FROM lines WHERE id = ?", (key,)).fetchone()
+    if saved is not None:
+        return saved[0]
     text = normalise(text)
-    return any(p.search(text) for p in patterns)
+    hit = any(p.search(text) for p in patterns)
+    cache.execute("INSERT INTO lines VALUES (?, ?)", (key, hit))
+    return hit
+
+
+# Most lines recur nearby. A whole binary file can also be one line.
+short_line = functools.lru_cache(maxsize=32768)(check_line)
+
+
+def matches(text):
+    return short_line(text) if len(text) <= 256 else check_line(text)
 
 
 def safe(path):
@@ -69,17 +89,47 @@ def safe(path):
     return "[hidden]" if matches(shown) else shown
 
 
-def git(*args):
+def git(*args, input=None):
     done = subprocess.run(
-        ["git", "--no-replace-objects", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        ["git", "--no-replace-objects", *args], input=input, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL
     )
     if done.returncode != 0:
-        raise Problem("Git could not read what was asked for.")
+        raise Problem(GIT_ERROR)
     return done.stdout
 
 
-def lines(data):
-    return data.decode("utf-8", "replace").split("\n")
+def object_lines(oid, kind):
+    try:
+        request = oid.encode()
+        reader.stdin.write(request + b"\n")
+        reader.stdin.flush()
+        header = reader.stdout.readline()
+        fields = header.rstrip(b"\n").split(b" ")
+        if (not header.endswith(b"\n") or len(fields) != 3
+                or fields[:2] != [request, kind] or not fields[2].isdigit()):
+            raise Problem(GIT_ERROR)
+        left = int(fields[2])
+        while left:
+            # The last line need not end in a newline. Git adds one of its own.
+            line = reader.stdout.readline(left)
+            if not line:
+                raise Problem(GIT_ERROR)
+            left -= len(line)
+            yield line.removesuffix(b"\n")
+        if reader.stdout.read(1) != b"\n":
+            raise Problem(GIT_ERROR)
+    except OSError:
+        raise Problem(GIT_ERROR)
+
+
+@functools.cache
+def read_blob(blob):
+    for number, line in enumerate(object_lines(blob, b"blob"), 1):
+        if matches(line.decode("utf-8", "replace")):
+            # Count the original bytes. Different lines can decode to the same text.
+            key = hashlib.sha256(line).digest()
+            cache.execute("INSERT INTO hits VALUES (?, ?, ?)", (blob, key, number))
 
 
 def records(data):
@@ -175,88 +225,128 @@ def scan_files():
         index.append((mode, blob, path))
     listed = records(git("ls-files", "-z", "--cached", "--others", "--exclude-standard"))
 
+    def on_disk(path, contents):
+        for number, line in enumerate(contents, 1):
+            if matches(line.removesuffix(b"\n").decode("utf-8", "replace")):
+                hits["%s:%d" % (safe(path), number)] = None
+
     for path in listed:
         if matches(path):
             hits[safe(path) + " (file name)"] = None
         try:
             if os.path.islink(path):
-                data = os.fsencode(os.readlink(path))
+                on_disk(path, os.fsencode(os.readlink(path)).split(b"\n"))
             elif os.path.isfile(path):
                 with open(path, "rb") as handle:
-                    data = handle.read()
-            else:
-                continue  # deleted on disk (the index still has it), or a folder
+                    on_disk(path, handle)
         except OSError:
             raise Problem("Cannot read " + safe(path))
-        for number, line in enumerate(lines(data), 1):
-            if matches(line):
-                hits["%s:%d" % (safe(path), number)] = None
 
     for mode, blob, path in index:
         if mode == SUBMODULE:
             continue  # a submodule has no content here
-        for number, line in enumerate(lines(git("cat-file", "blob", blob)), 1):
-            if matches(line):
-                found = "%s:%d" % (safe(path), number)
-                if found not in hits:
-                    hits[found + " (staged)"] = None
+        read_blob(blob)
+        for number, in cache.execute("SELECT number FROM hits WHERE blob = ? ORDER BY number", (blob,)):
+            found = "%s:%d" % (safe(path), number)
+            if found not in hits:
+                hits[found + " (staged)"] = None
     return list(hits)
 
 
-def changes(commit, parent):
-    """For each path the commit adds or changes: the lines it adds."""
-    where = [parent, commit] if parent else ["--root", commit]
-    # -t lists folders too, because a hand-made commit can hold an empty one.
-    fields = records(git("diff-tree", "-r", "-t", "-z", "--no-renames", "--no-commit-id", *where))
+def changes(fields, commit):
+    """One answer per parent, even when the trees are the same."""
+    if not fields or fields.popleft() != commit:
+        raise Problem(GIT_ERROR)
     found = {}
-    for info, path in zip(fields[::2], fields[1::2]):
-        old_mode, new_mode, old, new, _status = info.lstrip(":").split(" ")
+    while fields and fields[0].startswith(":"):
+        info = fields.popleft()
+        if not fields:
+            raise Problem(GIT_ERROR)
+        path = fields.popleft()
+        old_mode, new_mode, old, new, _status = info[1:].split(" ")
         if new_mode == "000000" or old_mode == new_mode == FOLDER:
             continue  # removed, or a folder that was there before
-        added = collections.Counter()
-        if new_mode not in (FOLDER, SUBMODULE):
-            added.update(git("cat-file", "blob", new).split(b"\n"))
-            if old_mode not in ("000000", FOLDER, SUBMODULE):
-                added.subtract(git("cat-file", "blob", old).split(b"\n"))
-        found[path] = +added  # keep only the lines there are more of
+        if new_mode in (FOLDER, SUBMODULE):
+            found[path] = (None, None)
+            continue
+        read_blob(new)
+        if old_mode in ("000000", FOLDER, SUBMODULE):
+            old = None
+        else:
+            read_blob(old)
+        found[path] = (new, old)
     return found
 
 
-def message_lines(commit):
+def adds_line(new, parents):
+    # A merge must have more copies of the same line than every parent.
+    counts = "SELECT line, count(*) FROM hits WHERE blob = ? GROUP BY line"
+    copies = "SELECT count(*) FROM hits WHERE blob = ? AND line = ?"
+    for line, count in cache.execute(counts, (new,)):
+        if all(cache.execute(copies, (old, line)).fetchone()[0] < count for old in parents):
+            return True
+    return False
+
+
+def message_matches(commit):
     """Headers and message, without ids and the encoded part of a signature."""
-    head, _, message = git("cat-file", "commit", commit).partition(b"\n\n")
-    kept = []
+    header = True
     signature = False
-    for line in head.split(b"\n"):
-        if not line.startswith(b" "):
-            signature = line.startswith(b"gpgsig")
-        # Encoded lines hold no spaces. Others can be text, like "Comment: ...".
-        encoded = signature and b" " not in line.strip()
-        if not encoded and not line.startswith((b"tree ", b"parent ")):
-            kept.append(line)
-    return lines(b"\n".join(kept) + b"\n" + message)
+    found = False
+    for line in object_lines(commit, b"commit"):
+        # Finish reading the object even when its first line matches.
+        if found:
+            continue
+        if not line:
+            header = False
+        if header:
+            if not line.startswith(b" "):
+                signature = line.startswith(b"gpgsig")
+            # Encoded lines hold no spaces. Others can be text, like "Comment: ...".
+            encoded = signature and b" " not in line.strip()
+            if encoded or line.startswith((b"tree ", b"parent ")):
+                continue
+        found = matches(line.decode("utf-8", "replace"))
+    return found
+
+
+def scan_batch(commits, hits):
+    requests = []
+    for commit, parents in commits:
+        # A single id asks for the root. A second id names just one parent.
+        for parent in parents or [None]:
+            requests.append((commit + " " + parent if parent else commit) + "\n")
+    # -t includes hand-made empty folders. --always marks even an empty answer.
+    data = git("diff-tree", "--stdin", "--root", "--always", "-r", "-t", "-z", "--no-renames",
+               input="".join(requests).encode())
+    if data and not data.endswith(b"\0"):
+        raise Problem(GIT_ERROR)
+    fields = collections.deque(records(data))
+    for commit, parents in commits:
+        short = commit[:7]
+        if message_matches(commit):
+            hits.append(short + ":message")
+        comparisons = [changes(fields, commit) for _ in parents or [None]]
+        for path, (new, _) in comparisons[0].items():
+            if not all(path in other for other in comparisons):
+                continue
+            if matches(path) or adds_line(new, [other[path][1] for other in comparisons]):
+                hits.append(short + ":" + safe(path))
+    if fields:
+        raise Problem(GIT_ERROR)
 
 
 def scan_commits(revisions, accepted):
     hits = []
     listing = git("rev-list", "--reverse", "--parents", "--end-of-options", *revisions.split(), "--")
+    commits = []
     for entry in listing.decode().splitlines():
         commit, *parents = entry.split()
-        if commit in accepted:
-            continue
-        short = commit[:7]
-        if any(matches(line) for line in message_lines(commit)):
-            hits.append(short + ":message")
-        # A merge adds only what none of its parents already had.
-        first, *others = [changes(commit, parent) for parent in parents or [None]]
-        for path, added in first.items():
-            for other in others:
-                added = added & other.get(path, collections.Counter())
-            new_path = all(path in other for other in others)
-            if (new_path and matches(path)) or any(
-                matches(line.decode("utf-8", "replace")) for line in added
-            ):
-                hits.append(short + ":" + safe(path))
+        if commit not in accepted:
+            commits.append((commit, parents))
+    # A few hundred at a time, so that a long history needn't fit into memory at once.
+    for start in range(0, len(commits), 256):
+        scan_batch(commits[start:start + 256], hits)
     return hits
 
 
@@ -280,7 +370,17 @@ def main(args):
     accepted = set() if revisions is None else load_accepted(path)
     os.chdir(os.fsdecode(git("rev-parse", "--show-toplevel")).rstrip("\n"))
 
-    hits = scan_files() if revisions is None else scan_commits(revisions, accepted)
+    global reader, cache
+    with closing(sqlite3.connect("")) as cache, subprocess.Popen(
+        ["git", "--no-replace-objects", "cat-file", "--batch"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    ) as reader:
+        cache.execute("PRAGMA cache_size = -8192")
+        cache.execute("CREATE TABLE lines (id PRIMARY KEY, hit) WITHOUT ROWID")
+        cache.execute("CREATE TABLE hits (blob, line, number, PRIMARY KEY (blob, line, number)) WITHOUT ROWID")
+        hits = scan_files() if revisions is None else scan_commits(revisions, accepted)
+    if reader.returncode:
+        raise Problem(GIT_ERROR)
     for hit in hits:
         print(hit)
     return 1 if hits else 0

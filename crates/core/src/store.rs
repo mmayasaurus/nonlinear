@@ -21,6 +21,7 @@ use crate::backup::Running;
 use crate::backup_make::DATABASE;
 use crate::changes::News;
 use crate::chat_says::Waiting;
+use crate::disk::{is_waited_for, wait_for_the_disk};
 use crate::error::{WRONG_WORD, about_path, disk_words, name_folder, while_reading};
 use crate::home::LOG;
 use crate::remains::BEFORE_UPGRADE;
@@ -880,8 +881,9 @@ pub(crate) fn fold_in_by_itself(conn: &Connection, may: bool) -> rusqlite::Resul
 
 /// Waits for the disk itself, so that a power cut can't undo what was saved.
 fn write_safely(conn: &Connection) -> rusqlite::Result<()> {
-    conn.pragma_update(None, "synchronous", "FULL")?;
-    conn.pragma_update(None, "fullfsync", true)
+    let waits = is_waited_for();
+    conn.pragma_update(None, "synchronous", if waits { "FULL" } else { "OFF" })?;
+    conn.pragma_update(None, "fullfsync", waits)
 }
 
 /// Another connection, which can only look. Opened after the upgrade and the
@@ -944,7 +946,7 @@ pub(crate) fn copy_database(conn: &Connection, to: &Path, dir: &Path) -> Result<
     conn.execute("VACUUM INTO ?1", [name])
         .map_err(|error| name_folder(error.into(), dir))?;
     File::open(to)
-        .and_then(|file| file.sync_all())
+        .and_then(|file| wait_for_the_disk(&file))
         .map_err(|error| CoreError::Internal(disk_words(dir, &error)))
 }
 
@@ -957,7 +959,7 @@ pub(crate) fn rename_in(dir: &Path, from: &Path, to: &Path) -> io::Result<()> {
 
 /// Waits until the names in a folder are on the disk.
 pub(crate) fn sync_folder(dir: &Path) -> io::Result<()> {
-    File::open(dir)?.sync_all()
+    wait_for_the_disk(&File::open(dir)?)
 }
 
 /// The newest version a database can have here.
