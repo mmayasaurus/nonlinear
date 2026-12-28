@@ -322,6 +322,9 @@ impl<'a, 't> Work<'a, 't> {
             base.dedup();
             let verdict = match self.verdict(&base) {
                 Verdict::Mixed(_) if is_unsure => Verdict::Clash,
+                Verdict::Done if b.iter().any(|&change| self.only_second_moved(change)) => {
+                    Verdict::Do
+                }
                 verdict => verdict,
             };
             if verdict == Verdict::Clash {
@@ -332,6 +335,16 @@ impl<'a, 't> Work<'a, 't> {
                 self.verdicts[change] = verdict.clone();
             }
         }
+    }
+
+    /// Whether both made the same of one part, and only the second one also moved it.
+    pub(super) fn only_second_moved(&self, change: usize) -> bool {
+        let change = &self.by_second.changes[change];
+        change.is_moved
+            && change.is_one_for_one()
+            && matches!(self.by_first.fates[change.was[0]], Fate::Changed(first)
+                if self.by_first.changes[first].is_one_for_one()
+                    && !self.by_first.changes[first].is_moved)
     }
 
     fn verdict(&self, base: &[usize]) -> Verdict {

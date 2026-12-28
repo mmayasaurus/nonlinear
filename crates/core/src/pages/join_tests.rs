@@ -795,6 +795,16 @@ fn a_page_turned_around_isnt_given_up() {
     assert!(joined.places.iter().all(|place| named(place) < 200));
 }
 
+/// Both ticked it, and one of them also moved it to the top.
+#[test]
+fn a_move_counts_though_both_changed_the_same() {
+    let base = "- [ ] close the windows\n- [ ] lock the front door\n- [ ] ask Anna about it\n";
+    let ticked = base.replace("[ ] ask", "[x] ask");
+    let moved = "- [x] ask Anna about it\n- [ ] close the windows\n- [ ] lock the front door\n";
+    joins(base, &ticked, moved, moved);
+    joins(base, moved, &ticked, moved);
+}
+
 /// An open box "no" at another spot isn't the one that was there, if there is another "no".
 #[test]
 fn a_short_box_isnt_known_by_its_tick() {
@@ -963,6 +973,39 @@ fn a_place_never_has_the_same_words_twice() {
     let more = format!("{cut}\nmore\n");
     joins(base, cut, &more, &more);
     joins(base, &more, cut, &more);
+}
+
+/// With a blank line in front, a row is words. A new line above it then makes one piece of both.
+#[test]
+fn a_row_or_a_property_inside_of_words_is_still_the_same() {
+    let head = "| Name | Says |\n|---|---|\n";
+    let (row, new) = ("| Anna | wants it soon |", "| Bert | would rather wait |");
+    let base = format!("{head}{row}\n");
+    let words = format!("{head}\n{new}\n{row}\n");
+    asks(
+        [&base, &words, head],
+        &words,
+        [Some(row), Some(&format!("{new}\n{row}")), None],
+    );
+    asks(
+        [&base, head, &words],
+        head,
+        [Some(row), None, Some(&format!("{new}\n{row}"))],
+    );
+    let (property, below) = (
+        "owner: whoever asks first",
+        "Something that stands below it.",
+    );
+    let words = format!("{property}\n{below}\n");
+    asks(
+        [
+            &format!("---\n{property}\n---\n\nThe end.\n"),
+            &format!("{words}\nThe end.\n"),
+            "The end.\n",
+        ],
+        &format!("{words}\nThe end.\n"),
+        [Some(property), Some(words.trim_end()), None],
+    );
 }
 
 /// Both made one of two. One wrote something in front of it, the other one behind it. So the
@@ -1243,6 +1286,11 @@ fn pages_that_are_hard_to_compare_dont_take_long() {
     let turned = lines(&|i| format!("- point {} of many\n", 20_000 - i));
     let others = lines(&|i| format!("- another {i} of them\n"));
     let reworded = lines(&|i| format!("- point {} of so many\n", (i * 7_919) % 20_000));
+    let rows = lines(&|i| format!("| point {i} | {i} |\n"));
+    let (table, words) = (
+        format!("| a | b |\n|---|---|\n{rows}"),
+        format!("words\n{rows}"),
+    );
     for [base, first, second] in [
         ["", &same, &same.replace("same", "other")],
         [&same, "a\n", &same.replace("same\n- the", "same\n- a")],
@@ -1250,6 +1298,7 @@ fn pages_that_are_hard_to_compare_dont_take_long() {
         [&numbers, &reworded, &turned],
         ["", &numbers, &turned],
         [&numbers, &numbers.replace("many", "all"), &reworded],
+        [&table, &words, &table.replace("9 |", "ten |")],
     ] {
         let start = Instant::now();
         join(base, first, second);

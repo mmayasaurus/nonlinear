@@ -510,8 +510,8 @@ type Short = (String, bool);
 type Story = Vec<Option<usize>>;
 
 /// Another story counts too if it needs hardly more: less than one line that goes and one that
-/// comes.
-const SLACK: usize = 14;
+/// comes, with a tick.
+const SLACK: usize = 15;
 
 /// All ways in which a side can have come from the base with hardly more changes than needed,
 /// the shortest first. Nobody can tell from the texts which of them it was.
@@ -562,22 +562,24 @@ fn stories(base: &[Short], side: &[Short]) -> Vec<Story> {
     }
 }
 
-/// The same story, but lines that are gone here and there with the same words, once in both
-/// texts, were moved.
-fn with_moves(base: &[Short], side: &[Short], story: &Story) -> Story {
+/// The same story, but lines that are gone here and there with the same words were moved: only
+/// those that are once in both texts, or also those that others are equal to.
+fn with_moves(base: &[Short], side: &[Short], story: &Story, only_once: bool) -> Story {
     let once = |lines: &[Short], words: &str| {
         let mut all = (0..lines.len()).filter(|&at| lines[at].0 == words);
         all.next().filter(|_| all.next().is_none())
     };
     let mut story = story.clone();
     for (at, was) in base.iter().enumerate() {
-        if story[at].is_none()
-            && once(base, &was.0).is_some()
-            && let Some(now) = once(side, &was.0)
-            && !story.contains(&Some(now))
-        {
-            story[at] = Some(now);
+        if story[at].is_some() || only_once && once(base, &was.0).is_none() {
+            continue;
         }
+        let now = if only_once {
+            once(side, &was.0).filter(|&now| !story.contains(&Some(now)))
+        } else {
+            (0..side.len()).find(|&now| side[now].0 == was.0 && !story.contains(&Some(now)))
+        };
+        story[at] = now;
     }
     story
 }
@@ -621,6 +623,12 @@ fn told(base: &[Short], sides: [(&[Short], &Story); 2], is_once: bool) -> Option
     page.extend(ours.into_iter().chain(theirs));
     page.sort();
     Some(page)
+}
+
+/// Whether all of the few are among the many, each as often. Both are sorted.
+fn holds(many: &[String], few: &[String]) -> bool {
+    let mut many = many.iter();
+    few.iter().all(|line| many.any(|other| other == line))
 }
 
 /// Lines with few words, many of them equal, and both write into them, tick them, take some out
@@ -684,8 +692,11 @@ fn every_page_without_a_place_has_a_story() {
         let joined = join(&texts[0], &texts[1], &texts[2]);
         let all_stories = |side: &[Short]| -> Vec<Story> {
             let told = stories(&base, side).into_iter();
-            told.flat_map(|story| [with_moves(&base, side, &story), story])
-                .collect()
+            told.flat_map(|story| {
+                let moved = [true, false].map(|once| with_moves(&base, side, &story, once));
+                moved.into_iter().chain([story])
+            })
+            .collect()
         };
         let (by_first, by_second) = (all_stories(first), all_stories(second));
         if !joined.places.is_empty() {
@@ -706,10 +717,12 @@ fn every_page_without_a_place_has_a_story() {
         let there = lines(&joined.text);
         let is_told = by_first.iter().any(|a| {
             by_second.iter().any(|b| {
-                [true, false].into_iter().any(|is_once| {
-                    let sides = [(first.as_slice(), a), (second.as_slice(), b)];
-                    told(&base, sides, is_once).is_some_and(|page| lines(&write(&page)) == there)
-                })
+                let sides = [(first.as_slice(), a), (second.as_slice(), b)];
+                let [least, most] = [true, false]
+                    .map(|is_once| told(&base, sides, is_once).map(|page| lines(&write(&page))));
+                // What both wrote is there once or twice, each by itself.
+                least.is_some_and(|least| holds(&there, &least))
+                    && most.is_some_and(|most| holds(&most, &there))
             })
         });
         assert!(

@@ -857,6 +857,8 @@ struct Look<'t> {
     name: Option<&'t str>,
     /// Each word as a number, sorted.
     words: Vec<u64>,
+    /// The same for whole lines, if there are several.
+    lines: Vec<u64>,
 }
 
 impl<'t> Look<'t> {
@@ -864,6 +866,11 @@ impl<'t> Look<'t> {
         let says = says(of);
         let mut words: Vec<u64> = words_of(&says).map(number_of).collect();
         words.sort_unstable();
+        let mut lines = Vec::new();
+        if says.contains('\n') {
+            lines.extend(says.lines().map(|line| number_of(line.trim())));
+            lines.sort_unstable();
+        }
         Look {
             part,
             stretch,
@@ -871,11 +878,28 @@ impl<'t> Look<'t> {
             says,
             name: (of.kind == PieceKind::Property).then(|| property_name(of.words)),
             words,
+            lines,
         }
+    }
+
+    /// Whether the other one is a row or a property, and stands in these words as a whole line. With
+    /// a blank line in front, a row is no row any more, and runs together with what is around it.
+    fn holds(&self, other: &Look) -> bool {
+        let is_line = |look: &Look| look.is_row || look.name.is_some();
+        !is_line(self)
+            && is_line(other)
+            && other.words.len() >= ENOUGH
+            && self
+                .lines
+                .binary_search(&number_of(other.says.trim()))
+                .is_ok()
     }
 
     /// From 0 for no word in common to 1 for all of them.
     fn alike(&self, other: &Look) -> f32 {
+        if self.holds(other) || other.holds(self) {
+            return 0.6;
+        }
         if self.is_row != other.is_row {
             return 0.0;
         }

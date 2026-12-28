@@ -311,9 +311,10 @@ impl<'a, 't> Work<'a, 't> {
 
     /// Whether the second one's words go where the second one put them. If the first one moved
     /// that part too, its spot counts.
-    fn goes_elsewhere(&self, change: usize) -> bool {
-        let change = &self.by_second.changes[change];
+    fn goes_elsewhere(&self, number: usize) -> bool {
+        let change = &self.by_second.changes[number];
         change.is_moved && matches!(self.by_first.fates[change.was[0]], Fate::Same(_))
+            || self.only_second_moved(number)
     }
 
     fn node_of_second(&'a self, now: usize, deed: Deed) -> Node<'a> {
@@ -925,7 +926,10 @@ impl Work<'_, '_> {
         let mut found: Vec<(u64, Deed)> = Vec::new();
         for node in there {
             let origin = node.second.map(|now| self.by_second.origins[now]);
-            let is_new = matches!(origin, Some(Origin::New | Origin::Changed(_)));
+            let is_new = match origin {
+                Some(Origin::Changed(change)) => !self.only_second_moved(change),
+                other => other == Some(Origin::New),
+            };
             if let Some(deed) = node.deed.filter(|_| node.from_second && is_new) {
                 let both = runs_of(&node.words).filter(|run| runs.contains(run));
                 found.extend(both.map(|run| (run, deed)));
