@@ -123,6 +123,15 @@ fn walk(start: [u8; 6], acts: &[Act]) {
             .unwrap();
         }
     }
+    // Whether one of the two labels was removed for good.
+    let is_gone = |join: &self::Join| {
+        let sql = "SELECT count(*) > 0 FROM labels WHERE id IN (?1, ?2) AND emptied_at IS NOT NULL";
+        let ids = [join.from, join.into];
+        let read = b
+            .store
+            .read(|conn| Ok(conn.query_row(sql, ids, |r| r.get::<_, bool>(0))?));
+        read.unwrap()
+    };
     let mut joins: Vec<self::Join> = Vec::new();
     // Keep each origin separately, even when two have become the same label.
     let mut origins: Vec<_> = worn(&b).into_iter().map(|(on, l)| (on, l, 0)).collect();
@@ -237,16 +246,27 @@ fn walk(start: [u8; 6], acts: &[Act]) {
                 }
                 let done = match result {
                     Ok(done) => done,
-                    Err(CoreError::Invalid(_) | CoreError::NotFound(_)) => {
+                    Err(why @ (CoreError::Invalid(_) | CoreError::NotFound(_))) => {
                         unchanged();
+                        // If a new join would do, only one that was made later can stand in
+                        // the way of doing this one again.
+                        let anew = b.store.before_join(j.from, j.into);
+                        let later = joins[index + 1..].iter().any(|later| later.holds);
+                        assert!(
+                            j.holds || event != j.last || anew.is_err() || later,
+                            "{why} at {act:?}: {joins:?}"
+                        );
                         continue;
                     }
                     Err(why) => panic!("{why:?}"),
                 };
                 // Even when a loss was agreed, bringing an extra label back
                 // later would be wrong. The join that took it off goes first.
-                for later in &joins {
-                    if later.holds && later.last > j.last {
+                // Doing one again brings none back. So those that were made before
+                // it stay, and so does one that can never go back.
+                for (n, later) in joins.iter().enumerate() {
+                    let counts = j.holds || n > index && !is_gone(later);
+                    if counts && later.holds && later.last > j.last {
                         assert!(
                             !later.removed.contains(&j.from) && !later.removed.contains(&j.into),
                             "out of order: {joins:?}"
