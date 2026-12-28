@@ -167,3 +167,140 @@ test.describe('the issue goes to another team', () => {
     await expect(field(page, 'Comment')).toHaveValue('It smells')
   })
 })
+
+test.describe('the page is left before the server has answered', () => {
+  const list = async (page: Page) => {
+    await page.getByRole('link', { name: 'All issues' }).first().click()
+    await expect(heading(page, 'All issues')).toBeVisible()
+  }
+  const tick = async (page: Page, line: number) => {
+    await button(page, `Line ${String(line)} isn’t shown yet. Tick it`).click()
+    await button(page, 'Tick it without proof').click()
+  }
+  const linesOf = async (nonlinear: Nonlinear, id: string) => (await there(nonlinear, id)).done_means.map(({ text, met_at }) => (met_at === null ? text : `${text} ✓`))
+  const said = (page: Page) => page.locator('.toast')
+
+  test('a no to new words for a line stands in “Not saved”, and at the line when somebody comes back', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    const held = await hold(page, '"field":"done_means"')
+    await button(page, 'It is blue').click()
+    await field(page, 'A line of Done means').fill('It is quite blue')
+    await page.keyboard.press('Enter')
+    await held.isHeld()
+    await list(page)
+    held.go('no')
+    await expect(page.getByText('1 change isn’t saved')).toBeVisible()
+    await button(page, 'Look at it').click()
+    const left = page.getByRole('dialog')
+    await expect(left).toContainText(id)
+    await expect(left).toContainText('The test said no.')
+    await expect(left).toContainText('It is quite blue')
+    await page.keyboard.press('Escape')
+    await page.goBack()
+    await expect(page.getByRole('region', { name: 'Done means' })).toContainText('The test said no.')
+    // It is said once: where it belongs, as long as that is on the screen.
+    await expect(page.getByText('1 change isn’t saved')).toHaveCount(0)
+    await list(page)
+    await button(page, 'Look at it').click()
+    await left.getByRole('button', { name: 'Save it again' }).click()
+    await expect.poll(() => linesOf(nonlinear, id)).toEqual(['It is quite blue', 'It is dry', 'It is packed'])
+    await expect(page.getByText('1 change isn’t saved')).toHaveCount(0)
+    await expect.poll(() => drafts(nonlinear)).toEqual([])
+  })
+
+  test('a no to a tick is said with a message, once, under the ID that the issue has now', async ({ nonlinear, openWindow }) => {
+    await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+    const { id, page } = await opened(nonlinear, openWindow)
+    const held = await hold(page, '"field":"done_means"')
+    await tick(page, 1)
+    await held.isHeld()
+    await nonlinear.call({ owner: { move_to_team: { ids: [id], team: 'WEB', had: {} } } })
+    await expect.poll(() => pathOf(page)).toBe('/issue/WEB-1')
+    await list(page)
+    held.go('no')
+    await expect(said(page)).toHaveCount(1)
+    await expect(said(page)).toContainText('WEB-1')
+    await expect(said(page)).toContainText('The test said no.')
+    expect(await linesOf(nonlinear, 'WEB-1')).toEqual(['It is blue', 'It is dry', 'It is packed'])
+  })
+
+  test('a tick that waited for another one, and whose line says something else by then, is said too', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    const held = await hold(page, '"field":"done_means"')
+    await tick(page, 1)
+    await held.isHeld()
+    await tick(page, 2)
+    await list(page)
+    const [one, two, three] = (await there(nonlinear, id)).done_means
+    if (!one || !two || !three) throw new Error('It has three lines')
+    const at = (line: typeof one) => ({ id: line.id })
+    await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'done_means', from: [at(one), at(two), at(three)], to: [at(one), { id: two.id, text: 'It is bone dry' }, at(three)] }] }] })
+    held.go('on')
+    await expect(said(page)).toContainText(id)
+    await expect(said(page)).toContainText('It says “It is bone dry” now.')
+    await expect.poll(() => linesOf(nonlinear, id)).toEqual(['It is blue ✓', 'It is bone dry', 'It is packed'])
+  })
+
+  test('new words for a line that somebody has shown meanwhile: it is said that they wait on its page', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    const held = await hold(page, '"field":"done_means"')
+    await tick(page, 1)
+    await held.isHeld()
+    await button(page, 'It is dry').click()
+    await field(page, 'A line of Done means').fill('It is quite dry')
+    await page.keyboard.press('Enter')
+    await list(page)
+    await nonlinear.call({ prove: { id, line: 2, text: 'I felt it.', attachment: null } })
+    held.go('on')
+    await expect(said(page)).toContainText(id)
+    await expect(said(page)).toContainText('Somebody else showed meanwhile that this line works. Your words are kept as a draft on its page.')
+    await page.goBack()
+    await expect(page.getByRole('region', { name: 'Done means' })).toContainText('Not saved yet')
+  })
+
+  /** Asks the window as the app does before it closes it, until it doesn't say `saving` any more.
+      It has been asked for the first time when this comes back, with what gives all it said. */
+  const leaves = async (page: Page) => {
+    await page.evaluate(() => {
+      const all: string[] = []
+      const ask = (how: string) => {
+        const detail: { how: string; state?: string } = { how }
+        window.dispatchEvent(new CustomEvent('nonlinear:leaving', { detail }))
+        if (all.at(-1) !== detail.state) all.push(String(detail.state))
+        return detail.state === 'saving'
+      }
+      const isFirst = ask('begin')
+      const goOn = async () => {
+        // Each turn of the page, so that no gap between two of them is too short to be seen.
+        for (let goesOn = isFirst; goesOn; goesOn = ask('ask')) await new Promise((resolve) => { setTimeout(resolve) })
+        return all
+      }
+      Object.assign(window, { left: goOn() })
+    })
+    return () => page.evaluate(() => (window as unknown as { left: Promise<string[]> }).left)
+  }
+
+  test('the window doesn’t close over ticks that wait for each other', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    const held = await hold(page, '"field":"done_means"')
+    for (const line of [1, 2, 3]) await tick(page, line)
+    await held.isHeld()
+    const answers = await leaves(page)
+    held.go('on')
+    expect(await answers()).toEqual(['saving', 'done'])
+    // At this moment, and not a little later.
+    expect(await linesOf(nonlinear, id)).toEqual(['It is blue ✓', 'It is dry ✓', 'It is packed ✓'])
+  })
+
+  test('a no while it closes keeps it open, and is said', async ({ nonlinear, openWindow }) => {
+    const { page } = await opened(nonlinear, openWindow)
+    const held = await hold(page, '"field":"done_means"')
+    await tick(page, 1)
+    await held.isHeld()
+    await list(page)
+    const answers = await leaves(page)
+    held.go('no')
+    expect(await answers()).toEqual(['saving', 'needs_you'])
+    await expect(said(page)).toContainText('The test said no.')
+  })
+})

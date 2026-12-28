@@ -77,6 +77,8 @@ export interface Draft {
   from: string
   text: string
 }
+/** A change that a screen keeps by itself until it can be sent, or since it was refused. */
+export type Beside = Pick<Unsaved, 'op' | 'state' | 'says' | 'needsYou' | 'canDrop' | 'mayBeDone' | 'again' | 'drop'>
 /** A text of the owner's that the window put away, because they chose to keep what somebody
     else wrote into the field. */
 export interface PutAway {
@@ -221,6 +223,11 @@ export class Store {
   #renamed = new Map<string, string>()
   /** Files that are on their way to the server. */
   #files = 0
+  /** What isn't saved and isn't in the line, by numbers that no call of the line has. */
+  readonly #beside = new Map<number, Unsaved>()
+  #besides = 0
+  /** How many of those were refused so far. */
+  #noesBeside = 0
   /** IDs that an issue had, of which the window has to hear anew what the issue is called
       now, each with the number of the last time that it asked. */
   readonly #unnamed = new Map<string, number>()
@@ -402,18 +409,22 @@ export class Store {
     if (how === 'last') return this.#lastWords()
     if (how === 'begin' || this.#noesBefore === undefined) {
       this.#saveForClose()
-      this.#noesBefore = this.#line.noes()
+      this.#noesBefore = this.#noes()
       this.#line.send()
     }
     if (how === 'stayed') {
       this.#line.sayNow()
       this.#draw()
     }
-    if (!this.hasUnsaved() && this.#line.noes() === this.#noesBefore) return 'done'
-    const cantNow = this.#before.length > 0 || this.#standing.is !== 'here' || this.#line.unsaved().some(({ needsYou }) => needsYou)
+    const isNew = this.#noes() !== this.#noesBefore
+    if (!this.hasUnsaved() && !isNew) return 'done'
+    const all = [...this.#line.unsaved(), ...this.#beside.values()]
+    const cantNow = this.#before.length > 0 || this.#standing.is !== 'here' || all.some(({ needsYou }) => needsYou)
     // A no that came since, also if it was said once and is gone: nobody has read it yet.
-    return cantNow || this.#line.noes() !== this.#noesBefore ? 'needs_you' : 'saving'
+    return cantNow || isNew ? 'needs_you' : 'saving'
   }
+
+  readonly #noes = () => this.#line.noes() + this.#noesBeside
 
   #lastWords(): Leaving {
     for (const { op } of this.#line.unsaved()) {
@@ -1550,11 +1561,29 @@ export class Store {
     }
   }
 
+  /** For whoever sends changes one after the other and knows alone what comes next. What waits
+      there, or was refused, is no call that the line could send, and still it is said like one
+      and the window doesn't close over it. Give `is` how it stands, and nothing once it is in the
+      line or over. By `key` it is found in `unsaved`. */
+  readonly keepsBeside = (): { key: number; is: (one: Beside | undefined) => void } => {
+    const key = --this.#besides
+    return {
+      key,
+      is: (one) => {
+        if (!one && !this.#beside.has(key)) return
+        if (one?.needsYou === true && this.#beside.get(key)?.needsYou !== true) this.#noesBeside++
+        if (one) this.#beside.set(key, { ...one, key, first: key, answer: () => undefined })
+        else this.#beside.delete(key)
+        this.#draw()
+      },
+    }
+  }
+
   /** What isn't saved, and nobody else shows. */
   readonly unshown = (): readonly Unsaved[] => this.#unshown
 
   /** Whether closing the window now would lose something, also a letter that was just typed. */
-  readonly hasUnsaved = (): boolean => this.#typing.size > 0 || this.#files > 0 || this.#line.hasUnsaved() || this.#before.length > 0
+  readonly hasUnsaved = (): boolean => this.#typing.size > 0 || this.#files > 0 || this.#beside.size > 0 || this.#line.hasUnsaved() || this.#before.length > 0
 
   /** Why nothing can be changed now. */
   readonly notNow = (): string | undefined => {
@@ -1613,7 +1642,11 @@ export class Store {
       drafts: this.#draftsSaid,
       onTop: this.#line.onTop(),
       typing: [...this.#typing].map(([key, { value }]) => [key, value] as const),
-      unsaved: [...this.#line.unsaved(true), ...this.#before.map((entry) => this.#fromBefore(entry))],
+      unsaved: [
+        ...this.#line.unsaved(true),
+        ...this.#beside.values(),
+        ...this.#before.map((entry) => this.#fromBefore(entry)),
+      ],
     }
     this.#seen = see(there, this.#seen)
     for (const [key, { text }] of this.#joined) {

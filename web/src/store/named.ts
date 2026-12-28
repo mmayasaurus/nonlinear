@@ -62,9 +62,12 @@ export const nameOfField = (field: Field): string => fields[field]
 export const nameOfKey = (key: string): string => (key in fields ? nameOfField(key as Field) : key.replaceAll('_', ' '))
 
 type Named = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew'>
+/** `calledNow` of the store: an issue can have another ID by now than when it was changed. */
+type CalledNow = (id: string) => string
+const asItWas: CalledNow = (id) => id
 
-function nameOfThing(what: What, { teams, projects, labels, crew }: Named): string {
-  if ('issue' in what) return what.issue
+function nameOfThing(what: What, { teams, projects, labels, crew }: Named, calledNow: CalledNow): string {
+  if ('issue' in what) return calledNow(what.issue)
   if ('project' in what) return projects.find(({ id }) => id === what.project)?.name ?? 'a project'
   if ('team' in what) return teams.find(({ prefix }) => prefix === what.team)?.name ?? what.team
   if ('status' in what) return nameOfStatus(what.status, teams) ?? 'a status'
@@ -103,12 +106,12 @@ const calls: Record<string, (id: string) => string> = {
 }
 
 /** What a change is about, as a sentence begins: "The priority of TST-14". */
-export function nameOfChange(op: Op, basics: Named): string {
+export function nameOfChange(op: Op, basics: Named, calledNow = asItWas): string {
   const pref = prefOf(op)
   if (pref) {
     if (!isDraftKey(pref.key)) return 'One of your settings'
     const { about } = draftPlace(pref.key)
-    const what = /^[A-Z][A-Z0-9]*-\d+$/.test(about) ? `what you began to write for ${about}` : 'what you began to write'
+    const what = /^[A-Z][A-Z0-9]*-\d+$/.test(about) ? `what you began to write for ${calledNow(about)}` : 'what you began to write'
     return pref.value === null ? `Putting away ${what}` : begin(what)
   }
   const changes = changesOf(op)
@@ -116,22 +119,23 @@ export function nameOfChange(op: Op, basics: Named): string {
     const things = [...new Set(changes.map(({ what }) => JSON.stringify(what)))]
     const names = [...new Set(changes.map(({ change }) => `the ${nameOfField(change.field)}`))]
     const [first] = changes
-    const all = first && things.length === 1 ? nameOfThing(first.what, basics) : `${String(things.length)} ${kindOfThings(changes)}`
+    const all = first && things.length === 1 ? nameOfThing(first.what, basics, calledNow) : `${String(things.length)} ${kindOfThings(changes)}`
     if (names.length === 1 || (names.length === 2 && things.length === 1)) return begin(`${names.join(' and ')} of ${all}`)
     return things.length === 1 ? `${String(names.length)} changes to ${all}` : `Changes to ${all}`
   }
   const name = callName(op)
   const { id: number, issue, team, ask, from, to, line, does } = insideOf(op)
   if (typeof from === 'string' && typeof to === 'string') {
-    if (name === 'relate') return `Linking ${from} and ${to}`
-    if (name === 'unrelate') return `Removing the link between ${from} and ${to}`
+    if (name === 'relate') return `Linking ${calledNow(from)} and ${calledNow(to)}`
+    if (name === 'unrelate') return `Removing the link between ${calledNow(from)} and ${calledNow(to)}`
   }
   if (name === 'change_hooks') return does === 'add' ? 'Adding hooks' : 'Removing hooks'
-  if (name === 'prove' && typeof number === 'string' && typeof line === 'number') return `The proof for line ${String(line)} of ${number}`
+  if (name === 'prove' && typeof number === 'string' && typeof line === 'number') return `The proof for line ${String(line)} of ${calledNow(number)}`
   if (name === 'answer' && typeof ask === 'number') return `Your answer to question ${String(ask)}`
   if (name === 'reject_report' && typeof ask === 'number') return `Turning down the reported answer to question ${String(ask)}`
   if (name === 'move_to_team' && typeof team === 'string') return `The move to ${team}`
-  const id = [number, issue].find((one) => typeof one === 'string')
+  const issued = [number, issue].find((one) => typeof one === 'string')
+  const id = issued === undefined ? undefined : calledNow(issued)
   return calls[name]?.(id ?? 'an issue') ?? (id === undefined ? 'A change' : `A change to ${id}`)
 }
 

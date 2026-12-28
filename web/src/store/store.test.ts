@@ -2253,6 +2253,26 @@ test('whoever closes the window is asked first: the line goes on in its order, a
   expect(server.rows.get('TST-1')?.title).toBe('Second')
 })
 
+test('what waits beside the line counts like the rest: the window stays for it, and hears of a no', async () => {
+  const store = await open(new Listed([row('TST-1')]))
+  const waits = { op: { edit: edit('TST-1', 'priority', 0, 2) }, state: 'saving', says: '', needsYou: false, canDrop: false, mayBeDone: false, again: () => undefined, drop: () => () => undefined } as const
+  const beside = store.keepsBeside()
+  beside.is(waits)
+  expect(store.hasUnsaved()).toBe(true)
+  expect(store.leave()).toBe('saving')
+  expect(store.unsaved()).toMatchObject([{ first: beside.key, state: 'saving' }])
+  beside.is(undefined)
+  expect(store.leave('ask')).toBe('done')
+  const other = store.keepsBeside()
+  expect(other.key).not.toBe(beside.key)
+  other.is({ ...waits, state: 'refused', says: 'No.', needsYou: true, canDrop: true })
+  expect(store.unshown()).toMatchObject([{ first: other.key, says: 'No.' }])
+  // Also once it is let go: whoever wanted to close hasn't read it yet.
+  other.is(undefined)
+  expect(store.leave('ask')).toBe('needs_you')
+  expect(store.leave()).toBe('done')
+})
+
 test('a no while the window is about to close is heard, also for something short that is said once and gone', async () => {
   const server = new Listed([row('TST-1', { title: 'As it was' })])
   const store = await open(server)
