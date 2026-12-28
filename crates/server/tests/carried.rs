@@ -1325,8 +1325,18 @@ async fn what_goes_away() {
     // Exactly as the list has it.
     let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
     let shown = |at| {
-        let TrashItem { kind, id, .. } = trash.items[0].clone();
-        Op::Owner(OwnerOp::EmptyTrash(vec![ShownInTrash { kind, id, at }]))
+        let TrashItem {
+            kind,
+            id,
+            shared_projects,
+            ..
+        } = trash.items[0].clone();
+        Op::Owner(OwnerOp::EmptyTrash(vec![ShownInTrash {
+            kind,
+            id,
+            at,
+            shared_projects,
+        }]))
     };
     let at = trash.items[0].at;
     let another_time = serde_json::to_value(shown(at - 1)).unwrap();

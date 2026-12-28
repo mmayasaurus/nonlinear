@@ -411,7 +411,19 @@ impl Copying<'_> {
         item: &impl Serialize,
         save: impl FnOnce(Option<i64>) -> Result<i64, CoreError>,
     ) -> Result<Option<i64>, CoreError> {
-        let digest = hash(item)?;
+        self.save_filtered(kind, theirs, team, item, None, save)
+    }
+
+    fn save_filtered(
+        &self,
+        kind: &str,
+        theirs: &str,
+        team: Option<i64>,
+        item: &impl Serialize,
+        before: Option<(Vec<u8>, usize)>,
+        save: impl FnOnce(Option<i64>) -> Result<i64, CoreError>,
+    ) -> Result<Option<i64>, CoreError> {
+        let mut digest = hash(item)?;
         let scoped = matches!(kind, "label" | "status");
         let found: Option<(i64, i64, Vec<u8>, i64)> = self.tx.conn
             .prepare_cached("SELECT rowid,ours,hash,event FROM imported_ids WHERE source=?1 AND kind=?2 AND theirs=?3 AND (NOT ?4 OR team_id IS ?5)")?
@@ -419,6 +431,19 @@ impl Copying<'_> {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })
             .optional()?;
+        if let Some((original, warnings)) = before {
+            // While a reference waits in the trash, keep both hashes.
+            // The source tells us whether we warned already. The applied
+            // record tells us whether a put-back has made a change possible.
+            if found.as_ref().is_some_and(|(_, _, known, _)| {
+                known.get(digest.len()..) == Some(original.as_slice())
+            }) {
+                self.stays.borrow_mut().truncate(warnings);
+            }
+            if digest != original {
+                digest.extend(original);
+            }
+        }
         if found
             .as_ref()
             .is_some_and(|(_, _, known, _)| *known == digest)
@@ -438,11 +463,7 @@ impl Copying<'_> {
                 self.stays_away(kind, theirs);
                 return Ok(None);
             }
-            if kind == "issue" && crate::claims::holder(self.tx.conn, *id)?.is_some() {
-                self.stays.borrow_mut().push(format!(
-                    "{} has a claim. Try again when the work is done.",
-                    issues::issue_name(self.tx.conn, *id)?
-                ));
+            if kind == "issue" && self.claimed(*id)? {
                 return Ok(None);
             }
             if self.changed_here(kind, *id, *since)? {
@@ -477,6 +498,17 @@ impl Copying<'_> {
             ))?;
         }
         Ok(Some(id))
+    }
+
+    fn claimed(&self, id: i64) -> Result<bool, CoreError> {
+        if crate::claims::holder(self.tx.conn, id)?.is_none() {
+            return Ok(false);
+        }
+        self.stays.borrow_mut().push(format!(
+            "{} has a claim. Try again when the work is done.",
+            issues::issue_name(self.tx.conn, id)?
+        ));
+        Ok(true)
     }
 
     /// Nothing is left out without a line. The ID is quoted, as in a refusal.
@@ -848,6 +880,7 @@ impl Copying<'_> {
                 .ok_or_else(|| invalid("Import the team's label first."))?;
             if removed {
                 self.stays_away("label", &label);
+                labels.push(label);
                 continue;
             }
             if trashed {
@@ -901,6 +934,9 @@ impl Copying<'_> {
     }
 
     fn project(&self, mut p: ProjectIn) -> Result<bool, CoreError> {
+        // The first occurrence decides the order of succession.
+        let mut seen = BTreeSet::new();
+        p.teams.retain(|team| seen.insert(team.clone()));
         if self.unchanged("project", &p.theirs, &p)? {
             return Ok(false);
         }
@@ -922,8 +958,9 @@ impl Copying<'_> {
         let (&lead, others) = teams
             .split_first()
             .ok_or_else(|| invalid("Choose a team for the project."))?;
+        let before = (hash(&p)?, self.stays.borrow().len());
         let labels = self.labels(lead, "project", &p.theirs, &mut p.labels)?;
-        let saved = self.save("project", &p.theirs, Some(lead), &p, |old| {
+        let saved = self.save_filtered("project", &p.theirs, Some(lead), &p, Some(before), |old| {
             let state = p.state.as_deref().unwrap_or("planned");
             fits(Field::State, &json!(state), Side::To)?;
             fits(Field::StartsOn, &json!(p.starts_on), Side::To)?;
@@ -985,27 +1022,28 @@ impl Copying<'_> {
             self.remember_removal("issue", &i.theirs)?;
             return Ok(None);
         }
-        // Hash only what we can apply. After a put-back the same source
-        // record then differs and the missing references are retried.
+        // Leave only temporary omissions out of the hash. A put-back
+        // should retry them. Permanent omissions need just one warning.
+        let before = (hash(&i)?, self.stays.borrow().len());
         let labels = self.labels(team, "issue", &i.theirs, &mut i.labels)?;
         let mut project = None;
-        if let Some(theirs) = i.project.take() {
-            if self.was_removed("project", &theirs)? {
-                self.stays_away("project", &theirs);
+        if let Some(theirs) = i.project.as_deref() {
+            if self.was_removed("project", theirs)? {
+                self.stays_away("project", theirs);
             } else {
-                let id = self.known("project", &theirs)?.0;
+                let id = self.known("project", theirs)?.0;
                 match self.removed("project", id) {
-                    Ok(false) => {
-                        i.project = Some(theirs);
-                        project = Some(id);
+                    Ok(false) => project = Some(id),
+                    Ok(true) => self.stays_away("project", theirs),
+                    Err(CoreError::Invalid(why)) => {
+                        self.stays.borrow_mut().push(why);
+                        i.project = None;
                     }
-                    Ok(true) => self.stays_away("project", &theirs),
-                    Err(CoreError::Invalid(why)) => self.stays.borrow_mut().push(why),
                     Err(e) => return Err(e),
                 }
             }
         }
-        self.save("issue", &i.theirs, Some(team), &i, |old| {
+        self.save_filtered("issue", &i.theirs, Some(team), &i, Some(before), |old| {
             if i.number < 1
                 || !i.order.is_finite()
                 || i.estimate.is_some_and(|e| !e.is_finite() || e < 0.0)
@@ -1160,6 +1198,9 @@ impl Copying<'_> {
             self.stays_away("parent", &pair.child);
             return Ok(false);
         };
+        if self.claimed(id)? {
+            return Ok(false);
+        }
         let parent = if let Some(theirs) = &pair.parent {
             let Some((parent, _)) = self.issue_ref(theirs)? else {
                 self.stays_away("parent", &pair.child);

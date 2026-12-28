@@ -60,8 +60,8 @@ pub use shown::{hides_in, is_plain, line_shown, text_shown};
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
 pub use time::Times;
 pub use trash::{
-    BeforeTrash, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds, RetiredView, ShownInTrash,
-    ToTrash, Trash, TrashId, TrashItem, TrashKind,
+    BeforeTrash, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds, RetiredView,
+    SharedProject, ShownInTrash, ToTrash, Trash, TrashId, TrashItem, TrashKind,
 };
 pub use undone::{ChangedSince, HadIt, Undone};
 pub use views::{

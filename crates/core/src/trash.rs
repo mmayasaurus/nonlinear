@@ -467,7 +467,7 @@ pub(crate) fn next_leads(
     } else {
         "SELECT p.id,t.id,t.prefix FROM projects p JOIN teams t ON t.id=(
             SELECT m.team_id FROM project_teams m JOIN teams other ON other.id=m.team_id
-            WHERE m.project_id=p.id AND other.emptied_at IS NULL
+            WHERE m.project_id=p.id AND m.team_id<>p.team_id AND other.emptied_at IS NULL
               AND (other.trashed_at IS NULL OR ?2 IS NOT NULL)
               AND other.id NOT IN (SELECT value FROM json_each(?2))
             ORDER BY m.rowid LIMIT 1)
@@ -495,6 +495,11 @@ pub(crate) fn pass_projects(
     let back = matches!(change, Lead::PutBack);
     for (project, other, _) in next_leads(conn, team, change)? {
         let (from, to) = if back { (other, team) } else { (team, other) };
+        // An earlier import could also list the lead as its own partner.
+        conn.execute(
+            "DELETE FROM project_teams WHERE project_id=?1 AND team_id=?2",
+            (project, from),
+        )?;
         conn.execute(
             "UPDATE project_teams SET team_id=?1,was_lead=?4 WHERE project_id=?2 AND team_id=?3",
             (from, project, to, !back),

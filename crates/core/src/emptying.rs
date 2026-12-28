@@ -136,9 +136,13 @@ impl Store {
         self.overwrite_what_goes(true)?;
         let removed = self.write(ctx, "empty_trash", &these, |tx| {
             let (mut chosen, mut came_again) = (Vec::new(), Vec::new());
-            for ShownInTrash { kind, id, at } in these {
+            let mut teams = BTreeMap::new();
+            for ShownInTrash { kind, id, at, shared_projects } in these {
                 let one = Binned::find(tx.conn, *kind, id)?.inside()?;
                 can_be_removed(tx.conn, &one)?;
+                if one.kind == TrashKind::Team {
+                    teams.insert(crate::claims::team_prefix(tx.conn, one.id)?, shared_projects);
+                }
                 if one.since != Some(*at) {
                     came_again.push(one.name.clone());
                 }
@@ -151,6 +155,34 @@ impl Store {
             }
             if chosen.is_empty() {
                 return Ok(0);
+            }
+            if !teams.is_empty() {
+                let current = crate::trash_list::shared_projects(tx.conn)?;
+                for project in &current {
+                    if project.teams.iter().all(|t| teams.contains_key(t))
+                        && project.teams.iter().any(|t| !teams[t].contains(project))
+                    {
+                        let title = crate::given_back(&search::one_line(&project.title));
+                        return Err(CoreError::Invalid(format!(
+                            "Nothing was removed. The list has changed for project {title:?}. Look at the trash again, then choose what goes."
+                        )));
+                    }
+                }
+                // A former partner may now be the only team. A put-back
+                // and a second trashing can have the same time as the first.
+                if came_again.is_empty() {
+                    for (team, shown) in &teams {
+                        if shown.iter().any(|p| !current.contains(p)) {
+                            came_again.push(team.clone());
+                        }
+                    }
+                }
+            }
+            if !came_again.is_empty() && !teams.is_empty() {
+                return Err(CoreError::Invalid(format!(
+                    "Nothing was removed. The list has changed for {}. Look at the trash again, then choose what goes.",
+                    came_again.join(", ")
+                )));
             }
             if !came_again.is_empty() {
                 return Err(CoreError::Invalid(format!(
@@ -515,9 +547,21 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
         .filter(|one| one.kind == TrashKind::Team)
         .map(|one| one.id)
         .collect();
-    let leaving = json!(teams).to_string();
-    for team in teams {
-        crate::trash::pass_projects(tx.conn, team, crate::trash::Lead::Empty(&leaving))?;
+    if !teams.is_empty() {
+        let leaving = json!(teams).to_string();
+        for team in teams {
+            crate::trash::pass_projects(tx.conn, team, crate::trash::Lead::Empty(&leaving))?;
+        }
+        // The departing lead now occupies the other team's old seat.
+        // A lead that simply lost its last partner needs a fresh look too.
+        tx.conn.execute(
+            "UPDATE teams SET trashed_at=max(trashed_at+1,?1)
+             WHERE trashed_at IS NOT NULL AND emptied_at IS NULL
+               AND id NOT IN (SELECT value FROM json_each(?2))
+               AND id IN (SELECT p.team_id FROM projects p JOIN project_teams m ON m.project_id=p.id
+                          WHERE m.team_id IN (SELECT value FROM json_each(?2)))",
+            (tx.now, &leaving),
+        )?;
     }
     let going = Going::from(tx.conn, chosen)?;
     going.all_chosen(tx.conn, chosen)?;

@@ -111,8 +111,8 @@ pub use nonlinear_wire::{
     IssueView, LabelView, Lately, Link, ListFilter, MAX_FILE, Me, Ms, NewAccount, NewAsk, NewCrew,
     NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, NoticeAsk, NoticeMove,
     Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile, Report, Reported, RetiredView,
-    Role, Rows, RowsPage, Shift, ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView,
-    ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, VersionView, WebLink, What,
+    Role, Rows, RowsPage, SharedProject, Shift, ShownInTrash, Sign, Snapshot, Start, StatusView,
+    TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, VersionView, WebLink, What,
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};

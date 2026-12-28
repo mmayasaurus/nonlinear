@@ -430,7 +430,7 @@ fn the_trash_and_an_undo_look_like_this() {
         {
             "items": [{
                 "kind": "comment", "id": "4", "title": "Hm.", "by": "owner", "at": 1,
-                "holds": holds, "on": "TST-1", "author": "agent-a", "fact": null,
+                "holds": holds, "shared_projects": [], "on": "TST-1", "author": "agent-a", "fact": null,
                 "project": null, "outside": true,
             }],
             "in_backups_until": 5, "other_copies": 3, "unfinished": true,
@@ -453,7 +453,12 @@ fn the_trash_and_an_undo_look_like_this() {
         { "kind": "issue", "id": "TST-1", "held_by": "agent-a" },
     ]));
     assert!(from_value::<ToTrash>(unknown).is_err());
-    same::<ShownInTrash>(json!([{ "kind": "file", "id": "4", "at": 5 }]));
+    same::<ShownInTrash>(json!([
+        { "kind": "file", "id": "4", "at": 5 },
+        { "kind": "team", "id": "TST", "at": 6, "shared_projects": [
+            { "id": 7, "title": "Shared", "teams": ["TST","TST2"] }
+        ] }
+    ]));
     // Whoever doesn't say what they saw removes nothing.
     let unseen = json!({ "kind": "file", "id": "4" });
     assert!(from_value::<ShownInTrash>(unseen).is_err());

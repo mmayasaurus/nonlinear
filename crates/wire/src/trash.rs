@@ -77,6 +77,18 @@ impl From<TrashId> for ToTrash {
     }
 }
 
+/// This project goes only when all the listed teams are removed together.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct SharedProject {
+    pub id: i64,
+    /// A title from outside.
+    pub title: String,
+    /// Team prefixes, in alphabetical order.
+    pub teams: Vec<String>,
+}
+
 /// One thing in the trash as the list showed it, for removing it for good. If it was put back
 /// and went there again since then, there can be more on it than anybody has seen.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -87,6 +99,9 @@ pub struct ShownInTrash {
     pub id: String,
     /// `TrashItem::at`
     pub at: Ms,
+    /// Return the list as shown, before choosing which teams to remove.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared_projects: Vec<SharedProject>,
 }
 
 /// How many things of each kind go along with something, or have a label.
@@ -119,6 +134,8 @@ pub struct TrashItem {
     pub by: String,
     pub at: Ms,
     pub holds: Holds,
+    /// On teams only. Count each project once if all its teams are chosen.
+    pub shared_projects: Vec<SharedProject>,
     /// The ID of the issue that a comment or a file is on.
     pub on: Option<String>,
     /// Who wrote a comment or a fact.

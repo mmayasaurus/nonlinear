@@ -240,6 +240,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             kind: TrashKind::Fact,
             id: "1".into(),
             at: 1,
+            shared_projects: vec![],
         }]),
     ]
 }

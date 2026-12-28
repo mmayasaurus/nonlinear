@@ -1,6 +1,6 @@
 //! What is in the trash, and what somebody should know before something goes there.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use rusqlite::{Connection, OptionalExtension, Row};
 
@@ -17,7 +17,10 @@ use crate::store::how_many_aside;
 use crate::teams::open_condition;
 use crate::trash::{Binned, Lead, in_events, table};
 use crate::views::shown;
-use crate::{BeforeTrash, CoreError, DecisionStays, Holds, Ms, Store, Trash, TrashItem, TrashKind};
+use crate::{
+    BeforeTrash, CoreError, DecisionStays, Holds, Ms, SharedProject, Store, Trash, TrashItem,
+    TrashKind,
+};
 
 /// How much is shown of a text that has no title.
 const BEGINNING: usize = 120;
@@ -206,6 +209,32 @@ impl Found {
     }
 }
 
+// The list and the final check must agree even after a change of lead.
+pub(crate) fn shared_projects(conn: &Connection) -> Result<Vec<SharedProject>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT p.id,p.name,t.prefix FROM projects p JOIN teams t
+           ON t.id=p.team_id OR t.id IN (SELECT team_id FROM project_teams WHERE project_id=p.id)
+         WHERE p.trashed_at IS NULL AND t.emptied_at IS NULL
+           AND p.id IN (SELECT project_id FROM project_teams)
+         ORDER BY p.id,t.prefix",
+    )?;
+    let mut projects = BTreeMap::new();
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let id = row.get(0)?;
+        let project = projects.entry(id).or_insert(SharedProject {
+            id,
+            title: row.get(1)?,
+            teams: Vec::new(),
+        });
+        project.teams.push(row.get(2)?);
+    }
+    Ok(projects
+        .into_values()
+        .filter(|p| p.teams.len() > 1)
+        .collect())
+}
+
 fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashItem>, CoreError> {
     let (columns, more) = match kind {
         TrashKind::Issue => (
@@ -237,14 +266,26 @@ fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashI
     let found = statement
         .query_map([], Found::read)?
         .collect::<Result<Vec<_>, _>>()?;
+    let shared = if kind == TrashKind::Team && !found.is_empty() {
+        shared_projects(conn)?
+    } else {
+        Vec::new()
+    };
     let mut items = Vec::new();
     for one in found {
         let binned = Binned::numbered(conn, kind, one.id)?;
         // Nobody can tell for what an older version of Nonlinear put there.
         let who = by.get(&(kind, one.id)).cloned();
+        let id = shown_id(conn, &binned)?;
+        let shared_projects = shared
+            .iter()
+            .filter(|p| p.teams.contains(&id))
+            .cloned()
+            .collect();
         items.push(TrashItem {
             kind,
-            id: shown_id(conn, &binned)?,
+            id,
+            shared_projects,
             title: title(conn, &binned)?,
             by: shown(conn, who.unwrap_or_else(|| "system".into()))?,
             at: one.at,

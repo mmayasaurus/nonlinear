@@ -160,6 +160,7 @@ fn the_trash_says_what_a_person_wants_to_know() {
             by: "owner".into(),
             at: b.store.now(),
             holds: Holds::default(),
+            shared_projects: vec![],
             on: None,
             author: None,
             fact: None,
