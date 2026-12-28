@@ -1,6 +1,6 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -97,6 +97,25 @@ export class Nonlinear implements Asks {
 
   get folder(): string {
     return this.#there.folder
+  }
+
+  /** What stands for the owner's home. AI programs are looked for in its `.local/bin` and nowhere
+      else, and their settings are in there too: see crates/server/examples/test_copy.rs. */
+  get home(): string {
+    return join(this.folder, '../home')
+  }
+
+  /** Puts a small program of the test's own in the place of `claude`, `codex`, `agy` or `non`. It
+      is a shell script, and it is started once at once: that takes long on a Mac, see `stand_in`
+      in crates/core/src/testing.rs. */
+  program(name: string, lines: string) {
+    const folder = join(this.home, '.local/bin')
+    mkdirSync(folder, { recursive: true })
+    const path = join(folder, name)
+    writeFileSync(`${path}.new`, `#!/bin/sh\n[ -z "$NONLINEAR_FIRST_START" ] || exit 0\n${lines}\n`, { mode: 0o755 })
+    const { status } = spawnSync(`${path}.new`, { env: { NONLINEAR_FIRST_START: '1' } })
+    if (status !== 0) throw new Error(`the program in the place of ${name} can’t be started`)
+    renameSync(`${path}.new`, path)
   }
 
   /** The owner, as the window asks. */

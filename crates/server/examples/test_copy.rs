@@ -9,6 +9,10 @@
 //! `test_copy copy FINISHED FOLDER` makes such a copy and serves it, and
 //! `test_copy again FOLDER PORT KEY` goes on with one. Both print one line of JSON when they
 //! answer, and stop when they are asked to or when whoever started them is gone.
+//!
+//! A folder `home` beside the data folder stands for the owner's home. AI programs are looked for
+//! in its `.local/bin` and nowhere else, and their settings are in there too. So a test puts
+//! small programs of its own there, and no real one is ever started.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs::{self, DirBuilder, OpenOptions};
@@ -21,7 +25,7 @@ use std::time::Duration;
 
 use nonlinear_core::testing::{Bench, fill, nothing_waits_for_the_disk};
 use nonlinear_core::{Clock, Home, Store, SystemClock};
-use nonlinear_server::{Log, Settings, StandIn, Window, close, listen, serve_until};
+use nonlinear_server::{Log, Places, Settings, StandIn, Window, close, listen, serve_until};
 use nonlinear_wire::CopyKind;
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, MAIN_DB};
@@ -32,6 +36,8 @@ use tokio::sync::oneshot;
 /// The clock with which a bench begins.
 const BEGINNING: i64 = 1_700_000_000_000;
 const DATABASE: &str = "nonlinear.db";
+/// Long enough for a small program that was just written, also on a busy Mac.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 fn main() {
     let given: Vec<String> = std::env::args().skip(1).collect();
@@ -225,9 +231,13 @@ async fn run(store: Arc<Store>, folder: &Path, port: u16, window: Window) {
             _ = is_alone => {}
         }
     };
+    let mut places = Places::under(&folder.with_file_name("home"));
+    places.non = Some(places.search[0].join("non"));
+    places.patience = PATIENCE;
     let settings = Settings {
         log: Log::standard(),
         window: Some(window),
+        places: Some(places),
         ..Settings::default()
     };
     serve_until(store, listener, settings, stop).await.unwrap();
