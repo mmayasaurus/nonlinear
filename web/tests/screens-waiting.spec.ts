@@ -916,6 +916,13 @@ test('a field stays open for whoever writes on while its words are on their way'
   await expect(working(page)).toHaveCount(1)
   await rule.press('Meta+Enter')
   await expect(sent(page)).toHaveCount(4)
+  // Not with other words either: the first ones would be there twice.
+  await rule.press('End')
+  await page.keyboard.type('s')
+  await expect(working(page)).toHaveCount(1)
+  await page.keyboard.press('Meta+Enter')
+  await expect(sent(page)).toHaveCount(4)
+  await page.keyboard.press('Backspace')
   await meanwhile(page, 'answers')
 
   // It closes while somebody types, because they took back what they had written on. The next
