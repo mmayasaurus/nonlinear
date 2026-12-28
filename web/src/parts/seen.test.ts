@@ -93,6 +93,12 @@ test('what was changed here doesn’t count, but what somebody else changed in t
   expect(changedByOthers(lists(['todo', 'ABCDE']), lists(['todo', 'ABDEC']), mine)).toEqual(['todo'])
 })
 
+test('when a line comes or goes by hand, an agent’s move among the others still counts', () => {
+  const before = lists(['todo', 'ABC'], ['review', 'XY'])
+  const mine = (key: string) => key === 'B'
+  expect(changedByOthers(before, lists(['todo', 'CA'], ['review', 'YBX']), mine)).toEqual(['todo', 'review'])
+})
+
 test('where lines say what they show, a line that shows something else changes its list: it may be higher now', () => {
   const shows = (...looks: string[]) => [{ id: 'todo', keys: ['A', 'B', 'C'], looks }, { id: 'review', keys: ['X'], looks: ['short'] }]
   const before = shows('short', 'short', 'short')

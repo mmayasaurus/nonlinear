@@ -62,7 +62,10 @@ function changedIn(before: ShownLines | undefined, shown: ShownLines | undefined
   const others = [...was.filter((key) => !has.has(key)), ...is.filter((key) => !had.has(key))]
   const looked = new Map(before?.looks?.map((look, i) => [was[i], look]))
   const looks = shown?.looks?.flatMap((look, i) => (looked.has(is[i]) && looked.get(is[i]) !== look ? [is[i] ?? ''] : [])) ?? []
-  return [...(others.length > 0 || isSameRun(was, is) ? others : reordered(was, is)), ...looks]
+  // A line can move in the same step in which another comes or goes.
+  const keptBefore = others.length ? was.filter((key) => has.has(key)) : was
+  const keptNow = others.length ? is.filter((key) => had.has(key)) : is
+  return [...others, ...reordered(keptBefore, keptNow), ...looks]
 }
 
 const isSameRun = (one: readonly string[], other: readonly string[]) => one.length === other.length && one.every((key, i) => key === other[i])
@@ -71,6 +74,7 @@ const isSameRun = (one: readonly string[], other: readonly string[]) => one.leng
     between the first and the last place that differ, if it was more than one. */
 function reordered(was: readonly string[], is: readonly string[]): string[] {
   const from = was.findIndex((key, i) => key !== is[i])
+  if (from < 0) return []
   const to = was.findLastIndex((key, i) => key !== is[i])
   if (isSameRun(is.slice(from, to), was.slice(from + 1, to + 1))) return was.slice(from, from + 1)
   if (isSameRun(is.slice(from + 1, to + 1), was.slice(from, to))) return was.slice(to, to + 1)
