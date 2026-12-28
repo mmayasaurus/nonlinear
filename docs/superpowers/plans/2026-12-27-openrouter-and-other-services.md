@@ -70,6 +70,8 @@ From OpenRouter's own pages on 2026-12-27. Nothing was tried.
 
 **A key that was made and got lost.** A code is good once. So if OpenRouter's answer never arrives, or the Keychain refuses it, a key may be there that Nonlinear doesn't have, and OpenRouter's page describes no way for an app to take it back. The page then says so: "OpenRouter may have made a key that didn't arrive. Look for 'Nonlinear, 27 December, 14:05' there and take it away", with the button to OpenRouter's page of keys. The next try has another name, so the two can be told apart. While we still hold the key in memory, the Keychain is asked once more first.
 
+**A key that is pasted,** here or for another service, goes into the app's own field and never into the page, as every key (the plan for keys, "A key goes in"). So does the code that OpenRouter shows.
+
 This is no exception to "no sign-in form of ours": the page is OpenRouter's, and it is made for this.
 
 ### The list
@@ -91,7 +93,7 @@ It is somebody of the crew like everybody else. The crew gets a model and an eff
 
 What OpenRouter says stands in the table of [More AI programs](2026-12-27-more-ai-programs.md), "What a company says, and what you choose", with three entries. Only one of them is ever on the screen as a rule: when "Move them by itself" is picked for two accounts, because OpenRouter can end an account for that.
 
-**The choice "Which hosts",** for each key: "Only hosts that don't train with it" (at first, for all) / "Any host for public projects" / "Any host" (second line of both: "Some hosts may train with what you send") / "Only hosts that keep nothing". Under "More options": which hosts, in which order, and whether another may step in. The programs don't send this by themselves, so **the meter adds it** (OpenRouter's pages show the field for Chat Completions; whether the other two forms take it is a question for the trial. *If not:* the page leads to OpenRouter's own privacy settings, which hold for the whole account). **That is the one thing that it ever adds to a request, only at OpenRouter, and only what the owner chose.** It goes for chats as for agents: where a chat just talks, our server puts it in, and Chat Completions takes it by OpenRouter's page. **If a choice can't be put into a request,** the request isn't sent, and the line says why, with "Change the choice" and the way to OpenRouter's own privacy settings, which hold for the whole account. With fewer hosts a model can be missing, and then OpenRouter's own words say so. At a free model that no such host has stands "Only at hosts that may train with it", with the way to the choice.
+**The choice "Which hosts",** for each key: "Only hosts that don't train with it" (at first, for all) / "Any host for public projects" / "Any host" (second line of both: "Some hosts may train with what you send") / "Only hosts that keep nothing". Under "More options": which hosts, in which order, and whether another may step in. The programs don't send this by themselves, so **the meter adds it** (the field is called `provider`, and OpenRouter's page names it for all three forms: `openrouter.ai/docs/guides/routing/provider-selection`, read on 2026-12-27). **That is the one thing that it ever adds to a request, only at OpenRouter, and only what the owner chose.** It goes for chats as for agents: where a chat just talks, our server puts it in. **Should a request have a form that takes no such field,** it isn't sent, and the line says why, with "Change the choice" and the way to OpenRouter's own privacy settings, which hold for the whole account. By OpenRouter's page none of the three is like that, so one issue in Codex on a free model goes through as soon as a host fits. With fewer hosts a model can be missing, and then OpenRouter's own words say so. At a free model that no such host has stands "Only at hosts that may train with it", with the way to the choice.
 
 ### Another service, and another program
 
@@ -135,7 +137,7 @@ Tasks 2 and 6 build them, in the form of stage 2's Task 10b: `crates/wire/walks/
 | Step | Looked at by | Most likely goes wrong, and what to try first |
 |---|---|---|
 | 1. The limit that goes along, or none, and whether the key ends some day ("Never" at first) | The choice | |
-| 2. "Sign in with OpenRouter" opens its page. Or paste a key, or type the code that it shows | The key came back and lies in the Keychain | The browser couldn't come back to Nonlinear. "Type the code instead" |
+| 2. "Sign in with OpenRouter" opens its page. Or paste a key, or type the code that it shows, both into the app's own field | The key came back and lies in the Keychain | The browser couldn't come back to Nonlinear. "Type the code instead" |
 | 3. Nothing: OpenRouter is asked what this key may spend, and for its list of models | Both came. It says "19 of 50 free requests used today", if it tells | A key that was pasted belongs to another company, or was taken away there |
 | 4. Which hosts, and which projects | The choices are saved | OpenRouter's own privacy settings leave no host for a model. Its words say so, and the button leads there |
 
@@ -143,7 +145,7 @@ Tasks 2 and 6 build them, in the form of stage 2's Task 10b: `crates/wire/walks/
 
 | Step | Looked at by | Most likely goes wrong, and what to try first |
 |---|---|---|
-| 1. Its address, and a key if it wants one | It answers there, with a certificate that the Mac knows | The address is that of the web page. Take the one that its help names for OpenAI's or Anthropic's form, often with `/v1` |
+| 1. Its address. If it wants a key, the app draws the field for it | It answers there, with a certificate that the Mac knows | The address is that of the web page. Take the one that its help names for OpenAI's or Anthropic's form, often with `/v1` |
 | 2. Nothing: its list of models | The list came | It has none. Type the name of a model |
 | 3. "Try it": one very short message in each of the three forms. It says before that this can cost a fraction of a cent | Which forms answered | Only one did. That is enough for chats; which agents can use it stands beside it |
 | 4. What a million tokens cost, or "I don't know" | The numbers are saved | |
@@ -231,7 +233,7 @@ docs/notes/programs/openrouter.md       the trial
 
 ### Task 7: Prove it, for nothing
 - [ ] **Step 1: The attack,** by a fresh agent on a test copy with stand-ins: get the key during the sign-in, put another account's key in, have a private project or a chat go to a host that trains against the choice, have a key sent to another address, have a program started that nobody with the right to do so added, or give agents that right. What is found gets a failing test, a repair, and the attack again.
-- [ ] **Step 2 (owner): about fifteen minutes, with a free model.** Sign in once. If the free model is only at hosts that may train with it, pick "Any host for public projects" for this trial, with a public repository. One chat. "Make an agent of it". One small issue in Codex. Then look at OpenRouter's page beside ours: are the numbers the same, and is the cost nothing? Does Codex send everything to the meter? Does each of the three forms take the hosts that were chosen, and name its cost? Written down in `docs/notes/programs/openrouter.md`. **This is also the first trial of the meter** (the plan for keys, Task 10).
+- [ ] **Step 2 (owner): about fifteen minutes, with a free model.** Sign in once. If the free model is only at hosts that may train with it, pick "Any host for public projects" for this trial, with a public repository. One chat. "Make an agent of it". One small issue in Codex. Then look at OpenRouter's page beside ours: are the numbers the same, and is the cost nothing? Does Codex send everything to the meter? Does each of the three forms go only to the hosts that were chosen, as OpenRouter's page of requests shows them, and name its cost? Written down in `docs/notes/programs/openrouter.md`. **This is also the first trial of the meter** (the plan for keys, Task 10).
 - [ ] **Step 3: Commit.** `git commit -m "docs: record what OpenRouter showed"`
 
 ---
