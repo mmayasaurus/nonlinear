@@ -2640,6 +2640,268 @@ fn all_that_a_status_or_a_team_takes_along_comes_back() {
     assert_eq!(tried, 45);
 }
 
+// ---- The label for the owner's own look, and its level ----
+
+const LOOK: &str = "I want to see it";
+
+/// Puts that label on or takes it off, and gives back the event.
+fn look(b: &Bench, id: &str, on: bool) -> i64 {
+    let what = json!([LOOK]);
+    let what = if on { add(what) } else { remove(what) };
+    let events = set(b, id, Field::Labels, json!(null), what);
+    *events.unwrap().last().unwrap()
+}
+
+/// Whether the label is on, and the issue's own level of proof.
+fn pair(b: &Bench, id: &str) -> (bool, Option<String>) {
+    let view = b.store.view_issue(id).unwrap();
+    (
+        view.labels.iter().any(|name| name == LOOK),
+        view.own_proof_level,
+    )
+}
+
+fn by_the_owner() -> (bool, Option<String>) {
+    (true, Some("owner".into()))
+}
+
+/// One agent does the work, and another one can neither take the check nor say yes to it.
+fn only_the_owner_passes(b: &Bench, id: &str) {
+    assert_eq!(pair(b, id), by_the_owner());
+    let (one, other) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    b.store.claim(&one.ctx(), id, false, &[]).unwrap();
+    b.store.done(&one.ctx(), id, "Did it.").unwrap();
+    let says = format!("Only the owner can check {id}, so it waits.");
+    let refused = b.store.claim(&other.ctx(), id, false, &[]).unwrap_err();
+    assert!(refused.to_string().contains(&says), "{refused}");
+    let refused = b
+        .store
+        .check(&other.ctx(), id, true, "Looked.")
+        .unwrap_err();
+    assert!(refused.to_string().contains(&says), "{refused}");
+    assert_eq!(b.store.view_issue(id).unwrap().status_kind, "needs_check");
+    b.store.check(&owner_ctx(), id, true, "Looked.").unwrap();
+    assert_eq!(b.store.view_issue(id).unwrap().status_kind, "done");
+}
+
+/// Nobody but the owner passes an issue with that label, also if it came back with a move. Also
+/// where the rules of the teams say something else, and if the line is from before the history
+/// kept the level.
+#[test]
+fn an_issue_that_the_owner_wants_to_see_waits_for_them_after_a_move_goes_back() {
+    for rule in [None, Some("checks"), Some("owner")] {
+        for older in [false, true] {
+            let b = two_teams();
+            if let Some(level) = rule {
+                for team in basics(&b).teams {
+                    let what = What::Team(team.prefix);
+                    let (from, to) = (json!(team.proof_rules), json!({ "*": level }));
+                    change_it(&b, what, Field::ProofRules, from, to).unwrap();
+                }
+            }
+            let id = b.issue("An issue");
+            look(&b, &id, true);
+            let event = moved(&b, &id);
+            look(&b, "OTH-1", false);
+            assert_eq!(pair(&b, "OTH-1"), (false, None));
+            if older {
+                without(&b, "own_level");
+            }
+
+            let (over, _) = asked(&b, event);
+            let fields: Vec<_> = over.iter().map(|one| one.field.unwrap()).collect();
+            assert_eq!(fields, [Field::Labels, Field::ProofLevel]);
+            assert!(over.iter().all(|one| one.by.as_deref() == Some("owner")));
+            let undone = undo_anyway(&b, event).unwrap();
+            assert_eq!(pair(&b, &id), by_the_owner());
+            // And that goes back and there again.
+            let back = undo(&b, undone.events[0]).unwrap();
+            assert_eq!(pair(&b, "OTH-1"), (false, None));
+            undo(&b, back.events[0]).unwrap();
+            only_the_owner_passes(&b, &id);
+        }
+    }
+}
+
+/// The other way round, the level goes with the label that brought it. One that was there before
+/// stays.
+#[test]
+fn the_level_goes_with_the_owners_label_when_a_move_goes_back() {
+    for own in [None, Some("checks"), Some("owner")] {
+        let b = two_teams();
+        let id = b.issue("An issue");
+        if own.is_some() {
+            set(&b, &id, Field::ProofLevel, json!(null), json!(own)).unwrap();
+        }
+        let event = moved(&b, &id);
+        look(&b, "OTH-1", true);
+        let undone = undo_anyway(&b, event).unwrap();
+        assert_eq!(pair(&b, &id), (false, own.map(Into::into)));
+        undo(&b, undone.events[0]).unwrap();
+        only_the_owner_passes(&b, "OTH-1");
+    }
+}
+
+/// Somebody took the label off after it had come back. Whoever takes the move back once more by
+/// its first line has it again, and its level.
+#[test]
+fn a_label_that_was_taken_off_since_brings_its_level_again() {
+    let b = two_teams();
+    let id = b.issue("An issue");
+    look(&b, &id, true);
+    let event = moved(&b, &id);
+    let undone = undo(&b, event).unwrap();
+    assert_eq!(pair(&b, &id), by_the_owner());
+    let back = undo(&b, undone.events[0]).unwrap();
+    // An agent can't, and the owner does.
+    let a = b.agent("agent-c", "three");
+    let off = [edit(
+        What::Issue("OTH-1".into()),
+        Field::Labels,
+        json!(null),
+        remove(json!([LOOK])),
+    )];
+    b.store.edit(&a.ctx(), &off).unwrap_err();
+    look(&b, "OTH-1", false);
+    // Somebody says by hand that checks are enough. That is written over, and asked about.
+    set(&b, "OTH-1", Field::ProofLevel, json!(null), json!("checks")).unwrap();
+    let (over, _) = asked(&b, back.events[0]);
+    let level = over.iter().find(|one| one.field == Some(Field::ProofLevel));
+    let words = level.map(|one| [one.now.as_deref(), one.back.as_deref()]);
+    assert_eq!(words, Some([Some("checks"), Some("owner")]), "{over:?}");
+    undo_anyway(&b, back.events[0]).unwrap();
+    only_the_owner_passes(&b, &id);
+}
+
+/// A label that comes back without a move, by a line that says nothing about the level because it
+/// stayed then. By now it is another one.
+#[test]
+fn an_undo_that_puts_the_owners_label_on_brings_the_level() {
+    for older in [false, true] {
+        let b = Bench::quick();
+        let id = b.issue("An issue");
+        set(&b, &id, Field::ProofLevel, json!(null), json!("owner")).unwrap();
+        let on = look(&b, &id, true);
+        let undone = undo(&b, on).unwrap().events[0];
+        assert_eq!(pair(&b, &id), (false, Some("owner".into())));
+        set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+        if older {
+            without(&b, "own_level");
+        }
+        let (over, _) = asked(&b, undone);
+        let [one] = &over[..] else { panic!("{over:?}") };
+        assert_eq!(
+            (one.field, one.back.as_deref()),
+            (Some(Field::ProofLevel), Some("owner"))
+        );
+        let again = undo_anyway(&b, undone).unwrap();
+        assert_eq!(pair(&b, &id), by_the_owner());
+        undo(&b, again.events[0]).unwrap();
+        assert_eq!(pair(&b, &id), (false, Some("agent".into())));
+    }
+}
+
+/// If the level has a line of its own in the same undo, it goes by that. So nobody is asked, also if
+/// the lines are from before the history kept the level with the label.
+#[test]
+fn an_older_undo_of_the_owners_label_goes_back_without_a_question() {
+    let b = Bench::quick();
+    let id = b.issue("An issue");
+    let on = look(&b, &id, true);
+    let undone = undo(&b, on).unwrap().events[0];
+    without(&b, "own_level");
+    assert_eq!(undo(&b, undone).unwrap().over, []);
+    only_the_owner_passes(&b, &id);
+}
+
+/// The level was there first, and then came the label. Taking the first of the two back leaves
+/// the level, because the label stands for it now.
+#[test]
+fn the_level_stays_while_the_owners_label_is_on() {
+    let b = Bench::quick();
+    let id = b.issue("An issue");
+    let events = set(&b, &id, Field::ProofLevel, json!(null), json!("owner")).unwrap();
+    look(&b, &id, true);
+    let undone = undo(&b, events[0]).unwrap();
+    assert_eq!((undone.over, undone.events), (vec![], vec![]));
+    only_the_owner_passes(&b, &id);
+
+    // Whoever has said with the label on that an agent is enough gets that back.
+    let id = b.issue("Another issue");
+    look(&b, &id, true);
+    set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+    let events = set(&b, &id, Field::ProofLevel, json!("agent"), json!("owner")).unwrap();
+    undo(&b, events[0]).unwrap();
+    assert_eq!(pair(&b, &id), (true, Some("agent".into())));
+}
+
+/// In another team it is another label with the same name. So an older undo doesn't find the one
+/// that it has put on, and leaves the label of the other team, with its level.
+#[test]
+fn an_older_undo_leaves_the_owners_label_of_another_team_and_its_level() {
+    let b = two_teams();
+    let id = b.issue("An issue");
+    let on = look(&b, &id, true);
+    let off = undo(&b, on).unwrap().events[0];
+    let on_again = undo(&b, off).unwrap().events[0];
+    moved(&b, &id);
+    undo(&b, on_again).unwrap();
+    only_the_owner_passes(&b, "OTH-1");
+}
+
+/// A team can have this label and there can be one for every team too. An issue with both keeps
+/// the level until the last of them is gone.
+#[test]
+fn of_two_labels_for_the_owners_look_the_last_one_takes_the_level() {
+    let by_number = |b: &Bench, id: &str, label: i64, on: bool| {
+        let what = json!([label]);
+        let what = if on { add(what) } else { remove(what) };
+        set(b, id, Field::Labels, json!(null), what).unwrap()[0]
+    };
+    let bench = || {
+        let b = two_teams();
+        let labels = [Some("TST"), None].map(|team| {
+            let new = NewLabel {
+                team: team.map(Into::into),
+                group: None,
+                name: LOOK.into(),
+                color: None,
+            };
+            b.store.add_label_to_team(&owner_ctx(), new).unwrap()
+        });
+        let id = b.issue("An issue");
+        let on = labels.map(|label| by_number(&b, &id, label, true));
+        assert_eq!(pair(&b, &id), by_the_owner());
+        (b, id, labels, on)
+    };
+
+    // By hand.
+    let (b, id, [own, every], _) = bench();
+    by_number(&b, &id, own, false);
+    assert_eq!(pair(&b, &id), by_the_owner());
+    let last = by_number(&b, &id, every, false);
+    assert_eq!(pair(&b, &id), (false, None));
+    undo(&b, last).unwrap();
+    only_the_owner_passes(&b, &id);
+
+    // By an undo of the first one.
+    let (b, id, _, [first, second]) = bench();
+    undo(&b, first).unwrap();
+    assert_eq!(pair(&b, &id), by_the_owner());
+    undo(&b, second).unwrap();
+    assert_eq!(b.store.view_issue(&id).unwrap().labels, [""; 0]);
+
+    // Around a move, which leaves one of them behind.
+    let (b, id, _, _) = bench();
+    let event = moved(&b, &id);
+    assert_eq!(b.store.view_issue("OTH-1").unwrap().labels, [LOOK]);
+    look(&b, "OTH-1", false);
+    assert_eq!(pair(&b, "OTH-1"), (false, None));
+    undo_anyway(&b, event).unwrap();
+    assert_eq!(b.store.view_issue(&id).unwrap().labels.len(), 2);
+    only_the_owner_passes(&b, &id);
+}
+
 /// An agent can still work on something in a team that it isn't in any more. A move there and
 /// back leaves it that.
 #[test]

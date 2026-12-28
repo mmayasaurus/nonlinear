@@ -74,7 +74,7 @@ pub(crate) struct Event {
 }
 
 impl Event {
-    fn read(conn: &Connection, id: i64) -> Result<Event, CoreError> {
+    pub(crate) fn read(conn: &Connection, id: i64) -> Result<Event, CoreError> {
         let sql = "SELECT kind, issue_id, before, after FROM events WHERE id = ?1";
         let (kind, issue, before, after): (String, Option<i64>, String, String) =
             conn.query_row(sql, [id], |r| {

@@ -8,9 +8,12 @@ use crate::board::{above, place_before, top_of};
 use crate::claims::{end_by_a_move, end_in_another_team, status_kind, team_prefix};
 use crate::edit::now;
 use crate::edit_events::name_of;
+use crate::edit_issue::set_proof_level;
 use crate::issues::{Found, find_issue, issue_name, touch};
 use crate::label_names::in_group;
-use crate::labels::{Labels, On, Worn, put_on, take_off, those_that_show};
+use crate::labels::{
+    Labels, On, Worn, own_level, own_looks, owner_comes_along, put_on, take_off, those_that_show,
+};
 use crate::retired::owned_by_somebody_here;
 use crate::sizes::changed_at_once;
 use crate::store::newest_event;
@@ -156,6 +159,8 @@ fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Res
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
     let was_below = above(tx.conn, issue.id)?;
+    // That stays as it is. It says what the label for the owner's own look had brought.
+    let own_level = own_level(tx.conn, issue.id)?;
     tx.conn.execute(
         "UPDATE issues SET team_id = ?1, number = ?2, status_id = ?3, board_order = ?4,
              project_id = ?5, finished_at = ?6 WHERE id = ?7",
@@ -181,12 +186,13 @@ fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Res
         json!({
             "issue": issue.name, "team": issue.team, "status": status,
             "finished_at": finished_at, "order": order,
-            "above": was_below, "project": project, "labels": had,
+            "above": was_below, "project": project, "labels": had, "own_level": own_level,
         }),
         json!({
             "issue": to.id, "team": to.team, "status": to.status,
             "finished_at": to.finished_at, "order": to.order,
             "above": above(tx.conn, issue.id)?, "project": to.project, "labels": has,
+            "own_level": own_level,
         }),
     )
 }
@@ -225,7 +231,7 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
     }
     let status = then["status"].as_i64().unwrap_or_default();
     let status = status_numbered(conn, status)?;
-    let over = changed_there(conn, &issue, then, since)?;
+    let mut over = changed_there(conn, &issue, then, since)?;
 
     let (number, id) = number_in(tx, &issue, team)?;
     // Whoever had it before it was moved had it in that team.
@@ -255,7 +261,22 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         project,
     };
     let had = numbers(&then["labels"]);
+    let had_look = !own_looks(conn, issue.id)?.is_empty();
     let labels = put_back_labels(tx, &issue, team, &had)?;
+    let level = level_of_the_label(conn, issue.id, had_look, then)?;
+    if let Some([now, back]) = &level {
+        let words = |level| value_words(conn, Field::ProofLevel, level);
+        over.push(ChangedSince {
+            what: issue.name.clone(),
+            field: Some(Field::ProofLevel),
+            called: Field::ProofLevel.called().into(),
+            now: words(now)?,
+            back: words(back)?,
+            by: None,
+            at: None,
+            also: None,
+        });
+    }
     if finishes(&status.kind) {
         // A finished issue isn't stuck. That has an event of its own, so that whoever takes this
         // back has the reason again. It comes first, because on the way there the issue has to
@@ -263,6 +284,10 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         set_stuck(tx, issue.id, None)?;
     }
     put_there(tx, &issue, &place, [&labels.before, &labels.after])?;
+    // In an event of its own, so that whoever takes this back has the other level again.
+    if let Some([_, back]) = &level {
+        set_proof_level(tx, issue.id, back)?;
+    }
     Ok(Moving {
         event: event.id,
         moved: MovedIssue {
@@ -290,6 +315,28 @@ fn when_finished(tx: &Tx, issue: i64, event: &Event, can_stay: bool) -> Result<M
         then.or(now)
     };
     Ok(at.unwrap_or(tx.now))
+}
+
+/// What becomes of an issue's own level when the label for the owner's own look has just come
+/// back with a move, or gone: the one that it has, and the one that it gets. Nothing if it stays.
+fn level_of_the_label(
+    conn: &Connection,
+    issue: i64,
+    had_look: bool,
+    then: &Value,
+) -> Result<Option<[Value; 2]>, CoreError> {
+    let has_look = !own_looks(conn, issue)?.is_empty();
+    let now = json!(own_level(conn, issue)?);
+    let back = match (had_look, has_look) {
+        (false, true) if owner_comes_along(then) => json!("owner"),
+        // It came with the label, or the issue would have had it then.
+        (true, false) if now == "owner" => match then.get("own_level") {
+            Some(level) => level.clone(),
+            None => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    Ok((now != back).then_some([now, back]))
 }
 
 /// Whether somebody has an issue who had it when this event happened.
