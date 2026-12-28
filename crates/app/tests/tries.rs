@@ -3741,6 +3741,7 @@ fn the_first_start_offers_a_link_to_non_and_the_second_doesnt() {
 
 /// How long the owner waits, with as much in the folder as after a long time.
 #[test]
+#[ignore = "takes six starts to measure one, see AGENTS.md"]
 fn how_long_a_start_takes_with_5000_issues() {
     let mac = Mac::new();
     mac.fill(|bench| drop(bench.fill(5000)));

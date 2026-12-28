@@ -133,7 +133,7 @@ fn a_new_issue_holds_this_much_and_no_more() {
             new.touches = vec![long(n)]
         }),
     ];
-    let b = Bench::new();
+    let b = Bench::quick();
     for (limit, most, fill) in limits {
         let mut new = new_issue();
         fill(&mut new, most + 1);
@@ -149,7 +149,7 @@ fn a_new_issue_holds_this_much_and_no_more() {
 
 #[test]
 fn what_is_repeated_is_left_out_before_it_is_counted() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let mut new = new_issue();
     for n in 0..50 {
         new.labels.push(format!("Label {n}"));
@@ -175,7 +175,7 @@ fn what_is_repeated_is_left_out_before_it_is_counted() {
 
 #[test]
 fn the_labels_an_issue_has_count_with_the_one_that_is_added() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let mut new = new_issue();
     new.labels = different(48);
     new.labels.push("Size › Small".into());
@@ -207,7 +207,7 @@ fn the_labels_an_issue_has_count_with_the_one_that_is_added() {
 /// the trash.
 #[test]
 fn an_issue_with_too_many_labels_can_still_swap_one() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let mut new = new_issue();
     new.labels = different(48);
     new.labels.push("Size › Small".into());
@@ -241,7 +241,7 @@ fn an_issue_with_too_many_labels_can_still_swap_one() {
 
 #[test]
 fn a_text_on_an_issue_holds_this_much_and_no_more() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("one");
     let (most, over) = (long(2_000_000), long(2_000_001));
     let owner = owner_ctx;
@@ -261,7 +261,7 @@ fn a_text_on_an_issue_holds_this_much_and_no_more() {
 /// every line that has none yet, or into a handoff.
 #[test]
 fn a_proof_of_a_line_and_a_verdict_hold_this_much_and_no_more() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (most, over) = (long(100_000), long(100_001));
     let limit = "100,000 characters";
     let mut new = new_issue();
@@ -296,7 +296,7 @@ fn a_handoff_holds_this_much_and_no_more() {
             new.branch = Some(long(n));
         }),
     ];
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("one");
     for (limit, most, fill) in limits {
         let mut new = NewHandoff::default();
@@ -311,7 +311,7 @@ fn a_handoff_holds_this_much_and_no_more() {
 
 #[test]
 fn a_reason_holds_this_much_and_no_more() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("one");
     let a = b.agent("agent-a", "one");
     let (most, over) = (long(100_000), long(100_001));
@@ -351,7 +351,7 @@ fn a_crew_member_holds_this_much_and_no_more() {
             new.teams.extend(again.collect::<Vec<_>>());
         }),
     ];
-    let b = Bench::new();
+    let b = Bench::quick();
     for n in 0..101 {
         b.store.add_team(&owner_ctx(), &prefix(n), "Test").unwrap();
     }
@@ -379,7 +379,7 @@ fn a_crew_member_holds_this_much_and_no_more() {
 
 #[test]
 fn a_claim_names_this_many_others_and_no_more() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("one");
     let a = b.agent("agent-a", "one");
     let others = |many: usize| -> Vec<String> {
@@ -400,7 +400,7 @@ fn a_claim_names_this_many_others_and_no_more() {
 /// Whatever comes of a request, the agent that made it is there.
 #[test]
 fn a_call_that_holds_too_much_is_still_a_sign_of_life() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("one");
     let a = b.agent("agent-a", "one");
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
@@ -495,7 +495,7 @@ fn before_and_inside(b: &Bench, call: impl FnOnce()) -> (Duration, Duration) {
 /// which would make everybody else wait.
 #[test]
 fn leaving_out_what_is_repeated_keeps_nobody_waiting() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let mut new = new_issue();
     // Each written in another way, so that each has to be looked at.
     for n in 0..60_000 {
@@ -515,7 +515,7 @@ fn leaving_out_what_is_repeated_keeps_nobody_waiting() {
 
 #[test]
 fn neither_do_the_same_teams_and_issues_again_and_again() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.issue("one");
     let a = b.agent("agent-a", "one");
     let again = |words: [&str; 3]| -> Vec<String> {
@@ -544,7 +544,7 @@ fn neither_do_the_same_teams_and_issues_again_and_again() {
 /// change.
 #[test]
 fn neither_does_a_long_name_for_a_file() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("one");
     let (sha, _) = b.store.save_blob(&owner_ctx(), &b"a file"[..]).unwrap();
     // Written with an accent of its own each time, which has to be put together.
@@ -579,7 +579,7 @@ fn a_question_holds_this_much_and_no_more() {
             new.meanwhile = Some(long(n));
         }),
     ];
-    let b = Bench::new();
+    let b = Bench::quick();
     b.issue("one");
     let a = b.agent("agent-a", "one");
     for (limit, most, fill) in limits {
@@ -595,7 +595,7 @@ fn a_question_holds_this_much_and_no_more() {
 
 #[test]
 fn an_answer_holds_this_much_and_no_more() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.issue("one");
     let a = b.agent("agent-a", "one");
     let (most, over) = (long(100_000), long(100_001));
@@ -616,7 +616,7 @@ fn an_answer_holds_this_much_and_no_more() {
 /// about more than can be marked.
 #[test]
 fn a_notice_is_about_100_questions_and_the_rest_comes_next() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.issue("one");
     let a = b.agent("agent-a", "one");
     for n in 0..101 {
@@ -656,14 +656,14 @@ fn a_notice_is_about_100_questions_and_the_rest_comes_next() {
 
 #[test]
 fn a_search_holds_this_much_and_no_more() {
-    let b = Bench::new();
+    let b = Bench::quick();
     refused(&b, "1,000 characters", || b.store.search(&long(1001), 0));
     b.store.search(&long(1000), 0).unwrap();
 }
 
 #[test]
 fn a_word_that_is_cut_counts_as_what_it_is_cut_into() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("Short");
     let words =
         |from: usize, to: usize| -> Vec<String> { (from..to).map(|n| format!("w{n}")).collect() };
@@ -693,7 +693,7 @@ fn a_word_that_is_cut_counts_as_what_it_is_cut_into() {
 
 #[test]
 fn a_fact_holds_this_much_and_no_more() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let learn = |text: &str, source: Option<&str>| {
         b.store.learn(&owner_ctx(), "learned", text, source, None)
     };
@@ -707,7 +707,7 @@ fn a_fact_holds_this_much_and_no_more() {
 
 #[test]
 fn an_area_to_look_for_holds_as_much_as_one_can() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let a = b.agent("agent-a", "one");
     for (characters, fits) in [(100, true), (101, false)] {
         let area = long(characters);
@@ -729,7 +729,7 @@ fn an_area_to_look_for_holds_as_much_as_one_can() {
 /// Whatever is too long to be one of these isn't given back in the refusal.
 #[test]
 fn a_name_that_is_looked_up_holds_this_much_and_no_more() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.issue("one");
     let a = b.agent("agent-a", "one");
     let team = |prefix: &str| {
@@ -766,7 +766,7 @@ fn a_name_that_is_looked_up_holds_this_much_and_no_more() {
 
 #[test]
 fn the_path_of_a_folder_holds_this_much_and_no_more() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let choose = |path: String| {
         b.store
             .set_second_backup_folder(&owner_ctx(), Some(&PathBuf::from(path)))
@@ -788,7 +788,7 @@ fn the_path_of_a_folder_holds_this_much_and_no_more() {
 /// What fits but is wrong is shown, so that whoever sent it knows it again.
 #[test]
 fn a_refusal_gives_back_no_more_than_300_characters() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (id, a) = (b.issue("one"), b.agent("agent-a", "one"));
     let folder = |path: &str| {
         let folder = PathBuf::from(path);
