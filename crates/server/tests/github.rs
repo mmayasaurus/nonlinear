@@ -903,6 +903,89 @@ fn a_line_that_cant_be_read_is_left_out() {
 }
 
 /// `gh` failed in the middle of the answer.
+/// GitHub answers, and in a way that Nonlinear doesn't know. That goes on until somebody mends
+/// it, so the owner has to see it.
+#[test]
+fn a_repository_of_which_nothing_can_be_read_is_told_as_one_without_an_answer() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    gh.prints(&all_of(REPO), 0, &answer(200, &[], "{}\n{}\n"));
+    link(&s, &[], &[REPO]);
+    let trouble = || now(&s)["repos"][0]["trouble"].clone();
+    until("the word about it", || trouble().is_string());
+    assert!(now(&s)["repos"][0]["looked_at"].is_null());
+    some_more(&gh, 4);
+    let count = |words: &str| {
+        let log = s.lines.all();
+        log.iter().filter(|line| line.contains(words)).count()
+    };
+    assert_eq!(count("GitHub can't answer for one of the repositories"), 1);
+    // Not once more each minute.
+    assert_eq!(count("2 pull requests of a repository can't be read"), 1);
+    gh.has(REPO, &[pull(1, &id, BEFORE)]);
+    until("it to be in review", || status(&s, &id) == "review");
+    until("the word to go", || trouble().is_null());
+}
+
+/// More than are read at once: of those that are open when it is linked, or of those that
+/// changed since the last look. Nobody asks for the rest again, so the owner has to know.
+#[test]
+fn what_is_left_out_is_told() {
+    let missing = "Nonlinear couldn't read all pull requests of this repository, so some may be \
+                   missing. A missing one is read again when something changes on it.";
+    let trouble = |s: &Open| now(s)["repos"][0]["trouble"].clone();
+    let page = |number: u32, at: &str| lines(&[pull(number, &format!("tst-{number}"), at)]);
+    let has_more = |gh: &Gh, first: &str, at: &str| {
+        // The first one last, so that nobody gets half of it meanwhile.
+        let both = [first, "repositories/1000/pulls?page=2"];
+        for (nth, address) in both.iter().enumerate().rev() {
+            let number = u32::try_from(nth).unwrap() + 1;
+            let link = link_to(nth + 2, 3);
+            let body = page(number, at);
+            gh.prints(address, 0, &answer(200, &[("Link", &link)], &body));
+        }
+        gh.prints(
+            "repositories/1000/pulls?page=3",
+            0,
+            &answer(200, &[], &page(3, at)),
+        );
+    };
+    // Those that are open.
+    let gh = Gh::new();
+    let s = open_with(&gh, |asking| asking.pages = 2);
+    let ids = [1, 2, 3].map(|n| s.issue(&format!("Issue {n}")));
+    gh.prints(&all_of(REPO), 0, &answer(200, &[], &page(1, BEFORE)));
+    has_more(&gh, &open_of(REPO), BEFORE);
+    link(&s, &[], &[REPO]);
+    until("the second one", || status(&s, &ids[1]) == "review");
+    until("the word about it", || trouble(&s) == missing);
+    assert_eq!(status(&s, &ids[2]), "todo");
+    // It isn't asked again and again for all of them.
+    let asked = gh.asked("repositories/");
+    some_more(&gh, 3);
+    assert_eq!((asked, gh.asked("repositories/")), (1, 1));
+    // As soon as something changes on that one, it is there.
+    let three = pull(3, "tst-3", "2026-12-27T01:30:00Z");
+    gh.prints(&all_of(REPO), 0, &answer(200, &[], &lines(&[three])));
+    until("the third one", || status(&s, &ids[2]) == "review");
+
+    // Those that changed.
+    let gh = Gh::new();
+    let s = open_with(&gh, |asking| asking.pages = 2);
+    s.issue("One");
+    let old = lines(&[pull(9, "no-id", "2026-12-27T00:10:00Z")]);
+    gh.prints(&open_of(REPO), 0, &answer(200, &[], &old));
+    gh.prints(&all_of(REPO), 0, &answer(200, &[], &old));
+    link(&s, &[], &[REPO]);
+    until("the first look", || {
+        now(&s)["repos"][0]["looked_at"].is_i64()
+    });
+    assert_eq!(trouble(&s), Value::Null);
+    has_more(&gh, &all_of(REPO), "2026-12-27T01:30:00Z");
+    until("the word about it", || trouble(&s) == missing);
+}
+
 #[test]
 fn an_answer_that_was_cut_off_is_none() {
     let gh = Gh::new();

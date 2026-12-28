@@ -44,9 +44,7 @@ const REPOS: &str = ".[]|{full_name,private,pushed_at,archived}";
 /// so whatever else stands there is no person.
 const A_PERSON: &str = "User";
 
-/// How many pages of pull requests are read in one look, at 50 each.
-const PAGES: usize = 40;
-/// And of repositories, at 100 each.
+/// How many pages of repositories are read, at 100 each.
 const PAGES_TO_CHOOSE: usize = 10;
 /// How long is waited for more news before anybody looks what they are about.
 const GATHERING: Duration = Duration::from_millis(100);
@@ -61,6 +59,9 @@ const MINUTE: Ms = 60_000;
 const HOUR: Ms = 60 * MINUTE;
 /// What a person reads about a repository that GitHub gives an error for.
 const TROUBLE: &str = "GitHub can't answer for this one at the moment. Nonlinear goes on asking.";
+/// The same about one of which something was left out.
+const MISSING: &str = "Nonlinear couldn't read all pull requests of this repository, so some may be \
+                       missing. A missing one is read again when something changes on it.";
 /// The longest that a wait can be, whatever stands in an answer.
 const DAY: Ms = 24 * HOUR;
 
@@ -86,6 +87,8 @@ pub struct Asking {
     pub soon_for: Duration,
     /// How long a page counts as open after it has asked.
     pub open_for: Duration,
+    /// How many pages of pull requests are read in one look, at 50 each.
+    pub pages: usize,
 }
 
 impl Default for Asking {
@@ -99,6 +102,7 @@ impl Default for Asking {
             soon: Duration::from_secs(5),
             soon_for: Duration::from_secs(10 * 60),
             open_for: Duration::from_secs(15),
+            pages: 40,
         }
     }
 }
@@ -160,8 +164,8 @@ struct Known {
     asked: Option<Instant>,
     /// When the last look began that found out everything until then.
     last_look: Option<Ms>,
-    /// A look had to leave something out, so nobody can tell for sure any more how all of it was
-    /// at the last one.
+    /// A look had to leave something out. So something may be missing, and nobody can tell for
+    /// sure any more how all of it was at the last one.
     left_out: bool,
     /// All that are open were wanted then.
     was_whole: bool,
@@ -249,6 +253,17 @@ fn is_a_limit(answer: &Answer) -> bool {
 
 fn lock<T>(what: &Lock<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Known {
+    /// What the owner has to know about this one.
+    fn trouble(&self) -> Option<&'static str> {
+        match (self.is_odd, self.left_out) {
+            (true, _) => Some(TROUBLE),
+            (false, true) => Some(MISSING),
+            (false, false) => None,
+        }
+    }
 }
 
 impl GitHub {
@@ -405,7 +420,7 @@ impl GitHub {
                 RepoNow {
                     looked_at: known.and_then(|known| known.looked_at),
                     gone: known.is_some_and(|known| known.gone),
-                    trouble: known.filter(|known| known.is_odd).map(|_| TROUBLE.into()),
+                    trouble: known.and_then(Known::trouble).map(Into::into),
                     name: repo.name,
                 }
             })
@@ -610,7 +625,7 @@ impl GitHub {
             let now = app.store.now();
             let mut all = lock(&self.repos);
             let known = all.entry(key(&repo.name)).or_default();
-            let before = (known.gone, known.is_odd);
+            let before = (known.gone, known.is_odd, known.left_out);
             // Without an answer, or if that couldn't be saved, nothing is known about it.
             known.is_odd = match looked {
                 Ok(_) | Err(No::Gone) => false,
@@ -640,7 +655,7 @@ impl GitHub {
                 // The first isn't GitHub's fault. The log has both.
                 Err(No::Save | No::Odd) => {}
             }
-            let after = (known.gone, known.is_odd);
+            let after = (known.gone, known.is_odd, known.left_out);
             drop(all);
             if after.1 != before.1 {
                 app.settings.log.line(match after.1 {
@@ -688,15 +703,18 @@ impl GitHub {
             return Ok(None);
         }
         let odd = open.odd + all.odd;
-        if odd > 0 {
+        // Once, and not each minute if none can be read.
+        if odd > 0 && !known.is_odd {
             let log = &app.settings.log;
             log.line(format!("{odd} pull requests of a repository can't be read"));
-            // Then GitHub says it in another way by now, and it isn't an empty repository.
-            if all.seen.is_empty() {
-                return Err(No::Save);
-            }
         }
-        let left_out = odd > 0 || (all.is_cut_short && until.is_some());
+        if odd > 0 && all.seen.is_empty() {
+            // Then GitHub says it in another way by now, and it isn't an empty repository.
+            return Err(No::Odd);
+        }
+        // The next look goes on from the newest, so nobody asks for these again. If nobody knows
+        // of a time to look back to, the oldest were closed before it was linked.
+        let left_out = odd > 0 || open.is_cut_short || (all.is_cut_short && until.is_some());
         // By the first answer: whatever was closed since then was open when it was linked.
         let answered_at = open.answered_at.or(all.answered_at);
         let answered_at = answered_at.unwrap_or_else(|| app.store.now());
@@ -751,7 +769,7 @@ impl GitHub {
     ) -> Result<bool, No> {
         // The name was checked when it was linked, and again here.
         let mut next = Some(Question::to(address).ok_or(No::Gone)?);
-        for page in 0..PAGES {
+        for page in 0..self.asking.pages {
             let Some(mut question) = next else {
                 return Ok(true);
             };

@@ -132,8 +132,8 @@ pub struct RepoNow {
     /// GitHub doesn't know it under this name, or gives another repository, or whoever is
     /// signed in can't open it.
     pub gone: bool,
-    /// Why there is no answer about this one, for a person, though there is about others. It
-    /// is asked for again by itself.
+    /// What is wrong with this one, for a person, though there are answers about others: there is
+    /// none about it, and it is asked for again by itself, or some pull requests may be missing.
     pub trouble: Option<String>,
 }
 
