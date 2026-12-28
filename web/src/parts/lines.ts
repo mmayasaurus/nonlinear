@@ -30,6 +30,14 @@ function isNowhere(): boolean {
   return !has || has === document.body || has.tagName === 'MAIN'
 }
 
+/** For every list of React Aria that stands on a page: `<GridList {...lettersAreShortcuts}>`. A
+    letter without ⌘ is a shortcut of the window, such as C for a new issue. By itself such a list
+    goes to the next line that begins with that letter, and nobody else hears the key. A `ListBox`
+    takes this too, but its types and its documentation don't say so: `tests/letters.spec.ts`
+    finds out if it stops. In what hangs on the page, a menu for example, letters are the list's
+    own, because no shortcut counts there. */
+export const lettersAreShortcuts = { disallowTypeAhead: true } as const
+
 /** For the lists of a screen, one or several beside each other, whose lines agents move while
     somebody uses the keyboard in them. React Aria gives the focus to the neighbor when a line
     goes, also if it only went to another list, and the next key would change that neighbor.

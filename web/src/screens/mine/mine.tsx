@@ -4,6 +4,7 @@ import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import { lettersAreShortcuts } from '../../parts/lines.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { Look, RowInside } from '../issues/row.tsx'
@@ -71,7 +72,7 @@ export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onNe
     <Screen title="My issues" sub="What you own, flagged or filed" right={make}>
       {bar}
       <Look value={{ known, today, show, showsProject: true, onEdit, off, isChoosing: false }}>
-        <GridList aria-label="My issues" className="mine" selectionMode="none" items={lines} dependencies={[known, today]}>
+        <GridList {...lettersAreShortcuts} aria-label="My issues" className="mine" selectionMode="none" items={lines} dependencies={[known, today]}>
           {(line) =>
             'count' in line ? (
               <GridListItem id={`group ${line.key}`} isDisabled textValue={`${line.name}, ${String(line.count)}`} className="issue-group">

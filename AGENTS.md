@@ -574,7 +574,8 @@ When you build a screen:
   its `onKeyDown` as well. So that begins with
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
   something calls `preventDefault`, or its letter is written into the line to search
-  with.
+  with. A list of React Aria on a page gets `{...lettersAreShortcuts}` from
+  `web/src/parts/lines.ts`, or it takes C and all the others for itself.
 - **Agents change the lists while somebody uses the keyboard in them.** So the focus can
   stand on another line than a moment ago, and the next key would change an issue that
   nobody meant. One rule holds that: **a key that does something does nothing if the focus

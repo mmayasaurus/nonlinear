@@ -1,7 +1,7 @@
 import { useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { ListBox, ListBoxItem } from 'react-aria-components/ListBox'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
-import { useLines } from '../../parts/lines.ts'
+import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
@@ -40,7 +40,7 @@ export function Quiet({ children }: { children: ReactNode }) {
 export interface PaneItem {
   /** Stays the same as long as it is the same thing, whatever becomes of it. */
   key: string
-  /** What VoiceOver says, and what typing ahead goes by. */
+  /** What VoiceOver says. */
   said: string
   content: ReactNode
 }
@@ -112,6 +112,7 @@ export function PaneList({ label, groups, open, onOpen, onPress, isOwn = nobodyH
     >
       <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 62, padding: 10 }} shouldObserveItemSize>
         <ListBox
+          {...lettersAreShortcuts}
           aria-label={label}
           className="pane-list"
           items={lines}
