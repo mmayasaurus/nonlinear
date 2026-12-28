@@ -323,6 +323,33 @@ test.describe('with a finger', () => {
   // So high that nothing has to scroll: the places stay the same.
   test.use({ hasTouch: true, viewport: { width: 1280, height: 2400 } })
 
+  test('a button that changes under a finger loses the press', async ({ page }) => {
+    const said = await openStill(page, { only: 'press' })
+    const same = page.locator('.gallery-row', { hasText: 'The same element with other words' }).getByRole('button')
+    const at = await middle(same)
+    // A tap gives no time between down and up. Send its two halves separately.
+    const finger = { pointerType: 'touch', pointerId: 1, isPrimary: true, button: 0, clientX: at.x, clientY: at.y }
+    await same.dispatchEvent('pointerdown', { ...finger, buttons: 1 })
+    await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-words')))
+    await expect(same).toHaveText('Open it again')
+    await same.dispatchEvent('pointerup', finger)
+    await same.dispatchEvent('click', { detail: 1 })
+    await expect(pressed(page)).toHaveCount(0)
+    expect(heldIn(said)).toEqual(['came up: Open it again'])
+  })
+
+  test('two quick taps count once unless the button welcomes repeats', async ({ page }) => {
+    const said = await openStill(page, { only: 'press' })
+    for (const name of ['Only once', 'One more']) {
+      const at = await middle(button(page, name))
+      await page.touchscreen.tap(at.x, at.y)
+      await page.clock.runFor(200)
+      await page.touchscreen.tap(at.x, at.y)
+    }
+    await expect(pressed(page)).toHaveText(['once', 'one more: 1', 'one more: 2'])
+    expect(heldIn(said)).toEqual(['twice: Only once'])
+  })
+
   test('a tap on the same buttons that mean something else now does nothing at first', async ({ page }) => {
     await openStill(page, { only: 'press' })
     const at = await middle(button(page, 'Go on'))
@@ -547,7 +574,7 @@ test('a press with ⌘ on the place where a line has just gone is held back like
 
 test.describe('the same element is another line now', () => {
   const scenes = [
-    ['the line itself takes the press', 'lines', (page: Page) => page.getByRole('listbox', { name: 'Lines that are drawn anew' }).getByRole('option').first(), 'took two'],
+    ['the line itself takes the press', 'lines', (page: Page) => page.getByRole('list', { name: 'Lines that are drawn anew' }).getByRole('button').first(), 'took two'],
     ['a button in the line does', 'buttons', (page: Page) => page.getByRole('list', { name: 'Lines with a button that are drawn anew' }).getByRole('button').first(), 'took two by its button'],
   ] as const
 
@@ -677,4 +704,38 @@ test('a link that came up under the pointer leads nowhere', async ({ page }) => 
   expect(new URL(page.url()).hash).toBe('')
   await press(page)
   await expect.poll(() => new URL(page.url()).hash).toBe('#on')
+})
+
+test('Begin anew resets the tick, words, note, count and link', async ({ page }) => {
+  await openGallery(page, { only: 'press' })
+  const tick = page.getByRole('checkbox', { name: 'A box to tick' })
+  const words = page.getByRole('textbox', { name: 'Words', exact: true })
+  const note = page.getByRole('textbox', { name: 'A note' })
+  await tick.press('Space')
+  await expect(tick).toBeChecked()
+  await words.fill('Changed')
+  await button(page, 'Open a note').press('Enter')
+  await note.fill('A new note')
+  await note.press('Escape')
+  await expect(note).toBeHidden()
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('gallery-agent-counts'))
+    window.dispatchEvent(new Event('gallery-agent-leads'))
+  })
+  await expect(page.getByRole('link', { name: 'Waiting on you 4' })).toHaveAttribute('href', '#elsewhere')
+  await button(page, 'Begin anew').press('Enter')
+  await expect(tick).not.toBeChecked()
+  await expect(words).toHaveValue('Two words')
+  await expect(page.getByRole('link', { name: 'Waiting on you 3' })).toHaveAttribute('href', '#waiting')
+  await button(page, 'Open a note').press('Enter')
+  await expect(note).toHaveValue('')
+})
+
+test('the redrawn lines take Space and Enter as buttons', async ({ page }) => {
+  await openGallery(page, { only: 'press' })
+  const lines = page.getByRole('list', { name: 'Lines that are drawn anew' }).getByRole('button')
+  await expect(lines).toHaveCount(3)
+  await lines.first().press('Space')
+  await lines.nth(1).press('Enter')
+  await expect(pressed(page)).toHaveText(['took one', 'took two'])
 })

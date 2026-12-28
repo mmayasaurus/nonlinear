@@ -102,7 +102,12 @@ export function Presses() {
               setSameStep(0)
               setPassedOn(false)
               setCount(0)
+              setTicked(false)
+              setWords('Two words')
               setOpened(null)
+              setNote('')
+              setWaiting(3)
+              setLeadsTo('#waiting')
               setAnew(['one', 'two', 'three'])
               setAnewWithButtons(['one', 'two', 'three'])
             }}
@@ -309,26 +314,21 @@ export function Presses() {
         {/* As a list does that draws only what is in sight: the element stays, and is the next
             line. Only `data-key` says so. */}
         <Row name="The line takes the press">
-          <div role="listbox" aria-label="Lines that are drawn anew" className="gallery-press-lines">
+          <ul aria-label="Lines that are drawn anew" className="gallery-press-lines">
             {anew.map((name, i) => (
-              <div
-                // By its place on purpose: the element stays when the line before it goes.
-                key={i}
-                role="option"
-                aria-selected={false}
-                tabIndex={0}
-                data-key={name}
-                onClick={() => {
-                  say(`took ${name}`)
-                }}
-                onKeyDown={({ key }) => {
-                  if (key === 'Enter') say(`took ${name}`)
-                }}
-              >
-                A line
-              </div>
+              // By its place on purpose: the element stays when the line before it goes.
+              <li key={i}>
+                <Button
+                  data-key={name}
+                  onPress={() => {
+                    say(`took ${name}`)
+                  }}
+                >
+                  A line
+                </Button>
+              </li>
             ))}
-          </div>
+          </ul>
         </Row>
         <Row name="A button in the line does">
           <ul className="gallery-press-lines" aria-label="Lines with a button that are drawn anew">

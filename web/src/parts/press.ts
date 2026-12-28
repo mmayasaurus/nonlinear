@@ -15,13 +15,15 @@
 // How it knows: WebKit itself says when another element lies under a pointer that rests, with
 // a `pointerover` at the same place, at the latest 0.2 seconds later or right before the next
 // press. The same element with other words, or as another line of a list, is watched for as
-// long as the pointer is on it. And WebKit counts the presses of a double one at the very
+// long as the pointer is on it. And WebKit counts the mouse presses of a double one at the very
 // beginning of each, in `detail`. press.spec.ts fails if one of the three stops being so.
 
 /** In pixels. A hand that presses twice moves less, and one that aims anew moves more. */
 const MOVED = 10
 /** In milliseconds. Long enough to see what is there now. */
 const SEEN = 1500
+/** A finger gives no click count on the way down. Count nearby taps this many ms apart. */
+const DOUBLE = 500
 /** In milliseconds. For so long after the wheel, what scrolls by was moved by the hand. */
 const WHEELED = 300
 
@@ -201,11 +203,16 @@ function onDown(event: PointerEvent) {
   const at = { x: event.clientX, y: event.clientY }
   const time = performance.now()
   if (event.target instanceof Element && event.target.closest(WRITTEN)) return
+  // A double press is meant once. A line of a list opens by one, and what is pressed again
+  // and again counts each time.
+  const takesOne = now.one !== null && !now.one.matches(LINES) && !now.one.closest('[data-again]')
   if (event.pointerType === 'touch') {
     const before = tapped
     tapped = { at: time, place: at, under: now }
     const isNear = before !== undefined && time - before.at < SEEN && apart(before.place, at) <= MOVED
     if (now.one && ((isNear && !isSame(before.under, now)) || isResting(time, at))) hold(event, 'came up', now)
+    else if (takesOne && isNear && time - before.at <= DOUBLE) hold(event, 'twice', now)
+    else if (now.one) began = now
     return
   }
   // Nothing has said so yet: it is found out only now.
@@ -214,9 +221,6 @@ function onDown(event: PointerEvent) {
     else see(now)
   }
   last = at
-  // A double press is meant once. A line of a list opens by one, and what is pressed again
-  // and again counts each time.
-  const takesOne = now.one !== null && !now.one.matches(LINES) && !now.one.closest('[data-again]')
   // Its second half does nothing wherever it lands: the first one may have opened a menu,
   // and a press beside a menu closes it.
   const isSecond = event.detail > 1 && (takesOne || (wasOnOne && !now.one))

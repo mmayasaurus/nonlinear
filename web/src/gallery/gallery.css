@@ -131,9 +131,12 @@
     }
     /* As a screen does that draws the ring of the focus itself, and has forgotten the sign
        for a press that was held back: that one shows all the same. */
-    > [role='option'] {
-      height: 32px;
-      outline: none;
+    > li > button[data-key] {
+      width: 100%;
+
+      &:not([data-focus-visible]) {
+        outline: none;
+      }
     }
   }
 
