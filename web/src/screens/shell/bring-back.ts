@@ -1,8 +1,12 @@
 import { findFocus, placeOf } from './places.ts'
 
-/** For so many pictures the window tries. A long list draws its lines only as it is scrolled, so
-    it takes a few of them until everything is where it was. */
+/** For so many pictures the window tries, or for so many milliseconds if that is over sooner. A
+    long list draws its lines only as it is scrolled, so it takes a few pictures until everything
+    is where it was. On a very busy computer those come slowly, so it gets the least of them in
+    any case. */
 const TRIES = 60
+const TRIED = 1_000
+const LEAST = 10
 /** For so many pages it looks further up in a list that got shorter. */
 const PAGES = 10
 
@@ -19,7 +23,8 @@ export function bringBack(frame: HTMLElement, entry: string): () => void {
   const place = placeOf(entry)
   const { scrolled, focus } = place
   place.isBroughtBack = true
-  let tries = TRIES
+  let tries = 0
+  let began = performance.now()
   let next = 0
   let isLate = false
   let couldReach = false
@@ -55,12 +60,16 @@ export function bringBack(frame: HTMLElement, entry: string): () => void {
     if (document.activeElement === document.body) frame.focus()
   }
 
+  const beginAnew = () => {
+    tries = 0
+    began = performance.now()
+  }
   const attempt = () => {
     const all = lists()
     const isThere = all.every((one) => one.isThere)
     const canReach = all.every((one) => one.isLongEnough)
     for (const one of all) if (!one.isThere) one.go()
-    if (canReach && !couldReach) tries = TRIES
+    if (canReach && !couldReach) beginAnew()
     couldReach = canReach
     // Only once the lists are where they were, and have heard of it: a list that gets the focus
     // in a line brings that line into sight, by where it believes it is.
@@ -72,9 +81,10 @@ export function bringBack(frame: HTMLElement, entry: string): () => void {
     }
     if (isThere && focus === undefined && !frame.contains(document.activeElement)) frame.focus()
     still = isThere && hasFocus ? still + 1 : 0
-    tries -= 1
+    tries += 1
+    const isOver = tries >= TRIES || (tries >= LEAST && performance.now() - began >= TRIED)
     if (still >= 2) stop()
-    else if (tries > 0) next = requestAnimationFrame(attempt)
+    else if (!isOver) next = requestAnimationFrame(attempt)
     else settle(canReach, isThere)
   }
 
@@ -96,7 +106,7 @@ export function bringBack(frame: HTMLElement, entry: string): () => void {
   /** Gives the focus to the line although its list doesn't stand where it stood. If others made
       the list shorter, the line is further up now, and a long list draws it only there. If it
       isn't found, the list stays where it is, and the focus is on the screen. */
-  const seek = (box: Element | null, began: number, pages: number, then: () => void) => {
+  const seek = (box: Element | null, stood: number, pages: number, then: () => void) => {
     const line = hasFocus || isTaken() ? undefined : lineNow()
     if (line) {
       line.focus()
@@ -106,12 +116,12 @@ export function bringBack(frame: HTMLElement, entry: string): () => void {
       // It hears of that and draws its lines, one picture after the other.
       next = requestAnimationFrame(() => {
         next = requestAnimationFrame(() => {
-          seek(box, began, pages - 1, then)
+          seek(box, stood, pages - 1, then)
         })
       })
       return
     } else {
-      if (box) box.scrollTop = began
+      if (box) box.scrollTop = stood
       if (!frame.contains(document.activeElement)) frame.focus()
     }
     then()
@@ -122,7 +132,7 @@ export function bringBack(frame: HTMLElement, entry: string): () => void {
     const all = lists()
     if (!all.every((one) => one.isLongEnough) || (all.every((one) => one.isThere) && lineNow() === undefined)) return
     watching.disconnect()
-    tries = TRIES
+    beginAnew()
     still = 0
     attempt()
   }

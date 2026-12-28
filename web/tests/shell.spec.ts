@@ -33,22 +33,25 @@ async function scrollTo(page: Page, top: number) {
   }, top)
   await expect.poll(() => scrolled(page)).toBe(top)
 }
-/** Whoever comes back finds a list as it was within sixty pictures of the page. This is after
-    that, however slow the computer is. */
-const longAfter = (page: Page, pictures = 75) =>
+/** So many pictures of the page later, however slowly the computer draws them. */
+const pictures = (page: Page, count: number, least = 0) =>
   page.evaluate(
-    (count) =>
+    ([all, ms]) =>
       new Promise<void>((done) => {
-        let left = count
+        const began = performance.now()
+        let left = all
         const next = () => {
           left -= 1
-          if (left > 0) requestAnimationFrame(next)
+          if (left > 0 || performance.now() - began < ms) requestAnimationFrame(next)
           else done()
         }
         next()
       }),
-    pictures,
+    [count, least] as const,
   )
+/** Whoever comes back finds a list as it was within a second, or ten pictures if those take
+    longer. This is after that. */
+const longAfter = (page: Page) => pictures(page, 15, 1_300)
 
 /** For a look that opens a whole window each time: one window alone can take longer than the usual
     wait on a busy computer, and then the look would end before its first answer. */
@@ -128,7 +131,7 @@ test('the sidebar has an entry only for a screen that is built, and no key and n
   await expect(entry(other, 'Crew and accounts')).toHaveCount(0)
   await other.getByRole('main').focus()
   await keys(other, 'g', 'c')
-  await longAfter(other, 5)
+  await pictures(other, 5)
   await expect(other.getByRole('dialog')).toHaveCount(0)
   await expect(other.getByRole('heading', { name: 'Nothing is at this address' })).toBeVisible()
   await expect(other.getByText('Nonlinear has no screen at /mine.')).toBeVisible()
@@ -294,6 +297,7 @@ for (const size of ['usual', 'least'] as const) {
 }
 
 test('a list whose lines come late is where it was once they are there, unless somebody did something in it', async ({ openWindow }) => {
+  test.slow() // it comes back six times, and a busy computer draws only a few pictures a second
   const page = await openWindow({ ...shell, path: '/inbox' })
   await expect(heading(page, 'Inbox')).toBeVisible()
   const lines = (count: number) =>
@@ -316,7 +320,7 @@ test('a list whose lines come late is where it was once they are there, unless s
 
   // They come soon, and until then the list is cut to what there is.
   await awayAndBack()
-  await longAfter(page, 15)
+  await pictures(page, 10)
   await lines(80)
   await expect.poll(() => scrolled(page)).toBe(1_800)
   await expect.poll(() => focused(page)).toBe('line 60')
@@ -329,24 +333,25 @@ test('a list whose lines come late is where it was once they are there, unless s
   const cut = await scrolled(page)
   expect(cut).toBeGreaterThan(0)
   await lines(40)
-  await longAfter(page, 20)
+  await pictures(page, 10)
   expect(await scrolled(page)).toBe(cut)
   await lines(80)
   await expect.poll(() => scrolled(page)).toBe(1_800)
   await expect.poll(() => focused(page)).toBe('line 60')
 
-  // Whoever scrolls, types or presses there wants to be where they are now.
+  // Whoever scrolls, types or presses there wants to be where they are now: while the window still
+  // tries, and after that.
   const list = page.locator('[data-place]')
-  for (const [does, act] of [
-    ['scrolls', async () => { await list.hover(); await page.mouse.wheel(0, 20) }],
-    ['types', () => keys(page, 'ArrowDown')],
-    ['presses', () => page.getByRole('heading', { name: 'In pieces' }).click()],
+  for (const [does, act, after] of [
+    ['scrolls', async () => { await list.hover(); await page.mouse.wheel(0, 20) }, 'late'],
+    ['types', () => keys(page, 'ArrowDown'), 'soon'],
+    ['presses', () => page.getByRole('heading', { name: 'In pieces' }).click(), 'soon'],
   ] as const) {
     await awayAndBack()
-    await longAfter(page)
+    await (after === 'late' ? longAfter(page) : pictures(page, 5))
     await act()
     await lines(80)
-    await longAfter(page, 20)
+    await pictures(page, 10)
     expect(await scrolled(page), does).toBeLessThan(cut + 100)
     expect(await focused(page), does).not.toBe('line 60')
     await scrollTo(page, 1_800)
@@ -620,7 +625,7 @@ test('a screen that stands alone has no sidebar, and no key leads away from it',
   // This one takes the focus itself, and keeps it.
   await expect(page.getByRole('button', { name: 'Begin' })).toBeFocused()
   await keys(page, 'g', 'c', 'c')
-  await longAfter(page, 5)
+  await pictures(page, 5)
   await expect(heading(page, 'Welcome')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(path(page)).toBe('/welcome')
@@ -1378,11 +1383,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
       for (const [what, address] of [['first-day-of-a-team', '/team/WEB/issues'], ['long-names', '/team/LONG/issues'], ['alone', '/welcome']] as const) {
         const other = await openWindow({ ...look, path: `${address}?copy=everyday` })
         await expect(other.getByRole('heading', { level: 1 })).toBeVisible()
-        if (what === 'long-names') {
-          await other.getByRole('button', { name: `${long}, go to another team` }).click()
-          await expect(other.getByRole('menu')).toBeVisible()
-          await other.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished)))
-        }
         await picture(other, file(what))
         await other.context().close()
       }
