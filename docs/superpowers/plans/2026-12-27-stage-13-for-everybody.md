@@ -709,7 +709,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 | **Money and keys** | | One sentence: nothing here costs money unless you turn it on | Limits, "Runs on" | | |
 | **Where things are** | | The sidebar, `⌘K`, chats, rooms, pages | The canvas, the workbench, connections | Find something with `⌘K` | |
 
-**At the end of the basics** everything else stands under "Later", what fits first. It is also offered by itself where it would help, by the line "Connect it once" of stage 2, and nowhere else: no reminders. The second backup folder is among it now. Until there is one, the page Backups says so, as 1b has it.
+**At the end of the basics** everything else stands under "Later", what fits first. It is also offered by itself where it would help, by the line "Connect it once" of stage 2, and nowhere else: no reminders. The second backup folder is among it now, and stands first until there is one: without it, whoever loses the Mac loses everything. The page Backups says so too, as 1b has it.
 
 - [ ] **Step 1: Write the failing tests:**
 
