@@ -131,6 +131,10 @@ impl<'a> Leaving<'a> {
         if !self.places.accounts.is_dir() {
             return Some(away(&place));
         }
+        // A copy on another disk can have the very same folder names.
+        if self.places.accounts.is_symlink() {
+            return Some(something_else(&as_read(self.places, &self.places.accounts)));
+        }
         if is_gone(&path) {
             it.left = None;
             self.note(&it);
@@ -155,13 +159,24 @@ impl<'a> Leaving<'a> {
                 false => not_in_the_trash(None, &place),
             });
         }
+        // Terminal can still be signing in long after the window opened it.
+        // It locks the folder itself, so the next start can tell too.
+        let Ok(folder) = fs::File::open(&path) else {
+            return Some(away(&place));
+        };
+        if folder.try_lock().is_err() {
+            return Some(format!(
+                "Nonlinear couldn't lock the folder at {place}. Finish any sign-in in Terminal, \
+                 then restart Nonlinear to try again."
+            ));
+        }
         if it.signed_in {
             let signed_out = sign_out(self.places, it.program, &path, &self.app.asked.stop);
             if self.app.asked.is_over() {
                 // The next start does it, as if nothing had been tried.
                 return Some(still_signed_in(name, None, &place));
             }
-            if !is_own_folder(&path) {
+            if self.places.accounts.is_symlink() || !is_own_folder(&path) {
                 self.tried(&mut it);
                 return Some(format!(
                     "The folder changed while {name} was signing out, so nothing was moved. Check \

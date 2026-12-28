@@ -92,8 +92,19 @@ fn in_its_folder(to: SignInTo, words: &str, folder: &Path) -> Result<String, Str
     let (first, rest) = words.split_once('\n').unwrap_or((words, ""));
     let folder = for_a_shell(folder);
     let unset = before.join(" ");
+    // Terminal starts later and can outlive the app. Hold the same lock as
+    // removal for the whole login. Never create or unlink the folder.
+    let login = for_a_shell(&format!(
+        "test -d \"${variable}\" && test ! -L \"${variable}\" || exit 1\n{rest}"
+    ));
     Ok(format!(
-        "{first}\nexport {variable}={folder}\nunset {unset}\n{rest}"
+        r#"{first}
+export {variable}={folder}
+unset {unset}
+/usr/bin/lockf -kns -t 0 "${variable}" /bin/sh -c {login} && exit 0
+echo "Sign-in didn't finish. Check the account in Nonlinear and try again."
+exit 1
+"#
     ))
 }
 

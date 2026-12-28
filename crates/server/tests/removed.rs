@@ -434,6 +434,54 @@ esac"#,
 }
 
 #[test]
+fn an_open_terminal_sign_in_keeps_its_folder_until_the_next_try() {
+    let s = with_trash();
+    signs_out(&s, WORKS);
+    let (second, folder) = add_used(&s, "Second");
+    let login = fs::File::open(&folder).unwrap();
+    login.try_lock().unwrap();
+    let left = left_of(&s, second);
+    assert!(folder.is_dir() && logouts(&s).is_empty());
+    assert!(left.unwrap().contains("Terminal"));
+    assert!(
+        !s.store.removed_accounts().unwrap()[0]
+            .left
+            .as_ref()
+            .unwrap()
+            .tried
+    );
+    drop(login);
+    let s = again(s, true);
+    until("the sign-out", || nothing_is_left(&s));
+    assert!(is_in_the_trash(&s, &folder));
+}
+
+#[test]
+fn a_link_in_place_of_all_accounts_cant_take_a_copy_to_the_trash() {
+    let s = with_trash();
+    signs_out(&s, WORKS);
+    let (second, folder) = add_used(&s, "Second");
+    let accounts = places(s.dir.path()).accounts;
+    fs::rename(&accounts, s.dir.path().join("original")).unwrap();
+    let elsewhere = s.dir.path().join("elsewhere");
+    let copy = elsewhere.join(folder.file_name().unwrap());
+    fs::create_dir_all(&copy).unwrap();
+    fs::write(copy.join("signed-in"), "still here").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &accounts).unwrap();
+    let left = left_of(&s, second);
+    assert!(logouts(&s).is_empty() && copy.join("signed-in").is_file());
+    assert_eq!(asked_the_mac(&s), 0);
+    assert!(left.unwrap().contains("link"));
+    assert!(
+        !s.store.removed_accounts().unwrap()[0]
+            .left
+            .as_ref()
+            .unwrap()
+            .tried
+    );
+}
+
+#[test]
 fn an_absent_disk_is_tried_again_at_the_next_start() {
     let s = with_trash();
     signs_out(&s, WORKS);
