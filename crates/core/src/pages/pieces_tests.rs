@@ -165,3 +165,16 @@ fn a_huge_line_and_a_deep_nest_are_cut_too() {
         whole(&text);
     }
 }
+
+#[test]
+fn blank_lines_at_the_end_belong_to_nothing() {
+    for text in [
+        "```\ncode\n\n\n",
+        "- a point\n\n\n",
+        "<div>\nwords\n\n",
+        "    code\n\n\n",
+    ] {
+        let last = pieces(text).pop().expect("there is a last piece");
+        assert_eq!(last.kind, PieceKind::Gap, "{text:?}");
+    }
+}

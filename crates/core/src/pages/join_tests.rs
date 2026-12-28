@@ -861,6 +861,27 @@ fn short_words_at_another_spot_are_asked_about() {
     asks([list, other, moved], other, [was, oil, was]);
 }
 
+/// The number of a point is no word of it. But if only the second one changed it, it counts.
+#[test]
+fn another_number_is_kept() {
+    let page = |a: u8, b: u8, end: &str| {
+        format!("{a}. Close the windows here.\n{b}. Lock the front door.\n\n{end}\n")
+    };
+    let (end, other) = ("The end of it all.", "The end of it all, for now.");
+    joins(
+        &page(1, 2, end),
+        &page(1, 2, other),
+        &page(3, 4, end),
+        &page(3, 4, other),
+    );
+    joins(
+        &page(1, 2, end),
+        &page(3, 4, end),
+        &page(1, 2, other),
+        &page(3, 4, other),
+    );
+}
+
 /// "[x] not now" and "3. not now" are two words, and not three.
 #[test]
 fn a_tick_and_a_number_are_no_words() {

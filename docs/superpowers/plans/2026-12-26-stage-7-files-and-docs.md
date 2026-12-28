@@ -241,7 +241,7 @@ One *core builder* (3, 4, 5, 10, 14, 15, 19), one *editor builder* (7, 8, 11, 12
 | Do our rules for Milkdown keep `[[…]]`, callouts, `^marks`, `%%…%%`, `==…==` in a block that was changed, for all 60 notes? | That kind of block is edited as text |
 | VoiceOver in the Mac's web view: headings, lists, tables, the slash menu, "agent-a changed this" | The cure on Tiptap's page; else `crepe`; else "Show as text", and the owner is told |
 | Keyboard alone: into the page, out of it, every block, moving a block, a table's rows | A menu for each |
-| 1 MB and 20,000 pieces: open under 500 ms, a key press under 32 ms, a join under 50 ms? (Task 3 measured the join: 41 to 83 ms in a release build on a busy Mac, 90 to 134 ms if one side wrote everything anew.) | A lower limit |
+| 1 MB and 20,000 pieces: open under 500 ms, a key press under 32 ms, a join under 50 ms? (Task 3 measured the join: 39 to 66 ms in a release build on a busy Mac, 98 to 140 ms if one side wrote everything anew.) | A lower limit |
 | Selecting text over several blocks, dictation, the Mac's spelling help | Named in the notes, and the owner decides |
 | Mermaid in a frame without our key, drawn as a picture | Diagrams stay text |
 | How much work is a menu for tables with `kit`? Half a day of building tells | `crepe` with our colors, and Vue |
@@ -297,7 +297,7 @@ windows_line_ends_stay()   a_text_without_a_last_line_end_stays_so()
 an_indent_and_a_list_mark_get_their_old_form_back()  // `keep_spelling`; and it changes nothing if that would change the meaning
 a_text_of_1_mb_is_joined_in_no_time()                // 250 ms, 1 s if one side wrote everything anew; 40 times that in a debug build
 ```
-- [ ] **Step 2: Run them.** `cargo test -p nonlinear-core pages`. Expected: they don't compile. **Step 3: Implement. Step 4: Run them.** Expected: 84 passed. **Step 5: Commit.** `git commit -m "core: join two texts of a page piece by piece"`
+- [ ] **Step 2: Run them.** `cargo test -p nonlinear-core pages`. Expected: they don't compile. **Step 3: Implement. Step 4: Run them.** Expected: 86 passed. **Step 5: Commit.** `git commit -m "core: join two texts of a page piece by piece"`
 
 ### Task 4: Core: writing a page, with nothing lost
 **Files:** Create: `crates/core/src/pages/{write,versions}.rs`, `crates/wire/src/pages.rs`, `NNNN_pages.sql`. Modify: `crates/wire/src/{call,edit}.rs`, `lib.rs`. Test: `crates/core/tests/page_writing.rs`
