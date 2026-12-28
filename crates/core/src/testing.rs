@@ -87,7 +87,10 @@ pub fn built(program: &'static str) -> &'static str {
             .env_clear()
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        first_start(&mut first);
+        // Both server builds end in "-server". They report usage with exit code 1.
+        let expected = if program.ends_with("-server") { 1 } else { 0 };
+        let ended = first_start(&mut first);
+        assert_eq!(ended.code(), Some(expected), "{program}: {ended}");
         started.insert(program);
     }
     program

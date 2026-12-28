@@ -72,14 +72,16 @@ async function expectSoon(page: Page, name: string, texts: string[], width?: num
     Allow for laying out the texts that wait. Giving each its own share would take about
     twenty times as long as one. */
 async function expectTogetherSoon(page: Page, name: string, texts: string[], one: string, width?: number) {
-  // A pause can make either side look slower. Take turns, each on a page that
-  // hasn't seen these texts, and compare the quickest of each.
+  // Show the whole set first, before even the single text can warm the font cache.
+  // Allow for a busy Mac, but a later quick round can't excuse a long first wait.
   let alone = Infinity
   let took = Infinity
   for (let i = 0; i < 3; i++) {
-    const single = await showAnew(page, [one], width)
     const together = await showAnew(page, texts, width)
+    const single = await showAnew(page, [one], width)
     if (single === undefined || together === undefined) throw new Error('Run this comparison in a browser that can open a new page.')
+    if (i === 0) expect(together, name).toBeLessThan(3 * MOST)
+    // A pause can make either side look slower. Compare the quickest of each.
     alone = Math.min(alone, single)
     took = Math.min(took, together)
     if (took < SHARE) return

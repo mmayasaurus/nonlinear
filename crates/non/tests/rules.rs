@@ -15,13 +15,13 @@ fn sources(folder: PathBuf) -> Vec<(PathBuf, String)> {
     while let Some(folder) = folders.pop() {
         for entry in fs::read_dir(folder).unwrap() {
             let entry = entry.unwrap();
-            if entry.file_name().to_string_lossy().starts_with('.') {
-                continue;
-            }
             let path = entry.path();
             if path.is_dir() {
                 folders.push(path);
-            } else if path.extension().is_some_and(|end| end == "rs") {
+            } else if path.extension().is_some_and(|end| end == "rs")
+                && !entry.file_name().to_string_lossy().starts_with("._")
+            {
+                // Finder can leave a file called ._name.rs beside name.rs.
                 let text = fs::read_to_string(&path).unwrap();
                 found.push((path, text));
             }
@@ -29,6 +29,20 @@ fn sources(folder: PathBuf) -> Vec<(PathBuf, String)> {
     }
     assert!(!found.is_empty());
     found
+}
+
+#[test]
+fn a_hidden_folder_can_have_rust_sources_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let hidden = dir.path().join(".more");
+    fs::create_dir(&hidden).unwrap();
+    fs::create_dir(dir.path().join(".empty")).unwrap();
+    fs::write(dir.path().join("main.rs"), "").unwrap();
+    fs::write(hidden.join("other.rs"), "fn other() {}").unwrap();
+    fs::write(hidden.join("._other.rs"), [0xff]).unwrap();
+    let all = sources(dir.path().to_owned());
+    assert_eq!(all.len(), 2);
+    assert!(all.contains(&(hidden.join("other.rs"), "fn other() {}".into())));
 }
 
 #[test]
