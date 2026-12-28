@@ -452,11 +452,11 @@ impl Nonlinear {
                     let life = me.life();
                     life.number == number && matches!(life.now, Now::Running(_))
                 };
-                let restart = reasons::after_failed_exchange(running);
+                let what_now = reasons::after_failed_exchange(running);
                 me.log.line("didn't go back to the backup");
                 me.say(
                     "Nonlinear didn’t go back to the backup",
-                    format!("{why}\n\n{restart}"),
+                    format!("{why}\n\n{what_now}"),
                 );
             }
             if is_new {
