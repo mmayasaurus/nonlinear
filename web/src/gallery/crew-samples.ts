@@ -1,7 +1,13 @@
 import type { FaceName } from '../icons/portraits.tsx'
 import type { CrewView } from '../wire/CrewView.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
-import type { Account, AgentWork, CrewMember, HookPlace, PullMark, RetiredMember } from '../screens/crew/types.ts'
+import type { AccountView } from '../wire/AccountView.ts'
+import type { AgentWork } from '../wire/AgentWork.ts'
+import type { CrewMember } from '../wire/CrewMember.ts'
+import type { HookPlace } from '../wire/HookPlace.ts'
+import type { PullMark } from '../wire/PullMark.ts'
+import type { RetiredView } from '../wire/RetiredView.ts'
+import type { PullSaid } from '../screens/crew/types.ts'
 
 // Made up, for the gallery only.
 
@@ -14,34 +20,51 @@ const day = (ahead: number) => {
   return [at.getFullYear(), at.getMonth() + 1, at.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
 }
 
+const pull = (number: number, state: PullMark['state']): PullMark => ({ repo: 'somebody/something', number, state, from_outside: false })
+const pulls: Record<string, PullMark[]> = {
+  'TST-14': [pull(33, 'draft')], 'TST-29': [pull(26, 'merged')], 'TST-6': [pull(27, 'merged')], 'TST-8': [pull(25, 'merged')],
+  'TST-28': [pull(32, 'open')], 'TST-9': [pull(24, 'open')],
+}
+function pullsOf(issue: string) {
+  const its = pulls[issue] ?? []
+  return { pulls: its, pulls_in_all: its.length }
+}
+const said: Record<number, PullSaid> = {
+  33: { checks: { passed: 5, failed: 0, running: 1 }, comments: 1 },
+  32: { checks: { passed: 5, failed: 1, running: 0 }, comments: 2 },
+  24: { comments: 2 },
+}
+export const saidOf = ({ number }: PullMark) => said[number]
+
 function row(number: number, title: string, status_kind: string, some: Partial<IssueRow> = {}): IssueRow {
   return {
     id: `TST-${String(number)}`, team: 'TST', title, status: 1, status_kind, priority: 0, type: null, area: null,
     project: null, parent: null, labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0],
-    files: 0, comments: 0, pulls: [], pulls_in_all: 0, due_on: null, order: number, outside: false, created_at: before(9000),
-    updated_at: before(3), finished_at: null, ...some,
+    files: 0, comments: 0, due_on: null, order: number, outside: false, created_at: before(9000),
+    updated_at: before(3), finished_at: null, ...some, ...pullsOf(`TST-${String(number)}`),
   }
 }
 const claim = (crew: string, minutes: number, kind = 'work') => ({
   crew, kind, since: before(minutes), last_heard: before(1), running_quiet: false,
 })
-const work = (some: Partial<AgentWork>): AgentWork => ({
-  has: [], checks: [], owns: [], lately: [], waiting_on_you: 0, ...some,
+const work = ({ has = [], checks = [], owns = [], lately = [], waiting_on_you = 0 }: Partial<AgentWork>): AgentWork => ({
+  has, checks, owns, lately, waiting_on_you, pulls: has.flatMap(({ pulls }) => pulls), pulls_in_all: has.reduce((sum, one) => sum + one.pulls_in_all, 0),
+  held_by: [...has, ...checks].map(({ id }) => [id, `session-${id}`]), all: has.length + checks.length + owns.length + lately.length,
 })
 const agent = (id: number, letter: string, family: string, portrait: FaceName, strengths: string, account: string): CrewView => ({
   id, name: `agent-${letter}`, family, portrait, strengths, account, teams: [], teams_in_trash: [],
 })
 const member = (crew: CrewView, heard: number, some: Partial<AgentWork>, on_shift = true): CrewMember => ({
-  crew, on_shift, last_heard: before(heard), work: work(some),
+  crew, on_shift, working: on_shift && (some.has ?? []).length + (some.checks ?? []).length > 0, last_heard: before(heard), work: work(some),
 })
 
-export const accounts: Account[] = [
+export const accounts: AccountView[] = [
   { label: 'Claude, account 1', program: 'claude', family: 'Claude', signed_in: 'plan', own_folder: false },
   { label: 'Claude, account 2', program: 'claude', family: 'Claude', signed_in: 'plan', own_folder: true },
   { label: 'Codex', program: 'codex', family: 'Codex', signed_in: 'plan', own_folder: false },
   { label: 'Gemini, in Antigravity', program: 'antigravity', family: 'Gemini', signed_in: 'no', own_folder: false },
   { label: 'GLM', program: 'claude', family: 'GLM', signed_in: 'no', own_folder: true, own_key: true, guide: 'https://example.com/guide' },
-].map((one) => ({ installed: true, own_key: false, guide: null, ...one }) as Account)
+].map((one, i) => ({ id: one.own_folder ? i : null, installed: true, version: '2.1.354', own_key: false, guide: null, ...one }) as AccountView)
 
 export const members: CrewMember[] = [
   member(agent(1, 'a', 'Claude', 'sheep-white', 'Tricky logic, databases', 'Claude, account 1'), 0.3, {
@@ -90,7 +113,7 @@ export const longMembers = members.map((one, i): CrewMember => (i > 1 ? one : {
 
 /** Two agents that own very many issues each. */
 export const manyIssues = (all: CrewMember[]) => all.map((one, i): CrewMember => (i > 1 ? one : {
-  ...one, work: { ...one.work, owns: Array.from({ length: 80 }, (_, n) => row(100 + 100 * i + n, `Issue ${String(n + 1)} of many`, 'todo')) },
+  ...one, work: { ...one.work, all: one.work.all - one.work.owns.length + 80, owns: Array.from({ length: 80 }, (_, n) => row(100 + 100 * i + n, `Issue ${String(n + 1)} of many`, 'todo')) },
 }))
 
 /** The first agent may work in one more team, which is in the trash. All teams of the second one are. */
@@ -98,23 +121,13 @@ export const trashedTeams = (all: CrewMember[]) => all.map((one, i): CrewMember 
   ...one, crew: { ...one.crew, teams: i === 0 ? ['TST'] : [], teams_in_trash: i === 0 ? ['OLD'] : ['OLD', 'BIN'] },
 }))
 
-export const retired: RetiredMember[] = [
-  { crew: agent(9, 'i', 'Claude', 'sheep-tan-face', 'Everything small', 'Claude, account 2'), retired_at: before(0.1), finished: 2 },
-  { crew: agent(10, 'j', 'Codex', 'sheep-gray', 'Tests', 'Codex'), retired_at: before(300), finished: 0 },
+/** Two that are retired, as they were in the crew. */
+export const wereThere = [
+  agent(9, 'i', 'Claude', 'sheep-tan-face', 'Everything small', 'Claude, account 2'),
+  agent(10, 'j', 'Codex', 'sheep-gray', 'Tests', 'Codex'),
 ]
-
-const pull = (number: number, state: PullMark['state'], some: Partial<PullMark> = {}): PullMark => ({
-  number, state, url: `https://example.com/pull/${String(number)}`, ...some,
-})
-const pulls: Record<string, PullMark[]> = {
-  'TST-14': [pull(33, 'draft', { checks: { passed: 5, failed: 0, running: 1 }, comments: 1 })],
-  'TST-29': [pull(26, 'merged')],
-  'TST-6': [pull(27, 'merged')],
-  'TST-8': [pull(25, 'merged')],
-  'TST-28': [pull(32, 'open', { checks: { passed: 5, failed: 1, running: 0 }, comments: 2 })],
-  'TST-9': [pull(24, 'open', { comments: 2 })],
-}
-export const pullsOf = (issue: string) => pulls[issue] ?? []
+export const isRetired = ({ id, name, family, portrait }: CrewView, since: number, finished: number): RetiredView => ({ id, name, family, portrait, since, finished })
+export const retired = wereThere.map((one, i) => isRetired(one, before(i === 0 ? 0.1 : 300), i === 0 ? 2 : 0))
 
 export const hookPlaces: HookPlace[] = [
   { id: 'claude-1', name: 'Claude, account 1', program: 'claude', in: 'terminal', file: '~/.claude/settings.json', added: true, last_sign: before(0.3) },
@@ -122,7 +135,7 @@ export const hookPlaces: HookPlace[] = [
   { id: 'codex-app', name: 'Codex, the app', program: 'codex', in: 'app', file: '~/codex-app/hooks.json', added: true, last_sign: null },
   { id: 'codex', name: 'Codex, in Terminal', program: 'codex', in: 'terminal', file: '~/.codex/hooks.json', added: false, last_sign: null },
   { id: 'glm', name: 'GLM', program: 'claude', in: 'terminal', file: '~/glm/settings.json', added: true, last_sign: before(0.1) },
-].map((one) => ({ trouble: null, ...one }) as HookPlace)
+].map((one) => ({ outdated: false, trouble: null, ...one }) as HookPlace)
 
 /** Four lines like those that the server would show. */
 export const linesOf = ({ program }: HookPlace) =>

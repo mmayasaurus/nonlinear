@@ -5,22 +5,14 @@ import { Choices } from '../../parts/choices.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { Draft, Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
-import type { AiProgram } from '../../wire/AiProgram.ts'
+import type { NewAccount } from '../../wire/NewAccount.ts'
 import { No } from './no.tsx'
-import type { Account } from './types.ts'
+import type { AccountView } from '../../wire/AccountView.ts'
 import { inWords } from './words.ts'
 import './settings.css'
 
-/** A kind of account that can be added. */
-export interface NewAccount {
-  label: string
-  program: AiProgram
-  /** It works with a key from a plan, which the owner puts in. */
-  own_key: boolean
-}
-
 export interface AccountAddProps {
-  accounts: readonly Account[]
+  accounts: readonly AccountView[]
   /** The drafts of the page. The name and the program that somebody chose are kept in them,
       also after "Cancel". */
   writing: Drafting
@@ -150,7 +142,7 @@ export function AccountAdd({ accounts, writing, isSaving = false, off, refused, 
 }
 
 /** "Codex" for the first, "Claude, account 3" for the third, and never one that is there. */
-function freeLabel(name: string, count: number, accounts: readonly Account[]): string {
+function freeLabel(name: string, count: number, accounts: readonly AccountView[]): string {
   const isFree = (label: string) => !accounts.some((one) => one.label.toLowerCase() === label.toLowerCase())
   if (count === 0 && isFree(name)) return name
   let next = Math.max(2, count + 1)

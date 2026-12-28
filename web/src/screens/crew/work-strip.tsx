@@ -10,19 +10,22 @@ import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import type { Color } from '../../theme/palettes.ts'
+import type { CrewMember } from '../../wire/CrewMember.ts'
 import type { Flag as FlagOfRow } from '../../wire/Flag.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { Lately } from '../../wire/Lately.ts'
+import type { PullMark } from '../../wire/PullMark.ts'
 import { HeardAt } from './heard.tsx'
-import type { CrewLinks, CrewMember, Lately, PullMark } from './types.ts'
+import type { CrewLinks, PullSaid } from './types.ts'
 import { doingNow } from './words.ts'
 import './work-strip.css'
 
 interface WorkStripProps {
   member: CrewMember
-  links: Pick<CrewLinks, 'issue' | 'questions'>
-  /** The pull requests of an issue. A pull request goes with its issue, never with a name at
-      GitHub. */
-  pulls?: (issue: string) => readonly PullMark[]
+  links: Pick<CrewLinks, 'issue' | 'pull' | 'questions'>
+  /** What GitHub says about a pull request. Without it only how far along it is shows. A pull
+      request goes with its issue, never with a name at GitHub. */
+  saidOf?: (pull: PullMark) => PullSaid | undefined
   /** What a team calls the status of an issue. Without it the mark says its usual name. */
   statusName?: (row: IssueRow) => string | undefined
   /** Puts a button to close it at its top. Beside a chat it has none. */
@@ -37,11 +40,11 @@ export function WorkStrip(props: WorkStripProps) {
   return <Strip key={props.member.crew.id} {...props} />
 }
 
-function Strip({ member, links, pulls = () => [], statusName, onClose }: WorkStripProps) {
+function Strip({ member, links, saidOf, statusName, onClose }: WorkStripProps) {
   const { crew, on_shift, last_heard, work } = member
   const now = doingNow(work, on_shift)
   const line = (row: IssueRow, note: ReactNode, some: Partial<LineProps> = {}) => (
-    <Line key={row.id} row={row} note={note} href={links.issue(row.id)} pulls={pulls(row.id)} statusName={statusName?.(row)} {...some} />
+    <Line key={row.id} row={row} note={note} href={links.issue(row.id)} pullHref={links.pull} saidOf={saidOf} statusName={statusName?.(row)} {...some} />
   )
   const since = ({ claim }: IssueRow) => claim && <>for <Lasting since={claim.since} /></>
   // As the list says it: what it only owns, it doesn't have now.
@@ -139,7 +142,8 @@ interface LineProps {
   row: IssueRow
   note: ReactNode
   href: string
-  pulls: readonly PullMark[]
+  pullHref: CrewLinks['pull']
+  saidOf: WorkStripProps['saidOf']
   statusName?: string | undefined
   /** How many lines of "done means" are met. */
   showsProof?: boolean
@@ -147,7 +151,7 @@ interface LineProps {
   isOver?: boolean
 }
 
-function Line({ row, note, href, pulls, statusName, showsProof = false, isOver = false }: LineProps) {
+function Line({ row, note, href, pullHref, saidOf, statusName, showsProof = false, isOver = false }: LineProps) {
   const [met, of] = row.done_means
   // "Overdue" comes from the window itself, and stands before the owner's own flag.
   const others = row.flags.filter((flag) => flag !== 'flagged')
@@ -166,7 +170,9 @@ function Line({ row, note, href, pulls, statusName, showsProof = false, isOver =
         {row.due_on !== null && row.finished_at === null && <Late on={row.due_on} />}
         {row.flags.includes('flagged') && <Why flag="flagged" />}
         {showsProof && of > 0 && <Proof met={met} of={of} />}
-        {pulls.map((pull) => <Pull key={pull.url} pull={pull} isOver={isOver} />)}
+        {row.pulls.map((pull) => (
+          <Pull key={`${pull.repo} ${String(pull.number)}`} pull={pull} href={pullHref(pull)} said={saidOf?.(pull)} isOver={isOver} />
+        ))}
       </div>
     </li>
   )
@@ -204,21 +210,20 @@ const states = {
   closed: { name: 'Closed', color: 'mut' },
 } satisfies Record<PullMark['state'], { name: string; color: Color }>
 
-function Pull({ pull, isOver }: { pull: PullMark; isOver: boolean }) {
-  const { number, state, url, checks, comments = 0 } = pull
+function Pull({ pull: { number, state }, href, said: { checks, comments = 0 } = {}, isOver }: { pull: PullMark; href: string; said: PullSaid | undefined; isOver: boolean }) {
   const { name, color } = states[state]
   const says = [checks && checkWords(checks), comments > 0 && commentWords(comments)].filter((one) => one !== false && one !== undefined)
   // What is over takes one quiet line, unless something about it is still open.
   if (isOver && says.length === 0) {
     return (
-      <Leads href={url} className="work-pull-over">
+      <Leads href={href} className="work-pull-over">
         <Icon name="pr" size={15} />
         Pull request {number} is {name.toLowerCase()}
       </Leads>
     )
   }
   return (
-    <Leads href={url} className="work-pull">
+    <Leads href={href} className="work-pull">
       <span className="work-pull-head">
         <Icon name="pr" size={15} color={color} />
         <strong>Pull request {number}</strong>
@@ -240,7 +245,7 @@ interface Says {
   loud?: Color
 }
 
-function checkWords({ passed, failed, running }: NonNullable<PullMark['checks']>): Says | undefined {
+function checkWords({ passed, failed, running }: NonNullable<PullSaid['checks']>): Says | undefined {
   const all = passed + failed + running
   if (all === 0) return undefined
   if (failed > 0) return { icon: 'close', words: `${String(failed)} of ${String(all)} checks failed`, loud: 'stuck' }

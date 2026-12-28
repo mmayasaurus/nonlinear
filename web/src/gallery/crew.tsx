@@ -11,15 +11,21 @@ import { AgentSignOn } from '../screens/crew/agent-sign-on.tsx'
 import { agentLine, CrewPage, lineOrNext } from '../screens/crew/crew-page.tsx'
 import { HooksChange } from '../screens/crew/hooks-change.tsx'
 import { HooksPage } from '../screens/crew/hooks-page.tsx'
-import type { Account, CrewLinks, CrewMember, HookChange, HookPlace } from '../screens/crew/types.ts'
+import type { CrewLinks, HookAnswer } from '../screens/crew/types.ts'
 import { WorkStrip } from '../screens/crew/work-strip.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
+import type { AccountView } from '../wire/AccountView.ts'
+import type { CrewMember } from '../wire/CrewMember.ts'
 import type { CrewView } from '../wire/CrewView.ts'
-import { accounts as allAccounts, hookPlaces, linesOf, longMembers, manyIssues, members as allMembers, pullsOf, retired as allRetired, trashedTeams } from './crew-samples.ts'
+import type { HookDoes } from '../wire/HookDoes.ts'
+import type { HookPlace } from '../wire/HookPlace.ts'
+import type { RetiredView } from '../wire/RetiredView.ts'
+import { accounts as allAccounts, hookPlaces, isRetired, linesOf, longMembers, manyIssues, members as allMembers, retired as allRetired, saidOf, trashedTeams, wereThere } from './crew-samples.ts'
 import './crew.css'
 
 const links: CrewLinks = {
   issue: (id) => `#issue/${id}`,
+  pull: ({ number }) => `https://example.com/pull/${String(number)}`,
   agent: (id) => `#crew/${String(id)}`,
   questions: ({ name }) => `#waiting/${name}`,
   crew: '#crew',
@@ -143,7 +149,7 @@ function Strips() {
         const member = allMembers.find(({ crew }) => crew.name === name)
         return member && (
           <div key={name}>
-            <WorkStrip member={member} links={links} pulls={pullsOf} onClose={() => { say('Closed') }} />
+            <WorkStrip member={member} links={links} saidOf={saidOf} onClose={() => { say('Closed') }} />
           </div>
         )
       })}
@@ -158,8 +164,19 @@ type Open =
 
 /** Somebody who hasn't done anything yet. */
 const fresh = (crew: CrewView): CrewMember => ({
-  crew, on_shift: false, last_heard: null, work: { has: [], checks: [], owns: [], lately: [], waiting_on_you: 0 },
+  crew, on_shift: false, working: false, last_heard: null,
+  work: { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [], all: 0 },
 })
+/** Everybody who ever was in the crew, by number, because of a retired one the server says less. */
+const known = new Map(wereThere.map((one) => [one.id, one]))
+const retiredNow = (crew: CrewView): RetiredView => {
+  known.set(crew.id, crew)
+  return isRetired(crew, Date.now(), 2)
+}
+const backAgain = ({ id }: RetiredView) => {
+  const one = known.get(id)
+  return one ? [fresh(one)] : []
+}
 
 const NOT_NOW = 'Not while Nonlinear doesn’t answer'
 
@@ -174,8 +191,8 @@ function useOff(): string | undefined {
   return isOff ? NOT_NOW : undefined
 }
 
-function madeUpAccounts(): Account[] {
-  const all = allAccounts.map((one): Account => {
+function madeUpAccounts(): AccountView[] {
+  const all = allAccounts.map((one): AccountView => {
     if (one.program === 'codex' && (asked.has('paid') || asked.has('paidfirst') || asked.has('noplan'))) return { ...one, signed_in: 'paid_key' }
     if (one.program === 'codex' && asked.has('unknown')) return { ...one, signed_in: { unknown: 'Codex didn’t answer within 10 seconds.' } }
     if (one.program === 'antigravity' && asked.has('missing')) return { ...one, installed: false }
@@ -194,7 +211,7 @@ function Window({ place }: { place: string }) {
     members: asked.has('empty') ? [] : asked.has('long') ? longMembers : asked.has('many') ? manyIssues(allMembers) : asked.has('trashed') ? trashedTeams(allMembers) : allMembers,
     retired: asked.has('retired') ? allRetired : [],
   }))
-  const [accounts, setAccounts] = useState<Account[]>(madeUpAccounts)
+  const [accounts, setAccounts] = useState<AccountView[]>(madeUpAccounts)
   const [open, setOpen] = useState<Open | null>(null)
   const [changed, setChanged] = useState<ChangedMeanwhile>()
   const writing = useMadeUpDrafts()
@@ -231,13 +248,13 @@ function Window({ place }: { place: string }) {
     on('gallery-retires', (name) => {
       setCrew(({ members, retired }) => ({
         members: members.filter((one) => one.crew.name !== name),
-        retired: [...members.filter((one) => one.crew.name === name).map((one) => ({ crew: one.crew, retired_at: Date.now(), finished: 2 })), ...retired],
+        retired: [...members.filter((one) => one.crew.name === name).map((one) => retiredNow(one.crew)), ...retired],
       }))
     })
     on('gallery-comes-back', (name) => {
       setCrew(({ members, retired }) => ({
-        members: [...members, ...retired.filter((one) => one.crew.name === name).map((one) => fresh(one.crew))],
-        retired: retired.filter((one) => one.crew.name !== name),
+        members: [...members, ...retired.filter((one) => one.name === name).flatMap(backAgain)],
+        retired: retired.filter((one) => one.name !== name),
       }))
     })
     // An agent arrives in the crew, as the store says it by itself.
@@ -268,7 +285,7 @@ function Window({ place }: { place: string }) {
   const chosen = page === 'crew' ? crew.members.find((one) => String(one.crew.id) === id) : undefined
   // Each line has its own: a no to one agent never stands at another.
   const [bringingBack, setBringingBack] = useState<Record<number, Sending>>({})
-  const back = (gone: CrewView) => {
+  const back = (gone: RetiredView) => {
     const isNow = (sending: Sending) => { setBringingBack((now) => ({ ...now, [gone.id]: sending })) }
     did('bring back', gone.name)
     isNow({ isSaving: true, refused: undefined })
@@ -276,8 +293,8 @@ function Window({ place }: { place: string }) {
       yes: () => {
         isNow({ isSaving: false, refused: undefined })
         setCrew(({ members, retired }) => ({
-          members: [...members, fresh(gone)],
-          retired: retired.filter((one) => one.crew.id !== gone.id),
+          members: [...members, ...backAgain(gone)],
+          retired: retired.filter((one) => one.id !== gone.id),
         }))
       },
       no: (refused) => { isNow({ isSaving: false, refused }) },
@@ -286,7 +303,7 @@ function Window({ place }: { place: string }) {
   const retire = (gone: CrewView) => {
     setCrew(({ members, retired }) => ({
       members: members.filter((one) => one.crew.id !== gone.id),
-      retired: [{ crew: gone, retired_at: Date.now(), finished: 2 }, ...retired],
+      retired: [retiredNow(gone), ...retired],
     }))
     close()
   }
@@ -296,7 +313,7 @@ function Window({ place }: { place: string }) {
   }
   const form = {
     crew: crew.members.map((one) => one.crew),
-    retired: crew.retired.map((one) => one.crew),
+    retired: crew.retired,
     accounts,
     teams: [{ prefix: 'TST', name: 'Testing' }, { prefix: 'WEB', name: 'Website' }],
     accountsHref: links.accounts,
@@ -314,7 +331,7 @@ function Window({ place }: { place: string }) {
           writing={writing}
           chosen={chosen?.crew.id ?? null}
           beside={chosen && (
-            <WorkStrip member={chosen} links={links} pulls={pullsOf} onClose={() => { window.location.hash = 'crew' }} />
+            <WorkStrip member={chosen} links={links} saidOf={saidOf} onClose={() => { window.location.hash = 'crew' }} />
           )}
           onAdd={() => { setOpen({ what: 'form' }) }}
           onChange={(one) => { setOpen({ what: 'form', crew: one }) }}
@@ -441,8 +458,8 @@ function Frame({ children }: { children: ReactNode }) {
 }
 
 interface AccountsProps {
-  accounts: Account[]
-  setAccounts: (change: (now: Account[]) => Account[]) => void
+  accounts: AccountView[]
+  setAccounts: (change: (now: AccountView[]) => AccountView[]) => void
   crew: CrewView[]
   writing: Drafting
   off: string | undefined
@@ -509,7 +526,7 @@ function Accounts({ accounts, setAccounts, crew, writing, off }: AccountsProps) 
                 send(() => {
                   const family = own_key ? 'GLM' : 'Claude'
                   const guide = own_key ? 'https://example.com/guide' : null
-                  const added: Account = { label, program, own_key, family, signed_in: 'no', installed: true, own_folder: true, guide }
+                  const added: AccountView = { id: 100 + accounts.length, version: null, label, program, own_key, family, signed_in: 'no', installed: true, own_folder: true, guide }
                   setAccounts((now) => [...now, added])
                   if (!own_key) setSigningIn((now) => [...now, label])
                   then()
@@ -529,10 +546,12 @@ const DAYS = 24 * 3_600_000
 
 /** The server's answer about a place, and what it was asked for. It says itself which file it
     means: `codex@~/x.json`. */
-function linesFor(about: string, does: 'add' | 'take_away'): HookChange | null {
+function linesFor(about: string, does: HookDoes): HookAnswer | null {
   const [id = '', file] = about.split('@')
   const place = hookPlaces.find((one) => one.id === id)
-  return place ? { place: id, does, file: file ?? place.file, lines: linesOf(place), ...(asked.has('moves') && { moves: 2 }) } : null
+  return place
+    ? { place: id, does, change: { file: file ?? place.file, lines: linesOf(place), moves: does === 'take_away' && asked.has('moves') ? 2 : 0, seen: `${id} as it was looked at` } }
+    : null
 }
 
 /** `gallery-lines` is the server's answer about a place, by its `id`, and with `@` the file that
@@ -544,23 +563,23 @@ function Hooks({ off }: { off: string | undefined }) {
     if (asked.has('oldsign') && one.id === 'claude-2') return { ...one, last_sign: Date.now() - 21 * DAYS }
     return one
   }))
-  const [open, setOpen] = useState<{ does: 'add' | 'take_away'; place: HookPlace } | null>(null)
-  const [change, setChange] = useState<HookChange | null>(null)
-  const lastAsked = useRef<'add' | 'take_away'>('add')
+  const [open, setOpen] = useState<{ does: HookDoes; place: HookPlace } | null>(null)
+  const [answer, setAnswer] = useState<HookAnswer | null>(null)
+  const lastAsked = useRef<HookDoes>('add')
   useEffect(() => {
     const onLines = (event: Event) => {
       const [, does = lastAsked.current, about = ''] = /^(?:(add|take_away) )?(.*)$/.exec((event as CustomEvent<string>).detail) ?? []
-      setChange(linesFor(about, does === 'add' ? 'add' : 'take_away'))
+      setAnswer(linesFor(about, does === 'add' ? 'add' : 'take_away'))
     }
     window.addEventListener('gallery-lines', onLines)
     return () => { window.removeEventListener('gallery-lines', onLines) }
   }, [])
-  const ask = (does: 'add' | 'take_away', place: HookPlace) => {
+  const ask = (does: HookDoes, place: HookPlace) => {
     setOpen({ does, place })
     lastAsked.current = does
     // What was asked before may still be there, or on its way. Each answer says what it is
     // for, so the question doesn't take one for another.
-    if (!asked.has('looking')) setChange(linesFor(place.id, does))
+    if (!asked.has('looking')) setAnswer(linesFor(place.id, does))
   }
   const close = () => { setOpen(null) }
   return (
@@ -581,12 +600,12 @@ function Hooks({ off }: { off: string | undefined }) {
           {({ isSaving, refused, send, drop }) => (
             <HooksChange
               {...open}
-              change={change}
+              answer={answer}
               off={off}
               isSaving={isSaving}
               refused={refused}
               onYes={(place, given) => {
-                did(open.does, { place: place.id, file: given.file, lines: given.lines })
+                did(open.does, { place: place.id, file: given.file, lines: given.lines, seen: given.seen })
                 send(() => {
                   const added = open.does === 'add'
                   // Only the place that the yes was about.
@@ -598,7 +617,7 @@ function Hooks({ off }: { off: string | undefined }) {
                 did('look at the settings again', open.place.id)
                 // The last no was about the lines as they were.
                 drop()
-                setChange(linesFor(open.place.id, open.does))
+                setAnswer(linesFor(open.place.id, open.does))
               }}
               onClose={close}
             />

@@ -12,6 +12,10 @@ import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
+import type { ShownInTrash } from '../../wire/ShownInTrash.ts'
+import type { Trash as InTrash } from '../../wire/Trash.ts'
+import type { TrashItem } from '../../wire/TrashItem.ts'
+import type { TrashKind } from '../../wire/TrashKind.ts'
 import { whoDid } from '../history/past.ts'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
@@ -21,10 +25,6 @@ import {
   keptElsewhere,
   keyOf,
   stillThere,
-  type ShownInTrash,
-  type Trash as InTrash,
-  type TrashItem,
-  type TrashKind,
 } from './thrown.ts'
 import './trash.css'
 

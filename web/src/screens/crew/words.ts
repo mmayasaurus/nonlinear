@@ -3,7 +3,7 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import type { AiProgram } from '../../wire/AiProgram.ts'
 import { flagKind } from '../../icons/marks.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import type { AgentWork } from './types.ts'
+import type { AgentWork } from '../../wire/AgentWork.ts'
 
 /** What becomes of an agent's issues when it is retired, as when it lets go of them: only
     what is in progress goes back to To do. Whatever else it has stays in its status, without
@@ -46,15 +46,16 @@ export function doingNow(work: AgentWork, isOnShift: boolean): Doing {
     together. The server has the last word. */
 const alike = (name: string) => name.trim().normalize('NFKC').toLocaleLowerCase('en')
 const LONGEST = 100
+type Named = Pick<CrewView, 'id' | 'name'>
 
 /** Why somebody can't have this name, and what to do. Nothing if it can, or while there is
     nothing yet. */
 export function nameTrouble(
   name: string,
-  { crew, retired, own }: { crew: readonly CrewView[]; retired: readonly CrewView[]; own?: number | undefined },
+  { crew, retired, own }: { crew: readonly Named[]; retired: readonly Named[]; own?: number | undefined },
 ): string | undefined {
   const same = alike(name)
-  const has = (all: readonly CrewView[]) => all.find((one) => one.id !== own && alike(one.name) === same)
+  const has = (all: readonly Named[]) => all.find((one) => one.id !== own && alike(one.name) === same)
   if (same === '') return undefined
   const held = has(crew)
   if (held) return `${held.name} is in the crew already. Choose another name.`

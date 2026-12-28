@@ -14,7 +14,9 @@ import type { PreferencesPages } from '../screens/preferences/head.tsx'
 import { PreferencesLook, type RowHeight } from '../screens/preferences/look.tsx'
 import { TellMe, TellMeOff } from '../screens/preferences/tell-me.tsx'
 import { tellings, type Telling } from '../screens/preferences/telling.ts'
-import type { Holds, Trash as InTrash, TrashItem } from '../screens/trash/thrown.ts'
+import type { Holds } from '../wire/Holds.ts'
+import type { Trash as InTrash } from '../wire/Trash.ts'
+import type { TrashItem } from '../wire/TrashItem.ts'
 import { Trash, TrashEmpty } from '../screens/trash/trash.tsx'
 import {
   StartAgent,
@@ -312,9 +314,9 @@ const screens: Record<string, () => ReactElement> = {
   History: () => <Past />,
   HistoryAll: () => <Past all />,
   HistorySteps: () => <Past all of={steps} />,
+  HistoryOneSteps: () => <Past of={steps.filter(({ issue }) => issue === 'TST-14')} />,
   HistoryLoading: () => <Past loading />,
   HistoryAgents: () => <Past all agents />,
-  HistoryOneSteps: () => <Past of={steps.filter(({ issue }) => issue === 'TST-14')} />,
   HistoryChanged: () => (
     <Changed
       since={[{

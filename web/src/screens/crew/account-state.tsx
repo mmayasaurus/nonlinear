@@ -1,10 +1,10 @@
 import { Icon } from '../../icons/icon.tsx'
 import { TextLink } from '../../parts/link.tsx'
-import type { Account } from './types.ts'
+import type { AccountView } from '../../wire/AccountView.ts'
 import { programs } from './words.ts'
 
 /** How an account is, in a few words. */
-export function stateOf(account: Account): { is: 'plan' | 'paid' | 'own' | 'out' | 'unknown' | 'missing'; words: string } {
+export function stateOf(account: AccountView): { is: 'plan' | 'paid' | 'own' | 'out' | 'unknown' | 'missing'; words: string } {
   const { installed, own_key, signed_in, family, program } = account
   if (!installed) return { is: 'missing', words: `${programs[program].name} isn’t on this Mac` }
   if (own_key) return { is: 'own', words: `Uses the key of your ${family} plan` }
@@ -25,7 +25,7 @@ export function PaidWords() {
 
 /** How an agent on this account runs: what it costs, or why it can't start. With the way to
     "AI accounts" where something is to do there. */
-export function HowItRuns({ account, href }: { account: Account; href: string }) {
+export function HowItRuns({ account, href }: { account: AccountView; href: string }) {
   const { is, words } = stateOf(account)
   if (is === 'paid') {
     return (

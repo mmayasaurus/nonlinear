@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest'
 import type { Flag } from '../../wire/Flag.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import type { AgentWork } from './types.ts'
+import type { AgentWork } from '../../wire/AgentWork.ts'
 import { asWord, doingNow, nameTrouble, whenRetired } from './words.ts'
 
 const row = (id: string, ...flags: Flag[]) => ({ id, flags }) as IssueRow
 const work = (some: Partial<AgentWork> = {}): AgentWork => ({
-  has: [], checks: [], owns: [], lately: [], waiting_on_you: 0, ...some,
+  has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [], all: 0, ...some,
 })
 const crew = (id: number, name: string) => ({
   id, name, family: 'Claude', portrait: null, strengths: '', account: null, teams: [], teams_in_trash: [],

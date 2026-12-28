@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest'
-import { calledInTrash, heldInWords, keptElsewhere, keyOf, stillThere, type Holds, type TrashItem } from './thrown.ts'
+import type { Holds } from '../../wire/Holds.ts'
+import type { TrashItem } from '../../wire/TrashItem.ts'
+import { calledInTrash, heldInWords, keptElsewhere, keyOf, stillThere } from './thrown.ts'
 
 const nothing: Holds = {
   open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0,

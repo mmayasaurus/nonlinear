@@ -17,14 +17,17 @@ import { AgentMenu } from './agent-menu.tsx'
 import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
 import { No } from './no.tsx'
-import type { Account, CrewLinks, CrewMember, RetiredMember } from './types.ts'
+import type { AccountView } from '../../wire/AccountView.ts'
+import type { CrewMember } from '../../wire/CrewMember.ts'
+import type { RetiredView } from '../../wire/RetiredView.ts'
+import type { CrewLinks } from './types.ts'
 import { doingNow } from './words.ts'
 
 export interface CrewPageProps {
   /** In the order in which they stand. */
   members: readonly CrewMember[]
-  retired: readonly RetiredMember[]
-  accounts: readonly Account[]
+  retired: readonly RetiredView[]
+  accounts: readonly AccountView[]
   links: CrewLinks
   /** Whose work is open beside the list: the number of a `CrewView`. */
   chosen?: number | null
@@ -36,7 +39,7 @@ export interface CrewPageProps {
   onChange: (crew: CrewView) => void
   onShowSignOn: (crew: CrewView) => void
   onRetire: (crew: CrewView) => void
-  onBringBack: (crew: CrewView) => void
+  onBringBack: (gone: RetiredView) => void
   /** How far that has come, for each agent by its number. `isSaving` is set in the same moment
       as `onBringBack` is called. A no stands on the line of that agent until it is sent again. */
   bringingBack?: Readonly<Record<number, Sending>>
@@ -88,8 +91,8 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
     if (about?.id === undefined || (about.part !== 'name' && about.part !== 'strengths')) return null
     if (members.some(({ crew }) => crew.id === about.id)) return null
     const what = about.part === 'name' ? 'a new name for' : 'what it is good at, for'
-    const one = retired.find(({ crew }) => crew.id === about.id)
-    return one ? `${what} ${one.crew.name}, which is retired now` : `${what} an agent that isn’t in the crew any more`
+    const one = retired.find(({ id }) => id === about.id)
+    return one ? `${what} ${one.name}, which is retired now` : `${what} an agent that isn’t in the crew any more`
   }
   return (
     <CrewScreen page="crew" links={links} action={add}>
@@ -143,13 +146,13 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
               <ul ref={gone}>
                 {retired.map((one) => (
                   <Retired
-                    key={one.crew.id}
+                    key={one.id}
                     one={one}
-                    sending={bringingBack[one.crew.id]}
+                    sending={bringingBack[one.id]}
                     off={off}
                     onBringBack={() => {
-                      cameBack.current = one.crew.id
-                      does.onBringBack(one.crew)
+                      cameBack.current = one.id
+                      does.onBringBack(one)
                     }}
                   />
                 ))}
@@ -247,29 +250,29 @@ function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, 
 }
 
 interface RetiredProps {
-  one: RetiredMember
+  one: RetiredView
   sending: Sending | undefined
   onBringBack: () => void
   off: string | undefined
 }
 
-function Retired({ one: { crew, retired_at, finished }, sending, onBringBack, off }: RetiredProps) {
+function Retired({ one: { id, name, portrait, since, finished }, sending, onBringBack, off }: RetiredProps) {
   const { isSaving = false, refused } = sending ?? {}
-  const isNew = useClock((now) => now - retired_at < 60_000)
+  const isNew = useClock((now) => now - since < 60_000)
   return (
-    <li className="crew-gone" data-key={`retired ${String(crew.id)}`}>
+    <li className="crew-gone" data-key={`retired ${String(id)}`}>
       <span className="crew-gone-face">
-        <Portrait name={crew.name} face={crew.portrait} size={38} silent />
+        <Portrait name={name} face={portrait} size={38} silent />
       </span>
       <span>
-        <strong><Words>{crew.name}</Words></strong>
+        <strong><Words>{name}</Words></strong>
         <small>
-          Retired {isNew ? 'just now' : <Ago at={retired_at} />}. It finished {finished}{' '}
+          Retired {isNew ? 'just now' : <Ago at={since} />}. It finished {finished}{' '}
           {finished === 1 ? 'issue' : 'issues'} in the last 30 days.
         </small>
         {refused !== undefined && !isSaving && <small><No>{refused}</No></small>}
       </span>
-      <Button icon="undo" onPress={onBringBack} isPending={isSaving} off={off} label={`Bring back ${crew.name}`}>
+      <Button icon="undo" onPress={onBringBack} isPending={isSaving} off={off} label={`Bring back ${name}`}>
         Bring back
       </Button>
     </li>

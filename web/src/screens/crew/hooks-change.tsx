@@ -6,18 +6,21 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { No } from './no.tsx'
 import { useRestsForNewWords } from './rests.ts'
-import type { HookChange, HookPlace } from './types.ts'
+import type { HookChange } from '../../wire/HookChange.ts'
+import type { HookDoes } from '../../wire/HookDoes.ts'
+import type { HookPlace } from '../../wire/HookPlace.ts'
+import type { HookAnswer } from './types.ts'
 import { inWords, programs } from './words.ts'
 import './settings.css'
 
 export interface HooksChangeProps {
   /** `add` puts the lines in, `take_away` takes them out again. */
-  does: 'add' | 'take_away'
+  does: HookDoes
   place: HookPlace
   /** What the server says would change. Nothing while it is still looking. One that is about
       another place, or was asked for the other thing, counts as still looking: an answer that
       was on its way for what was asked before. */
-  change: HookChange | null
+  answer: HookAnswer | null
   /** Why it didn't work, in the server's own words: the file can't be read, or it changed
       since the lines were shown. It belongs to those lines: drop it when this closes, when it
       sends again, and at "Look again", or it stands in red beside new lines. */
@@ -26,8 +29,9 @@ export interface HooksChangeProps {
   isSaving?: boolean
   off?: string | undefined
   /** The owner has seen the lines and says yes. Nothing is written before that. It carries
-      what was shown: the place, and its file and lines. If the file is another one by then, or
-      has changed, the server has to say no, and not write something else. */
+      what was shown: the place, and all of the server's answer about it. Its `seen` has to go
+      back with the yes: only by that can the server tell that the file has changed since, and
+      say no instead of writing something else. */
   onYes: (place: HookPlace, change: HookChange) => void
   /** Reads the settings again: after a no, or if no answer comes. */
   onLookAgain: () => void
@@ -36,8 +40,8 @@ export interface HooksChangeProps {
 
 /** The question before the settings of a program are changed: the file, the exact lines, and
     what they do. */
-export function HooksChange({ does, place, change: given, refused, isSaving = false, off, onYes, onLookAgain, onClose }: HooksChangeProps) {
-  const change = given?.place === place.id && given.does === does ? given : null
+export function HooksChange({ does, place, answer, refused, isSaving = false, off, onYes, onLookAgain, onClose }: HooksChangeProps) {
+  const change = answer?.place === place.id && answer.does === does ? answer.change : null
   const { begins, isStill } = useRestsForNewWords(JSON.stringify(change))
   const hasNo = refused !== undefined && !isSaving
   // While it is being saved nobody would hear whether it worked.

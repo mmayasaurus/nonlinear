@@ -16,12 +16,13 @@ import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
 import { useRestsWhenItChanges } from './rests.ts'
-import type { Account, CrewLinks } from './types.ts'
+import type { AccountView } from '../../wire/AccountView.ts'
+import type { CrewLinks } from './types.ts'
 import { programs } from './words.ts'
 import './settings.css'
 
 export interface AccountsPageProps {
-  accounts: readonly Account[]
+  accounts: readonly AccountView[]
   crew: readonly CrewView[]
   links: Pick<CrewLinks, 'crew' | 'accounts' | 'hooks'>
   /** The accounts whose own sign-in is open in Terminal. One leaves this list only when its
@@ -35,10 +36,10 @@ export interface AccountsPageProps {
   isAsking?: boolean
   onAdd: () => void
   /** Opens the program's own sign-in in Terminal. Nonlinear has none of its own. */
-  onSignIn: (account: Account) => void
+  onSignIn: (account: AccountView) => void
   /** The owner gives up on that sign-in: the line says again how the account really is. Nothing
       is closed in Terminal. */
-  onNeverMind: (account: Account) => void
+  onNeverMind: (account: AccountView) => void
   /** Asks every program again how it is signed in. */
   onAskAgain: () => void
   off?: string | undefined
@@ -93,7 +94,7 @@ export function AccountsPage({
 }
 
 interface AccountLineProps {
-  account: Account
+  account: AccountView
   users: readonly CrewView[]
   isSigningIn: boolean
   isAsking: boolean

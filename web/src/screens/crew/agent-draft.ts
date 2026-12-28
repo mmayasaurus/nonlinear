@@ -4,7 +4,7 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import type { NewCrew } from '../../wire/NewCrew.ts'
 import { stateOf } from './account-state.tsx'
 import { agentChanges } from './agent-changes.ts'
-import type { Account } from './types.ts'
+import type { AccountView } from '../../wire/AccountView.ts'
 
 // What the form about an agent keeps while somebody writes in it, and what it sends.
 //
@@ -56,7 +56,7 @@ export function asItWas(drafts: Readonly<Record<string, Draft>>, now: CrewView):
 /** The account that a new agent begins with: the first that is signed in with a plan, or works
     with a key from one. Never one that costs money with each request, and never one that can't
     start. Somebody has to choose those. */
-export function firstAccount(accounts: readonly Account[]): Account | undefined {
+export function firstAccount(accounts: readonly AccountView[]): AccountView | undefined {
   return accounts.find((one) => ['plan', 'own'].includes(stateOf(one).is))
 }
 
@@ -81,7 +81,7 @@ export const isLimited = ({ teams, teams_in_trash }: Pick<CrewView, 'teams' | 't
 export const teamsDraft = (limited: boolean, only: readonly string[]) => (limited ? ['only', ...only].join(' ') : 'every')
 
 /** How each part of the form stands as a text, if nobody has written or chosen anything. */
-export function unwritten(was: CrewView | undefined, { faces, accounts }: { faces: readonly string[]; accounts: readonly Account[] }) {
+export function unwritten(was: CrewView | undefined, { faces, accounts }: { faces: readonly string[]; accounts: readonly AccountView[] }) {
   return {
     name: was?.name ?? '',
     strengths: was?.strengths ?? '',
@@ -96,7 +96,7 @@ export function unwritten(was: CrewView | undefined, { faces, accounts }: { face
 export function shownOf(
   drafts: Readonly<Record<string, Draft>>,
   was: CrewView | undefined,
-  given: { faces: readonly string[]; accounts: readonly Account[] },
+  given: { faces: readonly string[]; accounts: readonly AccountView[] },
 ): Shown {
   const kept = (part: FormPart) => drafts[agentDraft(was?.id, part)]?.text
   const usual = unwritten(was, given)
@@ -115,7 +115,7 @@ export function shownOf(
 /** What goes to the server: a new agent as a whole, or for one that is there only what is
     different from `was`, the agent as it stood when the writing began. So nothing is put back
     that somebody else changed meanwhile, and the server can tell if it was the same thing. */
-export function toSend(shown: Shown, was: CrewView | undefined, accounts: readonly Account[]): { agent: NewCrew; changes: Change[] | null } {
+export function toSend(shown: Shown, was: CrewView | undefined, accounts: readonly AccountView[]): { agent: NewCrew; changes: Change[] | null } {
   const label = shown.account === NO_ACCOUNT ? null : shown.account
   const account = accounts.find((one) => one.label === label)
   // Whoever runs on an account is of its family. That follows only when the account is chosen

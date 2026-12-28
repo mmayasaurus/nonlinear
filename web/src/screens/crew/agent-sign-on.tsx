@@ -6,13 +6,13 @@ import { Words } from '../../parts/long-words.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { HowItRuns, stateOf } from './account-state.tsx'
-import type { Account } from './types.ts'
+import type { AccountView } from '../../wire/AccountView.ts'
 import { asWord, programs } from './words.ts'
 import './agent.css'
 
 export interface AgentSignOnProps {
   crew: CrewView
-  accounts: readonly Account[]
+  accounts: readonly AccountView[]
   /** The page "AI accounts". */
   accountsHref: string
   /** It was added a moment ago, and this comes by itself. */

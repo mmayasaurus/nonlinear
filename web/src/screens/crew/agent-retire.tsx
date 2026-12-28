@@ -8,7 +8,7 @@ import { Words } from '../../parts/long-words.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { No } from './no.tsx'
 import { useRestsForNewWords } from './rests.ts'
-import type { AgentWork } from './types.ts'
+import type { AgentWork } from '../../wire/AgentWork.ts'
 import { whenRetired } from './words.ts'
 import './agent.css'
 

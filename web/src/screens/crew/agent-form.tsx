@@ -13,11 +13,12 @@ import { Segments } from '../../parts/segments.tsx'
 import type { Change } from '../../wire/Change.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { NewCrew } from '../../wire/NewCrew.ts'
+import type { RetiredView } from '../../wire/RetiredView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { No } from './no.tsx'
 import { HowItRuns, stateOf } from './account-state.tsx'
 import { agentDraft, asItWas, isLimited, isWritingAbout, NO_ACCOUNT, shownOf, teamsDraft, toSend, unwritten, WRITTEN, type FormPart } from './agent-draft.ts'
-import type { Account } from './types.ts'
+import type { AccountView } from '../../wire/AccountView.ts'
 import { nameTrouble } from './words.ts'
 import './agent.css'
 
@@ -35,8 +36,8 @@ export interface ChangedMeanwhile {
 
 interface Common {
   crew: readonly CrewView[]
-  retired: readonly CrewView[]
-  accounts: readonly Account[]
+  retired: readonly Pick<RetiredView, 'id' | 'name' | 'portrait'>[]
+  accounts: readonly AccountView[]
   teams: readonly Pick<TeamView, 'prefix' | 'name'>[]
   /** The page "AI accounts". */
   accountsHref: string

@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest'
 import type { Draft } from '../../parts/drafts.ts'
 import { agentDraft, agentOfDraft, asItWas, firstAccount, isWritingAbout, NO_ACCOUNT, shownOf, toSend } from './agent-draft.ts'
-import type { Account } from './types.ts'
+import type { AccountView } from '../../wire/AccountView.ts'
 
-const account = (label: string, some: Partial<Account> = {}): Account => ({
-  label, program: 'claude', family: 'Claude', signed_in: 'plan', installed: true, own_folder: false, own_key: false,
+const account = (label: string, some: Partial<AccountView> = {}): AccountView => ({
+  id: null, label, program: 'claude', family: 'Claude', signed_in: 'plan', installed: true, version: '2.1.354', own_folder: false, own_key: false,
   guide: null, ...some,
 })
 const paid = account('Codex', { program: 'codex', family: 'Codex', signed_in: 'paid_key' })
