@@ -8,7 +8,9 @@ mod backup;
 mod backup_files;
 mod backup_keep;
 mod backup_known;
+mod backup_let_go;
 mod backup_make;
+mod backup_needs;
 mod backup_notices;
 mod backup_opened;
 mod backup_second;
@@ -112,7 +114,12 @@ pub use backup_keep::{OF_THE_MAC, no_longer_needed};
 pub use backup_known::{
     PlaceKind, Placed, SecondFolder, cloud_folder, look_at_place, name_of_place,
 };
+pub use backup_let_go::{BackupFolder, LetGo};
 pub use backup_opened::{OpenedBackup, Stayed, close_backup, kept_in_copies, others_in_copy};
+// Hooks for tests only.
+#[cfg(feature = "testing")]
+pub use backup_let_go::{LetGoStep, Meddle};
+pub use backup_needs::{CopyOf, Doubt};
 pub use cant_use::{CantUse, Lacking, Odd};
 pub use chats::ChatToRun;
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};

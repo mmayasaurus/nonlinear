@@ -9,6 +9,7 @@ use std::path::{self, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
+use crate::backup_let_go::ASIDE;
 use crate::backup_make::{Checked, DATABASE, copy_file, new_file, random_ending};
 use crate::backup_opened::{Made, take_what_nonlinear_put};
 use crate::backup_second::is_own;
@@ -406,7 +407,15 @@ fn copy_files(
         if whole.contains(&file.sha) {
             continue;
         }
-        if copy_kept(top, build, &file.sha)? {
+        // What no backup needed any more is set aside for a day first, and a backup that
+        // somebody has put back among the others since may need it. Such a file goes back to
+        // its place by itself, and that can be between the two looks, so the first is asked
+        // once more.
+        let aside = top.join(ASIDE);
+        if copy_kept(top, build, &file.sha)?
+            || crate::backup_opened::is_real_folder(&aside) && copy_kept(&aside, build, &file.sha)?
+            || copy_kept(top, build, &file.sha)?
+        {
             if let Some(path) = kept_at(build, &file.sha) {
                 made.record(build, &path)
                     .map_err(|e| write_failed(build, e))?;

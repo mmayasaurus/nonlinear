@@ -2262,6 +2262,87 @@ async fn of_two_runs_that_claim_at_once_one_stands_down() {
     }
 }
 
+/// The content of a file that no backup needs any more is set aside, and goes a day later.
+/// The log says how many, and nothing about which.
+#[tokio::test]
+async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
+    let s = Server::new();
+    let (owner, now) = (s.owner(), json!({ "owner": "back_up_now" }));
+    let content = b"madeupcontent of a file that goes";
+    let (sha, _) = s.store.save_blob(&owner_ctx(), &content[..]).unwrap();
+    let new = NewIssue {
+        team: Some("TST".into()),
+        title: "With a file".into(),
+        description: String::new(),
+        kind: Some("feature".into()),
+        area: None,
+        priority: 0,
+        project: None,
+        parent: None,
+        labels: Vec::new(),
+        done_means: Vec::new(),
+        touches: Vec::new(),
+        outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: vec![nonlinear_core::NewFile {
+            name: "madeupname.txt".into(),
+            sha: sha.clone(),
+        }],
+    };
+    let issue = s.store.create_issue(&owner_ctx(), new, true).unwrap();
+    let file = s.store.view_issue(&issue).unwrap().attachments[0]
+        .id
+        .to_string();
+    s.call(&owner, now.clone()).await.ok();
+    // Only that first backup has it.
+    s.clock.advance(MINUTE);
+    s.store.trash(&owner_ctx(), TrashKind::File, &file).unwrap();
+    let gone = [TrashId {
+        kind: TrashKind::File,
+        id: file,
+    }];
+    let shown = nonlinear_core::testing::shown(&s.store, &gone);
+    s.store.empty_trash(&owner_ctx(), &shown).unwrap();
+    s.call(&owner, now.clone()).await.ok();
+    let said = |s: &Server| -> Vec<String> {
+        let lines = s.lines.all();
+        let about = lines
+            .iter()
+            .filter(|line| line.contains("files of the backups"));
+        // Without the time that each line begins with.
+        about
+            .map(|line| line.split_once(' ').unwrap().1.to_owned())
+            .collect()
+    };
+    assert_eq!(said(&s), Vec::<String>::new());
+
+    s.clock.advance(2 * 24 * 60 * MINUTE);
+    s.call(&owner, now.clone()).await.ok();
+    s.clock.advance(24 * 60 * MINUTE);
+    s.call(&owner, now.clone()).await.ok();
+    assert_eq!(
+        said(&s),
+        [
+            "files of the backups on this Mac: 1 set aside, 0 back in their place, 0 gone for \
+             good, 0 waiting for their day, 0 left alone",
+            "files of the backups on this Mac: 0 set aside, 0 back in their place, 1 gone for \
+             good, 0 waiting for their day, 0 left alone",
+        ]
+    );
+    let folder = s.store.dir().to_string_lossy().into_owned();
+    for line in s.lines.all() {
+        for word in [&sha[..], "madeup", &folder[..]] {
+            assert!(!line.contains(word), "{word} in {line}");
+        }
+    }
+    // A round that has nothing to say is no line.
+    s.clock.advance(60 * MINUTE);
+    s.call(&owner, now).await.ok();
+    assert_eq!(said(&s).len(), 2);
+}
+
 // ---- What the calls carry ----
 
 #[tokio::test]

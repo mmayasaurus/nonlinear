@@ -18,6 +18,27 @@ use crate::{
     SignOn, Spot, Store, TrashId, Tx,
 };
 
+/// A file that only a chat names.
+pub fn chat_with_file(store: &Store, content: &[u8]) -> (i64, String) {
+    use crate::{AiProgram, ChatPlace, NewChat, NewChatFile};
+
+    let new = NewChat {
+        place: ChatPlace::Account {
+            program: AiProgram::ALL[0],
+            account: None,
+        },
+        model: "model-a".into(),
+    };
+    let chat = store.chat_new(&owner_ctx(), &new).unwrap();
+    let (sha, _) = store.save_blob(&owner_ctx(), content).unwrap();
+    let file = NewChatFile {
+        name: "notes.txt".into(),
+        sha: sha.clone(),
+    };
+    store.chat_say(&owner_ctx(), chat, "", &[file]).unwrap();
+    (chat, sha)
+}
+
 /// A clock that moves only when told to.
 pub struct TestClock {
     now: AtomicI64,

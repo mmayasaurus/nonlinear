@@ -98,6 +98,9 @@ impl Store {
             used = true;
             Ok(())
         });
+        if used && set.is_ok() {
+            self.running.forget_second_look();
+        }
         // Refused, or a repeat of an earlier request: the folder made for it is
         // nobody's. This only takes one that is empty.
         if let Some(own) = own.filter(|_| !used || set.is_err()) {
@@ -188,7 +191,7 @@ pub(crate) fn explain(folder: &Path) -> io::Result<()> {
         there => return there.map(|_| ()),
     }
     // What a crash left of it.
-    take_away_unfinished(folder);
+    take_away_unfinished(folder, false);
     let (_, section) = TEXT.split_once(SECTION).unwrap_or(("", TEXT));
     let steps = format!("How to begin again from one of these backups\n\n{section}");
     // Not in the way that never writes over anything. Some of the disks that people keep

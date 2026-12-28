@@ -332,8 +332,8 @@ impl Store {
         }
         if self.running.has_a_second() {
             return Err(CoreError::Invalid(
-                "A backup is still being copied to the second folder. Nothing was changed. \
-                 Wait for the copy to finish, disconnect that disk, or choose no second folder. \
+                "Nonlinear is still using the second backup folder. Nothing was changed. \
+                 Wait for it to finish, disconnect that disk, or choose no second folder. \
                  Then try again."
                     .into(),
             ));
@@ -374,6 +374,13 @@ impl Store {
         let mut missing_now = Vec::new();
         // The last half second of an answer may still be waiting in memory.
         let mut unsaved_answers = 0;
+        // A damaged chat can skip the backup of now and with it the check for
+        // another backup or cleanup still at work in this folder.
+        if self.running.is_busy() {
+            return Err(refused(&CoreError::Invalid(
+                crate::backup::ALREADY_RUNNING.into(),
+            )));
+        }
         let backup = match self.chat_save() {
             Ok(_) => self.backup_of_now(),
             Err(why) => {

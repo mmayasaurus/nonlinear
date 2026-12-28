@@ -34,7 +34,9 @@ fn a_pause_in_the_middle_of_a_job_is_quiet() {
     let went = super::try_it(&app, "emptying", |_| Err::<(), _>(GoingBack));
     let ok = super::attempt(&app, "cleanup", true, |_| Err(GoingBack));
     super::telling(&app.store, &app.settings.log, || Err(GoingBack));
-    let result = super::backup_job(&app.store, &app.settings.log, &app.live, |_| Err(GoingBack));
+    let result = super::backup_job(&app.store, &app.settings.log, &app.live, |_, _| {
+        Err(GoingBack)
+    });
     assert!(matches!(result.recv().unwrap(), Err(GoingBack)));
     let lines = lines.lock().unwrap();
     assert!(lines.is_empty(), "{lines:?}");
@@ -112,4 +114,36 @@ fn a_pause_while_emptying_keeps_the_wait_and_the_open_notice() {
     ready.give_up();
     assert_eq!((pause.failed, pause.last), (1, Some(now)));
     assert_eq!(store.open_asks().unwrap(), open);
+}
+
+#[test]
+fn when_the_server_stops_the_backup_leaves_its_files_alone() {
+    let b = nonlinear_core::testing::Bench::new();
+    let store = Arc::new(b.store);
+    let live = Arc::new(crate::live::Live::new().unwrap());
+    let sha = "0".repeat(64);
+    let dir = b.dir.path().join("backups/files/00");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(&sha), b"changed").unwrap();
+    live.end();
+    super::back_up(&store, &Log::new(|_| ()), &live)
+        .recv()
+        .unwrap()
+        .unwrap();
+    assert!(store.files_may_stay_longer().is_empty());
+}
+
+#[test]
+fn a_backup_job_due_during_the_pause_leaves_the_files_alone() {
+    let (_dir, app, _) = with_log();
+    let store = &app.store;
+    let first = store.back_up().unwrap();
+    store.take_let_go();
+    let ready = store.get_ready_to_go_back(&first.dir).unwrap();
+    let result = super::back_up(store, &app.settings.log, &app.live)
+        .recv()
+        .unwrap();
+    assert!(store.take_let_go().is_empty());
+    assert!(matches!(result, Err(nonlinear_core::CoreError::GoingBack)));
+    ready.give_up();
 }

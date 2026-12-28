@@ -252,7 +252,7 @@ pub(crate) fn is_sound(conn: &Connection) -> rusqlite::Result<bool> {
 
 /// Opens a database that nobody is changing. `immutable` keeps SQLite from
 /// putting anything beside it, which it may otherwise do even to read.
-fn open_as_it_is(db: &Path) -> rusqlite::Result<Connection> {
+pub(crate) fn open_as_it_is(db: &Path) -> rusqlite::Result<Connection> {
     let mut address = String::from("file:");
     for byte in db.as_os_str().as_bytes() {
         // Anything else could mean something in an address.

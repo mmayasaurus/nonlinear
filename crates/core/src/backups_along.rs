@@ -18,8 +18,10 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 
 use crate::backup_keep::{BACKUPS, snapshots_in, take_away_brought};
-use crate::backup_make::DATABASE;
+use crate::backup_let_go::{ASIDE, set_aside_in};
+use crate::backup_make::{DATABASE, open_as_it_is};
 use crate::backup_opened::{Made, is_plain_file, is_real_folder, take_kept_files};
+use crate::files::{copy_kept, files_in_use, is_whole, kept_at, make_folder};
 use crate::store::sync_folder;
 
 /// What the folder is called while the backups come.
@@ -38,6 +40,8 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Re
     let mut new_folder = DirBuilder::new();
     new_folder.mode(0o700);
     new_folder.create(&coming)?;
+    let aside = from.join(ASIDE);
+    let mut waiting = set_aside_in(&aside)?;
     for snapshot in snapshots_in(from).map_err(io::Error::other)? {
         let Some(name) = snapshot.dir.file_name() else {
             continue;
@@ -51,10 +55,25 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Re
             made,
         )?;
         sync_folder(&to)?;
+        // The old folder keeps what was set aside. Bring back just what a backup
+        // still needs, even if a damaged file kept it from coming back earlier.
+        if !waiting.is_empty() {
+            let db = open_as_it_is(&to.join(DATABASE)).map_err(io::Error::other)?;
+            for file in files_in_use(&db).map_err(io::Error::other)? {
+                let sha = &file.sha;
+                if waiting.remove(sha)
+                    && !is_whole(from, sha)
+                    && copy_kept(&aside, &coming, sha).map_err(io::Error::other)?
+                {
+                    let path = kept_at(&coming, sha).ok_or(io::ErrorKind::NotFound)?;
+                    made.record(&coming, &path)?;
+                }
+            }
+        }
     }
     let files = from.join(FILES);
     if is_real_folder(&files) {
-        new_folder.create(coming.join(FILES))?;
+        make_folder(&coming, &coming.join(FILES)).map_err(io::Error::other)?;
         for part in fs::read_dir(&files)? {
             let part = part?;
             let named = part
@@ -65,7 +84,7 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Re
                 continue;
             }
             let to = coming.join(FILES).join(part.file_name());
-            new_folder.create(&to)?;
+            make_folder(&coming, &to).map_err(io::Error::other)?;
             for file in fs::read_dir(part.path())? {
                 let file = file?;
                 let named = file
@@ -74,7 +93,9 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Re
                     .is_some_and(|name| is_hex(name, 64));
                 if named && is_plain_file(&file.path()) {
                     let path = to.join(file.file_name());
-                    copy_plain(&file.path(), &path, &coming, made)?;
+                    if !made.unchanged(&coming, &path) {
+                        copy_plain(&file.path(), &path, &coming, made)?;
+                    }
                 }
             }
             sync_folder(&to)?;

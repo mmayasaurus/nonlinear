@@ -2065,9 +2065,10 @@ fn stopped_hard_in_the_start_after_going_back_the_owner_is_still_told_once() {
             child.wait().unwrap();
             let was_through = reached(top.path(), "After");
             // The next start, and one more after it.
-            for _ in 0..2 {
+            for moved in [1, 0] {
                 let store = open_with(top.path(), Arc::new(SystemClock));
                 store.after_going_back().unwrap();
+                assert_eq!(store.let_go_now()[0].set_aside, moved);
                 let told = notices(&store);
                 let told: Vec<_> = told
                     .iter()
@@ -2137,7 +2138,12 @@ fn the_one_that_goes_back() {
     } else {
         open_with(&top, Arc::new(SystemClock))
     };
-    let ready = store.get_ready_to_go_back_with(&to, at).unwrap();
+    let ready = store
+        .get_ready_to_go_back_with(&to, |step| {
+            assert!(store.let_go_now().is_empty());
+            at(step);
+        })
+        .unwrap();
     // As the server does it: it stops, and its store is closed.
     drop(store);
     let home = Home::open(&top.join("data")).unwrap();
@@ -2203,6 +2209,8 @@ fn a_folder_to_go_back_in() -> (TempDir, Snapshot) {
     let store = open_with(top.path(), Arc::new(SystemClock));
     store.add_team(&owner_ctx(), "TST", "Test").unwrap();
     let snapshot = worked(&store, top.path());
+    // A cleanup is due, whichever step the process is stopped at.
+    spare(&store.dir().join("backups"));
     fs::create_dir(top.path().join("steps")).unwrap();
     (top, snapshot)
 }
@@ -2238,6 +2246,15 @@ fn a_start_finds_one_whole_folder(top: &Path) -> bool {
     made_long_ago(top);
     let store = open_with(top, Arc::new(SystemClock));
     let went = store.after_going_back().unwrap();
+    let mut look = store.let_go_now().remove(0);
+    if look.nothing_because == Some(nonlinear_core::Doubt::BeingMade) {
+        // A stop during the backup of now can leave a partial copy. Only the
+        // next backup can clear it, so until then nothing should move.
+        assert_eq!(look.set_aside, 0);
+        store.back_up().unwrap();
+        look = store.take_let_go().remove(0);
+    }
+    assert_eq!(look.set_aside, 1, "{look:?}");
     let told = notices(&store);
     let says = |what: &str| told.iter().filter(|text| text.starts_with(what)).count();
     let from_the_backup = titles(&store) == "one";
@@ -2316,6 +2333,15 @@ fn a_start_finds_one_whole_folder(top: &Path) -> bool {
         is_from_the_backup(&store);
     }
     from_the_backup
+}
+
+#[test]
+fn a_stop_during_the_backup_of_now_leaves_cleanup_for_the_next_backup() {
+    let (top, to) = a_folder_to_go_back_in();
+    let partial = to.dir.with_file_name("2023-11-14T21-00-00Z.partial");
+    fs::create_dir(&partial).unwrap();
+    assert!(!a_start_finds_one_whole_folder(top.path()));
+    assert!(!partial.exists());
 }
 
 #[test]
@@ -3049,6 +3075,7 @@ fn reconnect_a_real_disk_after_the_exchange() {
         let store = open_with(&top, Arc::new(SystemClock));
         store.add_team(&owner_ctx(), "TST", "Test").unwrap();
         let to = worked(&store, &top);
+        spare(&store.dir().join("backups"));
         drop(store);
         fs::create_dir(top.join("steps")).unwrap();
         stop_at(&top, &to, "InPlace");
@@ -3586,6 +3613,18 @@ fn a_damaged_database_with_a_chat_in_memory_can_go_back() {
     p.store.chat_add(&[]).unwrap();
     p.store.chat_add(&[(answer, "Waiting".into())]).unwrap();
     assert!(p.store.chat_save().unwrap_err().is_damage());
+    spare(&p.data.join("backups"));
+    let tried = std::cell::Cell::new(false);
+    p.store.let_go_with(&nonlinear_core::Meddle {
+        before: &|_, step| {
+            if step == nonlinear_core::LetGoStep::Known {
+                tried.set(true);
+                assert!(p.store.get_ready_to_go_back(&old.dir).is_err());
+            }
+        },
+        ..nonlinear_core::Meddle::NOT
+    });
+    assert!(tried.get());
     let ready = p.store.get_ready_to_go_back(&old.dir).unwrap();
     assert!(ready.backed_up.is_none());
     p.close();
@@ -3862,4 +3901,203 @@ fn an_undated_github_look_cannot_set_the_mark_and_an_empty_one_can() {
     pull.number = 2;
     merge_at(&mut pull, repo.answered_at);
     assert_eq!(p.store.saw_pulls(&repo, &[pull]).unwrap().len(), 1);
+}
+
+fn spare(top: &Path) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let name: String = Sha256::digest(b"spare")
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let part = top.join("files").join(&name[..2]);
+    fs::create_dir_all(&part).unwrap();
+    let path = part.join(name);
+    fs::write(&path, b"spare").unwrap();
+    path
+}
+
+#[test]
+fn neither_folder_is_cleared_while_going_back() {
+    let p = place();
+    with_second(&p);
+    let chosen = p.store.back_up().unwrap();
+    let second = p.store.second_folder().unwrap().unwrap().own;
+    let here = spare(&p.data.join("backups"));
+    let there = spare(&second);
+    let ready = p
+        .store
+        .get_ready_to_go_back_with(&chosen.dir, |_| {
+            assert!(p.store.let_go_now().is_empty());
+        })
+        .unwrap();
+    assert!(here.exists() && there.exists());
+    ready.give_up();
+    p.store.let_go_now();
+    assert!(!here.exists() && !there.exists());
+}
+
+#[test]
+fn the_next_ordinary_backup_cleans_both_folders_after_the_exchange() {
+    let mut p = place();
+    with_second(&p);
+    let chosen = p.store.back_up().unwrap();
+    let second = p.store.second_folder().unwrap().unwrap().own;
+    let here = spare(&p.data.join("backups"));
+    let there = spare(&second);
+    let (now, folder) = deferred(&mut p, &chosen);
+    p.store.copy_after_going_back(now, &folder).unwrap();
+    assert!(here.exists() && there.exists());
+    assert!(p.store.take_let_go().is_empty());
+    p.clock.advance(3_600_000);
+    p.store.back_up().unwrap();
+    assert!(!here.exists() && !there.exists());
+    assert_eq!(
+        p.store
+            .take_let_go()
+            .iter()
+            .map(|look| look.set_aside)
+            .sum::<usize>(),
+        2
+    );
+}
+
+#[test]
+fn a_file_still_set_aside_comes_with_the_backups_that_need_it() {
+    use nonlinear_core::testing::{chat_with_file, shown};
+    let mut p = place();
+    let (chat, sha) = chat_with_file(&p.store, b"the only good copy");
+    let (_, other) = chat_with_file(&p.store, b"still in files");
+    let chosen = p.store.back_up().unwrap();
+    let chat = chat.to_string();
+    p.store.trash(&owner_ctx(), TrashKind::Chat, &chat).unwrap();
+    let gone = [nonlinear_core::TrashId {
+        kind: TrashKind::Chat,
+        id: chat,
+    }];
+    p.store
+        .empty_trash(&owner_ctx(), &shown(&p.store, &gone))
+        .unwrap();
+    let top = p.data.join("backups");
+    let file = Path::new("files").join(&sha[..2]).join(&sha);
+    let aside = top.join("set-aside").join(&file);
+    fs::create_dir_all(aside.parent().unwrap()).unwrap();
+    fs::rename(top.join(&file), &aside).unwrap();
+    spare(&top.join("set-aside"));
+    // Another file in its place keeps the good one from coming back.
+    fs::write(top.join(&file), b"changed").unwrap();
+    let opened = p.store.open_backup(&chosen.dir).unwrap();
+    assert!(opened.missing.is_empty());
+    assert!(
+        nonlinear_core::close_backup(&opened.folder)
+            .unwrap()
+            .is_none()
+    );
+    let ready = p.store.get_ready_to_go_back(&chosen.dir).unwrap();
+    assert!(ready.has_the_backups && ready.missing.is_empty());
+    ready.give_up();
+    assert!(p.store.left_by_going_back().is_empty());
+    goes_back(&mut p, &chosen);
+    assert_eq!(fs::read(p.data.join(&file)).unwrap(), b"the only good copy");
+    assert_eq!(fs::read(top.join(&file)).unwrap(), b"the only good copy");
+    assert_eq!(
+        fs::read(p.store.blob_path(&other).unwrap()).unwrap(),
+        b"still in files"
+    );
+    assert!(!top.join("set-aside").exists());
+    assert_eq!(p.store.let_go_now()[0].set_aside, 0);
+    let opened = p.store.open_backup(&chosen.dir).unwrap();
+    assert!(opened.missing.is_empty());
+    assert!(
+        nonlinear_core::close_backup(&opened.folder)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn cleanup_stays_out_of_the_old_folder_and_the_opened_backup() {
+    let mut p = place();
+    let chosen = worked(&p.store, p.top.path());
+    let opened = p.store.open_backup(&chosen.dir).unwrap();
+    let before = all_in(&opened.folder);
+    let unused = spare(&p.data.join("backups"));
+    let ready = p.store.get_ready_to_go_back(&chosen.dir).unwrap();
+    p.close();
+    let went = go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    p.again();
+    p.store.after_going_back().unwrap();
+    let old = all_in(&went.kept_as);
+    assert!(unused.exists());
+    assert_eq!(p.store.let_go_now()[0].set_aside, 1);
+    p.clock.advance(2 * 86_400_000);
+    assert_eq!(p.store.let_go_now()[0].gone, 1);
+    assert!(!unused.exists());
+    assert!(all_in(&went.kept_as) == old);
+    assert!(all_in(&opened.folder) == before);
+    assert!(
+        nonlinear_core::close_backup(&opened.folder)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn a_cleanup_under_way_in_either_folder_holds_off_going_back() {
+    use nonlinear_core::{BackupFolder, LetGoStep, Meddle};
+    let p = place();
+    with_second(&p);
+    let chosen = p.store.back_up().unwrap();
+    let second = p.store.second_folder().unwrap().unwrap().own;
+    spare(&p.data.join("backups"));
+    spare(&second);
+    let tried = std::cell::Cell::new(0);
+    p.store.let_go_with(&Meddle {
+        before: &|folder, step| {
+            if step == LetGoStep::Known {
+                let why = p
+                    .store
+                    .get_ready_to_go_back(&chosen.dir)
+                    .unwrap_err()
+                    .to_string();
+                assert!(why.contains("Wait"), "{why}");
+                if folder == BackupFolder::Second {
+                    assert!(why.contains("disconnect"), "{why}");
+                }
+                tried.set(tried.get() + 1);
+            }
+        },
+        ..Meddle::NOT
+    });
+    assert_eq!(tried.get(), 2);
+    assert_eq!(p.store.snapshots().unwrap().len(), 1);
+    p.store.get_ready_to_go_back(&chosen.dir).unwrap().give_up();
+}
+
+#[test]
+fn a_read_of_the_second_disk_can_hold_up_the_store_too() {
+    use nonlinear_core::{BackupFolder, LetGoStep, Meddle};
+    let mut p = place();
+    with_second(&p);
+    let chosen = p.store.back_up().unwrap();
+    let second = p.store.second_folder().unwrap().unwrap().own;
+    spare(&second);
+    p.close();
+    p.again();
+    let tried = std::cell::Cell::new(false);
+    p.store.let_go_with(&Meddle {
+        before: &|folder, step| {
+            if folder == BackupFolder::Second && step == LetGoStep::CopyRead && !tried.replace(true)
+            {
+                let why = p
+                    .store
+                    .get_ready_to_go_back(&chosen.dir)
+                    .unwrap_err()
+                    .to_string();
+                assert!(why.contains("disconnect"), "{why}");
+            }
+        },
+        ..Meddle::NOT
+    });
+    assert!(tried.get());
+    assert_eq!(p.store.snapshots().unwrap().len(), 1);
 }

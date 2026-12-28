@@ -265,7 +265,8 @@ fn an_upgrade_never_goes_by_somebody_elses_log() {
 #[test]
 fn a_backup_of_each_earlier_version_is_put_back() {
     for before in 1..MIGRATIONS.len() {
-        let dir = TempDir::new().unwrap();
+        let root = TempDir::new().unwrap();
+        let dir = TempDir::new_in(root.path()).unwrap();
         let old = open(&dir, &MIGRATIONS[..before]);
         old.start_worked().unwrap();
         old.add_team(&owner_ctx(), "TST", "Test").unwrap();
@@ -321,6 +322,24 @@ fn a_backup_of_each_earlier_version_is_put_back() {
         assert_eq!(fs::read(new.blob_path(&sha).unwrap()).unwrap(), b"kept");
         // And the next backup, of the newest version, has the file too.
         new.back_up().unwrap();
+
+        // Go back in the running app too, with that earlier version's file set aside.
+        let top = dir.path().join("backups");
+        fs::create_dir(top.join("set-aside")).unwrap();
+        fs::rename(top.join("files"), top.join("set-aside/files")).unwrap();
+        let live = Arc::new(open(&dir, MIGRATIONS));
+        live.start_worked().unwrap();
+        let ready = live.get_ready_to_go_back(&snapshot.dir).unwrap();
+        assert!(ready.missing.is_empty() && ready.has_the_backups);
+        drop(live);
+        crate::go_back(ready, Home::open(dir.path()).unwrap()).unwrap();
+        let back = open(&dir, MIGRATIONS);
+        back.start_worked().unwrap();
+        back.after_going_back().unwrap().unwrap();
+        assert_eq!(fs::read(back.blob_path(&sha).unwrap()).unwrap(), b"kept");
+        let opened = back.open_backup(&snapshot.dir).unwrap();
+        assert!(opened.missing.is_empty());
+        crate::close_backup(&opened.folder).unwrap();
     }
 }
 

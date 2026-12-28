@@ -347,7 +347,7 @@ pub(crate) fn say_if_it_went_back(app: &App) {
         if let Some(went) = store.after_going_back()? {
             log.line("Nonlinear went back to a backup before this start. The owner was told.");
             if let Some((snapshot, folder)) = went.second {
-                drop(backup_job(&app.store, log, &app.live, move |store| {
+                drop(backup_job(&app.store, log, &app.live, move |store, _| {
                     store.copy_after_going_back(snapshot, &folder)
                 }));
             }
@@ -443,21 +443,24 @@ pub(crate) fn back_up(
     log: &Log,
     live: &Arc<Live>,
 ) -> Receiver<Result<Snapshot, CoreError>> {
-    backup_job(store, log, live, Store::back_up)
+    backup_job(store, log, live, |store, live| {
+        store.takes_changes()?;
+        store.back_up_with_cleanup(|| !live.is_over() && store.takes_changes().is_ok())
+    })
 }
 
 fn backup_job(
     store: &Arc<Store>,
     log: &Log,
     live: &Arc<Live>,
-    make: impl FnOnce(&Store) -> Result<Snapshot, CoreError> + Send + 'static,
+    make: impl FnOnce(&Store, &Live) -> Result<Snapshot, CoreError> + Send + 'static,
 ) -> Receiver<Result<Snapshot, CoreError>> {
     let (done, made) = mpsc::channel();
     let work = {
         let (store, log, done) = (Arc::clone(store), log.clone(), done.clone());
         let live = Arc::clone(live);
         move || {
-            let made = catch_unwind(AssertUnwindSafe(|| make(&store)));
+            let made = catch_unwind(AssertUnwindSafe(|| make(&store, &live)));
             let crashed = made.is_err();
             let made = made.unwrap_or_else(|_| {
                 let mut said =
@@ -467,6 +470,13 @@ fn backup_job(
                 }
                 Err(CoreError::Internal(said))
             });
+            // Whatever came of the backup: a second copy can have looked at its files all the
+            // same. Only what did something is a line.
+            for went in store.take_let_go() {
+                if went.says_something() {
+                    log.line(went);
+                }
+            }
             match &made {
                 Ok(_) => log.line("backup made"),
                 Err(CoreError::GoingBack) => {}
