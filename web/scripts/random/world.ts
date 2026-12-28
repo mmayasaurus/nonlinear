@@ -9,7 +9,7 @@
 import { callName, kindOf } from '../../src/store/calls.ts'
 import { Lost, Refused, type Carrier } from '../../src/store/carrier.ts'
 import { fewBasics, row as newRow } from '../../src/store/listed.ts'
-import { textOf } from '../../src/store/ops.ts'
+import { hadOf, textOf } from '../../src/store/ops.ts'
 import type { Call } from '../../src/wire/Call.ts'
 import type { Changes } from '../../src/wire/Changes.ts'
 import type { Edit } from '../../src/wire/Edit.ts'
@@ -357,7 +357,7 @@ export class World {
     return id
   }
 
-  agentEdits(id: string, field: 'title' | 'priority' | 'status' | 'area', to: JsonValue) {
+  agentEdits(id: string, field: 'title' | 'priority' | 'status' | 'area' | 'claim', to: JsonValue) {
     const row = this.data.rows.get(id)
     if (!row) return
     this.data.rows.set(id, { ...row, [field]: to })
@@ -448,14 +448,20 @@ export class World {
       return number
     }
     if ('owner' in op && typeof op.owner === 'object' && 'place' in op.owner) {
-      const { from, status } = op.owner.place
+      const { from, status, had } = op.owner.place
       const id = this.idNow(op.owner.place.id) ?? op.owner.place.id
       const row = this.data.rows.get(id)
       if (!row) throw this.#no(404, `There is no ${id}.`)
       if (row.status !== from && row.status !== status) {
         throw this.#no(409, `${id} has another status by now, so nothing was saved.`, { what: id, field: 'status', now: row.status, changed: { issue: op.owner.place.id } })
       }
-      this.data.rows.set(id, { ...row, status })
+      // Of the three columns in a course only To do ends a claim.
+      const ends = status === 1 && status !== row.status && row.claim
+      if (ends && (ends.crew !== had?.crew || ends.since !== had.since)) {
+        const now = { status: row.status, had: hadOf(ends) }
+        throw this.#no(409, `${ends.crew} has ${id} now.`, { what: id, field: 'status', now, changed: { issue: op.owner.place.id } })
+      }
+      this.data.rows.set(id, { ...row, status, claim: ends ? null : row.claim })
       return [this.#event('issue.status', id, null)]
     }
     if ('owner' in op && typeof op.owner === 'object' && 'move_to_team' in op.owner) return this.#move(op.owner.move_to_team.ids, op.owner.move_to_team.team)
@@ -595,7 +601,7 @@ export class World {
     return {
       id: row.id, team: row.team, title: row.title, description: this.data.descriptions.get(row.id) ?? '', priority: row.priority,
       type: row.type, pulls: [], stuck: null, stuck_at: null, stuck_by: null, estimate: null, due_on: row.due_on,
-      project: row.project, parent: row.parent, claim: null, needs_owner: false, blocked_by: [], attachments: [],
+      project: row.project, parent: row.parent, claim: row.claim, needs_owner: false, blocked_by: [], attachments: [],
       proof_level: this.data.levels.get(row.id) ?? 'checks', own_proof_level: this.data.levels.get(row.id) ?? null, owner_accepts: false, outside: row.outside, handoffs: [], asks: [],
       waiting: false, branch_name: '', created_by: 'owner', created_at: row.created_at, updated_at: row.updated_at,
       area: row.area, status: status?.name ?? '', status_kind: status?.kind ?? '', labels: [], owners: [],

@@ -1,3 +1,4 @@
+import { statusSeen } from '../../store/ops.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { finishes } from './flags.ts'
@@ -16,6 +17,17 @@ export interface Ending {
   crew: string
   /** Where it would go. */
   to: { name: string; kind: string }
+}
+
+/** The question may have been asked again since the first press. */
+export function confirmed(edits: readonly Edit[], ends: readonly Ending[]): Edit[] {
+  const shown = new Map(ends.map(({ row }) => [row.id, row]))
+  return edits.map((edit) => {
+    const row = 'issue' in edit.what && shown.get(edit.what.issue)
+    if (!row) return edit
+    const changes = edit.changes.map((one) => one.field === 'status' ? { ...one, from: statusSeen(row.status, row.claim) } : one)
+    return { ...edit, changes }
+  })
 }
 
 /** The claims that would end with these edits. */

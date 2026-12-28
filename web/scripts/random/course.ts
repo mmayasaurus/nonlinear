@@ -8,7 +8,7 @@
 import { advance, clock, jump, settle } from './clock.ts'
 import { Refused } from '../../src/store/carrier.ts'
 import { kindOf } from '../../src/store/calls.ts'
-import { changesOf, draftPlace, textOf } from '../../src/store/ops.ts'
+import { changesOf, draftPlace, hadOf, textOf } from '../../src/store/ops.ts'
 import { same } from '../../src/store/shown.ts'
 import { Store, type Unsaved } from '../../src/store/store.ts'
 import { words } from '../../src/store/words.ts'
@@ -395,13 +395,15 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       if (!win || id === undefined) return
       const team = id.startsWith('TST-') ? 'OTH' : 'TST'
       say(`${win.name} moves ${id} to the team ${team}`)
-      win.store.call({ owner: { move_to_team: { ids: [id], team } } }).catch(() => undefined)
+      const had = hadOf(win.store.row(id)?.claim)
+      win.store.call({ owner: { move_to_team: { ids: [id], team, had: had ? { [id]: had } : {} } } }).catch(() => undefined)
     } else if (a < 0.2) {
       if (!win || id === undefined) return
       if (how.places && d > 0.5) {
-        const status = win.store.row(id)?.status ?? 1
+        const row = win.store.row(id)
+        const status = row?.status ?? 1
         say(`${win.name} drags ${id} from status ${String(status)} to ${String((status % 3) + 1)}`)
-        win.store.place({ id, from: status, status: (status % 3) + 1, after: null }).catch(() => undefined)
+        win.store.place({ id, from: status, status: (status % 3) + 1, after: null, had: hadOf(row?.claim) }).catch(() => undefined)
         return
       }
       const from = win.store.row(id)?.priority ?? 0
@@ -493,6 +495,13 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
         say(`an agent retitles ${about}`)
         world.agentEdits(about, 'title', `by an agent at ${String(world.at)}`)
       } else if (d < 0.5 && about !== undefined) {
+        if (how.places && e > 0.75) {
+          const crew = f < 0.5 ? 'agent-a' : 'agent-b'
+          const drop = world.data.rows.get(about)?.claim && f < 0.4
+          say(drop ? `an agent lets go of ${about}` : `${crew} claims ${about}`)
+          world.agentEdits(about, 'claim', drop ? null : { crew, since: clock.now(), kind: 'work', last_heard: clock.now(), running_quiet: false })
+          return
+        }
         if (how.places && e > 0.5) {
           say(`an agent moves ${about} to status ${String(1 + Math.floor(e * 6) % 3)}`)
           world.agentEdits(about, 'status', 1 + (Math.floor(e * 6) % 3))
@@ -783,6 +792,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       for (const row of there) {
         const seen = store.row(row.id)
         if (!seen) breaks('shown is not what is there', `${name} doesn't show ${row.id}`)
+        else if (!same(seen.claim, row.claim)) breaks('shown is not what is there', `${name} shows another claim on ${row.id}`)
         else if (seen.title !== row.title || seen.priority !== row.priority || seen.comments !== row.comments || seen.status !== row.status) {
           breaks('shown is not what is there', `${name} shows ${row.id} as ${JSON.stringify([seen.title, seen.priority, seen.comments, seen.status])}, there is ${JSON.stringify([row.title, row.priority, row.comments, row.status])}`)
         }
@@ -823,9 +833,12 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     }
 
     // ---- An hour in which nothing happens. ----
+    // Answer the last tick’s claim refreshes before counting their timeouts at either end.
+    await calm(1, 0)
     const sent = wins.map(({ net }) => net.sent.length)
     const timers = clock.timers()
     await calm(360, 10_000)
+    await calm(1, 0)
     wins.forEach(({ net, name, isOpen }, i) => {
       const more = net.sent.length - (sent[i] ?? 0)
       if (more > (isOpen ? 400 : 0)) breaks('grows', `${name} sent ${String(more)} calls in an hour in which nothing happened${isOpen ? '' : ', and it is closed'}`)

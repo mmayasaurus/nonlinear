@@ -15,6 +15,7 @@ use crate::clock::ago;
 use crate::files::plain_size;
 use crate::issues::{Found, OUTSIDE, quoted_from};
 use crate::overlaps::overlaps;
+use crate::owner_name::owner_name;
 use crate::views::{Text, shown};
 use crate::{Actor, CoreError, Ctx, IssueView, Ms, Overlap};
 
@@ -165,6 +166,10 @@ impl About<'_> {
             who(&view.created_by),
             self.ago(view.created_at)
         ));
+        // Whoever writes to the owner here can call them by it.
+        if let Some(name) = owner_name(self.conn)? {
+            lines.push(format!("The owner is called \"{name}\"."));
+        }
         if view.outside {
             // The owner may have filed it, but didn't write it.
             lines.push(OUTSIDE.into());

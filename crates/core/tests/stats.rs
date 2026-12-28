@@ -501,9 +501,12 @@ fn a_move_to_another_team_that_is_taken_back_opens_an_issue_again() {
     fix.kind = Some("chore".into());
     let id = create(&b, fix);
     go_to(&b, "2024-01-15T10:00");
-    let moved = b
-        .store
-        .move_to_team(&owner_ctx(), std::slice::from_ref(&id), "OTH");
+    let moved = b.store.move_to_team(
+        &owner_ctx(),
+        std::slice::from_ref(&id),
+        "OTH",
+        &std::collections::BTreeMap::new(),
+    );
     let moved = moved.unwrap();
     let there = &moved.issues[0].to;
     claim(&b, &a, there);
@@ -1057,7 +1060,12 @@ fn taking_back_a_mark_cleared_by_moving_back_ends_the_new_mark() {
     status(&b, &id, "done");
     let moved = b
         .store
-        .move_to_team(&owner_ctx(), std::slice::from_ref(&id), "OTH")
+        .move_to_team(
+            &owner_ctx(),
+            std::slice::from_ref(&id),
+            "OTH",
+            &Default::default(),
+        )
         .unwrap();
     let there = &moved.issues[0].to;
     status(&b, there, "todo");

@@ -11,6 +11,7 @@ async function twoIssues(call: Asks['call']) {
         issue: {
           team: 'TST', title: name, description: '', kind: 'feature', area: null, priority: 0, project: null,
           parent: null, labels: [], done_means: [], touches: [], outside: false,
+          status: null, owners: [], due_on: null, files: [],
         },
         anyway: true,
       },
@@ -142,7 +143,7 @@ test('an issue goes to another team: a screen with its old ID keeps its draft, a
   })
   await expect.poll(keys).toEqual(['draft.TST-2.comment: Half a comment'])
   // The owner moves it from there. That page still says TST-2.
-  const { issues: [moved] } = await page.evaluate(() => (window as unknown as { store: Store }).store.call({ owner: { move_to_team: { ids: ['TST-2'], team: 'NEW' } } }))
+  const { issues: [moved] } = await page.evaluate(() => (window as unknown as { store: Store }).store.call({ owner: { move_to_team: { ids: ['TST-2'], team: 'NEW', had: {} } } }))
   const now = moved?.to ?? ''
   expect(now).toMatch(/^NEW-/)
   await expect.poll(keys).toEqual([`draft.${now}.comment: Half a comment`])
@@ -206,7 +207,7 @@ test('the page of an issue that was asked for before a move and comes after it t
   await expect.poll(() => late.length).toBe(1)
   await expect.poll(keys).toEqual(['draft.TST-2.comment: Half a comment'])
   // The owner moves the issue. The window hears its new ID from the answer to that.
-  const { issues: [moved] } = await page.evaluate(() => (window as unknown as { store: Store }).store.call({ owner: { move_to_team: { ids: ['TST-2'], team: 'NEW' } } }))
+  const { issues: [moved] } = await page.evaluate(() => (window as unknown as { store: Store }).store.call({ owner: { move_to_team: { ids: ['TST-2'], team: 'NEW', had: {} } } }))
   const now = moved?.to ?? ''
   expect(now).toMatch(/^NEW-/)
   await expect.poll(keys).toEqual([`draft.${now}.comment: Half a comment`])

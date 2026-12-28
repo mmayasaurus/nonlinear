@@ -6,9 +6,10 @@ import { BothValues } from './parts/both-values.tsx'
 import { Words } from './parts/long-words.tsx'
 import { NotSavedBar, NotSavedList } from './parts/not-saved.tsx'
 import { toast } from './parts/toast.tsx'
+import { endsClaim } from './screens/issues/ends.ts'
 import { useAnswer, useBasics, useRow, useStore, useUnshown } from './store/hooks.tsx'
 import { nameOfChange, nameOfField, nameOfKey, nameOfValue } from './store/named.ts'
-import { changesBlockers, changesOf, isTyped, writtenIn } from './store/ops.ts'
+import { changesBlockers, changesOf, claimIn, isTyped, statusNumber, writtenIn } from './store/ops.ts'
 import { same } from './store/shown.ts'
 import type { Unsaved } from './store/store.ts'
 import { words } from './store/words.ts'
@@ -266,7 +267,7 @@ function ClashOnIssue({ one, id, onClose, until, byItself }: { one: Clashing; id
 }
 
 function BothOf({
-  one: { both, says, answer },
+  one: { both, says, answer, op },
   now,
   last,
   sub,
@@ -288,7 +289,10 @@ function BothOf({
     answer(which, now)
     onClose()
   }
-  const usual = { isOpen: true, onClose, title: titleOf(name, last) }
+  const claim = field === 'status' ? claimIn(now) : null
+  const wasClaimed = field === 'status' && claimIn(both.now) !== null
+  const title = claim ? words.hasNow(claim.crew, both.about) : wasClaimed ? words.nobodyNow(both.about) : titleOf(name, last)
+  const usual = { isOpen: true, onClose, title }
   const whoAndWhen = last ? <>{last.by === 'owner' ? words.youElsewhere : whoOf(last)}, <Ago at={last.at} /></> : words.savedThere
   if (isTyped(field) && typeof now === 'string' && typeof mine === 'string') {
     return (
@@ -345,22 +349,28 @@ function BothOf({
       />
     )
   }
-  const [there, picked] = [nameOfValue(field, now, basics, today), nameOfValue(field, mine, basics, today)]
+  const there = nameOfValue(field, now, basics, today)
+  const direct = field === 'status' && mine === null
+  const picked = direct ? undefined : nameOfValue(field, mine, basics, today)
+  const statuses = basics.teams.flatMap(({ statuses }) => statuses)
+  const from = statuses.find(({ id }) => id === statusNumber(now))
+  const to = statuses.find(({ id }) => id === mine)
+  const ends = claim && (direct || (from && to && from.id !== to.id && endsClaim(from.kind, to.kind)))
   return (
     <BothValues
       {...usual}
       // If the two have no names, only the server's own sentence says what this is about.
-      sub={there === undefined ? says : sub}
+      sub={claim || wasClaimed ? <>{sub} {direct && nameOfChange(op, basics)}</> : there === undefined ? says : sub}
       answers={[
         {
           press: there === undefined ? words.keepTheirs : words.keep(there),
-          note: last ? <>{whoOf(last)} set it <Ago at={last.at} />.</> : words.itIsThere,
+          note: claim || wasClaimed ? words.itIsThere : last ? <>{whoOf(last)} set it <Ago at={last.at} />.</> : words.itIsThere,
           icon: iconOf(field, now),
           onPress: decide('theirs'),
         },
         {
           press: picked === undefined || there === undefined ? words.changeAnyway : words.changeTo(picked),
-          note: words.youWanted,
+          note: ends ? words.endsClaim : words.youWanted,
           icon: iconOf(field, mine),
           onPress: decide('mine'),
         },

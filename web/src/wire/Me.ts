@@ -22,4 +22,9 @@ teams_in_trash: Array<string>,
 /**
  * The session that the request comes from.
  */
-session: Shift | null, };
+session: Shift | null, 
+/**
+ * What the agents call the owner, if the owner has said so. For everybody who asks,
+ * because the owner is the same for all of them.
+ */
+owner_name: string | null, };

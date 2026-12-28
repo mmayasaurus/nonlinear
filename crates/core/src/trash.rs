@@ -8,6 +8,7 @@
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
+use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
@@ -22,7 +23,7 @@ use crate::store::newest_event;
 use crate::things::begin;
 use crate::undo::Event;
 use crate::undo_ends::came_in_since;
-use crate::undo_rules::events_of_step;
+use crate::undo_rules::{events_of_step, original_step};
 use crate::{
     Actor, ChangedSince, CoreError, Ctx, HeldIssue, Ms, Store, ToTrash, TrashId, TrashKind, Tx,
     brain, given_back, retired,
@@ -32,20 +33,21 @@ impl Store {
     /// Puts something into the trash. Owner only, as everything here.
     ///
     /// An issue that somebody works on doesn't go there like this, and neither does a project
-    /// or a team with one: the refusal names everybody. A crew member is retired: its work ends
-    /// as if it had let go, and its key stops working at once.
+    /// or a team with one. To retire somebody with claims, use `trash_all` and set `had`
+    /// to the claims the owner saw in `before_trash`.
     pub fn trash(&self, ctx: &Ctx, kind: TrashKind, id: &str) -> Result<(), CoreError> {
         let one = ToTrash {
             kind,
             id: id.into(),
+            had: Default::default(),
             held_by: None,
         };
         self.trash_all(ctx, &[one]).map(drop)
     }
 
     /// The same for several things, all of them or none, as one step. An issue also goes if
-    /// somebody has it, as long as that is who `held_by` names: the claim ends then. Gives back
-    /// the numbers of the events that can be taken back.
+    /// somebody has it, as long as that is the very claim that `held_by` says: the claim ends
+    /// then. Gives back the numbers of the events that can be taken back.
     pub fn trash_all(&self, ctx: &Ctx, these: &[ToTrash]) -> Result<Vec<i64>, CoreError> {
         may_use_it(ctx)?;
         changed_at_once(these.len())?;
@@ -54,9 +56,7 @@ impl Store {
             let (mut found, mut agreed) = (Vec::new(), Vec::new());
             for one in these {
                 let it = Binned::find(tx.conn, one.kind, &one.id)?;
-                if let (TrashKind::Issue, Some(name)) = (one.kind, &one.held_by) {
-                    agreed.push((it.id, name.as_str()));
-                }
+                agreed.push((it.id, one));
                 found.push(it);
             }
             let mut found = each_once(found)
@@ -389,24 +389,32 @@ impl Binned {
 
 // ---- In ----
 
-/// Refuses all of it if somebody works on any of it. `agreed` has the issues whose claim may
-/// end, by their numbers, each with the name of who has it.
+/// Only claims the owner saw may end. A claim that began since then is another one,
+/// even if it belongs to the same agent.
 fn nobody_works_there(
     conn: &Connection,
     these: &[Binned],
-    agreed: &[(i64, &str)],
+    agreed: &[(i64, &ToTrash)],
 ) -> Result<(), CoreError> {
     let mut held = Vec::new();
     let mut what = Vec::new();
     for one in these {
-        // Whoever is retired lets go of what it has.
-        let mut there = match one.kind {
-            TrashKind::Crew => Vec::new(),
-            _ => holding(conn, one.kind, one.id)?,
-        };
-        if one.kind == TrashKind::Issue {
-            there.retain(|held| !agreed.contains(&(one.id, &held.crew)));
-        }
+        let mut there = holding(conn, one.kind, one.id)?;
+        there.retain(|held| {
+            !agreed.iter().any(|(id, shown)| {
+                if *id != one.id || shown.kind != one.kind {
+                    return false;
+                }
+                let had = match one.kind {
+                    TrashKind::Issue => shown.held_by.as_ref(),
+                    TrashKind::Crew => shown.had.get(&held.id),
+                    _ => None,
+                };
+                had.is_some_and(|had| {
+                    name_key(&had.crew) == name_key(&held.crew) && had.since == held.since
+                })
+            })
+        });
         if !there.is_empty() {
             what.push(one.name.clone());
         }
@@ -608,7 +616,17 @@ fn thing_of(conn: &Connection, event: &Event) -> Result<Binned, CoreError> {
 /// Otherwise another status would end it, and its agent wouldn't hear of the trash.
 pub(crate) fn let_go_first(tx: &Tx, event: &Event) -> Result<(), CoreError> {
     match event.issue {
-        Some(issue) if event.kind == "issue.put_back" => end_in_the_trash(tx, issue),
+        Some(issue) if event.kind == "issue.put_back" => {
+            // This may take the filing back again. Check before ending even one claim.
+            let first = original_step(tx.conn, event.id)?;
+            let filed: bool = tx.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM events WHERE id = ?1 AND kind = 'issue.create' AND issue_id = ?2)",
+                params![first, issue], |r| r.get(0))?;
+            if filed {
+                as_it_was_filed(tx.conn, &thing_of(tx.conn, event)?, first)?;
+            }
+            end_in_the_trash(tx, issue)
+        }
         _ => Ok(()),
     }
 }
@@ -640,13 +658,52 @@ pub(crate) fn turn_around(
     if is_crew {
         return retired::retire_again(tx, &name, one.id, event.id, step);
     }
+    if event.kind == "issue.create" {
+        as_it_was_filed(tx.conn, &one, step.first().copied())?;
+    }
     // Whoever has an issue by now stands in the question, and that claim is over already.
     nobody_works_there(tx.conn, std::slice::from_ref(&one), &[])?;
     let (more, went) = came_in_since(tx.conn, &one, step)?.unzip();
     put_in(tx, &one, Some(event))?;
     let went = went.unwrap_or_default();
+    // One that was only filed hasn't been there before.
+    let again = match event.kind.as_str() {
+        "issue.create" => "",
+        _ => " again",
+    };
     Ok((
-        format!("{name} is in the trash again.{went}"),
+        format!("{name} is in the trash{again}.{went}"),
         Vec::from_iter(more),
     ))
+}
+
+/// Refuses to take back that an issue was filed once anything has happened to it: a line in
+/// its history, or something that hangs on it. Nobody is asked here. The trash shows first what
+/// goes along, and that is the way then.
+///
+/// Taking this very filing back, and that back again, isn't something that has happened to it.
+fn as_it_was_filed(conn: &Connection, one: &Binned, first: Option<i64>) -> Result<(), CoreError> {
+    // A tie has a line in the history of both issues, and so has everything else that is
+    // said on an issue. A part is only in its own, and what was removed for good or never had
+    // a line is still in its table.
+    let sql = "WITH RECURSIVE back_and_forth(step) AS (
+                   SELECT ?2 UNION
+                   SELECT events.step FROM events JOIN back_and_forth
+                       ON events.undoes = back_and_forth.step)
+               SELECT EXISTS(SELECT 1 FROM events WHERE issue_id = ?1 AND id > ?2
+                       AND (step IS NULL OR step NOT IN (SELECT step FROM back_and_forth)))
+                   OR EXISTS(SELECT 1 FROM issues WHERE parent_id = ?1)
+                   OR EXISTS(SELECT 1 FROM claims WHERE issue_id = ?1)
+                   OR EXISTS(SELECT 1 FROM comments WHERE issue_id = ?1)
+                   OR EXISTS(SELECT 1 FROM handoffs WHERE issue_id = ?1)
+                   OR EXISTS(SELECT 1 FROM asks WHERE issue_id = ?1)";
+    let happened: bool = conn.query_row(sql, params![one.id, first], |r| r.get(0))?;
+    if !happened {
+        return Ok(());
+    }
+    Err(CoreError::Invalid(format!(
+        "Something has happened to {} since. Put it into the trash instead: there you see first \
+         what goes along.",
+        one.name
+    )))
 }

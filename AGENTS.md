@@ -368,9 +368,10 @@ however long the server is away. If the server says no, it breaks with a `Refuse
   ```tsx
   await store.edit([{ what: { issue: 'TST-14' }, changes: [{ field: 'priority', from: 2, to: 1 }] }])
   ```
-- `place`: a card that was dragged. It shows there at once.
+- `place`: a card that was dragged. It shows there at once. `had` is who had the issue when it
+  was picked up, or `null`: the server ends no claim that nobody was shown, and the window asks then.
   ```tsx
-  await store.place({ id: 'TST-14', from: 3, status: 4, after: 'TST-9' })
+  await store.place({ id: 'TST-14', from: 3, status: 4, after: 'TST-9', had: { crew: 'agent-a', since } })
   ```
 - `call`: anything else. One call is never done twice, however often the connection breaks.
   After seven days a repeat gives a `Refused` with `detail.done` and when it was done.

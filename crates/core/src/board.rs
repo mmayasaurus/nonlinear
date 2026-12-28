@@ -11,13 +11,16 @@ use crate::proof;
 use crate::store::{SYSTEM, newest_event};
 use crate::teams::{Status, Way, put_in, status_to_choose};
 use crate::undo_rules::events_of_step;
-use crate::{Actor, CoreError, Ctx, Field, Store, Tx, What};
+use crate::{Actor, CoreError, Ctx, Field, Had, Store, Tx, What};
 
 impl Store {
     /// Puts an issue into the column of a status, right below the issue `after`, or at
     /// the top. This is what dragging a card does. `from` is the status in which the asker
     /// saw it: if somebody has moved it on since then, nothing happens. Gives back what
     /// `edit` does. Owner only.
+    ///
+    /// `had` is who had the issue when the asker saw it, or nobody. If the move would end
+    /// the claim of somebody else, nothing happens either, and the refusal says who has it.
     pub fn place(
         &self,
         ctx: &Ctx,
@@ -25,6 +28,7 @@ impl Store {
         from: i64,
         status: i64,
         after: Option<&str>,
+        had: Option<&Had>,
     ) -> Result<Vec<i64>, CoreError> {
         // Checked here because a repeated request never reaches the change.
         if ctx.actor != Actor::Owner {
@@ -32,7 +36,7 @@ impl Store {
                 "Only the owner puts issues in order. Set the priority, or leave a comment.".into(),
             ));
         }
-        self.write(ctx, "place", &(id, from, status, after), |tx| {
+        self.write(ctx, "place", &(id, from, status, after, had), |tx| {
             let since = newest_event(tx.conn)?;
             let issue = find_issue(tx.conn, id)?;
             let now = status_of(tx.conn, issue.id)?;
@@ -46,6 +50,8 @@ impl Store {
                 return Err(moved(&issue.name, now));
             }
             let to = status_to_choose(tx.conn, &issue, status)?;
+            claims::as_it_was_shown(tx.conn, issue.id, &to, had)
+                .map_err(|error| crate::edit::asked_as(error, &What::Issue(id.to_owned())))?;
             let after = after.map(|id| find_issue(tx.conn, id)).transpose()?;
             if let Some(after) = &after {
                 if after.id == issue.id {

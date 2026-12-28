@@ -30,13 +30,62 @@ async function issue(asks: Asks) {
   return asks.call({ view: { id: free } })
 }
 
+async function endClaim(nonlinear: Asks) {
+  const { claim } = await issue(nonlinear)
+  const had = claim && { crew: claim.crew, since: claim.since }
+  await nonlinear.call({ owner: { end_claim: { id: free, move_to: null, had } } })
+}
+
 /** An agent changes a field of the free issue, and lets the issue go again. */
 async function changedBy(nonlinear: Asks & { asAgent: (name: string) => Promise<Asks> }, name: string, field: 'title' | 'description', from: string, to: string) {
   const agent = await nonlinear.asAgent(name)
   await agent.call({ claim: { id: free, anyway: true, with: [] } })
   await agent.call({ edit: change(field, from, to) })
-  await nonlinear.call({ owner: { end_claim: { id: free, move_to: null } } })
+  await endClaim(nonlinear)
 }
+
+test('Change it anyway joins labels after the preview changed', async ({ nonlinear, openWindow }) => {
+  const label = (name: string, group: string | null) =>
+    nonlinear.call({ owner: { add_label_to_team: { team: 'TST', name, group, color: null } } })
+  const from = await label('Old size', null)
+  const into = await label('Large', 'Size for joining')
+  const small = await label('Small', 'Size for joining')
+  const preview = await nonlinear.call({ window: { before_join: { from, into } } })
+  await nonlinear.call({ edit: change('labels', null, { add: [from, small], remove: [] }) })
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  await page.evaluate((join) => {
+    const { store } = window as unknown as { store: Store }
+    store.call({ owner: { join_labels: join } }).catch(() => undefined)
+  }, { from, into, seen: preview.mark })
+  const question = page.getByRole('alertdialog')
+  await expect(question).toContainText('1 issue has several labels')
+  await question.getByRole('button', { name: 'Change it anyway' }).click()
+  await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).labels.some(({ id }) => id === from)).toBe(false)
+  await expect(question).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+})
+
+test('a claim that came after the press is named and ends only after a yes', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const agent = await nonlinear.asAgent('agent-a')
+  await agent.call({ claim: { id: free, anyway: true, with: [] } })
+  const view = await issue(nonlinear)
+  const { teams } = await nonlinear.call({ window: 'basics' })
+  const statuses = teams.find(({ prefix }) => prefix === view.team)?.statuses
+  const from = statuses?.find(({ name }) => name === view.status)
+  const to = statuses?.find(({ kind }) => kind === 'todo')
+  if (!from || !to) throw new Error('The two statuses are missing.')
+  await edit(page, change('status', from.id, to.id))
+  const question = page.getByRole('alertdialog', { name: 'agent-a has TST-3 now' })
+  await expect(question).toContainText('This will end the claim.')
+  expect((await issue(nonlinear)).claim?.crew).toBe('agent-a')
+  await question.getByRole('button', { name: 'Change it to ' + to.name }).click()
+  await expect.poll(async () => (await issue(nonlinear)).claim).toBeNull()
+  await expect(question).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+})
 
 test('something short that is refused is said once, with the server’s own sentence', async ({ nonlinear, openWindow }) => {
   // The browser writes down each answer that is a no.
@@ -1129,7 +1178,7 @@ test('a proof after the question makes Use mine ask again', async ({ nonlinear, 
     if (!proved && JSON.stringify(route.request().postDataJSON()).includes('"field":"done_means"')) {
       proved = true
       await agent.call({ prove: { id: free, line: 1, text: 'Checked', attachment: null } })
-      await nonlinear.call({ owner: { end_claim: { id: free, move_to: null } } })
+      await endClaim(nonlinear)
     }
     await route.continue()
   })

@@ -1,6 +1,7 @@
 import type { Change } from '../wire/Change.ts'
 import type { DoneMeans } from '../wire/DoneMeans.ts'
 import type { Field } from '../wire/Field.ts'
+import type { Had } from '../wire/Had.ts'
 import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
@@ -17,6 +18,78 @@ function placeOf(op: Op) {
 
 type Choice = Extract<WindowOp, { set_pref: unknown }>['set_pref']
 type DraftChange = Extract<WindowOp, { set_draft: unknown }>['set_draft']
+
+export function ownerName(op: Op) {
+  return typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'call_owner' in op.owner
+    ? op.owner.call_owner.name
+    : undefined
+}
+
+/** Only the name and the start of the claim belong in a change. */
+export function hadOf(claim: Had | null | undefined): Had | null {
+  return claim ? { crew: claim.crew, since: claim.since } : null
+}
+
+export function statusSeen(status: number, claim: Had | null): JsonValue {
+  return claim ? { status, had: hadOf(claim) } : status
+}
+
+export function statusNumber(value: JsonValue) {
+  return typeof value === 'object' && value && 'status' in value ? value.status : value
+}
+
+export function claimIn(value: JsonValue): Had | null {
+  if (!value || typeof value !== 'object' || !('had' in value)) return null
+  const had = value.had
+  return had && typeof had === 'object' && 'crew' in had && typeof had.crew === 'string' && 'since' in had && typeof had.since === 'number'
+    ? { crew: had.crew, since: had.since }
+    : null
+}
+
+/** A later press can go on from another status. Only the claim seen at that press counts. */
+export function rebase(change: Change, from: JsonValue): Change {
+  if (change.field !== 'status') return { ...change, from }
+  const status = statusNumber(from)
+  return typeof status === 'number' ? { ...change, from: statusSeen(status, claimIn(change.from)) } : change
+}
+
+/** A yes to a call other than a drag or an edit. Only ask if we can send what was shown. */
+export function confirmed(op: Op, field: Field, what: What | undefined, now: JsonValue): Op | undefined {
+  if (typeof op !== 'object') return undefined
+  if (field === 'labels' && 'owner' in op && typeof op.owner === 'object' && 'join_labels' in op.owner) {
+    if (!now || typeof now !== 'object' || !('mark' in now) || typeof now.mark !== 'string') return undefined
+    return { owner: { join_labels: { ...op.owner.join_labels, seen: now.mark } } }
+  }
+  if (field !== 'status' || !what || !('issue' in what)) return undefined
+  const id = what.issue
+  const had = claimIn(now)
+  if ('done' in op) return { done: { ...op.done, had } }
+  if ('check' in op) return { check: { ...op.check, had } }
+  if (!('owner' in op) || typeof op.owner !== 'object') return undefined
+  const { owner } = op
+  if ('end_claim' in owner) return { owner: { end_claim: { ...owner.end_claim, had } } }
+  if ('mark_done' in owner) return { owner: { mark_done: { ...owner.mark_done, had } } }
+  if ('move_to_team' in owner) {
+    const move = owner.move_to_team
+    const claims = had ? { ...move.had, [id]: had } : Object.fromEntries(Object.entries(move.had).filter(([key]) => key !== id))
+    return { owner: { move_to_team: { ...move, had: claims } } }
+  }
+  return undefined
+}
+
+/** A new `from` can't keep a proof that's gone or replace a different proof (lines.rs). */
+export function conflictsWithProof(to: JsonValue, now: JsonValue): boolean {
+  if (!Array.isArray(to) || !Array.isArray(now)) return false
+  type Proof = { at?: number; proof?: string; attachment?: number; version?: number }
+  type Line = { id?: number; met?: Proof | null; still_met?: boolean }
+  const there = new Map((now as Line[]).map((line) => [line.id, line.met]))
+  return (to as Line[]).some(({ id, met, still_met }) => {
+    const other = there.get(id)
+    if (met === undefined) return still_met === true && other === null
+    if (!met || met.at != null || !other || (met.proof == null && met.attachment == null)) return false
+    return (['proof', 'attachment', 'version'] as const).some((key) => (met[key] ?? null) !== (other[key] ?? null))
+  })
+}
 
 /** What a call keeps for the owner, and under which name: a choice, or a draft. */
 export function prefOf(op: Op): Choice | DraftChange | undefined {
@@ -70,6 +143,7 @@ export const keeps = (key: string, value: JsonValue, there: string | null): Op =
 /** What it changes. Of two that change the same thing, one goes after the other. */
 export function thingsOf(op: Op): string[] {
   const pref = prefOf(op)
+  if (ownerName(op) !== undefined) return ['owner.name']
   return pref ? [prefThing(pref.key)] : changesOf(op).map(({ what }) => JSON.stringify(what))
 }
 
@@ -81,6 +155,7 @@ export function issuesOf(op: Op): string[] {
 /** What else of the window looks different once this is done. */
 export function moreOf(op: Op): 'basics' | 'drafts' | undefined {
   const pref = prefOf(op)
+  if (ownerName(op) !== undefined) return 'basics'
   if (pref) return isDraftKey(pref.key) ? 'drafts' : 'basics'
   return changesOf(op).some(({ what }) => !('issue' in what)) ? 'basics' : undefined
 }
@@ -101,9 +176,10 @@ export function eachChange(op: Op, make: (change: Change, what: What) => Change)
   const place = placeOf(op)
   if (place) {
     const { id, from, status } = place
-    const made = make({ field: 'status', from, to: status }, { issue: id })
-    return typeof made.from === 'number' && typeof made.to === 'number'
-      ? { owner: { place: { ...place, from: made.from, status: made.to } } }
+    const made = make({ field: 'status', from: statusSeen(from, place.had), to: status }, { issue: id })
+    const number = statusNumber(made.from)
+    return typeof number === 'number' && typeof made.to === 'number'
+      ? { owner: { place: { ...place, from: number, had: claimIn(made.from), status: made.to } } }
       : op
   }
   if (typeof op === 'string') return op
@@ -154,7 +230,7 @@ export function asFrom(field: Field, now: JsonValue): JsonValue {
   const has = typeof now === 'object' && now !== null && !Array.isArray(now) ? now : undefined
   switch (field) {
     case 'status':
-      return has?.['status'] ?? now
+      return has && 'had' in has ? now : statusNumber(now) ?? now
     case 'flagged':
       return has ? true : now
     case 'labels':
@@ -212,7 +288,7 @@ export const isWritten = (field: Field) => typed.has(field) || alsoWritten.has(f
     written: rather a word too many than one that is lost. */
 const picked: ReadonlySet<string> = new Set([
   'id', 'ids', 'issue', 'team', 'teams', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
-  'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'held_by', 'blocked_by', 'not_blocked_by',
+  'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'seen', 'crew', 'held_by', 'blocked_by', 'not_blocked_by',
 ])
 
 /** Every text in a call that somebody would have to write once more if it were gone. */

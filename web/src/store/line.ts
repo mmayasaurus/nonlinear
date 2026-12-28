@@ -5,7 +5,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesBlockers, changesOf, draftAbout, eachChange, isDraftKey, isTyped, isWritten, keeps, prefOf, prefThing, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesBlockers, changesOf, claimIn, confirmed, conflictsWithProof, draftAbout, eachChange, isDraftKey, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -377,14 +377,17 @@ export class Line {
     one.unsure = false
     one.says = why.message
     this.#noes += 1
+    one.state = 'refused'
     if (why.status === 409 && field !== undefined && now !== undefined) {
-      one.state = 'changed'
       const mine = changedIn(one.op, field, changed, what)
-      one.clash = { about: what ?? '', ...(mine && { what: mine.what }), field, now: field === 'labels' || field === 'owners' ? now : asFrom(field, now) }
-    } else {
-      one.state = 'refused'
-      if (why.status >= 500) one.mayBeDone = true
-    }
+      const issue = field === 'status' && claimIn(now) ? (changed as { issue?: string } | null)?.issue ?? what : undefined
+      const asked = mine?.what ?? (issue ? { issue } : undefined)
+      const canAnswer = mine ? field !== 'done_means' || !conflictsWithProof(mine.change.to, now) : confirmed(one.op, field, asked, now) !== undefined
+      if (canAnswer) {
+        one.state = 'changed'
+        one.clash = { about: what ?? '', ...(asked && { what: asked }), field, now: field === 'labels' || field === 'owners' ? now : asFrom(field, now) }
+      }
+    } else if (why.status >= 500) one.mayBeDone = true
     // Whoever changed it once more meanwhile wants that, and not this one.
     one.untilLoad = this.#around.askFor(one.op)
     const isPassed = this.#passOn(one)
@@ -401,11 +404,14 @@ export class Line {
   #passOn(one: Waiting, how?: 'all or nothing'): boolean {
     // None of them has been sent: they wait for this one.
     const later = this.#all.filter((other) => other.key > one.key && isOnItsWay(other))
+    const follows = (next: Change, first: Change) => first.field === 'status'
+      ? statusNumber(next.from) === statusNumber(first.to)
+      : same(next.from, first.to)
     const heirs = changesOf(one.op).map(({ what, change }) => ({
       what,
       change,
       next: later.find(({ op }) =>
-        changesOf(op).some((other) => other.change.field === change.field && same(other.what, what) && same(other.change.from, change.to)),
+        changesOf(op).some((other) => other.change.field === change.field && same(other.what, what) && follows(other.change, change)),
       ),
     }))
     const isPassed = !changesBlockers(one.op) && heirs.length > 0 && heirs.every(({ next }) => next)
@@ -413,7 +419,7 @@ export class Line {
     for (const { what, change, next } of heirs) {
       if (!next) continue
       next.op = eachChange(next.op, (other, about) =>
-        other.field === change.field && same(about, what) && same(other.from, change.to) ? { ...other, from: change.from } : other,
+        other.field === change.field && same(about, what) && follows(other, change) ? rebase(other, change.from) : other,
       )
       if (how === 'all or nothing') {
         next.tell.push(...one.tell.splice(0))
@@ -534,8 +540,13 @@ export class Line {
       else this.#drop(one)
       return
     }
+    if (!mine) {
+      const op = confirmed(one.op, field, clash.what, now)
+      if (op) this.#again(one, op)
+      return
+    }
     // The combined text can still be refused. Only a yes to the edit retires its draft.
-    if (which === 'both' && texts && mine) {
+    if (which === 'both' && texts) {
       one.then.push(() => {
         this.#around.putAway(draftAbout(mine.what), field, texts.mine)
       })
@@ -543,7 +554,7 @@ export class Line {
     this.#again(
       one,
       eachChange(one.op, (change, what) => {
-        if (change.field !== field || !same(what, mine?.what)) return change
+        if (change.field !== field || !same(what, mine.what)) return change
         const to = which === 'both' && texts ? bothTexts(texts.now, texts.mine, field) : change.to
         return { ...change, from: asFrom(field, now), to }
       }),
@@ -653,7 +664,9 @@ export class Line {
     const mine = this.#mineIn(one)
     // What somebody has changed again since, once the window has loaded it after the refusal. Of
     // an issue the question loads that by itself, together with who it was.
-    const now = clash?.what && !('issue' in clash.what) && one.untilLoad === 0 ? this.#around.valueNow(clash.what, clash.field) : undefined
+    // Basics has the group setting, but only the refusal says how many would lose a label.
+    const losses = clash && (clash.field === 'group' || clash.field === 'pick_one') && typeof clash.now === 'object' && clash.now !== null
+    const now = clash?.what && !('issue' in clash.what) && !losses && one.untilLoad === 0 ? this.#around.valueNow(clash.what, clash.field) : undefined
     return {
       key,
       op,
@@ -672,7 +685,7 @@ export class Line {
             one,
             eachChange(op, (change, what) => {
               const now = lists[at++] ?? valueNow(what, change.field)
-              return now === undefined ? change : { ...change, from: asFrom(change.field, now) }
+              return now === undefined ? change : rebase(change, asFrom(change.field, now))
             }),
           )
         }

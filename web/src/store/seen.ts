@@ -5,7 +5,7 @@ import type { IssueView } from '../wire/IssueView.ts'
 import type { Op } from '../wire/Op.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import type { Unsaved } from './line.ts'
-import { issuesOf, prefOf } from './ops.ts'
+import { issuesOf, ownerName, prefOf } from './ops.ts'
 import { basicsWith, rowWith, same, viewWith } from './shown.ts'
 
 // What the screens see: what the server said, with what it doesn't have yet on top. Whatever
@@ -43,6 +43,11 @@ export function see({ rows: said, basics, drafts, onTop, typing, unsaved }: Ther
   const rows = new Map(said)
   if (basics) {
     for (const op of onTop) {
+      const name = ownerName(op)
+      if (name !== undefined) {
+        basics = { ...basics, owner_name: name }
+        continue
+      }
       if (typeof op === 'object' && 'edit' in op) {
         // A group entering one column goes to its top in order. Find that top only once.
         const tops = new Map<JsonValue, number>()
@@ -90,8 +95,8 @@ export function see({ rows: said, basics, drafts, onTop, typing, unsaved }: Ther
 
 function shared(basics: Basics | undefined, before: SharedBasics | undefined): SharedBasics | undefined {
   if (!basics) return undefined
-  const { teams, projects, labels, crew, retired, copy, unread } = basics
-  const now = { teams, projects, labels, crew, retired, copy, unread }
+  const { teams, projects, labels, crew, retired, copy, unread, owner_name } = basics
+  const now = { teams, projects, labels, crew, retired, copy, unread, owner_name }
   return before && same(before, now) ? before : now
 }
 
