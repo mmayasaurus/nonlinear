@@ -27,9 +27,12 @@ async function open(page: Page, show: Show = 'page', more: Record<string, string
   return said
 }
 const calls = async (page: Page) => JSON.parse((await page.getByTestId('calls').textContent()) ?? '[]') as unknown[][]
-const expectCalls = (page: Page, ...wanted: unknown[][]) => expect.poll(() => calls(page)).toEqual(wanted)
+/** How soon to look again. A press gets to the page within a few milliseconds, and the usual
+    first wait of a tenth of a second for each look adds up over the whole file. */
+const SOON = { intervals: [15, 30, 60, 120, 250, 500] }
+const expectCalls = (page: Page, ...wanted: unknown[][]) => expect.poll(() => calls(page), SOON).toEqual(wanted)
 /** The newest call, once the page has noted it: a press takes a moment to get there. */
-const lastCall = (page: Page, wanted: unknown[]) => expect.poll(async () => (await calls(page)).at(-1)).toEqual(wanted)
+const lastCall = (page: Page, wanted: unknown[]) => expect.poll(async () => (await calls(page)).at(-1), SOON).toEqual(wanted)
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
 const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
 const part = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
@@ -220,7 +223,7 @@ test.describe('its texts', () => {
     await expect(field(page, 'Description')).toBeFocused()
     await page.keyboard.type(' Yet more.')
     await button(page, 'Urgent Priority').click()
-    await expect.poll(() => calls(page)).toHaveLength(1)
+    await expect.poll(() => calls(page), SOON).toHaveLength(1)
     const [[, change]] = (await calls(page)) as [[string, { field: string; from: string; to: string }]]
     expect(change.field).toBe('description')
     expect(change.to).toBe(`${change.from} One step. Yet more.`)
@@ -271,7 +274,7 @@ test.describe('its texts', () => {
     await expect(button(page, `${old} at once`)).toBeFocused()
     await button(page, 'Undo that').click()
     await expect(button(page, `${old} at once, please`)).toBeVisible()
-    await expect.poll(() => drafts(page)).toMatchObject({ title: { from: `${old} at once`, text: `${old} at once, please` } })
+    await expect.poll(() => drafts(page), SOON).toMatchObject({ title: { from: `${old} at once`, text: `${old} at once, please` } })
   })
 
   test('what is written while the last change is on its way stays, and says what was sent before it', async ({ page }) => {
@@ -291,7 +294,7 @@ test.describe('its texts', () => {
     await page.keyboard.press('Enter')
     await expectCalls(page, ['edit', { field: 'title', from: title, to: `${title} one` }], ['edit', { field: 'title', from: `${title} one`, to: `${title} one two` }])
     await expect(page.getByRole('heading', { name: `${title} one two` })).toBeVisible()
-    await expect.poll(() => drafts(page)).toEqual({})
+    await expect.poll(() => drafts(page), SOON).toEqual({})
 
     // A comment: whoever writes on after sending keeps that.
     await answers(page, 'saving')
@@ -302,7 +305,7 @@ test.describe('its texts', () => {
     await page.keyboard.press('Meta+Enter')
     await lands(page)
     await expect(field(page, 'Comment')).toHaveValue('First and more')
-    await expect.poll(() => drafts(page)).toEqual({ comment: { from: 'First', text: 'First and more' } })
+    await expect.poll(() => drafts(page), SOON).toEqual({ comment: { from: 'First', text: 'First and more' } })
     await expect.poll(async () => (await calls(page)).slice(2)).toEqual([['comment', 'First']])
 
     // An answer: a choice sends only the choice, and words beside it are not lost. While it
@@ -335,7 +338,7 @@ test.describe('its texts', () => {
     await page.locator('.issue-page').dispatchEvent('drop', { dataTransfer: data })
     await expect(page.getByText('The file wasn’t added')).toBeVisible()
     await expectCalls(page)
-    await expect.poll(() => drafts(page)).toMatchObject({ comment: { text: 'Halfway' }, 'answer 2': { text: 'Ask by date' }, title: { text: 'Bring issues over from the old tracker soon' } })
+    await expect.poll(() => drafts(page), SOON).toMatchObject({ comment: { text: 'Halfway' }, 'answer 2': { text: 'Ask by date' }, title: { text: 'Bring issues over from the old tracker soon' } })
     // It answers again: what waits can be saved.
     await away(page, null)
     await page.locator('.issue-title-place').getByRole('button', { name: 'Save it' }).click()
@@ -525,8 +528,8 @@ test.describe('Done means', () => {
     await away(page)
     await page.keyboard.press('Enter')
     await part(page, 'Activity').getByRole('heading', { name: 'Activity' }).click()
-    await expect.poll(() => calls(page)).toHaveLength(1)
-    await expect.poll(() => drafts(page)).toMatchObject({ 'new line': { text: 'It holds for 300' }, 'new line 2': { text: 'And for 400' } })
+    await expect.poll(() => calls(page), SOON).toHaveLength(1)
+    await expect.poll(() => drafts(page), SOON).toMatchObject({ 'new line': { text: 'It holds for 300' }, 'new line 2': { text: 'And for 400' } })
     await away(page, null)
 
     // The page goes away and comes back: both are there, one on its way, one in its field.
@@ -548,7 +551,7 @@ test.describe('Done means', () => {
     await expect(means).toContainText('2 of 4 shown to work')
     await lands(page)
     await expect(means).toContainText('2 of 5 shown to work')
-    await expect.poll(() => drafts(page)).toEqual({})
+    await expect.poll(() => drafts(page), SOON).toEqual({})
     const add = (text: string, place: string) => ['means', { do: 'add', text, place }]
     await expectCalls(page, add('It holds for 300', 'new line'), add('And for 400', 'new line 2'), add('And for 400', 'new line 2'))
   })
@@ -579,7 +582,7 @@ test.describe('Done means', () => {
     await page.keyboard.press('Enter')
     const from = '200 claims at once give exactly one owner each'
     await lastCall(page, ['means', { do: 'reword', id: 3, from, text: `${from}, each time`, stillMet: null }])
-    await expect.poll(() => calls(page)).toHaveLength(3)
+    await expect.poll(() => calls(page), SOON).toHaveLength(3)
   })
 
   test('closing that question throws nothing away, neither by Esc nor by Cancel', async ({ page }) => {
@@ -730,7 +733,7 @@ test.describe('what it needs from you', () => {
     })
     await expect(button(page, 'Send back…')).toBeVisible()
     await expect(field(page, 'What you saw')).toHaveValue('')
-    await expect.poll(() => drafts(page)).toEqual({})
+    await expect.poll(() => drafts(page), SOON).toEqual({})
   })
 })
 
@@ -811,7 +814,7 @@ test.describe('at the right', () => {
     await page.keyboard.type('no date')
     await page.keyboard.press('Enter')
     await expect(button(page, 'Due: No date')).toBeVisible()
-    await expect.poll(() => calls(page)).toMatchObject([['edit', { field: 'due_on', to: null }]])
+    await expect.poll(() => calls(page), SOON).toMatchObject([['edit', { field: 'due_on', to: null }]])
   })
 
   test('a claim is ended after a question', async ({ page }) => {
@@ -1110,7 +1113,7 @@ test('what is open on a line closes when the line goes out of sight, and takes n
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
   await expectCalls(page)
-  await expect.poll(() => drafts(page)).toMatchObject({ 'line 2': { text: 'A claim is saved even if the app closes mid-way twice' } })
+  await expect.poll(() => drafts(page), SOON).toMatchObject({ 'line 2': { text: 'A claim is saved even if the app closes mid-way twice' } })
 })
 
 test.describe('words whose place goes away', () => {

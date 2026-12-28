@@ -780,6 +780,11 @@
     }
     .issue-foot {
       padding: 12px 24px 14px;
+
+      /* The field gives way, so that both answers stay beside it. */
+      .verdict-row > .field {
+        flex-basis: 140px;
+      }
     }
     .issue-aside {
       flex-basis: 238px;
