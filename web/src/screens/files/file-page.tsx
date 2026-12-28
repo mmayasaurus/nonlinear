@@ -65,8 +65,9 @@ export function FilePage(props: FilePageProps) {
         {more !== undefined && <Menu label="More" button={<IconButton icon="more" iconSize={18} label="More" />}>{more}</Menu>}
       </header>
       <div className="file-both">
-        {/* Each version begins anew: its size, how it is shown, and whether it can be. */}
-        <Version key={version} {...props} />
+        {/* Each version of each file begins anew: its size, how it is shown, and whether it can
+            be. Two files can both be at version 1. */}
+        <Version key={`${String(file.id)} ${String(version)}`} {...props} />
         <Beside {...props} />
       </div>
     </div>
@@ -102,6 +103,10 @@ function Version({ file, version, versionHref, content, onSave, onOpen, onShowIn
 
   return (
     <div className="file-shown">
+      {/* Above the file, where it is in sight however many versions there are. */}
+      {file.outside && (
+        <Note icon="away"><strong>Somebody outside added this file, or named it.</strong> Look before you open it.</Note>
+      )}
       {version < newest && (
         <Note icon="away" end={<TextLink look="words" href={versionHref(newest)}>Show the newest</TextLink>}>
           <strong>This is version {version}.</strong> Version {newest} is newer.
@@ -172,7 +177,6 @@ function Beside({ issue, file, version, versionHref, proves, owner, faceOf, onAd
           </Leads>
         </section>
       ))}
-      {file.outside && <p className="file-outside">Somebody outside added this file, or named it. Look before you open it.</p>}
       <p className="file-copy">
         {opensOnMac(name) ? 'Open and Show in Finder give' : 'Show in Finder gives'} you a copy. To keep what you change in it, add it as a new version.
       </p>

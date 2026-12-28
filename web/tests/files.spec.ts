@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers, pointAt, press } from './gallery.ts'
-import { button, called, openScreen as open, said } from './usage-and-files.ts'
+import { AWAY, button, called, openScreen as open, pressAll, said } from './usage-and-files.ts'
 
 // The files of an issue, with the made-up ones of the gallery. The picture, the sound and the
 // film are real, and WebKit shows and plays them.
@@ -253,8 +253,16 @@ for (const show of ['FileFilm', 'FileSound']) {
     const state = await plays.evaluate((one: HTMLMediaElement) => ({ paused: one.paused, at: one.currentTime, controls: one.controls, autoplay: one.autoplay }))
     expect(state).toEqual({ paused: true, at: 0, controls: true, autoplay: false })
     expect(await kept()).toBe(1)
-    await plays.evaluate((one: HTMLMediaElement) => { one.muted = true; return one.play() })
+    // With the keyboard: Space plays, and Space stops.
+    const isPaused = () => plays.evaluate((one: HTMLMediaElement) => one.paused)
+    await plays.evaluate((one: HTMLMediaElement) => { one.muted = true })
+    await plays.focus()
+    await page.keyboard.press('Space')
+    await expect.poll(isPaused).toBe(false)
     await expect.poll(() => plays.evaluate((one: HTMLMediaElement) => one.currentTime)).toBeGreaterThan(0)
+    await page.keyboard.press('Space')
+    await expect.poll(isPaused).toBe(true)
+    await plays.evaluate((one: HTMLMediaElement) => one.play())
     const film = await plays.elementHandle()
     await page.evaluate(() => { window.dispatchEvent(new Event('gallery-leave')) })
     await expect(page.locator('.play')).toHaveCount(0)
@@ -279,9 +287,61 @@ test('what can’t be played here says so, and offers only what works', async ({
   await expect(said(page)).toContainText('onOpen')
 })
 
+test('each button of a file does its own thing, and none does anything while Nonlinear doesn’t answer', async ({ page }) => {
+  let choosers = 0
+  page.on('filechooser', () => { choosers++ })
+  await open(page, 'FilePicture')
+  expect(await pressAll(page, ['Save as…', 'Open', 'Show in Finder'])).toEqual(['onSave', 'onOpen', 'onShowInFinder'])
+  const chooser = page.waitForEvent('filechooser')
+  await button(page, 'Add a new version').focus()
+  await page.keyboard.press('Enter')
+  await (await chooser).setFiles([{ name: 'who-has-it.png', mimeType: 'image/png', buffer: Buffer.from('1') }])
+  await expect.poll(() => called(page)).toEqual(['onSave', 'onOpen', 'onShowInFinder', 'onAddVersion who-has-it.png'])
+  expect(choosers).toBe(1)
+
+  // A kind that can't be shown has its buttons twice: at the top, and where the file would be.
+  await open(page, 'FileOther', { off: '1' })
+  await expect(page.locator('.file-does, .file-instead').getByRole('button')).toHaveText(['Save as…', 'Show in Finder', 'Save as…', 'Show in Finder'])
+  for (const one of [...(await page.locator('.file-does, .file-instead').getByRole('button').all()), button(page, 'Add a new version')]) {
+    await one.focus()
+    await expect(page.getByRole('tooltip')).toHaveText(AWAY)
+    await page.keyboard.press('Enter')
+  }
+  await open(page, 'FilmBig', { off: '1' })
+  expect(await pressAll(page, ['Open', 'Open it'])).toEqual([])
+  expect(choosers).toBe(1)
+})
+
+test('what the server said stands there, and a file from outside says so above the file', async ({ page }) => {
+  await open(page, 'FileRefused')
+  await expect(page.locator('.file-instead')).toContainText('This file didn’t come')
+  await expect(page.locator('.file-instead')).toContainText('Nonlinear isn’t running. Try again later.')
+
+  // Eight versions push everything beside the file down. The warning is in sight all the same.
+  await page.setViewportSize({ width: 960, height: 640 })
+  await open(page, 'FileOther')
+  const warning = page.getByText('Somebody outside added this file, or named it. Look before you open it.')
+  await expect(warning).toBeInViewport({ ratio: 1 })
+  expect((await warning.boundingBox())?.y).toBeLessThan((await page.locator('.file-view').boundingBox())?.y ?? 0)
+  await expect(page.getByRole('link', { name: /^Version/ })).toHaveCount(8)
+})
+
+test('another file in the same place begins anew', async ({ page }) => {
+  await open(page, 'FileAfterFile')
+  await expect(page.getByRole('heading', { name: 'This film can’t be played here' })).toBeVisible()
+  await page.evaluate(() => { window.dispatchEvent(new Event('gallery-next')) })
+  // Both are version 1. What was found out about the film says nothing about the picture.
+  await expect(page.getByRole('img', { name: 'who-has-it.png' })).toBeVisible()
+  await expect(about(page)).toContainText('1120 × 700')
+})
+
 test('a proof that is in the trash says so, and can be put back', async ({ page }) => {
   await open(page, 'FileTrashed')
   await expect(page.locator('.proof-gone')).toContainText('Shown by agent-b, 6 min ago, with a file that is in the trash')
-  await page.getByRole('button', { name: /^Put it back/ }).click()
+  await page.getByRole('button', { name: /^Put it back/ }).focus()
+  await page.keyboard.press('Enter')
   await expect(said(page)).toContainText('onPutBack')
+  // The line with its file stands there now, and has the focus.
+  await expect(page.locator('.gallery-issue li').first()).toBeFocused()
+  await expect(page.locator('.gallery-issue li').first()).toHaveText('A claim is saved even if the app closes mid-way, with its file')
 })

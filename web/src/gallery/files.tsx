@@ -41,6 +41,7 @@ const goingNow: Going[] = [
 function OnAnIssue({ files, going: first, trashed = false, off: given }: { files: FileView[]; going: Going[]; trashed?: boolean; off?: string }) {
   const off = use(ServerAway) ?? given
   const [going, setGoing] = useState(first)
+  const [isBack, setBack] = useState(false)
   const attach = (chosen: File[]) => {
     called('onAttach', chosen.map(({ name }) => name).join(', '))
     setGoing(chosen.map(({ name, size }, i) => ({ key: `new ${String(i)}`, name, size, state: size > MOST ? 'too_big' : 'attached' })))
@@ -57,11 +58,13 @@ function OnAnIssue({ files, going: first, trashed = false, off: given }: { files
         <h1>Two agents can’t claim the same issue</h1>
         {trashed && (
           <ul>
-            <ProofInTrash
-              line={{ id: 2, text: 'A claim is saved even if the app closes mid-way', met_at: now - 6 * MINUTE, proof: null, by: 'agent-b', attachment: null }}
-              onPutBack={() => { called('onPutBack') }}
-              off={off}
-            />
+            {isBack ? <li>A claim is saved even if the app closes mid-way, with its file</li> : (
+              <ProofInTrash
+                line={{ id: 2, text: 'A claim is saved even if the app closes mid-way', met_at: now - 6 * MINUTE, proof: null, by: 'agent-b', attachment: null }}
+                onPutBack={() => { called('onPutBack'); setBack(true) }}
+                off={off}
+              />
+            )}
           </ul>
         )}
         <Files files={files} going={going} fileHref={({ name }) => `#${name}`} onAttach={attach}
@@ -160,6 +163,23 @@ function tone(): Promise<Blob> {
 const fetched = async () => (await fetch(film)).blob()
 const broken = () => Promise.resolve(new Blob(['This is no film.']))
 
+/** One file, and then another one in the same place, as when a link leads from file to file.
+    Both are version 1. The tests say when. */
+function AfterAnother() {
+  const [first] = useState(() => file('stops-after-page-1.mov', ['agent-e', 30 * MINUTE, 46 * MB]))
+  const [second] = useState(() => file('who-has-it.png', ['owner', HOUR, 84 * KB]))
+  const [isNext, setNext] = useState(false)
+  const [drawn, setDrawn] = useState<Blob | null>(null)
+  useEffect(() => {
+    const go = () => { setNext(true) }
+    window.addEventListener('gallery-next', go)
+    sketch().then(setDrawn).catch(() => undefined)
+    return () => { window.removeEventListener('gallery-next', go) }
+  }, [])
+  const content: FileContent = !isNext ? { state: 'here', blob: new Blob(['This is no film.']) } : drawn ? { state: 'here', blob: drawn } : { state: 'fetching', got: null }
+  return <OneFile of={isNext ? second : first} content={content} />
+}
+
 const tries = ['agent,try,issue,answer,who_has_it,ms', ...Array.from({ length: 400 }, (_, i) => `agent-${i % 2 ? 'b' : 'a'},${String(Math.floor(i / 2) + 1)},TST-14,${i % 2 ? 'refused,agent-a,' : 'has it,,'}${String(((i + 1) * 7) % 5 + 3)}`)].join('\n')
 // Short lines: axe can't tell about a text that goes on beyond the right edge.
 const page = `<!doctype html>
@@ -204,7 +224,8 @@ export const fileStates: Record<string, ReactNode> = {
   FilmOdd: <Made of={file('stops-after-page-1.mov', ['agent-e', 30 * MINUTE, 46 * MB])} make={broken} />,
   FilmOddWebm: <Made of={file('stops-after-page-1.webm', ['agent-e', 30 * MINUTE, 46 * MB])} make={broken} />,
   FilmBig: <OneFile of={file('whole-morning.mov', ['agent-c', HOUR, 340 * MB])} content={{ state: 'left' }} />,
-  FileOther: <OneFile of={{ ...file('old-board.zip', ['agent-c', 4 * 24 * HOUR, 3 * MB]), outside: true }} content={{ state: 'left' }} />,
+  FileOther: <OneFile of={{ ...file('old-board.zip', ...Array.from({ length: 8 }, (_, i): [string, number, number] => ['agent-c', (4 + i) * 24 * HOUR, 3 * MB])), outside: true }} content={{ state: 'left' }} />,
+  FileAfterFile: <AfterAnother />,
   FilePdf: <OneFile of={file('How claims work.pdf', ['owner', 5 * 24 * HOUR, 310 * KB])} content={{ state: 'left' }} />,
   FileSlowLines: slowText(slow('aअбم1', 2_000)),
   FileSlowOne: slowText('aअбم1'.repeat(200_000)),

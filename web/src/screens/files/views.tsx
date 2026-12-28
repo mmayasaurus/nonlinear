@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, type KeyboardEvent } from 'react'
 import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
@@ -64,6 +64,15 @@ export function PlayView({ blob, name, kind, onKnown, onOdd }: ShownProps & { ki
     'aria-label': name,
     onLoadedMetadata: ({ currentTarget }: { currentTarget: HTMLMediaElement }) => { known(currentTarget) },
     onError: onOdd,
+    // Tab gets to the player, and then WebKit's own controls take no key. So Space plays and
+    // stops, as it does in every player on a Mac.
+    onKeyDown: (event: KeyboardEvent<HTMLMediaElement>) => {
+      if (event.key !== ' ' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
+      event.preventDefault()
+      const player = event.currentTarget
+      if (player.paused) player.play().catch(onOdd)
+      else player.pause()
+    },
   } as const
   return <div className="play" data-kind={kind}>{kind === 'film' ? <video {...all} playsInline /> : <audio {...all} />}</div>
 }
