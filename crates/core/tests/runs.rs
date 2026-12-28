@@ -96,6 +96,7 @@ impl<'a> Run<'a> {
             worktree: None,
             session: self.name.clone(),
             program_run: self.program_run.clone(),
+            settings: None,
         })
         .unwrap()
     }

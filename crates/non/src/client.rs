@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -19,6 +19,7 @@ use ureq::http::Response;
 use ureq::{Agent, Body, Error, SendBody};
 use uuid::Uuid;
 
+use crate::from_where::Attachable;
 use crate::output::ascii;
 
 /// How long is waited for a server that isn't there.
@@ -295,17 +296,20 @@ impl Client {
             .send(&call[..]);
     }
 
-    /// Sends what is in a file, for as long as it moves. The server keeps it by what
-    /// it holds, so sending it again changes nothing.
+    /// Sends what is in a file that was judged, for as long as it moves. Its path is only for
+    /// words.
+    /// The server keeps it by what it holds, so sending it again changes nothing.
     pub(crate) fn send_file(
         &mut self,
         place: &Place,
-        path: &Path,
+        given: &Attachable,
         wait: Duration,
     ) -> Result<Reply, ClientError> {
         let place = header(place)?;
+        let path = &given.path;
         let sent = self.again(wait, |agent, open, patience| {
-            let mut file = Sending::open(path)?;
+            let mut file = Sending::begin(given.file())
+                .map_err(|_| about(path, "The file below can't be read, so nothing was sent."))?;
             let answer = agent
                 .put(open.at("/v1/blobs"))
                 .config()
@@ -552,60 +556,27 @@ fn about(path: &Path, why: &str) -> ClientError {
     ClientError::Words(format!("{why}\n{path}"))
 }
 
-/// A file on its way: as much of it as there was when it was opened.
-struct Sending {
-    file: File,
+/// A file on its way: as much of it as there was when this try began.
+struct Sending<'a> {
+    file: &'a File,
     left: u64,
     /// Why it can't be read to its end. That isn't the connection's fault.
     trouble: Option<&'static str>,
 }
 
-impl Sending {
-    fn open(path: &Path) -> Result<Sending, ClientError> {
-        // Before it is opened: a pipe would keep that waiting.
-        match path.metadata() {
-            Ok(found) if found.is_file() => {}
-            Ok(found) if found.is_dir() => {
-                return Err(about(
-                    path,
-                    "The path below is a folder, and only a file can be attached. Nothing was \
-                     sent. Pack the folder into one file first, or attach what matters in it.",
-                ));
-            }
-            Ok(_) => {
-                return Err(about(
-                    path,
-                    "What is at the path below isn't an ordinary file, so nothing was sent.",
-                ));
-            }
-            Err(_) => {
-                return Err(about(
-                    path,
-                    "There is no file at the path below, or it can't be looked at. Nothing was \
-                     sent.",
-                ));
-            }
-        }
-        let open = || {
-            let file = File::open(path)?;
-            let left = file.metadata()?.len();
-            io::Result::Ok(Sending {
-                file,
-                left,
-                trouble: None,
-            })
-        };
-        open().map_err(|_| {
-            about(
-                path,
-                "The file below can't be opened, so nothing was sent. Check that you're allowed \
-                 to read it.",
-            )
+impl Sending<'_> {
+    /// From its start, whatever an earlier try has read of it.
+    fn begin(mut file: &File) -> io::Result<Sending<'_>> {
+        file.seek(SeekFrom::Start(0))?;
+        Ok(Sending {
+            left: file.metadata()?.len(),
+            file,
+            trouble: None,
         })
     }
 }
 
-impl Read for Sending {
+impl Read for Sending<'_> {
     fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
         let most = usize::try_from(self.left).map_or(into.len(), |left| left.min(into.len()));
         if most == 0 {

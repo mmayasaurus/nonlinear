@@ -79,6 +79,7 @@ fn at(folder: &Path, run: Option<&str>) -> Place {
         worktree: None,
         session: run.map(Into::into),
         program_run: None,
+        settings: None,
     }
 }
 

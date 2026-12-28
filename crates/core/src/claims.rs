@@ -42,6 +42,15 @@ pub(crate) const ON_SHIFT: &str = "sessions.ended_at IS NULL AND sessions.run_en
          SELECT 1 FROM claims
          WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL))";
 
+/// Which sessions count as being at work: on shift, and with an issue to work on or to
+/// check. The one place that decides it, for the owner's list of the crew and for the app.
+pub(crate) fn working() -> String {
+    format!(
+        "{ON_SHIFT} AND EXISTS(SELECT 1 FROM claims
+             WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL)"
+    )
+}
+
 /// The settings that hold a time: when the housekeeping last ran, and when the
 /// computer last woke up or had its clock set, from which on quiet time counts.
 const LAST_TICK: &str = "last_tick";
@@ -318,12 +327,17 @@ impl Store {
         })
     }
 
-    /// How many agents have an issue now, to work on it or to check it. For the app, which
-    /// asks the owner before it leaves them alone.
+    /// How many agents are at work now: on shift, with an issue to work on or to check. For
+    /// the app, which asks the owner before it leaves them alone. Whoever has just stopped
+    /// doesn't count, although its issue still waits for it.
     pub fn agents_at_work(&self) -> Result<u32, CoreError> {
         self.read(|conn| {
-            let count = "SELECT count(DISTINCT crew_id) FROM claims WHERE ended_at IS NULL";
-            Ok(conn.query_row(count, [], |r| r.get(0))?)
+            let now = awake_until(conn, self.now(), self.limits())?;
+            let count = format!(
+                "SELECT count(DISTINCT crew_id) FROM sessions WHERE {}",
+                working()
+            );
+            Ok(conn.query_row(&count, named_params! { ":now": now }, |r| r.get(0))?)
         })
     }
 
@@ -348,8 +362,7 @@ impl Store {
         live.ok_or_else(|| CoreError::NotFound("There's no such session.".into()))
     }
 
-    /// The same for a command that a session's agent gave from this place, whether it
-    /// changes something or only looks. It is the agent's own word. Where there are
+    /// The same for a change that a session's agent asked for from this place. Where there are
     /// neither hooks nor a wrapper, only such a command says where the agent is at work.
     /// So the session goes along to another git worktree, and what changes there counts
     /// from now on. Where there is no git, nothing can be watched, and the session stays

@@ -6,14 +6,12 @@ use std::ffi::{OsStr, OsString};
 use std::path::absolute;
 
 use clap::ValueEnum;
-use nonlinear_wire::is_readable_line;
-use serde_json::{Value, json};
+use nonlinear_wire::{AiProgram, for_a_shell, hook_groups, is_readable_line};
+use serde_json::{Map, Value, json};
 
 use crate::client::needs_a_named_home;
-use crate::hook;
 use crate::place::{CLAUDE_RUN, PROGRAM, RUN};
 use crate::word::HOOK;
-use crate::words::for_a_shell;
 
 /// An agent program that runs hooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -50,10 +48,7 @@ pub(crate) struct Shown {
 
 impl Program {
     pub(crate) fn name(self) -> &'static str {
-        match self {
-            Program::Claude => "claude",
-            Program::Codex => "codex",
-        }
+        self.ai().word()
     }
 
     /// The one that is called this.
@@ -75,36 +70,25 @@ impl Program {
         Program::called(name)
     }
 
-    /// The command that the program runs. If `non` isn't there any more, or is
-    /// stopped, that is no trouble of the agent's either.
-    fn command(self, non: &str) -> String {
-        format!(
-            "{} {} --program {} 2>/dev/null || true",
-            for_a_shell(non),
-            hook::NAME,
-            self.name()
-        )
+    pub(crate) fn ai(self) -> AiProgram {
+        match self {
+            Program::Claude => AiProgram::Claude,
+            Program::Codex => AiProgram::Codex,
+        }
     }
 
     /// The part that belongs into the settings.
     fn settings(self, non: &str) -> Value {
-        // In seconds. It takes less than 2 by itself, and Codex gives the last one 3 at
-        // most.
-        let run = |timeout: u8| {
-            json!([{ "hooks": [
-                { "type": "command", "command": self.command(non), "timeout": timeout },
-            ] }])
-        };
-        // A command can start another program, which would pass for the next agent here if
-        // nothing had been heard from this one for long. Both programs call this tool the
-        // same, whatever it is inside, and go on at once with one that runs beside them.
-        let mut before_a_command = run(5);
-        before_a_command[0]["matcher"] = json!("Bash");
-        before_a_command[0]["hooks"][0]["async"] = json!(true);
+        let groups = hook_groups(self.ai(), non, None).into_iter();
+        let mut events: Map<String, Value> = groups
+            .map(|(event, group)| (event.into(), json!([group])))
+            .collect();
         // `non mcp` was started once, and can't know which conversation uses a tool of it now,
         // or from where. The program tells it before each, in the same connection. The tool
-        // that takes it is the only one with a capital, so it isn't run before itself.
-        let mut before_each_tool = json!({
+        // that takes it is the only one with a capital, so it isn't run before itself. This
+        // one belongs to the tools, so the app doesn't put it in with the others: see
+        // `hook_groups`.
+        let before_each_tool = json!({
             "type": "mcp_tool",
             "server": SERVER,
             "tool": HOOK,
@@ -115,25 +99,16 @@ impl Program {
                 "tool": "${tool_name}",
                 "call": "${tool_use_id}",
             },
+            "timeout": 5,
         });
-        before_each_tool["timeout"] = json!(5);
-        let before_a_tool = json!([before_a_command[0], {
+        let before_a_tool = json!({
             "matcher": format!("mcp__{SERVER}__[a-z].*"),
             "hooks": [before_each_tool],
-        }]);
-        let mut hooks = json!({
-            "SessionStart": run(5),
-            "UserPromptSubmit": run(5),
-            "PreToolUse": before_a_tool,
-            "PostToolUse": run(5),
-            "Stop": run(5),
-            "SessionEnd": run(3),
         });
-        // Codex runs the same one, whether or not the tool did what it should.
-        if self == Program::Claude {
-            hooks["PostToolUseFailure"] = run(5);
+        if let Some(Value::Array(groups)) = events.get_mut("PreToolUse") {
+            groups.push(before_a_tool);
         }
-        json!({ "hooks": hooks })
+        json!({ "hooks": events })
     }
 
     /// What makes it start `non mcp`, in the form that its documentation gives.
