@@ -1,5 +1,5 @@
-import { readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { readdirSync, statSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { contrast } from '../src/theme/contrast.ts'
 import { enter, expectNoBarriers, openGallery, palettes } from './gallery.ts'
@@ -273,7 +273,13 @@ function cutOff(page: Page) {
 }
 
 test('the gallery is in nothing that ships', () => {
-  const dist = readdirSync(join(import.meta.dirname, '../dist'), { recursive: true, encoding: 'utf8' })
+  const folder = join(import.meta.dirname, '../dist')
+  const dist = readdirSync(folder, { recursive: true, encoding: 'utf8' })
   expect(dist).toContain('index.html')
-  expect(dist.filter((name) => /gallery/i.test(name))).toEqual([])
+  // A tool can leave a hidden folder. Its contents still count, apart from Finder files.
+  const galleries = dist.filter((name) => {
+    if (!/gallery/i.test(name) || basename(name) === '.DS_Store') return false
+    return !basename(name).startsWith('.') || !statSync(join(folder, name)).isDirectory()
+  })
+  expect(galleries).toEqual([])
 })
