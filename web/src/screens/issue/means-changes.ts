@@ -114,7 +114,7 @@ function go(of: MeansOf, change: MeansChange, seen: Seen | null, then: Then) {
   const { store, issue, shown, attach } = of
   /** What the owner has read about since, if this wasn't done. */
   let known = seen
-  const note = noteSent({
+  const note = noteSent(store, {
     issue,
     place: placeOfMeans(change),
     words: 'text' in change ? change.text : null,

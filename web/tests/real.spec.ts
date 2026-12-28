@@ -1,29 +1,10 @@
 import type { Locator, Page } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
-import { expect, expectRefusalIsSaid, test, type Asks, type Nonlinear } from './nonlinear.ts'
+import { expect, expectRefusalIsSaid, test, type Nonlinear } from './nonlinear.ts'
+import { button, choose, column, fact, field, file, has, heading, part, row, statusNamed, there, two } from './real-parts.ts'
 
 // The window with its real screens, on a real server with a real database: the page that ships.
 
-const asks = (title: string, more: Partial<NewIssue> = {}): NewIssue => ({
-  team: 'TST', title, description: '', kind: 'feature', area: null, priority: 0, project: null, parent: null, labels: [],
-  done_means: [], touches: [], outside: false, status: null, owners: [], due_on: null, files: [], ...more,
-})
-const file = (call: Asks['call'], title: string, more?: Partial<NewIssue>) => call({ create: { issue: asks(title, more), anyway: true } })
-const row = (page: Page, id: string) => page.locator(`[data-issue="${id}"]`)
-const column = (page: Page, name: string) => page.locator('.issue-column').filter({ has: page.getByRole('heading', { level: 2, name }) })
-/** What the server has. */
-const there = (nonlinear: Nonlinear, id: string) => nonlinear.call({ view: { id } })
-const has = (nonlinear: Nonlinear, id: string) => ({
-  toBe: (what: Partial<Awaited<ReturnType<typeof there>>>) => expect.poll(() => there(nonlinear, id)).toMatchObject(what),
-})
-const heading = (page: Page, name: string | RegExp) => page.getByRole('heading', { name, level: 1 })
-/** In whatever menu is open. */
-const choose = async (page: Page, name: string) => {
-  const line = page.locator('.pop').getByRole('menuitemradio', { name }).or(page.locator('.pop').getByRole('menuitemcheckbox', { name }))
-  // What has just come up under a pointer that hasn't moved takes no press.
-  await page.mouse.move(3, 3)
-  await line.click()
-}
 /** As a hand does it: the page hears of it on the way, and it is let go once the page says where
     it would land. */
 async function drag(card: Locator, to: Locator, at?: { x: number; y: number }) {
@@ -45,19 +26,6 @@ const board = (page: Page) => page.getByRole('radio', { name: 'Board' }).click({
 /** Keys of a line rest for a moment after somebody else changed the list: longer than that. */
 const seen = (page: Page) => page.waitForTimeout(500)
 const inOrder = (its: Locator) => its.locator('[data-issue]').evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset['issue']))
-const statusNamed = async (nonlinear: Nonlinear, name: string) => {
-  const { teams } = await nonlinear.call({ window: 'basics' })
-  const found = teams[0]?.statuses.find((one) => one.name === name)?.id
-  if (found === undefined) throw new Error(`There is no status ${name}`)
-  return found
-}
-/** Two issues that somebody can take. */
-async function two(nonlinear: Nonlinear) {
-  const todo = await statusNamed(nonlinear, 'To do')
-  const first = await file(nonlinear.call, 'Dye the wool', { status: todo })
-  const second = await file(nonlinear.call, 'Card the fleece', { status: todo })
-  return { first, second }
-}
 
 test.describe('the list and the board', () => {
   test('the window opens on the issues of the last team, and what is filed shows there by itself', async ({ nonlinear, openWindow }) => {
@@ -291,10 +259,6 @@ test.describe('the list and the board', () => {
 })
 
 test.describe('the page of an issue', () => {
-  const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
-  const part = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
-  const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
-  const fact = (page: Page, name: string) => page.locator(`[data-fact=${name}]`)
   /** An issue with three lines of "Done means", and its page. */
   async function opened({ nonlinear, openWindow }: { nonlinear: Nonlinear; openWindow: (how?: { path?: string; mayComplain?: boolean }) => Promise<Page> }, more: Partial<NewIssue> = {}, mayComplain = false) {
     const status = await statusNamed(nonlinear, 'To do')

@@ -74,6 +74,23 @@ export function useIssue(id: string): { issue: IssueView | undefined; isGone: bo
   return { issue: answer, isGone, problem }
 }
 
+/** The ID that an issue has now, by one that it had. */
+export function useCalledNow(id: string): string {
+  return useSeen((store) => store.calledNow(id))
+}
+
+/** A name for an issue that it keeps when it goes to another team and gets another ID. Another
+    issue has another name. What shows an issue takes it as its `key`: so it goes on with the same
+    one, with the field that somebody types in, and never carries anything over to another. */
+export function useSameIssue(id: string): string {
+  const store = useStore()
+  const [was, setWas] = useState({ id, count: 1 })
+  if (was.id === id) return `issue ${String(was.count)}`
+  const now = { id, count: store.calledNow(was.id) === store.calledNow(id) ? was.count : was.count + 1 }
+  setWas(now)
+  return `issue ${String(now.count)}`
+}
+
 /** A choice of the owner's. If what is kept is of another kind than `fallback`, the fallback
     counts: say with `isIt` what it has to be if that isn't enough. */
 export function usePref<T extends JsonValue>(key: string, fallback: T, isIt?: (value: JsonValue) => value is T): [T, (value: T) => void] {

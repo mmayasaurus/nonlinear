@@ -54,6 +54,7 @@ function madeUp(first: readonly DoneMeans[]) {
   let answers: (() => void)[] = []
   let unsaved: Partial<Unsaved>[] = []
   const store = {
+    calledNow: (id: string) => id,
     call: () => Promise.resolve({ done_means: there }),
     unsaved: () => unsaved,
     send: (op: { edit: { changes: Change[] }[] }) => {

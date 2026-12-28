@@ -37,9 +37,9 @@ import './issue.css'
 
     It begins anew for another issue. Nothing is ever carried over: not an open field, not a
     question, not what was typed. What isn't saved stays a draft of the issue that it was
-    written for. */
+    written for. An issue that goes to another team is the same one, and its page goes on. */
 export function IssuePage(props: IssuePageProps) {
-  return <OneIssue key={props.issue.id} {...props} />
+  return <OneIssue key={props.name ?? props.issue.id} {...props} />
 }
 
 function OneIssue(props: IssuePageProps) {

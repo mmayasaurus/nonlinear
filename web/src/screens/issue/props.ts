@@ -198,6 +198,8 @@ export interface TwoTexts {
 /** Everything that the page of an issue needs. It asks for nothing by itself. */
 export interface IssuePageProps {
   issue: IssueView
+  /** From `useSameIssue`: it stays the same if the issue gets another ID. Without it the ID counts. */
+  name?: string
   /** As in its `IssueRow`. */
   flags: readonly Flag[]
   /** What `history` gives: the newest first. */
