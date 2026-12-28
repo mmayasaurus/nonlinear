@@ -191,6 +191,12 @@ export function plainSetting(setting: ChatSetting): Setting {
   return { kind: 'words', ...setting.words }
 }
 
+/** The settings of a tuning that cost real money, and all others. Only its own switch changes one
+    of the first kind, and the Mac's own yes. */
+export const onlyMoney = (tuning: Tuning, more: MoreOfModel | undefined): Tuning => partOf(tuning, (name) => more?.money?.includes(name) ?? false)
+export const besidesMoney = (tuning: Tuning, more: MoreOfModel | undefined): Tuning => partOf(tuning, (name) => !more?.money?.includes(name))
+const partOf = (tuning: Tuning, is: (name: string) => boolean): Tuning => Object.fromEntries(Object.entries(tuning).filter(([name]) => is(name)))
+
 /** What a setting is without anybody's doing. */
 export const usualValue = (setting: Setting) => (setting.kind === 'switch' ? setting.on : setting.usual)
 

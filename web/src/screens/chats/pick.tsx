@@ -20,11 +20,11 @@ import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
-import type { MoreOfModel, MoreOfModels } from './not-in-wire.ts'
+import type { MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
 import { SmallSetting } from './setting-rows.tsx'
-import { besidesMoney, byMoney } from './tune.tsx'
+import { byMoney } from './tune.tsx'
 import { Where } from './where.tsx'
-import { inPicker, inSmallWindow, LITTLE, modelOf, placeIcon, tuningWords, whatIsLeft, type ChatAccount, type ModelGroup, type NoTalk, type OffAccount } from './words.ts'
+import { besidesMoney, inPicker, inSmallWindow, LITTLE, modelOf, placeIcon, tuningWords, whatIsLeft, type ChatAccount, type ModelGroup, type NoTalk, type OffAccount } from './words.ts'
 import './pick.css'
 import './settings.css'
 
@@ -76,7 +76,7 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
         const { free } = byMoney(model, more)
         const { small } = inSmallWindow(free)
         if (small.length === 0) return null
-        const tuning = tuningOf(model) ?? besidesMoney(model.usual, {}, more)
+        const tuning = tuningOf(model) ?? besidesMoney(model.usual, more)
         return (
           <Popup
             label={`How ${model.name} is set`}
@@ -107,29 +107,48 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
 }
 
 interface OtherModelProps extends PickProps {
-  /** `goes_on`: this chat, with another model. `too`: a chat of its own that begins with this one. */
-  what: 'goes_on' | 'too'
+  /** `goes_on`: this chat, with another model. `too`: a chat of its own that begins with this
+      one. `sees`: the same, with a model that sees pictures. */
+  what: 'goes_on' | 'too' | 'sees'
+  /** What stands in the line and goes along, for `sees`: "What you wrote and the picture go along." */
+  along?: string
   onPick: (model: ModelView) => void
 }
 
+const others = {
+  goes_on: { title: 'Go on with another model', says: 'It gets what was said here so far, and answers from your next message on.', verb: (name: string) => `Go on with ${name}` },
+  too: { title: 'Ask another model too', says: 'A new chat begins. The other model gets what was said here so far. This chat stays as it is.', verb: (name: string) => `Ask ${name} too` },
+  sees: { title: 'Ask a model that sees pictures', says: 'A new chat begins. The other model gets what was said here so far.', verb: (name: string) => `Ask ${name}` },
+}
+
 /** Another model for a chat that is there. */
-export function OtherModel({ what, onPick, ...pick }: OtherModelProps) {
-  const isToo = what === 'too'
+export function OtherModel({ what, along, onPick, ...pick }: OtherModelProps) {
+  const { title: name, says, verb } = others[what]
+  const { last, models, more = {} } = pick
+  const own = last && modelOf(last, models)?.id
+  const sees = ({ id }: ModelView) => more[id]?.pictures
   return (
     <Pick
       {...pick}
-      label={isToo ? 'Ask another model too' : 'Go on with another model'}
-      verb={({ name }) => (isToo ? `Ask ${name} too` : `Go on with ${name}`)}
+      label={name}
+      verb={(model) => verb(model.name)}
       onPick={onPick}
       lastIs="This chat’s"
+      {...(what === 'goes_on' && {
+        // Its own model may be the one that can't go on.
+        beginsOn: ({ id }: ModelView) => id !== own,
+        whyNot: ({ id }: ModelView) => (id === own ? 'This chat has it already' : undefined),
+      })}
+      {...(what === 'sees' && {
+        beginsOn: (model: ModelView) => sees(model) === true,
+        whyNot: (model: ModelView) => (sees(model) === false ? 'It reads text only' : undefined),
+        // Where nobody knows it, nothing is said.
+        noteOf: (model: ModelView) => ({ yes: 'Sees pictures', no: 'Reads text only', unknown: undefined })[sees(model) === undefined ? 'unknown' : sees(model) ? 'yes' : 'no'],
+      })}
       above={
         <div className="pick-says">
-          <h2>{isToo ? 'Ask another model too' : 'Go on with another model'}</h2>
-          <p>
-            {isToo
-              ? 'A new chat begins. The other model gets what was said here so far. This chat stays as it is.'
-              : 'It gets what was said here so far, and answers from your next message on.'}
-          </p>
+          <h2>{name}</h2>
+          <p>{says}{along !== undefined && ` ${along}`}</p>
         </div>
       }
     />
@@ -143,6 +162,12 @@ interface AnyPickProps extends PickProps {
   /** What the button says. */
   verb: (model: ModelView) => string
   onPick: (model: ModelView, isTab: boolean) => void
+  /** The first model that fits this is marked at first, and not the one in `last`. */
+  beginsOn?: (model: ModelView) => boolean
+  /** Why this one can't be chosen. */
+  whyNot?: (model: ModelView) => string | undefined
+  /** What its line says instead of the server's own note. */
+  noteOf?: (model: ModelView) => string | undefined
   keys?: boolean
   above: ReactNode
   settings?: (model: ModelView, more: MoreOfModel | undefined) => ReactNode
@@ -166,16 +191,18 @@ function Pick(props: AnyPickProps) {
 /** The key of a line in the list. An account that is off has a line of its own. */
 const keyOf = (model: ModelView) => `model ${String(model.id)}`
 
-function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', keys = false, above, settings }: AnyPickProps) {
+function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, keys = false, above, settings, onClose }: AnyPickProps) {
   const [typed, setTyped] = useState('')
   const [went, setWent] = useState<string | null>(null)
   const { groups, off: offs } = inPicker(models, accounts, more, typed)
   const lines = [...groups.flatMap((group) => group.models.map(keyOf)), ...offs.map(({ id }) => id)]
   const before = last && modelOf(last, models)
-  const first = typed === '' && before && lines.includes(keyOf(before)) ? keyOf(before) : lines[0]
+  const wanted = beginsOn && groups.flatMap((group) => group.models).find(beginsOn)
+  const first = wanted ? keyOf(wanted) : typed === '' && before && lines.includes(keyOf(before)) ? keyOf(before) : lines[0]
   const marked = went !== null && lines.includes(went) ? went : first
   const model = models.find((one) => keyOf(one) === marked)
   const offAccount = offs.find(({ id }) => id === marked)
+  const offNow = off ?? (model && whyNot?.(model))
   const virtual = useVirtualLines(typed, (key) => lines.includes(key))
 
   const signIn = ({ account: { account }, why }: OffAccount) => {
@@ -183,7 +210,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
     onSignIn({ account: { program: account.program, account: account.id } })
   }
   const act = (isTab: boolean) => {
-    if (off !== undefined || isPending) return
+    if (offNow !== undefined || isPending) return
     if (model) onPick(model, isTab)
     else if (offAccount) signIn(offAccount)
   }
@@ -221,6 +248,11 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
               // React Aria sends every key on to the list. There Backspace means "one page
               // back" to WebKit.
               if (event.key === 'Backspace') event.stopPropagation()
+              // By itself the first Esc would only empty the line.
+              if (event.key !== 'Escape') return
+              event.preventDefault()
+              event.stopPropagation()
+              onClose()
             }}
           />
           <Keys press={['Esc']} />
@@ -254,7 +286,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
                       <Allowance group={group} />
                     </Header>
                     {group.models.map((one) => (
-                      <Line key={one.id} model={one} more={more[one.id]} lastIs={one.id === before?.id ? lastIs : undefined} />
+                      <Line key={one.id} model={one} notes={[one.id === before?.id && lastIs, noteOf ? noteOf(one) : more[one.id]?.note]} runs={more[one.id]?.runs} />
                     ))}
                   </ListBoxSection>
                 ))}
@@ -299,7 +331,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
               </>
             )}
             <Refused what="Not started.">{refused}</Refused>
-            <Button look="primary" off={off} isDisabled={!model} isPending={isPending} onPress={() => { act(false) }}>
+            <Button look="primary" off={offNow} isDisabled={!model} isPending={isPending} onPress={() => { act(false) }}>
               <Words>{model ? verb(model) : 'Choose a model'}</Words>
             </Button>
             {keys && (
@@ -314,11 +346,11 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
   )
 }
 
-function Line({ model, more, lastIs }: { model: ModelView; more: MoreOfModel | undefined; lastIs: string | undefined }) {
-  const note = [lastIs, more?.note].filter(Boolean).join(' · ')
+function Line({ model, notes, runs }: { model: ModelView; notes: readonly (string | false | undefined)[]; runs: RunsAt | undefined }) {
+  const note = notes.filter(Boolean).join(' · ')
   return (
     <ListBoxItem id={keyOf(model)} className="pick-line" textValue={`${model.name}${note === '' ? '' : `, ${note}`}`}>
-      <Icon {...placeIcon(model.place, more?.runs)} size={17} />
+      <Icon {...placeIcon(model.place, runs)} size={17} />
       <span className="pick-name"><Words>{model.name}</Words></span>
       {note !== '' && <span className="pick-note"><Words>{note}</Words></span>}
     </ListBoxItem>

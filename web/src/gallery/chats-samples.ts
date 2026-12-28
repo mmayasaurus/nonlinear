@@ -191,6 +191,14 @@ export const samples: Readonly<Record<string, Sample>> = {
   long: chat(21, 'A name that is so long that no head of any chat has room for all of it, not even in the widest window that anybody has', 5, [
     you('Donaudampfschifffahrtsgesellschaftskapitänswitwenpensionsauszahlungsstelle'.repeat(3)), it(`See ${'https://example.com/'.padEnd(200, 'abcdefghij')} for more.`),
   ], { used: 19 * DAY }),
+  slow: chat(22, 'Files on their way', 5, [it('Send me what you have.')], {
+    typed: 'What is in them?', used: 20 * DAY,
+    files: [
+      { key: 'a', name: 'notes.txt', size: 4_100, isPicture: false, state: 'here' },
+      { key: 'b', name: 'film.mov', size: 21_000_000, isPicture: false, state: 'sending' },
+      { key: 'c', name: 'plan.pdf', size: 31_000_000, isPicture: false, state: { refused: 'It is larger than 25 MB.' } },
+    ],
+  }),
 }
 
 export const picture =

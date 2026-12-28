@@ -3,20 +3,20 @@ import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { InputContext } from 'react-aria-components/Input'
 import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
-import { textOf, type Drafting } from '../../parts/drafts.ts'
+import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { isTextPaste, pastedFiles } from '../files/drop.tsx'
-import { WORDS, type ChatDoes, type ChatSaving, type GoingAlong } from './props.ts'
-import { bytes } from './said.tsx'
+import { plainSize } from '../files/kinds.ts'
+import { WORDS, type ChatDoes, type ChatSaving, type ChatWriting, type GoingAlong } from './props.ts'
 
 interface WriteProps {
   /** The model. */
   to: string
-  writing: Drafting
+  writing: ChatWriting
   files: readonly GoingAlong[]
   saving: ChatSaving
   /** An answer is on its way, so there is something to stop. */
@@ -29,31 +29,34 @@ interface WriteProps {
   tune: ReactNode
   /** Where the words go, what the model can do and what it costs. */
   foot: ReactNode
-  /** Another chat with a model that takes pictures. */
+  /** Another chat with a model that sees pictures. */
   onAskOther: () => void
-  onSent: () => void
   does: Pick<ChatDoes, 'onSay' | 'onStop' | 'onAddFiles' | 'onLeaveOut'>
 }
 
+/** Why what stands in the line can't go anywhere yet. */
+export function whyHeld(files: readonly GoingAlong[]): string | undefined {
+  if (files.some(({ state }) => state === 'sending')) return 'Not before the files are here'
+  return files.some(({ state }) => state !== 'here') ? 'Leave out the file that didn’t get here' : undefined
+}
+
 /** The line to write in, with what goes along above it. */
-export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, tune, foot, onAskOther, onSent, does }: WriteProps) {
+export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, tune, foot, onAskOther, does }: WriteProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   const around = use(AllOff)
   const text = textOf(writing, WORDS)
   const isSaving = saving.say?.isSaving ?? false
   const pictures = noPictures ? files.filter(({ isPicture }) => isPicture) : []
   const isEmpty = text.trim() === '' && files.length === 0
-  const held = files.some(({ state }) => state !== 'here')
   const why =
     notNow ??
     (pictures.length > 0 ? `${to} reads text only` : undefined) ??
-    (files.some(({ state }) => state === 'sending') ? 'Not before the files are here' : held ? 'Leave out the file that didn’t get here' : undefined)
+    whyHeld(files)
 
   const send = () => {
     // A key sends as little as the button does.
     if (isEmpty || isSaving || why !== undefined || around !== undefined) return
-    does.onSay(text, () => { writing.putAway(WORDS, text) })
-    onSent()
+    does.onSay(text, () => { writing.takeOut(WORDS, text) })
     // The button turns itself off when the field is empty again.
     field.current?.focus()
   }
@@ -73,7 +76,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
         <div className="chat-cannot">
           <strong><Words>{to}</Words> reads text only.</strong> {pictures.length === 1 ? 'The picture can’t go along.' : 'The pictures can’t go along.'}
           <div>
-            <Button size="snug" onPress={onAskOther}>Ask another model too…</Button>
+            <Button size="snug" onPress={onAskOther}>Ask a model that sees pictures…</Button>
             <Button
               size="snug"
               onPress={() => {
@@ -112,7 +115,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
               {tune}
               <AddFile onAdd={does.onAddFiles} />
               {isBusy && (
-                <Button size="medium" label="Stop" isPending={saving.act?.isSaving ?? false} onPress={() => { does.onStop(); field.current?.focus() }}>
+                <Button size="medium" label="Stop" isPending={saving.stop?.isSaving ?? false} onPress={() => { does.onStop(); field.current?.focus() }}>
                   <span className="chat-stop" />
                 </Button>
               )}
@@ -126,6 +129,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
         />
       </div>
       <Refused isKept>{saving.say?.refused}</Refused>
+      {isBusy && <Refused what="Not stopped.">{saving.stop?.refused}</Refused>}
       <div className="chat-foot">{foot}</div>
     </div>
   )
@@ -160,7 +164,7 @@ function Files({ files, noPictures, onLeaveOut }: { files: readonly GoingAlong[]
             <Icon name={isWrong ? 'blocked' : isPicture ? 'proof' : 'text'} size={16} />
             <span>
               <strong><Words>{name}</Words></strong>{' '}
-              {state === 'sending' ? 'On its way…' : typeof state === 'object' ? <Words>{state.refused}</Words> : noPictures && isPicture ? 'can’t go along' : isPicture ? 'picture' : bytes(size)}
+              {state === 'sending' ? 'On its way…' : typeof state === 'object' ? <Words>{state.refused}</Words> : noPictures && isPicture ? 'can’t go along' : isPicture ? 'picture' : plainSize(size)}
             </span>
             <IconButton icon="close" iconSize={12} label={`Leave out ${name}`} size={26} onPress={() => { onLeaveOut(key) }} />
           </li>

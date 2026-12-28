@@ -1,11 +1,14 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { copyHere } from '../../parts/copy.ts'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { ChatFile } from '../../wire/ChatFile.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
+import { plainSize } from '../files/kinds.ts'
 import { inBlocks, inPieces, wholeInPieces } from './in-pieces.ts'
 
 interface SaidProps {
@@ -96,10 +99,32 @@ function AsWritten({ text }: { text: string }) {
     <div className="said-written">
       {shown.map((block, i) => <Block key={i} text={block} />)}
       {shown.length < blocks.length && (
-        <Button look="text" onPress={() => { setAll(true) }}>
-          Show all of it
-        </Button>
+        <More onPress={() => { setAll(true) }}>Show all of it</More>
       )}
+    </div>
+  )
+}
+
+interface MoreProps {
+  off?: string | undefined
+  again?: boolean
+  isPending?: boolean
+  look?: 'text' | 'quiet'
+  size?: 'small'
+  onPress: () => void
+  children: ReactNode
+}
+
+/** Shows more, and is gone then. Whoever reads goes on reading with the same keys. */
+export function More({ children, ...button }: MoreProps) {
+  const said = useRef<Element>(null)
+  const box = useGoesAway<HTMLDivElement>(() => (said.current instanceof HTMLElement ? said.current : null))
+  useEffect(() => {
+    said.current = box.current?.closest('.chat-said') ?? null
+  }, [box])
+  return (
+    <div ref={box} className="said-more">
+      <Button look="text" {...button}>{children}</Button>
     </div>
   )
 }
@@ -112,21 +137,9 @@ function Along({ file: { name, size }, src }: { file: ChatFile; src: string | un
       <strong>
         <Words>{name}</Words>
       </strong>
-      <span>{bytes(size)}</span>
+      <span>{plainSize(size)}</span>
     </span>
   )
-}
-
-/** "4 KB", as the Mac counts it. */
-export function bytes(size: number): string {
-  if (size < 1000) return `${String(size)} bytes`
-  if (size < 999_500) return `${String(Math.round(size / 1000))} KB`
-  return `${(size / 1e6).toFixed(1).replace(/\.0$/, '')} MB`
-}
-
-// `async`, so that it is also a no if the page may not do that at all.
-const copyHere = async (text: string) => {
-  await navigator.clipboard.writeText(text)
 }
 
 /** Copies the answer as it was written, with its signs for bold, code and tables. */

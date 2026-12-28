@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { MenuItem } from '../parts/menu.tsx'
 import { IconButton } from '../parts/button.tsx'
-import { draftAfter, type Draft, type Drafting, type Sending } from '../parts/drafts.ts'
+import { draftAfter, restAfter, type Draft, type Sending } from '../parts/drafts.ts'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { BeforeBigStart } from '../screens/chats/big-start.tsx'
 import { Chat } from '../screens/chats/chat.tsx'
 import { Chats, sayTrashed } from '../screens/chats/chats.tsx'
 import { MacModel } from '../screens/chats/mac-model.tsx'
-import type { ChatDoes, ChatPlaceOfNo, GoingAlong } from '../screens/chats/props.ts'
+import type { ChatDoes, ChatPlaceOfNo, ChatWriting, GoingAlong } from '../screens/chats/props.ts'
 import { WORDS } from '../screens/chats/props.ts'
 import { withNews } from '../screens/chats/words.ts'
 import { hasWords } from '../parts/plain.ts'
@@ -107,6 +107,8 @@ function All({ place }: { place: string }) {
   const off = asked.has('off') ? NOT_NOW : undefined
   const isPlain = asked.has('plain')
   const next = useRef(1000)
+  const starts = useOneSend()
+  const unloads = useOneSend()
 
   const change = (id: number, to: (now: Kept) => Kept) => {
     setChats((now) => {
@@ -134,14 +136,25 @@ function All({ place }: { place: string }) {
     return () => { listening.abort() }
   }, [])
 
+  /** What waits for its answer: `useSend` of the store does nothing with a second one either. */
+  const onItsWay = useRef(new Set<string>())
   const sends = (id: number, place: ChatPlaceOfNo, then: () => void) => {
-    change(id, (now) => ({ ...now, saving: { ...now.saving, [place]: { isSaving: true, refused: undefined } } }))
+    const key = `${String(id)} ${place}`
+    if (onItsWay.current.has(key)) return
+    onItsWay.current.add(key)
+    const tell = (now: Sending) => { change(id, (it) => ({ ...it, saving: { ...it.saving, [place]: now } })) }
+    tell({ isSaving: true, refused: undefined })
     ask({
       yes: () => {
-        change(id, (now) => ({ ...now, saving: { ...now.saving, [place]: quiet } }))
+        // As in the store: what comes after a yes comes before the next one can go out.
         then()
+        onItsWay.current.delete(key)
+        tell(quiet)
       },
-      no: (refused) => { change(id, (now) => ({ ...now, saving: { ...now.saving, [place]: { isSaving: false, refused } } })) },
+      no: (refused) => {
+        onItsWay.current.delete(key)
+        tell({ isSaving: false, refused })
+      },
     })
   }
   const saidNow = (now: Kept, ...all: ChatSaid[]): Kept => ({ ...now, page: { ...now.page, said: [...now.page.said, ...all] } })
@@ -149,6 +162,7 @@ function All({ place }: { place: string }) {
   const answers = (now: Kept): Kept => ({
     ...saidNow(now, one('model', '', 'coming')),
     piece: 0,
+    saving: { ...now.saving, stop: quiet, go_on: quiet, ask_again: quiet },
     ...{ page: { ...now.page, chat: { ...now.page.chat, state: 'writes' }, said: [...now.page.said.map((it) => (it.state === 'waits' ? { ...it, state: 'whole' as const } : it)), one('model', '', 'coming')] } },
   })
 
@@ -166,18 +180,20 @@ function All({ place }: { place: string }) {
         did('say', { words, files: files.map((file) => file.name) })
         sends(id, 'say', () => {
           then()
-          change(id, (it) => answers({ ...it, files: [], page: { ...it.page, said: [...it.page.said, { ...one('owner', words, 'whole'), files }] } }))
+          change(id, (it) => answers({ ...it, files: it.files.filter((file) => !now.files.includes(file)), page: { ...it.page, said: [...it.page.said, { ...one('owner', words, 'whole'), files }] } }))
         })
       },
-      onStop: () => { did('stop'); sends(id, 'act', () => { change(id, (it) => ended(it, 'stopped')) }) },
-      onGoOn: () => { did('go on'); sends(id, 'act', () => { change(id, answers) }) },
-      onAskAgain: () => { did('ask again'); sends(id, 'act', () => { change(id, answers) }) },
+      onStop: () => { did('stop'); sends(id, 'stop', () => { change(id, (it) => ended(it, 'stopped')) }) },
+      onGoOn: () => { did('go on'); sends(id, 'go_on', () => { change(id, answers) }) },
+      onAskAgain: () => { did('ask again'); sends(id, 'ask_again', () => { change(id, answers) }) },
       onOlder: () => {
         did('older')
-        change(id, (it) => ({
-          ...it,
-          page: { ...it.page, more: false, said: [...Array.from({ length: 6 }, (_, i) => ({ ...one(i % 2 ? 'model' : 'owner', `Older words ${String(i + 1)}`, 'whole'), id: i - 100 })), ...it.page.said] },
-        }))
+        sends(id, 'older', () => {
+          change(id, (it) => ({
+            ...it,
+            page: { ...it.page, more: false, said: [...Array.from({ length: 6 }, (_, i) => ({ ...one(i % 2 ? 'model' : 'owner', `Older words ${String(i + 1)}`, 'whole'), id: i - 100 })), ...it.page.said] },
+          }))
+        })
       },
       onAddFiles: (files) => {
         did('files', files.map((file) => file.name))
@@ -201,11 +217,19 @@ function All({ place }: { place: string }) {
         did('model', model.id)
         sends(id, 'model', () => { change(id, (it) => ({ ...it, page: { ...it.page, tuning: {}, chat: { ...it.page.chat, model: model.name, place: model.place, state: 'quiet' } } })) })
       },
-      onAskToo: (model) => { did('ask too', model.id); say(`This would ask ${model.name} too`) },
+      onAskToo: (model, along, then) => {
+        const files = now.files.filter(({ key }) => along?.files.includes(key))
+        did('ask too', { model: model.id, ...(along && { words: along.words, files: files.map((file) => file.name) }) })
+        sends(id, 'ask_too', () => {
+          then()
+          change(id, (it) => ({ ...it, files: it.files.filter((file) => !files.includes(file)) }))
+          say(`This would ask ${model.name} too`)
+        })
+      },
       onMakeIssue: (issue) => { did('issue', issue); say('This would open a new issue') },
       onTrash: () => {
         did('trash', id)
-        sends(id, 'act', () => {
+        sends(id, 'trash', () => {
           const before = open
           setTrash((all) => [...all, id])
           setOpen((all) => all.map((column) => column.filter((it) => it !== id)).filter((column) => column.length > 0))
@@ -247,7 +271,7 @@ function All({ place }: { place: string }) {
     return (
       <main className="chats-window" tabIndex={-1}>
         <h1 className="unseen">Before a big start</h1>
-        <BeforeBigStart big={big} saving={quiet} off={off} onStart={() => { did('start') }} onUseOther={() => { did('other') }} onUnload={() => { did('unload') }} onClose={() => { did('close') }} />
+        <BeforeBigStart big={big} saving={starts.saving} unloading={unloads.saving} off={off} onStart={() => { did('start'); starts.send() }} onUseOther={() => { did('other') }} onUnload={() => { did('unload'); unloads.send() }} onClose={() => { did('close') }} />
       </main>
     )
   }
@@ -306,12 +330,25 @@ function All({ place }: { place: string }) {
   )
 }
 
+/** One thing that is sent, and nothing comes of it here. */
+function useOneSend() {
+  const [saving, setSaving] = useState(quiet)
+  return {
+    saving,
+    send: () => {
+      setSaving({ isSaving: true, refused: undefined })
+      ask({ yes: () => { setSaving(quiet) }, no: (refused) => { setSaving({ isSaving: false, refused }) } })
+    },
+  }
+}
+
 function OneMac({ off }: { off: string | undefined }) {
   const [changed, setChanged] = useState<Tuning>({})
+  const saves = useOneSend()
   return (
     <div className="chats-window">
       <main tabIndex={-1}>
-        <MacModel model={setup} changed={changed} onChanged={setChanged} saving={quiet} back="#models" off={off} onSave={(again) => { did('save', { again, changed }) }} />
+        <MacModel model={setup} changed={changed} onChanged={setChanged} saving={saves.saving} back="#models" off={off} onSave={(again) => { did('save', { again, changed }); saves.send() }} />
       </main>
     </div>
   )
@@ -324,7 +361,7 @@ function ended(now: Kept, how: 'whole' | 'stopped'): Kept {
 }
 
 /** Drafts as the store of the window keeps them, for as long as the page is open. */
-function draftsOf(drafts: Record<string, Draft>, change: (to: (now: Record<string, Draft>) => Record<string, Draft>) => void): Drafting {
+function draftsOf(drafts: Record<string, Draft>, change: (to: (now: Record<string, Draft>) => Record<string, Draft>) => void): ChatWriting {
   const set = (name: string, to: (now: Draft | undefined) => Draft | null) => {
     change((now) => {
       const next = to(now[name])
@@ -335,6 +372,7 @@ function draftsOf(drafts: Record<string, Draft>, change: (to: (now: Record<strin
     drafts,
     write: (name, text) => { set(name, (now) => ({ from: now?.from ?? '', text })) },
     putAway: (name, sent) => { set(name, (now) => draftAfter(now, sent)) },
+    takeOut: (name, sent) => { set(name, (now) => restAfter(now, sent)) },
     throwAway: (name) => { set(name, () => null) },
   }
 }

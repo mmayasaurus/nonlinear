@@ -14,7 +14,9 @@ import { Reached } from '../../parts/menu.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { ChatList } from '../../wire/ChatList.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
-import { chatName, placeIcon } from './words.ts'
+import type { ModelView } from '../../wire/ModelView.ts'
+import type { MoreOfModels, RunsAt } from './not-in-wire.ts'
+import { chatName, modelOf, placeIcon } from './words.ts'
 import './find.css'
 import './pick.css'
 
@@ -24,6 +26,9 @@ export interface FindChatProps {
   /** What was found, and for which words. Until the answer to what is typed now is here, the old
       one stays, and it says that it is searching. */
   found: { words: string; list: ChatList }
+  /** What tells where a chat's model runs. */
+  models: readonly ModelView[]
+  more?: MoreOfModels | undefined
   /** The chats that stand on the page already. */
   open: ReadonlySet<number>
   onOpen: (chat: ChatRow, isTab: boolean) => void
@@ -44,7 +49,7 @@ export function FindChat(props: FindChatProps) {
   )
 }
 
-function Inside({ onSearch, found, open, onOpen, hasTabs = false, trash }: FindChatProps) {
+function Inside({ onSearch, found, models, more = {}, open, onOpen, hasTabs = false, trash, onClose }: FindChatProps) {
   const [typed, setTyped] = useState('')
   const { chats, in_trash: inTrash } = found.list
   const words = typed.trim()
@@ -89,6 +94,11 @@ function Inside({ onSearch, found, open, onOpen, hasTabs = false, trash }: FindC
             placeholder="Find a chat by its words"
             onKeyDownCapture={(event) => {
               if (event.key === 'Backspace') event.stopPropagation()
+              // By itself the first Esc would only empty the line.
+              if (event.key !== 'Escape') return
+              event.preventDefault()
+              event.stopPropagation()
+              onClose()
             }}
           />
           <Keys press={['Esc']} />
@@ -102,7 +112,7 @@ function Inside({ onSearch, found, open, onOpen, hasTabs = false, trash }: FindC
             autoFocus="first"
             onAction={(key) => { isOpened(String(key), false) }}
           >
-            {chats.map((chat) => <Line key={chat.id} chat={chat} words={found.words.trim()} isOpen={open.has(chat.id)} />)}
+            {chats.map((chat) => <Line key={chat.id} chat={chat} runs={more[modelOf(chat, models)?.id ?? -1]?.runs} words={found.words.trim()} isOpen={open.has(chat.id)} />)}
           </ListBox>
           </Reached>
         ) : (
@@ -127,13 +137,13 @@ function Inside({ onSearch, found, open, onOpen, hasTabs = false, trash }: FindC
 
 const states = { writes: 'Writing', starts: 'Starting' } as const
 
-function Line({ chat, words, isOpen }: { chat: ChatRow; words: string; isOpen: boolean }) {
+function Line({ chat, runs, words, isOpen }: { chat: ChatRow; runs: RunsAt | undefined; words: string; isOpen: boolean }) {
   const { id, place, model, used_at: at, state, found } = chat
   const doing = typeof state === 'object' ? 'Waits for something' : state === 'quiet' ? undefined : states[state]
   const says = [isOpen && 'Open', doing].filter(Boolean).join(', ')
   return (
     <ListBoxItem id={String(id)} textValue={chatName(chat)} className="find-line">
-      <Icon {...placeIcon(place)} />
+      <Icon {...placeIcon(place, runs)} />
       <div className="find-words">
         <span className="find-name">
           <Title found={words}>{chatName(chat)}</Title>

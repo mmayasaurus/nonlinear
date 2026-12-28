@@ -1,12 +1,14 @@
 import { useClock, when, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { Refused } from '../../parts/refused.tsx'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import { programs } from '../crew/words.ts'
 import { Halt } from './halt.tsx'
 import type { MoreOfChat, MoreOfModel } from './not-in-wire.ts'
-import type { ChatDoes } from './props.ts'
+import type { ChatDoes, ChatSaving } from './props.ts'
 import { accountOf, type ChatAccount } from './words.ts'
 
 /** Who the chat runs with, as a sentence begins with it: "Claude", "Codex", "Gemma 27B". */
@@ -38,14 +40,15 @@ interface TroubleProps {
   model: ModelView | undefined
   more?: MoreOfModel | undefined
   moreOfChat?: MoreOfChat | undefined
-  /** Something was pressed here, and the server hasn't answered yet. */
-  isActing: boolean
+  saving: ChatSaving
+  /** Where the focus goes when this is over. */
+  returnTo: ReturnTo
   onOther: () => void
   does: Pick<ChatDoes, 'onGoOn' | 'onAskAgain' | 'onSignIn' | 'onStop' | 'onModelSettings'>
 }
 
 /** Why the chat doesn't go on by itself, and what can be done. Nothing if it does. */
-export function Trouble({ page, accounts, model, more, moreOfChat, isActing, onOther, does }: TroubleProps) {
+export function Trouble({ page, accounts, model, more, moreOfChat, saving, returnTo, onOther, does }: TroubleProps) {
   const { chat, said, limit } = page
   const other = (
     <Button size="snug" onPress={onOther}>
@@ -53,16 +56,18 @@ export function Trouble({ page, accounts, model, more, moreOfChat, isActing, onO
     </Button>
   )
   const again = (name: string) => (
-    <Button size="snug" look="primary" isPending={isActing} onPress={does.onGoOn}>
+    <Button size="snug" look="primary" isPending={saving.go_on?.isSaving ?? false} onPress={does.onGoOn}>
       {name}
     </Button>
   )
+  const noAgain = <Refused what="That didn’t work.">{saving.go_on?.refused}</Refused>
+  const noAsk = <Refused what="Not asked again.">{saving.ask_again?.refused}</Refused>
   const kept = 'What you wrote stays here and hasn’t been sent.'
 
   const runs = more?.runs
   if (runs?.is === 'on_computer' && runs.away !== undefined) {
     return (
-      <Halt icon="away" color="prog" title={`${runs.computer} doesn’t answer`} actions={<>{again('Try again')}{other}</>}>
+      <Halt key="away" returnTo={returnTo} no={noAgain} icon="away" color="prog" title={`${runs.computer} doesn’t answer`} actions={<>{again('Try again')}{other}</>}>
         No answer since <When at={runs.away} form="at" />. {kept} Nonlinear never switches to another model, an account or a key by itself.
       </Halt>
     )
@@ -72,10 +77,12 @@ export function Trouble({ page, accounts, model, more, moreOfChat, isActing, onO
     const how = before === 0 ? 'Next up.' : before === 1 ? '1 is before it.' : `${String(before)} are before it.`
     return (
       <Halt
+        key="line"
+        returnTo={returnTo}
         icon="away"
         color="acc"
         title={`Waits for ${computer}. ${how}`}
-        actions={<Button size="snug" isPending={isActing} onPress={does.onStop}>Cancel</Button>}
+        actions={<Button size="snug" isPending={saving.stop?.isSaving ?? false} onPress={does.onStop}>Cancel</Button>}
       >
         {busy === 1 ? '1 answer is' : `${String(busy)} answers are`} being finished now. Your chats go before the tasks of agents. Nobody is cut off in the middle of an answer.
       </Halt>
@@ -88,6 +95,8 @@ export function Trouble({ page, accounts, model, more, moreOfChat, isActing, onO
     if (waits === 'sign_in') {
       return (
         <Halt
+          key="sign_in"
+          returnTo={returnTo}
           icon="person"
           color="prog"
           title={`${who} isn’t signed in any more`}
@@ -104,7 +113,7 @@ export function Trouble({ page, accounts, model, more, moreOfChat, isActing, onO
     }
     if (waits === 'no_program') {
       return (
-        <Halt icon="mac" color="stuck" title={`${who} isn’t on this Mac`} actions={<>{again('Try again')}{other}</>}>
+        <Halt key="no_program" returnTo={returnTo} no={noAgain} icon="mac" color="stuck" title={`${who} isn’t on this Mac`} actions={<>{again('Try again')}{other}</>}>
           This chat needs it to go on. Everything that was said is still here.
         </Halt>
       )
@@ -113,13 +122,16 @@ export function Trouble({ page, accounts, model, more, moreOfChat, isActing, onO
       const { until } = waits.limit
       const plan = accountOf(chat.place, accounts)?.account.label ?? who
       return (
-        <Halt icon="stats" color="prog" title={limit && limit.used >= 100 ? `“${limit.name}” of ${plan} is used up` : `The plan of ${plan} is used up`} actions={other}>
+        <Halt key="limit" returnTo={returnTo} icon="stats" color="prog" title={limit && limit.used >= 100 ? `“${limit.name}” of ${plan} is used up` : `The plan of ${plan} is used up`} actions={other}>
           {until === null ? 'It didn’t say when it starts again.' : <StartsAgain at={until} />} {kept} Nonlinear never goes on with paid credits by itself.
         </Halt>
       )
     }
     return (
       <Halt
+        key="problem"
+        returnTo={returnTo}
+        no={noAgain}
         icon={'mac' in chat.place ? 'mac' : 'blocked'}
         color="stuck"
         title={`${chat.model} can’t go on yet`}
@@ -142,27 +154,27 @@ export function Trouble({ page, accounts, model, more, moreOfChat, isActing, onO
   const last = said.findLast(({ by }) => by !== 'note')
   if (last?.by === 'owner' && last.state === 'waits') {
     return (
-      <Halt icon="pause" title="Not sent yet" actions={<>{again('Send it now')}{other}</>}>
+      <Halt key="waits" returnTo={returnTo} no={noAgain} icon="pause" title="Not sent yet" actions={<>{again('Send it now')}{other}</>}>
         Nonlinear stopped before your last message went out. Nothing sends it by itself.
       </Halt>
     )
   }
   if (last?.by !== 'model') return null
   const ask = (
-    <Button size="snug" isPending={isActing} onPress={does.onAskAgain}>
+    <Button size="snug" isPending={saving.ask_again?.isSaving ?? false} onPress={does.onAskAgain}>
       Ask again
     </Button>
   )
   if (last.state === 'stopped') {
     return (
-      <Halt icon="pause" title="Stopped here" actions={<>{again('Go on')}{ask}</>}>
+      <Halt key="stopped" returnTo={returnTo} no={<>{noAgain}{noAsk}</>} icon="pause" title="Stopped here" actions={<>{again('Go on')}{ask}</>}>
         The answer ended before it was whole. What had come is kept.
       </Halt>
     )
   }
   if (typeof last.state === 'object') {
     return (
-      <Halt icon="blocked" color="stuck" title={`${last.model ?? chat.model} couldn’t finish`} actions={<>{ask}{other}</>}>
+      <Halt key="failed" returnTo={returnTo} no={noAsk} icon="blocked" color="stuck" title={`${last.model ?? chat.model} couldn’t finish`} actions={<>{ask}{other}</>}>
         <Words>{last.state.failed}</Words>
       </Halt>
     )

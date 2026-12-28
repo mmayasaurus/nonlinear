@@ -35,8 +35,11 @@
   }
 
   .chats-no {
-    padding: 0 28px 28px;
     text-align: center;
+
+    > .refused:not(:empty) {
+      padding: 10px 28px;
+    }
   }
 
   .first-chat {

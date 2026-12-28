@@ -17,13 +17,25 @@
   .big-start-memory {
     font-size: 13px;
   }
+  .big-start-others {
+    color: var(--mut);
+    font-size: 13px;
+  }
   .big-start-held {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     gap: 12px;
 
     > .big-start-line {
-      flex: 1;
+      flex: 1 1 260px;
+    }
+    > .refused {
+      flex-basis: 100%;
+
+      &:empty {
+        display: none;
+      }
     }
   }
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
@@ -9,16 +9,17 @@ import type { Tuning } from '../../wire/Tuning.ts'
 import type { MoreOfModel } from './not-in-wire.ts'
 import type { ChatDoes, ChatSaving } from './props.ts'
 import { SettingRow } from './setting-rows.tsx'
-import { besidesMoney, byMoney, Money, useTuning } from './tune.tsx'
-import { plainSetting, setOf } from './words.ts'
+import { byMoney, Money, NOT_KEPT } from './tune.tsx'
+import type { Tuner } from './tuner.ts'
+import { isSameTuning } from './wish.ts'
+import { besidesMoney, plainSetting, setOf } from './words.ts'
 import './settings.css'
 
 interface FineProps {
   model: ModelView
   more: MoreOfModel | undefined
-  tuning: Tuning
+  tuner: Tuner
   saving: ChatSaving
-  onTune: (tuning: Tuning) => void
   onUsual: ChatDoes['onUsual']
   onMoney: ChatDoes['onMoney']
   onClose: () => void
@@ -28,33 +29,43 @@ interface FineProps {
 const OWN = 'own'
 
 /** Everything there is to set for one chat. Each change counts at once, from the next message on. */
-export function Fine({ model, more, tuning: given, saving, onTune, onUsual, onMoney, onClose, returnTo }: FineProps) {
-  const { tuning, set, change } = useTuning(given, saving.tune?.refused, onTune)
+export function Fine({ model, more, tuner, saving, onUsual, onMoney, onClose, returnTo }: FineProps) {
+  const { tuning, change, begin, lines, refusedBeside } = tuner
   const { free, money } = byMoney(model, more)
   const [usual, setUsual] = useState<Tuning | null>(null)
   const sets = more?.sets ?? []
-  const refused = saving.tune?.refused ?? saving.usual?.refused
+  const rows = useRef<HTMLUListElement>(null)
+  /** What was typed and can't be used isn't let go without a word: its line has said why. */
+  const leave = () => {
+    const wrong = rows.current?.querySelector<HTMLElement>('input[aria-invalid=true]')
+    if (wrong) wrong.focus()
+    else onClose()
+  }
   return (
     <Dialog
       title={`Tuning ${model.name}`}
       sub="For this chat, from your next message on."
       width={700}
       isOpen
-      onClose={onClose}
+      onClose={leave}
       {...(returnTo && { returnTo })}
       note={
         <>
-          <Refused what="Not changed.">{refused}</Refused>
-          <span role="status">{refused === undefined && usual === tuning && 'New chats with this model begin like this now.'}</span>
+          <Refused what="Not changed.">{refusedBeside}</Refused>
+          <Refused what={NOT_KEPT}>{saving.usual?.refused}</Refused>
+          <span role="status">{refusedBeside === undefined && usual !== null && isSameTuning(usual, besidesMoney(tuning, more)) && 'New chats with this model begin like this now.'}</span>
         </>
       }
       actions={
         <>
-          <Button onPress={() => { set(besidesMoney({}, tuning, more)) }}>Back to the model’s own</Button>
-          <Button isPending={saving.usual?.isSaving ?? false} onPress={() => { onUsual(besidesMoney(tuning, {}, more), () => { setUsual(tuning) }) }}>
+          <Button onPress={() => { begin({}) }}>Back to the model’s own</Button>
+          <Button isPending={saving.usual?.isSaving ?? false} onPress={() => {
+            const now = besidesMoney(tuning, more)
+            onUsual(now, () => { setUsual(now) })
+          }}>
             Use for new chats
           </Button>
-          <Button look="primary" onPress={onClose}>
+          <Button look="primary" onPress={leave}>
             Done
           </Button>
         </>
@@ -69,18 +80,18 @@ export function Fine({ model, more, tuning: given, saving, onTune, onUsual, onMo
             value={setOf(free, tuning, sets)?.id ?? OWN}
             onChange={(id) => {
               const one = sets.find((of) => of.id === id)
-              if (one) set({ ...tuning, ...one.tuning })
+              if (one) change(one.tuning)
             }}
           />
         </div>
       )}
-      <ul>
+      <ul ref={rows}>
         {free.map(plainSetting).map((setting) => (
           // A field forgets what was typed in it when a set changes its number.
-          <SettingRow key={setting.name} setting={setting} tuning={tuning} onChange={change} />
+          <SettingRow key={setting.name} setting={setting} tuning={tuning} lines={lines} onChange={(name, value) => { change({ [name]: value }) }} />
         ))}
       </ul>
-      {money.length > 0 && <Money settings={money} tuning={given} onMoney={onMoney} asking={saving.money} />}
+      {money.length > 0 && <Money settings={money} tuning={tuning} onMoney={onMoney} asking={saving.money} />}
     </Dialog>
   )
 }

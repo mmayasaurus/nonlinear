@@ -5,15 +5,22 @@ import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
+import type { Writing } from '../issue/props.ts'
 import type { MoreOfChat, MoreOfModels } from './not-in-wire.ts'
 import type { ChatAccount } from './words.ts'
 
-/** The names of the drafts of one chat: what is written to the model, its new name, and what is
-    told the model about the whole chat. The store keeps them under the chat's number, so
-    hand on `useDrafts('chat-12')` as it is. */
+/** The names of the drafts of one chat: what is written to the model, its new name, what is told
+    the model about the whole chat, and what is typed into a free line of its settings. The
+    store keeps them under the chat's number: `useDrafts('chat-12')`. */
 export const WORDS = 'words'
 export const NAME = 'name'
 export const INSTRUCTIONS = 'instructions'
+export const lineDraft = (setting: string) => `line ${setting}`
+
+/** What `useDrafts` gives, and beside it `takeOut`, as the issue page has it: only the words that
+    were sent go out of the field, and what was typed after them stays. `restAfter` in
+    `web/src/parts/drafts.ts` is that rule. */
+export type ChatWriting = Drafting & Pick<Writing, 'takeOut'>
 
 /** A file that goes along with the next message. It belongs to the draft, and stays with it. */
 export interface GoingAlong {
@@ -26,15 +33,19 @@ export interface GoingAlong {
   state: 'sending' | 'here' | { refused: string }
 }
 
-/** What can be on its way in a chat. Each has a `Sending` of its own, so that a no stands where
-    it belongs. */
-export type ChatPlaceOfNo = 'say' | 'act' | 'rename' | 'tune' | 'usual' | 'model' | 'money'
+/** What can be on its way in a chat. Each has a `Sending` of its own, so none of them waits for
+    another one, and a no stands beside its button. Once an answer begins, let go of a no to
+    `stop`, `go_on` and `ask_again`: their buttons come again with the next answer. */
+export type ChatPlaceOfNo =
+  | 'say' | 'stop' | 'go_on' | 'ask_again' | 'older' | 'rename' | 'trash'
+  | 'tune' | 'usual' | 'money' | 'model' | 'ask_too'
 export type ChatSaving = Partial<Record<ChatPlaceOfNo, Sending>>
 
 /** What somebody does in a chat. `then` is called once the server has it, and not before: it
     puts the words away that were sent. */
 export interface ChatDoes {
-  /** The words as they were written, and all files that go along. */
+  /** The words as they were written, and all files that go along. Only these files are let go
+      afterwards: another one can have come since. */
   onSay: (words: string, then: () => void) => void
   onStop: () => void
   /** Goes on where it stopped, or sends what waits. */
@@ -45,6 +56,8 @@ export interface ChatDoes {
   onAddFiles: (files: File[]) => void
   onLeaveOut: (key: string) => void
   onRename: (name: string, then: () => void) => void
+  /** All of it, always. It comes only while no other one is on its way: the chat itself keeps what
+      is set meanwhile, and sends it after that. */
   onTune: (tuning: Tuning, instructions: string, then: () => void) => void
   /** New chats with this model begin like this. */
   onUsual: (tuning: Tuning, then: () => void) => void
@@ -54,8 +67,10 @@ export interface ChatDoes {
   onMoney: (name: string, isOn: boolean) => void
   /** This chat goes on with another model. */
   onOtherModel: (model: ModelView) => void
-  /** Another chat begins with this one so far, with another model. */
-  onAskToo: (model: ModelView) => void
+  /** Another chat begins with this one so far, with another model. `along`: what stands in the
+      line here is sent there as its first message, and goes out of this one with `then`. The
+      files are told by their `key`. */
+  onAskToo: (model: ModelView, along: { words: string; files: readonly string[] } | null, then: () => void) => void
   /** Opens a new issue with these words in it. It saves nothing. */
   onMakeIssue: (issue: { title: string; description: string }) => void
   onTrash: () => void
@@ -71,7 +86,7 @@ export interface ChatProps {
   accounts: readonly ChatAccount[]
   more?: MoreOfModels | undefined
   moreOfChat?: MoreOfChat | undefined
-  writing: Drafting
+  writing: ChatWriting
   files?: readonly GoingAlong[] | undefined
   saving?: ChatSaving | undefined
   does: ChatDoes

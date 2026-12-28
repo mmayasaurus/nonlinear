@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { textOf, type Drafting, type Sending } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
@@ -16,35 +17,14 @@ import type { Tuning } from '../../wire/Tuning.ts'
 import type { MoreOfModel } from './not-in-wire.ts'
 import { INSTRUCTIONS, type ChatDoes, type ChatSaving } from './props.ts'
 import { SmallSetting } from './setting-rows.tsx'
+import type { Tuner } from './tuner.ts'
 import { Where } from './where.tsx'
-import { inSmallWindow, placeIcon, placeName, plainSetting, tuningWords, valueOf, whatIsLeft, type ChatAccount } from './words.ts'
+import { isSameTuning } from './wish.ts'
+import { besidesMoney, inSmallWindow, placeIcon, placeName, plainSetting, tuningWords, valueOf, whatIsLeft, type ChatAccount } from './words.ts'
 import './settings.css'
 
 export const REAL_MONEY = 'This is real money, also on a plan.'
-
-/** What is set from here shows at once. If the server says no, what it has comes back. */
-export function useTuning(given: Tuning, refused: string | undefined, onTune: (tuning: Tuning) => void) {
-  const [mine, setMine] = useState<Tuning | null>(null)
-  const [was, setWas] = useState({ given, refused })
-  if (was.given !== given || was.refused !== refused) {
-    setWas({ given, refused })
-    if (was.given !== given || refused !== undefined) setMine(null)
-  }
-  const tuning = mine ?? given
-  const set = (next: Tuning) => {
-    setMine(next)
-    onTune(next)
-  }
-  return { tuning, set, change: (name: string, value: string | number | boolean) => { set({ ...tuning, [name]: value }) } }
-}
-
-/** Another setting for all of it, but what costs real money stays as it is now. Only its own switch
-    changes that, and the Mac's own yes. */
-export function besidesMoney(next: Tuning, now: Tuning, more: MoreOfModel | undefined): Tuning {
-  const money = more?.money ?? []
-  const pick = (from: Tuning, isMoney: boolean) => Object.entries(from).filter(([name]) => money.includes(name) === isMoney)
-  return Object.fromEntries([...pick(next, false), ...pick(now, true)])
-}
+export const NOT_KEPT = 'Not kept for new chats.'
 
 /** The settings of a model that cost nothing beyond the plan, and those that do. */
 export function byMoney({ can }: Pick<ModelView, 'can'>, more: MoreOfModel | undefined) {
@@ -52,8 +32,15 @@ export function byMoney({ can }: Pick<ModelView, 'can'>, more: MoreOfModel | und
   return { free: can.filter((one) => !isMoney(one)), money: can.filter(isMoney) }
 }
 
+/** The names of the switches that cost real money and are on now. */
+export function paidNow(model: ModelView | undefined, more: MoreOfModel | undefined, tuning: Tuning): string[] {
+  const paid = model ? byMoney(model, more).money.map(plainSetting) : []
+  return paid.filter((one) => valueOf(one, tuning) === true).map(({ label }) => label)
+}
+
 interface TuneProps {
   page: ChatPage
+  tuner: Tuner
   /** Nothing if the server doesn't list this model any more. */
   model: ModelView | undefined
   accounts: readonly ChatAccount[]
@@ -61,7 +48,8 @@ interface TuneProps {
   writing: Drafting
   saving: ChatSaving
   does: Pick<ChatDoes, 'onUsual' | 'onMoney'>
-  onTune: (tuning: Tuning, instructions: string, then: () => void) => void
+  isOpen: boolean
+  onOpen: (isOpen: boolean) => void
   /** Another model for this chat. */
   onOther: () => void
   /** Everything there is to set. */
@@ -72,12 +60,13 @@ interface TuneProps {
 /** The model and how it is set, in one button beside the text box. A press opens what the server
     lists for this model, and nothing else. */
 export function Tune(props: TuneProps) {
-  const { page, model, more, writing, off } = props
-  const [isOpen, setOpen] = useState(false)
+  const { page, tuner, model, more, writing, isOpen, onOpen, off } = props
   const [isText, setText] = useState(false)
-  const words = model ? tuningWords(byMoney(model, more).free, page.tuning, more?.sets) : ''
-  const paid = model ? byMoney(model, more).money.map(plainSetting).filter((one) => valueOf(one, page.tuning) === true) : []
-  const all = [words, ...paid.map(({ label }) => label)].filter((one) => one !== '').join(', ')
+  /** The line that leads to the instructions. */
+  const button = useRef<HTMLButtonElement>(null)
+  const words = model ? tuningWords(byMoney(model, more).free, tuner.tuning, more?.sets) : ''
+  const paid = paidNow(model, more, page.tuning).join(', ')
+  const all = [words, paid].filter((one) => one !== '').join(', ')
   return (
     <Popup
       label="Model and how it is set"
@@ -85,7 +74,7 @@ export function Tune(props: TuneProps) {
       width={340}
       isOpen={isOpen}
       onOpenChange={(now) => {
-        setOpen(now)
+        onOpen(now)
         setText(false)
       }}
       button={
@@ -95,7 +84,8 @@ export function Tune(props: TuneProps) {
               <strong>
                 <Words>{page.chat.model}</Words>
               </strong>
-              {all !== '' && <span className="tune-button-how">, <Words>{all}</Words></span>}
+              {words !== '' && <span className="tune-button-how">, <Words>{words}</Words></span>}
+              {paid !== '' && <>, <span className="tune-button-paid"><Words>{paid}</Words></span></>}
             </span>
             <Icon name="chevron" size={12} />
           </span>
@@ -104,11 +94,12 @@ export function Tune(props: TuneProps) {
     >
       {(close) =>
         isText ? (
-          <Instructions {...props} onBack={() => { setText(false) }} />
+          <Instructions {...props} returnTo={() => button.current} onBack={() => { setText(false) }} />
         ) : (
           <Sheet
             {...props}
             hasDraft={writing.drafts[INSTRUCTIONS] !== undefined}
+            textButton={button}
             onText={() => { setText(true) }}
             onOther={() => { close(); props.onOther() }}
             onFine={() => { close(); props.onFine() }}
@@ -119,14 +110,15 @@ export function Tune(props: TuneProps) {
   )
 }
 
-type SheetProps = TuneProps & { hasDraft: boolean; onText: () => void }
+type SheetProps = TuneProps & { hasDraft: boolean; textButton: Ref<HTMLButtonElement>; onText: () => void }
 
-function Sheet({ page, model, accounts, more, saving, does, onTune, onOther, onFine, onText, hasDraft }: SheetProps) {
-  const { chat, instructions } = page
-  const { tuning, set, change } = useTuning(page.tuning, saving.tune?.refused, (next) => { onTune(next, instructions, () => undefined) })
+function Sheet({ page, tuner, model, accounts, more, saving, does, onOther, onFine, textButton, onText, hasDraft }: SheetProps) {
+  const { chat } = page
+  const { tuning, instructions, refused, change, begin } = tuner
   const { free, money } = byMoney(model ?? { can: [] }, more)
   const { small, more: others } = inSmallWindow(free)
-  const [isUsual, setUsual] = useState<Tuning | null>(null)
+  const [usual, setUsual] = useState<Tuning | null>(null)
+  const isKept = usual !== null && isSameTuning(usual, besidesMoney(tuning, more))
   const { name: icon, color } = placeIcon(chat.place, more?.runs)
   return (
     <div className="tune">
@@ -139,16 +131,26 @@ function Sheet({ page, model, accounts, more, saving, does, onTune, onOther, onF
           <Icon name="chevron" size={12} />
         </Button>
         {model && (
-          <Button look="quiet" size="small" onPress={() => { set(besidesMoney(model.usual, tuning, more)) }}>
+          <Button look="quiet" size="small" onPress={() => { begin(model.usual) }}>
             Reset
           </Button>
         )}
       </div>
       <div className="tune-all">
+        {more?.runs?.is === 'at_company' && (
+          <section className="tune-money" aria-label="What costs money">
+            <p>
+              <Icon name="key" size={16} />
+              <span>
+                <strong>Costs money by use.</strong> Counts toward your account at <Words>{more.runs.company}</Words>. Nonlinear can’t see how much is left.
+              </span>
+            </p>
+          </section>
+        )}
         {!model && <p>This model isn’t on the list any more. Choose another one to go on.</p>}
-        {small.map((setting) => <SmallSetting key={setting.name} setting={setting} tuning={tuning} onChange={change} />)}
+        {small.map((setting) => <SmallSetting key={setting.name} setting={setting} tuning={tuning} onChange={(name, value) => { change({ [name]: value }) }} />)}
         {small.length > 0 && <p className="tune-says">This counts from your next message on.</p>}
-        <Refused what="Not changed.">{saving.tune?.refused}</Refused>
+        <Refused what="Not changed.">{refused}</Refused>
         {money.length > 0 && (
           <Money settings={money} tuning={page.tuning} onMoney={does.onMoney} asking={saving.money} />
         )}
@@ -157,7 +159,7 @@ function Sheet({ page, model, accounts, more, saving, does, onTune, onOther, onF
             Everything there is to set… <small>{others} more</small>
           </Further>
         )}
-        <Further icon="write" onPress={onText}>
+        <Further icon="write" buttonRef={textButton} onPress={onText}>
           {hasDraft ? 'Go on writing the instructions…' : 'Instructions for this chat…'}
           {!hasDraft && instructions.trim() !== '' && <small> There are some</small>}
         </Further>
@@ -166,15 +168,16 @@ function Sheet({ page, model, accounts, more, saving, does, onTune, onOther, onF
             isPending={saving.usual?.isSaving ?? false}
             onPress={() => {
               // A new chat never begins with what costs money.
-              does.onUsual(besidesMoney(tuning, {}, more), () => { setUsual(tuning) })
+              const usual = besidesMoney(tuning, more)
+              does.onUsual(usual, () => { setUsual(usual) })
             }}
           >
             Use for new chats with {model.name}
           </Button>
         )}
-        <Refused what="Not kept.">{saving.usual?.refused}</Refused>
-        <p role="status" className={isUsual === tuning ? 'tune-says' : 'unseen'}>
-          {isUsual === tuning && 'New chats with this model begin like this now.'}
+        <Refused what={NOT_KEPT}>{saving.usual?.refused}</Refused>
+        <p role="status" className={isKept ? 'tune-says' : 'unseen'}>
+          {isKept && 'New chats with this model begin like this now.'}
         </p>
       </div>
       <div className="tune-foot">
@@ -195,10 +198,10 @@ function LeftOf({ limit }: { limit: LimitView }) {
 }
 
 /** A line that leads further. */
-function Further({ icon, onPress, children }: { icon: IconName; onPress: () => void; children: ReactNode }) {
+function Further({ icon, buttonRef, onPress, children }: { icon: IconName; buttonRef?: Ref<HTMLButtonElement>; onPress: () => void; children: ReactNode }) {
   return (
     <div className="tune-further">
-      <Button look="plain" icon={icon} onPress={onPress}>
+      <Button look="plain" icon={icon} {...(buttonRef && { ref: buttonRef })} onPress={onPress}>
         <span>{children}</span>
         <Icon name="chevron" size={13} />
       </Button>
@@ -242,12 +245,20 @@ export function Money({ settings, tuning, onMoney, asking }: { settings: ModelVi
   )
 }
 
-/** What the model is told about the whole chat. It is a draft until the server has it. */
-function Instructions({ page, writing, saving, onTune, onBack }: TuneProps & { onBack: () => void }) {
+/** What the model is told about the whole chat. It is a draft until the server has it, and then it
+    leads back. */
+function Instructions({ page, tuner, writing, saving, returnTo, onBack }: TuneProps & { returnTo: ReturnTo; onBack: () => void }) {
   const text = textOf(writing, INSTRUCTIONS, page.instructions)
-  const isSaving = saving.tune?.isSaving ?? false
+  const [isSent, setSent] = useState(false)
+  // It never goes in the middle of a word: whoever writes on after "Save" has a draft again.
+  const box = useGoesAway<HTMLDivElement>(returnTo, () => true)
+  const isDone = isSent && writing.drafts[INSTRUCTIONS] === undefined
+  const goBack = useEffectEvent(onBack)
+  useEffect(() => {
+    if (isDone) goBack()
+  }, [isDone])
   return (
-    <div className="tune-text">
+    <div ref={box} className="tune-text">
       <h3>Instructions for this chat</h3>
       <Field
         label="Instructions for this chat"
@@ -256,24 +267,25 @@ function Instructions({ page, writing, saving, onTune, onBack }: TuneProps & { o
         placeholder="How it should answer, and what it should know"
         autoFocus
         value={text}
-        onChange={(now) => { writing.write(INSTRUCTIONS, now) }}
+        onChange={(now) => {
+          setSent(false)
+          writing.write(INSTRUCTIONS, now)
+        }}
         hint="It reads them before each answer, from your next message on."
       />
-      <Refused what="Not saved." isKept>{saving.tune?.refused}</Refused>
+      <Refused what={tuner.isNoToText ? 'Not saved.' : 'Not changed.'} isKept={tuner.isNoToText}>{tuner.refused}</Refused>
       <div>
         <Button
           look="primary"
-          isPending={isSaving}
+          isPending={isSent && (saving.tune?.isSaving ?? false)}
           onPress={() => {
-            if (text === page.instructions) {
+            if (text === tuner.instructions && tuner.isSettled) {
               writing.throwAway(INSTRUCTIONS)
               onBack()
               return
             }
-            onTune(page.tuning, text, () => {
-              writing.putAway(INSTRUCTIONS, text)
-              onBack()
-            })
+            setSent(true)
+            tuner.say(text)
           }}
         >
           Save

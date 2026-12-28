@@ -1,8 +1,10 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
-import { Button, IconButton } from '../../parts/button.tsx'
+import { IconButton } from '../../parts/button.tsx'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
@@ -17,13 +19,14 @@ import { useFollowing } from './following.ts'
 import { plainWords } from './heard.ts'
 import type { MoreOfChat, RunsAt } from './not-in-wire.ts'
 import { OtherModel } from './pick.tsx'
-import { NAME, type ChatProps } from './props.ts'
-import { Said } from './said.tsx'
+import { NAME, WORDS, type ChatProps, type GoingAlong } from './props.ts'
+import { More, Said } from './said.tsx'
 import { Trouble, whyNoSending } from './trouble.tsx'
-import { Tune } from './tune.tsx'
+import { NOT_KEPT, paidNow, REAL_MONEY, Tune } from './tune.tsx'
+import { useTuner } from './tuner.ts'
 import { Where } from './where.tsx'
 import { chatName, isBusy, issueFrom, modelOf, placeIcon, placeName } from './words.ts'
-import { Write } from './write.tsx'
+import { whyHeld, Write } from './write.tsx'
 import './chat.css'
 
 /** One chat. It fills what it stands in, from 320 pixels on, and several of them can stand on one
@@ -38,7 +41,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   const model = modelOf(chat, models)
   const about = model && more[model.id]
   const name = chatName(chat)
-  const [opens, setOpens] = useState<'goes_on' | 'too' | 'fine' | null>(null)
+  const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | null>(null)
   const [isNaming, setNaming] = useState(false)
   const box = useFollowing(said[0]?.id, said.findLast(({ by }) => by === 'owner')?.id)
   const section = useRef<HTMLElement>(null)
@@ -48,8 +51,20 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   const place = 'mac' in chat.place || about?.runs ? placeName(chat.place, accounts, about?.runs) : undefined
   const isAway = about?.runs?.is === 'on_computer' && about.runs.away !== undefined
   const last = said.at(-1)
+  const words = textOf(writing, WORDS)
   const field = () => section.current?.querySelector<HTMLElement>('.chat-write textarea')
-  const isActing = saving.act?.isSaving ?? false
+  const tuner = useTuner(page, about, writing, saving.tune, does.onTune)
+  const paid = paidNow(model, about, page.tuning)
+  /** The small windows say it themselves as long as they are open. */
+  const isTuning = opens === 'tune' || opens === 'fine'
+  const nos: [string, string | undefined][] = [
+    ['Not changed.', isTuning ? undefined : tuner.refused],
+    [NOT_KEPT, isTuning ? undefined : saving.usual?.refused],
+    ['Not changed.', isTuning ? undefined : saving.money?.refused],
+    ['It stays with this model.', saving.model?.refused],
+    ['Not asked.', saving.ask_too?.refused],
+    ['Not in the trash.', saving.trash?.refused],
+  ]
   /** Nothing has answered here yet, so it stands in the middle. */
   const isFirstStart = chat.state === 'starts' && !moreOfChat?.line && !said.some(({ by }) => by === 'model')
 
@@ -80,10 +95,8 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           <Name
             {...{ writing, saving, off, name: chat.name }}
             onRename={does.onRename}
-            onDone={(byKey) => {
-              setNaming(false)
-              if (byKey) menu.current?.focus()
-            }}
+            returnTo={() => menu.current}
+            onDone={() => { setNaming(false) }}
           />
         ) : (
           <>
@@ -131,9 +144,10 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
       <div ref={box} className="chat-said" role="group" aria-label="What was said" tabIndex={0}>
         <div>
           {page.more && (
-            <Button look="quiet" size="small" again isPending={isActing} onPress={does.onOlder} off={off}>
-              Show what was said before
-            </Button>
+            <>
+              <More look="quiet" size="small" again isPending={saving.older?.isSaving ?? false} onPress={does.onOlder} off={off}>Show what was said before</More>
+              <Refused what="Not shown.">{saving.older?.refused}</Refused>
+            </>
           )}
           <ol>
             {said.map((one) => (
@@ -152,16 +166,21 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
             {!moreOfChat?.line && <Starts page={page} took={moreOfChat?.startTook} runs={about?.runs} isFirst={isFirstStart} />}
             <AllOff value={off}>
               <Trouble
-                {...{ page, accounts, model, moreOfChat, isActing, does }}
+                {...{ page, accounts, model, moreOfChat, saving, does }}
+                returnTo={field}
                 more={about}
                 onOther={() => { setOpens('goes_on') }}
               />
             </AllOff>
           </div>
-          <Refused what="That didn’t work.">{saving.act?.refused ?? saving.model?.refused}</Refused>
         </div>
       </div>
       <Heard said={said} model={chat.model} />
+
+      {/* Right above the line to write in, so it is seen wherever one reads. */}
+      <div className="chat-nos">
+        {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
+      </div>
 
       <AllOff value={off}>
         <Write
@@ -170,18 +189,23 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           isBusy={isBusy(chat)}
           notNow={whyNoSending(page, about)}
           noPictures={about?.pictures === false}
-          onAskOther={() => { setOpens('too') }}
-          onSent={() => undefined}
+          onAskOther={() => { setOpens('sees') }}
           tune={
             <Tune
-              {...{ page, model, accounts, writing, saving, does }}
+              {...{ page, tuner, model, accounts, writing, saving, does }}
               more={about}
-              onTune={does.onTune}
+              isOpen={opens === 'tune'}
+              onOpen={(isOpen) => { setOpens((now) => (isOpen ? 'tune' : now === 'tune' ? null : now)) }}
               onOther={() => { setOpens('goes_on') }}
               onFine={() => { setOpens('fine') }}
             />
           }
-          foot={<Where talks place={chat.place} runs={about?.runs} does={isAway ? 'Nothing goes anywhere else while it’s away.' : undefined} />}
+          foot={
+            <>
+              <Where talks place={chat.place} runs={about?.runs} does={isAway ? 'Nothing goes anywhere else while it’s away.' : undefined} />
+              {paid.length > 0 && <div className="costs-money"><Words>{listed(paid)}</Words> {paid.length === 1 ? 'is' : 'are'} on. {REAL_MONEY}</div>}
+            </>
+          }
         />
       </AllOff>
 
@@ -189,24 +213,26 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
         <Fine
           model={model}
           more={about}
-          tuning={page.tuning}
+          tuner={tuner}
           saving={saving}
-          onTune={(tuning) => { does.onTune(tuning, page.instructions, () => undefined) }}
           onUsual={does.onUsual}
           onMoney={does.onMoney}
           onClose={() => { setOpens(null) }}
           returnTo={field}
         />
       )}
-      {(opens === 'goes_on' || opens === 'too') && (
+      {(opens === 'goes_on' || opens === 'too' || opens === 'sees') && (
         <OtherModel
           what={opens}
-          {...{ models, accounts, more, off }}
+          {...{ models, accounts, more }}
+          off={off ?? (opens === 'sees' ? whyHeld(files) : undefined)}
+          {...(opens === 'sees' && { along: goAlong(words, files) })}
           last={chat}
           onSignIn={does.onSignIn}
           onPick={(chosen) => {
-            if (opens === 'too') does.onAskToo(chosen)
-            else if (chosen.id !== model?.id) does.onOtherModel(chosen)
+            if (opens === 'goes_on') does.onOtherModel(chosen)
+            else if (opens === 'too') does.onAskToo(chosen, null, () => undefined)
+            else does.onAskToo(chosen, { words, files: files.map(({ key }) => key) }, () => { writing.takeOut(WORDS, words) })
             setOpens(null)
           }}
           onClose={() => { setOpens(null) }}
@@ -215,6 +241,13 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
       )}
     </section>
   )
+}
+
+/** What goes along to another model, as a sentence. */
+function goAlong(words: string, files: readonly GoingAlong[]): string {
+  const what = files.length > 1 ? 'the files' : 'the picture'
+  if (words.trim() !== '') return `What you wrote and ${what} go along.`
+  return files.length > 1 ? 'The files go along.' : 'The picture goes along.'
 }
 
 /** What a message of the owner's that wasn't sent yet waits for. */
@@ -256,33 +289,39 @@ interface NameProps extends Pick<ChatProps, 'writing' | 'off'> {
   name: string
   saving: NonNullable<ChatProps['saving']>
   onRename: ChatProps['does']['onRename']
-  /** `byKey`: the focus is still here, and has to go somewhere. */
-  onDone: (byKey: boolean) => void
+  /** Where the focus goes if it is still in here at the end. */
+  returnTo: ReturnTo
+  onDone: () => void
 }
 
 /** The name, where it stands. Enter and leaving it save. Esc takes the old one back. */
-function Name({ name, writing, saving, off, onRename, onDone }: NameProps) {
+function Name({ name, writing, saving, off, returnTo, onRename, onDone }: NameProps) {
   const text = textOf(writing, NAME, name)
   const error = useId()
-  /** Esc and Enter end it, and then the field loses the focus as well. */
+  const [isSent, setSent] = useState(false)
+  // It never goes in the middle of a word: whoever writes on after Enter has a draft again.
+  const box = useGoesAway<HTMLDivElement>(returnTo, () => true)
+  /** Esc ends it, and then the field loses the focus as well. */
   const isOver = useRef(false)
-  const save = (byKey: boolean) => {
+  const isDone = isSent && writing.drafts[NAME] === undefined
+  const end = useEffectEvent(onDone)
+  useEffect(() => {
+    if (isDone) end()
+  }, [isDone])
+  const save = () => {
     if (isOver.current || saving.rename?.isSaving || off !== undefined) return
     const to = text.trim()
     if (to === name || (to === '' && name === '')) {
       isOver.current = true
       writing.throwAway(NAME)
-      onDone(byKey)
+      onDone()
       return
     }
-    onRename(to, () => {
-      writing.putAway(NAME, text)
-      isOver.current = true
-      onDone(byKey)
-    })
+    setSent(true)
+    onRename(to, () => { writing.putAway(NAME, text) })
   }
   return (
-    <div className="chat-naming">
+    <div ref={box} className="chat-naming">
       <Field
         label="Name of this chat"
         hideLabel
@@ -293,18 +332,21 @@ function Name({ name, writing, saving, off, onRename, onDone }: NameProps) {
         placeholder="How its first message begins"
         aria-describedby={error}
         value={text}
-        onChange={(now) => { writing.write(NAME, now) }}
-        onBlur={() => { save(false) }}
+        onChange={(now) => {
+          setSent(false)
+          writing.write(NAME, now)
+        }}
+        onBlur={save}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
             event.preventDefault()
-            save(true)
+            save()
           }
           if (event.key === 'Escape') {
             event.preventDefault()
             isOver.current = true
             writing.throwAway(NAME)
-            onDone(true)
+            onDone()
           }
         }}
       />

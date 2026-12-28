@@ -1,11 +1,14 @@
 import { useId, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
+import { Refused } from '../../parts/refused.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Slider } from '../../parts/slider.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import type { Tuning } from '../../wire/Tuning.ts'
+import type { Lines } from './tuner.ts'
 import { asNumber, inNumbers, numberTrouble, stepOf, valueOf, type Setting } from './words.ts'
 import './settings.css'
 
@@ -176,8 +179,14 @@ function Says({ children }: { children: string }) {
 
 // ---------------------------------------------------------------- In the big one
 
+type RowProps = OneProps & {
+  /** What is typed into free lines, where a change goes out at once. Without it each letter is a
+      change: whoever has a button to save with keeps it anyway. */
+  lines?: Lines
+}
+
 /** One setting in a line of its own: what it is, by dragging and by typing. */
-export function SettingRow(props: OneProps) {
+export function SettingRow(props: RowProps) {
   const { setting } = props
   switch (setting.kind) {
     case 'steps':
@@ -280,7 +289,20 @@ function NumberRow({ setting, tuning, onChange }: Of<'number'>) {
           onChange={setTyped}
           onBlur={take}
           onKeyDown={(event) => {
-            if (event.key !== 'Enter') return
+            if (event.key === 'Escape') {
+              // The first one says the limits. The next one lets go of what was typed.
+              if (trouble === undefined || isTold) {
+                if (trouble === undefined) take()
+                else flushSync(() => { setTyped(null) })
+                event.continuePropagation()
+              } else take()
+              return
+            }
+            // By itself every key would end here.
+            if (event.key !== 'Enter') {
+              event.continuePropagation()
+              return
+            }
             event.preventDefault()
             take()
           }}
@@ -291,15 +313,10 @@ function NumberRow({ setting, tuning, onChange }: Of<'number'>) {
   )
 }
 
-function WordsRow({ setting, tuning, onChange }: Of<'words'>) {
+function WordsRow({ setting, tuning, onChange, lines }: Of<'words'> & Pick<RowProps, 'lines'>) {
   const { name, label, says } = setting
   const value = String(valueOf(setting, tuning))
-  const [typed, setTyped] = useState<string | null>(null)
   const hint = useId()
-  const take = () => {
-    if (typed !== null && typed !== value) onChange(name, typed)
-    setTyped(null)
-  }
   return (
     <Row name={label} says="">
       <div className="fine-wide">
@@ -309,15 +326,24 @@ function WordsRow({ setting, tuning, onChange }: Of<'words'>) {
           look="medium"
           placeholder={says}
           aria-describedby={hint}
-          value={typed ?? value}
-          onChange={setTyped}
-          onBlur={take}
+          value={lines?.textOf(name) ?? value}
+          onChange={(text) => {
+            if (lines) lines.write(name, text)
+            else onChange(name, text)
+          }}
+          onBlur={() => lines?.take(name, value, false)}
           onKeyDown={(event) => {
-            if (event.key !== 'Enter') return
-            event.preventDefault()
-            take()
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              lines?.take(name, value, true)
+              return
+            }
+            // A field that goes isn't left first.
+            if (event.key === 'Escape') lines?.take(name, value, false)
+            event.continuePropagation()
           }}
         />
+        {lines && <Refused what="Not changed.">{lines.noTo(name)}</Refused>}
         <span id={hint} hidden>
           <Words>{says}</Words>
         </span>

@@ -58,6 +58,11 @@
     padding: 8px 14px 0;
   }
 
+  /* Every no that has no button in sight any more. */
+  .chat-nos > .refused:not(:empty) {
+    padding: 6px 16px 0;
+  }
+
   /* What was said. It stands at the bottom as long as there is little of it. */
   .chat-said {
     flex: 1;
