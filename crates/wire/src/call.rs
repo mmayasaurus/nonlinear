@@ -119,8 +119,8 @@ pub enum Op {
     /// still on shift somewhere else.
     SignOff,
     /// Whose run the one in the call's place is, for a hook that finds no name where it
-    /// runs. Answers the name of the one crew member that has a shift of exactly this run,
-    /// or `null`. The folder says nothing here.
+    /// runs. Answers the name of the crew member on shift in exactly this run, a list
+    /// of their names if several share it, or `null`. The folder says nothing here.
     WhoseRun,
     /// Whether the owner has retired somebody of this name. Answers their name as it is
     /// kept, or `null`. An agent that was retired has no key to ask with, and its name is

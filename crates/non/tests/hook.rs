@@ -325,34 +325,31 @@ fn a_hook_without_a_name_never_goes_by_the_folder() {
         assert_eq!(hook(&hooks, second, &event), None, "{event}");
         assert_eq!(stands(), before, "{event}");
     }
-    // The first one is cleared. The end has the old name, so it is the agent's. What goes
-    // on has a new name that no shift knows, and only the folder would tie the two.
+    // With no name here the start after a clear cannot identify this agent.
+    // The old run has to let go, just as at an ordinary end.
+    assert_eq!(uses_a_tool(&hooks, first), None);
+    assert!(about::<bool>(&a, "iif(hooked, 'true', 'false')"));
     assert_eq!(hook(&hooks, first, &first.ends(&a.folder, "clear")), None);
     assert!(about::<bool>(
         &a,
-        "iif(cleared_at IS NULL, 'false', 'true')"
+        "iif(run_ended_at IS NOT NULL AND external_id IS NULL, 'true', 'false')"
     ));
     assert_eq!(hook(&hooks, next, &next.starts(&a.folder, "clear")), None);
-    let run: String = about(&a, "json_quote(external_id)");
-    assert_eq!(run, team.run(first.name));
+    assert_eq!(about::<Option<String>>(&a, "json_quote(external_id)"), None);
     let heard: i64 = about(&a, "last_heard");
     assert_eq!(uses_a_tool(&hooks, next), None);
     assert_eq!(about::<i64>(&a, "last_heard"), heard);
     assert_eq!(who_has(&a, &id)["crew"], team.real("agent-a"));
-    // So the agent is told its name again, signs on, and reads how to go on.
+    // Its own command names the agent and the new conversation. It keeps the
+    // same claim without taking over, and its hooks can be heard again.
+    let claim = who_has(&a, &id);
     let said = typed(next, &["sign-on"]);
-    assert_eq!(said.code, Some(2), "{said:?}");
-    for words in [
-        "\"agent-a\" is already working in this same place",
-        "It has TST-1.",
-        "your conversation was cleared",
-        "non sign-on --take-over",
-        "claim it again: non claim TST-1",
-    ] {
-        assert!(said.err.contains(words), "{words}: {said:?}");
-    }
-    assert_eq!(typed(next, &["sign-on", "--take-over"]).code, Some(0));
-    assert_eq!(typed(next, &["claim", "TST-1"]).code, Some(0));
+    assert_eq!(said.code, Some(0), "{said:?}");
+    assert_eq!(who_has(&a, &id)["since"], claim["since"]);
+    assert_eq!(
+        about::<String>(&a, "json_quote(external_id)"),
+        team.run(next.name)
+    );
     let heard: i64 = about(&a, "last_heard");
     assert_eq!(uses_a_tool(&hooks, next), None);
     assert!(about::<i64>(&a, "last_heard") > heard);
@@ -587,6 +584,79 @@ fn a_conversation_that_went_by_the_folder_first_is_its_own_once_it_signs_on() {
         let said = context(hook(&hooks, next, &next.starts(&b.folder, "compact")));
         assert!(said.contains("on shift there as \"agent-a\""), "{said}");
         assert_eq!(about::<i64>(&b, "last_heard"), last_real);
+    }
+}
+
+#[test]
+fn each_agent_goes_on_with_its_issue_after_a_shared_conversation() {
+    for named in [true, false] {
+        for (reason, source) in [("other", "startup"), ("clear", "clear")] {
+            let team = Team::new();
+            let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+            if named {
+                fs::write(b.folder.join(".fleet-agent"), team.real("agent-b")).unwrap();
+            }
+            let hooks = nameless(&b);
+            let (first, next) = (claude("run-1"), claude("run-2"));
+            let typed = hooks.with(CLAUDE, first.name);
+            let (mine, theirs) = (team.issue("One"), team.issue("Two"));
+            if named {
+                starts(&hooks, first);
+            }
+            typed.does(&["--agent", "agent-b", "claim", &mine]);
+            typed.does(&["--agent", "agent-a", "claim", &theirs]);
+            let before = [&a, &b].map(|who| about::<i64>(who, "last_heard"));
+            assert_eq!(hook(&hooks, first, &first.ends(&b.folder, reason)), None);
+            assert_eq!([&a, &b].map(|who| about::<i64>(who, "last_heard")), before);
+            let said = hook(&hooks, next, &next.starts(&b.folder, source));
+            if named {
+                assert!(context(said).contains(&mine));
+            } else {
+                assert_eq!(said, None);
+            }
+            for (name, run, issue) in [("agent-b", "run-2", mine), ("agent-a", "run-3", theirs)] {
+                let typed = hooks.with(CLAUDE, run);
+                assert!(typed.does(&["mine", "--agent", name]).contains(&issue));
+                typed.does(&["--agent", name, "done", &issue, "It works"]);
+                typed.does(&["--agent", name, "sign-off"]);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_shared_conversation_after_compacting_tells_both_agents_how_to_go_on() {
+    let team = Team::new();
+    let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+    let hooks = nameless(&b);
+    let run = claude("run-1");
+    let typed = hooks.with(CLAUDE, run.name);
+    typed.does(&["--agent", "agent-a", "claim", &team.issue("One")]);
+    typed.does(&["--agent", "agent-b", "sign-on"]);
+    let before = [&a, &b].map(|who| about::<i64>(who, "last_heard"));
+    assert_eq!(hook(&hooks, run, &run.stops(&b.folder, false)), None);
+    let said = context(hook(&hooks, run, &run.starts(&b.folder, "compact")));
+    for words in [
+        "Two agents have signed on here",
+        "non mine --agent agent-a",
+        "non mine --agent agent-b",
+    ] {
+        assert!(said.contains(words), "{said}");
+    }
+    assert!(!said.contains("TST-1"));
+    assert_eq!([&a, &b].map(|who| about::<i64>(who, "last_heard")), before);
+}
+
+#[test]
+fn the_guide_and_hooks_show_say_how_to_keep_a_claim_in_a_shared_conversation() {
+    let guide = include_str!("../../../docs/guide/for-agents.md");
+    let team = Team::new();
+    let show = |program| team.nobody().does(&["hooks", "show", "--program", program]);
+    for text in [guide, &show("claude"), &show("codex")] {
+        let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        for part in ["hooks count for neither", "every 2 hours", "signed off"] {
+            assert!(words.contains(part), "{part} missing from {words}");
+        }
     }
 }
 

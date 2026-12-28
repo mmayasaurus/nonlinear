@@ -18,6 +18,7 @@ use crate::crew::{
     take_run,
 };
 use crate::issues::issue_name;
+use crate::store::SYSTEM;
 use crate::{Actor, CoreError, Ctx, Limits, Ms, Sign, SignOn, Spot, Store, Tx};
 
 /// How long after a run has ended a hook of it can still arrive that was sent before.
@@ -42,6 +43,28 @@ impl Store {
             session: None,
             request_id: ctx.request_id,
         };
+        // A shared program is still there. Its hooks say nothing about whose
+        // work it is, so neither the claims nor the history change.
+        if matches!(
+            report,
+            Report::Working | Report::Stopping | Report::Started(_)
+        ) && self.read(|conn| shared(conn, at))?
+        {
+            self.without_history(|tx| {
+                // One of them may have left since the hook asked.
+                if !shared(tx.conn, at)? || known_run(tx.conn, crew, at)?.is_none() {
+                    return Ok(());
+                }
+                tx.conn.execute(
+                    "UPDATE sessions SET program_heard = ?1
+                     WHERE external_id = ?2 AND ended_at IS NULL AND program_run IS ?3
+                       AND (?3 IS NULL OR program_heard IS NOT NULL)",
+                    params![tx.now, at.run, at.program_run],
+                )?;
+                Ok(())
+            })?;
+            return Ok(Reported::default());
+        }
         match report {
             Report::Started(start) => self.started(&ctx, crew, program, at, start),
             Report::Working => self.is_there(&ctx, crew, at, Sign::Hook),
@@ -153,12 +176,23 @@ impl Store {
         run: &str,
         program_run: Option<&str>,
     ) -> Result<Option<String>, CoreError> {
+        let names = self.names_in_run(run, program_run)?;
+        Ok(match names.as_slice() {
+            [name] => Some(name.clone()),
+            _ => None,
+        })
+    }
+
+    /// All the agents whose shifts belong to this conversation, even where
+    /// no one of them can speak for the others.
+    pub fn names_in_run(
+        &self,
+        run: &str,
+        program_run: Option<&str>,
+    ) -> Result<Vec<String>, CoreError> {
         self.read(|conn| {
-            let names = names_in_run(conn, run, program_run)?;
-            Ok(match names.as_slice() {
-                [name] => Some(name.clone()),
-                _ => None,
-            })
+            let agents = agents_in_run(conn, run, program_run)?;
+            Ok(agents.into_iter().map(|(_, name)| name).collect())
         })
     }
 
@@ -329,7 +363,7 @@ impl Store {
         op: &str,
         crew: i64,
         at: &Spot,
-        change: impl FnOnce(&Tx, &Session) -> Result<(), CoreError>,
+        change: impl Fn(&Tx, &Session) -> Result<(), CoreError>,
     ) -> Result<Reported, CoreError> {
         let known = self.write(ctx, op, &(&at.run, &at.program_run), |tx| {
             let Some(session) = known_run(tx.conn, crew, at)? else {
@@ -346,12 +380,29 @@ impl Store {
                 }
                 return Ok(false);
             };
-            // The companion speaks for the whole run, even with several programs in it.
-            if !(session.wrapped && at.program_run.is_none()) && shared(tx.conn, at)? {
-                return Ok(false);
+            // The end or clearing is true for every shift in the conversation.
+            // It says nothing about whose work it was. The companion of `non run`
+            // still speaks for its own shift, across the programs it started.
+            let agents = match &at.run {
+                Some(run) if !session.wrapped || at.program_run.is_some() => {
+                    agents_in_run(tx.conn, run, at.program_run.as_deref())?
+                }
+                _ => Vec::new(),
+            };
+            if agents.len() > 1 {
+                let tx = Tx {
+                    ctx: &SYSTEM,
+                    ..*tx
+                };
+                for (id, _) in agents {
+                    if let Some(shift) = known_run(tx.conn, id, at)? {
+                        change(&tx, &shift)?;
+                    }
+                }
+            } else {
+                refresh(tx, &session.id, Sign::Hook)?;
+                change(tx, &session)?;
             }
-            refresh(tx, &session.id, Sign::Hook)?;
-            change(tx, &session)?;
             Ok(true)
         })?;
         Ok(Reported {
@@ -361,23 +412,23 @@ impl Store {
     }
 }
 
-/// Two names are enough to know that a hook can't tell whose work it is.
-fn names_in_run(
+/// All the shifts of this exact run and program, including those named only by a command.
+fn agents_in_run(
     conn: &Connection,
     run: &str,
     program_run: Option<&str>,
-) -> Result<Vec<String>, CoreError> {
+) -> Result<Vec<(i64, String)>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT crew.name FROM sessions JOIN crew ON crew.id = sessions.crew_id
+        "SELECT crew.id, crew.name FROM sessions JOIN crew ON crew.id = sessions.crew_id
          WHERE sessions.ended_at IS NULL AND crew.trashed_at IS NULL
            AND sessions.external_id = ?1
            AND (?2 IS NULL OR
                 (sessions.program_heard IS NOT NULL AND sessions.program_run = ?2))
-         LIMIT 2",
+         ORDER BY sessions.rowid",
     )?;
     let names = statement
-        .query_map(params![run, program_run], |r| r.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
+        .query_map(params![run, program_run], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(names)
 }
 
@@ -387,7 +438,7 @@ fn shared(conn: &Connection, at: &Spot) -> Result<bool, CoreError> {
     let Some(run) = &at.run else {
         return Ok(false);
     };
-    Ok(names_in_run(conn, run, at.program_run.as_deref())?.len() > 1)
+    Ok(agents_in_run(conn, run, at.program_run.as_deref())?.len() > 1)
 }
 
 /// The session of exactly this run, and in a run that `non run` named, of exactly
