@@ -559,6 +559,54 @@ fn an_agent_whose_issue_the_owner_gave_to_somebody_else_reads_who() {
     assert_eq!(b.does(&["comment", &id, "Mine too"]), on_it);
 }
 
+#[test]
+fn a_command_without_the_hooks_run_name_hears_the_shifts_news_once() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let run = codex("run-1");
+    hook(&a, run, &run.starts(&a.folder, "startup"));
+    let crew = a.ok(&["whoami"])["crew"].clone();
+    let id = team.issue("One");
+    let end = |to: Value| {
+        team.owner(json!({"owner":{"end_claim":{"id":id, "move_to":to, "had":team.shown(&id)}}}));
+    };
+    let once = |words: &str| {
+        let said = a.does(&["whoami"]);
+        assert_eq!(said.matches(words).count(), 1, "{said}");
+        assert!(!a.does(&["whoami"]).contains(words));
+        assert!(!hook(&a, run, &run.used_a_tool(&a.folder)).is_some_and(|s| s.contains(words)));
+    };
+    end(crew);
+    once("The owner gave you");
+    team.owner(json!({"comment":{"id":id, "body":"Look here."}}));
+    once("The owner commented");
+    let question = a.ok(&["ask", &id, "Which?"]);
+    team.owner(json!({"owner":{"answer":{"ask":question,"answer":"This."}}}));
+    once("Answered:");
+    end(Value::Null);
+    once("the owner ended it");
+}
+
+#[test]
+fn a_loss_in_an_unnamed_commands_refusal_doesnt_come_back_by_hook() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let run = codex("run-1");
+    hook(&a, run, &run.starts(&a.folder, "startup"));
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    team.owner(json!({"owner":{"end_claim":{"id":id, "move_to":null, "had":team.shown(&id)}}}));
+    let why = a.fails(2, &["done", &id, "It works."]);
+    assert_eq!(why.matches("the owner ended it").count(), 1, "{why}");
+    let again = hook(&a, run, &run.used_a_tool(&a.folder));
+    assert!(
+        !again
+            .as_deref()
+            .is_some_and(|s| s.contains("the owner ended it")),
+        "{again:?}"
+    );
+}
+
 /// The owner ended its claim, and nothing told it. Whatever tells it first is the telling:
 /// a refusal of what it asked for, or what it reads after a comment. What it does next
 /// says nothing more of it.

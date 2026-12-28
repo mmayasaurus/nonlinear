@@ -932,8 +932,13 @@ async fn hearing_a_notice_for_somebody_else_does_nothing() {
     s.call(&other, json!({ "told": { "notice": notice } }))
         .await
         .refused(409);
-    assert_eq!(s.call(&a, json!("whoami")).await.notice(), None);
-    assert!(s.call(&first, json!("whoami")).await.notice().is_some());
+    // An unnamed command here still goes to the first run's session.
+    let here = s.call(&a, json!("whoami")).await;
+    let named = s.call(&first, json!("whoami")).await;
+    assert!(named.body["ok"]["session"]["id"].is_string());
+    assert_eq!(here.body["ok"]["session"], named.body["ok"]["session"]);
+    assert_eq!(here.body["notice"], notice);
+    assert_eq!(named.body["notice"], notice);
 }
 
 /// Every text in a value is replaced with a made-up word, each another one.

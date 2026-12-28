@@ -241,6 +241,9 @@ pub(crate) fn set(
     };
     if issue.set_column(tx, rule.event, field, column, value)? {
         touch(tx, issue.id)?;
+        if field == Field::Type {
+            crate::inbox::rules_changed(tx, None, Some(issue.id))?;
+        }
         if matches!(field, Field::Title | Field::Description) {
             search::refresh_issue(tx.conn, issue.id)?;
         }
@@ -263,6 +266,7 @@ pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), Cor
     )?;
     touch(tx, issue)?;
     let after = proof_level(tx.conn, issue)?;
+    crate::inbox::rules_changed(tx, None, Some(issue))?;
     let looks = own_looks(tx.conn, issue)?;
     let was_there = one_was_there(tx, issue, &looks)?;
     Said::of_issue(issue)

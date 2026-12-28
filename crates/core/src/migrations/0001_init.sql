@@ -99,8 +99,9 @@ CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT N
   given INTEGER,                                              -- nothing if its agent took the issue itself. If the owner
                                                               -- gave it: 0 at first, 2 once an answer said so to the
                                                               -- agent, and 1 once the agent has said that it heard it
-  quiet_run TEXT, quiet_program TEXT,                        -- the run and its program when the claim ran out.
-                                                              -- The same session can later belong to another run.
+  -- When the claim ran out: the run and its program, or just the place if it had no name.
+  -- The same session can later belong to another run or move elsewhere.
+  quiet_run TEXT, quiet_program TEXT, quiet_folder TEXT, quiet_worktree TEXT,
   end_untold INTEGER) STRICT;                                 -- 1 for a loss the agent hasn't heard of. A live claim
                                                               -- can carry it when the owner gives the issue back.
 CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;

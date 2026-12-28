@@ -2274,6 +2274,39 @@ async fn only_the_shift_that_went_quiet_can_hear_after_its_helper_ends() {
 }
 
 #[tokio::test]
+async fn taking_the_issue_back_settles_that_shifts_loss_even_in_a_new_session() {
+    let mut wrong = Vec::new();
+    for (named, assigned) in [(true, false), (false, false), (true, true), (false, true)] {
+        let s = Server::new();
+        let mut a = s.agent("agent-a").await;
+        if named {
+            a = a.run("one");
+        }
+        let id = s.issue("One").await;
+        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+        give_to_first(&s, &id, false).await;
+        let answer = if assigned {
+            let _: String = ask(&s, &a, sign_on()).await;
+            give_to_first(&s, &id, true).await;
+            s.call(&a, json!("whoami")).await
+        } else {
+            s.call(&a, json!(claim(&id))).await
+        };
+        assert_eq!(answer.status, 200);
+        assert_eq!(
+            s.one::<i64>("SELECT count(DISTINCT session_id) FROM claims"),
+            2
+        );
+        let line = answer.notice().unwrap_or_default();
+        assert_eq!(line.contains("The owner gave you"), assigned);
+        if line.contains("Your claim") {
+            wrong.push((named, assigned));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[tokio::test]
 async fn another_shift_neither_inherits_nor_erases_a_loss() {
     for assigned in [true, false] {
         let s = Server::new();
@@ -2316,26 +2349,48 @@ async fn another_shift_neither_inherits_nor_erases_a_loss() {
 
 #[tokio::test]
 async fn news_belongs_to_the_shift_that_can_confirm_it() {
-    for case in [
-        "same",
-        "same folder",
-        "elsewhere",
-        "no name on named shift",
-        "unnamed",
-        "unnamed elsewhere",
-        "helper",
-        "took over",
-        "back",
-        "clear",
+    let named = Some(AiProgram::Claude);
+    let unnamed = Some(AiProgram::Codex);
+    for (case, program, wrapped) in [
+        ("same", unnamed, false),
+        ("same", named, false),
+        ("same", None, false),
+        ("same", named, true),
+        ("same", unnamed, true),
+        ("same", None, true),
+        ("same folder", named, false),
+        ("elsewhere", named, false),
+        ("elsewhere", unnamed, false),
+        ("elsewhere", None, false),
+        ("helper", named, false),
+        ("took over", named, false),
+        ("back", named, false),
+        ("clear", named, false),
     ] {
         let s = Server::new();
         let plain = s.agent("agent-a").await;
-        let mut a = plain.run("one");
-        if case.starts_with("unnamed") {
-            a = plain.clone();
-            let _: String = ask(&s, &a, sign_on()).await;
+        let mut a = if wrapped {
+            plain.run("wrapper")
         } else {
-            let _: Reported = ask(&s, &a, Op::Run(Report::Started(Start::New))).await;
+            plain.clone()
+        };
+        if wrapped || program.is_none() {
+            let on = json!({"sign_on":{"wrapped":wrapped}});
+            s.call(&a, on).await.ok();
+        }
+        if let Some(program) = program {
+            let mut place = a.place();
+            place["program"] = json!(program.word());
+            place[if wrapped { "program_run" } else { "session" }] = json!("one");
+            let call = json!({"request_id":Uuid::new_v4(), "place":place, "op":Op::Run(Report::Started(Start::New))});
+            let reply = s
+                .post(&a.key, serde_json::to_vec(&call).unwrap())
+                .await
+                .ok();
+            assert_eq!(reply["known"], true);
+            if !wrapped {
+                a = a.run("one");
+            }
         }
         let given = s.issue("Given").await;
         let lost = s.issue("Lost").await;
@@ -2371,9 +2426,8 @@ async fn news_belongs_to_the_shift_that_can_confirm_it() {
         let elsewhere = s.folder("elsewhere");
         let other = match case {
             "same folder" => Some(a.run("two")),
-            "elsewhere" => Some(a.run("two").at(&elsewhere)),
-            "unnamed elsewhere" => Some(plain.at(&elsewhere)),
-            "no name on named shift" => Some(plain),
+            "elsewhere" if program == named => Some(a.run("two").at(&elsewhere)),
+            "elsewhere" => Some(plain.at(&elsewhere)),
             "helper" => {
                 let helper = a.run("helper");
                 let reply = s.call(&helper, json!({"run":"working"})).await;
@@ -2426,7 +2480,40 @@ async fn news_belongs_to_the_shift_that_can_confirm_it() {
             if expired {
                 s.pass(3 * 60 * 60_000);
             }
-            let reply = s.call(&a, json!("whoami")).await;
+            // Commands can lack the name a hook gives. Past the limit only
+            // the named hook can still speak for that run.
+            let needs_hook = !wrapped && program == unnamed && expired;
+            let who = if !wrapped && program == unnamed && !expired {
+                &plain
+            } else {
+                &a
+            };
+            let call = async |op: Value| {
+                let mut place = who.place();
+                if needs_hook {
+                    place["program"] = json!(AiProgram::Codex.word());
+                } else if program == named {
+                    place["program"] = json!(AiProgram::Claude.word());
+                    if wrapped {
+                        place["program_run"] = json!("one");
+                    }
+                }
+                let request =
+                    json!({"request_id":Uuid::new_v4(), "place":place, "is_read":true, "op":op});
+                s.post(&who.key, serde_json::to_vec(&request).unwrap())
+                    .await
+            };
+            let op = if needs_hook {
+                json!(Op::Run(Report::Working))
+            } else {
+                json!("whoami")
+            };
+            let reply = call(op).await;
+            assert!(
+                reply.notice().is_some(),
+                "{case} {program:?} {wrapped} {expired}: {}",
+                reply.body
+            );
             let notice: Notice = serde_json::from_value(reply.body["notice"].clone()).unwrap();
             if expired {
                 assert_eq!(notice.news.len(), 1, "{case}");
@@ -2442,6 +2529,11 @@ async fn news_belongs_to_the_shift_that_can_confirm_it() {
                 assert!(notice.news.iter().any(|n| n.ended), "{case}");
             }
             let told = json!({"told":{"notice":notice}});
+            if needs_hook {
+                assert_eq!(s.call(&plain, json!("whoami")).await.notice(), None);
+                s.call(&plain, told.clone()).await.ok();
+                assert_eq!(call(json!("whoami")).await.notice(), reply.notice());
+            }
             if let Some(other) = &other {
                 assert_eq!(
                     s.call(other, json!("whoami")).await.notice(),
@@ -2454,13 +2546,13 @@ async fn news_belongs_to_the_shift_that_can_confirm_it() {
                 }
                 assert_eq!(answer.notice(), None, "{case}");
                 assert_eq!(
-                    s.call(&a, json!("whoami")).await.notice(),
+                    call(json!("whoami")).await.notice(),
                     reply.notice(),
                     "{case}"
                 );
             }
-            s.call(&a, told).await.ok();
-            assert_eq!(s.call(&a, json!("whoami")).await.notice(), None, "{case}");
+            call(told).await.ok();
+            assert_eq!(call(json!("whoami")).await.notice(), None, "{case}");
         }
     }
 }

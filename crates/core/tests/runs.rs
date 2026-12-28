@@ -522,6 +522,53 @@ fn a_wrapped_program_can_think_for_an_hour_without_hooks() {
 }
 
 #[test]
+fn an_unnamed_expiry_stays_where_the_claim_ran_out() {
+    let b = Bench::quick();
+    let crew = agent(&b, "agent-a");
+    let mut first = Run::plain(&b, crew, &folder(&b, "here"), "one");
+    first.name = None;
+    let session = first.signs_on(false, false).unwrap();
+    first.claims(&b.issue("One"));
+    b.pass(3 * 60 * MINUTE);
+    let mut next = first.named("next");
+    assert_eq!(next.session().unwrap().as_ref(), Some(&session));
+    next.folder = folder(&b, "elsewhere");
+    assert_eq!(next.signs_on(false, false).unwrap(), session);
+    next.name = None;
+    let news = |run: &Run| b.store.notice_after(crew, Some(&run.spot()), None).unwrap();
+    assert!(news(&first).is_some());
+    assert!(news(&next).is_none());
+}
+
+#[test]
+fn signing_back_on_after_a_helper_doesnt_give_a_plain_run_an_inner_name() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let (run, _, helper, session) = at_work(&b, How::Named, &id);
+    let other = b.issue("Two");
+    run.claims(&other);
+    files_change(&b, &session, 30);
+    assert!(helper.known(START));
+    assert!(helper.known(Report::Ended));
+    // Let one claim expire while the other keeps the session.
+    b.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn
+                .execute("UPDATE claims SET expires_at = 0 WHERE id = 1", [])?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    b.pass(MINUTE);
+    assert_eq!(holder(&b, &id), None);
+    assert_eq!(run.signs_on(false, false).unwrap(), session);
+    run.claims(&id);
+    assert!(b.store.notice_for(run.crew).unwrap().is_none());
+    b.pass(3 * 60 * MINUTE);
+    assert_eq!(held(&b), 0);
+    assert_eq!(count(&b, "SELECT count(quiet_program) FROM claims"), 0);
+}
+
+#[test]
 fn a_later_program_in_the_same_wrapper_leaves_the_first_ones_loss_alone() {
     let b = Bench::quick();
     let crew = agent(&b, "agent-a");

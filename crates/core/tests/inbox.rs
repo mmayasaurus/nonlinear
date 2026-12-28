@@ -1111,6 +1111,61 @@ fn a_line_is_there_as_long_as_what_it_is_about_holds() {
 }
 
 #[test]
+fn letting_agents_check_closes_only_the_lines_that_stop_waiting() {
+    use common::edits::{change_it, set};
+    use nonlinear_core::{Field, What};
+    let mut open = Vec::new();
+    for field in [
+        Field::AgentsCheck,
+        Field::ProofRules,
+        Field::ProofLevel,
+        Field::Type,
+    ] {
+        let b = Bench::quick();
+        let a = b.agent("agent-a", "one");
+        let id = b.issue("One");
+        let other = b.issue("Two");
+        set(&b, &other, Field::ProofLevel, json!(null), json!("owner")).unwrap();
+        let team = What::Team("TST".into());
+        if field == Field::Type {
+            seed(
+                &b,
+                "seed",
+                r#"UPDATE teams SET proof_rules = '{"review":"owner"}'"#,
+            );
+        }
+        let (what, from, to) = match field {
+            Field::Type => (What::Issue(id.clone()), json!("review"), json!("feature")),
+            Field::AgentsCheck => (team, json!(false), json!(true)),
+            Field::ProofRules => (
+                team,
+                json!({"*":"owner"}),
+                json!({"*":"agent","chore":"checks","docs":"checks"}),
+            ),
+            _ => (What::Issue(id.clone()), json!("owner"), json!(null)),
+        };
+        change_it(&b, what.clone(), field, to.clone(), from.clone()).unwrap();
+        finishes(&b, &a, &id, "One.");
+        finishes(&b, &a, &other, "Two.");
+        assert_eq!(numbers(&b).0, 2);
+        let events = change_it(&b, what, field, from, to).unwrap();
+        assert_eq!(numbers(&b).0, 1);
+        let closed = || {
+            lines(&b, EVERYTHING)
+                .iter()
+                .map(|l| l.done_at.is_some())
+                .collect::<Vec<_>>()
+        };
+        if closed() != [true, false] {
+            open.push(field);
+        }
+        b.store.undo(&owner_ctx(), events[0], None).unwrap();
+        assert_eq!(closed(), [false, false], "{field:?}");
+    }
+    assert!(open.is_empty(), "{open:?}");
+}
+
+#[test]
 fn moving_to_a_team_where_agents_check_ends_the_owners_wait() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");

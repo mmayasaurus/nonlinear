@@ -7,15 +7,15 @@
 
 use std::collections::BTreeMap;
 
-use crate::Spot;
 use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde_json::{Value, json};
 
-use crate::claims::how_it_was_lost;
+use crate::claims::{CLAIM_SHIFT, how_it_was_lost};
+use crate::crew::{self, SHIFTS};
 use crate::issues::quoted_from;
 use crate::sizes::NEWS;
 use crate::store::SYSTEM;
-use crate::{CoreError, Limits, Ms, Notice, NoticeAsk, NoticeMove, NoticeNews, Store};
+use crate::{CoreError, Limits, Ms, Notice, NoticeAsk, NoticeMove, NoticeNews, Spot, Store};
 
 /// Something the asker hasn't heard yet.
 struct News {
@@ -135,18 +135,19 @@ impl Store {
         }
         // Looked at first, so that nothing is written when nothing is left.
         let left = self.read(|conn| {
+            let recipient = Recipient::new(conn, crew, spot, (self.now(), self.limits()))?;
             for about in &notice.moves {
-                if unheard(conn, crew, spot, about)?.is_some() {
+                if unheard(conn, crew, &recipient, about)?.is_some() {
                     return Ok(true);
                 }
             }
             for about in asks.values() {
-                if untold(conn, crew, spot, about)?.is_some() {
+                if untold(conn, crew, &recipient, about)?.is_some() {
                     return Ok(true);
                 }
             }
             for about in &notice.news {
-                if unheard_of(conn, crew, spot, about)?.is_some() {
+                if unheard_of(conn, crew, &recipient, about)?.is_some() {
                     return Ok(true);
                 }
             }
@@ -156,8 +157,9 @@ impl Store {
             return Ok(());
         }
         self.write(&SYSTEM, "told", &(crew, notice), |tx| {
+            let recipient = Recipient::new(tx.conn, crew, spot, (tx.now, tx.limits))?;
             for about in &notice.moves {
-                let Some(issue) = unheard(tx.conn, crew, spot, about)? else {
+                let Some(issue) = unheard(tx.conn, crew, &recipient, about)? else {
                     continue;
                 };
                 tx.conn.execute(
@@ -173,7 +175,7 @@ impl Store {
             }
             for about in asks.values() {
                 // Looked up again: it may have been marked or changed just now.
-                let Some(issue) = untold(tx.conn, crew, spot, about)? else {
+                let Some(issue) = untold(tx.conn, crew, &recipient, about)? else {
                     continue;
                 };
                 tx.conn.execute(
@@ -188,7 +190,7 @@ impl Store {
                 )?;
             }
             for about in &notice.news {
-                let Some(issue) = unheard_of(tx.conn, crew, spot, about)? else {
+                let Some(issue) = unheard_of(tx.conn, crew, &recipient, about)? else {
                     continue;
                 };
                 tx.conn.execute(
@@ -219,9 +221,10 @@ fn notice(
     when: (Ms, Limits),
     said: Option<&str>,
 ) -> Result<Option<Notice>, CoreError> {
-    let news = news(conn, crew, spot)?;
-    let moves = moves(conn, crew, spot)?;
-    let claims = of_claims(conn, crew, spot, when, said)?;
+    let recipient = Recipient::new(conn, crew, spot, when)?;
+    let news = news(conn, crew, &recipient)?;
+    let moves = moves(conn, crew, &recipient)?;
+    let claims = of_claims(conn, crew, &recipient, when, said)?;
     if news.is_empty() && moves.is_empty() && claims.is_empty() {
         return Ok(None);
     }
@@ -264,42 +267,49 @@ const UNHEARD_COMMENT: &str = "comments.issue_id = claims.issue_id AND comments.
     AND comments.trashed_at IS NULL
     AND comments.id > max(claims.after_comment, coalesce(claims.told_comment, 0))";
 
-/// After a helper ends, the run that it took the place of can come back.
-/// Inside a wrapper that name belongs to the program, not the wrapper.
-pub(crate) const SHIFTS: &str = "(SELECT id, folder, worktree,
-    coalesce(external_id, run_before) AS run,
-    CASE WHEN program_heard IS NOT NULL THEN program_run
-         WHEN external_id IS NOT NULL THEN run_before END AS program
-    FROM sessions)";
-
-// A shift can go on in a new conversation. For a claim that ran out, keep
-// the names it had then, even if another run later takes the same place.
-const CLAIM_SHIFT: &str = "s.folder, s.worktree,
-    iif(claims.end_reason IS 'quiet', claims.quiet_run, s.run) AS run,
-    iif(claims.end_reason IS 'quiet', claims.quiet_program, s.program) AS program";
-
-/// Reading and confirming use the same test. A command may know just the
-/// outer name. With no run on either side, only the folder can say.
-fn for_shift(spot: Option<&Spot>, row: &rusqlite::Row) -> rusqlite::Result<bool> {
-    let Some(spot) = spot else {
-        // The core can look at all the news. A request always has a spot.
-        return Ok(true);
-    };
-    let run: Option<String> = row.get("run")?;
-    if run != spot.run {
-        return Ok(false);
-    }
-    if run.is_none() {
-        let folder: Option<String> = row.get("folder")?;
-        let tree: Option<String> = row.get("worktree")?;
-        return Ok(folder.is_some_and(|f| spot.is_here(&f, tree.as_deref(), true)));
-    }
-    let program: Option<String> = row.get("program")?;
-    Ok(spot.program_run.is_none() || spot.program_run == program)
+struct Recipient<'a> {
+    spot: Option<&'a Spot>,
+    session: Option<String>,
 }
 
-fn issue_for(spot: Option<&Spot>, row: &rusqlite::Row) -> rusqlite::Result<Option<i64>> {
-    Ok(for_shift(spot, row)?.then_some(row.get(0)?))
+impl<'a> Recipient<'a> {
+    /// Look again in the snapshot that supplies or confirms the news.
+    fn new(
+        conn: &Connection,
+        crew: i64,
+        spot: Option<&'a Spot>,
+        (now, limits): (Ms, Limits),
+    ) -> Result<Self, CoreError> {
+        let Some(at) = spot else {
+            return Ok(Self {
+                spot,
+                session: None,
+            });
+        };
+        let session = match crew::session_for_command(conn, crew, at, (now, limits)) {
+            Ok(found) => found.map(|s| s.id),
+            Err(CoreError::StandDown {
+                code: crate::StandDownCode::NameInUse,
+                ..
+            }) => None,
+            Err(error) => return Err(error),
+        };
+        Ok(Self { spot, session })
+    }
+
+    fn hears(&self, row: &rusqlite::Row) -> rusqlite::Result<bool> {
+        let Some(at) = self.spot else {
+            return Ok(true);
+        };
+        if let Some(shift) = row.get::<_, Option<String>>("shift")? {
+            return Ok(self.session.as_ref() == Some(&shift));
+        }
+        at.was_at(row)
+    }
+
+    fn issue(&self, row: &rusqlite::Row) -> rusqlite::Result<Option<i64>> {
+        Ok(self.hears(row)?.then_some(row.get(0)?))
+    }
 }
 
 /// What a crew member hasn't heard about its claims: which issues the owner gave it, on
@@ -309,7 +319,7 @@ fn issue_for(spot: Option<&Spot>, row: &rusqlite::Row) -> rusqlite::Result<Optio
 fn of_claims(
     conn: &Connection,
     crew: i64,
-    spot: Option<&Spot>,
+    recipient: &Recipient,
     when: (Ms, Limits),
     said: Option<&str>,
 ) -> Result<Vec<OfClaim>, CoreError> {
@@ -334,7 +344,7 @@ fn of_claims(
     ))?;
     let mut rows = statement.query([crew])?;
     while let Some(row) = rows.next()? {
-        if !for_shift(spot, row)? {
+        if !recipient.hears(row)? {
             continue;
         }
         let (name, title): (String, String) = (row.get(1)?, row.get(2)?);
@@ -356,7 +366,7 @@ fn of_claims(
     ))?;
     let mut rows = statement.query([crew])?;
     while let Some(row) = rows.next()? {
-        if !for_shift(spot, row)? {
+        if !recipient.hears(row)? {
             continue;
         }
         let mut one = news(row.get(0)?, row.get(1)?, String::new());
@@ -372,7 +382,7 @@ fn of_claims(
     ))?;
     let mut rows = statement.query([crew])?;
     while let Some(row) = rows.next()? {
-        if !for_shift(spot, row)? {
+        if !recipient.hears(row)? {
             continue;
         }
         let Some(says) = how_it_was_lost(conn, when, row.get(1)?, crew, row.get(0)?, said)? else {
@@ -415,7 +425,7 @@ fn commented(claims: &[OfClaim]) -> Option<String> {
 fn unheard_of(
     conn: &Connection,
     crew: i64,
-    spot: Option<&Spot>,
+    recipient: &Recipient,
     about: &NoticeNews,
 ) -> Result<Option<i64>, CoreError> {
     let sql = format!(
@@ -433,7 +443,7 @@ fn unheard_of(
         ":comment": about.comment,
     };
     Ok(conn
-        .query_row(&sql, values, |r| issue_for(spot, r))
+        .query_row(&sql, values, |r| recipient.issue(r))
         .optional()?
         .flatten())
 }
@@ -443,19 +453,19 @@ fn unheard_of(
 fn untold(
     conn: &Connection,
     crew: i64,
-    spot: Option<&Spot>,
+    recipient: &Recipient,
     about: &NoticeAsk,
 ) -> Result<Option<i64>, CoreError> {
     Ok(conn
         .query_row(
             &format!(
-                "SELECT a.issue_id, s.folder, s.worktree, s.run, s.program
+                "SELECT a.issue_id, s.shift, s.folder, s.worktree, s.run, s.program
                  FROM asks a LEFT JOIN {SHIFTS} s ON s.id = a.session_id
                  WHERE a.id = ?1 AND a.crew_id = ?2 AND told_at IS NULL
                    AND iif(closed_at IS NULL, reopened_at, answered_at) = ?3"
             ),
             params![about.ask, crew, about.changed_at],
-            |r| issue_for(spot, r),
+            |r| recipient.issue(r),
         )
         .optional()?
         .flatten())
@@ -465,10 +475,10 @@ fn untold(
 /// marked at once: the rest comes with the next notice. Nothing is said about an
 /// issue while it is in the trash, nor about a question that has no time of when it
 /// changed: a notice is marked by that.
-fn news(conn: &Connection, crew: i64, spot: Option<&Spot>) -> Result<Vec<News>, CoreError> {
+fn news(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<News>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT a.id, iif(a.closed_at IS NULL, a.reopened_at, a.answered_at),
-             t.prefix || '-' || i.number, a.closed_at IS NULL, s.folder, s.worktree, s.run, s.program
+             t.prefix || '-' || i.number, a.closed_at IS NULL, s.shift, s.folder, s.worktree, s.run, s.program
          FROM asks a LEFT JOIN {SHIFTS} s ON s.id = a.session_id
          JOIN issues i ON i.id = a.issue_id
          JOIN teams t ON t.id = i.team_id
@@ -480,7 +490,7 @@ fn news(conn: &Connection, crew: i64, spot: Option<&Spot>) -> Result<Vec<News>, 
     let mut news = Vec::new();
     let mut rows = statement.query([crew])?;
     while let Some(r) = rows.next()? {
-        if !for_shift(spot, r)? {
+        if !recipient.hears(r)? {
             continue;
         }
         news.push(News {
@@ -518,7 +528,7 @@ const UNHEARD: &str = "events.issue_id = claims.issue_id AND events.kind = 'issu
 
 /// What its issues are called now, for those that it knows under another ID. One that went
 /// away and is back has the ID that it knows.
-fn moves(conn: &Connection, crew: i64, spot: Option<&Spot>) -> Result<Vec<Move>, CoreError> {
+fn moves(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<Move>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT claims.id,
              (SELECT max(id) FROM events WHERE {UNHEARD}) AS last,
@@ -533,7 +543,7 @@ fn moves(conn: &Connection, crew: i64, spot: Option<&Spot>) -> Result<Vec<Move>,
     let mut moves = Vec::new();
     let mut rows = statement.query([crew])?;
     while let Some(r) = rows.next()? {
-        if !for_shift(spot, r)? {
+        if !recipient.hears(r)? {
             continue;
         }
         moves.push(Move {
@@ -556,7 +566,7 @@ fn moves(conn: &Connection, crew: i64, spot: Option<&Spot>) -> Result<Vec<Move>,
 fn unheard(
     conn: &Connection,
     crew: i64,
-    spot: Option<&Spot>,
+    recipient: &Recipient,
     about: &NoticeMove,
 ) -> Result<Option<i64>, CoreError> {
     let sql = format!(
@@ -566,7 +576,7 @@ fn unheard(
     );
     let values = [about.claim, crew, about.event];
     Ok(conn
-        .query_row(&sql, values, |r| issue_for(spot, r))
+        .query_row(&sql, values, |r| recipient.issue(r))
         .optional()?
         .flatten())
 }

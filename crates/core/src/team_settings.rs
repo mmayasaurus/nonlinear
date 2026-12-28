@@ -121,6 +121,9 @@ pub(crate) fn set_team(
         return Ok(());
     }
     team.store(tx, column, &after)?;
+    if matches!(field, Field::AgentsCheck | Field::ProofRules) {
+        crate::inbox::rules_changed(tx, Some(team.id), None)?;
+    }
     if *field == Field::Repos {
         forget_unlinked(tx.conn, team.id, &after)?;
     }

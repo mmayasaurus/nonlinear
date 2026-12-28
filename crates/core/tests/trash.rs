@@ -1872,7 +1872,7 @@ fn every_column_with_a_text_is_thought_of() {
         // A run's name stays with its session, as it does in session_runs.
         (
             "claims",
-            "end_reason ended_by kind quiet_run quiet_program session_id",
+            "end_reason ended_by kind quiet_run quiet_program quiet_folder quiet_worktree session_id",
         ),
         ("comments", "author kind"),
         // A line of the inbox has no words: which of a few kinds it is, and the numbers of

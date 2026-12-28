@@ -185,6 +185,28 @@ pub(crate) fn check_is_over(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// A rule can change who checks work that is already waiting.
+pub(crate) fn rules_changed(
+    tx: &Tx,
+    team: Option<i64>,
+    issue: Option<i64>,
+) -> Result<(), CoreError> {
+    let mut statement = tx.conn.prepare(
+        "SELECT DISTINCT i.id, i.team_id FROM issues i JOIN inbox b ON b.issue_id = i.id
+         WHERE (i.team_id = ?1 OR i.id = ?2) AND b.kind = 'needs_your_check' AND b.done_at IS NULL",
+    )?;
+    let open = statement
+        .query_map(params![team, issue], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for (id, team) in open {
+        let level = crate::issues::proof_level(tx.conn, id)?;
+        if !crate::proof::only_the_owner_checks(tx, team, &level)? {
+            check_is_over(tx, id)?;
+        }
+    }
+    Ok(())
+}
+
 /// The comment that this change has added to an issue last, if it has added one: what
 /// an agent says that it did, or what a check found.
 pub(crate) fn said_in_this_change(tx: &Tx, issue: i64) -> Result<Option<i64>, CoreError> {

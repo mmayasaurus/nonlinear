@@ -15,11 +15,10 @@ use serde_json::{Value, json};
 use crate::access::find_to_change;
 use crate::asks::waits;
 use crate::clock::ago;
-use crate::crew;
+use crate::crew::{self, SHIFTS};
 use crate::inbox::{self, About};
 use crate::issues::{Found, is_there, issue_name, optional, shown_id};
 use crate::moved_issues::old_ids;
-use crate::notices::SHIFTS;
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
 use crate::pull_moves::MOVED;
@@ -1242,6 +1241,13 @@ pub(crate) fn how_it_was_lost(
 
 // ---- Starting and ending ----
 
+// A session can change its name or place after a claim runs out.
+pub(crate) const CLAIM_SHIFT: &str = "iif(claims.end_reason IS 'quiet', NULL, s.shift) AS shift,
+    iif(claims.end_reason IS 'quiet', claims.quiet_run, s.run) AS run,
+    iif(claims.end_reason IS 'quiet', claims.quiet_program, s.program) AS program,
+    iif(claims.end_reason IS 'quiet', claims.quiet_folder, s.folder) AS folder,
+    iif(claims.end_reason IS 'quiet', claims.quiet_worktree, s.worktree) AS worktree";
+
 /// Gives an issue nobody has to a live session, with a whole limit from now. A
 /// claim to work on it moves it to in progress if it was earlier. Gives back the
 /// claim's number.
@@ -1263,14 +1269,33 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
     )?;
     // Taking it back on the same shift settles the loss. If the owner gave it back, carry
     // the warning along in case this claim too ends before the agent hears of it.
-    let waiting = tx.conn.execute(
-        &format!("UPDATE claims SET end_untold = NULL
-         WHERE issue_id = ?1 AND +crew_id = ?2 AND end_untold = 1 AND session_id = ?3
-           AND (end_reason IS NOT 'quiet' OR EXISTS(
-               SELECT 1 FROM {SHIFTS} WHERE id = ?3 AND run IS quiet_run AND program IS quiet_program))"),
-        params![issue, crew, session],
-    )?;
-    if waiting > 0 && given.is_some() {
+    let mut losses = tx.conn.prepare(&format!(
+        "SELECT claims.id, {CLAIM_SHIFT} FROM claims JOIN {SHIFTS} s ON s.id = claims.session_id
+         WHERE claims.issue_id = ?1 AND +claims.crew_id = ?2 AND claims.end_untold = 1"
+    ))?;
+    let mut rows = losses.query([issue, crew])?;
+    let mut waiting = Vec::new();
+    let mut loss = rows.next()?;
+    if loss.is_some() {
+        let here = tx.conn.query_row(
+            &format!("SELECT * FROM {SHIFTS} WHERE id = ?1"),
+            [session],
+            Spot::from_shift,
+        )?;
+        while let Some(row) = loss {
+            if here.was_at(row)? {
+                waiting.push(row.get::<_, i64>(0)?);
+            }
+            loss = rows.next()?;
+        }
+    }
+    for previous in &waiting {
+        tx.conn.execute(
+            "UPDATE claims SET end_untold = NULL WHERE id = ?1",
+            [previous],
+        )?;
+    }
+    if !waiting.is_empty() && given.is_some() {
         tx.conn
             .execute("UPDATE claims SET end_untold = 1 WHERE id = ?1", [claim])?;
     }
@@ -1332,8 +1357,10 @@ fn end_with(
         &format!(
             "UPDATE claims SET ended_at = ?1, end_reason = ?2, ended_by = ?6,
              ended_event = (SELECT coalesce(max(id), 0) FROM events),
-             (quiet_run, quiet_program) = (
-                 SELECT run, program FROM {SHIFTS} WHERE id = claims.session_id AND ?2 = 'quiet'),
+             (quiet_run, quiet_program, quiet_folder, quiet_worktree) = (
+                 SELECT run, program, iif(run IS NULL AND worktree IS NULL, folder, NULL),
+                     iif(run IS NULL, worktree, NULL)
+                 FROM {SHIFTS} WHERE id = claims.session_id AND ?2 = 'quiet'),
              end_untold = iif(given = 0 AND end_untold IS NULL AND NOT EXISTS(
                  SELECT 1 FROM events WHERE events.issue_id = claims.issue_id
                      AND events.id > claims.after_event AND events.actor = ?5), NULL, ?4)
