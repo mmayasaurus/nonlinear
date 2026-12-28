@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::edits::{agent_in, change, changed, events_after, kinds, row, status};
+use common::edits::{agent_in, change, changed, events_after, kinds, row, set, status};
 use common::newest_event;
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{CoreError, Edit, Field, Had, Outcome, What};
@@ -254,14 +254,13 @@ fn of_several_cards_at_once_one_that_somebody_took_since_holds_all_of_them() {
 fn a_status_that_says_nothing_about_who_had_it_means_nobody() {
     let b = Bench::quick();
     let (id, a) = (b.issue("An issue"), b.agent("agent-a", "one"));
-    claim(&b, &a, &id);
+    // Claiming an issue in review leaves its status alone.
+    b.store.set_status(&owner_ctx(), &id, "review").unwrap();
     let (from, done) = (row(&b, &id).status, status(&b, "TST", "done"));
+    claim(&b, &a, &id);
+    assert_eq!(row(&b, &id).status, from);
     for from in [json!(from), json!({ "status": from, "had": null })] {
-        let edit = Edit {
-            what: What::Issue(id.clone()),
-            changes: vec![change(Field::Status, from, json!(done))],
-        };
-        let refused = b.store.edit(&owner_ctx(), &[edit]);
+        let refused = set(&b, &id, Field::Status, from, json!(done));
         assert_eq!(has_it(&b, &id, refused)["crew"], "agent-a");
     }
     assert_eq!(holder(&b, &id).as_deref(), Some("agent-a"));
