@@ -1,6 +1,6 @@
 //! What was found, in words, as `non` prints it and as the window copies an issue. It is
-//! here so that both say the same: a copy differs only in that it has every comment and
-//! names no command. Every piece of text that somebody wrote stands on
+//! here so that both say the same: a copy differs only in that it has every comment, and
+//! neither names a command nor has the number that only a command asks for. Every piece of text that somebody wrote stands on
 //! lines of its own that start with `> `, titles and names of files too, so that
 //! none of it can pass for something that Nonlinear says. Only the names of crew
 //! members stand in sentences, in quotation marks: the owner gave them, and they
@@ -26,7 +26,8 @@ pub struct Show {
     /// The reader's name in the form that names are compared in.
     me: Option<String>,
     /// It is copied to be pasted somewhere. No command of `non` helps there, so none is
-    /// named, and what a command would give is all there.
+    /// named, what a command would give is all there, and what only a command asks for
+    /// isn't.
     pasted: bool,
 }
 
@@ -302,11 +303,13 @@ impl Show {
                 self.at(issue.updated_at)
             ),
         ];
-        // An edit of the two has to say it.
-        lines.push(format!(
-            "The number of its title and description: {}",
-            number_of(&issue.title, &issue.description)
-        ));
+        // An edit of the two has to say it. Whoever pastes a copy somewhere edits nothing.
+        if !self.pasted {
+            lines.push(format!(
+                "The number of its title and description: {}",
+                number_of(&issue.title, &issue.description)
+            ));
+        }
         if let Some(at) = issue.finished_at {
             lines.push(format!("Finished {}.", self.at(at)));
         }

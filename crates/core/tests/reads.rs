@@ -513,6 +513,8 @@ fn an_issue_as_text_has_every_comment_and_names_no_command() {
     let ours = text.lines().filter(|line| !line.starts_with('>'));
     let commands: Vec<&str> = ours.filter(|line| line.contains("non ")).collect();
     assert_eq!(commands, Vec::<&str>::new(), "{text}");
+    // Nor the number of its title and description, which only `non edit` asks for.
+    assert!(!text.contains("The number of"), "{text}");
     let comments = text.split_once("\n## Comments\n").unwrap().1;
     let written = comments
         .lines()

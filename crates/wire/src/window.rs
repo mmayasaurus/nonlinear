@@ -67,7 +67,7 @@ pub enum WindowOp {
     /// Answers an issue as Markdown, for somebody who pastes it somewhere: the text that
     /// `non view` prints for the owner, with the times in this Mac's time zone, with every
     /// comment in the order in which they were written, and without the lines that name a
-    /// command. What others wrote is marked as there.
+    /// command or are only there for one. What others wrote is marked as there.
     ///
     /// Ask for it when somebody wants to copy it, and don't keep it. Whatever the issue
     /// itself says names the issue in `Changes` when it changes. But the text also has what

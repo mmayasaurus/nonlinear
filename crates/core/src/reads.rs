@@ -149,7 +149,8 @@ impl Store {
     /// An issue as Markdown, for somebody who pastes it somewhere: the text that `non view`
     /// prints for the owner, with the times in this Mac's time zone. Both are written by the
     /// same functions. A copy has every comment and names no command of `non`, because
-    /// nobody can ask for the rest where it is pasted.
+    /// nobody can ask for the rest where it is pasted. The number that `non edit` asks for
+    /// isn't in it either.
     pub fn as_text(&self, id: &str) -> Result<String, CoreError> {
         let issue = self.view_issue(id)?;
         let text = Show::to_paste_at(self.now()).view(&issue);

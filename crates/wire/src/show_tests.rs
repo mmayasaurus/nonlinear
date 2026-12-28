@@ -601,9 +601,15 @@ fn a_copy_to_paste_has_every_comment_and_no_command() {
     );
     assert!(!printed.contains("> C2") && printed.contains("> C3"));
 
-    // Everything above the comments is the text of `non view` without its commands.
+    // Nor the number that only `non edit` asks for. It is in no line that somebody wrote.
+    let number = "\nThe number of its title and description: 1151132069";
+    assert!(printed.contains(number), "{printed}");
+    assert!(!copied.contains("The number of"), "{copied}");
+
+    // Everything above the comments is the text of `non view` without that and its commands.
     let expected = printed.split_once("\n## Comments\n").unwrap().0;
     let expected = expected
+        .replace(number, "")
         .replace(
             "\nTo look at one, copy it first: non save FILE-NUMBER --to PATH",
             "",
@@ -614,12 +620,16 @@ fn a_copy_to_paste_has_every_comment_and_no_command() {
     assert!(before.contains("\nThere are older ones too.\n"), "{before}");
     assert!(before.contains("\nThere are 2 more.\n"), "{before}");
 
-    // An issue that has none of that is the same in both, to the letter.
+    // An issue that has none of that is the same in both, to the letter, but for the number.
     let plain = issue(json!({
         "description": "Words.", "comments": [comment(1), comment(2), comment(3)],
         "asks": [ask(json!({})), answered(2)], "owners": ["agent-b"],
     }));
-    assert_eq!(for_nobody(&plain, true), for_nobody(&plain, false));
+    let printed = for_nobody(&plain, false);
+    let is_number = |line: &&str| line.starts_with("The number of its title and description: ");
+    assert_eq!(printed.lines().filter(is_number).count(), 1, "{printed}");
+    let rest: Vec<&str> = printed.lines().filter(|line| !is_number(line)).collect();
+    assert_eq!(for_nobody(&plain, true), rest.join("\n"));
 }
 
 #[test]
