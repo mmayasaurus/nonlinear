@@ -48,9 +48,8 @@ function useIssues(ids: readonly string[]): ReadonlyMap<string, Answered<IssueVi
 export function overBy(ask: number, issue: Answered<IssueView> | undefined, was: AskView | undefined): AskView | undefined {
   if (issue?.isGone) return undefined
   const now = issue?.answer?.asks.find(({ id }) => id === ask)
-  // The answer to it may not be here yet. Until then it stands as it did, and doesn't go away
-  // under whoever reads it.
-  return now && now.answered_at !== null ? now : issue?.answer && !now ? undefined : (was ?? now)
+  // Until its issue is here it stands as it did, and doesn't go away under whoever reads it.
+  return now ?? (issue?.answer ? undefined : was)
 }
 
 export interface WhatWaits {
