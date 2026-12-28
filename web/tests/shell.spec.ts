@@ -829,6 +829,8 @@ test('a screen stays as it is while something stands over it: its choice, what i
     box.scrollTo(0, 500)
   })
   await expect.poll(() => list.evaluate((box) => box.scrollTop)).toBe(500)
+  // And not before the list has heard of it: it has drawn a line that is only in sight from there.
+  await expect(page.getByRole('row', { name: /^TST-36 / })).toBeVisible()
   await page.getByRole('row', { name: /^TST-20 / }).focus()
   await keys(page, 'x')
   const marked = page.locator('output[aria-label=Marked]')
