@@ -131,7 +131,7 @@ fn going_to_another_folder_makes_it_no_place_of_the_work() {
     fs::create_dir(a.folder.join(".git")).unwrap();
     let below = file(a.folder.join("shots/a.png"), "a picture");
     let elsewhere = team.server.folder(&team.real("a folder of TST"));
-    let key = file(elsewhere.join("id_x"), "a secret of elsewhere");
+    let key = file(elsewhere.join("id_x"), "a secret in another folder");
     let non = program();
     let in_a_run = |script: &str| {
         let script = format!("alias non='{non}'\n{script}");
@@ -163,7 +163,10 @@ fn to_ask_from_another_repository_makes_it_no_place_of_the_work() {
     for repository in [&a.folder, &elsewhere] {
         fs::create_dir(repository.join(".git")).unwrap();
     }
-    let secret = file(elsewhere.join("notes.txt"), "a secret of elsewhere");
+    let secret = file(
+        elsewhere.join("notes.txt"),
+        "a secret in another repository",
+    );
     a.does(&["claim", &id]);
     let there = a.at(&elsewhere);
     let why = there.fails(1, &["attach", &id, "notes.txt"]);
