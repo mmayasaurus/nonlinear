@@ -16,6 +16,11 @@ import type { TeamView } from '../../wire/TeamView.ts'
     - `foot`: at the bottom. */
 export type Place = 'head' | 'news' | 'team' | 'project' | 'foot'
 
+/** The screens that the window leads to by itself, beside the entries: from the menu of the team,
+    and from "Projects" as long as a team has none. It finds them by this name and not by what
+    their address happens to be. */
+export type KnownAs = 'team-settings' | 'new-team' | 'new-project'
+
 /** What an address says, looked up: this is what a screen is given.
     - `team`, `project`, `issue`: what `:team`, `:project` and `:issue` in its address stand for.
       They are there if the address has that part. An issue comes by the ID that it has now.
@@ -46,6 +51,8 @@ export interface Screen {
       and in its entry in the sidebar. A function, for one that is named after what it shows. */
   name: string | ((at: At & { row?: IssueRow | undefined }) => string)
   place?: Place
+  /** Its own name, if the window leads to it by itself. */
+  is?: KnownAs
   icon?: IconName
   /** The key that leads here, by what it does in `keys.ts`. */
   key?: Does
@@ -104,6 +111,8 @@ export function faults(lines: readonly Line[]): string[] {
   const said: string[] = []
   const seen = new Map<string, string>()
   const keys = new Map<string, string>()
+  const named = new Map<KnownAs, string>()
+  let ofProject: string | undefined
   for (const line of lines) {
     if (isAlways(line)) {
       if (line.key !== undefined) {
@@ -113,7 +122,7 @@ export function faults(lines: readonly Line[]): string[] {
       }
       continue
     }
-    const { address, pages, key, place } = line
+    const { address, name, pages, key, place, icon, is } = line
     const parts = address.split('/').slice(1)
     // These belong to the server: what programs ask, and the files of the page.
     if (address === '/' || parts[0] === 'v1' || parts[0] === 'assets') {
@@ -143,13 +152,33 @@ export function faults(lines: readonly Line[]): string[] {
       if (taken !== undefined) said.push(`${address}: the key for "${key}" leads to ${taken} already.`)
       keys.set(key, address)
     }
+    /** It needs something else than that: then an entry wouldn't know where it leads. */
+    const needsMoreThan = (one: string) => parts.some((part) => part.startsWith(':') && part !== ':page?' && part !== one)
     if (place === 'team' && !parts.includes(':team')) said.push(`${address}: a place of a team needs ":team" in its address.`)
     if (place === 'project' && !parts.includes(':project')) said.push(`${address}: the entry of a project needs ":project" in its address.`)
-    if ((place === 'head' || place === 'news' || place === 'foot') && parts.some((part) => part.startsWith(':') && part !== ':page?')) {
+    if ((place === 'team' || place === 'project') && needsMoreThan(`:${place}`)) {
+      said.push(`${address}: its entry knows nothing but ":${place}", so the address can't need more.`)
+    }
+    if (place === 'project') {
+      if (ofProject !== undefined) said.push(`${address}: ${ofProject} is already where a project leads.`)
+      ofProject = address
+    } else if (place !== undefined && (typeof name !== 'string' || name.trim() === '')) {
+      said.push(`${address}: an entry needs a name that is always the same, and not a function.`)
+    }
+    if (place === 'head' && icon === undefined) said.push(`${address}: a button beside the team's name needs an icon.`)
+    if (is !== undefined) {
+      const other = named.get(is)
+      if (other !== undefined) said.push(`${address}: ${other} is "${is}" already.`)
+      named.set(is, address)
+      const about = is === 'team-settings' ? ':team' : ''
+      if (about !== '' && (!parts.includes(about) || needsMoreThan(about))) said.push(`${address}: "${is}" needs "${about}" in its address, and nothing else.`)
+      if (about === '' && needsMoreThan('')) said.push(`${address}: "${is}" is about nothing that is there, so its address can't need anything.`)
+    }
+    if ((place === 'head' || place === 'news' || place === 'foot') && needsMoreThan('')) {
       said.push(`${address}: an entry that is always in the sidebar can't need a team, a project or an issue.`)
     }
     // A key leads to one place, so nothing may be left open in its address but the team.
-    if (key !== undefined && parts.some((part) => part.startsWith(':') && part !== ':page?' && part !== ':team')) {
+    if (key !== undefined && needsMoreThan(':team')) {
       said.push(`${address}: a key can't lead to a screen that needs a project or an issue.`)
     }
   }

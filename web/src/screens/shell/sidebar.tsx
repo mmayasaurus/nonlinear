@@ -5,6 +5,7 @@ import { Logo, ProjectMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
+import { Title } from '../../parts/title.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
@@ -46,7 +47,10 @@ export interface SidebarProps {
 export function Sidebar({ built, teams, team, onTeam, projects, rows, here, width, isUsual, onWidth }: SidebarProps) {
   const entries = (place: Built['place']) => built.filter((line) => line.place === place)
   const ofProject = built.find((line) => line.place === 'project')
+  // Where the projects will be, as long as the team has none.
+  const firstProject = team !== undefined && projects.length === 0 ? built.find(({ is }) => is === 'new-project') : undefined
   const isHere = (line: Built) => here?.line === line
+  const places = [...entries('news'), ...(team === undefined ? [] : entries('team'))]
   return (
     <nav id="sidebar" className="side-frame" aria-label="Main" style={{ width }}>
       <div className="side">
@@ -65,33 +69,34 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
             </Link>
           ))}
         </div>
-        {entries('news').length > 0 && (
+        {places.length > 0 && (
           <ul className="side-group">
-            {entries('news').map((line) => (
+            {places.map((line) => (
               <Entry key={line.address} line={line} team={team} isHere={isHere(line)} />
             ))}
           </ul>
         )}
-        {team !== undefined && entries('team').length > 0 && (
-          <ul className="side-group">
-            {entries('team').map((line) => (
-              <Entry key={line.address} line={line} team={team} isHere={isHere(line)} />
-            ))}
-          </ul>
-        )}
-        {ofProject && projects.length > 0 && (
+        {((ofProject && projects.length > 0) || firstProject) && (
           <section className="side-group" aria-labelledby="side-projects">
             <h2 id="side-projects" className="side-label">Projects</h2>
             <ul className="side-group">
-              {projects.map(({ id, name, color }) => (
+              {firstProject && (
+                <li>
+                  <Link className="side-entry" href={addressOf(firstProject.address)}>
+                    <Icon name="plus" />
+                    <span className="side-name">Add a project</span>
+                  </Link>
+                </li>
+              )}
+              {ofProject && projects.map(({ id, name, color }) => (
                 <li key={id}>
                   <Link
-                    className="side-entry"
+                    className="side-entry side-project"
                     href={addressOf(ofProject.address, { project: id })}
                     aria-current={isHere(ofProject) && here?.project === id ? 'page' : undefined}
                   >
                     <ProjectMark color={color} size={18} />
-                    <span className="side-name"><Words>{name}</Words></span>
+                    <span className="side-name"><Title lines={1}>{name}</Title></span>
                   </Link>
                 </li>
               ))}
@@ -118,6 +123,7 @@ function Entry({ line, team, isHere }: { line: Built; team: string | undefined; 
     <li>
       <Link className="side-entry" href={address} aria-current={isHere ? 'page' : undefined}>
         {line.icon && <Icon name={line.icon} />}
+        {/* `faults` refuses an entry with any other name. */}
         <span className="side-name">{typeof line.name === 'string' ? line.name : ''}</span>
         {line.useCount && (
           <Broke as="piece" name={`The number beside “${typeof line.name === 'string' ? line.name : address}”`}>
@@ -142,8 +148,8 @@ type TeamSwitchProps = Pick<SidebarProps, 'built' | 'teams' | 'team' | 'onTeam' 
 /** The name of the team at the top, and the menu that leads to another one. */
 function TeamSwitch({ built, teams, team, onTeam, rows }: TeamSwitchProps) {
   const here = teams.find(({ prefix }) => prefix === team)
-  const settings = built.find(({ address }) => address.startsWith('/team/:team/settings'))
-  const add = built.find(({ address }) => address === '/teams/new')
+  const settings = built.find(({ is }) => is === 'team-settings')
+  const add = built.find(({ is }) => is === 'new-team')
   if (!here) {
     return <span className="side-team side-team-none">Nonlinear</span>
   }
@@ -160,7 +166,7 @@ function TeamSwitch({ built, teams, team, onTeam, rows }: TeamSwitchProps) {
         width={264}
         button={
           <Button look="plain" size="snug" label={`${here.name}, go to another team`}>
-            <span className="side-team-name"><Words>{here.name}</Words></span>
+            <span className="side-team-name"><Title lines={1}>{here.name}</Title></span>
             <span className="side-team-caret"><Icon name="chevron" size={13} color="mut" /></span>
           </Button>
         }
@@ -192,7 +198,7 @@ function TeamSwitch({ built, teams, team, onTeam, rows }: TeamSwitchProps) {
         </MenuSection>
         {(settings ?? add) && <MenuRule />}
         {settings && <MenuItem icon="display" href={addressOf(settings.address, { team: here.prefix })}>Settings of this team</MenuItem>}
-        {add && <MenuItem icon="plus" href={add.address}>Add a team</MenuItem>}
+        {add && <MenuItem icon="plus" href={addressOf(add.address)}>Add a team</MenuItem>}
       </Menu>
     </span>
   )

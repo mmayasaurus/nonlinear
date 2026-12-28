@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, looks, picture, test } from './nonlinear.ts'
 
 // The window around every screen, tried with screens that are made up:
@@ -76,7 +76,6 @@ for (const { name, ...look } of looks) {
             - link /Waiting on you \\d+/
           - listitem:
             - link "Inbox 12"
-        - list:
           - listitem:
             - link "All issues"
         - region "Projects":
@@ -805,6 +804,66 @@ test('in the smallest window nothing is cut off, however wide the sidebar is', a
     // The last entry is in sight, or can be scrolled to.
     await entry(page, 'Preferences').scrollIntoViewIfNeeded()
     await expect(entry(page, 'Preferences')).toBeInViewport({ ratio: 1 })
+  }
+})
+
+test('the sidebar is as it is drawn, also with names that are too long for it', async ({ nonlinear, openWindow }) => {
+  const long = 'A team with a name that is much longer than any sidebar can be'
+  await nonlinear.call({ owner: { add_team: { prefix: 'LONG', name: long } } })
+  await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+  for (const name of [`${long}, one`, 'Short']) {
+    await nonlinear.call({ owner: { add_project: { team: 'LONG', name, goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+  }
+  const page = await openWindow({ ...shell, path: '/team/LONG/issues' })
+  const side = page.getByRole('navigation', { name: 'Main' })
+  const box = (what: Locator) => what.evaluate((one) => one.getBoundingClientRect().toJSON() as DOMRect)
+  const switcher = page.getByRole('button', { name: `${long}, go to another team` })
+  await expect(switcher).toBeVisible()
+  // Its places stand together: each entry is 32 pixels high, with 2 between them.
+  const [inbox, all] = [await box(entry(page, /^Inbox/)), await box(entry(page, 'All issues'))]
+  expect(all.top - inbox.bottom).toBe(2)
+  // The button for a new issue ends 14 pixels before the edge: 10 of the sidebar and 4 of its head.
+  const fresh = await box(entry(page, 'New issue'))
+  expect((await box(side)).right - fresh.right).toBe(14)
+  // A long name ends before that button, and the arrow that shows a menu is still there.
+  expect((await box(switcher)).right).toBeLessThanOrEqual(fresh.left)
+  expect((await box(switcher.locator('.side-team-caret'))).right).toBeLessThanOrEqual((await box(switcher)).right)
+  // Projects are written thinner than the places above them, unless one is chosen.
+  const short = entry(page, 'Short')
+  await expect(short).toHaveCSS('font-weight', '400')
+  await expect(entry(page, /^Inbox/)).toHaveCSS('font-weight', '500')
+  const label = side.getByRole('heading', { name: 'Projects' })
+  // Drawn: 6 pixels below the words, and 2 between the lines.
+  await expect(label).toHaveCSS('padding-bottom', '6px')
+
+  // Whoever points at a name that is cut off reads all of it. One that isn't has no such label.
+  const cut = entry(page, `${long}, one`)
+  for (const [what, says] of [[cut, `${long}, one`], [switcher, long], [short, null]] as const) {
+    const name = what.locator('.title')
+    await name.hover()
+    expect(await name.getAttribute('title')).toBe(says)
+    const { width, right } = await box(name)
+    expect(width).toBeGreaterThan(20)
+    expect(right).toBeLessThanOrEqual((await box(what)).right)
+    expect((await box(name)).height).toBeLessThan(30)
+  }
+  await cut.click()
+  await expect(cut).toHaveCSS('font-weight', '600')
+
+  // The first day of a team: its first project is added where the projects will be.
+  await lead(page, '/team/WEB/issues')
+  await expect(heading(page, 'All issues of Website')).toBeVisible()
+  await expect(side.getByRole('region', { name: 'Projects' }).getByRole('link')).toHaveCount(1)
+  await page.mouse.move(5, 5)
+  await entry(page, 'Add a project').click()
+  await expect(page.getByRole('dialog', { name: 'Add a project' })).toBeVisible()
+  expect(path(page)).toBe('/projects/new')
+  // Without a screen for that the part stays away, as it does where nothing can be made.
+  for (const more of ['without=/projects/new', 'copy=backup']) {
+    const other = await openWindow({ ...shell, path: `/team/WEB/issues?${more}` })
+    await expect(heading(other, 'All issues of Website')).toBeVisible()
+    await expect(other.getByRole('heading', { name: 'Projects' })).toHaveCount(0)
+    await expect(entry(other, 'Add a project')).toHaveCount(0)
   }
 })
 

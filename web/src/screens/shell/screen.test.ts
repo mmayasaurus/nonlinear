@@ -110,6 +110,27 @@ test('a list of screens that is wrong says what is wrong with it', () => {
   expect(says({ address: '/a', name: '', key: 'shortcuts' }, { name: 'Shortcuts', key: 'shortcuts', always: Nothing })).toContain('leads to /a already')
 })
 
+test('a line that the window could not draw is refused, and not left out quietly', () => {
+  const says = (...lines: Line[]) => faults(lines).join('\n')
+  // An entry says its name before anything is known of what it leads to.
+  for (const place of ['head', 'news', 'foot'] as const) {
+    expect(says({ address: '/a', name: () => 'A', place, icon: 'inbox' }), place).toContain('needs a name that is always the same')
+  }
+  expect(says({ address: '/team/:team/a', name: () => 'A', place: 'team' })).toContain('needs a name that is always the same')
+  expect(says({ address: '/a', name: ' ', place: 'foot' })).toContain('needs a name')
+  // A button beside the team's name is nothing but its icon.
+  expect(says({ address: '/a', name: 'A', place: 'head' })).toContain('needs an icon')
+  // An entry leads to one address, and that has to be known.
+  expect(says({ address: '/team/:team/file/:file', name: 'A', place: 'team' })).toContain('nothing but ":team"')
+  expect(says({ address: '/project/:project/file/:file', name: 'A', place: 'project' })).toContain('nothing but ":project"')
+  expect(says({ address: '/project/:project', name: 'A', place: 'project' }, { address: '/project/:project/more', name: 'B', place: 'project' })).toContain('already where a project leads')
+  // What the window leads to by itself, by the name that the line has there.
+  expect(says({ address: '/anywhere/:team/:page?', name: 'A', is: 'team-settings', pages: { x: 'X' } }, { address: '/elsewhere', name: 'B', is: 'new-team' })).toBe('')
+  expect(says({ address: '/a', name: 'A', is: 'team-settings' })).toContain('"team-settings" needs ":team"')
+  expect(says({ address: '/a/:team', name: 'A', is: 'new-project' })).toContain('"new-project" is about nothing that is there')
+  expect(says({ address: '/a', name: 'A', is: 'new-team' }, { address: '/b', name: 'B', is: 'new-team' })).toContain('/a is "new-team" already')
+})
+
 test('the window begins at the first entry of the sidebar that is there', () => {
   const [waiting, all, ofProject] = built
   if (!waiting || !all || !ofProject) throw new Error('the lines of this test changed')
@@ -130,6 +151,11 @@ test('the list of all screens is in order, and none of them is built here', () =
   expect(faults(screens)).toEqual([])
   // This branch has the shell and no screen. Whoever puts the first one in takes this line out.
   expect(screens.filter((line) => !isAlways(line) && isBuilt(line))).toEqual([])
+})
+
+test('the list has a line for all that the window leads to by itself', () => {
+  const led = screens.flatMap((line) => (isAlways(line) || line.is === undefined ? [] : [line.is]))
+  expect(led.sort()).toEqual(['new-project', 'new-team', 'team-settings'])
 })
 
 test('every key that leads somewhere is one of the list of shortcuts', () => {

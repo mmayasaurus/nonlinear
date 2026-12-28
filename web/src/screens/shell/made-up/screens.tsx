@@ -266,6 +266,7 @@ const all: readonly Line[] = [
   { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all', screen: Issues },
   {
     address: '/team/:team/settings/:page?',
+    is: 'team-settings',
     name: ({ team }) => `Settings of ${team?.name ?? ''}`,
     pages: settings,
     screen: withPages('/team/:team/settings/:page?', 'Settings', settings),
@@ -303,7 +304,7 @@ const all: readonly Line[] = [
     pages: ofPreferences,
     screen: withPages('/preferences/:page?', 'Preferences', ofPreferences),
   },
-  { address: '/projects/new', name: 'Add a project', over: true, makes: true, screen: NewProject },
+  { address: '/projects/new', is: 'new-project', name: 'Add a project', over: true, makes: true, screen: NewProject },
   { address: '/pieces', name: 'In pieces', screen: InPieces },
   { address: '/welcome', name: 'Welcome', alone: true, screen: Welcome },
   { name: 'Shortcuts', key: 'shortcuts', always: Shortcuts },

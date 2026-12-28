@@ -22,10 +22,11 @@ export const screens: readonly Line[] = [
   { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all' },
   {
     address: '/team/:team/settings/:page?',
+    is: 'team-settings',
     name: ({ team }) => `Settings of ${team?.name ?? 'a team'}`,
     pages: { general: 'General', statuses: 'Statuses', labels: 'Labels', proof: 'Proof', github: 'GitHub' },
   },
-  { address: '/teams/new', name: 'Add a team', over: true, makes: true },
+  { address: '/teams/new', is: 'new-team', name: 'Add a team', over: true, makes: true },
   {
     address: '/project/:project/:page?',
     name: ({ project }) => project?.name ?? 'A project',
@@ -33,7 +34,7 @@ export const screens: readonly Line[] = [
     pages: { issues: 'Issues', brain: 'Shared brain' },
   },
   { address: '/project/:project/settings', name: ({ project }) => `Settings of ${project?.name ?? 'a project'}` },
-  { address: '/projects/new', name: 'Add a project', over: true, makes: true },
+  { address: '/projects/new', is: 'new-project', name: 'Add a project', over: true, makes: true },
 
   // One issue.
   { address: '/issue/:issue', name: ({ issue, row }) => (row ? `${row.id}, ${row.title}` : (issue ?? 'An issue')) },
