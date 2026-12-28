@@ -181,7 +181,22 @@ pub(crate) fn instructions(store: &Store, chat: i64) -> Result<Option<&'static s
     match kind(&dir, ".claude")? {
         Some(FileType::Directory) => {
             let folder = openat(&dir, ".claude", flags(), Mode::empty())?;
-            Ok(kind(&folder, "CLAUDE.md")?.map(|_| ".claude/CLAUDE.md"))
+            if kind(&folder, "CLAUDE.md")?.is_some() {
+                return Ok(Some(".claude/CLAUDE.md"));
+            }
+            match kind(&folder, "rules")? {
+                Some(FileType::Directory) => {
+                    let rules = openat(&folder, "rules", flags(), Mode::empty())?;
+                    for entry in Dir::read_from(&rules)? {
+                        if !matches!(entry?.file_name().to_bytes(), b"." | b"..") {
+                            return Ok(Some(".claude/rules"));
+                        }
+                    }
+                    Ok(None)
+                }
+                Some(FileType::Symlink) => Ok(Some(".claude/rules")),
+                _ => Ok(None),
+            }
         }
         // The program could follow the link. We must not look through it.
         Some(FileType::Symlink) => Ok(Some(".claude")),

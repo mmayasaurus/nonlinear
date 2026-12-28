@@ -4,6 +4,7 @@
 //! goes looking for a message to send.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, Weak};
 use std::thread;
@@ -159,7 +160,7 @@ impl App {
         };
         // A stalled save must not leave the other programs running.
         for run in running.into_values() {
-            run.program.end();
+            run.end(self);
         }
         // A call already in progress can still have a last word to save.
         let mut result = Ok(());
@@ -504,10 +505,39 @@ impl Book {
     }
 }
 
+// Even a crash in the program must give the place back.
+enum Place<'a> {
+    Starting(&'a Talks, i64),
+    Stopping(&'a Talks, i64),
+}
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        match self {
+            Self::Starting(talks, chat) => {
+                talks.book().starting.remove(chat);
+            }
+            Self::Stopping(talks, chat) => {
+                talks.book().stopping.remove(chat);
+                talks.ended.notify_all();
+            }
+        }
+    }
+}
+
+impl Running {
+    fn end(self, app: &App) {
+        if catch_unwind(AssertUnwindSafe(|| self.program.end())).is_err()
+            && let Some(answer) = app.talks.book().answers.get_mut(&self.chat)
+        {
+            answer.ending = Some(SaidState::Failed(FAILED.into()));
+        }
+    }
+}
+
 fn end_program(app: &App, run: Running) {
-    run.program.end();
-    app.talks.book().stopping.remove(&run.chat);
-    app.talks.ended.notify_all();
+    let _place = Place::Stopping(&app.talks, run.chat);
+    run.end(app);
 }
 
 fn changed(app: &App, chat: i64) {
@@ -592,6 +622,7 @@ fn stop(app: &App, chat: i64, how: Stop) -> Result<(), CoreError> {
         (book.take_program(chat), interrupt)
     };
     if let Some(mut run) = run {
+        let _place = Place::Stopping(&app.talks, chat);
         // Leave time to end a silent program and save within the same second.
         let until = Instant::now() + crate::programs::LAST_WORDS - Duration::from_millis(100);
         if interrupt
@@ -601,12 +632,9 @@ fn stop(app: &App, chat: i64, how: Stop) -> Result<(), CoreError> {
             && !app.asked.is_over()
             && !app.talks.book().paused
         {
-            let mut book = app.talks.book();
-            book.stopping.remove(&chat);
-            app.talks.ended.notify_all();
-            book.running.insert(chat, run);
+            app.talks.book().running.insert(chat, run);
         } else {
-            end_program(app, run);
+            run.end(app);
         }
     }
     finish(app, chat, SaidState::Stopped)
@@ -621,8 +649,29 @@ fn dispatch(app: &Arc<App>, only: Option<i64>) {
         if let Some(run) = evicted {
             end_program(app, run);
         }
-        begin(app, chat, request);
-        app.talks.book().starting.remove(&chat);
+        // A sign-in can still be waiting when another answer ends. Each
+        // queued start already has one of the limited places in the book.
+        if only.is_none() {
+            let queued = Arc::clone(app);
+            if thread::Builder::new()
+                .spawn(move || start(&queued, chat, request))
+                .is_ok()
+            {
+                continue;
+            }
+        }
+        start(app, chat, request);
+    }
+}
+
+fn start(app: &Arc<App>, chat: i64, request: Request) {
+    let _place = Place::Starting(&app.talks, chat);
+    if catch_unwind(AssertUnwindSafe(|| begin(app, chat, request))).is_err() {
+        let gate = app.talks.gate(chat);
+        let _one = lock(&gate);
+        if app.talks.book().current(app, chat) {
+            failed(app, chat, problem(), SaidState::Failed(FAILED.into()));
+        }
     }
 }
 
@@ -734,7 +783,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
     let _one = lock(&gate);
     if !talks.book().current(app, chat) {
         if let Ok((_, Some(run))) = prepared {
-            run.program.end();
+            run.end(app);
         }
         return;
     }
@@ -754,24 +803,24 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             send(app, chat, request, run)
         }
     });
-    let mut book = talks.book();
     if let Err(wait) = result {
-        cancel(&mut book, chat);
-        let run = book.running.remove(&chat);
-        book.set(app, chat, ChatState::Waits(wait));
-        drop(book);
-        if let Some(run) = run {
-            run.program.end();
-        }
-        if finish(app, chat, SaidState::Stopped).is_err() {
-            save_failed(app);
-        }
-    } else if let Some(at) = book
-        .waiting
-        .iter()
-        .position(|&item| item == (chat, request))
-    {
-        book.waiting.remove(at);
+        failed(app, chat, wait, SaidState::Stopped);
+    } else {
+        talks.book().waiting.retain(|&item| item != (chat, request));
+    }
+}
+
+fn failed(app: &App, chat: i64, wait: ChatWait, end: SaidState) {
+    let mut book = app.talks.book();
+    cancel(&mut book, chat);
+    let run = book.running.remove(&chat);
+    book.set(app, chat, ChatState::Waits(wait));
+    drop(book);
+    if let Some(run) = run {
+        run.end(app);
+    }
+    if finish(app, chat, end).is_err() {
+        save_failed(app);
     }
 }
 
@@ -829,10 +878,13 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
     book.set(app, chat, ChatState::Writes);
     let mut running = book.running.remove(&chat).ok_or_else(problem)?;
     drop(book);
-    let result = running.program.say(&said);
+    // Put the program back so a failed start can still end it.
+    let result = catch_unwind(AssertUnwindSafe(|| running.program.say(&said)));
     running.spoke = true;
     app.talks.book().running.insert(chat, running);
-    result.map_err(wait)
+    result
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        .map_err(wait)
 }
 
 impl Answer {
@@ -940,7 +992,11 @@ impl Book {
                 loop {
                     thread::sleep(Duration::from_millis(50));
                     let Some(app) = weak.upgrade() else { break };
-                    tick(&app);
+                    if catch_unwind(AssertUnwindSafe(|| tick(&app))).is_err() {
+                        app.settings
+                            .log
+                            .line("The chat clock missed a round. It will try again.");
+                    }
                     let mut book = app.talks.book();
                     if book.running.is_empty()
                         && book.starting.is_empty()
@@ -1369,6 +1425,20 @@ fn an_old_choice_cannot_name_a_different_model_after_a_refresh() {
     let refreshed = &book.models;
     assert_eq!(refreshed[1].id, unchanged);
     assert!(book.choice(gone).is_err());
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn the_clock_only_wakes_the_thread_that_starts_chats() {
+    let b = nonlinear_core::testing::Bench::new();
+    let app = Arc::new(App::new(Arc::new(b.store), 1, crate::Settings::default()).unwrap());
+    // Keep the receiver here so the other thread cannot get there first.
+    let (wake, work) = std::sync::mpsc::sync_channel(1);
+    app.talks.book().wake = Some(wake);
+    app.talks.book().enqueue(1, Request::Begin);
+    tick(&app);
+    assert_eq!(work.try_recv(), Ok(()));
+    assert_eq!(app.talks.book().waiting.len(), 1);
 }
 
 #[test]

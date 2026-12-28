@@ -4,7 +4,7 @@
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicI64};
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
@@ -143,6 +143,8 @@ pub struct App {
     /// The note about what the owner has been told couldn't be taken away, and the log says
     /// why.
     pub(crate) couldnt_forget: AtomicBool,
+    /// Last answer still coming at startup, if marking it had to wait for a warning.
+    pub(crate) interrupted_through: AtomicI64,
     /// What `server.json` says about this server.
     pub(crate) here: ServerFile,
     /// Says to every page what changed.
@@ -189,6 +191,7 @@ impl App {
         };
         let keys = KeyRing::open(&store, &settings.log, settings.window.as_ref())?;
         let live = Arc::new(Live::new()?);
+        let mut interrupted_through = 0;
         if !matches!(
             settings.window.as_ref().map(|w| w.copy),
             Some(nonlinear_wire::CopyKind::Backup { .. })
@@ -197,6 +200,11 @@ impl App {
             // empty log is the only sign of a loss, tell_what_was_found goes first.
             if store.found().not_noted.is_none() {
                 store.chats_were_cut_off()?;
+            } else {
+                interrupted_through = store.read(|conn| {
+                    let sql = "SELECT coalesce(max(id), 0) FROM chat_said WHERE state = 'coming'";
+                    Ok(conn.query_row(sql, [], |row| row.get(0))?)
+                })?;
             }
             crate::chat_folders::clear_folders(&store, &settings.log);
         }
@@ -213,6 +221,7 @@ impl App {
             moved: Arc::default(),
             news: Arc::default(),
             couldnt_forget: AtomicBool::default(),
+            interrupted_through: AtomicI64::new(interrupted_through),
             here,
             live,
             busy: Busy::default(),

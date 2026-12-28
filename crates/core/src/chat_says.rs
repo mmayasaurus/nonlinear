@@ -44,7 +44,7 @@ const BEGINNING: usize = 2000;
 /// How often `shown` looks for what means nothing before it leaves out everything invisible.
 const ROUNDS: usize = 4;
 /// The answers that are still coming, the oldest first. An index has the same condition.
-const COMING: &str = "SELECT id FROM chat_said WHERE state = 'coming' ORDER BY id";
+const COMING: &str = "SELECT id FROM chat_said WHERE state = 'coming' AND id <= ?1 ORDER BY id";
 
 /// The words of answers that have come and aren't saved yet.
 #[derive(Default)]
@@ -515,10 +515,15 @@ impl Store {
     /// Once, at the start of the server, before anything answers. Gives back how many there
     /// were. A message that still waits stays so: nobody sends it by itself after a start.
     pub fn chats_were_cut_off(&self) -> Result<u32, CoreError> {
-        self.write(&SYSTEM, "chats_were_cut_off", &(), |tx| {
+        self.chats_cut_off_through(i64::MAX)
+    }
+
+    /// If a warning had to be saved first, leave answers begun since this start alone.
+    pub fn chats_cut_off_through(&self, last: i64) -> Result<u32, CoreError> {
+        self.write(&SYSTEM, "chats_were_cut_off", &last, |tx| {
             let mut statement = tx.conn.prepare(COMING)?;
             let coming = statement
-                .query_map([], |r| r.get(0))?
+                .query_map([last], |r| r.get(0))?
                 .collect::<Result<Vec<i64>, _>>()?;
             for said in &coming {
                 end_answer(tx, *said, "stopped", None, true)?;

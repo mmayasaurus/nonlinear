@@ -28,6 +28,72 @@ fn with_log() -> (TempDir, App, Arc<Mutex<Vec<String>>>) {
 }
 
 #[test]
+fn telling_the_owner_later_marks_only_the_answers_cut_off_before_this_start() {
+    use nonlinear_core::testing::{Bench, owner_ctx};
+    use nonlinear_core::{AiProgram, ChatPlace, NewChat, SaidState};
+    use serde_json::Value;
+    use std::fs;
+
+    let writing = |store: &Store| {
+        let new = NewChat {
+            place: ChatPlace::Account {
+                program: AiProgram::ALL[0],
+                account: None,
+            },
+            model: "1".into(),
+        };
+        let chat = store.chat_new(&owner_ctx(), &new).unwrap();
+        let said = store.chat_say(&owner_ctx(), chat, "hello", &[]).unwrap();
+        store.chat_take(said).unwrap().unwrap();
+        chat
+    };
+    let b = Bench::new();
+    let old = writing(&b.store);
+    b.store.fold_in_the_log().unwrap();
+    // The log is missing and there is nowhere to leave the warning.
+    let dir = TempDir::new().unwrap();
+    let data = dir.path().join("data");
+    fs::create_dir(&data).unwrap();
+    fs::copy(b.dir.path().join("nonlinear.db"), data.join("nonlinear.db")).unwrap();
+    fs::write(data.join("server.json"), "{}").unwrap();
+    fs::write(data.join("before-start"), "taken").unwrap();
+    let home = Home::open(&data).unwrap();
+    let store = Arc::new(Store::open(home, Arc::new(TestClock::new())).unwrap());
+    assert!(store.found().not_noted.is_some());
+    let settings = Settings {
+        log: Log::new(|_| {}),
+        ..Settings::default()
+    };
+    let app = Arc::new(App::new(store.clone(), 0, settings).unwrap());
+    store.start_worked().unwrap();
+    let change = |sql: &str| {
+        store
+            .write(&owner_ctx(), "change", &sql, |tx| {
+                tx.conn.execute_batch(sql)?;
+                tx.event("change", None, Value::Null, Value::Null)
+            })
+            .unwrap();
+    };
+    change(
+        "CREATE TRIGGER no_notice BEFORE INSERT ON asks
+            BEGIN SELECT RAISE(ABORT, 'not yet'); END",
+    );
+    super::tell_what_was_found(&app);
+    let state = |chat| store.chat(chat, None).unwrap().said[1].state.clone();
+    assert!(store.open_asks().unwrap().is_empty());
+    assert_eq!(state(old), SaidState::Coming);
+    let new = writing(&store);
+    change("DROP TRIGGER no_notice");
+    let mut jobs = super::Jobs::new(app);
+    jobs.last_backup = Some(store.now());
+    jobs.round();
+    assert_eq!(store.open_asks().unwrap().len(), 1);
+    assert_eq!(state(old), SaidState::Stopped);
+    jobs.round();
+    assert_eq!(state(new), SaidState::Coming);
+}
+
+#[test]
 fn a_pause_in_the_middle_of_a_job_is_quiet() {
     use nonlinear_core::CoreError::GoingBack;
     let (_dir, app, lines) = with_log();

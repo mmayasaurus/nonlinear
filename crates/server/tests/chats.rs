@@ -1715,6 +1715,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 #[derive(Default, Debug)]
 struct Slow {
+    crash: Arc<Crash>,
     ignores_stop: bool,
     stopping: Arc<AtomicBool>,
     inner: Prepared,
@@ -1768,6 +1769,7 @@ impl TalkWith for Slow {
         run: &nonlinear_core::ChatToRun,
         account: Option<&nonlinear_core::Account>,
     ) -> Result<Box<dyn Talk>, TalkError> {
+        self.crash.here("start");
         let talk = self.inner.start(chat, folder, run, account)?;
         if self.inner.begun().len() - self.inner.ended().len() > 1 {
             self.overlap.store(true, Ordering::SeqCst);
@@ -1777,11 +1779,11 @@ impl TalkWith for Slow {
                 !self.hold_start.load(Ordering::SeqCst)
             });
         }
-        if self.ignores_stop {
-            Ok(Box::new(Silent(talk, self.stopping.clone())))
-        } else {
-            Ok(talk)
-        }
+        Ok(Box::new(TestTalk {
+            talk,
+            crash: self.crash.clone(),
+            silent: self.ignores_stop.then(|| self.stopping.clone()),
+        }))
     }
 }
 
@@ -2218,20 +2220,201 @@ async fn a_window_that_saw_all_the_spaces_also_sees_the_empty_answer() {
     assert_eq!(last["whole"], true);
 }
 
-struct Silent(Box<dyn Talk>, Arc<AtomicBool>);
+#[derive(Default, Debug)]
+struct Crash(std::sync::Mutex<Option<&'static str>>);
 
-impl Talk for Silent {
+impl Crash {
+    fn once(&self, at: &'static str) {
+        *self.0.lock().unwrap() = Some(at);
+    }
+
+    fn here(&self, at: &str) {
+        let crash = self.0.lock().unwrap().take_if(|which| *which == at);
+        assert!(crash.is_none(), "a crash in {at}");
+    }
+}
+
+struct TestTalk {
+    talk: Box<dyn Talk>,
+    crash: Arc<Crash>,
+    silent: Option<Arc<AtomicBool>>,
+}
+
+impl Talk for TestTalk {
     fn say(&mut self, words: &nonlinear_server::talk::Said) -> Result<(), TalkError> {
-        self.0.say(words)
+        self.crash.here("say");
+        self.talk.say(words)
     }
     fn stop_turn(&mut self) -> Result<(), TalkError> {
-        self.1.store(true, Ordering::SeqCst);
-        Ok(())
+        if let Some(stopping) = &self.silent {
+            stopping.store(true, Ordering::SeqCst);
+            Ok(())
+        } else {
+            self.talk.stop_turn()
+        }
+    }
+    fn has_ended(&self) -> bool {
+        self.crash.here("clock");
+        self.talk.has_ended()
     }
     fn end(self: Box<Self>) {
-        std::thread::sleep(Duration::from_millis(180));
-        self.0.end();
+        if self.silent.is_some() {
+            std::thread::sleep(Duration::from_millis(180));
+        }
+        self.talk.end();
+        self.crash.here("end");
     }
+}
+
+fn with_slow(places: usize) -> (Server, Agent, Arc<Slow>) {
+    let slow = Arc::new(Slow::default());
+    let win = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    let key = win.key.clone();
+    let s = Server::with(|settings| {
+        settings.window = Some(win);
+        settings.talk_with = Some(slow.clone());
+        settings.chats_at_once = places;
+    });
+    let page = Agent { key, ..s.owner() };
+    (s, page, slow)
+}
+
+async fn crash_while_sending(at: &'static str, waiting: bool) {
+    let (s, page, slow) = with_slow(1);
+    let chat = begin(&s, &page).await;
+    let stop = chats(json!({"stop":{"chat":chat}}));
+    if waiting {
+        slow.inner.prepare(vec![]);
+        s.call(&page, say(chat, "first")).await.ok();
+        if at == "start" {
+            s.call(
+                &page,
+                chats(json!({"tune":{"chat":chat,"tuning":{},"instructions":"new"}})),
+            )
+            .await
+            .ok();
+        }
+        s.call(&page, say(chat, "kept")).await.ok();
+        slow.crash.once(at);
+        slow.inner.reply(chat, Heard::TurnEnded);
+    } else {
+        if at == "start" {
+            s.call(&page, stop).await.ok();
+        }
+        slow.crash.once(at);
+        s.call(&page, say(chat, "kept")).await.ok();
+    }
+    until(|| slow.crash.0.lock().unwrap().is_none()).await;
+    let failed = "The program couldn't answer";
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let open = page_of(&s, &page, chat).await;
+            if open["chat"]["state"]["waits"]["problem"]
+                .as_str()
+                .is_some_and(|why| why.starts_with(failed))
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    if at == "say" {
+        ended(&s, chat).await;
+    }
+    let said = s.store.chat(chat, None).unwrap().said;
+    assert!(said.iter().any(|one| one.words == "kept"));
+    if at == "say" {
+        assert!(
+            matches!(&said.last().unwrap().state, SaidState::Failed(why) if why.starts_with(failed))
+        );
+    } else {
+        assert_eq!(said.last().unwrap().state, SaidState::Waits);
+    }
+    assert_eq!(slow.inner.begun().len(), slow.inner.ended().len());
+    // A new press can use the place, then a waiting message can go by itself.
+    slow.inner.prepare(vec![]);
+    let before = slow.inner.sent().len();
+    s.call(&page, chats(json!({"go_on":{"chat":chat}})))
+        .await
+        .ok();
+    until(|| slow.inner.sent().len() == before + 1).await;
+    s.call(&page, say(chat, "last")).await.ok();
+    slow.inner.reply(chat, Heard::TurnEnded);
+    ended(&s, chat).await;
+    assert_eq!(slow.inner.sent().last().unwrap().words, "last");
+}
+
+#[tokio::test]
+async fn a_crash_in_start_on_a_press_keeps_the_message() {
+    crash_while_sending("start", false).await;
+}
+
+#[tokio::test]
+async fn a_crash_in_say_on_a_press_ends_the_answer() {
+    crash_while_sending("say", false).await;
+}
+
+#[tokio::test]
+async fn a_crash_in_start_on_the_queue_keeps_the_message() {
+    crash_while_sending("start", true).await;
+}
+
+#[tokio::test]
+async fn a_crash_in_say_on_the_queue_ends_the_answer() {
+    crash_while_sending("say", true).await;
+}
+
+#[tokio::test]
+async fn a_crash_in_end_on_a_press_gives_the_place_back() {
+    let (s, page, slow) = with_slow(1);
+    let chat = begin(&s, &page).await;
+    slow.inner.prepare(vec![]);
+    s.call(&page, say(chat, "first")).await.ok();
+    s.call(
+        &page,
+        chats(json!({"tune":{"chat":chat,"tuning":{},"instructions":"next"}})),
+    )
+    .await
+    .ok();
+    slow.crash.once("end");
+    s.call(&page, chats(json!({"stop":{"chat":chat}})))
+        .await
+        .ok();
+    let said = s.store.chat(chat, None).unwrap().said;
+    assert!(
+        matches!(&said[1].state, SaidState::Failed(why) if why.starts_with("The program couldn't answer"))
+    );
+    let next = begin(&s, &page).await;
+    assert_eq!(slow.inner.begun(), [chat, next]);
+}
+
+#[tokio::test]
+async fn a_crash_in_end_on_the_queue_leaves_the_next_chat_its_place() {
+    let (s, page, slow) = with_slow(1);
+    let chat = begin(&s, &page).await;
+    slow.inner.prepare(vec![]);
+    s.call(&page, say(chat, "first")).await.ok();
+    let next = begin(&s, &page).await;
+    s.call(&page, say(next, "second")).await.ok();
+    slow.crash.once("end");
+    slow.inner.reply(chat, Heard::TurnEnded);
+    ended(&s, next).await;
+    assert_eq!(slow.inner.sent().len(), 2);
+    assert_eq!(slow.inner.ended(), [chat]);
+    begin(&s, &page).await;
+    assert_eq!(slow.inner.ended(), [chat, next]);
+}
+
+#[tokio::test]
+async fn a_crash_in_one_round_of_the_clock_leaves_it_ticking() {
+    let (s, page, slow) = with_slow(1);
+    let chat = begin(&s, &page).await;
+    slow.crash.once("clock");
+    until(|| slow.crash.0.lock().unwrap().is_none()).await;
+    s.clock.advance(600_000);
+    until(|| slow.inner.ended() == [chat]).await;
 }
 
 #[test]
@@ -2283,6 +2466,38 @@ fn an_account_cannot_go_while_its_chat_is_still_stopping() {
     });
     assert_eq!(slow.inner.ended(), [chat]);
     assert_eq!(s.asks(&json!({"chats":"who_works"})).ok(), json!([]));
+}
+
+#[tokio::test]
+async fn a_rules_folder_must_be_empty_and_never_a_link() {
+    for link in [false, true] {
+        let (s, page, fake) = talking();
+        let dir = s.file("chats/1/.claude");
+        let rules = dir.join("rules");
+        fs::create_dir_all(&dir).unwrap();
+        if link {
+            let outside = s.file("outside");
+            fs::create_dir(&outside).unwrap();
+            std::os::unix::fs::symlink(&outside, &rules).unwrap();
+        } else {
+            fs::create_dir(&rules).unwrap();
+            fs::write(rules.join("one.md"), "instructions").unwrap();
+        }
+        let chat = begin(&s, &page).await;
+        assert!(fake.begun().is_empty());
+        let open = page_of(&s, &page, chat).await;
+        assert!(
+            open["chat"]["state"]["waits"]["problem"]
+                .as_str()
+                .unwrap()
+                .contains(".claude/rules")
+        );
+        fs::rename(&rules, dir.join("old")).unwrap();
+        fs::create_dir(&rules).unwrap();
+        s.call(&page, say(chat, "now")).await.ok();
+        ended(&s, chat).await;
+        assert_eq!(fake.begun(), [chat]);
+    }
 }
 
 #[tokio::test]
@@ -2358,6 +2573,41 @@ async fn the_answer_says_when_a_chat_folder_could_not_go() {
     assert_eq!(answer["finished"], false);
     assert!(s.file("elsewhere").is_dir());
     assert!(folder.is_symlink());
+}
+
+#[tokio::test]
+async fn a_waiting_message_to_a_running_chat_passes_a_slow_sign_in() {
+    let (s, page, slow) = with_slow(2);
+    let one = begin(&s, &page).await;
+    let two = begin(&s, &page).await;
+    for chat in [one, two] {
+        slow.inner.prepare(vec![]);
+        s.call(&page, say(chat, "first")).await.ok();
+        s.call(&page, say(chat, &format!("next {chat}"))).await.ok();
+    }
+    // Only the first chat has to start again after this answer.
+    s.call(
+        &page,
+        chats(json!({"tune":{"chat":one,"tuning":{},"instructions":"new"}})),
+    )
+    .await
+    .ok();
+    slow.wait.store(true, Ordering::SeqCst);
+    slow.inner.reply(one, Heard::TurnEnded);
+    until(|| slow.asking.load(Ordering::SeqCst)).await;
+    slow.inner.reply(two, Heard::TurnEnded);
+    let sent = tokio::time::timeout(
+        Duration::from_secs(2),
+        until(|| slow.inner.sent().len() > 2),
+    )
+    .await;
+    slow.wait.store(false, Ordering::SeqCst);
+    sent.unwrap();
+    assert_eq!(slow.inner.sent()[2].words, "next 2");
+    until(|| slow.inner.sent().len() == 4).await;
+    ended(&s, one).await;
+    ended(&s, two).await;
+    assert_eq!(slow.inner.sent().len(), 4);
 }
 
 #[test]
