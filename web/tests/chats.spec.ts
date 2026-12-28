@@ -675,10 +675,18 @@ test('to the trash and back', async ({ page }) => {
   await choose(page, 'A second opinion', 'Move to the trash')
   await expect(chat(page, 'A second opinion')).toHaveCount(0)
   await expect(page.getByText('“A second opinion” is in the trash')).toBeVisible()
-  await expect(page.getByRole('main')).toBeFocused()
   await press(page, 'Put it back')
   await expect(chat(page, 'A second opinion')).toBeVisible()
   expect(await did(page)).toEqual([['trash', 1], ['put back', 1]])
+})
+
+test('a chat that goes late leaves the focus on the page', async ({ page }) => {
+  await open(page, 'chats/second', { wait: '1' })
+  await choose(page, 'A second opinion', 'Move to the trash')
+  await expect(button(page, 'More about A second opinion')).toBeFocused()
+  await answer(page)
+  await expect(chat(page, 'A second opinion')).toHaveCount(0)
+  await expect(page.getByRole('main')).toBeFocused()
 })
 
 test('“Make an issue from this” hands on the words and saves nothing, and another model is asked in a chat of its own', async ({ page }) => {

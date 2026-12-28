@@ -369,9 +369,6 @@ test('a no keeps the free line as it was typed, and stands at this line', async 
   await page.keyboard.press('Enter')
   await answer(page, 'It doesn’t know “tau”.')
   await expect(page.getByText('Not changed. See “Anything else it takes”.')).toBeInViewport({ ratio: 1 })
-  // The foot of the window doesn't cover it.
-  const [no, foot] = [await page.getByText('It doesn’t know “tau”.').boundingBox(), await page.locator('.dialog-foot').boundingBox()]
-  expect((no?.y ?? Infinity) + (no?.height ?? 0)).toBeLessThanOrEqual(foot?.y ?? 0)
   await expect(row).toContainText('It doesn’t know “tau”.')
   await expect(page.getByText('It doesn’t know “tau”.')).toHaveCount(1)
   await expect(line).toHaveValue('mirostat = 2, tau = 5.0')
@@ -386,6 +383,18 @@ test('a no keeps the free line as it was typed, and stands at this line', async 
   expect((await did(page)).at(-1)).toEqual(tuned({ temperature: 1.2, else: 'mirostat = 2' }))
   await press(page, 'Back to the model’s own')
   await expect(line).toHaveValue('')
+})
+
+test('a no comes into sight below its line, also if that was the last one in sight', async ({ page }) => {
+  await openFine(page, { wait: '1' })
+  await page.getByRole('textbox', { name: 'The same answer again' }).focus()
+  await page.keyboard.type('x')
+  await page.keyboard.press('Enter')
+  await answer(page, 'That isn’t a number.')
+  const no = page.getByText('That isn’t a number.')
+  await expect(no).toBeVisible()
+  const foot = await page.locator('.dialog-foot').boundingBox()
+  await expect.poll(async () => { const at = await no.boundingBox(); return at && foot && at.y + at.height <= foot.y }).toBe(true)
 })
 
 test('a free line is still there if the no comes after the window was closed', async ({ page }) => {
