@@ -877,6 +877,57 @@ test('Enter in the search leads to the first hit: if an agent has just taken tha
   await typesOn(page)
 })
 
+// Somebody leaves an issue for something else on the screen, and an agent finishes that issue
+// meanwhile. However long ago that was: they weren't on the lists, and with a word in the
+// search the issue was out of sight already. When they come back, the focus is on the next
+// one, and what they type at once was for the one that went.
+for (const how of ['the search', 'the search with a word in it', 'the bar for several', 'a filter', 'Tab'] as const) {
+  for (const layout of how === 'the search' ? ['board', 'list'] : ['board']) {
+    test(`an agent finishes the issue that somebody left for ${how}, on a ${layout}: when they come back a second later, what they type isn’t for the next one`, async ({ page }) => {
+      await still(page, { layout, ...(layout === 'list' && { finished: 'none' }) })
+      if (how === 'the bar for several') {
+        await row(page, 'TST-23').click({ modifiers: ['Meta'] })
+        await row(page, 'TST-17').click({ modifiers: ['Meta'] })
+        await page.getByRole('button', { name: 'Trash', exact: true }).focus()
+      } else {
+        await looksAt(page, 'TST-17')
+      }
+      if (how.startsWith('the search')) {
+        await page.keyboard.press('Meta+f')
+        await until(page, () => expect(searchFor(page)).toBeFocused({ timeout: 100 }))
+        // A word that the issue doesn't have: it is out of sight before the agent comes.
+        if (how.endsWith('word in it')) await page.keyboard.type('pull')
+      }
+      if (how === 'a filter') {
+        await page.getByRole('button', { name: 'Filter', exact: true }).focus()
+        await page.keyboard.press('Enter')
+        await isThere(page, page.getByRole('menu'))
+      }
+      if (how === 'Tab') await page.getByRole('button', { name: 'Display', exact: true }).focus()
+      await pause(page)
+      await others(page, 'TST-17', 'status', 7)
+      await page.clock.runFor(1000)
+      await expect(row(page, 'TST-17')).toHaveCount(0)
+
+      // Back to the lists, as somebody does who thinks that the issue is still there.
+      if (how === 'the search with a word in it') await page.keyboard.press('Escape')
+      if (how !== 'Tab') await page.keyboard.press('Escape')
+      if (how === 'a filter') await until(page, () => expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeFocused({ timeout: 100 }))
+      if (how === 'a filter') await page.keyboard.press('Tab')
+      if (how === 'a filter' || how === 'Tab') await page.keyboard.press('Tab')
+      await until(page, async () => {
+        expect(await focused(page)).toMatch(/^TST-/)
+      })
+      const next = (await focused(page)) ?? ''
+      expect(next).not.toBe('TST-17')
+      await typesOn(page)
+      await pause(page)
+      await page.keyboard.press('s')
+      await isThere(page, page.getByRole('menu', { name: `Status of ${next}` }))
+    })
+  }
+}
+
 test('the first hit of a search can be the issue that had the focus before: if an agent has just taken the one before it away, the next Enter opens nothing either', async ({ page }) => {
   await still(page, {})
   await looksAt(page, 'TST-17')

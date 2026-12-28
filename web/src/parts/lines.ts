@@ -55,6 +55,8 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     /** It left its list while somebody may still have been working on it: what hangs on it
         had the focus, or the focus was on its way back from there. */
     hasLeft?: boolean
+    /** Somebody else took it away while whoever worked on it was somewhere else on the screen. */
+    isGone?: boolean
   } | null>(null)
   const now = useRef(shown)
   const frame = useRef(0)
@@ -187,6 +189,9 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
         const left = relatedTarget instanceof Element && around.current?.contains(relatedTarget) ? lineOf(relatedTarget) : null
         const from = left === null ? undefined : listOf(shown, left)
         seen.current = { key, at: isPressing.current ? -Infinity : performance.now(), from: from?.id ?? null, to: list.id }
+        // The line that somebody left went while they were in a search, a bar or a menu. They
+        // can't have seen that, however long ago it was. So for them it goes now.
+        if (line?.isGone) changes.current.push({ at: performance.now(), lists: [line.list] })
       }
       const had = { list: list.id, box: (target as Element).closest('[role=grid]'), one: target }
       at.current = { key, list: list.id, next: after(shown, key), hasFocus: true, had }
@@ -290,13 +295,14 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     // the list meanwhile. So it is noted here that it left, and `onFocus` looks at that.
     const isMeant = line !== null && !line.hasFocus && (isNowhere() || document.activeElement?.closest(HANGS) != null)
     if (line && list) {
-      at.current = { ...line, list: list.id, next: after(shown, line.key), hasLeft: line.hasLeft === true || (isMeant && list.id !== line.list) }
+      at.current = { ...line, list: list.id, next: after(shown, line.key), hasLeft: line.hasLeft === true || (isMeant && list.id !== line.list), isGone: false }
     }
     if (line && !list && !isOwn(line.key)) {
       // Nobody pressed anything for that. What is typed in this moment was for the line that
       // went, wherever the focus is by the next key: on the neighbor, or in a field.
       if (line.hasFocus) restKeys()
-      else if (isMeant) line.hasLeft = true
+      else line.isGone = true
+      if (!line.hasFocus && isMeant) line.hasLeft = true
     }
     if (wanted.current) {
       give(wanted.current)
