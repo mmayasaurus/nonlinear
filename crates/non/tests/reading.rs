@@ -270,8 +270,17 @@ fn a_question_in_search_isnt_the_owners_answer() {
         b.ok(&["search", "quokka"])[0]["authors"],
         json!(["agent-a"])
     );
+    let middle = format!("{corrected}\n\nKeep the burrow.\n\nThe question was:\n> {question}");
+    change(&repeated, &middle);
+    assert_eq!(
+        b.ok(&["search", "quokka"])[0]["authors"],
+        json!(["agent-a"])
+    );
+    for word in ["woodchuck", "burrow"] {
+        assert_eq!(b.ok(&["search", word])[0]["authors"], json!(["owner"]));
+    }
     let edited = corrected.replace("quokka?", "quokka!");
-    change(&repeated, &edited);
+    change(&middle, &edited);
     assert_eq!(
         b.ok(&["search", "quokka"])[0]["authors"],
         json!(["owner", "agent-a"])
