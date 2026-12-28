@@ -42,6 +42,8 @@ interface Sent extends Note {
   /** By this the store knows it. Nothing for the moment in which it goes out, and after the page
       was loaded anew. */
   key?: number | undefined
+  /** From before the page was loaded anew. */
+  isFromBefore?: boolean
   /** The server said that it looks like these. */
   likely?: readonly { id: string; title?: string }[]
 }
@@ -81,14 +83,12 @@ export class NewIssues {
     this.#store = store
     this.#notes = notes
     this.#say = say
-    for (const [id, note] of Object.entries(notes.all())) this.#mayBeFiled.set(id, { ...note, id, another: false })
+    for (const [id, note] of Object.entries(notes.all())) this.#mayBeFiled.set(id, { ...note, id, another: false, isFromBefore: true })
     const kept = store.pref(prefs.open)
     const isKept = typeof kept === 'string' && !isNothing(this.#textsOf(kept))
     this.#now = { open: isKept ? kept : crypto.randomUUID(), begins: this.#last(), another: false, unsure: {}, refused: {}, coming: {}, unclear: {} }
-    for (const { id, texts } of this.#mayBeFiled.values()) {
-      if (isSameText(this.#textsOf(id), texts)) this.#isUnclear(id, LOADED_ANEW)
-    }
     store.subscribe(this.#look)
+    this.#look()
   }
 
   readonly now = () => this.#now
@@ -313,7 +313,7 @@ export class NewIssues {
 
   /** What has become of those that were sent, by what the store says of them. */
   readonly #look = () => {
-    this.#lookForGone()
+    this.#lookAtDrafts()
     const unsaved = this.#store.unsaved()
     const unsure: Record<string, string> = {}
     let creating: string | undefined
@@ -360,9 +360,10 @@ export class NewIssues {
     this.#set({ unclear: { ...this.#now.unclear, [id]: `${why} ${AGAIN}` } })
   }
 
-  /** A draft with a no is gone: thrown away in another window, or filed there a moment before. Then
-      nothing stands here any more that the no is about. */
-  #lookForGone() {
+  /** Looks at the drafts for what is said about them. One with a no can be gone: thrown away in
+      another window, or filed there a moment before. Then nothing stands here any more that the
+      no is about. */
+  #lookAtDrafts() {
     for (const [id, { likely, texts }] of this.#no) {
       if (!(id in this.#now.refused)) this.#no.delete(id)
       else if (isNothing(this.#textsOf(id))) {
@@ -371,6 +372,10 @@ export class NewIssues {
         const its = likely?.find(({ title }) => title === texts.title.trim()) ?? likely?.[0]
         if (its) this.#tell(`${its.id} was filed already, from another window.`)
       }
+    }
+    // The last part of a draft can get to the server after this page did.
+    for (const { id, texts, isFromBefore } of this.#mayBeFiled.values()) {
+      if (isFromBefore === true && !(id in this.#now.unclear) && isSameText(this.#textsOf(id), texts)) this.#isUnclear(id, LOADED_ANEW)
     }
     for (const id of Object.keys(this.#now.unclear)) {
       if (isNothing(this.#textsOf(id))) this.#set({ unclear: without(this.#now.unclear, id) })

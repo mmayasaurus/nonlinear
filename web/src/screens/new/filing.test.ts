@@ -12,7 +12,7 @@ import { notesIn } from './notes.ts'
 async function until(what: string, so: () => boolean) {
   const began = Date.now()
   while (!so()) {
-    if (Date.now() - began > 10_000) throw new Error(`waited too long for: ${what}`)
+    if (Date.now() - began > 4_000) throw new Error(`waited too long for: ${what}`)
     await new Promise((resolve) => setTimeout(resolve, 1))
   }
 }
@@ -243,6 +243,7 @@ test('the page is loaded anew before the answer, and the same words go out as th
   const { its, close, tells, store } = await open(server, {}, notes)
   its.shows(close)
   expect(its.draft(id).title).toBe('Dye')
+  await until('the word', () => id in its.now().unclear)
   expect(its.now().unclear[id]).toMatch(/loaded anew/)
   its.create(true)
   ;(await waiting(server)).answer()
@@ -253,6 +254,30 @@ test('the page is loaded anew before the answer, and the same words go out as th
   await until('the draft to go', () => server.drafts.size === 0 && !store.hasUnsaved())
   // Once there is an answer, there is no note.
   expect([...notes.kept.values()].join()).not.toContain(id)
+})
+
+test('loaded anew, the last part of the draft can come after the page, and it is known all the same', async () => {
+  const server = one()
+  server.byHand.add('file_issue')
+  const notes = ofOneWindow()
+  const old = page(server)
+  const before = await open(old.carrier, {}, notes)
+  write(before.its, 'Dye')
+  const { open: id } = before.its.now()
+  await until('the draft', () => kept(server, id) === 'Dye' && kept(server, id, 'picks') === 'team TST' && server.basics.prefs['new.open'] === id)
+  before.its.create(false)
+  const first = await waiting(server)
+  old.goes()
+  first.lose({ done: true })
+  const other = await open(server)
+  other.store.write(aboutNew(id), 'picks', null)
+  await until('a part of it to be missing', () => !kept(server, id, 'picks'))
+  const { its } = await open(server, {}, notes)
+  expect(its.now().unclear).toEqual({})
+  other.store.write(aboutNew(id), 'picks', 'team TST')
+  await until('the word', () => id in its.now().unclear)
+  its.create(true)
+  expect((await waiting(server)).call.request_id).toBe(first.call.request_id)
 })
 
 test('loaded anew, other words are another issue, and a plain no leaves no note', async () => {
