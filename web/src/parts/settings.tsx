@@ -12,12 +12,14 @@ interface SettingsProps {
   children: ReactNode
   /** Smaller, below the list. */
   foot?: ReactNode
+  /** The name by which the window keeps how far it was scrolled, for whoever comes back. */
+  place?: string | undefined
 }
 
 /** A page of settings: one narrow column, one line for each thing. It scrolls by itself. */
-export function Settings({ intro, label, children, foot }: SettingsProps) {
+export function Settings({ intro, label, children, foot, place }: SettingsProps) {
   return (
-    <div className="settings">
+    <div className="settings" data-place={place}>
       <div>
         {intro && (
           <p className="settings-intro">

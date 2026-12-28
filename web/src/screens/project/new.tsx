@@ -80,15 +80,13 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
     <Dialog
       title="Make a project"
       isOpen
-      // While it is being made, the window stays: it closes when the project is there.
-      onClose={() => {
-        if (!isBusy) onClose()
-      }}
+      // Also while it is being made: that goes on, and if the server says no, the window says so.
+      onClose={onClose}
       width={560}
       note="Everything else is in its settings."
       actions={
         <>
-          <Button isDisabled={isBusy} onPress={onClose}>Cancel</Button>
+          <Button onPress={onClose}>{isBusy ? 'Close' : 'Cancel'}</Button>
           <Button look="primary" isDisabled={name.trim() === ''} isPending={isBusy} off={off} onPress={make}>Make it</Button>
         </>
       }

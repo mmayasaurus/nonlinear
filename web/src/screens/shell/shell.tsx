@@ -56,10 +56,12 @@ function onSize(tell: () => void) {
 /** What an address leads to. `/` is where the window begins. */
 function whereTo(built: readonly Built[], known: Known, path: string, home: string | undefined): Leads {
   if (path === '/') {
+    // Without a team there is nothing to see anywhere, and one has to be added first.
+    const makes = built.find(({ is }) => is === 'new-team')
+    if (known.teams.length === 0 && makes) return { to: 'nowhere', why: 'no team', screen: makes }
     if (home !== undefined) return { to: 'elsewhere', address: home }
     if (built.length === 0 || known.teams.length > 0) return { to: 'nowhere', why: 'nothing' }
-    const makes = built.find(({ is }) => is === 'new-team')
-    return { to: 'nowhere', why: 'no team', ...(makes && { screen: makes }) }
+    return { to: 'nowhere', why: 'no team' }
   }
   const found = find(built, path)
   return found ? lookUp(found.screen, found.parts, known, path) : { to: 'nowhere', why: 'address' }
@@ -225,9 +227,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     }
   }, [])
   const isThere = useCallback((of: string) => built.some((line) => line.address === of), [built])
-  const around = useMemo<AroundAScreen>(() => ({ entry: below.entry, takeKeys, isBuilt: isThere }), [below.entry, takeKeys, isThere])
+  const around = useMemo<AroundAScreen>(() => ({ entry: below.entry, takeKeys, isBuilt: isThere, team }), [below.entry, takeKeys, isThere, team])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
-  const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, takeKeys: () => () => undefined, isBuilt: isThere }), [address.entry, isThere])
+  const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, takeKeys: () => () => undefined, isBuilt: isThere, team }), [address.entry, isThere, team])
   /** What had the focus is gone. Without this one would begin at the top of the window again. */
   const onTurned = () => {
     if (document.activeElement === document.body) main.current?.focus()

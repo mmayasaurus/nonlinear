@@ -99,7 +99,7 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
     if (changes.length === 0 || off !== undefined) return
     send(changes, days.sent(to))
   }
-  const isSaving = unsaved.some((one) => one.state === 'saving')
+  const isSaving = unsaved.some(({ state: is }) => is === 'saving' || is === 'said')
   const says = isSaving ? 'Saving…' : unsaved.length > 0 || [name, goal, shownName].some(({ isWritten }) => isWritten) ? 'Not everything is saved' : 'Everything is saved'
   const mark = pickedColors.find((one) => one === color.now)
   const hasName = project.orchestrator !== null && lead.now === project.orchestrator
@@ -115,7 +115,7 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
       }
     >
       <div ref={box} className="project-settings">
-        <Settings label={`Settings of ${project.name}`}>
+        <Settings label={`Settings of ${project.name}`} place="project-settings">
           <SettingsLine name="Name">
             <Text label="Name" writing={name} must="A project needs a name. Until it has one, the old one stays." width={300} off={off} isSaving={isSaving} />
           </SettingsLine>

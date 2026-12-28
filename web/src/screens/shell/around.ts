@@ -19,6 +19,8 @@ export interface AroundAScreen {
   takeKeys: (keys: ScreenKeys) => () => void
   /** Whether a line of the list of screens has its screen: by its address, such as `/new`. */
   isBuilt: (address: string) => boolean
+  /** The prefix of the team that the sidebar shows. Nothing if there is none. */
+  team: string | undefined
 }
 
 export const Around = createContext<AroundAScreen | undefined>(undefined)
@@ -39,6 +41,12 @@ function useAround(): AroundAScreen {
     ``` */
 export function useIsBuilt(): (address: string) => boolean {
   return useAround().isBuilt
+}
+
+/** The prefix of the team that the window shows, for a screen that makes something new in it and
+    has no team in its address, such as "Add a project". */
+export function useTeamShown(): string | undefined {
+  return useAround().team
 }
 
 /** Something that a screen keeps for as long as its entry of the history is there: which

@@ -31,7 +31,8 @@ export interface BrainProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   project: ProjectView
   lines: readonly BrainLine[]
   crew: readonly CrewView[]
-  hrefOf: (issue: string) => string
+  /** The page of an issue. Nothing if these words name none. */
+  hrefOf: (issue: string) => string | undefined
   /** Like "2026-12-26": for what is due for a new check. */
   today: string
   /** Puts a line in the trash. It fails with the server's words if the server says no.
@@ -59,7 +60,7 @@ function Inside(props: BrainProps) {
   const box = useGoesAway<HTMLDivElement>()
   return (
     <div ref={box} className="brain-around">
-      <Scroller label="Shared brain" className="brain">
+      <Scroller label="Shared brain" className="brain" place="brain">
         <Lost {...props} />
         <div className="brain-columns">
           <section>
@@ -393,7 +394,7 @@ function Line({ line, crew, today, off, hrefOf, useField, edit, onTrash }: All &
           <MenuItem icon="write" off={off} onAction={() => { setOpen(true) }}>{writing.isWritten ? 'Go on writing its words' : 'Change its words'}</MenuItem>
           <MenuItem icon="check" off={off} onAction={() => { change('checked_by', 'owner') }}>I checked it: still right</MenuItem>
           <MenuItem icon="calendar" off={off} onAction={() => { setPicking(true) }}>Check it again by…</MenuItem>
-          {line.asked && <MenuItem icon="waiting" href={line.asked.href}>Show the question</MenuItem>}
+          {line.asked?.href !== undefined && <MenuItem icon="waiting" href={line.asked.href}>Show the question</MenuItem>}
           {onTrash && (
             <>
               <MenuRule />
@@ -434,14 +435,19 @@ function Line({ line, crew, today, off, hrefOf, useField, edit, onTrash }: All &
   )
 }
 
+/** A link, or only the words if there is nothing to lead to. */
+function Linked({ href, children }: { href: string | undefined; children: string }) {
+  return href === undefined ? <Words>{children}</Words> : <TextLink href={href}><Words>{children}</Words></TextLink>
+}
+
 /** "You, yesterday, asked by agent-a. Used by agent-b, 40 min ago" */
 function By({ line, hrefOf }: { line: BrainLine; hrefOf: BrainProps['hrefOf'] }) {
   const { author, at, source, asked, last_used_at: usedAt, last_used_by: usedBy } = line
   return (
     <>
       {author === null ? 'You' : <Words>{author}</Words>}
-      {line.kind === 'learned' ? (source !== null && <>, from <TextLink href={hrefOf(source)}>{source}</TextLink></>) : <>, <When at={at} form="on" /></>}
-      {asked && <>, <TextLink href={asked.href}><Words>{`asked by ${asked.by}`}</Words></TextLink></>}
+      {line.kind === 'learned' ? (source !== null && <>, from <Linked href={hrefOf(source)}>{source}</Linked></>) : <>, <When at={at} form="on" /></>}
+      {asked && <>, <Linked href={asked.href}>{`asked by ${asked.by}`}</Linked></>}
       {'. '}
       {usedAt === null ? 'Not used yet' : usedBy === null ? <>Used <Ago at={usedAt} short /></> : <>Used by <Words>{usedBy}</Words>, <Ago at={usedAt} short /></>}
     </>

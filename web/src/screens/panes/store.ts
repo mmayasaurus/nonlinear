@@ -48,8 +48,9 @@ export interface DraftLine extends Draft {
 export interface Unsaved extends UnsavedOp {
   key: number
   /** `saving`: on its way. `only_here`: it waits. `refused`: the server said no. `changed`:
-      somebody else changed the field first. */
-  state: 'saving' | 'only_here' | 'refused' | 'changed'
+      somebody else changed the field first. `said`: the server has it, and the screen doesn't
+      show that yet. */
+  state: 'said' | 'saving' | 'only_here' | 'refused' | 'changed'
   says: string
   /** Sends it once more. */
   again: () => void

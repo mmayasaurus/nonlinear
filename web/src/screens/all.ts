@@ -1,4 +1,5 @@
 import { Mine } from './mine/live.tsx'
+import { NewProject, Project, SettingsOfProject } from './project/live.tsx'
 import type { Line } from './shell/screen.ts'
 
 // Every screen of the window, in one list: its address, its name, where its entry stands in the
@@ -33,9 +34,10 @@ export const screens: readonly Line[] = [
     name: ({ project }) => project?.name ?? 'A project',
     place: 'project',
     pages: { issues: 'Issues', brain: 'Shared brain' },
+    screen: Project,
   },
-  { address: '/project/:project/settings', name: ({ project }) => `Settings of ${project?.name ?? 'a project'}` },
-  { address: '/projects/new', is: 'new-project', name: 'Add a project', over: true, makes: true },
+  { address: '/project/:project/settings', name: ({ project }) => `Settings of ${project?.name ?? 'a project'}`, screen: SettingsOfProject },
+  { address: '/projects/new', is: 'new-project', name: 'Add a project', over: true, makes: true, screen: NewProject },
 
   // One issue.
   { address: '/issue/:issue', name: ({ issue, row }) => (row ? `${row.id}, ${row.title}` : (issue ?? 'An issue')) },

@@ -190,6 +190,19 @@
     font-weight: 500;
   }
 
+  .side-label-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 24px;
+
+    .side-more {
+      width: 24px;
+      height: 24px;
+      margin: -6px 6px 0 0;
+    }
+  }
+
   .side-entry {
     display: flex;
     align-items: center;
