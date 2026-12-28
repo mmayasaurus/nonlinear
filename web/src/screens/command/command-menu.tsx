@@ -62,6 +62,8 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
   /** Where it was when the lines moved. Until it is away from there, it went nowhere: a hand
       that slows down on a line still moves a little, and another line lies there by now. */
   const slidAt = useRef<{ x: number; y: number }>(undefined)
+  /** A line came or went there, and not only the page that scrolled. Then the wheel ends nothing. */
+  const isOther = useRef(false)
   /** The lines as React Aria has them. */
   const list = useRef<ListState>(null)
   const isMarked = (id: string) => box.current?.querySelector<HTMLElement>('[role=menuitem][data-focused]')?.dataset['key'] === id
@@ -80,7 +82,10 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
       // The first word of it since this opened: whatever lies there came up under it.
       if (!before) slidAt.current = pointer.current = { x, y }
       const slid = slidAt.current
-      if (slid && Math.hypot(slid.x - x, slid.y - y) >= MOVED) slidAt.current = undefined
+      if (slid && Math.hypot(slid.x - x, slid.y - y) >= MOVED) {
+        slidAt.current = undefined
+        isOther.current = false
+      }
       const hasMoved = before !== undefined && (before.x !== x || before.y !== y) && slidAt.current === undefined
       if (type === 'pointermove') pointer.current = { x, y }
       isLed.current = hasMoved
@@ -100,7 +105,10 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
     for (const kind of kinds) window.addEventListener(kind, look, true)
     // Whoever scrolls by hand looks at what comes. If the page does it, the lines just move.
     const onScroll = () => {
-      slidAt.current = isByWheel() ? undefined : pointer.current
+      if (!isByWheel()) {
+        slidAt.current = pointer.current
+        isOther.current = false
+      } else if (!isOther.current) slidAt.current = undefined
     }
     window.addEventListener('scroll', onScroll, true)
     return () => {
@@ -142,6 +150,7 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
   const stand = JSON.stringify(sections.map(({ title, lines }) => [title, lines.map(({ id, command, issue }) => [id, command?.off ?? command?.note, issue?.title])]))
   useLayoutEffect(() => {
     slidAt.current = pointer.current
+    isOther.current = true
   }, [stand, typed])
 
   /** What a line does, if it is there now and not off. */

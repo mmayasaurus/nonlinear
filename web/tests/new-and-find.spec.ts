@@ -1006,6 +1006,36 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   }).toPass()
 })
 
+test('a line that goes while the list still rolls from the wheel leads the mark to no other line', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await openStill(page)
+  await enter(page, 'Find or do something')
+  await page.clock.runFor(150)
+  // It takes a moment until the page hears of the wheel. So this waits for it.
+  const list = menu(page).getByRole('menu')
+  const roll = async (by: number) => {
+    const rolled = list.evaluate((one) => new Promise<void>((done) => { one.addEventListener('scroll', () => { done() }, { once: true }) }))
+    // Asked for after that, so the page listens by now.
+    await list.evaluate(() => undefined)
+    await page.mouse.wheel(0, by)
+    await rolled
+  }
+  const copy = line(page, 'Copy as Markdown')
+  const first = await middle(line(page, 'Change the owner'))
+  await page.mouse.move(first.x - 20, first.y - 20)
+  await page.mouse.move(first.x, first.y)
+  await roll(34)
+  const { x, y } = await rest(page, copy)
+  await tryThis(page, { row: { claim: null } })
+  await expect(line(page, /^End agent/)).toHaveCount(0)
+  await roll(1)
+  await page.mouse.move(x + 1, y)
+  await expect(line(page, 'Put it in the trash')).toHaveAttribute('data-hovered', 'true')
+  await expect(marked(page)).toHaveText(['Copy as Markdown'])
+  await page.keyboard.press('Enter')
+  await expect(did(page)).toHaveText(['It would do this with TST-14: copy'])
+})
+
 test('a line that means something else by now is gone, and several issues have their own lines', async ({ page }) => {
   await page.setViewportSize(BIG)
   await openGallery(page)
