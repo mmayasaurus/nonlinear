@@ -1212,6 +1212,29 @@ fn a_later_join_that_took_off_the_second_label_goes_back_first() {
 }
 
 #[test]
+fn a_repeated_join_that_took_off_a_newer_joins_label_goes_back_first() {
+    let b = Bench::quick();
+    let (a, x) = (label(&b, "A"), label(&b, "X"));
+    let big = label_of(&b, Some("TST"), Some("Size"), "Big");
+    let small = label_of(&b, Some("TST"), Some("Size"), "Small");
+    let id = issue(&b, "Both", &[a, x]);
+    let first = join(&b, a, big).unwrap()[0];
+    let back = undo(&b, first).unwrap().events[0];
+    let second = join(&b, x, small).unwrap()[0];
+    undo_anyway(&b, back).unwrap();
+    let at = newest_event(&b);
+    assert_eq!(
+        invalid(undo(&b, second)),
+        "The label \"A\" was joined into \"Size › Big\" since then. Take that back first, then this."
+    );
+    assert_eq!((worn(&b, &id), newest_event(&b)), (set_of(&[big]), at));
+    undo(&b, first).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[a, small]));
+    undo(&b, second).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[a, x]));
+}
+
+#[test]
 fn only_the_latest_step_of_a_repeated_join_says_what_it_took_off() {
     let b = Bench::quick();
     let (a, x) = (label(&b, "A"), label(&b, "X"));
