@@ -1,4 +1,4 @@
-import { useRef, useState, type FocusEvent } from 'react'
+import { use, useRef, useState, type FocusEvent } from 'react'
 import { Heading } from 'react-aria-components/Dialog'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
@@ -8,13 +8,14 @@ import { Field } from '../../parts/field.tsx'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { AllOff } from '../../parts/off.tsx'
 import { Ask, Popup } from '../../parts/popup.tsx'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { called } from './happened.ts'
 import { useAfterMenu, useInPlace } from './in-place.tsx'
 import { Attach, Part, quotedText } from './pieces.tsx'
-import { placeOf, type MeansChange, type To, type Writing } from './props.ts'
+import { newLine, newLineOf, placeOf, type MeansChange, type Place, type To, type Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
 
 interface MeansProps {
@@ -27,10 +28,40 @@ interface MeansProps {
 /** What has to be so for the issue to be done, line by line, each with what shows it. */
 export function Means({ issue, to, writing, onMeans }: MeansProps) {
   const { done_means: lines, status_kind: kind } = issue
-  const [isAdding, setAdding] = useState(false)
+  const off = use(AllOff)
+  /** The field that "Add a line" opened, by its place. */
+  const [entry, setEntry] = useState<Place | null>(null)
+  /** The lines that were sent from here. The page is told how far they are a moment later. */
+  const [sent, setSent] = useState<readonly Place[]>([])
   const met = lines.filter(({ met_at }) => met_at !== null).length
   const isAtWork = met > 0 && !['needs_check', 'done', 'canceled', 'duplicate'].includes(kind)
   const then = issue.owner_accepts ? '. Then you check it.' : issue.proof_level === 'agent' ? '. Then another agent checks it.' : ''
+
+  // Each new line has a place of its own until the server has it. So one can be on its way,
+  // or refused, while the next one is written, and none of them is lost.
+  const kept = Object.keys(writing.drafts).filter((name) => newLineOf(name) !== null)
+  const places = [...new Set(entry === null ? kept : [...kept, entry])].sort((a, b) => (newLineOf(a) ?? 0) - (newLineOf(b) ?? 0))
+  const isComing = (place: Place) => {
+    const state = writing.saving[place]?.state
+    return state === 'saving' || state === 'only_here' || (sent.includes(place) && state !== 'refused' && place !== entry)
+  }
+  /** The first place that nothing stands in. */
+  const free = (but?: Place) => {
+    for (let count = 1; ; count++) {
+      const place = newLine(count)
+      if (place !== but && !writing.drafts[place] && !writing.saving[place]) return place
+    }
+  }
+  /** Sends the line of a place. `false`: there was nothing to send, or it can't be sent now. */
+  const add = (place: Place) => {
+    const text = writing.drafts[place]?.text ?? ''
+    if (text.trim() === '' || off !== undefined) return false
+    onMeans({ do: 'add', text: text.trim(), place }, () => {
+      writing.putAway(place, text)
+    })
+    setSent((now) => [...now.filter((one) => one !== place), place])
+    return true
+  }
   return (
     <Part
       name="Done means"
@@ -48,33 +79,55 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
           size="small"
           icon="plus"
           onPress={() => {
-            setAdding(true)
+            setEntry(free())
           }}
         >
           Add a line
         </Button>
       }
     >
-      {lines.length > 0 && (
+      {lines.length + places.length > 0 && (
         <ul className="issue-lines">
           {lines.map((line, i) => (
             <Line key={line.id} line={line} at={i} last={lines.length - 1} issue={issue} to={to} writing={writing} onMeans={onMeans} />
           ))}
+          {places.map((place) =>
+            isComing(place) ? (
+              <li key={place} className="issue-line">
+                <span className="issue-ring">
+                  <StatusMark kind="todo" size={20} silent />
+                </span>
+                <div className="issue-line-words">
+                  <span className="issue-line-text">
+                    <Words>{writing.drafts[place]?.text.trim() ?? ''}</Words>
+                  </span>
+                  <SavingNote place={place} writing={writing} />
+                </div>
+              </li>
+            ) : (
+              <NewLine
+                key={place}
+                place={place}
+                writing={writing}
+                isNew={place === entry}
+                onAdd={() => {
+                  if (!add(place)) return
+                  // The next one can be written at once.
+                  if (place === entry) setEntry(free(place))
+                }}
+                onLeave={() => {
+                  add(place)
+                  if (place === entry) setEntry(null)
+                }}
+                onClose={() => {
+                  if (place === entry) setEntry(null)
+                }}
+              />
+            ),
+          )}
         </ul>
       )}
-      {(isAdding || writing.drafts['new line']) && (
-        <NewLine
-          writing={writing}
-          isNew={isAdding}
-          onAdd={(text) => {
-            onMeans({ do: 'add', text, place: 'new line' }, nothing)
-          }}
-          onClose={() => {
-            setAdding(false)
-          }}
-        />
-      )}
-      {lines.length === 0 && !isAdding && !writing.drafts['new line'] && (
+      {lines.length + places.length === 0 && (
         <p className="issue-quiet">
           Nothing is written yet. Say what has to be so for it to be done. Whoever does it then shows that each line works.
         </p>
@@ -366,24 +419,36 @@ function Show({
   )
 }
 
-function NewLine({ writing, isNew, onAdd, onClose }: { writing: Writing; isNew: boolean; onAdd: (text: string) => void; onClose: () => void }) {
-  const draft = writing.drafts['new line']?.text ?? ''
-  const add = () => {
-    if (draft.trim() === '') return
-    onAdd(draft.trim())
-    writing.throwAway('new line')
-  }
+interface NewLineProps {
+  place: Place
+  writing: Writing
+  /** "Add a line" opened it just now. Else its words were kept from before, or refused. */
+  isNew: boolean
+  /** Enter. */
+  onAdd: () => void
+  /** The field is left. */
+  onLeave: () => void
+  onClose: () => void
+}
+
+/** A line that the server doesn't have: in a field, with its words. */
+function NewLine({ place, writing, isNew, onAdd, onLeave, onClose }: NewLineProps) {
+  const draft = writing.drafts[place]?.text ?? ''
+  const [isIn, setIn] = useState(false)
   return (
-    <div
+    <li
       className="issue-line issue-line-new"
+      onFocus={() => {
+        setIn(true)
+      }}
       onBlur={({ currentTarget, relatedTarget, target }: FocusEvent) => {
         if (document.activeElement === target || currentTarget.contains(relatedTarget)) return
-        add()
-        onClose()
+        setIn(false)
+        if (target instanceof HTMLInputElement) onLeave()
       }}
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return
-        if (event.key === 'Enter') add()
+        if (!(event.target instanceof HTMLInputElement)) return
+        if (event.key === 'Enter') onAdd()
         else if (event.key === 'Escape') onClose()
         else return
         event.preventDefault()
@@ -402,12 +467,12 @@ function NewLine({ writing, isNew, onAdd, onClose }: { writing: Writing; isNew: 
           autoFocus={isNew}
           value={draft}
           onChange={(now) => {
-            if (now === '') writing.throwAway('new line')
-            else writing.write('new line', now)
+            if (now === '') writing.throwAway(place)
+            else writing.write(place, now)
           }}
         />
-        <SavingNote place="new line" writing={writing} isWriting={isNew} onSave={add} />
+        <SavingNote place={place} writing={writing} isWriting={isIn && writing.saving[place]?.state !== 'refused'} onSave={onAdd} onAgain={onAdd} />
       </div>
-    </div>
+    </li>
   )
 }

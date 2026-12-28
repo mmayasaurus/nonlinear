@@ -142,6 +142,8 @@ function One() {
       then?.()
       setSaving((now) => ({ ...now, [place]: { state: 'saved' } }))
     }
+    // A newer change of the same place takes the place of the one that waited there.
+    waiting.current.delete(place)
     const stay = stays[how.current]
     if (!stay) {
       land()

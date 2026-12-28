@@ -33,6 +33,54 @@ const field = (page: Page, name: string) => page.getByRole('textbox', { name, ex
 const part = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 const line = (page: Page, name: string, i: number) => part(page, name).locator('.issue-line').nth(i)
 const old = 'Two agents can’t claim the same issue'
+const AWAY = 'Not while Nonlinear doesn’t answer'
+
+/** What the gallery gives to do things as somebody else would: see src/gallery/issue.tsx. */
+interface MadeUp {
+  change: (by: (now: Issue) => Partial<Issue>) => void
+  answers: (how: 'yes' | 'saving' | 'only_here' | 'refused') => void
+  lands: () => void
+  off: (why: string | null) => void
+  show: (sample: string | null) => void
+  drafts: () => Record<string, { from: string; text: string }>
+}
+/** As much of an issue as the tests change. */
+interface Issue {
+  title: string
+  description: string
+  status: string
+  status_kind: string
+  touches: string[]
+  done_means: { id: number; text: string; met_at: number | null; proof: string | null; by: string | null; attachment: null }[]
+  comments: { id: number }[]
+  claim: { crew: string; kind: string; since: number; last_heard: number; running_quiet: boolean } | null
+}
+declare global {
+  interface Window {
+    madeUp: MadeUp
+  }
+}
+const drafts = (page: Page) => page.evaluate(() => window.madeUp.drafts())
+/** The server goes away, or with `null` it is back. */
+const away = (page: Page, why: string | null = AWAY) =>
+  page.evaluate((now) => {
+    window.madeUp.off(now)
+  }, why)
+/** What the server says to every change from now on. */
+const answers = (page: Page, how: 'yes' | 'saving' | 'only_here' | 'refused') =>
+  page.evaluate((now) => {
+    window.madeUp.answers(now)
+  }, how)
+/** Whatever is on its way arrives. */
+const lands = (page: Page) =>
+  page.evaluate(() => {
+    window.madeUp.lands()
+  })
+/** Another issue shows, or with `null` another page. */
+const shows = (page: Page, sample: Show | null) =>
+  page.evaluate((now) => {
+    window.madeUp.show(now)
+  }, sample)
 
 test.describe('to look at', () => {
   for (const { theme, mode } of palettes) {
@@ -209,6 +257,51 @@ test.describe('Done means', () => {
     await page.getByRole('menuitem', { name: 'Take it away' }).click()
     await expect(part(page, 'Done means')).toContainText('0 of 1 shown to work')
     expect((await calls(page)).map(([, change]) => (change as { do: string }).do)).toEqual(['add', 'add', 'move', 'take_away'])
+  })
+
+  test('a new line that isn’t saved keeps its words, and the next one is written at once', async ({ page }) => {
+    await open(page, 'page', { save: 'saving' })
+    const means = part(page, 'Done means')
+    await button(page, 'Add a line').click()
+    await page.keyboard.type('It holds for 300')
+    await page.keyboard.press('Enter')
+    // On its way: it stands in the list as it will be, and the field is free for the next one.
+    await expect(means.locator('.issue-line').nth(3)).toContainText('It holds for 300')
+    await expect(means.locator('.issue-line').nth(3).getByRole('status')).toContainText('Saving…')
+    await expect(field(page, 'A new line of Done means')).toBeFocused()
+    await expect(field(page, 'A new line of Done means')).toHaveValue('')
+    await page.keyboard.type('And for 400')
+
+    // While the server is away, neither Enter nor leaving the field sends anything.
+    await away(page)
+    await page.keyboard.press('Enter')
+    await part(page, 'Activity').getByRole('heading', { name: 'Activity' }).click()
+    await expect.poll(() => calls(page)).toHaveLength(1)
+    expect(await drafts(page)).toMatchObject({ 'new line': { text: 'It holds for 300' }, 'new line 2': { text: 'And for 400' } })
+    await away(page, null)
+
+    // The page goes away and comes back: both are there, one on its way, one in its field.
+    await shows(page, null)
+    await shows(page, 'page')
+    await expect(means.locator('.issue-line').nth(3)).toContainText('It holds for 300')
+    const second = field(page, 'A new line of Done means')
+    await expect(second).toHaveValue('And for 400')
+    await expect(means.getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
+
+    // The server says no: the words are in their field, and can be sent again.
+    await answers(page, 'refused')
+    await second.focus()
+    await page.keyboard.press('Enter')
+    await expect(means.getByRole('status').filter({ hasText: 'Not saved. agent-a changed the priority' })).toBeVisible()
+    await expect(field(page, 'A new line of Done means').first()).toHaveValue('And for 400')
+    await answers(page, 'yes')
+    await means.getByRole('button', { name: 'Try again' }).click()
+    await expect(means).toContainText('2 of 4 shown to work')
+    await lands(page)
+    await expect(means).toContainText('2 of 5 shown to work')
+    expect(await drafts(page)).toEqual({})
+    const add = (text: string, place: string) => ['means', { do: 'add', text, place }]
+    await expectCalls(page, add('It holds for 300', 'new line'), add('And for 400', 'new line 2'), add('And for 400', 'new line 2'))
   })
 
   test('a line that was shown to work asks whether that still counts', async ({ page }) => {
