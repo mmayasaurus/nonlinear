@@ -118,6 +118,9 @@
     margin-top: 28px;
   }
 
+  .start-offer-field[data-off] .tick-box {
+    opacity: 0.42;
+  }
   .start-offer {
     display: flex;
     gap: 11px;
