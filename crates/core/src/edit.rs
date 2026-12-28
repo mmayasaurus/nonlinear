@@ -156,6 +156,13 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit]) -> Result<Vec<Planned<'a>>, CoreError> {
             if let Some(tidy) = tidied(kind, change.field, &change.to)? {
                 change.to_mut().to = tidy;
             }
+            // A window that goes on from what it saved a moment ago knows only what was written.
+            // What can't be kept was never there, and is compared as it is.
+            if !change.from.is_null()
+                && let Ok(Some(tidy)) = tidied(kind, change.field, &change.from)
+            {
+                change.to_mut().from = tidy;
+            }
             if !named.insert((kind, thing.id, change.field)) {
                 return Err(CoreError::Invalid(format!(
                     "This asks twice for {} to have another {}. Say once what it should be.",

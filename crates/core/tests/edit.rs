@@ -1813,6 +1813,13 @@ fn the_same_change_twice_is_fine_however_it_is_written() {
         let (again, events) = left(&b, ask);
         let again = again.unwrap_or_else(|why| panic!("{which}, once more: {why}"));
         assert_eq!((again.len(), events.len()), (0, 0), "{which}");
+        // Nor is it one to go on from what was written, which is all that its window knows.
+        if field != Field::Group {
+            for (from, to) in [(&to, &from), (&from, &to)] {
+                let on = change_it(&b, what.clone(), field, from.clone(), to.clone());
+                assert_eq!(on.map(|events| events.len()).unwrap(), 1, "{which}, on");
+            }
+        }
     }
     // A team is kept as tidy as it was compared, and what can't be kept is refused.
     let kept = &common::edits::basics(&b).teams[0];

@@ -421,8 +421,8 @@ else wrote meanwhile may be written over without a question.
   const unsaved = useUnsavedHere({ issue: 'TST-14' })
   ```
   If somebody else changed the field first it is `changed`, and `both.mine` is the owner's
-  value. **`both.now` is from the moment of the refusal and can be old. Show what the server
-  has now** (`store.said(op)` of what `useIssue` asks, `store.valueNow`), **and hand it on:**
+  value. **Of an issue `both.now` is from the moment of the refusal and can be old. Show what the
+  server has now** (`store.said(op)` of what `useIssue` asks, `store.valueNow`), **and hand it on:**
   `answer('mine', shown)`, `answer('theirs', shown)`, or for two texts `answer('both', shown)`:
   what is there, and mine below it. The edit expects to find what was shown. With `theirs` the
   owner's text is put away, and `<NotSaved />` says so, with an Undo.
