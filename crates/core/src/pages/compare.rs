@@ -65,22 +65,6 @@ pub(super) fn plain_ends(words: &str) -> Cow<'_, str> {
     }
 }
 
-/// The lines of a text, each with its end: `\n`, `\r\n` or a lone `\r`.
-pub(super) fn lines_of(text: &str) -> impl Iterator<Item = &str> {
-    let mut rest = text;
-    std::iter::from_fn(move || {
-        let at = rest.find(['\n', '\r']).unwrap_or(rest.len());
-        let end = match rest.as_bytes().get(at..) {
-            Some([b'\r', b'\n', ..]) => at + 2,
-            Some([_, ..]) => at + 1,
-            _ => at,
-        };
-        let (line, behind) = rest.split_at(end);
-        rest = behind;
-        (!line.is_empty()).then_some(line)
-    })
-}
-
 /// The line end of a text that has only one kind.
 pub(super) fn only_line_end(text: &str) -> Option<&'static str> {
     if !text.contains(['\r', '\n']) {
@@ -1138,6 +1122,6 @@ impl<'t> Look<'t> {
 
 /// What stands before the colon.
 pub(super) fn property_name(words: &str) -> &str {
-    let line = lines_of(words).next().unwrap_or_default();
+    let line = words.split(['\n', '\r']).next().unwrap_or_default();
     line.split_once(':').map_or(line, |(name, _)| name).trim()
 }

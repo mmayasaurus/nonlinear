@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use super::check::Wrong;
-use super::compare::Side;
+use super::compare::{Side, property_name};
 use super::join::{Joined, Place, join, join_if};
 use super::pieces::{PieceKind, pieces};
 use super::samples::SAMPLES;
@@ -971,17 +971,48 @@ fn a_line_of_a_sorted_list_is_itself() {
         &page("- Salt\n- Milk\n- Tea\n- Rice\n"),
         &page("- Salt\n- Oil\n- Tea\n- Rice\n"),
     );
-    // Sorted, and one of them written anew: which one counts as moved is chance, so it asks.
-    let (list, sorted) = (
-        page("- Salt\n- Milk\n- Rice\n"),
-        page("- Milk\n- Rice\n- Salt\n"),
+    // Two rows changed places, or both were written anew. The one between them is no question.
+    let table = |rows: [&str; 3]| {
+        let rows = rows.map(|row| format!("| {row} | - |\n"));
+        page(&format!("| a | b |\n|---|---|\n{}", rows.concat()))
+    };
+    joins(
+        &table(["done", "to do", "dropped"]),
+        &table(["done", "yes", "dropped"]),
+        &table(["dropped", "to do", "done"]),
+        &table(["dropped", "yes", "done"]),
     );
-    let turned = page("- Rice\n- Milk\n- Salt\n");
-    for (other, word) in [(&sorted, "Salt"), (&turned, "Rice")] {
+    // Turned around, and one of them written anew: which one counts as moved is chance, so it asks.
+    let (list, turned) = (
+        page("- Salt\n- Milk\n- Tea\n- Rice\n"),
+        page("- Rice\n- Tea\n- Milk\n- Salt\n"),
+    );
+    for word in ["Salt", "Milk", "Tea", "Rice"] {
         let anew = list.replace(word, "Oil");
-        assert_eq!(join(&list, &anew, other).places.len(), 1, "{word}");
-        assert_eq!(join(&list, other, &anew).places.len(), 1, "{word}");
+        assert_eq!(join(&list, &anew, &turned).places.len(), 1, "{word}");
+        assert_eq!(join(&list, &turned, &anew).places.len(), 1, "{word}");
     }
+    // Some of it also stands somewhere else.
+    let twice = |list: &str| {
+        format!(
+            "{}\n## Later\n\n- [ ] Milk\n- [ ] Soap\n- [ ] Salt\n",
+            page(list)
+        )
+    };
+    joins(
+        &twice("- [ ] Milk\n- [ ] Tea\n- [ ] Salt\n"),
+        &twice("- [x] Milk\n- [ ] Tea\n- [x] Salt\n"),
+        &twice("- [ ] Salt\n- [ ] Tea\n- [ ] Milk\n"),
+        &twice("- [x] Salt\n- [ ] Tea\n- [x] Milk\n"),
+    );
+    // Two boxes with the same words aren't told apart by their ticks. So nobody sorted these: the
+    // first one took a tick off and set one, and the second one set the same.
+    joins(
+        &page("- [x] open\n- [ ] open\n"),
+        &page("- [ ] open\n- [x] open\n"),
+        &page("- [x] open\n- [x] open\n"),
+        &page("- [ ] open\n- [x] open\n"),
+    );
 }
 
 /// Both cut a point in the same way, and the second one wrote something between the halves.
@@ -996,6 +1027,15 @@ fn a_point_that_both_cut_doesnt_give_up_the_page() {
     let base = page("Saturday", "", "80");
     let cut = page("Saturday", "\n", "80");
     let more = page("Sunday", "\nsomething new\n\n", "95");
+    let windows = |text: &str| text.replace('\n', "\r\n");
+    let joined = join(&windows(&base), &windows(&cut), &windows(&more));
+    for words in joined
+        .places
+        .iter()
+        .filter_map(|place| place.second.as_ref())
+    {
+        assert!(!words.replace("\r\n", "").contains('\n'), "{words:?}");
+    }
     for joined in [join(&base, &cut, &more), join(&base, &more, &cut)] {
         assert!(
             joined.text.contains("We go on Sunday, all of us."),
@@ -1364,14 +1404,23 @@ fn two_other_beginnings_of_a_list_are_a_place() {
         &three.replace("The end", "The very end"),
         &three.replace("The end", "The very end"),
     );
-    // The first point goes on, and with a wider number that would stand elsewhere.
-    let base = "9. Close the windows here.\n\n   All of them.\n10. Lock the front door.\n";
-    let first = base.replace("Close", "Shut");
-    let second = base
-        .replace("9. ", "12. ")
-        .replace("   All", "    All")
-        .replace("10. ", "13. ");
-    assert_eq!(join(base, &first, &second).places.len(), 1);
+    // The first point goes on below it. With a wider number, that would have to stand further in.
+    let base = "9. Close the windows here.\n10. Lock the front door.\n";
+    let first = base.replace("here.\n", "there.\n\n   All of them.\n");
+    let joined = join(base, &first, &base.replace("9. ", "12. "));
+    assert_eq!(
+        (joined.text.as_str(), joined.places.len()),
+        (first.as_str(), 1)
+    );
+    // Points were taken out at the top, and nobody said where the list begins.
+    let list = "1. Close the windows here.\n2. Lock the front door.\n\nThe end.\n";
+    let (from_two, end) = (&list[27..], list.replace("The end", "The very end"));
+    joins(
+        list,
+        from_two,
+        &end,
+        &from_two.replace("The end", "The very end"),
+    );
     // Each took points out at the top, and nobody said where the list begins.
     let list = "1. Close the windows here.\n2. Lock the front door.\n3. Put out the lights.\n4. Go home at last.\n";
     let (from_two, from_three) = (&list[27..], &list[51..]);
@@ -1382,6 +1431,26 @@ fn two_other_beginnings_of_a_list_are_a_place() {
     );
 }
 
+/// The second list on a page: behind a paragraph, or with another mark.
+#[test]
+fn each_list_begins_by_itself() {
+    let top = "1. Close the windows here.\n2. Lock the front door.\n";
+    for between in ["\nAnd then this:\n\n", ""] {
+        let page = |list: &str| format!("{top}{between}{list}");
+        let list = "1) Go to the station.\n2) Take the first train.\n";
+        let (anew, five) = (list.replace("Go", "Walk"), list.replace("1)", "5)"));
+        let both = anew.replace("1)", "5)");
+        let joined = joins(&page(list), &page(&anew), &page(&five), &page(&both));
+        assert_eq!(from_second(&joined), ["5) Walk to the station."]);
+        joins(&page(list), &page(&five), &page(&anew), &page(&both));
+        // The same marks, with words between the lists.
+        if !between.is_empty() {
+            let dots = |list: &str| page(&list.replace(')', "."));
+            joins(&dots(list), &dots(&anew), &dots(&five), &dots(&both));
+        }
+    }
+}
+
 /// Old Macs ended a line with a return alone.
 #[test]
 fn a_page_with_returns_alone_keeps_them() {
@@ -1390,6 +1459,7 @@ fn a_page_with_returns_alone_keeps_them() {
     let second = base.replace("The end.", "The end.\n\nMore.\n\n> Quoted.\n> Again.");
     let text = second.replace("one of", "each of").replace('\n', "\r");
     joins(&base.replace('\n', "\r"), &first, &second, &text);
+    assert_eq!(property_name("tags\r  - a: b"), "tags");
     joins(
         &base.replace('\n', "\r"),
         &base.replace('\n', "\r"),

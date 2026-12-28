@@ -134,9 +134,10 @@ fn returns_alone_end_lines_too() {
     };
     let (old, new) = (quotes("-"), quotes("*"));
     assert_eq!(keep_spelling(&old, &new), new);
-    let old = "- one\n\n  more of it\n- two\n".replace('\n', "\r");
-    let new = "* one\n\n    more of it\n* two\n* three\n\n  and more\n";
-    let text = "- one\n\n  more of it\n- two\n- three\n\n  and more\n".replace('\n', "\r");
+    let old = "-   one\n\n    more of it\n-   two\n".replace('\n', "\r");
+    let new = "* one\n\n  more of it\n* two\n* three\n\n  and more\n";
+    let text =
+        "-   one\n\n    more of it\n-   two\n-   three\n\n    and more\n".replace('\n', "\r");
     keeps(&old, new, &text);
     keeps(&old, &new.replace('\n', "\r"), &text);
 }
