@@ -149,7 +149,7 @@ The first choice is in bold. Money and rights are in sight, on or off; the rest 
 | Works by itself; also at night; when an account is nearly used up | As the account says | One sentence if the account is at risk, when it is picked | At each account, by [More AI programs](2026-12-27-more-ai-programs.md), Task 3 |
 | May use my tools, too | **No** / Yes | "What a tool sends out is out." | Made in [Tools and skills](2026-12-27-tools-and-skills.md), Task 9 |
 | Awake while a goal runs | **Only plugged in** / also on battery / no | "The battery runs down while nobody looks." | The plan's "Permissions", folded. Task 14 |
-| All numbers | Those named in this plan. No highest one of ours | Beside each | "What protects you" in the plan for ways of working, and this project's "Permissions". Task 10 makes those that this plan reads |
+| All numbers | Those named in this plan. No highest one of ours | Beside each | "What protects you" in the plan for ways of working, and this project's "Permissions". Task 10 makes those that this plan reads, Task 6 the one for notes |
 
 How the work goes into the main branch (all steps, or squashed) is the team's choice of stage 3. "No force on GitHub" stands in "What protects you". What a phone may do is set at each phone (stage 2).
 
@@ -221,7 +221,7 @@ Read on 2026-12-26.
 Those of 1b, 3 and 12, and:
 
 - **No limit of our own stops the owner** (design 2.1, rule 12). What this plan calls "never", "at most" or "only the owner" is how it is at first, unless it is a fact or holds back an agent, a file or a text from outside. The settings stand under "What can be set", and the task named there tests each choice, beside the tests that it lists. The numbers behind "Expected" count the listed ones.
-- **Starting something that works is for the pane and for the driver, and the driver starts only what a yes covers.** A project where Nonlinear may begin by itself has such a yes too, given in the pane. No `Op`, `OwnerOp`, `WindowOp` or `PhoneOp` starts, widens or goes on with a program that has a folder, a shell or tools of a project. **One exception, and it is named in the test of stage 11 that goes through all lists:** `WindowOp::Chats` of stage 12 may start a chat that can't touch anything (12a), and in 6a the chat of the orchestrator, whose only tools are Nonlinear's own. That start doesn't go from 6a into 6b: nothing that a goal starts comes from it.
+- **Starting something that works is for the pane and for the driver, and the driver starts only what a yes covers.** A project where Nonlinear may begin by itself has such a yes too, given in the pane. No `Op`, `OwnerOp`, `WindowOp` or `PhoneOp` starts, widens or goes on with a program that has a folder, a shell or tools of a project. **One exception, and it is named in the test of stage 11 that goes through all lists:** `WindowOp::Chats` of stage 12 may start a chat that can't touch anything (12a), and in 6a the chat of the orchestrator, whose only tools are Nonlinear's own. That start doesn't go from 6a into 6b: nothing that a goal starts comes from it. **The second exception** is a phone at the level "Also allow and start agents": the three entries that stage 2 names there, and the same test names them.
 - **Every start, merge and hand-over asks one function of the core,** `covered`, inside the transaction that writes it down. There is no second place that decides.
 - **Written first, then done.** Each step to the outside (a start, a push, a merge) is a row before it happens. After a crash the row is looked at, and nothing is done twice.
 - **The orchestrator has our tools and no others,** at first: no shell, no file tool, no web, no tool server of a project. With "May use my tools, too" it also has those that go through Nonlinear. If the owner chose a program that can't be kept to our tools, it runs in an empty folder inside of the fence (6c, Task 37).
@@ -232,7 +232,7 @@ Those of 1b, 3 and 12, and:
 
 ## Review Focus
 
-1. **A yes that wasn't pressed.** Typed, reported, pressed for an older plan, pressed twice, from the phone, by a script. None starts anything. Pinned in Tasks 11, 12 and 23.
+1. **A yes that wasn't pressed.** Typed, reported, pressed for an older plan, pressed twice, from a phone without that level, by a script. None starts anything. Pinned in Tasks 11, 12 and 23.
 2. **A crash between "written down" and "done"** for a start, a push, a merge. Never twice, never forgotten. Pinned in Tasks 13, 14 and 19.
 3. **All limits reached at the same moment, and a sleep on top.** Everything rests, nothing counts as a failure, and after the reset not all begin in the same second. Pinned in Task 15.
 4. **Stop, in the second in which something starts.** Five seconds later nothing of ours runs. Pinned in Task 20.
@@ -323,7 +323,7 @@ name_face_and_model_are_this_projects_own()           // the same crew member in
 one_of_the_owners_own_models_leads_only_with_that_right()   // off at first; also when the crew member is moved to one later. No agent can give it
 it_may_order_and_assign_issues_of_its_project()       // and no other agent may, nor it in another project
 an_issue_that_somebody_has_keeps_its_words()          // priority, labels, order: yes. Title, description, touches: no, a comment instead
-what_only_the_owner_changes_stays_so()                // goes through every field: type, status, project, proof level, done means, flag, goal, agreement
+what_only_the_owner_changes_stays_so()                // as the ticks of "What agents may change" stand at first, and with each tick given the one field changes; goes through every field: type, status, project, proof level, done means, flag, goal, agreement
 taking_the_role_away_ends_it_at_once()
 an_orchestrator_isnt_the_owner_in_the_history()
 ```
@@ -392,7 +392,7 @@ offers::words(&Offered, conn) -> OfferWords { button: String, says: String }    
 
 **Waits for:** Task 5.
 
-- [ ] **Step 1: Write the failing tests:** a pasted text or a text file of up to 200 KB becomes `Offered::MakeIssues`; the owner sees the list, changes titles, unticks, and presses "Make these 6"; each names the sentence that it comes from; likely duplicates (1a's `duplicates.rs`) are marked and unticked; all or none are made, with one undo; notes with orders in them ("and delete the rest") only make issues; at most 50 at first, a number that can be set, and it says what it left out.
+- [ ] **Step 1: Write the failing tests:** a pasted text or a text file of up to 200 KB becomes `Offered::MakeIssues`; the owner sees the list, changes titles, unticks, and presses "Make these 6"; each names the sentence that it comes from; likely duplicates (1a's `duplicates.rs`) are marked and unticked; all or none are made, with one undo; notes with orders in them ("and delete the rest") only make issues; at most 50 at first, a setting that this task makes, and it says what it left out.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "web: turn notes into issues, after a look"` The parity row "Meeting notes into issues" is done with this.
 
 ### Task 7: Prove 6a, and first use
@@ -435,7 +435,7 @@ pub struct NewPlan { pub goal: i64, pub from: Option<u32>, pub why: String, pub 
 pub struct NewPiece { pub key: String, pub issue: Option<String>, pub title: String, pub about: String, pub kind: String, pub done_means: Vec<String>,
                       pub touches: Vec<String>, pub after: Vec<String>, pub who: i64, pub with: ModelPick, pub checked_by: Option<i64>, pub why_them: String }   // `with`: model and effort, from 12a's list for that account
 pub struct Plan { pub goal: i64, pub version: u32, pub seal: Seal, pub pieces: Vec<Piece>, pub proof: Vec<ProofLevel>, pub changed: Vec<Change> }
-pub struct Protections { pub at_once: u32, pub tries: u32, pub share_of_plan: u8, pub without_a_reading: bool, pub turns_an_hour: u32,             // this plan's fields. 6c and 6d add theirs, and 6d's page shows all
+pub struct Protections { pub at_once: u32, pub tries: u32, pub share_of_plan: u8, pub without_a_reading: bool, pub turns_an_hour: u32,             // this plan's fields; `from_notes` is the setting that Task 6 made. 6c and 6d add theirs, and 6d's page shows all
                          pub yes_days: Option<u32>, pub pieces: u32, pub parts: u32, pub from_notes: u32, pub opinions: u32,
                          pub rests_at: u8, pub quiet_minutes: Option<u32>, pub command_minutes: Option<u32>, pub circles_hours: Option<u32> }
 Store::{goal_new, goal_edit /* owner */, plan_propose(&Ctx, NewPlan) -> Result<Plan, Vec<PlanProblem>>, plan(goal) -> Option<Plan>, goal_log(goal, before) -> Vec<LogLine>}
@@ -453,7 +453,7 @@ the_seal_is_over_everything_that_is_shown()           // one letter, one order, 
 the_proof_that_each_piece_needs_is_shown_not_chosen() // from the team's rules by type; "only automatic checks" is marked
 two_pieces_that_touch_the_same_files_are_put_in_order_or_named()
 an_issue_that_is_there_already_can_be_a_piece()       // but not one that somebody has, or that is in another goal
-only_the_owner_writes_the_goal()
+only_the_owner_writes_the_goal()                      // at first; with the owner's tick the orchestrator can, and the yes ends all the same
 a_wish_is_the_owners_exact_words()                    // a message by the orchestrator is refused; the text comes from `chat_said`, not from the call
 one_goal_runs_in_a_project_at_a_time()
 the_log_says_who_decided_and_why()                    // the driver by which rule, the orchestrator in its words, the owner
@@ -579,7 +579,7 @@ A round runs when something happened, and every 10 seconds. There is one driver,
   - `overageEnabled: true`, or credits at Codex, with "Paid credits" at "Never": the run ends at the warning or at 95 %, and the page says why and where to turn it off; with "Ask me each time" it rests until the press; with "Yes" it goes on and the page says so all the time; `credits_required` is never answered; a run whose first line shows a paid key ends before its first step;
   - the orchestrator's account rests: pieces that are approved go on, and `Think` waits;
   - what a piece used is kept as the difference of two readings, and says "about" if others used that account too.
-- [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "server: rest at a limit, go on after it, and never pay"`
+- [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "server: rest at a limit, go on after it, and pay only where the owner said so"`
 
 ### Task 16: Hanging, and three tries
 
@@ -693,7 +693,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
   - what isn't ours isn't touched, and is named;
   - no claim is lost to a stranger: the pieces stay out of `next`, each has a handoff by Nonlinear with its worktree and what was in the middle;
   - a merge that was sent is named, and looked at afterward;
-  - an agent can't stop, pause or go on; the phone can stop and pause; going on from anywhere but the pane doesn't exist;
+  - an agent can't stop, pause or go on; every phone can stop and pause; going on is a press in the pane, or on a phone at the level that allows it, and there is no other way;
   - pause: what runs finishes its piece, checks included, nothing new starts, nothing is merged; it goes on where it was;
   - stopping twice, or when nothing runs, is fine and says so.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "server, app: stop every agent with one press"`

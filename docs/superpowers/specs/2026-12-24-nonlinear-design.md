@@ -91,7 +91,7 @@ Some plans stand beside the stages, because they belong to several of them: [too
 4. **Agents that run in the cloud can't join until stage 10.** A project that uses them should stay on Linear until then, or stop using cloud agents for that project. The cloud runs that Nonlinear starts on an API key *(asked for on 2026-12-27)* come with stage 10 too. They hand in a branch on GitHub and don't join in.
 5. **While your Mac sleeps, nothing gets worked on,** except in such a cloud run. Your phone shows the last update, with the time, and holds your answers until the Mac wakes.
 6. **Agents on your Mac could cheat if they tried.** They all run as you, so one could read another's key. The keys stop mix-ups. They don't stop a hostile program.
-7. **What you share can't be called back** once somebody has read it. While your Mac sleeps, the others see the last state, with the time.
+7. *(With stage 9f.)* **What you share can't be called back** once somebody has read it. While your Mac sleeps, the others see the last state, with the time.
 
 ## 1.7 Decisions
 
@@ -445,7 +445,7 @@ Stage 1 has the lists, attached proof and these rules. Stage 3 adds real check r
 
 - An hourly snapshot using SQLite's own live-copy feature, plus new attachments. Keep 24 hourly, 30 daily and 12 monthly, at first. How often and how many are settings, also "All of them". One more is made before each update of the app (13).
 - A second copy goes to a folder the owner picks at setup, meant to be off the Mac, such as iCloud Drive. A third way is a backup that is locked first and lies at a place in the owner's cloud ([Where work is saved](../plans/2026-12-27-where-work-is-saved.md), Task 11).
-- What other people share is in no backup. It comes again from its home. Until one is picked, the app shows a reminder. Never put the live database in a synced folder.
+- What other people share (from 9f on) is in no backup. It comes again from its home. Until one is picked, the app shows a reminder. Never put the live database in a synced folder.
 - Each snapshot is opened and checked before it counts. Then it gets its name, and counts from then on, whatever happens to the files in the data folder after that. A failed or late backup shows up in Waiting on you.
 - "Look inside a backup" opens a snapshot as a read-only test copy. Restoring first saves the current state.
 

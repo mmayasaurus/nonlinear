@@ -224,7 +224,7 @@ another_family_goes_first_if_one_is_on_shift()
 two_dont_read_the_same_commit()                  // exit 2 with who and since when; after its session ended the next one may
 a_finding_is_a_note_and_reaches_the_author()     // through `notes`, `non wait` and the last line of a reply
 an_open_must_holds_clean_back()                  // Not([Findings(1)]) until: `Did` with a commit that touches those lines, or waved through. `Did` without such a commit isn't enough
-the_author_cant_wave_and_no_agent_can_prove_by_it()   // each call: refused; an agent without a part in it can wave, with a reason, and its name is shown; `Risk` goes up and never down
+the_author_cant_wave_and_no_agent_can_prove_by_it()   // where agents check each other, as at first; each call: refused; an agent without a part in it can wave, with a reason, and its name is shown; `Risk` goes up and never down
 a_review_is_no_proof()                           // `done`, `check` and the merge table of stage 3 give the same with and without it
 a_finding_follows_its_lines()                    // to the next commit: sure, guess, lost, as in 11a
 rules_come_from_the_owner_and_the_main_branch()  // a changed REVIEW.md in the pull request: the old one is used, and it is said

@@ -132,7 +132,9 @@ The first choice is in bold. Rights and money are in sight, on or off; the rest 
 | How long an answer waits, so that I can take it back | **5 seconds** / another number / Not at all | "Then it can't be taken back." | On the phone. Task 9 |
 | How your phone gets here, how much of a free plan Nonlinear may use, Free or Paid | | | [Where it runs](2026-12-27-where-it-runs.md), "What can be set" |
 
-**What needs the small window that the app draws itself** (a key that is typed, money, giving a right) has no such window on a phone. There it says "Press this on your Mac", at every level, until there is a way that a page can't fake.
+**How the third level works, made in 12b's Task 15.** `PhoneOp` gets three entries that need `AlsoStart`: `Allow` (one permission that an agent asks for), `SayYes` (a goal's plan, with its seal) and `GoOn`. The Mac looks at this phone's level and then calls what the pane calls. These three are the only entries in all lists of actions that start something or go on with it, and the tests of stages 6, 11 and 12 that go through those lists name them. "Wake it" of stage 5 comes with them.
+
+**What the Mac confirms in a window of its own** (adding a key or an account, money, giving a right) can't be shown on a phone in a way that a page couldn't fake. So there it says "Press this on your Mac", at every level.
 
 # What only the owner can decide
 **Decided on 2026-12-26, with the drawings:** an answer waits five seconds and can be taken back; the locked screen says who and why, never a word of an issue; Search and New issue are at the bottom; Inbox has a tab, and Rooms get theirs in stage 5; the phone looks like the Mac unless something else is chosen on it. Still open:

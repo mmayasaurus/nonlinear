@@ -488,7 +488,7 @@ lines_that_another_program_took_back_are_noticed()
 the_disk_is_away_and_back()   the_mac_slept_and_a_hundred_notes_changed()   a_lost_event_brings_a_fresh_look()
 fifty_thousand_files_dont_slow_a_claim()           // within 20 ms, as in 1b
 links_find_notes_as_obsidian_does()                // by name, by path, with a heading, with another word shown; two of one name: the nearest
-dot_folders_are_never_read_or_written()            // checked by times and by a marker word
+dot_folders_are_never_read_or_written()            // with "Hidden files" at "Hide", as at first; checked by times and by a marker word
 a_note_in_another_encoding_is_only_shown()
 ```
 - [ ] **Step 2: Implement, run, commit.** Expected: 15 passed. `git commit -m "server: read and write a folder of notes both ways"`

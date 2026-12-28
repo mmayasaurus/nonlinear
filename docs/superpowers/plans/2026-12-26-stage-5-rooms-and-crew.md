@@ -351,7 +351,7 @@ reading_is_marked_once()                             // the same reply asked for
 an_issue_from_a_message_names_it_and_the_message_names_the_issue()
 filing_from_a_message_looks_for_duplicates_too()
 a_fact_from_a_message_has_it_as_source_and_isnt_checked()
-only_the_owner_makes_a_decision()                    // for an agent refused, with "Ask the owner: non ask"
+only_the_owner_makes_a_decision()                    // for an agent refused, with "Ask the owner: non ask", unless the owner's tick allows it
 a_message_from_outside_stays_from_outside_in_what_it_becomes()   // quoted and marked in every brief
 words_change_and_the_message_stays()                 // the owner rewrites it in the window before saving
 undoing_it_takes_the_link_away_too()
@@ -368,7 +368,7 @@ a_projects_room_goes_into_the_trash_with_it()        // and comes back with it, 
 
 **Interfaces (produces):** `Op::{Say(Say), Rooms, ReadNew, ReadRoom { room, before }}`, and `from` in `Op::Learn`; `OwnerOp::{SetTalk, Decide}`; `WindowOp::{RoomPage, SeenRoom, ListRoom, SayTo { crew: i64, text, files } -> Went}` with `enum Went { IntoChat(i64), AsLetter(SaidId) }`; `Part::Rooms` in `Changes`. Live updates carry the number of the room, never its words, as in 1b.
 
-- [ ] **Step 1: Write the failing tests:** `every_door_for_rooms_asks_for_a_key` (window, crew, none, a paired phone); `an_agent_cant_use_the_windows_or_the_owners_ops`; `a_message_shows_in_two_windows_within_a_second`; `no_body_is_in_a_log_or_an_error` (a marker word, also in a refused call); `to_a_running_chat_it_goes_by_say_and_else_as_a_letter`; `while_the_program_starts_or_ends_it_arrives_once` (200 tries at each moment, with 12's stand-in); `when_a_chat_begins_the_letters_that_nobody_read_are_named_and_not_poured_in` ("3 letters from before: non read new"); `an_agents_message_never_reaches_say` (the stand-in writes down all that it hears; every `Op` with every kind of room); `non_wait_ends_for_the_owner_and_not_for_an_agent` (stage 8's `Wait`; without it: this one falls away); `a_claude_of_ours_takes_no_messages_around_nonlinear` (decision 4: `crossSessionInbound` is `refuse` in what the runner hands over, for chats that only talk too).
+- [ ] **Step 1: Write the failing tests:** `every_door_for_rooms_asks_for_a_key` (window, crew, none, a paired phone); `an_agent_cant_use_the_windows_or_the_owners_ops`; `a_message_shows_in_two_windows_within_a_second`; `no_body_is_in_a_log_or_an_error` (a marker word, also in a refused call); `to_a_running_chat_it_goes_by_say_and_else_as_a_letter`; `while_the_program_starts_or_ends_it_arrives_once` (200 tries at each moment, with 12's stand-in); `when_a_chat_begins_the_letters_that_nobody_read_are_named_and_not_poured_in` ("3 letters from before: non read new"); `an_agents_message_never_reaches_say` (as it is at first, and by no shape of a message; the owner's tick is Task 15; the stand-in writes down all that it hears; every `Op` with every kind of room); `non_wait_ends_for_the_owner_and_not_for_an_agent` (stage 8's `Wait`; without it: this one falls away); `a_claude_of_ours_takes_no_messages_around_nonlinear` (decision 4: `crossSessionInbound` is `refuse` in what the runner hands over, for chats that only talk too).
 - [ ] **Step 2: Run, implement, run.** Expected: 10 passed. **Step 3: Commit.** `git commit -m "server: add the doors for rooms"`
 
 ### Task 7: `non`, its tools and the hooks
@@ -471,7 +471,7 @@ A thread is a comment or a message with the answers below it. "Settled" says tha
 **Files:** Modify: `crates/wire/src/phone.rs`, `crates/core/src/{phone_copy,phone_mail}.rs`, `web/src/phone/`. Test: `crates/core/tests/phone_copy.rs`, `web/tests/phone-rooms.spec.ts`
 **Waits for:** 6 and stage 2, live
 
-- [ ] **Step 1: Write the failing tests:** the tab "Rooms" as drawn; the copy has the newest 50 of each room that was used in the last 7 days, and stays within stage 2's size for a day; `PhoneOp::Say { room, text, names }` is on the list of what a phone may do, and nothing else is new there; written without internet, it goes in once when it is back, with the time it was written; a cancelled phone can't; a notice for "somebody named you" has the name and the kind, never a word; quiet hours hold; how far a name got shows with the age of the last update; there is no "Wake it" on the phone.
+- [ ] **Step 1: Write the failing tests:** the tab "Rooms" as drawn; the copy has the newest 50 of each room that was used in the last 7 days, and stays within stage 2's size for a day; `PhoneOp::Say { room, text, names }` is on the list of what a phone may do, and nothing else is new there; written without internet, it goes in once when it is back, with the time it was written; a cancelled phone can't; a notice for "somebody named you" has the name and the kind, never a word; quiet hours hold; how far a name got shows with the age of the last update; "Wake it" is on a phone only from the level "Also allow and start agents" on (stage 2).
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "phone: read and write in rooms"`
 
 ### Task 15: "Wake it" (only with a yes to decision 2, and if the trial showed that it works)

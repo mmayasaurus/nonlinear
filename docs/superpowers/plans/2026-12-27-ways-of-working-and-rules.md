@@ -159,6 +159,7 @@ Beside it are two ways to go: to "Proof" at a team (whether somebody else checks
 | Tries before you are asked | 3 | "Each try uses your plan again." |
 | Share of a plan that goals may use, and what happens when it can't be read | 80 %; it waits | "Then less is left for you." |
 | Thinking turns in an hour, questions handed on for one message, small tasks for one run | 10, 3, 10 | "A mistake that goes round in circles stops later." |
+| Second opinions for one piece | 1 | "Each uses a plan, and two seldom know more than one." |
 | How long a yes counts | 7 days. Or "Until the goal is done" | "A yes that is weeks old may cover something that you would decide another way today." |
 | Pieces of a plan, parts of a split piece, issues made from notes | 20, 3, 50 | "A long list is harder to look through before you say yes." |
 | When a run rests (share of a plan), counts as hanging, its command counts as hanging, is looked at for going in circles | 95 %, 10 minutes, 30 minutes, 3 hours. Each time also "Never by itself" | "One that is stuck uses your plan longer." |
@@ -331,7 +332,7 @@ pub fn broken(rule: &Checked, change: &[SortedFile], text: &PullText, facts: &Ru
 pub struct Protections { pub others_review: bool, pub no_force: bool, pub mine_too: bool,                                     // mine_too: "Also for agents that I open myself". That somebody else checks, and of another kind: the team's two switches
                          pub at_once: u32, pub tries: u32, pub share_of_plan: u8, pub without_a_reading: bool,
                          pub turns_an_hour: u32, pub reviews_a_day: u32, pub handed_on: u32, pub small_tasks: u32,
-                         pub yes_days: Option<u32>, pub pieces: u32, pub parts: u32, pub from_notes: u32,                     // yes_days None: until the goal is done
+                         pub yes_days: Option<u32>, pub pieces: u32, pub parts: u32, pub from_notes: u32, pub opinions: u32,  // yes_days None: until the goal is done
                          pub rests_at: u8, pub quiet_minutes: Option<u32>, pub command_minutes: Option<u32>, pub circles_hours: Option<u32>,     // None: never by itself
                          pub stronger_after: u32, pub stronger_days: Option<u32>, pub letters_at_once: u32 }
 impl Default for Protections                                                                      // what stands in the two tables of "What protects you", and 10 reviews a day
@@ -705,14 +706,14 @@ These plans change none of them themselves. "With" says which task brings the ch
 | | 2.8, commands | `non next step`, `non instructions`, `non rule`; `non helper` comes with stage 12 | 30, 47, 52 |
 | Stage 6 | "What it may do by itself", row "Start agents" | "Those named in the yes, or whoever suits out of the accounts it names" | 38 |
 | | "What it won't do" | "Change to another account when one is used up": now "in the middle of a run". "Put agents in order by how good they are" goes: that is 9b's setting | 38 |
-| | "Nobody pays", 1 | "… and a key where the owner set one for this project" | 39 |
+| | "Nothing costs money, unless you turned it on", 1 | A key where the owner set one for this project. It is named there; the code comes with | 39 |
 | | Task 2 | `leader` beside `orchestrator` | 37 |
 | | Task 3, `RunKind`, `for_run` | `Reviews`, `Plans`; one entry for a helper | 40, 49, 51 |
 | | Tasks 10 and 11 | `ForWhom` in `NewPiece`; `ModelPick` is defined in Task 26; `WhoYes`, `most_week`, `most_cents`, `ways` in `Covers`; a plan of one piece beside a running goal | 26, 38, 40 |
 | | Task 13 | `runs.told`; `OpenPull` answers `Kept` while steps are open | 30, 51 |
 | | Tasks 14, 15 | `Do::GoOnWithKey`; `Room` lies in `wire`; `Room::NotTold` for a company that never tells; "nothing goes to another account by itself" gets "but between accounts where the owner turned that on" | 27, 39 |
 | | "The orchestrator has our tools and no others"; Task 3; decision 5 | "… or the owner chose one that can't be kept to them, and then it runs in an empty folder inside of the fence". Decision 5 becomes the choice at the account, by "More AI programs" | 37 |
-| | "What it may do by itself", the column "Never"; its numbers (4 at once, 3 tries, 80 %, 95 %, 10 turns, 7 days, 20 pieces, 3 parts, 10 and 30 minutes, 3 hours, 50 issues from notes) | `Protections` with these fields is made there, in its first task of the core, because it is built before 6d. Shown on the plan's "Permissions", without a highest number | stage 6; 45 adds the rest |
+| | "What it may do by itself", the column "Never"; its numbers (4 at once, 3 tries, 80 %, 95 %, 10 turns, 7 days, 20 pieces, 3 parts, 10 and 30 minutes, 3 hours, 50 issues from notes) | `Protections` with these fields is made there, in its Task 10, because it is built before 6d. Shown on the plan's "Permissions", without a highest number | stage 6; 45 adds the rest |
 | | "Second opinions": never the same family, one, once for each piece | How it is at first, by the team's switch about another kind of model | stage 6 |
 | | Task 4, and "What a typed message may set off" | Nothing from here. The project's "May Nonlinear begin work by itself?" and "My yes in the chat counts" are made there, and 6c goes by them | stage 6 |
 | 9c | Tasks 2, 3, 4 | Come before 6d and not after 9b | 43 |

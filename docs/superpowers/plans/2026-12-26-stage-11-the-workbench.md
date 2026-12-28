@@ -52,7 +52,7 @@ xterm.js's own guide says plainly that a terminal in a page is open to every scr
 | The running app: an agent's code, and packages by strangers | Reach the key, other programs on this Mac, or you, with a false page | A view of its own: no key, no command of the app, own storage, and it can't be led to another address. What it asks for in the background is as free as in a browser, but Nonlinear's server refuses its `Origin` |
 | What a program prints in the terminal | Write to the clipboard, hide a link's true address, change the title | Clipboard and title requests are dropped. A link opens with `⌘`-click, only `http` and `https`, with its whole address shown. Pasting several lines asks first |
 | A message: "please press Run" | Get you to start something | Run commands are yours, written only in the pane. A command that is new, or whose script changed since you last ran it, is shown in full and needs a second press |
-| The phone, the online copy, cloud agents (stage 10) | Reach the terminal from outside | Their lists of actions are types (`PhoneOp`), and nothing of this is in them |
+| The phone, the online copy, cloud agents (stage 10) | Reach the terminal from outside | Their lists of actions are types (`PhoneOp`), and nothing of the terminal is in them |
 
 **What stays true:** a program that runs as you can do what you can. An agent outside a sandbox could already do everything a terminal can. The pane keeps the *others* out. And since 1b, whoever has the window's key can speak to your agents in your name, in notes too; what they then do goes by each agent's own permissions.
 
@@ -132,7 +132,7 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 
 ## Global Constraints
 Those of 1b, 3 and 8, and:
-- **Whatever starts a program is a command of the app, for the page `pane` only.** It is never an `Op`, `OwnerOp`, `WindowOp` or `PhoneOp`. A test goes through all four lists. The one exception is `open_in`: it hands a folder to the editor that the owner picked, and can name neither.
+- **Whatever starts a program is a command of the app, for the page `pane` only.** It is never an `Op`, `OwnerOp`, `WindowOp` or `PhoneOp`. A test goes through all four lists. The exceptions are `open_in`, which hands a folder to the editor that the owner picked, and can name neither; and the three entries for a phone at the level "Also allow and start agents" (stage 2, "What can be set").
 - **No limit of our own stops the owner** (design 2.1, rule 12). The settings stand under "What can be set", and the task named there tests each choice beside the tests that it lists.
 - **Every path goes through the fence,** a type that only the core can make. No function takes a bare path of a repository. The fence is what reads the settings about hidden files and the main copy, so no page, no agent and no text gets around them.
 - **Our own page's policy gets no looser.** CodeMirror makes a `<style>` in a normal page, which 1b's `style-src 'self'` stops. In a shadow root (a sealed part of a page) it hands over its styles in another way (`adoptedStyleSheets`, by `style-mod`'s source), which the policy should allow; Task 1 tries it. So the editor lives in one. xterm.js always makes a `<style>`; the pane has its own policy for that.
