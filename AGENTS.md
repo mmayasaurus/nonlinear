@@ -124,9 +124,9 @@ A key or a sign-in for something outside of Nonlinear is kept by `crates/server/
 nowhere else: in no file, database, log, answer or message.
 
 - `safe_for(&store, &log)` gives the place: the Mac's Keychain for the owner's own data, and memory
-  for every other folder. Make one when the server starts, and share it. Never choose the place
-  for keys yourself, only `safe_for` does. A test that starts its server twice hands the same
-  `InMemory` to both, or the keys are gone with the first one.
+  for every other folder. Make one for each database when the server starts, and share it.
+  An isolated test can have its own. Only `safe_for` chooses where keys go. A test that starts
+  its server twice hands the same `InMemory` to both, or the keys are gone with the first one.
 - A key is a `Secret` from the moment it arrives. Hand `open()` straight to whoever needs the
   bytes. What you copy from there isn't overwritten.
 - Name an item by a random word that its row keeps, such as `key.` and 16 hex letters. Not by the
@@ -141,9 +141,10 @@ nowhere else: in no file, database, log, answer or message.
   After `NoSafe::NotDone` it certainly wasn't. The words of a `NoSafe` are for the owner: show them
   as they are.
 - Never ask the real Keychain in a test, and never run `security`. The one test that does is
-  `the_real_keychain`, and only the owner runs it.
+  `the_real_keychain`. It is ignored by default, and only the owner runs it by hand.
 - A finished app that is tried out with a `HOME` that isn't the account's own keeps its keys in
-  memory, and says so in the log. The same if the Mac doesn't say which one that is.
+  memory, and says so in the log. The same if `HOME` is empty or the Mac doesn't say which
+  folder the account has.
 
 ## The owner's AI programs
 

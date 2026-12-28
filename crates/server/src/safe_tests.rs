@@ -122,7 +122,11 @@ fn only_the_everyday_folder_in_its_own_home_gets_the_real_keychain() {
     let Ok(whose) = env::var(WHOSE) else {
         let account = home_by_account().unwrap();
         let invented = TempDir::new().unwrap();
-        for (whose, home) in [("the account's", &*account), ("invented", invented.path())] {
+        for (whose, home) in [
+            ("the account's", &*account),
+            ("invented", invented.path()),
+            ("empty", Path::new("")),
+        ] {
             let test = "only_the_everyday_folder_in_its_own_home_gets_the_real_keychain";
             let ran = Command::new(env::current_exe().unwrap())
                 .args(["--exact", &format!("safe::safe_tests::{test}")])
@@ -142,7 +146,7 @@ fn only_the_everyday_folder_in_its_own_home_gets_the_real_keychain() {
     assert!(test.unwrap().is_none());
     assert!(lock(&lines).is_empty());
     let made = real(true, &log, || Ok(WORD.into())).unwrap();
-    if whose == "invented" {
+    if whose != "the account's" {
         assert!(made.is_none());
         let line = lock(&lines).pop().unwrap();
         assert!(line.contains("memory") && line.contains("HOME"), "{line}");
@@ -183,7 +187,7 @@ fn waiting_for_a_turn_is_part_of_the_patience() {
     // a whole patience for the call would be.
     thread::sleep((since + patience * 5 / 4).saturating_duration_since(Instant::now()));
     let _ = say_second.send(());
-    assert!(second.join().unwrap().is_err());
+    assert_eq!(second.join().unwrap(), Err(NoSafe::Silent));
 }
 
 #[test]
@@ -255,6 +259,10 @@ fn a_keychain_that_says_no_is_told_in_words() {
         let words = no.to_string();
         assert!(words.contains("Keychain"), "{words}");
         assert!(words.to_lowercase().contains("try again"), "{words}");
+        // The owner may have chosen another keychain.
+        if matches!(no, NoSafe::Locked | NoSafe::NotThere) {
+            assert!(!words.contains("login"), "{words}");
+        }
     }
     // A mistake of our own isn't blamed on the Mac.
     let ours = NoSafe::Failed(None).to_string();

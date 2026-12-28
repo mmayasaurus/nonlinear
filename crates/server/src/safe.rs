@@ -1,8 +1,9 @@
 //! Where keys and sign-ins are kept: in the Mac's Keychain, and in no file, database, log or
 //! backup of ours. A folder for tests keeps them in memory, and they are gone with it.
 //!
-//! It is the Keychain that is kept in a file and opened by the owner's sign-in to the Mac
-//! ("login"). The newer one wants a profile from Apple (Apple's TN3137), and Nonlinear has none.
+//! The Mac adds items to the account's default keychain (usually "login") and looks for them
+//! in the account's search list. These are file-based keychains. The newer kind needs a profile
+//! from Apple (Apple's TN3137), and Nonlinear has none.
 //!
 //! Each key is an item of its own there. What we expect, and nobody has seen yet: the Mac lets
 //! the program that made an item read it without a question, and knows that program by its
@@ -72,6 +73,8 @@ pub trait Safe: fmt::Debug + Send + Sync {
 /// Never choose the place yourself, only this does. What the app calls everyday can be a folder
 /// for tests that a trial shows like that. This goes by how the folder was opened, and by whether
 /// `HOME` is the account's own: whoever tries out a finished app gives it another one.
+///
+/// `Safe` has no way yet to tell the first page that takes a key whether it stays only in memory.
 pub fn safe_for(store: &Store, log: &Log) -> Result<Arc<dyn Safe>, CoreError> {
     let word = || store.word_for_names();
     Ok(match real(store.is_everyday(), log, word)? {
@@ -104,6 +107,10 @@ fn real(
 }
 
 fn at_home() -> Result<(), &'static str> {
+    // With HOME unset the Mac can tell us the home. An empty HOME names no folder.
+    if env::var_os("HOME").is_some_and(|home| home.is_empty()) {
+        return Err("HOME is empty");
+    }
     is_at_home(env::home_dir().as_deref(), home_by_account().as_deref())
 }
 
@@ -190,8 +197,8 @@ impl fmt::Display for NoSafe {
                  password was wrong. Try again, and choose \"Always Allow\" when the Mac asks."
             }
             NoSafe::Locked => {
-                "The Mac's Keychain is locked. Unlock the Mac. If that isn't it, open the app \
-                 Keychain Access and unlock \"login\" there. Then try again."
+                "The Mac's Keychain is locked. Unlock the Mac. If that doesn't help, open \
+                 Keychain Access and unlock the keychain you use. Then try again."
             }
             NoSafe::Silent => {
                 "The Mac's Keychain didn't answer in time. Look whether the Mac is asking you \
@@ -202,8 +209,8 @@ impl fmt::Display for NoSafe {
                  whether the Mac is asking you something, and answer it. Then try again."
             }
             NoSafe::NotThere => {
-                "Nonlinear can't use the Mac's Keychain. Open the app Keychain Access and look \
-                 whether \"login\" is there and unlocked. Then try again."
+                "Nonlinear can't use the Mac's Keychain. Open Keychain Access and check that \
+                 your default keychain is there and unlocked. Then try again."
             }
             NoSafe::Failed(Some(code)) => {
                 return write!(
