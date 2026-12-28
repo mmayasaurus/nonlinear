@@ -16,7 +16,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 1. **Left list for Preferences and Crew and accounts** *(waits for the owner: the approved drawings have tabs)*. Once either area has more than six sections, its top tabs become a grouped list on the left. Until the owner says yes, Stage 1 plans keep their top tabs as drawn.
 2. **Quiet hours** is for agents only (under AI accounts). The phone's setting for notices at night is called **Notices at night**.
-3. **Proof** keeps three levels: **Checks**, **Another agent**, **You**. Once a repository is linked, **Checks** also counts GitHub's own checks. **Nobody has to check** is not a level: it is a choice under **Who checks**.
+3. **Proof** keeps three levels: **Checks**, **Another agent**, **You**. Once a repository is linked, **Checks** also counts GitHub's own checks. **Nobody has to check** is not a level: it is a choice under **Who checks**, for single types of work (docs, chores, bugs, features, everything else). It only counts where the level is **Another agent**: then the agent's own word is enough. Where the level is **Checks**, the checks still have to pass, and where it is **You**, or an issue has the label "I want to see it", it is still you.
 4. **Merging:** Nonlinear never merges by itself outside of a goal. In a goal it merges by itself only where the owner turned that on for that repository. Who may mark an issue **Also on GitHub** is a choice for each repository, as drawn: **Only me** at first (an agent can suggest it), or **My agents too**.
 5. **Helpers of agents:** one switch, with a number that can also be **No limit**, in one place (**Who does what**). A project's settings and a room's or plan's permissions page only link there.
 6. **Model and effort of a chat** stand beside the text box, everywhere, as in `routing.py`. The chat head holds the name, the agent and what it is working on.
@@ -88,7 +88,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | Status & Back up now | `Last backup: ...` · `Back up now` · `Look inside a backup...` | 1b (17) | In sight |
 | Second folder on this Mac or disk | `Also save a copy in another folder` · `Choose folder...` | 1b (17) | In sight |
 | Locked backups to a cloud place | `Also keep locked backups in a place` (links to Places; lock word never leaves Mac) | Where work is saved (11c) | In sight |
-| How long backups are kept | `Keep backups for` (`30 days` / `90 days` / `1 year` / `For good`) | 1b (17), Where work is saved (11c) | Under "More options" |
+| How many backups are kept | `Every hour`, `Every day`, `Every month`, each with how many stay: `24` hourly, `30` daily and `12` monthly at first, `Other...` or `All of them` · `Make one` (`Every hour` / `Other...`) | 1b (17), Where work is saved (11c) | Under "More options" |
 
 #### 1.6 Where work is saved
 
@@ -289,7 +289,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | Statuses | Ordered statuses | List of statuses (rename, hide, add, reorder; grouped by Backlog / Open / Active / Review / Done / Cancelled) | 1b (13) | In sight |
 | Labels | Label groups & labels | Label groups (`Pick one only` switch), labels, color, `Join two labels...`, trash | 1b (13) | In sight |
 | Proof | Three proof levels | `Checks` (`Checks are enough`, counts GitHub's own checks once a repository is linked) · `Another agent` · `You` (`I want to see it` label always uses `You`) | 1b (13), 3 (1) | In sight (rights) |
-| Proof | Who checks | `Agents check each other's work` · `Another kind of model, if there is one` · `Nobody has to check` (shows: `"Done" then only means that an agent said so.`) | 1b (13), 6c (35), 6d (51) | In sight (rights) |
+| Proof | Who checks | For all types of work, or another choice for one of them: `Another kind of model, if there is one` (at first) · `Any agent that didn't do it` · `Nobody has to check` (shows: `"Done" then only means that an agent said so.`) | 1b (13), 6c (35), 6d (51) | In sight (rights) |
 | Proof | Before work starts | `Don't start without "Done means"` · `What has to be there first` (`needs_first`) | 9b (3, 6) | Under "More options" |
 | GitHub | Linked repositories | List of repositories (clicking one opens **A repository's page**) · `Link a repository...` | 1b (13), 3 (1) | In sight |
 | GitHub | Status moves on pull request | `When a pull request opens / is ready / is merged, move the issue to...` | 3 (2) | In sight |
@@ -343,12 +343,13 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | Merging in goals | Per-repo goal merge switch | `In a goal, may Nonlinear merge clean pull requests here?`: `Ask me` / `By itself, when clean and proven` (outside of a goal, Nonlinear never merges by itself) | 6 (19) | In sight (rights) |
 | Who counts & public wording | Trust & public titles | `People you trust` (`Nobody` / named GitHub users / `Everybody who may push`) · `Whose pull requests count` · `In public repositories` (`Only the number` / `Also the title`) | 3 (5, 6) | In sight (rights) |
 | Code and secrets | Hidden files & phone code | `May models get hidden password files?` (`No` / `This one, once` / `Those I took out`) · `Code on the phone` (`Off` / `On`) | 11 (2, 10) | In sight (rights) |
+| Code and secrets | What may be written, hidden or lost | `Write in the main copy too` (`No` / `Yes`, 11) · `Files that Nonlinear hides` (11) · `Ignored files that may vanish in worktrees` (3) | 3 (9), 11 (2) | In sight, also while they are off (rights, and what could be lost) |
 | Automatic reviews | Reviews for your own agents | `Reviews for pull requests of agents you opened`: `A press begins them` / `By themselves` (`10 a day` / `Other...` / `No limit`, ticks for drafts and strangers) | 6d (52), 9c (5) | In sight (rights and money) |
 | Finding in this repository | Map & code by meaning | `The map of a repository` (`On` / `Off`) · `Code by meaning` (`Off` / `On`) | Finding things (9, 11) | In sight (`Code by meaning` may also sit in More options until enabled) |
 | Way of working | Repo way file | `This repository's way (.nonlinear/ways.json) counts by itself` (`Off` / `On`) | 6d (57) | In sight (rights) |
 | Cloud runs | GitHub token & branch check | `GitHub token for this repository` · `Main branch protection` status | API keys (13) | In sight once Part B is used (rights) |
 | Who can see this | Private repo sharing | `Who can see this` (`Only me` at first for private repos; notes `Nonlinear can't find out who may see it at GitHub`) | 9f (7i) | In sight (rights) |
-| More options | Extra repository rules | `Write in the main copy too` (`No` / `Yes`, 11), `Files that Nonlinear hides` (11), `Which branch counts`, `The branch after a merge` (`Stays` / `Goes`), `GitHub hourly allowance share` (`1,500` / `Other...` / `No limit`), `Wait for a late check` (`24 hours` / `Other...` / `Until it is there`), `Ignored files that may vanish in worktrees`, `Lock files ignored for overlaps`, `Custom risk paths` (9c), `Branch rules & release tracks` (9b) | 3 (3, 7, 9), 9b (4, 15), 9c (2), 11 (2) | Under "More options" |
+| More options | Extra repository rules | `Which branch counts`, `The branch after a merge` (`Stays` / `Goes`), `GitHub hourly allowance share` (`1,500` / `Other...` / `No limit`), `Wait for a late check` (`24 hours` / `Other...` / `Until it is there`), `Lock files ignored for overlaps`, `Custom risk paths` (9c), `Branch rules & release tracks` (9b) | 3 (3, 7, 9), 9b (4, 15), 9c (2) | Under "More options" |
 
 ---
 
@@ -494,7 +495,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | 2. Personal & news | Core daily places | `Waiting on you` (count) · `Inbox` (unread dot) · `My issues` · `Chats` (unread badge, 12a) · `Rooms` (unread dot, 5) | 1b (9), 5 (3), 12a (5) | In sight |
 | 3. Favorites & views | Pinned shortcuts | `Favorites` (4) · `Views` (saved views, 4) | 4 (7, 8) | In sight once user adds any |
 | 4. Work | Teams, projects & workspace areas | Teams (with `Triage` [9a], `Cycles` [9a], `Roadmap` [9a] when turned on for that team) · `Projects` (with active goal dot, 6) · `Pages & files` (7) · `Requests` (9d) | 1b (9), 6 (14), 7 (3), 9a (2, 5, 10), 9d (2) | In sight (only active sections shown) |
-| 5. Live agents & utility footer | Running agents & bottom links | `Working now` live agents strip (with `$1.85` live spend when on a key, API keys; shift dot, 5) · `Crew and accounts` · `Usage and stats` (today's `$12.60` when keys exist) · `Preferences` · `Trash` | 1b (9), 5 (6), API keys (9) | In sight (money) |
+| 5. Live agents & utility footer | Running agents & bottom links | `Working now` live agents strip (with `$1.85` live spend when on a key, API keys; shift dot, 5) · `Crew and accounts` · `Usage and stats` (today's `$12.60` when keys exist) · `Preferences`. The trash isn't here, as the owner decided ("keep the trash out of the sidebar!"): it opens from the menu of `All issues` and from `⌘K` | 1b (9), 5 (6), API keys (9) | In sight (money) |
 | Menu bar icon | Status & quick controls | Count of waiting items (or active issue title, 4) · `Open Nonlinear` · `Quick-Add` (4) · Active goal summary (6) · `Pause all agents` · `Stop everything` · `Quit` | 1b (18), 4 (6), 6 (14) | In sight |
 
 ---
@@ -531,7 +532,8 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | Header | Six project tabs (my pick) | `Issues` (switcher: `Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`, saved views) · `Plan` (6, 9a, 9b) · `Room` (5) · `Pages` (7, 8) · `At work` (11) · `Settings` (1b) | 1b (10), 4 (7), 5 (3), 6 (10), 7 (3), 8 (3), 9a (9, 11), 9b (12, 13), 11 (7) | In sight (tabs appear as stages land) |
 | Plan > Permissions | What the lead may do on its own | `Plan pieces`, `Assign to crew`, `Ask questions`, `Start work` (follows `Project settings > Agents here`) | 6 (10, 19) | In sight (rights) |
 | Plan > Permissions | Links to single-home rules | `Merging in goals`: shows per-repo status · `Change per repository...` · `Helpers of agents`: shows status · `Change under Who does what...` · `API keys and spending`: shows project setting · `Change under Project settings...` | 6 (19), 6c (40), API keys (8) | In sight (rights and money) |
-| Plan > Permissions | Asks you, unless you chose otherwise | `Force-pushing on GitHub`, `Emptying the trash`, `Changing security or key limits` (each shows what holds now, with a link to where you change it: `Rules > What protects you`, `What agents may change`, `API keys`) | 6 (10), 6d (51) | In sight (rights) |
+| Plan > Permissions | Asks you, unless you chose otherwise | `Force-pushing on GitHub`, `Changing security or key limits` (each shows what holds now, with a link to where you change it: `Rules > What protects you`, `What agents may change`, `API keys`) | 6 (10), 6d (51) | In sight (rights) |
+| Plan > Permissions | Only you, always | `Emptying the trash` (nothing is ever gone for good without your own press, so there is no setting for it) | 1a, 6 (10) | In sight |
 
 ---
 
@@ -539,7 +541,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 **What was in conflict:** Ten plans want badges on issue cards (`Priority`, `ID`, `Owner`, `Labels`, `Due`, `Done means`, `PR & checks`, `Overlaps`, `Also on GitHub`, `Stranger`, `Snoozed`, `Own fields`, `Way step`, `Canvas`, `Estimate`, `Cycle`, `Target`, `Release`, `Risk`, `Shared/Only me`, `Spent dollars`). Showing all of them at once makes cards unreadable.
 
-**How it is now:** Keep Stage 1b's calm card density by showing **at most four quiet marks** on a card at first (status/priority, ID, claim/owner face, and one active work/alert mark such as PR/checks, Stuck, Waiting, or live spend `$1.85` when on a key). Every other field is toggled in **Display** (saved per view, Stage 4) or filtered in **Filter**.
+**How it is now:** Keep Stage 1b's calm card density by showing **at most four quiet marks** on a card at first (status/priority, ID, claim/owner face, and one active work mark such as PR/checks, or live spend `$1.85` when on a key). **Flags are never hidden and never count toward the four:** `Stuck`, `Waiting on you`, `Needs somebody` and a flag of your own always show, also several at once and in every view. Every other field is toggled in **Display** (saved per view, Stage 4) or filtered in **Filter**.
 
 | Area | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
@@ -566,7 +568,7 @@ Where neither the owner nor the newest approved drawing decided, these are **my 
 4. **`Connections` (9e) and `Who can get in / The log` (9f) inside `Preferences > Who can see what`:** Keep everything that leaves this Mac or lets somebody in on one honest page without adding extra sidebar or Preferences pages.
 5. **Phone `Inbox | Rooms` switch at the top of the `Inbox` tab:** Place `Inbox | Rooms` directly under the header (above `While you were away`) instead of beside `What matters | The rest`, because two short labels fit cleanly at 320 px and keep Rooms above the fold.
 6. **Project header capped at six tabs:** Group `Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map` and saved views under one `Issues` tab with a view switcher (and group Docs/Folders/Canvases under `Pages`), so the project header never overflows.
-7. **Board cards capped at four quiet marks at first:** Keep all extra badges behind the `Display` menu (except active blockers and live API spend), so cards stay calm as later stages land.
+7. **Board cards capped at four quiet marks at first:** Keep all extra badges behind the `Display` menu (except flags, which always show, and live API spend), so cards stay calm as later stages land.
 
 ---
 
