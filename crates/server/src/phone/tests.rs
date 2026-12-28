@@ -155,8 +155,12 @@ impl Example {
 
 // Keep the case descriptions in sealed.json. Each writer replaces only its own frames.
 #[test]
-#[ignore = "Rewrites the Rust half of sealed.json"]
+#[ignore = "Rewrites the Rust half of sealed.json, and only with WRITE_SEALED=1"]
 fn write_sealed_examples() {
+    if std::env::var("WRITE_SEALED").as_deref() != Ok("1") {
+        eprintln!("Nothing was written: this needs WRITE_SEALED=1.");
+        return;
+    }
     let path = "../wire/fixtures/sealed.json";
     let mut rows: Vec<Example> =
         serde_json::from_reader(std::fs::File::open(path).unwrap()).unwrap();
