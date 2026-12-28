@@ -2424,6 +2424,7 @@ fn emptied_the_words_are_gone() {
             &format!("draft.chat.{chat}"),
             None,
             json!(named("draft")),
+            None,
         )
         .unwrap();
     // An answer is still coming when it goes.
