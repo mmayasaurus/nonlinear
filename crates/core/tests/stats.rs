@@ -958,6 +958,51 @@ fn a_mark_that_comes_back_goes_on_from_where_it_was() {
     assert_eq!(stats(&b).stuck.times.count, 1);
 }
 
+#[test]
+fn taking_back_a_stuck_mark_repeatedly_keeps_its_original_time() {
+    let b = Bench::quick();
+    let id = b.issue("one");
+    let mut step = b.store.stuck(&owner_ctx(), &id, Some("Blocked.")).unwrap()[0];
+    for n in 1..=6 {
+        b.pass(MINUTE);
+        step = undo(&b, step).unwrap().events[0];
+        let stuck = stats(&b).stuck;
+        if n % 2 == 1 {
+            assert_eq!(stuck.times.count, 0, "undo {n}");
+            assert_eq!(stuck.longest, None);
+        } else {
+            just(&stuck.times, &[&id]);
+            assert_eq!(stuck.longest.unwrap().lasted, n * MINUTE);
+        }
+    }
+}
+
+#[test]
+fn taking_back_the_end_of_a_stuck_mark_keeps_the_original_end() {
+    for close_by_undo in [true, false] {
+        let b = Bench::quick();
+        let id = b.issue("one");
+        status(&b, &id, "done");
+        let opened = status(&b, &id, "todo");
+        b.store.stuck(&owner_ctx(), &id, Some("Blocked.")).unwrap();
+        b.pass(MINUTE);
+        // Taking back the opening ends a mark that wasn't there when it was opened.
+        let mut step = if close_by_undo {
+            undo_anyway(&b, opened).unwrap().events[0]
+        } else {
+            b.store.stuck(&owner_ctx(), &id, None).unwrap()[0]
+        };
+        for n in 1..=6 {
+            b.pass(MINUTE);
+            step = undo(&b, step).unwrap().events[0];
+            let stuck = stats(&b).stuck;
+            just(&stuck.times, &[&id]);
+            let minutes = if n % 2 == 1 { n + 1 } else { 1 };
+            assert_eq!(stuck.longest.unwrap().lasted, minutes * MINUTE, "undo {n}");
+        }
+    }
+}
+
 // ---- Projects ----
 
 #[test]

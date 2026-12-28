@@ -1003,7 +1003,7 @@ fn a_draft_is_saved_only_over_the_text_that_its_window_believes_is_there() {
     let b = Bench::quick();
     let key = "draft.TST-1.comment";
     let text = |text: &str| json!({ "from": "", "text": text });
-    let set = |there: Option<&str>, value| b.store.set_draft(&owner_ctx(), key, there, value);
+    let set = |there: Option<&str>, value| b.store.set_draft(&owner_ctx(), key, there, value, None);
     let other = |result: Result<(), CoreError>| match result {
         Err(CoreError::OtherDraft { key: named, now }) => {
             assert_eq!(named, key);
@@ -1066,12 +1066,14 @@ fn a_draft_is_saved_only_over_the_text_that_its_window_believes_is_there() {
     assert_eq!(
         invalid(
             b.store
-                .set_draft(&owner_ctx(), "list.height", None, json!("tall"))
+                .set_draft(&owner_ctx(), "list.height", None, json!("tall"), None)
         ),
         "The name of a draft begins with `draft.`. Anything else is kept with `set_pref`."
     );
     let agent = b.agent("agent-a", "one");
-    let refused = b.store.set_draft(&agent.ctx(), key, None, text("Not mine"));
+    let refused = b
+        .store
+        .set_draft(&agent.ctx(), key, None, text("Not mine"), None);
     assert!(
         matches!(refused, Err(CoreError::Forbidden(_))),
         "{refused:?}"
@@ -1090,7 +1092,7 @@ fn a_draft_that_is_no_json_is_written_over_by_who_has_seen_its_text() {
     let set = |there: Option<&str>| {
         let value = json!({ "from": "", "text": "only words, and more" });
         b.store
-            .set_draft(&owner_ctx(), "draft.TST-1.comment", there, value)
+            .set_draft(&owner_ctx(), "draft.TST-1.comment", there, value, None)
     };
     let refused = set(None);
     let Err(CoreError::OtherDraft { now, .. }) = refused else {

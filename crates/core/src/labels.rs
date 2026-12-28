@@ -229,7 +229,7 @@ pub(crate) fn level_since(
 ) -> Result<Option<LevelChange>, CoreError> {
     let mut statement = conn.prepare_cached(
         "SELECT it.step, it.actor, it.at, it.op IS 'edit' AND it.after ->> 'own_look' IS 1,
-                original.step, original.before ->> 'own_look' IS 1,
+                original.id, original.before ->> 'own_look' IS 1,
                 it.op IS 'edit' AND it.kind = 'issue.proof_level'
          FROM events it LEFT JOIN events original ON original.id = (
              SELECT min(id) FROM events WHERE issue_id = ?1 AND id >= it.undoes
@@ -243,13 +243,14 @@ pub(crate) fn level_since(
         let Some(row) = rows.next()? else {
             return Ok(None);
         };
-        // Go by what showed before the step, never halfway through its undo.
+        // Go back to the first level change for this issue. A label can
+        // have come off earlier in the same step.
         beside_label |= row.get::<_, bool>(5)?;
-        if let Some(step) = row.get::<_, Option<i64>>(4)?
-            && step > after
-            && step < before
+        if let Some(first) = row.get::<_, Option<i64>>(4)?
+            && first > after
+            && first < before
         {
-            before = step;
+            before = first;
             continue;
         }
         return Ok(Some(LevelChange {
@@ -288,9 +289,7 @@ pub(crate) fn owner_comes_along(
     let level = changed.or(event.before.get("own_level"));
     // A later level replaces the one in the history. Keep it only if it
     // was chosen beside another visible label.
-    if let Some(change) = level_since(conn, issue, event.id, i64::MAX)?
-        && change.step > event.id
-    {
+    if let Some(change) = level_since(conn, issue, event.id, i64::MAX)? {
         return Ok(!change.beside_label);
     }
     if level.is_none_or(|level| level == "owner") {
