@@ -1310,7 +1310,8 @@ fn a_backup_that_is_looked_into_asks_nobody() {
     }
 }
 
-/// With the times of the finished app.
+/// With the times of the finished app, but for one: the Mac can hold up the first start of a new
+/// script for longer than the app is patient. Then the next try comes a minute later.
 #[test]
 fn nobody_is_asked_before_somebody_wants_to_know() {
     let starts = |gh: &Gh| {
@@ -1318,6 +1319,7 @@ fn nobody_is_asked_before_somebody_wants_to_know() {
         Open::with(|settings| {
             settings.github = Asking {
                 gh,
+                patience: LONG,
                 ..Asking::default()
             }
         })
