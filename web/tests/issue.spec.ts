@@ -28,6 +28,8 @@ async function open(page: Page, show: Show = 'page', more: Record<string, string
 }
 const calls = async (page: Page) => JSON.parse((await page.getByTestId('calls').textContent()) ?? '[]') as unknown[][]
 const expectCalls = (page: Page, ...wanted: unknown[][]) => expect.poll(() => calls(page)).toEqual(wanted)
+/** The newest call, once the page has noted it: a press takes a moment to get there. */
+const lastCall = (page: Page, wanted: unknown[]) => expect.poll(async () => (await calls(page)).at(-1)).toEqual(wanted)
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
 const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
 const part = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
@@ -190,8 +192,9 @@ test.describe('its texts', () => {
     await page.evaluate(() => {
       window.madeUp.change(() => ({ title: 'Somebody else’s title' }))
     })
+    await page.keyboard.type('!')
     await page.keyboard.press('Enter')
-    expect((await calls(page)).at(-1)).toEqual(['edit', { field: 'title', from: `${old} twice`, to: 'One two' }])
+    await lastCall(page, ['edit', { field: 'title', from: `${old} twice`, to: 'One two!' }])
   })
 
   test('the description is saved when its field is left, with what stood there before', async ({ page }) => {
@@ -243,7 +246,7 @@ test.describe('its texts', () => {
     await expect(field(page, 'Comment')).toHaveValue('Halfway')
     // The same words are not a second comment while the first one waits.
     await field(page, 'Comment').press('Meta+Enter')
-    expect((await calls(page)).filter(([what]) => what === 'comment')).toHaveLength(1)
+    await expect.poll(async () => (await calls(page)).filter(([what]) => what === 'comment')).toHaveLength(1)
 
     // Everything arrives. After that the server says no.
     await lands(page)
@@ -260,15 +263,15 @@ test.describe('its texts', () => {
     await expect(field(page, 'Comment')).toHaveValue('Again')
     // After a no, the key tries the same words again, and sends no second comment.
     await page.keyboard.press('Meta+Enter')
-    expect((await calls(page)).at(-1)).toEqual(['again', 'comment'])
+    await lastCall(page, ['again', 'comment'])
     await title.getByRole('button', { name: 'Try again' }).click()
-    expect((await calls(page)).at(-1)).toEqual(['again', 'title'])
+    await lastCall(page, ['again', 'title'])
     // One press throws the words away. The message has the way back, and the focus stays near.
     await title.getByRole('button', { name: 'Throw mine away' }).press('Enter')
     await expect(button(page, `${old} at once`)).toBeFocused()
     await button(page, 'Undo that').click()
     await expect(button(page, `${old} at once, please`)).toBeVisible()
-    expect(await drafts(page)).toMatchObject({ title: { from: `${old} at once`, text: `${old} at once, please` } })
+    await expect.poll(() => drafts(page)).toMatchObject({ title: { from: `${old} at once`, text: `${old} at once, please` } })
   })
 
   test('what is written while the last change is on its way stays, and says what was sent before it', async ({ page }) => {
@@ -288,7 +291,7 @@ test.describe('its texts', () => {
     await page.keyboard.press('Enter')
     await expectCalls(page, ['edit', { field: 'title', from: title, to: `${title} one` }], ['edit', { field: 'title', from: `${title} one`, to: `${title} one two` }])
     await expect(page.getByRole('heading', { name: `${title} one two` })).toBeVisible()
-    expect(await drafts(page)).toEqual({})
+    await expect.poll(() => drafts(page)).toEqual({})
 
     // A comment: whoever writes on after sending keeps that.
     await answers(page, 'saving')
@@ -299,8 +302,8 @@ test.describe('its texts', () => {
     await page.keyboard.press('Meta+Enter')
     await lands(page)
     await expect(field(page, 'Comment')).toHaveValue('First and more')
-    expect(await drafts(page)).toEqual({ comment: { from: 'First', text: 'First and more' } })
-    expect((await calls(page)).slice(2)).toEqual([['comment', 'First']])
+    await expect.poll(() => drafts(page)).toEqual({ comment: { from: 'First', text: 'First and more' } })
+    await expect.poll(async () => (await calls(page)).slice(2)).toEqual([['comment', 'First']])
 
     // An answer: a choice sends only the choice, and words beside it are not lost. While it
     // is on its way, nothing more is sent.
@@ -309,7 +312,7 @@ test.describe('its texts', () => {
     await field(page, 'Or say it your way').press('Meta+Enter')
     await lands(page)
     await expect(part(page, 'You were writing')).toContainText('Ask by date')
-    expect((await calls(page)).slice(3)).toEqual([['answer', 2, 'Keep trying']])
+    await expect.poll(async () => (await calls(page)).slice(3)).toEqual([['answer', 2, 'Keep trying']])
   })
 
   test('while Nonlinear doesn’t answer, nothing is sent by a key or by leaving a field, and the words stay', async ({ page }) => {
@@ -332,7 +335,7 @@ test.describe('its texts', () => {
     await page.locator('.issue-page').dispatchEvent('drop', { dataTransfer: data })
     await expect(page.getByText('The file wasn’t added')).toBeVisible()
     await expectCalls(page)
-    expect(await drafts(page)).toMatchObject({ comment: { text: 'Halfway' }, 'answer 2': { text: 'Ask by date' }, title: { text: 'Bring issues over from the old tracker soon' } })
+    await expect.poll(() => drafts(page)).toMatchObject({ comment: { text: 'Halfway' }, 'answer 2': { text: 'Ask by date' }, title: { text: 'Bring issues over from the old tracker soon' } })
     // It answers again: what waits can be saved.
     await away(page, null)
     await page.locator('.issue-title-place').getByRole('button', { name: 'Save it' }).click()
@@ -405,6 +408,8 @@ test.describe('its texts', () => {
     await shows(page, null)
     await shows(page, 'check')
     await expect(field(page, 'What you saw')).toHaveValue('Looks right')
+    // The button says that there are words already.
+    await expect(button(page, 'Go on writing what is missing')).toHaveText('Go on writing')
     await button(page, 'Go on writing what is missing').click()
     await expect(field(page, 'What is missing?')).toHaveValue('The card still shows it')
 
@@ -416,10 +421,13 @@ test.describe('its texts', () => {
     await page.keyboard.press('Escape')
     const mine = page.locator('.issue-said').filter({ hasText: 'before you finish' })
     await expect(mine.getByRole('status')).toContainText(`Not saved. ${no}`)
+    // And a new one that isn't sent yet.
+    await field(page, 'Comment').fill('Half a thought')
     await shows(page, null)
     await shows(page, 'page')
     await expect(mine).toContainText('before you finish. Thanks.')
-    expect((await calls(page)).map(([what]) => what)).toEqual(['answer', 'means', 'means', 'edit', 'accept', 'send back', 'edit comment'])
+    await expect(field(page, 'Comment')).toHaveValue('Half a thought')
+    await expect.poll(async () => (await calls(page)).map(([what]) => what)).toEqual(['answer', 'means', 'means', 'edit', 'accept', 'send back', 'edit comment'])
   })
 
   test('two people changed the description: both are shown, and Enter alone picks none', async ({ page }) => {
@@ -440,13 +448,13 @@ test.describe('its texts', () => {
     for (const [name, stays] of [['Keep this one', 'theirs'], ['Use mine', 'mine']] as const) {
       await asks()
       await both.getByRole('button', { name }).press('Enter')
-      expect((await calls(page)).at(-1)).toEqual(['two', stays])
+      await lastCall(page, ['two', stays])
     }
     await asks()
     await expect(both).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(both).toHaveCount(0)
-    expect((await calls(page)).at(-1)).toEqual(['two', null])
+    await lastCall(page, ['two', null])
 
     // While somebody writes elsewhere, the two texts wait for a pause.
     await field(page, 'Comment').focus()
@@ -497,7 +505,7 @@ test.describe('Done means', () => {
     await page.keyboard.press('Enter')
     await page.getByRole('menuitem', { name: 'Take it away' }).click()
     await expect(part(page, 'Done means')).toContainText('0 of 1 shown to work')
-    expect((await calls(page)).map(([, change]) => (change as { do: string }).do)).toEqual(['add', 'add', 'add', 'take_away', 'move', 'take_away'])
+    await expect.poll(async () => (await calls(page)).map(([, change]) => (change as { do: string }).do)).toEqual(['add', 'add', 'add', 'take_away', 'move', 'take_away'])
   })
 
   test('a new line that isn’t saved keeps its words, and the next one is written at once', async ({ page }) => {
@@ -518,7 +526,7 @@ test.describe('Done means', () => {
     await page.keyboard.press('Enter')
     await part(page, 'Activity').getByRole('heading', { name: 'Activity' }).click()
     await expect.poll(() => calls(page)).toHaveLength(1)
-    expect(await drafts(page)).toMatchObject({ 'new line': { text: 'It holds for 300' }, 'new line 2': { text: 'And for 400' } })
+    await expect.poll(() => drafts(page)).toMatchObject({ 'new line': { text: 'It holds for 300' }, 'new line 2': { text: 'And for 400' } })
     await away(page, null)
 
     // The page goes away and comes back: both are there, one on its way, one in its field.
@@ -540,7 +548,7 @@ test.describe('Done means', () => {
     await expect(means).toContainText('2 of 4 shown to work')
     await lands(page)
     await expect(means).toContainText('2 of 5 shown to work')
-    expect(await drafts(page)).toEqual({})
+    await expect.poll(() => drafts(page)).toEqual({})
     const add = (text: string, place: string) => ['means', { do: 'add', text, place }]
     await expectCalls(page, add('It holds for 300', 'new line'), add('And for 400', 'new line 2'), add('And for 400', 'new line 2'))
   })
@@ -561,7 +569,7 @@ test.describe('Done means', () => {
     // A line that was shown can be asked for again.
     await button(page, 'More about line 1').click()
     await page.getByRole('menuitem', { name: 'It has to be shown again' }).click()
-    expect((await calls(page)).at(-1)).toEqual(['means', { do: 'untick', id: 1 }])
+    await lastCall(page, ['means', { do: 'untick', id: 1 }])
     // The menu of a line begins the writing too.
     await button(page, 'More about line 3').focus()
     await page.keyboard.press('Enter')
@@ -570,7 +578,7 @@ test.describe('Done means', () => {
     await page.keyboard.type(', each time')
     await page.keyboard.press('Enter')
     const from = '200 claims at once give exactly one owner each'
-    expect((await calls(page)).at(-1)).toEqual(['means', { do: 'reword', id: 3, from, text: `${from}, each time`, stillMet: null }])
+    await lastCall(page, ['means', { do: 'reword', id: 3, from, text: `${from}, each time`, stillMet: null }])
     await expect.poll(() => calls(page)).toHaveLength(3)
   })
 
@@ -662,7 +670,7 @@ test.describe('what it needs from you', () => {
     await expectCalls(page, ['answer', 2, 'Ask by date'], ['not stuck'])
     await expect(part(page, 'Why it needs a look')).toContainText('Overdue by 2 days')
     await button(page, 'Take it off').click()
-    expect((await calls(page)).at(-1)).toEqual(['edit', { field: 'flagged', from: true, to: false }])
+    await lastCall(page, ['edit', { field: 'flagged', from: true, to: false }])
   })
 
   test('a question that is answered elsewhere takes no words along', async ({ page }) => {
@@ -722,7 +730,7 @@ test.describe('what it needs from you', () => {
     })
     await expect(button(page, 'Send back…')).toBeVisible()
     await expect(field(page, 'What you saw')).toHaveValue('')
-    expect(await drafts(page)).toEqual({})
+    await expect.poll(() => drafts(page)).toEqual({})
   })
 })
 
@@ -769,7 +777,7 @@ test.describe('at the right', () => {
       window.madeUp.change(() => ({ priority: 4 }))
     })
     await page.getByRole('option', { name: 'Medium' }).click()
-    expect((await calls(page)).at(-1)).toEqual(['edit', { field: 'priority', from: 2, to: 3 }])
+    await lastCall(page, ['edit', { field: 'priority', from: 2, to: 3 }])
     // Two choices never have the same name.
     await button(page, /Checked by$/).click()
     await expect(page.getByRole('option', { name: /^As its team has it \(Another agent\)/ })).toBeVisible()
@@ -803,7 +811,7 @@ test.describe('at the right', () => {
     await page.keyboard.type('no date')
     await page.keyboard.press('Enter')
     await expect(button(page, 'Due: No date')).toBeVisible()
-    expect(await calls(page)).toMatchObject([['edit', { field: 'due_on', to: null }]])
+    await expect.poll(() => calls(page)).toMatchObject([['edit', { field: 'due_on', to: null }]])
   })
 
   test('a claim is ended after a question', async ({ page }) => {
@@ -957,7 +965,7 @@ test.describe('other issues', () => {
     await expectCalls(page, ['untie', 'parent', 'TST-2'], ['untie', 'blocks', 'TST-35'], ['untie', 'child', 'TST-5'])
     await expect(page.getByText('Belongs to')).toHaveCount(0)
     await button(page, 'Add a sub-issue').click()
-    expect((await calls(page)).at(-1)).toEqual(['add a sub-issue'])
+    await lastCall(page, ['add a sub-issue'])
   })
 })
 
@@ -988,7 +996,7 @@ test.describe('comments', () => {
     await expect(button(page, 'More about your comment').first()).toBeFocused()
     await page.keyboard.press('Enter')
     await page.getByRole('menuitem', { name: 'Put it in the trash' }).click()
-    expect((await calls(page)).at(-1)).toEqual(['trash comment', 2])
+    await lastCall(page, ['trash comment', 2])
   })
 })
 
@@ -1033,11 +1041,15 @@ test('after something is done by the keys, the focus stays near it', async ({ pa
   // Your flag comes off: its button is gone, and the menu that puts it on again has the focus.
   await button(page, 'Take it off').press('Enter')
   await expect(button(page, 'More about TST-21')).toBeFocused()
-  // A line is ticked: the focus is on that line.
+  // A line is ticked: the focus is on that line, also if the server takes a moment.
+  await answers(page, 'saving')
   await button(page, 'Line 1 isn’t shown yet. Tick it').press('Enter')
   await button(page, 'Tick it without proof').press('Enter')
+  await expect(button(page, 'Line 1 isn’t shown yet. Tick it')).toBeFocused()
+  await lands(page)
   await expect(line(page, 'Done means', 0)).toBeFocused()
   await expect(line(page, 'Done means', 0)).toContainText('Ticked by you')
+  await answers(page, 'yes')
   // A line is taken away: the next one has it. That was asked for here, so the keys go on at once.
   await button(page, 'More about line 2').press('Enter')
   await pick('Take it away')
@@ -1055,10 +1067,14 @@ test('after something is done by the keys, the focus stays near it', async ({ pa
   await button(page, 'More about agent-c’s comment').press('Enter')
   await pick('Put it in the trash')
   await expect(page.locator('.issue-happened [data-key]:focus')).toHaveCount(1)
-  // The claim is ended: the box that said who has it.
+  // The claim is ended: the box that said who has it, also if the server takes a moment.
+  await answers(page, 'saving')
   await button(page, 'End claim').press('Enter')
   await button(page, 'End the claim').press('Enter')
+  await expect(button(page, 'End claim')).toBeFocused()
+  await lands(page)
   await expect(part(page, 'Nobody has it')).toBeFocused()
+  await answers(page, 'yes')
   await button(page, 'Give it to…').press('Enter')
   await page.getByRole('menuitem', { name: /agent-b/ }).press('Enter')
   await expect(part(page, 'agent-b has this')).toBeFocused()
@@ -1092,7 +1108,7 @@ test('what is open on a line closes when the line goes out of sight, and takes n
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
   await expectCalls(page)
-  expect(await drafts(page)).toMatchObject({ 'line 2': { text: 'A claim is saved even if the app closes mid-way twice' } })
+  await expect.poll(() => drafts(page)).toMatchObject({ 'line 2': { text: 'A claim is saved even if the app closes mid-way twice' } })
 })
 
 test.describe('words whose place goes away', () => {
