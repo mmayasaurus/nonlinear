@@ -71,6 +71,7 @@ export function Tokens({ tokens, span, onSpan, by, onBy, asTable, onAsTable, onC
           <p><strong>A token</strong> is a piece of a word. The programs count in them what an agent reads and writes.</p>
           <p><strong>Read again</strong> is text that a program kept from a moment before, so that it didn’t have to be read anew.</p>
           <p><strong>Nobody in the crew</strong> is what you read and wrote with these programs yourself, and what can’t be told to be an agent’s.</p>
+          <p><strong>Not counted</strong> at an agent: nothing that was read can be told to be its own.</p>
           <p>Claude Code also uses a small model for side jobs. That isn’t in these numbers.</p>
         </Explained>
         <p className="usage-sub">{counted ? inAll(counted) : notCounting && 'Read and written by your agents'}</p>
@@ -272,8 +273,9 @@ function ByWhat({ tokens, by, onBy, issueHref, shownAbove }: ByWhatProps) {
       )}
       <p className="usage-foot">
         {tokens.counted_programs.length === 0 ? 'No program’s files are read now.'
-          // An agent can also run on one of them, and nothing says which session was its own.
-          : `${isLeftOut ? (by === 'agent' ? 'Not counted: nothing that was read can be told to be theirs. Only' : 'Not counted: only') : 'Only'} the files of ${listed(tokens.counted_programs)} are read.`}
+          // An agent that isn't counted can run on one of these too: then this isn't why. What it
+          // means there is behind the "i". A longer line would push the last one out of sight.
+          : `${isLeftOut && by !== 'agent' ? 'Not counted: only' : 'Only'} the files of ${listed(tokens.counted_programs)} are read.`}
         {above.length > 0 && ` The ${above.length === 1 ? 'plan' : 'plans'} of ${listed(above)} ${above.length === 1 ? 'is' : 'are'} shown above.`}
         {differs !== '' && ` ${differs}`}
         {tokens.missing.map(({ program, not_read, not_understood }) => {
