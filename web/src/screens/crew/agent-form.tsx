@@ -118,7 +118,8 @@ function Form(props: AgentFormProps) {
   const trouble = isSaving ? undefined : nameTrouble(shown.name, { crew, retired, own: id })
   // All its teams are in the trash. It can stay so while something else about it is changed.
   const isNowhere = was !== undefined && was.teams.length === 0 && isLimited(was)
-  const waits = wanted === '' || trouble !== undefined || (shown.isLimited && shown.only.length === 0 && !isNowhere)
+  const staysNowhere = isNowhere && shown.isLimited && shown.only.length === 0
+  const waits = wanted === '' || trouble !== undefined || (shown.isLimited && shown.only.length === 0 && !staysNowhere)
   const lacks = shown.account === null ? 'Choose what it runs on first' : isGone ? 'Not while it is retired' : undefined
   const send = (from: CrewView | undefined) => {
     const { agent, changes } = toSend(shown, from, accounts)
@@ -165,6 +166,9 @@ function Form(props: AgentFormProps) {
     <No>{refused}</No>
   ) : isHeld && off !== undefined ? (
     <span role="status">Nothing was sent. What you chose is kept, so save it when Nonlinear answers again.</span>
+  ) : staysNowhere ? (
+    // Why stands at its teams, which can be below the edge of a small window.
+    'It can’t work anywhere now.'
   ) : was ? undefined : (
     'You can change all of this later.'
   )
@@ -257,7 +261,8 @@ function Form(props: AgentFormProps) {
               choices={teams.map(({ prefix, name: team }) => ({ id: prefix, name: team, right: prefix }))}
               value={shown.only}
               onChange={(only) => { write('teams', teamsDraft(true, only)) }}
-              hint={was && was.teams_in_trash.length > 0 ? inTheTrash(was.teams_in_trash, shown.only.length === 0) : undefined}
+              // Without a tick, and with a team that is there: it lacks one because of that alone.
+              hint={was && was.teams_in_trash.length > 0 && (isNowhere || shown.only.length > 0) ? inTheTrash(was.teams_in_trash, staysNowhere) : undefined}
             />
           )}
         </div>

@@ -333,12 +333,22 @@ test('an agent whose teams are in the trash is no agent of every team, and can b
   await choose(page, 'agent-a', 'Change')
   await expect(some).toBeChecked()
   await expect(dialog(page)).toContainText('OLD is in the trash. When it comes back, it may work there too.')
+  // Without its tick it lacks a team because of that, and not because of the trash. Nothing is
+  // saved yet, and it goes on working in Testing.
+  await dialog(page).getByRole('button', { name: /Teams/ }).press('Enter')
+  await page.getByRole('option', { name: 'Testing' }).press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(dialog(page).getByRole('button', { name: /Teams/ })).toContainText('Choose at least one')
+  await expect(dialog(page)).not.toContainText('in the trash')
+  await expect(button(page, 'Save')).toBeDisabled()
   await press(page, 'Cancel')
   await expect(dialog(page)).toHaveCount(0)
 
   await choose(page, 'agent-b', 'Change')
   await expect(some).toBeChecked()
   await expect(dialog(page)).toContainText('It can’t work anywhere now, because OLD and BIN are in the trash. Choose another team.')
+  // In the smallest window that hint is below the edge, so the foot says it as well.
+  await expect(dialog(page).locator('.dialog-foot')).toContainText('It can’t work anywhere now.')
   // Something else about it can be changed, and its teams stay out of that.
   await dialog(page).getByRole('textbox', { name: 'Good at' }).fill('Quiet work')
   await press(page, 'Save')
