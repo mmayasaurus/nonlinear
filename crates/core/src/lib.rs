@@ -145,11 +145,11 @@ pub use nonlinear_wire::{
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
+// What the screens read beside the rows.
+pub use nonlinear_wire::{BrainPage, FactAsk, FactView, HistoryBy, Spent};
 pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
 // What the screens asked for.
 pub use nonlinear_wire::{Filed, Had, Joining, NewFile};
-// What the screens read beside the rows.
-pub use nonlinear_wire::{BrainPage, FactAsk, FactView, HistoryBy, Spent};
 pub use remains::{FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};

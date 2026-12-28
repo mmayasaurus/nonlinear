@@ -1788,8 +1788,10 @@ async fn what_the_window_shows() {
         .iter()
         .find(|line| line.what == "issue.create")
         .unwrap();
-    // The owner can take it back at filing, but not from the history.
-    assert!(!new.can_undo && new.why_not.is_none());
+    assert_eq!(
+        new.why_not.as_deref(),
+        Some("To remove this issue, put it in the trash.")
+    );
     let all = history(None, None, 100).await;
     assert_eq!(all[0].event, basics.at);
     assert_eq!(history(None, None, 2).await, all[..2]);

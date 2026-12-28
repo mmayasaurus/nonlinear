@@ -360,12 +360,16 @@ pub struct HistoryLine {
     pub before: Option<String>,
     /// What is there since.
     pub after: Option<String>,
+    /// How many other issues the same step changed, even on another page.
+    pub together: usize,
     pub can_undo: bool,
     /// It was taken back, and that still holds.
     pub undone: bool,
+    /// Who took it back, as in `by`. None if the change stands again.
+    pub undone_by: Option<String>,
     /// Some of what is in `before` or `after` may be from somebody outside.
     pub outside: bool,
-    /// Why it can't be taken back, in the sentence that taking it back is refused with.
-    /// `null` if it can.
+    /// Why the history offers no Undo, or `null` if it does. Just after filing,
+    /// the owner can still undo from the filing confirmation.
     pub why_not: Option<String>,
 }

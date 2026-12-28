@@ -1025,7 +1025,7 @@ test('a connection that has died without a word is noticed by the clock', async 
 
 test('when an agent was last heard comes without an event, once a minute', async () => {
   const pass = onAClock()
-  const claim = { crew: 'agent-a', kind: 'work', since: 0, last_heard: 1, ends_at: 7200000, running_quiet: false }
+  const claim = { crew: 'agent-a', kind: 'work', since: 0, last_heard: 1, ends_at: 100, running_quiet: false }
   const server = new Listed([row('TST-1', { claim }), row('TST-2')])
   const store = await open(server)
   server.rows.set('TST-1', row('TST-1', { claim: { ...claim, last_heard: 2 } }))
@@ -1245,7 +1245,7 @@ const move = (from: number, status: number) => ({ id: 'TST-1', from, status, aft
 
 const taken = { crew: 'agent-a', since: 7 }
 const takenAgain = { ...taken, since: 8 }
-const claimed = { ...taken, kind: 'work', last_heard: 9, ends_at: 7200000, running_quiet: false }
+const claimed = { ...taken, kind: 'work', last_heard: 9, ends_at: 100, running_quiet: false }
 
 for (const drag of [true, false]) {
   const id = 'TST-1'

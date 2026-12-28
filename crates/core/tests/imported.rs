@@ -19,6 +19,7 @@ fn the_copy_keeps_its_own_tables() {
         "linear_marks",
         "people",
         "imported_history",
+        "import_issues",
         "imported_ids",
         "links",
         "project_teams",
@@ -137,11 +138,13 @@ fn a_persons_name_shows_wherever_an_author_does() {
     assert_eq!(&v.comments[0].author, who);
     assert!(v.outside && v.comments[0].outside);
     assert!(s.links(ID).unwrap()[0].outside);
-    assert!(s.history(Some(ID), None, 10).unwrap()[0].outside);
+    let history = s.history(Some(ID), None, 10).unwrap();
+    let past = history.iter().find(|line| line.imported).unwrap();
+    assert!(past.outside);
     assert!(v.attachments[0].outside);
     assert_eq!(&v.attachments[0].versions[0].author, who);
     assert_eq!(v.attachments[0].versions[0].at, -1);
-    assert_eq!(&s.history(Some(ID), None, 10).unwrap()[0].by, who);
+    assert_eq!(&past.by, who);
     assert_eq!(&s.links(ID).unwrap()[0].author, who);
     assert_eq!(
         &s.rows(Rows::These(vec![ID.into()])).unwrap().rows[0].created_by,
@@ -246,15 +249,16 @@ fn history_from_before_stands_at_its_own_time_and_has_no_undo() {
     let s = &b.store;
     s.comment(&owner_ctx(), ID, "Here").unwrap();
     let lines = s.history(Some(ID), None, 10).unwrap();
-    assert_eq!(lines.len(), 2);
-    let past = &lines[1];
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[1].what, "import.batch");
+    let past = &lines[2];
     assert!(
         past.imported && past.outside && past.event < 0 && past.step.is_none() && !past.can_undo
     );
     assert_eq!(past.at, -200);
     assert_eq!(past.before.as_deref(), Some("Vanishingpast"));
     assert_eq!(
-        s.history(Some(ID), Some(lines[0].event), 1).unwrap(),
+        s.history(Some(ID), Some(lines[0].event), 2).unwrap(),
         lines[1..]
     );
     assert!(s.history(Some(ID), Some(past.event), 1).unwrap().is_empty());
@@ -672,7 +676,7 @@ fn a_replay_uses_no_new_history_number() {
         .map(|line| line.event)
         .collect::<Vec<_>>();
     numbers.sort();
-    assert_eq!(numbers, [-2, -1]);
+    assert_eq!(numbers, [-2, -1, 1, 2]);
 }
 
 #[test]
@@ -1370,7 +1374,7 @@ fn only_the_author_marks_these_words() {
             v.outside,
             v.attachments[0].outside,
             link.outside,
-            history[0].outside
+            history.iter().find(|line| line.imported).unwrap().outside
         ],
         [false, true, true, true]
     );
@@ -3442,4 +3446,141 @@ fn a_copy_keeps_the_proof_choice_when_a_label_comes_back_by_undo() {
     let issue = s.view_issue(ID).unwrap();
     assert!(issue.labels.iter().any(|l| l == name));
     assert_eq!(issue.own_proof_level.as_deref(), Some("owner"));
+}
+
+#[test]
+fn one_batch_names_the_other_issues_without_offering_undo() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = batch();
+    for n in 8..57 {
+        d.issues.push(IssueIn {
+            theirs: format!("i{n}"),
+            number: n,
+            aliases: vec![],
+            ..d.issues[0].clone()
+        });
+    }
+    let result = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert!(result.warnings.is_empty(), "{result:?}");
+    let event = newest_event(&b);
+    assert_eq!(event, 1);
+    for issue in [ID, "TST-56"] {
+        let page = s.history(Some(issue), None, 1).unwrap();
+        assert_eq!(page.len(), 1, "{issue}");
+        let line = &page[0];
+        assert_eq!(line.what, "import.batch");
+        assert_eq!(line.event, event);
+        assert_eq!(line.issue.as_deref(), Some(issue));
+        assert_eq!(line.together, 49);
+        assert_eq!(
+            line.after,
+            Some(format!("Imported {} records", result.changed))
+        );
+        assert!(!line.can_undo && !line.undone && !line.imported);
+        assert_eq!(line.undone_by, None);
+        let why = s
+            .undo(&owner_ctx(), line.event, None)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(line.why_not.as_deref(), Some(why.as_str()));
+        assert_eq!(
+            s.history_by(Some(issue), None, 1, HistoryBy::Owner)
+                .unwrap(),
+            page
+        );
+        assert!(
+            s.history_by(Some(issue), None, 1, HistoryBy::Agents)
+                .unwrap()
+                .is_empty()
+        );
+    }
+    let all = s.history(None, None, 100).unwrap();
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0].together, 50);
+    assert_eq!(all[1].together, 0);
+    assert_eq!(all[1].undone_by, None);
+    quiet_copy(&b, &d);
+    d.issues[0].title = "Changed".into();
+    d.issues[1].title = "two\nlines".into();
+    s.import(&owner_ctx(), d).unwrap();
+    let page = s.history(Some(ID), None, 5).unwrap();
+    assert_eq!(page[0].together, 0);
+    assert_eq!(page[1].together, 49);
+    assert_eq!(s.history(Some("TST-8"), None, 5).unwrap().len(), 1);
+}
+
+#[test]
+fn undo_on_an_imported_issue_names_who_took_a_local_change_back() {
+    let b = loaded();
+    let s = &b.store;
+    let event = set(&b, ID, Field::Title, json!("Vanishingtitle"), json!("Here")).unwrap()[0];
+    let line = || {
+        s.history(Some(ID), None, 10)
+            .unwrap()
+            .into_iter()
+            .find(|l| l.event == event)
+            .unwrap()
+    };
+    assert!(line().can_undo);
+    let back = common::asked::undo(&b, event).unwrap();
+    assert_eq!(line().undone_by.as_deref(), Some("owner"));
+    assert!(line().undone && !line().can_undo);
+    common::asked::undo(&b, back.events[0]).unwrap();
+    assert_eq!(line().undone_by, None);
+    assert!(!line().undone);
+}
+
+#[test]
+fn history_counts_each_affected_issue_once_even_without_past_lines() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = two_issues();
+    d.history.clear();
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let first = newest_event(&b);
+    let mut later = ties();
+    later.comments = d.comments;
+    later.comments[0].body = "Changed".into();
+    s.import(&owner_ctx(), later.clone()).unwrap();
+    let last = newest_event(&b);
+    assert_eq!(last, first + 1);
+    for issue in [ID, "TST-8"] {
+        let page = s.history(Some(issue), None, 1).unwrap();
+        assert_eq!(page.len(), 1);
+        assert_eq!((page[0].event, page[0].together), (last, 1));
+        assert_eq!(
+            s.history(Some(issue), Some(last), 1).unwrap()[0].event,
+            first
+        );
+    }
+    quiet_copy(&b, &later);
+    later.comments[0].body = "Again".into();
+    s.import(&owner_ctx(), later).unwrap();
+    assert_eq!(s.history(Some(ID), None, 1).unwrap()[0].together, 0);
+    assert_eq!(s.history(Some("TST-8"), None, 1).unwrap()[0].event, last);
+}
+
+#[test]
+fn the_history_names_one_record_and_the_imported_link() {
+    let b = loaded();
+    let s = &b.store;
+    let raw = page("cycles", vec![("one", json!({"id":"one"}))]);
+    s.keep_raw(&owner_ctx(), &raw).unwrap();
+    let mut d = batch();
+    d.links[0].title = "Changed".into();
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
+    let lines = s.history(None, None, 2).unwrap();
+    assert_eq!(
+        [lines[0].after.as_deref(), lines[1].after.as_deref()],
+        [Some("Imported 1 record"), Some("Kept 1 record of cycles")]
+    );
+
+    trash(&b, TrashKind::Link, s.links(ID).unwrap()[0].id);
+    s.undo(&owner_ctx(), newest_event(&b), None).unwrap();
+    let lines = s.history(Some(ID), None, 2).unwrap();
+    assert_eq!(lines[0].after.as_deref(), Some("Changed"));
+    assert_eq!(lines[1].before.as_deref(), Some("Changed"));
+    assert!(lines.iter().all(|line| line.outside));
+    assert_eq!(lines[1].undone_by.as_deref(), Some("owner"));
 }

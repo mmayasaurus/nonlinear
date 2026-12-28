@@ -218,12 +218,16 @@ fn what_the_window_asks_reads_no_long_table_through() {
             assert!(short || !step.starts_with("SCAN"), "{step}\n{sql}");
             // An index that is made for one look reads all of it too.
             assert!(!step.contains("AUTOMATIC"), "{step}\n{sql}");
-            // So does looking for one issue's events from the newest event on.
-            let of_one = sql.contains("FROM events") && sql.contains("WHERE issue_id =");
-            let by_issue = step.contains("events_by_issue (issue_id=? AND rowid<?)");
-            assert!(!of_one || by_issue || !step.contains("events"), "{step}");
+            // By event number for local history, by time when there are earlier lines.
             if sql.contains("AND e.issue_id = ?4") && step.starts_with("SEARCH e ") {
-                assert!(step.contains("(issue_id=? AND at<?)"), "{step}\n{sql}");
+                let range = if sql.contains("e.at<=") {
+                    "(issue_id=? AND at<?)"
+                } else if sql.contains("FROM import_issues") {
+                    "(issue_id=? AND event<?)"
+                } else {
+                    "events_by_issue (issue_id=? AND rowid<?)"
+                };
+                assert!(step.contains(range), "{step}\n{sql}");
             }
             // An issue's comments are only counted, which takes none of their text.
             let of_issue = step.contains("SEARCH comments") && step.contains("(issue_id=?");

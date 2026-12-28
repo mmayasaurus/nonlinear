@@ -236,6 +236,8 @@ fn the_history_says_which_labels_were_joined_and_on_what() {
     // Each issue has its own line in its own history.
     let own = b.store.history(Some("TST-1"), None, 10).unwrap();
     assert_eq!(own[0].what, "issue.label");
+    assert_eq!(own[0].together, 2);
+    assert_eq!(lines[0].together, 3);
 }
 
 #[test]

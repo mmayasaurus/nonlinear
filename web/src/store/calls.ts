@@ -118,12 +118,12 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   rows: RowsPage
   basics: Basics
   history: HistoryLine[]
+  changes_since: Changes
   brain: BrainPage
   alike: IssueRow[]
   time_spent: Spent
   as_text: string
   add_link: number
-  changes_since: Changes
   trash: Trash
   before_trash: BeforeTrash
   before_join: Joining
@@ -238,12 +238,12 @@ const windowKinds = {
   rows: 'looks',
   basics: 'looks',
   history: 'looks',
+  changes_since: 'looks',
   brain: 'looks',
   alike: 'looks',
   time_spent: 'looks',
   as_text: 'looks',
   add_link: 'changes',
-  changes_since: 'looks',
   trash: 'looks',
   before_trash: 'looks',
   before_join: 'looks',

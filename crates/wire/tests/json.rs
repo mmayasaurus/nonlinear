@@ -340,6 +340,7 @@ fn rows_and_what_they_come_with_look_like_this() {
     let line = json!({
         "event": 9, "step": 8, "at": 1, "by": "agent-a", "issue": "TST-1", "what": "issue.status",
         "before": "To do", "after": null, "imported": false, "can_undo": false, "undone": true, "outside": true,
+        "together": 2, "undone_by": "owner",
         "why_not": "This was taken back already, so nothing changed.",
     });
     let read: HistoryLine = from_value(line.clone()).unwrap();

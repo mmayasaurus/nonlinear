@@ -458,7 +458,8 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
             INSERT INTO imported_history(issue_id,at,who,what,theirs) VALUES(1,1,'person:1','Earlier','past');
             INSERT INTO links(issue_id,url,title,author,at,outside) VALUES(1,'https://example.org','More','person:1',1,1);
             INSERT INTO project_teams(project_id,team_id) SELECT id,2 FROM projects WHERE team_id=1;
-            INSERT INTO events(at,actor,kind,before,after) VALUES(1,'owner','import.batch','null','{"count":4}');
+            INSERT INTO events(at,actor,kind,before,after) VALUES(1,'owner','import.batch','null','{"count":4,"issues":1}');
+            INSERT INTO import_issues(issue_id,event,at) VALUES(1,last_insert_rowid(),1);
             COMMIT;"#).unwrap();
     }
     // Stop hard so that the newest work is still in the log when the backup is made.

@@ -289,6 +289,22 @@ fn what_is_alike_is_what_a_new_issue_would_be_refused_for() {
     assert_eq!(alike(&b, &padded, None), found);
 }
 
+#[test]
+fn alike_marks_an_imported_issue_and_skips_it_in_the_trash() {
+    let b = Bench::quick();
+    let title = "Fix the login page";
+    let mut imported = new_issue(title);
+    imported.outside = true;
+    let id = create(&b, imported);
+    let found = b.store.alike("TST", title, None).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id, id);
+    assert!(found[0].outside);
+    assert_eq!(refused_for(&b, title), slice::from_ref(&id));
+    b.store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
+    assert!(alike(&b, title, None).is_empty());
+}
+
 /// Nothing of the trash is in it, and whoever holds the list hears when it is another.
 #[test]
 fn what_is_alike_leaves_out_the_trash_and_is_told_when_it_changes() {

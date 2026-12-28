@@ -2352,6 +2352,42 @@ fn a_run_is_only_the_agents_whose_shift_has_exactly_its_name() {
 }
 
 #[test]
+fn two_agents_in_one_conversation_each_show_their_own_work() {
+    let b = Bench::quick();
+    let here = folder(&b, "here");
+    let shifts = ["agent-a", "agent-b"].map(|name| {
+        let run = Run::plain(&b, agent(&b, name), &here, "run-1").of_claude();
+        let session = run.signs_on(false, false).unwrap();
+        let id = b.issue(name);
+        run.claims(&id);
+        (run, session, id)
+    });
+    let check = |active| {
+        let all = b.store.crew_at_work().unwrap();
+        assert_eq!(all.len(), 2);
+        for (member, (run, session, id)) in all.iter().zip(&shifts) {
+            assert_eq!(member.crew.id, run.crew);
+            assert_eq!((member.crew.on_shift, member.working), (active, active));
+            assert_eq!(member.work.held_by, [(id.clone(), session.clone())]);
+            assert_eq!(member.work.has[0].id, *id);
+            assert_eq!(*member, b.store.member_at_work(run.crew).unwrap());
+        }
+    };
+    check(true);
+    let at = newest(&b);
+    assert!(shifts[0].0.known(Report::Ended));
+    check(false);
+    let lines = b.store.history(None, None, 2).unwrap();
+    assert_eq!(lines.len(), 2);
+    for line in lines {
+        assert!(line.event > at);
+        assert_eq!(line.by, "system");
+        assert_eq!(line.what, "session.run_end");
+        assert!(line.before.is_some_and(|place| place.contains("here")));
+    }
+}
+
+#[test]
 fn the_end_of_a_shared_run_reaches_every_shift_without_giving_any_claim_more_time() {
     for end in [Report::Ended, Report::Cleared] {
         let b = Bench::quick();

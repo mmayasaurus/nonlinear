@@ -211,6 +211,10 @@ CREATE TABLE imported_ids(source TEXT NOT NULL, kind TEXT NOT NULL, theirs TEXT 
   event INTEGER NOT NULL) STRICT;  -- the newest event when it was copied: what is newer was done here
 CREATE UNIQUE INDEX imported_once ON imported_ids(source, kind, theirs, ifnull(team_id, 0));
 CREATE INDEX imported_from ON imported_ids(kind, ours);
+-- One event per batch, also found from the history of each issue it changed.
+CREATE TABLE import_issues(issue_id INTEGER NOT NULL REFERENCES issues, event INTEGER NOT NULL REFERENCES events,
+  at INTEGER NOT NULL, PRIMARY KEY(issue_id, event)) STRICT;
+CREATE INDEX batches_by_time ON import_issues(issue_id, at, event);
 CREATE TABLE imported_history(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
   at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, before TEXT, after TEXT,
   outside INTEGER NOT NULL DEFAULT 1, theirs TEXT NOT NULL, UNIQUE(issue_id, theirs, what)) STRICT;

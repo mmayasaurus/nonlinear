@@ -328,7 +328,7 @@ export class Listed implements Carrier {
     const event = Math.min(this.at, (before ?? Infinity) - 1)
     const line: HistoryLine = {
       event, at: this.#events[event - 1]?.when ?? 0, by: 'owner', issue: null, what: 'issue.title', before: null, after: null,
-      imported: false, why_not: null, can_undo: false, undone: false, step: null, outside: false,
+      imported: false, can_undo: false, undone: false, undone_by: null, together: 0, step: null, outside: false, why_not: 'This can’t be taken back.',
     }
     return event < 1 ? [] : [line]
   }

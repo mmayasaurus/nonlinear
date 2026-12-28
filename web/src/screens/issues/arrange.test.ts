@@ -44,7 +44,7 @@ function row(number: number, more: Partial<IssueRow> = {}): IssueRow {
     outside: false, created_by: 'owner', created_at: number, updated_at: number, finished_at: null, ...more,
   }
 }
-const claim = (crew: string) => ({ crew, kind: 'work', since: 0, last_heard: 0, ends_at: 7200000, running_quiet: false })
+const claim = (crew: string) => ({ crew, kind: 'work', since: 0, last_heard: 0, ends_at: 100, running_quiet: false })
 
 const view = (more: Partial<View> = {}): View => ({ ...usualView, ...more })
 const ids = (groups: Group[]) => groups.flatMap(({ rows }) => rows.map(({ id }) => Number(id.split('-')[1])))

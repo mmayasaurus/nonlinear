@@ -289,8 +289,9 @@ fn is_of_the_trash(ways: &[(i64, Way)]) -> bool {
 pub(crate) struct Verdict {
     /// Each event and the way back from it, the first one first.
     pub ways: Vec<(i64, Way)>,
-    /// All of it was taken back, and that still holds.
-    pub undone: bool,
+    /// Distinct issues in the whole step, including those on other pages.
+    pub issues: usize,
+    pub undone_by: Option<String>,
     /// Something about somebody of the crew is among them.
     pub of_the_crew: bool,
     /// An issue was filed by this. The history offers no way back from that: the trash is
@@ -310,11 +311,6 @@ impl Verdict {
         self.refused.or_else(came_along)
     }
 
-    /// Whether the history offers to take this event back.
-    pub(crate) fn is_offered(&self, event: i64) -> bool {
-        !self.filed && self.why_not(event).is_none()
-    }
-
     /// Whether something went into the trash or came back.
     pub(crate) fn is_of_the_trash(&self) -> bool {
         is_of_the_trash(&self.ways)
@@ -326,14 +322,15 @@ impl Verdict {
         let mut statement = conn.prepare(
             "SELECT id, kind, op, step IS ?1, before = ?2,
                  iif(json_valid(before), before -> 'with' IS NOT NULL, 0), issue_id,
+                 actor = 'owner',
                  iif(kind = 'ask.answer' AND json_valid(after),
                      ifnull((SELECT crew_id IS NULL FROM asks WHERE id = events.after ->> 'ask'),
-                            0), 0),
-                 actor = 'owner'
+                            0), 0)
              FROM events WHERE id >= ?1 ORDER BY id",
         )?;
         let mut rows = statement.query((step, GONE))?;
         let mut ways = Vec::new();
+        let mut issues = HashSet::new();
         // Where the status of an issue changed, and which issues went into the trash or came
         // back by themselves.
         let (mut moved, mut binned) = (Vec::new(), HashSet::new());
@@ -357,17 +354,18 @@ impl Verdict {
                 match call {
                     None => Some(UNKNOWN),
                     // Nobody asked it, so nobody went on from the answer.
-                    Some((_, Err(_))) if row.get(7)? => Some(CLOSED),
+                    Some((_, Err(_))) if row.get(8)? => Some(CLOSED),
                     Some((_, Err(why))) => Some(*why),
                     Some(_) if way == Way::Never => Some(UNKNOWN),
                     Some(_) => None,
                 }
             });
             let (id, issue): (i64, Option<i64>) = (row.get(0)?, row.get(6)?);
+            issues.extend(issue);
             if kind == "issue.create" {
                 filed = true;
                 // What somebody else filed isn't the owner's to take back like this.
-                if !row.get::<_, bool>(8)? {
+                if !row.get::<_, bool>(7)? {
                     refused = refused.or(Some(NEW));
                 }
             }
@@ -395,13 +393,14 @@ impl Verdict {
                 }
             }
         }
-        let undone = refused.is_none() && is_undone(conn, step)?;
+        let undone_by = undone_by(conn, step)?;
         Ok(Verdict {
             ways,
-            undone,
+            issues: issues.len(),
             of_the_crew,
             filed,
-            refused: refused.or(undone.then_some(UNDONE)),
+            refused: refused.or(undone_by.is_some().then_some(UNDONE)),
+            undone_by,
         })
     }
 }
@@ -426,13 +425,15 @@ pub(crate) fn step_of(conn: &Connection, event: i64) -> Result<Option<Option<i64
     Ok(conn.query_row(sql, [event], |r| r.get(0)).optional()?)
 }
 
-/// Why an event can't be taken back, going by what is known of its step. Nothing if it can.
-/// An event without a step is one that nobody asked for.
-pub(crate) fn why_not(verdict: Option<&Verdict>, event: i64) -> Option<&'static str> {
-    match verdict {
-        Some(verdict) => verdict.why_not(event),
-        None => Some(OWN),
-    }
+/// The history sends the owner to the trash so they can see what goes with the issue.
+/// The Undo shown just after filing still works by the event the owner got back.
+pub(crate) fn why_not_in_history(verdict: Option<&Verdict>, event: i64) -> Option<&'static str> {
+    let Some(verdict) = verdict else {
+        return Some(OWN);
+    };
+    verdict.why_not(event).or(verdict
+        .filed
+        .then_some("To remove this issue, put it in the trash."))
 }
 
 /// What can be done about an event, or why nothing can.
@@ -452,25 +453,31 @@ pub(crate) fn verdict_on(
     let step = step_of(conn, event)?.ok_or_else(|| {
         CoreError::NotFound(format!("There is no line number {event} in the history."))
     })?;
-    let verdict = step.map(|step| Verdict::of(conn, step)).transpose()?;
-    Ok(match (why_not(verdict.as_ref(), event), verdict) {
-        (None, Some(verdict)) => Ok(verdict),
-        (why, _) => Err(why.unwrap_or(OWN)),
+    let Some(step) = step else {
+        return Ok(Err(OWN));
+    };
+    let verdict = Verdict::of(conn, step)?;
+    Ok(match verdict.why_not(event) {
+        Some(why) => Err(why),
+        None => Ok(verdict),
     })
 }
 
-/// Whether a step was taken back, and nobody took that back since. The last one who did
-/// either decides. A step is only ever taken back by a later one, so this comes to an end
-/// whatever a damaged database says.
-fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError> {
-    let mut statement =
-        conn.prepare("SELECT max(step) FROM events WHERE undoes = ?1 AND step > ?1")?;
-    let (mut at, mut undone) = (step, false);
-    while let Some(by) = statement.query_row([at], |r| r.get::<_, Option<i64>>(0))? {
-        at = by;
-        undone = !undone;
+/// Who took a step back, if that still holds. Following only later steps makes
+/// this stop even if a damaged database says a step took itself back.
+fn undone_by(conn: &Connection, step: i64) -> Result<Option<String>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT step, actor FROM events WHERE undoes = ?1 AND step > ?1 ORDER BY step DESC LIMIT 1",
+    )?;
+    let (mut at, mut by) = (step, None);
+    while let Some((next, actor)) = statement
+        .query_row([at], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?
+    {
+        at = next;
+        by = if by.is_none() { Some(actor) } else { None };
     }
-    Ok(undone)
+    Ok(by)
 }
 
 /// Follow an undo back to the decision it belongs to. UNION stops even on a loop.
@@ -487,7 +494,7 @@ pub(crate) fn original_step(conn: &Connection, event: i64) -> Result<Option<i64>
 /// made it, taken it back or done it again: all of those are about the same decision, and the
 /// last one of them says whether it holds. One that was made later didn't hold then.
 ///
-/// `is_undone` can't say that. It only knows what came of one step, and somebody can take back
+/// `undone_by` can't say that. It only knows what came of one step, and somebody can take back
 /// a decision by its own line although another step has done it again.
 pub(crate) fn held_after(conn: &Connection, step: i64, at: i64) -> Result<bool, CoreError> {
     let Some(first) = original_step(conn, step)? else {

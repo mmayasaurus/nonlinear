@@ -18,7 +18,7 @@ use crate::issues::{OUTSIDE, breaks_line, find_issue};
 use crate::label_names::in_group;
 use crate::pulls::about_a_pull;
 use crate::sizes::at_once;
-use crate::undo_rules::{Verdict, why_not};
+use crate::undo_rules::{Verdict, why_not_in_history};
 use crate::views::{Text, file_is_outside, shown};
 use crate::{CoreError, Field, HistoryBy, HistoryLine, Ms, Store};
 
@@ -72,95 +72,94 @@ impl Store {
             HistoryBy::Owner => "AND actor = 'owner'",
         };
         self.read(|conn| {
-            // Never put the old lines in events. Claims and Undo go by local
-            // event numbers, even when a clock elsewhere was ahead of ours.
-            if by != HistoryBy::Local
+            let issue = issue
+                .map(|id| find_issue(conn, id).map(|i| i.id))
+                .transpose()?;
+            // The window checks a restart by local event number, even after a clock change.
+            let timed = by != HistoryBy::Local
                 && conn.query_row(
                     "SELECT max(id) IS NOT NULL FROM imported_history",
                     [],
                     |r| r.get::<_, bool>(0),
-                )?
-            {
-                let issue = issue
-                    .map(|id| find_issue(conn, id).map(|i| i.id))
-                    .transpose()?;
-                // Event numbers are positive here and negative in the copy.
-                // Look up the cursor once, then read at most one page from each index.
-                let (at, number) = if let Some(id) = before {
-                    let sql = if id < 0 {
-                        "SELECT at FROM imported_history WHERE id=-?1"
-                    } else {
-                        "SELECT at FROM events WHERE id=?1"
-                    };
-                    let Some(at) = conn
-                        .query_row(sql, [id], |r| r.get::<_, i64>(0))
-                        .optional()?
-                    else {
-                        return Ok((Vec::new(), crate::changes::newest(conn)?));
-                    };
-                    (at, id)
+                )?;
+            let number = before.unwrap_or(i64::MAX);
+            let at = if timed && before.is_some() {
+                let sql = if number < 0 {
+                    "SELECT at FROM imported_history WHERE id=-?1"
                 } else {
-                    (i64::MAX, i64::MAX)
+                    "SELECT at FROM events WHERE id=?1"
+                };
+                let Some(at) = conn
+                    .query_row(sql, [number], |r| r.get::<_, i64>(0))
+                    .optional()?
+                else {
+                    return Ok((Vec::new(), crate::changes::newest(conn)?));
+                };
+                at
+            } else {
+                i64::MAX
+            };
+            // Read at most one page from each index. The batch itself already appears
+            // in the full history, so only an issue needs the extra lookup.
+            let mut history = Vec::new();
+            let mut read = |table: &str, event: &str, past: bool| -> Result<(), CoreError> {
+                let (columns, step, filter) = if past {
+                    (
+                        "who,what,before,after,e.outside",
+                        "NULL",
+                        theirs.replace("actor", "who"),
+                    )
+                } else {
+                    (
+                        "actor,kind,before,after,coalesce(i.outside,0)",
+                        "step",
+                        theirs.to_owned(),
+                    )
+                };
+                let order = if past {
+                    "e.id ASC".into()
+                } else {
+                    format!("{event} DESC")
                 };
                 let one = if issue.is_some() {
                     "AND e.issue_id = ?4"
                 } else {
                     ""
                 };
-                let mut page = Vec::new();
-                for (table, event, columns, author, order) in [
-                    (
-                        "events",
-                        "e.id",
-                        "actor,kind,before,after,coalesce(i.outside,0),
-                        t.prefix||'-'||i.number,step",
-                        "actor",
-                        "DESC",
-                    ),
-                    (
-                        "imported_history",
-                        "-e.id",
-                        "who,what,before,after,e.outside,
-                        t.prefix||'-'||i.number,NULL",
-                        "who",
-                        "ASC",
-                    ),
-                ] {
-                    let filter = theirs.replace("actor", author);
-                    let sql = format!(
-                        "SELECT {event},e.at,{columns},e.issue_id FROM {table} e
-                        LEFT JOIN issues i ON i.id=e.issue_id LEFT JOIN teams t ON t.id=i.team_id
-                        WHERE e.at<=?1 AND (e.at,{event})<(?1,?2) {one} {filter}
-                        ORDER BY e.at DESC,e.id {order} LIMIT ?3"
-                    );
-                    let part = match issue {
-                        Some(id) => lines(conn, &sql, params![at, number, limit, id])?,
-                        None => lines(conn, &sql, params![at, number, limit])?,
-                    };
-                    page.extend(part);
-                }
-                page.sort_by_key(|line| std::cmp::Reverse((line.at, line.event)));
-                page.truncate(limit as usize);
-                return Ok((page, crate::changes::newest(conn)?));
+                let (range, sort) = if timed {
+                    (format!("e.at<=?1 AND (e.at,{event})<(?1,?2)"), "e.at DESC,")
+                } else {
+                    (format!("{event}<?2"), "")
+                };
+                let sql = format!(
+                    "SELECT {event},e.at,{columns},t.prefix||'-'||i.number,{step},e.issue_id
+                     FROM {table}
+                     LEFT JOIN issues i ON i.id=e.issue_id LEFT JOIN teams t ON t.id=i.team_id
+                     WHERE {range} {one} {filter}
+                     ORDER BY {sort}{order} LIMIT ?3"
+                );
+                let part = match issue {
+                    Some(id) => lines(conn, &sql, params![at, number, limit, id])?,
+                    None => lines(conn, &sql, params![at, number, limit])?,
+                };
+                history.extend(part);
+                Ok(())
+            };
+            read("events e", "e.id", false)?;
+            if issue.is_some() && by != HistoryBy::Agents {
+                read(
+                    "import_issues e JOIN events b ON b.id=e.event",
+                    "e.event",
+                    false,
+                )?;
             }
-            let before = before.unwrap_or(i64::MAX);
-            let columns = "SELECT events.id, at, actor, kind, before, after,
-                               coalesce(outside, 0), prefix || '-' || number, step, issue_id
-                           FROM events
-                           LEFT JOIN issues ON issues.id = issue_id
-                           LEFT JOIN teams ON teams.id = team_id";
-            let last = format!("{theirs} ORDER BY events.id DESC LIMIT");
-            let history = match issue {
-                Some(issue) => {
-                    let issue = find_issue(conn, issue)?.id;
-                    let sql = format!("{columns} WHERE issue_id = ?1 AND events.id < ?2 {last} ?3");
-                    lines(conn, &sql, params![issue, before, limit])
-                }
-                None => {
-                    let sql = format!("{columns} WHERE events.id < ?1 {last} ?2");
-                    lines(conn, &sql, params![before, limit])
-                }
-            }?;
+            if timed {
+                read("imported_history e", "-e.id", true)?;
+                history.sort_by_key(|line| std::cmp::Reverse((line.at, line.event)));
+            } else if issue.is_some() {
+                history.sort_by_key(|line| std::cmp::Reverse(line.event));
+            }
+            history.truncate(limit as usize);
             Ok((history, crate::changes::newest(conn)?))
         })
     }
@@ -188,6 +187,8 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
                 before: side(row.get(4)?),
                 after: side(row.get(5)?),
                 outside: row.get(6)?,
+                together: 0,
+                undone_by: None,
                 can_undo: false,
                 undone: false,
                 why_not: Some(crate::undo_rules::IMPORTED.into()),
@@ -205,8 +206,22 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         let side = |stored: String| serde_json::from_str(&stored).unwrap_or(Value::Null);
         let (before, after) = (side(row.get(4)?), side(row.get(5)?));
         let issue_is_outside: bool = row.get(6)?;
-        let of_the_trash = trashed_words(conn, &what, &before, row.get(9)?, issue_is_outside)?;
-        let why_not = why_not(verdict.as_deref(), event);
+        let issue = row.get(9)?;
+        let of_the_trash = trashed_words(conn, &what, &before, issue, issue_is_outside)?;
+        let undone_by = verdict
+            .as_ref()
+            .and_then(|v| v.undone_by.clone())
+            .map(|actor| shown(conn, actor))
+            .transpose()?;
+        let why_not = why_not_in_history(verdict.as_deref(), event);
+        let issues = if what == "import.batch" {
+            after["issues"]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .unwrap_or(0)
+        } else {
+            verdict.map_or(0, |v| v.issues)
+        };
         let named = outside_name(conn, &what, &before)? || outside_name(conn, &what, &after)?;
         let [(before, was_outside), (after, is_outside)] = match of_the_trash {
             Some(sides) => sides,
@@ -226,10 +241,10 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             what,
             before: before.map(|text| given_back(&text)),
             after: after.map(|text| given_back(&text)),
-            can_undo: verdict
-                .as_ref()
-                .is_some_and(|verdict| verdict.is_offered(event)),
-            undone: verdict.is_some_and(|verdict| verdict.undone),
+            can_undo: why_not.is_none(),
+            together: issues.saturating_sub(usize::from(issue.is_some())),
+            undone: undone_by.is_some(),
+            undone_by,
             why_not: why_not.map(str::to_owned),
         });
     }
@@ -322,6 +337,11 @@ fn words(
 ) -> Result<Said, CoreError> {
     let text = |key: &str| side[key].as_str().map(str::to_owned);
     let number = |key: &str| side[key].as_i64();
+    let records = || {
+        number("count")
+            .and_then(|n| usize::try_from(n).ok())
+            .map(|n| nonlinear_wire::counted(n, "record"))
+    };
     let crew = || number("crew").map(|id| name_of(conn, id)).transpose();
     // What stands on the issue, and is from outside if that is.
     let its = |said: Option<String>, text: Text| {
@@ -346,10 +366,10 @@ fn words(
         };
     }
     let ours = match kind {
-        "import.batch" => number("count").map(|n| format!("Imported {n} records")),
-        "import.page" => number("count")
+        "import.batch" => records().map(|n| format!("Imported {n}")),
+        "import.page" => records()
             .zip(text("kind"))
-            .map(|(n, k)| format!("Kept {n} records of {k}")),
+            .map(|(n, k)| format!("Kept {n} of {k}")),
         "link.add" => return link(conn, number("link")),
         "issue.create" => return its(text("title"), Text::Own),
         "attachment.add" => {
@@ -630,8 +650,6 @@ fn ending(reason: &str, said: Option<String>) -> String {
     }
 }
 
-/// What a comment says. Nothing while it is in the trash. One that only came with a
-/// file has the file's name.
 fn link(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
     Ok(conn
         .query_row(
@@ -643,6 +661,8 @@ fn link(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
         .unwrap_or_default())
 }
 
+/// What a comment says. Nothing while it is in the trash. One that only came with a
+/// file has the file's name.
 fn comment(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
     let found = conn
         .query_row("SELECT body, attachment_id, outside FROM comments WHERE id = ?1 AND trashed_at IS NULL", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))

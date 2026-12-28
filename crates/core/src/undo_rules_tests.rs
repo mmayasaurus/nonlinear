@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 
-use super::{CALLS, UNKNOWN, held_after, is_undone};
+use super::{CALLS, UNKNOWN, held_after, undone_by};
 
 #[test]
 fn no_call_is_there_twice_and_each_refusal_says_something() {
@@ -34,12 +34,13 @@ fn a_step_that_takes_back_itself_ends_no_look_at_the_history() {
         // Step 3 was taken back, and that again. The next one takes back itself, and the last
         // two take back each other.
         conn.execute_batch(
-            "CREATE TABLE events(step INTEGER, undoes INTEGER);
-             INSERT INTO events VALUES (3, NULL), (5, 3), (7, 5), (9, 9), (11, 13), (13, 11);",
+            "CREATE TABLE events(step INTEGER, undoes INTEGER, actor TEXT DEFAULT 'owner');
+             INSERT INTO events(step, undoes) VALUES (3, NULL), (5, 3), (7, 5), (9, 9), (11, 13), (13, 11);",
         )
         .unwrap();
         for step in [3, 5, 7, 9, 11, 13] {
-            says.send((step, is_undone(&conn, step).unwrap())).unwrap();
+            says.send((step, undone_by(&conn, step).unwrap().is_some()))
+                .unwrap();
         }
     });
     let mut all = Vec::new();
@@ -91,10 +92,10 @@ fn the_last_step_about_a_decision_says_whether_it_holds() {
         }
     }
     // Nobody has taken back step 6 itself.
-    assert!(!is_undone(&conn, 6).unwrap());
+    assert!(undone_by(&conn, 6).unwrap().is_none());
 }
 
-/// As with `is_undone`, there is an answer whatever a damaged database says.
+/// As with `undone_by`, there is an answer whatever a damaged database says.
 #[test]
 fn a_decision_that_takes_back_itself_ends_no_look_at_it() {
     let (says, said) = mpsc::channel();
@@ -111,10 +112,10 @@ fn a_decision_that_takes_back_itself_ends_no_look_at_it() {
 /// A history of steps with one event each, and which step each of them takes back.
 fn history(steps: &[(i64, Option<i64>)]) -> Connection {
     let conn = Connection::open_in_memory().unwrap();
-    conn.execute_batch("CREATE TABLE events(id INTEGER PRIMARY KEY, step INTEGER, undoes INTEGER)")
+    conn.execute_batch("CREATE TABLE events(id INTEGER PRIMARY KEY, step INTEGER, undoes INTEGER, actor TEXT DEFAULT 'owner')")
         .unwrap();
     for (step, undoes) in steps {
-        let sql = "INSERT INTO events VALUES (?1, ?1, ?2)";
+        let sql = "INSERT INTO events(id, step, undoes) VALUES (?1, ?1, ?2)";
         conn.execute(sql, (step, undoes)).unwrap();
     }
     conn

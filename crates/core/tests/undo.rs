@@ -45,6 +45,37 @@ fn since(result: Result<Undone, CoreError>) -> Vec<ChangedSince> {
     }
 }
 
+#[test]
+fn one_line_of_one_issue_says_what_else_goes_back_and_who_took_it_back() {
+    let b = Bench::quick();
+    let first = b.issue("First");
+    let other = b.issue("Other");
+    let priority = |id| edit(issue(id), Field::Priority, json!(0), json!(2));
+    let mut second = priority(&other);
+    second
+        .changes
+        .push(change(Field::Title, json!("Other"), json!("Second")));
+    let events = b
+        .store
+        .edit(&owner_ctx(), &[priority(&first), second])
+        .unwrap();
+    let line = || {
+        let lines = b
+            .store
+            .history(Some(&first), Some(events[0] + 1), 1)
+            .unwrap();
+        assert_eq!(lines[0].event, events[0]);
+        lines.into_iter().next().unwrap()
+    };
+    assert_eq!(line().together, 1);
+    assert_eq!(line().undone_by, None);
+    let back = undo(&b, events[0]).unwrap();
+    assert_eq!(line().undone_by.as_deref(), Some("owner"));
+    assert_eq!(line().together, 1);
+    undo(&b, back.events[0]).unwrap();
+    assert_eq!(line().undone_by, None);
+}
+
 // ---- Everything that can be changed ----
 
 /// Each field of each thing once, a move to another team, and what goes by several of
@@ -232,16 +263,17 @@ fn a_line_says_why_it_cant_be_taken_back_in_the_words_of_the_refusal() {
     let lines = lines_after(&b, at);
     let mut sentences = BTreeSet::new();
     for line in &lines {
-        // Filing can be taken back immediately, but the history doesn't offer it.
-        assert_eq!(
-            line.can_undo,
-            line.why_not.is_none() && line.what != "issue.create",
-            "{line:?}"
-        );
+        assert_eq!(line.can_undo, line.why_not.is_none(), "{line:?}");
         let Some(why) = &line.why_not else {
             continue;
         };
-        assert_eq!(&invalid(undo(&b, line.event)), why, "{line:?}");
+        // Only the filing confirmation offers Undo. The history points to the trash
+        // even before anything else has happened to the issue.
+        if line.what == "issue.create" {
+            assert_eq!(why, "To remove this issue, put it in the trash.");
+        } else {
+            assert_eq!(&invalid(undo(&b, line.event)), why, "{line:?}");
+        }
         sentences.insert(why.clone());
     }
     for said in [

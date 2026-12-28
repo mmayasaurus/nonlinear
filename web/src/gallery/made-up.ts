@@ -52,7 +52,7 @@ function issue(number: number, kind: Kind, priority: number, title: string, more
 }
 const has = (who: string, minutes: number, more: { kind?: string; quiet?: number } = {}) => ({
   crew: who, kind: more.kind ?? 'work', since: now - minutes * MINUTE, last_heard: now - (more.quiet ?? 1) * MINUTE,
-  ends_at: now + (120 - (more.quiet ?? 1)) * MINUTE, running_quiet: more.quiet !== undefined,
+  ends_at: now + 10 * MINUTE, running_quiet: more.quiet !== undefined,
 })
 const blocked = (...by: string[]): Flag => ({ blocked: { by } })
 const yesterday = now - 24 * HOUR

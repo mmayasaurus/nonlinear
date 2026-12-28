@@ -317,6 +317,7 @@ struct Copying<'a> {
     /// The newest event before this batch.
     event: i64,
     remembered: std::cell::Cell<bool>,
+    affected: std::cell::RefCell<BTreeSet<i64>>,
     /// What stays as it is here, in words.
     stays: std::cell::RefCell<Vec<String>>,
 }
@@ -500,6 +501,14 @@ impl Copying<'_> {
         Ok(Some(id))
     }
 
+    // Several records in a batch can change the same issue.
+    fn on_issues(&self, saved: Option<i64>, issues: &[i64]) -> bool {
+        if saved.is_some() {
+            self.affected.borrow_mut().extend(issues);
+        }
+        saved.is_some()
+    }
+
     fn claimed(&self, id: i64) -> Result<bool, CoreError> {
         if crate::claims::holder(self.tx.conn, id)?.is_none() {
             return Ok(false);
@@ -645,6 +654,7 @@ impl Store {
                     source: &batch.source,
                     event: crate::store::newest_event(tx.conn)?,
                     remembered: std::cell::Cell::new(false),
+                    affected: std::cell::RefCell::default(),
                     stays: std::cell::RefCell::default(),
                 };
                 let mut result = Imported::default();
@@ -681,10 +691,9 @@ impl Store {
                         })?);
                 }
                 for issue in batch.issues {
-                    result.changed += usize::from(
-                        copy.record("issue", &issue.theirs.clone(), || copy.issue(issue))?
-                            .is_some(),
-                    );
+                    let id = copy.record("issue", &issue.theirs.clone(), || copy.issue(issue))?;
+                    copy.affected.borrow_mut().extend(id);
+                    result.changed += usize::from(id.is_some());
                 }
                 for pair in &batch.parents {
                     result.changed +=
@@ -714,11 +723,16 @@ impl Store {
                 }
                 result.warnings.append(&mut copy.stays.borrow_mut());
                 if result.changed > 0 || copy.remembered.get() {
+                    let issues = copy.affected.into_inner();
                     tx.event(
                         "import.batch",
                         None,
                         Value::Null,
-                        json!({"count":result.changed}),
+                        json!({"count":result.changed, "issues":issues.len()}),
+                    )?;
+                    tx.conn.execute(
+                        "INSERT INTO import_issues(issue_id,event,at) SELECT value,?2,?3 FROM json_each(?1)",
+                        (serde_json::to_string(&issues)?, tx.conn.last_insert_rowid(), tx.now),
                     )?;
                 }
                 Ok(result)
@@ -1219,22 +1233,21 @@ impl Copying<'_> {
             ));
             return Ok(false);
         }
-        Ok(self
-            .save("parent", &pair.child, Some(team), pair, |_| {
-                if let Some(parent) = parent {
-                    let issue = crate::things::Thing::find(
-                        self.tx.conn,
-                        &What::Issue(issues::issue_name(self.tx.conn, id)?),
-                    )?;
-                    crate::edit_issue::not_below(self.tx, &issue, parent)?;
-                }
-                self.tx.conn.execute(
-                    "UPDATE issues SET parent_id=?1 WHERE id=?2",
-                    params![parent, id],
+        let saved = self.save("parent", &pair.child, Some(team), pair, |_| {
+            if let Some(parent) = parent {
+                let issue = crate::things::Thing::find(
+                    self.tx.conn,
+                    &What::Issue(issues::issue_name(self.tx.conn, id)?),
                 )?;
-                Ok(id)
-            })?
-            .is_some())
+                crate::edit_issue::not_below(self.tx, &issue, parent)?;
+            }
+            self.tx.conn.execute(
+                "UPDATE issues SET parent_id=?1 WHERE id=?2",
+                params![parent, id],
+            )?;
+            Ok(id)
+        })?;
+        Ok(self.on_issues(saved, &[id]))
     }
 
     fn relation(&self, t: &RelationIn) -> Result<bool, CoreError> {
@@ -1247,32 +1260,31 @@ impl Copying<'_> {
             self.stays_away("relation", &t.theirs);
             return Ok(false);
         };
-        Ok(self
-            .save("relation", &t.theirs, Some(team), t, |old| {
-                if from == to {
-                    return Err(invalid("Choose two different issues."));
-                }
-                if let Some(id) = old {
-                    self.tx
-                        .conn
-                        .execute("DELETE FROM relations WHERE id=?1", [id])?;
-                }
-                if t.kind == "blocks"
-                    && crate::relations::blocking_chain(self.tx.conn, to, from)?.is_some()
-                {
-                    return Err(invalid(&format!(
-                        "{} and {} would block each other. Check the relation.",
-                        issues::issue_name(self.tx.conn, from)?,
-                        issues::issue_name(self.tx.conn, to)?
-                    )));
-                }
-                Ok(self.tx.conn.query_row(
-                    "INSERT INTO relations(id,from_id,to_id,kind) VALUES(?1,?2,?3,?4) RETURNING id",
-                    (old, from, to, &t.kind),
-                    |r| r.get(0),
-                )?)
-            })?
-            .is_some())
+        let saved = self.save("relation", &t.theirs, Some(team), t, |old| {
+            if from == to {
+                return Err(invalid("Choose two different issues."));
+            }
+            if let Some(id) = old {
+                self.tx
+                    .conn
+                    .execute("DELETE FROM relations WHERE id=?1", [id])?;
+            }
+            if t.kind == "blocks"
+                && crate::relations::blocking_chain(self.tx.conn, to, from)?.is_some()
+            {
+                return Err(invalid(&format!(
+                    "{} and {} would block each other. Check the relation.",
+                    issues::issue_name(self.tx.conn, from)?,
+                    issues::issue_name(self.tx.conn, to)?
+                )));
+            }
+            Ok(self.tx.conn.query_row(
+                "INSERT INTO relations(id,from_id,to_id,kind) VALUES(?1,?2,?3,?4) RETURNING id",
+                (old, from, to, &t.kind),
+                |r| r.get(0),
+            )?)
+        })?;
+        Ok(self.on_issues(saved, &[from, to]))
     }
 
     fn comment(&self, c: &CommentIn) -> Result<bool, CoreError> {
@@ -1283,24 +1295,23 @@ impl Copying<'_> {
             self.stays_away("comment", &c.theirs);
             return Ok(false);
         };
-        Ok(self
-            .save("comment", &c.theirs, Some(team), c, |old| {
-                at_most(sizes::WHOLE, &c.body, "A comment", sizes::ATTACH)?;
-                let author = self.author(&c.by)?;
-                let id = self.tx.conn.prepare_cached("INSERT INTO comments(id,issue_id,author,body,outside,at) VALUES(?1,?2,?3,?4,?5,?6)
-                ON CONFLICT(id) DO UPDATE SET issue_id=excluded.issue_id,author=excluded.author,body=excluded.body,
-                outside=excluded.outside,at=excluded.at WHERE emptied_at IS NULL RETURNING id")?.query_row(
-                    params![old, issue, author, c.body, c.by.outside(c.outside), c.at],
-                    |r| r.get(0),
-                )?;
-                if old.is_some() {
-                    search::refresh_comment(self.tx.conn, id, &c.body)?;
-                } else {
-                    search::add_row(self.tx.conn, "comment", id, "", &c.body)?;
-                }
-                Ok(id)
-            })?
-            .is_some())
+        let saved = self.save("comment", &c.theirs, Some(team), c, |old| {
+            at_most(sizes::WHOLE, &c.body, "A comment", sizes::ATTACH)?;
+            let author = self.author(&c.by)?;
+            let id = self.tx.conn.prepare_cached("INSERT INTO comments(id,issue_id,author,body,outside,at) VALUES(?1,?2,?3,?4,?5,?6)
+            ON CONFLICT(id) DO UPDATE SET issue_id=excluded.issue_id,author=excluded.author,body=excluded.body,
+            outside=excluded.outside,at=excluded.at WHERE emptied_at IS NULL RETURNING id")?.query_row(
+                params![old, issue, author, c.body, c.by.outside(c.outside), c.at],
+                |r| r.get(0),
+            )?;
+            if old.is_some() {
+                search::refresh_comment(self.tx.conn, id, &c.body)?;
+            } else {
+                search::add_row(self.tx.conn, "comment", id, "", &c.body)?;
+            }
+            Ok(id)
+        })?;
+        Ok(self.on_issues(saved, &[issue]))
     }
 
     fn link(&self, l: &LinkIn) -> Result<bool, CoreError> {
@@ -1311,31 +1322,30 @@ impl Copying<'_> {
             self.stays_away("link", &l.theirs);
             return Ok(false);
         };
-        Ok(self
-            .save("link", &l.theirs, Some(team), l, |old| {
-                crate::links::check(&l.url, &l.title)?;
-                if let Some(text) = &l.subtitle {
-                    one_line(text, "A link's subtitle")?;
-                    at_most(sizes::LINE,text,"A link's subtitle",SHORTER)?;
-                }
-                Ok(self.tx.conn.query_row(
-                    "INSERT INTO links(id,issue_id,url,title,subtitle,author,outside,at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
-                ON CONFLICT(id) DO UPDATE SET issue_id=excluded.issue_id,url=excluded.url,title=excluded.title,subtitle=excluded.subtitle,
-                author=excluded.author,outside=excluded.outside,at=excluded.at WHERE emptied_at IS NULL RETURNING id",
-                    params![
-                        old,
-                        issue,
-                        l.url,
-                        l.title,
-                        l.subtitle,
-                        self.author(&l.by)?,
-                        l.by.outside(l.outside),
-                        l.at
-                    ],
-                    |r| r.get(0),
-                )?)
-            })?
-            .is_some())
+        let saved = self.save("link", &l.theirs, Some(team), l, |old| {
+            crate::links::check(&l.url, &l.title)?;
+            if let Some(text) = &l.subtitle {
+                one_line(text, "A link's subtitle")?;
+                at_most(sizes::LINE,text,"A link's subtitle",SHORTER)?;
+            }
+            Ok(self.tx.conn.query_row(
+                "INSERT INTO links(id,issue_id,url,title,subtitle,author,outside,at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
+            ON CONFLICT(id) DO UPDATE SET issue_id=excluded.issue_id,url=excluded.url,title=excluded.title,subtitle=excluded.subtitle,
+            author=excluded.author,outside=excluded.outside,at=excluded.at WHERE emptied_at IS NULL RETURNING id",
+                params![
+                    old,
+                    issue,
+                    l.url,
+                    l.title,
+                    l.subtitle,
+                    self.author(&l.by)?,
+                    l.by.outside(l.outside),
+                    l.at
+                ],
+                |r| r.get(0),
+            )?)
+        })?;
+        Ok(self.on_issues(saved, &[issue]))
     }
 
     fn past(&self, h: &PastIn) -> Result<usize, CoreError> {
@@ -1378,7 +1388,7 @@ impl Copying<'_> {
             )?.query_row(params![issue, h.at, self.author(&h.by)?, what, before, after,
                 h.by.outside(h.outside), h.theirs], |r|r.get(0))?)
         })?;
-        Ok(usize::from(saved.is_some()))
+        Ok(usize::from(self.on_issues(saved, &[issue])))
     }
 
     fn file(
@@ -1394,12 +1404,11 @@ impl Copying<'_> {
             self.stays_away("file", &f.theirs);
             return Ok(false);
         };
-        Ok(self
-            .save("file", &f.theirs, Some(team), f, |old| {
-                let author = self.author(&f.by)?;
-                crate::files::import_file(self.tx, dir, issue, old, f, &author, checked)
-            })?
-            .is_some())
+        let saved = self.save("file", &f.theirs, Some(team), f, |old| {
+            let author = self.author(&f.by)?;
+            crate::files::import_file(self.tx, dir, issue, old, f, &author, checked)
+        })?;
+        Ok(self.on_issues(saved, &[issue]))
     }
 }
 
