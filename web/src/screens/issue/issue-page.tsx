@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEve
 import { Icon } from '../../icons/icon.tsx'
 import { Ago, When } from '../../parts/ago.tsx'
 import { BothValues } from '../../parts/both-values.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
@@ -26,13 +27,23 @@ import { BelongsTo, FirstTies, Ties } from './ties.tsx'
 import { Why } from './why.tsx'
 import './issue.css'
 
-/** The page of an issue: reading it, and changing it where it stands. */
+/** The page of an issue: reading it, and changing it where it stands.
+
+    It begins anew for another issue. Nothing is ever carried over: not an open field, not a
+    question, not what was typed. What isn't saved stays a draft of the issue that it was
+    written for. */
 export function IssuePage(props: IssuePageProps) {
+  return <OneIssue key={props.issue.id} {...props} />
+}
+
+function OneIssue(props: IssuePageProps) {
   const { issue, flags, history, choices, to, writing, off, onEdit } = props
   const { crew, owner } = props
   const people = useMemo(() => ({ crew, owner }), [crew, owner])
   const days = useMemo(() => whatHappened(issue, history), [issue, history])
   const { page, top, isDown } = useScrolled()
+  // If it goes while somebody types in it, the rest of the word isn't for what comes instead.
+  const all = useGoesAway<HTMLDivElement>()
   const project = choices.projects.find(({ id }) => id === issue.project)
   const open = issue.asks.filter(({ answer }) => answer === null)
   const waitsForYou = issue.status_kind === 'needs_check' && issue.owner_accepts && issue.claim === null
@@ -74,7 +85,7 @@ export function IssuePage(props: IssuePageProps) {
 
   return (
     <AllOff value={off}>
-      <div className="issue" {...dropped}>
+      <div ref={all} className="issue" {...dropped}>
         <header className="issue-head">
           {project && to.project !== null && (
             <>

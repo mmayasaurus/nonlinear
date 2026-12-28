@@ -548,6 +548,41 @@ test.describe('comments', () => {
   })
 })
 
+/** Notes every key that gets as far as the page. Keys that rest don't. */
+const noteKeys = (page: Page) =>
+  page.evaluate(() => {
+    const reached: string[] = []
+    Object.assign(window, { reached })
+    document.addEventListener('keydown', ({ key }) => reached.push(key))
+  })
+const reached = (page: Page) => page.evaluate(() => (window as unknown as { reached: string[] }).reached.splice(0))
+
+test('another issue takes nothing along: not a question, not an open field, not what is typed', async ({ page }) => {
+  await open(page)
+  await button(page, 'End claim').click()
+  await expect(page.getByRole('dialog', { name: /End agent-a’s claim/ })).toBeVisible()
+  await shows(page, 'stuck')
+  await expect(page.getByRole('heading', { name: 'Bring issues over from the old tracker' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  await shows(page, 'page')
+  await button(page, old).click()
+  await page.keyboard.type(' twice')
+  await noteKeys(page)
+  await shows(page, 'free')
+  // Whoever types on changes nothing of the other issue: the field is closed, and the keys rest.
+  await page.keyboard.type('cd')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Claims expire when an agent goes quiet' })).toBeVisible()
+  await expect(field(page, 'Title')).toHaveCount(0)
+  expect(await reached(page)).toEqual([])
+  await expectCalls(page)
+  // What was written is still a draft of the first one.
+  await shows(page, 'page')
+  await expect(button(page, `${old} twice`)).toBeVisible()
+  await expect(page.locator('.issue-title-place').getByRole('status')).toContainText('Not saved yet')
+})
+
 test('the menu of the issue', async ({ page }) => {
   await open(page)
   for (const name of ['Copy as Markdown', 'Copy a name for its branch', 'Move it to another team…', 'Put your flag on it', 'Put it in the trash']) {
