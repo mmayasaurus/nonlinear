@@ -93,24 +93,30 @@ function Inside(props: BrainProps) {
 
 type All = Omit<BrainProps, 'lines'>
 
-/** New words for a line that was taken away while they were written: an answer that is taken
-    back takes its decision along. Only for lines that were here during this visit. */
-function Lost({ lines, useAllDrafts, write }: BrainProps) {
+// A line can go while the page is closed. Keep its project in the draft's name.
+const textIn = (project: number) => `text.${String(project)}`
+
+function Lost({ project, lines, useAllDrafts, write }: BrainProps) {
   const all = useAllDrafts()
   const now = new Set(lines.map(({ id }) => aboutOf({ fact: id })))
-  const [had, setHad] = useState<ReadonlySet<string>>(now)
-  if ([...now].some((one) => !had.has(one))) setHad(new Set([...had, ...now]))
-  const drafts = Object.fromEntries(all.filter(({ about, name }) => name === 'text' && had.has(about)).map(({ about, from, text }) => [about, { from, text }]))
+  const drafts = Object.fromEntries(all.flatMap(({ about, name, from, text }) => {
+    if (!/^fact-\d+$/.test(about) || (name !== 'text' && name !== textIn(project.id))) return []
+    return [[`${about} ${name}`, { from, text }]]
+  }))
+  const put = (key: string, text: string | null) => {
+    const [about = '', name = ''] = key.split(' ')
+    write(about, name, text)
+  }
   return (
     <YouWereWriting
       drafts={drafts}
-      gone={(about) => (now.has(about) ? null : 'new words for a line that was taken away since')}
-      write={(about, text) => {
-        write(about, 'text', text)
+      gone={(key) => {
+        const [about = '', name] = key.split(' ')
+        if (now.has(about)) return null
+        return name === 'text' ? 'new words for a line of the shared brain. Its project is unknown' : 'new words for a line that was taken away since'
       }}
-      throwAway={(about) => {
-        write(about, 'text', null)
-      }}
+      write={put}
+      throwAway={(key) => { put(key, null) }}
     />
   )
 }
@@ -326,9 +332,9 @@ const kinds: Record<BrainLine['kind'], string> = { rule: 'This rule', decision: 
 /** Who checked a line, as an edit names it: a name, `owner`, or nobody. */
 const checkedBy = (line: BrainLine) => (line.checked_at === null ? null : (line.checked_by ?? 'owner'))
 
-function Line({ line, crew, today, off, hrefOf, useField, edit, onTrash }: All & { line: BrainLine }) {
+function Line({ project, line, crew, today, off, hrefOf, useField, edit, onTrash }: All & { line: BrainLine }) {
   const what = { fact: line.id }
-  const writing = useField(what, 'text', line.text)
+  const writing = useField(what, 'text', line.text, textIn(project.id))
   const [isOpen, setOpen] = useState(false)
   const [isPicking, setPicking] = useState(false)
   const [refused, setRefused] = useState<string>()

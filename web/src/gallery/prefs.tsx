@@ -831,8 +831,12 @@ function Copy({ copy }: { copy: CopyKind }) {
   )
 }
 
-function Back({ closed = false, ...props }: Pick<GoBackProps, 'since'> & Partial<GoBackProps> & { closed?: boolean }) {
+function Back({ closed = false, since: first, ...props }: Pick<GoBackProps, 'since'> & Partial<GoBackProps> & { closed?: boolean }) {
   const off = useAway()
+  const [since, setSince] = useState(first)
+  useSaid('another-comment', () => {
+    setSince((before) => before && { ...before, comments: before.comments + 1 })
+  })
   const [isOpen, setIsOpen] = useState(!closed)
   const [state, setState] = useState<GoBackProps['state']>('asks')
   return (
@@ -853,6 +857,7 @@ function Back({ closed = false, ...props }: Pick<GoBackProps, 'since'> & Partial
       </div>
       <GoBack
         isOpen={isOpen}
+        since={since}
         to={looked}
         keptAs="Nonlinear before December 26"
         working={7}

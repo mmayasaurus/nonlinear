@@ -22,9 +22,10 @@ test('a check is on its way for its own issue', () => {
   expect(checkOnItsWay([goes(check)], 'TST-7')).toBeUndefined()
 })
 
-test('a comment is on its way if it is the very same one', () => {
+test('a comment stays on its way for its issue while somebody writes on', () => {
   expect(isOnItsWay([...others, goes(comment('Hello'))], comment('Hello'))).toBe(true)
-  expect(isOnItsWay([goes(comment('Hello'))], comment('Hello there'))).toBe(false)
+  expect(isOnItsWay([goes(comment('Hello'))], comment('Hello there'))).toBe(true)
+  expect(isOnItsWay([goes(comment('Hello'))], { comment: { id: 'TST-7', body: 'Hello' } })).toBe(false)
 })
 
 test('what the server refused isn’t on its way any more', () => {

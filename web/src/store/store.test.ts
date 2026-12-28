@@ -2353,6 +2353,31 @@ test('a window that goes before anything is loaded opens no stream after that', 
   expect(server.names().filter((name) => name === 'basics')).toHaveLength(1)
 })
 
+test('a comment that was sent leaves only the words written after it', async () => {
+  const store = await open(one())
+  store.write('TST-2', 'comment', 'First.\n\nSecond.')
+  store.putAway('TST-2', 'comment', 'First.')
+  expect(store.drafts('TST-2').drafts['comment']?.text).toBe('Second.')
+})
+
+test('a line of the shared brain keeps its project across windows and saves as the text field', async () => {
+  const server = one()
+  const first = await open(server)
+  first.write('fact-4', 'text.1', 'New words', 'Old words')
+  first.saveDrafts()
+  await until('the words to be saved', () => draftOn(server, 'draft.fact-4.text.1') === 'New words')
+  const next = await open(server)
+  expect(next.allDrafts()).toMatchObject([{ about: 'fact-4', name: 'text.1', from: 'Old words', text: 'New words' }])
+  server.byHand.add('edit')
+  const saved = next.saveField({ fact: 4 }, 'text', 'shown')
+  expect(saved).toBeDefined()
+  await until('the edit', () => server.held.length > 0)
+  expect(server.sent.at(-1)?.op).toEqual({ edit: [{ what: { fact: 4 }, changes: [{ field: 'text', from: 'Old words', to: 'New words' }] }] })
+  held(server).answer([1])
+  await saved
+  expect(next.allDrafts()).toEqual([])
+})
+
 test('a draft is put away by the text that was sent, so what somebody wrote since stays', async () => {
   const server = one()
   const store = await open(server)
