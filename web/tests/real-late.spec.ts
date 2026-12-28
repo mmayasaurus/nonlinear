@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, test, type Nonlinear } from './nonlinear.ts'
-import { button, fact, field, file, has, heading, hold, pathOf, statusNamed, there } from './real-parts.ts'
+import { button, choose, fact, field, file, has, heading, hold, pathOf, row, statusNamed, there } from './real-parts.ts'
 
 // What happens while somebody is in the middle of something, on the real screens: the issue goes
 // to another team, a no comes late, the window closes, the data is another.
@@ -469,5 +469,232 @@ test.describe('an issue that goes while somebody writes on its page', () => {
     await expect(button(page, 'Put it back')).toHaveCount(0)
     await expect(kept(page)).toContainText('With indigo and a lot of salt.')
     await expect(kept(page).getByRole('button', { name: 'Copy it' })).toBeVisible()
+  })
+})
+
+test.describe('Nonlinear stops answering while somebody types', () => {
+  const words = ' the gate was open and the dog ran, so we gave up again'
+  const HERE = 'Kept only in this window until Nonlinear answers.'
+
+  for (const [name, before, opens] of [
+    ['Comment', '', (page: Page) => field(page, 'Comment').click()],
+    ['Description', 'With indigo.', (page: Page) => page.locator('.issue-text').first().click()],
+  ] as const) {
+    test(`${name}: every letter stands there, and is a draft once it is back`, async ({ nonlinear, openWindow }) => {
+      const { id, page } = await opened(nonlinear, openWindow)
+      await opens(page)
+      await page.keyboard.press('End')
+      const typing = page.keyboard.type(words, { delay: 40 })
+      await expect(field(page, name)).not.toHaveValue(before)
+      await nonlinear.stop()
+      await typing
+      await expect(page.getByText(HERE)).toBeVisible()
+      await expect(field(page, name)).toHaveValue(before + words)
+      await expect(field(page, name)).toBeFocused()
+      // What needs Nonlinear stays off, and says why.
+      await expect(button(page, `More about ${id}`)).toBeVisible()
+      await expect(fact(page, 'priority').getByRole('button')).toHaveAccessibleDescription(/Not while Nonlinear doesn’t answer/)
+      await page.keyboard.type(' and again')
+      await nonlinear.startAgain()
+      await expect(page.getByText(HERE)).toHaveCount(0)
+      await expect(field(page, name)).toBeFocused()
+      await page.keyboard.type('!')
+      await expect(field(page, name)).toHaveValue(`${before}${words} and again!`)
+      await expect.poll(async () => JSON.stringify(await nonlinear.call({ window: 'drafts' }))).toContain('and again!')
+      await page.keyboard.press('Meta+Enter')
+      if (name === 'Comment') await expect.poll(async () => (await there(nonlinear, id)).comments.map(({ body }) => body)).toEqual([`${words} and again!`.trim()])
+      else await has(nonlinear, id).toBe({ description: `${before}${words} and again!` })
+      await expect.poll(() => drafts(nonlinear)).toEqual([])
+    })
+  }
+
+  test('a title can be begun then too: it is kept, and saved once somebody asks for that', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    await nonlinear.stop()
+    await expect(page.getByText('Not while Nonlinear doesn’t answer').first()).toBeAttached()
+    await button(page, 'Dye the wool').click()
+    await field(page, 'Title').fill('Dye it twice')
+    await expect(page.locator('.issue-top').getByText(HERE)).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(heading(page, 'Dye it twice')).toBeVisible()
+    await nonlinear.startAgain()
+    await page.locator('.issue-top').getByRole('button', { name: 'Save it' }).click()
+    await has(nonlinear, id).toBe({ title: 'Dye it twice' })
+    await expect.poll(() => drafts(nonlinear)).toEqual([])
+  })
+})
+
+test.describe('the page is loaded again before the server has answered', () => {
+  test('a comment that is saved doesn’t stand in its field again', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    const held = await hold(page, '"comment":{"id"', { reach: true })
+    await field(page, 'Comment').fill('The vat is warm.')
+    await page.keyboard.press('Meta+Enter')
+    await held.isHeld()
+    await expect.poll(async () => (await there(nonlinear, id)).comments.length).toBe(1)
+    // It is a draft as long as nobody has heard a yes.
+    await expect.poll(() => drafts(nonlinear)).toHaveLength(1)
+    await page.reload()
+    await expect(page.locator('.issue-said')).toContainText('The vat is warm.')
+    await expect(field(page, 'Comment')).toHaveValue('')
+    await expect.poll(() => drafts(nonlinear)).toEqual([])
+  })
+
+  for (const [what, words, sends] of [
+    ['title', 'Dye it twice', async (page: Page) => {
+      await button(page, 'Dye the wool').click()
+      await field(page, 'Title').fill('Dye it twice')
+    }],
+    ['done_means', 'It is sent', async (page: Page) => {
+      await button(page, 'Add a line').click()
+      await field(page, 'A new line of Done means').fill('It is sent')
+    }],
+  ] as const) {
+    test(`what was sent for ${what} is no draft any more once it is saved, and other words stay one`, async ({ nonlinear, openWindow }) => {
+      const { id, page } = await opened(nonlinear, openWindow)
+      await field(page, 'Comment').fill('Half a thought')
+      const held = await hold(page, `"field":"${what}"`, { reach: true })
+      await sends(page)
+      await page.keyboard.press('Enter')
+      await held.isHeld()
+      await expect.poll(async () => JSON.stringify(await there(nonlinear, id))).toContain(words)
+      await expect.poll(() => drafts(nonlinear)).toHaveLength(2)
+      await page.reload()
+      await expect(page.getByText(words, { exact: true })).toHaveCount(1)
+      await expect.poll(() => drafts(nonlinear)).toEqual([`draft.${id}.comment`])
+      await expect(page.getByText('Not saved yet')).toHaveCount(0)
+      await expect(field(page, 'Comment')).toHaveValue('Half a thought')
+    })
+  }
+})
+
+test.describe('what was sent and what comes back', () => {
+  test('what is typed after a comment was sent stays in its field', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    const held = await hold(page, '"comment":{"id"')
+    await field(page, 'Comment').click()
+    await page.keyboard.type('The vat is warm.')
+    await page.keyboard.press('Meta+Enter')
+    await held.isHeld()
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('And blue')
+    held.go('on')
+    await expect.poll(async () => (await there(nonlinear, id)).comments.map(({ body }) => body)).toEqual(['The vat is warm.'])
+    await expect(field(page, 'Comment')).toHaveValue('And blue')
+    await expect(field(page, 'Comment')).toBeFocused()
+  })
+
+  test('a comment that was refused, changed and sent again is there once, and nothing is left of the first', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    const held = await hold(page, '"comment":{"id"')
+    held.go('no')
+    await field(page, 'Comment').click()
+    await page.keyboard.type('Warm')
+    await page.keyboard.press('Meta+Enter')
+    await expect(page.getByText('The test said no.')).toBeVisible()
+    await page.keyboard.type(' and blue')
+    await page.keyboard.press('Meta+Enter')
+    await expect.poll(async () => (await there(nonlinear, id)).comments.map(({ body }) => body)).toEqual(['Warm and blue'])
+    await expect(page.getByText('The test said no.')).toHaveCount(0)
+    await expect.poll(() => drafts(nonlinear)).toEqual([])
+    await expect(page.locator('.not-saved-bar')).toHaveCount(0)
+  })
+})
+
+test.describe('the list', () => {
+  const trash = async (page: Page, id: string) => {
+    await row(page, id).click({ modifiers: ['Meta'] })
+    await page.getByRole('toolbar').getByRole('button', { name: 'Trash' }).click()
+    const question = page.getByRole('dialog', { name: `Put ${id} in the trash?` })
+    await expect(question).toContainText(`agent-a has ${id}.`)
+    await question.getByRole('button', { name: 'Put in the trash' }).click()
+  }
+  const claimed = async (nonlinear: Nonlinear) => {
+    const status = await statusNamed(nonlinear, 'To do')
+    const id = await file(nonlinear.call, 'Dye the wool', { status })
+    const agent = await nonlinear.asAgent('agent-a')
+    await agent.call({ claim: { id, anyway: false, with: [] } })
+    return { id, agent }
+  }
+
+  test('the trash ends the claim that was asked about', async ({ nonlinear, openWindow }) => {
+    const { id } = await claimed(nonlinear)
+    const page = await openWindow()
+    await trash(page, id)
+    await expect(page.locator('.toast')).toContainText(`${id} is in the trash.`)
+    await expect(row(page, id)).toHaveCount(0)
+  })
+
+  test('and no other: if somebody else has it by then, nothing goes and that is said', async ({ nonlinear, openWindow }) => {
+    const { id, agent } = await claimed(nonlinear)
+    const page = await openWindow({ mayComplain: true })
+    const held = await hold(page, '"trash":[')
+    await trash(page, id)
+    await held.isHeld()
+    await agent.call({ unclaim: { id, reason: null } })
+    await (await nonlinear.asAgent('agent-b')).call({ claim: { id, anyway: false, with: [] } })
+    held.go('on')
+    await expect(page.locator('.toast')).toContainText('agent-b')
+    await has(nonlinear, id).toBe({ claim: expect.objectContaining({ crew: 'agent-b' }) as never })
+    await expect(row(page, id)).toBeVisible()
+  })
+
+  test('hears of a no: what somebody else does later isn’t taken for one’s own', async ({ nonlinear, openWindow }) => {
+    const status = await statusNamed(nonlinear, 'To do')
+    const done = await statusNamed(nonlinear, 'Done')
+    const [first, second] = [await file(nonlinear.call, 'Dye the wool', { status, priority: 1 }), await file(nonlinear.call, 'Card the fleece', { status, priority: 2 })]
+    // What is done goes out of sight.
+    await nonlinear.call({ window: { set_pref: { key: 'view.team-1', value: { filter: [], groupBy: 'status', sortBy: 'priority', show: ['number'], finished: 'none' } } } })
+    const page = await openWindow({ mayComplain: true })
+    await expect(row(page, second)).toBeVisible()
+    // Keys rest for a moment after the list has come.
+    await page.waitForTimeout(500)
+    const held = await hold(page, '"field":"status"')
+    await row(page, first).focus()
+    await page.keyboard.press('s')
+    await choose(page, 'Done')
+    held.go('no')
+    await expect(page.locator('.toast')).toContainText('The test said no.')
+    await row(page, first).focus()
+    // A key that comes right behind it is meant for the one that has gone.
+    await page.evaluate((next) => {
+      window.addEventListener('focusin', ({ target }) => {
+        if (!(target instanceof HTMLElement) || target.dataset['issue'] !== next) return
+        setTimeout(() => {
+          target.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', bubbles: true, cancelable: true }))
+          Object.assign(window, { hasPressed: true })
+        })
+      })
+    }, second)
+    await nonlinear.call({ edit: [{ what: { issue: first }, changes: [{ field: 'status', from: status, to: done }] }] })
+    await expect(row(page, second)).toBeFocused()
+    await page.waitForFunction(() => 'hasPressed' in window)
+    await expect(page.locator('.pop')).toHaveCount(0)
+  })
+})
+
+test.describe('a long list', () => {
+  test.use({ issues: 300 })
+  test('whoever comes back from an issue is where they were, far down', async ({ openWindow }) => {
+    const page = await openWindow()
+    const list = page.locator('[data-place]').filter({ has: page.locator('[data-issue]') }).first()
+    await expect(row(page, 'TST-1').or(page.locator('[data-issue]')).first()).toBeVisible()
+    await list.evaluate((one) => { one.scrollTop = 4_000 })
+    await expect.poll(() => list.evaluate((one) => one.scrollTop)).toBe(4_000)
+    const box = await list.boundingBox()
+    if (!box) throw new Error('There is no list')
+    // One in the middle of what shows.
+    const id = await list.evaluate((one, middle) => {
+      const its = [...one.querySelectorAll<HTMLElement>('[data-issue]')].find((line) => line.getBoundingClientRect().top > middle)
+      return its?.dataset['issue'] ?? ''
+    }, box.y + box.height / 2)
+    expect(id).not.toBe('')
+    await row(page, id).focus()
+    await page.keyboard.press('Enter')
+    await expect.poll(() => pathOf(page)).toBe(`/issue/${id}`)
+    await page.goBack()
+    await expect(row(page, id)).toBeFocused()
+    await expect(row(page, id)).toBeInViewport({ ratio: 1 })
+    expect(Math.abs((await list.evaluate((one) => one.scrollTop)) - 4_000)).toBeLessThan(2)
   })
 })

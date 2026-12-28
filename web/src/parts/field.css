@@ -119,6 +119,15 @@
     color: var(--mut);
   }
 
+  .field-only-here {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
   .field-error {
     display: flex;
     gap: 6px;

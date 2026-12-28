@@ -1,4 +1,5 @@
 import { use, useLayoutEffect, useRef, useState } from 'react'
+import { whileAway } from '../../parts/away.ts'
 import type { PickedColor } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -104,6 +105,7 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
           <Field
             label="Name"
             autoFocus
+            off={whileAway(off)}
             value={name}
             onChange={(text) => {
               writing.write(NAME, text)
@@ -121,6 +123,7 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
             label="What it is for"
             lines={1}
             hint="Every agent reads this before it starts."
+            off={whileAway(off)}
             value={goal}
             onChange={(text) => {
               writing.write(GOAL, text)

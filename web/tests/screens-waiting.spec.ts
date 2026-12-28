@@ -1007,8 +1007,13 @@ test('another project takes nothing over from the one before, and the day window
   await page.getByRole('menuitem', { name: 'I checked it: still right' }).click({ force: true })
   await page.keyboard.press('Escape')
   await page.locator('.agreement').click()
-  await button(page, 'Add a rule').click({ force: true })
-  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await expect(sent(page)).toHaveCount(0)
+  // What is written can still be written, and only saving waits.
+  await button(page, 'Add a rule').click()
+  await page.keyboard.type('Never by hand')
+  await expect(page.getByRole('textbox').last()).toHaveValue('Never by hand')
+  await expect(page.getByText('Kept only in this window until Nonlinear answers.').first()).toBeVisible()
+  await page.keyboard.press('Meta+Enter')
   await expect(sent(page)).toHaveCount(0)
 })
 

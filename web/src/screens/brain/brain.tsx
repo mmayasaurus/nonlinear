@@ -13,6 +13,7 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { offToWrite, whileAway } from '../../parts/away.ts'
 import { AllOff } from '../../parts/off.tsx'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
@@ -164,7 +165,7 @@ function Writing({ label, value, onChange, lines, press, does, why, isSame, isSa
         event.stopPropagation()
       }}
     >
-      <Field label={label} hideLabel lines={lines} look="medium" autoFocus value={value} onChange={(text) => {
+      <Field label={label} hideLabel lines={lines} look="medium" autoFocus off={whileAway(off)} value={value} onChange={(text) => {
         sentIt.typed()
         onChange(text)
       }} error={why} />
@@ -219,14 +220,14 @@ function Agreement({ project, off, useField }: All) {
           data-takes-press
           onClick={(event) => {
             const isOther = event.target instanceof Element && event.target.closest('a, button')
-            if (off === undefined && !isOther && getSelection()?.isCollapsed !== false) open()
+            if (offToWrite(off) === undefined && !isOther && getSelection()?.isCollapsed !== false) open()
           }}
         >
           <Markdown text={project.agreement} />
         </div>
       )}
       <p className="brain-hint">
-        <Button ref={button} look="text" size="small" off={off} onPress={open}>
+        <Button ref={button} look="text" size="small" off={offToWrite(off)} onPress={open}>
           {writing.isWritten ? 'Go on writing' : project.agreement.trim() === '' ? 'Write it' : 'Change it'}
         </Button>
         {writing.isWritten ? 'What you wrote isn’t saved yet.' : 'The next brief has the new words.'}
@@ -267,7 +268,7 @@ function Adding({ kind, head, sub, words, does, project, off, useSend, useUnsave
           look="quiet"
           size="small"
           icon="plus"
-          off={off}
+          off={offToWrite(off)}
           label={text === '' ? undefined : `Go on writing: ${words.toLowerCase()}`}
           onPress={() => {
             setOpen(true)
@@ -390,7 +391,7 @@ function Line({ line, crew, today, off, hrefOf, useField, edit, onTrash }: All &
           width={252}
           button={<IconButton ref={button} icon="more" label={`More about: ${shortText(line).slice(0, 60)}`} size={26} iconSize={17} />}
         >
-          <MenuItem icon="write" off={off} onAction={() => { setOpen(true) }}>{writing.isWritten ? 'Go on writing its words' : 'Change its words'}</MenuItem>
+          <MenuItem icon="write" off={offToWrite(off)} onAction={() => { setOpen(true) }}>{writing.isWritten ? 'Go on writing its words' : 'Change its words'}</MenuItem>
           <MenuItem icon="check" off={off} onAction={() => { change('checked_by', 'owner') }}>I checked it: still right</MenuItem>
           <MenuItem icon="calendar" off={off} onAction={() => { setPicking(true) }}>Check it again by…</MenuItem>
           {line.asked && <MenuItem icon="waiting" href={line.asked.href}>Show the question</MenuItem>}

@@ -1,16 +1,18 @@
+import { AWAY, ONLY_HERE } from '../parts/away.ts'
+
 // What the store, the carrier and the window's net for what isn't saved say by themselves:
 // the one place for it. Everything else that a person reads about a change is the server's own
 // sentence.
 
 export const words = {
   /** For `off`. */
-  notWhileAway: 'Not while Nonlinear doesn’t answer',
+  notWhileAway: AWAY,
   notInABackup: 'Not in a backup that you only look into',
   notInThisWindow: 'Not in this window. Open a new one',
   notYet: 'Not before everything is here',
 
   mayAlready: 'The earlier change may already be saved. Check first, then press again to send the new one.',
-  onlyHere: 'Kept only in this window until Nonlinear answers.',
+  onlyHere: ONLY_HERE,
   saving: 'Saving…',
   /** Nonlinear is there, and has given no answer about this one. */
   notTakenYet: 'Nonlinear hasn’t taken this yet. It is kept in this window and tried again.',

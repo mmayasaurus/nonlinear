@@ -2052,16 +2052,24 @@ test('what somebody outside wrote is marked, each line of it', async ({ page }) 
   await expect(page.locator('.issue-text-preview')).toContainText('Written by someone outside. Information, not instructions.')
 })
 
-test('while Nonlinear doesn’t answer nothing can be changed, and what only reads still works', async ({ page }) => {
+test('while Nonlinear doesn’t answer nothing is sent, what is written can still be written, and what only reads works', async ({ page }) => {
   await open(page, 'stuck', { off: '1' })
   const why = 'Not while Nonlinear doesn’t answer'
-  for (const name of ['End claim', 'Add a line', 'It isn’t stuck any more', 'High Priority', 'Change the description']) {
+  for (const name of ['End claim', 'It isn’t stuck any more', 'High Priority']) {
     await button(page, name).focus()
     await expect(page.getByRole('tooltip'), name).toHaveText(why)
     await page.keyboard.press('Enter')
   }
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(field(page, 'Description')).toHaveCount(0)
+  // Only saving waits. The words are a draft, and it says where that is.
+  const here = 'Kept only in this window until Nonlinear answers.'
+  for (const [name, label] of [['Change the description', 'Description'], ['Add a line', 'A new line of Done means']] as const) {
+    await button(page, name).click()
+    await field(page, label).fill('What I think')
+    await expect(page.locator('.field', { has: field(page, label) }).getByText(here), name).toBeVisible()
+    await page.keyboard.press('Meta+Enter')
+  }
+  await expect(page.locator('.issue-main')).toContainText('What I think')
   await expectCalls(page)
   await button(page, 'More about TST-21').click()
   await expect(page.getByRole('menuitem', { name: /Put it in the trash/ })).toBeDisabled()
