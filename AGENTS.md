@@ -82,8 +82,8 @@ through more worlds than usual. It takes about a minute for each hundred:
 PROPTEST_CASES=500 cargo test -p nonlinear-core --test undo_walk
 ```
 
-After a change to chats, do the same with the walk through chats. It takes about three
-minutes for each hundred:
+After a change to chats, do the same with the walk through chats. It takes three to six
+minutes for each hundred, by how busy the Mac is:
 
 ```sh
 PROPTEST_CASES=500 cargo test -p nonlinear-core --test walk nothing_said
