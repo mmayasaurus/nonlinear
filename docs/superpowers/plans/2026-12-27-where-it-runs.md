@@ -6,23 +6,22 @@
 
 **Architecture:** What lies between a Nonlinear and its phones and people is a *carrier*: a program at some address that keeps sealed pieces and passes them on, and can read none. All do the same seven things, called `carry/1`. We ship three: the program at Cloudflare from stage 2, tables and functions in a Supabase project, and a small program in Rust that runs on a server of one's own and also inside the app. A set of tests, the kit, decides what is a carrier. The board stays one SQLite database with one writer, on this Mac or later on a server.
 
-**Tech Stack:** That of stage 2, and axum, tokio and rusqlite as here already. For open lines `tokio-tungstenite`, as in 9f. Later `object_store` for places in a cloud and a Postgres client for the copy.
+**Tech Stack:** That of stage 2, and axum, tokio and rusqlite as here already. For open lines `tokio-tungstenite`, as in 9f.
 
-**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.1, 2.2, 2.4, 2.8 to 2.10 and 2.13, and what the owner asked for on 2026-12-27. Its first task goes before [stage 2](2026-12-26-stage-2-the-phone.md) and changes that plan. [9f](2026-12-26-stage-9f-people-and-security.md), stage 9g (writing in the same page at the same time), [10](2026-12-26-stage-10-cloud-agents.md) and stage 13 use it.
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.1, 2.2, 2.4, 2.8 to 2.10 and 2.13, and what the owner asked for on 2026-12-27. **What was Tasks 10 to 12b is a plan of its own now, with the same numbers:** [Where work is saved](2026-12-27-where-work-is-saved.md). Its first tasks go before [stage 2](2026-12-26-stage-2-the-phone.md) and changes that plan. [9f](2026-12-26-stage-9f-people-and-security.md), stage 9g (writing in the same page at the same time), [10](2026-12-26-stage-10-cloud-agents.md) and stage 13 use it.
 
-**In plain words, for the owner:** nobody who uses Nonlinear needs you, your Cloudflare account or a server of yours. Each person picks where their own things pass through: their own free Cloudflare account, their own free Supabase project, a small program on a computer of theirs, or straight to their Mac. Whoever only takes part just needs an invitation. All of these ways carry only locked pieces. You also choose where work is saved: on this Mac, in Google Drive, in a storage of your own, for each project or for one issue. Later the whole Nonlinear can live on a server, too.
+**In plain words, for the owner:** nobody who uses Nonlinear needs you, your Cloudflare account or a server of yours. Each person picks where their own things pass through: their own free Cloudflare account, their own free Supabase project, a small program on a computer of theirs, or straight to their Mac. Whoever only takes part just needs an invitation. All of these ways carry only locked pieces. Later the whole Nonlinear can live on a server, too.
 
 # To read out
 
 | Question | Answer |
 |---|---|
 | **Who hosts what?** | Your board: your Mac. What goes to your phone and to other people: a carrier that you picked, in *your* account or on *your* computer. Their boards: theirs. Agents: on the computer and the plan of whoever owns them. Notices on an iPhone: Apple |
-| **What does it cost?** | Cloudflare and Supabase: nothing on their free plans. At Cloudflare about 500 people who mostly read fit into a free day, by 9f's reckoning. At Supabase 100 fit, but they see changes every few minutes instead of every second. A server: what the computer costs, and nothing if you have one. For phones and browsers it also needs a domain, which costs money each year, or Tailscale. Straight to this Mac: nothing. Nonlinear itself: nothing |
+| **What does it cost?** | Cloudflare and Supabase: nothing on their free plans. At Cloudflare about 500 people who mostly read fit into a free day, by 9f's reckoning. At Supabase 100 fit, but they see changes every few minutes instead of every second. A server: what the computer costs; for phones and browsers also a domain, or Tailscale. Straight to this Mac: nothing. Nonlinear itself: nothing |
 | **What does somebody need who only takes part?** | An invitation, and a Nonlinear or a browser. No account anywhere. One exception: if you chose "Straight to this Mac" through Tailscale, they have to be let into that network |
-| **Which ways come first, and in which order?** | **1.** Your Cloudflare account, with stage 2. **2.** Your Supabase project. **3.** A server of yours. **4.** Straight to this Mac. After that others, by the kit. The third and fourth are the same small program of ours |
-| **What is different at Supabase?** | It can't hand out the phone's app, so a phone needs a second place for that. It is paused after a week in which nothing came. And a copy of your board in a real database, to read with other programs, is a switch of its own there |
-| **Where is work saved?** | On this Mac at first. For each project, kind of file or single issue you can choose a folder, a cloud, a storage of your own, GitHub or a connected service. It is always whole here before it goes there |
-| **How big is the server without a window?** | Getting the core onto Linux is small: nine places in the code, and a check on Linux with every change. What is around it is big: who the owner is without a window, how windows get in, and that agents and folders are on another computer than the board. A stage as big as the first half of 9f. Judged from reading only |
+| **Which ways come first, and in which order?** | **1.** Your Cloudflare account, with stage 2. **2.** Your Supabase project. **3.** A server of yours. **4.** Straight to this Mac. Then others, by the kit |
+| **What is different at Supabase?** | It can't hand out the phone's app, so a phone needs a second place for that. It is paused after a week in which nothing came. A copy of your board in a real database is a switch of its own there, in the plan "Where work is saved" |
+| **How big is the server without a window?** | Getting the core onto Linux is small: nine places in the code, and a check on Linux with every change. The rest is big, about as much as the first half of 9f: who the owner is without a window, how windows get in, and agents on another computer than the board. Judged from reading only |
 | **What hangs on the makers?** | The download and new versions, Apple's signature, one small public file for signing in at some services, and where a report goes. Each has a way around it. The table is below |
 
 # The short design
@@ -43,7 +42,7 @@
 | **What they could still do** | Whoever has the account can put a false app in front of phones and browsers | Nothing of that kind: the app comes from another place, and whoever has *that* can | As at Cloudflare | Only somebody on this Mac can |
 | **If it is gone** | Your work is on your Mac. Phones keep what they had. You set up another one | The same | The same | Phones keep what they had, until your Mac is awake |
 
-"Another one" stands last: a carrier that somebody else wrote. What it costs and when it works, it says itself.
+"Another one" stands last: a carrier that somebody else wrote.
 
 **One project can have a way of its own.** The owner's phones always use the main one. **All of it mixes:** Person A on a Cloudflare account, Person B on a server at home, each taking part in the other's things.
 
@@ -55,9 +54,6 @@
 4. A home moves to another carrier while 25 people take part. Everybody with a Nonlinear follows without pairing again, and nothing is lost or done twice.
 5. A marker word is nowhere in what a carrier stores, receives or writes down.
 6. Somebody who has never opened Terminal puts up their own carrier, at Cloudflare or at Supabase, and shares something over it.
-7. A backup from a stranger's place opens on a new Mac with the recovery page, and with nothing else.
-8. The copy in a database says the same as the board after 300 random changes, and never holds up anybody.
-9. A file that goes to a cloud is whole here until it was compared there, also when the internet goes 20 times in between.
 
 ## The attacks first
 
@@ -73,10 +69,6 @@
 | Somebody in the same network | Try the Mac's door | "Straight to this Mac" opens the **carrier's** door, never the server's. The server keeps `127.0.0.1` and its check of `Host` | The carrier's small surface, with an attack of its own |
 | Somebody who sends a false "we have moved" | Lead 25 people to an address of theirs | Only the home can seal it. The new address goes through the check of webhooks (9e, `where_to`), and a private one needs a press | Nothing known |
 | **Whoever wrote a carrier for others** | Hide something in it | The kit shows that it works, not that it is honest. So none is trusted with a word, and our list says who made it and whether we have read it | It learns sizes and times, and can serve a false app |
-| Whoever has the place of the backups | Read the board, or give back an old one | Locked on the Mac first. Inside stands which it is and from when | Taking them away. The local ones stay |
-| **An agent that was talked into it** by a page or an issue | Save something private to a folder that others can see | It may use only the places of its project, and each file is a line with its name and place. A new place is the owner's press | What it may save there anyway. Nonlinear can't see with whom a folder is shared |
-| Whoever can write in a shared folder | Change a file, so that an agent follows it | What comes back from a place is outside text, and the version from here stays | An agent that follows a marked text anyway |
-| Somebody who may write into the copy in a database | Change the board, if that was turned on | Each wish goes through the rights of one key (9e) and says what stood there before | What that key may do |
 | **Whoever runs the server with the home** | Read and change everything | Nothing. There the board lies open, as on a Mac | All of it |
 
 ## How it works
@@ -107,7 +99,7 @@
 | `turns` | place, turn, the last number that was given | all | asks for the next number in its room | the same | nothing |
 | `realtime.messages` (Supabase's own) | only the rule who may join a live channel | whoever knows a name that stands in `channels` may listen and send | the same | the same | nothing |
 
-**How a device shows who it is.** Three things, as at every carrier: the project's public key, which is no secret and only leads to the door; its *door key*, handed over inside each call and never in an address, of which the database has only the hash. The function puts it where the rules on rows read it, for this one call; and the sealing and signing inside, which only the home and the others judge. **Nobody signs in at Supabase,** and Nonlinear never has the project's secret key. The ways compared:
+**How a device shows who it is.** Three things, as at every carrier: the project's public key, which is no secret and only leads to the door; its *door key*, handed over inside each call and never in an address, of which the database has only the hash. The function puts it where the rules on rows read it, for this one call; and the sealing and signing inside, which only the home and the others judge. **Nobody signs in at Supabase,** and Nonlinear never has the project's secret key.
 
 | Way | For | Against | |
 |---|---|---|---|
@@ -118,7 +110,7 @@
 
 **Open lines and live rooms.** One line for each device, joined to a channel for itself and one for each log and room that it may see. The messages go through and are kept nowhere. **Supabase asks its rules only when somebody joins.** Whoever is taken out would go on hearing, so the thing gets a new channel, and the others get its name, sealed. "Allow public access" is off, so only names that stand in our table open. *If such a channel doesn't open without a sign-in (Task 3),* it stays on, and the secret name alone does it. One press less, but whoever has the public key could then use up the month with channels of their own. A line ends after a day and begins again by itself.
 
-**What it can't do, and what happens then:** it gives messages in a room no common number. 9g needs one for two things: who may begin a live text, and which of two who move the same thing came later while the home sleeps. For these the sender first asks `nl_first`, and sends the number along. Letters need none. It can't hold one sender to a measure, and it doesn't say how many are sending: the home does both, and while it sleeps each one counts in their own room. Nobody tells us how much of the month is used, so the home counts, and the page says "about". Above 200 open lines the next one asks every 15 seconds. Pages are sent as plain text without a domain, so **the phone's app comes from a second place:** the owner's Cloudflare account, for the files only, which cost nothing there, or their own pages at GitHub. With that a phone needn't be paired again when the carrier changes, because its address stays.
+**What it can't do, and what happens then:** it gives messages in a room no common number. 9g needs one for two things: who may begin a live text, and which of two who move the same thing came later while the home sleeps. For these the sender first asks `nl_first`, and sends the number along. Letters need none. It can't hold one sender to a measure, and it doesn't say how many are sending: the home does both, and while it sleeps each one counts in their own room. Nobody tells us how much of the month is used, so the home counts, and the page says "about". Above 200 open lines the next one asks every 15 seconds. Pages are sent as plain text without a domain, so **the phone's app comes from a second place** (Task 4d): the owner's Cloudflare account, for the files only, which cost nothing there, or any other place where they can put files. With that a phone needn't be paired again when the carrier changes, because its address stays.
 
 **Paused after a week.** Supabase counts "a few user requests to the database each day" as enough, and the home's sign of life is that. So it only happens when the Mac was off that long. Then the page says "Supabase has paused your project. Press *Resume project* there", with the link, and nothing is lost for a year.
 
@@ -132,7 +124,7 @@
 | 100 people | 2 minutes 40 | 27% | 48% |
 | 5 of them write 200 changes a day each | | 6% | 7% |
 
-**What goes out is used up first,** and the time between two steps gives way, never a step. A file of 6 MB takes 8 MB each time that somebody opens it, so about 600 a month. What goes along at first is 5 MB for each log there, not 20. Usual days are far below all this. **Writing live in the same page** takes the most:
+**What goes out is used up first,** and the time between two steps gives way, never a step. A file of 6 MB takes 8 MB each time that somebody opens it, so about 600 a month. What goes along at first is 5 MB for each log there, not 20. **Writing live in the same page** takes the most:
 
 | Writing at the same time, one of them at the home | Everybody sends every | Hours in a month |
 |---|---|---|
@@ -141,7 +133,7 @@
 | 5 | second | 16 |
 | 25 | 12 seconds | That isn't live any more. The page says "Take turns, or use Cloudflare for this" |
 
-**What somebody without Terminal presses:** 1. At Supabase: *New project*, a name, a region, a password. 2. In Nonlinear: "Supabase", and paste the project's address and its *publishable* key. 3. "Copy the text". 4. At Supabase: *SQL Editor*, paste, *Run*. 5. There, under *Realtime*, switch off "Allow public access". 6. In Nonlinear: "Look whether it works". Each step has a picture and says what one should see. No secret key is needed. A new version of ours is steps 3 and 4 again. Under "More options": a key that is limited to this one project, used once, as for Cloudflare.
+**Without Terminal:** six steps, one text that is pasted, no secret key. See "The walks". A new version of ours is the same text again. Under "More options": a key that is limited to this one project, used once, as for Cloudflare.
 
 **Supabase on a server of one's own** (Docker, at least 4 GB of memory) is the same, without a month and without a pause.
 
@@ -158,7 +150,7 @@
 
 So there are two programs, and the Rust one does three jobs. The kit holds them and Supabase to the same behavior. **`workerd` isn't ruled out:** the guide names it with "Not tried yet. It may not work", and Task 3 lets the kit loose on it.
 
-**Other services with a free plan,** for whoever writes a carrier with the kit
+**Others,** for whoever writes a carrier with the kit
 
 | Service | What fits | What it lacks | Verdict |
 |---|---|---|---|
@@ -178,34 +170,9 @@ So there are two programs, and the Rust one does three jobs. The kit holds them 
 
 | Way | For | Against | |
 |---|---|---|---|
-| **A key that the owner makes at Cloudflare,** pasted once *(my pick)* | No Terminal, nothing to install. Cloudflare describes each call. The files come from this Mac, not from us | For that moment Nonlinear holds a key that may change every program in that account. Cloudflare's list has no narrower one. So: an account with nothing else in it, the shortest time, used once, never saved, and a link to delete it | **At first** |
+| **A key that the owner makes at Cloudflare,** pasted once *(decided)* | No Terminal, nothing to install. Cloudflare describes each call. The files come from this Mac, not from us | For that moment Nonlinear holds a key that may change every program in that account. Cloudflare's list has no narrower one. So: an account with nothing else in it, the shortest time, used once, never saved, and a link to delete it | **At first** |
 | Cloudflare's own tool in Terminal, as stage 2 has it | Nonlinear sees no key at all | Terminal, and Node has to be there | "Do it yourself in Terminal", beside it |
 | Cloudflare's "Deploy" button | A few presses | Builds from *our* repository, and needs an account at GitHub | No |
-
-**The board in another database**
-
-| Way | What it takes | |
-|---|---|---|
-| Postgres, Supabase or Turso *as* the board | **More than the others, not less.** About 500 questions in SQLite's own words, 28 tables, a search that only SQLite has (FTS5), and rules that hold because there is one writer. "One agent for each issue" was proven with 200 real programs, on SQLite only. All of that again, and kept up twice. With Turso the words stay, but a write goes to its computer first, so without internet nobody can claim | **No.** Whoever wants it for "always awake" or "many of us" gets that from the home on a server |
-| **A copy that is always up to date,** to read: Supabase first, any other Postgres by the same work | A job that follows the history and writes plain tables. Readable there, or it would be of no use | **Yes,** after 9e, Task 12 |
-| The same in Turso or an SQLite file somewhere else | The same job with another writer at its end: a small piece more | Yes, after the first |
-| **Changes in the copy that come back** | Each row that somebody changes becomes a wish, with what stood there before. The home takes it like a call by a program with a key (9e): the same rights, the same rules, a no with its reason. About as much work as the copy, and an attack of its own | **A choice, off at first,** Task 12b |
-| **Backups to a place of one's own** | They are made and checked already. Missing: a lock, and sending | **Yes,** first of the three |
-
-**Another folder or drive.** A second disk at the Mac works. **A network drive is a fact, not a rule of ours.** SQLite's makers say "WAL does not work over a network filesystem", and Nonlinear needs WAL so that many can read while one writes. If the drive says so, the start is refused already. What works is offered: backups there, or the home on that very computer. Else: "Use it anyway. It can break the database."
-
-**Where work is saved**
-
-| Place | How | What was read |
-|---|---|---|
-| This Mac, another disk, a NAS | A folder | |
-| **iCloud Drive, Google Drive, Dropbox, OneDrive, Box** *(first for clouds)* | The folder of the company's own Mac app. No sign-in with Nonlinear, no key | Google and Dropbox put it into `~/Library/CloudStorage` by their pages. Files can be there by name only and come down when opened |
-| **A storage of one's own that speaks S3** | Address and key, by `object_store` | Cloudflare R2: 10 GB free, but it is turned on by a "checkout flow". Supabase: 1 GB free, a file up to 50 MB; its key opens *all* storage of that project |
-| Nextcloud and others with WebDAV | The same | |
-| GitHub, a connected service | Stage 3; the hub of the plan for tools | |
-| "Another cloud…", by **rclone** (MIT), which the owner installs | One run for each file, and never its standing service: whoever reaches that has, by its own page, the same as the owner's Terminal | **Not for Google:** its shared sign-in "will stop working during 2026", so each one needs an app registered at Google, and until that is published the sign-in ends each week. **Not for iCloud:** it wants the real password of the Apple Account and calls itself experimental. For both the folder is better |
-
-**Two facts.** *The running database* never lies in such a folder: SQLite's makers say that a copy made in the middle of a change can be broken. A copy of it may. *A git repository:* git's own page says "not to use a cloud syncing service to sync any portion of a Git repository, since this can cause corruption". The page says that once, and the owner may do it anyway.
 
 ## What hangs on the makers
 
@@ -225,20 +192,21 @@ So there are two programs, and the Rust one does three jobs. The kit holds them 
 
 - **Run a carrier for others.**
 - **Keep a home at two places at once.**
-- **Take a change from a copy past the rules.** What comes back goes the way of every program with a key.
 
 # What only the owner can decide
 
-**Decided on 2026-12-27:** the order Cloudflare, Supabase, a server of yours, straight to this Mac, then others by the kit. The copy in one's own database is built, too. Nonlinear may take a key for Cloudflare once, never saved, so that nobody needs Terminal; Terminal stays beside it. Everything that gets connected has a guided walk.
+**Nothing is open.** Decided on 2026-12-27:
 
-| | Recommendation | If you say nothing |
-|---|---|---|
-| 1. **Phones scan once more after a move.** You asked that nothing has to be paired again. For Nonlinears that holds. For phones only if their app lies at an address that stays | Accept it. The page says it before the press | As recommended |
-| 2. **With Supabase a phone needs a second place for its app.** Which one do we offer first? | Cloudflare, for the files only: free and not counted. Beside it one's own pages at GitHub | Cloudflare |
-| 3. **May changes in the copy come back?** It is built as a choice, off at first. When? | When somebody asks. The copy to read comes first | When somebody asks |
-| 4. **When is the home on a server built?** | A stage of its own, after 10 and the first half of 9f. The check on Linux comes earlier | As recommended |
-| 5. **A finished container in this project's name?** It hangs on us, and needs a new version whenever something in it has a hole | Yes, with the guide to build it beside it | Only the guide |
-| 6. **The yes for each way** (Tasks 9 and 20) | Asked for each by itself, with what the attack found | It stays "Not yet" |
+| | |
+|---|---|
+| The order of the ways | Cloudflare, Supabase, a server of yours, straight to this Mac, then others by the kit |
+| A key for Cloudflare | Nonlinear may take one, once, and never saves it. Terminal stays beside it |
+| After a move | A phone scans once more, unless the address of its app stays. The page says so before the press |
+| The phone's app with Supabase | It lies at Cloudflare, files only, or wherever else somebody can put files |
+| The home on a server | A stage of its own, after 10 and the first half of 9f. The check on Linux comes earlier |
+| A finished container | Yes, in this project's name, with the guide to build it beside it |
+
+**What only the owner does:** a yes for each way by itself, with what its attack found (Tasks 9 and 20). Until then that way says "Not yet".
 
 # What can be set
 
@@ -252,17 +220,65 @@ The first choice is in bold. "Folded" means under "More options". **What costs m
 | Your plan at Cloudflare, at Supabase | **Free** / Paid | Paid: "Cloudflare can then bill you." | In sight | 8 |
 | How much of it Nonlinear may use | **Half, then slower** / another share / no end | "It may stop until the next day." At Supabase: "until the next month" | Folded | 8 |
 | The old way after a move | **Until I empty it** / after a number of days | "Who hasn't moved by then needs a new invitation." | Folded | 7 |
-| Backups also to | **Nowhere** / a place; **locked** / not locked | "Without the recovery page nobody can open them, you neither." Not locked: "Whoever has that place can read your whole board." | In sight | 11 |
-| How long backups stay there | **For good** / a number, or a time | "For good fills it up." | Folded | 11 |
-| A copy in my database | **None** / Supabase / another Postgres, with a tick for each kind | "Supabase can read this copy, and so can whoever opens it there." "Conversations can hold keys." | In sight | 12 |
-| How often | **As it happens** / each hour / each day / only when I press | | Folded | 12 |
-| Changes there come back | **No** / Yes, with the rights of this key | "Whoever can write there can change your board." | In sight | 12b |
-| Where work is saved | **This Mac** / a place, for all, a project, a kind of file, one issue; "Also a copy in …" | A folder in a cloud: "Whoever can open this folder can read them." | In sight: one line. By kind: folded | 11c |
-| Only in the cloud, not on this Mac | **Never** / after a number of days / once it is compared | "Without internet you can't open it then." | Folded | 11c |
-| May agents add places, or take things away there | **No** / Yes, for one or all | "Then an agent decides who gets to see your work." | "What agents may change", in sight | 11e |
-| Where the data lies | **This Mac** / another folder | "If that disk is away, Nonlinear can't open." | Folded | 10 |
 
 # The build plan
+
+## The walks
+
+The form and the page are stage 2's Task 10b. A step has a check that changes nothing and costs nothing, and a green tick only after it worked. The last way to fail is always "other", with the service's own words. **`Connection` gets `Carrier(CarrierKind)` and `PhoneApp`.** The phone's walk gets these ways as other choices in `first`: `[["cloudflare", "cloudflare-terminal", "server", "straight-tailscale", "straight-home", "phone-app"]]`. `phone-app` has `first: [["supabase"]]`.
+
+**`cloudflare` and `cloudflare-terminal`** (brought by stage 2's Task 10c, with the checks of Task 4 here):
+
+| Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|
+| Sign in, or make an account | You say so | A mail has to be confirmed first. Look into the mail |
+| Make a key; the form is filled in | You say so | The form is empty, because Cloudflare changed a word. Choose "Workers Scripts, Edit" by hand |
+| Paste it | Cloudflare says that it works, and for which accounts | A letter is missing at its end. Copy it again |
+| "Put it up" | Each call's answer | The account has no address yet. Nonlinear makes one |
+| Nothing: looked at from outside | No answer without a key, the headers, the files byte for byte, a piece there and back | A new address isn't there at once. It goes on looking |
+| Delete the key | You say so | Forgotten. It ends by itself on the day that was chosen |
+| *In Terminal, in place of the key:* sign in with Cloudflare's tool; look whose account it is; put it up; paste the address; sign out | The address: as from outside above. The rest you say | Node isn't there, or the tool is signed in to another account. It says which one |
+
+**`supabase`** (Tasks 4b and 4c):
+
+| Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|
+| 1. *New project:* a name, a region near you, a password that Nonlinear doesn't need | You say so | Two free projects are there already. Pause one, or take the one you have |
+| 2. Paste the project's address and its *publishable* key | The project answers with them | The secret key was pasted. It is refused before it is sent, and the page says which one it is |
+| 3. "Copy the text", *SQL Editor*, paste, *Run* | `nl_about` answers, with our version and the hash of this home's door | It was pasted by halves, or without *Run*. The same text again does no harm |
+| 4. *Realtime*, settings: "Allow public access" off | A channel that isn't in our table can't be joined | It is still on, because it wasn't saved |
+| 5. Nothing: a piece there and back, by the table and by the open line | The piece | The line doesn't open in this network. It goes on without it, slower, and says so |
+| 6. "On my phone, too?" opens the walk `phone-app`, or "Later" | Its last step | |
+
+**`phone-app`** (Task 4d):
+
+| Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|
+| 1. At Cloudflare, or at another place of mine | The choice | |
+| 2. *Cloudflare:* the steps of `cloudflare`, but only files go up. *Another place:* "Show the folder", put what is in it there | As there, or you say so | The place renames files or adds a page of its own. Put them there as they are |
+| 3. Paste the address | It has the lock, each file is byte for byte ours, and the list of allowed addresses names this carrier | Without a lock, or in a folder below the address. It says which file differs |
+
+**`server`** (Task 5):
+
+| Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|
+| 1. Which computer: with a container program, a plain Linux, a NAS | The choice | |
+| 2. Who should reach it: Nonlinears only, or phones and browsers too. For these a domain that leads there, or Tailscale | The name leads to an address | The name is new and isn't known everywhere yet. Wait, it goes on looking |
+| 3. Copy the text (with the hash of this home's door), save it there, start it | You say so | The port is taken. Another one is in the text's first line |
+| 4. Paste its address | It answers as a carrier, the version, the parts; the certificate | Not reachable from here: the router doesn't let it through. The page names the two ports |
+| 5. Nothing: a piece there and back, then stopped and started once by you | The piece is still there afterwards | It keeps its folder inside the container. The line for it is shown |
+
+**`straight-tailscale` and `straight-home`** (Task 6):
+
+| Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|
+| *Tailscale:* 1. On this Mac and signed in | Its own program says so | Installed, but not signed in |
+| 2. Certificates on, on its page | It can make one for this Mac | Not switched on for the whole network. The button opens that page. It says that the Mac's name gets into a public list |
+| 3. "Turn it on": one press, the whole command is shown | Its address leads to the carrier's door, and to no other | Something else uses the address already. It is named, and nothing is changed |
+| 4. Tailscale on the phone, or on the other person's computer | The first request from there | It is signed in to another network |
+| *At home:* 1. Which network, and "Turn it on" | A request to this Mac's own address there | The Mac asks whether Nonlinear may be reached. Say yes, or in System Settings |
+| 2. The other Nonlinear takes the invitation | Its first request, with the right fingerprint | It is in a guest network, or the Mac has a new address. The invitation is made anew |
+| 3. For a phone, only if the trial says that it works: trust the certificate in its settings | The phone's first request | The second switch for it in the phone's settings was missed |
 
 ## Global Constraints
 
@@ -277,9 +293,9 @@ Those of 1b and stage 2 hold, and:
 - **Every length of time has an end that means "Never", "For good" or "No end".** In the code that is `None`, never 0 and never a big number. The days and months of Cloudflare and Supabase aren't meant: they are facts.
 - **On a page a service has its name and says what it does there,** never "the company": "Cloudflare, which passes messages between your phone and this Mac".
 - **No key of a project at Supabase that opens everything** is ever asked for. If somebody pastes one (`sb_secret_`, or the older `service_role`), it is refused before it is saved, with the name of the right one.
-- **Whoever builds something that gets connected brings its walk in the same pull request,** as steps for the one part that all walks use (it comes with stage 2's first walk): what one needs before, one thing to do on each page, a check of each step by Nonlinear itself, what to try if it fails, all fields on one page for whoever knows it, and how to take it away. Somebody who has never done it goes through it once. This plan brings nine: Cloudflare without and with Terminal, Supabase, a server, straight to this Mac by Tailscale and at home, the copy in a database, a storage in a cloud, the place for backups.
+- **Whoever builds something that gets connected brings its walk in the same pull request,** in the form of stage 2, Task 10b: `crates/wire/walks/<name>.json`, its `WalkWork` and its `Connection`. No page here has steps of its own. "The walks" below says which task brings which.
 - **What a word means** stands behind the little "i", never in the open.
-- A task that makes a setting brings its row for the table of stage 13. A new package gets its license and documentation read first (`object_store` 0.14.3 is MIT or Apache-2.0).
+- A task that makes a setting brings its row for the table of stage 13. A new package gets its license and documentation read first.
 
 ## Review Focus
 
@@ -289,7 +305,6 @@ Those of 1b and stage 2 hold, and:
 4. **A key for Cloudflare lands in a log, an error or a backup.** Pinned in Task 4.
 5. **Two homes think that they are the home.** Pinned in Task 19.
 6. **One rule on rows too many or too few at Supabase:** a door reads another one's place. Pinned in Task 4b.
-7. **A file is taken away here before it is whole there.** Pinned in Task 11c.
 
 ## File Structure
 
@@ -300,28 +315,30 @@ docs/addresses.txt                every address in the program: who asks, why, h
 docs/security/carriers.md         the threat model, a part for each carrier, and what the attacks found
 crates/wire/src/carry.rs          the types of carry/1
 crates/server/src/carry/          mod.rs (Carrier)  over_http.rs  over_supabase.rs  line.rs  used.rs (counts)  pace.rs
-supabase/                         carrier.sql copy.sql, what one pastes there; test/
+supabase/                         carrier.sql, what one pastes there; test/
 web/src/phone/                    over_supabase.ts, beside the carrier of stage 2
 crates/carrier/src/               lib.rs door.rs boxes.rs logs.rs lines.rs rooms.rs files.rs keeps.rs main.rs
 crates/carry-kit/src/             main.rs, one file for each part, liar.rs (a stand-in that sits before any carrier)
 crates/server/src/put_up.rs       puts the program up at Cloudflare with a key that is used once
-crates/server/src/moving.rs       crates/core/src/{carriers,copy_out,places,saved}.rs
-crates/server/src/places/         folder.rs cloud_app.rs s3.rs webdav.rs rclone.rs
+crates/server/src/moving.rs       crates/core/src/carriers.rs
+crates/wire/walks/                supabase.json phone-app.json server.json straight-tailscale.json straight-home.json
+crates/server/src/walks/          the same names: how each step is looked at
 deploy/                           Dockerfile compose.yml nonlinear-carrier.service
 ```
 
 ## What can run side by side
 
 ```
+first of all       4 Cloudflare without Terminal: needs nothing else of this plan, only stage 2's Task 6 ─ stage 2's Task 10c (the first two walks)
 before stage 2     1 the interface and the kit ─┬─ stage 2, in its new words ─┐
                    2 what hangs on the makers   └─ 3 trials                   │
-right after it     1b logs, lines and rooms ─┬─ 4b Supabase: tables ─ 4c its lines and rooms ─┐
-                   4 Cloudflare without Terminal                                              ├─ 7 moving ─ 8 the page ─ 9 attack, the yes
-                                             └─ 5 a server of yours ─ 6 straight to this Mac ─┘
-any time after 1b  10 another folder · 11 backups elsewhere ─ 11b places ─ 11c saving ─ 11d the kinds ─ 11e agents and pages
-after 9e           12 the copy ─ 12b what comes back                    after 9f: 21 new homes ─ 22 a model over the same line
+right after it     1b logs, lines and rooms ─┬─ 4b Supabase: tables ─ 4c its lines and rooms ─ 4d the phone's app elsewhere ─┐
+                                             └─ 5 a server of yours ─ 6 straight to this Mac ────────────────────────────────┴─ 7 moving ─ 8 the page ─ 9 attack, the yes
+after 9f           21 new homes ─ 22 a model over the same line
 a stage of its own 13 Linux (with stage 10) ┊ 14 a design first ─ 15 the owner ─ 16 the ways in ─ 17 agents ─ 18 people ─ 19 handing over ─ 20 attack, the yes
 ```
+
+**Task 4 comes before stage 2's Task 10c.** Tasks 1 to 3 needn't be there for it. **If the work stops anywhere,** what is done is of use by itself: after stage 2 the phone works over Cloudflare, after 4c people can share over Supabase, after 6 nobody in between is needed. Each way can be taken away again by its walk, and "Only on this Mac" is always there.
 
 ---
 
@@ -406,18 +423,13 @@ nothing_it_answers_says_what_kind_of_piece_it_was()
 | Question | What the pages say | If it doesn't work |
 |---|---|---|
 | Does stage 2's program pass the kit on `workerd`, also with sleeping lines? | One instance keeps objects on local disk, experimental. *Nothing on sleeping lines* | The guide says so. We ship ours anyway |
-| What does our database do on a network drive of another Mac? | SQLite: WAL doesn't work there | "Use it anyway" goes, and the page says that it can't be opened |
 | **(owner)** Does an iPhone take the app from `tailscale serve`: Home Screen, camera, storage, a notice? | It has a real certificate. *Nothing on Home Screen apps* | "Straight to this Mac" is for Nonlinears only, and a phone needs one of the other ways |
 | **(owner)** Does it take a certificate made at home, once that is trusted in its settings? | *Not found* | Tailscale only |
 | Does the Mac ask before Nonlinear may reach, or be reached by, a computer at home? | *Not found* | One sentence before it asks |
 | Supabase, with an empty project and made-up words **(owner)**, or its own program in CI: does a live channel open with the public key alone, by a rule on its name? | Rules, the topic and headers are described. *That it works without a sign-in: not on that page* | The secret names alone, with "Allow public access" on |
 | May functions there belong to a role of ours, for which the rules on rows hold? | Roles can be made. *Not said for functions* | The check of the door inside each function, once more as a test |
-| Does a user of ours for the copy get in through the shared way in, made with a scrambled password? | The form of the name is shown (`user.project`). *Not said for users of one's own* | The direct way, if this Mac has the new kind of address. Else functions with a door of their own, as for the carrier |
 | How does Supabase count toward its 100 messages a second: sent, or also delivered? Do our locked bytes go through as they are? | A month counts both. Bytes go since version 2.91 of its program, and ours speaks the same form | Slower, and the table is corrected |
 | May the phone's app lie at a second place, with a list of allowed addresses in the page itself? | *Not tried* | Cloudflare only, which can send that list along |
-| Does the Mac say of a file in `~/Library/CloudStorage` whether it went up, for each of the five? Is it known that one is there by name only? | Apple has such a mark for iCloud. *For the others only people outside of Apple say so* | "Handed to Google Drive" in place of "In Google Drive" |
-| What does the Mac ask when Nonlinear first writes there? | *Not found* | One sentence before it asks |
-| **(owner)** Can a program put up the online copy by Cloudflare's calls alone, with the SQLite object and the setting that turns logs off? | Files, program and keys are described. *An SQLite object, and logs: not on that page* | Terminal, with each line to paste |
 
 - [ ] **Step 1: On this Mac,** the rows that need nobody. **Step 2 (owner): Yes or no** to the three with an iPhone or an account, with made-up words and an empty place. **Step 3: Write down** what happened. **Commit:** `git commit -m "docs: record what the trials of the carriers showed"`
 
@@ -427,10 +439,19 @@ nothing_it_answers_says_what_kind_of_piece_it_was()
 
 ### Task 4: Cloudflare without Terminal
 
-**Waits for** the trial. The owner has said yes to the key. **Files:** Create: `crates/server/src/put_up.rs`. Modify: `crates/wire/src/window.rs`, `online/`. Test: `crates/server/tests/put_up.rs` against a stand-in for Cloudflare's calls. **Interfaces, produces:** `WindowOp::{PutUp { account }, TakeDown { account }}`; the key comes through the pane that the app draws, never through the page, as `OnceKey`, a type that can't be printed or saved.
+**Comes before stage 2's Task 10c,** which makes the walk from it. **Waits for** stage 2's Task 6 (the program in `online/`) and nothing else of this plan. **Files:** Create: `crates/server/src/put_up.rs`, `docs/notes/put-up-trial.md`. Test: `crates/server/tests/put_up.rs` against a stand-in for Cloudflare's calls. **Interfaces, produces:** `OnceKey`, a type that can't be printed or saved, typed in the pane that the app draws; `put_up::{accounts(&OnceKey) -> Vec<Account>, there_already(&OnceKey, &Account) -> Vec<String>, up(&OnceKey, &Account, What) -> Result<Address, PutUpError>, down(..)}`, `enum What { Carrier, FilesOnly }`; `PutUpError`, one for each answer that the walk has words for.
 
-- [ ] **Step 1: Write the failing tests:** a marker word as key is in no log, error, event, answer, file, backup or crash; it is gone after the last call, also when one fails; each step can fail and the next try goes on; other programs in that account are named first and never touched; what is put up is byte for byte what `npm run deploy` puts up, with logs and preview addresses off; a new version goes the same way and asks for a new key; "Take it down" takes away only ours, after a yes; at the end stands "Delete the key now", with the link.
-- [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "server: put up the online copy with a key that is used once"`
+- [ ] **Step 1 (owner): The trial,** once, with an empty account and an empty program:
+
+| Question | What the pages say | If not |
+|---|---|---|
+| Which right does the list of accounts need? | The form knows `account_settings`, to read. *Not said for the list* | That second right in the form; else the owner pastes the number of the account |
+| Can the program be put up by calls alone, with its SQLite object and without logs? | Files, program and keys are described. *Those two not on that page* | Without Terminal it is `FilesOnly`, and the walk goes on in Terminal |
+| Can the account's first address be made with the same right? | *By a summary: yes* | One press at Cloudflare, with the button to it |
+| Can a key delete itself? | *Not said* | You delete it, as the walk has it |
+
+- [ ] **Step 2: Write the failing tests:** a marker word as key is in no log, error, event, answer, file, backup or crash; it is gone after the last call, also when one fails; each call can fail and the next try goes on; other programs in that account are named first and never touched; what is put up is byte for byte what `npm run deploy` puts up, with logs and preview addresses off; a new version goes the same way and asks for a new key; `FilesOnly` puts up no program and no secret; `down` takes away only ours, after a yes.
+- [ ] **Step 3: Run, implement, run.** **Commit:** `git commit -m "server: put up the online copy with a key that is used once"`
 
 ### Task 4b: Supabase: the tables and their doors
 
@@ -455,7 +476,14 @@ Then in Rust and on the page: the whole kit for `box` and `log`; two exchanges a
 **Waits for** Tasks 1b and 4b. **Files:** Create: `crates/server/src/carry/{line,pace}.rs`. Modify: both `over_supabase`, `supabase/carrier.sql` (the rule on `realtime.messages`). Test: the kit, `crates/server/tests/month.rs`. Messages are made up here; 9g brings the real ones.
 
 - [ ] **Step 1: Write the failing tests:** a channel whose name doesn't stand in the table can't be joined; nobody can list names; somebody is taken out: the others are on the new channel within 5 seconds, and what goes there never reaches the old one, also if that one's line stays open; nothing of a room or a log's live step is kept in any table; `nl_first` gives each number once, 50 at the same moment; two who ask for the same thing get an order that all see the same; a line ends after a day in the middle of writing, and no letter is missing; more than 200 devices: the next one asks and says "a little later"; `the_month_of_the_table`, simulated for 2, 5, 25 and 100 people: messages, bytes and connections beside the table; at half of the month the pace doubles, and the page says so once; the home's own count and what a stand-in counted differ by less than 10%; 25 who write at once hear that this isn't live here; the brakes hold: never above four fifths of the messages a second that `about` names, none on a server of one's own.
-- [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "supabase, server: open lines and live rooms within a free month"`
+- [ ] **Step 2: Run, implement, run.** Brings the walk `supabase`. **Commit:** `git commit -m "supabase, server: open lines and live rooms within a free month"`
+
+### Task 4d: The phone's app at a second place
+
+**Waits for** Tasks 4 and 4b, and the trial in Task 3. **Files:** Create: `crates/server/src/app_files.rs`. Modify: `web/phone.html`, `crates/server/src/phone/watch.rs`. Test: `crates/server/tests/app_files.rs`. **Interfaces, produces:** `app_files::folder(for_carrier: &Address) -> PathBuf`: the phone's files, with the list of allowed addresses inside the page, for places that can't send one along; `carriers.app_address`.
+
+- [ ] **Step 1: Write the failing tests:** the page may speak to this one carrier and to nothing else; each hour the files there are compared as at Cloudflare, and a changed one stops the sending; the carrier changes and the app's address stays: a phone needs no new scan, only the new files; a place that adds or changes a letter is named with the file; it isn't there: phones keep what they have, and the page says which of the two places is missing.
+- [ ] **Step 2: Run, implement, run.** Brings the walk `phone-app`. **Commit:** `git commit -m "server, web: let the phone's app lie at a second place"`
 
 ### Task 5: A server of yours
 
@@ -465,7 +493,7 @@ Then in Rust and on the page: the whole kit for `box` and `log`; two exchanges a
 
 - [ ] **Step 1: Write the failing tests:** the whole kit, on disk; killed 500 times in the middle of puts and exchanges, nothing that was answered is lost; the disk is full: refused in words, and it goes on when there is room; the clock jumps by a year; two homes on one carrier can't see, count or fill each other's places; the measure for each home is a setting, "none" at first; 10,000 wrong keys from one address don't slow the others down, and leave no row; it takes the caller's address only from the program in front; it calls nobody; an update keeps all places; it runs without rights, and only its folder can be written; its log has no place, address or size of a piece.
 - [ ] **Step 2: Run, implement, run.** SQLite as in the core: WAL, `synchronous=FULL`, one writer.
-- [ ] **Step 3: Three ways to start it,** each tried on a fresh Linux: the container with Caddy beside it (`compose.yml`, where one types only the domain and the fingerprint; without a domain only Nonlinears can use it), one file with systemd (also on a NAS with an ARM chip), and behind Tailscale. Caddy's license and documentation are read first. **Commit:** `git commit -m "carrier: run on a server of one's own"`
+- [ ] **Step 3: Three ways to start it,** each tried on a fresh Linux: the container with Caddy beside it (`compose.yml`, where one types only the domain and the fingerprint; without a domain only Nonlinears can use it), one file with systemd (also on a NAS with an ARM chip), and behind Tailscale. Caddy's license and documentation are read first. Brings the walk `server`. **Commit:** `git commit -m "carrier: run on a server of one's own"`
 
 ### Task 6: Straight to this Mac
 
@@ -474,7 +502,7 @@ Then in Rust and on the page: the whole kit for `box` and `log`; two exchanges a
 The carrier of Task 5 runs inside the app, on a port of its own. Its file is in no backup: bundles are made anew, and mail stays with its sender until the home has it (stage 2).
 
 - [ ] **Step 1: Write the failing tests:** off, nothing listens; on, there is a second port, and no call of the server can be reached there: each is tried with every key there is, the window's too; with Tailscale and a tunnel it listens on `127.0.0.1` alone, with "my own network" only on the address that was picked; the certificate's fingerprint is in the invitation, and a false one is refused before a word is said; the network changes or the Mac sleeps: it says "Not reachable right now" and comes back; `tailscale` isn't there, isn't signed in, or has no certificates turned on: each has its sentence; Nonlinear runs `tailscale serve` only after a press that shows the whole command, and takes back only what it set itself; the one sentence about Tailscale comes when somebody picks it, and not before or again.
-- [ ] **Step 2: Run, implement, run.** With "my own network" a phone works only if Task 3 says so. **Commit:** `git commit -m "app: let phones and people reach this Mac without anybody in between"`
+- [ ] **Step 2: Run, implement, run.** With "my own network" a phone works only if Task 3 says so. Brings the walks `straight-tailscale` and `straight-home`. **Commit:** `git commit -m "app: let phones and people reach this Mac without anybody in between"`
 
 ### Task 7: Several carriers, and moving
 
@@ -503,9 +531,9 @@ two_homes_with_different_carriers_share_both_ways()      // ten things, broken o
 **Files:** Create: `web/src/screens/preferences/how-it-gets-there/`. Modify: `web/src/screens/{project,preferences}/`, the setup of stage 13, `docs/hosting.md`. Test: `web/tests/how-it-gets-there.spec.ts`
 
 - [ ] **Step 1: Draw first,** and get the owner's yes.
-- [ ] **Step 2: Write the failing tests:** the five lines of each way are in sight without a press; a way that hasn't had its yes says "Not yet"; "Another one" takes an address, asks it what it can do, and says in words what won't work over it; how much of the day or the month is used, for Supabase as "about", or "This one has no limit"; each walk of this plan, left in the middle, after a restart, and gone on with; each step is green only after a check that really ran (Supabase: the project answers, the text was pasted and is ours, public access is off, a piece went there and back), and each way in which it can fail has its sentence and the one thing to try first; who has moved and who hasn't; "Try it" sends a piece there and back; keyboard, VoiceOver, 960 by 640, light and dark.
-- [ ] **Step 3: The setup asks two things.** "Where do you want to see it?" with "Only on this Mac" (at first), "On my phone, too", "With other people". Only after one of the last two: "Where should it pass through?" Both of the first two work without Terminal: Cloudflare with the key that is used once, Supabase by pasting one text. "On my phone, too" offers Cloudflare first, because Supabase needs a second place for that.
-- [ ] **Step 4: `docs/hosting.md`,** one part for each way: what you need, each step with what you should see, what it costs, who sees what, how to end it. Somebody who isn't a programmer tries the first one from the page alone. Then the carriers that others wrote: by whom, with which parts, and whether we have read them. **Commit:** `git commit -m "web, docs: choose how it gets to your phone and to other people"`
+- [ ] **Step 2: Write the failing tests:** the five lines of each way are in sight without a press; a way that hasn't had its yes says "Not yet"; "Another one" takes an address, asks it what it can do, and says in words what won't work over it; how much of the day or the month is used, for Supabase as "about", or "This one has no limit"; each way opens its walk and has no steps here; who has moved and who hasn't; "Try it" sends a piece there and back; a model that is lent and each way with who can read what stand on "Who can see what" (9f); keyboard, VoiceOver, 960 by 640, light and dark.
+- [ ] **Step 3: The setup** has one question for this and not two: "What do you want to do with it?" (stage 13, Task 12). Whoever ticks the phone or people gets the ways, in the decided order, each with its walk. For a phone Cloudflare stands first, because Supabase needs a second place for its app.
+- [ ] **Step 4: `docs/hosting.md`,** one part for each way: what it costs, who sees what, how to end it, and the steps, made from the walk's own file. Somebody who isn't a programmer tries the first one from the page alone. Then the carriers that others wrote: by whom, with which parts, and whether we have read them. **Commit:** `git commit -m "web, docs: choose how it gets to your phone and to other people"`
 
 ### Task 9: Prove it, attack it, and the yes *(for each way by itself)*
 
@@ -518,75 +546,7 @@ two_homes_with_different_carriers_share_both_ways()      // ten things, broken o
 
 ---
 
-# Part three: where the data lies
-
-### Task 10: Another folder or drive
-
-**Files:** Modify: `crates/core/src/home.rs`, `crates/app/src/start.rs`, `web/src/screens/preferences/backups/`. Test: `crates/core/tests/home.rs`
-
-- [ ] **Step 1: Write the failing tests:** moving to another folder is a copy that is checked, then a switch, and the old one stays until a yes; cut off anywhere there is one whole folder; the disk is away at the start: "Connect that disk", and nothing new is begun; a network drive is known as one, with SQLite's words, link and day, and what does work; "Use it anyway" does what Task 3 found; a folder that iCloud or another cloud's app keeps in step is no place for the running database: that is said as a fact, with SQLite's words, and a copy there is offered in its place (Task 11).
-- [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "core, app: keep the data on another disk"`
-
-### Task 11: Backups to a place of one's own
-
-**Waits for** 1b's Task 17. Its address becomes the first place of Task 11b. **Files:** Create: `crates/server/src/backups_away.rs`, `crates/core/src/backup_lock.rs`. Modify: `jobs.rs`, the page for backups. Test: `crates/core/tests/backup_lock.rs`, `crates/server/tests/backups_away.rs` with a small stand-in that speaks S3 and can fail. **Interfaces, produces:** `lock(file, to: &PublicKey) -> LockedFile`, `unlock(..)`, HPKE of stage 2 in its base mode, in pieces; `RecoveryPage { key, made_at, what_to_do }`, shown once, to print or save.
-
-- [ ] **Step 1: Write the failing tests:** what leaves is locked, and a marker word isn't in it, nor in a file's name; one changed bit, a missing piece, two pieces swapped, an older one in place of a newer: each is said; **on a Mac with nothing but the app and the recovery page the board comes back,** with its files; nothing is sent before the page was saved or "I have it" was pressed; the hourly backup never waits for it, and a day of failures is told; attached files go once; how many stay there, or for how long, is a setting of its own that begins with "For good"; only what we put there is taken away, and only after the newer one was checked; the key for the place is in the Keychain and in no backup.
-- [ ] **Step 2: Run, implement, run.** With `object_store`: whatever speaks S3, and WebDAV. A NAS that shows up as a folder can be the second folder already. Not Litestream: it takes over when SQLite folds its log in, and our safe start rests on doing that ourselves. **Commit:** `git commit -m "core, server: send locked backups to a place of one's own"`
-
-### Task 11b: Core: places
-
-**Files:** Create: `crates/core/src/places.rs`, `places.sql`, `crates/wire/src/places.rs`. Test: `crates/core/tests/places.rs`. **Interfaces, produces:** tables `places(id, name, kind, address, locked, made_at, ended_at)` and `saves(scope, scope_id, kind, place_id, also, PRIMARY KEY(scope, scope_id, kind, place_id))`; keys in the Keychain;
-```rust
-pub enum PlaceKind { ThisMac, Folder, CloudApp(CloudApp), S3, WebDav, GitHub, Tool(i64), Rclone }      pub enum CloudApp { ICloud, GoogleDrive, Dropbox, OneDrive, Box }
-pub enum WorkKind { Files, Documents, Attachments, Conversations, Backups }                             // conversations: stage 12 says how long
-pub enum ForWhat { All, Project(i64), Issue(String) }
-Store::where_to(&self, what: WorkKind, of: &ForWhat) -> Result<Target, CoreError>;                      // Target { main: Place, also: Vec<Place>, set_at: ForWhat }: the nearest one counts
-```
-- [ ] **Step 1: Write the failing tests:** "This Mac" is always there and can't be taken away; any number of others; the nearest counts, issue before project before all, for each kind by itself, and it says where it was set; a place that ended: its things stay there, new ones are saved here, and the owner is told once; an agent of one project doesn't learn of another one's places; backups and conversations in a cloud are locked, and unlocking is a choice; a folder inside of our own data folder is refused; one with a git repository in it, and a repository moved into a cloud's folder, have git's sentence once and go on after a press.
-- [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "core: places where work is saved, for all, a project or an issue"`
-
-### Task 11c: Saving so that nothing is lost
-
-**Files:** Create: `crates/core/src/saved.rs`, `crates/server/src/places/{mod,folder}.rs`. Modify: `jobs.rs`, `files.rs`. Test: `crates/server/tests/saving.rs`. **Interfaces, produces:** table `saved(blob, place_id, their_name, hash, state, why, at, PRIMARY KEY(blob, place_id))`; `enum SavedState { OnThisMac, GoingUp, There, CouldntGoUp(Why) }`; `trait PlaceDriver { fn put; fn look; fn get; fn take_away }`.
-
-- [ ] **Step 1: Write the failing tests:** it is whole and safe here before the first byte goes; 200 files with 20 breaks of the internet and 20 hard stops: each there once and the same, byte for byte; "There" is said only after a comparison, by the hash that the place gives, else by reading it back; the Mac is offline for a week: it waits, and says so; the place is full, its key is no longer good, its disk is away: each its sentence, and one line for the owner; something with that name is there already: both stay, the new one with a number, and it is said; somebody changed it there: that is a new version from outside, and ours stays; "Only in the cloud" takes the one here away only after the comparison, on its day, never with "Never", and it comes back when it is opened; a file of 10 GB goes up in pieces and holds nobody up; a link or a name with `../` leads nowhere outside.
-- [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "core, server: save here first, then there, then compare"`
-
-### Task 11d: The kinds of places
-
-**Files:** Create: `crates/server/src/places/{cloud_app,s3,webdav,rclone}.rs`. Test: `crates/server/tests/places_kinds.rs`, with a stand-in for each. **One kind after the other,** each a pull request of its own: folders of cloud apps, S3 (with Task 11's client), WebDAV, GitHub (after stage 3), connected services (after the plan for tools), rclone last.
-
-- [ ] **Step 1: Write the failing tests:** *cloud apps:* those that are on this Mac are found and offered, with the account's name if the folder has it, and none is asked to sign in; two accounts of one are two places; a file that is there by name only is seen as such and not fetched without need; what Task 3 found decides whether it says "In Google Drive" or "Handed to Google Drive"; the app isn't running: "Waiting for Google Drive". *S3:* the same tests against stand-ins for R2, Supabase, Backblaze and MinIO, and where a place gives no checksum, as Supabase, it is read back; the sentence "This key opens all storage of that project" at Supabase; what is free, how full it is if the place tells, and "Cloudflare can bill you above 10 GB" in sight when one adds it. *rclone:* found if it is there, else one sentence on how to get it; each file is one run without a shell; its standing service is never started; its own settings file is never read; for Google and iCloud the page offers the folder first and says why.
-- [ ] **Step 2: Run, implement, run.** Prices and free parts are looked up again that day, and stand in one table in the code with day and link. **Commit,** once for each: `git commit -m "server: save work to <the kind>"`
-
-### Task 11e: The pages, and agents
-
-**Files:** Create: `web/src/screens/preferences/places/`. Modify: `web/src/screens/{project,issue,files}/`, `crates/wire/src/call.rs`, `crates/non/src/`, `brief_parts.rs`. Test: `web/tests/places.spec.ts`, `crates/non/tests/save.rs`. **Interfaces, produces:** `non save FILE [--to PLACE] [--issue ID]`, `non places`; `Op::{SaveTo { file, place, issue }, Places}`.
-
-- [ ] **Step 1: Draw,** and get the owner's yes: `Places`, `AddPlace`, `ProjectSaves`, `IssueSaveTo`, `FileWhere` in its four states.
-- [ ] **Step 2: Write the failing tests:** a project has one line in sight, "Files that agents make: This Mac", and by kind under "More options"; an issue has "Save to …"; each file has one quiet line where it is, with "Show in Finder" and "Open there"; "Whoever can open this folder can read them" stands once, where the folder is chosen. **Agents:** the brief names the place and the command in one line, and "put it in my Drive" works by the place's name; an agent saves, reads and changes in its project's places what was saved by Nonlinear, and nothing else there; a new place, a key and taking away are refused with who can do it, unless the owner gave that right; proof names the place; what is read from there is outside text. **In the cloud** (stage 10): what an agent made there goes home as an attachment, and from there to the project's place once the Mac is awake; code stays with GitHub.
-- [ ] **Step 3: Run, implement as drawn, run. Then a short attack** by a fresh agent: talk an agent into saving something private where others see it; get at a key; write outside of a place; have a file taken away here that isn't there. **Commit:** `git commit -m "web, non: choose where work is saved, and say where it is"`
-
-### Task 12: A copy in a database of one's own
-
-**Waits for** 9e. **Files:** Create: `crates/core/src/copy_out.rs`, `copy_out.sql`, `supabase/copy.sql`, `crates/server/src/copy_out.rs`, `docs/copy.md`. Test: `crates/server/tests/copy_out.rs` against a real Postgres in CI. **Interfaces, produces:** a schema `nonlinear` with plain tables and names in place of numbers, and a line that says "up to"; `CopyOut { to: CopyTarget, what: Vec<CopyKind>, every: Every }`, `enum Every { AsItHappens, Hour, Day, OnlyWhenIPress }`; `trait CopyWriter { fn begin; fn put; fn end }`, with Postgres first and SQLite's language (Turso, a file) later; `Store::changes_for_copy(since: i64, what: &[CopyKind]) -> CopyStep`.
-
-**At Supabase** it is a switch of its own, apart from the carrier: other tables, another key, and best another project, since free is two and 500 MB each. Before it goes on, one sentence: "Supabase can read this copy, and so can whoever opens it there." Somebody pastes `copy.sql`, which makes a user `nonlinear_copy` that may do nothing outside of this schema, and pastes back the project's address. Nonlinear made that user's password, and the text has only its scrambled form, because Supabase keeps what is typed there. The password of the project itself is never asked for. It goes over Supabase's shared way in, because the direct one has only the new kind of internet address (IPv6). Supabase's interface for apps doesn't hand the schema out; "Also for my apps there" is a choice of its own, in sight, with rules for rows that let only signed-in people of that project read.
-
-- [ ] **Step 1: Write the failing tests:** after 300 random changes the copy says the same as the board, and the same as one made anew; a change is there within 10 seconds; "up to" and its rows are one step, so a reader never sees half; the database is away or paused for two days: it catches up, and nobody waits; no key, no folder of the Mac, nothing marked "Only me" and nothing that isn't ticked is in it; it touches only its own schema, and refuses one that somebody else filled; its user can read or change nothing else in the project; "Make it anew" puts right what somebody changed there, and a new version does it by itself; its certificate is checked, and one without a lock on the way needs a press; at Supabase with the public key alone nothing of it can be read; 100,000 issues: the page says how much of the 500 MB that takes before it begins; carrier and copy in one project: each can be switched off and taken away without the other.
-- [ ] **Step 2: Run, implement, run.** Beside it: "This is a copy. What you change there doesn't come back", until Task 12b. **Commit:** `git commit -m "core, server: keep a copy in a database of one's own"`
-
-### Task 12b: What is changed in the copy comes back *(a choice, off at first)*
-
-**Files:** Create: `crates/core/src/copy_back.rs`. Modify: `supabase/copy.sql`, `crates/server/src/copy_out.rs`. Test: `crates/server/tests/copy_back.rs`. **Interfaces, consumes:** a program's key and its rights (9e). **Produces:** in the copy a table `wishes(id, table, row, field, was, wanted, by, at, answer, why)`, filled by a trigger; `Store::take_wish(&Ctx, &Wish) -> WishAnswer`.
-
-- [ ] **Step 1: Write the failing tests:** off, a change there is put right and no wish is made; on, each wish is done once, also after a break, and what the home writes makes none; what stood there before is compared: if it moved on, nothing changes and the answer names both values; a wish may do only what the key's rights allow, and every rule of the board holds: no "Done" without its proof, no claim, nobody's right; a new row becomes an issue, a removed row goes to the trash only with that right; the text of it is outside text for agents, "from my database"; 10,000 at once wait and hold nobody up; the history says by which database user; switched off, what waits stays unanswered and is said.
-- [ ] **Step 2: Run, implement, run. Then an attack and a yes of its own.** **Commit:** `git commit -m "core, server: take changes back from the copy"`
-
----
-
-# Part four: the home on a server. A stage of its own
+# Part three: the home on a server. A stage of its own
 
 **How big, from reading the code of 2026-12-27.** `crates/core`, `crates/server` and `crates/non` have 42,000 lines and know nothing of windows, as the design wanted. Only `crates/app` (6,700 lines) is made for the Mac throughout, and it stays on the Mac.
 
@@ -641,7 +601,7 @@ As 9f has it, with one more line before they join: "This board is on a server th
 
 ---
 
-# Part five: other homes, over the same line. After 9f
+# Part four: other homes, over the same line. After 9f
 
 ### Task 21: When a project gets another home, or its home is gone
 
@@ -661,20 +621,17 @@ As 9f has it, with one more line before they join: "This board is on a server th
 
 ## The screens that have to be drawn
 
-`Places`, `AddPlace`, `ProjectSaves`, `IssueSaveTo`, `FileWhere`. Supabase: its six steps, paused, the month nearly used, the copy with its sentence. "How it gets to your phone and to other people" in all its states, each way step by step, moving (also on the phone), "What hangs on the makers", the setup's two questions, the place for backups with the recovery page, another folder, the copy, later the home on a server.
+"How it gets to your phone and to other people" in all its states: nothing chosen, one that is well, one not reachable, paused, the day or month nearly used, "Another one". Moving, before and in the middle, and on the phone. A project with a way of its own. "What hangs on the makers". `WalkFailed` for each walk here, with its most likely step. "This project lives with Person B now". A lent model, on both sides. Later the home on a server.
 
-**For later:** a carrier for Firebase; a home on Windows; the copy in Turso; a native app for the phone, which could keep its key through a move.
+**For later:** a carrier for Firebase; a home on Windows; a native app for the phone, which could keep its key through a move.
 
 ## Read for this plan, on 2026-12-27
 
 Pages were read through a tool that sums up, so **read again what a task rests on before it begins.** The code was read directly.
 
 - **`workerd`:** `README.md` and `src/workerd/server/workerd.capnp` in `github.com/cloudflare/workerd`; `workerd.dev/docs/` with `limitations/`, `cloudflare-compat/`, `security/`, `services/durable-objects/`; `developers.cloudflare.com/changelog/post/2026-12-03-workerd-self-hosted-durable-objects/`.
-- **Cloudflare,** `developers.cloudflare.com`: `/durable-objects/platform/pricing/`, `…/limits/`, `/durable-objects/best-practices/websockets/`; `/workers/static-assets/direct-upload/`, `/workers/configuration/multipart-upload-metadata/`, `/workers/platform/deploy-buttons/`; `/fundamentals/api/reference/permissions/`.
-- **Supabase:** `supabase.com/pricing`; `supabase.com/docs/guides/` with `realtime/authorization` (rules are asked when joining), `realtime/broadcast`, `realtime/protocol`, `realtime/settings`, `realtime/limits`, `platform/manage-your-usage/realtime-messages` ("one message sent plus one message per subscribed client"), `…/egress`, `platform/free-project-pausing`, `platform/database-size`, `platform/personal-access-tokens`, `api/securing-your-api`, `getting-started/api-keys`, `auth/auth-anonymous`, `auth/signing-keys`, `database/connecting-to-postgres`, `storage/s3/authentication`, `storage/s3/compatibility`, `self-hosting`; `supabase.com/changelog/29633…` (pages only with a domain); `postgrest.org/en/v12/references/api/cors.html` (which headers a page may send); `github.com/supabase/supabase-js`.
-- **Places:** `git-scm.com/docs/gitfaq`; `support.google.com/drive/answer/12178485`; `help.dropbox.com/installs/macos-support-for-expected-changes`; `rclone.org` with `/drive/`, `/iclouddrive/`, `/s3/`, `/rc/`, `/licence/`; `developers.cloudflare.com/r2/pricing/`, `/r2/get-started/`.
-- **Other services:** `deno.com/blog/cloudflare`, `deno.com/deploy/pricing`; `firebase.google.com/docs/firestore/quotas`; `render.com/docs/free`; `docs.turso.tech/features/embedded-replicas/introduction`.
-- **SQLite:** `sqlite.org/useovernet.html`, `/wal.html`, `/howtocorrupt.html`. **Litestream:** `litestream.io/how-it-works/`.
+- **Cloudflare,** `developers.cloudflare.com`: `/durable-objects/platform/pricing/`, `…/limits/`, `/durable-objects/best-practices/websockets/`; `/workers/static-assets/direct-upload/`, `/workers/configuration/multipart-upload-metadata/`, `/workers/platform/deploy-buttons/`; `/fundamentals/api/reference/permissions/`, `/fundamentals/api/how-to/account-owned-token-template/`.
+- **Supabase:** `supabase.com/pricing`; `supabase.com/docs/guides/` with `realtime/authorization` (rules are asked when joining), `realtime/broadcast`, `realtime/protocol`, `realtime/settings`, `realtime/limits`, `platform/manage-your-usage/realtime-messages` ("one message sent plus one message per subscribed client"), `…/egress`, `platform/free-project-pausing`, `platform/database-size`, `platform/personal-access-tokens`, `api/securing-your-api`, `getting-started/api-keys`, `auth/auth-anonymous`, `auth/signing-keys`, `database/connecting-to-postgres`, `self-hosting`; `supabase.com/changelog/29633…` (pages only with a domain); `postgrest.org/en/v12/references/api/cors.html` (which headers a page may send); `github.com/supabase/supabase-js`.
+- **Other services:** `deno.com/blog/cloudflare`, `deno.com/deploy/pricing`; `firebase.google.com/docs/firestore/quotas`; `render.com/docs/free`.
 - **The way in:** `tailscale.com/pricing` and `/terms`, `/kb/1312/serve`, `/kb/1153/enabling-https`; `caddyserver.com/docs/automatic-https`; `developer.mozilla.org` on secure addresses.
-- **Not found or not read:** the limits of Val Town, PartyKit and ntfy.sh; whether places for S3 want a card; Caddy's license; Apple's pages on notices and on the mark for files that went up, whose text our tool didn't get; where OneDrive and Box put their folders; whether R2 wants a card.
-
+- **Not found or not read:** the limits of Val Town, PartyKit and ntfy.sh; Caddy's license; Apple's page on notices, whose text our tool didn't get.
