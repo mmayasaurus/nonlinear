@@ -38,6 +38,9 @@ export interface HooksChangeProps {
   onClose: () => void
 }
 
+/** What is lost where no right hooks are left. */
+const lost = 'After a while without a sign, somebody else may be given its issue.'
+
 /** The question before the settings of a program are changed: the file, the exact lines, and
     what they do. */
 export function HooksChange({ does, place, answer, refused, isSaving = false, off, onYes, onLookAgain, onClose }: HooksChangeProps) {
@@ -52,6 +55,8 @@ export function HooksChange({ does, place, answer, refused, isSaving = false, of
   // Codex has two places, and both are called Codex. Of Claude there may be several accounts.
   const name = place.program === 'codex' ? programs.codex.name : place.name
   const isAdd = does === 'add'
+  // Once the server has said no, nobody here says that it will be done all the same.
+  const writesOver = isAdd && place.outdated && !hasNo
   const count = change?.lines.length ?? 0
   const lines = count === 1 ? 'this line' : `these ${inWords(count)} lines`
   const theLines = count === 1 ? 'the line' : `the ${inWords(count)} lines`
@@ -65,8 +70,8 @@ export function HooksChange({ does, place, answer, refused, isSaving = false, of
       title={isAdd ? `Add hooks to ${name}?` : `Take the hooks away from ${name}?`}
       sub={isAdd
         ? `${where} will then run one small command of Nonlinear at these moments:`
-        : place.outdated ? 'This takes out the hooks of every Nonlinear, the old ones too. You can add the right ones after that.'
-        : `${where} then doesn’t tell Nonlinear any more that an agent is busy. After a while without a sign, somebody else may be given its issue.`}
+        : place.outdated ? `This takes out the hooks of every Nonlinear, the old ones too. You can add the right ones after that.${place.added ? ` Until then, ${where} doesn’t tell Nonlinear that an agent is busy. ${lost}` : ''}`
+        : `${where} then doesn’t tell Nonlinear any more that an agent is busy. ${lost}`}
       note={hasNo ? <No>{refused}</No> : 'A copy of the file as it is now is kept beside it.'}
       actions={
         <>
@@ -103,7 +108,7 @@ export function HooksChange({ does, place, answer, refused, isSaving = false, of
             <StatusMark kind="todo" silent />
             <span>
               <strong>Old hooks are in its settings.</strong> They are of another Nonlinear, or of this one from before it was moved.
-              Adding these writes over them.
+              {writesOver && ' Adding these writes over them.'}
             </span>
           </p>
         )}
@@ -116,7 +121,7 @@ export function HooksChange({ does, place, answer, refused, isSaving = false, of
               <p>
                 <Icon name="file" size={16} />
                 <code><Words>{change.file}</Words></code>
-                <span>{isAdd && place.outdated ? 'Only the old hooks go. Everything else in it stays' : 'Everything else in it stays as it is'}</span>
+                <span>{writesOver ? 'Only the old hooks go. Everything else in it stays' : 'Everything else in it stays as it is'}</span>
               </p>
               <code>
                 {change.lines.map((line, i) => (

@@ -76,6 +76,9 @@ test('what went into the trash shows no value that it has since, and a new prior
   expect(hasValues(line('label.put_back', { after: 'Maybe later' }))).toBe(false)
   expect(hasValues(line('issue.priority', { before: 'High', after: 'Medium' }))).toBe(true)
   expect(hasValues(line('claim.start'))).toBe(false)
+  // The server gives the key that the draft is kept under. That says nothing to anybody.
+  expect(hasValues(line('draft.set', { after: 'draft.TST-14.description' }))).toBe(false)
+  expect(hasValues(line('draft.set', { before: 'draft.TST-14.description', after: 'draft.TST-14.description' }))).toBe(false)
 })
 
 test('a day that comes twice has two keys, and what is new on top changes none of them', () => {

@@ -957,8 +957,30 @@ test('hooks of another Nonlinear are never “No hooks yet”, and nothing write
   await press(page, 'Take away GLM')
   await expect(dialog(page)).toContainText('This takes out the hooks of every Nonlinear, the old ones too. You can add the right ones after that.')
   await expect(dialog(page)).not.toContainText('Adding these writes over them')
+  // The right ones go too, so what is lost without them has to be said here as well.
+  await expect(dialog(page)).toContainText('Until then, GLM doesn’t tell Nonlinear that an agent is busy. After a while without a sign, somebody else may be given its issue.')
   await press(page, 'Take away the four lines')
   await expect(glm).toContainText('No hooks yet')
+})
+
+test('once the server has said that old hooks can’t be written over, the question doesn’t say that they will be', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'hooks', { old: '1', wait: '1' })
+  await press(page, 'Add hooks… Codex, in Terminal')
+  await tell(page, 'gallery-lines', 'codex')
+  await expect(dialog(page)).toContainText('Adding these writes over them.')
+  await press(page, 'Add the four lines')
+  await answer(page, 'These can’t take their places one by one. Take those away first, and then add them.')
+  await expect(dialog(page).getByRole('alert')).toContainText('Take those away first')
+  await expect(dialog(page)).toContainText('Old hooks are in its settings.')
+  await expect(dialog(page)).not.toContainText('writes over them')
+  await expect(dialog(page)).not.toContainText('Only the old hooks go')
+  // Where only old ones are, they already tell Nonlinear nothing, and nothing more is lost.
+  await press(page, 'Not now')
+  await rested(page)
+  await press(page, 'Take away Codex, in Terminal')
+  await expect(dialog(page)).toContainText('This takes out the hooks of every Nonlinear, the old ones too. You can add the right ones after that.')
+  await expect(dialog(page)).not.toContainText('somebody else may be given its issue')
 })
 
 test('a strip that has only the first issues of an agent says so', async ({ page }) => {

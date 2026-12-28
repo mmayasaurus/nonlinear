@@ -220,6 +220,8 @@ export function pastInWords({ what, by, before, after }: Pick<PastLine, 'what' |
 /** Whether a line shows what was there and what is there since. Where something went into the
     trash or came out of it, its words say all of it: "nothing" isn't what is there since. */
 export function hasValues({ what, before, after }: Pick<PastLine, 'what' | 'before' | 'after'>): boolean {
+  // Of a draft the server gives only the key that it is kept under, which says nothing to anybody.
+  if (what === 'draft.set') return false
   const deed = what.split('.')[1] ?? ''
   return deed !== 'trash' && deed !== 'put_back' && (before !== null || after !== null)
 }
