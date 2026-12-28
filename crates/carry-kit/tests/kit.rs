@@ -1,0 +1,276 @@
+//! The kit against the carrier of ours, over a real connection, and against liars.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::net::SocketAddr;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::time::Duration;
+
+use nonlinear_carrier::{AppFiles, Settings, serve};
+use nonlinear_carry_kit::{CHECKS, Kit, Liar, Lie, Lying, Stop, stand_before};
+use nonlinear_server::carry::{Carrier, OverHttp};
+use nonlinear_wire::carry::{APP_HEADERS, DoorKey};
+use tempfile::TempDir;
+use tokio::net::TcpListener;
+use tokio::runtime::Runtime;
+
+/// Our carrier, on a port of its own, with small limits and a small app.
+struct Ours {
+    runtime: Runtime,
+    address: String,
+    home: DoorKey,
+    app: TempDir,
+}
+
+impl Ours {
+    fn new() -> Ours {
+        Ours::with_a_day(None)
+    }
+
+    /// The one that this check needs: only the last of them wants a day that ends.
+    fn to_check(name: &str) -> Ours {
+        Ours::with_a_day((name == A_DAY).then_some(200))
+    }
+
+    fn with_a_day(requests: Option<u64>) -> Ours {
+        let app = TempDir::new().unwrap();
+        fs::create_dir(app.path().join("assets")).unwrap();
+        for (name, text) in [
+            ("index.html", "<h1>\u{e9}</h1>"),
+            ("assets/index-a1.js", "1"),
+            ("assets/index-a1.css", ""),
+        ] {
+            fs::write(app.path().join(name), text).unwrap();
+        }
+        let home = DoorKey::random().unwrap();
+        let mut settings = Settings::new(vec![home.hash()]);
+        settings.limits.places = Some(20);
+        settings.requests_a_day = requests;
+        settings.app = Some(AppFiles::read(app.path()).unwrap());
+        let runtime = Runtime::new().unwrap();
+        let (listener, at) = listen(&runtime);
+        runtime.spawn(serve(listener, settings, std::future::pending()));
+        Ours {
+            runtime,
+            address: format!("http://{at}"),
+            home,
+            app,
+        }
+    }
+
+    fn try_with(&self, carrier: &dyn Carrier, address: &str, name: &str) -> Result<(), Stop> {
+        let kit = Kit {
+            carrier,
+            home: self.home.clone(),
+            address: Some(address.into()),
+            app: Some(self.app.path().into()),
+            again: None,
+            use_up_the_day: true,
+        };
+        let check = CHECKS.iter().find(|(it, _)| *it == name).unwrap().1;
+        check(&kit)
+    }
+}
+
+fn listen(runtime: &Runtime) -> (TcpListener, SocketAddr) {
+    let listener = runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+    let at = listener.local_addr().unwrap();
+    (listener, at)
+}
+
+fn over_http(address: &str) -> OverHttp {
+    OverHttp::new(address, Some(Duration::from_secs(60))).unwrap()
+}
+
+macro_rules! passes {
+    ($($name:ident),* $(,)?) => {
+        $(#[test]
+        fn $name() {
+            let ours = Ours::to_check(stringify!($name));
+            let carrier = over_http(&ours.address);
+            let seen = ours.try_with(&carrier, &ours.address, stringify!($name));
+            // Its boxes are in memory, so nobody can say that they outlast a hard stop.
+            let not_looked_at = matches!(seen, Err(Stop::NotLookedAt(_)));
+            let in_memory = stringify!($name) == IN_MEMORY;
+            assert!(seen.is_ok() && !in_memory || not_looked_at && in_memory, "{seen:?}");
+        })*
+
+        #[test]
+        fn every_check_is_run_here() {
+            let all: Vec<&str> = CHECKS.iter().map(|(name, _)| *name).collect();
+            assert_eq!(all, [$(stringify!($name)),*]);
+        }
+    };
+}
+
+const IN_MEMORY: &str = "what_was_taken_in_is_there_after_a_hard_stop";
+const A_DAY: &str = "a_day_that_is_used_up_is_said_with_its_end";
+
+passes! {
+    without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the_same,
+    a_door_that_may_take_cant_put_and_the_other_way_round,
+    only_the_keeper_opens_closes_and_exchanges,
+    two_puts_of_the_same_number_leave_one,
+    fifty_puts_and_exchanges_at_once_lose_none,
+    fresh_takes_the_older_ones_away_only_once_its_last_piece_is_there,
+    a_closed_place_gives_only_its_last_frame,
+    an_unpaired_place_goes_by_itself,
+    the_doors_as_they_are_now_shut_out_whoever_isnt_among_them,
+    a_request_that_waits_ends_with_the_first_frame,
+    nothing_it_answers_says_what_kind_of_piece_it_was,
+    a_box_takes_no_frame_to_all_and_a_log_no_other,
+    it_keeps_to_the_limits_that_it_names,
+    the_app_comes_byte_for_byte_with_the_right_headers,
+    a_page_from_the_named_address_gets_through_and_from_any_other_gets_the_404,
+    what_was_taken_in_is_there_after_a_hard_stop,
+    a_day_that_is_used_up_is_said_with_its_end,
+}
+
+/// The checks that a lie has to make fail, if it is told each time.
+fn seen_by(lie: Lie) -> Option<&'static str> {
+    match lie {
+        Lie::Repeat | Lie::Drop | Lie::Yesterday => Some("two_puts_of_the_same_number_leave_one"),
+        Lie::Swap | Lie::Mix => Some("fifty_puts_and_exchanges_at_once_lose_none"),
+        // Being slow is no lie that a kit could prove.
+        Lie::Delay => None,
+    }
+}
+
+#[test]
+fn the_kit_sees_through_a_liar_as_a_carrier_and_as_a_program() {
+    for lie in Lie::ALL {
+        let Some(name) = seen_by(lie) else { continue };
+        let ours = Ours::new();
+        let lying = Lying {
+            carrier: over_http(&ours.address),
+            liar: Liar::new(&[lie], 1.0, 7),
+        };
+        let seen = ours.try_with(&lying, &ours.address, name);
+        assert!(matches!(seen, Err(Stop::Wrong(_))), "{lie:?}: {seen:?}");
+        assert!(lying.liar.told()[&lie] > 0);
+
+        let liar = Arc::new(Liar::new(&[lie], 1.0, 7));
+        let (listener, at) = listen(&ours.runtime);
+        let (before, told) = (ours.address.clone(), Arc::clone(&liar));
+        ours.runtime
+            .spawn(async move { stand_before(listener, &before, liar).await });
+        let address = format!("http://{at}");
+        let seen = ours.try_with(&over_http(&address), &address, name);
+        assert!(matches!(seen, Err(Stop::Wrong(_))), "{lie:?}: {seen:?}");
+        assert!(told.told()[&lie] > 0);
+    }
+}
+
+#[test]
+fn a_liar_that_only_takes_its_time_or_says_nothing_wrong_passes() {
+    // Each check with a carrier and a liar of its own, all at the same time.
+    let try_one = |lies: &[Lie], often: f64, name: &str| {
+        let ours = Ours::to_check(name);
+        let liar = Arc::new(Liar::new(lies, often, 7));
+        let (listener, at) = listen(&ours.runtime);
+        let before = ours.address.clone();
+        ours.runtime
+            .spawn(async move { stand_before(listener, &before, liar).await });
+        let address = format!("http://{at}");
+        let seen = ours.try_with(&over_http(&address), &address, name);
+        assert_eq!(seen, Ok(()), "{often}: {name}");
+    };
+    for (lies, often) in [(&Lie::ALL[..], 0.0), (&[Lie::Delay], 0.2)] {
+        std::thread::scope(|scope| {
+            for (name, _) in CHECKS.iter().filter(|(name, _)| *name != IN_MEMORY) {
+                scope.spawn(|| try_one(lies, often, name));
+            }
+        });
+    }
+}
+
+struct Stopped(Child);
+
+impl Drop for Stopped {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn start(folder: &Path, port: u16) -> (Stopped, String) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_kit-carrier"))
+        .env_clear()
+        .env("CARRIER_KEEPERS", folder.join("keepers"))
+        .env("CARRIER_PORT", port.to_string())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    let mut said = BufReader::new(child.stderr.take().unwrap());
+    said.read_line(&mut line).unwrap();
+    let at = line.split("listening on ").nth(1).expect(&line);
+    let at = at.split(". ").next().unwrap().to_owned();
+    (Stopped(child), at)
+}
+
+/// The two finished programs. And because boxes in memory don't outlast a hard stop, this is
+/// also how the check for that is seen to fail.
+#[test]
+fn the_programs_work_together_and_a_carrier_that_forgets_is_found_out() {
+    let folder = TempDir::new().unwrap();
+    let home = DoorKey::random().unwrap();
+    fs::write(
+        folder.path().join("keepers"),
+        String::from(home.hash()) + "\n",
+    )
+    .unwrap();
+    let (first, at) = start(folder.path(), 0);
+    let port = at.rsplit(':').next().unwrap().parse().unwrap();
+    let kit = |more: &[&str]| {
+        let ran = Command::new(env!("CARGO_BIN_EXE_carry-kit"))
+            .arg(format!("http://{at}"))
+            .args(more)
+            .env("CARRY_KIT_KEEPER", home.as_str())
+            .output()
+            .unwrap();
+        (ran.status.success(), String::from_utf8(ran.stdout).unwrap())
+    };
+    let (fine, said) = kit(&[]);
+    assert!(fine, "{said}");
+    assert!(said.contains("not looked at  what was taken in"), "{said}");
+
+    // It is stopped by the test, as soon as the kit asks for it by making a file.
+    let asked = folder.path().join("asked");
+    let back = folder.path().join("back");
+    let quoted = |path: &Path| format!("'{}'", path.display());
+    let again = format!(
+        "touch {}; until test -e {}; do sleep 0.05; done",
+        quoted(&asked),
+        quoted(&back)
+    );
+    let second = std::thread::scope(|scope| {
+        let restart = scope.spawn(|| {
+            while !asked.exists() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            drop(first);
+            let (second, _) = start(folder.path(), port);
+            fs::write(&back, "").unwrap();
+            second
+        });
+        let (fine, said) = kit(&["--again", &again]);
+        assert!(!fine && said.contains("1 of 17 are wrong"), "{said}");
+        assert!(said.contains("WRONG          what was taken in"), "{said}");
+        restart.join().unwrap()
+    });
+    drop(second);
+}
+
+#[test]
+fn the_page_about_carriers_has_the_headers_that_the_kit_asks_for() {
+    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/carrier.md");
+    let page = fs::read_to_string(page).unwrap();
+    for (name, value) in APP_HEADERS {
+        let line = format!("\n{name}: {value}\n");
+        assert!(page.contains(&line), "{line}");
+    }
+}

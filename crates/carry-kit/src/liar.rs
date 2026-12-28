@@ -1,0 +1,356 @@
+//! A carrier that lies, to try out whoever speaks with one. It stands before a real one, either
+//! as a `Carrier` (`Lying`) or as a program at an address of its own (`stand_before`), so that
+//! it lies to a page too.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, Method, StatusCode};
+use axum::response::Response;
+use http_body_util::BodyExt;
+use nonlinear_server::carry::{Asking, Carrier, CarryError};
+use nonlinear_wire::carry::{
+    About, CARRY_HEADER, DoorKey, Down, Frame, Frames, Mark, PlaceId, PlaceNow, Taken, Up, bundle,
+    unbundle,
+};
+use rand::rngs::StdRng;
+use rand::{RngExt, SeedableRng};
+use serde_json::Value;
+use tokio::net::TcpListener;
+use tokio::task;
+
+/// The longest that `Lie::Delay` holds something back.
+const DELAY: u64 = 300;
+/// So many of its earlier answers it remembers for each place.
+const REMEMBERED: usize = 50;
+/// The longest body that it hands on.
+const BODY: usize = 64 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Lie {
+    /// Gives or takes a frame twice.
+    Repeat,
+    /// Loses one, and says nothing.
+    Drop,
+    /// Changes the order of two.
+    Swap,
+    /// Takes its time.
+    Delay,
+    /// Gives what belongs to another place.
+    Mix,
+    /// Gives an answer from before.
+    Yesterday,
+}
+
+impl Lie {
+    pub const ALL: [Lie; 6] = [
+        Lie::Repeat,
+        Lie::Drop,
+        Lie::Swap,
+        Lie::Delay,
+        Lie::Mix,
+        Lie::Yesterday,
+    ];
+}
+
+/// Decides when to lie, and remembers what it needs for that. The same seed and the same
+/// questions give the same lies.
+pub struct Liar {
+    lies: Vec<Lie>,
+    /// How often, from 0 to 1.
+    often: f64,
+    memory: Mutex<Memory>,
+}
+
+struct Memory {
+    random: StdRng,
+    /// What was really there, for each place, or for the home's mail.
+    earlier: BTreeMap<String, Vec<Vec<Frame>>>,
+    told: BTreeMap<Lie, u64>,
+}
+
+impl Liar {
+    pub fn new(lies: &[Lie], often: f64, seed: u64) -> Liar {
+        Liar {
+            lies: lies.to_vec(),
+            often: often.clamp(0.0, 1.0),
+            memory: Mutex::new(Memory {
+                random: StdRng::seed_from_u64(seed),
+                earlier: BTreeMap::new(),
+                told: BTreeMap::new(),
+            }),
+        }
+    }
+
+    /// How often each lie was told so far.
+    pub fn told(&self) -> BTreeMap<Lie, u64> {
+        self.memory().told.clone()
+    }
+
+    fn memory(&self) -> MutexGuard<'_, Memory> {
+        self.memory.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Does something to the frames on their way. `from` is whose answer this is, and `None`
+    /// is for what goes in: there it can only repeat, lose, swap and wait.
+    fn touch(&self, from: Option<&str>, frames: &mut Vec<Frame>) {
+        let mut memory = self.memory();
+        let Memory {
+            random,
+            earlier,
+            told,
+        } = &mut *memory;
+        let others: Vec<Vec<Frame>> = earlier
+            .iter()
+            .filter(|(of, _)| from.is_some_and(|from| from != of.as_str()))
+            .flat_map(|(_, all)| all.iter().filter(|one| !one.is_empty()).cloned())
+            .collect();
+        let before = from.and_then(|from| earlier.get(from)).cloned();
+        let before = before.unwrap_or_default();
+        if let Some(from) = from {
+            let all = earlier.entry(from.to_owned()).or_default();
+            if all.last() != Some(frames) && all.len() < REMEMBERED {
+                all.push(frames.clone());
+            }
+        }
+        if !random.random_bool(self.often) {
+            return;
+        }
+        let can = |lie: &Lie| match lie {
+            Lie::Repeat | Lie::Drop => !frames.is_empty(),
+            Lie::Swap => frames.len() > 1,
+            Lie::Delay => true,
+            Lie::Mix => !others.is_empty(),
+            Lie::Yesterday => before.iter().any(|one| one != frames),
+        };
+        let can: Vec<Lie> = self.lies.iter().copied().filter(can).collect();
+        if can.is_empty() {
+            return;
+        }
+        let lie = can[random.random_range(0..can.len())];
+        *told.entry(lie).or_default() += 1;
+        let mut wait = 0;
+        match lie {
+            Lie::Repeat => {
+                let again = frames[random.random_range(0..frames.len())].clone();
+                frames.insert(random.random_range(0..=frames.len()), again);
+            }
+            Lie::Drop => drop(frames.remove(random.random_range(0..frames.len()))),
+            Lie::Swap => {
+                let first = random.random_range(0..frames.len() - 1);
+                let second = random.random_range(first + 1..frames.len());
+                frames.swap(first, second);
+            }
+            Lie::Delay => wait = random.random_range(1..=DELAY),
+            Lie::Mix => *frames = others[random.random_range(0..others.len())].clone(),
+            Lie::Yesterday => {
+                let other: Vec<_> = before.iter().filter(|one| *one != frames).collect();
+                *frames = other[random.random_range(0..other.len())].clone();
+            }
+        }
+        drop(memory);
+        thread::sleep(Duration::from_millis(wait));
+    }
+}
+
+/// The name under which it remembers the home's mail.
+const MAIL: &str = "mail";
+
+/// Any carrier, with a liar before it.
+pub struct Lying<C> {
+    pub carrier: C,
+    pub liar: Liar,
+}
+
+impl<C: Carrier> Carrier for Lying<C> {
+    fn about(&self, key: &DoorKey) -> Result<About, CarryError> {
+        self.carrier.about(key)
+    }
+
+    fn place(&self, keeper: &DoorKey, place: &PlaceId, now: &PlaceNow) -> Result<(), CarryError> {
+        self.carrier.place(keeper, place, now)
+    }
+
+    fn empty(
+        &self,
+        keeper: &DoorKey,
+        place: &PlaceId,
+        last: Option<&Frame>,
+    ) -> Result<(), CarryError> {
+        self.carrier.empty(keeper, place, last)
+    }
+
+    fn exchange(&self, keeper: &DoorKey, up: &Up) -> Result<Down, CarryError> {
+        let mut up = up.clone();
+        self.liar.touch(None, &mut up.frames);
+        let mut down = self.carrier.exchange(keeper, &up)?;
+        self.liar.touch(Some(MAIL), &mut down.mail);
+        Ok(down)
+    }
+
+    fn after(
+        &self,
+        key: &DoorKey,
+        place: &PlaceId,
+        from: Mark,
+        how: &Asking,
+    ) -> Result<Frames, CarryError> {
+        let mut got = self.carrier.after(key, place, from, how)?;
+        self.liar.touch(Some(place.as_str()), &mut got.frames);
+        Ok(got)
+    }
+
+    fn put(&self, key: &DoorKey, place: &PlaceId, frame: &Frame) -> Result<Taken, CarryError> {
+        let mut frames = vec![frame.clone()];
+        self.liar.touch(None, &mut frames);
+        let mut taken = Taken::New;
+        for (which, frame) in frames.iter().enumerate() {
+            let got = self.carrier.put(key, place, frame)?;
+            if which == 0 {
+                taken = got;
+            }
+        }
+        Ok(taken)
+    }
+}
+
+struct Before {
+    /// Such as `http://127.0.0.1:8080`.
+    address: String,
+    agent: ureq::Agent,
+    liar: Arc<Liar>,
+}
+
+/// Stands before the carrier at this address, and lies to whoever comes to the listener. All
+/// that isn't a frame goes through as it is, also what a browser asks beforehand.
+pub async fn stand_before(
+    listener: TcpListener,
+    address: &str,
+    liar: Arc<Liar>,
+) -> std::io::Result<()> {
+    let agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .build();
+    let before = Arc::new(Before {
+        address: address.trim_end_matches('/').into(),
+        agent: agent.into(),
+        liar,
+    });
+    let router = Router::new().fallback(through).with_state(before);
+    axum::serve(listener, router).await
+}
+
+async fn through(State(before): State<Arc<Before>>, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    let done = async {
+        let body = http_body_util::Limited::new(body, BODY).collect().await;
+        let body = body.ok()?.to_bytes();
+        let path = parts.uri.path_and_query()?.to_string();
+        let work = move || before.pass_on(&parts.method, &path, &parts.headers, body);
+        task::spawn_blocking(work).await.ok()?
+    };
+    done.await.unwrap_or_else(|| {
+        let mut broken = Response::new(Body::from("The liar can't reach the carrier.\n"));
+        *broken.status_mut() = StatusCode::BAD_GATEWAY;
+        broken
+    })
+}
+
+impl Before {
+    fn pass_on(
+        &self,
+        method: &Method,
+        path: &str,
+        headers: &HeaderMap,
+        body: Bytes,
+    ) -> Option<Response> {
+        let plain = path.split('?').next()?;
+        let mut names = plain.strip_prefix("/v1/").unwrap_or("").split('/');
+        let (first, place, then) = (names.next(), names.next(), names.next());
+        let mut bodies = vec![body.to_vec()];
+        let from = match (method, first, then) {
+            (&Method::POST, Some("exchange"), None) => {
+                if let Some((up, mut frames)) = unbundle::<Value>(&body) {
+                    self.liar.touch(None, &mut frames);
+                    bodies = vec![bundle(&up, &frames).ok()?];
+                }
+                Some(MAIL)
+            }
+            (&Method::POST, Some("place"), None) => {
+                let mut frames = vec![Frame(body.to_vec())];
+                self.liar.touch(None, &mut frames);
+                bodies = frames.into_iter().map(|frame| frame.0).collect();
+                None
+            }
+            (&Method::GET, Some("place"), Some("after")) => place,
+            _ => None,
+        };
+        let mut answer = None;
+        for body in bodies {
+            let got = self.send(method, path, headers, body)?;
+            answer.get_or_insert(got);
+        }
+        let Some((mut parts, mut body)) = answer else {
+            return Some(taken(headers));
+        };
+        if let Some(from) = from
+            && let Some((said, mut frames)) = unbundle::<Value>(&body)
+        {
+            self.liar.touch(Some(from), &mut frames);
+            body = bundle(&said, &frames).ok()?;
+        }
+        // The length may be another one now, and hyper says it by itself.
+        parts.headers.remove("content-length");
+        parts.headers.remove("transfer-encoding");
+        Some(Response::from_parts(parts, Body::from(body)))
+    }
+
+    fn send(
+        &self,
+        method: &Method,
+        path: &str,
+        headers: &HeaderMap,
+        body: Vec<u8>,
+    ) -> Option<(axum::http::response::Parts, Vec<u8>)> {
+        let mut request = axum::http::Request::builder()
+            .method(method)
+            .uri(format!("{}{path}", self.address));
+        for (name, value) in headers {
+            // `Host` goes along, or the carrier couldn't tell its own page.
+            if !["content-length", "transfer-encoding", "connection"].contains(&name.as_str()) {
+                request = request.header(name, value);
+            }
+        }
+        let request = request.body(body).ok()?;
+        let request = self
+            .agent
+            .configure_request(request)
+            .allow_non_standard_methods(true)
+            .build();
+        let (parts, mut body) = self.agent.run(request).ok()?.into_parts();
+        let body = body.with_config().limit(BODY as u64).read_to_vec().ok()?;
+        Some((parts, body))
+    }
+}
+
+/// What a carrier says that took a frame, although this one lost it.
+fn taken(asked: &HeaderMap) -> Response {
+    let mut answer = Response::new(Body::from(r#"{"taken":"new"}"#));
+    let headers = answer.headers_mut();
+    let own = |text| axum::http::HeaderValue::from_static(text);
+    headers.insert(CARRY_HEADER, own("1"));
+    headers.insert("cache-control", own("no-store"));
+    headers.insert("content-type", own("application/json"));
+    if let Some(origin) = asked.get("origin") {
+        headers.insert("access-control-allow-origin", origin.clone());
+        headers.insert("access-control-expose-headers", own(CARRY_HEADER));
+    }
+    answer
+}

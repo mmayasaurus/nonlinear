@@ -1,0 +1,247 @@
+//! The kit: it tries out a carrier from outside, and what passes here is one. `docs/carrier.md`
+//! says in words what these checks look at. Whoever changes one changes the other.
+
+mod boxes;
+mod liar;
+mod limits;
+mod pages;
+mod raw;
+
+use std::fmt::Debug;
+use std::path::PathBuf;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use nonlinear_server::carry::{Asking, Carrier, CarryError};
+use nonlinear_wire::carry::{
+    CarrierPart, DoorHash, DoorKey, Down, Frame, Frames, Head, Mark, May, PlaceId, PlaceKind,
+    PlaceNow, TakenUpTo, Up, Way,
+};
+use rand::RngExt;
+
+pub use liar::{Liar, Lie, Lying, stand_before};
+
+/// Nothing here takes that long on any computer.
+const LONG: Duration = Duration::from_secs(30);
+
+/// The carrier that is tried, and what is known about it.
+pub struct Kit<'a> {
+    pub carrier: &'a dyn Carrier,
+    /// The home's own key there.
+    pub home: DoorKey,
+    /// Where it is on the web, if it speaks `carry/1` there.
+    pub address: Option<String>,
+    /// The files that it should hand out.
+    pub app: Option<PathBuf>,
+    /// Stops it hard and starts it again at the same address.
+    pub again: Option<&'a (dyn Fn() -> Result<(), String> + Sync)>,
+    /// Whether what is left of the day there may be used up.
+    pub use_up_the_day: bool,
+}
+
+/// Why a check ended early.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stop {
+    /// The carrier doesn't do what the page says.
+    Wrong(String),
+    /// This couldn't be tried, and why.
+    NotLookedAt(String),
+}
+
+impl From<CarryError> for Stop {
+    fn from(error: CarryError) -> Stop {
+        Stop::Wrong(format!("A call failed that has to work: {error}"))
+    }
+}
+
+impl From<String> for Stop {
+    fn from(why: String) -> Stop {
+        Stop::Wrong(why)
+    }
+}
+
+pub type Seen = Result<(), Stop>;
+pub type Check = fn(&Kit) -> Seen;
+
+macro_rules! checks {
+    ($($module:ident :: $name:ident),* $(,)?) => {
+        /// All that there is, by name.
+        pub const CHECKS: &[(&str, Check)] = &[$((stringify!($name), $module::$name)),*];
+    };
+}
+checks! {
+    boxes::without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the_same,
+    boxes::a_door_that_may_take_cant_put_and_the_other_way_round,
+    boxes::only_the_keeper_opens_closes_and_exchanges,
+    boxes::two_puts_of_the_same_number_leave_one,
+    boxes::fifty_puts_and_exchanges_at_once_lose_none,
+    boxes::fresh_takes_the_older_ones_away_only_once_its_last_piece_is_there,
+    boxes::a_closed_place_gives_only_its_last_frame,
+    boxes::an_unpaired_place_goes_by_itself,
+    boxes::the_doors_as_they_are_now_shut_out_whoever_isnt_among_them,
+    boxes::a_request_that_waits_ends_with_the_first_frame,
+    boxes::nothing_it_answers_says_what_kind_of_piece_it_was,
+    boxes::a_box_takes_no_frame_to_all_and_a_log_no_other,
+    limits::it_keeps_to_the_limits_that_it_names,
+    pages::the_app_comes_byte_for_byte_with_the_right_headers,
+    pages::a_page_from_the_named_address_gets_through_and_from_any_other_gets_the_404,
+    limits::what_was_taken_in_is_there_after_a_hard_stop,
+    // Last, because nothing works after it until the day is over.
+    limits::a_day_that_is_used_up_is_said_with_its_end,
+}
+
+pub(crate) fn wrong<T>(why: impl Into<String>) -> Result<T, Stop> {
+    Err(Stop::Wrong(why.into()))
+}
+
+pub(crate) fn not_looked_at<T>(why: impl Into<String>) -> Result<T, Stop> {
+    Err(Stop::NotLookedAt(why.into()))
+}
+
+/// Ends the check if the two aren't the same.
+pub(crate) fn same<T: PartialEq + Debug>(what: &str, got: &T, want: &T) -> Seen {
+    if got == want {
+        return Ok(());
+    }
+    let short = |it: &T| format!("{it:?}").chars().take(300).collect::<String>();
+    wrong(format!(
+        "{what}: got {}, and not {}",
+        short(got),
+        short(want)
+    ))
+}
+
+/// That this was refused, and with exactly this.
+pub(crate) fn refused<T: Debug>(what: &str, got: Result<T, CarryError>, want: &CarryError) -> Seen {
+    same(what, &got.map(drop), &Err(want.clone()))
+}
+
+/// That it says "the key fits, and the question doesn't", in whatever words.
+pub(crate) fn misfit<T: Debug>(what: &str, got: Result<T, CarryError>) -> Seen {
+    match got {
+        Err(CarryError::Refused(_)) => Ok(()),
+        got => wrong(format!("{what}: got {got:?}, and not a refusal with 400")),
+    }
+}
+
+/// Waits until something is so.
+pub(crate) fn until(what: &str, mut so: impl FnMut() -> Result<bool, Stop>) -> Seen {
+    let since = Instant::now();
+    while !so()? {
+        if since.elapsed() > LONG {
+            return wrong(format!("waited {} seconds for: {what}", LONG.as_secs()));
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
+impl<'a> Kit<'a> {
+    pub(crate) fn has(&self, part: CarrierPart) -> Result<bool, Stop> {
+        Ok(self.carrier.about(&self.home)?.parts.contains(&part))
+    }
+
+    /// Opens a place with one door.
+    pub(crate) fn open(&self, may: May) -> Result<Opened<'_>, Stop> {
+        let opened = Opened {
+            kit: self,
+            name: PlaceId::random()?,
+            key: DoorKey::random()?,
+        };
+        let as_it_is = as_it_is(&[(&opened.key, may)]);
+        self.carrier.place(&self.home, &opened.name, &as_it_is)?;
+        Ok(opened)
+    }
+
+    pub(crate) fn exchange(&self, up: Up) -> Result<Down, Stop> {
+        Ok(self.carrier.exchange(&self.home, &up)?)
+    }
+
+    /// Sends frames down, all of which have to be taken.
+    pub(crate) fn send(&self, frames: Vec<Frame>) -> Seen {
+        let up = Up {
+            frames,
+            ..Up::default()
+        };
+        let down = self.exchange(up)?;
+        same("frames that weren't taken", &down.not_taken, &vec![])
+    }
+
+    /// The mail that this place has, without taking it.
+    pub(crate) fn mail(&self, place: &PlaceId) -> Result<Vec<Frame>, Stop> {
+        let mut mail = self.exchange(Up::default())?.mail;
+        mail.retain(|frame| frame.head().is_some_and(|it| it.mailbox == place.as_str()));
+        Ok(mail)
+    }
+}
+
+pub(crate) fn as_it_is(doors: &[(&DoorKey, May)]) -> PlaceNow {
+    let doors = doors.iter().map(|(key, may)| DoorHash {
+        hash: key.hash(),
+        may: *may,
+        most: None,
+    });
+    PlaceNow {
+        kind: PlaceKind::Box,
+        doors: doors.collect(),
+        until: None,
+        app_at: None,
+    }
+}
+
+/// A place of the kit's own. It is closed when the check is over.
+pub(crate) struct Opened<'a> {
+    kit: &'a Kit<'a>,
+    pub name: PlaceId,
+    pub key: DoorKey,
+}
+
+impl Opened<'_> {
+    pub(crate) fn head(&self, way: Way, series: i64, n: u64) -> Head {
+        Head {
+            v: 1,
+            mailbox: self.name.as_str().into(),
+            way,
+            series,
+            n,
+            piece: (1, 1),
+            fresh: false,
+        }
+    }
+
+    pub(crate) fn mail(&self, n: u64) -> Result<Frame, Stop> {
+        frame(&self.head(Way::ToMac, 0, n), 300)
+    }
+
+    pub(crate) fn step(&self, series: i64, n: u64) -> Result<Frame, Stop> {
+        frame(&self.head(Way::ToPhone, series, n), 300)
+    }
+
+    /// Whatever there is after a mark.
+    pub(crate) fn after(&self, series: i64, n: u64) -> Result<Frames, CarryError> {
+        let mark = Mark { series, n };
+        let how = Asking::default();
+        self.kit.carrier.after(&self.key, &self.name, mark, &how)
+    }
+
+    pub(crate) fn taken(&self, n: u64) -> Vec<TakenUpTo> {
+        vec![TakenUpTo {
+            place: self.name.clone(),
+            mark: Mark { series: 0, n },
+        }]
+    }
+}
+
+impl Drop for Opened<'_> {
+    fn drop(&mut self) {
+        // If that fails, the check has already said what is wrong.
+        let _ = self.kit.carrier.empty(&self.kit.home, &self.name, None);
+    }
+}
+
+/// A frame with random bytes in place of what is sealed: a carrier can't tell.
+pub(crate) fn frame(head: &Head, sealed: usize) -> Result<Frame, Stop> {
+    let mut bytes = vec![0; sealed];
+    rand::rng().fill(&mut bytes[..]);
+    Frame::new(head, &bytes).ok_or(Stop::Wrong("The kit made a head that is too long.".into()))
+}
