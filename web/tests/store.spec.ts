@@ -21,7 +21,7 @@ async function twoIssues(call: Asks['call']) {
 
 test('the page takes its key as the app gives it, and keeps it nowhere', async ({ openWindow }) => {
   const page = await openWindow({ region: 'AT' })
-  await expect(page.getByRole('heading', { name: 'Nonlinear' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
   await expect(page.locator('main')).not.toHaveAttribute('aria-busy')
   const found = await page.evaluate(() => {
     // WebKit complains about whoever reads this one.
@@ -279,7 +279,7 @@ test('the page has the owner’s colors before anything of it runs, and no other
     })
     await held[0]?.continue()
     await expect(page.locator('main')).not.toHaveAttribute('aria-busy')
-    await expect(page.getByRole('heading', { name: 'Nonlinear' })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
     const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen)
     expect(new Set([`${theme} lexend`, ...seen])).toEqual(new Set([`${theme} lexend`]))
   }
