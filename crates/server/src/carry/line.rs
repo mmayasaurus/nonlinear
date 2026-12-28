@@ -1,14 +1,18 @@
 //! A line to the same checked address as the short calls. No redirect or proxy.
 use super::{CarryError, Line};
-use nonlinear_wire::carry::{AtDoor, Frame, News, Say, bundle, socket, unbundle};
-use std::io::{self, Read, Write};
+use nonlinear_wire::carry::{
+    ANSWER_MOST, AtDoor, CARRY, CARRY_HEADER, Frame, News, Say, bundle, unbundle,
+};
+use std::io;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
+use tungstenite::{
+    Error, HandshakeError, Message, WebSocket,
+    client::{IntoClientRequest, client_with_config},
+    protocol::{WebSocketConfig, frame::coding::CloseCode},
+};
 
-struct Connection {
-    stream: TcpStream,
-    reader: socket::Reader,
-}
+struct Connection(WebSocket<TcpStream>);
 
 pub(super) fn open(
     address: &str,
@@ -30,7 +34,7 @@ pub(super) fn open(
         .map_err(gone)?
         .next()
         .ok_or(CarryError::NotThere)?;
-    let mut stream = match patience {
+    let stream = match patience {
         None => TcpStream::connect(at),
         Some(t) => TcpStream::connect_timeout(&at, t),
     }
@@ -38,57 +42,39 @@ pub(super) fn open(
     stream.set_write_timeout(patience).map_err(gone)?;
     stream.set_read_timeout(patience).map_err(gone)?;
     stream.set_nodelay(true).map_err(gone)?;
-    let origin = match origin {
-        None => String::new(),
-        Some(s) if s.bytes().all(|b| b.is_ascii_graphic()) => format!("Origin: {s}\r\n"),
-        _ => return Err(CarryError::NotOurs),
-    };
-    let key = socket::nonce().map_err(gone)?;
-    write!(
-        stream,
-        "GET /v1/line HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\n\
-         Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\n\
-         Sec-WebSocket-Key: {key}\r\n{origin}\r\n"
-    )
-    .map_err(gone)?;
-    let mut conn = Connection {
-        stream,
-        reader: socket::Reader::default(),
-    };
-    let began = Instant::now();
-    loop {
-        let mut headers = [httparse::EMPTY_HEADER; 64];
-        let mut reply = httparse::Response::new(&mut headers);
-        let bytes = &mut conn.reader.bytes;
-        if let Ok(httparse::Status::Complete(end)) = reply.parse(bytes) {
-            let header = |name: &str| {
-                let mut found = reply
-                    .headers
-                    .iter()
-                    .filter(|h| h.name.eq_ignore_ascii_case(name));
-                let value = std::str::from_utf8(found.next()?.value).ok()?;
-                found.next().is_none().then_some(value)
-            };
-            if reply.code != Some(101)
-                || !header("upgrade").is_some_and(|s| s.eq_ignore_ascii_case("websocket"))
-                || !header("connection").is_some_and(|s| {
-                    s.split(',')
-                        .any(|t| t.trim().eq_ignore_ascii_case("upgrade"))
-                })
-                || header("sec-websocket-accept") != socket::accept(&key).as_deref()
-                || !header("nonlinear").is_some_and(|s| s.split(',').any(|n| n.trim() == "1"))
-            {
-                return Err(CarryError::NotOurs);
-            }
-            bytes.drain(..end);
-            break;
+    let mut request = format!("ws://{host}/v1/line")
+        .into_client_request()
+        .map_err(gone)?;
+    if let Some(origin) = origin {
+        if !origin.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(CarryError::NotOurs);
         }
-        if bytes.len() >= 65536 || !conn.read(began, patience)? {
-            return Err(CarryError::NotThere);
-        }
+        request
+            .headers_mut()
+            .insert("origin", origin.parse().map_err(|_| CarryError::NotOurs)?);
     }
-    let first = serde_json::to_vec(doors).map_err(|_| CarryError::NotOurs)?;
-    conn.write(1, &first)?;
+    let most = Some(ANSWER_MOST as usize);
+    let config = WebSocketConfig::default()
+        .read_buffer_size(8192)
+        .write_buffer_size(0)
+        .max_message_size(most)
+        .max_frame_size(most);
+    let began = Instant::now();
+    let (socket, reply) =
+        client_with_config(request, stream, Some(config)).map_err(|e| match e {
+            HandshakeError::Failure(Error::Http(_) | Error::Protocol(_)) => CarryError::NotOurs,
+            _ => CarryError::NotThere,
+        })?;
+    let mut versions = reply.headers().get_all(CARRY_HEADER).iter();
+    let speaks = versions.next().and_then(|v| v.to_str().ok());
+    if versions.next().is_some()
+        || !speaks.is_some_and(|v| v.split(',').any(|n| n.trim().parse() == Ok(CARRY)))
+    {
+        return Err(CarryError::NotOurs);
+    }
+    let mut conn = Connection(socket);
+    let first = serde_json::to_string(doors).map_err(gone)?;
+    conn.0.send(Message::text(first)).map_err(gone)?;
     match conn.hear(began, patience)? {
         Some((News::Open, v)) if v.is_empty() => Ok(Box::new(conn)),
         Some((News::Full, _)) => Err(CarryError::Full),
@@ -96,51 +82,25 @@ pub(super) fn open(
     }
 }
 
-fn gone(_: io::Error) -> CarryError {
+// Neither an error from a peer nor its reason for closing may reach a log.
+fn gone<T>(_: T) -> CarryError {
     CarryError::NotThere
 }
 
 impl Connection {
-    fn write(&mut self, op: u8, data: &[u8]) -> Result<(), CarryError> {
-        let bytes = socket::packet(op, data, true).map_err(gone)?;
-        self.stream.write_all(&bytes).map_err(gone)
-    }
-    fn read(&mut self, began: Instant, wait: Option<Duration>) -> Result<bool, CarryError> {
-        let left = wait.map(|d| d.saturating_sub(began.elapsed()));
-        if left == Some(Duration::ZERO) {
-            return Ok(false);
-        }
-        self.stream.set_read_timeout(left).map_err(gone)?;
-        let mut buf = [0; 8192];
-        match self.stream.read(&mut buf) {
-            Ok(0) => Err(CarryError::NotThere),
-            Ok(n) => {
-                self.reader.bytes.extend_from_slice(&buf[..n]);
-                Ok(true)
-            }
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-                ) =>
-            {
-                Ok(false)
-            }
-            Err(_) => Err(CarryError::NotThere),
-        }
-    }
     fn hear(
         &mut self,
         began: Instant,
         wait: Option<Duration>,
     ) -> Result<Option<(News, Vec<Frame>)>, CarryError> {
         loop {
-            match self
-                .reader
-                .next(false, super::over_http::ANSWER_MOST as usize)
-                .map_err(gone)?
-            {
-                Some((2, bytes)) => {
+            let left = wait.map(|d| d.saturating_sub(began.elapsed()));
+            if left == Some(Duration::ZERO) {
+                return Ok(None);
+            }
+            self.0.get_ref().set_read_timeout(left).map_err(gone)?;
+            match self.0.read() {
+                Ok(Message::Binary(bytes)) => {
                     return match unbundle(&bytes) {
                         Some((News::UsedUp { until }, _)) => {
                             Err(CarryError::UsedUp { until: Some(until) })
@@ -149,27 +109,37 @@ impl Connection {
                         None => Err(CarryError::NotThere),
                     };
                 }
-                Some((8, bytes)) if bytes.starts_with(&1008u16.to_be_bytes()) => {
-                    return Err(CarryError::NotOurs);
+                Ok(Message::Close(close)) => {
+                    // The reply is queued by read. The other end may already be gone.
+                    let _ = self.0.flush();
+                    return Err(if close.is_some_and(|c| c.code == CloseCode::Policy) {
+                        CarryError::NotOurs
+                    } else {
+                        CarryError::NotThere
+                    });
                 }
-                Some((9, data)) => self.write(10, &data)?,
-                Some((10, _)) => (),
-                Some(_) => return Err(CarryError::NotThere),
-                None => {
-                    if !self.read(began, wait)? {
-                        return Ok(None);
-                    }
+                Ok(Message::Ping(_) | Message::Pong(_)) => continue,
+                Err(Error::Io(e))
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    return Ok(None);
                 }
+                _ => return Err(CarryError::NotThere),
             }
         }
     }
 }
+
 impl Line for Connection {
     fn send(&mut self, what: &Say, frame: Option<&Frame>) -> Result<(), CarryError> {
-        let bytes = bundle(what, frame.map(std::slice::from_ref).unwrap_or_default())
-            .map_err(|_| CarryError::NotThere)?;
-        self.write(2, &bytes)
+        let bytes =
+            bundle(what, frame.map(std::slice::from_ref).unwrap_or_default()).map_err(gone)?;
+        self.0.send(Message::binary(bytes)).map_err(gone)
     }
+
     fn receive(&mut self, wait: Duration) -> Result<Option<(News, Vec<Frame>)>, CarryError> {
         self.hear(Instant::now(), Some(wait))
     }

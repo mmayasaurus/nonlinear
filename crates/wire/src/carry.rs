@@ -18,6 +18,8 @@ pub const CARRY: u32 = 1;
 /// The header of every answer. It lists the versions that the carrier speaks, such as `1, 2`.
 /// An answer without it is from something else that sits at that address.
 pub const CARRY_HEADER: &str = "nonlinear";
+/// The largest answer a client reads, also the safe size for a line without a piece limit.
+pub const ANSWER_MOST: u64 = 64 * 1024 * 1024;
 /// The longest open head, in bytes.
 pub const HEAD_MOST: usize = 1000;
 /// The highest number that every language keeps exactly.
@@ -489,8 +491,6 @@ pub fn unbundle<T: DeserializeOwned>(mut all: &[u8]) -> Option<(T, Vec<Frame>)> 
     }
     all.is_empty().then_some((first, frames))
 }
-
-pub mod socket;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AtDoor {

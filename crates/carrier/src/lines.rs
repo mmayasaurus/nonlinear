@@ -6,21 +6,23 @@ use std::ops::Bound::Unbounded;
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::extract::{
+    FromRequestParts,
+    ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code},
+};
 use axum::http::{
-    HeaderMap, StatusCode,
-    header::{AUTHORIZATION, CONNECTION, ORIGIN, UPGRADE},
+    header::{AUTHORIZATION, ORIGIN},
+    request::Parts,
 };
 use axum::response::Response;
-use hyper::upgrade::{OnUpgrade, Upgraded};
-use hyper_util::rt::TokioIo;
+use futures_util::SinkExt;
 use nonlinear_wire::{
     Ms,
     carry::{
-        AtDoor, DoorHash, Frame, KeyHash, LiveLimits, Mark, May, NUMBER_MOST, News, PlaceId,
-        PlaceKind, PlaceNow, Say, Way, bundle, socket, unbundle,
+        ANSWER_MOST, AtDoor, DoorHash, Frame, KeyHash, LiveLimits, Mark, May, NUMBER_MOST, News,
+        PlaceId, PlaceKind, PlaceNow, Say, Way, bundle, unbundle,
     },
 };
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
@@ -28,61 +30,51 @@ use super::{Boxes, No};
 use crate::door::{App, is_own, now};
 use crate::logs;
 
-type Stream = TokioIo<Upgraded>;
-type Message = Arc<Vec<u8>>;
+const LIST_MOST: usize = 1024 * 1024;
 
-pub(crate) fn upgrade(
-    app: &Arc<App>,
-    headers: &HeaderMap,
-    upgrade: Option<OnUpgrade>,
-) -> Option<Response> {
-    let one = |name: &str| {
-        let mut values = headers.get_all(name).iter();
-        let value = values.next()?.to_str().ok()?;
-        values.next().is_none().then_some(value)
-    };
-    if headers.contains_key(AUTHORIZATION)
-        || !one("connection")?
-            .split(',')
-            .any(|v| v.trim().eq_ignore_ascii_case("upgrade"))
-        || !one("upgrade")?.eq_ignore_ascii_case("websocket")
-        || one("sec-websocket-version")? != "13"
-    {
+pub(crate) async fn upgrade(app: &Arc<App>, parts: &mut Parts) -> Option<Response> {
+    let headers = &parts.headers;
+    if headers.contains_key(AUTHORIZATION) {
         return None;
     }
-    let origin = if headers.contains_key(ORIGIN) {
-        let value = one("origin")?;
-        if !value.starts_with("https://") && !value.starts_with("http://") {
+    let origin = if let Some(origin) = headers.get(ORIGIN) {
+        let value = origin.to_str().ok()?;
+        if headers.get_all(ORIGIN).iter().count() != 1
+            || !value.starts_with("https://") && !value.starts_with("http://")
+        {
             return None;
         }
-        (!is_own(headers.get(ORIGIN)?, headers)).then(|| value.to_owned())
+        (!is_own(origin, headers)).then(|| value.to_owned())
     } else {
         None
     };
-    let accept = socket::accept(one("sec-websocket-key")?)?;
-    let reply = Response::builder()
-        .status(StatusCode::SWITCHING_PROTOCOLS)
-        .header(CONNECTION, "Upgrade")
-        .header(UPGRADE, "websocket")
-        .header("sec-websocket-accept", accept)
-        .header("nonlinear", "1")
-        .header("cache-control", "no-store")
-        .body(axum::body::Body::empty())
+    let ws = WebSocketUpgrade::from_request_parts(parts, &())
+        .await
         .ok()?;
-    let upgrade = upgrade?;
+    // Axum sets one ceiling for the whole connection. Check the smaller
+    // limit for each kind of message before reading its contents.
+    let bundle_most = app
+        .settings
+        .limits
+        .piece
+        .map_or(ANSWER_MOST, |n| n.saturating_add(1024)) as usize;
+    let most = LIST_MOST.max(bundle_most);
     let app = app.clone();
-    tokio::spawn(async move {
-        if let Ok(stream) = upgrade.await {
-            // A broken connection has no one left to tell.
-            let mut stopped = app.stopped.subscribe();
-            tokio::select! {
-                biased;
-                _ = stopped.wait_for(|done| *done) => (),
-                _ = run(&app, TokioIo::new(stream), origin.as_deref()) => (),
-            }
-        }
-    });
-    Some(reply)
+    Some(
+        ws.read_buffer_size(8192)
+            .write_buffer_size(0)
+            .max_message_size(most)
+            .max_frame_size(most)
+            .on_upgrade(move |stream| async move {
+                let mut stopped = app.stopped.subscribe();
+                // A broken connection has no one left to tell.
+                tokio::select! {
+                    biased;
+                    _ = stopped.wait_for(|done| *done) => (),
+                    _ = run(&app, stream, origin.as_deref(), bundle_most) => (),
+                }
+            }),
+    )
 }
 
 pub(super) struct Access {
@@ -346,7 +338,7 @@ impl Boxes {
                 number: Some(place.number),
                 look,
             };
-            let data = Arc::new(encoded(&message, &[frame]).map_err(|_| No::Nobody)?);
+            let data = encoded(&message, &[frame]).map_err(|_| No::Nobody)?;
             // No await between assigning the number and offering it to every
             // listener. A full queue ends only that listener's line.
             self.lines.retain(|_, l| {
@@ -366,43 +358,60 @@ fn charge(day: &mut (u64, Ms), app: &App) -> Result<(), No> {
     Ok(())
 }
 
-fn encoded(news: &News, frames: &[Frame]) -> io::Result<Vec<u8>> {
-    socket::packet(2, &bundle(news, frames)?, false)
+fn encoded(news: &News, frames: &[Frame]) -> io::Result<Message> {
+    Ok(Message::binary(bundle(news, frames)?))
 }
 
-async fn write(stream: &mut Stream, bytes: &[u8], patience: Option<Duration>) -> io::Result<()> {
-    let write = stream.write_all(bytes);
+async fn write(
+    stream: &mut WebSocket,
+    message: Message,
+    patience: Option<Duration>,
+) -> io::Result<()> {
+    let write = stream.send(message);
     match patience {
-        None => write.await,
         Some(d) => timeout(d, write).await.map_err(io::Error::other)?,
+        None => write.await,
+    }
+    .map_err(io::Error::other)
+}
+
+async fn read(stream: &mut WebSocket) -> io::Result<Message> {
+    loop {
+        match stream.recv().await {
+            Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+            Some(Ok(Message::Close(_))) => {
+                // Reading the close queued the reply. Send it before dropping the socket.
+                stream.flush().await.map_err(io::Error::other)?;
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            Some(Ok(message)) => return Ok(message),
+            Some(Err(error)) => return Err(io::Error::other(error)),
+            None => return Err(io::ErrorKind::UnexpectedEof.into()),
+        }
     }
 }
 
-async fn run(app: &App, mut stream: Stream, origin: Option<&str>) -> io::Result<()> {
+async fn run(
+    app: &App,
+    mut stream: WebSocket,
+    origin: Option<&str>,
+    bundle_most: usize,
+) -> io::Result<()> {
     let patience = app.settings.patience;
-    let mut reader = socket::Reader::default();
-    let mut buf = [0; 8192];
-    let first = async {
-        loop {
-            if let Some((op, data)) = reader.next(true, 1024 * 1024)? {
-                if op != 1 {
-                    return Err(InvalidData.into());
-                }
-                return serde_json::from_slice::<Vec<AtDoor>>(&data).map_err(io::Error::from);
-            }
-            let n = stream.read(&mut buf).await?;
-            if n == 0 {
-                return Err(io::ErrorKind::UnexpectedEof.into());
-            }
-            reader.bytes.extend_from_slice(&buf[..n]);
-        }
+    let first = match patience {
+        Some(d) => timeout(d, read(&mut stream))
+            .await
+            .map_err(io::Error::other)??,
+        None => read(&mut stream).await?,
     };
-    let asked = match patience {
-        Some(d) => timeout(d, first).await.map_err(io::Error::other)?,
-        None => first.await,
+    let asked = match first {
+        Message::Text(text) if text.len() <= LIST_MOST => {
+            serde_json::from_str::<Vec<AtDoor>>(&text).ok()
+        }
+        _ => None,
     };
     let refuse_at = Instant::now() + Duration::from_millis(50);
-    let joined = asked.map_err(|_| No::Nobody).and_then(|doors| {
+    let joined = asked.ok_or(No::Nobody).and_then(|doors| {
         let mut day = app.day();
         app.boxes().join(doors, origin, app, &mut day)
     });
@@ -418,17 +427,20 @@ async fn run(app: &App, mut stream: Stream, origin: Option<&str>) -> io::Result<
         Err(No::UsedUp(until)) => {
             return write(
                 &mut stream,
-                &encoded(&News::UsedUp { until }, &[])?,
+                encoded(&News::UsedUp { until }, &[])?,
                 patience,
             )
             .await;
         }
-        Err(No::Full) => return write(&mut stream, &encoded(&News::Full, &[])?, patience).await,
+        Err(No::Full) => return write(&mut stream, encoded(&News::Full, &[])?, patience).await,
         Err(_) => {
             sleep_until(refuse_at).await;
             return write(
                 &mut stream,
-                &socket::packet(8, &1008u16.to_be_bytes(), false)?,
+                Message::Close(Some(CloseFrame {
+                    code: close_code::POLICY,
+                    reason: "".into(),
+                })),
                 patience,
             )
             .await;
@@ -445,66 +457,42 @@ async fn run(app: &App, mut stream: Stream, origin: Option<&str>) -> io::Result<
         }
     };
     let work = async {
-        write(&mut stream, &encoded(&News::Open, &[])?, patience).await?;
+        write(&mut stream, encoded(&News::Open, &[])?, patience).await?;
         let mut check = true;
-        let mut packet = None;
-        let most = app
-            .settings
-            .limits
-            .piece
-            .map_or(usize::MAX, |n| n.saturating_add(1024) as usize);
         loop {
-            // Only the read itself may be cancelled. Partial messages stay in reader.
-            // A step or a room can win the select even after a full message arrived.
-            if packet.is_none() {
-                packet = reader.next(true, most)?;
-            }
             tokio::select! {
                 msg = messages.recv() => match msg {
-                    Some(data) => write(&mut stream, &data, patience).await?,
+                    Some(data) => write(&mut stream, data, patience).await?,
                     None => return Ok(()),
                 },
                 () = changed.notified() => check = true,
                 () = std::future::ready(()), if check => {
                     let step = app.boxes().step(id, &mut cursors);
                     if let Some(frame) = step {
-                        write(&mut stream, &encoded(&News::Step, &[frame])?, patience).await?;
+                        write(&mut stream, encoded(&News::Step, &[frame])?, patience).await?;
                     } else {
                         check = false;
                     }
                 }
-                n = stream.read(&mut buf), if packet.is_none() => {
-                    let n = n?;
-                    if n == 0 {
-                        return Ok(());
-                    }
-                    reader.bytes.extend_from_slice(&buf[..n]);
-                }
-                () = std::future::ready(()), if packet.is_some() => {
-                    let (op, data) = packet.take().ok_or(InvalidData)?;
-                    let reply = match op {
-                        2 => {
-                            let (what, frames) = unbundle::<Say>(&data).ok_or(InvalidData)?;
-                            let result = {
-                                let mut day = app.day();
-                                app.boxes().receive(id, what, frames, app, &mut day)
-                            };
-                            match result {
-                                Ok(news) => news,
-                                Err(No::Full) => News::Full,
-                                Err(No::UsedUp(until)) => News::UsedUp { until },
-                                Err(_) => return Ok(()),
-                            }
-                        }
-                        8 => return write(&mut stream, &socket::packet(8, &data, false)?, patience).await,
-                        9 => {
-                            write(&mut stream, &socket::packet(10, &data, false)?, patience).await?;
-                            continue;
-                        }
-                        10 => continue,
-                        _ => return Err(InvalidData.into()),
+                packet = read(&mut stream) => {
+                    let Message::Binary(data) = packet? else {
+                        return Err(InvalidData.into());
                     };
-                    write(&mut stream, &encoded(&reply, &[])?, patience).await?;
+                    if data.len() > bundle_most {
+                        return Err(InvalidData.into());
+                    }
+                    let (what, frames) = unbundle::<Say>(&data).ok_or(InvalidData)?;
+                    let result = {
+                        let mut day = app.day();
+                        app.boxes().receive(id, what, frames, app, &mut day)
+                    };
+                    let reply = match result {
+                        Ok(news) => news,
+                        Err(No::Full) => News::Full,
+                        Err(No::UsedUp(until)) => News::UsedUp { until },
+                        Err(_) => return Ok(()),
+                    };
+                    write(&mut stream, encoded(&reply, &[])?, patience).await?;
                     if matches!(reply, News::Wait { .. } | News::UsedUp { .. }) {
                         return Ok(());
                     }

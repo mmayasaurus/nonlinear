@@ -349,8 +349,24 @@ Every message after the list is a **binary WebSocket message** with one bundle.
 The table gives its JSON part. Only rows that say “frame” carry a second part,
 one unchanged frame. Keep the carrier's replies on a line to the fields in this table.
 The receiver rejects extra fields such as other people's counts. For a send to the
-carrier the JSON and lengths together may
-use up to 1,024 bytes beside `piece`. The place comes from the frame's `mailbox`.
+carrier the JSON and lengths together may use up to 1,024 bytes beside `piece`.
+The place comes from the frame's `mailbox`.
+
+The Rust carrier uses axum's WebSocket upgrade. The blocking client uses
+tungstenite on the connection to the checked address. Both use WebSocket version
+13. Mask every client frame. A message may arrive in pieces, with a ping between
+them. Answer a close from either end. A quiet line may stay open after admission.
+
+Axum sets one limit for the whole connection. Set both the WebSocket frame limit
+and the message limit to the larger of the door list and bundle limits. Refuse a
+frame above that size from its header. Count all fragments toward the message
+limit. Check the separate limit for the list or bundle before decoding it. With
+no `piece` limit, the Rust carrier uses the client's 64 MiB answer limit for a
+bundle on a line. This bounds what a length in a header can ask it to reserve.
+
+The app's client currently uses `ws://` on the same Mac. A carrier over `https`
+will need `wss://` with TLS on the checked connection. Verify the certificate
+and host name before sending any keys. Never follow a redirect with them.
 
 | Who sends | JSON | What it means |
 |---|---|---|

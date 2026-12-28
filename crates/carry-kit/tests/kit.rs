@@ -506,6 +506,8 @@ fn the_new_checks_respect_small_boxes_and_short_answers() {
 
 #[path = "kit/breaks.rs"]
 mod breaks;
+#[path = "kit/sockets.rs"]
+mod sockets;
 
 #[test]
 fn a_missing_place_name_passes_through_the_liar() {

@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use nonlinear_wire::as_seen;
 use nonlinear_wire::carry::{
-    About, CARRY, CARRY_HEADER, DoorKey, Down, Frame, Frames, Mark, No, PlaceId, PlaceNow,
-    PutAnswer, Taken, Up, bundle, unbundle,
+    ANSWER_MOST, About, CARRY, CARRY_HEADER, DoorKey, Down, Frame, Frames, Mark, No, PlaceId,
+    PlaceNow, PutAnswer, Taken, Up, bundle, unbundle,
 };
 use serde::de::DeserializeOwned;
 use ureq::Agent;
@@ -13,8 +13,6 @@ use ureq::http::{Method, Request};
 
 use super::{Asking, Carrier, CarryError};
 
-/// The longest answer that is read. A carrier isn't trusted, so it can't fill the memory.
-pub(super) const ANSWER_MOST: u64 = 64 * 1024 * 1024;
 /// So much of what something else said is shown.
 const SHOWN: usize = 300;
 

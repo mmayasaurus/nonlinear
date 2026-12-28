@@ -224,23 +224,19 @@ impl Wants {
 }
 
 pub(crate) async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
-    if request.method() == Method::GET
-        && request
-            .uri()
+    let (mut parts, mut body) = request.into_parts();
+    if parts.method == Method::GET
+        && parts
+            .uri
             .path_and_query()
             .is_some_and(|path| path.as_str() == "/v1/line")
-        && let Some(reply) = crate::boxes::lines::upgrade(
-            &app,
-            request.headers(),
-            request
-                .extensions()
-                .get::<hyper::upgrade::OnUpgrade>()
-                .cloned(),
-        )
+        && let Some(mut reply) = crate::boxes::lines::upgrade(&app, &mut parts).await
     {
+        let headers = reply.headers_mut();
+        headers.insert(CARRY_HEADER, HeaderValue::from(CARRY));
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
         return reply;
     }
-    let (parts, mut body) = request.into_parts();
     let path = parts.uri.path();
     if !path.starts_with("/v1/")
         && matches!(parts.method, Method::GET | Method::HEAD)

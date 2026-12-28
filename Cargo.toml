@@ -18,10 +18,11 @@ rusqlite_migration = "2.9"
 # Without what the server doesn't use: forms, JSON extractors, HTTP/2, tracing.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 tokio = "1.55"
-# Already brought in by axum. The HTTP upgrade for a line and its reply.
+# Match the WebSocket version used by axum.
+tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+# The kit forwards upgraded connections through its HTTP proxy.
 hyper = "1"
 hyper-util = { version = "0.1", features = ["tokio"] }
-httparse = "1"
 # These two come with axum.
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"

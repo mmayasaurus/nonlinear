@@ -13,7 +13,7 @@ workspace = true
 pages = ["dep:rust-embed"]
 
 [dependencies]
-httparse = { workspace = true }
+tungstenite = { workspace = true }
 nonlinear-core = { path = "../core" }
 nonlinear-wire = { path = "../wire" }
 axum = { workspace = true }
