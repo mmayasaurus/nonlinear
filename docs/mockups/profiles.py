@@ -218,12 +218,13 @@ def PeopleList():
     return page("Everybody in an organization", p, people_side(p) + main(pagehead("People", "", []) + body))
 
 # ------------------------------------------------ Who can see what
+RUNS_ON = {"Merino": "Claude", "Jacob": "Claude"}  # an agent of one's own has its program after its name where it stands among people, as in a room
 def WhoSeesWhat():
     """Everything that anybody else can see, in one list. What only the owner sees isn't in it."""
     p = Page()
     few = lambda names: f'<span style="display: inline-flex; align-items: center; gap: 3px">{"".join(pic(p, n, 22) for n in names)}</span>'
     def line(i, lead, what, sub, who, right):
-        return f'<li style="display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 12px 0 16px; {"border-top: 1px solid var(--line)" if i else ""}">{lead}<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="{B}">{what}</span>{f"<span style=\"display: block; {SMALL}; {MUT}\">{sub}</span>" if sub else ""}</span>{who}{right}</li>'
+        return f'<li style="display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 12px 0 16px; {"border-top: 1px solid var(--line)" if i else ""}">{lead}<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="{B}">{what}</span>{f" <span style=\"{MUT}\">{RUNS_ON[what]}</span>" if what in RUNS_ON else ""}{f"<span style=\"display: block; {SMALL}; {MUT}\">{sub}</span>" if sub else ""}</span>{who}{right}</li>'
     change = lambda t: f'<button aria-haspopup="listbox" aria-label="Who can see {t}. Change" style="flex: none; border: 0; padding: 0; background: none; {SMALL}; font-weight: 600; color: var(--acc)">Change</button>'
     said = lambda t: f'<span style="flex: none; {SMALL}">{t}</span>'
     groups = [("Your profile", [(p.av("Fred", 22), "Picture, name and username", "", said(f"Everybody you share with, {SHARED} people")), (p.av("Fred", 22), "About you, and 3 more parts", "Pull requests and repositories, numbers, pinned", said(f"Everybody you share with, {SHARED} people")),
