@@ -17,7 +17,7 @@ import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
 import {
-  goesWithOthers, goingBack, hasValues, inDays, inSteps, isLong, isOf, pastInWords, takenBackBy, whoDid, whyNotUndone, type GoesWith, type PastLine, type Whose,
+  goesWithOthers, goingBack, hasValues, inDays, inSteps, isAllHere, isLong, isOf, pastInWords, takenBackBy, whichIssues, whoDid, whyNotUndone, type GoesWith, type PastLine, type Whose,
 } from './past.ts'
 import './history.css'
 
@@ -182,6 +182,8 @@ export function History({
           line={asked}
           goes={goesWith(asked)}
           issues={asking?.isOpen !== true ? undefined : togetherOf ? togetherOf(asked) : issuesHere(asked, lines, issueOf)}
+          isWhole={togetherOf !== undefined || isAllHere(asked, lines, goesWith)}
+          isOfOne={togetherOf === undefined && issueOf === undefined}
           onClose={close}
           onUndo={() => {
             close()
@@ -232,15 +234,21 @@ interface UndoAllProps {
   line: PastLine
   goes: GoesWith
   issues: readonly AboutIssue[] | undefined
+  /** These are all the issues that they are about. */
+  isWhole: boolean
+  /** Only the issue that this whole page is about is known. Then no list names it again. */
+  isOfOne: boolean
   onClose: () => void
   onUndo: () => void
   off: string | undefined
 }
 
 /** Before an undo that takes back more than the line that was pressed: how many changes, and
-    which issues they are about. Most of them aren't on the page. */
-function UndoAll({ isOpen, line, goes: { others, isAll }, issues, onClose, onUndo, off }: UndoAllProps) {
+    which issues they are about, as far as anybody knows. Most of them aren't on the page. */
+function UndoAll({ isOpen, line, goes: { others, isAll }, issues, isWhole, isOfOne, onClose, onUndo, off }: UndoAllProps) {
   const all = isAll ? `all ${String(others + 1)}` : 'all'
+  const more = isAll ? '' : 'There may be more of them than this page shows.'
+  const which = issues === undefined ? '' : whichIssues(issues.length, { isWhole, isOfOne })
   return (
     <Dialog
       title={isAll ? `Undo ${all} changes?` : 'Undo all of these changes?'}
@@ -260,25 +268,21 @@ function UndoAll({ isOpen, line, goes: { others, isAll }, issues, onClose, onUnd
         </>
       }
     >
-      {!isAll && <p>There may be more of them than this page shows.</p>}
-      {issues === undefined ? (
+      {(more !== '' || which !== '') && <p>{[more, which].filter((one) => one !== '').join(' ')}</p>}
+      {issues === undefined && (
         <p>
           <strong>Looking up which issues they are about…</strong>
         </p>
-      ) : issues.length === 0 ? (
-        <p>None of them is about an issue.</p>
-      ) : (
-        <>
-          <p>They are about {counted(issues.length, 'issue')}:</p>
-          <ul className="past-since past-about">
-            {issues.map(({ id, title }) => (
-              <li key={id}>
-                <strong>{id}</strong>
-                <Title lines={1}>{title}</Title>
-              </li>
-            ))}
-          </ul>
-        </>
+      )}
+      {!isOfOne && issues !== undefined && issues.length > 0 && (
+        <ul className="past-since past-about">
+          {issues.map(({ id, title }) => (
+            <li key={id}>
+              <strong>{id}</strong>
+              <Title lines={1}>{title}</Title>
+            </li>
+          ))}
+        </ul>
       )}
     </Dialog>
   )

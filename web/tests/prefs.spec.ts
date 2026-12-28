@@ -91,7 +91,7 @@ async function expectInSight(one: Locator) {
 const pages = [
   'Preferences', 'PreferencesOff', 'PreferencesUnasked', 'PreferencesLook',
   'Backups', 'BackupsTrouble', 'BackupsSame', 'BackupsNone', 'BackupsFewHours', 'BackupsCopyFailed', 'LookInside', 'BarTest', 'BarPractice',
-  'History', 'HistoryAll', 'HistorySteps', 'HistoryLoading', 'Trash', 'TrashNothing',
+  'History', 'HistoryAll', 'HistorySteps', 'HistoryOneSteps', 'HistoryLoading', 'Trash', 'TrashNothing',
   'StartYou', 'StartTeam', 'StartTeamRefused', 'StartBackup', 'StartBackupFolder', 'StartAgent', 'StartNon',
 ]
 const dialogs = [
@@ -626,6 +626,9 @@ test('what one call did stands together with one Undo, and who took something ba
   await page.keyboard.press('Enter')
   const ask = page.getByRole('alertdialog', { name: 'Undo all of these changes?' })
   await expect(ask).toContainText('There may be more of them than this page shows.')
+  // Nobody knows how many issues they are about, so no number is said.
+  await expect(ask).toContainText('On this page they are about:')
+  await expect(ask).not.toContainText('1 issue')
   await expect(ask.getByRole('listitem')).toHaveText(['TST-14Two agents can’t claim the same issue'])
   await page.keyboard.press('Escape')
   await expect(ask).toHaveCount(0)
@@ -635,11 +638,34 @@ test('what one call did stands together with one Undo, and who took something ba
   // Three at once: asked first, sent once, and all three are taken back then.
   await all.focus()
   await page.keyboard.press('Enter')
-  await page.getByRole('alertdialog', { name: 'Undo all 3 changes?' }).getByRole('button', { name: 'Undo all 3' }).focus()
+  const three = page.getByRole('alertdialog', { name: 'Undo all 3 changes?' })
+  // All of that call is here, so its issues can be counted.
+  await expect(three).toContainText('They are about 1 issue:')
+  await three.getByRole('button', { name: 'Undo all 3' }).focus()
   await page.keyboard.press('Enter')
   await expect(at(902)).toContainText('Taken back by you')
   expect(await asked(page)).toEqual(['undo 902'])
   for (const event of [901, 900]) await expect(at(event)).toContainText('Taken back')
+})
+
+test('in the history of one issue, the question before an undo says that other issues may go back too', async ({ page }) => {
+  await openStill(page, 'HistoryOneSteps')
+  await expect(page.locator('.past-line')).toHaveCount(6)
+  // The first change of the one call is here, and that of the other isn't. Either can have
+  // changed other issues, whose lines are never on this page.
+  for (const name of ['Undo all: agent-a changed the priority, with others', 'Undo all: You moved it to another project, with others']) {
+    await button(page, name).focus()
+    await page.keyboard.press('Enter')
+    const ask = page.getByRole('alertdialog', { name: 'Undo all of these changes?' })
+    await expect(ask).toContainText('There may be more of them than this page shows. Some of them may be about other issues.')
+    // No number, and no list with nothing in it but the issue that the whole page is about.
+    await expect(ask).not.toContainText(/\d+ issue/)
+    await expect(ask.getByRole('listitem')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(ask).toHaveCount(0)
+    await page.clock.runFor(450)
+  }
+  expect(await asked(page)).toEqual([])
 })
 
 test('the history of everything names the issue of each line, shows whose lines are asked for, and says what is missing', async ({ page }) => {

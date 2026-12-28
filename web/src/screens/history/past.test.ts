@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { goesWithOthers, goingBack, hasValues, inDays, inSteps, isLong, isOf, pastInWords, takenBackBy, whyNotUndone, type PastLine } from './past.ts'
+import { goesWithOthers, goingBack, hasValues, inDays, inSteps, isAllHere, isLong, isOf, pastInWords, takenBackBy, whichIssues, whyNotUndone, type PastLine } from './past.ts'
 
 const line = (what: string, more: Partial<PastLine> = {}): PastLine => ({
   event: 1, at: 0, by: 'agent-a', issue: 'TST-14', what, before: null, after: null, step: null, can_undo: false, undone: false,
@@ -126,6 +126,28 @@ describe('what goes back with a line', () => {
     const goes = goingBack(lines, true)
     expect(lines.map((one) => goes(one).others)).toEqual([19, 0, 0])
     expect(lines.map((one) => goes(one).isAll)).toEqual([true, true, true])
+  })
+
+  test('the question counts the issues only if none can be missing', () => {
+    expect(whichIssues(20, { isWhole: true, isOfOne: false })).toBe('They are about 20 issues:')
+    expect(whichIssues(1, { isWhole: true, isOfOne: false })).toBe('They are about 1 issue:')
+    expect(whichIssues(1, { isWhole: false, isOfOne: false })).toBe('On this page they are about:')
+    expect(whichIssues(0, { isWhole: true, isOfOne: false })).toBe('None of them is about an issue.')
+    expect(whichIssues(0, { isWhole: false, isOfOne: false })).toBe('None of those on this page is about an issue.')
+    // The history of one issue says of itself which one it is.
+    expect(whichIssues(1, { isWhole: false, isOfOne: true })).toBe('Some of them may be about other issues.')
+    expect(whichIssues(1, { isWhole: true, isOfOne: true })).toBe('')
+  })
+
+  test('all lines of a call are here only if there are as many as it made', () => {
+    const lines = [made(12, 10), made(11, 10), made(10, 10)]
+    const isHere = (all: PastLine[], isEverything: boolean) => isAllHere(all[0] as PastLine, all, goingBack(all, isEverything))
+    expect(isHere(lines, true)).toBe(true)
+    expect(isHere(lines, false)).toBe(false)
+    expect(isHere(lines.slice(0, 2), true)).toBe(false)
+    // The server says that there were twenty, and three of them are here.
+    expect(isHere(lines.map((one) => ({ ...one, together: 20 })), true)).toBe(false)
+    expect(isHere(lines.map((one) => ({ ...one, together: 3 })), false)).toBe(true)
   })
 
   test('lines stand together if one call made them, and what nobody asked for stands alone', () => {

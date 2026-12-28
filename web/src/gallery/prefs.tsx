@@ -314,6 +314,7 @@ const screens: Record<string, () => ReactElement> = {
   HistorySteps: () => <Past all of={steps} />,
   HistoryLoading: () => <Past loading />,
   HistoryAgents: () => <Past all agents />,
+  HistoryOneSteps: () => <Past of={steps.filter(({ issue }) => issue === 'TST-14')} />,
   HistoryChanged: () => (
     <Changed
       since={[{

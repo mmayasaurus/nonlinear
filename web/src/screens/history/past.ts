@@ -1,5 +1,6 @@
 import { dayAt } from '../../parts/days.ts'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
+import { counted } from '../said/said.ts'
 
 /** A line of the history, with what the server doesn't say yet: `undone_by` and `together`.
     Without them the page says only what it knows. */
@@ -47,6 +48,21 @@ export function goingBack(lines: readonly PastLine[], isEverything: boolean): (l
 
 /** Whether an undo of this line takes back more than the line says. */
 export const goesWithOthers = ({ others, isCut }: GoesWith) => others > 0 || isCut
+
+/** Whether every change that goes back with this line is among those that are here. */
+export function isAllHere(line: PastLine, lines: readonly PastLine[], goesWith: (line: PastLine) => GoesWith): boolean {
+  const { others, isAll } = goesWith(line)
+  return isAll && lines.filter((one) => one.step === line.step && one.can_undo).length === others + 1
+}
+
+/** What stands above the issues that several changes are about, or instead of them. `count` is
+    how many issues are known. `isWhole`: no other one can be missing. If one can, nobody may
+    say a number. `isOfOne`: it is the history of one issue, and nobody said which others. */
+export function whichIssues(count: number, { isWhole, isOfOne }: { isWhole: boolean; isOfOne: boolean }): string {
+  if (isOfOne) return isWhole ? '' : 'Some of them may be about other issues.'
+  if (count === 0) return isWhole ? 'None of them is about an issue.' : 'None of those on this page is about an issue.'
+  return isWhole ? `They are about ${counted(count, 'issue')}:` : 'On this page they are about:'
+}
 
 /** The lines that one call made, together, in their order. */
 export function inSteps<L extends Pick<PastLine, 'step' | 'by'>>(lines: readonly L[]): L[][] {
@@ -150,7 +166,7 @@ const deeds: Record<string, string> = {
   'crew.retire': 'retired an agent',
   'crew.bring_back': 'brought an agent back',
   'pref.set': 'changed a setting',
-  'draft.set': 'wrote a draft',
+  'draft.set': 'changed a draft',
   'pull.new': 'saw a new pull request',
   'pull.change': 'saw that a pull request has changed',
   'repo.name': 'saw that a repository has another name',
