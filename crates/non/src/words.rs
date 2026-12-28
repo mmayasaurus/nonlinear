@@ -351,8 +351,14 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
                                     same, add what you know to the one that is there: \
                                     non comment ID TEXT"
             .into(),
-        // Nobody can claim it there, or it is finished, or the agent doesn't work there.
-        ("claim_ended", _) if failed.message.ends_with("Stop working on it.") => others.into(),
+        // Nobody can claim it there, or it is finished, or the agent doesn't work there. That
+        // a report wasn't saved can stand below what the server says.
+        ("claim_ended", _)
+            if (failed.message.lines().next())
+                .is_some_and(|said| said.ends_with("Stop working on it.")) =>
+        {
+            others.into()
+        }
         // The server says so if claiming it again helps. It doesn't for work that is done,
         // which nobody checks for themselves.
         ("claim_ended", Command::Edit { id, .. })

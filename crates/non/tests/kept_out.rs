@@ -403,7 +403,8 @@ fn an_agent_reads_once_that_it_lost_its_claim() {
     ends(&one);
     let refused = a.fails(2, &["done", &one, "It works"]);
     let whole = format!(
-        "{} first.\nTo claim it: non claim {one}\nWhat else there is: non next\n",
+        "{} first.\nYour report wasn't saved. To put it on the issue as a comment: non comment \
+         {one} TEXT\nTo claim it: non claim {one}\nWhat else there is: non next\n",
         why(&one)
     );
     assert_eq!(refused, whole);
