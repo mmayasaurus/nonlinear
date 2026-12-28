@@ -1,8 +1,22 @@
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
 
-/** A line of the history. `undone` comes with the server's undo: it was taken back, and that
-    still holds. */
-export type PastLine = HistoryLine & { undone?: boolean }
+/** A line of the history, with what the core's `HistoryLine` has by now and `web/src/wire/`
+    doesn't yet: `step` and `undone`. And with what the core doesn't say yet: `together`. */
+export type PastLine = HistoryLine & {
+  /** The number of the first event of the same call. All that one call did has the same, and
+      goes back as a whole. `null` if nobody asked for it. */
+  step?: number | null
+  /** It was taken back, and that still holds. */
+  undone?: boolean
+  /** How many changes the same call made, this one among them. An undo takes back all of
+      them, also those that aren't on this page. */
+  together?: number
+}
+
+/** How many other changes go back with this one. */
+export function othersOf({ together = 1 }: Pick<PastLine, 'together'>): number {
+  return Math.max(together - 1, 0)
+}
 
 /** Whose lines are shown. */
 export type Whose = 'everyone' | 'agents' | 'you'

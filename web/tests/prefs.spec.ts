@@ -67,7 +67,7 @@ async function expectNotSaid(page: Page, words: string | RegExp) {
 const pages = [
   'Preferences', 'PreferencesOff', 'PreferencesUnasked', 'PreferencesLook',
   'Backups', 'BackupsTrouble', 'BackupsSame', 'BackupsNone', 'BackupsFewHours', 'LookInside', 'BarTest', 'BarPractice',
-  'History', 'HistoryAll', 'Trash', 'TrashNothing',
+  'History', 'HistoryAll', 'HistoryLoading', 'Trash', 'TrashNothing',
   'StartYou', 'StartTeam', 'StartTeamRefused', 'StartBackup', 'StartBackupFolder', 'StartAgent', 'StartNon',
 ]
 const dialogs = [
@@ -244,9 +244,9 @@ test('all backups can be seen and told apart, and the one that is pressed is the
   await expect(hours.getByRole('listitem').nth(1).getByRole('button')).toHaveText('Opening…')
 })
 
-test('the history has an Undo only for what can be taken back, and says why not for the rest', async ({ page }) => {
-  await open(page, 'History')
-  const lines = page.getByRole('listitem')
+test('the history has an Undo only for what can be taken back, says why not for the rest, and leaves the focus on the line', async ({ page }) => {
+  await openStill(page, 'History', { wait: '50' })
+  const lines = page.locator('.past-line')
   const line = (words: string) => lines.filter({ hasText: words })
   await expect(line('agent-a claimed it').getByRole('button')).toHaveCount(0)
   await expect(line('agent-a claimed it')).toContainText('Can’t be undone')
@@ -254,16 +254,92 @@ test('the history has an Undo only for what can be taken back, and says why not 
   await expect(page.getByText('can’t be undone, because an agent went on from there.')).toBeVisible()
   await expect(page.getByText('What is new can’t be undone. Put it in the trash instead.')).toBeVisible()
 
-  // Taking it back writes a line of its own on top, so the line is looked up by its number.
-  const key = (await line('You changed the priority').first().getAttribute('data-key')) ?? ''
-  await line('You changed the priority').first().getByRole('button', { name: 'Undo: You changed the priority' }).focus()
+  // The second line that can be taken back, by the keyboard. Taking it back writes a line of
+  // its own on top, so the line is looked up by its number.
+  const second = lines.filter({ has: page.getByRole('button', { name: /^Undo: / }) }).nth(1)
+  const key = (await second.getAttribute('data-key')) ?? ''
+  await second.getByRole('button').focus()
   await page.keyboard.press('Enter')
-  await expect(page.locator(`.past-line[data-key="${key}"]`)).toContainText('Taken back')
+  // While it works on it, Enter does nothing more.
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(60)
+  const taken = page.locator(`.past-line[data-key="${key}"]`)
+  await expect(taken).toContainText('agent-a changed the priority')
+  await expect(taken).toContainText('Taken back')
   expect(await asked(page)).toEqual([`undo ${key}`])
+  // Its button is gone. The line itself has the focus, and no button of another line.
+  await expect(taken).toBeFocused()
+
+  // At midnight "Today" becomes "Yesterday", and whoever is on a line stays on it.
+  const still = lines.filter({ has: page.getByRole('button', { name: /^Undo: / }) }).nth(1).getByRole('button')
+  await still.focus()
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+  await page.clock.fastForward('24:00:00')
+  await expect(page.getByRole('heading', { name: 'Today' })).toHaveCount(0)
+  await expect(still).toBeFocused()
+
+  // While Nonlinear doesn't answer nothing is taken back, and a no from the server is said.
+  await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  expect(await asked(page)).toHaveLength(1)
+  await openStill(page, 'History', { wait: '50', refuses: '' })
+  await lines.getByRole('button', { name: /^Undo: / }).first().focus()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(60)
+  await expect(page.getByRole('alert')).toHaveText('It wasn’t taken back. TST-14 is in the trash by now. Put it back first.')
 })
 
-test('the history of everything names the issue of each line, and shows whose lines are asked for', async ({ page }) => {
-  await open(page, 'HistoryAll')
+test('an undo that takes back more than its line says so, and asks first with the issues that it is about', async ({ page }) => {
+  await openStill(page, 'History', { wait: '100' })
+  const line = page.locator('.past-line').filter({ hasText: 'with 19 others' })
+  const key = (await line.getAttribute('data-key')) ?? ''
+  const all = line.getByRole('button', { name: 'Undo all 20: You changed the priority, with 19 others' })
+  await expect(all).toHaveText('Undo all 20')
+  await all.focus()
+  await page.keyboard.press('Enter')
+  const ask = page.getByRole('alertdialog', { name: 'Undo all 20 changes?' })
+  // Until it is known which issues they are, nobody can say yes.
+  await expect(ask).toContainText('Looking up which issues they are about…')
+  await expect(ask.getByRole('button', { name: 'Undo all 20' })).toBeDisabled()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(110)
+  await expect(ask).toContainText('They are about 20 issues:')
+  await expect(ask.getByRole('listitem')).toHaveCount(20)
+  await expect(ask.getByRole('listitem').nth(13)).toHaveText('TST-14Issue number 14')
+  // Enter was no yes, and Esc is none.
+  await page.keyboard.press('Escape')
+  await expect(ask).toHaveCount(0)
+  expect(await asked(page)).toEqual([])
+  // The focus comes back with the next picture, and the clock of the page stands still.
+  await page.clock.runFor(50)
+  await expect(all).toBeFocused()
+
+  await page.keyboard.press('Enter')
+  await ask.getByRole('button', { name: 'Undo all 20' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(ask).toHaveCount(0)
+  expect(await asked(page)).toEqual([`undo ${key}`])
+  await page.clock.runFor(110)
+  // What takes it back is a line of its own, and says "with 19 others" too.
+  const taken = page.locator(`.past-line[data-key="${key}"]`)
+  await expect(taken).toContainText('Taken back')
+  await expect(taken).toBeFocused()
+
+  // Nonlinear goes away while the question is open: its yes is off, and says why.
+  await openStill(page, 'History')
+  await all.focus()
+  await page.keyboard.press('Enter')
+  await expect(ask).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
+  await ask.getByRole('button', { name: 'Undo all 20' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  expect(await asked(page)).toEqual([])
+})
+
+test('the history of everything names the issue of each line, shows whose lines are asked for, and says what is missing', async ({ page }) => {
+  await openStill(page, 'HistoryAll', { wait: '50' })
   const lines = page.locator('.past-line')
   await expect(lines).toHaveCount(12)
   await expect(lines.getByRole('link', { name: /^TST-\d+ / })).toHaveCount(12)
@@ -271,6 +347,29 @@ test('the history of everything names the issue of each line, and shows whose li
   await expect(lines).toHaveCount(3)
   await page.getByRole('radio', { name: 'Agents' }).click()
   await expect(lines).toHaveCount(8)
+  await page.getByRole('radio', { name: 'Everyone' }).click()
+
+  // The earlier ones are the last: the button goes, and the first line that came has the focus.
+  await button(page, 'Show earlier ones').focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(60)
+  await expect(lines).toHaveCount(14)
+  await expect(button(page, 'Show earlier ones')).toHaveCount(0)
+  await expect(lines.nth(12)).toBeFocused()
+  expect(await asked(page)).toEqual(['more'])
+
+  // Nothing of the owner's among what is loaded isn't "You haven't changed anything".
+  await open(page, 'HistoryAgents')
+  await page.getByRole('radio', { name: 'You' }).click()
+  await expect(page.getByText('Nothing in what is shown so far')).toBeVisible()
+  await expect(page.getByText('None of the changes shown so far is yours. Show earlier ones to look further back.')).toBeVisible()
+  await expectNotSaid(page, 'You haven’t changed anything.')
+
+  // While the first lines are on their way the page says so.
+  await open(page, 'HistoryLoading')
+  await expect(page.getByRole('status').filter({ hasText: 'Loading the history…' })).toBeVisible()
+  await expectNotSaid(page, 'Nothing here')
 })
 
 test('what has changed since is shown beside the old value, each answer does what it says, and Esc keeps what is there', async ({ page }) => {

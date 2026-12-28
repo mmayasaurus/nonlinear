@@ -40,9 +40,15 @@
     .mark {
       flex: none;
     }
+    /* The last one is the issue's ID, which a long name before it may not push out. */
+    nav > span:last-child {
+      flex: none;
+    }
     h1 {
+      flex: none;
       font-size: 14px;
       font-weight: 600;
+      white-space: nowrap;
     }
     .segments {
       flex: none;
@@ -80,15 +86,19 @@
     font-weight: 500;
   }
   .past-issue {
-    display: block;
+    display: flex;
+    gap: 5px;
     overflow: hidden;
     border-radius: 4px;
     color: var(--mut);
     font-size: 13px;
     font-weight: 400;
-    text-overflow: ellipsis;
     white-space: nowrap;
 
+    .title {
+      min-width: 0;
+      white-space: normal;
+    }
     &[data-hovered] {
       color: var(--ink);
       text-decoration: underline;
@@ -119,9 +129,33 @@
   }
   .past-when,
   .past-taken,
+  .past-with,
+  .past-loading,
   .past-why {
     color: var(--mut);
     font-size: 13px;
+  }
+  .past-with {
+    display: block;
+    font-weight: 400;
+  }
+  .past-line:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  /* A button that takes back several is wider, and the times still stand below each other. */
+  .past-all[data-wide] .past-line {
+    grid-template-columns: 26px minmax(0, 300px) minmax(0, 1fr) 70px 118px;
+  }
+  .past-about li {
+    display: flex;
+    gap: 10px;
+    padding: 6px 0;
+
+    strong {
+      flex: none;
+    }
   }
   .past-when {
     grid-row: 1;
@@ -162,6 +196,9 @@
       grid-template-columns: 26px minmax(0, 1fr) 64px 82px;
       row-gap: 2px;
       padding: 8px 0;
+    }
+    .past-all[data-wide] .past-line {
+      grid-template-columns: 26px minmax(0, 1fr) 64px 118px;
     }
     .past-values {
       grid-row: 2;

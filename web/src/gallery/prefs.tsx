@@ -121,7 +121,8 @@ const history: PastLine[] = [
   past(19, 'agent-a', 'issue.label', null, 'Database', false, { undone: true }),
   past(20, 'agent-a', 'claim.start', null, null, false),
   past(24, 'system', 'issue.status', 'In progress', 'To do', false),
-  past(68, 'owner', 'issue.priority', 'High', 'Urgent', true),
+  // One call set the priority of twenty issues. The other nineteen aren't on this page.
+  past(68, 'owner', 'issue.priority', 'High', 'Urgent', true, { step: 99_920, together: 20 }),
   past(110, 'agent-b', 'claim.end', null, 'It needs somebody who knows the database', false),
   past(127, 'agent-b', 'claim.start', null, null, false),
   past(24 * 60 + 5, 'agent-b', 'comment.add', null, 'The same as in the old tracker, see there.', false, { outside: true }),
@@ -232,6 +233,8 @@ const screens: Record<string, () => ReactElement> = {
   ),
   History: () => <Past />,
   HistoryAll: () => <Past all />,
+  HistoryLoading: () => <Past loading />,
+  HistoryAgents: () => <Past all agents />,
   HistoryChanged: () => (
     <Changed
       since={[{
@@ -433,10 +436,22 @@ function Start() {
 
 const nobodysFace = (name: string) => (name === 'agent-a' ? 'sheep-white' : null)
 
-function Past({ all = false }: { all?: boolean }) {
+/** Twenty issues, for the one call that changed them all. */
+const twenty = Array.from({ length: 20 }, (_, i) => ({
+  id: `TST-${String(i + 1)}`,
+  title: i === 1 ? 'A title of the longest kind that anybody has ever given to an issue, to see where it ends' : `Issue number ${String(i + 1)}`,
+}))
+
+function Past({ all = false, loading = false, agents = false }: { all?: boolean; loading?: boolean; agents?: boolean }) {
   const off = useAway()
-  const [lines, setLines] = useState(all ? everything : history)
+  const first = loading ? [] : agents ? everything.filter(({ by }) => by !== 'owner') : all ? everything : history
+  const [lines, setLines] = useState(first)
   const [undoing, setUndoing] = useState<number | null>(null)
+  const [hasMore, setHasMore] = useState(all)
+  const [isLoading, setIsLoading] = useState(loading)
+  const [error, setError] = useState<string | null>(null)
+  // Which issues a call was about is known a moment after somebody asks.
+  const [known, setKnown] = useState(wait === 0)
   return (
     <Around>
       <History
@@ -450,11 +465,20 @@ function Past({ all = false }: { all?: boolean }) {
         ownerName="Fred"
         faceOf={nobodysFace}
         statusKind={(name) => ({ 'In progress': 'progress', 'To do': 'todo' })[name]}
+        togetherOf={() => {
+          if (!known) server(() => { setKnown(true) })
+          return known ? twenty : undefined
+        }}
         onUndo={(line) => {
           note(`undo ${String(line.event)}`)
           setUndoing(line.event)
+          setError(null)
           server(() => {
             setUndoing(null)
+            if (asked.has('refuses')) {
+              setError('TST-14 is in the trash by now. Put it back first.')
+              return
+            }
             // As the core does it: taking something back is a change of its own, and comes on top.
             setLines((now) => [
               { ...line, event: Math.max(...now.map(({ event }) => event)) + 1, by: 'owner', before: line.after, after: line.before },
@@ -464,8 +488,23 @@ function Past({ all = false }: { all?: boolean }) {
           })
         }}
         undoing={undoing}
-        hasMore={all}
-        onMore={say('Earlier ones would come.')}
+        error={error}
+        hasMore={hasMore}
+        onMore={() => {
+          note('more')
+          setIsLoading(true)
+          server(() => {
+            // These are the last ones.
+            setIsLoading(false)
+            setHasMore(false)
+            setLines((now) => [
+              ...now,
+              past(3 * 24 * 60, 'owner', 'issue.title', 'Claims', 'Two agents can’t claim the same issue', true),
+              past(3 * 24 * 60 + 9, 'agent-b', 'issue.estimate', null, '3', true),
+            ])
+          })
+        }}
+        isLoading={isLoading}
         off={off}
       />
     </Around>
