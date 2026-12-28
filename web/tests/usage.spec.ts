@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers } from './gallery.ts'
-import { AWAY, button, called, openScreen, pressAll, said } from './usage-and-files.ts'
+import { expectNoBarriers, pointAt, press as pressHere } from './gallery.ts'
+import { AWAY, button, called, goOn, openScreen, pressAll, said } from './usage-and-files.ts'
 
 // "Usage and stats", with the made-up numbers of the gallery. It is always 2:46 PM on
 // December 26 here, or the words for times would be others each day.
@@ -275,7 +275,12 @@ test('each number of "Work" opens the issues behind it', async ({ page }) => {
     await button(page, name).click()
     await expect(said(page)).toContainText(says)
   }
-  await press('41 finished, show the issues', /Finished: TST-\d+/)
+  // Two presses at once open one list.
+  await pointAt(page, button(page, '41 finished, show the issues'))
+  await pressHere(page)
+  await pressHere(page, 2)
+  await expect(said(page)).toContainText(/Finished: TST-\d+/)
+  expect(await called(page)).toHaveLength(1)
   await press('8 finished by agent-b, show the issues', /Finished by agent-b: TST-\d+/)
   await press('2 overdue in Project A, show the issues', /Overdue in Project A: TST-\d+/)
   await press('4 were sent back, show the issues', /Were sent back: TST-\d+/)
@@ -286,10 +291,13 @@ test('each number of "Work" opens the issues behind it', async ({ page }) => {
   // A bar, too: above the line what was finished, below it what is new.
   const box = await page.getByRole('slider').boundingBox()
   if (!box) throw new Error('There is no chart.')
+  const before = (await called(page)).length
   await page.mouse.click(box.x + box.width - 5, box.y + 100)
+  await pressHere(page, 2)
   await expect(said(page)).toContainText('Finished, Saturday, December 26, today: ')
   await page.mouse.click(box.x + box.width - 5, box.y + 175)
   await expect(said(page)).toContainText('New, Saturday, December 26, today: ')
+  expect(await called(page)).toHaveLength(before + 2)
   // Up is what was finished, down what is new, and both by the same measure: 6 and 3 today.
   await expect(page.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Saturday, December 26, today: 6 finished, 3 new')
   const [up, down] = await page.locator('.day-chart-plot').evaluate((plot): [number, number] => {

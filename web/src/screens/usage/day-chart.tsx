@@ -112,7 +112,9 @@ export function DayChart({ label, bars, height, top, lines = [], say, named, up,
           onPointerLeave={() => {
             setAt(null)
           }}
-          onClick={({ currentTarget, clientX, clientY }) => {
+          onClick={({ currentTarget, clientX, clientY, detail }) => {
+            // The second half of a double press. `data-again` lets it through.
+            if (detail > 1) return
             const { left, width, top: edge } = currentTarget.getBoundingClientRect()
             const bar = Math.max(0, Math.min(last, Math.floor(((clientX - left) / width) * bars.length)))
             onPick?.(bar, clientY - edge <= height ? 'up' : 'down')

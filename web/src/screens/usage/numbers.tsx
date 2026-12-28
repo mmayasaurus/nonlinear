@@ -48,7 +48,6 @@ export function Count({ behind, what, onShowIssues, children }: CountProps) {
   const isSame = issues.length === count
   return (
     <MayBeOff
-      again
       className="count"
       aria-label={isSame ? `${said}, show the issues` : `${said}, ${on}: show ${issues.length === 1 ? 'it' : 'them'}`}
       onPress={() => { onShowIssues([...issues], isSame ? capital(what) : `${capital(said)}, ${on}`) }}
