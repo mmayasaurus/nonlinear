@@ -120,6 +120,19 @@ impl Fake {
     }
 }
 
+/// As when the app starts on a backup, the port stays and the folder and keys change.
+pub fn go_back(home: &Path) {
+    let mut file = ServerFile::read(home).unwrap();
+    fs::rename(home, home.with_extension(file.folder.inode.to_string())).unwrap();
+    fs::create_dir(home).unwrap();
+    fs::write(home.join("nonlinear.lock"), "").unwrap();
+    file.folder = FolderId::of(home).unwrap();
+    let keys = json!({"crew:2":"AGENT-A", "AGENT-A":format!("key-{}",file.folder.inode)});
+    fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+    fs::write(home.join("read.key"), format!("read-{}", file.folder.inode)).unwrap();
+    write_server_file(home, &file);
+}
+
 pub fn write_server_file(home: &Path, file: &ServerFile) {
     fs::write(home.join(SERVER_FILE), serde_json::to_vec(file).unwrap()).unwrap();
 }

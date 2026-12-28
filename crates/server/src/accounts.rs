@@ -270,10 +270,7 @@ fn own_folder(places: Option<&Places>, account: &Account) -> Result<Option<PathB
             account.label
         ),
     };
-    Err(Refusal {
-        detail: serde_json::json!({"account_folder_gone":true}),
-        ..Refusal::invalid(why)
-    })
+    Err(CoreError::AccountFolderGone(why).into())
 }
 
 #[test]

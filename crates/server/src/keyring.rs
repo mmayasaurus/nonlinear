@@ -141,6 +141,10 @@ impl KeyRing {
         if let Some(id) = crew? {
             return Ok(Some(Caller::Crew(id)));
         }
+        // A retired member's companion can still end its own run.
+        if let Some(id) = store.companion_for_key(key)? {
+            return Ok(Some(Caller::Companion(id)));
+        }
         // A retirement can reach the database before the file. Distinguish
         // that crew member from an unknown key without accepting the key.
         let mut was = None;
@@ -152,7 +156,7 @@ impl KeyRing {
         if let Some(id) = was {
             store.still_here(Actor::Crew(id))?;
         }
-        Ok(store.companion_for_key(key)?.map(Caller::Companion))
+        Ok(None)
     }
 
     /// Adds a crew member and puts its key into the file. The key goes nowhere

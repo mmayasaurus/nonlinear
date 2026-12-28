@@ -468,7 +468,7 @@ impl Store {
                     Some(SettingsOf::Folder(folder)) => {
                         let account = accounts::key_for_folder(tx.conn, folder)?.flatten();
                         let gone = "That account is no longer listed. Try again.";
-                        Some(account.ok_or_else(|| CoreError::Invalid(gone.into()))?)
+                        Some(account.ok_or_else(|| CoreError::AccountFolderGone(gone.into()))?)
                     }
                     // A script may not tell us which program it runs.
                     Some(SettingsOf::Usual) | None => AiProgram::from_command(&on.program)

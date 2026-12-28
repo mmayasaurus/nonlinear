@@ -244,6 +244,142 @@ fn after_a_break_the_key_is_looked_up_again() {
     assert_eq!(asked[1].header("authorization"), Some("Bearer new-key"));
 }
 
+fn numbered_home(dir: &TempDir) -> PathBuf {
+    let home = dir.path().join("home");
+    fs::create_dir(&home).unwrap();
+    let keys = json!({"crew:1":"AGENT-A", "AGENT-A":"key-of-a"});
+    fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+    fs::write(home.join("read.key"), "key-to-read").unwrap();
+    home
+}
+
+fn rejected() -> Answer {
+    Answer::Json(
+        401,
+        json!({"message":nonlinear_core::UNKNOWN_KEY,"detail":null}),
+    )
+}
+
+#[test]
+fn a_cached_key_stays_in_its_folder_even_on_the_same_port() {
+    let dir = TempDir::new().unwrap();
+    let home = numbered_home(&dir);
+    let fake = Fake::on(&home, |_| rejected());
+    let mut client = client(&home);
+    fake::go_back(&home);
+    let error = client.call(&place(), view(), LONG).unwrap_err();
+    let failed = crate::words::failed(error, &crate::args::Command::SignOff);
+    assert!(
+        failed.message.contains("data folder changed"),
+        "{}",
+        failed.message
+    );
+    assert!(fake.asked().is_empty());
+}
+
+#[test]
+fn a_lost_reply_is_still_lost_when_the_key_lookup_fails_after_a_401() {
+    for replaced in [false, true] {
+        let dir = TempDir::new().unwrap();
+        let home = numbered_home(&dir);
+        let here = home.clone();
+        let mut first = true;
+        let fake = Fake::on(&home, move |_| {
+            if std::mem::take(&mut first) {
+                return Answer::HangUp;
+            }
+            if replaced {
+                fake::go_back(&here);
+            } else {
+                fs::write(here.join("keys.json"), "?").unwrap();
+            }
+            rejected()
+        });
+        let error = client(&home).call(&place(), Op::SignOff, LONG).unwrap_err();
+        assert!(matches!(error, ClientError::Later(_)), "{error:?}");
+        let failed = crate::words::failed(error, &crate::args::Command::SignOff);
+        let reason = if replaced {
+            "data folder changed"
+        } else {
+            "keys.json"
+        };
+        assert!(
+            failed.message.contains(reason) && failed.message.contains("isn't known"),
+            "{}",
+            failed.message
+        );
+        assert_eq!(fake.asked().len(), 2);
+    }
+}
+
+#[test]
+fn looking_up_a_new_key_after_a_401_keeps_the_loss_too() {
+    let dir = TempDir::new().unwrap();
+    let home = numbered_home(&dir);
+    let here = home.clone();
+    let mut sent = 0;
+    let fake = Fake::without_proof(&home, move |seen| {
+        if seen.is_health() {
+            let file = nonlinear_wire::ServerFile::read(&here).unwrap();
+            if sent == 2 {
+                // The folder changes as the client reopens with the new key.
+                fake::go_back(&here);
+            }
+            return fake::health(&file, seen);
+        }
+        sent += 1;
+        if sent == 1 {
+            return Answer::HangUp;
+        }
+        let keys = json!({"crew:1":"AGENT-A", "AGENT-A":"new-key"});
+        fs::write(here.join("keys.json"), keys.to_string()).unwrap();
+        rejected()
+    });
+    let on = Op::SignOn {
+        hooked: false,
+        wrapped: true,
+        take_over: false,
+    };
+    let error = client(&home).call(&place(), on, LONG).unwrap_err();
+    assert!(
+        matches!(error, ClientError::Later(ref why) if matches!(**why, ClientError::FolderChanged)),
+        "{error:?}"
+    );
+    assert_eq!(fake.asked().len(), 2);
+}
+
+#[test]
+fn a_retirement_lookup_never_takes_a_number_to_another_folder() {
+    let dir = TempDir::new().unwrap();
+    let home = numbered_home(&dir);
+    let here = home.clone();
+    let mut reading = false;
+    let fake = Fake::without_proof(&home, move |seen| {
+        if seen.is_health() {
+            let file = nonlinear_wire::ServerFile::read(&here).unwrap();
+            if reading {
+                fake::go_back(&here);
+            }
+            return fake::health(&file, seen);
+        }
+        if reading {
+            return Answer::ok(json!("agent-b"));
+        }
+        reading = true;
+        rejected()
+    });
+    let mut client = client(&home);
+    client.inherited = true;
+    let error = client.call(&place(), view(), LONG).unwrap_err();
+    let failed = crate::words::failed(error, &crate::args::Command::SignOff);
+    assert!(
+        failed.message.contains("data folder changed"),
+        "{}",
+        failed.message
+    );
+    assert_eq!(fake.asked().len(), 1);
+}
+
 #[test]
 fn a_refused_numbered_key_can_still_be_in_the_file() {
     let home = home();
@@ -337,7 +473,7 @@ fn nobody_is_followed_to_another_address() {
         });
         let refused = client(home.path()).call(&place(), view(), LONG);
         assert!(
-            matches!(refused, Err(ClientError::Unclear(_))),
+            matches!(refused, Err(ClientError::Unclear { .. })),
             "{refused:?}"
         );
     }
@@ -676,7 +812,10 @@ fn an_answer_that_cant_be_read_doesnt_say_what_was_done() {
         let unclear = client(home.path())
             .call(&place(), view(), LONG)
             .unwrap_err();
-        assert!(matches!(unclear, ClientError::Unclear(_)), "{unclear:?}");
+        assert!(
+            matches!(unclear, ClientError::Unclear { .. }),
+            "{unclear:?}"
+        );
         assert!(unclear.is_unsure());
     }
     assert!(!ClientError::NotRunning.is_unsure());

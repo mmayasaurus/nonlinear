@@ -56,6 +56,8 @@ pub(crate) enum SignedIn {
 pub(crate) enum ClientError {
     /// There is no server, and nothing was sent.
     NotRunning,
+    /// The same port can now belong to a restored backup.
+    FolderChanged,
     /// It was sent, and the connection broke before there was an answer, so it may
     /// or may not have been done.
     Lost {
@@ -67,7 +69,7 @@ pub(crate) enum ClientError {
     /// What else can go wrong before anything is sent, in words.
     Words(String),
     /// It was sent, and what came back doesn't say what was done. In words too.
-    Unclear(String),
+    Unclear { why: String, status: Option<u16> },
     /// It was sent, that answer got lost, and this came of a later try.
     Later(Box<ClientError>),
     /// The server said no.
@@ -90,7 +92,7 @@ impl ClientError {
             self,
             ClientError::Lost { .. }
                 | ClientError::Late(_)
-                | ClientError::Unclear(_)
+                | ClientError::Unclear { .. }
                 | ClientError::Later(_)
         )
     }
@@ -314,7 +316,9 @@ impl Client {
         op: Op,
         wait: Duration,
     ) -> Result<Reply, ClientError> {
-        let mut can_retry = matches!(op, Op::RunsOn | Op::SignOn { wrapped: true, .. });
+        let starting = matches!(op, Op::RunsOn | Op::SignOn { wrapped: true, .. });
+        let mut can_retry = starting;
+        let mut lost = false;
         let call = written(place, op)?;
         loop {
             let mut rejected = false;
@@ -332,12 +336,22 @@ impl Client {
                     .is_ok_and(|response| response.status() == 401);
                 reply(answer, patience)
             });
+            // Reopening with a new key can't settle a request sent with the old one.
+            if lost {
+                result = result.map_err(ClientError::after_a_loss);
+            }
+            lost = matches!(result, Err(ClientError::Later(_)));
+            let after = |error: ClientError| if lost { error.after_a_loss() } else { error };
             if !rejected || (!can_retry && self.crew.is_none()) {
+                // Even a reply from the old server can arrive after a restore.
+                if starting || rejected {
+                    self.checked_folder().map_err(after)?;
+                }
                 return result;
             }
             // The owner could have retired this member between our look at
             // the file and the call. Even a command we never repeat should say so.
-            let (key, who) = self.key()?;
+            let (key, who) = self.key().map_err(after)?;
             let same_key = self.open.as_ref().is_some_and(|open| open.key == key);
             if who != SignedIn::Crew || (self.crew.is_some() && same_key) {
                 // Keep Later: the first request may have gone through.
@@ -357,8 +371,11 @@ impl Client {
                     {
                         let mut reader = Client::hurried(self.home.clone(), self.patience);
                         reader.until = self.until;
+                        reader.folder = self.folder;
                         reader.crew.clone_from(&self.crew);
-                        if let Some(retired) = reader.retired(place, name) {
+                        let retired = reader.retired(place, name);
+                        self.checked_folder().map_err(after)?;
+                        if let Some(retired) = retired {
                             body.message = nonlinear_wire::retired(&retired);
                             body.stand_down = Some(nonlinear_wire::RETIRED.into());
                             return result;
@@ -492,7 +509,7 @@ impl Client {
                 // It says why in the same way as to a call.
                 other => match reply(other, patience)? {
                     None => Ok(None),
-                    Some(_) => Err(unreadable()),
+                    Some(_) => Err(unreadable(Some(200))),
                 },
             }
         })
@@ -554,6 +571,7 @@ impl Client {
     /// known until a connection to it breaks.
     fn open(&mut self, until: Instant) -> Result<Option<&Open>, ClientError> {
         if self.open.is_some() {
+            self.checked_folder()?;
             return Ok(self.open.as_ref());
         }
         let agent = self.agent.clone();
@@ -599,11 +617,7 @@ impl Client {
             Err(NoServer::Unclear(why)) => return Err(ClientError::Words(why)),
         };
         if self.folder.is_some_and(|folder| folder != there.folder) {
-            return Err(ClientError::Words(
-                "Nonlinear's data folder changed. If Nonlinear went back to a backup, look at \
-                 what is there before you go on."
-                    .into(),
-            ));
+            return Err(ClientError::FolderChanged);
         }
         self.folder = Some(there.folder);
         // Only now, and each time: another server may have made new ones.
@@ -616,8 +630,17 @@ impl Client {
         Ok(self.open.as_ref())
     }
 
+    fn checked_folder(&self) -> Result<Option<FolderId>, ClientError> {
+        let folder = FolderId::of(&self.home).ok();
+        if self.folder.is_some_and(|was| Some(was) != folder) {
+            return Err(ClientError::FolderChanged);
+        }
+        Ok(folder)
+    }
+
     /// The key to use, and whose it is.
     fn key(&mut self) -> Result<(String, SignedIn), ClientError> {
+        self.folder = self.checked_folder()?;
         if let Some(key) = &self.run_key {
             return Ok((key.clone(), SignedIn::Crew));
         }
@@ -636,8 +659,7 @@ impl Client {
         let mut signed_in = SignedIn::Nobody;
         self.current = None;
         if let Some(name) = &self.name {
-            let folder = FolderId::of(&self.home).ok();
-            self.folder = self.folder.or(folder);
+            let folder = self.folder;
             if let Some((original, _, started)) = &self.crew
                 && (Some(*original) != folder || started != name)
             {
@@ -725,43 +747,45 @@ fn reply(
     {
         return Err(ClientError::Words(SANDBOX.into()));
     }
-    let read = answer.and_then(|mut answer| {
-        let text = answer.body_mut().with_config().limit(LONGEST).read_to_vec();
-        Ok((answer.status(), text?))
-    });
-    let (status, text) = match read {
-        Ok(read) => read,
+    let status = answer.as_ref().ok().map(|a| a.status().as_u16());
+    let read =
+        answer.and_then(|mut answer| answer.body_mut().with_config().limit(LONGEST).read_to_vec());
+    let text = match read {
+        Ok(text) => text,
         Err(Error::Timeout(_)) => return Err(ClientError::Late(patience)),
         Err(Error::BodyExceedsLimit(_)) => {
-            return Err(ClientError::Unclear(
-                "The answer is longer than 1 GB, and that is more than `non` reads. Ask for \
+            return Err(ClientError::Unclear {
+                status,
+                why: "The answer is longer than 1 GB, and that is more than `non` reads. Ask for \
                  less, for example with a smaller --limit."
                     .into(),
-            ));
+            });
         }
         Err(Error::Io(_) | Error::ConnectionFailed | Error::Protocol(_)) => return Ok(None),
         Err(error) => {
-            return Err(ClientError::Unclear(format!(
-                "`non` can't talk to Nonlinear. Details: {error}"
-            )));
+            return Err(ClientError::Unclear {
+                status,
+                why: format!("`non` can't talk to Nonlinear. Details: {error}"),
+            });
         }
     };
-    if status == 200 {
-        return parsed(&text).map(Some);
+    if status == Some(200) {
+        return serde_json::from_slice(&text)
+            .map(Some)
+            .map_err(|_| unreadable(status));
     }
-    Err(ClientError::Refused(Box::new(parsed(&text)?)))
+    let body = serde_json::from_slice(&text).map_err(|_| unreadable(status))?;
+    Err(ClientError::Refused(body))
 }
 
-fn parsed<T: DeserializeOwned>(text: &[u8]) -> Result<T, ClientError> {
-    serde_json::from_slice(text).map_err(|_| unreadable())
-}
-
-fn unreadable() -> ClientError {
-    ClientError::Unclear(
-        "Nonlinear gave an answer that `non` can't read. The two may be of different versions. \
+fn unreadable(status: Option<u16>) -> ClientError {
+    ClientError::Unclear {
+        status,
+        why:
+            "Nonlinear gave an answer that `non` can't read. The two may be of different versions. \
          Ask the owner to look at that."
-            .into(),
-    )
+                .into(),
+    }
 }
 
 /// Words about a file of the agent's. Its path goes below them.

@@ -967,9 +967,7 @@ fn a_lost_sign_on_keeps_the_account() {
     let (dir, mut command) = stand_in();
     let _fake = Fake::on(&dir.path().join("home"), |seen| {
         if seen.json()["op"] == "runs_on" {
-            Answer::ok(
-                json!({"label":"Work", "known":true, "program":"codex", "folder":"/work/own", "all":"/work"}),
-            )
+            own_account("/work/own")
         } else {
             Answer::Silence
         }
@@ -1134,27 +1132,161 @@ fn runs_on(agent: &Agent, label: &str) {
 
 const FOLDERS: &str = "echo \"[$CLAUDE_CONFIG_DIR][$CODEX_HOME]\"";
 
+fn own_account(folder: &str) -> Answer {
+    Answer::ok(json!({
+        "label": "Work", "known": true, "program": "codex",
+        "folder": folder, "all": "/work"
+    }))
+}
+
 #[test]
 fn a_run_does_not_start_in_a_folder_refused_at_sign_on() {
-    let (dir, mut command) = stand_in();
-    let _fake = Fake::on(&dir.path().join("home"), |seen| {
-        if seen.json()["op"] == "runs_on" {
-            return Answer::ok(json!({
-                "label": "Work", "known": true, "program": "codex",
-                "folder": "/work/own", "all": "/work"
-            }));
+    for mut lose in [false, true] {
+        let (dir, mut command) = stand_in();
+        let fake = Fake::on(&dir.path().join("home"), move |seen| {
+            if seen.json()["op"] == "runs_on" {
+                return own_account("/work/own");
+            }
+            if std::mem::take(&mut lose) {
+                return Answer::HangUp;
+            }
+            Answer::Json(
+                400,
+                json!({
+                    "message": "That account is no longer listed. Try again.",
+                    "detail": {"account_folder_gone": true}
+                }),
+            )
+        });
+        command.args(["run", "--", "/bin/echo", "started"]);
+        let said = run(command, None);
+        assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+        assert!(said.err.contains("no longer listed") && said.err.contains("Nothing was started."));
+        if lose {
+            let asked = fake.asked();
+            assert_eq!(asked[1].body, asked[2].body);
         }
-        Answer::Json(
-            400,
-            json!({
-                "message": "That account is no longer listed. Try again.", "detail": null
-            }),
-        )
-    });
-    command.args(["run", "--", "/bin/sh", "-c", "echo started"]);
+    }
+}
+
+#[test]
+fn a_failed_sign_on_still_uses_the_account_folder() {
+    for (status, why) in [(503, "Nonlinear is stopping."), (500, "The disk is full.")] {
+        let (dir, mut command) = stand_in();
+        let _fake = Fake::on(&dir.path().join("home"), move |seen| {
+            if seen.json()["op"] == "runs_on" {
+                return own_account("/work/own");
+            }
+            Answer::Json(status, json!({"message":why,"detail":null}))
+        });
+        command.args(["run", "--", "/bin/sh", "-c", r#"echo "$CODEX_HOME""#]);
+        let said = run(command, None);
+        assert_eq!(said.out, "/work/own\n", "{said:?}");
+        assert!(
+            said.err.contains(why) && said.err.contains("It starts on its own account."),
+            "{said:?}"
+        );
+    }
+}
+
+#[test]
+fn a_run_asks_again_for_the_account_after_going_back_but_only_once() {
+    let stopping = Answer::Json(
+        503,
+        json!({"message":"Nonlinear is stopping.", "detail":null}),
+    );
+    for (changes, mut during_sign_on) in [
+        (1, None),
+        (2, None),
+        (1, Some(stopping)),
+        (1, Some(Answer::Silence)),
+    ] {
+        let (dir, mut command) = stand_in();
+        let home = dir.path().join("home");
+        let here = home.clone();
+        let mut asks = 0;
+        let fake = Fake::on(&home, move |seen| {
+            if seen.json()["op"] == "runs_on" {
+                asks += 1;
+                if asks <= changes {
+                    if during_sign_on.is_none() {
+                        common::fake::go_back(&here);
+                    } else if matches!(during_sign_on, Some(Answer::Silence)) {
+                        // Leave less time for sign-on than the client's own timeout.
+                        thread::sleep(Duration::from_millis(500));
+                    }
+                    return own_account("/work/old");
+                }
+                return own_account("/work/new");
+            }
+            if let Some(answer) = during_sign_on.take() {
+                common::fake::go_back(&here);
+                return answer;
+            }
+            Answer::ok(json!("session-1"))
+        });
+        command.args(["run", "--", "/bin/sh", "-c", r#"echo "$CODEX_HOME""#]);
+        let said = run(command, None);
+        if changes == 1 {
+            assert_eq!(said.out, "/work/new\n", "{said:?}");
+        } else {
+            assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+            assert!(
+                said.err.contains("data folder changed")
+                    && said.err.contains("Nothing was started.")
+            );
+        }
+        let asks: Vec<_> = fake
+            .asked()
+            .into_iter()
+            .filter(|s| s.json()["op"] == "runs_on")
+            .collect();
+        assert_eq!(asks.len(), 2);
+        assert_ne!(
+            asks[0].header("authorization"),
+            asks[1].header("authorization")
+        );
+    }
+}
+
+#[test]
+fn a_lost_crew_number_needs_no_second_look_by_name() {
+    let (dir, mut command) = stand_in();
+    let home = dir.path().join("home");
+    let keys = json!({"crew:1":"AGENT-A", "AGENT-A":"key"});
+    fs::write(home.join("keys.json"), keys.to_string()).unwrap();
+    fs::write(home.join("read.key"), "read").unwrap();
+    let fake = Fake::on(&home, |_| Answer::ok(Value::Null));
+    let binding = json!([fake.file.folder, 99999, "AGENT-A"]);
+    command
+        .env("NONLINEAR_CREW", binding.to_string())
+        .args(["run", "--", "/bin/echo", "started"]);
     let said = run(command, None);
     assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
-    assert!(said.err.contains("no longer listed") && said.err.contains("Nothing was started."));
+    let ops: Vec<_> = fake
+        .asked()
+        .iter()
+        .map(|s| s.json()["op"].clone())
+        .collect();
+    assert_eq!(ops, [json!({"retired":{"name":"agent-a","crew":99999}})]);
+}
+
+#[test]
+fn the_design_and_help_say_what_stops_a_run() {
+    let design = include_str!("../../../docs/superpowers/specs/2026-12-24-nonlinear-design.md");
+    let (_dir, mut command) = stand_in();
+    command.args(["run", "--help"]);
+    let help = run(command, None).out;
+    for words in [design, &help] {
+        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        for reason in [
+            "crew number",
+            "can't read the account",
+            "folder is missing or refused",
+        ] {
+            assert!(words.contains(reason), "{reason}");
+        }
+    }
 }
 
 #[test]
@@ -1433,6 +1565,30 @@ fn an_account_that_isnt_there_is_said_and_never_swapped_in_silence() {
         "{said:?}"
     );
     assert_eq!(sessions(&a, "sessions.id").len(), before);
+}
+
+#[test]
+fn a_server_stopping_before_it_can_send_the_account_doesnt_stop_the_run() {
+    let (dir, mut command) = stand_in();
+    let _fake = Fake::on(&dir.path().join("home"), |_| {
+        Answer::With(503, "Content-Type: text/plain".into(), b"Stopping".to_vec())
+    });
+    command.args(["run", "--", "/bin/echo", "started"]);
+    let said = run(command, None);
+    assert_eq!(said.out, "started\n", "{said:?}");
+    assert!(said.err.contains("usual sign-in"));
+}
+
+#[test]
+fn an_unreadable_reply_about_the_account_stops_the_run() {
+    let (dir, mut command) = stand_in();
+    let _fake = Fake::on(&dir.path().join("home"), |_| {
+        Answer::With(200, "X: y".into(), b"{".to_vec())
+    });
+    command.args(["run", "--", "/bin/echo", "started"]);
+    let said = run(command, None);
+    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+    assert!(said.err.contains("can't read") && said.err.contains("Nothing was started."));
 }
 
 /// Signing on without starting the program would keep the next run out.

@@ -137,6 +137,10 @@ impl From<CoreError> for Refusal {
             CoreError::Invalid(message) | CoreError::CantUse { message, .. } => {
                 Refusal::invalid(message)
             }
+            CoreError::AccountFolderGone(message) => Refusal {
+                detail: json!({ "account_folder_gone": true }),
+                ..Refusal::invalid(message)
+            },
             CoreError::AlreadyDone(message) => Refusal {
                 detail: json!({ "done": true }),
                 ..Refusal::invalid(message)
