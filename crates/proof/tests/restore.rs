@@ -16,9 +16,10 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use rusqlite::Row;
 use rusqlite::types::Value as Cell;
+use rusqlite::{Connection, Row};
 use serde_json::{Value, json};
 
 use common::kept::{files_are_whole, fits_together};
@@ -68,6 +69,32 @@ fn sends_a_file(server: &Running, content: &str) {
     let mut answer = String::new();
     stream.read_to_string(&mut answer).unwrap();
     assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
+}
+
+/// A pull request of an issue, with a commit that came later. The finished server asks nobody
+/// about any yet, so this is written beside it, as it would write it.
+fn a_pull_request(server: &Running, place: &Place, id: &str) {
+    let link = json!({ "field": "repos", "from": [], "to": ["somebody/something"] });
+    let edit = json!([{ "what": { "team": "TST" }, "changes": [link] }]);
+    owner(server, json!({ "edit": edit }));
+    let conn = Connection::open(place.data.join(DATABASE)).unwrap();
+    conn.busy_timeout(Duration::from_secs(60)).unwrap();
+    let rows = "
+        BEGIN IMMEDIATE;
+        INSERT INTO repos(id, github_id, name, default_branch)
+            VALUES(1, 5, 'somebody/something', 'main');
+        INSERT INTO repo_teams(team_id, repo_id, linked_at)
+            SELECT id, 1, 1000 FROM teams WHERE prefix = 'TST';
+        INSERT INTO pull_requests(id, repo_id, number, title, branch, state, into_default,
+                commit_id, updated_at, ready_at)
+            VALUES(1, 1, 7, 'Say hello', 'a-branch', 'open', 1, '1234567', 3000, 2000);
+        INSERT INTO pull_commits(pull_id, after, seen_at) VALUES(1, 2000, 3000);
+        COMMIT;";
+    conn.execute_batch(rows).unwrap();
+    let tie = "INSERT INTO issue_pulls(issue_id, pull_id)
+               SELECT issues.id, 1 FROM issues JOIN teams ON teams.id = team_id
+               WHERE prefix || '-' || number = ?1";
+    assert_eq!(conn.execute(tie, [id]).unwrap(), 1);
 }
 
 /// Makes some of everything that Nonlinear keeps.
@@ -205,6 +232,7 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
     let event = owner(server, json!({ "edit": edit }))[0].clone();
     owner(server, json!({ "owner": { "undo": { "event": event } } }));
     sends_a_file(server, "nobody has attached this yet");
+    a_pull_request(server, place, &free);
 
     // Last, because this one is still being worked on when the backup is made.
     let file = file.to_string();
@@ -352,6 +380,11 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     assert!(
         said.err.starts_with(&format!("\"agent-a\" has {whole}, ")),
         "{said:?}"
+    );
+    let shown = &is[&format!("view {free}")]["pulls"][0];
+    assert_eq!(
+        (&shown["number"], &shown["state"]),
+        (&json!(7), &json!("open"))
     );
     // What was in the trash comes back out of it as it was.
     let (trashed, shows) = &made.trashed;

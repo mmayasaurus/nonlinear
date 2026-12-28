@@ -1,0 +1,1490 @@
+//! The link to GitHub, with a real server and a script that stands in for GitHub's program. It
+//! answers as the real one was seen to: `github-seen.md` of the plans says what that was. How
+//! `gh` is when nobody is signed in, a limit that is used up and a repository that is gone were
+//! only read about on GitHub's pages. The real program is never started here.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::cell::Cell;
+use std::fs::{self, OpenOptions, Permissions};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::slice;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use common::open::{LONG, Open, until};
+use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::{Change, Edit, Field, NewIssue, What};
+use nonlinear_server::{Asking, Settings};
+use nonlinear_wire::{CopyKind, PullState};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+const REPO: &str = "somebody/something";
+const PULLS: &str = "sort=updated&direction=desc&per_page=50";
+/// Enough for many rounds, where a test needs to see that there are none.
+const A_WHILE: Duration = Duration::from_millis(1000);
+/// GitHub's clock, and the same in its other two ways. That of the Mac says something else.
+const DATE: &str = "Sun, 27 Dec 2026 01:00:00 GMT";
+const NOW: i64 = 1_798_333_200;
+const BEFORE: &str = "2026-12-27T00:59:00Z";
+
+/// Writes down what it was asked, and gives the answer that was prepared for that address. As
+/// GitHub does, it says that nothing has changed if it is given the tag of the answer.
+const SCRIPT: &str = r#"#!/bin/sh
+d="$(dirname "$0")"
+n=$(ls "$d/calls" | wc -l | tr -d ' ')
+{
+    for word in "$@"; do printf '%s\n' "$word"; done
+    echo "== $PWD"
+    awk 'BEGIN { for (name in ENVIRON) print name }'
+} > "$d/call"
+echo one >> "$d/began"
+trap 'echo one >> "$d/ended"' EXIT
+mv "$d/call" "$d/calls/$n"
+if [ -p "$d/hangs" ]; then
+    cat "$d/hangs" > /dev/null &
+    waits=$!
+    echo one >> "$d/waiting"
+    trap 'echo TERM > "$d/term"; kill $waits; exit 1' TERM
+    wait $waits
+fi
+a="$d/answers/$(printf %s "$7" | tr -c 'A-Za-z0-9' '_')"
+[ -d "$a" ] || a="$d/answers/other"
+if [ -f "$a/tag" ] && [ "$9" = "If-None-Match: $(cat "$a/tag")" ]; then
+    printf 'HTTP/2.0 304 Not Modified\r\nDate: %s\r\nEtag: %s\r\n\r\n' "$(cat "$d/date")" "$(cat "$a/tag")"
+    echo "unexpected end of JSON input" >&2
+    exit 1
+fi
+cat "$a/printed"
+exit "$(cat "$a/exit")"
+"#;
+
+struct Gh {
+    dir: TempDir,
+}
+
+/// One time that it was started.
+#[derive(Debug, Clone)]
+struct Call {
+    words: Vec<String>,
+    folder: String,
+    names: Vec<String>,
+}
+
+impl Call {
+    fn address(&self) -> &str {
+        &self.words[6]
+    }
+}
+
+impl Gh {
+    fn new() -> Gh {
+        let gh = Gh {
+            dir: TempDir::new().unwrap(),
+        };
+        for folder in ["calls", "answers"] {
+            fs::create_dir(gh.dir.path().join(folder)).unwrap();
+        }
+        fs::write(gh.dir.path().join("date"), DATE).unwrap();
+        gh.install();
+        // GitHub says nothing about a repository without a pull request.
+        gh.prints("other", 0, &answer(200, &[], ""));
+        gh
+    }
+
+    fn path(&self) -> PathBuf {
+        self.dir.path().join("gh")
+    }
+
+    /// Under another name first, because nobody may start half of it.
+    fn install(&self) {
+        let new = self.dir.path().join("new");
+        fs::write(&new, SCRIPT).unwrap();
+        fs::set_permissions(&new, Permissions::from_mode(0o755)).unwrap();
+        fs::rename(new, self.path()).unwrap();
+    }
+
+    fn prints_with(&self, address: &str, tag: Option<&str>, exit: i32, printed: &str) {
+        let plain = |c: char| if c.is_ascii_alphanumeric() { c } else { '_' };
+        let answers = self.dir.path().join("answers");
+        let name: String = address.chars().map(plain).collect();
+        // All of it at once, because it may be asked for just now.
+        let new = self.dir.path().join("new-answer");
+        fs::create_dir(&new).unwrap();
+        fs::write(new.join("printed"), printed).unwrap();
+        fs::write(new.join("exit"), exit.to_string()).unwrap();
+        if let Some(tag) = tag {
+            fs::write(new.join("tag"), tag).unwrap();
+        }
+        let old = self.dir.path().join("old-answer");
+        let _ = fs::rename(answers.join(&name), &old);
+        fs::rename(new, answers.join(&name)).unwrap();
+        let _ = fs::remove_dir_all(old);
+    }
+
+    /// From now on it prints this when it is asked for an address, or for any other.
+    fn prints(&self, address: &str, exit: i32, printed: &str) {
+        self.prints_with(address, None, exit, printed);
+    }
+
+    /// The pull requests of a repository, on one page, whichever are asked for.
+    fn has(&self, repo: &str, pulls: &[Value]) {
+        let body = lines(pulls);
+        let open: Vec<Value> = pulls
+            .iter()
+            .filter(|one| one["state"] == "open")
+            .cloned()
+            .collect();
+        self.prints(&all_of(repo), 0, &answer(200, &[], &body));
+        self.prints(&open_of(repo), 0, &answer(200, &[], &lines(&open)));
+    }
+
+    fn calls(&self) -> Vec<Call> {
+        let folder = self.dir.path().join("calls");
+        let count = fs::read_dir(&folder).unwrap().count();
+        let read = |n: usize| {
+            let said = fs::read_to_string(folder.join(n.to_string())).unwrap();
+            let (words, rest) = said.split_once("== ").unwrap();
+            let mut rest = rest.lines().map(str::to_owned);
+            Call {
+                words: words.lines().map(str::to_owned).collect(),
+                folder: rest.next().unwrap(),
+                names: rest.collect(),
+            }
+        };
+        (0..count).map(read).collect()
+    }
+
+    /// How often it was asked for something that begins like this.
+    fn asked(&self, address: &str) -> usize {
+        let calls = self.calls();
+        calls
+            .iter()
+            .filter(|one| one.address().starts_with(address))
+            .count()
+    }
+
+    /// From now on each one waits until `goes_on`.
+    fn hangs(&self) {
+        let pipe = self.dir.path().join("hangs");
+        let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+        assert!(made.success());
+    }
+
+    /// From now on none hangs, and the one that does goes on. Says whether it came to its end.
+    fn goes_on(&self) -> bool {
+        let aside = self.dir.path().join("aside");
+        if fs::rename(self.dir.path().join("hangs"), &aside).is_err() {
+            return true;
+        }
+        let since = Instant::now();
+        while since.elapsed() < LONG {
+            // Opened in both ways, this waits for nobody.
+            let pipe = OpenOptions::new().read(true).write(true).open(&aside);
+            let _ = pipe.and_then(|mut pipe| pipe.write_all(b"go on"));
+            thread::sleep(Duration::from_millis(5));
+            if !self.is_at_work() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The one that was started last hasn't come to its end. If somebody ended it hard it would
+    /// seem so for ever, and `goes_on` sees that.
+    fn is_at_work(&self) -> bool {
+        let count = |name: &str| {
+            let said = fs::read_to_string(self.dir.path().join(name));
+            said.unwrap_or_default().lines().count()
+        };
+        count("began") > count("ended")
+    }
+}
+
+impl Drop for Gh {
+    fn drop(&mut self) {
+        // Nothing of a test is left behind, however it ended.
+        self.goes_on();
+    }
+}
+
+fn all_of(repo: &str) -> String {
+    format!("repos/{repo}/pulls?state=all&{PULLS}")
+}
+
+fn open_of(repo: &str) -> String {
+    format!("repos/{repo}/pulls?state=open&{PULLS}")
+}
+
+fn answer(status: u16, headers: &[(&str, &str)], body: &str) -> String {
+    let mut said = format!("HTTP/2.0 {status} Some words\r\n");
+    if !headers.iter().any(|(name, _)| *name == "Date") {
+        said.push_str(&format!("Date: {DATE}\r\n"));
+    }
+    for (name, value) in headers {
+        said.push_str(&format!("{name}: {value}\r\n"));
+    }
+    said + "\r\n" + body
+}
+
+fn lines(all: &[Value]) -> String {
+    all.iter().map(|one| format!("{one}\n")).collect()
+}
+
+/// An open pull request as GitHub gives it.
+fn pull(number: u32, branch: &str, updated_at: &str) -> Value {
+    json!({
+        "number": number, "title": "Say hello", "body": null, "state": "open", "draft": false,
+        "created_at": updated_at, "closed_at": null, "merged_at": null, "updated_at": updated_at,
+        "branch": branch, "commit": "1234567",
+        "from": REPO, "by": "User", "base": "main", "repo": REPO, "repo_id": 1000, "private": false,
+        "default_branch": "main",
+    })
+}
+
+fn merged(mut one: Value, at: &str) -> Value {
+    one["state"] = json!("closed");
+    for time in ["merged_at", "closed_at", "updated_at"] {
+        one[time] = json!(at);
+    }
+    one
+}
+
+fn asking(gh: &Gh) -> Asking {
+    Asking {
+        gh: vec![gh.path()],
+        patience: Duration::from_secs(30),
+        // Each time starts a few programs, and other work goes on here too.
+        every: Duration::from_millis(200),
+        soon: Duration::from_millis(100),
+        ..Asking::default()
+    }
+}
+
+fn open_with(gh: &Gh, change: impl FnOnce(&mut Asking)) -> Open {
+    Open::with(|settings| settings.github = changed(gh, change))
+}
+
+fn changed(gh: &Gh, change: impl FnOnce(&mut Asking)) -> Asking {
+    let mut asking = asking(gh);
+    change(&mut asking);
+    asking
+}
+
+fn open(gh: &Gh) -> Open {
+    open_with(gh, |_| ())
+}
+
+fn link(s: &Open, from: &[&str], to: &[&str]) {
+    let edit = Edit {
+        what: What::Team("TST".into()),
+        changes: vec![Change {
+            field: Field::Repos,
+            from: json!(from),
+            to: json!(to),
+        }],
+    };
+    s.store.edit(&owner_ctx(), &[edit]).unwrap();
+}
+
+fn now(s: &Open) -> Value {
+    s.asks(&json!("github")).ok()
+}
+
+fn status(s: &Open, id: &str) -> String {
+    s.store.view_issue(id).unwrap().status_kind
+}
+
+fn notices(s: &Open) -> Vec<String> {
+    let asks = s.store.open_asks().unwrap();
+    let about = asks.into_iter().map(|one| one.question);
+    about.filter(|words| words.contains("GitHub")).collect()
+}
+
+/// Waits for so many more questions than there were.
+fn some_more(gh: &Gh, more: usize) {
+    let wanted = gh.calls().len() + more;
+    until("more questions", || gh.calls().len() >= wanted);
+}
+
+// ---- All of it ----
+
+#[test]
+fn a_pull_request_moves_its_issue() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    gh.has(REPO, &[pull(7, "tst-1-one", BEFORE)]);
+    link(&s, &[], &[REPO]);
+    until("it to be in review", || status(&s, &id) == "review");
+    gh.has(
+        REPO,
+        &[merged(pull(7, "tst-1-one", BEFORE), "2026-12-27T01:05:00Z")],
+    );
+    until("it to need a check", || status(&s, &id) == "needs_check");
+    let row = s.asks(&json!({ "rows": { "these": [id] } })).ok();
+    let mark = json!({ "repo": REPO, "number": 7, "state": "merged", "from_outside": false });
+    assert_eq!(row["rows"][0]["pulls"], json!([mark]));
+    let github = now(&s);
+    assert_eq!(github["gh"], "fine");
+    let looked_at = s.store.now();
+    assert_eq!(
+        github["repos"],
+        json!([{ "name": REPO, "looked_at": looked_at, "gone": false, "trouble": null }])
+    );
+    // The log names no repository.
+    let log = s.lines.all().join("\n");
+    assert!(
+        !log.contains(REPO) && log.contains("GitHub answers"),
+        "{log}"
+    );
+}
+
+/// A repository is linked in the middle of a long rest.
+#[test]
+fn a_new_repository_is_looked_at_at_once() {
+    let gh = Gh::new();
+    let s = open_with(&gh, |asking| asking.every = Duration::from_secs(3600));
+    link(&s, &[], &["a/b"]);
+    until("the first look", || gh.asked("repos/a/b/") == 2);
+    link(&s, &["a/b"], &["a/b", REPO]);
+    until("the look at the other", || gh.asked("repos/somebody/") == 2);
+    thread::sleep(A_WHILE);
+    assert_eq!(gh.asked("repos/a/b/"), 2, "it has had its turn");
+}
+
+/// And one that a second team links is looked at anew, though nothing has changed there.
+#[test]
+fn a_second_team_gets_what_is_open() {
+    let gh = Gh::new();
+    let s = open_with(&gh, |asking| asking.every = Duration::from_secs(3600));
+    s.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let new = NewIssue {
+        team: Some("OTH".into()),
+        ..serde_json::from_value(json!({ "title": "Theirs" })).unwrap()
+    };
+    let id = s.store.create_issue(&owner_ctx(), new, true).unwrap();
+    let page = answer(
+        200,
+        &[("Etag", "\"a\"")],
+        &lines(&[pull(7, "oth-1", BEFORE)]),
+    );
+    gh.prints(&open_of(REPO), 0, &page);
+    gh.prints_with(&all_of(REPO), Some("\"a\""), 0, &page);
+    link(&s, &[], &[REPO]);
+    until("the first look", || {
+        !now(&s)["repos"][0]["looked_at"].is_null()
+    });
+    assert_eq!(gh.asked("repos/"), 2);
+    let edit = Edit {
+        what: What::Team("OTH".into()),
+        changes: vec![Change {
+            field: Field::Repos,
+            from: json!([]),
+            to: json!([REPO]),
+        }],
+    };
+    s.store.edit(&owner_ctx(), &[edit]).unwrap();
+    until("their issue to be in review", || {
+        status(&s, &id) == "review"
+    });
+    assert_eq!(gh.asked("repos/"), 4);
+}
+
+// ---- The program ----
+
+#[test]
+fn it_isnt_there_and_comes_later() {
+    let gh = Gh::new();
+    fs::remove_file(gh.path()).unwrap();
+    let s = open(&gh);
+    assert_eq!(now(&s)["gh"], "not_there");
+    let why = s.asks(&json!("repos_to_choose")).refused(502);
+    assert!(why.contains("Install it from cli.github.com"), "{why}");
+    // Nobody misses it until a repository is linked.
+    thread::sleep(A_WHILE);
+    assert_eq!(notices(&s), [""; 0]);
+    link(&s, &[], &[REPO]);
+    until("a notice", || notices(&s).len() == 1);
+    gh.install();
+    assert_eq!(now(&s)["gh"], "fine");
+    until("the notice to go", || notices(&s).is_empty());
+    until("a look", || gh.asked("repos/") > 0);
+}
+
+/// Looking for the program costs little, but not hundreds of times a second for as long as it
+/// isn't there.
+#[test]
+fn one_that_isnt_there_is_looked_for_as_seldom_as_everything_else() {
+    let gh = Gh::new();
+    fs::remove_file(gh.path()).unwrap();
+    let s = open_with(&gh, |asking| asking.every = LONG);
+    link(&s, &[], &[REPO]);
+    until("a notice", || notices(&s).len() == 1);
+    // The notice itself is a change too, after which it looks once more.
+    thread::sleep(A_WHILE);
+    gh.install();
+    // The Mac can hold up the first start of a new script.
+    thread::sleep(4 * A_WHILE);
+    assert_eq!(gh.calls().len(), 0);
+    // Whoever opens the page doesn't wait for that.
+    assert_eq!(now(&s)["gh"], "fine");
+    until("a look", || gh.asked("repos/") > 0);
+}
+
+#[test]
+fn not_signed_in_is_one_notice_and_goes_by_itself() {
+    let no_key = answer(
+        401,
+        &[],
+        "{\"message\":\"Bad credentials\",\"status\":\"401\"}",
+    );
+    for (exit, printed) in [(4, String::new()), (1, no_key)] {
+        let gh = Gh::new();
+        gh.prints("other", exit, &printed);
+        let s = open(&gh);
+        link(&s, &[], &[REPO]);
+        until("a notice", || notices(&s).len() == 1);
+        assert_eq!(now(&s)["gh"], "not_signed_in");
+        some_more(&gh, 5);
+        assert_eq!(notices(&s).len(), 1);
+        let all = "SELECT count(*) FROM asks WHERE question LIKE '%GitHub%'";
+        assert_eq!(common::one::<i64>(&s.store, all), 1);
+        // Only something that costs nothing is asked meanwhile.
+        assert_eq!(gh.asked("repos/"), 0);
+        let why = s.asks(&json!("repos_to_choose")).refused(502);
+        assert!(why.starts_with("Nobody is signed in to GitHub."), "{why}");
+        // Somebody signs in, and the page hears of it.
+        let at = common::one::<i64>(&s.store, "SELECT max(id) FROM events");
+        let mut page = s.follow(at);
+        page.changes();
+        gh.prints("other", 0, &answer(200, &[], ""));
+        until("the notice to go", || notices(&s).is_empty());
+        while !page.changes()["parts"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("teams"))
+        {}
+        assert_eq!(now(&s)["gh"], "fine");
+        until("a look", || gh.asked("repos/") > 0);
+    }
+}
+
+/// Waits until nobody asks any more, though `meanwhile` happens again and again.
+fn until_nobody_asks(gh: &Gh, meanwhile: impl Fn()) {
+    let quiet = Cell::new(0);
+    until("the questions to end", || {
+        meanwhile();
+        let before = gh.calls().len();
+        thread::sleep(Duration::from_millis(400));
+        let same = gh.calls().len() == before;
+        quiet.set(if same { quiet.get() + 1 } else { 0 });
+        quiet.get() == 3
+    });
+}
+
+/// While a page is open it is looked for often, and not for ever.
+#[test]
+fn a_page_that_is_open_has_it_looked_for_more_often() {
+    let with = |soon_for: Duration| {
+        let gh = Gh::new();
+        gh.prints("other", 4, "");
+        let s = open_with(&gh, |asking| {
+            asking.every = Duration::from_secs(3600);
+            asking.soon_for = soon_for;
+            asking.open_for = Duration::from_secs(2);
+        });
+        (gh, s)
+    };
+    let (gh, s) = with(Duration::from_secs(3600));
+    // Nothing is linked, and no page is open: nobody wants to know.
+    thread::sleep(A_WHILE);
+    assert_eq!(gh.calls().len(), 0);
+    assert_eq!(now(&s)["gh"], "not_signed_in");
+    until("many questions", || {
+        now(&s);
+        gh.calls().len() > 5
+    });
+    // The page is closed.
+    until_nobody_asks(&gh, || ());
+
+    // Or it stays open for longer than anybody takes to sign in.
+    let (gh, s) = with(Duration::from_millis(1));
+    assert_eq!(now(&s)["gh"], "not_signed_in");
+    until_nobody_asks(&gh, || drop(now(&s)));
+}
+
+#[test]
+fn no_internet_is_silent_and_tried_again() {
+    let gh = Gh::new();
+    gh.prints("other", 1, "");
+    let s = open(&gh);
+    let since = s.store.now();
+    link(&s, &[], &[REPO]);
+    some_more(&gh, 3);
+    until("it to be away", || {
+        now(&s)["gh"] == json!({ "away": { "since": since } })
+    });
+    s.clock.advance(5000);
+    some_more(&gh, 3);
+    assert_eq!(
+        now(&s)["gh"],
+        json!({ "away": { "since": since } }),
+        "since the first time"
+    );
+    assert_eq!(notices(&s), [""; 0]);
+    let said = s.lines.all();
+    let silent = said
+        .iter()
+        .filter(|line| line.contains("GitHub doesn't answer"));
+    assert_eq!(silent.count(), 1, "one line, and not one a minute");
+    // GitHub itself can be down as well.
+    gh.prints("other", 1, &answer(502, &[], "<html>"));
+    some_more(&gh, 3);
+    assert!(now(&s)["gh"]["away"].is_object());
+    gh.prints("other", 0, &answer(200, &[], ""));
+    until("a look", || !now(&s)["repos"][0]["looked_at"].is_null());
+    assert_eq!(now(&s)["gh"], "fine");
+}
+
+#[test]
+fn one_that_hangs_isnt_ended_and_no_second_one_starts() {
+    let gh = Gh::new();
+    gh.hangs();
+    let mut s = open_with(&gh, |asking| asking.patience = Duration::from_millis(300));
+    link(&s, &[], &[REPO]);
+    until("it to be away", || now(&s)["gh"]["away"].is_object());
+    // The first start of a new program can take the Mac longer than anybody is patient here.
+    until("it to begin", || gh.calls().len() == 1);
+    // Whoever asks meanwhile gets no answer, and no other one starts.
+    s.asks(&json!("repos_to_choose")).refused(502);
+    thread::sleep(A_WHILE);
+    assert_eq!(gh.calls().len(), 1);
+    assert!(gh.is_at_work());
+    // When the server stops, that takes no longer, and `gh` is still there.
+    assert!(s.stop() < Duration::from_secs(20));
+    assert!(gh.is_at_work());
+    assert!(gh.goes_on(), "somebody has ended it");
+    assert!(!gh.dir.path().join("term").exists());
+}
+
+#[test]
+fn one_that_was_slow_is_followed_by_the_next() {
+    let gh = Gh::new();
+    gh.hangs();
+    // The next ones have to answer within this too, and each starts several programs.
+    let s = open_with(&gh, |asking| asking.patience = Duration::from_secs(3));
+    link(&s, &[], &[REPO]);
+    until("it to be away", || now(&s)["gh"]["away"].is_object());
+    until("it to begin", || gh.calls().len() == 1);
+    assert!(gh.goes_on());
+    until("the next ones", || {
+        now(&s)["gh"] == "fine" && gh.asked("repos/") > 0
+    });
+}
+
+#[test]
+fn one_that_hangs_for_long_is_asked_to_end() {
+    let gh = Gh::new();
+    gh.hangs();
+    let s = open_with(&gh, |asking| {
+        asking.patience = Duration::from_millis(200);
+        asking.gives_up = Duration::from_millis(1500);
+    });
+    link(&s, &[], &[REPO]);
+    let term = gh.dir.path().join("term");
+    until("it to be away", || now(&s)["gh"]["away"].is_object());
+    until("it to be asked", || term.exists());
+    until("the next one", || gh.calls().len() > 1);
+}
+
+/// The real program, with an environment that would lead the real `gh` astray.
+#[test]
+fn it_never_gets_a_key_or_a_repository_from_outside() {
+    let gh = Gh::new();
+    let top = TempDir::new().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nonlinear-server"))
+        .arg("--window-for-tests")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", top.path())
+        .env("TMPDIR", top.path())
+        .env("NONLINEAR_HOME", top.path().join("data"))
+        .env("NONLINEAR_PORT", "0")
+        .env("NONLINEAR_GH", gh.path())
+        .env("GH_CONFIG_DIR", top.path())
+        .envs(
+            [
+                "GH_TOKEN",
+                "GITHUB_TOKEN",
+                "GH_ENTERPRISE_TOKEN",
+                "GITHUB_ENTERPRISE_TOKEN",
+                "GH_HOST",
+                "GH_REPO",
+                "GH_DEBUG",
+                "DEBUG",
+                "GH_FORCE_TTY",
+                "CLICOLOR_FORCE",
+                "GH_REFRESH_LOG_PATH",
+            ]
+            .map(|name| (name, "somewhere else")),
+        )
+        // A folder in a repository.
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut address = String::new();
+    let mut said = BufReader::new(child.stdout.take().unwrap());
+    said.read_line(&mut address).unwrap();
+    let (here, key) = address.trim().split_once("/#key=").unwrap();
+    let call = json!({
+        "request_id": uuid::Uuid::new_v4(), "place": { "program": "window", "folder": "/" },
+        "op": { "window": "github" },
+    });
+    let mut answer = ureq::post(format!("{here}/v1/call"))
+        .header("Authorization", format!("Bearer {key}"))
+        .header("Origin", here)
+        .send(call.to_string())
+        .unwrap();
+    let answer: Value = serde_json::from_str(&answer.body_mut().read_to_string().unwrap()).unwrap();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(answer["ok"]["gh"], "fine", "{answer}");
+    let call = &gh.calls()[0];
+    assert_eq!(call.folder, "/");
+    let ours = call.names.iter().filter(|name| {
+        ["GH_", "GITHUB_", "DEBUG", "CLICOLOR", "NO_COLOR"]
+            .iter()
+            .any(|start| name.starts_with(start))
+    });
+    let mut ours: Vec<&str> = ours.map(String::as_str).collect();
+    ours.sort_unstable();
+    let wanted = [
+        "GH_CONFIG_DIR",
+        "GH_NO_UPDATE_NOTIFIER",
+        "GH_PROMPT_DISABLED",
+        "GH_TELEMETRY",
+        "NO_COLOR",
+    ];
+    assert_eq!(ours, wanted);
+    assert!(call.names.contains(&"HOME".to_owned()));
+}
+
+#[test]
+fn only_known_calls_leave() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    gh.has(REPO, &[pull(7, "tst-1", BEFORE)]);
+    link(&s, &[], &[REPO, "a/b"]);
+    s.asks(&json!("repos_to_choose")).ok();
+    until("looks at both", || {
+        gh.asked("repos/a/b/") > 2 && gh.asked("repos/somebody/") > 2
+    });
+    for call in gh.calls() {
+        let begins = ["api", "-i", "--method", "GET", "--hostname", "github.com"];
+        assert_eq!(call.words[..6], begins, "{call:?}");
+        let known = [
+            "rate_limit".to_owned(),
+            "user/repos?sort=pushed&per_page=100".to_owned(),
+            all_of(REPO),
+            open_of(REPO),
+            all_of("a/b"),
+            open_of("a/b"),
+        ];
+        assert!(known.iter().any(|one| one == call.address()), "{call:?}");
+        for pair in call.words[7..].chunks(2) {
+            let tag = pair[0] == "-H" && pair[1].starts_with("If-None-Match: ");
+            assert!(tag || pair[0] == "--jq", "{call:?}");
+        }
+    }
+}
+
+// ---- What GitHub answers ----
+
+#[test]
+fn unchanged_is_exit_1_and_no_trouble() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    let page = |pulls: &[Value]| answer(200, &[("Etag", "W/\"one\"")], &lines(pulls));
+    let first = page(&[pull(7, "no-id", BEFORE)]);
+    gh.prints_with(&all_of(REPO), Some("W/\"one\""), 0, &first);
+    link(&s, &[], &[REPO]);
+    until("questions with the tag", || {
+        let tagged = |call: &&Call| call.words.contains(&"If-None-Match: W/\"one\"".to_owned());
+        gh.calls().iter().filter(tagged).count() >= 3
+    });
+    let github = now(&s);
+    assert_eq!(github["gh"], "fine");
+    assert_eq!(github["repos"][0]["looked_at"], s.store.now());
+    // Not even for a moment.
+    let log = s.lines.all().join("\n");
+    assert!(!log.contains("GitHub doesn't answer"), "{log}");
+    assert_eq!(
+        gh.asked("rate_limit"),
+        1,
+        "nobody had to ask whether it is back"
+    );
+    // The first question has none, and one for another address never gets it.
+    for call in gh.calls() {
+        let tagged = call.words.iter().any(|word| word == "-H");
+        assert!(!tagged || call.address() == all_of(REPO), "{call:?}");
+    }
+    // It has changed.
+    gh.prints_with(
+        &all_of(REPO),
+        Some("W/\"two\""),
+        0,
+        &page(&[pull(7, &id, "2026-12-27T01:02:00Z")]).replace("one", "two"),
+    );
+    until("it to be in review", || status(&s, &id) == "review");
+}
+
+/// A repository that gets another name has another address. The tag of the old one says
+/// nothing about that.
+#[test]
+fn the_etag_goes_with_its_address() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    let with = |repo: &str, tag: &str| {
+        let mut one = pull(7, &id, BEFORE);
+        (one["repo"], one["from"]) = (json!(repo), json!(repo));
+        answer(200, &[("Etag", tag)], &lines(&[one]))
+    };
+    gh.prints(&all_of(REPO), 0, &with(REPO, "\"one\""));
+    link(&s, &[], &[REPO]);
+    until("it to be in review", || status(&s, &id) == "review");
+    gh.prints(&all_of("a/new"), 0, &with("a/new", "\"two\""));
+    gh.prints(&all_of(REPO), 0, &with("a/new", "\"two\""));
+    until("looks under the new name", || gh.asked("repos/a/new/") >= 3);
+    let repos = now(&s)["repos"].clone();
+    assert_eq!(repos[0]["name"], "a/new");
+    let calls = gh.calls();
+    let first = calls.iter().find(|call| call.address() == all_of("a/new"));
+    assert!(!first.unwrap().words.contains(&"-H".to_owned()));
+    let old = calls
+        .iter()
+        .filter(|call| call.address() == all_of("a/new"));
+    assert!(old.clone().count() > 1);
+    for call in old {
+        assert!(!call.words.contains(&"If-None-Match: \"one\"".to_owned()));
+    }
+}
+
+/// How an address of another page is given.
+fn link_to(page: usize, last: usize) -> String {
+    let at = |page: usize| format!("<https://api.github.com/repositories/1000/pulls?page={page}>");
+    match page > last {
+        true => format!("{}; rel=\"first\"", at(1)),
+        false => format!("{}; rel=\"next\", {}; rel=\"last\"", at(page), at(last)),
+    }
+}
+
+/// Puts pull requests on pages of 50, under the address of the first and under those that
+/// GitHub gives for the others.
+fn on_pages(gh: &Gh, first: &str, all: &[Value]) {
+    let pages: Vec<&[Value]> = all.chunks(50).collect();
+    // The first one last: whoever asks meanwhile must not get half of what is new.
+    for (at, page) in pages.iter().enumerate().rev() {
+        let at = at + 1;
+        let link = link_to(at + 1, pages.len());
+        let printed = answer(200, &[("Link", &link)], &lines(page));
+        let next = format!("repositories/1000/pulls?page={at}");
+        gh.prints(if at == 1 { first } else { &next }, 0, &printed);
+    }
+}
+
+#[test]
+fn three_hundred_on_six_pages_and_one_that_comes_twice() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let ids: Vec<String> = (0..60).map(|n| s.issue(&format!("Issue {n}"))).collect();
+    let time = |minute: usize| format!("2026-12-2{}T{:02}:{:02}:00Z", 6, minute / 60, minute % 60);
+    // The newest first. The oldest ones have the issues.
+    let mut all: Vec<Value> = (0..300_usize)
+        .map(|n| {
+            let number = u32::try_from(300 - n).unwrap();
+            let branch = ids.get(299 - n).map_or("no-id", |id| id);
+            pull(number, branch, &time(600 - n))
+        })
+        .collect();
+    // Something changed while the pages were read, so the last of one is the first of the next.
+    all.insert(50, all[49].clone());
+    on_pages(&gh, &open_of(REPO), &all);
+    gh.prints(
+        &all_of(REPO),
+        0,
+        &answer(200, &[("Link", &link_to(2, 6))], &lines(&all[..50])),
+    );
+    link(&s, &[], &[REPO]);
+    until("all to be in review", || {
+        ids.iter().all(|id| status(&s, id) == "review")
+    });
+    let pulls = "SELECT count(*) FROM pull_requests";
+    assert_eq!(common::one::<i64>(&s.store, pulls), 300);
+    until("the look to be over", || gh.asked(&all_of(REPO)) >= 3);
+    // Each page once, and from then on only the first: everything on it is known.
+    assert_eq!(gh.asked("repositories/1000/pulls"), 6);
+    assert_eq!(gh.asked(&open_of(REPO)), 1);
+
+    // Sixty have changed since: two pages, and no third.
+    let later = |n: usize| format!("2026-12-27T02:{:02}:00Z", 59 - n % 60);
+    let changed: Vec<Value> = (0..60)
+        .map(|n| {
+            merged(
+                pull(u32::try_from(60 - n).unwrap(), &ids[59 - n], BEFORE),
+                &later(n),
+            )
+        })
+        .chain(all[..240].to_vec())
+        .collect();
+    on_pages(&gh, &all_of(REPO), &changed);
+    until("all to need a check", || {
+        ids.iter().all(|id| status(&s, id) == "needs_check")
+    });
+    let pages = |n: u8| gh.asked(&format!("repositories/1000/pulls?page={n}"));
+    assert_eq!((pages(2) > 1, pages(3)), (true, 1));
+}
+
+/// If one page fails, nothing of that look counts. The rest would never be asked for again.
+#[test]
+fn half_a_look_is_none() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let (one, two) = (s.issue("One"), s.issue("Two"));
+    let first = answer(
+        200,
+        &[("Link", &link_to(2, 2))],
+        &lines(&[pull(2, &two, "2026-12-27T02:00:00Z")]),
+    );
+    gh.prints(&all_of(REPO), 0, &first);
+    gh.prints("repositories/1000/pulls?page=2", 1, &answer(502, &[], ""));
+    link(&s, &[], &[REPO]);
+    until("tries", || gh.asked("repositories/") >= 2);
+    assert_eq!(status(&s, &two), "todo");
+    let second = answer(200, &[], &lines(&[pull(1, &one, "2026-12-27T01:30:00Z")]));
+    gh.prints("repositories/1000/pulls?page=2", 0, &second);
+    until("both", || {
+        status(&s, &one) == "review" && status(&s, &two) == "review"
+    });
+}
+
+#[test]
+fn a_link_to_somewhere_else_isnt_followed() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    let away = "<https://example.com/repositories/1000/pulls?page=2>; rel=\"next\"";
+    let one = pull(1, &id, "2026-12-27T02:00:00Z");
+    gh.prints(
+        &all_of(REPO),
+        0,
+        &answer(200, &[("Link", away)], &lines(&[one])),
+    );
+    link(&s, &[], &[REPO]);
+    until("it to be in review", || status(&s, &id) == "review");
+    some_more(&gh, 3);
+    assert!(
+        gh.calls()
+            .iter()
+            .all(|call| !call.address().contains("page=2"))
+    );
+}
+
+/// One that GitHub gives in a way that nobody knows doesn't hold up the others.
+#[test]
+fn a_line_that_cant_be_read_is_left_out() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    let body = format!("{{\"number\":\"x\"}}\n{}\n", pull(1, &id, BEFORE));
+    gh.prints(&all_of(REPO), 0, &answer(200, &[], &body));
+    link(&s, &[], &[REPO]);
+    until("it to be in review", || status(&s, &id) == "review");
+    let log = s.lines.all().join("\n");
+    assert!(
+        log.contains("1 pull requests of a repository can't be read"),
+        "{log}"
+    );
+    // If all are like that, it is no empty repository.
+    gh.prints(&all_of("a/b"), 0, &answer(200, &[], "{}\n{}\n"));
+    link(&s, &[REPO], &["a/b"]);
+    until("a look", || gh.asked("repos/a/b/") >= 2);
+    some_more(&gh, 2);
+    assert!(now(&s)["repos"][0]["looked_at"].is_null());
+}
+
+/// `gh` failed in the middle of the answer.
+/// GitHub answers, and in a way that Nonlinear doesn't know. That goes on until somebody mends
+/// it, so the owner has to see it.
+#[test]
+fn a_repository_of_which_nothing_can_be_read_is_told_as_one_without_an_answer() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    gh.prints(&all_of(REPO), 0, &answer(200, &[], "{}\n{}\n"));
+    link(&s, &[], &[REPO]);
+    let trouble = || now(&s)["repos"][0]["trouble"].clone();
+    until("the word about it", || trouble().is_string());
+    assert!(now(&s)["repos"][0]["looked_at"].is_null());
+    some_more(&gh, 4);
+    let count = |words: &str| {
+        let log = s.lines.all();
+        log.iter().filter(|line| line.contains(words)).count()
+    };
+    assert_eq!(count("GitHub can't answer for one of the repositories"), 1);
+    // Not once more each minute.
+    assert_eq!(count("2 pull requests of a repository can't be read"), 1);
+    gh.has(REPO, &[pull(1, &id, BEFORE)]);
+    until("it to be in review", || status(&s, &id) == "review");
+    until("the word to go", || trouble().is_null());
+}
+
+/// More than are read at once: of those that are open when it is linked, or of those that
+/// changed since the last look. Nobody asks for the rest again, so the owner has to know.
+#[test]
+fn what_is_left_out_is_told() {
+    let missing = "Nonlinear couldn't read all pull requests of this repository, so some may be \
+                   missing. A missing one is read again when something changes on it.";
+    let trouble = |s: &Open| now(s)["repos"][0]["trouble"].clone();
+    let page = |number: u32, at: &str| lines(&[pull(number, &format!("tst-{number}"), at)]);
+    let has_more = |gh: &Gh, first: &str, at: &str| {
+        // The first one last, so that nobody gets half of it meanwhile.
+        let both = [first, "repositories/1000/pulls?page=2"];
+        for (nth, address) in both.iter().enumerate().rev() {
+            let number = u32::try_from(nth).unwrap() + 1;
+            let link = link_to(nth + 2, 3);
+            let body = page(number, at);
+            gh.prints(address, 0, &answer(200, &[("Link", &link)], &body));
+        }
+        gh.prints(
+            "repositories/1000/pulls?page=3",
+            0,
+            &answer(200, &[], &page(3, at)),
+        );
+    };
+    // Those that are open.
+    let gh = Gh::new();
+    let s = open_with(&gh, |asking| asking.pages = 2);
+    let ids = [1, 2, 3].map(|n| s.issue(&format!("Issue {n}")));
+    gh.prints(&all_of(REPO), 0, &answer(200, &[], &page(1, BEFORE)));
+    has_more(&gh, &open_of(REPO), BEFORE);
+    link(&s, &[], &[REPO]);
+    until("the second one", || status(&s, &ids[1]) == "review");
+    until("the word about it", || trouble(&s) == missing);
+    assert_eq!(status(&s, &ids[2]), "todo");
+    // It isn't asked again and again for all of them.
+    let asked = gh.asked("repositories/");
+    some_more(&gh, 3);
+    assert_eq!((asked, gh.asked("repositories/")), (1, 1));
+    // As soon as something changes on that one, it is there.
+    let three = pull(3, "tst-3", "2026-12-27T01:30:00Z");
+    gh.prints(&all_of(REPO), 0, &answer(200, &[], &lines(&[three])));
+    until("the third one", || status(&s, &ids[2]) == "review");
+
+    // Those that changed.
+    let gh = Gh::new();
+    let s = open_with(&gh, |asking| asking.pages = 2);
+    s.issue("One");
+    let old = lines(&[pull(9, "no-id", "2026-12-27T00:10:00Z")]);
+    gh.prints(&open_of(REPO), 0, &answer(200, &[], &old));
+    gh.prints(&all_of(REPO), 0, &answer(200, &[], &old));
+    link(&s, &[], &[REPO]);
+    until("the first look", || {
+        now(&s)["repos"][0]["looked_at"].is_i64()
+    });
+    assert_eq!(trouble(&s), Value::Null);
+    has_more(&gh, &all_of(REPO), "2026-12-27T01:30:00Z");
+    until("the word about it", || trouble(&s) == missing);
+}
+
+#[test]
+fn an_answer_that_was_cut_off_is_none() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    let page = answer(200, &[], &lines(&[pull(1, &id, BEFORE)]));
+    gh.prints(&all_of(REPO), 1, &page);
+    link(&s, &[], &[REPO]);
+    until("tries", || gh.asked("repos/") >= 3);
+    assert_eq!(status(&s, &id), "todo");
+    gh.prints(&all_of(REPO), 0, &page);
+    until("it to be in review", || status(&s, &id) == "review");
+}
+
+/// A program for new versions of packages copies the notes of the package into its description,
+/// and strangers wrote those.
+#[test]
+fn only_a_person_can_name_an_issue_in_a_description() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let ids = [1, 2, 3, 4].map(|n| s.issue(&format!("Issue {n}")));
+    let by = |number: u32, by: Value| {
+        let mut one = pull(number, "a-branch", BEFORE);
+        (one["by"], one["body"]) = (by, json!(format!("Fixes TST-{number}")));
+        one
+    };
+    let mut no_word = by(3, json!(null));
+    no_word.as_object_mut().unwrap().remove("by");
+    let all = [
+        by(1, json!("Bot")),
+        by(2, json!(null)),
+        no_word,
+        by(4, json!("User")),
+    ];
+    gh.has(REPO, &all);
+    link(&s, &[], &[REPO]);
+    until("the last to be in review", || {
+        status(&s, &ids[3]) == "review"
+    });
+    for id in &ids[..3] {
+        assert_eq!(status(&s, id), "todo");
+        assert!(s.store.view_issue(id).unwrap().pulls.is_empty());
+    }
+}
+
+/// By the difference between the two clocks when it answered.
+#[test]
+fn what_came_first_is_told_by_the_time_of_the_same_answer() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let ids = [1, 2, 3].map(|n| s.issue(&format!("Issue {n}")));
+    let by_hand = |id: &str| {
+        let set = s.store.set_status(&owner_ctx(), id, "progress");
+        set.unwrap();
+    };
+    by_hand(&ids[0]);
+    s.clock.advance(10 * 60_000);
+    by_hand(&ids[1]);
+    // Both were opened a minute before GitHub answered. That is after the first and before the
+    // second.
+    let all = [pull(1, "tst-1", BEFORE), pull(2, "tst-2", BEFORE)];
+    gh.has(REPO, &all);
+    link(&s, &[], &[REPO]);
+    until("the first to be in review", || {
+        status(&s, &ids[0]) == "review"
+    });
+    assert_eq!(status(&s, &ids[1]), "progress");
+    let shown = s.store.view_issue(&ids[1]).unwrap().pulls;
+    assert_eq!(shown[0].number, 2);
+    // An answer that doesn't say what time it is.
+    let three = pull(3, "tst-3", "2026-12-27T02:00:00Z");
+    let page = answer(200, &[], &lines(&[three]));
+    let silent = page.replace(&format!("Date: {DATE}\r\n"), "");
+    assert_ne!(silent, page);
+    gh.prints(&all_of(REPO), 0, &silent);
+    let is_shown = || !s.store.view_issue(&ids[2]).unwrap().pulls.is_empty();
+    until("the third to be shown", is_shown);
+    assert_eq!(status(&s, &ids[2]), "todo");
+}
+
+/// The Mac is closed while `gh` waits, and opened in the morning. Then nobody can tell when
+/// GitHub gave this answer, so it is asked again.
+#[test]
+fn an_answer_with_a_sleep_of_the_mac_in_it_is_none() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    s.store.set_status(&owner_ctx(), &id, "progress").unwrap();
+    s.clock.advance(10 * 60_000);
+    let one = pull(1, "tst-1", BEFORE);
+    gh.has(REPO, slice::from_ref(&one));
+    link(&s, &[], &[REPO]);
+    until("it to be in review", || status(&s, &id) == "review");
+    gh.hangs();
+    until("one to wait", || gh.dir.path().join("waiting").exists());
+    let asked = gh.calls().len();
+    let merged = merged(one, "2026-12-27T05:00:00Z");
+    let date = [("Date", "Sun, 27 Dec 2026 09:00:00 GMT")];
+    gh.prints(&all_of(REPO), 0, &answer(200, &date, &lines(&[merged])));
+    s.clock.advance(8 * 60 * 60_000);
+    assert!(gh.goes_on());
+    until("it to be merged", || {
+        s.store.view_issue(&id).unwrap().pulls[0].state == PullState::Merged
+    });
+    assert_eq!(status(&s, &id), "needs_check");
+    assert!(gh.calls().len() > asked);
+    assert_eq!(now(&s)["gh"], "fine");
+    // And nobody was told that GitHub was away.
+    let log = s.lines.all().join("\n");
+    assert!(!log.contains("GitHub doesn't answer"), "{log}");
+}
+
+/// GitHub doesn't say when a draft became ready. The last look saw that it wasn't.
+#[test]
+fn a_draft_that_becomes_ready_counts_from_the_last_look() {
+    let tag = "\"a\"";
+    for (what, wanted) in [
+        ("news", "review"),
+        ("nothing", "review"),
+        ("half", "progress"),
+    ] {
+        let gh = Gh::new();
+        let s = open(&gh);
+        let id = s.issue("One");
+        let mut one = pull(1, "tst-1", BEFORE);
+        one["draft"] = json!(true);
+        let mut body = lines(&[one.clone()]);
+        if what == "half" {
+            body.push_str("{\"number\":2}\n");
+        }
+        let page = answer(200, &[("Etag", tag)], &body);
+        gh.prints_with(&all_of(REPO), (what == "nothing").then_some(tag), 0, &page);
+        gh.prints(&open_of(REPO), 0, &answer(200, &[], &body));
+        link(&s, &[], &[REPO]);
+        until("the draft to be shown", || {
+            !s.store.view_issue(&id).unwrap().pulls.is_empty()
+        });
+        s.store.set_status(&owner_ctx(), &id, "progress").unwrap();
+        s.clock.advance(5 * 60_000);
+        // One of them may have begun before that.
+        some_more(&gh, 3);
+        (one["draft"], one["updated_at"]) = (json!(false), json!("2026-12-27T03:00:00Z"));
+        // Five minutes have passed for GitHub as well.
+        let date = [("Date", "Sun, 27 Dec 2026 01:05:00 GMT")];
+        gh.prints(&all_of(REPO), 0, &answer(200, &date, &lines(&[one])));
+        until("it to be open", || {
+            let pulls = s.store.view_issue(&id).unwrap().pulls;
+            pulls[0].state == PullState::Open
+        });
+        assert_eq!(status(&s, &id), wanted, "{what}");
+    }
+}
+
+/// GitHub gives up on a question that takes it too long, so one large repository is enough.
+#[test]
+fn one_that_github_cant_answer_for_holds_up_no_other() {
+    let gh = Gh::new();
+    let other = "somebody/other";
+    let page = answer(200, &[], &lines(&[pull(1, "tst-1-one", BEFORE)]));
+    // An error, and an answer that ends in the middle.
+    gh.prints(&all_of(REPO), 1, &answer(502, &[], "<html>Unicorn!</html>"));
+    gh.prints(&open_of(REPO), 1, &answer(200, &[], &lines(&[])));
+    let s = open(&gh);
+    let ids = [s.issue("One"), s.issue("Two")];
+    let mut theirs = pull(2, "tst-2-two", BEFORE);
+    (theirs["repo"], theirs["from"], theirs["repo_id"]) = (json!(other), json!(other), json!(2000));
+    gh.has(other, &[theirs]);
+    link(&s, &[], &[REPO, other]);
+    until("the second to be seen", || status(&s, &ids[1]) == "review");
+    let trouble = "GitHub can't answer for this one at the moment. Nonlinear goes on asking.";
+    let repo = |name: &str| {
+        let all = now(&s)["repos"].as_array().unwrap().clone();
+        all.into_iter().find(|one| one["name"] == name).unwrap()
+    };
+    assert_eq!(repo(REPO)["trouble"], trouble);
+    assert_eq!(repo(REPO)["gone"], false);
+    assert_eq!(repo(REPO)["looked_at"], Value::Null);
+    assert_eq!(repo(other)["trouble"], Value::Null);
+    // The first question goes through by now, and the second is answered with an error.
+    gh.prints(&open_of(REPO), 0, &page);
+    let (first, second) = (gh.asked(&all_of(REPO)), gh.asked(&all_of(other)));
+    until("some rounds", || {
+        gh.asked(&all_of(REPO)) >= first + 3 && gh.asked(&all_of(other)) >= second + 3
+    });
+    assert_eq!(repo(REPO)["trouble"], trouble);
+    assert_eq!(status(&s, &ids[0]), "todo", "half a look is none");
+    let github = now(&s);
+    assert_eq!(github["gh"], "fine");
+    // The log has it once when it begins, and once when it is over.
+    let count = |words: &str| {
+        let log = s.lines.all();
+        log.iter().filter(|line| line.contains(words)).count()
+    };
+    let (begins, ends) = (
+        "GitHub can't answer for one of the repositories",
+        "GitHub answers for that repository again",
+    );
+    assert_eq!((count(begins), count(ends)), (1, 0));
+    assert_eq!(count("GitHub doesn't answer"), 0);
+    assert!(!s.lines.all().join("\n").contains(REPO));
+    assert_eq!(notices(&s), [""; 0]);
+    gh.prints(&all_of(REPO), 0, &page);
+    until("the first to be seen", || status(&s, &ids[0]) == "review");
+    until("the word to go", || repo(REPO)["trouble"].is_null());
+    assert_eq!((count(begins), count(ends)), (1, 1));
+}
+
+// ---- Limits ----
+
+/// Waits until nobody may ask, and says until when by the clock of the Mac.
+fn waits(s: &Open) -> i64 {
+    until("GitHub to be left alone", || {
+        now(s)["gh"]["waits"].is_object()
+    });
+    now(s)["gh"]["waits"]["until"].as_i64().unwrap() - s.store.now()
+}
+
+#[test]
+fn a_limit_waits_as_long_as_github_says() {
+    let too_much = "{\"message\":\"You have exceeded a secondary rate limit.\"}";
+    let reset = (NOW + 600).to_string();
+    let used_up = [
+        ("X-Ratelimit-Remaining", "0"),
+        ("X-Ratelimit-Reset", reset.as_str()),
+        ("X-Ratelimit-Resource", "core"),
+    ];
+    for (status, headers, wanted) in [
+        (403, vec![("Retry-After", "90")], 90_000),
+        (429, vec![("Retry-After", "90")], 90_000),
+        // It is ten minutes until then by GitHub's clock, whatever the Mac's says.
+        (403, used_up.to_vec(), 601_000),
+        (200, used_up.to_vec(), 601_000),
+        // It says nothing: a minute, and then longer each time.
+        (403, vec![], 60_000),
+        (429, vec![], 60_000),
+    ] {
+        let gh = Gh::new();
+        let s = open(&gh);
+        let id = s.issue("One");
+        let (body, exit) = match status {
+            200 => (lines(&[pull(1, &id, BEFORE)]), 0),
+            _ => (too_much.to_owned(), 1),
+        };
+        gh.prints(&open_of(REPO), 0, &answer(200, &[], ""));
+        gh.prints(&all_of(REPO), exit, &answer(status, &headers, &body));
+        link(&s, &[], &[REPO]);
+        let what = format!("{status} {headers:?}");
+        assert_eq!(waits(&s), wanted, "{what}");
+        let before = gh.calls().len();
+        thread::sleep(Duration::from_millis(200));
+        s.asks(&json!("repos_to_choose")).refused(502);
+        s.clock.advance(wanted - 1);
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(gh.calls().len(), before, "{what}");
+        assert_eq!(notices(&s), [""; 0]);
+        if status == 200 {
+            // That answer was a good one all the same.
+            assert_eq!(crate::status(&s, &id), "review");
+        }
+        s.clock.advance(1);
+        if headers.is_empty() {
+            assert_eq!(waits(&s), 120_000, "{what}");
+        } else {
+            until("the next question", || gh.calls().len() > before);
+        }
+    }
+}
+
+/// GitHub has two counters that are both called `core`, and each says something else about
+/// what is left.
+#[test]
+fn two_counters_with_one_name() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let counter = |left: &str, reset: i64| {
+        let reset = reset.to_string();
+        let headers = [
+            ("X-Ratelimit-Remaining", left),
+            ("X-Ratelimit-Reset", reset.as_str()),
+            ("X-Ratelimit-Resource", "core"),
+        ];
+        answer(200, &headers, "")
+    };
+    gh.prints(&open_of(REPO), 0, &counter("4980", NOW + 3000));
+    gh.prints(&all_of(REPO), 0, &counter("0", NOW + 600));
+    link(&s, &[], &[REPO, "a/b"]);
+    assert_eq!(waits(&s), 601_000);
+    assert_eq!(gh.asked("repos/a/b/"), 0);
+}
+
+#[test]
+fn a_404_is_asked_once_an_hour() {
+    let not_found = "{\"message\":\"Not Found\",\"status\":\"404\"}";
+    let no_right = "{\"message\":\"Resource not accessible by personal access token\"}";
+    let left = ("X-Ratelimit-Remaining", "4000");
+    for (status, body) in [(404, not_found), (403, no_right)] {
+        let gh = Gh::new();
+        let s = open(&gh);
+        gh.prints(&open_of("a/gone"), 1, &answer(status, &[left], body));
+        link(&s, &[], &["a/gone", REPO]);
+        until("many looks at the other", || {
+            gh.asked("repos/somebody/") > 5
+        });
+        assert_eq!(gh.asked("repos/a/gone/"), 1);
+        let github = now(&s);
+        assert_eq!(github["gh"], "fine");
+        let gone = |at: usize| github["repos"][at]["gone"].clone();
+        assert_eq!((gone(0), gone(1)), (json!(true), json!(false)));
+    }
+    // An hour later it can be there again.
+    let gh = Gh::new();
+    let s = open_with(&gh, |asking| asking.gone = Duration::from_millis(300));
+    gh.prints(&open_of(REPO), 1, &answer(404, &[left], not_found));
+    link(&s, &[], &[REPO]);
+    until("it to be gone", || now(&s)["repos"][0]["gone"] == true);
+    gh.prints(&open_of(REPO), 0, &answer(200, &[], ""));
+    until("it to be back", || now(&s)["repos"][0]["gone"] == false);
+}
+
+/// Somebody else has the name by now.
+#[test]
+fn another_repository_under_the_same_name_is_gone_too() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    gh.has(REPO, &[pull(1, "no-id", BEFORE)]);
+    link(&s, &[], &[REPO]);
+    until("a look", || !now(&s)["repos"][0]["looked_at"].is_null());
+    let mut theirs = pull(1, &id, "2026-12-27T02:00:00Z");
+    theirs["repo_id"] = json!(2000);
+    gh.has(REPO, &[theirs]);
+    until("it to be gone", || now(&s)["repos"][0]["gone"] == true);
+    assert_eq!(status(&s, &id), "todo");
+}
+
+// ---- To choose from ----
+
+#[test]
+fn what_can_be_linked_comes_with_all_pages_and_without_what_is_archived() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let one = |name: &str, archived: bool| {
+        json!({ "id": 1, "full_name": name, "private": true, "default_branch": "main",
+                "pushed_at": "2026-12-27T01:00:00Z", "archived": archived })
+    };
+    let next = "<https://api.github.com/user/repos?sort=pushed&per_page=100&page=2>; rel=\"next\"";
+    let first = lines(&[
+        one("a/new", false),
+        one("a/old", true),
+        one("a/twice", false),
+    ]);
+    let mut never = one("org/theirs", false);
+    never["pushed_at"] = Value::Null;
+    let second = lines(&[one("a/twice", false), never, one("a/b c", false)]);
+    let address = "user/repos?sort=pushed&per_page=100";
+    gh.prints(address, 0, &answer(200, &[("Link", next)], &first));
+    gh.prints(&format!("{address}&page=2"), 0, &answer(200, &[], &second));
+    let choice = |name: &str, at: Value| json!({ "name": name, "private": true, "pushed_at": at });
+    assert_eq!(
+        s.asks(&json!("repos_to_choose")).ok(),
+        json!([
+            choice("a/new", json!(NOW * 1000)),
+            choice("a/twice", json!(NOW * 1000)),
+            choice("org/theirs", Value::Null),
+        ])
+    );
+    // A thousand at most.
+    let itself = answer(200, &[("Link", next)], &first);
+    gh.prints(&format!("{address}&page=2"), 0, &itself);
+    let before = gh.calls().len();
+    s.asks(&json!("repos_to_choose")).ok();
+    assert_eq!(gh.calls().len(), before + 10);
+}
+
+// ---- Who asks nobody ----
+
+#[test]
+fn a_backup_that_is_looked_into_asks_nobody() {
+    let all = [
+        CopyKind::Backup { of: 1 },
+        CopyKind::Practice { since: 1 },
+        CopyKind::Test,
+    ];
+    for copy in all {
+        let gh = Gh::new();
+        let of_a_test = copy == CopyKind::Test;
+        // It has a repository already.
+        let dir = {
+            let s = Open::with(|_| ());
+            link(&s, &[], &[REPO]);
+            s.leave()
+        };
+        let s = Open::on(dir, copy, |settings: &mut Settings| {
+            settings.github = asking(&gh);
+        });
+        if of_a_test {
+            until("a look", || gh.asked("repos/") > 0);
+            continue;
+        }
+        assert_eq!(now(&s)["gh"], "off");
+        assert_eq!(now(&s)["repos"][0]["name"], REPO);
+        assert_eq!(s.asks(&json!("repos_to_choose")).ok(), json!([]));
+        thread::sleep(A_WHILE);
+        assert_eq!(gh.calls().len(), 0, "{copy:?}");
+    }
+}
+
+/// With the times of the finished app, but for one: the Mac can hold up the first start of a new
+/// script for longer than the app is patient. Then the next try comes a minute later.
+#[test]
+fn nobody_is_asked_before_somebody_wants_to_know() {
+    let starts = |gh: &Gh| {
+        let gh = vec![gh.path()];
+        Open::with(|settings| {
+            settings.github = Asking {
+                gh,
+                patience: LONG,
+                ..Asking::default()
+            }
+        })
+    };
+    // A page is opened.
+    let gh = Gh::new();
+    let s = starts(&gh);
+    s.issue("One");
+    thread::sleep(A_WHILE);
+    assert_eq!(gh.calls().len(), 0);
+    assert_eq!(now(&s)["gh"], "fine");
+    assert_eq!(gh.calls().len(), 1);
+    // Or a repository is linked.
+    let gh = Gh::new();
+    let s = starts(&gh);
+    s.issue("One");
+    thread::sleep(A_WHILE);
+    assert_eq!(gh.calls().len(), 0);
+    link(&s, &[], &[REPO]);
+    until("it to be asked for", || gh.asked("repos/") > 0);
+}
+
+/// Whoever starts a server without saying where the program is, such as every other test here.
+#[test]
+fn nobody_is_asked_unless_somebody_says_so() {
+    assert!(Settings::default().github.gh.is_empty());
+    let s = Open::with(|_| ());
+    link(&s, &[], &[REPO]);
+    assert_eq!(now(&s)["gh"], "off");
+}
+
+/// So that a test can't pass because nothing ever happens.
+#[test]
+fn the_stand_in_answers_as_the_real_one() {
+    let gh = Gh::new();
+    let page = answer(200, &[("Etag", "\"a\"")], "{}\n");
+    gh.prints_with("rate_limit", Some("\"a\""), 0, &page);
+    let ask = |more: &[&str]| {
+        let words = [
+            "api",
+            "-i",
+            "--method",
+            "GET",
+            "--hostname",
+            "github.com",
+            "rate_limit",
+        ];
+        Command::new(gh.path())
+            .args(words)
+            .args(more)
+            .output()
+            .unwrap()
+    };
+    let said = ask(&[]);
+    assert_eq!(
+        (said.status.code(), said.stdout),
+        (Some(0), page.into_bytes())
+    );
+    let same = ask(&["-H", "If-None-Match: \"a\"", "--jq", "."]);
+    assert_eq!(same.status.code(), Some(1));
+    assert!(same.stdout.starts_with(b"HTTP/2.0 304 Not Modified\r\n"));
+    assert_eq!(same.stderr, b"unexpected end of JSON input\n");
+    std::io::stdout().flush().unwrap();
+    assert!(Path::new(&gh.path()).exists());
+}

@@ -1,11 +1,12 @@
 import { useRef } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
-import { BothValues } from './both-values.tsx'
+import { BothValues, differing, whatDiffers } from './both-values.tsx'
 import { Button } from './button.tsx'
 import { Dialog } from './dialog.tsx'
 import { Field } from './field.tsx'
 import { MenuSection } from './menu.tsx'
+import { NotSavedBar } from './not-saved.tsx'
 import { Picker } from './picker.tsx'
 import { Ask, Popup } from './popup.tsx'
 
@@ -81,3 +82,30 @@ export function Wrong() {
     </>
   )
 }
+
+test('the bar says both: what somebody has to decide about, and what only waits', () => {
+  const bar = (count: number, waiting: number) =>
+    renderToStaticMarkup(<NotSavedBar count={count} waiting={waiting} onLook={nothing} />).replace(/<[^>]+>/g, '|')
+  expect(bar(0, 0)).toBe('')
+  expect(bar(2, 0)).toContain('2 changes aren’t saved')
+  expect(bar(2, 0)).not.toContain('more')
+  expect(bar(0, 3)).toContain('3 changes are only in this window until Nonlinear answers')
+  expect(bar(2, 3)).toContain('2 changes aren’t saved')
+  expect(bar(2, 3)).toContain('3 more are only in this window until Nonlinear answers')
+  expect(bar(1, 1)).toContain('1 change isn’t saved')
+  expect(bar(1, 1)).toContain('1 more is only in this window until Nonlinear answers')
+  expect(bar(1, 1)).toContain('Look at them')
+  expect(bar(1, 0)).toContain('Look at it')
+})
+
+test('two texts that differ only in spaces or lines are said to, and nothing is said to be underlined', () => {
+  const marked = differing('One. Two.', 'One. Three.')
+  expect(marked?.some((side) => side.some(({ differs }) => differs))).toBe(true)
+  expect(whatDiffers(marked)).toBe(' What differs is underlined.')
+  // An empty line less, and a space at the end.
+  const blank = differing('One.\n\nTwo.', 'One.\nTwo. ')
+  expect(blank).toBeDefined()
+  expect(whatDiffers(blank)).toBe(' They differ only in spaces or line breaks.')
+  // Too different to be marked: then nothing is said about marks.
+  expect(whatDiffers(differing('One.', 'Something else.'))).toBe('')
+})

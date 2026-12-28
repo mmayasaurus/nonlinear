@@ -2430,6 +2430,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "nonlinear-carrier"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "http-body-util",
+ "nonlinear-wire",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "nonlinear-carry-kit"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "clap",
+ "http-body-util",
+ "nonlinear-carrier",
+ "nonlinear-server",
+ "nonlinear-wire",
+ "rand",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "ureq",
+]
+
+[[package]]
 name = "nonlinear-core"
 version = "0.1.0"
 dependencies = [

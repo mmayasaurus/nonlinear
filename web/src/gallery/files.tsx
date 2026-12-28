@@ -8,7 +8,7 @@ import { ProofInTrash } from '../screens/files/trashed.tsx'
 import type { FileContent, Going } from '../screens/usage-and-files.ts'
 import type { FileView } from '../wire/FileView.ts'
 import { called, ServerAway } from './called.ts'
-import film from './film.mp4?url'
+import film from './film.mp4?inline'
 
 // The files of an issue, with made-up ones. The picture, the sound and the film are real, so
 // that the web view has something to do.
@@ -180,7 +180,11 @@ function tone(): Promise<Blob> {
   return Promise.resolve(new Blob([data.buffer]))
 }
 
-const fetched = async () => (await fetch(film)).blob()
+/** The film comes along with the page, as base64. Only the store asks for anything. */
+const fetched = () => {
+  const bytes = Uint8Array.from(atob(film.slice(film.indexOf(',') + 1)), (one) => one.charCodeAt(0))
+  return Promise.resolve(new Blob([bytes], { type: 'video/mp4' }))
+}
 const broken = () => Promise.resolve(new Blob(['This is no film.']))
 
 /** One file, and then another one in the same place, as when a link leads from file to file.

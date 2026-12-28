@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { said } from './icon.tsx'
+import { Icon, said } from './icon.tsx'
 import { Logo } from './marks.tsx'
 import './icons.css'
 
@@ -320,6 +320,15 @@ export function Portrait({ name, face, owner = false, size = 22, silent = false 
         </text>
       )}
     </svg>
+  )
+}
+
+/** The owner in another window, where their own portrait stands beside it for this one. */
+export function ElsewherePortrait({ size = 22 }: { size?: number }) {
+  return (
+    <span className="portrait portrait-ours" style={{ width: size, height: size, borderRadius: Math.round(size * 0.3) }} {...said(undefined)}>
+      <Icon name="mac" size={Math.round(size * 0.6)} />
+    </span>
   )
 }
 

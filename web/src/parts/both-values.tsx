@@ -49,7 +49,11 @@ type BothValuesProps = {
   | {
       /** Two texts, side by side: what is there, and the other one. */
       texts: readonly [LongValue, LongValue]
+      /** Instead of the usual sentence. */
       sub?: ReactNode
+      /** What this is about, such as the issue. It stands before the usual sentence, with a
+          full stop of its own. */
+      about?: ReactNode
       /** The third way: both in one, to be tidied up by hand. */
       onBoth?: () => void
     }
@@ -79,12 +83,11 @@ export function BothValues({ title, sub, isOpen, onClose, returnTo, ...values }:
       </Dialog>
     )
   }
-  const { texts, onBoth } = values
+  const { texts, onBoth, about } = values
   const usual =
-    'Both are safe. Pick the one that stays. What was there is kept in the history, and yours is kept as a draft.' +
-    (pieces ? ' What differs is underlined.' : '')
+    'Pick the one that stays. What was there is kept in the history. Yours is put away if you keep the other one.' + whatDiffers(pieces)
   return (
-    <Dialog {...window} sub={sub ?? usual} width={860}>
+    <Dialog {...window} sub={sub ?? (about === undefined ? usual : <>{about} {usual}</>)} width={860}>
       <div className="both-texts">
         {texts.map(({ title: name, face, note, text, press, onPress, off, isPending, isDisabled }, side) => (
           <section key={press} className="both-text" aria-label={name}>
@@ -95,12 +98,17 @@ export function BothValues({ title, sub, isOpen, onClose, returnTo, ...values }:
                 <small><AnyWords>{note}</AnyWords></small>
               </h3>
             </header>
-            <InParts
-              key={text}
-              label={`${name}, the text`}
-              text={text}
-              pieces={pieces?.[side as 0 | 1] ?? [{ text, differs: false }]}
-            />
+            {text === '' ? (
+              // An empty box would look as if something were missing on the screen.
+              <p className="both-words both-nothing">Nothing</p>
+            ) : (
+              <InParts
+                key={text}
+                label={`${name}, the text`}
+                text={text}
+                pieces={pieces?.[side as 0 | 1]}
+              />
+            )}
             <Button onPress={onPress} off={off} isPending={isPending} isDisabled={isDisabled}>
               {press}
             </Button>
@@ -124,8 +132,19 @@ const FIRST = { characters: 50_000, milliseconds: 50 }
 const MORE = { characters: 1_000_000, milliseconds: 500 }
 
 /** A long text is scrolled, and the keys have to get there too. All of it can be reached,
-    because somebody picks between the two. */
-function InParts({ label, text, pieces }: { label: string; text: string; pieces: readonly Piece[] }) {
+    because somebody picks between the two, or decides whether it may go. */
+export function InParts({
+  label,
+  text,
+  pieces = [{ text, differs: false }],
+  className = 'both-words',
+}: {
+  label: string
+  text: string
+  /** The same text, with what differs from the other one. */
+  pieces?: readonly Piece[] | undefined
+  className?: string
+}) {
   const [ends, setEnds] = useState(() => [endOfPart(text, 0, FIRST)])
   const box = useRef<HTMLDivElement>(null)
   const shown = ends.at(-1) ?? 0
@@ -133,7 +152,7 @@ function InParts({ label, text, pieces }: { label: string; text: string; pieces:
   const next = rest > 0 ? endOfPart(text, shown, MORE) - shown : 0
   const say = (much: number) => much.toLocaleString('en-US')
   return (
-    <div ref={box} className="both-words" role="group" aria-label={label} tabIndex={0}>
+    <div ref={box} className={className} role="group" aria-label={label} tabIndex={0}>
       {ends.map((end, i) => (
         <div key={end}>
           {between(pieces, ends[i - 1] ?? 0, end).map((piece, at) => {
@@ -171,6 +190,13 @@ function between(pieces: readonly Piece[], from: number, to: number): Piece[] {
     at += text.length
     return part === '' ? [] : [{ text: part, differs }]
   })
+}
+
+/** What the question says about the marks in the two texts. Nothing if there are none to be
+    had. If only blanks between the words differ, no mark would show, so it says that. */
+export function whatDiffers(pieces: readonly [readonly Piece[], readonly Piece[]] | undefined): string {
+  if (!pieces) return ''
+  return pieces.some((side) => side.some(({ differs }) => differs)) ? ' What differs is underlined.' : ' They differ only in spaces or line breaks.'
 }
 
 /** Once for the same two texts, because it takes a while if they are long. */

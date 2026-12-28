@@ -16,6 +16,7 @@ import { Menus } from './menus.tsx'
 import { Off } from './off.tsx'
 import { WaitingScreens } from './screens-waiting.tsx'
 import { Texts } from './texts.tsx'
+import { NotSaved } from './unsaved.tsx'
 import { Words } from './words.tsx'
 import './gallery.css'
 
@@ -65,6 +66,7 @@ export function Gallery() {
       <Board />
       <Off />
       <Words />
+      <NotSaved />
       <WaitingScreens />
       <Texts />
     </main>
