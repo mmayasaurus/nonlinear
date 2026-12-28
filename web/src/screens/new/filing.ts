@@ -27,7 +27,7 @@ export interface NewIssuesNow {
   creating?: string | undefined
   /** Of a draft that was sent and has no answer for long: what is known. By its `id`. */
   unsure: Readonly<Record<string, string>>
-  /** Why the server filed a draft not, in its words. By its `id`. */
+  /** Why the server didn't file a draft, in its words. By its `id`. */
   refused: Readonly<Record<string, string>>
   /** How many files are on their way for a draft. By its `id`. */
   coming: Readonly<Record<string, number>>
@@ -48,7 +48,6 @@ interface Sent {
 type Tells = (text: string, events: readonly number[], note?: string) => void
 
 /** Without a way back: for a filing that can't be taken back, or if nobody else says it. */
-
 const tell = (text: string, note?: string) => { toast({ text, ...(note !== undefined && { note }) }) }
 
 const without = <T>(all: Readonly<Record<string, T>>, id: string) => Object.fromEntries(Object.entries(all).filter(([one]) => one !== id))
@@ -62,7 +61,9 @@ export class NewIssues {
   readonly #listeners = new Set<() => void>()
   #now: NewIssuesNow
   #sent: Sent[] = []
-  /** Refused, but the server may have filed it all the same. Only the same call can find out. */
+  /** Refused, but the server may have filed it all the same. Only the same call can find out. If
+      the draft says something else by the next press, the older call is let go then: else it could
+      be saved again from the list of what isn't saved, as a second issue. */
   readonly #mayBeFiled = new Map<string, Sent>()
   /** Of what was thrown away, until the word about it is gone. */
   readonly #thrown = new Map<string, readonly Kept[]>()
@@ -137,7 +138,6 @@ export class NewIssues {
     const { id } = draft
     const [before, next] = [this.#textsOf(id), textsOf(draft)]
     this.#write(id, before, next)
-    this.#mayBeFiled.delete(id)
     this.#set({ filed: undefined, refused: without(this.#now.refused, id) })
     if (!isNothing(next) && this.#store.pref(prefs.open) !== id && id === this.#now.open) this.#store.setPref(prefs.open, id)
   }
@@ -183,7 +183,6 @@ export class NewIssues {
     this.#thrown.set(name, all)
     if (name === this.#now.open) this.begin()
     for (const one of all) this.#store.write(one.about, one.name, null)
-    this.#mayBeFiled.delete(name)
     this.#set({ refused: without(this.#now.refused, name) })
   }
 
@@ -337,5 +336,3 @@ export function newIssuesOf(store: Store): NewIssues {
   if (!its) all.set(store, (its = new NewIssues(store)))
   return its
 }
-
-

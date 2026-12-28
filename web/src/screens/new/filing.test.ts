@@ -175,6 +175,28 @@ test('after a fault only the same call goes again, because it may have been file
   expect(store.hasUnsaved()).toBe(false)
 })
 
+test('after a fault and another word in it, only the newer one can still be filed', async () => {
+  const server = one()
+  server.byHand.add('file_issue')
+  const { its, close, store } = await open(server)
+  its.shows(close)
+  write(its, 'Dye')
+  const { open: id } = its.now()
+  its.create(false)
+  const first = await waiting(server)
+  first.refuse(500, 'Something broke.')
+  await until('the no', () => id in its.now().refused)
+  write(its, 'Dye the wool')
+  expect(its.now().refused).toEqual({})
+  its.create(false)
+  const next = await waiting(server)
+  expect(next.call.request_id).not.toBe(first.call.request_id)
+  next.answer()
+  await until('the end', () => close.mock.calls.length === 1)
+  // The older one would be a second issue, for whoever saves it again from that list.
+  expect(store.unsaved().filter(({ op }) => typeof op === 'object' && 'owner' in op)).toEqual([])
+})
+
 test('with "Create another" the next one begins at the press, and a no brings the sent one back among the drafts', async () => {
   const server = one()
   server.byHand.add('file_issue')
