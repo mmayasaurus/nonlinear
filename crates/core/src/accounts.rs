@@ -492,17 +492,19 @@ pub(crate) fn key_for_folder(
     let Some(name) = folder.file_name().and_then(|name| name.to_str()) else {
         return Ok(None);
     };
-    if !Account::is_folder_name(name)
-        || !folder
-            .parent()
-            .is_some_and(|parent| parent.ends_with(PathBuf::from_iter(ACCOUNTS_FOLDER)))
+    if !folder
+        .parent()
+        .is_some_and(|parent| parent.ends_with(PathBuf::from_iter(ACCOUNTS_FOLDER)))
     {
         return Ok(None);
     }
-    let account = all(conn)?
+    if let Some(account) = all(conn)?
         .into_iter()
-        .find(|one| one.folder.as_deref() == Some(name));
-    Ok(Some(account.map(|one| key(one.which()))))
+        .find(|one| one.folder.as_deref() == Some(name))
+    {
+        return Ok(Some(Some(key(account.which()))));
+    }
+    Ok(Account::is_folder_name(name).then_some(None))
 }
 
 /// The account that one of the crew has now, as a session notes it when a run begins.

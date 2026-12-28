@@ -767,6 +767,17 @@ fn a_hook_can_name_the_usual_sign_in_for_someone_without_an_account() {
 }
 
 #[test]
+fn a_hook_finds_a_listed_account_even_with_another_kind_of_folder_name() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    let second = add(&b, "Second");
+    let folder = accounts_folder(&b).join("Second");
+    hook_on(&b, &one, "run-1", SettingsOf::Folder(folder));
+    assert_eq!(open_on(&b), [(second, true)]);
+}
+
+#[test]
 fn a_hook_in_an_unknown_account_folder_holds_neither_sign_in() {
     let b = Bench::quick();
     let [one, ..] = agents(&b);

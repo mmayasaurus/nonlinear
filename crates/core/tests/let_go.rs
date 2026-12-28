@@ -237,7 +237,7 @@ fn stopping_while_listing_files_keeps_the_last_warning() {
     assert!(!warning.is_empty());
     let listed = std::cell::Cell::new(0);
     let look = |path: &Path| {
-        if path == top.join("files") {
+        if is_at(path, &top.join("files")) {
             listed.set(listed.get() + 1);
         }
         false
@@ -2170,7 +2170,7 @@ fn a_folder_in_the_cloud_needs_downloading() {
         let folder = top.join(name);
         fs::create_dir_all(&folder).unwrap();
         let all = b.store.let_go_with(&Meddle {
-            only_by_name: &|path| path == folder,
+            only_by_name: &|path| is_at(path, &folder),
             ..Meddle::NOT
         });
         let look = went(&all, BackupFolder::First);
@@ -2187,10 +2187,12 @@ fn a_slow_second_copy_keeps_its_source_and_files() {
     let b = Bench::new();
     let (_disk, second) = second_folder(&b);
     let (file, sha) = attached(&b, b"still being copied");
+    let saw_second = std::cell::Cell::new(false);
     let first = b
         .store
         .back_up_with(|copy| {
-            if copy.starts_with(&second) {
+            if is_at(copy.parent().unwrap(), &second) {
+                saw_second.set(true);
                 b.clock.advance(MINUTE);
                 removed_for_good(&b, file);
                 back_up(&b);
@@ -2200,6 +2202,7 @@ fn a_slow_second_copy_keeps_its_source_and_files() {
             }
         })
         .unwrap();
+    assert!(saw_second.get());
     assert!(first.dir.exists());
     assert_eq!(place(&second, &sha), "kept");
     can_be_put_back_whole(&second.join(first.dir.file_name().unwrap()));
