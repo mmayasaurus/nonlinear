@@ -278,6 +278,8 @@ test('a failed step says what came back, what it probably is, what to try first,
   await expect(theirs.getByRole('button', { name: 'Copied' })).toBeFocused()
   await press(page, 'It looks different here')
   await expect(page.getByRole('region', { name: 'It looks different here' })).toContainText('https://cloud.example.com/keys')
+  // Here the step's own words stand nowhere else.
+  await expect(page.getByRole('region', { name: 'It looks different here' })).toContainText('What to doPaste the key')
   expect(await did(page)).toEqual([['look', 'paste-key'], ['copy', 'paste-key']])
 })
 
@@ -355,9 +357,9 @@ test('“It looks different here” has the step in words, without the picture a
 
   await open(page, 'fields')
   await expect(page.locator('.walk-fold-note')).toHaveText('Not tried yet')
-  // A step without such words says itself once more.
+  // Without such words nothing is said twice: what to do stands above.
   await press(page, 'It looks different here')
-  await expect(page.locator('.walk-fold-inside')).toContainText('What to doChoose the folder. Give it a name')
+  await expect(page.locator('.walk-fold-inside')).toHaveText('Nobody has gone through this yet, so names on their page may be others. Go by the words above.')
 })
 
 test('“Do it for me” says all that it would do, and does nothing before the press', async ({ page }) => {

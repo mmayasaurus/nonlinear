@@ -46,7 +46,7 @@ export function StepPage(props: WalkProps & { step: Step }) {
   const ask = (isSmall = false) =>
     !asking && <Goes returnTo={headHere}><Button size={isSmall ? 'small' : 'medium'} onPress={() => { onAsk(id) }}>Ask an agent</Button></Goes>
   const different = (
-    <DifferentWords step={step} wentThrough={walk.went_through} />
+    <DifferentWords step={step} wentThrough={walk.went_through} isAbove={!failed} />
   )
 
   const note = isDoing ? 'Nonlinear is doing it…'
@@ -171,24 +171,28 @@ function TriedOn({ day }: { day: string | null }) {
   return day === null ? 'Not tried yet' : <>Last checked <Day on={day} form="plain" /></>
 }
 
-/** The step in words, for whoever sees something else than the picture shows: those that the walk
-    has for this, or else the step's own once more. */
-function DifferentWords({ step: { does, see, go, different }, wentThrough }: { step: Step; wentThrough: string | null }) {
+/** What helps whoever sees something else than the picture shows: the words that the walk has for
+    this. Without them, how old the step is and where it is. The step's own words come once more
+    only where they don't stand above, which is after a failure. */
+function DifferentWords({ step: { does, see, go, different }, wentThrough, isAbove }: { step: Step; wentThrough: string | null; isAbove: boolean }) {
   const rest = restOf(does)
   if (different !== null) return <p><Say explain>{different}</Say></p>
+  const where = go !== null && 'page' in go ? <><dt>Where</dt><dd><code><Say>{go.page}</Say></code></dd></> : null
   return (
     <>
       <p>
         {wentThrough === null
           ? 'Nobody has gone through this yet, so names on their page may be others.'
           : <>Somebody last went through this on <Day on={wentThrough} form="plain" />. Names and places on their page may have changed since.</>}
-        {' '}Go by what the step is for:
+        {' '}{isAbove ? 'Go by the words above.' : 'Go by what the step is for:'}
       </p>
-      <dl>
-        <dt>What to do</dt><dd><Say>{nameOf(does)}</Say>{rest === '' ? '.' : <>. <Say>{rest}</Say></>}</dd>
-        {go !== null && 'page' in go && <><dt>Where</dt><dd><code><Say>{go.page}</Say></code></dd></>}
-        <dt>What you should see</dt><dd><Say>{see}</Say></dd>
-      </dl>
+      {isAbove ? where && <dl>{where}</dl> : (
+        <dl>
+          <dt>What to do</dt><dd><Say>{nameOf(does)}</Say>{rest === '' ? '.' : <>. <Say>{rest}</Say></>}</dd>
+          {where}
+          <dt>What you should see</dt><dd><Say>{see}</Say></dd>
+        </dl>
+      )}
     </>
   )
 }

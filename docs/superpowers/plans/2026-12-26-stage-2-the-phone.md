@@ -401,7 +401,7 @@ pub struct Walk { pub id: String, pub title: String, pub chapter: Chapter,      
   pub first: Vec<Vec<String>>,                                    // what has to work before, by walk: one out of each list. The phone: [["cloudflare", "cloudflare-terminal"]]. What counts is that the last look of one of them works, whichever way it was put up
   pub steps: Vec<Step>, pub beside: Vec<String>, pub away: Away, pub went_through: Option<Date> }       // beside: other walks to the same end, such as "cloudflare-terminal"
 pub struct Step { pub id: String, pub does: String, pub see: String, pub go: Option<Go>, pub go_says: Option<String>,      // go_says: the button's own words. Without them it says only whose page it opens
-  pub different: Option<String>, pub picture: Option<String>,    // different: the words under "It looks different here". Without them the step says itself once more there
+  pub different: Option<String>, pub picture: Option<String>,    // different: the words under "It looks different here". Without them it says how old the step is and where it is, and repeats the step's own words only after a failure, where they don't stand above
   pub asks: Vec<Ask>, pub check: StepCheck, pub can_do: Option<String>, pub fails: Vec<Fail> }
 pub enum Go { Page(String), Mac(MacPane), Here(String) }         // https only; the Mac's own settings; a screen of ours
 pub struct Ask { pub id: String, pub name: String, pub form: AskForm, pub needs: Option<String> }     // needs: "Needs Workers Scripts, Edit", more quietly under its name on the one page
