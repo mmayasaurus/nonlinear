@@ -1635,6 +1635,42 @@ fn a_session_of_codex_goes_on_after_its_window_was_full() {
 }
 
 #[test]
+fn the_same_window_can_fill_twice_and_each_answer_counts_once() {
+    let w = World::new();
+    let one = w.codex("one.jsonl");
+    let mut full = w.count([0, 0, 0], [0, 0, 0]);
+    full["payload"]["info"]["total_token_usage"]["total_tokens"] = json!(400_000);
+    let mut first = full.clone();
+    first["payload"]["info"]["last_token_usage"]["total_tokens"] = json!(400_000);
+    let mut sum = w.count([100, 0, 10], [100, 0, 10]);
+    sum["payload"]["info"]["total_token_usage"]["total_tokens"] = json!(400_110);
+    write(&one, &[meta(T1), first.clone(), sum.clone()]);
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(100, 10, 0, 1));
+
+    // The total was already above capacity, so the second fill adds zero.
+    write(&one, &[full.clone(), full.clone()]);
+    w.look();
+    write(&one, &[sum.clone(), sum.clone()]);
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(200, 20, 0, 1));
+    // A copy without the repeated reports still has the same two answers.
+    write(
+        &w.codex("copy.jsonl"),
+        &[meta(T1), first, sum.clone(), full.clone(), sum.clone()],
+    );
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(200, 20, 0, 1));
+
+    // Only a name came between these fills. It can't take the next answer's sum.
+    let named = record(&w, T1, "resp_1", [100, 0, 10], [100, 0, 10]);
+    write(&one, &[full.clone(), named, full, sum]);
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(400, 40, 0, 1));
+    assert_eq!(w.not_understood(1), 0);
+}
+
+#[test]
 fn a_session_that_was_put_away_counts_once_and_a_packed_one_says_so() {
     let w = World::new();
     let lines = |id| [meta(id), turn(None), w.count([10, 0, 1], [10, 0, 1])];

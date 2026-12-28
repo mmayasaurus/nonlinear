@@ -57,6 +57,9 @@ pub(super) struct Codex {
     own_from: Option<u64>,
     /// When the window fills, only this total remains. The separate sums start over.
     full: Option<i64>,
+    /// How many times it filled again. The capacity can be the same every time.
+    #[serde(default)]
+    refills: u64,
     /// The sums of the whole session, the newest last.
     sums: Vec<Sum>,
     /// Answers that were counted by their name, the newest last.
@@ -410,11 +413,14 @@ impl Codex {
         let (Some(all), Some(last)) = (all, last) else {
             return Said::odd();
         };
-        if all == Sum::default()
-            && last == Sum::default()
-            && total.is_some_and(|n| n > 0)
-            && total != self.full
-        {
+        if all == Sum::default() && last == Sum::default() && total.is_some_and(|n| n > 0) {
+            // The same report can come again before any answer does.
+            if total == self.full && self.named.is_empty() && self.sums == [Sum::default()] {
+                return Said::nothing();
+            }
+            if self.full.is_some() {
+                self.refills += 1;
+            }
             self.full = total;
             self.sums.clear();
             self.named.clear();
@@ -446,7 +452,10 @@ impl Codex {
         let sum = all.map(|one| one.to_string());
         // The same sum on the other side of a full window is a different answer, also
         // when another copy of this file is read.
-        let full = self.full.map(|n| n.to_string());
+        let full = self.full.map(|n| match self.refills {
+            0 => n.to_string(),
+            times => format!("{n}/{times}"),
+        });
         let mut names = vec!["codex", thread, &sum[0], &sum[1], &sum[2], &sum[3]];
         if let Some(full) = &full {
             names.push(full);
