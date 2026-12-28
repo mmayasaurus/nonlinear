@@ -6,9 +6,9 @@ use std::io;
 #[cfg(feature = "testing")]
 static NOTHING_WAITS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// From here on nothing in this program waits for the disk. For tests of something else, which
-/// a busy disk would only make slow. What was saved is still there when the program is stopped
-/// hard: only a power cut could take it away.
+/// From here on nothing in the core and no key file waits for the disk. For tests of
+/// something else, which a busy disk would only make slow. What was saved is still there
+/// when the program is stopped hard: only a power cut could take it away.
 ///
 /// The finished app doesn't have this: it is built without `testing`.
 #[cfg(feature = "testing")]

@@ -121,12 +121,12 @@ fn fill_one(issues: i64) -> PathBuf {
     dir.keep()
 }
 
-/// A folder of its own for one test, with all that is in a finished one. Where the agents of the
-/// bench are at work is in there as whole paths, and those lead into the copy then.
+/// A folder of its own for one test. The agents' folders are stored as whole paths in
+/// both the database and its first backup.
 fn copy(finished: &Path, folder: &Path) {
     copy_all(finished, folder);
     let paths = [finished, folder].map(|path| path.to_str().expect("a path in plain letters"));
-    change(&finished.join(DATABASE), &folder.join(DATABASE), |conn| {
+    let point_here = |conn: &Connection| {
         // The history can't be changed otherwise.
         conn.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, false)
             .unwrap();
@@ -150,7 +150,12 @@ fn copy(finished: &Path, folder: &Path) {
             )
             .unwrap();
         }
-    });
+    };
+    change(&finished.join(DATABASE), &folder.join(DATABASE), point_here);
+    for backup in fs::read_dir(folder.join("backups")).unwrap() {
+        let database = backup.unwrap().path().join(DATABASE);
+        change(&database, &database, point_here);
+    }
 }
 
 /// Changes a database that nobody has open. That happens in memory, and it is written in one go:
@@ -161,13 +166,15 @@ fn change(from: &Path, to: &Path, work: impl FnOnce(&Connection)) {
     // (sqlite.org: c3ref/deserialize.html).
     const HAS_A_LOG: Range<usize> = 18..20;
     let mut bytes = fs::read(from).unwrap();
+    // The backup, unlike the live database, has no log.
+    let original = bytes[HAS_A_LOG].to_vec();
     bytes[HAS_A_LOG].fill(1);
     let mut conn = Connection::open_in_memory().unwrap();
     conn.deserialize_read_exact(MAIN_DB, bytes.as_slice(), bytes.len(), false)
         .unwrap();
     work(&conn);
     let mut bytes = conn.serialize(MAIN_DB).unwrap().to_vec();
-    bytes[HAS_A_LOG].fill(2);
+    bytes[HAS_A_LOG].copy_from_slice(&original);
     fs::write(to, bytes).unwrap();
 }
 

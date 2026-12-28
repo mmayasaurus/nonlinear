@@ -51,7 +51,7 @@ export class Nonlinear implements Asks {
     await this.#end('SIGTERM')
   }
 
-  /** As a power cut does it. */
+  /** Stops the server at once, without giving it time to close the database. */
   async kill() {
     await this.#end('SIGKILL')
   }
@@ -139,11 +139,11 @@ const FRESH = 60_000
 
 /** Finished data folders, one for each number of issues, made when a test first needs one. */
 class Finished {
-  #scratch: string
+  readonly scratch: string
   #made = new Map<number, { folder: string; at: number }>()
 
   constructor(scratch: string) {
-    this.#scratch = scratch
+    this.scratch = scratch
   }
 
   /** `issues`: how many the bench makes, 5 at least. Without any there are only the team
@@ -152,7 +152,7 @@ class Finished {
     if (issues > 0 && issues < 5) throw new Error('The bench makes 5 issues at least. For fewer, take none and create them.')
     const there = this.#made.get(issues)
     if (there && Date.now() - there.at < FRESH) return there.folder
-    const { process, there: { folder } } = await run(this.#scratch, ['finish', String(issues)])
+    const { process, there: { folder } } = await run(this.scratch, ['finish', String(issues)])
     if (process.exitCode === null) await new Promise((resolve) => process.once('exit', resolve))
     this.#made.set(issues, { folder, at: Date.now() })
     if (there) rmSync(there.folder, { recursive: true, force: true })
@@ -265,21 +265,24 @@ interface Shared {
   finished: Finished
 }
 
-async function inScratch(use: (scratch: string) => Promise<void>) {
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'nonlinear-window-')))
-  await use(scratch)
-  rmSync(scratch, { recursive: true, force: true })
+async function inScratch(parent: string, use: (scratch: string) => Promise<void>) {
+  const scratch = realpathSync(mkdtempSync(join(parent, 'nonlinear-window-')))
+  try {
+    await use(scratch)
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
 }
 
 export const test = base.extend<Tools, Shared>({
   finished: [
     // eslint-disable-next-line no-empty-pattern -- Playwright wants to see what it takes
-    async ({}, use) => inScratch((scratch) => use(new Finished(scratch))),
+    async ({}, use) => inScratch(tmpdir(), (scratch) => use(new Finished(scratch))),
     { scope: 'worker' },
   ],
   issues: [0, { option: true }],
   nonlinear: async ({ issues, finished }, use) =>
-    inScratch(async (scratch) => {
+    inScratch(finished.scratch, async (scratch) => {
       const nonlinear = await Nonlinear.start(scratch, await finished.with(issues))
       await use(nonlinear)
       await nonlinear.stop()

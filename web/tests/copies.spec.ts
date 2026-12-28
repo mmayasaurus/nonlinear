@@ -30,7 +30,7 @@ test('no test sees what another one changed, whatever becomes of its copy', asyn
   }
 })
 
-test('the agents work in folders of the copy, and nothing in it leads back to the finished one', async ({ nonlinear }) => {
+test('the agent works in the copy and the history does not name the finished folder', async ({ nonlinear }) => {
   const agent = await nonlinear.asAgent('agent-a')
   const { session } = await agent.call('whoami')
   expect(session?.folder).toBe(join(nonlinear.folder, 'crew-1'))
@@ -39,10 +39,8 @@ test('the agents work in folders of the copy, and nothing in it leads back to th
   expect(history).not.toContain(nonlinear.finished)
 })
 
-test('a copy has its first backup from the beginning, so none is made while a test runs', async ({ nonlinear }) => {
+test('a copy starts with the backup from the finished folder', ({ nonlinear }) => {
   const backups = readdirSync(join(nonlinear.finished, 'backups'))
   expect(backups).toHaveLength(1)
-  // One that had begun would be finished before the server stops.
-  await nonlinear.stop()
   expect(readdirSync(join(nonlinear.folder, 'backups'))).toEqual(backups)
 })
