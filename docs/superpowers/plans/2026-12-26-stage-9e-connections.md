@@ -30,7 +30,7 @@
 | **`non todos`** | Lists the notes "TODO" in the code, and files those you choose | No |
 | **Webhooks** | Tells an address of your choice that something happened | Yes, the address you typed |
 | **Named services** | GitLab, Slack, Discord, Sentry and more, one after the other | Yes, that service only |
-| **Tools for your agents** | Which outside tools (MCP servers) the agents that Nonlinear starts may use, for each project | Depends on the tool |
+| **Tools for your agents** | Which outside tools your agents may use. This is a plan of its own now, [Tools and skills](2026-12-27-tools-and-skills.md) | Depends on the tool |
 
 **It works when:**
 1. A key that sees one team never gets a word of another one, whichever call it uses. A test goes through every call there is.
@@ -63,7 +63,7 @@ Written before the design, because each line shaped it. "The Mac" is the owner's
 | **Browser button** | Any web page opens our link, with any text in it | The link only fills in a window. Nothing is saved without a press. One window at a time, 10,000 characters at most, marked as from outside, shown as plain text | A page can make the window appear. "Don't open this from the browser" is in it |
 | **Editor** | A repository that somebody else wrote brings settings that start another program instead of `non` | The path of `non` is a setting of the person, never of a folder. The branch's name is handed over as one argument, never through a shell | Nothing known |
 | **`non todos`** | A note in foreign code gives orders, or a line holds a password | Outside text; the files that the design hides are left out; 20 issues in one go at first, each named before | A password in an ordinary line. The list is shown before anything is filed |
-| **Tools for agents** | A tool server is a program that runs with the owner's rights, or changes what it does later | It is allowed in the pane that the app draws itself (12b, Task 11), with the whole line that starts it. If one letter of it changes, it is asked again | A program that was allowed and turns bad. Same as for every program one installs |
+| **Tools for agents** | | In [Tools and skills](2026-12-27-tools-and-skills.md), "The attacks first" | |
 | **Any service** | It wants to send something *to* the Mac | There is no way in, unless the owner opens one (Task 15b, with an attack of its own). Nonlinear asks at its own pace | News is up to some minutes late |
 
 ## How it works
@@ -153,6 +153,7 @@ As in 9f: Nonlinear says what can go wrong, and the owner chooses. The first cho
 | An address that is private, or without a lock | **Not used** / Use it anyway | "Only as safe as your network." "Anybody on the way can read along, also the key." | Where it is typed, in sight | 7, 8 |
 | Keep in step with another tracker | **Off** / Take what is new there / Both ways | "Two places then hand out work, so two agents can take the same thing." | Team, "Other trackers", in sight | 13b |
 | A small thing that came as a file | **Nothing is ticked** / Tick all | "These are somebody else's words, and your agent will follow them." | When it is opened, in sight | 10d |
+| Agents may add an address that webhooks go to | **No** / Ask me each time / Yes, for one agent, a project or all | "A text that misleads an agent can then send your words anywhere." | "Who can get in", in sight | 7, 8 |
 | Reachable from the internet | **No** / Only for what I tick, by an address of my own | "What you tick can be read by whoever has the key, and the door is open to everybody who tries it." | "Who can get in", in sight | 15b |
 | Look through what leaves | **On** / Off, for one copy or always | "A key in the text then goes out with it." | At each copy, in sight | 10b, 10c |
 | How a copy is closed | **With six words**, after question 7 / With my own words / Without a lock | "Short or well-known words can be guessed." "Whoever gets hold of this file can read it." | At each copy, in sight | 10c |
@@ -170,8 +171,8 @@ As in 9f: Nonlinear says what can go wrong, and the owner chooses. The first cho
 Those of 1b, 1c and 3, with these additions:
 
 - **No door that the owner didn't open.** A test looks at every place where the server listens: `127.0.0.1` and nothing else, as long as "Reachable from the internet" is off.
-- **Of what is new here, three places may speak to the internet,** each with its own list of addresses: `outbox/` (webhooks), `services/` (one list for each service) and `crates/import/` (one for each source). A test holds every request against its list. GitHub stays with `gh`.
-- **Only the window** makes, changes or ends a key, a webhook, a connection or a tool server. Each of these is an event, and none of them ever has the key or the whole address in it.
+- **Of what is new here, three places may speak to the internet,** each with its own list of addresses: `outbox/` (webhooks), `services/` (one list for each service) and `crates/import/` (one for each source). The plan for tools adds two, `hub/` and `sign_ins/` (its Task 7), and 9f one address for one press, the picture and the public page of the owner's own GitHub account (its Task 7h). One test holds every request of all of them against its list. GitHub stays with `gh`.
+- **Only the window** makes, changes or ends a key, a webhook or a connection; an address for webhooks also an agent, where the owner allowed that. Each of these is an event, and none of them ever has the key or the whole address in it.
 - **Keys of other services** are in the Keychain through `Safe` (stage 2, Task 8). If stage 2 isn't built yet, Task 3 here builds `safe.rs` in the same form.
 - **Everything that comes in is outside text.** Everything that goes out was shown to the owner in that form before.
 - **What nobody could try says so.** A service that was built without an account has the line "Built from its documentation. Nobody has tried it yet" on its page.
@@ -197,9 +198,9 @@ Those of 1b, 1c and 3, with these additions:
 docs/security/connections.md        the table above in full, with the test for each line
 docs/api/                           README.md, openapi.json (made by a test, checked in), examples/
 crates/wire/src/{api,apps}.rs       what goes over the API; what an app may do
-crates/core/src/                    reach.rs apps.rs webhooks.rs imports.rs exports.rs services.rs tool_servers.rs
+crates/core/src/                    reach.rs apps.rs webhooks.rs imports.rs exports.rs services.rs
                                     look_through/ (mod.rs forms.rs own_words.rs) going.rs copies.rs
-crates/core/src/migrations/         the next free numbers, one file for each task that changes a table: apps.sql, webhooks.sql, imports.sql, copies.sql, tool_servers.sql, services.sql
+crates/core/src/migrations/         the next free numbers, one file for each task that changes a table: apps.sql, webhooks.sql, imports.sql, copies.sql, services.sql
 crates/server/src/api/              mod.rs (addresses to calls) limits.rs describe.rs
 crates/server/src/outbox/           send.rs where_to.rs sign.rs forms.rs
 crates/server/src/services/         mod.rs, then one file for each service; in_step/ (Task 13b)
@@ -224,13 +225,40 @@ web/src/screens/connections/        and web/src/screens/import/, web/src/screens
                    │                                └─ 10d send one  │
                    │                                   small thing   │
                    └─ 11 browser button                             ▼
-        12b's runner ─ 14 tools for agents     15 services, one by one ─ 16 attack and proof
+        15 services, one by one ─ 16 attack and proof
         4 ─ 15b a door to the internet, last, with an attack and a yes of its own
 ```
 
-It waits for: 1b (the window), 1c Tasks 2 to 4 (fetch and translate, `links`), 3 Task 3 (asking GitHub). "Undo what it did" is the one that stage 5 plans for agents: whoever comes first builds it for both. Task 11 needs the small window of stage 4. **Task 10b waits for nothing but 1b,** and stage 9d's Task 8 and 9f use it. 10c takes chats after 12a, pages after 7, canvases after 8: whatever isn't there yet has no "Send a copy…". Nothing here waits for the phone. `call.rs`, `migrations/` and `auth.rs` have one owner at a time: 2, 3, 7, 9 in this order.
+It waits for: 1b (the window), 1c Tasks 2 to 4 (fetch and translate, `links`), 3 Task 3 (asking GitHub). "Undo what it did" is the one that stage 5 plans for agents: whoever comes first builds it for both. Task 11 needs the small window of stage 4. **Task 10b waits for nothing but 1b,** and stage 9d's Task 8 and 9f use it. 10c takes chats after 12a, pages after 7, canvases after 8: whatever isn't there yet has no "Send a copy…". Nothing here waits for the phone, but the walks below, which use the part that stage 2's Task 10b makes. `call.rs`, `migrations/` and `auth.rs` have one owner at a time: 2, 3, 7, 9 in this order.
 
 ---
+
+## The walks
+
+Each is brought by the task that builds the connection, in the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b: `crates/wire/walks/<name>.json`, its `WalkWork` and its `Connection`. If that part isn't there yet, the page shows the same steps as one plain list, and `walk_of` says `Owed("9e")`. All stand in the chapter "Tools". `Connection` gets `Program`, `Webhook`, `Service(ServiceKind)`, `Browser`, `Editor(EditorKind)` and `OutsideDoor`; other trackers are more kinds of `Tracker` (stage 3). A file that is brought in connects nothing, so it has no walk.
+
+| Walk | Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|---|
+| **`program`** (Task 6), also for an AI app (Task 5) | 1. A name, the teams, what it may do. "Only look" is set | The choice | |
+| | 2. Copy the key into that program. *AI app:* copy the one line for its settings | You say so | The program wants an address, too. It stands under the key |
+| | 3. Nothing to do: Nonlinear waits for its first question | It asked, and got an answer | The key came with a space or a line break. Copy it once more |
+| **`webhook`** (Task 8) | 1. A program on this Mac, or an address on the internet | The choice | |
+| | 2. The address | It is one that may be called, and its name leads somewhere | It has no lock, or it is private. The sentence, and "Use it anyway" |
+| | 3. What it is told, with the example | The choice. Numbers and kinds are set | |
+| | 4. "Send a test" | What came back | 401 or 403: that side wants a secret word of its own. 404: a part of the address is missing |
+| **`service-<name>`** (Task 15), **`tracker-<name>`** (Tasks 13 and 13b) | 1. What it reads, what it sends, what it costs | The yes to that page | |
+| | 2. Make a key there that can only read, with the button to the right page | You say so | Only somebody who runs that workspace may make one. The page has a sentence to send them |
+| | 3. Paste it into the field that the app draws | The service says whose it is, and what it can do | It can do more than it needs. The page names that, and "Use it anyway" |
+| | 4. Choose what to look at | One thing from there is shown | The key doesn't see it. The page says which right is missing |
+| **`browser`** (Task 11) | 1. The bookmark, or the extension that one loads by hand | You say so | The bar with bookmarks is hidden. The page says how to show it |
+| | 2. Press it on any page | The small window opened | The browser asks whether it may open Nonlinear. Say yes, and tick "Always" |
+| **`editor-<name>`** (Task 12) | 1. "Put it in": one line, shown first | The editor lists it | The editor's command isn't found. Its own menu has a way to add it |
+| | 2. Open a folder with a branch of an issue | It asked Nonlinear for that issue | It doesn't find `non`. The path is shown, to paste into its settings |
+| **`outside-door`** (Task 15b) | 1. What is let in. Nothing is ticked | The choice, after the sentence | |
+| | 2. Lead a tunnel or your own server to the port that is shown | You say so | The tunnel leads to Nonlinear's own port. The right one is shown |
+| | 3. The public address | The two calls of Task 15b: this very door answers with a lock, and nothing without one | A new address isn't there at once. It goes on looking |
+
+**Taking one away** ends its key at once. What came in stays here. What stays there (a key in that service, an extension in the browser, the tunnel) is named with the page where it is removed.
 
 ### Task 1: Read, try, draw
 **Files:** Create: `docs/security/connections.md`, `docs/notes/connections-trial.md`. Modify: this plan, `docs/mockups/*.py`
@@ -247,7 +275,7 @@ It waits for: 1b (the window), 1c Tasks 2 to 4 (fetch and translate, `links`), 3
 | Can `schemars` describe our types well enough for OpenAPI 3.1? | Write the description by hand, and keep the test that compares it with real answers |
 | Does the window's web view print to PDF with the Mac's own dialog? | Save a page as HTML, which every browser prints |
 
-- [ ] **Step 4: Draw,** light and dark: Connections (empty, with four programs, one program open, a new key shown once); "Connect an AI app" with its one sentence of warning; a webhook with the example of what is sent, and one that stopped; Import (choose, look at what would come, running, done, take back); Export; "Send a copy" and opening one (the list is in Task 10c); the small window from the browser with its mark; tool servers of a project; "This program may" with its three choices; "Use it anyway" at an address, with its sentence; "Other trackers" of a team.
+- [ ] **Step 4: Draw,** light and dark: Connections (empty, with four programs, one program open, a new key shown once); "Connect an AI app" with its one sentence of warning; a webhook with the example of what is sent, and one that stopped; Import (choose, look at what would come, running, done, take back); Export; "Send a copy" and opening one (the list is in Task 10c); the small window from the browser with its mark; "This program may" with its three choices; "Use it anyway" at an address, with its sentence; "Other trackers" of a team.
 - [ ] **Step 5 (owner):** Say yes to the drawings, and answer questions 1 to 7. **Commit:** `git commit -m "docs: draw the connections and record what the trials showed"`
 
 ### Task 2: Core: reach
@@ -303,7 +331,7 @@ pub struct MadeKey { pub app: i64, pub key: Option<String> }        // None for 
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit:** `git commit -m "web: add the page for connections"`
 
 ### Task 7: Webhooks: remembering and sending
-**Files:** Create: `crates/core/src/webhooks.rs`, `webhooks.sql`, `crates/server/src/outbox/{send,where_to,sign,forms}.rs`. Modify: `jobs.rs`. Test: `crates/core/tests/webhooks.rs`, `crates/server/tests/outbox.rs` (a real small receiver that can fail, wait, forward and lie). **Interfaces, produces:** table `webhooks(id, name, goes, shown, form, kinds, team_id, words, told_up_to, fails_since, next_at, last_answer, stopped, made_at, trashed_at)`; the address and the secret `whsec_…` are in the Keychain under its number.
+**Files:** Create: `crates/core/src/webhooks.rs`, `webhooks.sql`, `crates/server/src/outbox/{send,where_to,sign,forms}.rs`. Modify: `jobs.rs`. Test: `crates/core/tests/webhooks.rs`, `crates/server/tests/outbox.rs` (a real small receiver that can fail, wait, forward and lie). **Interfaces, produces:** table `webhooks(id, item, name, goes, shown, form, kinds, team_id, words, told_up_to, fails_since, next_at, last_answer, stopped, made_at, trashed_at)`; the address and the secret `whsec_…` are in the Keychain under a random word that its row keeps (`item`), never under its number: numbers come again after a backup was put back.
 ```rust
 pub enum Goes { ThisMac, Internet }      pub enum Form { Standard, Slack, Discord, MsTeams }
 pub fn where_to(url: &str, goes: Goes, found: &[IpAddr], anyway: &Anyway) -> Result<SocketAddr, NotThere>;      // pure. `Anyway { private, open }`: the owner's two ticks for this one address
@@ -503,11 +531,8 @@ One source is one branch, with its own reviewer. **None is begun before question
 - [ ] **Step 2: Write the failing tests:** those of stage 3's Task 8 with a stand-in for this service (one side changed, both changed, sent once, nothing comes back as new); "Off" at first and nothing goes out; a claim here shows there as its owner or status, if that is ticked; somebody there takes an issue that an agent has here: both are told, and nobody loses it; the numbers of both are kept; switched off, both sides stay as they are.
 - [ ] **Step 3: Run, implement, run.** **Commit:** `git commit -m "server, web: keep a team in step with another tracker"`
 
-### Task 14: Outside tools for agents
-**Files:** Create: `crates/core/src/tool_servers.rs`, `tool_servers.sql`. Modify: the runner of 12b, `web/src/screens/project/`. Test: `crates/core/tests/tool_servers.rs`, `crates/server/tests/tool_servers.rs`. **Waits for:** 12b, Tasks 11 and 12. **Interfaces, produces:** table `tool_servers(id, name, how, line, address, project_id, tools, allowed_hash, made_at, trashed_at)`; `fn for_run(project: i64) -> ToolFile`, a file for one run, only for the owner's account, gone afterwards.
-
-- [ ] **Step 1: Write the failing tests:** an agent that Nonlinear starts gets exactly the servers of its project, and none of the owner's other ones; a changed line, address or tool isn't started until the pane has asked again; the pane shows the whole line, without anything folded away; a tool that isn't ticked isn't offered; a key for a server comes from the Keychain into that one program's environment, and into no file, log or argument; sessions that the owner opens elsewhere are left as they are, and the page says so; three servers of made-up behavior: one that never answers, one that floods, one that calls a tool like one of ours.
-- [ ] **Step 2: Run, implement, run.** How each program takes such a file is read in its documentation first: Claude Code, Codex and Antigravity differ. **Commit:** `git commit -m "core, server, web: choose the outside tools of a project's agents"`
+### Task 14: gone
+Outside tools for agents are parts A and B of [Tools and skills](2026-12-27-tools-and-skills.md). Its table is `outside_tools`, and it has all that stood here. The number stays free, so that no other task changes its own.
 
 ### Task 15: Named services, one by one
 **Files:** for each: `crates/server/src/services/<name>.rs`, with the first of them `services.sql` with the table `connections(id, service, name, settings, state, looked_at, up_to, writes_back)` (a later one that needs a column more brings a file of its own, because one that was merged is never changed), `web/src/screens/connections/services/<name>.tsx`, `docs/notes/service-<name>.md`
