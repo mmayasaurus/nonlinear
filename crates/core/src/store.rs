@@ -716,6 +716,11 @@ pub(crate) fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
 /// or not even the one that the log belongs to, and then the newest work would be gone
 /// for good.
 fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError> {
+    // If that fails, its connection is closed by now.
+    open_and_upgrade(home, migrations).map_err(|error| before_start::why_damaged(home, error))
+}
+
+fn open_and_upgrade(home: &Home, migrations: &[M]) -> Result<Connection, CoreError> {
     let database = home.database()?;
     let mut how = OpenFlags::default();
     if let Err(why) = home.may_begin() {

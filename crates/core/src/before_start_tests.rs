@@ -14,8 +14,10 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 
 use super::{
-    Counted, Left, Step, TRIES, beside_others, counted, is_newer, look_and, what_there_is_of_it,
+    Counted, HEADER, IN_LOG, Left, Step, TRIES, beside_others, counted, is_newer, look_and,
+    what_there_is_of_it, why_damaged,
 };
+use crate::error::damaged;
 use crate::home::{INDEX, LOG};
 use crate::made_here::{MADE_HERE, is_only_ours, note_what_it_holds};
 use crate::testing::{Bench, TestClock, owner_ctx};
@@ -29,6 +31,42 @@ const DATABASE: &str = "nonlinear.db";
 fn copy(from: &Path, to: &Path) {
     let mut copy = Command::new("/bin/cp");
     assert!(copy.arg("-R").args([from, to]).status().unwrap().success());
+}
+
+/// Damage is only put down to somebody else who has the old database open if their index
+/// still counts what is in no log here. Everything else stays what it was.
+#[test]
+fn damage_is_somebody_elses_index_only_without_a_log_of_our_own() {
+    let dir = TempDir::new().unwrap();
+    let home = Home::open(dir.path()).unwrap();
+    let says = |in_log: Option<u32>, log: Option<&str>, error| {
+        let index = in_log.map(|in_log| {
+            let mut index = [0; HEADER];
+            index[IN_LOG..][..4].copy_from_slice(&in_log.to_ne_bytes());
+            index
+        });
+        for (name, holds) in [
+            (INDEX, index.as_ref().map(|index| &index[..])),
+            (LOG, log.map(str::as_bytes)),
+        ] {
+            let file = dir.path().join(name);
+            match holds {
+                Some(holds) => fs::write(file, holds).unwrap(),
+                None if file.exists() => fs::remove_file(file).unwrap(),
+                None => {}
+            }
+        }
+        let said = why_damaged(&home, error).to_string();
+        said.contains("Another program still has the database")
+    };
+    assert!(says(Some(5), Some(""), damaged()));
+    assert!(says(Some(5), None, damaged()));
+    // A log that is there belongs to it, and an index that counts nothing is our own.
+    assert!(!says(Some(5), Some("entries"), damaged()));
+    assert!(!says(Some(0), Some(""), damaged()));
+    assert!(!says(None, None, damaged()));
+    let other = crate::CoreError::Invalid("Something else.".into());
+    assert!(!says(Some(5), None, other));
 }
 
 /// SQLite's page about the file contradicts itself about where the second number is. If

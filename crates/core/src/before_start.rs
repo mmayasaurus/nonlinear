@@ -604,6 +604,29 @@ pub(crate) fn goes_by_its_own_log(conn: &Connection, home: &Home) -> Result<(), 
     Ok(())
 }
 
+/// Whether a database that looks damaged to the store's own connection is that. If somebody
+/// else has the old one open, a sound one that was put in its place is read by the old index,
+/// and if it has more pages than that counts, SQLite calls it damaged. It can't be asked for
+/// its log then either. But the index still says so: whoever is alone has begun it anew, and
+/// without a log it counts nothing.
+///
+/// Only for while this program has no connection to the database, as `counted` says.
+pub(crate) fn why_damaged(home: &Home, error: CoreError) -> CoreError {
+    if !is_damaged(&error) {
+        return error;
+    }
+    let has_no_log = home
+        .size(LOG)
+        .is_ok_and(|size| size.is_none_or(|size| size == 0));
+    let counts = counted(&home.dir.join(INDEX))
+        .is_ok_and(|counted| counted.is_some_and(|counted| counted.in_log > 0));
+    if has_no_log && counts {
+        somebody_has_it_open(home)
+    } else {
+        error
+    }
+}
+
 /// How many entries SQLite finds in the log, up to the last one that it can read. This only
 /// asks, and changes nothing (sqlite.org: pragma.html, wal_checkpoint).
 ///
