@@ -656,6 +656,20 @@ What the window does for a screen, and what the screen does itself:
   beside an entry** is its `useCount`.
 - Try it with `openWindow({ shows: 'shell' })`: made-up screens, in `./shell/made-up/`.
 
+## A guided way
+
+Whatever gets connected has one part that leads there: `web/src/walk/`, `<Walk>` for the way itself,
+`<ConnectHere>` where something is missing, and `<TakeAway>`. Its words are data, in
+`crates/wire/src/walk.rs`, which says how they are written. `gallery.html?only=walk` shows all of it.
+A walk opens on the Mac only, for now: on a phone there is no room for its steps yet.
+
+- **A secret is never in the page.** Where a step asks for one, the app draws its own box, and the page
+  gets one of four words about it. Give it nothing else, not even how long it is.
+- **Green is only what was really looked at.** What the person says is gray. Whoever keeps the answers
+  takes back what was checked with an older one: the two rules are at `Answers` in `props.ts`.
+- **What a company sends** goes into `theirs`, whole, or comes through `named_there` if it is a name in
+  a sentence of ours. Never put it into a text of ours in another way.
+
 ## The look of the window
 
 - The parts that every screen is made of are in `web/src/parts/`, the icons, marks
