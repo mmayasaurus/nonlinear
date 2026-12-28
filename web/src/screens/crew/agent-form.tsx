@@ -245,7 +245,7 @@ function Form(props: AgentFormProps) {
                 None of your accounts is signed in with a plan.{' '}
                 <TextLink href={accountsHref} look="words">Look at AI accounts</TextLink>
               </>
-            ) : undefined}
+            ) : hasIt && !isKnown ? 'Nonlinear doesn’t know this account.' : undefined}
           />
         </div>
         <Field

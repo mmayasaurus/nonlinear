@@ -611,6 +611,12 @@ test('how to sign on: one text to paste, or a command first if the account has a
   await expect(dialog(page)).toContainText('Nonlinear doesn’t know the account Claude, account 2 here.')
   await expect(dialog(page)).not.toContainText('non --agent')
   await expect(dialog(page).getByRole('button')).toHaveText(['Done'])
+  // It can keep that account, and its form says at the field that it isn't known.
+  await dialog(page).getByRole('button', { name: 'Done' }).press('Enter')
+  await choose(page, 'agent-g', 'Change it')
+  await expect(dialog(page).locator('.field-hint').filter({ hasText: 'Nonlinear doesn’t know this account.' })).toBeVisible()
+  await dialog(page).getByRole('textbox', { name: 'Good at' }).fill('Quiet work')
+  await expect(button(page, 'Save')).toBeEnabled()
 })
 
 test('retiring asks first and says what becomes of its issues, and it can come back', async ({ page }) => {
