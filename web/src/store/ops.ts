@@ -129,6 +129,13 @@ export function linesShown(lines: readonly DoneMeans[]): JsonValue {
   })
 }
 
+/** A draft as it is kept. One that was kept without what stood there before began from nothing. */
+export function asDraft(value: JsonValue | undefined) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const { from, text } = value
+  return typeof text === 'string' ? { from: typeof from === 'string' ? from : '', text } : undefined
+}
+
 /** The text of a draft as it is kept. `null` if it is none: nothing is there. */
 export function textOf(value: JsonValue | undefined): string | null {
   const text = typeof value === 'object' && value !== null && !Array.isArray(value) ? value['text'] : undefined
@@ -140,22 +147,66 @@ export function textOf(value: JsonValue | undefined): string | null {
 export const keeps = (key: string, value: JsonValue, there: string | null): Op =>
   isDraftKey(key) ? { window: { set_draft: { key, there, value } } } : { window: { set_pref: { key, value } } }
 
+/** One choice that a later press replaces in full. A proof without a line
+    is a comment. Of the ties only "related" goes both ways. */
+export function choiceOf(op: Op): string | undefined {
+  if (typeof op === 'string') return undefined
+  if ('check' in op) return `check ${op.check.id}`
+  if ('stuck' in op) return `stuck ${op.stuck.id}`
+  if ('prove' in op && op.prove.line !== null) return `proof ${op.prove.id} ${String(op.prove.line)}`
+  if ('relate' in op || 'unrelate' in op) {
+    const { kind, from, to } = 'relate' in op ? op.relate : op.unrelate
+    return JSON.stringify([kind, ...(kind === 'related' && from > to ? [to, from] : [from, to])])
+  }
+  if ('window' in op && typeof op.window === 'object') {
+    if ('change_hooks' in op.window) return `hooks ${op.window.change_hooks.place}`
+    if ('set_pref' in op.window) return prefThing(op.window.set_pref.key)
+  }
+  if (!('owner' in op) || typeof op.owner === 'string') return undefined
+  const { owner } = op
+  if ('answer' in owner) return `ask ${String(owner.answer.ask)}`
+  if ('reject_report' in owner) return `ask ${String(owner.reject_report.ask)}`
+  if ('end_claim' in owner) return `claim ${owner.end_claim.id}`
+  if ('rename_crew' in owner) return `crew name ${String(owner.rename_crew.id)}`
+  if ('call_owner' in owner) return 'owner.name'
+  if ('set_second_backup_folder' in owner) return 'second backup folder'
+  return undefined
+}
+
 /** What it changes. Of two that change the same thing, one goes after the other. */
-export function thingsOf(op: Op): string[] {
+export function thingsOf(op: Op, choice = choiceOf(op)): string[] {
+  if (choice !== undefined) return [choice]
   const pref = prefOf(op)
-  if (ownerName(op) !== undefined) return ['owner.name']
+  // Its blockers are no field, and one that changes only those has to wait for its turn too.
+  if (typeof op === 'object' && 'edit_issue' in op) return [JSON.stringify({ issue: op.edit_issue.id })]
   return pref ? [prefThing(pref.key)] : changesOf(op).map(({ what }) => JSON.stringify(what))
 }
 
 /** The issues that look different once this is done. */
 export function issuesOf(op: Op): string[] {
+  if (typeof op === 'object') {
+    if ('check' in op) return [op.check.id]
+    if ('owner' in op && typeof op.owner === 'object' && 'end_claim' in op.owner) return [op.owner.end_claim.id]
+    if ('comment' in op) return [op.comment.id]
+    if ('prove' in op) return [op.prove.id]
+    if ('stuck' in op) return [op.stuck.id]
+    if ('relate' in op) return [op.relate.from, op.relate.to]
+    if ('unrelate' in op) return [op.unrelate.from, op.unrelate.to]
+  }
   return changesOf(op).flatMap(({ what }) => ('issue' in what ? [what.issue] : []))
 }
 
 /** What else of the window looks different once this is done. */
-export function moreOf(op: Op): 'basics' | 'drafts' | undefined {
+export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | undefined {
+  if (typeof op === 'string') return undefined
+  if ('learn' in op) return 'brain'
+  if ('window' in op && typeof op.window === 'object' && 'change_hooks' in op.window) return 'crew'
   const pref = prefOf(op)
-  if (ownerName(op) !== undefined) return 'basics'
+  if ('owner' in op && typeof op.owner === 'object') {
+    if ('answer' in op.owner || 'reject_report' in op.owner) return 'asks'
+    if ('call_owner' in op.owner || 'rename_crew' in op.owner) return 'crew'
+    if ('set_second_backup_folder' in op.owner) return 'backups'
+  }
   if (pref) return isDraftKey(pref.key) ? 'drafts' : 'basics'
   return changesOf(op).some(({ what }) => !('issue' in what)) ? 'basics' : undefined
 }

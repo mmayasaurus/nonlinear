@@ -52,7 +52,7 @@ function Typed({ id, field, shown }: { id: string; field: 'title' | 'area'; show
 /** Every one of them: the window leaves all of this issue's to this screen. */
 function NotSavedOf({ id }: { id: string }) {
   const left = useUnsavedHere({ issue: id })
-  return <output aria-label={`What isn’t saved of ${id}`}>{left.map((one) => `${one.state}: ${one.says}`).join(' ')}</output>
+  return <output aria-label={`What isn’t saved of ${id}`}>{left.filter((one) => one.state !== 'said').map((one) => `${one.state}: ${one.says}`).join(' ')}</output>
 }
 
 function NewTeam({ onClose }: { onClose: () => void }) {
@@ -146,7 +146,7 @@ function Dev() {
         </>
       )}
       <ul aria-label="Not saved">
-        {unsaved.map((one) => (
+        {unsaved.filter((one) => one.state !== 'said').map((one) => (
           <li key={one.key}>
             {one.state}: {one.says} {JSON.stringify(one.both ?? null)}
             <Button onPress={one.again}>Again</Button>
