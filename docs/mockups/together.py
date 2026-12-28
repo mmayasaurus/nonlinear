@@ -29,9 +29,11 @@ def hue(n):
     """A person's color. It is mixed with the ink of the theme, so it can be read in light and in dark."""
     return "var(--acc)" if n == "Fred" else f"color-mix(in srgb, {HUES[(PEOPLE.index(n) - 1) % len(HUES)]} 58%, var(--ink))"
 def on(n): return "var(--onacc)" if n == "Fred" else "var(--card)"
+PICTURE = {}  # filled by a drawing in which people show a photo. Empty everywhere else, so those drawings stay as they are
 def face(p, n, size=22, say=""):
     """A person: a letter on their color. Fred's is the approved one."""
     if n == "Fred": return p.av("Fred", size)
+    if n in PICTURE: return PICTURE[n](size, say)
     return f'<svg width="{size}" height="{size}" viewBox="0 0 32 32" role="img" aria-label="{say or n}" style="flex: none; border-radius: {round(size * .3)}px; background: {hue(n)}"><text x="16" y="21.500" text-anchor="middle" font-size="16" font-weight="700" font-family="inherit" style="fill: {on(n)}">{n[0]}</text></svg>'
 def faces(p, names, size=24, most=4):
     """Who is there. With many, the row folds up."""
