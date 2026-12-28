@@ -15,10 +15,12 @@ Each stage ends with something the owner can use. The order in the design still 
 | [6, the orchestrator](2026-12-26-stage-6-the-orchestrator.md) | drawn and approved, planned |
 | [7, files and docs](2026-12-26-stage-7-files-and-docs.md) | planned |
 | [8, the canvas](2026-12-26-stage-8-the-canvas.md) | drawn and approved, planned; its first part can come early |
-| 9: [planning](2026-12-26-stage-9a-planning.md), [automation and reports](2026-12-26-stage-9b-automation-and-reports.md), [code review](2026-12-26-stage-9c-code-review.md), [customers and requests](2026-12-26-stage-9d-customers-and-requests.md), [connections](2026-12-26-stage-9e-connections.md), [people and security](2026-12-26-stage-9f-people-and-security.md) | planned |
+| 9: [planning](2026-12-26-stage-9a-planning.md), [automation and reports](2026-12-26-stage-9b-automation-and-reports.md), [code review](2026-12-26-stage-9c-code-review.md), [customers and requests](2026-12-26-stage-9d-customers-and-requests.md), [connections](2026-12-26-stage-9e-connections.md), [people and security](2026-12-26-stage-9f-people-and-security.md), [at the same time](2026-12-27-stage-9g-at-the-same-time.md) | planned. 9f and 9g were one plan at first. 9f has its log with 9e, then sharing between people who each have a Nonlinear, then people without one, then a company's sign-in. 9g comes after the second of these; for one person with two devices it can come right after 2 and 7 |
 | [10, cloud agents](2026-12-26-stage-10-cloud-agents.md) | planned |
 | [11, the workbench](2026-12-26-stage-11-the-workbench.md) | drawn and approved, planned; its first part can come right after stage 3 |
 | [12, chats](2026-12-26-stage-12-chats.md) | drawn and approved, planned. Its first part comes right after 1b and doesn't wait for 1c; the second needs a yes of its own |
+| [Where it runs](2026-12-27-where-it-runs.md), added on 2026-12-27 | planned and decided. How things get to the phone and to other people: Cloudflare, Supabase, a server of one's own, straight to the Mac; later a home on a server |
+| [Where work is saved](2026-12-27-where-work-is-saved.md), added on 2026-12-27 | planned and decided. Places in a cloud, backups there, a copy in one's own database |
 
 **Planned doesn't mean decided.** Each plan has a part "What only the owner can decide", or names such points at the task that needs them, with a recommendation. The drawings that are approved, and what the owner decided with them, are in [the guide to the drawings](../../mockups/README.md).
 
@@ -38,7 +40,9 @@ lane C     the canvas, first part, after 1b's 3 to 6, 8, 14 and 18 (its tables c
 first      12a, chats: just talk, after 1b ▸ 12b, chats that work in a project (moves 11c forward)
 lane D     3, GitHub in full
 lane E     4, make it yours
-lane F     2, the phone
+lane F     "Where it runs" 1 to 3 ▸ 2, the phone, with "Where it runs" 4 between its 6 and 10c ▸ "Where it runs" 1b, 4b to 9
+lane H     "Where work is saved": 10a and 10 after 1b;  11 after 1b's 17 and 2's 5;  then 11b ▸ 11c ▸ 11d ▸ 11e;  12 after 9e
+           (only the walks of 11, 11d and 12 wait for 2's 10b)
 lane G     11a, watching agents work, after 3 ▸ 11b, working by hand ▸ 11d, knowing the code
 later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each other;  10
 ```
@@ -50,4 +54,5 @@ later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each othe
 3. **After the first real use (1b, Task 20) the tables only change by numbered files.** The number is given when a pull request is merged, not when it is begun.
 4. **Three or four builders at once** on one Mac, and long test runs one after another. More makes the tests slow, and then they fail for no reason.
 5. **Every piece keeps its own check:** built with the tests first, read by somebody who didn't build it, all tests run once more before it is merged. What touches the database, keys, the internet or removing files is also attacked by a fresh agent. A screen isn't, but it is used once by hand.
-6. **What only the owner can do is collected,** so that nothing waits longer than it must: drawings in groups, decisions with a recommendation, tries on the real Mac.
+6. **Whoever builds something that gets connected brings its walk in the same pull request:** the steps as data, and what each one is looked at with. The part for it is made once, in [stage 2](2026-12-26-stage-2-the-phone.md), Task 10b. Somebody who has never done it goes through the walk once before it is merged, and every stop is mended. A walk names its chapter in the setup of [stage 13](2026-12-27-stage-13-for-everybody.md), so it can't be forgotten there.
+7. **What only the owner can do is collected,** so that nothing waits longer than it must: drawings in groups, decisions with a recommendation, tries on the real Mac.

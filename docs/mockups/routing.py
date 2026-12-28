@@ -27,7 +27,10 @@ assert min((r[1], a) for a, r in ROOM.items() if r)[1] == CODEX, "The chat says 
 
 def radios(p, label, on, *names):
     """The approved switch between a few choices, where exactly one counts."""
-    return seg(p, on, *names).replace("<span ", f'<span role="radiogroup" aria-label="{label}" ', 1).replace('<button aria-pressed="', '<button role="radio" aria-checked="')
+    html = seg(p, on, *names).replace("<span ", f'<span role="radiogroup" aria-label="{label}" ', 1)
+    for yes, tab in (("true", 0), ("false", -1)):  # the Tab key stops at the chosen one, and the arrow keys go to the others
+        html = html.replace(f'<button aria-pressed="{yes}"', f'<button role="radio" aria-checked="{yes}" tabindex="{tab}"')
+    return html
 def flip(on, name):
     return switch(on, "").replace('role="switch"', f'role="switch" aria-label="{name}"', 1)
 def crewpage(p, tab, body, small=False, over=""):
@@ -85,13 +88,33 @@ INFO = {
 }
 assert not [k for k, t in INFO.items() if len(t) > 240], "The little i has at most 240 characters."
 I_ = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.150"></circle><circle cx="8" cy="5.150" r=".9" fill="currentColor"></circle><path d="M8 7.400v3.700" stroke="currentColor" stroke-width="1.450" stroke-linecap="round"></path></svg>'
+# A closed text is there all the time, but hidden, and comes when the mouse or the keyboard is at its i. It lies over everything and isn't
+# cut off by the box that the i stands in. It hangs below its i, or above it where there is no room, and never goes over the window's edge.
+TIPS = """.i{anchor-scope:--i}.i>button{anchor-name:--i}
+.i>.tip{display:none;position:fixed;z-index:7;margin:4px 0;position-anchor:--i;top:anchor(bottom);left:8px;right:8px;justify-self:anchor-center;position-try-fallbacks:flip-block;position-visibility:always}
+.i>.tip::before{content:"";position:absolute;inset:-4px;z-index:-1}
+.i:hover>.tip,.i>button:focus+.tip{display:block}"""
 def info(about, open_=""):
     """The little i. Its text comes when the mouse rests on it, when the keyboard is at it, and on a press. `open_`: where the text stands while it is open."""
     text = INFO[about]
     id_ = f"about-{list(INFO).index(about) + 1}"
-    tip = f'<span role="tooltip" id="{id_}" style="position: absolute; z-index: 6; {open_}; box-sizing: border-box; width: max-content; max-width: 316px; padding: 9px 14px 11px; border-radius: 9px; background: var(--ink); color: var(--card); box-shadow: 0 8px 24px rgba(10, 14, 20, .28); {SMALL}; font-weight: 400; line-height: 1.5; text-align: left; white-space: normal; text-wrap: pretty">{text}</span>' if open_ else ""
+    place = f'style="position: absolute; z-index: 6; {open_}; ' if open_ else 'class="tip" style="'
+    tip = f'<span role="tooltip" id="{id_}" {place}box-sizing: border-box; width: max-content; max-width: 316px; padding: 9px 14px 11px; border-radius: 9px; background: var(--ink); color: var(--card); box-shadow: 0 8px 24px rgba(10, 14, 20, .28); {SMALL}; font-weight: 400; line-height: 1.5; text-align: left; white-space: normal; text-wrap: pretty">{text}</span>'
     look = "background: var(--sel); color: var(--ink)" if open_ else f"background: none; {MUT}"
-    return f'<span style="position: relative; flex: none; display: inline-flex; vertical-align: middle"><button aria-label="About “{about}”" {f"aria-expanded=\"true\" aria-describedby=\"{id_}\"" if open_ else f"title=\"{text}\""} style="width: 24px; height: 22px; margin: -2px 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: 11px; {look}">{I_}</button>{tip}</span>'
+    return f'<span {"" if open_ else "class=\"i\" "}style="position: relative; flex: none; display: inline-flex; vertical-align: middle"><button aria-label="About “{about}”" aria-expanded="{"true" if open_ else "false"}" aria-describedby="{id_}" style="width: 24px; height: 22px; margin: -2px 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: 11px; {look}">{I_}</button>{tip}</span>'
+def apart(html):
+    """The same i can stand twice on one page. Then the second one gets an id of its own: about-3, about-3-2."""
+    seen = {}
+    def own(m):
+        n = seen[m[2]] = seen.get(m[2], 0) + (m[1] == "aria-describedby")  # an i names its text first, and then comes the text
+        return f'{m[1]}="{m[2]}{f"-{n}" if n > 1 else ""}"'
+    return re.sub(r'\b(aria-describedby|id)="(about-\d+)"', own, html)
+def told(draw):
+    """A finished drawing, with what the i in it needs. Every drawing of this file goes through here, at the end."""
+    def drawn():
+        html = apart(draw())
+        return swap(html, "\n</style>", f"\n{TIPS}\n</style>") if 'class="i"' in html else html
+    return drawn
 def named(t, about="", open_=""):
     """The name of an option, with its i."""
     return f'<span style="display: inline-flex; align-items: center; gap: 1px">{t}{info(about or t, open_)}</span>'
@@ -282,7 +305,7 @@ def JobWho():
     name, what, who, firm = JOBS[2]
     b = "display: flex; align-items: center; gap: 8px; height: 34px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); --ko: var(--card); font-weight: 500; text-align: left"
     def one(when, a, m, effort_):
-        return f'<li style="display: flex; align-items: center; gap: 8px"><span style="flex: none; width: 38px; {SMALL}; {B}">{when}</span><button aria-haspopup="listbox" aria-label="{when}: {m} on {a}. Change" style="{b}; flex: 1; min-width: 0">{p.ic("cloud", 17, MUT)}<span style="flex: 1; min-width: 0"><span style="{B}">{m}</span> <span style="{SMALL}; {MUT}">{a}</span></span>{DOWN(p, 12)}</button><button aria-haspopup="listbox" aria-label="Effort: {effort_}. Change" style="{b}">{effort_} effort{DOWN(p, 12)}</button><button aria-label="Take {m} off the list" style="flex: none; width: 28px; height: 28px; margin-right: -6px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; {MUT}">{p.ic("close", 13)}</button></li>'
+        return f'<li style="display: flex; align-items: center; gap: 8px"><span style="flex: none; width: 38px; {SMALL}; {B}">{when}</span><button aria-haspopup="listbox" aria-label="{when}: {m} on {a}. Change" style="{b}; flex: 1; min-width: 0">{p.ic("cloud", 17, MUT)}<span style="flex: 1; min-width: 0"><span style="{B}">{m}</span> <span style="{SMALL}; {MUT}">{a}</span></span>{DOWN(p, 12)}</button><button aria-haspopup="listbox" aria-label="{when}: {m}, {effort_} effort. Change" style="{b}">{effort_} effort{DOWN(p, 12)}</button><button aria-label="Take {m} off the list" style="flex: none; width: 28px; height: 28px; margin-right: -6px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; {MUT}">{p.ic("close", 13)}</button></li>'
     two = f'<ol style="{UL}; margin-top: 10px; display: flex; flex-direction: column; gap: 7px">{one("First", *who[0])}{one("Then", *who[1])}</ol><button style="display: inline-flex; align-items: center; gap: 6px; height: 30px; margin: 5px 0 -3px 38px; padding: 0 8px; border: 0; background: none; {SMALL}; {B}">{p.ic("plus", 14)}One more</button>'
     kinds = radiogroup("Who does it", purpose(False, f"{LEAD} picks", "Whoever suits, each time anew"), purpose(False, "Somebody of the crew", "One of your agents, with their name and what they have learned"), purpose(True, "An account and a model", "The second one takes over when the first one rests, or built the work itself", two))
     firmly = radiogroup("How firmly", purpose(True, "Always", "If both rest, it waits."), purpose(False, "Usually", f"{LEAD} may take somebody else, and says why."), side=True)
@@ -418,8 +441,8 @@ def RuleNew(all_=False):
     there = f'<span style="flex: none; padding-right: 14px; {SMALL}; {MUT}">There already</span>'
     kind = lambda yes: sure(p, yes).replace("width: 178px", "width: 160px")
     def rule(i, t, yes, about, old=False, on=False):
-        mark = f'<span style="flex: none; width: 17px; display: flex; {MUT}">{p.ic("check", 17)}</span>' if old else f'<span role="radio" aria-label="Take this one" aria-checked="{"true" if on else "false"}" tabindex="{0 if on else -1}" style="display: flex">{chats.ring(on)}</span>'
-        return f'<div style="display: flex; align-items: center; gap: 12px; min-height: 45px; padding: 0 0 0 13px; border-top: {"1px solid var(--line)" if i else "0"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}">{mark}<span style="flex: 1; min-width: 0; {MUT if old else "font-weight: 500"}">{named(f"<span>{t}</span>", about)}</span>{there if old else kind(yes)}</div>'
+        mark = f'<span style="flex: none; width: 17px; display: flex; {MUT}">{p.ic("check", 17)}</span>' if old else f'<span role="radio" aria-labelledby="rule-{i}" aria-checked="{"true" if on else "false"}" tabindex="{0 if on else -1}" style="display: flex">{chats.ring(on)}</span>'
+        return f'<div style="display: flex; align-items: center; gap: 12px; min-height: 45px; padding: 0 0 0 13px; border-top: {"1px solid var(--line)" if i else "0"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}">{mark}<span style="flex: 1; min-width: 0; {MUT if old else "font-weight: 500"}">{named(f"<span id=\"rule-{i}\">{t}</span>", about)}</span>{there if old else kind(yes)}</div>'
     old = rule(0, RULES[0][0], True, RULES[0][0], True) if all_ else ""
     n = int(all_)
     rules = f'<div role="radiogroup" aria-label="Rule">{old}{rule(n, f"Save the work every {blank("30", 44)} minutes", True, "Save the work", on=True).replace("color: var(--done)", "")}{rule(n + 1, f"Never touch {blank("a folder or file", 122).replace(B, MUT)} without me", True, "Never touch it without me")}{rule(n + 2, "Say what you will do before you do it", False, "Say what you will do before you do it")}{rule(n + 3, "Work on one thing at a time", False, "Work on one thing at a time")}</div>'
@@ -650,10 +673,11 @@ def IssueSteps():
 def IssueRunsOn():
     """What it may cost. At first only the plan is used."""
     p = Page()
-    limit = f'<label style="flex: none; display: flex; align-items: center; gap: 7px; {SMALL}">At most<span role="textbox" aria-label="At most, in dollars" style="box-sizing: border-box; width: 58px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); font-size: 14px; {B}">$5</span></label>'
-    def one(on, t, d, right="", first=False):
+    limit = lambda t: f'<label style="flex: none; display: flex; align-items: center; gap: 7px; {SMALL}">At most<span role="textbox" aria-label="At most, in dollars: {t}" style="box-sizing: border-box; width: 58px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); font-size: 14px; {B}">$5</span></label>'
+    def one(on, t, d, key=False, first=False):
+        right = limit(t) if key else ""
         return f'<div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px 11px{"" if first else "; border-top: 1px solid var(--line)"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}"><div role="radio" aria-checked="{"true" if on else "false"}" tabindex="{0 if on else -1}" style="flex: 1; min-width: 0; display: flex; gap: 10px">{chats.ring(on)}<span style="line-height: 1.4"><span style="{B}">{t}</span><span style="display: block; {SMALL}; {"" if on else MUT}">{d}</span></span></div>{right}</div>'
-    list_ = f'<div role="radiogroup" aria-label="Runs on" style="border: 1px solid var(--line); border-radius: 9px; overflow: hidden">{one(True, "Only the plan", "When it is used up, the work rests.", first=True)}{one(False, "The plan first, then the API key", "The work goes on when the plan is used up.", limit)}{one(False, "Only the API key", "The plan isn’t touched.", limit)}</div>'
+    list_ = f'<div role="radiogroup" aria-label="Runs on" style="border: 1px solid var(--line); border-radius: 9px; overflow: hidden">{one(True, "Only the plan", "When it is used up, the work rests.", first=True)}{one(False, "The plan first, then the API key", "The work goes on when the plan is used up.", key=True)}{one(False, "Only the API key", "The plan isn’t touched.", key=True)}</div>'
     note = f'<p style="margin: 11px 2px 2px; line-height: 1.5; text-wrap: pretty">With the second and the third, <strong>each request on the key costs money</strong>. Nonlinear stops at your limit and asks you.</p>'
     more = f'<p style="margin: 7px 2px 3px; {SMALL}; line-height: 1.45; {MUT}">The key is {KEY}. Projects have the same three.</p>'
     over = f'<div role="dialog" aria-label="What this issue runs on" style="{POP}; position: absolute; z-index: 4; right: calc(100% + 12px); top: -14px; width: 432px; padding: 15px 16px 13px"><h3 style="margin: 0 0 10px; font-size: 15px; font-weight: 700">What does this issue run on?</h3>{list_}{note}{more}</div>'
@@ -678,3 +702,4 @@ R = [
  [("Instructions", "What agents are told before they begin", Instructions, False), ("InstructionsFirst", "Instructions, as they are at first", lambda: Instructions(True), False), ("InstructionsEdit", "Writing instructions", InstructionsEdit, False), ("InstructionsEditMore", "Writing instructions, with all options", lambda: InstructionsEdit(True), False), ("InstructionsSeen", "What one agent really gets", InstructionsSeen, False), ("InstructionsRevise", "Revising what the company wrote", InstructionsRevise, False), ("InstructionsChanged", "The company’s text has changed", InstructionsChanged, False), ("PreferencesInfo", "The little i in the settings", PreferencesInfo, False)],
  [("IssueSteps", "An issue on its way", IssueSteps, False), ("IssueRunsOn", "What an issue runs on", IssueRunsOn, False)],
 ]
+R = [[(name, title_, told(draw), small) for name, title_, draw, small in row] for row in R]

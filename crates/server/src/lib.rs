@@ -1,6 +1,7 @@
 //! The local server that `non` and other clients talk to. It listens on this Mac
 //! only, wants a key with everything about anybody, and leaves every rule to the core.
 
+mod accounts;
 mod auth;
 mod blobs;
 mod call;
@@ -9,6 +10,7 @@ mod desk;
 mod door;
 mod downloaded;
 mod git;
+mod hooks;
 mod jobs;
 mod keyring;
 mod kinds;
@@ -18,7 +20,10 @@ mod log;
 mod owner;
 mod pages;
 mod program;
+mod programs;
 mod refusal;
+mod settings_file;
+mod splice;
 mod turns;
 mod watch;
 mod window;
@@ -44,9 +49,10 @@ pub use desk::{Answers, AskedOfMac, Desk, MacNotice, NoticeKind, StandIn, Told};
 pub use door::{App, Settings};
 pub use downloaded::mark_as_downloaded;
 pub use jobs::{Folder, Jobs};
-pub use listen::listen;
+pub use listen::{STRANGE, listen};
 pub use log::{Log, quiet_crashes};
 pub use program::run;
+pub use programs::{Places, Program, look, look_at_all};
 pub use watch::{Watches, Watching};
 pub use window::Window;
 
@@ -106,8 +112,8 @@ pub async fn serve_until(
         longest: settings.longest,
     };
     let app = {
-        let store = Arc::clone(&store);
-        away(move || {
+        let (store, dir) = (Arc::clone(&store), store.dir().to_owned());
+        let begun = away(move || {
             let app = App::new(store, port, settings)?;
             save_a_sign_of_life(&app);
             // Last, when whoever finds it can use it.
@@ -116,8 +122,8 @@ pub async fn serve_until(
             app.store.start_worked()?;
             tell_what_was_found(&app);
             Ok(app)
-        })
-        .await?
+        });
+        begun.await.map_err(|error| error.at_the_start(&dir))?
     };
     let here = app.here.clone();
     log.line(format!(
@@ -161,6 +167,7 @@ pub async fn serve_until(
     log.line("stopping");
     // The streams never end by themselves, and neither does a dialog that is still open.
     live.end();
+    app.asked.stop();
     app.copies.give_way();
     working.abort();
     watching.abort();
@@ -184,6 +191,10 @@ pub async fn serve_until(
     if timeout(grace, finished).await.is_err() {
         log.line("stopped without waiting any longer for what was still running");
     }
+    // A program that was asked something ends within a moment.
+    let asked = Arc::clone(&app);
+    let asking = task::spawn_blocking(move || asked.asked.wait());
+    let _ = timeout(CLEARING, asking).await;
     // It gives way at once, unless the disk doesn't answer.
     let _ = timeout(CLEARING, clearing).await;
     let until = Instant::now() + CLEARING;

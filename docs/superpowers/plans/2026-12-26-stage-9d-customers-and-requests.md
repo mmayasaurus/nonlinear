@@ -397,7 +397,7 @@ Each row is a pull request of its own.
 | Status, plan, size and income of a customer from a support program, kept in step | `customers/who.rs` | `what_the_owner_wrote_is_never_overwritten` | 9e |
 | Requests from Slack, Discord, Teams and support programs | they call `add_request` | `every_door_ends_in_the_same_request` | 9e |
 | **Answers by mail, sent by Nonlinear itself, and "we have it" by mail.** It stays off and says why: every free way that I found sends only to addresses that are your own | `customers/answers.rs` | `off_without_a_way_to_send_and_it_says_so` | a free way to send; a yes |
-| Guests see nothing of customers | `access.rs` | `a_guest_sees_no_customer_and_no_count` | 9f |
+| Guests, and people a project is shared with, see nothing of customers at first. A tick for each person: "These people gave their name to you, and not to them." The words of a request can be ticked without the names | `access.rs` | `a_guest_sees_no_customer_and_no_count`, `words_without_names` | 9f |
 | What was asked for, by month and kind | 9b's reports | `requests_are_counted_without_names` | 9b |
 | The same wish found in many requests by itself, as Linear announced under the name Signals | none yet | none yet | Watch, then decide |
 

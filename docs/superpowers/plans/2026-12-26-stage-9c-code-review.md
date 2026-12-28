@@ -217,7 +217,7 @@ a_finding_follows_its_lines()                    // to the next commit: sure, gu
 rules_come_from_the_owner_and_the_main_branch()  // a changed REVIEW.md in the pull request: the old one is used, and it is said
 a_stopped_review_keeps_what_came()               // 100 hard stops: never half a guide
 ```
-- [ ] **Step 2: Run them.** Expected: they don't compile. **Step 3: Implement.** The words of a guide are found by the search. **Step 4: Run them.** Expected: 14 passed. **Step 5: Commit.** `git commit -m "core: keep guides, reviews and rules, and check them against the change"`
+- [ ] **Step 2: Run them.** Expected: they don't compile. **Step 3: Implement.** The words of a guide are found by the search. A guide can be shared or sent as one more `Thing` (9e, Task 10b), picked one by one: "What is quoted there is code, also from a private repository." Files that usually hold passwords stay out unless they are ticked. Notes and findings name the repository (stage 11, Task 3), so with 9f somebody else can place them in a clone of their own. **Step 4: Run them.** Expected: 14 passed. **Step 5: Commit.** `git commit -m "core: keep guides, reviews and rules, and check them against the change"`
 
 ### Task 4: `non` and MCP: an agent reviews
 

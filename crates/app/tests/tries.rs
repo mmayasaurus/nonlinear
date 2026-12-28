@@ -3037,10 +3037,18 @@ fn listen(app: &App, page: &str) {
     );
 }
 
+/// Waits until this is the last of its kind that the page has heard. One of another kind can come
+/// after it at any time: what the Mac says about notices is looked up on a thread of its own.
 fn hears(app: &App, page: &str, what: &Value) {
-    until(&format!("{what} in the page"), || {
-        (app.js(page, "window.went.at(-1) ?? null") == *what).then_some(())
-    });
+    let last = format!(
+        "window.went.findLast((one) => Array.isArray(one) && one[0] === {}) ?? window.went.at(-1) \
+         ?? null",
+        what[0]
+    );
+    if within(*LONG, || (app.js(page, &last) == *what).then_some(())).is_none() {
+        let went = app.js(page, "window.went");
+        panic!("waited too long for {what} in the page, which has heard {went}");
+    }
 }
 
 fn mac_says(app: &App, says: &str, owner: &str) {
