@@ -1,0 +1,218 @@
+//! Any carrier that speaks `carry/1` over plain web addresses, as `docs/carrier.md` says.
+
+use std::time::Duration;
+
+use nonlinear_wire::as_seen;
+use nonlinear_wire::carry::{
+    About, CARRY, CARRY_HEADER, DoorKey, Down, Frame, Frames, Mark, No, PlaceId, PlaceNow,
+    PutAnswer, Taken, Up, bundle, unbundle,
+};
+use serde::de::DeserializeOwned;
+use ureq::Agent;
+use ureq::http::{Method, Request};
+
+use super::{Asking, Carrier, CarryError};
+
+/// The longest answer that is read. A carrier isn't trusted, so it can't fill the memory.
+const ANSWER_MOST: u64 = 64 * 1024 * 1024;
+/// So much of what something else said is shown.
+const SHOWN: usize = 300;
+
+pub struct OverHttp {
+    address: String,
+    agent: Agent,
+    patience: Option<Duration>,
+}
+
+impl OverHttp {
+    /// A carrier on this Mac, such as `http://127.0.0.1:8080`. Any other address is refused:
+    /// what goes over a network needs `https`, and this program has no TLS yet.
+    /// `patience` is how long a call may take. `None`: no end.
+    pub fn new(address: &str, patience: Option<Duration>) -> Result<OverHttp, String> {
+        let port = address
+            .trim_end_matches('/')
+            .strip_prefix("http://127.0.0.1:");
+        match port.and_then(|port| port.parse::<u16>().ok()) {
+            Some(_) => OverHttp::typed(address, patience),
+            None => Err("Only a carrier on this Mac works so far, such as \
+                         http://127.0.0.1:8080."
+                .into()),
+        }
+    }
+
+    /// Any address, because a person typed it just now. For the kit, and never for the app:
+    /// without `https` everybody on the way sees the door keys.
+    pub fn typed(address: &str, patience: Option<Duration>) -> Result<OverHttp, String> {
+        let address = address.trim_end_matches('/');
+        let name = address.strip_prefix("http://").ok_or(
+            "The address has to begin with http://. This version has no https yet.".to_owned(),
+        )?;
+        if name.is_empty() || name.contains(['/', '@', '?', '#']) || !name.is_ascii() {
+            return Err("After http:// comes only a name and maybe a port, such as \
+                        http://127.0.0.1:8080."
+                .into());
+        }
+        let agent = Agent::config_builder()
+            // The keys are for this carrier alone. No proxy gets to see them, and they are
+            // never sent on to another address.
+            .proxy(None)
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .user_agent(concat!("Nonlinear/", env!("CARGO_PKG_VERSION")))
+            .build();
+        Ok(OverHttp {
+            address: address.into(),
+            agent: agent.into(),
+            patience,
+        })
+    }
+
+    /// Sends it, and gives back what a carrier answered if that is a yes. `wait`: so many
+    /// seconds more it may take.
+    fn send(
+        &self,
+        method: Method,
+        path: &str,
+        key: &DoorKey,
+        body: Vec<u8>,
+        wait: u64,
+    ) -> Result<Vec<u8>, CarryError> {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("{}/v1/{path}", self.address))
+            .header("Authorization", format!("Bearer {}", key.as_str()))
+            .header("Content-Type", "application/octet-stream")
+            .body(body)
+            .map_err(|_| CarryError::NotThere)?;
+        let patience = self.patience.map(|it| it + Duration::from_secs(wait));
+        let request = self
+            .agent
+            .configure_request(request)
+            .timeout_global(patience)
+            // DELETE has a body here.
+            .allow_non_standard_methods(true)
+            .build();
+        let mut answer = self.agent.run(request).map_err(|_| CarryError::NotThere)?;
+        let status = answer.status().as_u16();
+        let speaks = answer.headers().get(CARRY_HEADER);
+        let speaks = speaks.and_then(|speaks| {
+            let numbers = speaks.to_str().ok()?.split(',');
+            numbers
+                .map(|number| number.trim().parse::<u32>().ok())
+                .collect::<Option<Vec<u32>>>()
+        });
+        let body = answer.body_mut().with_config().limit(ANSWER_MOST);
+        let body = match body.read_to_vec() {
+            Ok(body) => body,
+            Err(ureq::Error::BodyExceedsLimit(_)) => {
+                let said = "a longer answer than any carrier gives".to_owned();
+                return Err(CarryError::NotACarrier(said));
+            }
+            Err(_) => return Err(CarryError::NotThere),
+        };
+        match speaks {
+            Some(speaks) if speaks.contains(&CARRY) => (),
+            Some(speaks) => return Err(CarryError::OtherVersion(speaks)),
+            // Whoever carries the carrier says this too, and in words of its own.
+            None if status == 429 => return Err(CarryError::UsedUp { until: None }),
+            None => return Err(strange(status, &body)),
+        }
+        let no = || serde_json::from_slice::<No>(&body).unwrap_or_default();
+        Err(match status {
+            200 | 204 => return Ok(body),
+            400 => CarryError::Refused(shown(no().why.unwrap_or_default().as_bytes())),
+            404 => CarryError::NotOurs,
+            413 => match no().most {
+                Some(most) => CarryError::TooBig { most },
+                None => strange(status, &body),
+            },
+            429 => CarryError::UsedUp { until: no().until },
+            507 => CarryError::Full,
+            _ => strange(status, &body),
+        })
+    }
+}
+
+fn strange(status: u16, body: &[u8]) -> CarryError {
+    let said = format!("{status} {}", shown(body));
+    CarryError::NotACarrier(said.trim_end().into())
+}
+
+/// The beginning of what somebody else said, as one line without anything invisible.
+fn shown(body: &[u8]) -> String {
+    let beginning = &body[..body.len().min(4 * SHOWN)];
+    let text = as_seen(&String::from_utf8_lossy(beginning));
+    text.chars().take(SHOWN).collect()
+}
+
+fn json<T: DeserializeOwned>(body: &[u8]) -> Result<T, CarryError> {
+    serde_json::from_slice(body).map_err(|_| strange(200, body))
+}
+
+fn unread<T: DeserializeOwned>(body: &[u8]) -> Result<(T, Vec<Frame>), CarryError> {
+    unbundle(body).ok_or_else(|| strange(200, body))
+}
+
+impl Carrier for OverHttp {
+    fn about(&self, key: &DoorKey) -> Result<About, CarryError> {
+        json(&self.send(Method::GET, "about", key, Vec::new(), 0)?)
+    }
+
+    fn place(
+        &self,
+        keeper: &DoorKey,
+        place: &PlaceId,
+        as_it_is: &PlaceNow,
+    ) -> Result<(), CarryError> {
+        let path = format!("place/{}", place.as_str());
+        let as_it_is = serde_json::to_vec(as_it_is).map_err(unsent)?;
+        self.send(Method::PUT, &path, keeper, as_it_is, 0).map(drop)
+    }
+
+    fn empty(
+        &self,
+        keeper: &DoorKey,
+        place: &PlaceId,
+        last: Option<&Frame>,
+    ) -> Result<(), CarryError> {
+        let path = format!("place/{}", place.as_str());
+        let last = last.map_or_else(Vec::new, |frame| frame.0.clone());
+        self.send(Method::DELETE, &path, keeper, last, 0).map(drop)
+    }
+
+    fn exchange(&self, keeper: &DoorKey, up: &Up) -> Result<Down, CarryError> {
+        let up = bundle(up, &up.frames).map_err(unsent)?;
+        let (down, mail) = unread(&self.send(Method::POST, "exchange", keeper, up, 0)?)?;
+        Ok(Down { mail, ..down })
+    }
+
+    fn after(
+        &self,
+        key: &DoorKey,
+        place: &PlaceId,
+        from: Mark,
+        how: &Asking,
+    ) -> Result<Frames, CarryError> {
+        let path = format!(
+            "place/{}/after/{}/{}?looking={}&wait={}",
+            place.as_str(),
+            from.series,
+            from.n,
+            u8::from(how.looking),
+            how.wait
+        );
+        let (answer, frames) =
+            unread(&self.send(Method::GET, &path, key, Vec::new(), how.wait)?)?;
+        Ok(Frames { frames, ..answer })
+    }
+
+    fn put(&self, key: &DoorKey, place: &PlaceId, frame: &Frame) -> Result<Taken, CarryError> {
+        let path = format!("place/{}", place.as_str());
+        let answer = self.send(Method::POST, &path, key, frame.0.clone(), 0)?;
+        json::<PutAnswer>(&answer).map(|answer| answer.taken)
+    }
+}
+
+fn unsent(why: serde_json::Error) -> CarryError {
+    CarryError::Refused(format!("Nothing was sent. Details: {why}"))
+}

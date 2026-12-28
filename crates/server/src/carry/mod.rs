@@ -1,0 +1,197 @@
+//! How a home speaks with a carrier, whichever it is. A carrier is never trusted: it keeps
+//! sealed pieces and passes them on, and what it says about them is judged elsewhere.
+//!
+//! These calls wait for the network. So nothing calls a `Carrier` from one of Tokio's workers:
+//! it goes through `Reached`.
+
+#[cfg(test)]
+#[path = "carry_tests.rs"]
+mod carry_tests;
+mod over_http;
+mod pace;
+mod used;
+
+use std::fmt;
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use nonlinear_wire::Ms;
+use nonlinear_wire::carry::{
+    About, DoorKey, Down, Frame, Frames, Mark, PlaceId, PlaceNow, Taken, Up,
+};
+use tokio::sync::{Semaphore, oneshot};
+use tokio::task;
+
+pub use over_http::OverHttp;
+pub use pace::step_every;
+pub use used::Used;
+
+/// What a home needs from a carrier, and a Nonlinear that takes part. Each call can be made
+/// again when its answer got lost.
+pub trait Carrier: Send + Sync {
+    fn about(&self, key: &DoorKey) -> Result<About, CarryError>;
+    /// Opens a place, or makes one that is there exactly like this.
+    fn place(
+        &self,
+        keeper: &DoorKey,
+        place: &PlaceId,
+        as_it_is: &PlaceNow,
+    ) -> Result<(), CarryError>;
+    /// Closes a place. All that it still gives is this last frame.
+    fn empty(
+        &self,
+        keeper: &DoorKey,
+        place: &PlaceId,
+        last: Option<&Frame>,
+    ) -> Result<(), CarryError>;
+    fn exchange(&self, keeper: &DoorKey, up: &Up) -> Result<Down, CarryError>;
+    fn after(
+        &self,
+        key: &DoorKey,
+        place: &PlaceId,
+        from: Mark,
+        how: &Asking,
+    ) -> Result<Frames, CarryError>;
+    fn put(&self, key: &DoorKey, place: &PlaceId, frame: &Frame) -> Result<Taken, CarryError>;
+}
+
+/// How somebody at a door asks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Asking {
+    /// They have it open in front of them.
+    pub looking: bool,
+    /// For so many seconds the question may be held until there is something. Only a carrier
+    /// with the part `Wait` does it.
+    pub wait: u64,
+}
+
+/// Why a carrier didn't do something.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CarryError {
+    /// Nobody answered in time. Nobody knows whether it was done.
+    NotThere,
+    /// It doesn't know this key or this place, and never says which.
+    NotOurs,
+    /// The day or the month there is used up.
+    UsedUp {
+        until: Option<Ms>,
+    },
+    TooBig {
+        most: u64,
+    },
+    /// Nothing more fits.
+    Full,
+    /// It knows the key, but not what to do with this. That is a mistake of ours.
+    Refused(String),
+    /// Something else answers at that address. This is what it said.
+    NotACarrier(String),
+    /// It speaks only these versions.
+    OtherVersion(Vec<u32>),
+}
+
+impl fmt::Display for CarryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CarryError::NotThere => f.write_str("It doesn't answer."),
+            CarryError::NotOurs => f.write_str("It doesn't know this Nonlinear or this place."),
+            CarryError::UsedUp { .. } => {
+                f.write_str("What it may do in a day or a month is used up.")
+            }
+            CarryError::TooBig { most } => {
+                write!(f, "That was too big for it. It takes {most} bytes at once.")
+            }
+            CarryError::Full => f.write_str("Nothing more fits there."),
+            CarryError::Refused(why) => write!(f, "It refused that. It said: {why}"),
+            CarryError::NotACarrier(said) => {
+                write!(f, "Something else answers at that address. It said: {said}")
+            }
+            CarryError::OtherVersion(_) => f.write_str("This needs a newer version."),
+        }
+    }
+}
+
+impl std::error::Error for CarryError {}
+
+type Waits = Box<dyn FnOnce(&dyn Carrier) + Send>;
+
+/// A carrier, for everything that runs on Tokio. However slow it is, it holds up nobody else.
+pub struct Reached {
+    carrier: Arc<dyn Carrier>,
+    /// One call at a time, so that a carrier which never answers takes one shared thread and
+    /// no more.
+    one: Arc<Semaphore>,
+    /// To the thread for what waits longer. It starts with the first such question.
+    waits: Mutex<Option<Sender<Waits>>>,
+}
+
+impl Reached {
+    pub fn new(carrier: Arc<dyn Carrier>) -> Reached {
+        Reached {
+            carrier,
+            one: Arc::new(Semaphore::new(1)),
+            waits: Mutex::new(None),
+        }
+    }
+
+    /// One short call.
+    pub async fn ask<T: Send + 'static>(
+        &self,
+        what: impl FnOnce(&dyn Carrier) -> Result<T, CarryError> + Send + 'static,
+    ) -> Result<T, CarryError> {
+        let turn = Arc::clone(&self.one).acquire_owned().await;
+        let turn = turn.map_err(|_| CarryError::NotThere)?;
+        let carrier = Arc::clone(&self.carrier);
+        let asked = task::spawn_blocking(move || {
+            // Kept until the call is over, also if whoever asked has gone.
+            let _turn = turn;
+            what(carrier.as_ref())
+        });
+        asked.await.unwrap_or(Err(CarryError::NotThere))
+    }
+
+    /// A question that may be held for longer. It gets the one thread that this carrier has for
+    /// that, and never a shared one. A second question waits for the first.
+    pub async fn wait_for(
+        &self,
+        key: DoorKey,
+        place: PlaceId,
+        from: Mark,
+        how: Asking,
+    ) -> Result<Frames, CarryError> {
+        let (answer, answered) = oneshot::channel();
+        let question: Waits = Box::new(move |carrier| {
+            // If whoever asked has gone, nobody has to be asked.
+            if !answer.is_closed() {
+                let _ = answer.send(carrier.after(&key, &place, from, &how));
+            }
+        });
+        self.waiter()
+            .and_then(|waiter| waiter.send(question).ok())
+            .ok_or(CarryError::NotThere)?;
+        answered.await.unwrap_or(Err(CarryError::NotThere))
+    }
+
+    fn waiter(&self) -> Option<Sender<Waits>> {
+        let mut waits = self.waits.lock().unwrap_or_else(PoisonError::into_inner);
+        if waits.is_none() {
+            let (send, questions) = channel::<Waits>();
+            let carrier = Arc::clone(&self.carrier);
+            let work = move || {
+                for question in questions {
+                    question(carrier.as_ref());
+                }
+            };
+            thread::Builder::new()
+                .name("carrier".into())
+                .spawn(work)
+                .ok()?;
+            *waits = Some(send);
+        }
+        waits.clone()
+    }
+}
+
+/// So long a call may take, if nobody has set anything else.
+pub const PATIENCE: Duration = Duration::from_secs(10);
