@@ -229,6 +229,10 @@ pub fn show_on_the_icon(waiting: u32) {
 /// now. That is Apple's own call for it, from Foundation: `trashItemAtURL:resultingItemURL:error:`
 /// of `NSFileManager`. Its shared manager may be asked on any thread (Apple, "FileManager",
 /// `default`). If it can't be done, the thing stays where it is.
+#[cfg_attr(
+    all(feature = "trial", not(test)),
+    expect(dead_code, reason = "a try only writes it down")
+)]
 pub fn to_the_trash(path: &Path) -> Result<PathBuf, String> {
     autoreleasepool(|_| {
         let url = NSURL::from_file_path(path).ok_or("Its path can't be read.")?;
