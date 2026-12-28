@@ -1,3 +1,5 @@
+import type { Address } from './router.tsx'
+
 // What the window remembers of each entry of its history, so that whoever goes back is where
 // they were: how far each list was scrolled, and what had the focus. A screen can keep more
 // with `useKept`. It is kept as long as the window is open, and nowhere else.
@@ -19,6 +21,12 @@ export interface Place {
 const MOST = 200
 
 const all = new Map<string, Place>()
+
+/** Closing what stood over a screen reveals the same entry. Back to a different entry
+    brings its place back, even if only the choices in the address changed. */
+export function staysHere(was: Pick<Address, 'path' | 'entry'>, below: Pick<Address, 'path' | 'entry'>, came: Address['came']) {
+  return was.path === below.path && (came !== 'back' || was.entry === below.entry)
+}
 
 /** The place of an entry of the history, by the name that the router gives it. */
 export function placeOf(entry: string): Place {

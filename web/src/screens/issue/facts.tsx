@@ -15,6 +15,7 @@ import type { Field } from '../../wire/Field.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import { useAsked } from '../issues/claim-question.tsx'
+import { onAndOff, pickedLabels } from '../issues/edits.ts'
 import { Face, type People } from './pieces.tsx'
 import { isOnItsWay, sentFrom, type Choices, type Place, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
@@ -38,11 +39,6 @@ const levels = { checks: 'The checks', agent: 'Another agent', owner: 'You' } as
 const levelName = (level: string) => (Object.hasOwn(levels, level) ? levels[level as keyof typeof levels] : level)
 
 const inGroup = ({ group, name }: LabelView) => (group === null ? name : `${group} › ${name}`)
-
-/** What came on and what came off, as the field wants it. */
-function onAndOff<T>(before: readonly T[], after: readonly T[]) {
-  return { add: after.filter((one) => !before.includes(one)), remove: before.filter((one) => !after.includes(one)) }
-}
 
 /** A value as it was when its choices opened. An agent can change it while they are open, and
     then the change still says what the owner saw, so that the server can ask about it. Also if
@@ -104,14 +100,6 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
         />
       </Fact>
     )
-  }
-  /** A label of a group in which an issue has only one takes the others of it off. The server
-      does that anyway, and the page shows the issue as it will be. */
-  const labelsNow = (now: readonly number[]) => {
-    const { add, remove } = onAndOff(own, now)
-    const groups = labels.filter((label) => add.includes(label.id) && label.pick_one && label.group !== null).map(({ group }) => group)
-    const others = labels.filter((label) => groups.includes(label.group) && own.includes(label.id) && !add.includes(label.id)).map(({ id }) => id)
-    return { add, remove: [...new Set([...remove, ...others])] }
   }
   const touches = useTouches(issue.touches, writing, onEdit)
   const owners: PickerChoice<string>[] = [
@@ -182,7 +170,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           }))}
           value={own}
           onChange={(now) => {
-            onEdit({ field: 'labels', from: null, to: labelsNow(now) }, nothing)
+            onEdit({ field: 'labels', from: null, to: onAndOff(own, pickedLabels(labels, now, own)) }, nothing)
           }}
           foot={
             to.labels !== null && (
