@@ -245,14 +245,14 @@ interface UndoAllProps {
 
 /** Before an undo that takes back more than the line that was pressed: how many changes, and
     which issues they are about, as far as anybody knows. Most of them aren't on the page. */
-function UndoAll({ isOpen, line, goes: { others, isCut }, issues, isWhole, isOfOne, onClose, onUndo, off }: UndoAllProps) {
-  const all = isCut ? 'all' : `all ${String(others + 1)}`
-  const unsure = isOfOne && isCut
-  const more = !isCut ? '' : 'There may be more of them than this page shows.'
+function UndoAll({ isOpen, line, goes: { others, isAll }, issues, isWhole, isOfOne, onClose, onUndo, off }: UndoAllProps) {
+  const all = isAll ? `all ${String(others + 1)}` : 'all'
+  const unsure = isOfOne && !isAll
+  const more = isAll ? '' : 'There may be more of them than this page shows.'
   const which = issues === undefined ? '' : whichIssues(issues.length, { isWhole, isOfOne })
   return (
     <Dialog
-      title={unsure ? 'Undo this action?' : isCut ? 'Undo all of these changes?' : `Undo ${all} changes?`}
+      title={unsure ? 'Undo this action?' : isAll ? `Undo ${all} changes?` : 'Undo all of these changes?'}
       sub={unsure
         ? 'The same action may have changed other issues too. Undo takes back everything it changed. All of it stays in the history.'
         : `${whoDid(line.by)} made them in one go, so they go back together. All of it stays in the history.`}
@@ -334,13 +334,13 @@ interface PastProps {
 
 function Past({ line, goes, isFurther, hasUndo, here, issue, ownerName, face, statusKind, onUndo, isUndoing, off }: PastProps) {
   const { by, at, what, before, after, can_undo, undone, undone_by, outside } = line
-  const { others, issues, isCut } = goes
+  const { others, issues, isAll, isCut } = goes
   const words = pastInWords(line)
-  const withOthers = !goesWithOthers(goes) ? '' : !isCut ? `with ${counted(others, 'other')}` : issues > 0 ? `with ${counted(issues, 'other issue')}` : 'with others'
+  const withOthers = others === 0 && !isCut ? '' : isAll ? `with ${counted(others, 'other')}` : issues > 0 ? `with ${counted(issues, 'other issue')}` : 'with others'
   // Those that stand right below need no words.
-  const missing = isCut ? 0 : others + 1 - Math.max(here, 1)
+  const missing = isAll ? others + 1 - Math.max(here, 1) : 0
   const more = !hasUndo ? '' : isCut ? withOthers : missing === 0 ? '' : here > 1 ? `and ${String(missing)} more` : withOthers
-  const undo = !goesWithOthers(goes) ? 'Undo' : isCut ? 'Undo all' : `Undo all ${String(others + 1)}`
+  const undo = !goesWithOthers(goes) ? 'Undo' : isAll ? `Undo all ${String(others + 1)}` : withOthers ? 'Undo all' : 'Undo…'
   const long = isLong(line)
   const has = !long && hasValues(line)
   return (

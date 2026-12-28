@@ -151,9 +151,10 @@ const oneCall = (minutesAgo: number, by: string, first: number, issue: string, c
     past(minutesAgo, by, what, before, after, can_undo, { event: first + changes.length - 1 - i, step: first, issue, ...more }),
   )
 const steps: PastLine[] = [
-  // Only the first change shows in the history of TST-14.
-  past(2, 'owner', 'issue.priority', 'Medium', 'Low', true, { event: 921, step: 920, issue: 'TST-21', together: 1 }),
-  past(2, 'owner', 'issue.priority', 'Medium', 'Low', true, { event: 920, step: 920, together: 1 }),
+  // Only the first change shows in the history of TST-14. The other one is about no issue, so
+  // the server doesn't count it there.
+  past(2, 'owner', 'project.color', 'blue', 'green', true, { event: 921, step: 920, issue: null, together: 1 }),
+  past(2, 'owner', 'issue.priority', 'Medium', 'Low', true, { event: 920, step: 920 }),
   ...oneCall(4, 'agent-a', 900, 'TST-14', [['issue.priority', 'High', 'Medium'], ['issue.estimate', '3', '5'], ['issue.label', null, 'Database']]),
   // A card that was dragged away from an agent: its claim ended with that, and nothing brings it back.
   ...oneCall(12, 'owner', 890, 'TST-21', [['issue.status', 'In progress', 'To do'], ['claim.end', 'agent-b', 'The issue went to another status', false]]),

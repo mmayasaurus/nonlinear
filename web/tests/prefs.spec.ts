@@ -667,7 +667,8 @@ test('in the history of one issue, the question before an undo says that other i
     await page.clock.runFor(450)
   }
   expect(await asked(page)).toEqual([])
-  // Only the first change of this call is here. The other one was on TST-21.
+  // Only the first change of this call is here. The other one was about a project, and nothing says so.
+  await expect(page.locator('.past-line[data-key="920"]').getByRole('button')).toHaveText('Undo…')
   await page.locator('.past-line[data-key="920"]').getByRole('button').focus()
   await page.keyboard.press('Enter')
   const ask = page.getByRole('alertdialog', { name: 'Undo this action?' })
