@@ -289,6 +289,28 @@ test.describe('its texts', () => {
     await expectCalls(page, ['edit', { field: 'title', from: 'Bring issues over from the old tracker', to: 'Bring issues over from the old tracker soon' }])
   })
 
+  test('Enter and Esc that an input method takes save nothing and close nothing', async ({ page }) => {
+    await open(page)
+    // As WebKit sends the Enter that takes a Japanese word: after the word is done, with the
+    // key code of a key that was taken.
+    const taken = (name: string, key: string, more = { keyCode: 229 }) =>
+      field(page, name).evaluate((at, [key, more]) => at.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more })), [key, more] as const)
+    await button(page, 'Add a line').click()
+    await page.keyboard.type('はんぶん')
+    await taken('A new line of Done means', 'Enter')
+    await expect(field(page, 'A new line of Done means')).toHaveValue('はんぶん')
+    await page.keyboard.press('Escape')
+    await button(page, old).click()
+    await page.keyboard.type(' にほん')
+    await taken('Title', 'Enter')
+    await taken('Title', 'Escape')
+    await expect(field(page, 'Title')).toBeFocused()
+    await expectCalls(page)
+    // The same key from the keyboard is heard.
+    await taken('Title', 'Enter', { keyCode: 13 })
+    await expectCalls(page, ['edit', { field: 'title', from: old, to: `${old} にほん` }])
+  })
+
   test('two people changed the description: both are shown, and Enter alone picks none', async ({ page }) => {
     await open(page, 'page', { two: '1' })
     const both = page.getByRole('alertdialog')

@@ -68,7 +68,8 @@ export function useInPlace(place: Place, text: string, writing: Writing, onSave:
         leave()
       },
       onKeyDown: (event: KeyboardEvent, isOneLine = false) => {
-        const isDone = event.key === 'Enter' && (isOneLine || event.metaKey) && !event.nativeEvent.isComposing
+        // A key that an input method takes never gets here: web/src/parts/composing.ts.
+        const isDone = event.key === 'Enter' && (isOneLine || event.metaKey)
         if (event.key !== 'Escape' && !isDone) return
         event.preventDefault()
         goesBack.current = true
