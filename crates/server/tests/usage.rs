@@ -1197,6 +1197,12 @@ fn read_of(lines: &dyn Fn(&World) -> Vec<Value>) -> (i64, i64) {
     all
 }
 
+/// An answer that doesn't say what the sum of its session is.
+fn alone(mut record: Value) -> Value {
+    record["payload"]["thread_token_usage"].take();
+    record
+}
+
 #[test]
 fn an_answer_that_is_written_down_twice_takes_no_other_ones_place() {
     let named = |w: &World| record(w, T1, "resp_1", [100, 0, 10], [100, 0, 10]);
@@ -1205,6 +1211,9 @@ fn an_answer_that_is_written_down_twice_takes_no_other_ones_place() {
     assert_eq!(read_of(&before), (200, 20));
     let after = |w: &World| vec![named(w), sum(w, 1), named(w), sum(w, 2)];
     assert_eq!(read_of(&after), (200, 20));
+    // The same if the line doesn't say what the sum of the session is with it.
+    let without = |w: &World| vec![alone(named(w)), sum(w, 1), alone(named(w)), sum(w, 2)];
+    assert_eq!(read_of(&without), (200, 20));
 }
 
 #[test]
@@ -1247,13 +1256,17 @@ fn an_answer_that_never_got_its_sum_takes_no_other_ones_place() {
     };
     assert_eq!(read_of(&in_turn), (150, 15));
 
+    // Without the sum of the session it is the newest one that a sum is about.
+    let newest = |w: &World| {
+        let mut lines = vec![alone(named(w, "resp_1", 1)), alone(named(w, "resp_2", 2))];
+        lines.extend([sum(w, 2), sum(w, 3)]);
+        lines
+    };
+    assert_eq!(read_of(&newest), (300, 30));
+
     // Known to be wrong: without the sum of its session nothing tells these two apart, so one is
     // missing.
-    let nobody_knows = |w: &World| {
-        let mut first = named(w, "resp_1", 1);
-        first["payload"]["thread_token_usage"].take();
-        vec![first, sum(w, 1)]
-    };
+    let nobody_knows = |w: &World| vec![alone(named(w, "resp_1", 1)), sum(w, 1)];
     assert_eq!(read_of(&nobody_knows), (100, 10));
 }
 
