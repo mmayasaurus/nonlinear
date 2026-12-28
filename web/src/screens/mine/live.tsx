@@ -60,7 +60,7 @@ export function Mine() {
   const onEdit = (edits: Edit[]) => {
     store.edit(edits).then(
       (events) => {
-        undoing.changed(`${nameOfChange({ edit: edits }, known)} was changed.`, events)
+        undoing.changed(`${nameOfChange({ edit: edits }, known)} was changed.`, events, edits.flatMap(({ what }) => ('issue' in what ? [what.issue] : [])))
       },
       () => {
         // The window says what was refused, and why.

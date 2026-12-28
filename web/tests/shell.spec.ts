@@ -745,6 +745,26 @@ test('the old ID of an issue that went to another team leads to the new one', as
   await expect(heading(page, 'Inbox')).toBeVisible()
 })
 
+test('an issue goes to another team while “New issue” stands over its page: that stays, and the page under it has the new address after', async ({ nonlinear, openWindow }) => {
+  await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+  const page = await openWindow({ ...shell, path: '/issue/TST-4' })
+  await expect(heading(page, 'TST-4')).toBeVisible()
+  await page.keyboard.press('c')
+  const title = page.getByRole('dialog', { name: 'New issue' }).getByLabel('Title')
+  await title.pressSequentially('Card the')
+  await nonlinear.call({ owner: { move_to_team: { ids: ['TST-4'], team: 'WEB', had: {} } } })
+  // The page under it knows by now.
+  await expect(page.locator('main .made-up a')).toHaveAttribute('href', '/team/WEB/issues')
+  await expect(title).toBeFocused()
+  await page.keyboard.type(' fleece')
+  await expect(title).toHaveValue('Card the fleece')
+  expect(path(page)).toBe('/new')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect.poll(() => path(page)).toBe('/issue/WEB-1')
+  await expect(heading(page, 'WEB-1')).toBeVisible()
+})
+
 test('an issue that comes back from the trash has its name again', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ ...shell, path: '/issue/TST-7', mayComplain: true })
   await expect(page).toHaveTitle(/^TST-7, /)

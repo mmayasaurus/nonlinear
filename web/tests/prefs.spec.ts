@@ -657,8 +657,8 @@ test('in the history of one issue, the question before an undo says that other i
   for (const name of ['Undo all: agent-a changed the priority, with 2 other issues', 'Undo all: You moved it to another project, with others']) {
     await button(page, name).focus()
     await page.keyboard.press('Enter')
-    const ask = page.getByRole('alertdialog', { name: 'Undo this action?' })
-    await expect(ask).toContainText('The same action may have changed other issues too. Undo takes back everything it changed.')
+    const ask = page.getByRole('alertdialog', { name: 'Undo all of these changes?' })
+    await expect(ask).toContainText('There may be more of them than this page shows. Some of them may be about other issues.')
     // No number, and no list with nothing in it but the issue that the whole page is about.
     await expect(ask).not.toContainText(/\d+ issue/)
     await expect(ask.getByRole('listitem')).toHaveCount(0)
@@ -670,8 +670,8 @@ test('in the history of one issue, the question before an undo says that other i
   // Only the first change of this call is here. The other one was on TST-21.
   await page.locator('.past-line[data-key="920"]').getByRole('button').focus()
   await page.keyboard.press('Enter')
-  const ask = page.getByRole('alertdialog', { name: 'Undo this action?' })
-  await expect(ask).toContainText('The same action may have changed other issues too. Undo takes back everything it changed.')
+  const ask = page.getByRole('alertdialog', { name: 'Undo all of these changes?' })
+  await expect(ask).toContainText('There may be more of them than this page shows. Some of them may be about other issues.')
   await expect(ask).not.toContainText(/\d/)
   expect(await asked(page)).toEqual([])
   await ask.getByRole('button', { name: 'Undo all' }).focus()

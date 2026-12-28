@@ -1,3 +1,4 @@
+import { IssueScreen } from './issue/screen.tsx'
 import { TeamIssues } from './issues/screen.tsx'
 import { Mine } from './mine/live.tsx'
 import { NewProject, Project, SettingsOfProject } from './project/live.tsx'
@@ -45,7 +46,7 @@ export const screens: readonly Line[] = [
   { address: '/projects/new', is: 'new-project', name: 'Add a project', over: true, makes: true, screen: NewProject },
 
   // One issue.
-  { address: '/issue/:issue', name: ({ issue, row }) => (row ? `${row.id}, ${row.title}` : (issue ?? 'An issue')) },
+  { address: '/issue/:issue', name: ({ issue, row }) => (row ? `${row.id}, ${row.title}` : (issue ?? 'An issue')), screen: IssueScreen },
   { address: '/issue/:issue/history', name: ({ issue }) => `History of ${issue ?? 'an issue'}` },
   { address: '/issue/:issue/file/:file', name: ({ issue }) => `A file of ${issue ?? 'an issue'}` },
 

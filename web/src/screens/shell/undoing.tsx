@@ -1,6 +1,7 @@
 import { createContext, use, useCallback, useLayoutEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
+import { few } from '../../parts/listed.ts'
 import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
 import { useBasics, useNotNow, useStore } from '../../store/hooks.tsx'
@@ -15,13 +16,15 @@ import { counted } from '../said/said.ts'
 
 export interface Undoing {
   /** Says that something was changed here, with an "Undo". `events` is what the call gave: the
-      events of one call go back together. Without any, nothing was changed, and nothing is said. */
-  changed: (text: string, events: readonly number[], note?: string) => void
+      events of one call go back together. Without any, nothing was changed, and nothing is said.
+      `issues`: which ones it changed. */
+  changed: (text: string, events: readonly number[], issues: readonly string[]) => void
   /** The same for a change that shows by itself where it was made, and needs no message. */
-  noted: (events: readonly number[]) => void
+  noted: (events: readonly number[], issues: readonly string[]) => void
   /** For ⌘Z once no message with an "Undo" is there any more: takes back the last change that was
-      made in this window, then the one before it. Says whether there was one. */
-  undoLast: () => boolean
+      made in this window, then the one before it. Says whether there was one. `here`: the only
+      issue that shows. If that change was about others, it is asked first. */
+  undoLast: (here?: string) => boolean
   /** Takes back the call that an event belongs to. `others`: how many issues that call changed
       besides what whoever presses has before them, `together` of a line of the history. If there
       are some, it is asked first. */
@@ -52,7 +55,7 @@ function sinceIn(why: unknown, event: number): Since | undefined {
 }
 
 /** What was changed in this window and not taken back, the last one last: the first event of each. */
-let mine: readonly number[] = []
+let mine: readonly { event: number; issues: readonly string[] }[] = []
 /** More than anybody takes back one by one. */
 const MOST = 50
 
@@ -84,37 +87,43 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
   const store = useStore()
   const { crew, owner_name: owner } = useBasics()
   const off = useNotNow()
-  const [asking, setAsking] = useState<{ event: number; others: number; isOpen: boolean }>()
+  const [asking, setAsking] = useState<{ event: number; others: number; elsewhere?: readonly string[]; isOpen: boolean }>()
   const [since, setSince] = useState<Asked>()
 
   // A no to an undo is said here, and never a second time.
   useLayoutEffect(() => store.showsItself(({ op, needsYou }) => needsYou && isUndo(op)), [store])
 
-  const send = useCallback((event: number, anyway: string | null = null) => { takeBack(store, setSince, event, anyway) }, [store])
+  const send = useCallback((event: number, anyway: string | null = null) => {
+    mine = mine.filter((one) => one.event !== event)
+    takeBack(store, setSince, event, anyway)
+  }, [store])
   const undoing = useMemo<Undoing>(() => {
     const undo = (event: number, others = 0) => {
-      mine = mine.filter((one) => one !== event)
       const why = store.notNow()
       if (why !== undefined) toast({ text: 'It wasn’t taken back.', note: why, wrong: true })
       else if (others > 0) setAsking({ event, others, isOpen: true })
       else send(event)
     }
-    const noted = ([first]: readonly number[]) => {
-      if (first !== undefined) mine = [...mine, first].slice(-MOST)
+    const noted = ([event]: readonly number[], issues: readonly string[]) => {
+      if (event !== undefined) mine = [...mine, { event, issues }].slice(-MOST)
     }
     return {
       undo,
       noted,
-      undoLast: () => {
+      undoLast: (here) => {
         const last = mine.at(-1)
-        if (last !== undefined) undo(last)
-        return last !== undefined
+        if (!last) return false
+        const others = here === undefined ? [] : last.issues.filter((one) => one !== here)
+        // Nobody sees it go: it was made somewhere else.
+        if (here !== undefined && !last.issues.includes(here) && store.notNow() === undefined) setAsking({ event: last.event, others: others.length, elsewhere: others, isOpen: true })
+        else undo(last.event, others.length)
+        return true
       },
-      changed: (text, events, note) => {
+      changed: (text, events, issues) => {
         const [first] = events
         if (first === undefined) return
-        noted(events)
-        toast({ text, ...(note !== undefined && { note }), action: { name: 'Undo', icon: 'undo', onPress: () => { undo(first) } } })
+        noted(events, issues)
+        toast({ text, action: { name: 'Undo', icon: 'undo', onPress: () => { undo(first) } } })
       },
     }
   }, [store, send])
@@ -127,8 +136,12 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
       {children}
       {asking && (
         <Dialog
-          title="Undo all of these changes?"
-          sub={`They were made in one go, so they go back together: here, and on ${counted(asking.others, 'other issue')}.`}
+          title={asking.elsewhere ? 'Undo a change that isn’t on this page?' : 'Undo all of these changes?'}
+          sub={
+            asking.elsewhere
+              ? `The last change of this window was on ${few(asking.elsewhere)}.`
+              : `They were made in one go, so they go back together: here, and on ${counted(asking.others, 'other issue')}.`
+          }
           width={480}
           isOpen={asking.isOpen}
           onClose={close}
@@ -145,7 +158,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
                   send(asking.event)
                 }}
               >
-                Undo all
+                {asking.elsewhere ? 'Undo it' : 'Undo all'}
               </Button>
             </>
           }

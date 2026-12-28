@@ -102,7 +102,7 @@ function Inside({ project }: { project: ProjectView }) {
       write={store.write}
       edit={store.edit}
       onTrash={async (id) => {
-        undoing.changed('A line of the shared brain is in the trash.', await send({ owner: { trash: [{ kind: 'fact', id: String(id) }] } }))
+        undoing.changed('A line of the shared brain is in the trash.', await send({ owner: { trash: [{ kind: 'fact', id: String(id) }] } }), [])
       }}
     />
   )

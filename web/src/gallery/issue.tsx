@@ -162,6 +162,9 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
   const note = (...call: unknown[]) => {
     setCalls((now) => [...now, call.filter((one) => typeof one !== 'function')])
   }
+  const noted = (name: string) => (key?: string) => {
+    note(name, key)
+  }
   /** Does it, unless the page is to show how it looks when that takes long or fails. The
       draft goes as the rule has it: only if it still says what was sent. */
   const does = (place: Place, change?: (now: IssueView) => Partial<IssueView>, then?: () => void, sent: string | null = null) => {
@@ -305,9 +308,16 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
       note('give', to, whose)
       does('claim', () => ({ claim: { crew: to, kind: 'work', since: Date.now(), last_heard: Date.now(), running_quiet: false, ends_at: Date.now() + 30 * 60_000 } }))
     },
-    onAttach: (files) => {
-      note('attach', files.map(({ name }) => name))
-      does('files')
+    uploads: {
+      going: [],
+      onAttach: (files) => {
+        note('attach', files.map(({ name }) => name))
+        does('files')
+      },
+      onStop: noted('stop'),
+      onStopAll: noted('stop all'),
+      onAgain: noted('send again'),
+      onTakeAway: noted('take the line away'),
     },
     onAddSubIssue: () => {
       note('add a sub-issue')

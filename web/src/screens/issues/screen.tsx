@@ -87,21 +87,21 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
   const rows = useWithFinished(current, view.finished === 'all', isHere)
 
   /** What was refused is said by the window, with the server's own words. */
-  const said = (answer: Promise<readonly number[]>, text: string) => {
+  const said = (answer: Promise<readonly number[]>, text: string, ids: readonly string[]) => {
     answer.then(
       (events) => {
-        undoing.changed(text, events)
+        undoing.changed(text, events, ids)
       },
       () => undefined,
     )
     return answer
   }
-  const onEdit = (edits: Edit[]) => said(store.edit(edits), `${nameOfChange({ edit: edits }, basics)} was changed.`)
+  const onEdit = (edits: Edit[]) => said(store.edit(edits), `${nameOfChange({ edit: edits }, basics)} was changed.`, edits.flatMap(({ what }) => ('issue' in what ? [what.issue] : [])))
   const onTrash = (ids: string[]) => {
     const has = new Map(rows.map(({ id, claim }) => [id, hadOf(claim)]))
     // With whoever the question named: if somebody else has one of them by now, nothing goes.
     const answer = store.call({ owner: { trash: ids.map((id) => ({ kind: 'issue', id, held_by: has.get(id) ?? null })) } })
-    said(answer, ids.length === 1 ? `${ids[0] ?? ''} is in the trash.` : `${counted(ids.length, 'issue')} are in the trash.`).catch(() => undefined)
+    said(answer, ids.length === 1 ? `${ids[0] ?? ''} is in the trash.` : `${counted(ids.length, 'issue')} are in the trash.`, ids).catch(() => undefined)
   }
   useScreenKeys(
     () => (document.activeElement?.matches('[data-issue]') === true ? 'list' : 'page'),
@@ -123,7 +123,7 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
         onOpen={(id) => {
           go.to(addressOf('/issue/:issue', { issue: id }))
         }}
-        onPlace={(to) => said(store.place(to), to.from === to.status ? `${to.id} has another place in its column.` : `The status of ${to.id} was changed.`)}
+        onPlace={(to) => said(store.place(to), to.from === to.status ? `${to.id} has another place in its column.` : `The status of ${to.id} was changed.`, [to.id])}
         onMove={basics.teams.length > 1 ? setMoving : undefined}
         onCopy={(ids) => {
           const text = Promise.all(ids.map((id) => store.call({ window: { as_text: { id } } }))).then((each) => each.join('\n\n---\n\n'))

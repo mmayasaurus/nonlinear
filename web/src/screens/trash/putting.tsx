@@ -38,7 +38,7 @@ export function PuttingInTrash({ what, name, onClose, onGone }: PuttingProps) {
         send({ owner: { trash: [what] } }, (events) => {
           onGone?.()
           onClose()
-          undoing.changed(`${name} is in the trash.`, events ?? [])
+          undoing.changed(`${name} is in the trash.`, events ?? [], [])
         })
       }}
     />

@@ -3,7 +3,7 @@ import { NotSaved } from '../../not-saved.tsx'
 import { Button } from '../../parts/button.tsx'
 import { LinksProvider } from '../../parts/link.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
-import { useBasics, useIssue, useNotNow, usePref, useRow, useRows, useStanding, useStore } from '../../store/hooks.tsx'
+import { useBasics, useCalledNow, useIssue, useNotNow, usePref, useRow, useRows, useSameIssue, useStanding, useStore } from '../../store/hooks.tsx'
 import { useChosenLook } from '../../theme/chosen-look.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 import { useShortcuts } from '../shortcuts/use-shortcuts.ts'
@@ -103,6 +103,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   if (isOver && shown.to === 'elsewhere') shown = whereTo(built, basics, shown.address, home)
   const shownPath = below.path
   const isAlone = shown.to === 'screen' && shown.screen.alone === true
+  // An issue that goes to another team has another address then, and its screen goes on.
+  const shownName = useNameOf(shown, shownPath)
+  const overName = useNameOf(here, address.path)
 
   // The sidebar follows the address to another team, once for each address. After that the owner
   // can choose another one, also on a screen that is about a project or an issue.
@@ -286,14 +289,14 @@ function Window({ lines, copy: madeUp }: ShellProps) {
               }}
             >
               <ChoicesBelow value={isOver ? under.choices : undefined}>
-                <Shown key={shownPath} leads={shown} path={shownPath} choices={below.choices} home={homeNamed} close={close} onGone={setGone} onTurned={onTurned} />
+                <Shown key={shownName} leads={shown} path={shownPath} choices={below.choices} home={homeNamed} close={close} onGone={setGone} onTurned={onTurned} isUnder={isOver} />
               </ChoicesBelow>
             </main>
           </div>
         </div>
       </Around>
       <Around value={aroundOver}>
-        {isOver && <Shown key={address.path} leads={here} path={address.path} choices={address.choices} home={homeNamed} close={close} onGone={setGone} isOver />}
+        {isOver && <Shown key={overName} leads={here} path={address.path} choices={address.choices} home={homeNamed} close={close} onGone={setGone} isOver />}
         {always.map(({ name: piece, always: Piece }) => {
           const onClose = () => {
             setOpen((now) => (now === piece ? undefined : now))
@@ -325,10 +328,19 @@ interface ShownProps {
   onTurned?: () => void
   /** It stands over another screen. */
   isOver?: boolean
+  /** Another screen stands over it, and the address is that one's. */
+  isUnder?: boolean
+}
+
+/** A name for the screen at an address, which stays the same through a move of its issue. */
+function useNameOf(leads: Leads, path: string): string {
+  const issue = leads.to === 'screen' ? leads.at.issue : undefined
+  const name = useSameIssue(issue ?? '')
+  return leads.to === 'screen' && issue !== undefined ? JSON.stringify([leads.screen.address, { ...leads.parts, issue: name }]) : path
 }
 
 /** What an address leads to, drawn. */
-function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = false }: ShownProps) {
+function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = false, isUnder = false }: ShownProps) {
   const go = useGo()
   if (leads.to === 'elsewhere') return <Elsewhere address={leads.address + choices} />
   if (leads.to === 'nowhere') return <Nowhere nothing={leads} path={path} home={home} />
@@ -347,7 +359,7 @@ function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = f
     <ForAnIssue
       id={at.issue}
       onGone={onGone}
-      now={(id) => addressOf(screen.address, { ...parts, issue: id }) + choices}
+      now={isUnder ? undefined : (id) => addressOf(screen.address, { ...parts, issue: id }) + choices}
       gone={<Nowhere nothing={{ to: 'nowhere', why: 'issue', named: at.issue }} path={path} home={home} />}
     >
       {drawn}
@@ -366,8 +378,8 @@ function Elsewhere({ address }: { address: string }) {
 
 interface ForAnIssueProps {
   id: string
-  /** The address of the same screen for another ID. */
-  now: (id: string) => string
+  /** The address of the same screen for another ID. Without it the window goes nowhere now. */
+  now: ((id: string) => string) | undefined
   /** What to say if there is no such issue. */
   gone: ReactNode
   onGone: (id: string | undefined) => void
@@ -375,15 +387,20 @@ interface ForAnIssueProps {
 }
 
 /** A screen about one issue. An issue that was moved to another team has a new ID, and its old
-    one leads there. One that is in the trash, or never was, has no screen. */
+    one leads there, while the screen goes on. One that is in the trash, or never was, has no
+    screen. */
 function ForAnIssue({ id, now, gone, onGone, children }: ForAnIssueProps) {
   const { issue, isGone } = useIssue(id)
-  const called = issue?.id
+  const called = useCalledNow(id)
   useEffect(() => {
     // One can come back from the trash.
     onGone(isGone ? id : undefined)
   }, [isGone, id, onGone])
   if (isGone) return gone
-  if (called !== undefined && called !== id) return <Elsewhere address={now(called)} />
-  return children
+  return (
+    <>
+      {children}
+      {now && called !== id && issue?.id === called && <Elsewhere address={now(called)} />}
+    </>
+  )
 }

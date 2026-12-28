@@ -322,8 +322,8 @@ let isAfterDrag = false
 
 /** WebKit hears no end of a press that turned into a drag. So it takes the next one for a second
     button of the same press, and tells nobody that it begins: there is a `mousedown` and no
-    `pointerdown`, and the first press after each drag would do nothing. Seen in WebKit 27.2. Here
-    it is told. */
+    `pointerdown`, and the first press after each drag would do nothing. Seen in the WebKit 27.2 of
+    Playwright. Here it is told. Where a `pointerdown` does come, this does nothing. */
 function onMouseDown(event: MouseEvent) {
   if (!isAfterDrag) return
   isAfterDrag = false

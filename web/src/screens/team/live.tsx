@@ -154,7 +154,7 @@ function Joining({ label, others, issuesOf, onClose }: { label: LabelView; other
           onJoin={({ mark }) => {
             send({ owner: { join_labels: { from: label.id, into: into.id, seen: mark } } }, (events) => {
               onClose()
-              undoing.changed(`${label.name} is joined with ${into.name}.`, events ?? [])
+              undoing.changed(`${label.name} is joined with ${into.name}.`, events ?? [], [])
             })
           }}
         />
