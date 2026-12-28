@@ -1218,3 +1218,7 @@ pub(crate) fn removed_words(side: &Value) -> Option<String> {
     let words: Vec<String> = these.iter().filter_map(one).collect();
     (!words.is_empty()).then(|| words.join(", "))
 }
+
+#[cfg(test)]
+#[path = "emptying_tests.rs"]
+mod emptying_tests;
