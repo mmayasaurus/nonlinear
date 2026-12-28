@@ -328,8 +328,10 @@ export class OnTheirWay {
     if (one?.state !== 'going') return
     const call = this.#callOf(one)
     if (call?.needsYou && !call.mayBeDone) call.drop()
-    const inTrash = isNo && one.file !== undefined && (await this.#isInTrash(one.file).catch(() => false))
-    const isGone = isNo && one.file !== undefined && !inTrash && (await this.#isRemoved(one).catch(() => false))
+    // Nothing if nobody could look. Then nobody says that it is gone either.
+    const found = isNo && one.file !== undefined ? await this.#isInTrash(one.file).catch(() => undefined) : undefined
+    const inTrash = found === true
+    const isGone = found === false && (await this.#isRemoved(one).catch(() => false))
     if (!this.#change(key, { state: 'refused', why, inTrash, isGone })) return
     this.#tell(key)?.no(new Error(why))
     const now = this.#find(key)

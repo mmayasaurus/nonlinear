@@ -280,6 +280,18 @@ test('one whose file was removed for good can only be let go, and one whose issu
   }
 })
 
+test('nobody says that a file is gone if the trash couldn’t be read: it can lie there', async () => {
+  const { store, sending, asked } = aStore({ files: [1], trash: () => Promise.reject(new Error('The disk is broken.')) })
+  const all = new OnTheirWay(store)
+  all.add([text('a')], { ...goes, file: 3 })
+  sending[0]?.done()
+  await later()
+  asked[0]?.no('No.')
+  await later()
+  expect(all.of('TST-1')).toEqual([{ key: keyOf(all), name: 'a', size: 4, file: 3, state: 'refused', why: 'No.' }])
+  expect(told.mock.lastCall?.[0].action?.name).toBe('Try again')
+})
+
 test('one that is stopped before its old file is put back leaves that where it is, and later it says that it is back', async () => {
   for (const comes of ['before', 'while'] as const) {
     let look: () => void = () => undefined
