@@ -41,9 +41,6 @@ export function restKeys() {
   }, PAUSE)
 }
 
-/** Whether they rest now: for whoever hears a key at the window before `keepBack` does. */
-export const areKeysResting = () => resting !== undefined
-
 /** Holds this key back if it does something, and the keys rest from then on. For a key that
     comes in a moment in which nobody can have seen what it is for: `restKeys` alone would
     only hear the next one. */

@@ -79,7 +79,15 @@ type PickerProps<K extends string | number> = Common<K> &
     | { several: true; value: readonly K[]; onChange: (value: K[]) => void }
   )
 
-/** A value that is picked from a list. Something that isn't in the list can't be typed. */
+/** While its list is closed, React Aria changes the value by itself: a letter picks the next choice
+    that begins with it, and an arrow to the left or right the one beside it. Whoever presses a
+    key there may mean something else, so that is off. It finds those choices with a
+    `keyboardDelegate`, and this one finds none. A `Select` takes it, but only the documentation of
+    `useSelect` says so: `tests/letters.spec.ts` finds out if it stops. */
+const nothingWhileClosed = { keyboardDelegate: {} } as const
+
+/** A value that is picked from a list. Something that isn't in the list can't be typed. Closed, it
+    never changes: Enter, Space, any arrow and a press open it. */
 export function Picker<K extends string | number>(props: PickerProps<K>) {
   const { label, showLabel = false, choices, none, icon, look = 'pill' } = props
   const { size = 'large', hint, error, isDisabled, isOpen, onOpenChange, returnTo, width = 230, side = 'bottom start' } = props
@@ -135,6 +143,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
     <>
       <Select<object, 'single' | 'multiple'>
         {...whilePointed}
+        {...nothingWhileClosed}
         className={`field picker picker-${look} picker-${size}`}
         aria-label={showLabel ? undefined : label}
         aria-describedby={describedBy}
@@ -155,12 +164,16 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           onFocus={onFocus}
           onBlur={onBlur}
           onKeyDown={(event) => {
-            // A letter picks the next choice that begins with it. Then it isn't also a key
-            // of the card or the line that the button stands in.
-            const { key, ctrlKey, metaKey, altKey } = event
-            const isLetter = key.length === 1 && !ctrlKey && !metaKey && !altKey
-            if (!isLetter || isOff || props.several) event.continuePropagation()
-            else if (!event.isPropagationStopped()) event.stopPropagation()
+            // Every other key is also for the card or the page that the button stands in. React
+            // Aria opens it with the other two arrows, Enter and Space.
+            const { key, ctrlKey, metaKey, altKey, shiftKey } = event
+            const isAside = (key === 'ArrowLeft' || key === 'ArrowRight') && !ctrlKey && !metaKey && !altKey && !shiftKey
+            if (!isAside || isOff) {
+              event.continuePropagation()
+              return
+            }
+            event.preventDefault()
+            open.onOpenChange(true)
           }}
           className="picker-button"
           data-none={ids.length > 0 ? undefined : true}

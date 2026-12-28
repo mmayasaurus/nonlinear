@@ -571,9 +571,9 @@ What the window does for a screen, and what the screen does itself:
   later: it goes there once the list is long enough. Anything else:
   `const [folded, setFolded] = useKept('folded', [])` from `./shell/around.ts`.
 - **Keys:** only those of `web/src/keys.ts`, through `useScreenKeys(where, act)`. Backspace, ⌘[,
-  ⌘] and ⌘Z for a message are the window's, and so is the letter after G. At a closed `Picker` a
-  letter is a shortcut first, and picks something only if it is none. On a screen that
-  stands alone no key leads away. **The number beside an entry** is its `useCount`.
+  ⌘] and ⌘Z for a message are the window's, and so is the letter after G. A letter never
+  changes a `Picker` that is closed. On a screen that stands alone no key leads away. **The number
+  beside an entry** is its `useCount`.
 - Try it with `openWindow({ shows: 'shell' })`: made-up screens, in `./shell/made-up/`.
 
 ## The look of the window
