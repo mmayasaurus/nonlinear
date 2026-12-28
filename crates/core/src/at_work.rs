@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{Connection, OptionalExtension, named_params};
 
 use crate::claims::{ON_SHIFT, awake_until, quiet_before, working};
+use crate::pulls::pulls_by_crew;
 use crate::rows::{crew, rows_of};
 use crate::{AgentWork, Became, CoreError, CrewMember, IssueRow, Lately, Ms, Store};
 
@@ -67,6 +68,7 @@ impl Store {
             let rows = rows_of(conn, &issues, quiet)?;
             let mut works = works(ties, &rows, only.is_none());
             let mut signs = signs(conn, only, awake)?;
+            let mut pulls = pulls_by_crew(conn, only)?;
             let there = crew(conn)?.into_iter();
             let members = there
                 .filter(|member| only.is_none_or(|id| id == member.id))
@@ -74,6 +76,7 @@ impl Store {
                     let sign = signs.remove(&crew.id).unwrap_or_default();
                     let mut work = works.remove(&crew.id).unwrap_or_default();
                     work.waiting_on_you = sign.waiting;
+                    (work.pulls, work.pulls_in_all) = pulls.remove(&crew.id).unwrap_or_default();
                     CrewMember {
                         on_shift: sign.on_shift,
                         working: sign.working,

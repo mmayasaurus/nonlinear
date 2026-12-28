@@ -3,11 +3,12 @@
 
 mod common;
 
-use common::{DAY, MINUTE, newest_event, plan, question, row_id, seed};
+use common::bin::trash;
+use common::{DAY, MINUTE, link, newest_event, plan, question, row_id, see_a_pull, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    AgentWork, AiProgram, Became, CoreError, CrewMember, IssueRow, NewAccount, Part, Report, Sign,
-    SignOn, Spot,
+    AgentWork, AiProgram, Became, CoreError, CrewMember, IssueRow, NewAccount, Part, PullState,
+    Report, Sign, SignOn, Spot, TrashKind,
 };
 
 const HOUR: i64 = 60 * MINUTE;
@@ -42,6 +43,80 @@ fn owns(b: &Bench, agent: &Agent, id: &str) {
     let (issue, crew) = (row_id(b, id), agent.id);
     let sql = format!("INSERT INTO issue_owners(issue_id, crew_id) VALUES({issue}, {crew})");
     seed(b, "seed", &sql);
+}
+
+/// The numbers of the pull requests that an agent's work shows, and how many there are.
+fn pulls(work: &AgentWork) -> (Vec<u32>, u32) {
+    let numbers = work.pulls.iter().map(|one| one.number);
+    (numbers.collect(), work.pulls_in_all)
+}
+
+const REPO: &str = "somebody/something";
+
+// ---- Its pull requests ----
+
+#[test]
+fn its_work_shows_the_pull_requests_of_what_it_has_or_last_had() {
+    let b = Bench::quick();
+    link(&b, "TST", &[REPO]);
+    let [one, two, three] = [("agent-a", "one"), ("agent-b", "two"), ("agent-c", "three")]
+        .map(|(name, family)| b.agent(name, family));
+    let [has, had, free] = ["has", "had", "free"].map(|title| b.issue(title));
+    claim(&b, &one, &has);
+    claim(&b, &two, &had);
+    b.store.unclaim(&two.ctx(), &had, None).unwrap();
+    owns(&b, &one, &free);
+    for (number, id) in (1..).zip([&has, &had, &free]) {
+        see_a_pull(&b, REPO, number, id, PullState::Open);
+    }
+    let all = |b: &Bench| [&one, &two, &three].map(|agent| pulls(&work(b, agent)));
+    assert_eq!(all(&b), [(vec![1], 1), (vec![2], 1), (vec![], 0)]);
+    assert_eq!(work(&b, &one).pulls, work(&b, &one).has[0].pulls);
+
+    // It goes with the issue: only the last one who had it has it here.
+    claim(&b, &one, &had);
+    assert_eq!(all(&b), [(vec![2, 1], 2), (vec![], 0), (vec![], 0)]);
+
+    // Whoever only checks it didn't write it. And it stays when the work is over.
+    see_a_pull(&b, REPO, 1, &has, PullState::Merged);
+    claim(&b, &three, &has);
+    assert_eq!(ids(&work(&b, &three).checks), [&has]);
+    assert_eq!(all(&b), [(vec![2, 1], 2), (vec![], 0), (vec![], 0)]);
+    let crew = b.store.crew_at_work().unwrap();
+    for (agent, member) in [&one, &two, &three].into_iter().zip(crew) {
+        assert_eq!(member.work.pulls, work(&b, agent).pulls);
+        assert_eq!(member.work.pulls_in_all, work(&b, agent).pulls_in_all);
+    }
+
+    // Not of an issue in the trash, and not if somebody said that it is about another one.
+    b.clock.advance(3 * DAY);
+    b.store.end_claim(&owner_ctx(), &had, None).unwrap();
+    trash(&b, TrashKind::Issue, &had);
+    assert_eq!(pulls(&work(&b, &one)), (vec![1], 1));
+    seed(&b, "seed", "UPDATE issue_pulls SET kind = 'not'");
+    assert_eq!(pulls(&work(&b, &one)), (vec![], 0));
+}
+
+/// As in the row of an issue. One that names two of its issues is one.
+#[test]
+fn its_work_shows_ten_pull_requests_and_says_how_many_there_are() {
+    let b = Bench::quick();
+    link(&b, "TST", &[REPO]);
+    let one = b.agent("agent-a", "one");
+    let (first, second) = (b.issue("first"), b.issue("second"));
+    claim(&b, &one, &first);
+    claim(&b, &one, &second);
+    for number in 1..=12 {
+        let branch = format!("{first}-and-{second}");
+        see_a_pull(&b, REPO, number, &branch, PullState::Open);
+    }
+    let from_a_copy = "UPDATE pull_requests SET from_outside = 1 WHERE number > 9";
+    seed(&b, "seed", from_a_copy);
+    let wanted = (vec![9, 8, 7, 6, 5, 4, 3, 2, 1, 12], 12);
+    assert_eq!(pulls(&work(&b, &one)), wanted);
+    let crew = b.store.crew_at_work().unwrap();
+    assert_eq!(pulls(&crew[0].work), wanted);
+    assert_eq!(crew[0].work.has[0].pulls, crew[0].work.pulls);
 }
 
 // ---- What an agent has ----

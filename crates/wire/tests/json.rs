@@ -295,7 +295,9 @@ fn rows_and_what_they_come_with_look_like_this() {
 #[test]
 fn what_the_page_about_the_crew_gets_looks_like_this() {
     let work = json!({
-        "has": [], "checks": [], "owns": [], "lately": [], "waiting_on_you": 2,
+        "has": [], "checks": [], "owns": [], "lately": [],
+        "pulls": [{ "repo": "somebody/something", "number": 7, "state": "open", "from_outside": false }],
+        "pulls_in_all": 1, "waiting_on_you": 2,
         "held_by": [["TST-1", "a session"]], "all": 30,
     });
     let crew = json!({ "id": 1, "name": "agent-a", "family": "one", "portrait": null,

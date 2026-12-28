@@ -12,7 +12,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use nonlinear_wire::{PullMark, PullState, PullView, as_seen};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Rows, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -1043,15 +1043,35 @@ const SHOWN: &str = "
     CROSS JOIN repos ON repos.id = pull_requests.repo_id
     ORDER BY pull_requests.from_outside, pull_requests.number DESC, repos.name";
 
-/// The marks for the rows of these issues, all with one question: the first few of each, and
-/// how many there are.
-pub(crate) fn pulls_of(
-    conn: &Connection,
-    these: &str,
-) -> Result<HashMap<i64, (Vec<PullMark>, u32)>, CoreError> {
-    let mut statement = conn.prepare(SHOWN)?;
-    let mut rows = statement.query([these])?;
-    let mut found: HashMap<i64, (Vec<PullMark>, u32)> = HashMap::new();
+/// The first few marks of each, and how many there are.
+type Marks = HashMap<i64, (Vec<PullMark>, u32)>;
+
+/// The marks for the rows of these issues, all with one question.
+pub(crate) fn pulls_of(conn: &Connection, these: &str) -> Result<Marks, CoreError> {
+    marks(conn.prepare(SHOWN)?.query([these])?)
+}
+
+/// The same for each of the crew, or for only one: those of the issues that it works on, or was
+/// the last to work on. In the same order, and each once.
+pub(crate) fn pulls_by_crew(conn: &Connection, only: Option<i64>) -> Result<Marks, CoreError> {
+    let sql = "
+        SELECT DISTINCT claims.crew_id, repos.name, pull_requests.number, pull_requests.state,
+            pull_requests.from_outside
+        FROM issue_pulls
+        JOIN claims ON claims.id = (SELECT max(id) FROM claims
+            WHERE claims.issue_id = issue_pulls.issue_id AND claims.kind = 'work')
+        JOIN issues ON issues.id = issue_pulls.issue_id AND issues.trashed_at IS NULL
+        JOIN teams ON teams.id = issues.team_id AND teams.trashed_at IS NULL
+        JOIN pull_requests ON pull_requests.id = issue_pulls.pull_id
+        JOIN repos ON repos.id = pull_requests.repo_id
+        WHERE issue_pulls.kind <> 'not' AND (?1 IS NULL OR claims.crew_id = ?1)
+        ORDER BY pull_requests.from_outside, pull_requests.number DESC, repos.name";
+    marks(conn.prepare(sql)?.query([only])?)
+}
+
+/// Each row begins with whose it is. Then comes what the mark says.
+fn marks(mut rows: Rows) -> Result<Marks, CoreError> {
+    let mut found = Marks::new();
     while let Some(row) = rows.next()? {
         let (marks, in_all) = found.entry(row.get(0)?).or_default();
         *in_all += 1;
