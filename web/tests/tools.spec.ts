@@ -112,6 +112,25 @@ test('what a test names is not all that it may say', async ({ openWindow }) => {
   test.fail()
 })
 
+// A window that stays goes on asking a server that is gone, and each one makes all tests after it
+// slower: they share a browser.
+test.describe('a test that fails by what its window says', () => {
+  // One after the other in the same browser.
+  test.describe.configure({ mode: 'serial' })
+
+  test('leaves something in the console', async ({ openWindow }) => {
+    const page = await openWindow({ shows: 'dev' })
+    await ready(page)
+    await page.evaluate(() => { console.log('left behind') })
+    await heard(page)
+    test.fail()
+  })
+
+  test('has closed its window all the same', ({ browser }) => {
+    expect(browser.contexts()).toHaveLength(0)
+  })
+})
+
 // ---- Pictures ----
 
 for (const mayComplain of [false, true]) {

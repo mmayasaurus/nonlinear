@@ -275,9 +275,12 @@ export const test = base.extend<Tools>({
       open.push(page)
       return page
     })
-    // Before the windows close, because that breaks what is on its way.
-    expect(complaints, 'what the windows complained about').toEqual([])
+    // As it was before the windows close, because that breaks what is on its way. They close also
+    // when this fails the test: a window that stays goes on asking a server that is gone, and
+    // every later test in the same browser waits for that.
+    const all = [...complaints]
     for (const page of open) await page.context().close()
+    expect(all, 'what the windows complained about').toEqual([])
   },
 })
 
