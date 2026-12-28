@@ -10,7 +10,7 @@ use unicode_normalization::char::is_combining_mark;
 use crate::issues::{breaks_line, find_issue};
 use crate::sizes::{LINE, at_most};
 use crate::snippets::snippet;
-use crate::views::shown;
+use crate::views::{shown, who_described, writings};
 use crate::{CoreError, Hit, Store};
 
 /// How much of a fact stands as its title, and of a description as a snippet.
@@ -263,6 +263,7 @@ impl Store {
                         title: row.get(4)?,
                         outside: row.get(5)?,
                         by: row.get(7)?,
+                        authors: vec![row.get(7)?],
                         reported: row.get(8)?,
                         kind,
                         id,
@@ -273,6 +274,7 @@ impl Store {
                         title: title_of(&row.get::<_, String>(6)?),
                         outside: false,
                         by: row.get(7)?,
+                        authors: vec![row.get(7)?],
                         reported: row.get(8)?,
                         kind,
                         snippet: String::new(),
@@ -286,10 +288,17 @@ impl Store {
                 hits.push(hit);
             }
             for (at, row) in found {
-                hits[at].snippet = snippet(conn, row, &typed)?;
+                let hit = &mut hits[at];
+                hit.snippet = snippet(conn, row, &typed)?;
+                if hit.kind == "issue" {
+                    hit.authors = who_wrote(conn, row / TABLES, hit)?;
+                }
             }
             for hit in &mut hits {
                 hit.by = shown(conn, std::mem::take(&mut hit.by))?;
+                for author in &mut hit.authors {
+                    *author = shown(conn, std::mem::take(author))?;
+                }
             }
             Ok(hits)
         })
@@ -304,6 +313,7 @@ fn by_id(conn: &Connection, typed: &str) -> Result<Option<Hit>, CoreError> {
         Err(CoreError::Invalid(_) | CoreError::NotFound(_)) => return Ok(None),
         Err(error) => return Err(error),
     };
+    let described_by = who_described(conn, issue.id)?;
     Ok(conn
         .query_row(
             "SELECT title, description, outside, created_by FROM issues WHERE id = ?1",
@@ -317,11 +327,56 @@ fn by_id(conn: &Connection, typed: &str) -> Result<Option<Hit>, CoreError> {
                     snippet: cut(&one_line(&description), SNIPPET_SHOWN),
                     outside: r.get(2)?,
                     by: r.get(3)?,
+                    authors: vec![described_by.map_or_else(|| r.get(3), Ok)?],
                     reported: false,
                 })
             },
         )
         .optional()?)
+}
+
+/// Everybody who wrote some of what the snippet of an issue shows. It is a piece of the
+/// issue's texts, one after the other, and may begin in one and end in the next.
+fn who_wrote(conn: &Connection, issue: i64, hit: &Hit) -> Result<Vec<String>, CoreError> {
+    let writings = writings(conn, issue)?;
+    let filed_by = vec![hit.by.clone()];
+    if writings.iter().all(|(_, by)| *by == hit.by) {
+        return Ok(filed_by);
+    }
+    let mut all = String::new();
+    let mut parts = Vec::new();
+    for (text, by) in writings {
+        let text = one_line(&visible(&text));
+        if text.is_empty() {
+            continue;
+        }
+        if !all.is_empty() {
+            all.push(' ');
+        }
+        let begins = all.len();
+        all.push_str(&text);
+        parts.push((begins..all.len(), by));
+    }
+    let shown = one_line(&visible(&hit.snippet));
+    let shown = shown.trim_matches(|c: char| c == '…' || c.is_whitespace());
+    let mut authors = Vec::new();
+    if !shown.is_empty() {
+        // The same words may stand there twice, by different people.
+        for (begins, found) in all.match_indices(shown) {
+            let ends = begins + found.len();
+            for (part, by) in &parts {
+                if part.start < ends && begins < part.end && !authors.contains(by) {
+                    authors.push(by.clone());
+                }
+            }
+        }
+    }
+    // What stands nowhere there is from the title.
+    Ok(if authors.is_empty() {
+        filed_by
+    } else {
+        authors
+    })
 }
 
 pub(crate) fn one_line(text: &str) -> String {

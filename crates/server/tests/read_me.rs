@@ -846,6 +846,155 @@ fn attached_files_that_are_gone_are_beside_the_backups() {
     );
 }
 
+/// Nothing is left but the second backup folder, as when the Mac is gone.
+#[test]
+fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
+    says("go to IN A NEW FOLDER at the end.");
+    let old = Place::new();
+    let second = old.top.join("second");
+    fs::create_dir(&second).unwrap();
+    let mut server = Running::start(&old.top);
+    server.is_quiet();
+    let id = server.add_issue();
+    let choose = json!({ "owner": { "set_second_backup_folder": { "folder": second } } });
+    assert_eq!(server.ask(choose).0, 200);
+    server.say(&id, "the last before the backup", 10);
+    server.stops();
+    attaches_a_file(&old, &id);
+    // Without one, the next start makes a backup right away.
+    old.takes_away("backups");
+    let mut server = Running::start(&old.top);
+    server.is_quiet();
+    server.say(&id, "after the backup", 10);
+    server.stops();
+
+    says("in the folder whose name begins with nonlinear-backup-.");
+    let backups = fs::read_dir(&second)
+        .unwrap()
+        .map(|one| one.unwrap().path());
+    let backups = backups.filter(|path| {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        name.starts_with("nonlinear-backup-")
+    });
+    let mut backups: Vec<_> = backups.collect();
+    assert_eq!(backups.len(), 1);
+    // One from another year, and one that was chosen last and has no backup yet.
+    for day in ["2020-01-01", "9999-01-01"] {
+        backups.push(second.join(format!("nonlinear-backup-{day}T00-00-00Z-0123abcd")));
+        fs::create_dir(backups.last().unwrap()).unwrap();
+    }
+    fs::create_dir(backups[1].join("2020-01-01T00-00-00Z")).unwrap();
+    says(
+        "If there is more than one of those, each has the time in its name at which it was made, and \
+         one without a time is older. Take the newest one that has a backup in it. Each backup is a folder that is named after its time.",
+    );
+    let year = |name: &str| {
+        name.split_once('-')
+            .is_some_and(|(year, _)| year.parse::<u32>().is_ok())
+    };
+    let names = |folder: &Path| -> Vec<String> {
+        let all = fs::read_dir(folder).unwrap().map(|one| one.unwrap());
+        let names = all.map(|one| one.file_name().into_string().unwrap());
+        names.collect()
+    };
+    // On the new Mac somebody has begun with nothing first, and chosen that folder there.
+    let begun = Place::new();
+    let mut server = Running::start(&begun.top);
+    server.is_quiet();
+    server.stops();
+    let of_nothing = second.join("nonlinear-backup-9998-01-01T00-00-00Z-0123abcd");
+    copy_folder(&begun.data.join("backups"), &of_nothing);
+    let latest = |folder: &Path| {
+        let mut all = names(folder);
+        all.retain(|name| year(name) && !name.ends_with(".partial"));
+        folder.join(all.into_iter().max().unwrap())
+    };
+    let empty = Place::new();
+    fs::create_dir(&empty.data).unwrap();
+    fs::copy(
+        latest(&of_nothing).join(DATABASE),
+        empty.data.join(DATABASE),
+    )
+    .unwrap();
+    let server = Running::start(&empty.top);
+    let (status, _) = server.ask(json!({ "comments": { "id": id } }));
+    assert_eq!(status, 404);
+    drop(server);
+    says(
+        "If they aren't, do this again with the backup before, or with an older folder: somebody may \
+         have begun with an empty database first.",
+    );
+    backups.retain(|folder| names(folder).iter().any(|name| year(name)));
+    let backups = backups.into_iter().max().unwrap();
+    // Whoever has only this folder finds the steps in it.
+    let steps = fs::read_to_string(backups.join("READ ME.txt")).unwrap();
+    let (_, section) = TEXT.split_once("IN A NEW FOLDER\n\n").unwrap();
+    assert!(steps.ends_with(section), "{steps}");
+    // One that was cut off, and is later than every whole one.
+    let cut_off = backups.join("9999-01-01T00-00-00Z.partial");
+    fs::create_dir(&cut_off).unwrap();
+    fs::write(cut_off.join(DATABASE), "half of it").unwrap();
+    let before = content(&backups);
+    says("When they are sorted by name, the newest is the last one whose name begins with a year.");
+    says("Leave out any whose name ends in .partial: it was cut off.");
+    let newest = latest(&backups);
+
+    let new = Place::new();
+    says("Then make a new, empty folder that is called Nonlinear.");
+    fs::create_dir(&new.data).unwrap();
+    says("Copy nonlinear.db from the newest backup into the new folder. Nothing else from that");
+    fs::copy(newest.join(DATABASE), new.data.join(DATABASE)).unwrap();
+    says("Copy the whole folder \"files\" too, which is beside the backups.");
+    copy_folder(&backups.join("files"), &new.data.join("files"));
+    says("5. Start Nonlinear, and look whether your issues are there.");
+    says("Open an attached file.");
+    let mut server = Running::start(&new.top);
+    server.is_quiet();
+    says("what was done after that isn't in it.");
+    assert_eq!(server.said_on(&id), ["the last before the backup"]);
+    says("6. If Nonlinear says that there is no second backup folder, choose it again.");
+    let asks = server.asks();
+    let says_so = |ask: &String| ask.starts_with("There's no second backup folder yet");
+    assert!(asks.iter().any(says_so), "{asks:?}");
+    server.stops();
+    let home = Home::open(&new.data).unwrap();
+    let store = Store::open(home, Arc::new(SystemClock)).unwrap();
+    let file = store.attached_file(1, None).unwrap();
+    assert_eq!(file.name, "notes.txt");
+    let kept = store.blob_path(&file.sha).unwrap();
+    assert_eq!(fs::read(kept).unwrap(), b"some text");
+    says("Leave the backups where they are.");
+    assert_eq!(content(&backups), before);
+}
+
+/// Whoever has lost the Mac doesn't have that text, but can read this one.
+#[test]
+fn the_page_of_the_project_says_the_same_about_a_new_folder() {
+    let page = include_str!("../../../README.md");
+    let page = page.split_whitespace().collect::<Vec<_>>().join(" ");
+    let page = page.replace('`', "").to_lowercase();
+    let text = TEXT.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = text.replace('"', "").to_lowercase();
+    for both in [
+        "~/library/application support",
+        "in the folder whose name begins with nonlinear-backup-",
+        "if there is more than one of those, each has the time in its name at which it was made, and \
+         one without a time is older. take the newest one that has a backup in it.",
+        "when they are sorted by name, the newest is the last one whose name begins with a year.",
+        "leave out any whose name ends in .partial: it was cut off.",
+        "make a new, empty folder",
+        "if they aren't, do this again with the backup before, or with an older folder: somebody \
+         may have begun with an empty database first.",
+        "copy the whole folder files too, which is beside the backups.",
+        "says that there is no second backup folder, choose it again.",
+        "leave the backups where they are.",
+    ] {
+        assert!(page.contains(both), "the page no longer says: {both}");
+        assert!(text.contains(both), "the text no longer says: {both}");
+    }
+    assert!(page.contains("copy nonlinear.db out of the newest one into the new folder."));
+}
+
 /// There are no copies, so one sentence is all the help there is. It is about two folders with
 /// a `nonlinear.db` in each, and has to say each time which one it means.
 #[test]
@@ -966,7 +1115,7 @@ fn with_nothing_to_go_back_to_the_refusal_says_what_is_left() {
             let backups = fs::read_dir(&own)
                 .unwrap()
                 .map(|entry| entry.unwrap().path());
-            let newest = backups.filter(|path| !path.ends_with("files")).max();
+            let newest = backups.filter(|path| path.join(DATABASE).exists()).max();
             fs::copy(newest.unwrap().join(DATABASE), place.data.join(DATABASE)).unwrap();
             copy_folder(&own.join("files"), &place.data.join("files"));
         }

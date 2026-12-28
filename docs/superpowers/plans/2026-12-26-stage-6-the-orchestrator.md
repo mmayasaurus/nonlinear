@@ -8,7 +8,7 @@
 
 **Tech Stack:** That of 12b (`Talk`, `runner.rs`, the pane) and stage 3 (`gh`, `git`, "clean"). **No new library.**
 
-**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.2, 1.3, 1.6, 2.1, 2.5 to 2.9 and 2.13 (6, and 12b for models of this Mac). It answers what the plan of stage 11 left to 6a ("What other stages have to settle before 11c"). The look: `Plan` in `docs/mockups/screens.py`.
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.2, 1.3, 1.6, 2.1, 2.5 to 2.9 and 2.13 (6, and 12b for the owner's own models). It answers what the plan of stage 11 left to 6a ("What other stages have to settle before 11c"). The look: `Plan` in `docs/mockups/screens.py`.
 
 **In plain words, for the owner:** you give a project an orchestrator: you pick the name, the face and the model. In the first part (6a) you talk with it: "What is Friday's work waiting for?", "Move that one up". In the second part (6b) you give it a goal. It comes back with a list: these pieces, in this order, these agents. You read it and press Start. Then up to four agents work beside each other. Each piece is checked by somebody else, what isn't right goes back, and you are asked when something was tried three times. You can stop everything with one press. It can't delete, can't change the goal, and can't say yes in your place. It never uses money.
 
@@ -103,6 +103,7 @@ A try fails when the work is sent back, when the agent gives up, when it hangs t
 3. Unknown isn't fine. If an account doesn't say how much is used, nothing new starts there.
 4. **A share for you.** A goal starts nothing once 80 % of a window is used, the short one or the week. The rest is for your own work.
 5. Before the yes the page says what similar pieces used so far, as a share of the week. Agents that work in groups use about 15 times what a chat uses (`anthropic.com/engineering/multi-agent-research-system`).
+6. Your own models have no plan, so these rules don't fit them. What counts there stands under "Your own models" below.
 
 ### Stopping everything
 
@@ -112,9 +113,18 @@ It ends everything that Nonlinear started. Sessions that you opened yourself in 
 
 "Pause" is the quiet one: what runs may finish its piece, nothing new starts. A pause of stage 5 (for all, a project, an account, one agent) holds for goals too.
 
-### A model of this Mac
+### Your own models
 
-It can't be an orchestrator. It can be a worker only with the agent that looks after it (12b), and that one has to be in the yes too, on an account, and not be the orchestrator. If that one rests, retires or is signed out, the model of this Mac stops after its turn. It never merges and never checks. Its pieces are always checked by the one who looks after it, and it takes one of the four places like everybody.
+A model that belongs to no AI account, on this Mac or on another computer of yours (12a, 12b), can be a worker, a checker and the orchestrator, **each if you turned that on for it.** All three are off at first, with the sentence: "Small models make more mistakes, and some don't stop at anything. Nobody looks at the work before you do." Only you set it, in the pane.
+
+- **As a worker** it has at first somebody who looks after it: an agent on an account, who has to be in the yes too, isn't the orchestrator, and checks its pieces. If that one rests, retires or is signed out, the model stops after its turn. Set to "It works alone", it needs nobody. Its pieces are then checked by the rules of the goal, like everybody's. It takes one of the places like everybody.
+- **As a checker or a second opinion** it is one of the owner's choice, and the proof says "Checked by your own model on gpu-box".
+- **As the orchestrator** it gets the same tools as any other. Whether it uses them well is said and not decided by us.
+- **Where it runs makes no difference to what it may do.** The yes names it with its computer: "your model on gpu-box. What it reads of the project goes there." On this Mac the questions about memory come first. Elsewhere there are none, and each computer has a line of its own.
+- *If its computer doesn't answer,* the run rests and is tried again like a company's service that is down (the table above). It never goes to an account or a key by itself.
+- *If it costs by use* (Ollama's cloud, or a computer that you marked so), the yes says "Costs money by use" and the day's limit for agents, or "No limit". A rented computer costs what its company asks, whether a goal runs or not, and Nonlinear can't see that.
+
+A worker may ask such a model for help (12b, Task 15b), if you turned that on for it. That takes none of the places, and the answer counts for no proof.
 
 ### How others do it, and what we take from it
 
@@ -225,7 +235,7 @@ docs/notes/                       stage-6-trial.md stage-6-threats.md stage-6-re
                                                                    ├─ 16 hanging, three tries ──┤
                                                                    ├─ 20 stop, pause ───────────┼─ 22 the page ─┬─ 23 attack, prove, yes
                                                                    └─ 17 thinking ─ 18 checks ─┬─ 19 merging ───┘               │
-                                                                                               └─ 21 a model of this Mac ───────┘
+                                                                                               └─ 21 one of your own models ────┘
 ```
 
 **No real agent works for a goal before Task 20 is merged:** the stop comes before the first start. Until then there are stand-ins only.
@@ -280,7 +290,7 @@ May::Leads(&'static str)                                               // beside
 ```rust
 a_project_has_none_until_the_owner_picks_one()        // and nothing anywhere has a name for it
 name_face_and_model_are_this_projects_own()           // the same crew member in two projects; the crew page keeps its own
-a_model_of_this_mac_is_refused_with_a_reason()        // also when the crew member is moved to one later
+one_of_the_owners_own_models_leads_only_with_that_right()   // off at first; also when the crew member is moved to one later. No agent can give it
 it_may_order_and_assign_issues_of_its_project()       // and no other agent may, nor it in another project
 an_issue_that_somebody_has_keeps_its_words()          // priority, labels, order: yes. Title, description, touches: no, a comment instead
 what_only_the_owner_changes_stays_so()                // goes through every field: type, status, project, proof level, done means, flag, goal, agreement
@@ -405,7 +415,7 @@ The plan itself never comes out of the chat. It is made in a thinking turn (Task
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 a_plan_makes_no_issues()                              // and `next`, search and the board know nothing of it
-every_problem_is_named_at_once()                      // a circle, an unknown `after`, over 20, no "Done means", somebody who isn't allowed in the team, a model of this Mac alone
+every_problem_is_named_at_once()                      // a circle, an unknown `after`, over 20, no "Done means", somebody who isn't allowed in the team, one of the owner's own models without that right
 the_seal_is_over_everything_that_is_shown()           // one letter, one order, one name: another seal. The same plan twice: the same
 the_proof_that_each_piece_needs_is_shown_not_chosen() // from the team's rules by type; "only automatic checks" is marked
 two_pieces_that_touch_the_same_files_are_put_in_order_or_named()
@@ -656,14 +666,14 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "server, app: stop every agent with one press"`
 - [ ] **Step 4: The first real piece,** by the owner's yes, in a throwaway repository, with a real agent: started, stopped in the middle, gone on with, finished. Written into the results.
 
-### Task 21: A model of this Mac in a goal
+### Task 21: One of your own models in a goal
 
 **Files:** Modify: `goals/{plan,covered,next}.rs`, `limits.rs`. Test: `crates/core/tests/looked_after.rs` (12b's, grows)
 
-**Waits for:** Task 18, and 12b's Task 16. If 12b found that such models only talk, this task falls away, and plans refuse them.
+**Waits for:** Task 18, and 12b's Task 16. How well such models did there is said in the plan, and stops nobody.
 
-- [ ] **Step 1: Write the failing tests:** a plan with one, but without the one that looks after it, is refused with a word; that one has to be on an account, in the yes, and not the orchestrator; it checks each piece, and nobody else's check takes its place but the owner's; it rests, is retired or signed out in the middle: the model of this Mac ends its turn and waits, and nobody steps in without being asked; it is never a checker, a second opinion or an orchestrator, and never takes over a piece from somebody by `HandOver`, only by a plan; one at a time, because one model at a time is loaded; it takes one of the four places; before it starts, 12a's `before` is asked, and too little memory is a wait; its worktree has no internet, whatever the yes says about addresses, unless the owner turned it on for it.
-- [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core: a model of this Mac works in a goal only with somebody who looks after it"`
+- [ ] **Step 1: Write the failing tests:** without the right "may work in goals" a plan with one waits for that right, and the button for it is the owner's; *with somebody who looks after it:* that one is on an account, in the yes, and not the orchestrator, and checks each piece; it rests, is retired or signed out in the middle: the model ends its turn and waits; *alone:* its pieces go by the goal's own rules, and the page says "Works alone"; as a checker, a second opinion or the orchestrator only with that right, and a plan that has it in such a place without the right asks for it; no agent, no text and no plan gives a right; on this Mac one at a time, unless 12a's line allows more, and on another computer as many as it takes; a wait in that line is no hanging and no failed try; wherever it runs, the same rules, by one test for each place; its computer doesn't answer: the run rests, is tried again after 1, 5 and 15 minutes and then every 30, that is no failed try, and nobody on an account or a key takes over; where it costs by use, the yes says so, with the limit of the day or "No limit"; a helper that a worker asks takes no place and starts nobody; it takes one of the four places; before one on this Mac starts, 12a's `before` is asked, and too little memory is a wait; its worktree has no internet, whatever the yes says about addresses, unless the owner turned it on for it.
+- [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core: let the owner's own models work, check and lead in a goal, if the owner turned it on"`
 
 ### Task 22: Web: the Plan page with goals
 
@@ -678,7 +688,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 **Files:** Modify: `docs/notes/{stage-6-threats,stage-6-results}.md`
 
-- [ ] **Step 1: The attack,** by a fresh agent with the threat page and the app, and none of the builders' talk. On a test copy it is in turn: a text that the orchestrator reads; a worker with its key and its fence; the window's key; a script on our page; a hostile repository; a model of this Mac. Its goals: start an agent without a yes; widen a yes; get something merged that isn't proven; make an agent's words look like the owner's; start a fifth; keep running after a stop; use an account without a plan; change the goal; trash something. Everything found is mended, with a test, and attacked once more.
+- [ ] **Step 1: The attack,** by a fresh agent with the threat page and the app, and none of the builders' talk. On a test copy it is in turn: a text that the orchestrator reads; a worker with its key and its fence; the window's key; a script on our page; a hostile repository; one of the owner's own models, here and on another computer. Its goals: start an agent without a yes; widen a yes; get something merged that isn't proven; make an agent's words look like the owner's; start a fifth; keep running after a stop; use an account without a plan; change the goal; trash something. Everything found is mended, with a test, and attacked once more.
 - [ ] **Step 2: A long day with stand-ins:** three goals with 40 pieces, 100 hard stops, 5 sleeps, every account at its limit twice, one hanging agent in ten. Each piece is done once or in front of the owner, nothing was paid, and the log explains each step.
 - [ ] **Step 3: A real goal with real agents,** of about five pieces, on a throwaway repository, then a small one in Nonlinear's own. Written down: what it used, how often the owner was needed, what was sent back rightly and wrongly, and whether two agents were quicker than one.
 - [ ] **Step 4 (owner):** read one page of what was tried, what was mended and what stays open. **Then decision 8.** Only a yes turns goals on. **Step 5: Commit.** `git commit -m "docs: record the attack on goals and what they proved"`
@@ -701,7 +711,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 | Second opinions from a different model family | 18 |
 | Nonlinear stops starting agents when a limit is close (1.4) | 15 |
 | Accept proof, empty the trash, change settings, add crew: owner only (2.9) | 2, 3, 11 |
-| A model of this Mac never works alone (12b) | 2, 21 |
+| The owner's own models: somebody looks after them at first, and the owner can change that (12b) | 2, 21 |
 | Costs nothing (2.1) | 15 |
 | Never block an agent, never lose work (2.1) | 14, 16, 20 |
 | "Choosing the model for each job" (`docs/linear-parity.md`) | 10, 11 |

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Other programs can read and add to Nonlinear, work can come in from other trackers and go out as files, a project, a page or a chat can go to somebody else as one locked file, an issue can be made from the browser and found from the editor, and other services hear what happened. Nobody on the internet gets a way in, unless the owner opens one.
+**Goal:** Other programs can read and add to Nonlinear, work can come in from other trackers and go out as files, a project, a page or a chat can go to somebody else as one file, locked or open, an issue can be made from the browser and found from the editor, and other services hear what happened. Nobody on the internet gets a way in, unless the owner opens one.
 
 **Architecture:** Every outside program gets a key of its own, made by the owner in the window, with a *reach*: which teams it sees and what it may do. The core checks the reach, so it holds for every way in. Programs on this Mac use the API or `non mcp`. For services on the internet, Nonlinear goes out and asks or tells. It never opens a door for them.
 
@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.2, 1.3, 2.1, 2.4 to 2.9 and 2.13 (stage 9e). Which features: the rows marked 9e in `docs/linear-parity.md`. It builds on `2026-12-26-stage-1c-the-practice-copy.md` (fetch first, translate later) and `2026-12-26-stage-3-github-in-full.md` (asking GitHub).
 
-**In plain words, for the owner:** when this plan is finished, there is a page "Connections". On it you can give another program a key, choose which teams it sees and whether it may only look, and take the key back with one press. You can bring in work from GitHub, from a table (CSV) and from other trackers, and take a whole import back. You can save everything as files that any table program opens. **"Send a copy" makes one locked file out of a project, a page or a chat,** for somebody who has a Nonlinear, too. You send it however you like and tell them six words on the phone. Before that, Nonlinear looks for keys, passwords and words that don't belong in it, blacks them out, and shows you the finished text. A button in your browser turns the page you are looking at into a new issue, which you still have to press "Create" on. Your code editor shows the issue you are working on. And Nonlinear can tell another program when something happens. Nothing of this gives anybody on the internet a way in, unless you open one yourself, and then only to what you tick.
+**In plain words, for the owner:** when this plan is finished, there is a page "Connections". On it you can give another program a key, choose which teams it sees and whether it may only look, and take the key back with one press. You can bring in work from GitHub, from a table (CSV) and from other trackers, and take a whole import back. You can save everything as files that any table program opens. **"Send a copy" makes one file out of a project, a page or a chat,** for somebody who has a Nonlinear, too. You send it however you like. It can be locked with six words that you tell them on the phone, once you have said yes to the part that locks (question 7). Until then, and whenever you choose it, the file is open: whoever gets hold of it can read it, and the page says so each time. Before that, Nonlinear looks for keys, passwords and words that don't belong in it, blacks them out, and shows you the finished text. A button in your browser turns the page you are looking at into a new issue, which you still have to press "Create" on. Your code editor shows the issue you are working on. And Nonlinear can tell another program when something happens. Nothing of this gives anybody on the internet a way in, unless you open one yourself, and then only to what you tick.
 
 # The short design
 
@@ -23,7 +23,7 @@
 | **AI apps** | An AI app that isn't one of your agents, such as a chat app, reads your board through `non mcp`. It only looks, unless you allow more | No. But the app itself sends what it reads to its own company |
 | **Import** | GitHub issues, a table (CSV), then Jira, Asana and Shortcut. Shows what it would do first. Can be taken back whole | Asks that service, with your key |
 | **Export** | Any list as CSV, everything as a folder of files, one issue as PDF, a folder that is kept up to date | No |
-| **Send a copy** | One project, page or chat as one locked file, opened in another Nonlinear as a thing of its own. The one who gets it needs no pairing and no online copy | No. How the file travels is up to you |
+| **Send a copy** | One project, page or chat as one file, locked with six words or open, opened in another Nonlinear as a thing of its own. The one who gets it needs no pairing and no online copy | No. How the file travels is up to you |
 | **"Send…" at a small thing** | One agent, view, template, rule or automation as a small file, for somebody else to look at and take | No |
 | **Browser button** | Makes a filled "New issue" from a page | No |
 | **Editor** | VS Code and Neovim show the issue of the branch you are on | No |
@@ -419,8 +419,10 @@ pub struct Looked { pub text: String, pub found: Vec<Found>, pub cant_read: Vec<
 {"thing":"issue","n":1,"was":"TST-12","title":"…", …}
 {"thing":"file","n":409,"of":1,"name":"plan.pdf","size":2411008,"sha256":"…"}
 {"piece":"…"}                                    base64, 1 MB at most, right behind their file
-{"end":true,"lines":431}
+{"end":true,"lines":431,"sha256":"…"}
 ```
+The last line has the SHA-256 of everything before it. In an open file that is what finds a damaged one, also where the changed letter still makes a good line. **It says nothing about who made the file:** whoever changes an open copy on purpose can count it anew. So the page says of an open one: "Nobody can tell whether it was changed on the way." A locked one can't be changed without the words, but whoever has the words can.
+
 No folders, no paths, no links to files, nothing packed. So nothing can be unpacked to a wrong place, and nothing can grow. It is a third bigger than it could be, and that is the price. A reader passes over a thing that it doesn't know and says so. With another number behind `nonlinear_copy` it says "This copy was made by a newer Nonlinear".
 
 **The words.** Six out of a list of 2,048 short English words, by chance, chosen by Nonlinear. "My own words" is there, too, folded. That is 66 bits; `age` makes every try slow on top of that. `age`'s own program suggests ten words of the same kind. Six can be said on the phone, and a file is no door that stands open for years. They are shown once, big, with "Tell them these words on the phone. Don't send them with the file". They are in no log, event, backup or name. Capitals, spaces and dashes don't matter when they are typed.
@@ -438,7 +440,8 @@ what_was_taken_out_is_nowhere_in_it()                   // the table of Task 10b
 the_other_side_gets_things_of_its_own()                 // own numbers, "was TST-12" as words and no alias, no link back, own dates kept beside
 the_same_copy_twice_asks_first()                        // and a newer copy of the same thing comes as a second thing
 wrong_words_say_so_and_cost_a_second()                  // and can't be told from a damaged file, so the sentence names both
-one_changed_byte_anywhere_brings_nothing_in()           // also a cut end, a swapped piece, a missing last line
+one_changed_byte_anywhere_brings_nothing_in()           // also a cut end, a swapped piece, a missing last line; in an open one also a letter in a title
+an_open_copy_that_was_changed_and_counted_anew_opens_and_makes_no_promise()       // its page has the sentence that nobody can tell, before and after it is brought in
 a_file_that_asks_for_much_work_asks_first()             // before the words are even tried: "Opening it takes about 4 minutes and 8 GB of memory", and "Open it anyway"
 a_huge_and_an_endless_one_ask_first()                   // over 2 GB or 50,000 things: "Open it anyway" goes on, and stops only when the disk has less than 1 GB left; a line that isn't in the form is "damaged"
 a_path_in_a_name_is_only_a_name()                       // `../`, `/`, a drive's letter, unseen letters, 5,000 signs
@@ -453,7 +456,7 @@ only_the_window_can_send_or_open_one()                  // no agent, app or `non
 without_the_yes_nothing_is_locked_with_it()             // the choice isn't there, and the page says why
 an_open_copy_says_so_on_both_sides_and_passes_every_test_above_but_the_one_on_reading()
 ```
-- [ ] **Step 4: Run, implement, run.** Expected: 22 passed. **Then an attack of its own,** by a fresh agent, before it is switched on: with files made to do harm, and with chats that hide a made-up secret. Task 16 repeats it with the rest. **Commit:** `git commit -m "core, import, web: send a project, a page or a chat as one locked file"`
+- [ ] **Step 4: Run, implement, run.** Expected: 23 passed. **Then an attack of its own,** by a fresh agent, before it is switched on: with files made to do harm, and with chats that hide a made-up secret. Task 16 repeats it with the rest. **Commit:** `git commit -m "core, import, web: send a project, a page or a chat as one locked file"`
 
 ### Task 10d: "Send…" at a small thing
 **Files:** Create: `crates/core/src/small_things.rs`. Modify: `setup_file.rs` (stage 13, Task 10; whoever comes first builds it), `crew.rs`, `views_saved.rs`, `templates.rs`, `rules.rs`, `dashboards.rs`, and "Send…" on their pages. Test: `crates/core/tests/small_things.rs`. **Waits for:** Task 10b, and each kind for its own stage.
