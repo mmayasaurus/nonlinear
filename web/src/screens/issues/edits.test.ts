@@ -111,6 +111,19 @@ test('a change is one’s own only if it came as it was sent, and nothing else w
   expect(isOnlyAsSent(free, { ...free, labels: [3], claim: null }, toLabel([free], 3, true, known))).toBe(true)
 })
 
+test('taking off a label doesn’t explain another label coming or going', () => {
+  const remove = toLabel([busy], 4, false, known)
+  expect(isOnlyAsSent(busy, { ...busy, labels: [1] }, remove)).toBe(true)
+  expect(isOnlyAsSent(busy, { ...busy, labels: [1, 3] }, remove)).toBe(false)
+  expect(isOnlyAsSent(busy, { ...busy, labels: [] }, remove)).toBe(false)
+})
+
+test('adding an owner leaves the others, in any order', () => {
+  const add = toOwner([free], 'agent-a', true)
+  expect(isOnlyAsSent(free, { ...free, owners: ['agent-a', 'agent-b'] }, add)).toBe(true)
+  expect(isOnlyAsSent(free, { ...free, owners: ['agent-a'] }, add)).toBe(false)
+})
+
 test('of a thing that was sent twice, only the last one has to have come', () => {
   const twice = [...toPriority([free], 4), ...toPriority([{ ...free, priority: 4 }], 1)]
   expect(isOnlyAsSent(free, { ...free, priority: 1 }, twice)).toBe(true)

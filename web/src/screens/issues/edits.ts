@@ -52,12 +52,14 @@ export function toFlagged(rows: readonly IssueRow[], isOn: boolean): Edit[] {
   return rows.filter(({ flags }) => flags.includes('flagged') !== isOn).map((row) => edit(row, 'flagged', !isOn, isOn))
 }
 
+type Diff = { add: (string | number)[]; remove: (string | number)[] }
+
 /** Whether an issue is by now as it was sent. */
 export function isAsSent(row: IssueRow, { changes }: Edit): boolean {
   return changes.every(({ field, to }) => {
     if (field === 'flagged') return row.flags.includes('flagged') === to
     if (field !== 'owners' && field !== 'labels') return (row as unknown as Record<string, JsonValue>)[field] === to
-    const [has, { add, remove }] = [row[field] as readonly JsonValue[], to as { add: JsonValue[]; remove: JsonValue[] }]
+    const [has, { add, remove }] = [row[field] as readonly JsonValue[], to as Diff]
     return add.every((one) => has.includes(one)) && !remove.some((one) => has.includes(one))
   })
 }
@@ -79,8 +81,21 @@ const named = ['title', 'type', 'area', 'status', 'priority', 'due_on', 'project
     step. Only then it was the one who sits here who took it away, if it is gone. `edits` is
     all that was sent for it, in that order, and `before` what it was like before the first. */
 export function isOnlyAsSent(before: IssueRow, row: IssueRow, edits: readonly Edit[]): boolean {
-  const sent = new Set<string>(edits.flatMap(({ changes }) => changes.map(({ field }) => field)))
+  const changes = edits.flatMap((edit) => edit.changes)
+  const sent = new Set<string>(changes.map(({ field }) => field))
   if (sent.size === 0 || !isAllAsSent(row, edits)) return false
+  // Another owner or label can come or go in the same step as the one we asked for.
+  for (const field of ['owners', 'labels'] as const) {
+    if (!sent.has(field)) continue
+    const expected = new Set<string | number>(before[field])
+    for (const change of changes) {
+      if (change.field !== field) continue
+      const { add, remove } = change.to as Diff
+      for (const one of remove) expected.delete(one)
+      for (const one of add) expected.add(one)
+    }
+    if (expected.size !== row[field].length || row[field].some((one) => !expected.has(one))) return false
+  }
   const isSame = (field: (typeof named)[number]) => JSON.stringify(before[field]) === JSON.stringify(row[field])
   // A move can end a claim. Nothing else that is sent from here gives one or takes one away.
   const isClaimLeft = sent.has('status') || before.claim?.crew === row.claim?.crew
