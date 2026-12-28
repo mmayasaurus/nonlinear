@@ -2,7 +2,8 @@
   .toasts {
     position: fixed;
     right: 24px;
-    bottom: 20px;
+    /* Above a bar at the bottom, if there is one: `useBelowToasts`. */
+    bottom: calc(20px + var(--toasts-above, 0px));
     left: 24px;
     /* Over every dialog and menu. */
     z-index: 200000;
@@ -14,6 +15,12 @@
       align-items: center;
       gap: 8px;
     }
+  }
+
+  /* What the buttons of that bar open stands where the messages are, and wasn't there when they
+     came. So they lie behind it until it closes. */
+  :root[data-bar-below] body:has(> div > .pop) .toasts {
+    z-index: 1;
   }
 
   .toast,

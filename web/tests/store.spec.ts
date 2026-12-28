@@ -279,7 +279,7 @@ test('the page has the owner’s colors before anything of it runs, and no other
     })
     await held[0]?.continue()
     await expect(page.locator('main')).not.toHaveAttribute('aria-busy')
-    await expect(page.getByRole('heading', { name: 'Nonlinear' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'All issues' })).toBeVisible()
     const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen)
     expect(new Set([`${theme} lexend`, ...seen])).toEqual(new Set([`${theme} lexend`]))
   }
