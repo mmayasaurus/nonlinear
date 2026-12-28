@@ -2424,6 +2424,7 @@ fn emptied_the_words_are_gone() {
             &format!("draft.chat.{chat}"),
             None,
             json!({ "from": "", "text": named("draft") }),
+            None,
         )
         .unwrap();
     // An answer is still coming when it goes.
@@ -2440,6 +2441,7 @@ fn emptied_the_words_are_gone() {
             &draft_of_another,
             None,
             json!({ "from": "", "text": "Mine." }),
+            None,
         )
         .unwrap();
     assert!(has_the_word(b.dir.path()));
