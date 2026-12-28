@@ -190,10 +190,20 @@ test('while an issue is being created, nothing that is typed is lost or becomes 
   await expect(titleOf(page)).toHaveValue(drag)
   await expect(titleOf(page)).toBeFocused()
   await expect(newIssue(page).getByRole('status').getByText('It is being filed. Write on once Nonlinear has answered.')).toBeVisible()
+  // That says it once. No note lies over what stands below the field.
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  // All that can be picked is pale in the same way, and the team too.
+  const pale = await newIssue(page).locator('.new-issue-picks button, .new-issue-head .picker button').evaluateAll((all) => all.map((one) => getComputedStyle(one).opacity))
+  expect(pale).toHaveLength(8)
+  expect(new Set(pale)).toEqual(new Set(['0.42']))
   await picture(page, 'NewIssue-filing')
   // It closes by itself. Whoever types on is in the middle of a word: no letter is a
-  // shortcut, and the space bar doesn't press the button that has the focus again.
+  // shortcut, and the space bar doesn't press the button that has the focus again. Neither
+  // does a letter get into the next draft while the window still fades out.
   await page.clock.runFor(600)
+  await expect(page.getByText('TST-37 is filed')).toBeVisible()
+  await page.keyboard.type('b')
+  await expect(newIssue(page)).toHaveCount(1)
   await isGone(page, newIssue(page))
   await page.keyboard.type('l s')
   await expect(page.getByText('TST-37 is filed')).toBeVisible()
@@ -207,6 +217,7 @@ test('while an issue is being created, nothing that is typed is lost or becomes 
   // The server says no: all of it is still there, and can be changed again.
   await tryThis(page, { lag: 300, refuse: true })
   await enter(page, 'Write a new issue')
+  await expect(titleOf(page)).toHaveValue('')
   await titleOf(page).fill('Say no to this')
   await page.keyboard.press('Meta+Enter')
   await page.clock.runFor(300)
@@ -236,10 +247,6 @@ test('while an issue is being created, nothing that is typed is lost or becomes 
   await newIssue(page).getByText('Create another').click()
   await titleOf(page).focus()
   await page.keyboard.press('Meta+Enter')
-  // The first Esc takes away the note that says why the field rests, as everywhere. The
-  // second one closes the window.
-  await expect(page.getByRole('tooltip')).toHaveText('Not while this is being filed')
-  await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await isGone(page, newIssue(page))
   await enter(page, 'Write a new issue')

@@ -215,6 +215,17 @@
     }
   }
 
+  /* While it is being filed nothing can be picked. All of it is as pale as the button "Due", or
+     some would look as if they could be pressed. */
+  .new-issue .picker[data-off] {
+    .picker-button {
+      opacity: 0.42;
+    }
+    .picker-caret {
+      opacity: 1;
+    }
+  }
+
   .new-issue-foot {
     flex: none;
     display: flex;

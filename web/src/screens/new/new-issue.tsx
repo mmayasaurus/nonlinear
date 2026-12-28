@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Heading } from 'react-aria-components/Dialog'
 import { Icon } from '../../icons/icon.tsx'
@@ -66,7 +66,12 @@ export interface NewIssueProps {
 
       When the server has it, the sent draft goes, and `filed` says so. If the server says
       no, the sent one is a draft again: the open one if it still is, else one of its own
-      among `drafts`, with `refused`. */
+      among `drafts`, with `refused`.
+
+      If the answer never comes, because the server went away in the middle or the call failed,
+      nobody but the caller knows. So end `creating` then as well, and leave the draft where it
+      is. The fields can be written in again, and everything that was typed still stands there.
+      Whether it was filed after all is for the caller to find out before it is sent again. */
   onCreate: () => void
   /** The `id` of the draft that is being filed, until the server answers. */
   creating?: string | undefined
@@ -86,6 +91,25 @@ function goTo(field: HTMLTextAreaElement | null | undefined) {
   field?.setSelectionRange(field.value.length, field.value.length)
 }
 
+/** A field that rests while the draft is being filed. It keeps the focus and takes nothing. The
+    line at the top says why, so no note of its own lies over what stands below it. */
+function Writes({ rests, onKeyDown, ...field }: ComponentProps<typeof Field> & { rests: boolean }) {
+  return (
+    <AllOff value={undefined}>
+      <Field
+        {...field}
+        isReadOnly={rests}
+        onKeyDown={(event) => {
+          // Where nothing can be written, Backspace is "one page back" to WebKit.
+          if (rests && event.key === 'Backspace') event.preventDefault()
+          else if (onKeyDown) onKeyDown(event)
+          else event.continuePropagation()
+        }}
+      />
+    </AllOff>
+  )
+}
+
 /** Writes down a new issue. */
 export function NewIssue(props: NewIssueProps) {
   const { isOpen } = props
@@ -102,6 +126,11 @@ export function NewIssue(props: NewIssueProps) {
     now.current.hasSent = true
     props.onCreate()
   }
+  // Once it closes, it still fades for a moment, and what stands there is the next draft
+  // already. The rest of a word isn't meant for that.
+  const onChange = (draft: IssueDraft) => {
+    if (isOpen) props.onChange(draft)
+  }
   // It closes by itself once the issue is filed, and whoever typed on is in the middle of a
   // word. The rest of that word would be shortcuts of the page, and a space would press the
   // button that has the focus again. So the keys rest from the moment in which it is gone,
@@ -117,7 +146,7 @@ export function NewIssue(props: NewIssueProps) {
       stays
       close="Close, and keep the draft"
     >
-      <Writing {...props} onClose={onClose} onCreate={onCreate} closedHere={closedHere} />
+      <Writing {...props} onClose={onClose} onChange={onChange} onCreate={onCreate} closedHere={closedHere} />
     </Dialog>
   )
 }
@@ -241,7 +270,8 @@ function Writing({
           )}
         </div>
         <div className="new-issue-title">
-          <Field
+          <Writes
+            rests={rests !== undefined}
             label="Title"
             hideLabel
             look="bare"
@@ -272,7 +302,8 @@ function Writing({
           {isPreview ? (
             <Markdown text={draft.description || 'Nothing is written here yet.'} />
           ) : (
-            <Field
+            <Writes
+              rests={rests !== undefined}
               label="Description"
               hideLabel
               look="bare"
@@ -287,6 +318,7 @@ function Writing({
           )}
         </div>
         <DoneMeans
+          rests={rests !== undefined}
           lines={draft.doneMeans}
           onChange={(doneMeans) => {
             set({ doneMeans })
@@ -401,11 +433,12 @@ function Same({ issue: { id, title, status_kind, claim, outside }, crew, onOpen,
 }
 
 interface DoneMeansProps {
+  rests: boolean
   lines: IssueDraft['doneMeans']
   onChange: (lines: IssueDraft['doneMeans']) => void
 }
 
-function DoneMeans({ lines, onChange }: DoneMeansProps) {
+function DoneMeans({ rests, lines, onChange }: DoneMeansProps) {
   const list = useRef<HTMLUListElement>(null)
   /** The line to go to once it is there. */
   const next = useRef<string>(undefined)
@@ -458,7 +491,8 @@ function DoneMeans({ lines, onChange }: DoneMeansProps) {
         {lines.map(({ id, text }, at) => (
           <li key={id} data-line={id}>
             <StatusMark kind="todo" size={16} silent />
-            <Field
+            <Writes
+              rests={rests}
               label={`Done means, line ${String(at + 1)}`}
               hideLabel
               look="bare"
