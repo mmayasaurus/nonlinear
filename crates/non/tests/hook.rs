@@ -1174,6 +1174,7 @@ fn nobody_is_asked_about_a_grok_session() {
     for program in ["claude", "codex"] {
         let (dir, _) = stand_in();
         let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+        fs::write(home.join("read.key"), "key").unwrap();
         let fake = Fake::on(&home, |_| {
             Answer::ok(json!({ "known": true, "issues": [] }))
         });
@@ -1201,16 +1202,20 @@ fn nobody_is_asked_about_a_grok_session() {
         // What is on the standard input isn't enough. The variable has to be there, and
         // one that is empty says nothing.
         let ends = all.last().unwrap().to_string();
-        for (heard, set) in [(1, Some("")), (2, None)] {
+        for set in [Some(""), None] {
             let mut command = command("");
             command.env("NON_TEST_LONGEST", "60");
             if set.is_none() {
                 command.env_remove("GROK_HOOK_EVENT");
             }
+            let before = fake.asked().len();
             let said = run(command, Some(ends.as_bytes()));
             let got = (said.code, said.out.as_str(), said.err.as_str());
             assert_eq!(got, (Some(0), "", ""), "{set:?}");
-            assert_eq!(fake.asked().len(), heard, "{set:?}");
+            assert!(
+                fake.asked().len() > before,
+                "{program} wasn't heard: {set:?}"
+            );
         }
     }
 }

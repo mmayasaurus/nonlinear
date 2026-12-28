@@ -109,10 +109,11 @@ impl Session<'_> {
     }
 }
 
-/// Every kind of event that Grok Build writes to these hooks in one session, because it also
-/// runs those that are set up in Claude Code. No trial showed this. It is what its source does,
-/// read on 2026-12-28 (`xai-grok-hooks/src/event.rs` in github.com/xai-org/grok-build, commit
-/// 2bdd1d6a): it has names of its own, and writes most of them a second time as Claude Code does.
+/// What Grok Build writes to these hooks in one session, because it also runs those that are
+/// set up in Claude Code: one event of each kind that matters here. No trial showed this. The
+/// names are from its source, read on 2026-12-28 (`xai-grok-hooks/src/event.rs` in
+/// github.com/xai-org/grok-build, commit 2bdd1d6a). It has names of its own, and writes most of
+/// them a second time as Claude Code does.
 pub fn a_grok_session(name: &str, folder: &Path) -> Vec<Value> {
     let tool = json!({
         "toolName": "run_terminal_command",
@@ -123,6 +124,11 @@ pub fn a_grok_session(name: &str, folder: &Path) -> Vec<Value> {
         "tool_input": { "command": "ls" },
         "toolInputTruncated": false,
     });
+    let mut used = tool.clone();
+    used["toolResult"] = json!({ "type": "Bash", "exit_code": 0 });
+    used["tool_response"] = used["toolResult"].clone();
+    used["toolResultTruncated"] = json!(false);
+    used["isBackgrounded"] = json!(false);
     let own = [
         (
             "session_start",
@@ -134,8 +140,8 @@ pub fn a_grok_session(name: &str, folder: &Path) -> Vec<Value> {
             "UserPromptSubmit",
             json!({ "prompt": "Go on" }),
         ),
-        ("pre_tool_use", "PreToolUse", tool.clone()),
-        ("post_tool_use", "PostToolUse", tool),
+        ("pre_tool_use", "PreToolUse", tool),
+        ("post_tool_use", "PostToolUse", used),
         (
             "stop",
             "Stop",
