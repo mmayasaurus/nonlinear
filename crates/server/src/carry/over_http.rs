@@ -147,6 +147,8 @@ pub(super) fn response(
             None => strange(status, &body),
         },
         429 => CarryError::UsedUp { until: no().until },
+        // A fault of its own. Nobody knows whether it was done, so it is asked again.
+        503 => CarryError::NotThere,
         507 => CarryError::Full,
         _ => strange(status, &body),
     })

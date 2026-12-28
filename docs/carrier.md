@@ -121,7 +121,12 @@ and stores nothing.
 | 400 | `{"why":"…"}` | The key fits, but the question doesn't. A short sentence in plain English |
 | 413 | `{"most":614400}` | Too big. `most` is how many bytes may come |
 | 429 | `{"until":1798416000000}` | The day or the month is used up. It ends then. Leave `until` out if you don't know |
+| 503 | `{}` | Your program or its database has a fault. The caller keeps its work and asks again later |
 | 507 | `{}` | Nothing more fits |
+
+A 503 may also go to somebody without a key, if the fault keeps you from looking it up. Say
+nothing in it about what went wrong or where. A caller can't tell whether its call was done, so the
+same call twice has to do no harm.
 
 ## A frame
 

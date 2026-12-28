@@ -8,7 +8,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
 use nonlinear_wire::{
-    BackedUp, Call, Newest, Op, OwnerOp, Place, SettingsOf, WindowOp, is_readable_line,
+    BackedUp, Call, Newest, Op, OwnerOp, Place, Report, SettingsOf, WindowOp, is_readable_line,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -140,6 +140,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::WorkOf { .. }) => ("work of", Shows),
         Op::Window(WindowOp::Accounts) => ("accounts", Shows),
         Op::Window(WindowOp::AddAccount(_)) => ("add account", Sets),
+        Op::Window(WindowOp::RenameAccount { .. }) => ("rename account", Sets),
+        Op::Window(WindowOp::RemoveAccount { .. }) => ("remove account", Sets),
+        Op::Window(WindowOp::MoveCrew { .. }) => ("move crew", Sets),
         Op::Window(WindowOp::Hooks) => ("hooks", Shows),
         Op::Window(WindowOp::HookChange { .. }) => ("hook change", Shows),
         Op::Window(WindowOp::ChangeHooks { .. }) => ("change hooks", Sets),
@@ -166,6 +169,7 @@ pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
         | (Caller::Owner, Needs::Looks | Needs::Works | Needs::Shift | Needs::Owner)
         | (Caller::Crew(_), Needs::Looks | Needs::Works | Needs::Shift)
         | (Caller::ReadOnly, Needs::Looks) => Ok(()),
+        (Caller::Companion(_), _) => Err(CoreError::UnknownKey.into()),
         (Caller::Crew(_), Needs::Owner) => Err(Refusal::forbidden(
             "Only the owner can do that. If you need it, ask the owner.",
         )),
@@ -263,7 +267,11 @@ pub(crate) async fn answer(
     let turn = match caller {
         // Looking changes nothing, so it waits for nobody.
         Caller::Crew(crew) if call.needs != Needs::Looks => Some(app.turns.wait_for(crew).await),
-        Caller::Crew(_) | Caller::Window | Caller::Owner | Caller::ReadOnly => None,
+        Caller::Crew(_)
+        | Caller::Window
+        | Caller::Owner
+        | Caller::ReadOnly
+        | Caller::Companion(_) => None,
     };
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     let app = Arc::clone(app);
@@ -288,6 +296,21 @@ fn work_on(
         // Again, because it may have waited. So may the agent have been retired since its key
         // was looked at, and then it doesn't get to look at anything either.
         app.in_place()?;
+        if let Caller::Companion(key) = caller {
+            // No ordinary call, hook, notice or session lookup for a retired key.
+            let Ok(Op::Run(report @ (Report::Running | Report::Ended))) = op else {
+                return Err(CoreError::UnknownKey.into());
+            };
+            let place = &call.place;
+            let Some(run) = &place.session else {
+                return Err(CoreError::UnknownKey.into());
+            };
+            if place.program_run.is_some() || place.settings.is_some() || visitor.is_err() {
+                return Err(CoreError::UnknownKey.into());
+            }
+            let reported = app.store.report_after_retirement(key, run, report);
+            return Ok((value(reported)?, None, None));
+        }
         app.store.still_here(caller.actor())?;
         let mut asked = Asked {
             app,
@@ -558,7 +581,9 @@ impl Asked<'_> {
     fn crew(&self) -> Result<i64, Refusal> {
         match self.caller {
             Caller::Crew(id) => Ok(id),
-            Caller::Window | Caller::Owner | Caller::ReadOnly => Err(not_an_agent()),
+            Caller::Window | Caller::Owner | Caller::ReadOnly | Caller::Companion(_) => {
+                Err(not_an_agent())
+            }
         }
     }
 
@@ -579,7 +604,9 @@ impl Asked<'_> {
                 let crew = match self.caller {
                     Caller::Crew(id) => Some(id),
                     // They run on none.
-                    Caller::Window | Caller::Owner | Caller::ReadOnly => None,
+                    Caller::Window | Caller::Owner | Caller::ReadOnly | Caller::Companion(_) => {
+                        None
+                    }
                 };
                 value(Ok(accounts::runs_on(store, places, crew)?))
             }

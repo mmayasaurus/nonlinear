@@ -1751,3 +1751,120 @@ fn whoever_asks_for_help_gets_it() {
     assert!(said.contains("It isn't for you to type"), "{said}");
     assert!(said.contains("non hooks show"), "{said}");
 }
+
+/// What Grok Build sets for each hook, by the user guide in its repository. A program that
+/// such a hook starts has it too.
+fn set_by_grok(event: &str, folder: &Path) -> [(&'static str, String); 5] {
+    let folder = folder.to_str().unwrap().to_owned();
+    [
+        ("GROK_HOOK_EVENT", event.to_owned()),
+        ("GROK_HOOK_NAME", "settings".to_owned()),
+        ("GROK_SESSION_ID", "run-1".to_owned()),
+        ("GROK_WORKSPACE_ROOT", folder.clone()),
+        ("CLAUDE_PROJECT_DIR", folder),
+    ]
+}
+
+/// The hooks of an agent whose program was started in a Grok session.
+fn in_grok<'a>(a: &Agent<'a>, event: &str) -> Agent<'a> {
+    let set = set_by_grok(event, &a.folder);
+    let with = |agent: Agent<'a>, (name, value): &(&str, String)| agent.with(name, value);
+    set.iter().fold(a.with("NON_TEST_LONGEST", "60"), with)
+}
+
+#[test]
+fn nobody_is_asked_about_a_grok_session() {
+    for program in ["claude", "codex"] {
+        let (dir, _) = stand_in();
+        let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+        let fake = hears_hooks(&home);
+        let command = |event: &str| {
+            let mut command = non(&home, &work);
+            command
+                .env("TMPDIR", dir.path())
+                .env("NONLINEAR_AGENT", "agent-a")
+                .envs(set_by_grok(event, &work))
+                .args(["hook", "--program", program]);
+            command
+        };
+        let all = common::events::a_grok_session("run-1", &work);
+        for event in &all {
+            let own = event["hookEventName"].as_str().unwrap();
+            unnoticed(command(own), Some(event.to_string().as_bytes()), own);
+            assert!(fake.seen().is_empty(), "{program} was heard: {own}");
+            // Nor is it counted. After the end nothing would be left to see of that.
+            let counted = fs::read_dir(dir.path()).unwrap().filter(|file| {
+                let name = file.as_ref().unwrap().file_name();
+                name.to_str().unwrap().starts_with("nonlinear-hook-")
+            });
+            assert_eq!(counted.count(), 0, "{program}: {own}");
+        }
+        // What is on the standard input isn't enough. The variable has to be there, and
+        // one that is empty says nothing.
+        let ends = all.last().unwrap().to_string();
+        for set in [Some(""), None] {
+            let mut command = command("");
+            command.env("NON_TEST_LONGEST", "60");
+            if set.is_none() {
+                command.env_remove("GROK_HOOK_EVENT");
+            }
+            let before = fake.asked().len();
+            let said = run(command, Some(ends.as_bytes()));
+            let got = (said.code, said.out.as_str(), said.err.as_str());
+            assert_eq!(got, (Some(0), "", ""), "{set:?}");
+            // Whose run it is gets asked first. Only what comes after that is the end.
+            let asked = &fake.asked()[before..];
+            let ended = |seen: &common::fake::Seen| seen.json()["op"] == json!({ "run": "ended" });
+            assert!(asked.iter().any(ended), "{program} wasn't heard: {set:?}");
+        }
+    }
+}
+
+#[test]
+fn a_grok_session_signs_nobody_on_but_a_program_that_it_starts_is_heard() {
+    for session in [claude("run-2"), codex("run-2")] {
+        let team = Team::new();
+        let a = agent(&team, "agent-a");
+        for event in common::events::a_grok_session("run-1", &a.folder) {
+            let hooks = in_grok(&a, event["hookEventName"].as_str().unwrap());
+            assert_eq!(hook(&hooks, session, &event), None, "{event}");
+        }
+        assert_eq!(a.ok(&["whoami"])["session"], Value::Null);
+        // It has the variable from the hook that started it. But what it writes is its own.
+        let hooks = in_grok(&a, "session_start");
+        assert!(starts(&hooks, session).starts_with(HERE));
+        assert!(about::<bool>(&a, "iif(hooked, 'true', 'false')"));
+        let before: i64 = about(&a, "program_heard");
+        let mut used = session.used_a_tool(&a.folder);
+        // Whatever somebody works on isn't who somebody is.
+        used["tool_input"] = json!({ "hookEventName": "post_tool_use" });
+        assert_eq!(hook(&hooks, session, &used), None);
+        assert!(about::<i64>(&a, "program_heard") > before);
+    }
+}
+
+#[test]
+fn in_a_grok_session_an_input_that_is_no_event_is_harmless_too() {
+    let (dir, mut command) = stand_in();
+    let fake = Fake::on(&dir.path().join("home"), |_| Answer::ok(json!(null)));
+    command.envs(set_by_grok("session_start", &dir.path().join("work")));
+    for input in [
+        &b""[..],
+        b"rubbish",
+        b"[]",
+        b"{\"hookEventName\": 7}",
+        b"{\"hookEventName\": \"session_start\"",
+        b"{\"hookEventName\": \"session_start\", \"sessionId\": \"run-1\"}",
+    ] {
+        unnoticed(again(&command), Some(input), "rubbish");
+    }
+    in_time(LONGEST, "one that never comes", || {
+        let mut child = again(&command).stdin(Stdio::piped()).spawn().unwrap();
+        let open = child.stdin.take().unwrap();
+        let said = child.wait_with_output().unwrap();
+        let got = (said.status.code(), said.stdout, said.stderr);
+        assert_eq!(got, (Some(0), vec![], vec![]));
+        drop(open);
+    });
+    assert!(fake.seen().is_empty(), "somebody was asked");
+}

@@ -26,6 +26,7 @@ mod pages;
 mod program;
 mod programs;
 mod refusal;
+mod removed;
 mod safe;
 mod settings_file;
 mod splice;
@@ -161,6 +162,11 @@ pub async fn serve_until(
         let app = Arc::clone(&app);
         task::spawn_blocking(move || app.clear_copies(When::Start))
     };
+    // A program that is told to sign out can take its time, and nobody waits for that.
+    let leaving = {
+        let app = Arc::clone(&app);
+        task::spawn_blocking(move || removed::once_more(&app))
+    };
     let watching = task::spawn(watch_files(Arc::clone(&app), every));
     // Never waited for: whatever it has begun is GitHub's program, and that is left alone.
     let asking = task::spawn(github::follow(Arc::clone(&app)));
@@ -207,6 +213,7 @@ pub async fn serve_until(
     let asked = Arc::clone(&app);
     let asking = task::spawn_blocking(move || asked.asked.wait());
     let _ = timeout(CLEARING, asking).await;
+    let _ = timeout(CLEARING, leaving).await;
     // It gives way at once, unless the disk doesn't answer.
     let _ = timeout(CLEARING, clearing).await;
     let until = Instant::now() + CLEARING;

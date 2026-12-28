@@ -192,6 +192,8 @@ fn what_isnt_a_carrier_is_told_from_one_that_says_no() {
     assert_eq!(from(day), CarryError::UsedUp { until: None });
     let cut = "HTTP/1.1 200 OK\r\nnonlinear: 1\r\nContent-Length: 14\r\n\r\n{";
     assert_eq!(from(cut), CarryError::NotThere);
+    let fault = "HTTP/1.1 503 Service Unavailable\r\nnonlinear: 1\r\nContent-Length: 2\r\n\r\n{}";
+    assert_eq!(from(fault), CarryError::NotThere);
 }
 
 #[test]
