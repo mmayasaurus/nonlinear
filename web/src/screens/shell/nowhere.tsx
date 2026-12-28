@@ -1,7 +1,7 @@
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Head } from './head.tsx'
-import { nameOf, type Leads } from './screen.ts'
+import { addressOf, nameOf, type Leads } from './screen.ts'
 
 type Nothing = Extract<Leads, { to: 'nowhere' }>
 
@@ -20,6 +20,13 @@ export function wordsOf({ why, named = '', screen }: Nothing, path: string): { t
         title: `${screen ? nameOf(screen, { words: {} }) : 'This screen'} has no page “${named}”`,
         says: 'The address was written wrong, or it is from another version of Nonlinear.',
       }
+    case 'no team':
+      return {
+        title: 'There is no team yet',
+        says: screen
+          ? 'Every issue belongs to a team. Add one, and you can write down the first thing that needs doing.'
+          : 'Every issue belongs to a team, and this version has no page yet that adds one. As soon as there is a team, its issues show here by themselves.',
+      }
     case 'nothing':
       return {
         title: 'There are no screens here yet',
@@ -33,8 +40,8 @@ export function wordsOf({ why, named = '', screen }: Nothing, path: string): { t
   }
 }
 
-/** What the window is called then. One without any screen has only its own name. */
-export const titleOf = (leads: Leads) => (leads.to === 'nowhere' && leads.why === 'nothing' ? 'Nonlinear' : 'Nothing here')
+/** What the window is called then. One without anything to show has only its own name. */
+export const titleOf = (leads: Leads) => (leads.to === 'nowhere' && (leads.why === 'nothing' || leads.why === 'no team') ? 'Nonlinear' : 'Nothing here')
 
 interface NowhereProps {
   nothing: Nothing
@@ -53,7 +60,7 @@ export function Nowhere({ nothing, path, home }: NowhereProps) {
         <Empty
           icon="search"
           title={title}
-          actions={home && <Button look="primary" href={home.address}>{`Go to ${home.name}`}</Button>}
+          actions={nothing.why === 'no team' && nothing.screen ? <Button look="primary" href={addressOf(nothing.screen.address)}>Add a team</Button> : home && <Button look="primary" href={home.address}>{`Go to ${home.name}`}</Button>}
         >
           {says}
         </Empty>

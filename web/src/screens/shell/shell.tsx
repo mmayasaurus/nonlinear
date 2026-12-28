@@ -17,6 +17,7 @@ import { moveOn, nameOfFocus, placeOf } from './places.ts'
 import { ChoicesBelow, find, Router, useAddress, useGo } from './router.tsx'
 import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { NARROWEST, Sidebar, WIDEST } from './sidebar.tsx'
+import { UndoingProvider } from './undoing.tsx'
 import './shell.css'
 
 // The window around every screen: the bars, the sidebar, the screen that the address names,
@@ -54,7 +55,12 @@ function onSize(tell: () => void) {
 
 /** What an address leads to. `/` is where the window begins. */
 function whereTo(built: readonly Built[], known: Known, path: string, home: string | undefined): Leads {
-  if (path === '/') return home === undefined ? { to: 'nowhere', why: 'nothing' } : { to: 'elsewhere', address: home }
+  if (path === '/') {
+    if (home !== undefined) return { to: 'elsewhere', address: home }
+    if (built.length === 0 || known.teams.length > 0) return { to: 'nowhere', why: 'nothing' }
+    const makes = built.find(({ is }) => is === 'new-team')
+    return { to: 'nowhere', why: 'no team', ...(makes && { screen: makes }) }
+  }
   const found = find(built, path)
   return found ? lookUp(found.screen, found.parts, known, path) : { to: 'nowhere', why: 'address' }
 }
@@ -218,9 +224,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       if (keys.current === mine) keys.current = undefined
     }
   }, [])
-  const around = useMemo<AroundAScreen>(() => ({ entry: below.entry, takeKeys }), [below.entry, takeKeys])
+  const isThere = useCallback((of: string) => built.some((line) => line.address === of), [built])
+  const around = useMemo<AroundAScreen>(() => ({ entry: below.entry, takeKeys, isBuilt: isThere }), [below.entry, takeKeys, isThere])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
-  const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, takeKeys: () => () => undefined }), [address.entry])
+  const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, takeKeys: () => () => undefined, isBuilt: isThere }), [address.entry, isThere])
   /** What had the focus is gone. Without this one would begin at the top of the window again. */
   const onTurned = () => {
     if (document.activeElement === document.body) main.current?.focus()
@@ -237,6 +244,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   return (
     <LinksProvider openLink={openLink} issue={issue}>
+      <UndoingProvider>
       <Around value={around}>
         <div className="window">
           <div className="unseen skip">
@@ -295,6 +303,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           )
         })}
       </Around>
+      </UndoingProvider>
       <Toasts>
         <NotSaved />
       </Toasts>
