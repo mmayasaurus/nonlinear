@@ -244,6 +244,11 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
   const [file, setFile] = useState<File | null>(null)
   /** The file that was sent with the last tick. */
   const [sentFile, setSentFile] = useState<File | null>(null)
+  // Once the line is shown, the next time begins without a file.
+  if (metAt !== null && (file || sentFile)) {
+    setFile(null)
+    setSentFile(null)
+  }
   const seen = textOf(writing, tick)
   const show = () => {
     did(tick, tick)

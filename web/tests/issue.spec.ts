@@ -947,6 +947,14 @@ test.describe('Done means', () => {
     await button(page, 'Tick it').click()
     await expectCalls(page, ['means', { do: 'show', id: 3, line: 3, text: 'One each', file: 'one-each.csv' }])
     await expect(line(page, 'Done means', 2)).toContainText('Shown by you, under 1 min ago: “One each”')
+    // It has to be shown again: nothing of the last time is there any more, and no file either.
+    await button(page, 'More about line 3').press('Enter')
+    await page.getByRole('menuitem', { name: 'It has to be shown again' }).press('Enter')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await ring.press('Enter')
+    await expect(field(page, 'What you saw')).toBeFocused()
+    await expect(page.getByRole('dialog')).not.toContainText('one-each.csv')
+    await expect(button(page, 'Tick it')).toBeDisabled()
 
     await open(page)
     await ring.click()
@@ -1131,6 +1139,22 @@ test.describe('at the right', () => {
     })
     await page.getByRole('option', { name: 'Medium' }).click()
     await lastCall(page, ['edit', { field: 'priority', from: 3, to: 3 }])
+    // The status that they saw can end the claim of an agent who has the issue by now. That is
+    // asked, as always.
+    await page.evaluate(() => {
+      window.madeUp.change(() => ({ status: 'To do', status_kind: 'todo', claim: null }))
+    })
+    await button(page, 'To do Status').click()
+    await page.evaluate(() => {
+      window.madeUp.change(() => ({ status: 'In progress', status_kind: 'progress', claim: { crew: 'agent-b', kind: 'work', since: Date.now(), last_heard: Date.now(), running_quiet: false } }))
+    })
+    const count = (await calls(page)).length
+    await page.getByRole('option', { name: 'To do' }).click()
+    await expect(page.getByRole('dialog', { name: /agent-b has this/ })).toBeVisible()
+    expect(await calls(page)).toHaveLength(count)
+    await button(page, 'Leave it').click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.mouse.move(5, 5)
     // Two choices never have the same name.
     await button(page, /Checked by$/).click()
     await expect(page.getByRole('option', { name: /^As its team has it \(Another agent\)/ })).toBeVisible()
