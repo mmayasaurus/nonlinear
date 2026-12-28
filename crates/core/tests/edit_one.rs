@@ -26,7 +26,8 @@ fn waits(
     [on, off]: [&[&str]; 2],
 ) -> Result<Vec<i64>, CoreError> {
     let ids = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
-    b.store.edit_issue(ctx, id, changes, &ids(on), &ids(off))
+    b.store
+        .edit_issue(ctx, id, changes, &ids(on), &ids(off), false)
 }
 
 fn urgent() -> [Change; 1] {

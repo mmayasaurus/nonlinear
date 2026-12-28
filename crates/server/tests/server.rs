@@ -385,6 +385,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (Op::Told { notice }, false),
         (
             Op::Comment {
+                outside: false,
                 id: id(),
                 body: text(),
             },
@@ -500,6 +501,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (Op::RunsOn, true),
         (
             Op::EditIssue {
+                outside: false,
                 id: "TST-2".into(),
                 changes: Vec::new(),
                 blocked_by: vec![id()],
@@ -1125,7 +1127,8 @@ async fn nobody_ever_reads_half_a_key_file() {
             while !over.load(Ordering::SeqCst) {
                 let text = fs::read_to_string(&path).unwrap();
                 let keys: BTreeMap<String, String> = serde_json::from_str(&text).unwrap();
-                assert_eq!(keys.len(), 1);
+                assert_eq!(keys.len(), 2);
+                assert!(keys.contains_key(&keys["crew:1"]));
                 read += 1;
             }
             read
@@ -1455,7 +1458,12 @@ async fn what_the_server_cannot_read_is_refused_in_plain_words() {
         let why = s.post(&a.key, body).await.refused(400);
         assert!(why.contains("may be older than the command"), "{why}");
         // It may be the app that runs, and then another server beside it helps nobody.
-        assert!(why.contains("Stop Nonlinear, and start it again"), "{why}");
+        assert!(
+            why.contains(
+                "Ask the owner to quit Nonlinear and open it again. Carry on with your work."
+            ),
+            "{why}"
+        );
     }
     // Places that say nothing or too much.
     for body in [

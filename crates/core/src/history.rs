@@ -190,6 +190,9 @@ fn words(
         };
     }
     let ours = match kind {
+        "issue.outside" => side["outside"]
+            .as_bool()
+            .map(|_| "Includes text from outside the crew".into()),
         "issue.create" => return its(text("title"), Text::Own),
         "attachment.add" => {
             let file = number("attachment").map(|id| file(conn, id)).transpose()?;

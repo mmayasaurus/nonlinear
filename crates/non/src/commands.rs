@@ -196,7 +196,7 @@ struct Claims {
 pub(crate) struct Ready {
     pub client: Client,
     pub place: Place,
-    show: Show,
+    pub(crate) show: Show,
     /// The agent's name as it was given, if the crew has it.
     name: Option<String>,
 }
@@ -251,7 +251,7 @@ impl Ready {
         }
         let name = named
             .filter(|_| signed_in == SignedIn::Crew)
-            .map(|named| named.name);
+            .map(|named| client.current_name(named.name));
         let ready = Ready {
             client,
             place,
@@ -549,8 +549,9 @@ impl Ready {
                     )
                 })
             }
-            Command::Comment { id, text } => {
+            Command::Comment { id, text, outside } => {
                 let op = Op::Comment {
+                    outside: *outside,
                     id: id.clone(),
                     body: text.join(" "),
                 };
@@ -759,6 +760,7 @@ impl Ready {
 
     fn create(&mut self, command: &Command) -> Result<Done, Failed> {
         let Command::Create {
+            outside,
             title,
             team,
             desc,
@@ -795,7 +797,7 @@ impl Ready {
                 labels,
                 done_means: done_means.clone(),
                 touches: touches.clone(),
-                outside: false,
+                outside: *outside,
             },
             anyway: *anyway,
             blocked_by: blocked_by.clone(),

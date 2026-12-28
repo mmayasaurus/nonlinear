@@ -173,6 +173,8 @@ pub enum Op {
     /// Answers the comment's number.
     Comment {
         id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        outside: bool,
         body: String,
     },
     Handoff {
@@ -236,6 +238,8 @@ pub enum Op {
     /// the events in the issue's own history, none if all of it was so already.
     EditIssue {
         id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        outside: bool,
         changes: Vec<Change>,
         /// The IDs of issues that block it from now on.
         #[serde(default)]

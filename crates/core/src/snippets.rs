@@ -36,6 +36,20 @@ pub(crate) fn snippet(conn: &Connection, row: i64, typed: &[String]) -> Result<S
     Ok(one_line(&snippet))
 }
 
+/// Keep the two writers in separate rows, also for decisions saved before this
+/// version. A match near the end of a question can lose every quotation mark.
+pub(crate) fn decision(
+    answer: &str,
+    question: &str,
+    typed: &[String],
+) -> Result<(String, bool), CoreError> {
+    let index = index(&[answer, question])?;
+    let counts = words_in_each(&index, 2, typed)?;
+    let asked = counts[1] > counts[0];
+    let text = if asked { question } else { answer };
+    Ok((one_line(&of_pieces("", text, typed)?), asked))
+}
+
 /// The same for a long text. The best piece has the most of the words, and is the
 /// first of several that do. The title counts if it has more of them than any.
 fn of_pieces(title: &str, body: &str, typed: &[String]) -> Result<String, CoreError> {

@@ -182,6 +182,9 @@ pub(crate) enum Command {
     #[command(after_help = AFTER_ID.to_owned()
         + "Example:\n  non comment ABC-12 \"The crash only happens after a restart\"")]
     Comment {
+        /// From outside the crew
+        #[arg(long)]
+        outside: bool,
         /// The issue
         #[arg(value_name = "ID")]
         id: String,
@@ -348,6 +351,9 @@ pub(crate) enum Command {
                             --type bug --priority 2"
     )]
     Create {
+        /// From outside the crew
+        #[arg(long)]
+        outside: bool,
         /// What it is about, in one line
         #[arg(value_name = "TITLE", required = true)]
         title: Vec<String>,
@@ -426,6 +432,9 @@ pub(crate) enum Command {
 /// What an issue is to be from now on. Whatever isn't said stays.
 #[derive(Debug, Args)]
 pub(crate) struct Edits {
+    /// From outside the crew
+    #[arg(long)]
+    pub outside: bool,
     /// What it is about, in one line. Needs --seen
     #[arg(long, value_name = "TEXT")]
     pub title: Option<String>,
@@ -922,7 +931,10 @@ fn after_id<'a>(path: &[&str], rest: &'a [&'a str]) -> Result<Text<'a>, String> 
             Some(_) => "--agent",
             None => word,
         };
-        if NEVER_GUESSED.contains(&name) || (stuck && name == "--clear") {
+        if NEVER_GUESSED.contains(&name)
+            || (stuck && name == "--clear")
+            || (path == ["comment"] && name == "--outside")
+        {
             return Err(format!(
                 "`{name}` comes after the ID, where everything is text. Nothing was done, \
                  because it could be meant as an option too. As an option it goes before the \

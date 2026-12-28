@@ -211,6 +211,29 @@ fn the_answer_that_a_notice_speaks_of_is_there() {
 }
 
 #[test]
+fn a_question_in_search_isnt_the_owners_answer() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue("Which one?");
+    let question = format!("{}zebra?", "striped ".repeat(300));
+    let ask = a.ok(&["ask", &id, &question]);
+    team.owner(json!({"owner":{"answer":{"ask":ask,"answer":"Giraffe."}}}));
+    let hits = b.ok(&["search", "zebra"]);
+    assert_eq!(hits[0]["authors"], json!(["agent-a"]), "{hits}");
+    assert_eq!(hits[0]["title"], "Giraffe.");
+    let said = b.does(&["search", "zebra"]);
+    assert!(
+        said.contains(&nonlinear_wire::by_an_agent("agent-a")),
+        "{said}"
+    );
+    assert!(
+        !a.does(&["search", "zebra"])
+            .contains(&nonlinear_wire::by_an_agent("agent-a"))
+    );
+    assert_eq!(b.ok(&["search", "giraffe"])[0]["authors"], json!(["owner"]));
+}
+
+#[test]
 fn what_was_only_reported_says_so_wherever_it_shows() {
     let team = Team::new();
     let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));

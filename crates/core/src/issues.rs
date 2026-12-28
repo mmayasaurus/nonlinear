@@ -62,15 +62,29 @@ impl Store {
     }
 
     /// Adds a comment, kept exactly as written, and gives back its id.
-    /// This is for the owner, the crew and the app itself. Text from outside will
-    /// come in with the GitHub import, which has to mark it as outside.
     pub fn comment(&self, ctx: &Ctx, id: &str, body: &str) -> Result<i64, CoreError> {
-        self.write(ctx, "comment", &(id, body), |tx| {
+        self.comment_from(ctx, id, body, false)
+    }
+
+    /// A comment can quote somebody outside the crew, also on an issue of our own.
+    pub fn comment_from(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        body: &str,
+        outside: bool,
+    ) -> Result<i64, CoreError> {
+        self.write(ctx, "comment", &(id, body, outside), |tx| {
             let issue = find_to_change(tx, id)?;
             if body.trim().is_empty() {
                 return Err(CoreError::Invalid("A comment can't be empty.".into()));
             }
-            add_comment(tx, issue.id, "comment", body, None)
+            let comment = add_comment(tx, issue.id, "comment", body, None)?;
+            if outside {
+                tx.conn
+                    .execute("UPDATE comments SET outside = 1 WHERE id = ?1", [comment])?;
+            }
+            Ok(comment)
         })
     }
 
@@ -449,7 +463,6 @@ pub(crate) fn add_comment(
     file: Option<(i64, u32)>,
 ) -> Result<i64, CoreError> {
     at_most(WHOLE, body, "One text", ATTACH)?;
-    // `outside`, which stays unset, is about who wrote this text, not what it is on.
     tx.conn.execute(
         "INSERT INTO comments(issue_id, author, kind, body, at, attachment_id,
              attachment_version)

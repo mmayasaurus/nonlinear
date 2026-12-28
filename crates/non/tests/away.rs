@@ -174,6 +174,7 @@ fn a_server_that_is_stopping_does_nothing_more_and_says_so() {
     let a = team.agent("agent-a");
     let id = team.issue("One");
     team.issue("Two");
+    let b = team.agent("agent-b");
     a.does(&["sign-on"]);
     server.store.stop_saving();
     const WHY: &str = "Nonlinear is stopping, so nothing was saved. Try again once it runs again.";
@@ -186,6 +187,12 @@ fn a_server_that_is_stopping_does_nothing_more_and_says_so() {
     let said = a.non(&["claim", &id, "TST-2"]);
     assert_eq!((said.code, said.out.as_str()), (Some(1), ""));
     assert_eq!(said.err, format!("{WHY}\n{WHY}\n"));
+    let started = b.non(&["run", "--", "/bin/echo", "started"]);
+    assert_eq!(started.out, "started\n", "{started:?}");
+    assert!(
+        started.err.starts_with(WHY) && started.err.lines().count() == 1,
+        "{started:?}"
+    );
     // Looking still works.
     let issue = a.ok(&["view", &id]);
     assert_eq!(

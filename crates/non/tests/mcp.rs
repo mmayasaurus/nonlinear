@@ -198,6 +198,30 @@ fn in_a_terminal_it_says_what_it_is_for() {
 }
 
 #[test]
+fn the_tools_keep_the_origin_of_text() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let mut mcp = Mcp::start(&a);
+    let folder = here(&a);
+    mcp.does(
+        "create",
+        json!({"folder":folder, "title":"From elsewhere", "outside":true}),
+    );
+    assert_eq!(a.ok(&["view", "TST-1"])["outside"], true);
+    let id = team.issue("Mine");
+    mcp.does("claim", json!({"folder":folder, "ids":[id]}));
+    mcp.does(
+        "comment",
+        json!({"folder":folder, "id":id, "text":"Another voice", "outside":true}),
+    );
+    let view = a.ok(&["view", &id]);
+    assert_eq!(view["comments"][0]["outside"], true);
+    assert_eq!(view["outside"], false);
+    mcp.does("edit", json!({"folder":folder,"id":id,"desc":"Someone else's words","outside":true,"seen":view["seen"]}));
+    assert_eq!(a.ok(&["view", &id])["outside"], true);
+}
+
+#[test]
 fn an_agent_changes_its_issue_as_with_the_command() {
     let team = Team::new();
     let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));

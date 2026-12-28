@@ -4,6 +4,10 @@ Issues are in Nonlinear, and you use them with the command `non`. While you have
 issue, nobody else can take it. Every command and its options: `non --help`,
 `non COMMAND --help`.
 
+For Codex, use the tools of `non mcp` when the sandbox blocks `non`, since Codex starts the
+tools itself and they should run outside the sandbox. The owner can also allow network access,
+which opens the whole internet to that agent.
+
 ## Start
 
 ```sh
@@ -21,6 +25,9 @@ non --agent NAME brief ABC-12 # all you need, with the last handoff
   where you work.
 
 ## While you work
+
+For someone else's text, even in a file, use `non create --outside`, `non edit --outside` or
+`non comment --outside`, or set `outside` to `true` in the tool.
 
 ```sh
 non comment ABC-12 "The crash only happens after a restart"

@@ -71,8 +71,7 @@ impl Refusal {
             detail: json!({ "why": given_back(&why.to_string()) }),
             ..Refusal::invalid(
                 "Nonlinear can't read that call. The server may be older than the command that \
-                 sent it. Stop Nonlinear, and start it again from the same version as the \
-                 command.",
+                 sent it. Ask the owner to quit Nonlinear and open it again. Carry on with your work.",
             )
         }
     }
@@ -117,7 +116,10 @@ impl From<CoreError> for Refusal {
             }
             CoreError::Forbidden(message) => Refusal::forbidden(message),
             // The same as at the door, which they had passed.
-            CoreError::UnknownKey => unknown_key(Source::Program),
+            CoreError::UnknownKey => Refusal {
+                detail: json!({"crew_gone":true}),
+                ..unknown_key(Source::Program)
+            },
             CoreError::Internal(message) => {
                 Refusal::new(StatusCode::INTERNAL_SERVER_ERROR, message)
             }

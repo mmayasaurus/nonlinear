@@ -38,11 +38,12 @@ impl Ready {
     ) -> Result<Done, Failed> {
         makes_sense(edits)?;
         let issue = self.look_up(id)?;
-        let changes = match changes(&issue, edits) {
+        let changes = match changes(&issue, edits, &self.show) {
             Ok(changes) => changes,
             Err(refused) => {
                 // Whoever may not change it at all hears that, and not which number to give.
                 let nothing = Op::EditIssue {
+                    outside: false,
                     id: issue.id.clone(),
                     changes: Vec::new(),
                     blocked_by: Vec::new(),
@@ -55,6 +56,7 @@ impl Ready {
             }
         };
         let op = Op::EditIssue {
+            outside: edits.outside,
             id: issue.id.clone(),
             changes,
             blocked_by: edits.blocked_by.clone(),
@@ -75,7 +77,8 @@ impl Ready {
             if !of_a_text.contains(&failed.detail["field"]) {
                 return failed;
             }
-            self.look_up(id).map_or(failed, |now| other_texts(&now))
+            self.look_up(id)
+                .map_or(failed, |now| other_texts(&now, &self.show))
         })
     }
 
@@ -102,6 +105,7 @@ pub(crate) fn was_read(description_file: Option<&Path>) -> Result<(), Failed> {
 /// Refuses what can't be meant, before anybody is asked.
 fn makes_sense(edits: &Edits) -> Result<(), Failed> {
     let Edits {
+        outside,
         title,
         desc,
         description_file,
@@ -123,6 +127,11 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
     } = edits;
     was_read(description_file.as_deref())?;
     let has_text = title.is_some() || desc.is_some();
+    if *outside && !has_text {
+        return Err(Failed::new(
+            "Use --outside with --title, --desc or --description-file. Nothing was changed.",
+        ));
+    }
     let lists = [labels, no_labels, blocked_by, no_blocked_by, touches];
     let says_something = has_text
         || priority.is_some()
@@ -217,7 +226,11 @@ fn change(field: Field, from: Value, to: Value) -> Change {
 }
 
 /// Everything about the issue itself, each from what is there to what it should be.
-fn changes(issue: &IssueView, edits: &Edits) -> Result<Vec<Change>, Failed> {
+fn changes(
+    issue: &IssueView,
+    edits: &Edits,
+    show: &crate::show::Show,
+) -> Result<Vec<Change>, Failed> {
     // First, so that it is what somebody hears of who tries that.
     let mut changes = for_the_owner(&edits.owners);
     let mut say = |field, from, to: Option<Value>| {
@@ -231,7 +244,7 @@ fn changes(issue: &IssueView, edits: &Edits) -> Result<Vec<Change>, Failed> {
         match edits.seen {
             None => return Err(not_said_what_was_read(&issue.id)),
             Some(seen) if seen != number_of(&issue.title, &issue.description) => {
-                return Err(other_texts(issue));
+                return Err(other_texts(issue, show));
             }
             Some(_) => {}
         }
@@ -341,7 +354,7 @@ fn not_said_what_was_read(id: &str) -> Failed {
 
 /// The refusal for somebody who hasn't read what is there now. It has all of it, so that
 /// they can go on from there.
-fn other_texts(issue: &IssueView) -> Failed {
+fn other_texts(issue: &IssueView, show: &crate::show::Show) -> Failed {
     let IssueView {
         id,
         title,
@@ -353,7 +366,7 @@ fn other_texts(issue: &IssueView) -> Failed {
     let description_now = if description.trim().is_empty() {
         "It has no description.".into()
     } else {
-        format!("The description:\n{}", quoted_from(description, *outside))
+        format!("The description:\n{}", show.description(issue))
     };
     Failed {
         message: format!(
@@ -362,7 +375,8 @@ fn other_texts(issue: &IssueView) -> Failed {
              you want to say into these, and change them with: --seen {seen}",
             quoted_from(title, *outside)
         ),
-        detail: json!({ "what": id, "title": title, "description": description, "seen": seen }),
+        detail: json!({ "what": id, "title": title, "description": description, "seen": seen,
+            "created_by": issue.created_by, "described_by": issue.described_by, "outside": outside }),
         ..Failed::default()
     }
 }

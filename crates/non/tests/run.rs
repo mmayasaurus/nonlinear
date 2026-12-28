@@ -341,6 +341,48 @@ fn what_else_looks_like_a_key_is_named_before_the_program_starts() {
 }
 
 #[test]
+fn a_run_follows_a_rename_even_after_the_old_name_is_taken() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = a.ok(&["whoami"])["crew"].clone();
+    let issue = team.issue("Who wrote this?");
+    let mut child = Running(
+        script(
+            &a,
+            &[],
+            r#"touch here; while [ ! -f go ]; do sleep .02; done; "$NON" comment "$ISSUE" Here >/dev/null && "$NON" --json whoami"#,
+        )
+        .env("ISSUE",team.real(&issue))
+        .env("NON", env!("CARGO_BIN_EXE_non"))
+        .spawn()
+        .unwrap(),
+    );
+    until("started", || a.folder.join("here").exists());
+    team.owner(json!({"owner":{"rename_crew":{"id":id,"name":"agent-b"}}}));
+    team.owner(json!({"owner":{"add_crew":{"name":"agent-a","family":"agent-a","teams":["TST"]}}}));
+    fs::write(a.folder.join("go"), "").unwrap();
+    let mut out = String::new();
+    child
+        .0
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut out)
+        .unwrap();
+    assert!(child.0.wait().unwrap().success(), "{out}");
+    let me: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(me["ok"]["crew"], id, "{out}");
+    let mut renamed = a.clone();
+    renamed.name = Some("agent-b".into());
+    all_over(&renamed);
+    assert_eq!(
+        renamed.ok(&["view", &issue])["comments"][0]["author"],
+        "agent-b"
+    );
+    assert!(sessions(&a, "sessions.id").is_empty());
+}
+
+#[test]
 fn the_program_knows_who_it_is_and_which_run() {
     let team = Team::new();
     let (a, _b) = (agent(&team, "agent-a"), team.agent("agent-b"));
@@ -631,12 +673,49 @@ fn stand_in() -> (TempDir, Command) {
 }
 
 #[test]
+fn a_refusal_to_save_does_not_stop_the_program() {
+    for status in [400, 500, 503] {
+        let (dir, mut command) = stand_in();
+        let _fake = Fake::on(&dir.path().join("home"), move |_| {
+            Answer::Json(
+                status,
+                json!({"stand_down":null,"message":"The disk is full.\nTry again.","detail":null,"notice":null}),
+            )
+        });
+        command.args(["run", "--", "/bin/sh", "-c", "echo started"]);
+        let said = run(command, None);
+        assert_eq!(said.out, "started\n", "{said:?}");
+        assert!(
+            said.err.contains("The disk is full.") && said.err.lines().count() == 1,
+            "{said:?}"
+        );
+    }
+}
+
+#[test]
+fn a_lost_sign_on_keeps_the_account() {
+    let (dir, mut command) = stand_in();
+    let _fake = Fake::on(&dir.path().join("home"), |seen| {
+        if seen.json()["op"] == "runs_on" {
+            Answer::ok(
+                json!({"label":"Work", "known":true, "program":"codex", "folder":"/work/own", "all":"/work"}),
+            )
+        } else {
+            Answer::Silence
+        }
+    });
+    command.args(["run", "--", "/bin/sh", "-c", r#"echo "$CODEX_HOME""#]);
+    let said = run(command, None);
+    assert_eq!(said.out, "/work/own\n", "{said:?}");
+    assert!(!said.err.contains("usual sign-in") && !said.err.is_empty());
+}
+
+#[test]
 fn a_server_that_is_closed_keeps_nobody_from_working() {
     let (_dir, mut command) = stand_in();
     command.args(["run", "--", "/bin/sh", "-c", "echo out; exit 7"]);
-    let words = "Nonlinear isn't running. Carry on with your work and try again later.\nThe \
-                 program starts all the same, on its usual sign-in. If this agent has an account \
-                 with a folder of its own, this run isn't on it.\n";
+    let words = "Nonlinear isn't running. Carry on with your work and try again later. The \
+                 program starts on its usual sign-in. If this agent has a separate account, this run isn't on it.\n";
     let whole = Said {
         code: Some(7),
         out: "out\n".into(),
@@ -651,7 +730,11 @@ fn a_server_that_is_closed_keeps_nobody_from_working() {
     command.args(["run", "--", "/bin/sh", "-c", "exit 8"]);
     in_time(Duration::from_secs(5), "with one that is silent", || {
         let said = run(again(&command), None);
-        assert_eq!((said.code, said.err.as_str()), (Some(8), words));
+        assert_eq!(said.code, Some(8));
+        assert!(
+            said.err.contains("usual sign-in") && said.err.lines().count() == 1,
+            "{said:?}"
+        );
     });
 }
 
@@ -832,6 +915,17 @@ fn another_program_than_that_of_the_account_is_said() {
     assert_eq!(starts("my-agent"), "");
 }
 
+#[test]
+fn a_run_that_lost_its_crew_number_cant_take_the_name_back() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a").with("NONLINEAR_CREW", "999999");
+    let issue = team.issue("One");
+    a.fails(1, &["comment", &issue, "Who is this?"]);
+    let said = says(&a, &[], "echo ran");
+    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+    assert!(said.err.contains("Nothing was started."), "{said:?}");
+}
+
 /// It would run on the usual sign-in, which isn't its account, and nobody would see it.
 #[test]
 fn a_retired_agent_is_started_on_no_account() {
@@ -877,23 +971,27 @@ fn an_account_that_isnt_there_is_said_and_never_swapped_in_silence() {
     assert_eq!(sessions(&a, "sessions.id").len(), before);
 }
 
-/// Then nothing is started, so nobody may be signed on either: that would keep the next run out.
 #[test]
-fn an_answer_about_the_account_that_isnt_known_signs_nobody_on() {
+fn an_unknown_account_reply_starts_on_the_usual_sign_in() {
     let (dir, mut command) = stand_in();
     let fake = Fake::on(&dir.path().join("home"), |_| {
         Answer::ok(json!({ "another": "version" }))
     });
     command.args(["run", "--", "/bin/sh", "-c", "echo started"]);
     let said = run(command, None);
-    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
-    assert!(said.err.contains("Nothing was started."), "{said:?}");
+    assert_eq!(
+        (said.code, said.out.as_str()),
+        (Some(0), "started\n"),
+        "{said:?}"
+    );
+    assert!(said.err.contains("usual sign-in"), "{said:?}");
     let ops: Vec<Value> = fake
         .asked()
         .iter()
         .map(|seen| seen.json()["op"].clone())
         .collect();
-    assert_eq!(ops, [json!("runs_on")]);
+    assert_eq!(ops[0], json!("runs_on"));
+    assert!(ops.iter().all(|op| op.get("sign_on").is_none()));
 }
 
 #[test]

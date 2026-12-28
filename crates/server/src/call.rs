@@ -568,7 +568,9 @@ impl Asked<'_> {
             Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
             Op::Claim { id, anyway, with } => value(store.claim(ctx, &id, anyway, &with)),
             Op::Unclaim { id, reason } => value(store.unclaim(ctx, &id, reason.as_deref())),
-            Op::Comment { id, body } => value(store.comment(ctx, &id, &body)),
+            Op::Comment { id, body, outside } => {
+                value(store.comment_from(ctx, &id, &body, outside))
+            }
             Op::Handoff { id, handoff } => value(store.handoff(ctx, &id, handoff)),
             Op::Attach {
                 issue,
@@ -597,10 +599,11 @@ impl Asked<'_> {
             Op::Edit(edits) => value(self.app.keys.edit(store, ctx, &edits)),
             Op::EditIssue {
                 id,
+                outside,
                 changes,
                 blocked_by,
                 not_blocked_by,
-            } => value(store.edit_issue(ctx, &id, &changes, &blocked_by, &not_blocked_by)),
+            } => value(store.edit_issue(ctx, &id, &changes, &blocked_by, &not_blocked_by, outside)),
             Op::Relate { from, kind, to } => value(store.relate(ctx, &from, &kind, &to)),
             Op::Unrelate { from, kind, to } => value(store.unrelate(ctx, &from, &kind, &to)),
             Op::Resolve { id, text } => value(store.resolve(ctx, &id, &text)),

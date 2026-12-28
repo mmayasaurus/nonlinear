@@ -128,7 +128,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "issue.order" | "issue.owners" | "issue.priority" | "issue.project"
         | "issue.proof_level" | "issue.relate" | "issue.stuck" | "issue.title" | "issue.type"
         | "issue.unrelate" | "proof.add" => (&[], Others::None),
-        "issue.create" | "issue.status" => (&[], Others::Tied),
+        "issue.create" | "issue.outside" | "issue.status" => (&[], Others::Tied),
         "issue.parent" => (&[], Others::Parents),
         "claim.end" | "claim.start" => (&[], Others::SameFiles),
         "issue.touches" => (&[], Others::AtWork),

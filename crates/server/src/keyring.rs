@@ -130,7 +130,21 @@ impl KeyRing {
         if read {
             return Ok(Some(Caller::ReadOnly));
         }
-        Ok(crew?.map(Caller::Crew))
+        let crew = crew?;
+        if crew.is_none() {
+            // A retirement can reach the database before the file. Distinguish
+            // that crew member from an unknown key without accepting the key.
+            let mut was = None;
+            for (id, old) in &self.crew().keys {
+                if same_hash(&hash, &key_hash(old)) {
+                    was = Some(*id);
+                }
+            }
+            if let Some(id) = was {
+                store.still_here(Actor::Crew(id))?;
+            }
+        }
+        Ok(crew.map(Caller::Crew))
     }
 
     /// Adds a crew member and puts its key into the file. The key goes nowhere
@@ -303,10 +317,12 @@ fn save(store: &Store, crew: &mut Crew) -> Result<(), Unsaved> {
     if !missing.is_empty() {
         crew.keys.extend(store.issue_keys(&missing)?);
     }
-    let mut file: BTreeMap<String, &str> = BTreeMap::new();
+    let mut file = BTreeMap::new();
     for (id, name) in names {
         if let Some(key) = crew.keys.get(&id) {
-            file.insert(name, key);
+            // A rename and both ways to find the key must reach a run together.
+            file.insert(format!("{}{id}", nonlinear_wire::CREW_NUMBER), name.clone());
+            file.insert(name, key.clone());
         }
     }
     let bytes = serde_json::to_vec_pretty(&file).map_err(CoreError::from)?;

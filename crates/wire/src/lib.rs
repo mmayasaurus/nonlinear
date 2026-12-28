@@ -44,8 +44,8 @@ pub use rows::{
     Rows, RowsPage, StatusView, TeamView,
 };
 pub use server_file::{
-    ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, EVERYDAY_FOLDER, FolderId, Health, NoServer,
-    OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, hex,
+    ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_NUMBER, EVERYDAY_FOLDER, FolderId, Health,
+    NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, hex,
 };
 pub use shell::for_a_shell;
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};

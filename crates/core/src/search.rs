@@ -289,6 +289,35 @@ impl Store {
             }
             for (at, row) in found {
                 let hit = &mut hits[at];
+                if hit.kind == "decision" {
+                    let parts = conn
+                        .prepare_cached(
+                            "SELECT a.answer, a.crew_id, b.text, b.source
+                         FROM asks a JOIN brain b ON b.id = a.decision_id
+                         WHERE b.id = ?1 AND a.crew_id IS NOT NULL AND a.answer IS NOT NULL",
+                        )?
+                        .query_row([row / TABLES], |r| {
+                            Ok((
+                                r.get::<_, String>(0)?,
+                                r.get::<_, i64>(1)?,
+                                r.get::<_, String>(2)?,
+                                r.get::<_, Option<String>>(3)?,
+                            ))
+                        })
+                        .optional()?;
+                    if let Some((answer, asker, text, source)) = parts
+                        && let Some(question) = text.strip_prefix(&answer)
+                    {
+                        let answer = visible(&fact_body(&answer, source.as_deref()));
+                        let (excerpt, asked) =
+                            crate::snippets::decision(&answer, &visible(question), &typed)?;
+                        hit.snippet = excerpt;
+                        if asked {
+                            hit.authors = vec![format!("crew:{asker}")];
+                        }
+                        continue;
+                    }
+                }
                 hit.snippet = snippet(conn, row, &typed)?;
                 if hit.kind == "issue" {
                     hit.authors = who_wrote(conn, row / TABLES, hit)?;

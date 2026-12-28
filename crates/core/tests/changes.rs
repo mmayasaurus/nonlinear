@@ -1083,6 +1083,27 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.sign_off(&ctx(1)).unwrap(),
         &[("agent-b", "session.end", &there, "")],
     );
+    let title = b.store.view_issue(two).unwrap().title;
+    let same = nonlinear_wire::Change {
+        field: nonlinear_wire::Field::Title,
+        from: json!(title),
+        to: json!(title),
+    };
+    says(
+        &|| {
+            done(
+                b.store
+                    .edit_issue(&owner(), two, slice::from_ref(&same), &[], &[], true)
+                    .unwrap(),
+            )
+        },
+        &[(
+            "owner",
+            "issue.outside",
+            "",
+            "Includes text from outside the crew",
+        )],
+    );
     let replies = "SELECT count(*) || ' replies older than 7 days' FROM requests";
     let replies: String = b
         .store

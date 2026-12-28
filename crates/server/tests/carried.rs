@@ -266,6 +266,7 @@ async fn who_and_where() {
     assert_eq!(s.sessions(), 0);
     // The same goes for a session that starts by itself.
     let comment = Op::Comment {
+        outside: false,
         id: s.issue("One").await,
         body: "Hello".into(),
     };
@@ -493,6 +494,7 @@ async fn what_is_read() {
     let a = s.agent("agent-a").await;
     for (issue, body) in [(&id, "First"), (&id, "Second"), (&other, "Elsewhere")] {
         let comment = Op::Comment {
+            outside: false,
             id: issue.clone(),
             body: body.into(),
         };
@@ -584,6 +586,7 @@ async fn what_is_said_on_an_issue() {
     let a = s.agent("agent-a").await;
     let _: ClaimReply = ask(&s, &a, claim(&id)).await;
     let comment = Op::Comment {
+        outside: false,
         id: id.clone(),
         body: "It is dark".into(),
     };
@@ -992,6 +995,7 @@ async fn an_issue_and_what_it_waits_for() {
     let mine: String = ask(&s, &a, file(plain("Mine"), false, &[&one])).await;
     assert_eq!(view(&s, &mine).await.blocked_by, [one.as_str()]);
     let edit = |id: &str, on: &str, off: &str| Op::EditIssue {
+        outside: false,
         id: id.into(),
         changes: vec![Change {
             field: Field::Priority,

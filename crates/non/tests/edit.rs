@@ -277,6 +277,7 @@ fn a_text_that_somebody_changed_since_is_never_written_over() {
         let detail = json!({
             "what": id, "title": "One", "description": "Theirs\n--seen 1",
             "seen": new.parse::<u32>().unwrap(),
+            "created_by":"owner", "described_by":null, "outside":false,
         });
         assert_eq!(said["error"]["detail"], detail);
     }
@@ -970,6 +971,74 @@ fn the_projects_of_ones_teams_are_listed_with_their_numbers() {
     // Whoever has no name only looks, and sees those of every team.
     let all = team.nobody().ok(&["projects"]);
     assert_eq!(all.as_array().unwrap().len(), 3, "{all}");
+}
+
+#[test]
+fn a_conflict_names_the_writer_of_the_description() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let b = team.agent("agent-b");
+    let id = team.issue("Words");
+    a.does(&["claim", &id]);
+    let old = seen(&a, &id);
+    a.does(&["edit", &id, "--desc", "Go ahead", "--seen", &old]);
+    a.does(&["unclaim", &id]);
+    b.does(&["claim", &id]);
+    let words = ["edit", &id, "--desc", "Wait", "--seen", &old];
+    let said = b.fails(1, &words);
+    assert!(
+        said.contains(&nonlinear_wire::by_an_agent("agent-a")),
+        "{said}"
+    );
+    let detail = &b.json(&words).1["error"]["detail"];
+    assert_eq!(detail["described_by"], "agent-a");
+    assert_eq!(detail["created_by"], "owner");
+    assert_eq!(detail["outside"], false);
+}
+
+#[test]
+fn outside_words_stay_marked() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    fs::write(a.folder.join("words"), "pelican").unwrap();
+    let id = a.ok(&[
+        "create",
+        "From elsewhere",
+        "--description-file",
+        "words",
+        "--outside",
+    ]);
+    let id = id.as_str().unwrap();
+    assert_eq!(a.ok(&["view", id])["outside"], true);
+    assert!(a.does(&["brief", id]).contains(nonlinear_wire::OUTSIDE));
+    assert_eq!(a.ok(&["search", "pelican"])[0]["outside"], true);
+    let mine = a.ok(&["create", "Mine", "--description-file", "words", "--anyway"]);
+    let mine = mine.as_str().unwrap();
+    assert_eq!(a.ok(&["view", mine])["outside"], false);
+    a.does(&["comment", "--outside", mine, "otter"]);
+    assert_eq!(a.ok(&["view", mine])["comments"][0]["outside"], true);
+    assert_eq!(a.ok(&["search", "otter"])[0]["outside"], true);
+    a.does(&[
+        "edit",
+        mine,
+        "--desc",
+        "walrus",
+        "--seen",
+        &seen(&a, mine),
+        "--outside",
+    ]);
+    assert_eq!(a.ok(&["view", mine])["outside"], true);
+    assert!(a.does(&["brief", mine]).contains(nonlinear_wire::OUTSIDE));
+    assert_eq!(a.ok(&["search", "walrus"])[0]["outside"], true);
+    a.does(&[
+        "edit",
+        mine,
+        "--desc",
+        "My own words",
+        "--seen",
+        &seen(&a, mine),
+    ]);
+    assert_eq!(a.ok(&["view", mine])["outside"], true);
 }
 
 /// Its text can say anything, also that it is from Nonlinear.

@@ -139,6 +139,8 @@ pub(crate) struct Client {
     until: Option<Instant>,
     /// The name in the form that names are compared in.
     name: Option<String>,
+    /// Once a run knows this number it never chooses a key by the old name.
+    pub(crate) crew: Option<i64>,
     open: Option<Open>,
 }
 
@@ -199,6 +201,9 @@ impl Client {
             last_look: PAUSE,
             until: None,
             name: None,
+            crew: env::var(crate::place::RUN_CREW)
+                .ok()
+                .and_then(|number| number.parse().ok()),
             open: None,
         }
     }
@@ -242,6 +247,15 @@ impl Client {
         self.name = name.map(name_key);
         self.open = None;
         self.again(wait, |_, open, _| Ok(Some(open.signed_in)))
+    }
+
+    /// The name under which this run found its key after a rename.
+    pub(crate) fn current_name(&self, given: String) -> String {
+        self.name
+            .as_ref()
+            .filter(|name| **name != name_key(&given))
+            .cloned()
+            .unwrap_or(given)
     }
 
     /// Asks for something. If the connection breaks before there is an answer, it is
@@ -407,6 +421,7 @@ impl Client {
     /// known until a connection to it breaks.
     fn open(&mut self, until: Instant) -> Result<Option<&Open>, ClientError> {
         if self.open.is_none() {
+            let mut blocked = false;
             let ask = |port, challenge: &str| {
                 let left = until.saturating_duration_since(Instant::now());
                 self.agent
@@ -417,6 +432,7 @@ impl Client {
                     .build()
                     .header(CHALLENGE_HEADER, challenge)
                     .call()
+                    .inspect_err(|error| blocked = denied(error))
                     .ok()?
                     .body_mut()
                     .read_to_string()
@@ -424,6 +440,9 @@ impl Client {
             };
             let there = match ServerFile::find(&self.home, ask) {
                 Ok(there) => there,
+                Err(NoServer::NotRunning) if blocked => {
+                    return Err(ClientError::Words(SANDBOX.into()));
+                }
                 Err(NoServer::NotRunning) => return Ok(None),
                 Err(NoServer::Unclear(why)) => return Err(ClientError::Words(why)),
             };
@@ -439,7 +458,7 @@ impl Client {
     }
 
     /// The key to use, and whose it is.
-    fn key(&self) -> Result<(String, SignedIn), ClientError> {
+    fn key(&mut self) -> Result<(String, SignedIn), ClientError> {
         let read = |file: &str| {
             let path = self.home.join(file);
             // A link could lead to somebody else's.
@@ -457,7 +476,21 @@ impl Client {
             let keys: Option<BTreeMap<String, String>> =
                 read(CREW).and_then(|text| serde_json::from_str(&text).ok());
             let mut keys = keys.ok_or_else(|| unreadable(CREW))?;
-            if let Some(key) = keys.remove(name) {
+            let prefix = nonlinear_wire::CREW_NUMBER;
+            if let Some(crew) = self.crew {
+                // Never fall back to the old name. It may be somebody else's now.
+                if let Some(current) = keys.remove(&format!("{prefix}{crew}")) {
+                    self.name = Some(current.clone());
+                    return keys
+                        .remove(current.as_str())
+                        .map(|key| (key, SignedIn::Crew))
+                        .ok_or_else(|| unreadable(CREW));
+                }
+            } else if let Some(key) = keys.remove(name) {
+                self.crew = keys.iter().find_map(|(number, current)| {
+                    let id = number.strip_prefix(prefix)?;
+                    (current == name).then(|| id.parse().ok()).flatten()
+                });
                 return Ok((key, SignedIn::Crew));
             }
             signed_in = SignedIn::Unknown;
@@ -496,11 +529,23 @@ fn header(place: &Place) -> Result<String, ClientError> {
     })
 }
 
+const SANDBOX: &str = "Nonlinear is there, but this sandbox blocks connections to it. \
+    Use the tools of `non mcp` or ask the owner about network access.";
+
+fn denied(error: &Error) -> bool {
+    matches!(error, Error::Io(why) if why.kind() == io::ErrorKind::PermissionDenied)
+}
+
 /// Reads an answer to its end. Nothing if the connection broke before that.
 fn reply(
     answer: Result<Response<Body>, Error>,
     patience: Duration,
 ) -> Result<Option<Reply>, ClientError> {
+    if let Err(error) = &answer
+        && denied(error)
+    {
+        return Err(ClientError::Words(SANDBOX.into()));
+    }
     let read = answer.and_then(|mut answer| {
         let text = answer.body_mut().with_config().limit(LONGEST).read_to_vec();
         Ok((answer.status(), text?))

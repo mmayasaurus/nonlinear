@@ -184,10 +184,13 @@ fn own_folder(places: Option<&Places>, account: &Account) -> Result<Option<PathB
     let folder = places.and_then(|places| places.folder_of(account));
     match folder.filter(|folder| folder.is_dir()) {
         Some(folder) => Ok(Some(folder)),
-        None => Err(Refusal::invalid(format!(
-            "The folder of the account \"{}\" isn't there, so its sign-in isn't either. The owner \
+        None => Err(Refusal {
+            detail: serde_json::json!({"account_folder_gone":true}),
+            ..Refusal::invalid(format!(
+                "The folder of the account \"{}\" isn't there, so its sign-in isn't either. The owner \
              has to put it back, or choose another account for this agent.",
-            account.label
-        ))),
+                account.label
+            ))
+        }),
     }
 }

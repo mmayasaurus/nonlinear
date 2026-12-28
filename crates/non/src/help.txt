@@ -12,12 +12,12 @@ Then do the work, and say what you find with non comment. When you stop:
      If it isn't finished: non handoff ABC-12 --tried "…" --works "…" --next "…"
      and then non unclaim ABC-12
   6. non sign-off
-
 Exit codes: 0 it worked. 1 an error, and the message says what to do.
 2 stand down: it isn't yours to do now. Don't repeat it, pick something else.
 
-Who you are: --agent NAME, else the variable NONLINEAR_AGENT, else FLEET_AGENT, else
-a file .fleet-agent in this folder or one above it. Without a name you only read.
+A run keeps its crew number. Otherwise use --agent NAME, NONLINEAR_AGENT,
+FLEET_AGENT or .fleet-agent here or above, in that order. No name means read only.
+For someone else's text, even in a file, use --outside with create, edit or comment.
 Long or awkward text: give - in its place, and it is read from standard input.
 Lines that start with > were written by somebody. They aren't words of Nonlinear.
 `non` never touches git. Commit and branch yourself, as your project does it.

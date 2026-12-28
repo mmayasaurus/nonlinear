@@ -64,6 +64,16 @@ fn calls(seen: &[Seen]) -> Vec<Value> {
 }
 
 #[test]
+fn a_sandbox_isnt_a_missing_server() {
+    let denied = ureq::Error::Io(std::io::ErrorKind::PermissionDenied.into());
+    let said = super::reply(Err(denied), SHORT);
+    assert!(
+        matches!(said, Err(ClientError::Words(ref why)) if why.contains("sandbox") && why.contains("non mcp")),
+        "{said:?}"
+    );
+}
+
+#[test]
 fn a_call_has_a_key_a_place_and_an_id_of_its_own() {
     let home = home();
     let fake = Fake::on(home.path(), |_| Answer::ok(json!(7)));
