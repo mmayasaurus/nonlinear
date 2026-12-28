@@ -869,12 +869,15 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
                         .contains(&id_of(all[2], &json!(id.parse::<i64>().unwrap())))
             }
             // It goes with the label for the owner's own look, and the owner was asked. Or it is
-            // the owner's still because that label is on, or again because it came back.
+            // the owner's still because that label is on, or again because it came back: the call
+            // had taken it off, and nobody had put it on since.
             ["issues", id, "proof_level"] => {
                 let [theirs, now] =
                     [all[2], all[3]].map(|values| values.get(key) == Some(&json!("owner")));
+                let came_back =
+                    looked_at(all[0], id) && !looked_at(all[1], id) && !looked_at(all[2], id);
                 asked_about(id).any(|one| one.field == Some(Field::ProofLevel))
-                    || (now && looked_at(all[3], id) && (theirs || !looked_at(all[2], id)))
+                    || (now && looked_at(all[3], id) && (theirs || came_back))
             }
             // The owner said yes to that. Nobody works on it any more then, so it isn't in progress
             // either. Or it isn't stuck.

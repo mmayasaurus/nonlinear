@@ -483,7 +483,11 @@ test.describe('with a clock of our own', () => {
     await close.first().click()
     await expect(rest).toHaveText('and 3 more')
     await expect(shown.nth(2)).toHaveText('TST-4 couldn’t be saved.')
-    for (let i = 0; i < 6; i++) await close.first().click()
+    for (let i = 0; i < 6; i++) {
+      // The next one comes up where the last one was, and takes no press from a pointer that rests.
+      await page.mouse.move(0, 0)
+      await close.first().click()
+    }
     await expect(rest).toHaveCount(0)
     await expect(close).toHaveCount(0)
   })
