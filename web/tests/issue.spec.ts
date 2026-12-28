@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, palettes } from './gallery.ts'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expectNoBarriers, palettes, pointAt } from './gallery.ts'
 
 // The page of an issue, with made-up issues and without a server. What it asks for stands in
 // a list that nobody sees: `calls`.
@@ -84,6 +84,13 @@ const lands = (page: Page) =>
   page.evaluate(() => {
     window.madeUp.lands()
   })
+/** One press as a hand does it: it takes a moment, and the page can move meanwhile. */
+const handPress = async (page: Page, one: Locator) => {
+  await pointAt(page, one)
+  await page.mouse.down()
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await page.mouse.up()
+}
 /** Another issue shows, or with `null` another page. */
 const shows = (page: Page, sample: Show | null) =>
   page.evaluate((now) => {
@@ -227,6 +234,38 @@ test.describe('its texts', () => {
     const [[, change]] = (await calls(page)) as [[string, { field: string; from: string; to: string }]]
     expect(change.field).toBe('description')
     expect(change.to).toBe(`${change.from} One step. Yet more.`)
+  })
+
+  test('the first press after a title or a description is left counts', async ({ page }) => {
+    await open(page)
+    // Leaving the title brings a note below it, and the page moves in the middle of the press.
+    await button(page, old).click()
+    await page.keyboard.type(' twice')
+    await handPress(page, button(page, 'Change the description'))
+    await expect(field(page, 'Description')).toBeFocused()
+    await expectCalls(page, ['edit', { field: 'title', from: old, to: `${old} twice` }])
+    // The field of the description is higher than its text.
+    await page.keyboard.type(' One step.')
+    await handPress(page, button(page, 'Line 3 isn’t shown yet. Tick it'))
+    await expect(page.getByRole('dialog', { name: 'What shows that it works?' })).toBeVisible()
+    await expect(field(page, 'Description')).toHaveCount(0)
+    await expect.poll(() => calls(page), SOON).toHaveLength(2)
+    await page.keyboard.press('Escape')
+    // A press that ends beside everything, or that the Mac takes away, saves too.
+    await button(page, 'Change the description').click()
+    await page.keyboard.type(' Two.')
+    await pointAt(page, part(page, 'Activity').getByRole('heading', { name: 'Activity' }))
+    await page.mouse.down()
+    await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel')))
+    await expect.poll(() => calls(page), SOON).toHaveLength(3)
+    await page.mouse.up()
+    // The other button of the mouse may never say that it was let go. The next field that is
+    // left by the keys is saved all the same.
+    await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 2 })))
+    await button(page, `${old} twice`).press('Enter')
+    await page.keyboard.type(' over')
+    await page.keyboard.press('Tab')
+    await expect.poll(() => calls(page), SOON).toHaveLength(4)
   })
 
   test('what isn’t saved says so, and stays: on its way, kept on this Mac, and refused', async ({ page }) => {

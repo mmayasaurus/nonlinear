@@ -11,6 +11,51 @@ import type { Place, Writing } from './props.ts'
 import { useNeighbor } from './pieces.tsx'
 import { SavingNote } from './saving.tsx'
 
+const ENDS = ['pointerup', 'pointercancel', 'dragend']
+/** Whether the pointer is pressed at this moment. */
+let isPressed = false
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'pointerdown',
+    ({ button, ctrlKey }) => {
+      // The menu of the browser doesn't say when the button is let go.
+      isPressed = button === 0 && !ctrlKey
+    },
+    true,
+  )
+  for (const end of ENDS) window.addEventListener(end, () => (isPressed = false), true)
+}
+
+/** For what is around a field: `leave` once the field is left. A press beside it takes the
+    focus away right when it begins. If the page changed then, what was aimed at would move
+    from under the pointer, and the end of the press would land beside it: the first press
+    would do nothing. So the field is left once the press is over, and what was pressed has
+    heard it. */
+export function useLeaving(leave: () => void) {
+  /** As it is then, and not as it was when the press began: the press can have sent something. */
+  const now = useRef(leave)
+  useLayoutEffect(() => {
+    now.current = leave
+  })
+  return ({ currentTarget, relatedTarget, target }: FocusEvent) => {
+    // Going to another program isn't leaving the field. It still has the focus then.
+    if (document.activeElement === target || currentTarget.contains(relatedTarget)) return
+    if (!isPressed) {
+      now.current()
+      return
+    }
+    const isOver = new AbortController()
+    const over = () => {
+      isOver.abort()
+      // The click comes in the same turn as the end of the press, and right after it.
+      setTimeout(() => {
+        if (!currentTarget.contains(document.activeElement)) now.current()
+      })
+    }
+    for (const end of ENDS) window.addEventListener(end, over, { capture: true, signal: isOver.signal })
+  }
+}
+
 /** `false`: it can't be left like that, and the field stays. `then` is for the call that sends
     it: the draft goes with it, unless somebody has written on meanwhile. */
 type Save = (draft: Draft, then: () => void) => unknown
@@ -46,6 +91,7 @@ export function useInPlace(place: Place, text: string, writing: Writing, onSave:
     else if (draft && off === undefined && send(draft) === false) return
     setWriting(false)
   }
+  const onBlur = useLeaving(leave)
   const shown = draft?.text ?? text
   const start = () => {
     if (off === undefined) setWriting(true)
@@ -83,11 +129,7 @@ export function useInPlace(place: Place, text: string, writing: Writing, onSave:
     },
     /** For what is around the field. */
     around: {
-      onBlur: ({ currentTarget, relatedTarget, target }: FocusEvent) => {
-        // Going to another program isn't leaving the field. It still has the focus then.
-        if (document.activeElement === target || currentTarget.contains(relatedTarget)) return
-        leave()
-      },
+      onBlur,
       onKeyDown: (event: KeyboardEvent, isOneLine = false) => {
         // A key that an input method takes never gets here: web/src/parts/composing.ts.
         const isDone = event.key === 'Enter' && (isOneLine || event.metaKey)
