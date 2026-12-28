@@ -732,7 +732,7 @@ fn files_keep_no_claim_of_a_run_that_has_ended() {
     let (id, _) = claim(&b, &a);
     assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Ended));
     b.pass(20 * MINUTE);
-    assert!(says(&b, a.crew, &tree, ("run-2", None), START));
+    assert!(says(&b, a.crew, &tree, ("run-3", None), START));
     files_change(&b, &tree, 60);
     assert!(watched(&b, &a) && held(&b, &id));
 }
@@ -1314,7 +1314,7 @@ fn nobody_moves_into_a_worktree_where_somebody_else_has_a_claim() {
         let b = &goes.b;
         let (main, tree) = (folder(b, "main"), folder(b, "tree"));
         let other = match other_has_hooks {
-            true => with_hooks(b, "agent-b", &tree),
+            true => with_hooks_in(b, "agent-b", &tree, "run-b"),
             false => in_worktree(b, "agent-b", &tree),
         };
         let (theirs, _) = claim(b, &other);
