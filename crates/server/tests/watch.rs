@@ -39,8 +39,10 @@ const A_WHILE: Duration = Duration::from_millis(500);
 /// Waits until something is so.
 fn until(what: &str, mut so: impl FnMut() -> bool) {
     let since = Instant::now();
+    // macOS can take a while to start a watch or report a save. Git still
+    // gets its own minute to answer.
     while !so() {
-        assert!(since.elapsed() < LONG, "waited too long for: {what}");
+        assert!(since.elapsed() < 2 * LONG, "waited too long for: {what}");
         thread::sleep(Duration::from_millis(5));
     }
 }
@@ -408,6 +410,21 @@ impl Running {
     fn says(&self, words: &str) -> usize {
         let lines = self.lines.all();
         lines.iter().filter(|line| line.contains(words)).count()
+    }
+
+    // On a new folder the server starts a backup at once. Let it finish
+    // before choosing where the one by hand will put its second copy.
+    fn waits_for_first_backup(&self) {
+        until("the first backup", || self.says("backup made") > 0);
+    }
+
+    fn backs_up_to(&self, chosen: &Path) {
+        let made = self.store.back_up().unwrap();
+        // Choosing a folder already puts an empty folder in it. Look for this copy.
+        let own = self.store.own_folders().unwrap().remove(1);
+        assert_eq!(own.parent(), Some(chosen));
+        let copy = own.join(made.dir.file_name().unwrap());
+        assert!(copy.join("nonlinear.db").is_file());
     }
 
     /// Stops it, with nothing holding on to its folder any more.
@@ -786,6 +803,7 @@ fn what_nonlinear_writes_itself_is_no_sign_of_life() {
     // The folder for backups is in there too.
     let (place, tree) = Place::in_a_worktree();
     let s = Running::start(&place, &Arc::default(), |watching| watching.user = None);
+    s.waits_for_first_backup();
     let second = tree.join("second");
     fs::create_dir(&second).unwrap();
     s.store
@@ -798,8 +816,7 @@ fn what_nonlinear_writes_itself_is_no_sign_of_life() {
     let first = s.heard(&a);
     s.has_seen_all(&place, &tree);
     s.passes(MINUTE);
-    s.store.back_up().unwrap();
-    assert!(fs::read_dir(&second).unwrap().count() > 0);
+    s.backs_up_to(&second);
     s.has_seen_all(&place, &tree);
     assert_eq!(s.heard(&a), first);
     s.stop();
@@ -812,6 +829,7 @@ fn work_in_the_folder_for_second_copies_counts() {
     for chosen in ["work", "work/one"] {
         let place = Place::new();
         let s = Running::new(&place);
+        s.waits_for_first_backup();
         let tree = place.worktree("one");
         let chosen = place.top.join(chosen);
         let choose = s
@@ -825,10 +843,7 @@ fn work_in_the_folder_for_second_copies_counts() {
         s.has_seen_all(&place, &tree);
         let first = s.heard(&a);
         s.passes(MINUTE);
-        s.store.back_up().unwrap();
-        let own = s.store.own_folders().unwrap().remove(1);
-        assert_eq!(own.parent(), Some(chosen.as_path()));
-        assert!(fs::read_dir(own).unwrap().count() > 0);
+        s.backs_up_to(&chosen);
         s.has_seen_all(&place, &tree);
         assert_eq!(s.heard(&a), first, "{chosen:?}");
         s.stop();
