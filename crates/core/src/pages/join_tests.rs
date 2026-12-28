@@ -884,6 +884,12 @@ fn a_new_short_word_is_no_half_of_a_sentence() {
             "- Ask Anna to the party\n- Buy bread and milk\n- yes\n",
             "- yes\n- Buy bread and milk\n- yes\n- going to the beach\n",
         ],
+        // The long line has a word of "to do" and two of the first sentence. It is made of neither.
+        [
+            "- Read one page aloud\n- Buy bread and milk\n- to do\n- Call the bank today\n",
+            "- Clean every window in our house\n- Buy bread and milk\n\
+             - Bring that page aloud to Cleo at noon, says Dora\n- Call the bank today\n",
+        ],
         [
             "## Did it rain?\n\n- yes\n",
             "yes\n\nyes\n\n## Did it rain?\n\n- it rained all day long\n",

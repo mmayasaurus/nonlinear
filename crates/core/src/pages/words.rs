@@ -48,9 +48,11 @@ pub(super) fn runs_of(text: &str) -> impl Iterator<Item = u64> {
 /// three are sorted.
 ///
 /// Of one or two words it takes all: "to" is in many sentences, and "to do" is no half of them. And
-/// if what it became has nothing of the whole, perhaps nobody cut it. Then it takes more than half.
+/// if what it became is mostly not from the whole, perhaps nobody cut it. Then it takes more than
+/// half.
 pub(super) fn is_half(half: &[u64], whole: &[u64], rest: &[u64]) -> bool {
-    let is_kin = rest.iter().any(|word| whole.binary_search(word).is_ok());
+    let known = rest.iter().filter(|word| whole.binary_search(word).is_ok());
+    let is_kin = known.count() * 2 > rest.len();
     let (mut found, mut in_whole, mut in_rest) = (0, 0, 0);
     let count = |all: &[u64], at: &mut usize, word: u64| {
         while all.get(*at).is_some_and(|&other| other < word) {
