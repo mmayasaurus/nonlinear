@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
 import { useBasics, useRows } from '../../store/hooks.tsx'
 import { useNewIssues } from '../new/live.tsx'
@@ -104,33 +104,24 @@ function useTyped() {
     // have typed on since.
     if (inAddress !== asked) setAsked(inAddress)
   }
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => {
-    clearTimeout(timer.current)
-  }, [])
   const ask = (now: string) => {
-    clearTimeout(timer.current)
-    timer.current = undefined
     setAsked(now)
     setInAddress(now)
   }
-  // Whoever comes back finds the last word too, also if they left before it was asked for.
-  const catchUp = useEffectEvent(() => {
-    if (timer.current === undefined && typed !== asked) ask(typed)
-  })
+  // The clock belongs to these words and this entry. Whoever goes to another one stops it, or the
+  // last letter from here would come up there. And whoever comes back finds the last word too.
+  const askNow = useEffectEvent(() => { ask(typed) })
   useEffect(() => {
-    catchUp()
+    if (typed === asked) return
+    const timer = setTimeout(() => { askNow() }, PAUSE)
+    return () => {
+      clearTimeout(timer)
+    }
   }, [typed, asked])
   return {
     typed,
     asked,
-    onType: (now: string) => {
-      setTyped(now)
-      clearTimeout(timer.current)
-      timer.current = setTimeout(() => {
-        ask(now)
-      }, PAUSE)
-    },
+    onType: setTyped,
     /** Before somebody goes elsewhere. */
     flush: () => {
       if (typed !== inAddress) ask(typed)
