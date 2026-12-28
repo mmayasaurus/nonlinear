@@ -1,6 +1,6 @@
 # Finding by meaning: what a trial showed
 
-**For the owner.** Finding by meaning with the model that comes with the Mac is not better: together with words it answered 15 of 50 questions, and words alone answered the same 15. It needed 10 more, and it won none. Building it would cost a program of its own, about 300 MB on the disk for that program, and from minutes to hours of work for 5,000 pages. A small change that needs no model brings more: if a search doesn't insist that every typed word is there, 19 of the 50 are answered. So I recommend: don't build finding by meaning with Apple's model, make the search by words more forgiving, build the map and the code part as planned, and try one better model (310 MB, free) on the same questions before the idea is given up.
+**For the owner.** Finding by meaning with the model that comes with the Mac is not better: together with words it answered 15 of 50 questions, and words alone answered the same 15. It needed 10 more and won none; without a limit for weak hits it would win 7 at best, and then it never says "Nothing fits". Building it would cost a program of its own, about 300 MB on the disk for that program, and from minutes to hours of work for 5,000 pages. A small change that needs no model brings more: if a search doesn't insist that every typed word is there, 19 of the 50 are answered. So I recommend: don't build finding by meaning with Apple's model, make the search by words more forgiving, build the map and the code part as planned, and try one better model (310 MB, free) on the same questions before the idea is given up.
 
 Tried on 2026-12-27 and 28, on an Apple M5 Pro with macOS 26.4.1, **on a busy Mac**: other work ran all the time. What counts was written down and committed before the first number (`finding-trial/what-counts.md`), and nothing of it, of the library or of the questions was changed after that.
 
@@ -41,18 +41,19 @@ Tried on 2026-12-27 and 28, on an Apple M5 Pro with macOS 26.4.1, **on a busy Ma
 | | With a name (15) | Without (15) |
 |---|---|---|
 | Words as today | 13 | 0 |
+| Any word, with the same 0.69 as above | 12 | 0 |
 | Any word, no limit | 13 | 5 |
 | Apple's model, all six ways, no bar | 0 | 0 |
 | As today, and Apple's model | 13 | 0 |
 
-Task 11 of the plan asks for 5 more without a name. Meaning brings none, "any word" brings 5.
+Task 11 of the plan asks for 5 more without a name. Meaning brings none. "Any word" brings 5, but only without its limit, so without "Nothing fits".
 
 ## Why Apple's model fails here
 
 - **It isn't made for this.** Apple's own header says: "For semantic similarity tasks, consider using `NLEmbedding`." That one, for English, was tried too: 3 of 50 by itself, and with its bar it adds nothing.
-- **Everything looks alike to it.** Two passages picked by chance have a likeness of 0.95 of 1. It sorts by language and tone first: "Was tun, wenn es brennt?" finds "Streit im Team", another German page with short orders.
+- **Everything looks alike to it.** Two passages picked by chance have a likeness of 0.95 of 1 (way 2 below; taking the library's average away, as the judged way does, spreads them out, and helps little). It sorts by language and tone first: "Was tun, wenn es brennt?" finds "Streit im Team", another German page with short orders.
 - **It reads 256 tokens.** A piece of 120 words was too long in 802 of 5,417 cases (code: 818 of 4,373), and the end was cut off.
-- **The bar had nothing to hold on to.** Right hits and wrong ones have the same likeness. So the best bar on the 20 questions lets nearly nothing through (0.69 for the Latin model).
+- **The bar had nothing to hold on to.** Right hits and wrong ones have the same likeness. So the best bar on the 20 questions lets nearly nothing through (a likeness of 0.69 in the judged way; that the limit for "any word" is 0.69 too is chance).
 
 **Would another bar or another way have saved it?** Looked at afterwards, so not part of the verdict:
 
@@ -65,7 +66,7 @@ Task 11 of the plan asks for 5 more without a name. Meaning brings none, "any wo
 | 5. As 3, the best piece counts (**the one judged**) | 11 | 21 | 25 |
 | 6. The largest values | 9 | 18 | 18 |
 
-The best of them brings 7 more, not 10, and then no question ever gets "Nothing fits". Shorter pieces help: with one sentence at a time, on the shop's pages only, it found 20 of 38 by itself (by passage 14, any word 15). Joined, that was 18 against 10 or 11 by words without a bar, and nothing more with one.
+The best of them brings 7 more, not 10, and then no question ever gets "Nothing fits". Joined with "any word", every way also lost one or two questions with the page's words. Shorter pieces help: with one sentence at a time, on the shop's pages only, it found 20 of 38 by itself (by passage 14, any word 15). Joined, that was 18 against 10 or 11 by words without a bar, and nothing more with one.
 
 ## What it costs
 
@@ -90,7 +91,7 @@ Load is what `sysctl -n vm.loadavg` said first, on 18 cores.
 | 512 (Apple) | 24 to 26 ms | **111 to 120 ms** | 117 and 821 MB |
 | 256 | 16 ms | 43 to 48 ms | 63 and 274 MB |
 
-So a plain table is enough with one byte. Held in memory it takes 1 to 7 ms. **One byte finds no less:** without a bar, the six ways found 13, 14, 10, 13, 11 and 9 with one byte, and 13, 12, 11, 13, 11 and 9 with four.
+So a plain table is enough with one byte. Held in memory it takes 1 to 7 ms. **One byte or four makes hardly a difference:** the judged way found 11 with either, without a bar. Of the other five one gained two, one lost one, and three stayed the same.
 
 **Claims and comments** by three agents at once, with the real server and `non`, 120 of each in a round, in turns. The model worked at the lowest priority:
 
@@ -100,7 +101,7 @@ So a plain table is enough with one byte. Held in memory it takes 1 to 7 ms. **O
 | Claim, 95 of 100 are under | 179, 119, 77 ms | 151, 111, 107 ms |
 | Comment, the middle one | 78, 62, 56 ms | 73, 63, 50 ms |
 
-No difference that can be told from the noise.
+No difference that can be told from the noise. The same with tree-sitter reading 50,000 files beside it (load 13): claims 96, 84, 98 ms alone and 99, 93, 111 with it, comments 95, 83, 96 and 95, 93, 106. So up to about a tenth slower, and one single comment took 2.4 s. Three rounds are too few to say more.
 
 ## The order counted anew
 
@@ -122,7 +123,7 @@ All six languages bring `queries/tags.scm`, and all are MIT. What a small file o
 | Language | Version | Misses, among others |
 |---|---|---|
 | Rust | 0.24.2 | `const` and `static`; the values of an enum; calls with a path, `Bike::new()`; calls with a type, `make::<u8>()`; the functions that a trait only names |
-| TypeScript | 0.23.2 | By itself plain functions, classes and methods: it needs the queries of `tree-sitter-javascript` (0.25.0) in front. With them still: constants, `type`, `enum`, `namespace`, use in JSX, private `#names` |
+| TypeScript | 0.23.2 | By itself plain functions, classes and methods: it needs the queries of `tree-sitter-javascript` (0.25.0) in front, MIT too. With them still: constants, `type`, `enum`, `namespace`, use in JSX, private `#names` |
 | Python | 0.25.0 | Attributes of a class; `self.speed`; `A, B = 1, 2`; `type Alias`; use as a base class or decorator |
 | Go | 0.25.0 | `const`; `var`; another name for a type; the methods that an interface names; `Make[int](1)` is seen as a type, not as a call |
 | Swift | 0.7.6 | **Every use: it names only what is made.** Also the cases of an enum, `typealias`, operators, macros, and which type an `extension` belongs to |
@@ -138,16 +139,16 @@ With `sandbox-exec`, everything forbidden but what is named. A small program loo
 |---|---|---|
 | tree-sitter | **yes** | nothing |
 | PDFKit, the text of a PDF from bytes | **yes** | nothing. English and German came out right; half a file is refused as "not a PDF" |
-| Apple's model | **yes** | `iokit-open`, the service `com.apple.mobileassetd.v2`, and reading and writing `~/Library/Caches/<its name>`. Without that folder it can't load |
+| Apple's model, Latin and Japanese | **yes** | `iokit-open`, the service `com.apple.mobileassetd.v2`, and reading and writing `~/Library/Caches/<its name>`. Without that folder it can't load |
 
 That service belongs to the Mac, and it is the one that fetches models. Whether a program in the box could have it fetch another one wasn't tried.
 
 - **Stopped hard in the middle, twice:** begun anew, all 640 texts had their numbers once, the same as in an undisturbed run.
-- **Where the model isn't there:** loading fails at once with "Failed to locate embedding model", and the Mac fetches nothing by itself. Asked to, it fetched the one for Japanese, Chinese and Korean **within 9 minutes. How long exactly isn't known,** because the script waited in a way that kept the answer out. The Mac's folder for such files grew by 87 MB, perhaps not only by this. Inside a command sandbox the Mac says "not there" of a model that is there.
+- **Where the model isn't there:** loading fails at once with "Failed to locate embedding model", and the Mac fetches nothing by itself. Asked to, it fetched the one for Japanese, Chinese and Korean: **88 MB, on the disk about 7 seconds after the question,** by the time of its folder. The script itself never heard the answer, because it waited on the thread on which the answer comes. Inside a command sandbox the Mac says "not there" of a model that is there.
 
 ## EmbeddingGemma 2: what would have to be loaded
 
-It isn't on this Mac, so its columns are empty. `llama-server` is here (Homebrew, 1.2.0). Whether that version knows the model isn't known: Unsloth's guide asks for one with llama.cpp's change 30054.
+It isn't on this Mac, so its columns are empty. LM Studio is here, without this model. `llama-server` is here (Homebrew, 1.2.0). Whether that version knows the model isn't known: Unsloth's guide asks for one with llama.cpp's change 30054.
 
 - **For `llama-server`:** `embeddinggemma-2-Q8_0.gguf` from `huggingface.co/unsloth/embeddinggemma-2-GGUF`, **309,855,520 bytes**. The most exact is `…-BF16.gguf` with 557,950,240, the smallest `…-UD-Q4_K_XL.gguf` with 175,673,856. The guide warns of `F16`. The `mmproj` files are for pictures and sound and aren't needed.
 - **Or for Ollama,** which isn't here: `embeddinggemma-2:270m`, 304 to 378 MB.
