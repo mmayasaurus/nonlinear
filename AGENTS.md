@@ -80,6 +80,16 @@ A script that a test or the server starts, such as one in the place of git, is w
 `check-private.sh` skips itself, and says so, on a computer with no private word list.
 If a list is set up but can't be read, it fails.
 
+On GitHub, pull requests run the guards, licenses, holes, web checks, the seven Linux Rust
+parts (`scripts/rust-part.sh`), and all browser tests in eight Linux shards. On Macs, pull
+requests run workspace clippy, `nonlinear-app`, and the Mac-specific tests (`mac`), the app
+build (`app`), the page tries (`page`), and `look.spec` and `texts.spec` (`look`). Pushes to
+`main` run all of that plus the full Rust suite (`checks`) and the full Mac browser suite
+(`e2e (1)`, `e2e (2)`), and a newer push to `main` stops an older run. Pushing a `try/` branch
+or starting `.github/workflows/try.yml` runs the Linux Rust and browser parts before a pull
+request. `scripts/rust-part.sh --check` runs in `guards` to verify every non-app crate and test
+file lands in the seven parts once.
+
 After a change to how a start or a stop works, also stop the real program hard
 many times, at other moments than usual:
 
