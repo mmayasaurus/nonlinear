@@ -222,17 +222,22 @@ pub async fn serve_until(
     let folded = Arc::clone(&store);
     let folding = away(move || {
         // Calls, a backup or a round of the regular jobs can still be at work.
-        folded.stop_saving();
+        let chats = folded.stop_saving();
         let done = folded.fold_in_the_log();
         // Only now, because more may be gone than when it was noticed.
-        Ok((done, folded.moved()))
+        Ok((chats, done, folded.moved()))
     });
-    let (done, gone) = match timeout(FOLDING, folding).await {
-        Ok(Ok((done, gone))) => (done, gone),
-        Ok(Err(error)) => (Err(error), None),
-        Err(_) => (Err(too_long()), None),
+    let (chats, done, gone) = match timeout(FOLDING, folding).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(error)) => (Ok(()), Err(error), None),
+        Err(_) => (Ok(()), Err(too_long()), None),
     };
+    // The log can be safely folded even when the last words never reached it.
     let all_is_saved = done.is_ok();
+    if let Err(error) = &chats {
+        let why = without_folder(&store, &error.to_string());
+        log.line(format!("Couldn't save the last words of a chat. {why}"));
+    }
     match done {
         Err(error) => {
             let why = without_folder(&store, &error.to_string());
@@ -240,7 +245,11 @@ pub async fn serve_until(
         }
         Ok(in_use) => {
             if gone == Some(Moved::Log) {
-                log.line(SAVED);
+                log.line(if chats.is_ok() {
+                    SAVED
+                } else {
+                    "The changes in nonlinear.db-wal are in nonlinear.db. Don't put the old log back."
+                });
             }
             if in_use {
                 log.line(IN_USE);
@@ -253,7 +262,7 @@ pub async fn serve_until(
         log.line(format!("{} {}", folder.what(), folder.advice()));
     }
     match ended {
-        Ended::Asked => Ok(()),
+        Ended::Asked => chats,
         // If the disk didn't say, putting everything back is right in any case.
         Ended::Moved => Err(moved(gone.unwrap_or(Moved::Folder), all_is_saved)),
         Ended::Broken(error) => Err(error),

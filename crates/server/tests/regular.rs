@@ -417,7 +417,7 @@ fn a_job_that_fails_is_told_once_and_tried_again() {
 #[test]
 fn a_round_after_the_last_step_is_no_trouble() {
     let mut b = Bench::new();
-    b.store.stop_saving();
+    b.store.stop_saving().unwrap();
     assert!(b.round(), "a backup needs nothing to be saved");
     let lines = b.lines.all();
     assert!(
