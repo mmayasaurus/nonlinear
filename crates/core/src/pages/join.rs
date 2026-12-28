@@ -345,6 +345,19 @@ impl<'a, 't> Work<'a, 't> {
                         unsure.insert(firsts + b);
                     }
                 }
+                // It is chance that this line counts as one that stayed.
+                (Fate::Changed(a), Fate::Same(_))
+                    if self.by_second.unsure.contains(&was)
+                        && is_unsure(&self.sides.first, &self.by_first.changes[*a]) =>
+                {
+                    unsure.insert(*a);
+                }
+                (Fate::Same(_), Fate::Changed(b))
+                    if self.by_first.unsure.contains(&was)
+                        && is_unsure(&self.sides.second, &self.by_second.changes[*b]) =>
+                {
+                    unsure.insert(firsts + b);
+                }
                 (Fate::Same(_), Fate::Moved(_)) => {
                     self.movable.insert(was);
                 }

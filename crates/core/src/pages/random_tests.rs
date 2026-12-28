@@ -582,6 +582,16 @@ fn with_moves(base: &[Short], side: &[Short], story: &Story) -> Story {
     story
 }
 
+/// If a side has the same lines, each once, somebody only sorted them. Then each is itself.
+fn only_sorted(base: &[Short], side: &[Short]) -> Option<Story> {
+    let words = |lines: &[Short]| -> HashSet<String> {
+        lines.iter().map(|(words, _)| words.clone()).collect()
+    };
+    let is_once = words(base).len() == base.len() && base.len() == side.len();
+    let place = |was: &Short| side.iter().position(|now| now == was);
+    is_once.then(|| base.iter().map(|was| place(was).map(Some)).collect())?
+}
+
 /// What the page has to have by these two stories, in any order. `None` if both changed the same
 /// line. Then there has to be a place.
 fn told(base: &[Short], sides: [(&[Short], &Story); 2], is_once: bool) -> Option<Vec<Short>> {
@@ -691,6 +701,7 @@ fn every_page_without_a_place_has_a_story() {
         let all_stories = |side: &[Short]| -> Vec<Story> {
             let told = stories(&base, side).into_iter();
             told.flat_map(|story| [with_moves(&base, side, &story), story])
+                .chain(only_sorted(&base, side))
                 .collect()
         };
         let (by_first, by_second) = (all_stories(first), all_stories(second));

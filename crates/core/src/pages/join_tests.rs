@@ -947,6 +947,43 @@ fn a_list_that_is_sorted_here_and_ticked_there_keeps_the_rest_joined() {
     }
 }
 
+/// The same lines, each once, in another order: somebody sorted them, and each is itself.
+#[test]
+fn a_line_of_a_sorted_list_is_itself() {
+    let page = |list: &str| format!("# Shopping\n\n{list}\nThe end.\n");
+    joins(
+        &page("- [ ] Apples\n- [ ] Cheese\n- [ ] Salt\n- [ ] Milk\n"),
+        &page("- [x] Apples\n- [ ] Cheese\n- [x] Salt\n- [ ] Milk\n"),
+        &page("- [ ] Milk\n- [ ] Salt\n- [ ] Cheese\n- [ ] Apples\n"),
+        &page("- [ ] Milk\n- [x] Salt\n- [ ] Cheese\n- [x] Apples\n"),
+    );
+    // Two boxes are enough.
+    joins(
+        &page("- [ ] Tea\n- [ ] Milk\n"),
+        &page("- [x] Tea\n- [ ] Milk\n"),
+        &page("- [ ] Milk\n- [ ] Tea\n"),
+        &page("- [ ] Milk\n- [x] Tea\n"),
+    );
+    // Only Salt was moved, so the first one plainly wrote Milk anew.
+    joins(
+        &page("- Milk\n- Tea\n- Rice\n- Salt\n"),
+        &page("- Oil\n- Tea\n- Rice\n- Salt\n"),
+        &page("- Salt\n- Milk\n- Tea\n- Rice\n"),
+        &page("- Salt\n- Oil\n- Tea\n- Rice\n"),
+    );
+    // Sorted, and one of them written anew: which one counts as moved is chance, so it asks.
+    let (list, sorted) = (
+        page("- Salt\n- Milk\n- Rice\n"),
+        page("- Milk\n- Rice\n- Salt\n"),
+    );
+    let turned = page("- Rice\n- Milk\n- Salt\n");
+    for (other, word) in [(&sorted, "Salt"), (&turned, "Rice")] {
+        let anew = list.replace(word, "Oil");
+        assert_eq!(join(&list, &anew, other).places.len(), 1, "{word}");
+        assert_eq!(join(&list, other, &anew).places.len(), 1, "{word}");
+    }
+}
+
 /// Both cut a point in the same way, and the second one wrote something between the halves.
 #[test]
 fn a_point_that_both_cut_doesnt_give_up_the_page() {
@@ -1327,6 +1364,14 @@ fn two_other_beginnings_of_a_list_are_a_place() {
         &three.replace("The end", "The very end"),
         &three.replace("The end", "The very end"),
     );
+    // The first point goes on, and with a wider number that would stand elsewhere.
+    let base = "9. Close the windows here.\n\n   All of them.\n10. Lock the front door.\n";
+    let first = base.replace("Close", "Shut");
+    let second = base
+        .replace("9. ", "12. ")
+        .replace("   All", "    All")
+        .replace("10. ", "13. ");
+    assert_eq!(join(base, &first, &second).places.len(), 1);
     // Each took points out at the top, and nobody said where the list begins.
     let list = "1. Close the windows here.\n2. Lock the front door.\n3. Put out the lights.\n4. Go home at last.\n";
     let (from_two, from_three) = (&list[27..], &list[51..]);

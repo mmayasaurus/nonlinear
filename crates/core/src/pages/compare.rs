@@ -1,7 +1,7 @@
 //! What became of each piece of a text in a later version of it.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem::{Discriminant, discriminant};
 use std::ops::Range;
 
@@ -244,6 +244,8 @@ pub(super) struct Compared {
     pub steps: Vec<Step>,
     /// Which parts of the older text are properties.
     is_property: Vec<bool>,
+    /// Lines of a list that was sorted. It is chance which of them count as the ones that stayed.
+    pub unsure: HashSet<usize>,
 }
 
 /// What went and what came between two parts that stayed.
@@ -262,6 +264,7 @@ pub(super) fn compare(old: &Side, old_keys: &[u32], new: &Side, new_keys: &[u32]
         origins: vec![Origin::New; new_keys.len()],
         changes: Vec::new(),
         steps: Vec::with_capacity(new_keys.len()),
+        unsure: HashSet::new(),
         is_property: old
             .parts
             .iter()
@@ -284,10 +287,12 @@ pub(super) fn compare(old: &Side, old_keys: &[u32], new: &Side, new_keys: &[u32]
         }
         (was, now) = (stretch.went.end, stretch.came.end);
     }
+    let sorted = Sorted::of([old, new], [old_keys, new_keys]);
     for stretch in &mut stretches {
-        stretch.is_aligned = all.align(old, new, [old_keys, new_keys], &firm, stretch);
+        stretch.is_aligned = all.align(old, new, [old_keys, new_keys], &firm, &sorted, stretch);
     }
     stretches.push(end);
+    all.move_sorted(&sorted);
     all.find_moved(old, new, old_keys, new_keys);
     all.find_alike(old, new, &stretches);
     all.find_halves(old, new);
@@ -475,7 +480,130 @@ pub(super) fn says_enough(part: &Part) -> bool {
     count_words(part, ENOUGH) == ENOUGH
 }
 
+/// Lists and tables that have the same lines in both texts, each once, only in another order. Then
+/// somebody sorted them, and each line is itself, also if it is only one word. If only two short
+/// lines changed places, they can as well have been written anew. But nobody does that with boxes.
+struct Sorted {
+    /// Where each line of them is now.
+    old: HashMap<usize, usize>,
+    /// Those lines in the new text.
+    new: HashSet<usize>,
+    /// Lines of the old text of which nobody can tell whether they or others were moved.
+    unsure: HashSet<usize>,
+}
+
+impl Sorted {
+    fn of(sides: [&Side; 2], keys: [&[u32]; 2]) -> Self {
+        // The lists of a text by their lines, and `None` if two have the same.
+        let lists = |text: usize| {
+            let parts = &sides[text].parts;
+            let is_line = |part: &Part| matches!(part.kind, PieceKind::Item { .. }) || is_row(part);
+            let mut lists: HashMap<Vec<u32>, Option<Vec<usize>>> = HashMap::new();
+            let mut from = 0;
+            for list in parts.chunk_by(|a, b| is_line(a) && is_line(b) && same_kind(a, b)) {
+                let mut list: Vec<usize> = (from..from + list.len()).collect();
+                from += list.len();
+                if list.len() < 2 {
+                    continue;
+                }
+                list.sort_unstable_by_key(|&at| keys[text][at]);
+                let lines: Vec<u32> = list.iter().map(|&at| keys[text][at]).collect();
+                // Without their ticks: two boxes with the same words are the same line twice.
+                let words: HashSet<Cow<str>> = list.iter().map(|&at| says(&parts[at])).collect();
+                if words.len() == list.len() {
+                    lists
+                        .entry(lines)
+                        .and_modify(|known| *known = None)
+                        .or_insert(Some(list));
+                }
+            }
+            lists
+        };
+        let (old, new) = (lists(0), lists(1));
+        let mut sorted = Sorted {
+            old: HashMap::new(),
+            new: HashSet::new(),
+            unsure: HashSet::new(),
+        };
+        for (lines, was) in old {
+            if let (Some(was), Some(Some(now))) = (was, new.get(&lines))
+                && let is_box = tick(sides[0].parts[was[0]].kind).is_some()
+                && count_displaced(&was, now) >= if is_box { 2 } else { 3 }
+            {
+                let mut lines: Vec<(usize, usize)> = was.into_iter().zip(now.clone()).collect();
+                lines.sort_unstable();
+                sorted.unsure.extend(maybe_moved(&lines));
+                sorted.old.extend(lines);
+                sorted.new.extend(now);
+            }
+        }
+        sorted
+    }
+}
+
+/// The lines without which as many can still have stayed in their order. If one line was moved, that
+/// is only this one. If two beside each other changed places, it is both. The lines are sorted by
+/// where they were, and come with where they are.
+fn maybe_moved(lines: &[(usize, usize)]) -> Vec<usize> {
+    // The length of the longest run in order that ends with each line.
+    let runs = |lines: &mut dyn Iterator<Item = usize>| -> Vec<usize> {
+        let mut ends: Vec<usize> = Vec::new();
+        let each = lines.map(|now| {
+            let at = ends.partition_point(|&end| end < now);
+            if at == ends.len() {
+                ends.push(now);
+            } else {
+                ends[at] = now;
+            }
+            at + 1
+        });
+        each.collect()
+    };
+    let last = lines.iter().map(|line| line.1).max().unwrap_or(0);
+    let to = runs(&mut lines.iter().map(|line| line.1));
+    let mut from = runs(&mut lines.iter().rev().map(|line| last - line.1));
+    from.reverse();
+    let longest = to.iter().copied().max().unwrap_or(0);
+    let is_in_one = |i: usize| to[i] + from[i] == longest + 1;
+    // A line that no other one can stand for is in all of the longest runs.
+    let mut at_rank = vec![0_usize; longest + 1];
+    for i in (0..lines.len()).filter(|&i| is_in_one(i)) {
+        at_rank[to[i]] += 1;
+    }
+    let all = lines.iter().enumerate();
+    all.filter(|&(i, _)| !is_in_one(i) || at_rank[to[i]] > 1)
+        .map(|(_, line)| line.0)
+        .collect()
+}
+
+/// How many of these lines stand at another place of the list now.
+fn count_displaced(was: &[usize], now: &[usize]) -> usize {
+    let begin = |list: &[usize]| list.iter().copied().min().unwrap_or(0);
+    let (from, to) = (begin(was), begin(now));
+    let both = was.iter().zip(now);
+    both.filter(|&(&was, &now)| was - from != now - to).count()
+}
+
+fn is_row(part: &Part) -> bool {
+    part.kind == PieceKind::Row && !is_head(part)
+}
+
+fn same_kind(a: &Part, b: &Part) -> bool {
+    discriminant(&a.kind) == discriminant(&b.kind)
+}
+
 impl Compared {
+    /// Those lines of a sorted list that don't stand in their old order any more were moved.
+    fn move_sorted(&mut self, sorted: &Sorted) {
+        self.unsure.extend(&sorted.unsure);
+        for (&was, &now) in &sorted.old {
+            if self.is_open(was) && self.origins[now] == Origin::New {
+                self.fates[was] = Fate::Moved(now);
+                self.origins[now] = Origin::Moved(was);
+            }
+        }
+    }
+
     /// Finds who is who in one stretch, so that all of it together costs the least. If as many
     /// came as went, those that have nothing in common belong together too, by their order.
     fn align(
@@ -484,6 +612,7 @@ impl Compared {
         new: &Side,
         keys: [&[u32]; 2],
         firm: &Firm,
+        sorted: &Sorted,
         stretch: &Stretch,
     ) -> bool {
         let (rows, cols) = (stretch.went.len(), stretch.came.len());
@@ -498,6 +627,9 @@ impl Compared {
         let best = Best::of(&went, &came);
         let pair = |row: usize, col: usize| {
             let (was, now) = (went[row].part, came[col].part);
+            if sorted.old.contains_key(&was) || sorted.new.contains(&now) {
+                return (sorted.old.get(&was) == Some(&now)).then_some(0.0);
+            }
             if keys[0][was] == keys[1][now] {
                 return Some(0.0);
             }

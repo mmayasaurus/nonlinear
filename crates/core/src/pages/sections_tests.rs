@@ -272,3 +272,60 @@ fn a_list_begins_where_somebody_said() {
         "{all} rounds, {places} with places, {needless} of them where only one said something"
     );
 }
+
+/// One ticks boxes of a list, and the other one only sorts it or turns it around. Each thing is
+/// there once, so the right page is known: the order of the one and the ticks of the other.
+#[test]
+fn a_sorted_list_keeps_the_ticks_of_the_other() {
+    const THINGS: [&str; 9] = [
+        "Milk", "Bread", "Eggs", "Tea", "Apples", "Rice", "Cheese", "Salt", "Soap",
+    ];
+    let mut dice = Dice::new("a_sorted_list_keeps_the_ticks_of_the_other");
+    let all = rounds(5_000);
+    let (mut wrong, mut needless) = (0, 0);
+    for _ in 0..all {
+        let is_long = dice.one_in(3);
+        let mut things = THINGS.map(|thing| {
+            let more = if is_long { " for all of us today" } else { "" };
+            format!("{thing}{more}")
+        });
+        for at in (1..things.len()).rev() {
+            things.swap(at, dice.below(at + 1));
+        }
+        let count = 2 + dice.below(6);
+        let base: Vec<Line> = things[..count]
+            .iter()
+            .map(|thing| (thing.clone(), dice.one_in(4)))
+            .collect();
+        let mut ticked = base.clone();
+        for _ in 0..=dice.below(2) {
+            ticked[dice.below(count)].1 = true;
+        }
+        let mut order: Vec<usize> = (0..count).collect();
+        if dice.one_in(2) {
+            order.sort_by_key(|&at| &base[at].0);
+        } else {
+            order.reverse();
+        }
+        let write = |day: &str, order: &[usize], lines: &[Line]| {
+            let lines: String = order.iter().map(|&at| show(3, &lines[at])).collect();
+            format!("# Week\n\nWe go on {day}.\n\n## List\n\n{lines}\n## Costs\n\nAbout 80.\n")
+        };
+        let as_is: Vec<usize> = (0..count).collect();
+        let page = write("Saturday", &as_is, &base);
+        let here = write("Saturday", &as_is, &ticked);
+        let there = write("Sunday", &order, &base);
+        let right = write("Sunday", &order, &ticked);
+        for (first, second) in [(&here, &there), (&there, &here)] {
+            let joined = join(&page, first, second);
+            needless += u64::from(!joined.places.is_empty());
+            if joined.text != right {
+                wrong += 1;
+                println!("wrong:\nbase {page:?}\nfirst {first:?}\nsecond {second:?}");
+                println!("text {:?}\nright {right:?}\n", joined.text);
+            }
+        }
+    }
+    println!("{all} rounds, {wrong} wrong, {needless} asked without need");
+    assert_eq!((wrong, needless), (0, 0), "of {all}");
+}
