@@ -11,7 +11,8 @@ export type InboxLine = { id: number,
  */
 at: number, kind: InboxKind, 
 /**
- * The issue's ID of today. Only a notice of Nonlinear itself has none.
+ * The issue's ID of today. A notice of Nonlinear itself has none, and one of a kind
+ * that this version doesn't know can have none.
  */
 issue: string | null, 
 /**
@@ -25,7 +26,8 @@ by: string | null,
 /**
  * What was said about it: why it is stuck, what the check found, what was done, why
  * the agent let go, or the question. A long text only begins here. Nothing if that
- * was a comment that is in the trash.
+ * was a comment that is in the trash. For a kind that this version doesn't know it is
+ * the comment that the line names, if it names one.
  */
 text: string | null, 
 /**

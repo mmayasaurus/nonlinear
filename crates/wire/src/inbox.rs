@@ -30,9 +30,13 @@ pub enum InboxKind {
     Finished,
     /// A pull request was merged. Nothing writes this one yet.
     PullMerged,
+    /// Something that this version doesn't know, because a later one wrote it. Who did it,
+    /// where and when is known all the same, and it stands in the Inbox like the rest.
+    Other,
 }
 
 impl InboxKind {
+    /// All that this version knows.
     pub const ALL: [InboxKind; 9] = [
         InboxKind::Asked,
         InboxKind::Reported,
@@ -45,7 +49,8 @@ impl InboxKind {
         InboxKind::PullMerged,
     ];
 
-    /// As it is stored, and as it is written here.
+    /// As it is stored, and as it is written here. `Other` is never stored: the line keeps
+    /// the name that it came with.
     pub fn name(self) -> &'static str {
         match self {
             InboxKind::Asked => "asked",
@@ -57,12 +62,16 @@ impl InboxKind {
             InboxKind::SentBack => "sent_back",
             InboxKind::Finished => "finished",
             InboxKind::PullMerged => "pull_merged",
+            InboxKind::Other => "other",
         }
     }
 
-    /// The kind with this name, if there is one.
-    pub fn named(name: &str) -> Option<InboxKind> {
-        InboxKind::ALL.into_iter().find(|kind| kind.name() == name)
+    /// The kind that is stored with this name.
+    pub fn named(name: &str) -> InboxKind {
+        let mut known = InboxKind::ALL.into_iter();
+        known
+            .find(|kind| kind.name() == name)
+            .unwrap_or(InboxKind::Other)
     }
 
     /// Whether it stands under "Waiting on you". Then it is never in the Inbox.
@@ -76,11 +85,13 @@ impl InboxKind {
             | InboxKind::NeedsSomebody
             | InboxKind::SentBack
             | InboxKind::Finished
-            | InboxKind::PullMerged => false,
+            | InboxKind::PullMerged
+            | InboxKind::Other => false,
         }
     }
 
     /// Whether it makes a notice on the Mac as long as the owner hasn't chosen otherwise.
+    /// One that this version doesn't know never does: there are no words for it.
     pub fn notifies_at_first(self) -> bool {
         match self {
             InboxKind::Asked
@@ -91,7 +102,8 @@ impl InboxKind {
             | InboxKind::NeedsSomebody
             | InboxKind::SentBack
             | InboxKind::Finished
-            | InboxKind::PullMerged => false,
+            | InboxKind::PullMerged
+            | InboxKind::Other => false,
         }
     }
 }
@@ -105,7 +117,8 @@ pub struct InboxLine {
     /// When it happened, or happened last.
     pub at: Ms,
     pub kind: InboxKind,
-    /// The issue's ID of today. Only a notice of Nonlinear itself has none.
+    /// The issue's ID of today. A notice of Nonlinear itself has none, and one of a kind
+    /// that this version doesn't know can have none.
     pub issue: Option<String>,
     /// The question's number, for what is about one.
     pub ask: Option<i64>,
@@ -113,7 +126,8 @@ pub struct InboxLine {
     pub by: Option<String>,
     /// What was said about it: why it is stuck, what the check found, what was done, why
     /// the agent let go, or the question. A long text only begins here. Nothing if that
-    /// was a comment that is in the trash.
+    /// was a comment that is in the trash. For a kind that this version doesn't know it is
+    /// the comment that the line names, if it names one.
     pub text: Option<String>,
     /// Somebody outside may have written some of `text`.
     pub outside: bool,

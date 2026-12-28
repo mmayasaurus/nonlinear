@@ -178,8 +178,9 @@ CREATE INDEX renumberings ON events(kind) WHERE kind = 'board.renumber';  -- fro
 CREATE TABLE inbox(id INTEGER PRIMARY KEY AUTOINCREMENT,
   at INTEGER NOT NULL,                                        -- when it happened, or happened last
   first_at INTEGER NOT NULL,                                  -- and first: the same again within ten minutes is one line
-  kind TEXT NOT NULL CHECK(kind IN ('asked','reported','stuck','needs_your_check','needs_somebody','from_nonlinear',
-    'sent_back','finished','pull_merged')),
+  whose TEXT NOT NULL DEFAULT 'owner',                        -- who is told, written as an author is
+  kind TEXT NOT NULL,                                         -- no list here, because later stages add to it. The core's
+                                                              -- own type decides, and shows plainly what it doesn't know.
   issue_id INTEGER REFERENCES issues, ask_id INTEGER REFERENCES asks, comment_id INTEGER REFERENCES comments,
   event_id INTEGER NOT NULL,                                  -- the newest event that it is about and wasn't taken back
   events TEXT NOT NULL,                                       -- all the events that it is about, as a list of numbers
@@ -190,7 +191,7 @@ CREATE TABLE inbox(id INTEGER PRIMARY KEY AUTOINCREMENT,
 CREATE INDEX inbox_by_issue ON inbox(issue_id);               -- what an undo, an emptying and a new line look up
 CREATE INDEX inbox_by_ask ON inbox(ask_id) WHERE ask_id IS NOT NULL;  -- the line of a question that was answered
 -- The number beside "Inbox", without reading a line that was read.
-CREATE INDEX inbox_unread ON inbox(kind, issue_id) WHERE read_at IS NULL AND count > 0;
+CREATE INDEX inbox_unread ON inbox(whose, kind, issue_id) WHERE read_at IS NULL AND count > 0;
 CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT NOT NULL, actor TEXT NOT NULL, input_hash BLOB NOT NULL,
   reply TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
 CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, tokenize = 'porter unicode61');

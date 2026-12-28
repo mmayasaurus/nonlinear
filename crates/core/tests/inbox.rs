@@ -413,35 +413,139 @@ fn a_comment_that_goes_into_the_trash_names_the_inbox() {
     assert!(inbox_since(at));
 }
 
-/// The table takes the kinds that the wire names, and no other word. So a line can't be
-/// written that no window could read.
+/// A later version adds kinds, and this one may open what that has written. Such a line isn't
+/// lost, and nothing else suffers from it: it says who, where and when, it is counted, and it
+/// can be marked. The table keeps the name of its kind.
 #[test]
-fn the_table_takes_only_the_kinds_that_there_are() {
+fn a_kind_that_this_version_doesnt_know_is_kept_and_shown_plainly() {
     let b = Bench::new();
-    let line = |kind: &str| {
-        b.store.write(&owner_ctx(), "seed", &kind, |tx| {
-            tx.conn.execute(
-                "INSERT INTO inbox(at, first_at, kind, event_id, events)
-                 VALUES(1, 1, ?1, 1, '[1]')",
-                [kind],
-            )?;
-            tx.event("seed", None, json!(null), json!(null))
-        })
-    };
-    for kind in InboxKind::ALL {
-        line(kind.name()).unwrap();
-    }
-    for word in ["something", "Stuck", ""] {
-        let refused = line(word).unwrap_err().to_string();
-        assert_eq!(
-            refused,
-            "That change breaks one of the database's rules, so nothing was saved."
-        );
-    }
-    assert_eq!(
-        one::<i64>(&b, "SELECT count(*) FROM inbox"),
-        InboxKind::ALL.len() as i64
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    stuck(&b, &a, &id, "The import stops.");
+    b.store.comment(&a.ctx(), &id, "I looked at it.").unwrap();
+    // One about a comment, one about an issue alone, and one about nothing here.
+    seed(
+        &b,
+        "seed",
+        "INSERT INTO inbox(at, first_at, kind, issue_id, comment_id, event_id, events)
+         SELECT events.at, events.at, 'hummed', issue_id, after ->> 'comment', events.id,
+             json_array(events.id)
+         FROM events WHERE kind = 'comment.add';
+         INSERT INTO inbox(at, first_at, kind, issue_id, event_id, events)
+         SELECT at, at, 'whistled', issue_id, event_id, events FROM inbox WHERE id = 2;
+         INSERT INTO inbox(at, first_at, kind, event_id, events)
+         SELECT at, at, 'other', event_id, events FROM inbox WHERE id = 2;",
     );
+    let shown = [
+        (InboxKind::Stuck, "TST-1", "agent-a", "The import stops."),
+        (InboxKind::Other, "TST-1", "agent-a", "I looked at it."),
+        (InboxKind::Other, "TST-1", "agent-a", ""),
+        (InboxKind::Other, "", "agent-a", ""),
+    ];
+    for filter in [HAPPENED, EVERYTHING] {
+        assert_eq!(short(&lines(&b, filter)), shown);
+    }
+    assert_eq!(numbers(&b), (0, 4));
+    // There are no words for a notice about it, whatever a later version was told to do.
+    let on = json!({ "hummed": true, "other": true });
+    b.store.set_pref(&owner_ctx(), "mac_notices", on).unwrap();
+    let worth = b.store.worth_a_notice(0, 10).unwrap();
+    let worth: Vec<InboxKind> = worth.iter().map(|one| one.kind).collect();
+    assert_eq!(worth, [InboxKind::Stuck]);
+
+    let page_at = b.store.inbox(HAPPENED, None, 50).unwrap().at;
+    let these = ReadLines::These {
+        lines: vec![2],
+        page_at,
+    };
+    assert_eq!(b.store.mark_read(&owner_ctx(), &these).unwrap(), 1);
+    let all = ReadLines::All { page_at };
+    assert_eq!(b.store.mark_read(&owner_ctx(), &all).unwrap(), 3);
+    assert_eq!(numbers(&b), (0, 0));
+    let kept: String = one(&b, "SELECT group_concat(kind, ' ') FROM inbox");
+    assert_eq!(kept, "stuck hummed whistled other");
+}
+
+/// Another person can be told things in here later. What is theirs is in none of the
+/// owner's lists and numbers, and nothing that the owner does marks it.
+#[test]
+fn an_unread_line_of_somebody_else_isnt_in_the_owners_number() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    stuck(&b, &a, &id, "First.");
+    let theirs = || {
+        seed(
+            &b,
+            "seed",
+            "INSERT INTO inbox(whose, at, first_at, kind, issue_id, event_id, events)
+             SELECT 'person:1', at, first_at, kind, issue_id, event_id, events
+             FROM inbox WHERE whose = 'owner' ORDER BY id DESC LIMIT 1",
+        );
+    };
+    theirs();
+    let page = b.store.inbox(EVERYTHING, None, 50).unwrap();
+    let ids = |lines: &[InboxLine]| -> Vec<i64> { lines.iter().map(|line| line.id).collect() };
+    assert_eq!((ids(&page.lines), numbers(&b)), (vec![1], (0, 1)));
+    assert_eq!(ids(&lines(&b, HAPPENED)), [1]);
+    let worth = b.store.worth_a_notice(0, 10).unwrap();
+    assert_eq!(worth.iter().map(|one| one.line).collect::<Vec<_>>(), [1]);
+
+    // Neither by its number nor with all the others.
+    let these = ReadLines::These {
+        lines: vec![1, 2],
+        page_at: page.at,
+    };
+    assert_eq!(b.store.mark_read(&owner_ctx(), &these).unwrap(), 1);
+    let all = ReadLines::All { page_at: page.at };
+    assert_eq!(b.store.mark_read(&owner_ctx(), &all).unwrap(), 0);
+    let unread = "SELECT group_concat(id, ' ') FROM inbox WHERE read_at IS NULL";
+    assert_eq!(one::<String>(&b, unread), "2");
+    assert_eq!(numbers(&b), (0, 0));
+
+    // The same again, which the owner hasn't seen: a new line of theirs, though the other
+    // person has one that is still open.
+    stuck(&b, &a, &id, "Second.");
+    assert_eq!(ids(&lines(&b, HAPPENED)), [1, 3]);
+    assert_eq!(numbers(&b), (0, 1));
+    // In the trash, what is left out is the owner's too.
+    b.store
+        .mark_read(
+            &owner_ctx(),
+            &ReadLines::All {
+                page_at: newest_event(&b),
+            },
+        )
+        .unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    assert_eq!(numbers(&b), (0, 0));
+}
+
+/// The owner takes back what ended a wait. That somebody else has a newer line about the
+/// same thing changes nothing: the owner's own is open again.
+#[test]
+fn a_line_of_somebody_else_doesnt_stand_for_the_owners() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    the_owner_checks(&b);
+    finishes(&b, &a, &id, "Ready.");
+    seed(
+        &b,
+        "seed",
+        "INSERT INTO inbox(whose, at, first_at, kind, issue_id, event_id, events)
+         SELECT 'person:1', at, first_at, kind, issue_id, event_id, events FROM inbox",
+    );
+    let moved = drag(&b, &id, status(&b, "TST", "todo"), None).unwrap();
+    seed(
+        &b,
+        "seed",
+        "UPDATE inbox SET done_at = NULL WHERE whose = 'person:1'",
+    );
+    let over = |b: &Bench| lines(b, EVERYTHING)[0].done_at.is_some();
+    assert!(over(&b));
+    b.store.undo(&owner_ctx(), moved[0], None).unwrap();
+    assert!(!over(&b));
 }
 
 /// The number is worked out from what waits, in one place. Whatever shows a list of it shows
@@ -1267,14 +1371,14 @@ fn which_kinds_make_a_notice_on_the_mac_is_a_preference() {
 fn the_numbers_and_the_first_page_come_in_under_50_ms() {
     let b = Bench::quick();
     b.fill(5000);
-    // 50,000 lines about the issues that are there, a tenth of them unread, and a few of
-    // them about what waits. Each is about an event, as a real one is.
+    // 50,000 lines about the issues that are there, a tenth of them unread, a few of them
+    // about what waits, and a few somebody else's. Each is about an event, as a real one is.
     seed(
         &b,
         "seed",
         "WITH RECURSIVE n(at) AS (SELECT 1 UNION ALL SELECT at + 1 FROM n WHERE at < 50000)
-         INSERT INTO inbox(at, first_at, kind, issue_id, event_id, events, read_at)
-         SELECT at, at,
+         INSERT INTO inbox(whose, at, first_at, kind, issue_id, event_id, events, read_at)
+         SELECT iif(at % 140 = 0, 'person:1', 'owner'), at, at,
              CASE at % 7 WHEN 0 THEN 'stuck' WHEN 1 THEN 'needs_somebody' WHEN 2 THEN 'sent_back'
                  WHEN 3 THEN 'needs_your_check' ELSE 'finished' END,
              1 + at % (SELECT max(id) FROM issues),
@@ -1303,7 +1407,7 @@ fn the_numbers_and_the_first_page_come_in_under_50_ms() {
     let slow: u32 = one(
         &b,
         "SELECT count(*) FROM inbox l JOIN issues i ON i.id = l.issue_id
-         WHERE l.read_at IS NULL AND i.trashed_at IS NULL
+         WHERE l.read_at IS NULL AND i.trashed_at IS NULL AND l.whose = 'owner'
            AND l.kind IN ('stuck', 'needs_somebody', 'sent_back', 'finished')",
     );
     let unread = b.store.numbers().unwrap().unread;
@@ -1311,7 +1415,7 @@ fn the_numbers_and_the_first_page_come_in_under_50_ms() {
     // Some of them are about what is in the trash, or the two would be the same anyway.
     let of_all: u32 = one(
         &b,
-        "SELECT count(*) FROM inbox WHERE read_at IS NULL
+        "SELECT count(*) FROM inbox WHERE read_at IS NULL AND whose = 'owner'
            AND kind IN ('stuck', 'needs_somebody', 'sent_back', 'finished')",
     );
     assert!(of_all > unread, "{of_all} {unread}");

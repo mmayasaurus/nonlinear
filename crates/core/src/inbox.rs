@@ -8,6 +8,9 @@
 //!
 //! What the owner does themselves makes no line. They know.
 //!
+//! Each line says whose it is. Today all are the owner's. Whatever gives, counts or marks
+//! lines goes by that.
+//!
 //! How many things wait is worked out here and nowhere else, from what waits and not
 //! from the lines: a question that is open, a notice of Nonlinear itself, and an issue
 //! that only the owner can accept. Those never stand in the Inbox too.
@@ -118,7 +121,8 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
         .conn
         .query_row(
             "SELECT id FROM inbox
-             WHERE issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
+             WHERE whose = 'owner'
+               AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
              ORDER BY id DESC LIMIT 1",
             params![issue, ask, kind.name(), tx.now - ONE_LINE, tx.now],
@@ -135,8 +139,9 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
         return Ok(());
     }
     tx.conn.execute(
-        "INSERT INTO inbox(at, first_at, kind, issue_id, ask_id, comment_id, event_id, events)
-         VALUES(?1, ?1, ?2, ?3, ?4, ?5, ?6, json_array(?6))",
+        "INSERT INTO inbox(whose, at, first_at, kind, issue_id, ask_id, comment_id, event_id,
+             events)
+         VALUES('owner', ?1, ?1, ?2, ?3, ?4, ?5, ?6, json_array(?6))",
         params![tx.now, kind.name(), issue, ask, comment, event],
     )?;
     Ok(())
@@ -264,7 +269,8 @@ pub(crate) fn count_anew(tx: &Tx, step: i64) -> Result<(), CoreError> {
             "UPDATE inbox SET done_at = NULL, done_step = NULL
              WHERE done_step = ?1 AND NOT EXISTS(
                  SELECT 1 FROM inbox newer
-                 WHERE newer.issue_id IS inbox.issue_id AND newer.ask_id IS inbox.ask_id
+                 WHERE newer.whose = inbox.whose
+                   AND newer.issue_id IS inbox.issue_id AND newer.ask_id IS inbox.ask_id
                    AND newer.kind = inbox.kind AND newer.id > inbox.id AND newer.count > 0
                    AND newer.done_at IS NULL)",
             [step],
@@ -275,17 +281,25 @@ pub(crate) fn count_anew(tx: &Tx, step: i64) -> Result<(), CoreError> {
 
 // ---- Reading ----
 
-/// The kinds that this filter lets through, as a list for a query.
+/// The kinds that this filter lets through, as what a query says after the name of the
+/// column. It names those that stay out, so one that this version doesn't know is let
+/// through, and is in every list, number and mark.
 fn kinds_of(filter: InboxFilter) -> String {
-    let kinds = InboxKind::ALL.into_iter().filter(|kind| match filter {
-        InboxFilter::Happened => !kind.waits(),
-        InboxFilter::Everything => true,
+    let out = InboxKind::ALL.into_iter().filter(|kind| match filter {
+        InboxFilter::Happened => kind.waits(),
+        InboxFilter::Everything => false,
     });
+    format!("NOT IN ({})", list_of(out))
+}
+
+/// Kinds as a list for a query.
+fn list_of(kinds: impl Iterator<Item = InboxKind>) -> String {
     let names: Vec<String> = kinds.map(|kind| format!("'{}'", kind.name())).collect();
     names.join(", ")
 }
 
-/// What a line needs of what it is about. Nothing of an issue or a team in the trash.
+/// What one of the owner's lines needs of what it is about. Nothing of an issue or a team in
+/// the trash.
 const LINES: &str = "
     SELECT l.id, l.at, l.kind, t.prefix || '-' || i.number, l.ask_id, l.count, l.read_at,
         l.done_at, e.actor,
@@ -300,16 +314,12 @@ const LINES: &str = "
     LEFT JOIN events e ON e.id = l.event_id
     LEFT JOIN comments c ON c.id = l.comment_id AND c.trashed_at IS NULL
     LEFT JOIN asks a ON a.id = l.ask_id
-    WHERE l.count > 0 AND i.trashed_at IS NULL AND t.trashed_at IS NULL";
+    WHERE l.whose = 'owner' AND l.count > 0 AND i.trashed_at IS NULL AND t.trashed_at IS NULL";
 
 /// A line, and the title of its issue with whether somebody outside wrote that.
 fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool), CoreError> {
     let name: String = r.get(2)?;
-    let kind = InboxKind::named(&name).ok_or_else(|| {
-        CoreError::Internal(format!(
-            "The inbox has a line of the kind \"{name}\", which this Nonlinear doesn't know."
-        ))
-    })?;
+    let kind = InboxKind::named(&name);
     let actor: Option<String> = r.get(8)?;
     let had_it: Option<i64> = r.get(9)?;
     let (reason, words): (Option<String>, Option<String>) = (r.get(10)?, r.get(11)?);
@@ -332,9 +342,12 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         InboxKind::NeedsSomebody => (words.or_else(|| reason.map(|why| let_go(&why))), false),
         InboxKind::Asked | InboxKind::FromNonlinear => (question, false),
         InboxKind::Reported => (answer, false),
-        InboxKind::NeedsYourCheck | InboxKind::SentBack | InboxKind::Finished => {
-            (said, said_outside)
-        }
+        // Of one that isn't known only the comment, which says itself whether somebody
+        // outside wrote it.
+        InboxKind::NeedsYourCheck
+        | InboxKind::SentBack
+        | InboxKind::Finished
+        | InboxKind::Other => (said, said_outside),
         InboxKind::PullMerged => (None, false),
     };
     let line = InboxLine {
@@ -419,14 +432,15 @@ fn numbers(conn: &Connection) -> Result<Numbers, CoreError> {
         &format!(
             "SELECT
                  (SELECT count(*) FROM inbox
-                  WHERE read_at IS NULL AND count > 0 AND kind IN ({happened}))
+                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0 AND kind {happened})
                - (SELECT count(*) FROM (
                       SELECT i.id FROM issues i WHERE i.trashed_at IS NOT NULL
                       UNION
                       SELECT i.id FROM teams t CROSS JOIN issues i ON i.team_id = t.id
                       WHERE t.trashed_at IS NOT NULL) gone
                   CROSS JOIN inbox l ON l.issue_id = gone.id
-                  WHERE l.read_at IS NULL AND l.count > 0 AND l.kind IN ({happened}))"
+                  WHERE l.whose = 'owner' AND l.read_at IS NULL AND l.count > 0
+                    AND l.kind {happened})"
         ),
         [],
         |r| r.get(0),
@@ -449,9 +463,8 @@ impl Store {
         at_once(limit as usize, "lines of the inbox")?;
         self.read(|conn| {
             let kinds = kinds_of(filter);
-            let sql = format!(
-                "{LINES} AND l.kind IN ({kinds}) AND l.id < ?2 ORDER BY l.id DESC LIMIT ?3"
-            );
+            let sql =
+                format!("{LINES} AND l.kind {kinds} AND l.id < ?2 ORDER BY l.id DESC LIMIT ?3");
             let mut statement = conn.prepare(&sql)?;
             // One more character than is given, so that a longer text is known as one.
             let start = i64::try_from(START).unwrap_or(i64::MAX) + 1;
@@ -511,7 +524,7 @@ impl Store {
             let read = match which {
                 ReadLines::These { lines, page_at } => tx.conn.execute(
                     "UPDATE inbox SET read_at = ?1
-                     WHERE read_at IS NULL AND event_id <= ?3
+                     WHERE whose = 'owner' AND read_at IS NULL AND event_id <= ?3
                        AND id IN (SELECT value FROM json_each(?2))",
                     params![tx.now, serde_json::to_string(lines)?, page_at],
                 )?,
@@ -521,8 +534,8 @@ impl Store {
                 ReadLines::All { page_at } => tx.conn.execute(
                     &format!(
                         "UPDATE inbox SET read_at = ?1
-                         WHERE read_at IS NULL AND count > 0 AND event_id <= ?2
-                           AND kind IN ({})
+                         WHERE whose = 'owner' AND read_at IS NULL AND count > 0
+                           AND event_id <= ?2 AND kind {}
                            AND NOT EXISTS(
                                SELECT 1 FROM issues i JOIN teams t ON t.id = i.team_id
                                WHERE i.id = inbox.issue_id
@@ -558,15 +571,12 @@ impl Store {
     pub fn worth_a_notice(&self, after: i64, limit: u32) -> Result<Vec<WorthNotice>, CoreError> {
         at_once(limit as usize, "notices")?;
         self.read(|conn| {
-            let kinds: Vec<String> = mac_notice_kinds(conn)?
-                .into_iter()
-                .map(|kind| format!("'{}'", kind.name()))
-                .collect();
+            let kinds = list_of(mac_notice_kinds(conn)?.into_iter());
             let sql = format!(
                 "{LINES} AND l.kind IN ({}) AND l.id > ?2 AND l.read_at IS NULL
                      AND l.done_at IS NULL
                  ORDER BY l.id LIMIT ?3",
-                kinds.join(", ")
+                kinds
             );
             let mut statement = conn.prepare(&sql)?;
             let mut rows = statement.query(params![1, after, limit])?;
