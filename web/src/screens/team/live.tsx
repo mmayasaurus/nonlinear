@@ -1,0 +1,248 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { PageHead } from '../../parts/page-head.tsx'
+import { toast } from '../../parts/toast.tsx'
+import { useAnswer, useBasics, useDrafts, useField, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
+import type { GitHubNow } from '../../wire/GitHubNow.ts'
+import type { Joining as BeforeJoin } from '../../wire/Joining.ts'
+import type { LabelView } from '../../wire/LabelView.ts'
+import type { RepoChoice } from '../../wire/RepoChoice.ts'
+import type { TeamView } from '../../wire/TeamView.ts'
+import { useIsBuilt } from '../shell/around.ts'
+import { isAt, useGo } from '../shell/router.tsx'
+import { addressOf, type ScreenProps } from '../shell/screen.ts'
+import { useUndoing } from '../shell/undoing.tsx'
+import { PuttingInTrash } from '../trash/putting.tsx'
+import { General } from './general.tsx'
+import { TeamGitHub } from './github.tsx'
+import { LabelJoin } from './join.tsx'
+import { canJoin } from './label-groups.ts'
+import { Labels } from './labels.tsx'
+import { TeamNew } from './new.tsx'
+import { Proof } from './proof.tsx'
+import { Statuses } from './statuses.tsx'
+import '../panes/panes.css'
+import './team.css'
+
+// The settings of a team, and adding one, with what the store has.
+
+/** The pages, in the order of their tabs. The list of screens names them too. */
+export const teamPages = { general: 'General', statuses: 'Statuses', labels: 'Labels', proof: 'Proof', github: 'GitHub' } as const
+
+export function SettingsOfTeam({ team, page = 'general' }: ScreenProps) {
+  if (!team) return null
+  const tabs = Object.entries(teamPages).map(([id, name]) => ({
+    id,
+    name,
+    href: addressOf('/team/:team/settings/:page?', { team: team.prefix, ...(id !== 'general' && { page: id }) }),
+  }))
+  return (
+    <div className="screen">
+      <div className="screen-inside">
+        <PageHead title={`Settings of ${team.name}`} tabs={tabs} page={page} />
+        {/* Another team begins anew: nothing is carried over. */}
+        <Page key={`${team.prefix} ${page}`} team={team} page={page} />
+      </div>
+    </div>
+  )
+}
+
+function Page({ team, page }: { team: TeamView; page: string }) {
+  const store = useStore()
+  const off = useNotNow()
+  if (page === 'labels') return <LabelsPage team={team} />
+  if (page === 'statuses') return <StatusesPage team={team} />
+  if (page === 'proof') return <Proof team={team} off={off} edit={store.edit} />
+  if (page === 'github') return <GitHubPage team={team} />
+  return <GeneralPage team={team} />
+}
+
+function useCounts(team: string) {
+  return useAnswer({ window: { in_settings: { team } } }, { anyIssue: true, parts: ['teams', 'labels'] }).answer
+}
+
+function GeneralPage({ team }: { team: TeamView }) {
+  const go = useGo()
+  const off = useNotNow()
+  const [isAsking, setAsking] = useState(false)
+  const close = () => {
+    setAsking(false)
+  }
+  return (
+    <>
+      <General {...{ team, off, useField, useUnsaved }} onTrash={() => { setAsking(true) }} />
+      {isAsking && (
+        <PuttingInTrash
+          what={{ kind: 'team', id: team.prefix }}
+          name={team.name}
+          onClose={close}
+          onGone={() => {
+            if (isAt(`/team/${team.prefix}`)) go.to('/', { instead: true })
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function StatusesPage({ team }: { team: TeamView }) {
+  const store = useStore()
+  const off = useNotNow()
+  const counts = useCounts(team.prefix)
+  return <Statuses {...{ team, off, useSend, useUnsaved, useDrafts, useField }} counts={counts?.statuses} edit={store.edit} />
+}
+
+function LabelsPage({ team }: { team: TeamView }) {
+  const store = useStore()
+  const off = useNotNow()
+  const basics = useBasics()
+  const counts = useCounts(team.prefix)
+  const labels = useMemo(() => basics.labels.filter((one) => one.team === null || one.team === team.prefix), [basics.labels, team.prefix])
+  /** By number: its name and its group can be others while the question is open. */
+  const [asking, setAsking] = useState<{ what: 'join' | 'trash'; label: number } | null>(null)
+  const label = labels.find(({ id }) => id === asking?.label)
+  const close = () => {
+    setAsking(null)
+  }
+  return (
+    <>
+      <Labels
+        {...{ team, labels, counts, off, useSend, useUnsaved, useDrafts, useField }}
+        edit={store.edit}
+        onJoin={({ id }) => { setAsking({ what: 'join', label: id }) }}
+        onTrash={({ id }) => { setAsking({ what: 'trash', label: id }) }}
+      />
+      {label && asking?.what === 'trash' && <PuttingInTrash what={{ kind: 'label', id: String(label.id) }} name={label.name} onClose={close} />}
+      {label && asking?.what === 'join' && (
+        <Joining
+          label={label}
+          others={canJoin(label, labels, counts?.owner_checks ?? [])}
+          issuesOf={(id) => counts?.labels.find((one) => one.id === id)?.issues ?? 0}
+          onClose={close}
+        />
+      )}
+    </>
+  )
+}
+
+/** What joining these two would do. Any issue can get one of them while the question is open. */
+function Counted({ from, into, children }: { from: number; into: number; children: (before: BeforeJoin | undefined) => ReactNode }) {
+  const { answer } = useAnswer({ window: { before_join: { from, into } } }, { anyIssue: true, parts: ['labels', 'projects'] })
+  return children(answer)
+}
+
+function Joining({ label, others, issuesOf, onClose }: { label: LabelView; others: readonly LabelView[]; issuesOf: (label: number) => number; onClose: () => void }) {
+  const [chosen, setChosen] = useState<number | null>(null)
+  const off = useNotNow()
+  const undoing = useUndoing()
+  const { send, isSaving, refused, forget } = useSend()
+  const into = others.find(({ id }) => id === chosen)
+  const all = {
+    label, others, issuesOf, chosen, isSaving, refused, off, onClose,
+    onChoose: (id: number) => {
+      if (refused !== undefined) forget()
+      setChosen(id)
+    },
+  }
+  // Only once there are two of them can anybody say what joining them does.
+  if (!into) return <LabelJoin {...all} before={undefined} onJoin={() => undefined} />
+  return (
+    <Counted key={into.id} from={label.id} into={into.id}>
+      {(before) => (
+        <LabelJoin
+          {...all}
+          before={before}
+          onJoin={({ mark }) => {
+            send({ owner: { join_labels: { from: label.id, into: into.id, seen: mark } } }, (events) => {
+              onClose()
+              undoing.changed(`${label.name} is joined with ${into.name}.`, events ?? [])
+            })
+          }}
+        />
+      )}
+    </Counted>
+  )
+}
+
+function GitHubPage({ team }: { team: TeamView }) {
+  const store = useStore()
+  const off = useNotNow()
+  const [now, setNow] = useState<GitHubNow>()
+  const [looks, setLooks] = useState(0)
+  const [isChoosing, setChoosing] = useState(false)
+  const [repos, setRepos] = useState<readonly RepoChoice[]>()
+  const [problem, setProblem] = useState<string>()
+  // GitHub itself is asked for them, each time that somebody wants to choose.
+  useEffect(() => {
+    if (!isChoosing) return
+    let isHere = true
+    store.call({ window: 'repos_to_choose' }).then(
+      (all) => {
+        if (isHere) setRepos(all)
+      },
+      (why: unknown) => {
+        if (isHere) setProblem(why instanceof Error ? why.message : String(why))
+      },
+    )
+    return () => {
+      isHere = false
+      setRepos(undefined)
+      setProblem(undefined)
+    }
+  }, [store, isChoosing])
+  // Asked every 5 seconds as long as the page is there: by that the server knows that somebody
+  // waits, and looks for a sign-in more often. No event tells when it last looked, so the store
+  // can't follow this by itself.
+  useEffect(() => {
+    let isHere = true
+    const look = () => {
+      store.call({ window: 'github' }).then(
+        (said) => {
+          if (isHere) setNow(said)
+        },
+        () => {
+          // The window says it if Nonlinear doesn't answer. It is asked again in a moment.
+        },
+      )
+    }
+    look()
+    const timer = setInterval(look, 5_000)
+    return () => {
+      isHere = false
+      clearInterval(timer)
+    }
+  }, [store, looks])
+  return (
+    <TeamGitHub
+      {...{ team, now, off, isChoosing }}
+      {...(isChoosing ? { choices: repos, problem } : { choices: undefined })}
+      onChoosing={setChoosing}
+      onLookAgain={() => { setLooks(looks + 1) }}
+      onSignIn={() => {
+        store.call({ window: { sign_in: { to: 'github' } } }).catch((why: unknown) => {
+          toast({ text: 'The sign-in wasn’t opened.', note: why instanceof Error ? why.message : String(why), wrong: true })
+        })
+      }}
+      onRepos={(repos) => {
+        store.edit([{ what: { team: team.prefix }, changes: [{ field: 'repos', from: team.repos, to: repos }] }]).catch(() => {
+          // The window says what was refused, and the page shows what is there.
+        })
+      }}
+    />
+  )
+}
+
+/** Over whatever screen was there. Once it is made, the window goes to the new team. */
+export function NewTeam({ close }: ScreenProps) {
+  const { teams } = useBasics()
+  const off = useNotNow()
+  const go = useGo()
+  const isBuilt = useIsBuilt()
+  const [made, setMade] = useState<string>()
+  const isHere = made !== undefined && teams.some(({ prefix }) => prefix === made)
+  useEffect(() => {
+    // The server has it a moment before the window knows it.
+    if (!isHere) return
+    go.to(isBuilt('/team/:team/issues') ? addressOf('/team/:team/issues', { team: made }) : addressOf('/team/:team/settings/:page?', { team: made }), { instead: true })
+  }, [isHere, made, go, isBuilt])
+  return <TeamNew {...{ off, useSend, useUnsaved, useDrafts }} taken={teams.map(({ prefix }) => prefix)} isMade={made !== undefined} onMade={setMade} onClose={close} />
+}

@@ -992,7 +992,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   // Without it: every entry, one after the other, and the edge at the end.
   await skip.focus()
   const reached: string[] = []
-  for (let at = 0; at < 12; at++) {
+  for (let at = 0; at < 13; at++) {
     await keys(page, 'Tab')
     reached.push((await focused(page)).replace(/\d+$/, ''))
   }
@@ -1002,6 +1002,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
     'Waiting on you',
     'Inbox',
     'All issues',
+    'Make a project',
     'project ',
     'project ',
     'project ',

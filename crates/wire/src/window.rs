@@ -76,6 +76,10 @@ pub enum WindowOp {
     /// other things are called today: a status, a label, somebody of the crew, and the
     /// issues that it is tied to. Those change without this issue being named.
     AsText { id: String },
+    /// Answers `InSettings`: how many issues each status and each label has of the team with
+    /// this prefix, and what its labels mean. Any change to an issue can change it, and so
+    /// can one that names the parts `teams` or `labels`.
+    InSettings { team: String },
     /// Answers `Trash`.
     Trash,
     /// Answers `BeforeTrash`, for something that isn't in the trash.

@@ -2,7 +2,7 @@ import { use, useLayoutEffect, useRef, useState } from 'react'
 import type { PickedColor } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
-import { textOf, type Drafting } from '../../parts/drafts.ts'
+import { letGoOfNo, textOf, type Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
@@ -104,6 +104,7 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
             autoFocus
             value={name}
             onChange={(text) => {
+              letGoOfNo(sending)
               writing.write(NAME, text)
             }}
           />
@@ -121,6 +122,7 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
             hint="Every agent reads this before it starts."
             value={goal}
             onChange={(text) => {
+              letGoOfNo(sending)
               writing.write(GOAL, text)
             }}
           />

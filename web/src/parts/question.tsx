@@ -4,7 +4,7 @@ import { Ago } from './ago.tsx'
 import { AnyWords } from './any-words.tsx'
 import { Button } from './button.tsx'
 import { Answer } from './choices.tsx'
-import { textOf, type Drafting, type Sending } from './drafts.ts'
+import { letGoOfNo, textOf, type Drafting, type Sending } from './drafts.ts'
 import { Field } from './field.tsx'
 import { useGoesAway, type ReturnTo, useSentIt } from './hanging.ts'
 import { Words } from './long-words.tsx'
@@ -217,6 +217,7 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
           value={text}
           onChange={(now) => {
             sentIt.typed()
+            letGoOfNo(sending)
             writing.write(name, now)
           }}
           end={

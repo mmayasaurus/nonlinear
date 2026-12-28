@@ -14,9 +14,11 @@ import type { DraftView } from '../wire/DraftView.ts'
 import type { Emptied } from '../wire/Emptied.ts'
 import type { Filed } from '../wire/Filed.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
+import type { GitHubNow } from '../wire/GitHubNow.ts'
 import type { Hit } from '../wire/Hit.ts'
 import type { HookChange } from '../wire/HookChange.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
+import type { InSettings } from '../wire/InSettings.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
@@ -28,6 +30,7 @@ import type { Op } from '../wire/Op.ts'
 import type { Outcome } from '../wire/Outcome.ts'
 import type { OwnerOp } from '../wire/OwnerOp.ts'
 import type { ProjectLine } from '../wire/ProjectLine.ts'
+import type { RepoChoice } from '../wire/RepoChoice.ts'
 import type { Reported } from '../wire/Reported.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { RunsOn } from '../wire/RunsOn.ts'
@@ -120,6 +123,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   alike: IssueRow[]
   time_spent: Spent
   as_text: string
+  in_settings: InSettings
   trash: Trash
   before_trash: BeforeTrash
   before_join: Joining
@@ -141,6 +145,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   show_in_finder: null
   new_window: null
   sign_in: null
+  github: GitHubNow
+  repos_to_choose: RepoChoice[]
   at_login: boolean
   mac_shows: MacShows
   ask_for_notices: MacShows
@@ -237,6 +243,7 @@ const windowKinds = {
   alike: 'looks',
   time_spent: 'looks',
   as_text: 'looks',
+  in_settings: 'looks',
   trash: 'looks',
   before_trash: 'looks',
   before_join: 'looks',

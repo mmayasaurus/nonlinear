@@ -1,0 +1,284 @@
+import { useRef, useState } from 'react'
+import { colorName, LabelDot } from '../../icons/marks.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
+import { Swatches } from '../../parts/choices.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import { letGoOfNo, textOf } from '../../parts/drafts.ts'
+import { Field } from '../../parts/field.tsx'
+import { useNextLine } from '../../parts/lines.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { Menu, MenuItem, MenuRule, MenuSection, SubMenu } from '../../parts/menu.tsx'
+import { Picker } from '../../parts/picker.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import { Switch } from '../../parts/tick.tsx'
+import type { Edit } from '../../wire/Edit.ts'
+import type { InSettings } from '../../wire/InSettings.ts'
+import type { LabelView } from '../../wire/LabelView.ts'
+import type { TeamView } from '../../wire/TeamView.ts'
+import { aboutOf, type FromStore } from '../panes/store.ts'
+import { markColors } from '../project/pieces.tsx'
+import { counted } from '../said/said.ts'
+import { groupsOf, renamedGroup, type LabelGroup } from './label-groups.ts'
+import { NameInPlace } from './name-in-place.tsx'
+
+export interface LabelsProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useField' | 'edit'> {
+  team: TeamView
+  /** Those of the team, and those of every team. */
+  labels: readonly LabelView[]
+  /** How many issues each has, and which one means that the owner looks. Nothing until the
+      server has said it. */
+  counts: InSettings | undefined
+  /** Opens the question which other label it is joined with. */
+  onJoin: (label: LabelView) => void
+  /** Asks first. */
+  onTrash: (label: LabelView) => void
+  off?: string | undefined
+}
+
+const quietly = () => {
+  // The window says what was refused, and the list shows what is there.
+}
+
+/** The labels of a team in their groups: names, colors, groups, and new ones. */
+export function Labels(props: LabelsProps) {
+  const { team, labels, off } = props
+  const [adding, setAdding] = useState<'label' | 'group' | null>(null)
+  const list = useNextLine()
+  const groups = groupsOf(labels)
+  return (
+    <div className="settings" data-place="team-labels">
+      <div>
+        <p className="settings-intro">Labels sort your issues any way you like. In a group you can allow only one label on each issue.</p>
+        <div className="team-list">
+          <ul ref={list} aria-label={`Labels of ${team.name}`}>
+            {groups.flatMap((group) => [
+              <Group key={`group ${group.name ?? ''}`} {...props} group={group} />,
+              ...group.labels.map((label) => <Row key={label.id} {...props} groups={groups} label={label} />),
+            ])}
+          </ul>
+          {labels.length === 0 && <p className="team-list-none">There is no label yet.</p>}
+          <div className="team-list-more">
+            <Button look="quiet" size="medium" icon="plus" off={off} onPress={() => { setAdding('label') }}>Add a label</Button>
+            <Button look="quiet" size="medium" icon="plus" off={off} onPress={() => { setAdding('group') }}>Add a group</Button>
+          </div>
+        </div>
+        <p className="settings-foot">Joining two labels keeps every issue: those of the first get the second.</p>
+      </div>
+      {adding && <Adding {...props} groups={groups} isGroup={adding === 'group'} onClose={() => { setAdding(null) }} />}
+    </div>
+  )
+}
+
+/** The head of a group, with what holds for all of it. Its name is kept at each of its labels. */
+function Group({ team, group, off, edit, useDrafts }: LabelsProps & { group: LabelGroup }) {
+  const { name, labels, pickOne } = group
+  const [isNaming, setNaming] = useState(false)
+  const more = useRef<HTMLButtonElement>(null)
+  // What holds for a group is set at any of its labels. The team's own comes before one of all teams.
+  const at = labels.find((label) => label.team === team.prefix) ?? labels[0]
+  return (
+    <li className="team-line team-group" data-key={`group ${name ?? ''}`} tabIndex={-1}>
+      <h2><Words>{name ?? 'In no group'}</Words></h2>
+      {name !== null && at && (
+        <>
+          <Switch
+            label={`Only one label of ${name} on an issue`}
+            isSelected={pickOne}
+            off={off}
+            onChange={(to) => {
+              edit([{ what: { label: at.id }, changes: [{ field: 'pick_one', from: pickOne, to }] }]).catch(quietly)
+            }}
+          >
+            Only one of these on an issue
+          </Switch>
+          <Menu label={`The group ${name}`} width={220} button={<IconButton ref={more} icon="more" label={`More about the group ${name}`} size={30} iconSize={18} />}>
+            <MenuItem icon="write" off={off} onAction={() => { setNaming(true) }}>Change its name…</MenuItem>
+          </Menu>
+          {isNaming && (
+            <GroupName
+              {...{ name, team, off, useDrafts }}
+              onClose={() => {
+                setNaming(false)
+              }}
+              onSave={(to) => edit(renamedGroup(group, to))}
+            />
+          )}
+        </>
+      )}
+    </li>
+  )
+}
+
+interface GroupNameProps extends Pick<LabelsProps, 'team' | 'off' | 'useDrafts'> {
+  name: string
+  onClose: () => void
+  onSave: (to: string) => Promise<unknown>
+}
+
+function GroupName({ name, team, off, useDrafts, onClose, onSave }: GroupNameProps) {
+  const writing = useDrafts(aboutOf({ team: team.prefix }))
+  const draft = `name of the group ${name}`
+  const text = textOf(writing, draft, name)
+  const isSame = text.trim() === '' || text.trim() === name
+  const save = () => {
+    if (isSame || off !== undefined) return
+    // The words stay a draft until the server has them.
+    onSave(text.trim()).then(() => {
+      writing.putAway(draft, text)
+    }, quietly)
+    onClose()
+  }
+  return (
+    <Dialog
+      title={`Another name for the group ${name}`}
+      width={440}
+      isOpen
+      onClose={onClose}
+      actions={
+        <>
+          <Button onPress={onClose}>Cancel</Button>
+          <Button look="primary" isDisabled={isSame} off={off} onPress={save}>Save</Button>
+        </>
+      }
+    >
+      <div
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return
+          event.preventDefault()
+          save()
+        }}
+      >
+        <Field label="Name" autoFocus value={text} onChange={(to) => { writing.write(draft, to) }} />
+      </div>
+    </Dialog>
+  )
+}
+
+/** What stands for "in no group" where one can be chosen. No group has an empty name. */
+const NONE = ''
+
+function Row({ label, groups, counts, off, edit, useField, onJoin, onTrash }: LabelsProps & { label: LabelView; groups: readonly LabelGroup[] }) {
+  const { id, name, color, group } = label
+  const writing = useField({ label: id }, 'name', name)
+  const [isOpen, setOpen] = useState(false)
+  const issues = counts && (counts.labels.find((one) => one.id === id)?.issues ?? 0)
+  // The server goes by the name of this one, so it keeps it, and can't be joined.
+  const isOwnLook = counts?.owner_checks.includes(id) === true
+  const change = (changes: Edit['changes']) => {
+    if (off === undefined) edit([{ what: { label: id }, changes }]).catch(quietly)
+  }
+  return (
+    <li className="team-line" data-key={id} tabIndex={-1}>
+      <LabelDot color={color} />
+      <span className="team-label-name">
+        <NameInPlace label={`Name of ${name}`} {...{ name, writing, isOpen, off }} isFixed={isOwnLook} onOpen={setOpen} />
+      </span>
+      <span className="team-line-note">
+        {isOwnLook ? 'Only you can say that such an issue is done' : label.team === null ? 'For every team' : ''}
+      </span>
+      <span className="team-line-count">{issues !== undefined && issues > 0 && counted(issues, 'issue')}</span>
+      <Menu label={name} width={248} button={<IconButton icon="more" label={`More about ${name}`} size={30} iconSize={18} />}>
+        {!isOwnLook && <MenuItem icon="write" off={off} onAction={() => { setOpen(true) }}>Change its name</MenuItem>}
+        <SubMenu label="Change its color" icon="brush" off={off}>
+          <MenuSection label="Color" value={color ?? ''} onChange={(to) => { if (to !== color) change([{ field: 'color', from: color, to }]) }}>
+            {markColors.map((one) => <MenuItem key={one} id={one} icon={<LabelDot color={one} />}>{colorName(one)}</MenuItem>)}
+          </MenuSection>
+        </SubMenu>
+        {!isOwnLook && (
+          <SubMenu label="Move it to a group" icon="folder" off={off}>
+            <MenuSection
+              label="Group"
+              value={group ?? NONE}
+              onChange={(to) => {
+                if (to !== (group ?? NONE)) change([{ field: 'group', from: group, to: to === NONE ? null : to }])
+              }}
+            >
+              {groups.flatMap((one) => (one.name === null ? [] : [<MenuItem key={one.name} id={one.name}>{one.name}</MenuItem>]))}
+              <MenuItem id={NONE}>In no group</MenuItem>
+            </MenuSection>
+          </SubMenu>
+        )}
+        {!isOwnLook && counts && <MenuItem icon="same" off={off} onAction={() => { onJoin(label) }}>Join it with another label…</MenuItem>}
+        <MenuRule />
+        <MenuItem icon="trash" off={off} onAction={() => { onTrash(label) }}>Put it in the trash…</MenuItem>
+      </Menu>
+    </li>
+  )
+}
+
+const NAME = 'new label name'
+const COLOR = 'new label color'
+const GROUP = 'new label group'
+
+/** A new label, or a new group: that begins with its first label, because the server keeps a
+    group only at its labels. */
+function Adding({ team, groups, isGroup, off, onClose, useSend, useDrafts }: LabelsProps & { groups: readonly LabelGroup[]; isGroup: boolean; onClose: () => void }) {
+  const writing = useDrafts(aboutOf({ team: team.prefix }))
+  const sending = useSend()
+  const [name, color, group] = [textOf(writing, NAME), textOf(writing, COLOR), textOf(writing, GROUP)]
+  const isThere = groups.some((one) => one.name === group)
+  const isMissing = name.trim() === '' || (isGroup && group.trim() === '')
+  const write = (which: string, text: string) => {
+    letGoOfNo(sending)
+    writing.write(which, text)
+  }
+  const add = () => {
+    if (isMissing || off !== undefined) return
+    // A name for a new group that was begun and left doesn't go along with a plain label.
+    const of = isGroup || isThere ? group.trim() : ''
+    sending.send({ owner: { add_label_to_team: { team: team.prefix, group: of === '' ? null : of, name: name.trim(), color: color === '' ? null : color } } }, () => {
+      writing.putAway(NAME, name)
+      writing.putAway(COLOR, color)
+      if (of !== '') writing.putAway(GROUP, group)
+      onClose()
+    })
+  }
+  return (
+    <Dialog
+      title={isGroup ? 'Add a group' : 'Add a label'}
+      sub={isGroup ? 'A group begins with its first label. More can come later.' : undefined}
+      width={480}
+      isOpen
+      onClose={onClose}
+      note={isGroup ? 'An issue can have one label of it, until you say otherwise.' : undefined}
+      actions={
+        <>
+          <Button onPress={onClose}>{sending.isSaving ? 'Close' : 'Cancel'}</Button>
+          <Button look="primary" isDisabled={isMissing} isPending={sending.isSaving} off={off} onPress={add}>Add it</Button>
+        </>
+      }
+    >
+      <div
+        className="team-new"
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement) || event.target.type !== 'text') return
+          event.preventDefault()
+          add()
+        }}
+      >
+        {isGroup && <Field label="Name of the group" autoFocus value={group} onChange={(text) => { write(GROUP, text) }} />}
+        <Field label={isGroup ? 'Its first label' : 'Name'} autoFocus={!isGroup} value={name} onChange={(text) => { write(NAME, text) }} />
+        <Swatches
+          label="Color"
+          choices={markColors.map((id) => ({ id, name: colorName(id), show: <LabelDot color={id} /> }))}
+          value={markColors.find((one) => one === color) ?? null}
+          onChange={(to) => { write(COLOR, to) }}
+        />
+        {!isGroup && groups.some((one) => one.name !== null) && (
+          <div>
+            <p className="project-label">Group</p>
+            <Picker
+              label="Group"
+              none="In no group"
+              caret
+              choices={[{ id: NONE, name: 'In no group' }, ...groups.flatMap((one) => (one.name === null ? [] : [{ id: one.name, name: one.name }]))]}
+              value={isThere ? group : NONE}
+              onChange={(to) => { write(GROUP, to) }}
+            />
+          </div>
+        )}
+        <Refused what="Not added." isKept>{sending.refused}</Refused>
+      </div>
+    </Dialog>
+  )
+}

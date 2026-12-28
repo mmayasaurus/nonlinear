@@ -14,8 +14,8 @@ use common::{DAY, MINUTE, create, new_issue, newest_event};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Change, ClaimView, CopyKind, CoreError, CrewView, Ctx, Edit, FactAsk, FactView, Field,
-    HistoryBy, Hit, NewProject, Part, QUIET, QUIET_UNSEEN, Rows, Sign, SignOn, Spent, TrashId,
-    TrashKind, What,
+    HistoryBy, Hit, NewLabel, NewProject, Part, QUIET, QUIET_UNSEEN, Rows, Sign, SignOn, Spent,
+    TrashId, TrashKind, What,
 };
 use nonlinear_wire::{OUTSIDE, Show};
 use serde_json::json;
@@ -1703,4 +1703,66 @@ fn checking_a_line_again_moves_the_day() {
     let asked = undo(&b, first[0]).unwrap_err();
     assert!(matches!(asked, CoreError::ChangedSince { .. }), "{asked:?}");
     assert_eq!(fact(&b, id).checked_by.as_deref(), Some("owner"));
+}
+
+#[test]
+fn the_settings_of_a_team_know_how_many_issues_a_status_and_a_label_have() {
+    let b = Bench::new();
+    let store = &b.store;
+    store.add_team(&owner_ctx(), "WEB", "Website").unwrap();
+    let with = |team: &str, title: &str, labels: &[&str]| {
+        let mut new = new_issue(title);
+        new.team = Some(team.into());
+        new.labels = labels.iter().map(ToString::to_string).collect();
+        store.create_issue(&owner_ctx(), new, true).unwrap()
+    };
+    let shared = |name: &str| {
+        let new = NewLabel {
+            team: None,
+            group: None,
+            name: name.into(),
+            color: None,
+        };
+        store.add_label_to_team(&owner_ctx(), new).unwrap()
+    };
+    let everywhere = shared("Everywhere");
+    let nobody_has_it = shared("Unused");
+    with(
+        "TST",
+        "Dye the wool",
+        &["i want to see IT", "Everywhere", "Wool"],
+    );
+    let gone = with("TST", "Card the fleece", &["Wool"]);
+    with("WEB", "Another team", &["Everywhere", "Wool"]);
+    store.trash(&owner_ctx(), TrashKind::Issue, &gone).unwrap();
+
+    let found = store.in_settings("tst").unwrap();
+    let basics = store.basics(CopyKind::Test).unwrap();
+    let id = |name: &str| {
+        let of = |team: &Option<String>| team.as_deref() != Some("WEB");
+        let mut all = basics.labels.iter().filter(|one| of(&one.team));
+        all.find(|one| one.name == name).unwrap().id
+    };
+    let count = |id: i64| {
+        found
+            .labels
+            .iter()
+            .find(|one| one.id == id)
+            .map(|one| one.issues)
+    };
+    assert_eq!(count(everywhere), Some(2), "of every team");
+    assert_eq!(
+        count(id("Wool")),
+        Some(1),
+        "not in the trash, and not of another team"
+    );
+    assert_eq!(count(nobody_has_it), None);
+    assert_eq!(found.labels.len(), 3);
+    assert_eq!(found.owner_checks, [id("i want to see IT")]);
+    let all: u32 = found.statuses.iter().map(|one| one.issues).sum();
+    assert_eq!(all, 1);
+    assert!(matches!(
+        store.in_settings("NONE"),
+        Err(CoreError::NotFound(_))
+    ));
 }

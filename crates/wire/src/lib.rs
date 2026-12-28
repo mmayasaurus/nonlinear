@@ -53,7 +53,7 @@ pub use pulls::{GhState, GitHubNow, PullMark, PullState, PullView, RepoChoice, R
 pub use quote::{
     OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_from,
 };
-pub use reads::{BrainPage, FactAsk, FactView, HistoryBy, Spent};
+pub use reads::{BrainPage, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView, Part,
     ProjectView, Rows, RowsPage, StatusView, TeamView,

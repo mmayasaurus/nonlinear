@@ -4,7 +4,7 @@ import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, Day, When } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
-import { textOf } from '../../parts/drafts.ts'
+import { letGoOfNo, textOf } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
@@ -283,6 +283,7 @@ function Adding({ kind, head, sub, words, does, project, off, useSend, useUnsave
           label={words}
           value={text}
           onChange={(now) => {
+            letGoOfNo(sending)
             writing.write(name, now)
           }}
           lines={2}

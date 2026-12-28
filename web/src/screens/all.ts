@@ -1,6 +1,7 @@
 import { Mine } from './mine/live.tsx'
 import { NewProject, Project, SettingsOfProject } from './project/live.tsx'
 import type { Line } from './shell/screen.ts'
+import { NewTeam, SettingsOfTeam, teamPages } from './team/live.tsx'
 import { WaitingOnYou } from './waiting/live.tsx'
 import { useHowManyWait } from './waiting/what-waits.ts'
 
@@ -28,9 +29,10 @@ export const screens: readonly Line[] = [
     address: '/team/:team/settings/:page?',
     is: 'team-settings',
     name: ({ team }) => `Settings of ${team?.name ?? 'a team'}`,
-    pages: { general: 'General', statuses: 'Statuses', labels: 'Labels', proof: 'Proof', github: 'GitHub' },
+    pages: teamPages,
+    screen: SettingsOfTeam,
   },
-  { address: '/teams/new', is: 'new-team', name: 'Add a team', over: true, makes: true },
+  { address: '/teams/new', is: 'new-team', name: 'Add a team', over: true, makes: true, screen: NewTeam },
   {
     address: '/project/:project/:page?',
     name: ({ project }) => project?.name ?? 'A project',
