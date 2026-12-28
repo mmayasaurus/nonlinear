@@ -1,17 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Button } from '../../parts/button.tsx'
-import { Ask } from '../../parts/popup.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import { hadOf } from '../../store/ops.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import type { TeamView } from '../../wire/TeamView.ts'
+import { EndClaimQuestion } from '../issue/end-claim.tsx'
 import { ChangeMenu } from '../issues/change-menu.tsx'
-import { ClaimQuestion, few } from '../issues/claim-question.tsx'
+import { ClaimQuestion } from '../issues/claim-question.tsx'
 import type { Changing } from '../issues/rows.ts'
+import { TrashQuestion } from '../issues/trash-question.tsx'
 import type { Known } from '../issues/view.ts'
-import { Face, whoName } from '../issues/words.tsx'
 import { counted } from '../said/said.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { MovingTeam } from '../team/moving.tsx'
@@ -84,64 +82,30 @@ function Choice({ what, rows, known, anchor, off }: { what: Changing; rows: read
   return <ChangeMenu {...{ what, rows, known, off, anchor, isOpen }} returnTo={anchor.line} onOpenChange={setIsOpen} />
 }
 
-/** In words of the bar for several issues, which asks the same. */
 function Trash({ rows, anchor, onEnd, off }: { rows: readonly IssueRow[]; anchor: Anchor; onEnd: () => void; off: string | undefined }) {
   const store = useStore()
-  const basics = useBasics()
+  const known = useBasics()
   const { changed } = useUndoing()
   const ids = rows.map(({ id }) => id)
-  const isOne = rows.length === 1
-  const them = isOne ? 'it' : 'them'
-  const [first] = rows
-  const claims = new Map<string, string[]>()
-  for (const { id, claim } of rows) if (claim) claims.set(claim.crew, [...(claims.get(claim.crew) ?? []), id])
-  /** Who has them, as the question says it. If that changes, it is another question. */
-  const said = JSON.stringify(rows.map(({ id, claim }) => [id, hadOf(claim)]))
-  const [asked] = useState(said)
-  useEffect(() => {
-    if (asked === said) return
-    toast({ text: 'Somebody else has it now, or nobody, so nothing went to the trash.' })
-    onEnd()
-  }, [asked, said, onEnd])
-  const go = () => {
-    onEnd()
-    store.call({ owner: { trash: rows.map(({ id, claim }) => ({ kind: 'issue', id, held_by: hadOf(claim) })) } }).then(
-      (events) => { changed(isOne ? `${ids[0] ?? ''} is in the trash.` : `${counted(ids.length, 'issue')} are in the trash.`, events, ids) },
-      () => {
-        // The window says that it isn't saved, and why.
-      },
-    )
-  }
   return (
-    <Ask
-      title={isOne ? `Put ${ids[0] ?? ''} in the trash?` : `Put ${counted(ids.length, 'issue')} in the trash?`}
-      about={isOne ? (first?.title ?? '') : few(ids)}
-      anchor={anchor}
-      width={348}
+    <TrashQuestion
+      {...{ rows, known, anchor, off }}
       isOpen
       onClose={onEnd}
       returnTo={anchor.line}
-      answers={
-        <>
-          <Button look="primary" off={off} onPress={go}>Put in the trash</Button>
-          <Button onPress={onEnd}>Keep {them}</Button>
-        </>
-      }
-    >
-      {[...claims].map(([crew, its]) => (
-        <span key={crew} className="issue-several-claim">
-          <Face name={crew} known={basics} size={22} />
-          <span>
-            <strong>{whoName(crew)} has {few(its)}.</strong> {its.length > 1 ? 'Its claims end' : 'Its claim ends'}, and {whoName(crew)} is told at its next step.
-          </span>
-        </span>
-      ))}
-      <span className="issue-several-back">You can take {them} out of the trash again.</span>
-    </Ask>
+      onYes={() => {
+        // With whoever the question named: if somebody else has one of them by now, nothing goes.
+        store.call({ owner: { trash: rows.map(({ id, claim }) => ({ kind: 'issue', id, held_by: hadOf(claim) })) } }).then(
+          (events) => { changed(ids.length === 1 ? `${ids[0] ?? ''} is in the trash.` : `${counted(ids.length, 'issue')} are in the trash.`, events, ids) },
+          () => {
+            // The window says that it isn't saved, and why.
+          },
+        )
+      }}
+    />
   )
 }
 
-/** In words of the page of an issue, which asks the same. */
 function EndClaim({ was, row, anchor, onEnd, off }: { was: IssueRow | undefined; row: IssueRow | undefined; anchor: Anchor; onEnd: () => void; off: string | undefined }) {
   const store = useStore()
   const { teams } = useBasics()
@@ -154,48 +118,25 @@ function EndClaim({ was, row, anchor, onEnd, off }: { was: IssueRow | undefined;
     onEnd()
   }, [isStill, claim, was, onEnd])
   if (!isStill) return null
-  const { id } = row
-  const { crew } = claim
+  const { id, title, team, status, status_kind: statusKind } = row
+  const { crew, kind } = claim
+  const statuses = teams.find(({ prefix }) => prefix === team)?.statuses ?? []
   return (
-    <Ask
-      title={`End ${crew}’s claim?`}
-      about={`${id}, ${row.title}`}
-      anchor={anchor}
-      width={300}
+    <EndClaimQuestion
+      ending={{ crew, kind, status: statuses.find((one) => one.id === status)?.name ?? 'its status', statusKind }}
+      {...{ statuses, anchor, off }}
+      about={`${id}, ${title}`}
       isOpen
       onClose={onEnd}
       returnTo={anchor.line}
-      answers={
-        <>
-          <Button
-            look="primary"
-            off={off}
-            onPress={() => {
-              onEnd()
-              store.call({ owner: { end_claim: { id, move_to: null, had: hadOf(claim) } } }).then(
-                () => { toast({ text: `${crew}’s claim on ${id} has ended.` }) },
-                () => {
-                  // The window says that it isn't saved, and why.
-                },
-              )
-            }}
-          >
-            End the claim
-          </Button>
-          <Button onPress={onEnd}>Leave it</Button>
-        </>
-      }
-    >
-      {whereItGoes(row, teams)} {crew} is told at its next step.
-    </Ask>
+      onYes={() => {
+        store.call({ owner: { end_claim: { id, move_to: null, had: hadOf(claim) } } }).then(
+          () => { toast({ text: `${crew}’s claim on ${id} has ended.` }) },
+          () => {
+            // The window says that it isn't saved, and why.
+          },
+        )
+      }}
+    />
   )
-}
-
-/** What the end of its claim does to an issue: only work that is in progress goes back. */
-function whereItGoes({ claim, team, status, status_kind: kind }: IssueRow, teams: readonly TeamView[]): string {
-  const statuses = teams.find(({ prefix }) => prefix === team)?.statuses ?? []
-  const stays = `stays in ${statuses.find(({ id }) => id === status)?.name ?? 'its status'}`
-  if (claim?.kind === 'check') return `The issue ${stays}.`
-  const todo = statuses.find((one) => one.kind === 'todo')?.name ?? 'To do'
-  return `The issue ${kind === 'progress' ? `goes back to ${todo}` : stays}, and what ${claim?.crew ?? 'they'} found out stays with it.`
 }
