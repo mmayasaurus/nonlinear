@@ -144,7 +144,7 @@ impl Store {
                 None => come_on_shift(tx, crew, &on, at, false)?,
             };
             // The event for it was written with the start.
-            tie(tx, &session, at)?;
+            tie(tx, &session, at, Sign::Hook)?;
             // Only this hook says that the run is this agent's, and it may have gone by the
             // name of a folder. If it began the shift, 0. If the shift was in this run
             // already, what is known of that stays.
@@ -576,7 +576,9 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
     }
     // Whatever else it shows has its line in the history by now. Of a run that was known
     // this is all, and only the first time.
-    if tie(tx, &session.id, at)? && shows == Shows::Known {
+    let first_hook = shows == Shows::Known && shows_hooks(tx.conn, &session.id)?;
+    tie(tx, &session.id, at, Sign::Hook)?;
+    if first_hook {
         goes_on_with(tx, &session.id, "hooked", true)?;
     }
     refresh(tx, &session.id, Sign::Hook)?;
@@ -618,21 +620,30 @@ fn take_back(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
     tx.event("session.run", None, Value::Null, after)
 }
 
-/// Notes that this program is at work in a session, and that its hooks can be heard. So
-/// it is on shift until they say that it has ended, and not only for what it has now. It
-/// has a name of its own only in a session that `non run` named. If it is the run that
-/// waited for this place, it has it now: it can come back with a start as well as with a
-/// hook. Says whether this was the first that showed any of the two, which is a change
-/// that the history has to tell of. The times that it notes are not.
-fn tie(tx: &Tx, session: &str, at: &Spot) -> Result<bool, CoreError> {
-    let is_news = shows_hooks(tx.conn, session)?;
-    tx.conn.execute(
-        "UPDATE sessions SET program_run = ?1, program_heard = ?2, hooked = 1, by_itself = 0,
-             run_before = iif(run_before IS ?4, NULL, run_before)
-         WHERE id = ?3",
-        params![at.program_run, tx.now, session, at.own_run()],
-    )?;
-    Ok(is_news)
+/// Both a hook and a command can say which program has the shift. Settle its losses
+/// only once we know that too, since two programs can have the same wrapper.
+pub(crate) fn tie(tx: &Tx, session: &str, at: &Spot, sign: Sign) -> Result<(), CoreError> {
+    if sign == Sign::Hook {
+        tx.conn.execute(
+            "UPDATE sessions SET program_run = ?1, program_heard = ?2, hooked = 1, by_itself = 0,
+                 run_before = iif(run_before IS ?4, NULL, run_before)
+             WHERE id = ?3",
+            params![at.program_run, tx.now, session, at.own_run()],
+        )?;
+    } else if let Some(program) = &at.program_run {
+        // A command names the program but doesn't say whether its hooks work.
+        tx.conn.execute(
+            "UPDATE sessions SET program_run = ?1, program_heard = ?2,
+                 run_before = iif(run_before = ?1, NULL, run_before)
+             WHERE id = ?3 AND external_id = ?4
+               AND (program_run IS NOT ?1 OR program_heard IS NOT NULL)",
+            params![program, tx.now, session, at.run],
+        )?;
+    }
+    if at.run.is_some() {
+        crate::claims::settle_losses(tx, session, None)?;
+    }
+    Ok(())
 }
 
 /// The claims of a session to work on something for which nobody was asked to leave a

@@ -1176,6 +1176,44 @@ fn undoing_a_rule_change_leaves_a_finished_check_closed() {
 }
 
 #[test]
+fn undoing_a_rule_change_reopens_checks_in_the_trash_or_already_taken() {
+    use common::edits::change_it;
+    use nonlinear_core::{Field, What};
+    let b = Bench::quick();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let (gone, taken) = (b.issue("One"), b.issue("Two"));
+    the_owner_checks(&b);
+    finishes(&b, &a, &gone, "One.");
+    finishes(&b, &a, &taken, "Two.");
+    let events = change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::AgentsCheck,
+        json!(false),
+        json!(true),
+    )
+    .unwrap();
+    trash(&b, TrashKind::Issue, &gone);
+    b.store.claim(&z.ctx(), &taken, false, &[]).unwrap();
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(numbers(&b).0, 0);
+    assert!(b.store.waiting().unwrap().checks.is_empty());
+    assert!(b.store.worth_a_notice(0, 10).unwrap().is_empty());
+    assert_eq!(
+        one::<i64>(&b, "SELECT count(*) FROM inbox WHERE done_at IS NULL"),
+        2
+    );
+    put_back(&b, TrashKind::Issue, &gone);
+    assert_eq!(numbers(&b).0, 1);
+    b.store.unclaim(&z.ctx(), &taken, None).unwrap();
+    assert_eq!(numbers(&b).0, 2);
+    let checks = lines(&b, EVERYTHING);
+    assert_eq!(checks.len(), 2);
+    assert!(checks.iter().all(|line| line.done_at.is_none()));
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap().len(), 2);
+}
+
+#[test]
 fn letting_agents_check_closes_only_the_lines_that_stop_waiting() {
     use common::edits::{change_it, set};
     use nonlinear_core::{Field, What};

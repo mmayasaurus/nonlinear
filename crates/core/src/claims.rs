@@ -1291,8 +1291,8 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
     Ok(claim)
 }
 
-/// Taking an issue back settles this shift's loss. When a run first names
-/// an unnamed shift, check every issue it already holds.
+/// Taking an issue back settles this shift's loss. When a run or program
+/// comes back, check every issue the shift already holds.
 pub(crate) fn settle_losses(tx: &Tx, session: &str, claim: Option<i64>) -> Result<(), CoreError> {
     let mut losses = tx.conn.prepare(&format!(
         "SELECT claims.id, held.id, {CLAIM_SHIFT}
@@ -1312,7 +1312,10 @@ pub(crate) fn settle_losses(tx: &Tx, session: &str, claim: Option<i64>) -> Resul
     )?;
     let mut waiting = Vec::new();
     loop {
-        if here.was_at(row)? {
+        // The wrapper can sign on before we know which program will work in it.
+        let waiting_for_program =
+            here.program_run.is_none() && row.get::<_, Option<String>>("program")?.is_some();
+        if !waiting_for_program && here.was_at(row)? {
             waiting.push((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?));
         }
         let Some(next) = rows.next()? else { break };

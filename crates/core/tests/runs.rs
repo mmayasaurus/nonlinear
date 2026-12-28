@@ -590,6 +590,98 @@ fn a_later_program_in_the_same_wrapper_leaves_the_first_ones_loss_alone() {
 }
 
 #[test]
+fn going_on_after_the_wrapper_ends_keeps_the_other_programs_loss() {
+    for how in ["hook", "command", "start", "sign on", "wrapper first"] {
+        let b = Bench::quick();
+        let crew = agent(&b, "agent-a");
+        let (wrapper, session) = wrapped(&b, crew, &folder(&b, "here"));
+        let first = wrapper.program("one");
+        let next = wrapper.program("two");
+        let id = b.issue("One");
+        assert!(first.known(START));
+        first.claims(&id);
+        b.pass(3 * 60 * MINUTE);
+        assert!(next.known(START));
+        next.claims(&id);
+        let news = |run: &Run| b.store.notice_after(crew, Some(&run.spot()), None).unwrap();
+        let lost = news(&first).unwrap();
+        assert!(wrapper.known(Report::Ended));
+        b.clock.advance(6000);
+        match how {
+            "hook" => assert!(next.known(Report::Working)),
+            "command" => assert_eq!(next.session().unwrap().as_ref(), Some(&session)),
+            "start" => assert!(next.known(START)),
+            "wrapper first" => {
+                assert_eq!(wrapper.wraps().unwrap(), session);
+                assert!(next.known(START));
+            }
+            _ => assert_eq!(next.signs_on(false, false).unwrap(), session),
+        }
+        assert_eq!(holder(&b, &id), Some(session));
+        assert!(news(&next).is_none());
+        b.store.told_in(crew, Some(&next.spot()), &lost).unwrap();
+        assert_eq!(news(&first).map(|n| n.news), Some(lost.news), "{how}");
+    }
+}
+
+#[test]
+fn the_wrapper_alone_doesnt_settle_a_programs_loss() {
+    let b = Bench::quick();
+    let crew = agent(&b, "agent-a");
+    let (wrapper, _) = wrapped(&b, crew, &folder(&b, "here"));
+    let first = wrapper.program("one");
+    let id = b.issue("One");
+    assert!(first.known(START));
+    first.claims(&id);
+    b.pass(3 * 60 * MINUTE);
+    assert!(first.known(Report::Ended));
+    wrapper.claims(&id);
+    assert!(wrapper.program("two").known(START));
+    assert!(
+        b.store
+            .notice_after(crew, Some(&first.spot()), None)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn a_returning_run_settles_its_loss_when_the_helper_took_the_issue_back() {
+    for how in [
+        "take back",
+        "program hook",
+        "program command",
+        "program start",
+    ] {
+        let b = Bench::quick();
+        let crew = agent(&b, "agent-a");
+        let here = folder(&b, "here");
+        let first = if how == "take back" {
+            Run::plain(&b, crew, &here, "one")
+        } else {
+            wrapped(&b, crew, &here).0.program("one")
+        };
+        let helper = first.named("helper");
+        let id = b.issue("One");
+        assert!(first.known(START));
+        first.claims(&id);
+        let session = holder(&b, &id).unwrap();
+        b.pass(3 * 60 * MINUTE);
+        assert!(helper.known(START));
+        helper.claims(&id);
+        assert!(b.store.notice_for(crew).unwrap().is_some());
+        assert!(helper.known(Report::Ended));
+        match how {
+            "program command" => assert_eq!(first.session().unwrap().as_ref(), Some(&session)),
+            "program start" => assert!(first.known(START)),
+            _ => assert!(first.known(Report::Working)),
+        }
+        assert_eq!(holder(&b, &id), Some(session));
+        assert!(b.store.notice_for(crew).unwrap().is_none(), "{how}");
+    }
+}
+
+#[test]
 fn a_wrapped_program_hears_of_expiry_after_its_helper_ends() {
     let b = Bench::quick();
     let crew = agent(&b, "agent-a");

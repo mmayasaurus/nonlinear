@@ -200,12 +200,13 @@ impl Spot {
             .is_some_and(|path| self.is_here(path, worktree.as_deref(), true)))
     }
 
+    /// The caller on shift now. A run waiting to come back hasn't taken its place yet.
     pub(crate) fn from_shift(row: &rusqlite::Row) -> rusqlite::Result<Self> {
         Ok(Self {
             folder: row.get("folder")?,
             worktree: row.get("worktree")?,
-            run: row.get("run")?,
-            program_run: row.get("program")?,
+            run: row.get("external_id")?,
+            program_run: row.get("active_program")?,
             names_its_run: names_its_run(&row.get::<_, String>("started")?),
         })
     }
@@ -507,7 +508,9 @@ impl Store {
             ..ctx.clone()
         };
         self.write(&ctx, "sign_on", on, |tx| {
-            come_on_shift(tx, crew, on, at, by_itself)
+            let session = come_on_shift(tx, crew, on, at, by_itself)?;
+            crate::runs::tie(tx, &session, at, Sign::Command)?;
+            Ok(session)
         })
     }
 
@@ -573,6 +576,7 @@ impl Store {
                 take_run(tx, session, run)?;
             }
             shares_its_run(tx, crew, from)?;
+            crate::runs::tie(tx, &session.id, from, Sign::Command)?;
             Ok(Some(session.id.clone()))
         })
     }
@@ -1089,21 +1093,10 @@ pub(crate) fn come_on_shift(
 /// ends.
 ///
 /// In a run that `non run` named, the program's own name still tells two apart.
-pub(crate) fn shares_its_run(tx: &Tx, crew: i64, at: &Spot) -> Result<(), CoreError> {
+fn shares_its_run(tx: &Tx, crew: i64, at: &Spot) -> Result<(), CoreError> {
     let Some(run) = at.run.as_deref() else {
         return Ok(());
     };
-    // A helper's command can name the program before any hook speaks for it.
-    // That tells us which end to listen for, but not that it has working hooks.
-    if let Some(program) = &at.program_run {
-        tx.conn.execute(
-            "UPDATE sessions SET program_run = ?1, program_heard = ?2,
-                 run_before = iif(run_before = ?1, NULL, run_before)
-             WHERE crew_id = ?3 AND external_id = ?4 AND ended_at IS NULL
-               AND (program_run IS NOT ?1 OR program_heard IS NOT NULL)",
-            params![program, tx.now, crew, run],
-        )?;
-    }
     type Other = (String, Option<Ms>, bool, bool, Ms);
     let mut others = tx.conn.prepare(
         "SELECT id, run_by_hook, hooked, EXISTS(SELECT 1 FROM claims
@@ -1266,9 +1259,6 @@ pub(crate) fn resume(
             by_hand
         ],
     )?;
-    if session.external_id.is_none() && on.external_id.is_some() && session.has_claim {
-        claims::settle_losses(tx, id, None)?;
-    }
     refresh(tx, id, Sign::Command)?;
     tx.event(
         "session.continue",
@@ -1294,9 +1284,6 @@ pub(crate) fn take_run(tx: &Tx, session: &Session, run: Option<&str>) -> Result<
          WHERE id = ?2",
         params![run, session.id],
     )?;
-    if run.is_some() && session.has_claim {
-        claims::settle_losses(tx, &session.id, None)?;
-    }
     tx.event(
         "session.run",
         None,

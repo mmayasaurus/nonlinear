@@ -2308,7 +2308,17 @@ async fn taking_the_issue_back_settles_that_shifts_loss_even_in_a_new_session() 
 
 #[tokio::test]
 async fn naming_an_unnamed_shift_settles_only_that_runs_losses() {
-    for op in [sign_on(), Op::Run(Report::Started(Start::New)), Op::Whoami] {
+    let hooked = Op::SignOn {
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    for op in [
+        hooked,
+        sign_on(),
+        Op::Run(Report::Started(Start::New)),
+        Op::Whoami,
+    ] {
         let s = Server::new();
         let plain = s.agent("agent-a").await;
         let a = plain.run("one");
@@ -2517,14 +2527,14 @@ async fn news_belongs_to_the_shift_that_can_confirm_it() {
             }
             let unnamed_command = !wrapped && program == unnamed;
             let who = if unnamed_command && !over { &plain } else { &a };
-            let call = async |op: Value| {
+            let call_as = async |op: Value, inner: &str| {
                 let mut place = who.place();
                 if unnamed_command && over {
                     place["program"] = json!(AiProgram::Codex.word());
                 } else if program == named {
                     place["program"] = json!(AiProgram::Claude.word());
                     if wrapped {
-                        place["program_run"] = json!("one");
+                        place["program_run"] = json!(inner);
                     }
                 }
                 let request =
@@ -2532,6 +2542,7 @@ async fn news_belongs_to_the_shift_that_can_confirm_it() {
                 s.post(&who.key, serde_json::to_vec(&request).unwrap())
                     .await
             };
+            let call = |op| call_as(op, "one");
             let reply = call(json!("whoami")).await;
             assert!(
                 reply.notice().is_some(),
@@ -2553,6 +2564,12 @@ async fn news_belongs_to_the_shift_that_can_confirm_it() {
                 assert!(notice.news.iter().any(|n| n.ended), "{case}");
             }
             let told = json!({"told":{"notice":notice}});
+            if wrapped && program == named {
+                // A second program knows the wrapper's name too.
+                assert_eq!(call_as(json!("whoami"), "two").await.notice(), None);
+                assert_eq!(call_as(told.clone(), "two").await.notice(), None);
+                assert_eq!(call(json!("whoami")).await.notice(), reply.notice());
+            }
             if unnamed_command && over {
                 assert_eq!(s.call(&plain, json!("whoami")).await.notice(), None);
                 s.call(&plain, told.clone()).await.ok();

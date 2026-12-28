@@ -288,8 +288,8 @@ pub(crate) fn count_anew(tx: &Tx, step: i64) -> Result<(), CoreError> {
                 .execute("UPDATE inbox SET count = 0 WHERE id = ?1", [line])?,
         };
     }
-    // A rule can be taken back after somebody has already checked the work.
-    let waiting = serde_json::to_string(&to_check(tx.conn)?)?;
+    // A check can be hidden by the trash or a claim when its rule is taken back.
+    let checks = serde_json::to_string(&to_check(tx.conn, false)?)?;
     // What is done again ends the wait by itself, like the first time.
     for step in seen {
         if !is_taken_back(tx.conn, step)? {
@@ -307,7 +307,7 @@ pub(crate) fn count_anew(tx: &Tx, step: i64) -> Result<(), CoreError> {
                    AND newer.issue_id IS inbox.issue_id AND newer.ask_id IS inbox.ask_id
                    AND newer.kind = inbox.kind AND newer.id > inbox.id AND newer.count > 0
                    AND newer.done_at IS NULL)",
-            params![step, waiting],
+            params![step, checks],
         )?;
     }
     Ok(())
@@ -427,21 +427,21 @@ fn beginning(text: String) -> String {
     start
 }
 
-/// The issues that need the owner's check: finished work that only the owner can accept,
-/// and that nobody checks. The oldest first.
-fn to_check(conn: &Connection) -> Result<Vec<i64>, CoreError> {
+/// Finished work that only the owner can accept, oldest first. For the owner, leave
+/// out what's in the trash and what somebody is already checking.
+fn to_check(conn: &Connection, waiting_only: bool) -> Result<Vec<i64>, CoreError> {
     // From the few statuses of that kind, so that only what waits there is read.
     let mut statement = conn.prepare(
         "SELECT i.id, i.proof_level, t.proof_rules, i.type, t.agents_check
          FROM statuses s
          CROSS JOIN issues i ON i.status_id = s.id
          JOIN teams t ON t.id = i.team_id
-         WHERE s.kind = ?1 AND i.trashed_at IS NULL AND t.trashed_at IS NULL
-           AND NOT EXISTS(
-               SELECT 1 FROM claims WHERE claims.issue_id = i.id AND claims.ended_at IS NULL)
+         WHERE s.kind = ?1 AND (NOT ?2 OR (
+             i.trashed_at IS NULL AND t.trashed_at IS NULL AND NOT EXISTS(
+                 SELECT 1 FROM claims WHERE claims.issue_id = i.id AND claims.ended_at IS NULL)))
          ORDER BY i.id",
     )?;
-    let mut rows = statement.query([NEEDS_CHECK])?;
+    let mut rows = statement.query(params![NEEDS_CHECK, waiting_only])?;
     let mut waiting = Vec::new();
     while let Some(row) = rows.next()? {
         let kind: Option<String> = row.get(3)?;
@@ -463,7 +463,7 @@ fn numbers(conn: &Connection) -> Result<Numbers, CoreError> {
         [],
         |r| r.get(0),
     )?;
-    let checks = u32::try_from(to_check(conn)?.len()).unwrap_or(u32::MAX);
+    let checks = u32::try_from(to_check(conn, true)?.len()).unwrap_or(u32::MAX);
     // All that weren't read, less those of what is in the trash, which are few.
     let happened = kinds_of(InboxFilter::Happened);
     let unread: u32 = conn.query_row(
@@ -531,7 +531,7 @@ impl Store {
         self.read(|conn| {
             let quiet_before = quiet_before(conn, now, self.limits())?;
             let mut checks = Vec::new();
-            for issue in to_check(conn)? {
+            for issue in to_check(conn, true)? {
                 checks.push(issue_view(conn, issue, quiet_before)?);
             }
             Ok(Waiting {
@@ -611,7 +611,7 @@ impl Store {
             let kinds = mac_notice_kinds(conn)?;
             // Check before the limit, or an old check can crowd out a later notice.
             let checks = if kinds.contains(&InboxKind::NeedsYourCheck) {
-                to_check(conn)?
+                to_check(conn, true)?
             } else {
                 Vec::new()
             };
