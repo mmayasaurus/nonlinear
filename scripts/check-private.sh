@@ -310,16 +310,9 @@ def message_matches(commit):
     return found
 
 
-def scan_commits(revisions, accepted):
-    hits = []
-    listing = git("rev-list", "--reverse", "--parents", "--end-of-options", *revisions.split(), "--")
-    commits = []
+def scan_batch(commits, hits):
     requests = []
-    for entry in listing.decode().splitlines():
-        commit, *parents = entry.split()
-        if commit in accepted:
-            continue
-        commits.append((commit, len(parents) or 1))
+    for commit, parents in commits:
         # A single id asks for the root. A second id names just one parent.
         for parent in parents or [None]:
             requests.append((commit + " " + parent if parent else commit) + "\n")
@@ -329,11 +322,11 @@ def scan_commits(revisions, accepted):
     if data and not data.endswith(b"\0"):
         raise Problem(GIT_ERROR)
     fields = collections.deque(records(data))
-    for commit, count in commits:
+    for commit, parents in commits:
         short = commit[:7]
         if message_matches(commit):
             hits.append(short + ":message")
-        comparisons = [changes(fields, commit) for _ in range(count)]
+        comparisons = [changes(fields, commit) for _ in parents or [None]]
         for path, (new, _) in comparisons[0].items():
             if not all(path in other for other in comparisons):
                 continue
@@ -341,6 +334,19 @@ def scan_commits(revisions, accepted):
                 hits.append(short + ":" + safe(path))
     if fields:
         raise Problem(GIT_ERROR)
+
+
+def scan_commits(revisions, accepted):
+    hits = []
+    listing = git("rev-list", "--reverse", "--parents", "--end-of-options", *revisions.split(), "--")
+    commits = []
+    for entry in listing.decode().splitlines():
+        commit, *parents = entry.split()
+        if commit not in accepted:
+            commits.append((commit, parents))
+    # A few hundred at a time, so that a long history needn't fit into memory at once.
+    for start in range(0, len(commits), 256):
+        scan_batch(commits[start:start + 256], hits)
     return hits
 
 
