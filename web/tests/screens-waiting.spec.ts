@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, heldIn, palettes, pointAt, press, until } from './gallery.ts'
 
 const all = ['WaitingAsk', 'WaitingCheck', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
@@ -102,12 +102,19 @@ for (const { theme, mode } of palettes) {
 }
 
 test('a choice is answered with its first line, the pick is marked, and what was passed on isn’t in the number', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
   await open(page, 'WaitingAsk')
   await expect(page.getByText('4 things, the oldest since yesterday')).toBeVisible()
   await expect(page.getByRole('option', { name: 'Passed on for you' })).toBeDisabled()
   const pick = button(page, /^Keep them for a day/)
   await expect(pick).toContainText('Agent-b’s pick')
   await expect(button(page, /^Remove them right away/)).not.toContainText('pick')
+  // The field for own words ends where the choices end.
+  const endOf = async (one: Locator) => {
+    const box = await one.boundingBox()
+    return Math.round((box?.x ?? 0) + (box?.width ?? -1))
+  }
+  expect(await endOf(page.locator('.question .field-box'))).toBe(await endOf(pick))
   // Words beside a choice aren't sent with it, and stay.
   await field(page, own).fill('Only for an hour')
   await pick.click()
@@ -1099,5 +1106,12 @@ test('in the smallest window nothing is cut off, and all can be pressed', async 
       return found
     })
     expect(wrong, only).toEqual([])
+    if (only !== 'WaitingCheck') continue
+    // The field and both buttons stand in one line, so what shows that it works has its room.
+    const tops = await Promise.all([field(page, 'What you saw'), button(page, 'Send back…'), button(page, 'Accept')].map(async (one) => {
+      const box = await one.boundingBox()
+      return (box?.y ?? 0) + (box?.height ?? 0) / 2
+    }))
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(3)
   }
 })

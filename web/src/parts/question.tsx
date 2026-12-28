@@ -202,6 +202,7 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
         </p>
       )}
       <div
+        className="question-own"
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || !event.metaKey) return
           event.preventDefault()

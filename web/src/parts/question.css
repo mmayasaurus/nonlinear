@@ -45,4 +45,13 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
     max-width: none;
   }
+
+  /* It ends where the choices end. */
+  .question-own {
+    max-width: 640px;
+
+    .question-ways-beside ~ & {
+      max-width: none;
+    }
+  }
 }
