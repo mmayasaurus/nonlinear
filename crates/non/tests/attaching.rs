@@ -10,7 +10,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use common::{Agent, Team};
+use common::{Agent, Team, program};
 use serde_json::Value;
 
 /// Every file that the server keeps, by its content.
@@ -132,7 +132,7 @@ fn going_to_another_folder_makes_it_no_place_of_the_work() {
     let below = file(a.folder.join("shots/a.png"), "a picture");
     let elsewhere = team.server.folder(&team.real("a folder of TST"));
     let key = file(elsewhere.join("id_x"), "a secret of elsewhere");
-    let non = env!("CARGO_BIN_EXE_non");
+    let non = program();
     let in_a_run = |script: &str| {
         let script = format!("alias non='{non}'\n{script}");
         a.non(&["run", "--", "/bin/sh", "-c", &script])

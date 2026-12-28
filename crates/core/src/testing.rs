@@ -54,17 +54,21 @@ const FIRST_START: Duration = Duration::from_secs(2 * 60);
 /// Writes a shell script that a test or the server starts, such as one in the place of git,
 /// and starts it once. macOS looks at a new script when it is started for the first time. On
 /// a busy Mac that takes seconds, sometimes more than the server waits for an answer. This
-/// first start does nothing: it ends before the first of `lines`.
+/// first start does nothing: it ends before the first of `lines`. One that is there by that
+/// name is replaced in one step, so a server that runs meanwhile finds the old or the new one.
 pub fn stand_in(script: &Path, lines: &str) {
     let ends = r#"[ -z "$NONLINEAR_FIRST_START" ] || exit 0"#;
-    fs::write(script, format!("#!/bin/sh\n{ends}\n{lines}\n")).unwrap();
-    fs::set_permissions(script, Permissions::from_mode(0o755)).unwrap();
-    let mut first = Command::new(script);
+    // Written under another name: a program that is still open for writing can't be started.
+    let new = script.with_extension("new");
+    fs::write(&new, format!("#!/bin/sh\n{ends}\n{lines}\n")).unwrap();
+    fs::set_permissions(&new, Permissions::from_mode(0o755)).unwrap();
+    let mut first = Command::new(&new);
     first
         .env("NONLINEAR_FIRST_START", "1")
         .stdout(Stdio::null());
     let ended = first_start(&mut first);
     assert!(ended.success(), "{}: {ended}", script.display());
+    fs::rename(new, script).unwrap();
 }
 
 /// Gives back a program that cargo has just built, `non` or the server, once it has been

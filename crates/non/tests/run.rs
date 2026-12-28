@@ -766,7 +766,7 @@ fn a_run_inside_of_another_finds_the_owners_own_folder_again() {
     let team = Team::new();
     let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
     let one = on_account(&a, "Codex for a", AiProgram::Codex);
-    let non = env!("CARGO_BIN_EXE_non");
+    let non = program();
     let inside = format!(
         "{FOLDERS}; exec '{non}' run --agent '{}' -- /bin/sh -c '{FOLDERS}'",
         team.real("agent-b")
