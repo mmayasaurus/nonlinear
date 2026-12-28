@@ -62,15 +62,15 @@ The limit for "too weak" came from the same 20 other questions each time. At 256
 
 **Correction after review.** Some one-line declarations took the code below them into their passages. For example, an empty `take_away` took 103 lines. Cutting the same files again shortened 104 of 3,524 passages (2 Rust, 102 TypeScript including TSX). None was a right passage for any of the 15 questions without a name or the 15 with one. The cutter relies on the indentation and line endings used in these files.
 
-The 2,517 prose passages, their 5,417 pieces and the questions were identical byte for byte. Code went from 4,373 pieces to 4,246. We reused 4,144 identical inputs with their saved numbers and asked the same EmbeddingGemma 2 file for the 102 changed inputs on four threads. We counted words, meaning and both joins again at both widths and byte sizes. Places changed for m05, m08, m09 and m10 with the limits, but the same answers were in the first five. The [tables](finding-trial/results.md) give the new places. Apple's code results and all timings below are from the original cut. Inside the command sandbox the Mac couldn't find Apple's model.
+The 2,517 prose passages, their 5,417 pieces and the questions were identical byte for byte. Code went from 4,373 pieces to 4,246. We reused 4,144 identical inputs with their saved numbers and asked the same EmbeddingGemma 2 file for the 102 changed inputs on four threads. We counted words, meaning and both joins again at both widths and byte sizes. Places changed for m05, m08, m09 and m10 with the limits, but the same answers were in the first five. The [tables](finding-trial/results.md) give the new places. Apple's model was asked again with the corrected cut too, outside the command sandbox, where the Mac finds it: the same right answers as before, none by itself and 13 with today's words. The places in the two Apple columns of the table and all timings below are from the original cut.
 
 | | With a name (15) | Without (15) |
 |---|---|---|
 | Words as today | 13 | 0 |
 | Any word, with the same 0.69 as above | 12 | 0 |
 | Any word, no limit | 13 | 5 |
-| Apple's model, original cut, all six ways, no bar | 0 | 0 |
-| As today, and Apple's model, original cut | 13 | 0 |
+| Apple's model, both cuts, all six ways, no bar | 0 | 0 |
+| As today, and Apple's model, both cuts | 13 | 0 |
 | EmbeddingGemma 2 alone, 256 numbers | 15 | 10 |
 | As today, and 256 | 15 | 10 |
 | Any word, and 256 | 15 | 9 |
