@@ -1,6 +1,5 @@
 import { use, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { dayAt } from '../parts/days.ts'
-import { TextLink } from '../parts/link.tsx'
 import { Toasts } from '../parts/toast.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { Agent, Behind, Limit, NotCounting, PlanAccount, Span, Tokens, WorkNow, WorkStats } from '../screens/usage-and-files.ts'
@@ -8,6 +7,7 @@ import { Usage } from '../screens/usage/usage.tsx'
 import { UsageWork } from '../screens/usage/work.tsx'
 import { called, ServerAway } from './called.ts'
 import { fileStates } from './files.tsx'
+import { NamesPage } from './part.tsx'
 import './usage.css'
 
 // "Usage and stats" with made-up numbers. They are those of the drawings, so that the two can
@@ -288,12 +288,7 @@ export function Screens() {
   }, [])
   const state = isLeft ? undefined : states[asked.get('show') ?? '']
   if (!state) {
-    return (
-      <main className="gallery" tabIndex={-1}>
-        <h1>Gallery</h1>
-        <ul>{Object.keys(states).map((name) => <li key={name}><TextLink href={`${PAGE}${name}`}>{name}</TextLink></li>)}</ul>
-      </main>
-    )
+    return <NamesPage unknown={isLeft ? undefined : asked.get('show')} names={Object.keys(states).map((name) => ({ name, href: `${PAGE}${name}` }))} />
   }
   return (
     <div className="gallery-window">
