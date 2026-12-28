@@ -12,13 +12,24 @@ Each stage ends with something the owner can use. The order in the design still 
 | [3, GitHub in full](2026-12-26-stage-3-github-in-full.md) | drawn and approved, planned |
 | [4, make it yours](2026-12-26-stage-4-make-it-yours.md) | drawn and approved, planned |
 | [5, rooms and crew](2026-12-26-stage-5-rooms-and-crew.md) | drawn and approved, planned |
-| [6, the orchestrator](2026-12-26-stage-6-the-orchestrator.md) | drawn and approved, planned |
+| [6, the orchestrator](2026-12-26-stage-6-the-orchestrator.md): the chat (6a) and goals (6b) | drawn and approved, planned |
+| [6c, who does what, and instructions](2026-12-27-who-does-what-and-ways-of-working.md), added on 2026-12-27 | drawn, planned. Its first tasks (accounts, jobs, automatic choice in a chat) come with 12a and 12b, before goals |
+| [6d, ways of working and rules](2026-12-27-ways-of-working-and-rules.md), added on 2026-12-27 | drawn, planned. After 6c, 11a's Tasks 3 and 4 and 9c's Tasks 2 to 4 |
 | [7, files and docs](2026-12-26-stage-7-files-and-docs.md) | planned |
 | [8, the canvas](2026-12-26-stage-8-the-canvas.md) | drawn and approved, planned; its first part can come early |
-| 9: [planning](2026-12-26-stage-9a-planning.md), [automation and reports](2026-12-26-stage-9b-automation-and-reports.md), [code review](2026-12-26-stage-9c-code-review.md), [customers and requests](2026-12-26-stage-9d-customers-and-requests.md), [connections](2026-12-26-stage-9e-connections.md), [people and security](2026-12-26-stage-9f-people-and-security.md) | planned |
+| 9: [planning](2026-12-26-stage-9a-planning.md), [automation and reports](2026-12-26-stage-9b-automation-and-reports.md), [code review](2026-12-26-stage-9c-code-review.md), [customers and requests](2026-12-26-stage-9d-customers-and-requests.md), [connections](2026-12-26-stage-9e-connections.md), [people and security](2026-12-26-stage-9f-people-and-security.md), [at the same time](2026-12-27-stage-9g-at-the-same-time.md) | planned. 9f and 9g were one plan at first. 9f has its log with 9e, then sharing between people who each have a Nonlinear, then people without one, then a company's sign-in. What "Send a copy" needs in 9e (Tasks 10b, 10c) can come right after 9e's Tasks 9 and 10 and 12a. 9g comes after the second of these; for one person with two devices it can come right after 2 and 7 |
 | [10, cloud agents](2026-12-26-stage-10-cloud-agents.md) | planned |
 | [11, the workbench](2026-12-26-stage-11-the-workbench.md) | drawn and approved, planned; its first part can come right after stage 3 |
-| [12, chats](2026-12-26-stage-12-chats.md) | drawn and approved, planned. Its first part comes right after 1b and doesn't wait for 1c; the second needs a yes of its own |
+| [12, chats](2026-12-26-stage-12-chats.md) | drawn and approved, planned. Its first part comes right after 1b and doesn't wait for 1c; the second needs a yes of its own. How long conversations are kept is a task at the end of the first |
+| [13, for everybody](2026-12-27-stage-13-for-everybody.md), added on 2026-12-27 | planned. Easy settings early (its Task 1), a download and updates after the first real use, the setup last |
+| 14, add-ons that people build themselves | no plan yet. An extra after everything else, and nothing waits for it. The design has a few lines about it (2.13) |
+| [Tools and skills](2026-12-27-tools-and-skills.md), added on 2026-12-27 | planned. Part A (what is there) after 1b, part B (tools through Nonlinear) beside 12b, part C (skills) with 6c, part D (suggestions) last. It takes the place of 9e's Task 14 |
+| [API keys, and agents in the cloud](2026-12-27-api-keys-and-cloud-agents.md), added on 2026-12-27 | planned, not drawn yet. Part A (keys, on this Mac) comes after 12b; part B (the company's cloud) is the second half of stage 10. Both need a yes of their own |
+| [OpenRouter and other services](2026-12-27-openrouter-and-other-services.md), added on 2026-12-27 | planned, not drawn yet. The best one to begin with: its trial costs nothing |
+| [More AI programs](2026-12-27-more-ai-programs.md): Kimi, Grok, Muse, GLM and DeepSeek beside Claude, Codex and Gemini, added on 2026-12-27 | planned, not drawn yet. Its first task needs nothing of the rest: Grok also runs the hooks that are in Claude Code. Each program can be used before its trial with a real account, and says so. Where an account is at risk by a company's own words stands there too, in one table, and so do "Sign in with ChatGPT" (chats on the plan without Codex, after a trial of one answer) and the choice whether agents may sign in for you |
+| [Where it runs](2026-12-27-where-it-runs.md), added on 2026-12-27 | planned and decided. How things get to the phone and to other people: Cloudflare, Supabase, a server of one's own, straight to the Mac; later a home on a server |
+| [Where work is saved](2026-12-27-where-work-is-saved.md), added on 2026-12-27 | planned and decided. Places in a cloud, backups there, a copy in one's own database |
+| [Finding things](2026-12-27-finding-things.md), added on 2026-12-27 | planned, not drawn yet. Search by words and by meaning, a map of the pages, a map of the code, for the owner and for agents, all on this Mac. Its first task tries whether it is better at all, and can come any time |
 
 **Planned doesn't mean decided.** Each plan has a part "What only the owner can decide", or names such points at the task that needs them, with a recommendation. The drawings that are approved, and what the owner decided with them, are in [the guide to the drawings](../../mockups/README.md).
 
@@ -38,9 +49,22 @@ lane C     the canvas, first part, after 1b's 3 to 6, 8, 14 and 18 (its tables c
 first      12a, chats: just talk, after 1b ▸ 12b, chats that work in a project (moves 11c forward)
 lane D     3, GitHub in full
 lane E     4, make it yours
-lane F     2, the phone
+lane F     "Where it runs" 1 to 3 ▸ 2, the phone, with "Where it runs" 4 between its 6 and 10c ▸ "Where it runs" 1b, 4b to 9
+lane H     "Where work is saved": 10a and 10 after 1b;  11 after 1b's 17 and 2's 5;  then 11b ▸ 11c ▸ 11d ▸ 11e;  12 after 9e
+           (only the walks of 11, 11d and 12 wait for 2's 10b)
 lane G     11a, watching agents work, after 3 ▸ 11b, working by hand ▸ 11d, knowing the code
+lane I     API keys, part A, after 12b (6b can use it) ▸ part B, after 3; doesn't wait for 10
+lane J     more AI programs: the table and the form, after 1b's 16 ▸ one program after the other; in chats after 12a and 12b; on a key after I's part A
+           beside them: agents sign in for you ▸ Sign in with ChatGPT, whose trial can come now and whose chats come with 12a
+lane K     OpenRouter first, after I's tasks 3 to 5 (limits, Keychain): sign in, list, chats after 12a ▸ the first company at I's meter ▸ work in projects after 12b ▸ another service
+lane L     tools and skills: A after 1b ▸ B beside 12b ▸ C with 6c ▸ D
+lane M     13's Task 1 after 1b's 9 to 18b and before its 19 ▸ 13's part two after 1b's 20 ▸ its part three last
+           2's 10b (the part for guided ways) after 13's Task 1 and 1b's screens, long before the rest of 2 ▸ its 10d, and the walks that others owe
+lane N     finding things: the trial any time ▸ issues, decisions and comments after 1b's 20 ▸ pages with 7a's 4 to 6, folders with 7b ▸ the map of the code after 11a ▸ code by meaning
 later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each other;  10
+           12a ▸ "Automatic" (6c);  12b ▸ instructions (6c);  6b ▸ 6c ▸ 6d, with 11a's 3 and 4 and 9c's 2 to 4 before 6d
+           9e's 9 and 10, and 12a ▸ 9e's 10b and 10c;  2, 7 and 12a ▸ 9f's 6b ▸ the first half of its part two ▸ 9g;  10 ▸ 9f's 13b
+last       14, add-ons
 ```
 
 ## Rules for working side by side
@@ -50,5 +74,6 @@ later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each othe
 3. **After the first real use (1b, Task 20) the tables only change by numbered files.** The number is given when a pull request is merged, not when it is begun.
 4. **Three or four builders at once** on one Mac, and long test runs one after another. More makes the tests slow, and then they fail for no reason.
 5. **Every piece keeps its own check:** built with the tests first, read by somebody who didn't build it, all tests run once more before it is merged. What touches the database, keys, the internet or removing files is also attacked by a fresh agent. A screen isn't, but it is used once by hand.
-6. **Whoever builds something that gets connected brings its walk in the same pull request:** the steps as data, and what each one is looked at with. The part for it is made once, in [stage 2](2026-12-26-stage-2-the-phone.md), Task 10b. Somebody who has never done it goes through the walk once before it is merged, and every stop is mended. A walk names its chapter in the setup of [stage 13](2026-12-27-stage-13-for-everybody.md), so it can't be forgotten there.
-7. **What only the owner can do is collected,** so that nothing waits longer than it must: drawings in groups, decisions with a recommendation, tries on the real Mac.
+6. **Whoever builds something that gets connected brings its walk in the same pull request:** the steps as data, and what each one is looked at with. The part for it is made once, in [stage 2](2026-12-26-stage-2-the-phone.md), Task 10b. Somebody who has never done it goes through the walk once before it is merged, and every stop is mended. A walk names its chapter in the setup of [stage 13](2026-12-27-stage-13-for-everybody.md), so it can't be forgotten there. Which kinds of connection there are stands in one place, in stage 13's Task 1.
+7. **No limit of our own stops the owner** (the design, 2.1, rule 12). Whoever makes a setting brings its row for the table of stage 13: the first choice and why, the others, one sentence on what can go wrong, and an end that means "never" for each length of time. Where a plan says "never", "at most" or "only the owner", its "What can be set" goes before that sentence. A setting is made by one plan, and the others point there. What a word means stands behind the little "i" on a page, never in the open.
+8. **What only the owner can do is collected,** so that nothing waits longer than it must: drawings in groups, decisions with a recommendation, tries on the real Mac.

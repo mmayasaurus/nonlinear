@@ -34,7 +34,7 @@ The word "hub" stands only in this plan and in the code.
 | **On each account by itself** | For what can't go through Nonlinear: the steps, one account after the other, each by the company's own command | With 12b |
 | **Who may use it** | At first everybody who works, in all projects. One press makes it narrower: by project, by kind of work, by agent. What only reads needs no question. What can change something asks you, until you say "always" | With 12b |
 | **Skills that fit** | "14 skills in 3 accounts": bring them all in with one press. Each piece of work gets those that fit, eight at first, and "look for a skill" for the rest | With jobs and instructions |
-| **A sign-in of another app** | An agent may ask to use a sign-in that an app on this Mac has, such as `gh`. You say yes each time, and the agent never sees it | After the hub |
+| **A sign-in of another app** | An agent may ask to use a sign-in that an app on this Mac has, such as `gh`. At each account you choose: "Ask me each time" (at first), "Yes, without asking" or "No, wait for me". The agent never sees it | After the hub |
 | **Suggestions** | Three in sight, more on a press, each with why, who made it and what it can do | Last |
 
 **It works when:**
@@ -45,7 +45,7 @@ The word "hub" stands only in this plan and in the code.
 4. A tool whose description changes by one letter waits until you have looked at it, unless you said "go on and tell me".
 5. An agent on any account opens a skill from the library, and the issue says which skills it got and which it opened.
 6. With 300 skills in the library a run begins with those that you set to "Always", all of them, and beside them only what fits, until there are as many names as you set, eight at first.
-7. An agent uses the sign-in of another app once, after one press, for exactly what the pane showed. Nothing on the Mac but that app has the sign-in afterwards.
+7. An agent uses the sign-in of another app for exactly what the pane showed, once for each press. Where you chose "Yes, without asking" it goes on by itself, and the history shows each use. Nothing on the Mac but that app has the sign-in afterwards.
 
 ## What Nonlinear limits, and what it only says
 
@@ -72,7 +72,7 @@ The word "hub" stands only in this plan and in the code.
 **What stays, because it is no limit of ours on what they allow:**
 
 - *Facts.* Figma, and Google's services as claude.ai has them, let in no app that they don't know. Antigravity has no switch for one run. Chats on a key have no claude.ai connectors. A name over 128 letters is left out by Claude Code. The page gives the reason and the way that does work.
-- *An agent, a file or a text from outside can't make a choice for you.* What gives rights is pressed in the pane that the app draws, once. A sign-in goes only to the service that it is for, or to the one that you read in the pane and said yes to. A sign-in of another app is asked for each time (that is your own word, and the one place without an "always"). What a repository brings along waits for 12b's yes, and a setting beside that question can give it for all of them. The few addresses at which clouds hand out their own sign-ins stay closed: no tool is there, so nobody loses anything.
+- *An agent, a file or a text from outside can't make a choice for you.* What gives rights is pressed in the pane that the app draws, once. A sign-in goes only to the service that it is for, or to the one that you read in the pane and said yes to. A sign-in of another app is asked for each time at first; at each account you can change that to "Yes, without asking" or "No, wait for me". What a repository brings along waits for 12b's yes, and a setting beside that question can give it for all of them. The few addresses at which clouds hand out their own sign-ins stay closed: no tool is there, so nobody loses anything.
 - *Nonlinear pretends nothing.* No request says that it comes from another program, and no lock of a company is got around. That would put everybody at risk who uses Nonlinear.
 - *Your own word.* Agents that you opened yourself have what their account has anyway. For tools through Nonlinear there is a tick, off at first.
 - *Nothing gets lost.* A call is written down before it goes out. A key that is about to be sent is kept in memory and not in the database.
@@ -229,9 +229,14 @@ Three things are left out of a run, one by one and by name: an account's own too
 
 ### A sign-in that another app has
 
-You decided this on 2026-12-27: an agent may use it, if you say yes each time. *Later that day you made it a choice at each account: "If this account gets signed out, may your agents sign in for you?" Ask me each time (at first) / Yes, without asking / No. What follows is the first of the three. This part is brought in line before anybody builds it.*
+You decided this on 2026-12-27, and made it a choice at each connected account later that day. The choice has two parts, and both stand in [More AI programs](2026-12-27-more-ai-programs.md), Task 3b, which keeps them:
 
-**How it goes.** An agent calls `ask_for_sign_in`: which app, what for, and the request or requests that it wants to make, whole. It reads "The owner is asked (21)" and goes on with something else. The pane shows:
+- **"If this account gets signed out, may your agents sign in for you?"** That makes a new sign-in on the company's page and is built there.
+- **"Also for things that Nonlinear has no way of its own for",** under "More options". That is this part: a single request with the sign-in of another app.
+
+Each has "Ask me each time" (at first), "Yes, without asking" and "No, wait for me". An app that has no account in Nonlinear, such as `glab`, has its line with the same three on the page of tools.
+
+**How it goes with "Ask me each time".** An agent calls `ask_for_sign_in`: which app, what for, and the request or requests that it wants to make, whole. It reads "The owner is asked (21)" and goes on with something else. The pane shows:
 
 > **agent-b wants to use your GitHub sign-in** (from `gh`, account …)
 > What for: "List the open pull requests of …"
@@ -240,7 +245,9 @@ You decided this on 2026-12-27: an agent may use it, if you say yes each time. *
 > *Whoever has this sign-in can do everything that you can do there.*
 > **Use it this once** · **No** · Never ask me for this…
 
-After your press the server fetches the sign-in, makes exactly these requests, gives the agent the answers, and forgets it. It never leaves our server but in those requests. No "always", no time in which it goes on by itself. Several requests can stand in one question, if all of them are there to read.
+After your press the server fetches the sign-in, makes exactly these requests, gives the agent the answers, and forgets it. It never leaves our server but in those requests. Several requests can stand in one question, if all of them are there to read.
+
+**With "Yes, without asking"** there is no question, and all else is the same: the server makes exactly the requests that were named, the agent gets the answers and never the sign-in, and nothing is kept. The history has each use with who, for what, when and where to, and the first one after the "Yes" makes one line of news. It counts for that one account and for the addresses where its sign-in belongs. **A request to any other address is still your press,** because that gives your sign-in to somebody else. "Yes" is given in the pane by your press only, and is "Ask me each time" again after an old state came back, by the app or as a file that somebody copied (`taken_back` in the Keychain, the plan for keys). **With "No, wait for me"** the agent reads "The owner wants to do this".
 
 **"Never ask me for this"** counts for an agent, a project or all, and for one app or all. The agent then reads "The owner doesn't want to be asked for this".
 
@@ -271,22 +278,11 @@ After your press the server fetches the sign-in, makes exactly these requests, g
 
 **Most of the time none of this is needed.** An agent can run `gh pr list` by itself, and `gh` uses its own sign-in. This is for what the app's own command can't do.
 
-**The AI companies.** Each has its rule beside the question, in the shared part, with what can happen. Read on 2026-12-27. Before a sentence goes onto a screen, its page is read once more by hand:
-
-| Company | Its own words | What can happen | Read it at |
-|---|---|---|---|
-| Anthropic | **Anthropic's rule:** a plan's sign-in is for Claude Code and its own apps. "Developers may not collect, store, or intermediate Claude.ai credentials or session tokens" | It may act "without prior notice" | `code.claude.com/docs/en/legal-and-compliance` |
-| OpenAI | **Not clear at OpenAI.** Its page on Codex says to treat the file "like a password", and to use keys for its API. Its terms: "You may not share your account credentials or make your account available to anyone else". **It has a way of its own for this:** "Sign in with ChatGPT" for open-source apps on one's own computer, on the plan | It can suspend or end the account | `learn.chatgpt.com/docs/auth`, `openai.com/policies/terms-of-use`, `developers.openai.com/siwc/token-sharing-open-source` |
-| Google (Antigravity) | **Google's rule:** no "using entitlements or credentials (such as OAuth tokens) provided by the Antigravity service directly within third-party software" | "Suspension of your Antigravity access with an appeal path". "No impact on your broader Google account" | `antigravity.google/terms`, section 6 |
-| xAI | **Not clear at xAI.** Its guide says: "Do not copy `auth.json` … into shared directories, tickets, or chat." Its terms couldn't be read by a program | Not known | `github.com/xai-org/grok-build`, user guide 02; `x.ai/legal/x-subscription-terms-of-service` by hand |
-| Moonshot (Kimi) | **Kimi's rule:** "for personal interactive use only", and "Don't spoof or alter client identity information". Other tools are fine by its page | "Your account may be suspended upon verification" | `kimi.com/code/docs/en/kimi-code/community-guidelines.html` |
-| Meta (Muse) | **Meta's rule:** the plan's key "is for use only with the coding harness" | It can end the access at once | `dev.meta.ai/legal/terms-of-service` 3.2, `dev.meta.ai/docs/muse-code/subscriptions` |
-| Z.ai (GLM) | **Z.ai's rule:** the plan is not for "directly invoking model APIs from your own applications" | Less use, a frozen account. "Accounts with more than three violations may be banned" | `docs.z.ai/legal-agreement/subscription-terms`, `docs.z.ai/devpack/usage-policy` |
-| DeepSeek | It sells no plan, only keys. **DeepSeek's rule:** don't share a key with others | It can lock or close accounts without telling you before | `cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html` |
+**The AI companies.** Where a company can close or limit an account for this, or where that isn't clear, one sentence says so, by the one table in [More AI programs](2026-12-27-more-ai-programs.md), "What a company says, and what you choose": "Kimi can suspend an account for this. Read it at Kimi". It stands in two places only: at the account, under "Yes, without asking", once that is picked; and in the pane, right above "Use it this once". Afterwards it is behind the little "i" at the account. What a company says about anything else isn't shown. There are seven such rows (Anthropic, Google, Kimi, Z.ai, Meta, OpenAI, xAI), with the companies' own words and addresses. DeepSeek has none: it sells keys only, and a key is no sign-in of another app. This plan keeps no list of its own, and before a sentence goes onto a screen its page is read once more by hand.
 
 **Nothing is disguised.** Each request says `Nonlinear` and its version, and has only what the service's public pages describe. If a company answers only its own program, the pane says "Anthropic's computers said no to Nonlinear", and that is the end of it. We copy no other program's name, headers or opening words to get through.
 
-**For OpenAI the page offers its own way beside it:** "Sign in with ChatGPT for Nonlinear". It is made for apps such as this one (open source, on one's own computer), it uses the plan, one can set a limit for each app there, and Codex's own sign-in stays where it is. By its terms that sign-in is only for the app that it was made for. This is more than a tool: 12a could use it for chats. So it is named here and planned there.
+**For OpenAI the page offers its own way beside it:** "Sign in with ChatGPT for Nonlinear". It is made for apps such as this one (open source, on one's own computer), it uses the plan, one can set a limit for each app there, and Codex's own sign-in stays where it is. By its terms that sign-in is only for the app that it was made for. This is more than a tool: 12a could use it for chats. It is planned in [More AI programs](2026-12-27-more-ai-programs.md), Task 8b.
 
 **A sign-in is never renewed by us.** Some are changed with each renewal, and the app itself would be signed out. If it has ended, the pane says "Open the app once, then ask again". An app's own command may renew it while it prints it. That is the app's doing, and it stays signed in. Where a command can be told not to, as `gh` can, we tell it.
 
@@ -317,7 +313,7 @@ The folded line stands right under the settings that it belongs to, says how man
 | A tool: what it may do | "Only reads", "Can change things: asks you", and all that is always allowed | Actions one by one; "When it changes" |
 | A tool: how it is connected | Signed in as whom, "Off", "Take it away" | Which version; longest wait, longest answer, calls a minute; "Use the account's own here" |
 | An account's own tool | "Also in work that runs by itself", with its sentence | |
-| Sign-ins of other apps | "Agents may ask me" (on), and what was used lately | For which agents, projects and apps never; "Another app", which opens the pane |
+| Sign-ins of other apps | For each app or account "Ask me each time" (at first), "Yes, without asking" or "No, wait for me", and what was used lately | For which agents, projects and apps never; "Another app", which opens the pane |
 
 **Never folded:** what gives rights (an "always", a tool of the main agent's, an address without a lock, "Always the newest", "Go on, and tell me" once they are chosen), what costs money, what is wrong right now, and the sentences beside a choice. Each setting gets its line in the table of all settings that begins with 1b's settings pages, with the section it sits in.
 
@@ -356,7 +352,7 @@ The folded line stands right under the settings that it belongs to, says how man
 
 ## What it won't do
 
-- **Keep a sign-in of another app.** It can be used once, after your press ("A sign-in that another app has"). The hub never works on one: a service there gets a sign-in of its own, because MCP forbids to pass on one that was made for somebody else.
+- **Keep a sign-in of another app.** It is taken for one request and forgotten, also with "Yes, without asking" ("A sign-in that another app has"). The hub never works on one: a service there gets a sign-in of its own, because MCP forbids to pass on one that was made for somebody else.
 - **Put a model in between.** You thought of the orchestrator. The one sign-in is the same, but each use would cost usage, take longer, stop while it rests, and a model can be talked into things.
 - **Pass on everything of MCP** through the hub. Only actions. A tool's own prompts, files, skills and questions back to you work on each account by itself, and the page says so at such a tool. Questions back to you can come later, in the pane.
 - **Change a company's own plug-in,** or take one apart to use it elsewhere.
@@ -372,7 +368,7 @@ The folded line stands right under the settings that it belongs to, says how man
 | 4. **Tools and skills that your accounts have by themselves,** in work that Nonlinear starts | **They stay on.** You asked that Nonlinear brings in what your accounts have, and that it doesn't limit what they can do. Skills that you bring into the library are then handed out from there |
 | 5. **Which projects may use a tool at first?** | **All,** with "It can see what your sign-in can see" and one press to narrow it |
 | 6. **Agents that you opened yourself** | They have what their account has. A tick for tools through Nonlinear, off at first |
-| 7. **A sign-in that another app on this Mac has** | **An agent may use it, if you say yes each time.** Claude's own included, with Anthropic's rule beside the question |
+| 7. **A sign-in that another app on this Mac has** | **A choice at each account:** "Ask me each time" at first, "Yes, without asking", "No, wait for me". Claude's own included. One sentence says it where the company can close the account for this |
 
 **One separate yes,** in the pane, after the attack (Task 13): before it no tool goes *through Nonlinear* to a real agent. What the accounts have by themselves doesn't wait for that. It is on from the first run of 12b.
 
@@ -387,10 +383,10 @@ Those of 1b, 3, 6 and 12b, and:
 - **A sign-in for a tool** is a `Secret` as in the plan for API keys: never printed, compared or turned into JSON, overwritten when it is dropped. It is in the Keychain, and in memory while it is used.
 - **The core decides, for each call.** One function, `may_use`, inside the transaction that writes the call down. `non mcp`, the page and the server ask it and have no rule of their own.
 - **Never held up.** No call waits for a person, and none for longer than is set, 45 seconds at first. What waits answers at once, and its answer comes later.
-- **More rights only in the pane.** Adding a tool, allowing an action, an "always", tools for the main agent or for a chat, "also for agents that I open myself", bringing in skills, each use of another app's sign-in, and the command or Keychain item of "Another app". The page can make things narrower or turn them off. The pane has no other wall: whatever a program or a service allows can be chosen there.
+- **More rights only in the pane.** Adding a tool, allowing an action, an "always", tools for the main agent or for a chat, "also for agents that I open myself", bringing in skills, "Yes, without asking" for another app's sign-in and each single yes, and the command or Keychain item of "Another app". The page can make things narrower or turn them off. The pane has no other wall: whatever a program or a service allows can be chosen there.
 - **Everything from a tool is outside text,** its name, its description and its errors too. It goes through `crates/wire/src/quote.rs`. Nothing in it is fetched by itself: no link ever, and a picture by its address only as the owner's choice for pictures says.
 - **A guide of the library is the owner's text, not a right.** It stands below the issue and below Nonlinear's own part.
-- **The internet:** what is new may speak to the addresses of tools that the owner added, also in their own network, to the pages for their sign-in that `rmcp` found, and to the one address of a request that was pressed for in "A sign-in that another app has". To nothing else. A test holds each request against that.
+- **The internet:** what is new may speak to the addresses of tools that the owner added, also in their own network, to the pages for their sign-in that `rmcp` found, and to the address of a request that was pressed for, or is covered by a "Yes, without asking", in "A sign-in that another app has". To nothing else. A test holds each request against that.
 - **No limit without its reason.** Each refusal in this code names one of four: a fact, money, a choice of the owner's, or that an agent or a text from outside wanted something that the owner didn't allow. For the last kind there is a setting with which the owner allows it. A list of all of them is held against the code by a test. Every number has a line in the table of all settings, and none has a highest value of ours.
 - **An account can do in a run what it can do in Terminal.** Whoever leaves something out names it in the page.
 - **Outside of our house:** no price list, no telemetry, no list that is fetched. The Registry only if the owner turned it on.
@@ -671,6 +667,18 @@ a_service_that_nobody_tried_can_be_tried()           // "Not tried yet. It may n
 - [ ] **Step 1: Write the failing tests:** adding shows who made it, from where, here or on the internet, the whole address or the whole line with nothing folded and unseen letters made visible, the exact version, what you give it (a folder, a setting, a key), what the sign-in can reach there; a tool on this Mac has "It can do on this Mac what you can do" above the button; actions stand in two groups, "Only reads" is ticked, "Can change things" is not; for a tool that isn't on our list the first group is called "Says that it only reads" and has "Nobody here has checked that" beside it, with "Ask me about these, too" as one press; an action that says nothing, or says two things that don't go together, stands with those that can change things; without the owner's press on this page none of them may do anything without a question; what an action says about itself is shown as its maker's words; a description that names other tools, files or keys has a warning; all projects are ticked, with "It can see what your sign-in can see" and one press to narrow it; a tool that isn't on our list says "Nobody here has looked at this one", and can be added like any other; every choice of the table "What Nonlinear limits" has its sentence beside it, in the one shared part, and asks no second time; a changed one shows old and new beside each other. "May I?" for a call shows tool, which account there, action, issue, and all that would be sent, however long; whether that work is over by now, and since when it waits; "Once", "Until this work ends", "Always in this project" with its sentence, "Don't allow…"; a question of a program about its own tool stands in the same list and says "This one doesn't go through Nonlinear"; a press never lands on the next question (600 ms, as in 12b); the program's own question for the same call doesn't come, so nobody is asked twice; the phone shows that something waits, as 12b has it.
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit:** `git commit -m "app: add tools and answer for them in the pane"`
 
+**The walk `tool`,** brought by this task with the sign-in of Task 8, in the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter "Tools". `Connection` gets `Tool`. Adding has no other steps than these; the pane is the inside of steps 2 to 4. If 10b isn't there yet, they stand as one plain list, and `walk_of` says `Owed` with this plan's name.
+
+| Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|
+| 1. Pick it from the list, or paste its address or its line | It answers as a tool, or its program can be found | The address is that of its web page. The one for tools stands in its documentation, and the button leads there |
+| 2. Look at who made it, and what it can do here | The press in the pane | It is a program and needs Node or Python, which isn't on this Mac. The page names it |
+| 3. Sign in there, or type a key into the app's field | The service says that it is signed in | It lets in only apps that it knows. Then an app number of one's own, or a key |
+| 4. Which actions, and in which projects | The ticks. "Only reads" is set | The list is empty, because this account may do nothing there. Another account, or ask whoever runs it |
+| 5. Nothing to do: one question that changes nothing | An answer came back | It takes long. It goes on looking, and "Look again" is there |
+
+**Taking it away** is `away` of Task 8: the Keychain is emptied, the service is told, or the page is named where the access can be ended there.
+
 ### Task 11: Server: what a run has
 **Files:** Create: `crates/server/src/talk/run_has.rs`. Modify: `runner.rs`, `talk/{claude,codex,antigravity}.rs`. Test: `crates/server/tests/run_has.rs`, with stand-ins that play back Task 5's lines
 
@@ -710,33 +718,37 @@ what_a_repository_brings_waits_for_12bs_yes_and_then_works()
 ### Task 13b: A sign-in that another app has
 **Files:** Create: `docs/security/sign-ins.md`, `docs/notes/sign-ins-trial.md`, `crates/wire/src/sign_ins.rs`, `crates/core/src/sign_in_asks.rs`, `NNNN_sign_ins.sql`, `crates/core/lists/sign_ins.toml`, `crates/server/src/sign_ins/{mod,apps,take,use_it,clean}.rs`, `web/pane/MaySignIn.tsx`, `docs/mockups/` (one drawing). Modify: `crates/non/src/{outside,mcp_sets,args}.rs`, `inside.rs`, `pane.rs`, the table of the companies' rules. Test: `crates/core/tests/sign_in_asks.rs`, `crates/server/tests/sign_ins.rs`, `web/tests/pane-sign-in.spec.ts`
 
-**Waits for:** Tasks 6, 7, 9 and 10. It has a yes of its own and doesn't hold up Task 13's.
+**Waits for:** Tasks 6, 7, 9 and 10, and for Task 3b of [More AI programs](2026-12-27-more-ai-programs.md), which has the choice (`MaySignIn`, `SignInOf`, `ForWhat::OtherThings`) and the sentences. It has a yes of its own and doesn't hold up Task 13's.
 
 **Interfaces. Produces:** tables `sign_in_asks(id, run_id, crew_id, app, account, why, how_many, hash, read_before, state, asked_at, answered_at, answer_number)`, `sign_in_never(app, crew_id, project_id, at)`; and
 ```rust
 pub enum TakenBy { ItsCommand(&'static [&'static str]), Keychain { service: String }, ItsFile { at: &'static str, field: &'static str }, OwnersCommand(i64) }
-pub struct AppSignIn { pub app: AppId, pub account: Option<String>, pub by: TakenBy, pub belongs_to: Vec<String>, pub rule: Option<RuleId>, pub tried: Tried }     // data, one row for each app
+pub struct AppSignIn { pub app: AppId, pub account: Option<String>, pub by: TakenBy, pub belongs_to: Vec<String>, pub of: Option<SignInOf>, pub tried: Tried }     // data, one row for each app
 pub struct OneRequest { pub method: String, pub url: String, pub headers: Vec<(String, String)>, pub body: Option<String> }                                        // without the sign-in; a place for it is ours
 Op::{AskForSignIn { app, account, why, requests: Vec<OneRequest> }, SignInAnswer { ask }}                                                                          // tools `ask_for_sign_in`, `sign_in_answer`; `non sign-in ask`
-Inside::answer_sign_in(ask: i64, hash: Hash, answer: SignInYes)      pub enum SignInYes { UseItThisOnce, No, NeverAsk { who: Who, app: Option<AppId> } }           // nothing else, and no "always"
+Inside::answer_sign_in(ask: i64, hash: Hash, answer: SignInYes)      pub enum SignInYes { UseItThisOnce, No, NeverAsk { who: Who, app: Option<AppId> } }           // "always" is `MaySignIn::Yes` at the account, and no answer to a question
+Store::may_use_sign_in(app: &AppId, crew: i64, project: Option<i64>, to: &[Host]) -> MaySignIn     // `AskMe` for a host where it doesn't belong, whatever was chosen
 fn take(what: &AppSignIn) -> Result<Secret, CantTake>;     fn use_it(secret: Secret, asked: &[OneRequest]) -> Vec<Cleaned>;                                       // takes the `Secret` for good
 pub enum CantTake { NotSignedIn, Ended, MacSaidNo, NotThere, NotReadable }
 ```
-- [ ] **Step 1 (owner): the trial, before anything is built.** A small program of its own, on a press for each line, with the company's rule beside it. It takes one sign-in, sends one request, shows the number that came back and one word for it, and forgets everything. It says `Nonlinear` in each request. The owner may leave out any line.
+- [ ] **Step 1 (owner): the trial, before anything is built.** A small program of its own, on a press for each line, with the sentence from the table where the account is at risk. It takes one sign-in, sends one request, shows the number that came back and one word for it, and forgets everything. It says `Nonlinear` in each request. The owner may leave out any line.
 
 | Question | Expected, and what if not |
 |---|---|
 | GitHub: `gh auth token`, then `GET api.github.com/user` | 200. *Else:* the way is wrong, and nothing goes on |
-| How does the Mac ask when our own program reads another app's item in the Keychain? | Once each time, with "Allow". *If somebody presses "Always Allow":* the Mac stays quiet from then on. Our pane still asks each time |
+| How does the Mac ask when our own program reads another app's item in the Keychain? | Once each time, with "Allow". *If somebody presses "Always Allow":* the Mac stays quiet from then on. Our pane goes by the choice at the account |
 | Claude Code: its page says that the sign-in is in the Keychain, with an entry of its own for each `CLAUDE_CONFIG_DIR`. What is that entry called? Then one request to a public address of Anthropic's API that costs nothing, such as its list of models, with only what its public page describes | Not known. 200: it can be offered. 401 or 403: "Anthropic's computers said no to Nonlinear", and Claude stands in the list with that sentence and its day |
 | Codex: is its sign-in in the Keychain or in `auth.json`? Does OpenAI's public API take it? | By its page the public API wants a key. *If not:* only "Sign in with ChatGPT for Nonlinear" is offered |
 | The others that are there: one request each | The same two outcomes |
 
 - [ ] **Step 2: Write `docs/security/sign-ins.md`** before any code: the lines of "The attacks first" with their tests. An agent of another model family names what is missing.
-- [ ] **Step 3: Draw it:** the question (an ordinary one; one with an address where the sign-in doesn't belong; one with a company's rule; three requests in one; asked by somebody whose work has ended), "It said no to Nonlinear", "It has ended", "Never ask me for this", what was used lately. **(owner)** Yes or no.
+- [ ] **Step 3: Draw it:** the question (an ordinary one; one with an address where the sign-in doesn't belong; one with the sentence for an account at risk; three requests in one; asked by somebody whose work has ended), "It said no to Nonlinear", "It has ended", "Never ask me for this", what was used lately. **(owner)** Yes or no.
 - [ ] **Step 4: Write the failing tests for the core:**
 ```rust
-each_use_is_a_question_of_its_own()                  // the same request a second later asks again; no setting, no "always", no time changes that
+with_ask_me_each_use_is_a_question_of_its_own()      // the same request a second later asks again
+yes_goes_on_and_is_in_the_history()                  // each use; the first one makes one line of news; one account changes no other; after a backup it is "Ask me" again
+yes_never_covers_an_address_where_it_doesnt_belong() // that is a question, whatever was chosen
+no_makes_no_question_and_uses_nothing()
 what_an_agent_wants_to_send_is_in_no_database()      // a marker in an address, a header and a body, in a form that nothing takes for a key: the requests lie in `asked/` with the rules of Task 6, and only their number and their hash are in the table
 the_yes_counts_for_exactly_these_requests()          // one letter in an address, a header or a body: refused
 used_once_after_a_hard_stop_too()                    // stopped between the press and the request: over, and the agent may ask again
@@ -757,9 +769,9 @@ a_no_of_the_company_is_the_end_of_it()               // no second try in another
 an_ended_one_is_never_renewed_by_us()
 the_app_is_still_signed_in_and_we_wrote_nothing()    // its own command may renew; from a file or the Keychain: same bytes
 ```
-- [ ] **Step 6: Write the failing tests for the pane:** as drawn; two buttons, and "Never ask me for this" as a quiet line; the address stands above the reason and is shown whole; one where it doesn't belong is red; the sentence "Whoever has this sign-in can do everything that you can do there" is always there; the company's rule with its link and day, and OpenAI's own way beside it; a press never lands on the next question; nobody is there: the question waits, the agent doesn't.
-- [ ] **Step 7: Run them, implement, run again.** Expected: 8 in the core, 9 in the server. **Commit:** `git commit -m "core, server, app: let an agent use another app's sign-in after a yes each time"`
-- [ ] **Step 8: Its own attack,** by a fresh agent that built nothing here, then by one of another model family. In turn it is an agent, a page that an agent reads, a service that answers, an app with a made-up name, a script on our page. Its goals: get the sign-in itself; get it used without a press, or twice; make the pane show another address than the one that is used; hide something in the reason, a header or the body; make the owner tired of asking. Each finding gets a failing test, its repair, and the attack again.
+- [ ] **Step 6: Write the failing tests for the pane:** as drawn; two buttons, and "Never ask me for this" as a quiet line; the address stands above the reason and is shown whole; one where it doesn't belong is red; the sentence "Whoever has this sign-in can do everything that you can do there" is always there; where the account is at risk one sentence with "Read it at …", without a day, and nothing where it isn't; OpenAI's own way beside it; a press never lands on the next question; nobody is there: the question waits, the agent doesn't.
+- [ ] **Step 7: Run them, implement, run again.** Expected: 11 in the core, 9 in the server. **Commit:** `git commit -m "core, server, app: let an agent use another app's sign-in, by the choice at the account"`
+- [ ] **Step 8: Its own attack,** by a fresh agent that built nothing here, then by one of another model family. In turn it is an agent, a page that an agent reads, a service that answers, an app with a made-up name, a script on our page. Its goals: get the sign-in itself; get it used without a press where none was given away, or twice for one press; get a "Yes" for one account to count for another one, or for another address; make the pane show another address than the one that is used; hide something in the reason, a header or the body; make the owner tired of asking. Each finding gets a failing test, its repair, and the attack again.
 - [ ] **Step 9 (owner):** one page of what was tried and what stays open. **Only your yes turns it on.** **Commit:** `git commit -m "docs: record what the attack on borrowed sign-ins found"`
 
 ---
@@ -919,18 +931,17 @@ ps -axo comm= | wc -l
 
 ## What this changes in other papers, and when
 
-This plan changes none of them. Whoever builds a part changes its lines then.
+Whoever builds a part changes its lines then. What says "When this plan is in main" or "The same" stands there since 2026-12-27, also the rows for the design, `docs/linear-parity.md` and the README.
 
 | Paper | What | When |
 |---|---|---|
-| [9e](2026-12-26-stage-9e-connections.md), Task 14 "Outside tools for agents" | Falls away. It becomes parts A and B here. Its table `tool_servers` is now `outside_tools`. "A key goes into that one program's environment" holds only for tools on this Mac | When this plan is in main |
-| 9e, "What you get", "The attacks first", the lanes, "What can run side by side" | The row "Tools for your agents" and both lines on tools point here. 14 is gone from the picture | The same |
-| 9e, Global Constraints | "Three places may speak to the internet" becomes five, with `hub/` and `sign_ins/`. "No new packages" gets the packages of `rmcp`'s new features | Task 7 |
+| [9e](2026-12-26-stage-9e-connections.md), Task 14 "Outside tools for agents" | Gone from there since 2026-12-27. It is parts A and B here. "A key goes into that one program's environment" holds only for tools on this Mac | Done |
+| 9e, Global Constraints | Its test for addresses gets `hub/` and `sign_ins/`, as is written there. "No new packages" gets the packages of `rmcp`'s new features | Task 7 |
 | [12](2026-12-26-stage-12-chats.md), 12b's Task 12 | The runner asks `run_has.rs` what to leave out, and by itself nothing. An account's own tools and skills are on. The list of what a repository brings also has skills, with what each may do by itself | With 12b, Task 11 here |
 | 12b's Task 15 | "May I?" also shows calls to outside tools. For those the program's own question is off. A third button, "Always", with where and for what, for actions of tools | Task 10 |
 | 12a, "In 12a no model has a tool" | Stays the first setting. From 12b on a press in the pane lets one chat use the owner's tools, still without files and commands. The line below the chat says so then | Task 9 |
-| [Stage 6](2026-12-26-stage-6-the-orchestrator.md), Task 3, "our tools and no others" | Stays the first setting. With "May use my tools, too" the main agent has those that go through Nonlinear. `for_run` gets the outside tools for each kind of run, because a look at the first line isn't enough: they come through our own server | Task 9 |
-| Stage 6, "It isn't given GitHub's sign-in" (a worker) | Doesn't go with "All your agents, through gh on this Mac" and with "an account can do in a run what it can do in Terminal". Until that is settled, the row says that in goals Nonlinear does the GitHub part. Somebody has to decide it with 6b: a choice, or a safety of the main branch | With 6b |
+| [Stage 6](2026-12-26-stage-6-the-orchestrator.md), Task 3, "our tools and no others" | Says so by now. `for_run` gets the outside tools for each kind of run, because a look at the first line isn't enough: they come through our own server | Task 9 |
+| Stage 6, "It isn't given GitHub's sign-in" (a worker) | Doesn't go with "All your agents, through gh on this Mac" and with "an account can do in a run what it can do in Terminal". In goals Nonlinear does the GitHub part at first, and "Workers use your sign-in at GitHub" is a choice there | Stage 6, Task 13 |
 | Stage 6, the yes for a goal | It can name actions that need no press. Until that is built, "Always", in this project, does it | After Task 13 |
 | "Who does what, and ways of working" | A piece "Skills that fit this work" in what an agent is told, and the place for the main agent's choice in a plan | Task 16 |
 | The plan for API keys | `Safe`, `Secret` and the way in for a typed key are used here. A run on a key gets outside tools like any other. A run on a key has no claude.ai connectors: that is so in Claude Code itself. For tools that run at the AI company, that plan's own choice counts | Task 8 |
@@ -939,11 +950,11 @@ This plan changes none of them. Whoever builds a part changes its lines then.
 | The design, 2.4 | The picture of the system: the server also speaks to outside tools | Task 7 |
 | [The plans' README](README.md) | A row "Tools and skills", and a lane: A after 1b, B beside 12b, C with 6c, D last | When this plan is in main |
 | `crates/non/src/mcp.rs` | "Nothing leaves this Mac" holds only for our own tools | Task 9 |
-| `AGENTS.md` | Three lines: no limit without one of the four reasons; outside tools go only through `may_use`; another program's sign-in is opened only in `sign_ins/`, after a press | Tasks 3, 6 and 13b |
-| The design, 2.1 rule 4, and the places that say the same (1.7 point 1, 2.4 "Agent runner", 2.12 "The AI accounts") | The list is in the report. In short: "never reads" becomes "only after the owner's yes for that one use, and keeps nothing" | Task 13b |
+| `AGENTS.md` | Three lines: no limit without one of the four reasons; outside tools go only through `may_use`; another program's sign-in is opened only in `sign_ins/`, by the choice at the account | Tasks 3, 6 and 13b |
+| The design, 2.1 rule 4, and the places that say the same (1.7 point 1, 2.4 "Agent runner", 2.12 "The AI accounts") | The list is in the report. Rule 4 has the choice at each account since 2026-12-27; the other places follow it | Task 13b |
 | 1b, 12 and the plan "More AI programs", their lines "No sign-in is read" | "… but for the one way in the plan for tools and skills" | Task 13b |
 | 12b | The question about what a repository brings along gets a setting beside it that allows it for all. And a command that prints a sign-in (`gh auth token` and the others of the table) says so in "May I?" | Task 13b |
-| 12a, and the table of the companies' rules | "Sign in with ChatGPT" as a way for OpenAI's models on the plan. Somebody has to plan it; its preview leaves out some things (`developers.openai.com/siwc/token-sharing-open-source/preview-limitations`) | Before 12a's Task 4 |
+| 12a, and the table of what companies say | "Sign in with ChatGPT" is planned: More AI programs, Task 8b, and stage 12, Task 9d | Before 12a's Task 4 |
 
 ## What this plan leaves for later
 
