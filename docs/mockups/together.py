@@ -1,4 +1,5 @@
 """Working in the same thing at the same time, how much each person gets, and people in rooms. For any number of people."""
+import re
 from kit import *
 import canvas as cv
 import phone
@@ -168,7 +169,7 @@ def CanvasTogether():
 
 # ------------------------------------------------ How much each person gets
 # One table for every drawing. way: the easy choice. projects: whole projects, with all that is in them. Then single things that were picked.
-WAYS = ["Only what I pick", "Whole projects", "As much as possible"]
+WAYS = ["Only what I pick", "Whole projects", "My whole board"]
 IN = {"Claims and status": dict(pages=9, canvases=1), "Phone app": dict(pages=5, canvases=2)}  # what a whole project holds
 RIGHT = {"look": ("Can look", "see"), "comment": ("Can comment", "see and comment on"), "change": ("Can change", "see and change")}
 GETS = {"Nora": dict(way=1, projects=["Claims and status", "Phone app"], right="change", seen="Here now", after=True),
@@ -229,8 +230,9 @@ def Person(more=False):
     crumb = f'<div style="display: flex; align-items: center; gap: 9px; margin-bottom: 12px"><a href="People.dc.html" style="{B}; color: var(--acc)">People</a><span style="display: flex; {MUT}">{p.ic("chevron", 12)}</span>{face(p, n, 26)}<h2 style="margin: 0; font-size: 21px; line-height: 1.25; font-weight: 700">{n}</h2><span style="flex: 1"></span><a href="SeeAsThey.dc.html" style="{SEC}">See it as {n} does</a></div>'
     whose = radios(p, "Whose", f"What you share with {n}", f"What you share with {n}", f"What {n} shares with you")
     ticks = "".join(f'<label style="display: inline-flex; align-items: center; gap: 8px; min-height: 28px; margin-right: 18px; font-weight: 500">{realtick(p, x in g["projects"], size=17)}{x}</label>' for x, _ in PROJ)
-    three = radiogroup(f"How much {n} gets", purpose(False, WAYS[0], "Single things, each by “Share…”."), purpose(True, WAYS[1], "Everything in them, also what is new.", f'<div style="display: flex; flex-wrap: wrap; margin-top: 7px">{ticks}</div>'), purpose(False, WAYS[2], "Everything that has no “Only me”."))
+    three = radiogroup(f"How much {n} gets", purpose(False, WAYS[0], "Single things, each by “Share…”."), purpose(True, WAYS[1], "Everything in them, also what is new.", f'<div style="display: flex; flex-wrap: wrap; margin-top: 7px">{ticks}</div>'), purpose(False, WAYS[2], "Everything, also new projects, but not what has “Only me”."))
     may = f'<div style="display: flex; align-items: center; gap: 12px"><span style="{B}">What {n} can do with it</span>{radios(p, f"What {n} can do with it", RIGHT[g["right"]][0], *(r[0] for r in RIGHT.values()))}</div>'
+    asks = f'<div style="display: flex; align-items: baseline; gap: 10px"><span style="{B}">What {n} may ask your agents outside of rooms:</span><span>{OUTSIDE[0]}</span><button aria-haspopup="listbox" aria-label="What {n} may ask your agents outside of rooms: {OUTSIDE[0].lower()}. Change" style="border: 0; padding: 0; background: none; font-size: inherit; font-weight: 600; color: var(--acc)">Change</button></div>'
     now = f'<p style="margin: 0; padding: 11px 14px 12px; border-radius: 9px; background: var(--well); --ko: var(--well); line-height: 1.5; text-wrap: pretty"><strong>Right now {n} can {RIGHT[g["right"]][1]} {summary(n)}, and no conversations.</strong> A conversation is only shared when you pick it.</p>'
     cols = "display: grid; grid-template-columns: minmax(0, 1fr) 250px 150px; align-items: center; gap: 12px"
     pick = lambda label, v: f'<button aria-haspopup="listbox" aria-label="{label}: {v}. Change" style="justify-self: start; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); {SMALL}; font-weight: 500; white-space: nowrap">{v}{DOWN(p, 11)}</button>'
@@ -239,7 +241,7 @@ def Person(more=False):
     table = f'<ul aria-label="By kind" style="{UL}"><li style="{cols}; min-height: 32px; padding: 0 14px 0 16px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}; {B}"><span>Kind</span><span>How much</span><span>With which right</span></li>{"".join(kind(*k) for k in KINDS)}{last}</ul>' if more else ""
     folded = f'<div style="border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">{fold(p, "More options", len(KINDS) + 1, "By kind: how much, and with which right. You don’t need these.", open_=more)}{table}</div>'
     less = f'<p style="margin: 0 2px; {SMALL}; line-height: 1.5; {MUT}">When you share less, it goes from {n}’s side. What {n} has read or copied stays with {n}.</p>'
-    body = column(crumb + f'<div style="display: flex; flex-direction: column; gap: 14px"><div>{whose}</div>{three}{may}{now}{folded}{less}</div>', pad=18, up=150 if more else 0)
+    body = column(crumb + f'<div style="display: flex; flex-direction: column; gap: 14px"><div>{whose}</div>{three}{may}{now}{asks}{folded}{less}</div>', pad=18, up=190 if more else 0)
     return page("One person, with the table by kind" if more else "One person", p, prefs(p, body) + (thumb(210, 560) if more else ""), extra_css=TICKS)
 
 def SeeAsThey():
@@ -250,9 +252,20 @@ def SeeAsThey():
     r = lambda lead, t, right="", on=False: f'<a role="link" tabindex="0" {"aria-current=\"page\"" if on else ""} style="display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 7px; {"background: var(--sel); --ko: var(--sel); font-weight: 600" if on else "font-weight: 500"}">{lead}<span style="flex: 1">{t}</span><span style="{SMALL}; {MUT}">{right}</span></a>'
     lab = f"margin: 0; padding: 0 10px 6px; {SMALL}; font-weight: 500; {MUT}"
     shared = [x for x in PROJ if x[0] in GETS[n]["projects"]]
-    left = f'<nav aria-label="What {n} gets" style="--ko: var(--side); flex: 1 1 236px; box-sizing: border-box; padding: 14px 10px; display: flex; flex-direction: column; gap: 20px"><div style="display: flex; align-items: center; gap: 9px; padding: 0 10px; height: 30px">{face(p, n, 24)}<span style="font-size: 16px; font-weight: 700">{n}</span></div><div style="display: flex; flex-direction: column; gap: 2px"><p style="{lab}">Projects from Fred</p>{"".join(r(wave(col, 17), name, on=i == 0) for i, (name, col) in enumerate(shared))}</div><div style="display: flex; flex-direction: column; gap: 2px"><p style="{lab}">In them</p>{r(p.ic("docs"), "Pages", c["pages"])}{r(p.ic("mock"), "Canvases", c["canvases"])}{r(p.ic("rooms"), "Rooms", len(shared))}{r(p.ic("comment"), "Conversations", "None")}</div></nav>'
+    left = f'<nav aria-label="What {n} gets" style="--ko: var(--side); flex: 1 1 236px; box-sizing: border-box; padding: 14px 10px; display: flex; flex-direction: column; gap: 20px"><div style="display: flex; align-items: center; gap: 9px; padding: 0 10px; height: 30px">{face(p, n, 24)}<span style="font-size: 16px; font-weight: 700">{n}</span></div><div style="display: flex; flex-direction: column; gap: 2px">{r(p.ic("waiting"), "Waiting on you", "1")}</div><div style="display: flex; flex-direction: column; gap: 2px"><p style="{lab}">Projects from Fred</p>{"".join(r(wave(col, 17), name, on=i == 0) for i, (name, col) in enumerate(shared))}</div><div style="display: flex; flex-direction: column; gap: 2px"><p style="{lab}">In them</p>{r(p.ic("docs"), "Pages", c["pages"])}{r(p.ic("mock"), "Canvases", c["canvases"])}{r(p.ic("rooms"), "Rooms", len(shared))}{r(p.ic("comment"), "Conversations", "None")}</div></nav>'
     bar = f'<div role="status" style="flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 16px 8px 18px; border-bottom: 1px solid var(--line); background: var(--soft); --ko: var(--soft)">{face(p, n, 24)}<span style="flex: 1; min-width: 0"><strong>This is Nonlinear as {n} gets it.</strong> It is made from what is sent to {n}, so nothing else can be in it.</span><a href="Person.dc.html" style="{SEC}">Back to your own</a></div>'
-    board = main(projhead(p, "issues") + viewbar(p, "board") + boardbody(p))
+    cards = boardbody(p)
+    # What waited on the owner waits on the owner here, too, and is said by name and in a quiet color. One thing waits on this person.
+    seen = []
+    def wait(m):
+        seen.append(m)
+        return m[0] if len(seen) == 3 else f'color: var(--ink)">{m[1]}Waiting on Fred'
+    cards = re.sub(r'color: var\(--ask\)">(<svg(?:(?!</svg>).)*</svg>)Waiting on you(?! inbox)', wait, cards, flags=re.S)
+    assert len(seen) == 3, "Two flags wait on the owner, and one on this person."
+    for mine, theirs_ in [("Flagged by you", "Flagged by Fred"), ("Needs your check", "Needs Fred’s check")]:
+        assert cards.count(mine) == 1
+        cards = cards.replace(mine, theirs_)
+    board = main(projhead(p, "issues") + viewbar(p, "board") + cards)
     return page("See it as they do", p, f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">{bar}<div style="flex: 1; min-height: 0; display: flex">{left}{board}</div></div>')
 
 def ProjectPeople():
