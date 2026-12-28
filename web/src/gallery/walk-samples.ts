@@ -62,7 +62,7 @@ export const cloud: Walk = {
   away: {
     ends: 'Your phone and other people hear nothing new from this Mac. They keep what they have.',
     stays: 'The program `example-carry` stays until you delete it, and your account stays as it is.',
-    go: { page: 'https://cloud.example.com/programs' }, go_says: null,
+    go: { page: 'https://cloud.example.com/programs' }, go_says: 'Open Programs at Example Cloud',
     does: 'Nonlinear kept no key, so it can’t take the program away there. Delete `example-carry` on that page.',
   },
   went_through: '2026-12-15',
@@ -112,6 +112,7 @@ export const long: Walk = {
   title: `Set up ${longName}`,
   company: longName,
   steps: cloud.steps.map((step) => ({ ...step, go_says: null })),
+  away: { ...cloud.away, go_says: null },
 }
 
 /** What a company could send back. All of it is outside text, however it looks. */

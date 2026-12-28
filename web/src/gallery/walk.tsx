@@ -265,7 +265,9 @@ function Tried({ start }: { start: Start }) {
       onPaste: (id) => {
         did('paste', id)
         toast({ text: 'The app would open its own box here.', icon: 'key' })
-        if (from.has('auto')) setBoxes({ key: 'cleared' })
+        if (!from.has('auto')) return
+        setBoxes({ key: 'cleared' })
+        answered(id)
       },
     },
     pictures,

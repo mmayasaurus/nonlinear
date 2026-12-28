@@ -26,7 +26,7 @@ async function open(page: Page, show: string, more: Record<string, string> = {})
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true })
 const link = (page: Page, name: string) => page.getByRole('link', { name, exact: true })
 const head = (page: Page, name: string) => page.getByRole('heading', { name, exact: true, level: 1 })
-const press = async (page: Page, name: string) => {
+const press = async (page: Page, name: string | RegExp) => {
   await button(page, name).focus()
   await page.keyboard.press('Enter')
 }
@@ -778,6 +778,57 @@ test('a connection that breaks while somebody looks at its last page is read out
   expect(await did(page)).toEqual([['page', 'put-up']])
 })
 
+test('whoever writes keeps the focus when the page changes, in the chat and outside of the walk', async ({ page }) => {
+  await open(page, 'ask')
+  for (const step of ['paste-key', 'put-up', 'from-outside']) {
+    await says(page, step, 'works')
+    await press(page, /^Go on/)
+  }
+  await expect(head(page, 'Example Cloud is connected')).toBeFocused()
+  const question = page.getByRole('textbox', { name: 'Your question' })
+  await question.focus()
+  await page.keyboard.type('Half a que')
+  await says(page, 'put-up', { cant_tell: 'There is no internet.' })
+  await expect(head(page, 'Example Cloud is connected')).toHaveCount(0)
+  await page.keyboard.type('stion')
+  await expect(question).toBeFocused()
+  await expect(question).toHaveValue('Half a question')
+  // Nothing changed under their hand, so Enter does what it is for at once.
+  await page.keyboard.press('Enter')
+  expect((await did(page)).at(-1)).toEqual(['send', 'Half a question'])
+
+  // The page around the walk has fields, too. There a step can also go on to the next one.
+  for (const [show, step, what, next] of [
+    ['done', 'put-up', 'not_yet', 'Not all of it works: Set up Example Cloud'],
+    ['paste', 'paste-key', 'works', 'Put it up'],
+  ] as const) {
+    await open(page, show)
+    await page.evaluate(() => { document.body.append(Object.assign(document.createElement('input'), { ariaLabel: 'Outside' })) })
+    const outside = page.getByRole('textbox', { name: 'Outside' })
+    await outside.focus()
+    await page.keyboard.type('Half a na')
+    await says(page, step, what)
+    await expect(head(page, next)).toBeVisible()
+    await page.keyboard.type('me')
+    await expect(outside).toBeFocused()
+    await expect(outside).toHaveValue('Half a name')
+  }
+
+  // From nothing it does take it, also if the page around the walk had it.
+  await open(page, 'paste')
+  await page.locator('main').focus()
+  await says(page, 'paste-key', 'works')
+  await expect(head(page, 'Put it up')).toBeFocused()
+})
+
+test('the gallery that answers by itself takes back what was checked, too, once another key is pasted', async ({ page }) => {
+  await open(page, 'works', { auto: '1' })
+  await expect(button(page, 'Look again')).toHaveCount(0)
+  await press(page, 'Paste another…')
+  await expect(button(page, 'Look again')).toBeVisible()
+  await expect(rung(page, 'Paste the key')).not.toContainText('Checked')
+})
+
 test('the last page says when it is being looked at again, and says of no step what isn’t so', async ({ page }) => {
   await open(page, 'done-all')
   await set(page, { looking: ['put-up'] })
@@ -798,7 +849,7 @@ test('taking it away says what ends and what stays, before the press', async ({ 
   await expect(ask).toContainText('The program example-carry stays until you delete it')
   await expect(ask).toContainText('Delete example-carry on that page.')
   await expect(ask.getByRole('heading', { name: 'What stays at Example Cloud' })).toBeVisible()
-  await ask.getByRole('link', { name: 'Open the page at Example Cloud' }).focus()
+  await ask.getByRole('link', { name: 'Open Programs at Example Cloud' }).focus()
   await page.keyboard.press('Enter')
   await press(page, 'Keep it')
   await expect(ask).toHaveCount(0)

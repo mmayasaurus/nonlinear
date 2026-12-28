@@ -134,6 +134,9 @@ fn lacks(walk: &Walk) -> Vec<String> {
             }
         }
     }
+    if walk.away.go_says.as_deref().is_some_and(is_empty) {
+        lacks.push("away: an empty text, where none would do".to_owned());
+    }
     let looks = |step: &Step| matches!(step.check, StepCheck::Looks(_));
     if let Some(last) = walk.steps.iter().rposition(looks) {
         for step in &walk.steps[last + 1..] {
@@ -199,6 +202,8 @@ fn every_walk_can_be_read_and_every_step_has_all_it_needs() {
             "{says}: {lacks:?}"
         );
     }
+    let walk = changed(|file| file["away"]["go_says"] = json!(" ")).unwrap();
+    assert_eq!(lacks(&walk), ["away: an empty text, where none would do"]);
     // What only the person can say after the last look has no page of its own, so nobody would be
     // asked there.
     let walk = changed(|file| {

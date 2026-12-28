@@ -60,17 +60,16 @@ export function Walk({ page: asked, stopped: askedAt, ...given }: WalkProps) {
   useEffect(() => { goesOnAt() }, [asked])
 
   // Another page is read out: its head gets the focus. Not when the walk opens: whoever opened it
-  // sees to that.
+  // sees to that. And never from somebody who is in the chat or outside of the walk, such as in a
+  // field there or in a question over the page: the rest of a word would go nowhere.
   const shown = useRef({ name, on: page.on })
   useLayoutEffect(() => {
     const was = shown.current
     shown.current = { name, on: page.on }
-    if (was.name === name) return
+    if (was.name === name || !box.current || isElsewhere(box.current)) return
     // Only a look changes the last page into its other one: nobody pressed anything.
     if (was.on === 'done' && page.on === 'done') restKeys()
-    // A question over the page keeps the focus.
-    if (document.activeElement?.closest('[role=dialog], [role=alertdialog]')) return
-    box.current?.querySelector<HTMLElement>('h1')?.focus()
+    box.current.querySelector<HTMLElement>('h1')?.focus()
   }, [name, page.on])
 
   const number = here ? steps.indexOf(here) + 1 : 0
@@ -109,6 +108,14 @@ export function Walk({ page: asked, stopped: askedAt, ...given }: WalkProps) {
       </div>
     </Explains>
   )
+}
+
+/** Whether the focus is somewhere that another page of the walk doesn't change: in the chat beside
+    it, or outside of the walk. What the walk stands in has it when nothing else does. */
+function isElsewhere(walk: HTMLElement): boolean {
+  const has = document.activeElement
+  if (!has || has.contains(walk)) return false
+  return !walk.contains(has) || has.closest('.walk-ask') !== null
 }
 
 /** Whether somebody is writing or picking something here. The button that opens the app's own box is
