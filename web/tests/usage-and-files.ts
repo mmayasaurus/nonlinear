@@ -1,8 +1,8 @@
 import { expect, type Page } from '@playwright/test'
+import { HELD, sayHeld } from './gallery.ts'
 
 // What the tests of "Usage and stats" and of the files of an issue share.
 
-const HELD = 'A press was held back'
 const listening = new WeakSet<Page>()
 
 /** Opens one screen of the gallery as big as the window, and gives back what the page complains
@@ -12,12 +12,7 @@ export async function openScreen(page: Page, show: string, look: Record<string, 
   const said: string[] = []
   if (!listening.has(page)) {
     listening.add(page)
-    await page.addInitScript((words) => {
-      window.addEventListener('nonlinear-press-held', (event) => {
-        const { why, on } = (event as CustomEvent<{ why: string; on: string }>).detail
-        console.info(`${words} (${why}): ${on}`)
-      })
-    }, HELD)
+    await sayHeld(page)
     page.on('console', (message) => {
       if (message.text().startsWith(HELD)) console.log(`    ${message.text()}`)
     })
@@ -39,6 +34,10 @@ export const said = (page: Page) => page.locator('.toasts')
 
 /** Which functions the screen has called so far, as the gallery writes them: `onStop 2`. */
 export const called = (page: Page) => page.evaluate(() => (window as unknown as { called?: string[] }).called ?? [])
+
+/** The server says something new, as the gallery makes it up: the next file begins to go, the
+    numbers of another span come. */
+export const goOn = (page: Page) => page.evaluate(() => { window.dispatchEvent(new Event('gallery-next')) })
 
 export const AWAY = 'Not while Nonlinear doesn’t answer'
 
