@@ -146,7 +146,7 @@ export type AnswerTo<O> = O extends { owner: infer Own }
       a second backup. So nobody sends it again by themselves. */
 export type Kind = 'looks' | 'changes' | 'once'
 
-const kinds: Record<Exclude<Name<Op>, 'owner' | 'window'>, Kind> = {
+const kinds = {
   whoami: 'looks',
   runs_on: 'looks',
   sign_on: 'changes',
@@ -183,9 +183,9 @@ const kinds: Record<Exclude<Name<Op>, 'owner' | 'window'>, Kind> = {
   heard: 'once',
   run: 'once',
   told: 'once',
-}
+} as const satisfies Record<Exclude<Name<Op>, 'owner' | 'window'>, Kind>
 
-const ownerKinds: Record<Name<OwnerOp>, Kind> = {
+const ownerKinds = {
   add_team: 'changes',
   add_project: 'changes',
   add_status: 'changes',
@@ -204,9 +204,9 @@ const ownerKinds: Record<Name<OwnerOp>, Kind> = {
   empty_trash: 'changes',
   set_second_backup_folder: 'changes',
   back_up_now: 'once',
-}
+} as const satisfies Record<Name<OwnerOp>, Kind>
 
-const windowKinds: Record<Name<WindowOp>, Kind> = {
+const windowKinds = {
   rows: 'looks',
   basics: 'looks',
   history: 'looks',
@@ -237,7 +237,11 @@ const windowKinds: Record<Name<WindowOp>, Kind> = {
   // The Mac asks the owner, and opens its settings: a second one would do that twice.
   ask_for_notices: 'once',
   open_notice_settings: 'once',
-}
+} as const satisfies Record<Name<WindowOp>, Kind>
+
+type Looks<O, Table> = O extends unknown ? Table[Name<O> & keyof Table] extends 'looks' ? O : never : never
+export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>, typeof kinds>
+  | { window: Looks<WindowOp, typeof windowKinds> }
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp>>(['pick_folder', 'save_as'])

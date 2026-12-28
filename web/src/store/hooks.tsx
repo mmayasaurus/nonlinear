@@ -5,8 +5,10 @@ import type { IssueView } from '../wire/IssueView.ts'
 import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
-import type { AnswerTo } from './calls.ts'
+import type { AnswerTo, Look } from './calls.ts'
 import { asKept, draftAbout } from './ops.ts'
+import { same } from './shown.ts'
+import { words } from './words.ts'
 import type { Answered, DraftLine, Drafts, DraftState, GoesBy, SharedBasics, Standing, Store, Unsaved } from './store.ts'
 
 // How a component gets at the store. AGENTS.md has an example of each.
@@ -56,12 +58,12 @@ export function useBasics(): SharedBasics {
   return basics
 }
 
-export function useAnswer<O extends Op>(op: O, goesBy: GoesBy): Answered<AnswerTo<O>> {
+export function useAnswer<O extends Look>(op: O, goesBy: GoesBy): Answered<AnswerTo<O>> {
   const store = useStore()
   // By what they say: whoever draws makes them anew each time.
   const asked = JSON.stringify([op, goesBy])
   useEffect(() => {
-    const [what, by] = JSON.parse(asked) as [Op, GoesBy]
+    const [what, by] = JSON.parse(asked) as [Look, GoesBy]
     return store.watch(what, by)
   }, [store, asked])
   return useSyncExternalStore(store.subscribe, () => store.answered(op)) as Answered<AnswerTo<O>>
@@ -211,7 +213,7 @@ export interface Sending {
 export function useSend(): Sending {
   const store = useStore()
   const unsaved = useUnsaved()
-  const [sent, setSent] = useState<{ key: number | undefined; refused?: string }>()
+  const [sent, setSent] = useState<{ key: number | undefined; refused?: string; retry?: boolean; warned?: Op }>()
   /** Not the state: a second press can come before anything is drawn again. */
   const isOnItsWay = useRef(false)
   const one = unsaved.find(({ key }) => key === sent?.key)
@@ -221,18 +223,37 @@ export function useSend(): Sending {
     () => (key === undefined ? undefined : store.showsItself((other) => other.key === key && other.needsYou && other.state !== 'changed')),
     [store, key],
   )
-  // Not if somebody has decided about it elsewhere.
-  const refused = one || sent?.key === undefined ? sent?.refused : undefined
+  // The first promise already ended. A retry stays with the same change in the line.
+  const retrying = sent?.retry === true && one !== undefined && !one.needsYou
+  useLayoutEffect(() => {
+    if (sent?.retry && !retrying) isOnItsWay.current = false
+  }, [sent, retrying])
+  // A refusal goes away if somebody decided about it elsewhere.
+  const refused = sent?.retry
+    ? (one?.needsYou ? one.says : undefined)
+    : one || sent?.key === undefined ? sent?.refused : undefined
   const forget = () => {
     if (one?.needsYou === true) one.drop()
     setSent(undefined)
   }
   return {
-    isSaving: sent !== undefined && sent.refused === undefined,
+    isSaving: sent?.retry ? retrying : sent !== undefined && sent.refused === undefined,
     refused,
     forget,
     send: (op, then) => {
       if (isOnItsWay.current) return
+      if (one?.mayBeDone && one.needsYou) {
+        if (same(one.op, op)) {
+          isOnItsWay.current = true
+          setSent({ key: one.key, retry: true })
+          one.again()
+          return
+        }
+        if (!same(sent?.warned, op)) {
+          setSent({ key: one.key, refused: words.mayAlready, warned: op })
+          return
+        }
+      }
       isOnItsWay.current = true
       forget()
       // `then` goes with the change and not with its first answer: after a no somebody can

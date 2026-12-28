@@ -8,7 +8,7 @@ import { NotSavedBar, NotSavedList } from './parts/not-saved.tsx'
 import { toast } from './parts/toast.tsx'
 import { useAnswer, useBasics, useRow, useStore, useUnshown } from './store/hooks.tsx'
 import { nameOfChange, nameOfField, nameOfKey, nameOfValue } from './store/named.ts'
-import { changesOf, isTyped, writtenIn } from './store/ops.ts'
+import { changesOf, linesShown, isTyped, writtenIn } from './store/ops.ts'
 import { same } from './store/shown.ts'
 import type { Unsaved } from './store/store.ts'
 import { words } from './store/words.ts'
@@ -151,7 +151,14 @@ export function NotSaved() {
               toast({
                 text: words.wasLetGo(nameOfChange(one.op, basics)),
                 note: one.mayBeDone ? words.mayBeSaved : words.wontBeSaved,
-                action: { name: words.undo, icon: 'undo', onPress: undo },
+                action: {
+                  name: words.undo,
+                  icon: 'undo',
+                  onPress: () => {
+                    const why = undo()
+                    if (why) toast({ text: why })
+                  },
+                },
               })
             },
           }),
@@ -190,7 +197,7 @@ interface Moment {
     the issue's page nor its row has it. */
 function valueOf(field: Field, view: IssueView, ofRow: JsonValue | undefined): JsonValue | undefined {
   if (field === 'title' || field === 'description' || field === 'estimate') return view[field]
-  if (field === 'done_means') return view.done_means.map(({ id, text }) => ({ id, text }))
+  if (field === 'done_means') return linesShown(view.done_means)
   if (field === 'touches') return view.touches
   return ofRow
 }
@@ -214,12 +221,13 @@ function ClashOnIssue({ one, id, onClose, until, byItself }: { one: Clashing; id
   // Only what the two answers say of the same moment. Between them nothing may have happened:
   // else the name could be of one change and the text of another.
   const hasBoth = view.answer !== undefined && lines.answer !== undefined
-  const isOneMoment = hasBoth && view.at === lines.at
+  const unknown = hasBoth && (view.at === undefined || lines.at === undefined)
+  const isOneMoment = hasBoth && !unknown && view.at === lines.at
   // Something happened between the two, to this issue or to something else. No word of the
   // stream may bring them anew then, so they are asked for once more.
   useEffect(() => {
-    if (hasBoth && view.at !== lines.at) store.lookAgain([id])
-  }, [store, id, hasBoth, view.at, lines.at])
+    if (hasBoth && !unknown && view.at !== lines.at) store.lookAgain([id])
+  }, [store, id, hasBoth, unknown, view.at, lines.at])
   // Whoever is typing by now isn't interrupted by a question that comes late by itself. The
   // bar stays, and from there it is one press.
   const isLate = byItself && !shown && isOneMoment && isBusy()
@@ -250,7 +258,7 @@ function ClashOnIssue({ one, id, onClose, until, byItself }: { one: Clashing; id
     </>
   )
   if (shown) return <BothOf one={one} now={shown.now.now} last={shown.now.last} sub={sub} onClose={onClose} />
-  if (cantLoad) return <BothOf one={one} now={one.both.now} sub={sub} onClose={onClose} />
+  if (cantLoad || unknown) return <BothOf one={one} now={one.both.now} sub={sub} onClose={onClose} />
   return until
 }
 
@@ -361,9 +369,11 @@ function BothOf({
 /** A list of lines as a text, one below the other. Nothing if it is no such list. */
 function linesOf(value: unknown): string | undefined {
   if (!Array.isArray(value)) return undefined
-  const lines = value.map((one: unknown) =>
-    typeof one === 'string' ? one : typeof one === 'object' && one !== null && 'text' in one && typeof one.text === 'string' ? one.text : undefined,
-  )
+  const lines = value.map((one: unknown) => {
+    if (typeof one === 'string') return one
+    if (typeof one !== 'object' || !one || !('text' in one) || typeof one.text !== 'string') return undefined
+    return 'met' in one && one.met != null ? words.met(one.text) : one.text
+  })
   return lines.every((line) => line !== undefined) ? lines.join('\n') : undefined
 }
 

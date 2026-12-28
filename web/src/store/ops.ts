@@ -1,4 +1,5 @@
 import type { Change } from '../wire/Change.ts'
+import type { DoneMeans } from '../wire/DoneMeans.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
@@ -24,6 +25,12 @@ export function prefOf(op: Op) {
 export const DRAFT = 'draft.'
 export const isDraftKey = (key: string) => key.startsWith(DRAFT)
 
+/** The name itself may have dots in it. */
+export function draftPlace(key: string) {
+  const end = key.indexOf('.', DRAFT.length)
+  return { about: key.slice(DRAFT.length, end), name: key.slice(end + 1) }
+}
+
 /** What a draft for one thing is about: `TST-14`, and of anything else `project-7`. */
 export function draftAbout(what: What): string {
   const [[kind, name] = ['', '']] = Object.entries(what)
@@ -31,6 +38,14 @@ export function draftAbout(what: What): string {
 }
 
 export const prefThing = (key: string) => `pref ${key}`
+
+// A missing met would let a later proof disappear without another question.
+export function linesShown(lines: readonly DoneMeans[]): JsonValue {
+  return lines.map(({ id, text, met_at, proof, attachment, gone_file }) => {
+    const met: JsonValue = met_at === null ? null : attachment || gone_file || !proof ? {} : { proof }
+    return { id, text, met }
+  })
+}
 
 /** The text of a draft as it is kept. `null` if it is none: nothing is there. */
 export function textOf(value: JsonValue | undefined): string | null {

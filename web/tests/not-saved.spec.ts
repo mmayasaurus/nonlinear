@@ -877,6 +877,35 @@ test('a comment that is sent twice before the answer is there is one comment, an
   expect(comments.filter(({ body }) => body === 'Said once')).toHaveLength(1)
 })
 
+test('a second press after a fault posts the comment only once', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const requests: string[] = []
+  await page.route('**/v1/call', async (route) => {
+    const call = route.request().postDataJSON() as { request_id: string; op: unknown }
+    if (!call.op || typeof call.op !== 'object' || !('comment' in call.op)) return route.continue()
+    requests.push(call.request_id)
+    if (requests.length > 1) return route.continue()
+    await route.fetch()
+    await route.fulfill({ status: 500, json: { message: 'A fault.', detail: null } })
+  })
+  const field = page.getByLabel('A comment')
+  const send = page.getByRole('button', { name: 'Send the comment' })
+  await field.fill('Only once')
+  await send.click()
+  await expect(page.getByText('A fault.', { exact: true })).toBeVisible()
+  await field.fill('More words')
+  await send.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'may already' })).toBeVisible()
+  expect(requests).toHaveLength(1)
+  await field.fill('Only once')
+  await send.click()
+  await expect(field).toHaveValue('')
+  expect(requests).toHaveLength(2)
+  expect(requests[1]).toBe(requests[0])
+  expect((await nonlinear.call({ comments: { id: 'TST-1' } })).filter(({ body }) => body === 'Only once')).toHaveLength(1)
+})
+
 test('a comment that is saved again from the list, when its form is long gone, is no draft any more', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)
@@ -981,3 +1010,44 @@ test('a question about one of several issues that were changed together is about
   await expect(bar(page)).toHaveCount(0)
 })
 
+test('a proof after the question makes Use mine ask again', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const lines = (await issue(nonlinear)).done_means.map(({ id, text }) => ({ id, text }))
+  await nonlinear.call({ edit: change('done_means', lines, [{ text: 'It holds' }, { text: 'It runs' }]) })
+  await edit(page, change('done_means', lines, [{ text: 'It runs' }]))
+  const question = page.getByRole('alertdialog')
+  await expect(question).toContainText('It holds')
+  const agent = await nonlinear.asAgent('agent-a')
+  await agent.call({ claim: { id: free, anyway: true, with: [] } })
+  // The proof arrives after the press but before the edit reaches the server.
+  let proved = false
+  await page.route('**/v1/call', async (route) => {
+    if (!proved && JSON.stringify(route.request().postDataJSON()).includes('"field":"done_means"')) {
+      proved = true
+      await agent.call({ prove: { id: free, line: 1, text: 'Checked', attachment: null } })
+      await nonlinear.call({ owner: { end_claim: { id: free, move_to: null } } })
+    }
+    await route.continue()
+  })
+  await question.getByRole('button', { name: 'Use mine' }).click()
+  await expect(question).toContainText('It holds (met)')
+  expect((await issue(nonlinear)).done_means[0]?.proof).toBe('Checked')
+})
+
+test('two missing event numbers cannot identify an author', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { description } = await issue(nonlinear)
+  await changedBy(nonlinear, 'agent-a', 'description', description, 'By the agent.')
+  await page.route('**/v1/call', async (route) => {
+    const response = await route.fetch()
+    const json = await response.json() as { newest?: unknown }
+    delete json.newest
+    await route.fulfill({ response, json })
+  })
+  await edit(page, change('description', description, 'Mine.'))
+  const question = page.getByRole('alertdialog')
+  await expect(question).toContainText('By the agent.')
+  await expect(question).not.toContainText('agent-a')
+})

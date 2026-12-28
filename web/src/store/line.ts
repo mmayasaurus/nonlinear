@@ -40,7 +40,7 @@ export interface Unsaved {
   /** It was sent, and nobody knows whether Nonlinear did it. Whoever lets it go is told so. */
   mayBeDone: boolean
   /** Lets it go, if `canDrop`. Gives back what takes that back, for an "Undo". */
-  drop: () => () => void
+  drop: () => () => string | undefined
   /** Ends `changed`. With `theirs`, a text of the owner's is put away and the field shows what
       is there: the window says so, with an Undo. `both` is for two texts only: what is there
       now, and mine below it, to be tidied up by hand. `shown` is what the question showed as
@@ -370,7 +370,8 @@ export class Line {
     // Whoever changed it once more meanwhile wants that, and not this one.
     const isPassed = this.#passOn(one)
     one.untilLoad = this.#around.askFor(one.op)
-    if (isPassed) this.#take(one)
+    const superseded = isDraft(one) && this.#all.some((other) => other.key > one.key && other.things[0] === one.things[0])
+    if (isPassed || superseded) this.#take(one)
     for (const { broken } of one.tell.splice(0)) broken(why)
     this.#around.draw()
     this.send()
@@ -453,18 +454,26 @@ export class Line {
     return !isOnItsWay(one) || !this.#around.isHere()
   }
 
-  #drop(one: Waiting): () => void {
+  #drop(one: Waiting): () => string | undefined {
     if (!this.#canDrop(one)) return () => undefined
     this.#take(one)
     for (const { broken } of one.tell.splice(0)) broken(new Lost(words.letGo))
     this.#around.draw()
     this.send()
     return () => {
-      if (this.#all.includes(one)) return
+      if (this.#all.includes(one)) return undefined
+      const fields = changesOf(one.op)
+      const pref = prefOf(one.op)
+      const newer = this.#all.some(({ key, op }) => key > one.key && (
+        (pref && prefOf(op)?.key === pref.key) ||
+        changesOf(op).some(({ what, change }) => fields.some((old) => same(old.what, what) && old.change.field === change.field))
+      ))
+      if (newer) return words.newerChoice
       // Where it was in the line.
       this.#all = [...this.#all, one].sort((some, other) => some.key - other.key)
       this.#around.draw()
       this.send()
+      return undefined
     }
   }
 

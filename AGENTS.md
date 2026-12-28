@@ -219,8 +219,9 @@ as `window.keptKey` and `window.keptRegion`, because by then nobody else can get
 
 **Before a window goes, the app asks its page.** At the red button, at ⌘W and at Quit the app
 runs a small script in the page (`crates/app/src/leaving.js`). The store answers it: `done`,
-`saving` or `needs_you`. Only a window that is `done` closes. One that needs somebody stays, in
-front. So does one that isn't done after two seconds. A second Quit within a minute goes
+`saving` or `needs_you`. A window closes when it says `done`. One that needs somebody stays in
+front, as does one still saving after two seconds. If a page says nothing at all twice in a
+row within a minute, the window closes on the second try. A second Quit within a minute goes
 through in any case: the pages are asked once more, and then put what still isn't saved into
 drafts. `crates/app/src/leaving.rs`
 says what was looked up about this in tao, Tauri and AppKit. A screen has nothing to do for it.
@@ -302,14 +303,15 @@ stay the same, so they can go into a list of dependencies.
   ```tsx
   const row = useRow('TST-14')
   ```
-- `useIssue`: all about one issue, with its comments. `isGone`: it is in the trash, or never was.
+- `useIssue`: all about one issue, with its comments. It follows moves, linked issues and
+  changes to names and proof rules. `isGone`: it is in the trash, or never was.
   ```tsx
   const { issue, isGone, problem } = useIssue('TST-14')
   ```
-- `useAnswer`: anything else that can be asked. Say what it goes by, and it is asked again when
+- `useAnswer`: only calls marked `looks` in `calls.ts`. Say what it goes by, and it is asked again when
   that changes: `issues`, `parts`, or `anyIssue: true` for a list in which any could come up.
   One of the three has to be there. Until the first answer `answer` is `undefined`. `problem` is
-  a sentence.
+  a sentence. After a temporary fault the last answer stays beside it while the store tries again.
   ```tsx
   const { answer: asks, problem } = useAnswer('ask_list', { parts: ['asks'] })
   const { answer: lines } = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
@@ -324,7 +326,8 @@ however long the server is away. If the server says no, it breaks with a `Refuse
 `message` is the server's own sentence, made to be shown.
 
 - `edit`: for what somebody picks: a priority, a status, an owner. It shows the new values at
-  once, and takes them back if they are refused. `from` is what was shown when they picked.
+  once, also in `useBasics`, and takes them back if they are refused. `from` is what was shown
+  when they picked.
   Several edits in one call are made together or not at all. It gives the numbers of the events
   that can be taken back. **For words that somebody types, use `useField`, never `edit`.**
   ```tsx
@@ -335,13 +338,15 @@ however long the server is away. If the server says no, it breaks with a `Refuse
   await store.place({ id: 'TST-14', from: 3, status: 4, after: 'TST-9' })
   ```
 - `call`: anything else. TypeScript knows what each call answers. One call is never done twice,
-  however often the connection breaks. What opens something on the Mac is asked once only.
+  however often the connection breaks. After seven days a repeat gets the time it was done
+  instead of the answer. What opens something on the Mac is asked once only.
   ```tsx
   const number = await store.call({ comment: { id: 'TST-14', body } })
   ```
 - `useSend`: the same for a form or a button. The function at the end runs once the server has
   it, also if the form is gone by then. `forget` is for "Cancel" after a no. While one is on its
-  way a second `send` does nothing. Two `call`s are two things.
+  way a second `send` does nothing. After a fault the same call tries again under its first
+  number. If the call changed, show `refused` before sending again. Two `call`s are two things.
   ```tsx
   const { send, isSaving, refused, forget } = useSend()
   send({ owner: { add_crew: agent } }, close)
@@ -366,8 +371,8 @@ else wrote meanwhile may be written over without a question.
   the server says is there, at every draw, **and draw the field only once that is there:** the
   store notes what the field showed at the first letter, and the edit expects to find that. So
   a screen never names `from` for words. What is written is a draft until the server has it,
-  also after a new start. Leaving the field saves only what was typed in this window, so a
-  draft of yesterday isn't saved by a click through it. Enter saves what it shows.
+  also after a new start. Leaving the field saves only the last words typed here, never
+  another window’s replacement or a draft held for other data. Enter saves what it shows.
   ```tsx
   const { value, onChange, saveTyped, saveShown, reset } = useField({ issue: id }, 'title', row.title)
   const onKeyDown = ({ key }: React.KeyboardEvent) => {
@@ -396,7 +401,7 @@ else wrote meanwhile may be written over without a question.
   ```
   A draft goes with its issue to another team, and a screen with the old ID still gets it.
 - `useAllDrafts`: every draft there is, the one that was saved last first.
-  `at` is `null` while the server doesn't have it.
+  `at` is `null` until the server has those exact words and their starting text.
   ```tsx
   const drafts = useAllDrafts() // [{ about: 'TST-14', name: 'comment', from: '', text, at }]
   ```
@@ -410,7 +415,8 @@ else wrote meanwhile may be written over without a question.
 - `useUnsavedHere`: for a screen that shows all of this by itself for one thing. `<NotSaved />`
   leaves those out as long as the screen is there. **So show every one of them, not only the
   first,** or it is said nowhere. A change has a `state`, `says` in one sentence, `again()`, and
-  if it says `canDrop` a `drop()`, which gives back an undo. `needsYou`: it doesn't go by itself.
+  if it says `canDrop` a `drop()`, which gives back an undo. Show the sentence it returns if a
+  newer choice keeps it from going back. `needsYou`: it doesn't go by itself.
   ```tsx
   const unsaved = useUnsavedHere({ issue: 'TST-14' })
   ```

@@ -6,7 +6,7 @@ import type { Op } from '../wire/Op.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import type { Unsaved } from './line.ts'
 import { issuesOf, prefOf } from './ops.ts'
-import { rowWith, same, viewWith } from './shown.ts'
+import { basicsWith, rowWith, same, viewWith } from './shown.ts'
 
 // What the screens see: what the server said, with what it doesn't have yet on top. Whatever
 // says the same as before stays the same object, so only what changed is drawn again.
@@ -43,6 +43,17 @@ export function see({ rows: said, basics, drafts, onTop, typing, unsaved }: Ther
   const rows = new Map(said)
   if (basics) {
     for (const op of onTop) {
+      if (typeof op === 'object' && 'edit' in op) {
+        // A group entering one column goes to its top in order. Find that top only once.
+        const tops = new Map<JsonValue, number>()
+        for (const edit of op.edit) {
+          if ('issue' in edit.what) {
+            const row = rows.get(edit.what.issue)
+            if (row) rows.set(row.id, rowWith(row, { edit: [edit] }, rows, basics, now, tops))
+          } else basics = basicsWith(basics, edit)
+        }
+        continue
+      }
       for (const id of issuesOf(op)) {
         const row = rows.get(id)
         if (row) rows.set(id, rowWith(row, op, rows, basics, now))
