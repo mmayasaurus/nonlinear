@@ -74,6 +74,23 @@
     }
   }
 
+  .gallery-lines {
+    display: flex;
+    gap: 12px;
+
+    > * {
+      width: 200px;
+      height: 240px;
+      overflow: auto;
+      border: 1px solid var(--line);
+    }
+  }
+
+  .gallery-line {
+    padding: 6px 10px;
+    height: 34px;
+  }
+
   .gallery-id {
     display: inline-block;
     width: 60px;
@@ -87,5 +104,90 @@
     gap: 9px;
     padding: 9px 12px;
     border-radius: 8px;
+  }
+
+  /* As high as it ever gets: nothing below may move when a line comes. */
+  .gallery-pressed {
+    overflow: auto;
+    margin: 0;
+    padding-left: 22px;
+    height: 132px;
+    color: var(--mut);
+  }
+
+  .gallery-press-lines {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    width: 320px;
+    list-style: none;
+
+    > li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 44px;
+    }
+    /* As a screen does that draws the ring of the focus itself, and has forgotten the sign
+       for a press that was held back: that one shows all the same. */
+    > li > button[data-key] {
+      width: 100%;
+
+      &:not([data-focus-visible]) {
+        outline: none;
+      }
+    }
+  }
+
+  .gallery-press-step {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+
+    > strong {
+      width: 120px;
+    }
+  }
+
+  .gallery-press-answers {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 420px;
+  }
+
+  .gallery-shared-box {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 760px;
+    padding: 16px 18px;
+    border-radius: 10px;
+    background: var(--well);
+    --ko: var(--well);
+  }
+
+  .gallery-shared-line {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .gallery-shared-narrow {
+    width: 200px;
+  }
+
+  .gallery-shared-settings {
+    display: flex;
+    height: 360px;
+  }
+
+  /* As high as one line, whatever it says: nothing below may move. */
+  .gallery-heard {
+    overflow: hidden;
+    height: 20px;
+    color: var(--mut);
+    white-space: nowrap;
   }
 }
