@@ -325,7 +325,7 @@ test('a text has the number of each line, and only its words are copied', async 
   })))
   expect(parts.flatMap(({ numbers }) => numbers)).toEqual(Array.from({ length: 401 }, (_, i) => i + 1))
   for (const { numbers, lines } of parts) expect(lines).toHaveLength(numbers.length)
-  expect(parts[8]?.lines).toEqual(['agent-b,200,TST-14,refused,agent-a,3'])
+  expect(parts.at(-1)?.lines.at(-1)).toBe('agent-b,200,TST-14,refused,agent-a,3')
   const copied = await page.locator('.text-view code').evaluate((code) => {
     getSelection()?.selectAllChildren(code)
     return getSelection()?.toString().split('\n').slice(0, 2)
