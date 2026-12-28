@@ -154,28 +154,97 @@ test('a name is a draft until the server has it: a no, an empty name and a serve
   await expect(saved).toHaveText('Your name wasn’t saved')
 })
 
-test('what the Mac tells is chosen by the keyboard, and is off while nothing answers', async ({ page }) => {
+test('each switch of Preferences sets what it says, and all of them are off while nothing answers', async ({ page }) => {
   await open(page, 'Preferences')
   const finished = page.getByRole('switch', { name: 'Somebody finished an issue' })
   await expect(finished).not.toBeChecked()
   await finished.focus()
   await page.keyboard.press('Space')
   await expect(finished).toBeChecked()
+  await page.getByRole('switch', { name: 'An agent is stuck' }).press('Space')
+  await page.getByRole('switch', { name: 'When you log in to this Mac' }).press('Space')
+  await button(page, 'Put it somewhere else…').click()
+  expect(await asked(page)).toEqual(['tell finished true', 'tell stuck false', 'at login true', 'move non'])
+  // What the command is stands behind its "i".
+  await expectNotSaid(page, 'Your agents talk to Nonlinear with it.')
 
   await open(page, 'Preferences', { off: '' })
   await finished.focus()
   await page.keyboard.press('Space')
   await expect(finished).not.toBeChecked()
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  expect(await asked(page)).toEqual([])
+
+  // Before the Mac has said whether Nonlinear starts with it, nobody can set it.
+  await open(page, 'Preferences', { login: 'unknown' })
+  const atLogin = page.getByRole('switch', { name: 'When you log in to this Mac' })
+  await atLogin.focus()
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('tooltip')).toHaveText('Your Mac hasn’t said yet whether it does')
+  expect(await asked(page)).toEqual([])
 })
 
-test('the Mac isn’t asked before a yes, and Esc is no yes', async ({ page }) => {
+test('Preferences says whether the Mac shows notices, and the focus stays when that changes', async ({ page }) => {
+  await openStill(page, 'PreferencesUnasked')
+  const says = page.locator('.prefs-mac')
+  await expect(says).toContainText('Your Mac doesn’t show these yet. It hasn’t asked you yet.')
+  await button(page, 'Let my Mac ask…').focus()
+  await page.keyboard.press('Enter')
+  expect(await asked(page)).toEqual(['mac unasked'])
+  // The Mac allows it now: the box goes, and the switches below have the focus.
+  await page.evaluate(() => window.dispatchEvent(new Event('mac-allows')))
+  await expect(says).toHaveCount(0)
+  await page.clock.runFor(50)
+  await expect(page.getByRole('group', { name: 'What your Mac tells you' })).toBeFocused()
+
+  await open(page, 'PreferencesOff')
+  await expect(says).toContainText('Your Mac shows none of these. Notifications from Nonlinear are turned off in its settings.')
+  await button(page, 'Open the Mac’s settings').click()
+  expect(await asked(page)).toEqual(['mac off'])
+})
+
+test('the look is what was picked: light or dark, the theme and the height of a row', async ({ page }) => {
+  await open(page, 'PreferencesLook')
+  await page.getByRole('radio', { name: 'Dark', exact: true }).click()
+  await page.getByRole('radio', { name: 'Compact' }).click()
+  const said = await asked(page)
+  expect((JSON.parse((said[0] ?? '').replace(/^look /, '')) as { mode: string }).mode).toBe('dark')
+  expect(said.slice(1)).toEqual(['row height compact'])
+  // The second theme of the list, and the page wears it.
+  const themes = page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio')
+  await themes.nth(1).focus()
+  await page.keyboard.press('Space')
+  await expect(themes.nth(1)).toBeChecked()
+  const picked = JSON.parse(((await asked(page)).at(-1) ?? '').replace(/^look /, '')) as { theme: string; mode: string }
+  expect(picked.mode).toBe('dark')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', `${picked.theme}-dark`)
+
+  await open(page, 'PreferencesLook', { off: '' })
+  await page.getByRole('radio', { name: 'Compact' }).focus()
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  expect(await asked(page)).toEqual([])
+})
+
+test('the Mac isn’t asked before a yes, and each answer of both windows does what it says', async ({ page }) => {
   await open(page, 'TellMe')
   const ask = page.getByRole('dialog', { name: 'Should your Mac tell you when an agent needs you?' })
   await expect(ask).toContainText('agent-b got stuck')
   await page.keyboard.press('Escape')
   await expect(ask).toHaveCount(0)
-  await expectNotSaid(page, 'The Mac would ask now.')
+  expect(await asked(page)).toEqual(['not now'])
+  await open(page, 'TellMe')
+  await ask.getByRole('button', { name: 'Yes, let my Mac ask' }).click()
+  expect(await asked(page)).toEqual(['ask'])
+
+  // The Mac took it for a no. Its settings open, and this stays open meanwhile.
+  await open(page, 'TellMeOff')
+  const off = page.getByRole('dialog', { name: 'Your Mac doesn’t show them yet' })
+  await off.getByRole('button', { name: 'Open the Mac’s settings' }).click()
+  await expect(off).toBeVisible()
+  await off.getByRole('button', { name: 'Leave it off' }).click()
+  await expect(off).toHaveCount(0)
+  expect(await asked(page)).toEqual(['open settings', 'leave it off'])
 })
 
 test('going back says what is lost and what is kept, and nothing can stop or repeat it halfway', async ({ page }) => {

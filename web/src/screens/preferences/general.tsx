@@ -1,7 +1,9 @@
 import { StatusMark } from '../../icons/marks.tsx'
+import { useRef } from 'react'
 import { Button } from '../../parts/button.tsx'
 import type { DraftState } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { About } from '../said/about.tsx'
@@ -60,6 +62,7 @@ export interface PreferencesProps {
 export function Preferences({
   pages, saving, name, nameRefused = null, atLogin, onAtLogin, non, onMoveNon, tells, onTell, mac, onMac, off,
 }: PreferencesProps) {
+  const switches = useRef<HTMLDivElement>(null)
   return (
     <div className="prefs">
       <PreferencesHead
@@ -102,8 +105,11 @@ export function Preferences({
           </div>
         </Setting>
         <Setting name="Tell me on the Mac" hint="Inbox and Waiting on you show all of it in any case.">
-          {mac !== 'allowed' && <MacShowsNone mac={mac} onMac={onMac} off={off} />}
-          <div className="prefs-switches prefs-switches-two">
+          {mac !== 'allowed' && (
+            <MacShowsNone mac={mac} onMac={onMac} returnTo={() => switches.current} off={off} />
+          )}
+          {/* It can have the focus, for the moment after the box above it went. */}
+          <div className="prefs-switches prefs-switches-two" ref={switches} tabIndex={-1} role="group" aria-label="What your Mac tells you">
             {tellings.map(({ id, name: what }) => (
               <Switch
                 key={id}
@@ -170,10 +176,20 @@ const macSays = {
   },
 } as const
 
-function MacShowsNone({ mac, onMac, off }: { mac: 'unasked' | 'off'; onMac: () => void; off: string | undefined }) {
+interface MacShowsNoneProps {
+  mac: 'unasked' | 'off'
+  onMac: () => void
+  returnTo: ReturnTo
+  off: string | undefined
+}
+
+/** That the Mac shows none of it, and the way to change that. Once the Mac allows notices this
+    goes, maybe with the focus on its button: the switches below have it then. */
+function MacShowsNone({ mac, onMac, returnTo, off }: MacShowsNoneProps) {
   const { mark, said, more, go } = macSays[mac]
+  const box = useGoesAway<HTMLDivElement>(returnTo)
   return (
-    <div className="prefs-mac" role="status">
+    <div className="prefs-mac" role="status" ref={box}>
       <StatusMark kind={mark} silent />
       <p>
         <strong>{said}</strong> {more}

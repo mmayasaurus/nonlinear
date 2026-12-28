@@ -179,8 +179,14 @@ const screens: Record<string, () => ReactElement> = {
         <TellMe
           isOpen={isOpen}
           happened={{ what: 'stuck', by: 'agent-b', at: minusMinutes(8) }}
-          onClose={close}
-          onAsk={say('The Mac would ask now.')}
+          onClose={() => {
+            note('not now')
+            close()
+          }}
+          onAsk={() => {
+            note('ask')
+            say('The Mac would ask now.')()
+          }}
         />
       )}
     </Over>
@@ -188,7 +194,17 @@ const screens: Record<string, () => ReactElement> = {
   TellMeOff: () => (
     <Over>
       {(isOpen, close) => (
-        <TellMeOff isOpen={isOpen} onClose={close} onOpenSettings={say('The Mac’s settings would open.')} />
+        <TellMeOff
+          isOpen={isOpen}
+          onClose={() => {
+            note('leave it off')
+            close()
+          }}
+          onOpenSettings={() => {
+            note('open settings')
+            say('The Mac’s settings would open.')()
+          }}
+        />
       )}
     </Over>
   ),
@@ -322,14 +338,32 @@ const screens: Record<string, () => ReactElement> = {
   BarPractice: () => <Copy copy={{ practice: { since: now - 5 * HOUR } }} />,
 }
 
+/** What the address asks for: `&theme=` and `&mode=`. */
+const askedMode = asked.get('mode')
+const shownLook: Look = {
+  ...usualLook,
+  theme: asked.get('theme') ?? usualLook.theme,
+  mode: askedMode === 'light' || askedMode === 'dark' ? askedMode : 'mac',
+}
+/** What somebody picked on the page of the look, for the whole gallery. */
+let pickedLook: Look | null = null
+const lookWatchers = new Set<() => void>()
+function usePickedLook(look: Look | null) {
+  useEffect(() => {
+    pickedLook = look
+    for (const tell of lookWatchers) tell()
+  }, [look])
+}
+
 export function PrefsScreens() {
-  const mode = asked.get('mode')
-  const [look] = useState<Look>({
-    ...usualLook,
-    theme: asked.get('theme') ?? usualLook.theme,
-    mode: mode === 'light' || mode === 'dark' ? mode : 'mac',
-  })
-  useLook(look)
+  const picked = useSyncExternalStore(
+    (tell) => {
+      lookWatchers.add(tell)
+      return () => lookWatchers.delete(tell)
+    },
+    () => pickedLook,
+  )
+  useLook(picked ?? shownLook)
   const Shown = screens[asked.get('show') ?? '']
   return (
     <LinksProvider openLink={() => undefined} issue={() => undefined}>
@@ -744,8 +778,17 @@ function Back({ closed = false, ...props }: Pick<GoBackProps, 'since'> & Partial
   )
 }
 
-function General({ mac }: { mac: MacNotices }) {
+function General({ mac: first }: { mac: MacNotices }) {
   const off = useAway()
+  // The Mac allows notices from some moment on. A test says when.
+  const [mac, setMac] = useState(first)
+  useEffect(() => {
+    const listening = new AbortController()
+    window.addEventListener('mac-allows', () => { setMac('allowed') }, listening)
+    return () => {
+      listening.abort()
+    }
+  }, [])
   // As the store keeps a field: what is written is a draft until the server has taken it.
   const [name, setName] = useState('Fred')
   const [draft, setDraft] = useState<string | null>(null)
@@ -767,7 +810,8 @@ function General({ mac }: { mac: MacNotices }) {
       setDraft((now) => (now === draft ? null : now))
     })
   }
-  const [atLogin, setAtLogin] = useState(false)
+  // With `&login=unknown` the Mac hasn't said yet whether Nonlinear starts with it.
+  const [atLogin, setAtLogin] = useState<boolean | null>(asked.get('login') === 'unknown' ? null : false)
   const [tells, setTells] = useState<Telling[]>(tellings.filter(({ usual }) => usual).map(({ id }) => id))
   return (
     <Around>
@@ -787,15 +831,25 @@ function General({ mac }: { mac: MacNotices }) {
         }}
         nameRefused={refused}
         atLogin={atLogin}
-        onAtLogin={setAtLogin}
+        onAtLogin={(on) => {
+          note('at login', on)
+          setAtLogin(on)
+        }}
         non={{ path: '~/.local/bin/non', works: true }}
-        onMoveNon={say('The Mac would ask for a folder.')}
+        onMoveNon={() => {
+          note('move non')
+          say('The Mac would ask for a folder.')()
+        }}
         tells={tells}
         onTell={(what, on) => {
+          note(`tell ${what}`, on)
           setTells(on ? [...tells, what] : tells.filter((one) => one !== what))
         }}
         mac={mac}
-        onMac={say('This would go to the Mac.')}
+        onMac={() => {
+          note(`mac ${mac}`)
+          say('This would go to the Mac.')()
+        }}
         off={off}
       />
     </Around>
@@ -804,17 +858,25 @@ function General({ mac }: { mac: MacNotices }) {
 
 function Looks() {
   const off = useAway()
-  const [look, setLook] = useState(usualLook)
+  // The page wears what is picked here. Until then it wears what its address asked for.
+  const [look, setLook] = useState<Look | null>(null)
+  usePickedLook(look)
   const [height, setHeight] = useState<RowHeight>('roomy')
   return (
     <Around>
       <PreferencesLook
         pages={pages}
         saving="saved"
-        look={look}
-        onLook={setLook}
+        look={look ?? shownLook}
+        onLook={(to) => {
+          note('look', to)
+          setLook(to)
+        }}
         rowHeight={height}
-        onRowHeight={setHeight}
+        onRowHeight={(to) => {
+          note(`row height ${to}`)
+          setHeight(to)
+        }}
         off={off}
       />
     </Around>
