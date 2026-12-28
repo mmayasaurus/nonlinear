@@ -327,6 +327,8 @@ Store::where_to(&self, what: WorkKind, of: &ForWhat) -> Result<Target, CoreError
 
 ## What changes in other papers
 
+All but the row for 1b stands there since 2026-12-27.
+
 | Plan | Where | What |
 |---|---|---|
 | 1b | Task 17 | The second backup folder is a choice in the walk `backup-place` |

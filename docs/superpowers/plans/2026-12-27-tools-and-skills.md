@@ -667,6 +667,18 @@ a_service_that_nobody_tried_can_be_tried()           // "Not tried yet. It may n
 - [ ] **Step 1: Write the failing tests:** adding shows who made it, from where, here or on the internet, the whole address or the whole line with nothing folded and unseen letters made visible, the exact version, what you give it (a folder, a setting, a key), what the sign-in can reach there; a tool on this Mac has "It can do on this Mac what you can do" above the button; actions stand in two groups, "Only reads" is ticked, "Can change things" is not; for a tool that isn't on our list the first group is called "Says that it only reads" and has "Nobody here has checked that" beside it, with "Ask me about these, too" as one press; an action that says nothing, or says two things that don't go together, stands with those that can change things; without the owner's press on this page none of them may do anything without a question; what an action says about itself is shown as its maker's words; a description that names other tools, files or keys has a warning; all projects are ticked, with "It can see what your sign-in can see" and one press to narrow it; a tool that isn't on our list says "Nobody here has looked at this one", and can be added like any other; every choice of the table "What Nonlinear limits" has its sentence beside it, in the one shared part, and asks no second time; a changed one shows old and new beside each other. "May I?" for a call shows tool, which account there, action, issue, and all that would be sent, however long; whether that work is over by now, and since when it waits; "Once", "Until this work ends", "Always in this project" with its sentence, "Don't allow…"; a question of a program about its own tool stands in the same list and says "This one doesn't go through Nonlinear"; a press never lands on the next question (600 ms, as in 12b); the program's own question for the same call doesn't come, so nobody is asked twice; the phone shows that something waits, as 12b has it.
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit:** `git commit -m "app: add tools and answer for them in the pane"`
 
+**The walk `tool`,** brought by this task with the sign-in of Task 8, in the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter "Tools". `Connection` gets `Tool`. Adding has no other steps than these; the pane is the inside of steps 2 to 4. If 10b isn't there yet, they stand as one plain list, and `walk_of` says `Owed` with this plan's name.
+
+| Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|
+| 1. Pick it from the list, or paste its address or its line | It answers as a tool, or its program can be found | The address is that of its web page. The one for tools stands in its documentation, and the button leads there |
+| 2. Look at who made it, and what it can do here | The press in the pane | It is a program and needs Node or Python, which isn't on this Mac. The page names it |
+| 3. Sign in there, or type a key into the app's field | The service says that it is signed in | It lets in only apps that it knows. Then an app number of one's own, or a key |
+| 4. Which actions, and in which projects | The ticks. "Only reads" is set | The list is empty, because this account may do nothing there. Another account, or ask whoever runs it |
+| 5. Nothing to do: one question that changes nothing | An answer came back | It takes long. It goes on looking, and "Look again" is there |
+
+**Taking it away** is `away` of Task 8: the Keychain is emptied, the service is told, or the page is named where the access can be ended there.
+
 ### Task 11: Server: what a run has
 **Files:** Create: `crates/server/src/talk/run_has.rs`. Modify: `runner.rs`, `talk/{claude,codex,antigravity}.rs`. Test: `crates/server/tests/run_has.rs`, with stand-ins that play back Task 5's lines
 
@@ -919,18 +931,17 @@ ps -axo comm= | wc -l
 
 ## What this changes in other papers, and when
 
-This plan changes none of them. Whoever builds a part changes its lines then.
+Whoever builds a part changes its lines then. What says "When this plan is in main" or "The same" stands there since 2026-12-27, also the rows for the design, `docs/linear-parity.md` and the README.
 
 | Paper | What | When |
 |---|---|---|
-| [9e](2026-12-26-stage-9e-connections.md), Task 14 "Outside tools for agents" | Falls away. It becomes parts A and B here. Its table `tool_servers` is now `outside_tools`. "A key goes into that one program's environment" holds only for tools on this Mac | When this plan is in main |
-| 9e, "What you get", "The attacks first", the lanes, "What can run side by side" | The row "Tools for your agents" and both lines on tools point here. 14 is gone from the picture | The same |
-| 9e, Global Constraints | "Three places may speak to the internet" becomes five, with `hub/` and `sign_ins/`. "No new packages" gets the packages of `rmcp`'s new features | Task 7 |
+| [9e](2026-12-26-stage-9e-connections.md), Task 14 "Outside tools for agents" | Gone from there since 2026-12-27. It is parts A and B here. "A key goes into that one program's environment" holds only for tools on this Mac | Done |
+| 9e, Global Constraints | Its test for addresses gets `hub/` and `sign_ins/`, as is written there. "No new packages" gets the packages of `rmcp`'s new features | Task 7 |
 | [12](2026-12-26-stage-12-chats.md), 12b's Task 12 | The runner asks `run_has.rs` what to leave out, and by itself nothing. An account's own tools and skills are on. The list of what a repository brings also has skills, with what each may do by itself | With 12b, Task 11 here |
 | 12b's Task 15 | "May I?" also shows calls to outside tools. For those the program's own question is off. A third button, "Always", with where and for what, for actions of tools | Task 10 |
 | 12a, "In 12a no model has a tool" | Stays the first setting. From 12b on a press in the pane lets one chat use the owner's tools, still without files and commands. The line below the chat says so then | Task 9 |
-| [Stage 6](2026-12-26-stage-6-the-orchestrator.md), Task 3, "our tools and no others" | Stays the first setting. With "May use my tools, too" the main agent has those that go through Nonlinear. `for_run` gets the outside tools for each kind of run, because a look at the first line isn't enough: they come through our own server | Task 9 |
-| Stage 6, "It isn't given GitHub's sign-in" (a worker) | Doesn't go with "All your agents, through gh on this Mac" and with "an account can do in a run what it can do in Terminal". Until that is settled, the row says that in goals Nonlinear does the GitHub part. Somebody has to decide it with 6b: a choice, or a safety of the main branch | With 6b |
+| [Stage 6](2026-12-26-stage-6-the-orchestrator.md), Task 3, "our tools and no others" | Says so by now. `for_run` gets the outside tools for each kind of run, because a look at the first line isn't enough: they come through our own server | Task 9 |
+| Stage 6, "It isn't given GitHub's sign-in" (a worker) | Doesn't go with "All your agents, through gh on this Mac" and with "an account can do in a run what it can do in Terminal". In goals Nonlinear does the GitHub part at first, and "Workers use your sign-in at GitHub" is a choice there | Stage 6, Task 13 |
 | Stage 6, the yes for a goal | It can name actions that need no press. Until that is built, "Always", in this project, does it | After Task 13 |
 | "Who does what, and ways of working" | A piece "Skills that fit this work" in what an agent is told, and the place for the main agent's choice in a plan | Task 16 |
 | The plan for API keys | `Safe`, `Secret` and the way in for a typed key are used here. A run on a key gets outside tools like any other. A run on a key has no claude.ai connectors: that is so in Claude Code itself. For tools that run at the AI company, that plan's own choice counts | Task 8 |
