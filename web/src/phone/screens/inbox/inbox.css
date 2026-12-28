@@ -1,0 +1,126 @@
+@layer screens {
+  .away {
+    margin-bottom: 16px;
+    padding: 14px 16px 6px;
+    border-radius: 16px;
+    background: var(--well);
+    --ko: var(--well);
+
+    > h2 {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0 12px;
+      font-size: 1.12rem;
+
+      > span {
+        color: var(--mut);
+        font-size: 0.88rem;
+        font-weight: 400;
+      }
+    }
+    > h3 {
+      padding-top: 10px;
+      color: var(--mut);
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+  }
+  .went-well {
+    border-top: 1px solid var(--line);
+
+    .small {
+      display: block;
+    }
+    > .mark:last-child {
+      transition: rotate 120ms;
+    }
+    &[aria-expanded='true'] > .mark:last-child {
+      rotate: 90deg;
+    }
+  }
+  .away > h2 + .went-well {
+    margin-top: 8px;
+  }
+
+  .news,
+  .went-well {
+    min-height: 58px;
+    padding: 7px 0 8px;
+  }
+  .row-what-read {
+    font-weight: 500;
+  }
+  .row-words > .news-about {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .one-line {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .news-new {
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 5px;
+    background: var(--acc);
+  }
+
+  .parts-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px;
+    margin-bottom: 4px;
+    padding: 3px;
+    border-radius: 12px;
+    background: var(--sel);
+    --ko: var(--sel);
+  }
+  .part-tab {
+    display: grid;
+    place-items: center;
+    min-height: 44px;
+    padding: 4px 6px;
+    border-radius: 10px;
+    font-family: var(--font-button);
+    font-size: 0.94rem;
+    font-weight: 500;
+    line-height: 1.2;
+    text-align: center;
+    cursor: default;
+
+    &[data-selected] {
+      background: var(--card);
+      font-weight: 700;
+      --ko: var(--card);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -3px;
+    }
+  }
+  .part-panel {
+    outline: none;
+
+    > .nothing {
+      padding: 18px 0;
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+  .before-that {
+    padding-top: 8px;
+    color: var(--mut);
+    font-size: 0.88rem;
+    font-weight: 600;
+  }
+}

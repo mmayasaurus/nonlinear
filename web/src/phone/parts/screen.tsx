@@ -1,0 +1,117 @@
+import type { ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import type { IconName } from '../../icons/icons.ts'
+import { Portrait } from '../../icons/portraits.tsx'
+import { Leads } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Scroller } from '../../parts/scroller.tsx'
+import type { Around, TabName } from '../around.ts'
+import { Band } from '../screens/between/band.tsx'
+
+interface ScreenProps {
+  /** What is in it, for VoiceOver, where it scrolls. */
+  label: string
+  head?: ReactNode
+  /** What there is to press, at the bottom, where the thumb is. */
+  low?: ReactNode
+  /** No line above it: nothing goes on behind it. */
+  isLowPlain?: boolean
+  /** Lines from edge to edge. */
+  isWide?: boolean
+  /** Behind `low`, such as the bar that says that the Mac is away. */
+  end?: ReactNode
+  children: ReactNode
+}
+
+/** One screen: what stands at the top, what can be scrolled, and what there is to press. With
+    very big letters there is no room for that. Then all of it scrolls. */
+export function Screen({ label, head, low, isLowPlain = false, isWide = false, end, children }: ScreenProps) {
+  return (
+    <main className="phone-screen" tabIndex={-1}>
+      {head}
+      <Scroller label={label} className={isWide ? 'screen-goes-on screen-wide' : 'screen-goes-on'}>{children}</Scroller>
+      {low !== undefined && <div className={isLowPlain ? 'low low-plain' : 'low'}>{low}</div>}
+      {end}
+    </main>
+  )
+}
+
+/** One of the four places: its name, the bar if something is between phone and Mac, the tabs. */
+export function Place({ name, tab, around, extra, ...rest }: Omit<ScreenProps, 'label' | 'head' | 'end'> & {
+  name: string
+  tab: TabName
+  around: Around
+  /** Beside the face, such as "Filter". */
+  extra?: ReactNode
+}) {
+  return (
+    <>
+      <Screen
+        {...rest}
+        label={name}
+        head={
+          <header className="place-head">
+            <h1>{name}</h1>
+            {extra}
+            <Leads href={around.to.settings} label="Settings of this phone" className="round place-me">
+              <Portrait name={around.owner} owner size={34} silent />
+            </Leads>
+          </header>
+        }
+        end={<Band mac={around.mac} waits={around.waits} />}
+      />
+      <Tabs on={tab} around={around} />
+    </>
+  )
+}
+
+/** The way back, and what belongs to this page at the right. */
+export function Back({ to, children, right }: { to: string; children: string; right?: ReactNode }) {
+  return (
+    <header className="back">
+      <Leads href={to} className="back-to">
+        <Icon name="chevron" size={24} />
+        <Words>{children}</Words>
+      </Leads>
+      <span className="back-right">{right}</span>
+    </header>
+  )
+}
+
+/** The four places. The number is the one that the app's icon has too. */
+function Tabs({ on, around: { to, count, hasNews } }: { on: TabName; around: Around }) {
+  const tab = (id: TabName, icon: IconName, name: string, href: string, mark?: ReactNode) => (
+    <li>
+      <Leads href={href} className="tab" current={id === on}>
+        <Icon name={icon} size={25} />
+        <span>{name}</span>
+        {mark}
+      </Leads>
+    </li>
+  )
+  return (
+    <nav className="tabs" aria-label="Main">
+      <ul>
+        {tab('waiting', 'waiting', 'Waiting', to.waiting, count > 0 && <span className="tab-count">{count > 99 ? '99+' : count}</span>)}
+        {tab('inbox', 'inbox', 'Inbox', to.inbox, hasNews && <span className="tab-dot" role="img" aria-label="Something new" />)}
+        {tab('issues', 'mine', 'Issues', to.issues)}
+        {tab('crew', 'crew', 'Crew', to.crew)}
+      </ul>
+    </nav>
+  )
+}
+
+/** Things of one kind, with how many there are. */
+export function Group({ name, count, children }: { name: string; count?: number; children: ReactNode }) {
+  return (
+    <section className="group">
+      <h2><Words>{name}</Words>{count !== undefined && <span> {count}</span>}</h2>
+      {children}
+    </section>
+  )
+}
+
+/** A quieter sentence. */
+export function Small({ children }: { children: ReactNode }) {
+  return <p className="small">{children}</p>
+}

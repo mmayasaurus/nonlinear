@@ -1,0 +1,282 @@
+import { useCallback, useState, type ReactNode } from 'react'
+import { Icon } from '../../../icons/icon.tsx'
+import { FromOutside, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../../icons/marks.tsx'
+import { Ago, Lasting, When } from '../../../parts/ago.tsx'
+import { textOf, type Drafting, type Sending } from '../../../parts/drafts.ts'
+import { Leads } from '../../../parts/link.tsx'
+import { Words } from '../../../parts/long-words.tsx'
+import { Markdown } from '../../../parts/markdown.tsx'
+import { questionOf } from '../../../parts/question.tsx'
+import { Refused } from '../../../parts/refused.tsx'
+import { called, whatHappened, type Happened } from '../../../screens/issue/happened.ts'
+import type { Choices } from '../../../screens/issue/props.ts'
+import type { AttachmentView } from '../../../wire/AttachmentView.ts'
+import type { HistoryLine } from '../../../wire/HistoryLine.ts'
+import type { IssueView } from '../../../wire/IssueView.ts'
+import type { Around, Waits } from '../../around.ts'
+import { Face, type Faces } from '../../parts/crew-face.tsx'
+import { Pill, Round, Say } from '../../parts/press.tsx'
+import { Proof, type ProofState } from '../../parts/proof.tsx'
+import { Back, Screen, Small } from '../../parts/screen.tsx'
+import { Write } from '../../parts/write.tsx'
+import { MeansLine } from '../waiting/one.tsx'
+import { OnItsWay } from '../waiting/waiting.tsx'
+import { ChangeSheet, type ChangePage, type Hears, type IssueChange } from './change.tsx'
+import '../waiting/waiting.css'
+import './issue.css'
+
+/** The name of the draft of a new comment, among the drafts of its issue. The same as on the Mac. */
+export const COMMENT = 'comment'
+
+export interface IssueProps {
+  around: Around
+  issue: IssueView
+  /** What `history` gives: the newest first. */
+  history: readonly HistoryLine[]
+  /** The phone holds only the last of what was said and done. */
+  isMore?: boolean
+  /** Its description was cut, because it is too long for the phone. */
+  isCut?: boolean
+  choices: Choices
+  crew: Faces
+  tell: Hears
+  writing: Drafting
+  sending: Sending
+  onChange: (change: IssueChange) => void
+  /** `then` puts away what was written, once it is safe on the phone. */
+  onComment: (text: string, then: () => void) => void
+  proof: (file: AttachmentView) => ProofState
+  onFetch: (file: AttachmentView) => void
+}
+
+/** One issue: what it is, who has it, what "done" means, and below that its talk. */
+export function Issue(props: IssueProps) {
+  // Another issue is another page: nothing is carried over.
+  return <One key={props.issue.id} {...props} />
+}
+
+function One(props: IssueProps) {
+  const { around, issue, isCut = false, choices, crew, tell, writing, sending, onChange, onComment } = props
+  const [page, setPage] = useState<ChangePage | null>(null)
+  const [isTitleGone, setTitleGone] = useState(false)
+  // Once its title has gone out of sight, it stands above what scrolls.
+  const watch = useCallback((title: HTMLElement | null) => {
+    if (!title) return
+    const seen = new IntersectionObserver(([entry]) => { if (entry) setTitleGone(!entry.isIntersecting && entry.boundingClientRect.top < (entry.rootBounds?.bottom ?? 0) / 2) })
+    seen.observe(title)
+    return () => { seen.disconnect() }
+  }, [])
+  const project = choices.projects.find(({ id }) => id === issue.project)
+  const text = textOf(writing, COMMENT)
+  const has = issue.claim?.crew
+  const changes = around.waits.filter((one) => one.issue === issue.id && one.is !== 'comment')
+  const shown = issue.done_means.filter(({ met_at }) => met_at !== null).length
+  const { to } = around
+  return (
+    <>
+      <Screen
+        label={issue.title}
+        head={
+          <>
+            <Back
+              to={to.issues}
+              right={
+                <>
+                  <span className="id-of-issue">{issue.id}</span>
+                  <Round icon="more" size={26} label="What you can do with it" onPress={() => { setPage('menu') }} />
+                </>
+              }
+            >
+              Issues
+            </Back>
+            {isTitleGone && <p className="title-above" aria-hidden="true"><Words>{issue.title}</Words></p>}
+          </>
+        }
+        low={
+          <Write
+            label={has === undefined ? 'Write a comment' : `Write to ${has}`}
+            value={text}
+            onChange={(now) => { writing.write(COMMENT, now) }}
+            sending={sending}
+            onSend={() => { onComment(text.trim(), () => { writing.putAway(COMMENT, text) }) }}
+          />
+        }
+      >
+        <article className="one issue-page-of-phone">
+          <h1 ref={watch}><Words>{issue.title}</Words></h1>
+          {issue.outside && <FromOutside />}
+          <div className="pills">
+            <Pill icon={<StatusMark kind={issue.status_kind} size={20} silent />} label={`Status: ${issue.status}`} onPress={() => { setPage('status') }}>{issue.status}</Pill>
+            <Pill icon={<PriorityMark level={issue.priority} size={19} silent />} label={`Priority: ${priorityName(issue.priority)}`} onPress={() => { setPage('priority') }}>{priorityName(issue.priority)}</Pill>
+            <Pill icon={<ProjectMark color={project?.color} size={19} />} label={`Project: ${project?.name ?? 'No project'}`} onPress={() => { setPage('project') }}>{project?.name ?? 'No project'}</Pill>
+          </div>
+          {changes.map((one) => <OneChange key={one.id} one={one} around={around} />)}
+          <WhoHasIt issue={issue} crew={crew} around={around} />
+          {issue.description.trim() !== '' && <Markdown text={issue.description} outside={issue.outside} />}
+          {isCut && <Small>The rest is on your Mac.</Small>}
+          {issue.done_means.length > 0 && (
+            <section className="means-of-phone">
+              <h2>Done means<span>{shown} of {issue.done_means.length} shown</span></h2>
+              <ul>
+                {issue.done_means.map((line) => (
+                  <MeansLine key={line.id} line={line} when={line.met_at === null ? undefined : <>Shown{line.by !== null && <> by <Words>{line.by}</Words></>}, <Ago at={line.met_at} short /></>} />
+                ))}
+              </ul>
+            </section>
+          )}
+          <Talk {...props} />
+        </article>
+      </Screen>
+      <ChangeSheet issue={issue} choices={choices} tell={tell} page={page} onPage={setPage} onChange={onChange} />
+    </>
+  )
+}
+
+/** A change of this issue that isn't on the Mac yet, or that the Mac didn't take. */
+function OneChange({ one, around }: { one: Waits; around: Around }) {
+  return (
+    <div className="told told-end">
+      <span>
+        <strong><Words>{one.says}</Words></strong>
+        <OnItsWay waits={one} around={around} />
+        {one.refused !== undefined && <Refused what="Not taken.">{one.refused}</Refused>}
+      </span>
+      {one.takeBack && <Say isStrong label={`Take back: ${one.says}`} onPress={one.takeBack}>Take back</Say>}
+      {one.again && <Say isStrong label={`Try again: ${one.says}`} onPress={one.again}>Try again</Say>}
+      {one.letGo && <Say label={`Let it go: ${one.says}`} onPress={one.letGo}>Let it go</Say>}
+    </div>
+  )
+}
+
+/** Who has it, and what of it waits for the owner: that leads to where it is answered. */
+function WhoHasIt({ issue, crew, around: { to } }: { issue: IssueView; crew: Faces; around: Around }) {
+  const { claim, status_kind: kind, stuck } = issue
+  const open = issue.asks.filter(({ answered_at }) => answered_at === null)
+  const needsMe = kind === 'needs_check' && issue.owner_accepts
+  const isOver = ['done', 'canceled', 'duplicate'].includes(kind)
+  return (
+    <div className="holds">
+      <div className="who">
+        {claim ? <Face name={claim.crew} crew={crew} size={42} /> : <span className="nobody"><Icon name="nobody" size={26} color="mut" /></span>}
+        <div>
+          <p className="who-says"><Words>{claim ? `${claim.crew} is ${claim.kind === 'check' ? 'checking it' : 'working on it'}` : 'Nobody has it'}</Words></p>
+          <p className="small">
+            {claim ? <>for <Lasting since={claim.since} />, last heard <Ago at={claim.last_heard} short /></>
+              : isOver ? 'It is over' : needsMe ? 'It waits for you' : kind === 'needs_check' ? 'It waits for a check' : 'An agent can claim it'}
+          </p>
+        </div>
+      </div>
+      {stuck !== null && <p className="holds-stuck"><StatusMark kind="stuck" size={20} /><span><Words>{stuck}</Words></span></p>}
+      {open.map((ask) => (
+        <Leads key={ask.id} href={to.thing(`ask-${String(ask.id)}`)} className="line holds-line">
+          <Icon name="waiting" size={22} color="ask" />
+          <span className="line-words"><Words>{`${ask.crew ?? 'An agent'} asks you something`}</Words></span>
+          <span className="line-now">Answer</span>
+          <Icon name="chevron" size={18} color="mut" />
+        </Leads>
+      ))}
+      {needsMe && (
+        <Leads href={to.thing(`check-${issue.id}`)} className="line holds-line">
+          <Icon name="seal" size={22} color="check" />
+          <span className="line-words">It needs your check</span>
+          <span className="line-now">Look</span>
+          <Icon name="chevron" size={18} color="mut" />
+        </Leads>
+      )}
+    </div>
+  )
+}
+
+// ---------- Talk and history ----------
+
+/** What was said and done, the newest at the end, where one writes. */
+function Talk({ around, issue, history, isMore = false, crew, proof, onFetch }: IssueProps) {
+  const all = whatHappened(issue, history).flatMap((day) => day.all)
+  const mine = around.waits.filter((one) => one.issue === issue.id && one.is === 'comment')
+  return (
+    <section className="talk">
+      <h2>Talk and history</h2>
+      {isMore && <Small>What is older is on your Mac.</Small>}
+      {all.length + mine.length === 0 && <Small>Nobody has said anything yet.</Small>}
+      <ol>
+        {all.map((one) => (
+          <li key={one.key} data-key={one.key} data-mine={(one.is === 'comment' && one.by === 'owner') || undefined}>
+            <Entry one={one} crew={crew} around={around} proof={proof} onFetch={onFetch} />
+          </li>
+        ))}
+        {mine.map((one) => (
+          <li key={one.id} data-key={one.id} data-mine>
+            <div className="bubble"><Words>{one.says}</Words></div>
+            <OnItsWay waits={one} around={around} />
+            {one.refused !== undefined && <Refused what="Not taken.">{one.refused}</Refused>}
+            {(one.takeBack ?? one.again ?? one.letGo) && (
+              <span className="bubble-acts">
+                {one.takeBack && <Say isStrong label={`Take back: ${one.says}`} onPress={one.takeBack}>Take back</Say>}
+                {one.again && <Say isStrong label={`Try again: ${one.says}`} onPress={one.again}>Try again</Say>}
+                {one.letGo && <Say label={`Let it go: ${one.says}`} onPress={one.letGo}>Let it go</Say>}
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+function Entry({ one, crew, around, proof, onFetch }: { one: Happened; crew: Faces } & Pick<IssueProps, 'around' | 'proof' | 'onFetch'>) {
+  const { at, by } = one
+  const face = (size: number) => <Face name={by} crew={crew} owner={around.owner} size={size} />
+  if (one.is === 'change') {
+    return <div className="did">{face(26)}<span><Words>{one.says}</Words></span><When at={at} /></div>
+  }
+  const said = (more: string | null, inner: ReactNode, isOutside = false) => (
+    <div className="said">
+      {face(34)}
+      <div>
+        <p className="said-who"><strong><Words>{called(by)}</Words></strong> <span className="small"><When at={at} />{more !== null && <>, <Words>{more}</Words></>}</span></p>
+        {isOutside && <FromOutside />}
+        {inner}
+      </div>
+    </div>
+  )
+  if (one.is === 'handoff') {
+    const { tried, works, next, reason, automatic } = one.handoff
+    return said(automatic ? 'its claim ended' : 'left a handoff', (
+      <>
+        {tried !== '' && <Markdown text={tried} />}
+        {(works !== '' || next !== '') && (
+          <div className="left">
+            {works !== '' && <p><strong>Works:</strong> <Words>{works}</Words></p>}
+            {next !== '' && <p><strong>Next:</strong> <Words>{next}</Words></p>}
+          </div>
+        )}
+        {reason !== null && reason !== '' && <Small><Words>{reason}</Words></Small>}
+      </>
+    ))
+  }
+  if (one.is === 'ask') {
+    const { question, answer, id } = one.ask
+    return said('asked you', (
+      <>
+        <p><Words>{questionOf(question).asked}</Words></p>
+        <div className="left">
+          {answer === null
+            ? <Leads href={around.to.thing(`ask-${String(id)}`)} className="say say-strong">Answer it</Leads>
+            : <p><strong>You:</strong> <Words>{answer}</Words></p>}
+        </div>
+      </>
+    ))
+  }
+  const { body, attachment, outside, kind } = one.comment
+  const file = attachment && <Proof name={attachment.name} state={proof(attachment)} mac={around.mac} onFetch={() => { onFetch(attachment) }} isSmall />
+  if (by === 'owner') {
+    return (
+      <>
+        {body !== '' && <div className="bubble"><Words>{body}</Words></div>}
+        {file}
+        <span className="small"><When at={at} /></span>
+      </>
+    )
+  }
+  return said(kind === 'resolution' ? 'finished it' : kind === 'proof' ? 'showed that it works' : null, <>{body !== '' && <Markdown text={body} outside={outside} />}{file}</>, outside)
+}

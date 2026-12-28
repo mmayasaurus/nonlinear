@@ -1,0 +1,118 @@
+@layer screens {
+  .settings-title {
+    flex: none;
+    padding: 2px 20px 10px;
+    font-size: min(1.7rem, 58px);
+    line-height: 1.15;
+  }
+  .settings-of-phone {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-inline: -4px;
+  }
+  .settings-me {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 10px 16px;
+    border-radius: 16px;
+    background: var(--well);
+    --ko: var(--well);
+
+    > span {
+      flex: 1;
+      min-width: 0;
+      line-height: 1.35;
+
+      > .small {
+        display: block;
+      }
+    }
+  }
+  .settings-box {
+    > h2 {
+      margin: 0 0 6px 16px;
+      color: var(--mut);
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+    > div {
+      padding: 2px 16px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--card);
+      --ko: var(--card);
+    }
+    .line {
+      min-height: 50px;
+      padding-inline: 0;
+    }
+    .lines + .line {
+      border-top: 1px solid var(--line);
+    }
+  }
+  .settings-ask {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 10px 0 12px;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.94rem;
+    line-height: 1.45;
+  }
+  .settings-more {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+
+    > h3 {
+      font-size: 1rem;
+    }
+    & + & {
+      margin-top: 6px;
+    }
+  }
+  .risk {
+    color: var(--prog);
+    font-size: 0.94rem;
+    font-weight: 600;
+  }
+
+  .flip-field {
+    display: block;
+  }
+  .flip {
+    position: relative;
+    padding: 4px 0;
+
+    .small {
+      display: block;
+    }
+  }
+  .flip-track {
+    flex: none;
+    display: flex;
+    align-items: center;
+    width: 51px;
+    height: 30px;
+    border-radius: 15px;
+    background: var(--mut);
+
+    > span {
+      width: 26px;
+      height: 26px;
+      margin-left: 2px;
+      border-radius: 13px;
+      background: var(--panel);
+      transition: margin-left 120ms;
+    }
+    [data-selected] > & {
+      background: var(--acc);
+
+      > span {
+        margin-left: 23px;
+      }
+    }
+  }
+}

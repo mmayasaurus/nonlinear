@@ -1,0 +1,273 @@
+/* A list of things, and one thing with what there is to say about it. The rows are those of
+   Inbox, Issues and Crew too. */
+@layer screens {
+  .rows > li + li {
+    border-top: 1px solid var(--line);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    width: 100%;
+    min-height: 56px;
+    padding: 13px 0 14px;
+    color: inherit;
+    text-align: left;
+
+    &.row-top {
+      align-items: flex-start;
+    }
+  }
+  .row-words {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.3;
+
+    > span {
+      display: block;
+    }
+  }
+  .row-words > .row-first {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 10px;
+  }
+  .row-when {
+    flex: none;
+    color: var(--mut);
+    font-size: 0.88rem;
+    font-weight: 400;
+  }
+  .row-what {
+    font-weight: 600;
+  }
+  .row-what-over {
+    color: var(--mut);
+    font-weight: 400;
+  }
+  .row-you {
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .on-its-way,
+  .row-words > .on-its-way {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 3px;
+    color: var(--acc);
+    font-size: 0.88rem;
+    font-weight: 600;
+
+    &.on-its-way-no {
+      color: var(--stuck);
+    }
+  }
+
+  .nothing-waits {
+    padding: 40px 0;
+  }
+
+  .one {
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    padding-top: 6px;
+
+    > h1 {
+      font-size: min(1.47rem, 54px);
+      line-height: 1.22;
+      text-wrap: balance;
+    }
+    > [role='status']:empty {
+      display: none;
+    }
+  }
+  .one-of {
+    padding-right: 8px;
+  }
+
+  .who {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    margin-bottom: 3px;
+
+    > div {
+      min-width: 0;
+    }
+  }
+  .who-says {
+    font-weight: 700;
+    line-height: 1.35;
+  }
+
+  .told {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin-bottom: 6px;
+    padding: 11px 14px;
+    border-radius: 12px;
+    background: var(--soft);
+    font-size: 0.88rem;
+    line-height: 1.4;
+    --ko: var(--soft);
+
+    > span {
+      flex: 1;
+      min-width: 0;
+    }
+    &.told-end {
+      padding: 6px 4px 6px 14px;
+    }
+  }
+
+  .taken {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .well {
+    padding: 14px 17px 16px;
+    border-radius: 14px;
+    background: var(--well);
+    --ko: var(--well);
+  }
+  .well-words {
+    margin-top: 5px;
+    font-size: 1.18rem;
+    font-weight: 700;
+    line-height: 1.35;
+  }
+
+  .means-of-phone {
+    h2 {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 7px;
+      font-size: 1rem;
+
+      > span {
+        color: var(--mut);
+        font-size: 0.88rem;
+        font-weight: 400;
+      }
+    }
+    li {
+      display: flex;
+      gap: 12px;
+      padding: 10px 0;
+      border-top: 1px solid var(--line);
+      font-size: 0.94rem;
+      line-height: 1.35;
+
+      > div {
+        flex: 1;
+        min-width: 0;
+      }
+      strong {
+        font-weight: 600;
+      }
+    }
+  }
+
+  .proof-of-phone {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    max-height: 60cqh;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--well);
+    --ko: var(--well);
+
+    &:is(img, video) {
+      display: block;
+      object-fit: contain;
+    }
+    &:not(img, video) {
+      grid-template-rows: 1fr auto;
+      gap: 10px;
+      min-height: 158px;
+      padding: 16px 12px 10px;
+      overflow: hidden;
+    }
+    &.proof-small {
+      max-width: 230px;
+      margin-top: 8px;
+
+      &:not(img, video) {
+        min-height: 124px;
+      }
+    }
+    &[data-pressed] {
+      filter: brightness(0.94);
+    }
+  }
+  .proof-sign {
+    display: grid;
+    place-items: center;
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    background: var(--ink);
+    color: var(--card);
+    --ko: var(--ink);
+
+    [data-rests] > & {
+      background: none;
+      color: var(--mut);
+      --ko: var(--well);
+    }
+  }
+  .proof-foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 10px;
+    width: 100%;
+    font-size: 0.82rem;
+    text-align: left;
+  }
+  .proof-says {
+    min-width: 0;
+  }
+  .proof-where {
+    color: var(--mut);
+  }
+
+  .sheet .field-box {
+    padding: 0 15px;
+    border-radius: 12px;
+    line-height: 1.45;
+
+    textarea {
+      min-height: 6.5rem;
+      padding: 12px 0;
+    }
+  }
+
+  @container phone (width < 350px) {
+    .one {
+      gap: 9px;
+      padding-top: 0;
+
+      > h1 {
+        font-size: min(1.235rem, 54px);
+      }
+    }
+    .who {
+      margin-bottom: 0;
+
+      > .portrait {
+        zoom: calc(40 / 48);
+      }
+    }
+  }
+}

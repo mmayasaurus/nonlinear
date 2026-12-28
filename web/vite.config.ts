@@ -47,7 +47,8 @@ export default defineConfig(({ mode }) => ({
     // that nothing ships from: `vite build --mode gallery`.
     ...(mode === 'gallery' && {
       outDir: 'node_modules/.gallery',
-      rolldownOptions: { input: 'gallery.html' },
+      // The phone's page stands beside it, so that the tests can open that too.
+      rolldownOptions: { input: ['gallery.html', 'phone.html'] },
     }),
     // The same with the page that tries out the store: `vite build --mode dev`.
     ...(mode === 'dev' && {
@@ -58,6 +59,12 @@ export default defineConfig(({ mode }) => ({
     ...(mode === 'shell' && {
       outDir: 'node_modules/.shell',
       rolldownOptions: { input: 'shell.html' },
+    }),
+    // The phone's page is another app: `vite build --mode phone`. Nothing of it ever goes into
+    // `dist/`, which the server hands out on the Mac.
+    ...(mode === 'phone' && {
+      outDir: 'dist-phone',
+      rolldownOptions: { input: 'phone.html' },
     }),
   },
   preview: { headers: { 'Content-Security-Policy': POLICY } },

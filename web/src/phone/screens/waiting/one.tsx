@@ -1,0 +1,442 @@
+import { useState, type ReactNode } from 'react'
+import { Icon } from '../../../icons/icon.tsx'
+import { FromOutside, StatusMark } from '../../../icons/marks.tsx'
+import { OurPortrait } from '../../../icons/portraits.tsx'
+import { Ago, useClock, When, when } from '../../../parts/ago.tsx'
+import { textOf, type Drafting, type Sending } from '../../../parts/drafts.ts'
+import { Field } from '../../../parts/field.tsx'
+import { Words } from '../../../parts/long-words.tsx'
+import { Markdown } from '../../../parts/markdown.tsx'
+import { answerDraft, askKey, choiceOf, questionOf, quoted } from '../../../parts/question.tsx'
+import { Refused } from '../../../parts/refused.tsx'
+import { checkDrafts, checkKey, linesLeft } from '../../../parts/verdict.tsx'
+import { finished, noticeOf, saidNothing, whoWrote, type WaitingThing } from '../../../screens/waiting/sort.ts'
+import type { AskView } from '../../../wire/AskView.ts'
+import type { AttachmentView } from '../../../wire/AttachmentView.ts'
+import type { DoneMeans } from '../../../wire/DoneMeans.ts'
+import type { IssueView } from '../../../wire/IssueView.ts'
+import { atTime, things, type Around, type Waits } from '../../around.ts'
+import { Face, Who, type Faces } from '../../parts/crew-face.tsx'
+import { Big, Say } from '../../parts/press.tsx'
+import { kindOfProof, Proof, type ProofState } from '../../parts/proof.tsx'
+import { Back, Screen, Small } from '../../parts/screen.tsx'
+import { Sheet } from '../../parts/sheet.tsx'
+import { Write } from '../../parts/write.tsx'
+import { NothingWaits, OnItsWay, waitsFor } from './waiting.tsx'
+import './waiting.css'
+
+/** The answer that was given a moment ago. An agent goes on from an answer, so there is no Undo
+    for it later. That is why it waits a little before it goes. */
+export interface Going {
+  to: string
+  answer: string
+  /** For how long it waits, as it is set on this phone. */
+  seconds: number
+  onTakeBack: () => void
+}
+
+/** Where somebody is who goes through all of it. */
+export interface Through {
+  /** Counted from 1. */
+  at: number
+  of: number
+  /** Where "Later" leads: to the next one, or to the end. */
+  later: string
+}
+
+export interface OneProps {
+  around: Around
+  thing: WaitingThing
+  crew: Faces
+  through?: Through | undefined
+  going?: Going | undefined
+  /** The drafts of the issue that it is about, as `useDrafts` gives them. */
+  writing: Drafting
+  sending: Sending
+  /** `then` puts away what was written, once it is safe on the phone. */
+  onAnswer: (ask: number, answer: string, then: () => void) => void
+  /** "Yes, I said that": the same words, now from the owner. */
+  onMine: (ask: number) => void
+  /** "That's not what I said." It goes out at once, because the agent goes on meanwhile. */
+  onNotMine: (ask: number) => void
+  /** A notice of Nonlinear's own is closed. */
+  onClose: (ask: number) => void
+  /** `finishedAt` says which piece of work was seen. If it is another one by then, the Mac
+      accepts nothing, and `late` is given. */
+  onCheck: (check: { issue: string; finishedAt: number; pass: boolean; text: string }, then: () => void) => void
+  proof: (file: AttachmentView) => ProofState
+  onFetch: (file: AttachmentView) => void
+  /** The owner has just said that an answer wasn't theirs. */
+  isNotMine?: boolean
+  /** The accept came too late: the work was finished again after the owner had looked. */
+  late?: { saw: string } | undefined
+}
+
+/** One thing that waits, with everything to answer it where the thumb is. */
+export function WaitingOne(props: OneProps) {
+  const { thing } = props
+  // Another one, or the same one asked anew, begins anew: nothing is carried over.
+  switch (thing.kind) {
+    case 'notice': return <Notice key={thing.key} {...props} ask={thing.ask} />
+    case 'question': return <Question key={askKey(thing.ask)} {...props} ask={thing.ask} />
+    case 'check': return <Check key={checkKey(thing.issue.id, finished(thing.issue).finishedAt)} {...props} issue={thing.issue} />
+    case 'said': return <Said key={askKey(thing.ask)} {...props} ask={thing.ask} />
+    case 'over': return <Over key={askKey(thing.ask)} {...props} ask={thing.ask} />
+  }
+}
+
+/** After the last one. The way back is the tab bar's, and the answer that is still going can
+    be taken back here too. */
+export function WaitingEnd({ around, left, going }: { around: Around; left: number; going?: Going | undefined }) {
+  return (
+    <Screen
+      label="Waiting on you"
+      head={<Back to={around.to.waiting}>Waiting</Back>}
+      isLowPlain
+      low={<Big look="yes" href={around.to.waiting}>{left === 0 ? 'Done' : `Back to ${left === 1 ? 'it' : 'them'}`}</Big>}
+    >
+      <div className="one"><GoesOut going={going} /></div>
+      {left === 0 ? <NothingWaits /> : (
+        <div className="one">
+          <h1>That was all of it</h1>
+          <Small>{things(left)} {left === 1 ? 'waits' : 'wait'} until later. {left === 1 ? 'It stays' : 'They stay'} where {left === 1 ? 'it is' : 'they are'}.</Small>
+        </div>
+      )}
+    </Screen>
+  )
+}
+
+function Head({ around, through }: Pick<OneProps, 'around' | 'through'>) {
+  return (
+    <Back
+      to={around.to.waiting}
+      right={through && (
+        <>
+          <span className="one-of">{through.at} of {through.of}</span>
+          {through.at < through.of && <Say href={through.later}>Later</Say>}
+        </>
+      )}
+    >
+      Waiting
+    </Back>
+  )
+}
+
+function Told({ children, end }: { children: ReactNode; end?: ReactNode }) {
+  return <div className={end ? 'told told-end' : 'told'}>{children}{end}</div>
+}
+
+function GoesOut({ going }: Pick<OneProps, 'going'>) {
+  return (
+    <div role="status">
+      {going && (
+        <Told key={going.answer} end={<Say isStrong label={`Take back: ${going.answer}`} onPress={going.onTakeBack}>Take back</Say>}>
+          <StatusMark kind="done" size={21} silent />
+          <span><strong><Words>{going.answer}</Words></strong><br /><Words>{`Goes to ${going.to} in ${String(going.seconds)} ${going.seconds === 1 ? 'second' : 'seconds'}`}</Words></span>
+        </Told>
+      )}
+    </div>
+  )
+}
+
+function faceOf({ crew }: OneProps, name: string) {
+  return <Face name={name} crew={crew} size={48} />
+}
+
+// ---------- A question ----------
+
+function Question(props: OneProps & { ask: AskView }) {
+  const { around, through, going, ask, writing, sending, onAnswer, isNotMine = false } = props
+  const who = ask.crew ?? 'An agent'
+  const name = answerDraft(ask.id)
+  const text = textOf(writing, name)
+  const { asked, more } = questionOf(ask.question)
+  const picked = ask.pick === null ? null : choiceOf(ask.pick).answer
+  // The advice stands first, because that is the one that the thumb is for.
+  const choices = ask.choices.map(choiceOf).sort((a, b) => Number(b.answer === picked) - Number(a.answer === picked))
+  const waits = waitsFor(around.waits, `ask-${String(ask.id)}`)
+  const answer = (words: string, then: () => void = () => undefined) => {
+    if (!sending.isSaving) onAnswer(ask.id, words, then)
+  }
+  return (
+    <Screen
+      label={asked}
+      head={<Head around={around} through={through} />}
+      low={waits ? <Taken waits={waits} around={around} /> : (
+        <>
+          {choices.map(({ answer: words, why }) => (
+            <Big
+              key={words}
+              look={words === picked ? 'yes' : 'other'}
+              isPending={sending.isSaving}
+              note={[words === picked && `${who}’s pick`, why].filter(Boolean).join('. ') || undefined}
+              onPress={() => { answer(words) }}
+            >
+              {words}
+            </Big>
+          ))}
+          <Write
+            label={choices.length > 0 ? 'Or say it your way' : 'Your answer'}
+            value={text}
+            onChange={(now) => { writing.write(name, now) }}
+            sending={sending}
+            onSend={() => { answer(text.trim(), () => { writing.putAway(name, text) }) }}
+          />
+        </>
+      )}
+    >
+      <div className="one">
+        <GoesOut going={going} />
+        {isNotMine && (
+          <div role="status">
+            <Told><Icon name="undo" size={21} color="acc" /><span><Words>{`${who} is told that you didn’t say that.`}</Words> <strong>The question is open again.</strong></span></Told>
+          </div>
+        )}
+        <Who face={faceOf(props, who)} says={`${who} is asking`}>
+          {ask.issue !== null && `${ask.issue}, `}
+          {ask.reopened_at === null ? <Ago at={ask.asked_at} /> : isNotMine ? 'open again just now' : <>open again <Ago at={ask.reopened_at} /></>}
+        </Who>
+        <h1><Words>{asked}</Words></h1>
+        {more && <Markdown text={more} />}
+        {ask.reason && <Markdown text={quoted(ask.reason)} />}
+        {choices.length === 0 && picked !== null && <Small><Words>{`${who} would choose: ${picked}`}</Words></Small>}
+        {isNotMine
+          ? <Small><Words>{`${who} hears it at its next step. What it did in between is in the history.`}</Words></Small>
+          : ask.meanwhile && <Small>Meanwhile: <Words>{quoted(ask.meanwhile)}</Words></Small>}
+      </div>
+    </Screen>
+  )
+}
+
+/** What was said here already, and that the Mac doesn't have it yet. */
+function Taken({ waits, around }: { waits: Waits; around: Around }) {
+  return (
+    <div className="taken">
+      <p className="row-you"><Words>{`You: “${waits.says}”`}</Words></p>
+      <OnItsWay waits={waits} around={around} />
+      {waits.refused !== undefined && <Refused what="Not taken.">{waits.refused}</Refused>}
+      {waits.again && <Big onPress={waits.again}>Try again</Big>}
+      {waits.letGo && <Big look="quiet" onPress={waits.letGo}>Let it go</Big>}
+      {waits.takeBack && <Big icon="undo" onPress={waits.takeBack}>Take back</Big>}
+    </div>
+  )
+}
+
+// ---------- A check, with its proof ----------
+
+function Check(props: OneProps & { issue: IssueView }) {
+  const { around, through, going, issue, writing, sending, onCheck, proof, onFetch, late } = props
+  const { by, said, at, finishedAt, outside } = finished(issue)
+  const who = by ?? 'Somebody'
+  const { missing } = checkDrafts(finishedAt)
+  const lacks = textOf(writing, missing)
+  const [isBack, setBack] = useState(false)
+  const day = useClock((now) => when(at, now, 'on'))
+  const files = [...new Map(issue.done_means.flatMap(({ attachment }) => (attachment ? [[attachment.id, attachment] as const] : []))).values()]
+  const shows = (file: AttachmentView) => <Proof key={file.id} name={file.name} state={proof(file)} mac={around.mac} onFetch={() => { onFetch(file) }} />
+  const [first, ...others] = files
+  const wrote = whoWrote(issue)
+  const left = linesLeft(issue.done_means)
+  const waits = waitsFor(around.waits, `check-${issue.id}`)
+  return (
+    <>
+      <Screen
+        label={issue.title}
+        head={<Head around={around} through={through} />}
+        low={waits ? <Taken waits={waits} around={around} /> : (
+          <>
+            {!isBack && <Refused isKept={lacks.trim() !== ''}>{sending.refused}</Refused>}
+            <div className="low-two low-two-one-bigger">
+              <Big icon="undo" onPress={() => { setBack(true) }}>{lacks === '' ? 'Send back' : 'Go on writing'}</Big>
+              <Big
+                look="yes"
+                icon="check"
+                isPending={sending.isSaving}
+                onPress={() => { onCheck({ issue: issue.id, finishedAt, pass: true, text: 'Accepted.' }, () => undefined) }}
+              >
+                Accept
+              </Big>
+            </div>
+          </>
+        )}
+      >
+        <div className="one">
+          <GoesOut going={going} />
+          {late && (
+            <div role="status">
+              <Told>
+                <Icon name="undo" size={21} color="acc" />
+                <span>
+                  <strong>Nothing was accepted.</strong> <Words>{`${who} finished it again after you had looked. This is what is there now.`}</Words>
+                  <br />You had seen: <Words>{quoted(late.saw)}</Words>
+                </span>
+              </Told>
+            </div>
+          )}
+          <Who face={faceOf(props, who)} says={`${who} finished this`}>{issue.id}, {day}</Who>
+          <h1><Words>{issue.title}</Words></h1>
+          {(issue.outside || outside) && <FromOutside />}
+          {said && <Markdown text={quoted(said)} outside={outside} />}
+          {first && shows(first)}
+          {issue.done_means.length > 0 && (
+            <section className="means-of-phone">
+              <h2>Done means</h2>
+              {wrote.all !== undefined && <Small><Words>{`${wrote.all} wrote ${issue.done_means.length === 1 ? 'this line' : 'these lines'}.`}</Words></Small>}
+              <ul>
+                {issue.done_means.map((line) => <MeansLine key={line.id} line={line} first={first?.id} writtenBy={wrote.of(line)} />)}
+              </ul>
+              {left !== null && <Small>{left}</Small>}
+            </section>
+          )}
+          {others.map(shows)}
+        </div>
+      </Screen>
+      <Sheet
+        title="What is missing?"
+        isOpen={isBack && !waits}
+        onClose={() => { setBack(false) }}
+        close="Cancel"
+        foot={
+          <Big
+            look="yes"
+            isDisabled={lacks.trim() === ''}
+            isPending={sending.isSaving}
+            onPress={() => {
+              onCheck({ issue: issue.id, finishedAt, pass: false, text: lacks.trim() }, () => {
+                writing.putAway(missing, lacks)
+                setBack(false)
+              })
+            }}
+          >
+            Send it back
+          </Big>
+        }
+      >
+        <Field label="What is missing?" hideLabel autoFocus lines={4} value={lacks} onChange={(now) => { writing.write(missing, now) }} />
+        <Small>It goes back to To do with these words, for whoever takes it next.</Small>
+        <Refused isKept>{sending.refused}</Refused>
+      </Sheet>
+    </>
+  )
+}
+
+const inWords = { film: 'a film', picture: 'a picture', pdf: 'a PDF', other: 'a file' }
+
+/** One line of "Done means", and how it was shown. `first`: the file that stands above. */
+export function MeansLine({ line, first, writtenBy, when: at }: { line: DoneMeans; first?: number | undefined; writtenBy?: string | undefined; when?: ReactNode }) {
+  const { text, met_at: met, proof, attachment, gone_file: gone } = line
+  const how = met === null ? 'Not shown yet'
+    : at ?? (proof ? quoted(proof)
+      : attachment ? (attachment.id === first ? `See ${inWords[kindOfProof(attachment.name)].replace(/^an? /, 'the ')} above` : `With ${inWords[kindOfProof(attachment.name)]}, ${attachment.name}`)
+        : gone ? 'With a file that isn’t there any more' : 'Shown')
+  return (
+    <li>
+      <StatusMark kind={met === null ? 'todo' : 'done'} name={met === null ? 'Not shown yet' : 'Shown'} size={22} />
+      <div>
+        <strong><Words>{text}</Words></strong>
+        {writtenBy !== undefined && <p className="small"><Words>{`Written by ${writtenBy}`}</Words></p>}
+        <p className="small">{typeof how === 'string' ? <Words>{how}</Words> : how}</p>
+      </div>
+    </li>
+  )
+}
+
+// ---------- An answer that an agent passed on ----------
+
+function Said(props: OneProps & { ask: AskView }) {
+  const { around, through, ask, writing, sending, onMine, onNotMine, onAnswer } = props
+  const who = ask.reported_by ?? 'An agent'
+  const { asked, more } = questionOf(ask.question)
+  const name = answerDraft(ask.id)
+  const text = textOf(writing, name)
+  const told = useClock((now) => (ask.answered_at === null ? '' : `, ${when(ask.answered_at, now, 'at')}`))
+  const isUnsaid = saidNothing(ask)
+  const waits = waitsFor(around.waits, `ask-${String(ask.id)}`)
+  return (
+    <Screen
+      label={asked}
+      head={<Head around={around} through={through} />}
+      low={waits ? <Taken waits={waits} around={around} /> : (
+        <>
+          <Big icon="undo" isPending={sending.isSaving} onPress={() => { onNotMine(ask.id) }}>{isUnsaid ? 'I didn’t answer this' : 'That’s not what I said'}</Big>
+          {isUnsaid ? (
+            // Only that there was an answer, and not what it was. So there is nothing to say yes to.
+            <Write
+              label="What you answered"
+              value={text}
+              onChange={(now) => { writing.write(name, now) }}
+              sending={sending}
+              onSend={() => { onAnswer(ask.id, text.trim(), () => { writing.putAway(name, text) }) }}
+            />
+          ) : (
+            <>
+              <Big icon="check" isPending={sending.isSaving} onPress={() => { onMine(ask.id) }}>Yes, I said that</Big>
+              <Refused>{sending.refused}</Refused>
+            </>
+          )}
+        </>
+      )}
+    >
+      <div className="one">
+        <Who face={faceOf(props, who)} says={isUnsaid ? `${who} says that you answered this in chat, and didn’t say what` : `${who} passed on your answer`}>
+          {ask.issue !== null && `${ask.issue}, `}<Ago at={ask.answered_at ?? ask.asked_at} />
+        </Who>
+        <h1><Words>{asked}</Words></h1>
+        {more && <Markdown text={more} />}
+        {ask.reason && <Markdown text={quoted(ask.reason)} />}
+        {!isUnsaid && (
+          <>
+            <div className="well">
+              <Small><Words>{`What you said in chat, as ${who} tells it${told}`}</Words></Small>
+              <p className="well-words"><Words>{`“${ask.answer ?? ''}”`}</Words></p>
+            </div>
+            <Small><Words>{`If that is right, you don’t have to do anything: ${who} goes on with it.`}</Words></Small>
+          </>
+        )}
+      </div>
+    </Screen>
+  )
+}
+
+// ---------- A notice of Nonlinear's own, and what is over ----------
+
+function Notice({ around, through, going, ask, sending, onClose }: OneProps & { ask: AskView }) {
+  const { what, advice } = noticeOf(ask.question)
+  return (
+    <Screen
+      label={what}
+      head={<Head around={around} through={through} />}
+      low={<><Big isPending={sending.isSaving} onPress={() => { onClose(ask.id) }}>Close it for now</Big><Refused>{sending.refused}</Refused></>}
+    >
+      <div className="one">
+        <GoesOut going={going} />
+        <Who face={<OurPortrait size={48} silent />} says="Nonlinear itself has trouble"><Ago at={ask.asked_at} /></Who>
+        <h1><Words>{what}</Words></h1>
+        {advice && <Markdown text={advice} />}
+      </div>
+    </Screen>
+  )
+}
+
+/** Somebody answered it meanwhile, on the Mac for example. */
+function Over(props: OneProps & { ask: AskView }) {
+  const { around, through, going, ask } = props
+  const who = ask.crew ?? 'An agent'
+  const at = useClock((now) => (ask.answered_at === null ? '' : ` ${atTime(ask.answered_at, now)}`))
+  return (
+    <Screen label="This doesn’t wait for you any more" head={<Head around={around} through={through} />}>
+      <div className="one">
+        <GoesOut going={going} />
+        <Told><StatusMark kind="done" size={21} silent /><span><strong>This doesn’t wait for you any more.</strong></span></Told>
+        <Who face={faceOf(props, who)} says={`${who} asked this`}>{ask.issue !== null && `${ask.issue}, `}<When at={ask.asked_at} form="on" /></Who>
+        <h1><Words>{questionOf(ask.question).asked}</Words></h1>
+        {ask.answer !== null && (
+          <div className="well">
+            <Small>You answered{at}</Small>
+            <p className="well-words"><Words>{`“${ask.answer}”`}</Words></p>
+          </div>
+        )}
+      </div>
+    </Screen>
+  )
+}
