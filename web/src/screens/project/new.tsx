@@ -1,4 +1,4 @@
-import { use, useState } from 'react'
+import { use, useLayoutEffect, useRef, useState } from 'react'
 import type { PickedColor } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -43,7 +43,16 @@ function Making({ team, crew, onClose, off, useSend, useDrafts }: ProjectNewProp
   const writing = useDrafts(aboutOf({ team }))
   const sending = useSend()
   const allOff = use(AllOff)
-  const [name, goal, mark, lead] = [NAME, GOAL, MARK, LEAD].map((one) => textOf(writing, one)) as [string, string, string, string]
+  const all = [NAME, GOAL, MARK, LEAD].map((one) => textOf(writing, one)) as [string, string, string, string]
+  const [name, goal, mark, lead] = all
+  /** What it all says at the moment when the answer comes. Nothing once this window has gone. */
+  const now = useRef<string>(undefined)
+  useLayoutEffect(() => {
+    now.current = JSON.stringify(all)
+    return () => {
+      now.current = undefined
+    }
+  })
   const color = markColors.find((one) => one === mark) ?? markColors[0] ?? null
   // The server has it, and the window is still there. Until then nothing is made twice.
   const [isTaken, setTaken] = useState(false)
@@ -52,9 +61,14 @@ function Making({ team, crew, onClose, off, useSend, useDrafts }: ProjectNewProp
     if (off !== undefined || allOff !== undefined || isBusy || name.trim() === '') return
     const project: NewProject = { team, name: name.trim(), goal: goal.trim(), color, state: null, priority: 0, lead: lead === '' ? null : lead, starts_on: null, due_on: null }
     sending.send({ owner: { add_project: project } }, () => {
-      setTaken(true)
+      // Asked before anything is put away, which draws the window anew.
+      const isSame = now.current === JSON.stringify(all)
       // Each one goes only if it still says what was sent.
       for (const [one, sent] of [[NAME, name], [GOAL, goal], [MARK, mark], [LEAD, lead]] as const) writing.putAway(one, sent)
+      // Whoever has written on meanwhile goes on with what is left. And if the window is about
+      // another team by now, it isn't this one's to close.
+      if (!isSame) return
+      setTaken(true)
       onClose()
     })
   }

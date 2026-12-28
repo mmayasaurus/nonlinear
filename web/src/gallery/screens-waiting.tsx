@@ -488,7 +488,12 @@ function SettingsNow() {
 function NewNow() {
   const [isOpen, setOpen] = useState(true)
   const [team, setTeam] = useState('TST')
-  const { store, off } = useMade(() => undefined)
+  const [made, setMade] = useState<readonly string[]>([])
+  const { store, off } = useMade((op) => {
+    const { name } = (inner(op, 'add_project') ?? {}) as { name?: string }
+    if (name !== undefined) setMade((all) => [...all, name])
+    return undefined
+  })
   const ofTeam = store.useDrafts(aboutOf({ team }))
   useAgent({
     'other-team': () => {
@@ -498,6 +503,7 @@ function NewNow() {
   return (
     <div className="one-screen-alone">
       <Button onPress={() => { setOpen(true) }}>{isMakingProject(ofTeam) ? 'Go on writing the project' : 'Make a project'}</Button>
+      <ul aria-label="What was made">{made.map((name) => <li key={name}>{name}</li>)}</ul>
       <ProjectNew {...store} off={off} team={team} crew={crew} isOpen={isOpen} onClose={() => { setOpen(false) }} />
     </div>
   )

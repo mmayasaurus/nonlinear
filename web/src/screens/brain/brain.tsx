@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, Day, When } from '../../parts/ago.tsx'
@@ -7,24 +7,26 @@ import { DayPick } from '../../parts/day-pick.tsx'
 import { textOf } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
-import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
+import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
+import type { Op } from '../../wire/Op.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import { useGoesOn } from '../panes/goes-on.ts'
 import { aboutOf, type FromStore } from '../panes/store.ts'
 import { linesOf, shortText, type BrainLine } from './line.ts'
 import './brain.css'
 
-export interface BrainProps extends Pick<FromStore, 'useSend' | 'useDrafts' | 'useField' | 'useAllDrafts' | 'write' | 'edit'> {
+export interface BrainProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useField' | 'useAllDrafts' | 'write' | 'edit'> {
   /** `agreement` of it is "How to work here". */
   project: ProjectView
   lines: readonly BrainLine[]
@@ -126,7 +128,8 @@ interface WritingProps {
   isSame: boolean
   isSaving?: boolean
   refused?: string | undefined
-  onSave: () => void
+  /** `closes` has to be called right before this closes because of it. */
+  onSave: (closes: () => void) => void
   /** Closes it. What was written stays a draft. */
   onCancel: () => void
   returnTo: ReturnTo
@@ -136,9 +139,18 @@ interface WritingProps {
 /** A text while it is written. "Cancel" and Esc keep it as a draft, and the button that opens
     it again says so. The field takes letters while something is on its way. */
 function Writing({ label, value, onChange, lines, press, does, why, isSame, isSaving = false, refused, onSave, onCancel, returnTo, off }: WritingProps) {
-  const box = useGoesAway<HTMLDivElement>(returnTo, () => true)
+  const sentIt = useSentIt(isSaving)
+  const box = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
   const save = () => {
-    if (!isSame && why === undefined && off === undefined && !isSaving) onSave()
+    if (isSame || why !== undefined || off !== undefined || isSaving) return
+    sentIt.sent()
+    onSave(sentIt.taken)
+  }
+  const cancel = () => {
+    // Whoever closes it isn't in the middle of a word.
+    sentIt.sent()
+    sentIt.taken()
+    onCancel()
   }
   return (
     <div
@@ -146,17 +158,20 @@ function Writing({ label, value, onChange, lines, press, does, why, isSame, isSa
       className="brain-writing"
       onKeyDown={(event) => {
         if (event.key === 'Enter' && event.metaKey) save()
-        else if (event.key === 'Escape') onCancel()
+        else if (event.key === 'Escape') cancel()
         else return
         event.preventDefault()
         event.stopPropagation()
       }}
     >
-      <Field label={label} hideLabel lines={lines} look="medium" autoFocus value={value} onChange={onChange} error={why} />
+      <Field label={label} hideLabel lines={lines} look="medium" autoFocus value={value} onChange={(text) => {
+        sentIt.typed()
+        onChange(text)
+      }} error={why} />
       <Refused what="Not saved." isKept>{refused}</Refused>
       <div className="brain-writing-acts">
         <p>{does}</p>
-        <Button size="small" onPress={onCancel}>Cancel</Button>
+        <Button size="small" onPress={cancel}>Cancel</Button>
         <Button size="small" look="primary" isDisabled={isSame || why !== undefined} isPending={isSaving} off={off} keys="⌘ Enter" onPress={save}>{press}</Button>
       </div>
     </div>
@@ -180,8 +195,9 @@ function Agreement({ project, off, useField }: All) {
         press="Save"
         does="The next brief has the new words."
         isSame={writing.value.trim() === project.agreement.trim()}
-        onSave={() => {
+        onSave={(closes) => {
           writing.saveShown()
+          closes()
           setOpen(false)
         }}
         onCancel={() => {
@@ -227,11 +243,19 @@ interface AddingProps extends All {
   does: string
 }
 
-function Adding({ kind, head, sub, words, does, project, off, useSend, useDrafts }: AddingProps) {
+function Adding({ kind, head, sub, words, does, project, off, useSend, useUnsaved, useDrafts }: AddingProps) {
   const name = `new ${kind}`
   const writing = useDrafts(aboutOf({ project: project.id }))
   const sending = useSend()
   const text = textOf(writing, name)
+  const op: Op = { learn: { kind, text: text.trim(), source: null, project: project.id } }
+  // Also if it was sent before somebody looked at something else and came back.
+  const isGoing = isOnItsWay(useUnsaved(), op) || sending.isSaving
+  /** What the field says at the moment when the answer comes. */
+  const now = useRef(text)
+  useLayoutEffect(() => {
+    now.current = text
+  })
   const [isOpen, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   return (
@@ -264,11 +288,15 @@ function Adding({ kind, head, sub, words, does, project, off, useSend, useDrafts
           press="Add it"
           does={does}
           isSame={text.trim() === ''}
-          isSaving={sending.isSaving}
+          isSaving={isGoing}
           refused={sending.refused}
-          onSave={() => {
-            sending.send({ learn: { kind, text: text.trim(), source: null, project: project.id } }, () => {
+          onSave={(closes) => {
+            sending.send(op, () => {
+              // Whoever has written on meanwhile goes on with what is left.
+              const isSame = now.current === text
               writing.putAway(name, text)
+              if (!isSame) return
+              closes()
               setOpen(false)
             })
           }}
@@ -330,8 +358,9 @@ function Line({ line, crew, today, off, hrefOf, useField, edit, onTrash }: All &
           does="Briefs have the new words from now on."
           why={writing.value.trim() === '' ? 'A line needs words. To take it away, put it in the trash.' : undefined}
           isSame={writing.value.trim() === line.text.trim()}
-          onSave={() => {
+          onSave={(closes) => {
             writing.saveShown()
+            closes()
             setOpen(false)
           }}
           onCancel={() => {
