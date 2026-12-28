@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { usualLook } from '../src/theme/look.ts'
-import { expectNoBarriers, heldIn, palettes, pointAt, press, sayHeld, twice } from './gallery.ts'
+import { expectNoBarriers, heldIn, palettes, pointAt, press, sayHeld, twice, openGallery } from './gallery.ts'
 
 /** Opens one of the screens in `src/gallery/prefs.tsx`, and gives back what the page
     complains about. A press that was held back is printed, so that nobody looks for long why
@@ -1309,4 +1309,14 @@ test('a second press closes no question again, sends nothing twice, and ticks no
   await twice(page, 30)
   await page.clock.runFor(250)
   expect(await asked(page)).toEqual([`remove file 3 [${String(-208 * 60_000)}]`])
+})
+
+test('a compact row in the list of issues is a quarter lower, so a third more of them have room', async ({ page }) => {
+  await openGallery(page, { only: 'issues' })
+  // What the window writes into <html> once "Compact" is picked: src/theme/chosen-look.ts.
+  const heights = () => page.locator('.issue-row').evaluateAll((all) => all.slice(0, 8).map((one) => one.getBoundingClientRect().height))
+  await expect(page.locator('.issue-row').first()).toBeVisible()
+  const roomy = Math.min(...(await heights()))
+  await page.evaluate(() => { document.documentElement.dataset['rows'] = 'compact' })
+  await expect.poll(async () => Math.min(...(await heights()))).toBeLessThanOrEqual(roomy * 0.8)
 })

@@ -332,6 +332,18 @@ test.describe('the history', () => {
     await expect(ask).toHaveCount(0)
   })
 
+  test('taken back in another window while the question is open: the question goes, and the line has the focus', async ({ nonlinear, openWindow }) => {
+    const [one, two] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the fleece')]
+    const [event = 0] = await priority(nonlinear, [one, two], 0, 1)
+    const page = await openWindow({ path: '/history' })
+    await page.getByRole('button', { name: /^Undo all 2/ }).press('Enter')
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Undo all 2' }).focus()
+    await nonlinear.call({ owner: { undo: { event } } })
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await expect(page.getByText('You took these changes back already.')).toBeVisible()
+    await expect(page.locator('.past-line:focus')).toContainText('Taken back')
+  })
+
   test('of an issue: an undo that changes another issue too is asked about first', async ({ nonlinear, openWindow }) => {
     const [one, two] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the fleece')]
     await priority(nonlinear, [one, two], 0, 1)
@@ -623,9 +635,10 @@ test.describe('the first start', () => {
     await expect(field(page, you)).toBeFocused()
     await page.keyboard.type('Sam')
     await page.keyboard.press('Enter')
+    // Whoever types on at once, without looking, loses no letter.
     await expect(heading(page, 'Your first team')).toBeVisible()
-    await owner(nonlinear).toBe('Sam')
     await page.keyboard.type('Recipe book')
+    await owner(nonlinear).toBe('Sam')
     await expect(field(page, begins)).toHaveValue('REC')
     await page.keyboard.press('Enter')
     await expect(heading(page, 'A second backup folder')).toBeVisible()

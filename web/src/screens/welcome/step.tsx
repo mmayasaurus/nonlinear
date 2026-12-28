@@ -43,10 +43,13 @@ interface AroundProps extends StepProps {
     the marks that issues have too. */
 export function Step({ at, title: head, text, about, children, go, isWaiting = false, isGoing, error, off, onGo, onLater }: AroundProps) {
   const page = useRef<HTMLDivElement>(null)
-  // A step without a field has nothing that takes the focus by itself. Then the page has it,
-  // so that the keys are somewhere, and Enter does nothing yet.
+  // The first field has the focus, at once: whoever types on after Enter loses no letter. With
+  // `autoFocus` it would come a picture later, because the Enter that sends a form presses its
+  // button, and React Aria takes that for a press by VoiceOver. A step without a field gives the
+  // focus to the page, so that the keys are somewhere, and Enter does nothing yet.
   useEffect(() => {
-    if (!page.current?.contains(document.activeElement)) page.current?.focus()
+    const field = page.current?.querySelector<HTMLInputElement>('input:not([type="radio"], [type="checkbox"])')
+    ;(field ?? page.current)?.focus()
   }, [at])
   return (
     <div className="start">

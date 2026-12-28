@@ -43,7 +43,6 @@ export function StartYou({ name, onName, onGo, ...rest }: StartYouProps) {
         width={300}
         value={name}
         onChange={onName}
-        autoFocus
         off={rest.isGoing ? SAVING : undefined}
       />
     </Step>
@@ -83,7 +82,7 @@ export function StartTeam({ name, onName, prefix: own, onPrefix, onGo, ...rest }
       }}
     >
       <div className="start-fields">
-        <Field label="What is it called?" width={300} value={name} onChange={onName} autoFocus off={saving} />
+        <Field label="What is it called?" width={300} value={name} onChange={onName} off={saving} />
         <Field
           label="What do its issues begin with?"
           width={300}
@@ -281,7 +280,6 @@ export function StartAgent({ name, onName, programs, nonAt, onGo, ...rest }: Sta
           onChange={onName}
           autoComplete="off"
           spellCheck="false"
-          autoFocus
           off={saving}
         />
         <div className="start-program">
