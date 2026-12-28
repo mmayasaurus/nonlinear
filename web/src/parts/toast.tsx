@@ -73,16 +73,16 @@ let young: ReturnType<typeof setTimeout> | undefined
 
 /** Those that pass by share what those that stay leave of the three places. While there are
     more, the oldest goes. But not one that somebody is at, not one with something to press
-    in its first five seconds, and never the only way back to something. And not the newest:
+    in its first five seconds, and never the only way back to something. And not the newest passing one:
     it always comes, or nobody would see that something worked. So there can be more than
     three for a moment, and never for longer than five seconds. */
 function makeRoom() {
   const now = performance.now()
-  const mayGo = ({ id, isHeld, action, onlyWayBack, at }: Shown) => id !== last && !isHeld && !onlyWayBack && (!action || now - at >= YOUNG)
+  const mayGo = ({ isHeld, action, onlyWayBack, at }: Shown) => !isHeld && !onlyWayBack && (!action || now - at >= YOUNG)
   for (;;) {
     const passing = shown.filter(({ stays }) => !stays)
     const room = Math.max(1, MOST - staying(shown).now.length)
-    const goes = passing.length > room ? passing.find(mayGo) : undefined
+    const goes = passing.length > room ? passing.slice(0, -1).find(mayGo) : undefined
     if (!goes) break
     set(shown.filter((one) => one !== goes))
     goes.onGone?.()
