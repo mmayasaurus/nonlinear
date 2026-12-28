@@ -7,7 +7,7 @@ import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { fewBasics, filing, Listed, row, type Held } from './listed.ts'
-import { asKept, isKeptIn } from './ops.ts'
+import { asKept, isKeptIn, prefOf } from './ops.ts'
 import { same } from './shown.ts'
 import { Store, type Patience, type PutAway } from './store.ts'
 import { words } from './words.ts'
@@ -380,7 +380,23 @@ test.each(['blocked_by', 'not_blocked_by'] as const)('a later title leaves a ref
   expect(server.rows.get('TST-1')?.title).toBe('Second')
   expect(store.unsaved()).toMatchObject([{ state: 'refused', op: { edit_issue: ties } }])
   store.unsaved()[0]?.again()
-  expect(held(server).call.op).toMatchObject({ edit_issue: ties })
+  expect(held(server).call.op).toEqual({ edit_issue: { ...ties, changes: [] } })
+})
+
+test('a title passed on after a conflict leaves the other fields and blockers to retry', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit_issue')
+  const ties = { id: 'TST-1', blocked_by: ['TST-2'], not_blocked_by: [] }
+  const priority = { field: 'priority' as const, from: 0, to: 2 }
+  const first = outcome(store.call({ edit_issue: { ...ties, changes: [{ field: 'title', from: 'Before', to: 'First' }, priority] } }))
+  const second = outcome(store.edit(edit('TST-1', 'title', 'First', 'Second')))
+  held(server).refuse(409, 'The title changed.', { field: 'title', now: 'The issue TST-1', what: 'TST-1' })
+  await Promise.all([first, second])
+  expect(store.unsaved()).toMatchObject([
+    { state: 'refused', op: { edit_issue: { ...ties, changes: [priority] } } },
+    { state: 'changed', both: { mine: 'Second' } },
+  ])
 })
 
 test('nothing jumps while somebody else changes the same row', async () => {
@@ -1039,6 +1055,25 @@ test('both texts can go into one, one below the other', async () => {
     await until('it to be over', () => store.unsaved().length === 0)
     expect((server.rows.get('TST-1') as unknown as Record<string, unknown>)[field]).toBe(both)
   }
+})
+
+test.each(['mine', 'both'] as const)('the saved draft stays until the edit is saved after choosing %s', async (which) => {
+  const server = one()
+  const store = await open(server)
+  const key = 'draft.TST-1.title'
+  store.write('TST-1', 'title', 'Mine', 'Before')
+  await until('the draft', () => draftOn(server, key) === 'Mine')
+  await outcome(store.saveField({ issue: 'TST-1' }, 'title', 'typed') ?? Promise.resolve())
+  server.byHand.add('edit')
+  store.unsaved()[0]?.answer(which)
+  expect(draftOn(server, key)).toContain('Mine')
+  held(server).refuse(400, 'Shorten the title.')
+  await until('the refusal', () => store.unsaved()[0]?.state === 'refused')
+  expect(draftOn(server, key)).toContain('Mine')
+  store.unsaved()[0]?.again()
+  held(server).answer()
+  await until('the draft to go', () => !server.drafts.has(key))
+  expect(server.rows.get('TST-1')?.title).toBe(which === 'both' ? 'The issue TST-1 Mine' : 'Mine')
 })
 
 test('two values that are no texts can’t be put into one, and nothing is lost by asking', async () => {
@@ -2656,6 +2691,23 @@ test('a description that was put away comes back over what the page of its issue
   expect(store.drafts('TST-1').drafts['description']).toEqual({ from: 'Theirs', text: 'Mine' })
 })
 
+test('keeping their title also puts away the two drafts the windows just joined', async () => {
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  const other = await open(server)
+  const said = putAwayIn(store)
+  const asked = await asksAboutTheTitle(server, store)
+  other.write('TST-1', 'title', 'Theirs', 'As it was')
+  other.saveDrafts()
+  store.saveDrafts()
+  await until('the drafts to meet', () => draftOn(server, 'draft.TST-1.title') === 'Theirs Mine')
+  asked.answer('theirs')
+  expect(store.drafts('TST-1').drafts['title']).toBeUndefined()
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'shown')).toBeUndefined()
+  expect(said).toMatchObject([{ text: 'Mine' }])
+  await until('the draft to go', () => !server.drafts.has('draft.TST-1.title'))
+})
+
 test('what was typed after the text that was asked about stays, and leaving the field doesn’t send it over what somebody just chose to keep', async () => {
   const server = new Listed([row('TST-1', { title: 'As it was' })])
   const store = await open(server)
@@ -3415,6 +3467,78 @@ for (const first of ['description', 'comment'] as const) {
   })
 }
 
+test('a move keeps the second copy of a repeated line', async () => {
+  const server = one()
+  for (const [key, text] of [['draft.TST-1.comment', 'One\nOne'], ['draft.OTH-1.comment', 'One']] as const) {
+    server.drafts.set(key, { key, value: { from: '', text }, at: 1 })
+  }
+  const store = await open(server)
+  await learnsTheNewId(server, store)
+  await until('only the new key', () => !server.drafts.has('draft.TST-1.comment'))
+  expect(draftOn(server, 'draft.OTH-1.comment')).toContain('One\nOne')
+})
+
+test('each late draft stays under the old ID until its own copy is saved', async () => {
+  const server = one()
+  for (const name of ['comment', 'title']) {
+    const key = `draft.TST-1.${name}`
+    server.drafts.set(key, { key, value: { from: '', text: name }, at: 1 })
+  }
+  const store = await open(server)
+  server.byHand.add('set_draft')
+  await learnsTheNewId(server, store)
+  for (const request of [...server.held]) {
+    if (prefOf(request.call.op)?.key === 'draft.OTH-1.title') request.refuse(400, 'Shorten the title.')
+    else request.answer()
+  }
+  await until('the refusal', () => store.unsaved().some(({ state }) => state === 'refused'))
+  expect(draftOn(server, 'draft.TST-1.title')).toBe('title')
+  expect(draftOn(server, 'draft.OTH-1.comment')).toBe('comment')
+  server.byHand.clear()
+  for (const request of [...server.held]) request.answer()
+  await until('the old comment to go', () => !server.drafts.has('draft.TST-1.comment'))
+  store.close()
+  expect(draftOn(server, 'draft.TST-1.title')).toBe('title')
+})
+
+test('a late cleanup cannot remove the only copy after the issue moved back', async () => {
+  const server = one()
+  const key = 'draft.TST-1.comment'
+  const to = 'draft.OTH-1.comment'
+  server.drafts.set(key, { key, value: { from: '', text: 'Mine' }, at: 1 })
+  const store = await open(server)
+  server.byHand.add('set_draft')
+  await learnsTheNewId(server, store)
+  held(server).answer()
+  await until('putting the old one away', () => server.held.length === 1)
+  expect(draftOn(server, to)).toBe('Mine')
+  // The server puts the draft back while the cleanup is on its way.
+  server.drafts.delete(to)
+  server.answers['view'] = () => pageOf('TST-1')
+  server.change('TST-1', {})
+  held(server).answer()
+  expect(draftOn(server, key)).toBe('Mine')
+  await until('the window to catch up', () => !store.hasUnsaved() && store.allDrafts().length === 1)
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Mine')
+})
+
+test('two new windows finish an interrupted move without adding a saved title twice', async () => {
+  const server = new Listed([row('OTH-1')])
+  server.answers['view'] = () => pageOf('OTH-1')
+  for (const [key, text] of [['draft.TST-1.title', 'Mine'], ['draft.OTH-1.title', 'Theirs Mine'], ['draft.TST-1.comment', 'Late'], ['draft.OTH-1.comment', 'There']] as const) {
+    server.drafts.set(key, { key, value: { from: '', text }, at: 1 })
+  }
+  server.byHand.add('set_draft')
+  const windows = await Promise.all([open(server), open(server)])
+  await until('both windows to copy the comment', () => server.held.filter(({ call }) => prefOf(call.op)?.key === 'draft.OTH-1.comment').length === 2)
+  expect(server.held.some(({ call }) => prefOf(call.op)?.key === 'draft.TST-1.comment')).toBe(false)
+  server.byHand.clear()
+  for (const request of [...server.held].reverse()) request.answer()
+  await until('both old keys to go', () => server.drafts.size === 2 && windows.every((store) => !store.hasUnsaved()))
+  expect(draftOn(server, 'draft.OTH-1.title')).toBe('Theirs Mine')
+  expect(draftOn(server, 'draft.OTH-1.comment')).toBe('There\n\nLate')
+})
+
 test('moving a late draft respects the destination in the same load', async () => {
   const server = one()
   const store = await open(server)
@@ -3705,4 +3829,77 @@ test('a saved answer waits for the issue that shows the question, even without a
   held(server).answer({ id: 'TST-1', asks: [{ id: 7, answer: 'Yes' }] })
   await until('the answer to load', () => store.unsaved().length === 0)
   expect(store.answered(view).answer).toMatchObject({ asks: [{ id: 7, answer: 'Yes' }] })
+})
+
+test('keeping theirs leaves later words even when two different pairs of titles join to the same text', async () => {
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  const asked = await asksAboutTheTitle(server, store)
+  store.write('TST-1', 'title', 'after Mine', 'Theirs')
+  server.byHand.add('set_draft')
+  store.saveDrafts()
+  held(server).refuse(409, 'Another draft.', { draft: 'draft.TST-1.title', now: { from: 'As it was', text: 'Theirs' } })
+  await until('the joined title', () => store.drafts('TST-1').drafts['title']?.text === 'Theirs after Mine')
+  // The issue changed again while the question was open. Only "Mine" was in question.
+  asked.answer('theirs', 'Theirs after')
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'Theirs after', text: 'Theirs after Mine' })
+})
+
+test.each(['typed', 'typed with priority', 'edit'])('saving a title after a refusal leaves the blockers and other fields to retry (%s)', async (how) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit_issue')
+  const ties = { id: 'TST-1', blocked_by: ['TST-2'], not_blocked_by: [] }
+  const rest = how === 'typed with priority' ? [{ field: 'priority' as const, from: 0, to: 2 }] : []
+  const first = outcome(store.call({ edit_issue: { ...ties, changes: [{ field: 'title', from: 'The issue TST-1', to: 'First' }, ...rest] } }))
+  held(server).refuse(400, 'Try again.')
+  await first
+  const refused = store.unsaved()[0]
+  if (how === 'edit') await store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Second'))
+  else {
+    store.write('TST-1', 'title', 'Second', 'The issue TST-1')
+    await store.saveField({ issue: 'TST-1' }, 'title', 'typed')
+  }
+  expect(server.rows.get('TST-1')?.title).toBe('Second')
+  expect(store.unsaved()[0]?.op).toEqual({ edit_issue: { ...ties, changes: rest } })
+  refused?.again()
+  expect(held(server).call.op).toEqual({ edit_issue: { ...ties, changes: rest } })
+})
+
+test('saving only the blockers cannot put away the draft of a refused combined title', async () => {
+  const server = one()
+  const store = await open(server)
+  const key = 'draft.TST-1.title'
+  store.write('TST-1', 'title', 'Mine', 'Before')
+  await until('the draft', () => draftOn(server, key) === 'Mine')
+  server.byHand.add('edit_issue')
+  const ties = { id: 'TST-1', blocked_by: ['TST-2'], not_blocked_by: [] }
+  const first = outcome(store.call({ edit_issue: { ...ties, changes: [{ field: 'title', from: 'Before', to: 'Mine' }] } }))
+  held(server).refuse(409, 'The title changed.', { field: 'title', now: 'The issue TST-1', what: 'TST-1' })
+  await first
+  store.unsaved()[0]?.answer('both')
+  const later = store.edit(edit('TST-1', 'title', 'The issue TST-1 Mine', 'Second'))
+  held(server).refuse(400, 'Shorten the title.')
+  await later
+  store.unsaved()[0]?.again()
+  expect(held(server).call.op).toEqual({ edit_issue: { ...ties, changes: [] } })
+  held(server).answer([])
+  await until('the retry to finish', () => !store.hasUnsaved())
+  expect(draftOn(server, key)).toBe('Mine')
+})
+
+test('Undo cannot bring a refused title and its blockers back over a later saved title', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit_issue')
+  const first = outcome(store.call({ edit_issue: {
+    id: 'TST-1', blocked_by: ['TST-2'], not_blocked_by: [], changes: [{ field: 'title', from: 'The issue TST-1', to: 'First' }],
+  } }))
+  held(server).refuse(400, 'Try again.')
+  await first
+  const undo = store.unsaved()[0]?.drop()
+  await store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Second'))
+  await until('the saved title', () => store.valueNow({ issue: 'TST-1' }, 'title') === 'Second')
+  expect(undo?.()).toBe(words.newerChoice)
+  expect(store.unsaved()).toEqual([])
 })

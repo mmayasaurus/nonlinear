@@ -250,7 +250,8 @@ export class Store {
       last sent, or a question about it answered. Only those are sent when the field is left: a
       draft of yesterday isn't saved because somebody clicked through its field. */
   readonly #typedHere = new Map<string, Draft>()
-  // Only the store's own joining of two drafts can be undone as part of "Keep theirs".
+  /** Different pairs of titles can join to the same text. Keep the two parts
+      until somebody writes again, so "Keep theirs" settles only that pair. */
   readonly #joined = new Map<string, { text: string; mine: string; theirs: string }>()
   /** The text that this window believes the server keeps as a draft, for each draft that it
       is writing itself: what its own text was written over, moved on with each of its own
@@ -543,6 +544,11 @@ export class Store {
     this.#at = Math.min(b.at, r.at)
     this.#life = basics.life ?? ''
     for (const reply of [basics, rows, drafts]) this.#saw(reply)
+    // A window may have closed halfway through taking a draft to another team.
+    for (const { key } of this.#draftsSaid) {
+      const { about } = draftPlace(key)
+      if (!this.#rows.has(about) && !this.#unnamed.has(about) && /^[A-Z][A-Z0-9]*-\d+$/.test(about)) this.#askWhatItIsCalled(about)
+    }
     // What a screen asked for meanwhile may be from before a change that nobody tells of now.
     for (const asked of this.#asked.values()) asked.isOld = true
     this.#draw()
@@ -910,7 +916,7 @@ export class Store {
       right also when whoever sent it is gone. */
   readonly send = <O extends Op>(op: O, then?: (said: AnswerTo<O> | undefined) => void): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
     const after = then as ((said: JsonValue | undefined) => void) | undefined
-    if (kindOf(op) === 'changes') return this.#line.add(op, after ? [after] : []) as { key: number; answer: Promise<AnswerTo<O>> }
+    if (kindOf(op) === 'changes') return this.#line.add(op, after ? [(value) => { after(value) }] : []) as { key: number; answer: Promise<AnswerTo<O>> }
     // Nothing keeps this one: it is answered once, or not at all.
     const answer = this.#askOnce(op)
     if (after) answer.then(after, () => undefined)
@@ -1014,7 +1020,7 @@ export class Store {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
     const there = this.#draftNow(key)
     if (!there || there.text.trim() === '') this.#setDraft(key, draft)
-    else if (!isKeptIn(there.text, draft.text)) this.#setDraft(key, { from: there.from, text: bothTexts(there.text, draft.text, name) })
+    else if (!isKeptIn(there.text, draft.text, name)) this.#setDraft(key, { from: there.from, text: bothTexts(there.text, draft.text, name) })
   }
 
   /** Somebody answered the question about two texts of a field. The text that was asked about
@@ -1029,7 +1035,7 @@ export class Store {
     const there = this.#draftNow(key)
     const joined = this.#joined.get(key)
     const onlyTheseTwo = kept && joined?.mine === asked && joined.theirs === shown && joined.text === there?.text
-    const hasNewer = !onlyTheseTwo && there !== undefined && there.text !== asked && there.text.trim() !== ''
+    const hasNewer = there !== undefined && !onlyTheseTwo && there.text !== asked && there.text.trim() !== ''
     if (hasNewer && there.from !== shown) this.#setDraft(key, { from: shown, text: there.text })
     if (!kept) return
     if (there && !hasNewer) this.#putAway(key)
@@ -1210,10 +1216,21 @@ export class Store {
       const [place, draft] = [places(key), asDraft(value)]
       // A newer save may have arrived while these drafts were being read.
       if (!place || !draft || this.#line.newestOf(key) !== undefined) continue
+      const to = `${DRAFT}${place.about}.${place.name}`
+      // The save asks for this draft again. Only the copy read back from the server
+      // lets us put the old one away, even if another window made the copy.
+      const saved = asDraft(this.#saidDraft(to))
+      if (saved && isKeptIn(saved.text, draft.text, place.name)) {
+        if (!this.#line.newestOf(to)) {
+          this.call({ window: { set_draft: { key, there: draft.text, value: null, copied_to: [to, saved.text] } } }).catch(() => {
+            // A changed copy is read again. Other refusals stay in the line.
+          })
+        }
+        continue
+      }
       this.#keepDraft(place.about, place.name, draft)
       // Nobody is typing this one: there is no pause to wait for.
-      this.#saveDraft(`${DRAFT}${place.about}.${place.name}`)
-      this.setPref(key, null)
+      this.#saveDraft(to)
     }
   }
 
@@ -1243,13 +1260,14 @@ export class Store {
       this one wasn't saved. Nothing is written over and nobody is asked: theirs stays, and
       what this window has by now comes below it, as one draft. If this window wanted to put
       the draft away, it stays as the other window left it. */
-  readonly #isOtherDraft = (key: string, mine: JsonValue, now: JsonValue) => {
+  readonly #isOtherDraft = (key: string, mine: JsonValue, now: JsonValue, copiedTo?: string) => {
     // What the server says is there is newer than anything that was loaded.
     const at = this.#draftsSaid.find((one) => one.key === key)?.at ?? Date.now()
     const others = this.#draftsSaid.filter((one) => one.key !== key)
     this.#draftsSaid = now === null ? others : [{ key, value: now, at }, ...others]
     this.#over.set(key, textOf(now))
     this.#old.named.add(key)
+    if (copiedTo) this.#old.named.add(copiedTo)
     this.#reloadSoon()
     // What this window has by now: the last letter, or a newer text that waits to be sent.
     const typing = this.#typing.get(key)
@@ -1278,6 +1296,7 @@ export class Store {
       `null` throws the draft away, whatever it says. After a send, use `putAway`. */
   readonly write = (about: string, name: string, text: string | null, shown = '') => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
+    this.#joined.delete(key)
     const draft = text === null ? null : { from: this.#draftNow(key)?.from ?? shown, text }
     if (draft) this.#typedHere.set(key, draft)
     else this.#typedHere.delete(key)
@@ -1323,12 +1342,10 @@ export class Store {
       return undefined
     }
     if (!before && this.#line.unsaved().some(({ op }) => isThis(op))) return undefined
-    this.#line.passedBy(isOfIt)
     return this.edit([{ what, changes: [{ field, from, to: draft.text }] }])
   }
 
   #setDraft(key: string, value: Draft | null) {
-    this.#joined.delete(key)
     clearTimeout(this.#typing.get(key)?.timer)
     const save = () => {
       this.#saveDraft(key)

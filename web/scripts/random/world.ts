@@ -497,11 +497,11 @@ export class World {
     }
     if ('window' in op && typeof op.window === 'object' && 'set_draft' in op.window) {
       // A draft can be as long as a description. No course writes one that long.
-      const { key, there, value } = op.window.set_draft
+      const { key, there, value, copied_to } = op.window.set_draft
       const now: JsonValue = this.data.drafts.get(key)?.value ?? null
       if (JSON.stringify(now) === JSON.stringify(value)) return null
       // Another window was first. Nothing is written over.
-      if (textOf(now) !== there) {
+      if (textOf(now) !== there || (copied_to && textOf(this.data.drafts.get(copied_to[0])?.value) !== copied_to[1])) {
         throw this.#no(409, 'That draft says something else by now, so nothing was saved.', { draft: key, now })
       }
       if (value === null) this.data.drafts.delete(key)
