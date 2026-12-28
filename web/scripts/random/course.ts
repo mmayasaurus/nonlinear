@@ -128,12 +128,11 @@ export interface Broken {
 const tokensIn = (value: unknown): string[] => (value === undefined ? [] : (JSON.stringify(value).match(/tok\d+x/g) ?? []))
 const without = (value: unknown, names: readonly string[]): unknown =>
   value === undefined ? undefined : JSON.parse(JSON.stringify(value, (key, inside: unknown) => (names.includes(key) ? null : inside)))
-/** The texts in a call, but for the one that a draft believes is there: the call doesn't send
-    that one, it only names it. */
-const tokensOf = (op: unknown): string[] => tokensIn(without(op, ['there']))
+/** The texts in a call, except what a draft expects to find under either key. */
+const tokensOf = (op: unknown): string[] => tokensIn(without(op, ['there', 'copied_to']))
 /** The texts that a call wants to put somewhere. Not what it expects to find or believes is
     there: that is what the window showed, whoever typed it. */
-const writtenBy = (op: unknown): string[] => tokensIn(without(op, ['from', 'there']))
+const writtenBy = (op: unknown): string[] => tokensIn(without(op, ['from', 'there', 'copied_to']))
 
 export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0, held: 0, forNothing: 0 }): Promise<Broken[]> {
   const world = new World(4)

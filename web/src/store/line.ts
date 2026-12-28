@@ -5,7 +5,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesOf, draftAbout, eachChange, isDraftKey, isTyped, isWritten, keeps, prefOf, prefThing, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesBlockers, changesOf, draftAbout, eachChange, isDraftKey, isTyped, isWritten, keeps, prefOf, prefThing, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -125,7 +125,7 @@ export interface Around {
   draftKept: (key: string, value: JsonValue) => void
   /** Another window wrote something else into a draft first, and `now` is what is there. `mine`
       wasn't saved: the newest text of it that this window has sent or was about to. */
-  isOtherDraft: (key: string, mine: JsonValue, now: JsonValue) => void
+  isOtherDraft: (key: string, mine: JsonValue, now: JsonValue, copiedTo?: string) => void
   draw: () => void
   /** How long is waited before the next try, by the number of the last one. */
   pause: (tries: number) => number
@@ -234,7 +234,7 @@ export class Line {
       // goes a second time, as a request of its own, over what the server surely has. Only one
       // of the two fits what is there, and the other one changes nothing.
       const pref = prefOf(one.op)
-      if (!pref || !('there' in pref)) continue
+      if (!pref || !('there' in pref) || pref.copied_to) continue
       const surely = this.#around.believed(pref.key)
       if (surely === pref.there) continue
       this.#around.send(keeps(pref.key, pref.value, surely), crypto.randomUUID()).catch(() => undefined)
@@ -246,7 +246,8 @@ export class Line {
       what the store believes. */
   #asItGoes(one: Waiting) {
     const pref = prefOf(one.op)
-    if (one.wasSent || !pref || !isDraftKey(pref.key)) return
+    // A move puts away only the text that was copied, always against that same copy.
+    if (one.wasSent || !pref || !('there' in pref) || pref.copied_to) return
     one.wasSent = true
     const mayBeThere = (other: Waiting) => other.state === 'said' || other.state === 'sending' || other.unsure
     const before = this.#all.findLast((other) => other.key < one.key && other.things[0] === one.things[0] && mayBeThere(other))
@@ -368,7 +369,7 @@ export class Line {
       for (const { broken } of one.tell.splice(0)) broken(why)
       // A newer text of this window that waits behind it has this one in it.
       const newer = this.#all.findLast((other) => other.key > one.key && other.things[0] === one.things[0])
-      this.#around.isOtherDraft(pref.key, newer ? (prefOf(newer.op)?.value ?? null) : pref.value, now)
+      this.#around.isOtherDraft(pref.key, newer ? (prefOf(newer.op)?.value ?? null) : pref.value, now, 'copied_to' in pref ? pref.copied_to?.[0] : undefined)
       this.#around.draw()
       this.send()
       return
@@ -385,8 +386,8 @@ export class Line {
       if (why.status >= 500) one.mayBeDone = true
     }
     // Whoever changed it once more meanwhile wants that, and not this one.
-    const isPassed = this.#passOn(one)
     one.untilLoad = this.#around.askFor(one.op)
+    const isPassed = this.#passOn(one)
     const superseded = isDraft(one) && this.#all.some((other) => other.key > one.key && other.things[0] === one.things[0])
     if (isPassed || superseded) this.#take(one)
     for (const { broken } of one.tell.splice(0)) broken(why)
@@ -407,10 +408,7 @@ export class Line {
         changesOf(op).some((other) => other.change.field === change.field && same(other.what, what) && same(other.change.from, change.to)),
       ),
     }))
-    // A later field edit takes over none of the changes to what blocks the issue.
-    const issue = typeof one.op === 'object' && 'edit_issue' in one.op ? one.op.edit_issue : undefined
-    const hasTies = issue && issue.blocked_by.length + issue.not_blocked_by.length > 0
-    const isPassed = !hasTies && heirs.length > 0 && heirs.every(({ next }) => next)
+    const isPassed = !changesBlockers(one.op) && heirs.length > 0 && heirs.every(({ next }) => next)
     if (how === 'all or nothing' && !isPassed) return false
     for (const { what, change, next } of heirs) {
       if (!next) continue
@@ -420,6 +418,14 @@ export class Line {
       if (how === 'all or nothing') {
         next.tell.push(...one.tell.splice(0))
         next.then.push(...one.then.splice(0))
+      } else if (!isPassed && !one.mayBeDone) {
+        // Retrying what is left must not put the old value back. An uncertain request
+        // can only be repeated unchanged, with its original expectations.
+        one.op = withoutChange(one.op, what, change.field) ?? one.op
+        if (one.clash?.field === change.field && same(one.clash.what, what)) {
+          delete one.clash
+          one.state = 'refused'
+        }
       }
     }
     return isPassed
@@ -528,8 +534,12 @@ export class Line {
       else this.#drop(one)
       return
     }
-    // Both in one is another text than the draft has. Mine is in there, so the draft is done.
-    if (which === 'both' && texts && mine) this.#around.putAway(draftAbout(mine.what), field, texts.mine)
+    // The combined text can still be refused. Only a yes to the edit retires its draft.
+    if (which === 'both' && texts && mine) {
+      one.then.push(() => {
+        this.#around.putAway(draftAbout(mine.what), field, texts.mine)
+      })
+    }
     this.#again(
       one,
       eachChange(one.op, (change, what) => {

@@ -624,6 +624,30 @@ test('the proof level changes again while the question is open', async ({ nonlin
   await expect(bar(page)).toHaveCount(0)
 })
 
+test('retrying the blockers leaves the later title alone', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { title } = await issue(nonlinear)
+  let refused = false
+  await page.route('**/v1/call', (route) => {
+    if (refused || !JSON.stringify(route.request().postDataJSON()).includes('"edit_issue"')) return route.continue()
+    refused = true
+    return route.fulfill({ status: 400, json: { message: 'Try again.', detail: null } })
+  })
+  await page.evaluate(({ id, title }) => {
+    const { store } = window as unknown as { store: Store }
+    const changes = [{ field: 'title' as const, from: title, to: 'First' }]
+    store.call({ edit_issue: { id, changes, blocked_by: ['TST-2'], not_blocked_by: [] } }).catch(() => undefined)
+    store.edit([{ what: { issue: id }, changes: [{ field: 'title', from: 'First', to: 'Second' }] }]).catch(() => undefined)
+  }, { id: free, title })
+  await expect.poll(async () => (await issue(nonlinear)).title).toBe('Second')
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  await list(page).getByRole('button', { name: 'Save it again' }).click()
+  await expect(bar(page)).toHaveCount(0)
+  await expect.poll(async () => (await issue(nonlinear)).blocked_by).toContain('TST-2')
+  expect((await issue(nonlinear)).title).toBe('Second')
+})
+
 test('Save it again uses the new list of files for edit_issue', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)

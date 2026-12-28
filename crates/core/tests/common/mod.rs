@@ -50,7 +50,7 @@ pub fn keep(
     }
     let there = b.store.drafts_named(&[key.to_owned()])?;
     let text = there.first().and_then(|draft| draft.value["text"].as_str());
-    b.store.set_draft(&owner_ctx(), key, text, value)
+    b.store.set_draft(&owner_ctx(), key, text, value, None)
 }
 
 pub fn new_issue(title: &str) -> NewIssue {

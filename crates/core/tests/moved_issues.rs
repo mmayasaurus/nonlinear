@@ -815,6 +815,7 @@ fn a_draft_that_comes_is_left_out_only_if_each_of_its_lines_is_there_as_a_whole_
     both("one-line", "three", "one\ntwo\nthree, and four");
     both("some-lines", "one\nfour", "one\ntwo");
     both("all-lines", "three\n\none  ", "one\ntwo\nthree\r\n");
+    both("twice", "one\none", "one");
     both("nothing", " \n", "Something");
     assert_eq!(moved(&b, "TST-1", "OTH"), "OTH-1");
     let texts: Vec<(String, String)> = drafts(&b)
@@ -831,6 +832,7 @@ fn a_draft_that_comes_is_left_out_only_if_each_of_its_lines_is_there_as_a_whole_
         ("nothing", "Something"),
         ("one-line", "one\ntwo\nthree, and four\n\nthree"),
         ("some-lines", "one\ntwo\n\none\nfour"),
+        ("twice", "one\n\none\none"),
     ];
     let mut there: Vec<(String, String)> = there
         .iter()
