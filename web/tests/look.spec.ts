@@ -1,8 +1,9 @@
-import { readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { readdirSync, statSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { contrast } from '../src/theme/contrast.ts'
 import { enter, expectNoBarriers, openGallery, palettes } from './gallery.ts'
+import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 /** A color as the browser gives it back, as `#rrggbb`. */
 const hex = (rgb: string) =>
@@ -38,6 +39,25 @@ for (const { theme, mode } of palettes) {
     await expectNoBarriers(page, '.pop')
     await page.keyboard.press('Escape')
 
+    // What the server found, and why something is off.
+    await page.getByRole('button', { name: 'Add another' }).click()
+    await page.keyboard.type('claim')
+    await expect(page.locator('.pop mark')).toHaveCount(4)
+    await expectNoBarriers(page, '.pop')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'End claim', exact: true }).hover()
+    await expect(page.getByRole('tooltip')).toBeVisible()
+    // It goes as soon as what the pointer is at can't be seen. So that stays in sight too.
+    await expectNoBarriers(page, '.off-why, [data-off]:hover')
+    await expect(page.getByRole('tooltip')).toBeVisible()
+    expect(said).toEqual([])
+  })
+
+  test(`${theme}, ${mode}: the pickers of a day can be read`, async ({ page }) => {
+    test.slow()
+    const said = await openGallery(page, { theme, mode })
+
     // A day: one is looked at in the month, then something is typed that is none.
     await enter(page, '2026-12-28')
     await page.keyboard.press('Tab')
@@ -54,19 +74,6 @@ for (const { theme, mode } of palettes) {
     await expect(page.locator('.month-day[data-band]')).toHaveCount(39)
     await expectNoBarriers(page, '.pop')
     await page.keyboard.press('Escape')
-
-    // What the server found, and why something is off.
-    await page.getByRole('button', { name: 'Add another' }).click()
-    await page.keyboard.type('claim')
-    await expect(page.locator('.pop mark')).toHaveCount(4)
-    await expectNoBarriers(page, '.pop')
-    await page.keyboard.press('Escape')
-    await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: 'End claim', exact: true }).hover()
-    await expect(page.getByRole('tooltip')).toBeVisible()
-    // It goes as soon as what the pointer is at can't be seen. So that stays in sight too.
-    await expectNoBarriers(page, '.off-why, [data-off]:hover')
-    await expect(page.getByRole('tooltip')).toBeVisible()
     expect(said).toEqual([])
   })
 
@@ -75,7 +82,7 @@ for (const { theme, mode } of palettes) {
     const said = await openGallery(page, { theme, mode })
     const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
 
-    for (const name of ['With buttons', 'With a long text', 'Both values, long', 'Both values, short', 'The command menu']) {
+    for (const name of ['With buttons', 'With a long text', 'Both values, long', 'Both values, short', 'All that isn’t saved', 'The command menu']) {
       await press(name)
       await expectNoBarriers(page, '.dialog-frame')
       await page.keyboard.press('Escape')
@@ -156,32 +163,7 @@ test('what can be pressed is at least 24 by 24 pixels', async ({ page }) => {
   await openGallery(page)
   await page.getByRole('button', { name: 'With something to press' }).click()
   await page.getByRole('button', { name: 'One that stays' }).click()
-  const small = await page.evaluate(() => {
-    const found: string[] = []
-    let seen = 0
-    const all = '.gallery-part, .toasts'
-    for (const one of document.querySelectorAll(
-      ['button', 'input', 'textarea', '[role=link]', 'a'].map((what) => `:is(${all}) ${what}`).join(),
-    )) {
-      // Links within a line of text may be as low as the line.
-      if (one.closest('.markdown p, .markdown li')) continue
-      const target = one.closest('label') ?? one
-      if (target.closest('[aria-hidden=true], [hidden]') || !target.checkVisibility()) continue
-      target.scrollIntoView({ block: 'center' })
-      const { x, y, width, height } = target.getBoundingClientRect()
-      seen++
-      // Not what it measures, but what a press half a pixel within 24 by 24 really hits.
-      const [middleX, middleY] = [x + width / 2, y + height / 2]
-      const hits = [[-11.5, 0], [11.5, 0], [0, -11.5], [0, 11.5]].every(([dx = 0, dy = 0]) => {
-        const hit = document.elementFromPoint(middleX + dx, middleY + dy)
-        return hit && (target.contains(hit) || hit.closest('.field-box')?.contains(target))
-      })
-      if (!hits) found.push(`${String(width)} by ${String(height)}: ${target.outerHTML.slice(0, 160)}`)
-    }
-    return { found, seen }
-  })
-  expect(small.found).toEqual([])
-  expect(small.seen).toBeGreaterThan(60)
+  expect(await expectBigEnough(page, '.gallery-part, .toasts')).toBeGreaterThan(60)
 })
 
 test('a browser gets only the fonts that are used', async ({ page }) => {
@@ -240,10 +222,10 @@ for (const font of ['atkinson', 'lexend', 'shantell-sans']) {
   test(`in the smallest window no words are cut off: ${font}`, async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 640 })
     await openGallery(page, { font })
-    expect(await cutOff(page)).toEqual([])
-    for (const name of ['With buttons', 'Both values, long', 'Both values, short']) {
+    await expectNothingCutOff(page)
+    for (const name of ['With buttons', 'Both values, long', 'Both values, short', 'All that isn’t saved']) {
       await page.getByRole('button', { name, exact: true }).click()
-      expect(await cutOff(page), name).toEqual([])
+      await expectNothingCutOff(page, name)
       const box = await page.locator('.dialog-frame').boundingBox()
       expect(box?.y, name).toBeGreaterThanOrEqual(24)
       expect((box?.y ?? 0) + (box?.height ?? 0), name).toBeLessThanOrEqual(640 - 24)
@@ -253,27 +235,14 @@ for (const font of ['atkinson', 'lexend', 'shantell-sans']) {
   })
 }
 
-/** Words that are wider than what they stand in, where nothing scrolls. */
-function cutOff(page: Page) {
-  return page.evaluate(() => {
-    const found: string[] = []
-    if (document.documentElement.scrollWidth > document.documentElement.clientWidth) found.push('the page')
-    for (const one of document.querySelectorAll('body *')) {
-      if (one.closest('.unseen, svg, select, input, textarea, [aria-hidden=true]')) continue
-      // React Aria puts what only VoiceOver reads into boxes of one pixel.
-      if (one.clientWidth <= 1) continue
-      const { overflowX } = getComputedStyle(one)
-      const wide = one.scrollWidth - one.clientWidth
-      if (one.clientWidth > 0 && wide > 1 && overflowX !== 'auto' && overflowX !== 'scroll') {
-        found.push(`${String(wide)} pixels: ${one.outerHTML.slice(0, 160)}`)
-      }
-    }
-    return found
-  })
-}
-
-test('the gallery is in nothing that ships', () => {
-  const dist = readdirSync(join(import.meta.dirname, '../dist'), { recursive: true, encoding: 'utf8' })
+test('the gallery and the page for development are in nothing that ships', () => {
+  const folder = join(import.meta.dirname, '../dist')
+  const dist = readdirSync(folder, { recursive: true, encoding: 'utf8' })
   expect(dist).toContain('index.html')
-  expect(dist.filter((name) => /gallery/i.test(name))).toEqual([])
+  // A tool can leave a hidden folder. Its contents still count, apart from Finder files.
+  const found = dist.filter((name) => {
+    if (!/gallery|dev\.html/i.test(name) || basename(name) === '.DS_Store') return false
+    return !basename(name).startsWith('.') || !statSync(join(folder, name)).isDirectory()
+  })
+  expect(found).toEqual([])
 })

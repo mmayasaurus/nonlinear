@@ -53,6 +53,13 @@
     overflow-wrap: anywhere;
     border-radius: 4px;
 
+    /* Each line runs the way of its own first letter, and stands at the side where it begins.
+       On each part of the text, because this isn't handed down. */
+    > div {
+      unicode-bidi: plaintext;
+      text-align: start;
+    }
+
     mark {
       background: var(--soft);
       color: inherit;
@@ -61,6 +68,10 @@
       text-decoration-thickness: 2px;
       text-underline-offset: 3px;
     }
+  }
+
+  .both-nothing {
+    color: var(--mut);
   }
 
   .both-more {

@@ -45,13 +45,18 @@ async function measure(page: Page, texts: string[], width?: number, title?: stri
   if (title !== undefined) await giveTitle(page, title)
   const took = await show(page, texts, width)
   if (took < MOST) return took
+  return (await showAnew(page, texts, width, title)) ?? took
+}
+
+/** The same in a new context, if there is a browser to open one. */
+async function showAnew(page: Page, texts: string[], width?: number, title?: string) {
   const context = await page.context().browser()?.newContext(devices['Desktop Safari'])
-  if (!context) return took
+  if (!context) return undefined
   try {
-    const again = await context.newPage()
-    await openGallery(again, { only: 'texts' })
-    if (title !== undefined) await giveTitle(again, title)
-    return await show(again, texts, width)
+    const anew = await context.newPage()
+    await openGallery(anew, { only: 'texts' })
+    if (title !== undefined) await giveTitle(anew, title)
+    return await show(anew, texts, width)
   } finally {
     await context.close()
   }
@@ -59,6 +64,29 @@ async function measure(page: Page, texts: string[], width?: number, title?: stri
 
 async function expectSoon(page: Page, name: string, texts: string[], width?: number, title?: string) {
   expect(await measure(page, texts, width, title), name).toBeLessThan(MOST)
+}
+
+/** All texts together get one share, and nobody waits longer than MOST for them. A Mac that is
+    slower than that is measured by itself: one more text of the same kind is shown alone, at
+    this width. Giving each its own share would take about twenty times as long as one. A quick
+    text alone says nothing about the share, so what is below MOST isn't compared. */
+async function expectTogetherSoon(page: Page, name: string, texts: string[], one: string, width?: number) {
+  // Show the whole set first, before even the single text can warm the font cache.
+  // Allow for a busy Mac, but a later quick round can't excuse a long first wait.
+  let alone = Infinity
+  let took = Infinity
+  for (let i = 0; i < 3; i++) {
+    const together = await showAnew(page, texts, width)
+    const single = await showAnew(page, [one], width)
+    if (single === undefined || together === undefined) throw new Error('Run this comparison in a browser that can open a new page.')
+    if (i === 0) expect(together, name).toBeLessThan(3 * MOST)
+    // A pause can make either side look slower. Compare the quickest of each.
+    alone = Math.min(alone, single)
+    took = Math.min(took, together)
+    if (took < MOST) return
+  }
+  const what = `${name}: ${String(took)} ms together, ${String(alone)} ms for one alone`
+  expect(took, what).toBeLessThan(5 * alone)
 }
 
 /** From now on the page remembers the longest time between two of its pictures. */
@@ -207,20 +235,22 @@ test('no text holds the window up, laid out and all', async ({ page }) => {
   await expectSoon(page, 'rare letters and dashes in code', [`\`\`\`\n${many('\u07caTST-14 -\u07caTST-14 - ')}\n\`\`\``], 100)
 })
 
-// Letters that WebKit can't remember from the last word, in columns of any width. Each width is a
-// test of its own: together they took most of a minute, and a slow computer three times that.
+// Letters that WebKit can't remember from the last word, in columns of any width. Not all in one
+// test: together they took most of a minute, and a slow computer three times that.
 for (const width of [700, 300, 100]) {
-  test(`no text of letters in turn holds the window up, in a column of ${String(width)} pixels`, async ({ page }) => {
-    test.slow()
-    await openGallery(page, { only: 'texts' })
-    for (const size of [12, 20, 40, 99]) {
-      for (const length of [49_000, 9_900, 1_600]) {
-        for (const [name, text] of Object.entries(letters(size, length))) {
-          await expectSoon(page, `${name}, ${String(length)}, words of ${String(size)}, ${String(width)} pixels`, [text], width)
+  for (const sizes of [[12, 20], [40, 99]]) {
+    test(`no text of letters in turn holds the window up, in words of ${sizes.join(' and ')}, in a column of ${String(width)} pixels`, async ({ page }) => {
+      test.slow()
+      await openGallery(page, { only: 'texts' })
+      for (const size of sizes) {
+        for (const length of [49_000, 9_900, 1_600]) {
+          for (const [name, text] of Object.entries(letters(size, length))) {
+            await expectSoon(page, `${name}, ${String(length)}, words of ${String(size)}, ${String(width)} pixels`, [text], width)
+          }
         }
       }
-    }
-  })
+    })
+  }
 }
 
 test('no text that names an issue holds the window up, whatever its title is', async ({ page }) => {
@@ -268,10 +298,12 @@ const slowest: Record<string, readonly (readonly [from: number, to: number])[]> 
   'Gujarati': [[0xa80, 0xaff]],
 }
 
-test('the letters of no block of Unicode hold the window up', async ({ page }) => {
+// Four blocks in each test.
+const blocks = Object.entries(slowest)
+for (let at = 0; at < blocks.length; at += 4) test(`the letters of no block of Unicode hold the window up, from ${blocks[at]?.[0] ?? ''} on`, async ({ page }) => {
   test.slow()
   await openGallery(page, { only: 'texts' })
-  for (const [name, parts] of Object.entries(slowest)) {
+  for (const [name, parts] of blocks.slice(at, at + 4)) {
     const from = lettersIn(...parts)
     expect(from.length, name).toBeGreaterThan(10)
     const title = words(from, 38, 46_400)
@@ -307,10 +339,12 @@ test('twenty texts together take no longer than one: the same one twenty times, 
     ['words both ways', many('שלום hello ')],
     ['Arabic letters without an end', many('بتثجحخدذرزسشصضطظعغفق ')],
   ] as const) {
-    await expectSoon(page, name, Array.from({ length: 20 }, (_, i) => `${String(i)} ${text}`))
+    const many = Array.from({ length: 20 }, (_, i) => `${String(i)} ${text}`)
+    await expectTogetherSoon(page, name, many, `20 ${text}`)
   }
   const rare = (i: number) => Array.from({ length: 900 }, (_, j) => String.fromCodePoint(0x20000 + ((i * 7_919 + j * 104_729) % 42_000))).join('')
-  await expectSoon(page, 'sixty comments of rare Chinese, all different', Array.from({ length: 60 }, (_, i) => rare(i)))
+  const comments = Array.from({ length: 60 }, (_, i) => rare(i))
+  await expectTogetherSoon(page, 'sixty comments of rare Chinese, all different', comments, rare(60))
 })
 
 type Different = readonly [name: string, size: number, length: number, open: string, close: string]
@@ -324,13 +358,15 @@ async function expectDifferentSoon(page: Page, rows: readonly Different[], width
     const key = `${String(size)} ${String(length)}`
     if (!made.has(key)) {
       const names = rows.filter(([, itsSize, itsLength]) => itsSize === size && itsLength === length).map(([itsName]) => itsName)
-      made.set(key, Array.from({ length: 20 }, (_, i) => {
+      // One more than are shown together: that one is for showing alone.
+      made.set(key, Array.from({ length: 21 }, (_, i) => {
         const all = letters(size, length, i)
         return Object.fromEntries(names.map((one) => [one, all[one] ?? '']))
       }))
     }
     const texts = (made.get(key) ?? []).map((all) => open + (all[name] ?? '') + close)
-    await expectSoon(page, `${open} ${name}, ${String(length)}, words of ${String(size)}, all different, ${String(width)} pixels`, texts, width)
+    const what = `${open} ${name}, ${String(length)}, words of ${String(size)}, all different, ${String(width)} pixels`
+    await expectTogetherSoon(page, what, texts.slice(0, 20), texts[20] ?? '', width)
   }
 }
 

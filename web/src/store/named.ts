@@ -1,0 +1,149 @@
+import { priorityName } from '../icons/marks.tsx'
+import { dayInWords, isDay } from '../parts/ago.tsx'
+import type { Field } from '../wire/Field.ts'
+import type { Op } from '../wire/Op.ts'
+import type { What } from '../wire/What.ts'
+import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import { callName } from './calls.ts'
+import { changesOf, draftPlace, insideOf, isDraftKey, prefOf, statusNumber } from './ops.ts'
+import type { SharedBasics } from './seen.ts'
+
+// A change in words, for whoever has to decide about one that isn't saved.
+
+const fields: Record<Field, string> = {
+  title: 'title',
+  description: 'description',
+  type: 'type',
+  area: 'area',
+  status: 'status',
+  priority: 'priority',
+  estimate: 'estimate',
+  due_on: 'due date',
+  project: 'project',
+  parent: 'parent issue',
+  proof_level: 'level of proof',
+  touches: 'list of files it changes',
+  owners: 'list of owners',
+  labels: 'list of labels',
+  done_means: 'list of what done means',
+  order: 'place in its column',
+  flagged: 'flag',
+  not_stuck: 'stuck mark',
+  name: 'name',
+  goal: 'goal',
+  // With quotes, because it is no style: eslint.config.js looks for those.
+  'color': 'color',
+  lead: 'lead',
+  starts_on: 'first day',
+  health: 'health',
+  agreement: 'agreement',
+  orchestrator: 'orchestrator',
+  shown_name: 'name that is shown',
+  state: 'state',
+  proof_rules: 'rules for proof',
+  agents_check: 'rule for who checks',
+  repos: 'list of repositories',
+  hidden: 'hidden status',
+  position: 'place in the list',
+  group: 'group',
+  pick_one: 'rule for one label at most',
+  portrait: 'portrait',
+  family: 'family',
+  strengths: 'strengths',
+  account: 'account',
+  teams: 'list of teams',
+  text: 'text',
+  checked_by: 'name of who checked it',
+  check_again_on: 'day of the next check',
+  body: 'text',
+}
+export const nameOfField = (field: Field): string => fields[field]
+/** What a text in a call was written into, by its key there. */
+export const nameOfKey = (key: string): string => (key in fields ? nameOfField(key as Field) : key.replaceAll('_', ' '))
+
+type Named = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew'>
+
+function nameOfThing(what: What, { teams, projects, labels, crew }: Named): string {
+  if ('issue' in what) return what.issue
+  if ('project' in what) return projects.find(({ id }) => id === what.project)?.name ?? 'a project'
+  if ('team' in what) return teams.find(({ prefix }) => prefix === what.team)?.name ?? what.team
+  if ('status' in what) return nameOfStatus(what.status, teams) ?? 'a status'
+  if ('label' in what) return labels.find(({ id }) => id === what.label)?.name ?? 'a label'
+  if ('crew' in what) return crew.find(({ id }) => id === what.crew)?.name ?? 'a crew member'
+  return 'fact' in what ? 'something in the shared brain' : 'a comment'
+}
+
+const nameOfStatus = (status: number, teams: Named['teams']) =>
+  teams.flatMap(({ statuses }) => statuses).find(({ id }) => id === status)?.name
+
+/** The rest, by the name of the call. `id` is the issue that it names. */
+const calls: Record<string, (id: string) => string> = {
+  comment: (id) => `A comment on ${id}`,
+  create: () => 'A new issue',
+  file_issue: () => 'A new issue',
+  join_labels: () => 'Joining two labels',
+  call_owner: () => 'Your name',
+  handoff: (id) => `A handoff for ${id}`,
+  attach: (id) => `A file for ${id}`,
+  prove: (id) => `The proof for ${id}`,
+  check: (id) => `The check of ${id}`,
+  ask: (id) => `A question about ${id}`,
+  stuck: (id) => `The word that ${id} is stuck`,
+  resolve: (id) => `What was found out about ${id}`,
+  learn: () => 'A fact for the shared brain',
+  add_team: () => 'A new team',
+  add_project: () => 'A new project',
+  add_status: () => 'A new status',
+  add_label_to_team: () => 'A new label',
+  add_crew: () => 'A new crew member',
+  rename_crew: () => 'A new name for a crew member',
+  answer: () => 'An answer',
+  end_claim: (id) => `The end of the work on ${id}`,
+  mark_done: (id) => `The word that ${id} is done`,
+  set_second_backup_folder: () => 'The second folder for backups',
+}
+
+/** What a change is about, as a sentence begins: "The priority of TST-14". */
+export function nameOfChange(op: Op, basics: Named): string {
+  const pref = prefOf(op)
+  if (pref) {
+    if (!isDraftKey(pref.key)) return 'One of your settings'
+    const { about } = draftPlace(pref.key)
+    const what = /^[A-Z][A-Z0-9]*-\d+$/.test(about) ? `what you began to write for ${about}` : 'what you began to write'
+    return pref.value === null ? `Putting away ${what}` : begin(what)
+  }
+  const changes = changesOf(op)
+  if (changes.length > 0) {
+    const things = [...new Set(changes.map(({ what }) => JSON.stringify(what)))]
+    const names = [...new Set(changes.map(({ change }) => `the ${nameOfField(change.field)}`))]
+    const [first] = changes
+    const all = first && things.length === 1 ? nameOfThing(first.what, basics) : `${String(things.length)} ${kindOfThings(changes)}`
+    if (names.length === 1 || (names.length === 2 && things.length === 1)) return begin(`${names.join(' and ')} of ${all}`)
+    return things.length === 1 ? `${String(names.length)} changes to ${all}` : `Changes to ${all}`
+  }
+  const name = callName(op)
+  const { id: number, issue, team } = insideOf(op)
+  if (name === 'move_to_team' && typeof team === 'string') return `The move to ${team}`
+  const id = [number, issue].find((one) => typeof one === 'string')
+  return calls[name]?.(id ?? 'an issue') ?? (id === undefined ? 'A change' : `A change to ${id}`)
+}
+
+const kindOfThings = (changes: readonly { what: What }[]) => (changes.every(({ what }) => 'issue' in what) ? 'issues' : 'things')
+const begin = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** A short value as a person calls it. Nothing if that takes more than a word. */
+export function nameOfValue(field: Field, value: JsonValue, { teams, projects }: Named, today: string): string | undefined {
+  if (field === 'status') {
+    const status = statusNumber(value)
+    if (typeof status === 'number') return nameOfStatus(status, teams)
+  }
+  if (value === null || value === '') return field === 'priority' ? priorityName(0) : 'none'
+  if (typeof value === 'boolean') return value ? 'yes' : 'no'
+  if (typeof value === 'number') {
+    if (field === 'priority') return priorityName(value)
+    if (field === 'project') return projects.find(({ id }) => id === value)?.name
+    return String(value)
+  }
+  if (typeof value !== 'string') return undefined
+  return isDay(value) ? dayInWords(value, today, 'date') : value
+}

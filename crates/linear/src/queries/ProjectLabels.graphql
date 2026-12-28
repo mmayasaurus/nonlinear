@@ -1,0 +1,9 @@
+query ProjectLabels($first: Int!, $after: String) {
+  projectLabels(first: $first, after: $after, includeArchived: true) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      name description color isGroup groupType parent { id } team { id } inheritedFrom { id } creator { id }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

@@ -1,0 +1,216 @@
+import { use, useRef, useState } from 'react'
+import { Icon } from '../icons/icon.tsx'
+import type { DoneMeans } from '../wire/DoneMeans.ts'
+import type { IssueView } from '../wire/IssueView.ts'
+import { Button } from './button.tsx'
+import { textOf, type Drafting, type Sending } from './drafts.ts'
+import { Field } from './field.tsx'
+import { useGoesAway, type ReturnTo, useSentIt } from './hanging.ts'
+import { Words } from './long-words.tsx'
+import { AllOff } from './off.tsx'
+import './verdict.css'
+
+type Kind = 'check' | 'send back'
+
+/** The names of the two drafts of one check, among the drafts of its issue: what was seen,
+    and what is missing. They go by the check and not only by the issue, or the words about
+    one piece of work would stand there again when the next one is finished. */
+export function checkDrafts(finishedAt: number): { saw: string; missing: string } {
+  return { saw: `check ${String(finishedAt)}`, missing: `send back ${String(finishedAt)}` }
+}
+
+/** The check that a draft belongs to, by the draft's name. Nothing for any other draft. For
+    `gone` of `YouWereWriting`: words that weren't sent stay when their check is over. */
+export function checkOfDraft(name: string): { kind: Kind; finishedAt: number } | null {
+  const [, kind, at] = /^(check|send back) (\d+)$/.exec(name) ?? []
+  return kind === undefined || at === undefined ? null : { kind: kind as Kind, finishedAt: Number(at) }
+}
+
+/** What Accept does to the lines of "Done means" that nobody has shown. Nothing if all were. */
+export function linesLeft(lines: readonly Pick<DoneMeans, 'met_at'>[]): string | null {
+  const all = lines.length
+  const shown = lines.filter(({ met_at }) => met_at !== null).length
+  const left = all - shown
+  if (left === 0) return null
+  if (all === 1) return 'Its one line wasn’t shown. Accepting counts it too.'
+  if (shown === 0) return `None of its ${String(all)} lines was shown. Accepting counts all of them too.`
+  const were = `${String(shown)} of ${String(all)} lines ${shown === 1 ? 'was' : 'were'} shown.`
+  return `${were} Accepting counts the other ${left === 1 ? 'one' : String(left)} too.`
+}
+
+/** Why nobody else can say that it is done. Nothing if somebody else can. */
+export function OnlyYou({ issue }: { issue: Pick<IssueView, 'owner_accepts' | 'own_proof_level'> }) {
+  if (!issue.owner_accepts) return null
+  return (
+    <p className="only-you">
+      <Icon name="seal" size={17} />
+      Only you can accept it: {issue.own_proof_level === 'owner' ? 'that was chosen for this issue' : 'the rules of its team say so'}
+    </p>
+  )
+}
+
+export interface VerdictProps {
+  issue: Pick<IssueView, 'id' | 'done_means'>
+  /** Which check it is: when the work was finished that is checked now. */
+  finishedAt: number
+  /** The drafts of the issue, as `useDrafts(issue.id)` gives them. */
+  writing: Drafting
+  /** How far the answer has come, as `useSend()` gives it. One `useSend()` for each check,
+      never one for the page: put the check into a component of its own that calls it, and
+      give that `key={checkKey(issue.id, finishedAt)}` where it is used. Else the server's no
+      to one check stands at the next. */
+  sending: Sending
+  /** Accepts it: `(text, then) => send({ check: { id, pass: true, text } }, then)`. Without
+      words of the owner's the text is "Accepted.", because the server asks for one. `then` has
+      to be called once the server has it, and not before. */
+  onAccept: (text: string, then: () => void) => void
+  /** Sends it back with what is missing. `then` as above. */
+  onSendBack: (text: string, then: () => void) => void
+  /** Why nothing can be sent now. What is written can still be written. */
+  off?: string | undefined
+  /** What the team calls the two statuses, if not this. */
+  names?: { todo?: string | undefined; done?: string | undefined }
+  /** Where the focus goes when the check is over while somebody writes here. */
+  returnTo?: ReturnTo
+}
+
+/** What the owner says about finished work: Accept, with or without words, or "Send back…"
+    with what is missing. The same on every page.
+
+    Both texts are drafts until the server has exactly what was sent. "Cancel" keeps what was
+    written, and the button that opens it again says so. Words that were not sent stay as
+    drafts when the check is over, and `YouWereWriting` shows them. */
+export function Verdict(props: VerdictProps) {
+  // Another issue, or the same one finished anew, begins anew: nothing is carried over.
+  return <Said key={checkKey(props.issue.id, props.finishedAt)} {...props} />
+}
+
+/** The `key` for the component around a check, the one that has its `useSend()`. Another
+    issue has another one, and so has the same issue when it is finished anew. */
+export function checkKey(issue: string, finishedAt: number): string {
+  return `${issue} ${String(finishedAt)}`
+}
+
+function Said({ issue, finishedAt, writing, sending, onAccept, onSendBack, off, names, returnTo }: VerdictProps) {
+  const { saw, missing } = checkDrafts(finishedAt)
+  const [seen, lacks] = [textOf(writing, saw), textOf(writing, missing)]
+  const [isBack, setBack] = useState(false)
+  // The server has it, and the page doesn't show so yet. Until then nothing is pressed twice.
+  const [isTaken, setTaken] = useState(false)
+  const isBusy = sending.isSaving || isTaken
+  const again = useRef<HTMLButtonElement>(null)
+  const sentIt = useSentIt(sending.isSaving)
+  const box = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
+  const allOff = use(AllOff)
+  const mayNot = off !== undefined || allOff !== undefined
+  /** For the `then` of a call: the draft goes, unless somebody has written on meanwhile. */
+  const sent = (name: string, text: string) => () => {
+    sentIt.taken()
+    setTaken(true)
+    writing.putAway(name, text)
+  }
+
+  const accept = () => {
+    if (mayNot || isBusy) return
+    sentIt.sent()
+    onAccept(seen.trim() || 'Accepted.', sent(saw, seen))
+  }
+  const sendBack = () => {
+    if (mayNot || isBusy || lacks.trim() === '') return
+    sentIt.sent()
+    onSendBack(lacks.trim(), sent(missing, lacks))
+  }
+  const cancel = () => {
+    // While it is on its way, the issue goes back whatever is pressed here.
+    if (isBusy) return
+    setBack(false)
+    // The button that opened this isn't there before the next moment.
+    requestAnimationFrame(() => again.current?.focus())
+  }
+  const said = (
+    <p className="verdict-said" role="status">
+      {sending.refused !== undefined && (
+        <>
+          <strong>Not sent.</strong> <Words>{sending.refused}</Words>
+          {(isBack ? lacks : seen).trim() !== '' && ' What you wrote is still here.'}
+        </>
+      )}
+    </p>
+  )
+
+  if (isBack) {
+    return (
+      <div
+        ref={box}
+        className="verdict"
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && event.metaKey) sendBack()
+          else if (event.key === 'Escape') cancel()
+          else return
+          event.preventDefault()
+          event.stopPropagation()
+        }}
+      >
+        <Field
+          label="What is missing?"
+          lines={2}
+          autoFocus
+          value={lacks}
+          onChange={(now) => {
+            sentIt.typed()
+            writing.write(missing, now)
+          }}
+        />
+        <div className="verdict-row">
+          <p className="verdict-note">
+            <Words>{`It goes back to ${names?.todo ?? 'To do'} with these words, for whoever takes it next.`}</Words>
+          </p>
+          <Button isDisabled={isBusy} onPress={cancel}>
+            Cancel
+          </Button>
+          <Button look="primary" isDisabled={lacks.trim() === ''} isPending={isBusy} off={off} keys="⌘ Enter" onPress={sendBack}>
+            Send it back
+          </Button>
+        </div>
+        {said}
+      </div>
+    )
+  }
+  const left = linesLeft(issue.done_means)
+  return (
+    <div ref={box} className="verdict">
+      <div className="verdict-row">
+        <Field
+          label="What you saw"
+          hideLabel
+          placeholder="Say what you saw, if you like"
+          look="medium"
+          value={seen}
+          onChange={(now) => {
+            sentIt.typed()
+            writing.write(saw, now)
+          }}
+        />
+        <Button
+          ref={again}
+          size="tall"
+          icon="undo"
+          isDisabled={isBusy}
+          label={lacks === '' ? undefined : 'Go on writing what is missing'}
+          onPress={() => {
+            setBack(true)
+          }}
+        >
+          {lacks === '' ? 'Send back…' : 'Go on writing'}
+        </Button>
+        <Button look="primary" size="tall" icon="check" isPending={isBusy} off={off} onPress={accept}>
+          Accept
+        </Button>
+      </div>
+      {said}
+      <p className="verdict-note">
+        <Words>{`Accept puts it in ${names?.done ?? 'Done'}, with or without words from you.${left === null ? '' : ` ${left}`}`}</Words>
+      </p>
+    </div>
+  )
+}

@@ -407,7 +407,9 @@ async fn the_jobs_forget_the_folder_of_an_agent_that_has_left() {
     let on = json!({ "sign_on": { "hooked": false, "wrapped": false, "take_over": false } });
     s.call(&agent, on).await.ok();
     s.call(&agent, json!({ "claim": { "id": id } })).await.ok();
-    let goes = json!([{ "kind": "issue", "id": id, "held_by": "agent-a" }]);
+    let since = s.store.view_issue(&id).unwrap().claim.unwrap().since;
+    let held_by = json!({ "crew": "agent-a", "since": since });
+    let goes = json!([{ "kind": "issue", "id": id, "held_by": held_by }]);
     s.call(&s.owner(), json!({ "owner": { "trash": goes } }))
         .await
         .ok();

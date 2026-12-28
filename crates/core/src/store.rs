@@ -20,7 +20,8 @@ use sha2::{Digest, Sha256};
 use crate::backup::Running;
 use crate::backup_make::DATABASE;
 use crate::changes::News;
-use crate::error::{about_path, disk_words, name_folder, while_reading};
+use crate::disk::{is_waited_for, wait_for_the_disk};
+use crate::error::{WRONG_WORD, about_path, disk_words, name_folder, while_reading};
 use crate::home::LOG;
 use crate::remains::BEFORE_UPGRADE;
 use crate::undo_rules::GONE;
@@ -192,6 +193,39 @@ impl Store {
     /// The data folder.
     pub fn dir(&self) -> &Path {
         &self.home.dir
+    }
+
+    /// Whether this is the owner's own data, and not some for tests.
+    pub fn is_everyday(&self) -> bool {
+        self.home.is_everyday()
+    }
+
+    /// The random word that this database was made with. It goes into the names of what is kept
+    /// for it outside of its folder, so that another database never finds that. It is no secret.
+    ///
+    /// One from before there was such a word gets it now.
+    pub fn word_for_names(&self) -> Result<String, CoreError> {
+        let look = |conn: &Connection| -> rusqlite::Result<Option<String>> {
+            let sql = "SELECT value FROM settings WHERE key = 'safe.word'";
+            conn.query_row(sql, [], |row| row.get(0)).optional()
+        };
+        let there = self.read(|conn| Ok(look(conn)?))?;
+        let word = match there {
+            Some(word) => word,
+            None => self.without_history(|tx| {
+                tx.conn.execute(
+                    "INSERT OR IGNORE INTO settings
+                     VALUES('safe.word', lower(hex(randomblob(16))))",
+                    [],
+                )?;
+                Ok(look(tx.conn)?.unwrap_or_default())
+            })?,
+        };
+        // With any other one, two databases could share their names.
+        if word.len() != 32 || !word.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(CoreError::Internal(WRONG_WORD.into()));
+        }
+        Ok(word)
     }
 
     /// Whether the data folder is still where it was when it was opened, and the
@@ -511,10 +545,10 @@ impl Store {
         let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         // Before anything of theirs is saved or answered.
         crew::still_here(&outer, ctx.actor)?;
-        if let Some(reply) = earlier_reply(&outer, ctx, asked)? {
+        let now = self.now();
+        if let Some(reply) = earlier_reply(&outer, ctx, asked, now)? {
             return Ok(serde_json::from_str(&reply)?);
         }
-        let now = self.now();
         // Housekeeping is Nonlinear's own doing, whoever's request set it off.
         housekeeping(&Tx::new(&outer, &SYSTEM, now, self.limits))?;
         // Asking is a sign of life, whatever the answer turns out to be.
@@ -620,25 +654,35 @@ fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
     claims::end_quiet(tx)
 }
 
-fn earlier_reply(conn: &Connection, ctx: &Ctx, asked: &Asked) -> Result<Option<String>, CoreError> {
+fn earlier_reply(
+    conn: &Connection,
+    ctx: &Ctx,
+    asked: &Asked,
+    now: Ms,
+) -> Result<Option<String>, CoreError> {
     let Some(id) = ctx.request_id else {
         return Ok(None);
     };
-    let found: Option<(bool, String)> = conn
+    let found: Option<(bool, Option<String>, Ms)> = conn
         .query_row(
-            "SELECT op = ?2 AND actor = ?3 AND input_hash = ?4, reply FROM requests WHERE id = ?1",
+            "SELECT actor = ?3 AND (reply IS NULL OR (op = ?2 AND input_hash = ?4)), reply, at
+               FROM requests WHERE id = ?1",
             params![id.to_string(), asked.op, asked.actor, asked.input_hash],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
     match found {
         None => Ok(None),
-        Some((true, reply)) if reply == GONE => Err(CoreError::Invalid(
+        Some((true, None, at)) => Err(CoreError::AlreadyDone(format!(
+            "That was done on {}. The answer is no longer kept. Look at what is there now.",
+            crate::from_when(at, now)
+        ))),
+        Some((true, Some(reply), _)) if reply == GONE => Err(CoreError::Invalid(
             "That was done already, and it isn't done again. What was said about it then was \
              removed when the trash was emptied, so look at what is there now."
                 .into(),
         )),
-        Some((true, reply)) => Ok(Some(reply)),
+        Some((true, Some(reply), _)) => Ok(Some(reply)),
         Some(_) => Err(CoreError::Invalid(
             "That request id was already used for a different request.".into(),
         )),
@@ -795,8 +839,9 @@ pub(crate) fn fold_in_by_itself(conn: &Connection, may: bool) -> rusqlite::Resul
 
 /// Waits for the disk itself, so that a power cut can't undo what was saved.
 fn write_safely(conn: &Connection) -> rusqlite::Result<()> {
-    conn.pragma_update(None, "synchronous", "FULL")?;
-    conn.pragma_update(None, "fullfsync", true)
+    let waits = is_waited_for();
+    conn.pragma_update(None, "synchronous", if waits { "FULL" } else { "OFF" })?;
+    conn.pragma_update(None, "fullfsync", waits)
 }
 
 /// Another connection, which can only look. Opened after the upgrade and the
@@ -859,7 +904,7 @@ pub(crate) fn copy_database(conn: &Connection, to: &Path, dir: &Path) -> Result<
     conn.execute("VACUUM INTO ?1", [name])
         .map_err(|error| name_folder(error.into(), dir))?;
     File::open(to)
-        .and_then(|file| file.sync_all())
+        .and_then(|file| wait_for_the_disk(&file))
         .map_err(|error| CoreError::Internal(disk_words(dir, &error)))
 }
 
@@ -872,7 +917,7 @@ pub(crate) fn rename_in(dir: &Path, from: &Path, to: &Path) -> io::Result<()> {
 
 /// Waits until the names in a folder are on the disk.
 pub(crate) fn sync_folder(dir: &Path) -> io::Result<()> {
-    File::open(dir)?.sync_all()
+    wait_for_the_disk(&File::open(dir)?)
 }
 
 /// The newest version a database can have here.

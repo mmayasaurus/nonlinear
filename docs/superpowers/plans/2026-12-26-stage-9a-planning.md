@@ -38,7 +38,7 @@ Read on 2026-12-26 in Linear's public documentation (`linear.app/docs`), in its 
 
 1. **What an agent files.** Three cases. A part of the issue that it has (a sub-issue) goes on as today. Anything else that it files on its own waits in Triage, if the team has Triage on. What comes from outside always waits, as stage 3 says. The agent is told so and works on; nobody waits for the yes.
 2. **Triage** has five answers: take it (to To do or Backlog), decline it with a reason, it is a duplicate, put it away until a day, ask back. A team can say what an issue needs before it leaves: an estimate, a priority, a project, a line of "Done means".
-3. **Rules** read from top to bottom. Conditions are those of a filter; what they do is a list of changes. If two rules want to set the same field, the upper one wins, and the page says so. A rule that moves an issue to another team hands it to that team's rules, at most three times.
+3. **Rules** read from top to bottom. Conditions are those of a filter; what they do is a list of changes. If two rules want to set the same field, the upper one wins, and the page says so. A rule that moves an issue to another team hands it to that team's rules, three times at first.
 4. **Suggestions in Triage cost nothing.** Nonlinear looks for issues with similar words, as it does for duplicates since 1a, and counts: "4 of the 5 most similar ones have the label Payments". No AI is asked. An agent that is on shift can add a suggestion of its own, and it is marked as one.
 5. **The graph.** For each week: how much belonged to the project, how much had begun, how much was done. "If it goes on like this" is a sentence with two dates, worked out from the quickest and the slowest two weeks of the last eight. If more is added than finished, it says that instead of a date.
 6. **An update** has three parts that are never mixed: what Nonlinear counted since the last one (each number opens its issues), the words, and the health that somebody chose. If words and count disagree ("On track", but the step was due on Tuesday), both stand there.
@@ -59,7 +59,7 @@ One table, in `next.rs`. Answered questions and waiting checks stay at the top, 
 | 5 | In the project's present milestone | Task 8 |
 | 6 | Oldest first | 1a |
 
-Left out completely: Triage, projects in draft, paused projects. `next` says how many it left out and why, so an agent never thinks that there is nothing to do.
+Left out completely, at first: Triage, projects in draft, paused projects. `next` says how many it left out and why, so an agent never thinks that there is nothing to do.
 
 ### Open choices
 
@@ -73,8 +73,27 @@ Left out completely: Triage, projects in draft, paused projects. `next` says how
 | How sure a date is | A day only. **Day, month, quarter, half-year or year:** "in the first quarter" is honest where "31 March" isn't. Linear has it too | All five |
 | The day begins | The Mac's time zone, whatever it is: a trip would move finished work to another day. **One zone for the whole workspace,** taken from the Mac at first, and Nonlinear asks when the Mac has moved | One zone |
 
+### What can be set
+
+The first choice is in bold. Rights are in sight, on or off; the rest is folded under "More options".
+
+| Setting | Choices | What can go wrong | Where, and which task |
+|---|---|---|---|
+| What agents file on their own waits in Triage | **No** / Yes, for each team | | Team, General. Task 5 |
+| May sort Triage | **Only me** / one agent, for what others filed | "It can take something in that you would have declined." | Team, General, in sight. Task 5 |
+| Agents go on in a paused project | **Only who is at it already** / Yes | | Team, General, folded. Task 8 |
+| `next` offers | **What is in the cycle first** / Only what is in the cycle | "Agents can stand still on Thursday." | Team, General, folded. Task 15 |
+| Publish an update | **I do** / also agents | "It then says something in your name." | The table "What agents may change" (made in the core with 1b), in sight. Task 10 |
+| Votes are shown | **When the vote is over** / At once | "Whoever votes later follows the first." | At the vote, folded. Task 13 |
+| "If it goes on like this" needs | **3 whole weeks** / fewer | "A guess from one week is often wrong." | At the graph, folded. Task 9 |
+| What a rule may do | **Everything its owner can, but empty the trash** | "Nobody looks at it then." and three more, each at the thing itself | At the rule. Task 4 |
+| How many teams deep a rule may hand on | **3** / another number | "A mistake that goes round in circles stops later." | At the rule, folded. Task 4 |
+| A vote ends after; Triage puts away until | a time, a day, or **No end** where one says nothing | | Where it is chosen. Tasks 5 and 13 |
+
+**People you trust** is stage 3's list. An issue by somebody on it doesn't count as from outside, here and in all rules.
+
 ### What it won't do
-- It gives no date without three whole weeks of history, and it never writes a guess into a date field.
+- At first it gives no date without three whole weeks of history, and it never writes a guess into a date field.
 - It never sets a health by itself, and never closes, declines or takes an issue without a rule that the owner made.
 - It starts no agent. What needs an agent waits for one that is on shift.
 - It writes nothing to Linear.
@@ -85,7 +104,7 @@ Left out completely: Triage, projects in draft, paused projects. `next` says how
 |---|---|---|
 | 1. **Does what agents file on their own wait for your yes?** | Yes, for each team that has more than one agent. Parts of an issue that an agent has don't wait | Off, as today. The first page of Triage offers it |
 | 2. **May one agent sort Triage for you?** It could take and decline what others filed, never its own and never what came from outside | Yes, once you have looked at its suggestions for two weeks. You see each decision, and one press takes it back | Nobody but you |
-| 3. **May an agent publish an update?** | No. It drafts, you press "Publish". With the orchestrator's permissions (6b) you can change that | Drafts only |
+| 3. **May an agent publish an update?** | Not at first. It drafts, you press "Publish". The table "What agents may change" gives that right away | Drafts only |
 | 4. **Does a paused project stop its agents?** | No new work begins there; who is at it finishes. Today a pause changes nothing for agents | As recommended |
 | 5. **Cycles: does `next` offer only what is in the cycle?** | No, only first. Otherwise agents stand still on Thursday | First, not only |
 | 6. **The drawings** (Task 1), in four groups: Triage; the project page; recurring issues and votes; cycles and initiatives | | Each is built only after your yes |
@@ -96,16 +115,17 @@ Nothing in this stage opens a way to the internet, costs anything or starts an a
 
 Those of 1b and stage 4, and:
 
+- **No limit of our own stops the owner** (design 2.1, rule 12). The settings stand under "What can be set", and the task named there tests each choice beside the tests that it lists.
 - **Every number opens the issues behind it.** What can't be counted is said in words beside it: "not known before 3 January", "6 without an estimate", "2 were emptied from the trash". Never 0 for "not known".
 - **A guess is called one** and always names what it is made from: "If it goes on like the last 8 weeks".
 - **What somebody said and what was counted** never stand in one number. An estimate, a health and a vote always carry who and when.
 - **Nobody is held up.** Whatever waits for the owner is said to the agent in one line with exit 0, and it works on. Only taking something that isn't free is exit 2.
-- **Outside text never moves by itself.** No rule, no suggestion and no agent takes an issue from outside out of Triage. Its words are never a condition that sets an owner, a proof level or a project.
-- **Rules are the owner's.** Each change that one makes says which rule it was, and can be taken back like any other.
+- **Outside text never moves by itself.** No rule, no suggestion and no agent takes an issue from outside out of Triage, unless its author is on "People you trust" (stage 3). Its words are never a condition that sets an owner, a proof level or a project.
+- **Rules are the owner's,** until the owner gives that right away in "What agents may change". Each change that one makes says which rule it was, and can be taken back like any other.
 - **What hangs on an issue goes with it** when it is emptied from the trash: suggestions, votes, what a rule noted. Counts are kept as numbers of issues, never with their titles, so 1b's promise holds that an emptied text is nowhere in the folder.
 - **Tables change only by new numbered files.** The number is given when the pull request is merged. New columns come with `ALTER TABLE … ADD COLUMN`; no table is built anew.
 - **On screen it is called "Vote on the estimate".** "Planning Poker" is a registered trademark (several sellers' pages name Mountain Goat Software as its owner; not looked up at the office itself).
-- **Limits:** 100 rules for each team, 8 conditions and 10 changes for each, 200 templates, 50 milestones for each project, 15 cycles ahead, initiatives 5 deep.
+- **No highest number of ours.** Up to 100 rules for each team, 8 conditions and 10 changes for each, 200 templates, 50 milestones for each project, 15 cycles ahead and initiatives 5 deep it is tried that everything stays quick. Past that it goes on and says "This can get slow". Only a circle is refused.
 
 ## Review Focus
 1. **A rule that sets off another one that sets off the first.** It ends, it is named, and the agent's change stands. Pinned in Task 4.
@@ -229,7 +249,7 @@ pub enum Effect { Set(Field, Value), Comment(String), ToTeam(String), LeaveTriag
 pub(crate) fn follow(tx: &Tx) -> Result<(), CoreError>                 // called by Store::write, after the change and before it is saved
 impl Store { pub fn rule_clashes(&self, team: Option<&str>) -> Result<Vec<Clash>, CoreError>; }
 ```
-How it works: `Tx::event` remembers which issues got which kind of change. `follow` asks each rule that listens, top to bottom, with the row as it is now. Each rule runs in a savepoint, as `transact` already uses one. Today `access.rs` lets the actor `system` change no issue, so `edit` gets a `Purpose::Rule(id)`: it may do what the owner may, less what the test `a_rule_cant_do_what_no_one_may` lists. What it changes is written with the actor `system` and `{"rule": id}` beside the value, under the same request, so one undo takes back all of it. What a rule changes can set off others, three steps deep. An undo sets off nothing. A rule that found nothing to do leaves no row, so no change is ever without its event.
+How it works: `Tx::event` remembers which issues got which kind of change. `follow` asks each rule that listens, top to bottom, with the row as it is now. Each rule runs in a savepoint, as `transact` already uses one. Today `access.rs` lets the actor `system` change no issue, so `edit` gets a `Purpose::Rule(id)`: it may do what the owner may. For four things the page says one sentence before the rule is saved: Done ("Nobody looks at it then."), a line accepted without proof ("Nothing shows that it works."), into the trash ("You can take it back until the trash is emptied.") and an answer to an agent ("It hears this as from your rule."). The history and the agent read which rule it was. Only emptying the trash stays with the owner's own hand. What it changes is written with the actor `system` and `{"rule": id}` beside the value, under the same request, so one undo takes back all of it. What a rule changes can set off others, three steps deep. An undo sets off nothing. A rule that found nothing to do leaves no row, so no change is ever without its event.
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 rules_run_from_top_to_bottom_and_the_upper_one_wins()      // for the same field in one go; `rule_clashes` names both beforehand
@@ -240,11 +260,12 @@ a_rule_that_fails_twice_in_a_row_is_told_once()            // one inbox line, no
 two_rules_that_wake_each_other_end()                       // after three steps; both are switched off, the inbox names both
 to_another_team_and_back_ends()                            // the other team's rules run too; at most three moves
 nothing_from_outside_leaves_triage_by_a_rule()             // and none sets its owner, project or proof level; labels the team has are fine
-a_rule_cant_do_what_no_one_may()                           // no Done, no proof, no answer, no trash: refused when it is saved
+a_rule_can_do_what_its_owner_can_and_says_what_it_skips()  // Done, "accepted without proof", into the trash, an answer: saved after one sentence each
+a_rule_never_empties_the_trash()                           // the one thing that nobody could take back: refused when it is saved
 a_hundred_rules_and_five_hundred_issues_in_one_change()    // under 500 ms on the test Mac; the number is written down
 a_rule_whose_project_is_in_the_trash_sleeps_and_says_so();  the_same_request_twice_runs_rules_once()
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 13 passed. **This task is also attacked by a fresh agent:** the database, a loop, outside text.
+- [ ] **Step 2: Run, implement, run.** Expected: 14 passed. **This task is also attacked by a fresh agent:** the database, a loop, outside text.
 - [ ] **Step 3: Commit.** `git commit -m "core: let the owner's rules follow a change, inside the same change"`
 
 ### Task 5: Core and `non`: Triage
@@ -275,6 +296,8 @@ an_urgent_one_is_in_the_inbox_at_once();  all_others_are_one_line_a_day()       
 
 ### Task 6: Core and `non`: suggestions, counted from similar issues
 **Files:** Create: `crates/core/src/suggest.rs`. Modify: `NNNN_triage.sql` (if Task 5 isn't merged yet, else a file of its own), `duplicates.rs`, `crates/non/src/plan.rs`. Test: `crates/core/tests/suggest.rs`. **Waits for:** Task 5
+
+**Duplicates by meaning come later, with [Finding things](2026-12-27-finding-things.md).** The [trial](../../notes/finding-trial.md) measured finding passages. It didn't test whether two issues are the same. Keep these counts by words. Once both plans are in, try matches by meaning as suggestions in Triage only. Test `a_match_by_meaning_alone_never_stops_create`. Keep the check by words that makes `non create` exit 2 for a likely duplicate.
 
 **Interfaces. Produces:** `suggestions(conn, issue) -> Vec<Suggestion>`; `Suggestion { field: Field, to: Value, why: Why, by: Option<String> }`; `enum Why { Similar { of: u32, have: u32, ids: Vec<String> }, Said(String) }`; `Op::Suggest { id, field, to, why }`; `OwnerOp::Settle { id, suggestion, take: bool }`; table `suggestions(id, issue_id, field, value, why, author, at, settled_at, taken)`, for those that an agent made only.
 - [ ] **Step 1: Write the failing tests:** `similar_ones_are_counted_and_named` (at least 5 similar and at least 3 of them alike, else nothing is said); `declined_and_trashed_ones_dont_count`; `an_issue_from_outside_is_compared_but_never_teaches`; `a_suggestion_that_was_turned_down_doesnt_come_back`; `an_agents_suggestion_carries_its_name_and_changes_nothing`; `taking_one_is_the_owners_own_change_and_says_where_it_came_from`; `it_is_worked_out_when_somebody_looks` (never while an agent files; under 50 ms with 20,000 issues).
@@ -356,7 +379,7 @@ Op::{Facts { project }, DraftUpdate { project, health, text }};  OwnerOp::{Publi
 ```
 Commands: `non update "Shop"` prints the count and the last update; `non update "Shop" --health at-risk --text -` saves a draft.
 `facts` is kept with the update as it was counted, with the number of its form, because the reader must find what was read. The free text that `projects.health` holds since 1a stays as a note until the first update; from then on the health of a project is that of its last published one.
-- [ ] **Step 1: Write the failing tests:** `each_number_names_its_issues`; `finished_and_reopened_is_not_done`; `the_count_begins_where_the_last_one_ended` (by event, not by the clock: nothing twice, nothing missed); `an_agent_drafts_and_never_publishes`; `a_draft_says_what_happened_since_it_was_written` ("3 more were finished since"); `on_track_beside_a_late_step_shows_both`; `the_lead_hears_when_one_is_due` (at its next action; without a lead the orchestrator, else the owner); `it_is_asked_for_only_while_the_project_runs`; `an_old_one_says_how_old_it_is` ("Last update 9 days ago", a word and not only a color); `a_changed_update_keeps_what_it_said` (history); `an_update_can_be_reacted_to_and_answers_nothing`.
+- [ ] **Step 1: Write the failing tests:** `each_number_names_its_issues`; `finished_and_reopened_is_not_done`; `the_count_begins_where_the_last_one_ended` (by event, not by the clock: nothing twice, nothing missed); `an_agent_drafts_and_never_publishes` (at first; with the owner's tick it can, and the update says who did); `a_draft_says_what_happened_since_it_was_written` ("3 more were finished since"); `on_track_beside_a_late_step_shows_both`; `the_lead_hears_when_one_is_due` (at its next action; without a lead the orchestrator, else the owner); `it_is_asked_for_only_while_the_project_runs`; `an_old_one_says_how_old_it_is` ("Last update 9 days ago", a word and not only a color); `a_changed_update_keeps_what_it_said` (history); `an_update_can_be_reacted_to_and_answers_nothing`.
 - [ ] **Step 2: Run, implement, run.** Expected: 11 passed. **Commit.** `git commit -m "core, non: count what happened in a project and draft its update"`
 
 ### Task 11: Web: the project page
@@ -430,7 +453,7 @@ usual_is_what_was_really_done()                            // fewer than three: 
 **Files:** Create: `crates/core/src/initiatives.rs`, `NNNN_initiatives.sql`. Modify: `updates.rs`, `facts.rs`, `past.rs`, `trash.rs`, `search.rs`, `brief_parts.rs`. Test: `crates/core/tests/initiatives.rs`. **Waits for:** Task 10
 
 **Interfaces. Produces:** `Initiative { id, name, goal, color, state, priority, labels, due_on, due_by, parent: Option<i64>, position, health, projects: Vec<i64> }`, `enum InitiativeState { Idea, Planned, Running, Done, Canceled }`; `OwnerOp::{AddInitiative, InInitiative { project, initiative, on }}`; `What::Initiative(i64)`; `TrashKind::Initiative`; tables `initiatives`, `initiative_projects`, `initiative_labels`. An initiative belongs to the whole workspace, not to a team.
-- [ ] **Step 1: Write the failing tests:** `a_project_can_be_in_two_and_counts_once_in_each`; `the_upper_one_holds_the_projects_of_the_lower_ones` (five deep, no circle, a sixth is refused); `its_course_is_the_sum_of_its_projects` (`flow`; a project that joined later counts from the day it joined); `its_health_is_said_by_somebody_and_never_worked_out` (beside it: "2 on track, 1 at risk, 1 without an update"); `an_agent_reads_the_goal_in_its_brief` (one line, only if there is one); `a_draft_project_isnt_named_to_an_agent`; `in_the_trash_its_projects_stay`; `undo_and_search_know_it`.
+- [ ] **Step 1: Write the failing tests:** `a_project_can_be_in_two_and_counts_once_in_each`; `the_upper_one_holds_the_projects_of_the_lower_ones` (five deep and fifty deep, no circle; from the sixth on it says that it can get slow); `its_course_is_the_sum_of_its_projects` (`flow`; a project that joined later counts from the day it joined); `its_health_is_said_by_somebody_and_never_worked_out` (beside it: "2 on track, 1 at risk, 1 without an update"); `an_agent_reads_the_goal_in_its_brief` (one line, only if there is one); `a_draft_project_isnt_named_to_an_agent`; `in_the_trash_its_projects_stay`; `undo_and_search_know_it`.
 - [ ] **Step 2: Run, implement, run.** Expected: 8 passed. **Commit.** `git commit -m "core: add initiatives"`
 
 ### Task 17: Web: cycles and initiatives

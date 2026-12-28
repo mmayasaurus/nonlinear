@@ -17,6 +17,8 @@ use crate::issues::{optional, quoted};
 
 /// The labels an issue can have.
 pub(crate) const LABELS: usize = 50;
+/// The files that a new issue can come with.
+pub(crate) const FILES: usize = 50;
 /// The choices a question can offer.
 pub(crate) const CHOICES: usize = 20;
 /// The questions that one notice is about.
@@ -63,7 +65,8 @@ pub(crate) const SECOND_FOLDER: usize =
 pub(crate) const ONE_BACKUP: usize = DATABASE_PATH - "/nonlinear.db".len();
 
 /// How many bytes the name of something that the owner chose can have, and what is kept
-/// for it. In bytes, because only programs write and read them.
+/// for it. In bytes, because only programs write and read them. A draft is somebody's own
+/// words, and can be as long as a description: `WHOLE`.
 pub(crate) const PREF_KEY: usize = 200;
 pub(crate) const PREF: usize = 200 * 1024;
 

@@ -402,6 +402,8 @@ The owner hasn't said yes to these yet. All people and agents in them are made u
 
 - **A person or an agent, now that people have pictures.** A person has a photo, one of the drawn faces, or the first letter of their name (`pic`). So the picture alone no longer tells. An agent of one's own has its program after its name where it stands among people, as in a room or in the list of what others can see. Somebody else's agent has the small face of its person on the corner. The page of an agent has its program and the small face of whoever it belongs to. A person never has either. The drawings of rooms and pages from before still show letters.
 - **Nothing that is empty leaves a gap or a title.** A profile is built from a table of parts (`profile`), and a part without anything in it isn't drawn. `ProfileLittle` is the same page for somebody who shows a name and a username only.
+- **Two columns under the head.** The left one is as wide as there is room, up to 640 px, so a title stays on one line. The right one stands beside it, and no hole is between them.
+- **A status with a time says whose time it is,** when the two are in different time zones: "Heads down until 5:00 PM your time", on the page, on the small card and on the phone. If they are in the same time zone, nothing is added.
 - **Who can see a part is a right, so it stays in sight** at each part of `ProfileMine` (`sees`). It names the people or their number, so nobody has to open it. At first others see the picture, the name and the username. The rest is "Only me".
 - **A number on a profile counts what the reader can open.** That is behind the little "i", as is what a username is, and that an address wasn't checked.
 - **The 25 people** are in `EVERYBODY` in `profiles.py`. The first nine are the people of "Working together". No two of them have the same letter on the same color (`hue_of` checks it).
@@ -419,7 +421,7 @@ The owner hasn't said yes to these yet. The models, their prices and their numbe
 | An agent made of a model | `ModelToAgent` |
 | Any service by its address and a key | `AddAnother` |
 
-- **"Free" is one press away.** It is the first filter, it has a frame in the accent, and it says how many there are.
+- **"Free" is one press away.** It is the first filter, and it says how many there are. It looks like the other filters while it isn't pressed, because models that cost something are in the list then.
 - **A price is said in pages,** and exactly in brackets behind it (`words`, `exact`). A page is taken as 700 tokens, and that stands behind the little "i".
 - **Money stays in sight:** what the key may spend, that the key never ends by itself, and at a free model how many of the day's free requests are used. One sentence in `ModelToAgent` says what they are worth for an agent.
 - **A model that can't use tools** says "Chats only". Why is behind the little "i".
@@ -442,8 +444,8 @@ The owner hasn't said yes to these yet. The sizes, the places and the free part 
 - **What costs money or gives rights stays in sight:** that a company can bill above its free part, whether a place is locked, who can read a folder (once, where the folder is chosen), and that agents may not add places. What a word means is behind the little "i".
 - **One line for a project,** "Files that agents make", and each other kind of work under "More options": "As for all projects" or a place, and "Also a copy in …". `ProjectSaves` is the project's settings scrolled down. The line is an optional part of `projectpage`, and off elsewhere.
 - **"Save to" is one more line in the side of an issue,** an optional part of `facts`. Its first choice is what the project does.
-- **The five states** in `FileWhere` are five files of one issue: "On this Mac", "Going up", "Handed to Google Drive", "In Google Drive", "Couldn't go up: the storage is full". Each has "Show in Finder", and "Open there" once the file is there or handed over.
-- **Conversations are kept "For good" at first.** Every choice of a time has such an end. "As the company does" says right there what that company does. Each account has one line, and begins with "As for all accounts".
+- **The five states** in `FileWhere` are five files of one issue: "On this Mac", "Going up to Google Drive", "Handed to Google Drive", "In Google Drive", "Couldn't go up: Google Drive is full". Every state but the first names the place. Each has "Show in Finder", and "Open there" once the file is there or handed over.
+- **Conversations are kept "For good" at first.** Every choice of a time has such an end. No choice says just "the company". For all accounts the last choice is "As each program does". At one account it names the program, "As Claude Code does", and says right there what that program does. Each account has one line, and begins with "As for all accounts".
 
 ### Stage 8: the canvas
 

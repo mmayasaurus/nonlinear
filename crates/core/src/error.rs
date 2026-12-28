@@ -10,7 +10,7 @@ use crate::backup_keep::{BACKUPS, snapshots_in};
 use crate::before_start::{has_a_copy, is_explained};
 use crate::issues::quoted;
 use crate::things::begin;
-use crate::{CantUse, ChangedSince, Field, HeldIssue};
+use crate::{CantUse, ChangedSince, Field, HeldIssue, What};
 
 /// Why an agent has to stand down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,8 +55,22 @@ pub enum CoreError {
     NotFound(String),
     #[error("{0}")]
     Invalid(String),
+    /// The request was carried out, but its answer is gone.
+    #[error("{0}")]
+    AlreadyDone(String),
     #[error("{0}")]
     Forbidden(String),
+    /// Another window has written something else into a draft, so nothing was saved.
+    #[error(
+        "That draft says something else by now, so nothing was saved. Look at what is there \
+         now, then decide."
+    )]
+    OtherDraft {
+        /// The name that it is kept under.
+        key: String,
+        /// The draft that is there, or `null` if none is.
+        now: Value,
+    },
     /// Somebody changed it since the asker looked, so nothing was saved.
     #[error("{}", changed_words(what, *field, now))]
     Changed {
@@ -67,6 +81,10 @@ pub enum CoreError {
         /// a list of all that are there, a finished status has `finished_at` beside it,
         /// and a flag has `flagged_at`.
         now: Value,
+        /// The same thing as whoever asked named it. One call can change many things, and
+        /// `what` is for a sentence: an issue is called by the ID that it has today, and a
+        /// project by its name. Nothing if the call was about one thing only.
+        asked: Option<What>,
     },
     /// What somebody wants to take back has changed again since then, so nothing was saved.
     #[error("{}", since_words(.changed))]
@@ -123,6 +141,13 @@ impl CoreError {
 fn changed_words(what: &str, field: Field, now: &Value) -> String {
     if let Some(losing) = losing_words(now) {
         return format!("{losing} So nothing was saved yet. Say that you know it, then try again.");
+    }
+    // Somebody has it who wasn't shown, and this would take it from them.
+    if let (Field::Status, Some(crew)) = (field, now["had"]["crew"].as_str()) {
+        return format!(
+            "{crew} has {what} by now, and this would end that claim. So nothing was saved. Look \
+             at who has it now, then decide."
+        );
     }
     format!(
         "{} has another {} by now, so nothing was saved. Look at what is there now, then decide.",
@@ -202,6 +227,13 @@ const DAMAGED: &str = "The database file is damaged, so nothing was saved. Stop 
                        Nonlinear, move every file whose name begins with nonlinear.db out of its \
                        data folder, keep them, and put a copy of nonlinear.db from that backup in \
                        their place.";
+
+/// The word for names in the Keychain isn't one that Nonlinear makes. The keys are still there,
+/// but only the right word finds them.
+pub(crate) const WRONG_WORD: &str = "Nonlinear can't find its keys in the Mac's Keychain, because \
+     the word for that in the database was changed. No key was read or kept. To put it right, stop \
+     Nonlinear, move every file whose name begins with nonlinear.db out of its data folder, keep \
+     them, and put a copy of nonlinear.db from a backup from before that in their place.";
 
 /// The live database is no longer in order.
 pub(crate) fn damaged() -> CoreError {

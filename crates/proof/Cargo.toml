@@ -29,6 +29,10 @@ non = { path = "../non" }
 nonlinear-server = { path = "../server" }
 
 [dev-dependencies]
+# For what no program can put into the database yet, and for `built`, which sees to the first
+# start of a program that cargo has just built. Everything else goes through the programs.
+jiff = { workspace = true }
+nonlinear-core = { path = "../core", features = ["testing"] }
 nonlinear-wire = { path = "../wire" }
 rand = { workspace = true }
 rusqlite = { workspace = true }

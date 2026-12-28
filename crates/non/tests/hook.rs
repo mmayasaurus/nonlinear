@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use common::events::{Session, claude, codex};
 use common::fake::{Answer, Fake, write_server_file};
-use common::{Agent, Said, Server, Team, again, in_time, non, run, until_read};
+use common::{Agent, Said, Server, Team, again, in_time, non, program, run, until_read};
 use nonlinear_server::{StandIn, Window};
 use nonlinear_wire::{CopyKind, OUTSIDE, ServerFile, hex};
 use serde_json::{Value, json};
@@ -514,6 +514,8 @@ fn an_input_that_never_ends_isnt_waited_for() {
 fn in_a_shell(agent: &Agent, before: &str, event: &Value) -> Said {
     let real = agent.command(&["hook", "--program", "claude"]);
     let mut shell = Command::new("/bin/sh");
+    // An inherited session would give the shell's hook a second file for the same test.
+    shell.env_clear();
     for (name, value) in real.get_envs() {
         if let Some(value) = value {
             shell.env(name, value);
@@ -578,12 +580,9 @@ fn nothing_that_is_full_or_missing_or_closed_troubles_the_program() {
     // Something that isn't its own file is left as it is.
     let temporary = team.server.folder(&team.real("temporary agent-a"));
     hook(&a, session, &used);
-    let file = fs::read_dir(&temporary)
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
+    let mut files = fs::read_dir(&temporary).unwrap();
+    let file = files.next().unwrap().unwrap().path();
+    assert!(files.next().is_none());
     fs::remove_file(&file).unwrap();
     let elsewhere = temporary.join("elsewhere");
     std::os::unix::fs::symlink(&elsewhere, &file).unwrap();
@@ -1109,7 +1108,7 @@ fn what_is_shown_for_the_settings_runs_this_non_and_no_other() {
     let odd = dir.path().join("it's $HOME; \"here\"");
     fs::create_dir_all(&odd).unwrap();
     let this = odd.join("non");
-    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_non"), &this).unwrap();
+    std::os::unix::fs::symlink(program(), &this).unwrap();
     // One that a repository has brought along, in a PATH that begins with it.
     let other = work.join("non");
     fs::write(&other, "#!/bin/sh\necho another").unwrap();

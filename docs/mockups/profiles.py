@@ -78,7 +78,7 @@ def prefs(p, on, body, right=""):
     return sidebar(p, "prefs") + main(pagehead("Preferences", on, TABS, right) + body)
 
 # ------------------------------------------------ One's own profile
-STATUS = ("Heads down", "until 5:00 PM")
+STATUS = ("Heads down", "until 5:00 PM your time")  # "your time" only where the two are in different time zones
 def write(value, wide="100%", high=36, label=""):
     return f'<div role="textbox" aria-label="{label}" style="box-sizing: border-box; width: {wide}; max-width: 100%; min-height: {high}px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); --ko: var(--card); line-height: 20px; text-wrap: pretty">{value}</div>'
 def ProfileMine():
@@ -125,7 +125,7 @@ def profile(p, d, narrow=False):
     left = [section(t, inner, more) for t, inner, more in d.get("left", [])]
     right = [section(t, inner, more) for t, inner, more in d.get("right", [])]
     if narrow: return band + f'<div style="padding: 20px 20px 0; display: flex; flex-direction: column; gap: 22px">{"".join(left + right)}</div>'
-    cols = f'<div style="display: flex; gap: 40px; padding: 26px 32px 0"><div style="flex: 1 1 0; min-width: 0; max-width: 600px; display: flex; flex-direction: column; gap: 24px">{"".join(left)}</div><span style="flex: 1"></span>{f"<div style=\"flex: 0 0 340px; display: flex; flex-direction: column; gap: 24px\">{"".join(right)}</div>" if right else ""}</div>' if left or right else ""
+    cols = f'<div style="display: flex; gap: 56px; padding: 26px 32px 0"><div style="flex: 1 1 0; min-width: 0; max-width: 640px; display: flex; flex-direction: column; gap: 24px">{"".join(left)}</div>{f"<div style=\"flex: 0 0 340px; display: flex; flex-direction: column; gap: 24px\">{"".join(right)}</div>" if right else ""}</div>' if left or right else ""
     return band + cols
 def theirs_big(p, n, whose, size):
     """An agent's face on its own page, with the small face of whoever it belongs to."""

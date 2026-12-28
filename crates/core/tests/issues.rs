@@ -27,6 +27,10 @@ fn new_issue(title: &str) -> NewIssue {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     }
 }
 
@@ -283,6 +287,10 @@ fn a_new_issue_starts_in_to_do_with_every_field() {
         done_means: vec![" second ".into(), "first".into()],
         touches: vec![" b.rs ".into(), "a.rs".into()],
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     let now = b.clock.now();
     let id = create(&b, new);
@@ -1240,7 +1248,9 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     assert!(b.store.claim(&z.ctx(), &id, false, &[]).is_err());
     b.store.heard(&a.session, Sign::Hook).unwrap();
-    b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, Some(z.id), b.shown(&id).as_ref())
+        .unwrap();
     // Asleep, a clock set back, and then a claim that runs out.
     b.sleep(GAP + 1);
     b.store.tick().unwrap();
@@ -1489,12 +1499,14 @@ fn history_keeps_the_level_of_proof_from_before() {
         history(&b, "issue.label"),
         [(
             Some(row(&b, 1)),
-            json!({ "fields": {
-                "labels": { "add": [], "remove": [label] }, "proof_level": null
-            } }),
-            json!({ "fields": {
-                "labels": { "add": [label], "remove": [] }, "proof_level": "owner"
-            } })
+            json!({
+                "fields": { "labels": { "add": [], "remove": [label] }, "proof_level": null },
+                "own_look": false
+            }),
+            json!({
+                "fields": { "labels": { "add": [label], "remove": [] }, "proof_level": "owner" },
+                "own_look": true
+            })
         )]
     );
 }

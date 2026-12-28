@@ -1,0 +1,48 @@
+query Issues($first: Int!, $after: String, $team: ID!) {
+  issues(first: $first, after: $after, includeArchived: true, filter: { team: { id: { eq: $team } } }) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      releases(first: 2, includeArchived: true) {
+        nodes { id }
+        pageInfo { hasNextPage endCursor }
+      }
+      identifier number previousIdentifiers title description url trashed
+      priority estimate sortOrder subIssueSortOrder dueDate labelIds reactionData
+      startedAt completedAt canceledAt autoArchivedAt autoClosedAt snoozedUntilAt triagedAt
+      team { id } state { id } project { id } projectMilestone { id } cycle { id } parent { id }
+      assignee { id } delegate { id } creator { id } externalUserCreator { id }
+      botActor { id type subType name userDisplayName }
+      addedToCycleAt addedToProjectAt addedToTeamAt branchName customerTicketCount inheritsSharedAccess
+      priorityLabel prioritySortOrder startedTriageAt integrationSourceType
+      slaBreachesAt slaHighRiskAt slaMediumRiskAt slaStartedAt slaType
+      asksRequester { id } asksExternalUserRequester { id } documentContent { id }
+      sourceComment { id } snoozedBy { id } recurringIssueTemplate { id } lastAppliedTemplate { id }
+      subscribers(first: 5, includeArchived: true, includeDisabled: true) {
+        nodes { id }
+        pageInfo { hasNextPage endCursor }
+      }
+      relations(first: 10, includeArchived: true) {
+        nodes {
+          id createdAt updatedAt archivedAt
+          type issue { id identifier title url } relatedIssue { id identifier title url }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+      inverseRelations(first: 10, includeArchived: true) {
+        nodes {
+          id createdAt updatedAt archivedAt
+          type issue { id identifier title url } relatedIssue { id identifier title url }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+      attachments(first: 10, includeArchived: true) {
+        nodes {
+          id createdAt updatedAt archivedAt
+          title subtitle url metadata source sourceType bodyData groupBySource issue { id } creator { id } externalUserCreator { id }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

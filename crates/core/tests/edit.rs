@@ -10,7 +10,7 @@ use std::thread;
 use common::edits::{
     Event, add, agent_in, all_there_is, change, change_it, changed, column, difference, drag, edit,
     events_after, every_field_of_an_issue, id_of, invalid, kinds, left, new_project,
-    nothing_changes, remove, row, set, status, take_back,
+    nothing_changes, remove, row, set, status, status_from, take_back,
 };
 use common::{create, new_issue, newest_event, row_id, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
@@ -120,6 +120,81 @@ fn several_issues_change_together_or_not_at_all() {
     // Asked again, it is the first answer, and nothing more is done.
     let (again, events) = left(&b, || b.store.edit(&ctx, &edits).unwrap());
     assert_eq!((again, events), (done, Vec::new()));
+}
+
+/// One call can be about many things, and nobody can tell them apart by what a sentence
+/// calls them: an issue has another ID after a move, and a project goes by its name. So a
+/// refusal says which one it was, in the words of whoever asked.
+#[test]
+fn a_change_that_somebody_else_made_first_is_named_as_the_call_named_it() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    // The second one goes to another team, and whoever asks still has its old ID.
+    b.store
+        .move_to_team(
+            &owner_ctx(),
+            std::slice::from_ref(&two),
+            "OTH",
+            &std::collections::BTreeMap::new(),
+        )
+        .unwrap();
+    set(&b, "OTH-1", Field::Priority, json!(0), json!(3)).unwrap();
+    let both = [
+        edit(
+            What::Issue(one.clone()),
+            Field::Priority,
+            json!(0),
+            json!(1),
+        ),
+        edit(
+            What::Issue(two.clone()),
+            Field::Priority,
+            json!(0),
+            json!(1),
+        ),
+    ];
+    let named = |error: CoreError| match error {
+        CoreError::Changed {
+            what, field, asked, ..
+        } => (what, field, asked),
+        other => panic!("not refused because of a change: {other:?}"),
+    };
+    let error = nothing_changes(&b, &owner_ctx(), |ctx| b.store.edit(ctx, &both));
+    assert_eq!(
+        named(error),
+        (
+            "OTH-1".into(),
+            Field::Priority,
+            Some(What::Issue(two.clone()))
+        )
+    );
+    // The same for the lines of what done means, which are compared elsewhere.
+    let lines = edit(
+        What::Issue(two.clone()),
+        Field::DoneMeans,
+        json!([{ "id": 99, "text": "Never there" }]),
+        json!([{ "id": 99, "text": "Another text" }]),
+    );
+    let with_lines = [both[0].clone(), lines];
+    let error = nothing_changes(&b, &owner_ctx(), |ctx| b.store.edit(ctx, &with_lines));
+    assert_eq!(
+        named(error),
+        (
+            "OTH-1".into(),
+            Field::DoneMeans,
+            Some(What::Issue(two.clone()))
+        )
+    );
+    // And for a card that is dragged from where it no longer is.
+    let [todo, progress] = ["todo", "progress"].map(|kind| status(&b, "OTH", kind));
+    let error = nothing_changes(&b, &owner_ctx(), |ctx| {
+        b.store.place(ctx, &two, progress, todo, None, None)
+    });
+    assert_eq!(
+        named(error),
+        ("OTH-1".into(), Field::Status, Some(What::Issue(two)))
+    );
 }
 
 /// Each change is one event. What it says is enough to go back, and back again.
@@ -858,8 +933,8 @@ fn moving_to_a_finished_status_ends_the_claim_with_a_handoff() {
             let to = status(&b, "TST", kind);
             let (_, events) = left(&b, || match way {
                 "edit" => {
-                    let from = status(&b, "TST", "progress");
-                    set(&b, &id, Field::Status, json!(from), json!(to)).map(drop)
+                    let from = status_from(&row(&b, &id));
+                    set(&b, &id, Field::Status, from, json!(to)).map(drop)
                 }
                 "place" => drag(&b, &id, to, None).map(drop),
                 _ => b.store.set_status(&owner_ctx(), &id, kind),
@@ -936,7 +1011,7 @@ fn dragging_to_done_is_mark_done() {
             drag(b, "TST-1", done, None).unwrap();
         },
         |b, done| {
-            let from = json!(status(b, "TST", "progress"));
+            let from = status_from(&row(b, "TST-1"));
             set(b, "TST-1", Field::Status, from, json!(done)).unwrap();
         },
     ];
@@ -1000,7 +1075,7 @@ fn a_card_goes_where_it_is_put() {
 
     // Somebody took the card away that it should stand below.
     let error = nothing_changes(&b, &owner_ctx(), |ctx| {
-        b.store.place(ctx, "TST-3", todo, todo, Some("TST-2"))
+        b.store.place(ctx, "TST-3", todo, todo, Some("TST-2"), None)
     });
     assert_eq!(
         changed::<()>(Err(error)),
@@ -1023,7 +1098,7 @@ fn a_card_goes_where_it_is_put() {
         "The status \"Triage\" is hidden, so an issue can't be moved to it. Show it again first."
     );
     let a = b.agent("agent-a", "one");
-    let refused = b.store.place(&a.ctx(), "TST-3", todo, todo, None);
+    let refused = b.store.place(&a.ctx(), "TST-3", todo, todo, None, None);
     let refused = refused.unwrap_err();
     assert!(matches!(refused, CoreError::Forbidden(_)), "{refused:?}");
 }
@@ -1042,7 +1117,7 @@ fn a_card_that_moved_on_stays_where_it_is() {
     b.store.done(&a.ctx(), &id, "Did it.").unwrap();
     let late = |from: i64, to: i64| {
         let error = nothing_changes(&b, &owner_ctx(), |ctx| {
-            b.store.place(ctx, &id, from, to, None)
+            b.store.place(ctx, &id, from, to, None, None)
         });
         changed::<()>(Err(error))
     };
@@ -1052,7 +1127,7 @@ fn a_card_that_moved_on_stays_where_it_is() {
     assert_eq!(late(progress, check), there);
 
     // Two windows, and both show it in the same column.
-    let place = |from, to| b.store.place(&owner_ctx(), &id, from, to, None);
+    let place = |from, to| b.store.place(&owner_ctx(), &id, from, to, None, None);
     place(check, todo).unwrap();
     assert_eq!(changed(place(check, backlog)).2, json!(todo));
 }
@@ -1071,7 +1146,7 @@ fn an_order_has_room_for_10_000_drags_in_one_place() {
         let last = wanted.pop().unwrap();
         let done = b
             .store
-            .place(&owner_ctx(), &last, todo, todo, Some(&first))
+            .place(&owner_ctx(), &last, todo, todo, Some(&first), None)
             .unwrap();
         assert_eq!(done.len(), 1, "only the drag itself can be taken back");
         wanted.insert(1, last);
@@ -1743,6 +1818,13 @@ fn the_same_change_twice_is_fine_however_it_is_written() {
         let (again, events) = left(&b, ask);
         let again = again.unwrap_or_else(|why| panic!("{which}, once more: {why}"));
         assert_eq!((again.len(), events.len()), (0, 0), "{which}");
+        // Nor is it one to go on from what was written, which is all that its window knows.
+        if field != Field::Group {
+            for (from, to) in [(&to, &from), (&from, &to)] {
+                let on = change_it(&b, what.clone(), field, from.clone(), to.clone());
+                assert_eq!(on.map(|events| events.len()).unwrap(), 1, "{which}, on");
+            }
+        }
     }
     // A team is kept as tidy as it was compared, and what can't be kept is refused.
     let kept = &common::edits::basics(&b).teams[0];

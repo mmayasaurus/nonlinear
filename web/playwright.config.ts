@@ -17,10 +17,11 @@ export default defineConfig({
   // One after the other on GitHub, as Playwright recommends it, so that each has the whole Mac.
   ...(isCI && { workers: 1 }),
   // The Macs of GitHub are slower. Less than the job there may take, so that it ends with a list.
-  globalTimeout: (isCI ? 20 : 10) * 60_000,
+  globalTimeout: (isCI ? 30 : 10) * 60_000,
   // Twice and three times what is usual. On a busy computer the first page alone can take
-  // half a minute, and nothing gets slower by it if all is well.
-  timeout: 60_000,
+  // half a minute, and nothing gets slower by it if all is well. Tests that lay out
+  // very many texts take up to 55 seconds on a Mac of GitHub.
+  timeout: (isCI ? 120 : 60) * 1_000,
   expect: { timeout: 15_000 },
   reporter: 'list',
   use: { trace: 'retain-on-failure' },

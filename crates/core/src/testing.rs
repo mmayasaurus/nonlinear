@@ -2,19 +2,27 @@
 //! controls.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::fs;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use nonlinear_wire::Place;
+use rusqlite::Connection;
 use tempfile::TempDir;
 use uuid::Uuid;
 
+use crate::backup_make::DATABASE;
+pub use crate::disk::nothing_waits_for_the_disk;
 use crate::edit::{Purpose, edit_in};
 use crate::{
-    Actor, Clock, CoreError, Ctx, Edit, Home, Ms, NewCrew, NewIssue, ShownInTrash, SignOn, Spot,
-    Store, TrashId, Tx,
+    Actor, Clock, CoreError, Ctx, Edit, Had, Home, Ms, NewCrew, NewIssue, Rows, ShownInTrash,
+    SignOn, Spot, Store, TrashId, Tx,
 };
 
 /// A clock that moves only when told to.
@@ -43,6 +51,75 @@ impl Clock for TestClock {
     }
 }
 
+/// How long a first start may take. Nothing is measured while it goes on.
+const FIRST_START: Duration = Duration::from_secs(2 * 60);
+
+/// Writes a shell script that a test or the server starts, such as one in the place of git,
+/// and starts it once. macOS looks at a new script when it is started for the first time. On
+/// a busy Mac that takes seconds, sometimes more than the server waits for an answer. This
+/// first start does nothing: it ends before the first of `lines`. One that is there by that
+/// name is replaced in one step, so a server that runs meanwhile finds the old or the new one.
+pub fn stand_in(script: &Path, lines: &str) {
+    let ends = r#"[ -z "$NONLINEAR_FIRST_START" ] || exit 0"#;
+    // Written under another name: a program that is still open for writing can't be started.
+    let new = script.with_extension("new");
+    fs::write(&new, format!("#!/bin/sh\n{ends}\n{lines}\n")).unwrap();
+    fs::set_permissions(&new, Permissions::from_mode(0o755)).unwrap();
+    let mut first = Command::new(&new);
+    first
+        .env("NONLINEAR_FIRST_START", "1")
+        .stdout(Stdio::null());
+    let ended = first_start(&mut first);
+    assert!(ended.success(), "{}: {ended}", script.display());
+    fs::rename(new, script).unwrap();
+}
+
+/// Gives back a program that cargo has just built, `non` or the server, once it has been
+/// started in this test program. It is new to macOS too. So every test that starts such a
+/// program gets its path from here.
+pub fn built(program: &'static str) -> &'static str {
+    static STARTED: Mutex<BTreeSet<&str>> = Mutex::new(BTreeSet::new());
+    // Held while it starts, so that no other test measures anything meanwhile.
+    let mut started = STARTED.lock().unwrap_or_else(PoisonError::into_inner);
+    if !started.contains(program) {
+        // `non` says its version and the server how it is used. Neither opens anything, and
+        // with no surroundings neither could.
+        let mut first = Command::new(program);
+        first
+            .arg("--version")
+            .env_clear()
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        // Both server builds end in "-server". They report usage with exit code 1.
+        let expected = if program.ends_with("-server") { 1 } else { 0 };
+        let ended = first_start(&mut first);
+        assert_eq!(ended.code(), Some(expected), "{program}: {ended}");
+        started.insert(program);
+    }
+    program
+}
+
+/// Starts a program and waits for its end. It gets nothing to read.
+fn first_start(program: &mut Command) -> ExitStatus {
+    let name = program.get_program().to_string_lossy().into_owned();
+    let mut child = program
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|why| panic!("{name} couldn't be started: {why}"));
+    let since = Instant::now();
+    loop {
+        if let Some(ended) = child.try_wait().expect("how the first start is doing") {
+            return ended;
+        }
+        if since.elapsed() >= FIRST_START {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("waited two minutes for the first start of {name}, which should end at once");
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
 pub struct Bench {
     // Declared in this order so the store closes before its folder is removed.
     pub store: Store,
@@ -61,9 +138,11 @@ impl Bench {
         bench
     }
 
-    /// A bench with nothing in it.
+    /// A bench with nothing in it. The database was there before, as at most starts. A test of
+    /// how one begins opens a folder of its own.
     pub fn empty() -> Bench {
         let dir = TempDir::new().expect("a temporary folder");
+        fs::write(dir.path().join(DATABASE), empty_database()).expect("a database");
         let clock = Arc::new(TestClock::new());
         let home = Home::open(dir.path()).expect("the folder opens");
         let store = Store::open(home, clock.clone()).expect("the store opens");
@@ -95,12 +174,19 @@ impl Bench {
     /// It goes around every rule, or it would take minutes. So nothing of it is found
     /// by searching, and no history says how it came about in full.
     pub fn fill(&self, issues: i64) -> Vec<Agent> {
-        let agents = ('a'..='j').map(|letter| self.agent(&format!("agent-{letter}"), "one"));
-        let agents: Vec<Agent> = agents.collect();
+        let agents = self.ten_agents();
         self.store
-            .write(&owner_ctx(), "fill", &issues, |tx| fill(tx, issues))
+            .write(&owner_ctx(), "fill", &issues, |tx| {
+                Ok(fill(tx.conn, tx.now, issues)?)
+            })
             .expect("the bench is filled");
         agents
+    }
+
+    /// `agent-a` to `agent-j`, whom `fill` needs.
+    pub fn ten_agents(&self) -> Vec<Agent> {
+        let agents = ('a'..='j').map(|letter| self.agent(&format!("agent-{letter}"), "one"));
+        agents.collect()
     }
 
     /// A feature in team `TST`, created by the owner. Gives back its ID. Tests
@@ -119,10 +205,31 @@ impl Bench {
             done_means: Vec::new(),
             touches: Vec::new(),
             outside: false,
+            status: None,
+            owners: Vec::new(),
+            due_on: None,
+            files: Vec::new(),
         };
         self.store
             .create_issue(&owner_ctx(), new, true)
             .expect("an issue")
+    }
+
+    /// Who has an issue, as its card shows it: what the owner sends along with a change that
+    /// ends the claim.
+    pub fn shown(&self, id: &str) -> Option<Had> {
+        let page = self.store.rows(Rows::These(vec![id.into()])).ok()?;
+        let claim = page.rows.first()?.claim.clone()?;
+        Some(Had {
+            crew: claim.crew,
+            since: claim.since,
+        })
+    }
+
+    /// The same for several issues, by their IDs. Those that nobody has are left out.
+    pub fn shown_all(&self, ids: &[String]) -> BTreeMap<String, Had> {
+        let shown = |id: &String| Some((id.clone(), self.shown(id)?));
+        ids.iter().filter_map(shown).collect()
     }
 
     /// Time passes in 30-second steps, with the housekeeping running.
@@ -178,14 +285,30 @@ impl Bench {
     }
 }
 
-/// Each table as one statement, in which `i` counts from 0.
-fn fill(tx: &Tx, issues: i64) -> Result<(), CoreError> {
+/// The file of a database that has nothing but its tables. Making one takes longer than most
+/// tests, so each program makes one, when it first needs it, and every bench begins with a copy.
+fn empty_database() -> &'static [u8] {
+    static MADE: OnceLock<Vec<u8>> = OnceLock::new();
+    MADE.get_or_init(|| {
+        let dir = TempDir::new().expect("a temporary folder");
+        let home = Home::open(dir.path()).expect("the folder opens");
+        let store = Store::open(home, Arc::new(TestClock::new())).expect("the store opens");
+        store.start_worked().expect("the start works");
+        // Nothing is left beside it, or a copy of this one file would lack that.
+        store.close().expect("all of it is in the database");
+        fs::read(dir.path().join(DATABASE)).expect("the database")
+    })
+}
+
+/// What `Bench::fill` does once its agents are there. Each table as one statement, in which `i`
+/// counts from 0.
+pub fn fill(conn: &Connection, now: Ms, issues: i64) -> rusqlite::Result<()> {
     const WORDS: &str = "Some words that somebody wrote about this. ";
-    let (now, all) = (tx.now, issues + issues / 5);
+    let all = issues + issues / 5;
     let (description, comment) = (WORDS.repeat(50), WORDS.repeat(10));
     let team = "(SELECT id FROM teams WHERE prefix = 'TST')";
     let crew = "(SELECT min(id) FROM crew) + i % 10";
-    let rows: [(i64, &str, String); 15] = [
+    let rows: [(i64, &str, String); 19] = [
         (
             12,
             "labels(id, team_id, grp, pick_one, name)",
@@ -269,6 +392,26 @@ fn fill(tx: &Tx, issues: i64) -> Result<(), CoreError> {
                  {now} - 2, {now} - 1, {now} - 1, {now}, {now} - 1, 'unclaimed'"
             ),
         ),
+        (
+            1,
+            "repos(id, github_id, name)",
+            "1, 5, 'somebody/something'".into(),
+        ),
+        (1, "repo_teams", format!("{team}, 1, 0")),
+        // The second of each two is about the same issue.
+        (
+            all * 2,
+            "pull_requests(id, repo_id, number, title, branch, state, into_default, commit_id,
+                 updated_at)",
+            "i + 1, 1, i + 1, 'A title of a pull request', 'tst-' || (i / 2 + 1),
+             iif(i % 3, 'merged', 'open'), 1, printf('%040x', i), i"
+                .into(),
+        ),
+        (
+            all * 2,
+            "issue_pulls(issue_id, pull_id)",
+            "i / 2 + 1, i + 1".into(),
+        ),
         // One issue in progress and one that needs a check, in every 50.
         (
             issues / 25,
@@ -298,7 +441,7 @@ fn fill(tx: &Tx, issues: i64) -> Result<(), CoreError> {
         ),
     ];
     for (count, table, values) in rows {
-        tx.conn.execute(
+        conn.execute(
             &format!(
                 "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < {count})
                  INSERT INTO {table} SELECT {values} FROM n"
@@ -306,7 +449,7 @@ fn fill(tx: &Tx, issues: i64) -> Result<(), CoreError> {
             [],
         )?;
     }
-    tx.conn.execute(
+    conn.execute(
         "UPDATE teams SET next_number = ?1 WHERE prefix = 'TST'",
         [all + 1],
     )?;

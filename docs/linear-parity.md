@@ -49,7 +49,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | A second grouping (rows inside the board), groups in your own order | Not planned yet, named for later in 4 |
 | Sub-issues nested in a list, groups that fold | Not planned yet. 1b can group by parent |
 | Search, including search inside a view and by issue number | 1b |
-| Search by meaning, not only by words | Not planned yet |
+| Search by meaning, not only by words | [Finding things](superpowers/plans/2026-12-27-finding-things.md), part A, planned. In the [trial](notes/finding-trial.md) today's words with EmbeddingGemma 2 found 40 of 50 instead of 15. By words alone the new search found 19 |
 | Command menu and keyboard shortcuts | 1b |
 | A quick look at an issue with the space bar | Not planned yet, named for later in 4 |
 | Jumping back to what you opened lately | Not planned yet |
@@ -106,22 +106,22 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 
 ## Agents and automation
 
-Four of Linear's AI features use Linear's credits: the cloud agent, automations, the review agent and questions about the code. The others are part of its plan. Its Workbench, a beta that has to be turned on, can also run Codex and Claude Code on your own computer and your own plan. So running on your own plan doesn't set us apart by itself any more. Here nothing uses credits.
+Four of Linear's AI features use Linear's credits: the cloud agent, automations, the review agent and questions about the code. The others are part of its plan. Its Workbench, a beta that has to be turned on, can also run Codex and Claude Code on your own computer and your own plan. So running on your own plan doesn't set us apart by itself any more. Here nothing uses credits, unless you put in an API key of your own and choose what runs on it. Nothing is locked because of a company's rule. Where a choice can cost you an account, one sentence says so when you pick it.
 
 | Feature | Stage |
 |---|---|
 | Agent platform: agents as members, sessions, status | 1a and 5 |
 | Tools for outside AI apps (MCP server), limited by team | 1a |
-| Connecting outside tools to agents (MCP connectors) | 9e |
+| Connecting outside tools to agents (MCP connectors) | [Tools and skills](superpowers/plans/2026-12-27-tools-and-skills.md), part B |
 | A built-in agent to talk to | 6a, as the orchestrator's chat |
-| Skills: a chat that went well is saved as a way of working, for you or for a team | Not planned yet |
-| Instructions for agents: for everything, for a team, for one person | For a project 1b, as "How to work here". A brief also takes rules for a team or for all teams (1a), but no plan has a page to write those. For one person: not planned yet |
+| Skills: a chat that went well is saved as a way of working, for you or for a team | Skills: the same plan, part C. Making one from a chat isn't planned yet |
+| Instructions for agents: for everything, for a team, for one person | For a project 1b, as "How to work here". For everything, a team and one agent: 6c. For a second person: with 9f |
 | A summary of a long discussion, with its sources | Not planned yet |
 | Workbench: running several coding agents side by side | 12b |
 | Opening an issue in your own coding tool, with the prompt filled in and your own words around it; copying it as a prompt; a link or a script of your own | Not planned yet. 1b has a text to paste, and `non start` (3) makes the branch and the folder |
 | The next message waits in line while an agent works | Not planned yet |
 | Following, steering and starting an agent from the phone | Who is at work 2, writing to the orchestrator 6a, stopping a goal 6b, changes and notes on them 11a. Other chats: not planned yet, named for later in 12. Starting one: the plan for 6 recommends against it |
-| Cloud coding agent, coding environments | 6b on the Mac; cloud agents 10 |
+| Cloud coding agent, coding environments | 6b on the Mac; cloud agents 10, also started from here if you put in an API key of Anthropic, OpenAI or Google |
 | Secrets for a project's tests, browser testing | Not planned yet, named for later in 6 |
 | An agent that repairs its own pull request: failed checks, conflicts, comments | 6b, inside a goal |
 | Signed commits by agents | Not planned yet |
@@ -129,7 +129,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Automations and loops, scheduled or set off by an event, with trial runs and older versions. Linear calls both automations now | 9b |
 | For each automation: what it may touch, and questions about a run | Not planned yet. Ours only do the fixed things that their own sentence names |
 | An automation that a call from another program sets off | Not planned yet. 9e lets a service call in only if you switch that on (its Task 15b) |
-| Choosing the model for each job | 6b |
+| Choosing the model for each job | 6b for a goal; 6c, "Who does what", for all work |
 | Usage explorer and spending limits | 1b, as "Usage and stats": what is left on each plan, tokens by day, agent, model and issue |
 | Signals (a preview with a waiting list), Autopilot (announced), feature flags (hardly documented) | Watch, then decide |
 
@@ -229,11 +229,11 @@ What people have built on top of Linear. The Raycast extension's store page show
 | Whiteboard planning (Miro, Spreo) | On the canvas | 8 |
 | Notes pinned to a spot of a design (Marker.io, Midge, Figma) | On the canvas, answered by the agent that drew it | 8 |
 | Meeting notes into issues (Circleback, Fireflies, Tactiq) | Paste or drop notes in the orchestrator's chat | 6a |
-| Handing issues to coding agents (Cursor, Devin, Factory and many more) | The crew itself | 1a and 6b |
+| Handing issues to coding agents (Cursor, Devin, Factory and many more) | The crew itself, on accounts of Claude, Codex, Gemini and GLM. OpenRouter with all its models, Kimi, Grok, Muse, DeepSeek and any other service are planned, and keys for all of them | 1a and 6b; the others after 1b |
 | A board that starts an agent for each issue, in a folder of its own, and again after an error (Symphony by OpenAI, Cyrus, OpenSwarm) | The orchestrator and its goals | 6b |
-| The rules for agents and the settings as one file in the repository (Symphony) | Not decided | Not planned yet |
+| The rules for agents and the settings as one file in the repository (Symphony) | A way of working as a file, taken from a repository after a press | 6d, last |
 | Many coding agents beside each other, each in its own worktree, with issues handed over (Emdash) | The workbench and the chats | 11 and 12b |
-| Your own script before every change, which can say no (linear-cli) | Not decided. The rules of 9b do a part of it | Not planned yet |
+| Your own script before every change, which can say no (linear-cli) | Your own commands as a step in a way of working | 6d |
 | A guide that teaches an agent the tool (linear-cli, a Linear skill for Claude) | `non --help`, and [a guide for agents](guide/for-agents.md) | 1a |
 | Themes to share as one line of text (linear.style) | Copy and paste a look | Not planned yet, named for later in 4 |
 
