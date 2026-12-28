@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use super::{FROM_THE_INDEX, FROM_THE_TABLE, hashes, named_by};
+use crate::store::newest_version;
 use crate::testing::Bench;
 
 /// A copy is asked for its names twice, and the two answers only say something if they come
@@ -45,4 +46,21 @@ fn a_name_that_is_no_hash_spoils_all_of_them() {
     assert_eq!(both.len(), 1);
     assert_eq!(hashes([hash.clone(), hash.to_uppercase()]), None);
     assert_eq!(hashes([hash, "notes.txt".into()]), None);
+}
+
+/// Whoever adds a version of the database has to say where a database of it names its files.
+/// Until then every backup of that version is a doubt, nothing goes any more, and the owner
+/// is told that a backup can't be read. This fails as soon as the version is there.
+#[test]
+fn every_version_that_a_backup_can_have_is_written_down() {
+    let b = Bench::new();
+    for version in 1..=newest_version() {
+        let named = b.store.read(|conn| Ok(named_by(conn, version)?));
+        // A database of the newest version has what every arm asks for only if the arms of
+        // older versions still fit it. If one doesn't, give that arm a database of its own.
+        assert!(
+            named.is_ok_and(|named| named.is_some()),
+            "version {version}"
+        );
+    }
 }

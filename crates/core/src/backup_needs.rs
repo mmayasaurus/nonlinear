@@ -298,9 +298,11 @@ fn names(conn: &Connection, sql: &str) -> rusqlite::Result<Vec<String>> {
 }
 
 /// Every file that the database which is open names. Nothing if one of them isn't named as a
-/// file is. This one is believed as it is: every save goes through it.
+/// file is. This one is believed as it is: every save goes through it. It is asked at every
+/// backup, so by the index, which has the names in order: the table would have to be read
+/// whole and sorted each time.
 fn named_in(conn: &Connection) -> rusqlite::Result<Option<Vec<Hash>>> {
-    Ok(hashes(names(conn, FROM_THE_TABLE)?))
+    Ok(hashes(names(conn, FROM_THE_INDEX)?))
 }
 
 /// Every file that a copy of this version names, or nothing if nobody can say.

@@ -67,6 +67,11 @@ pub struct LetGo {
     /// How many things were left where they are that nobody needs: what isn't a plain file with
     /// the name of what is in it, and what is on the disk only by its name.
     pub left_alone: usize,
+    /// How many of those that were left alone are files that nobody needs and that are on
+    /// the disk only by name, as in iCloud Drive. Nothing is fetched to look at them.
+    pub only_by_name: usize,
+    /// How many of them are files that nobody needs and that aren't what their names say.
+    pub not_themselves: usize,
     /// How many couldn't be moved or removed. They are tried again.
     pub failed: usize,
     /// Why nothing more was done, if something stood in the way.
@@ -87,10 +92,59 @@ impl LetGo {
             gone: 0,
             waiting: 0,
             left_alone: 0,
+            only_by_name: 0,
+            not_themselves: 0,
             failed: 0,
             nothing_because: None,
             for_the_owner: None,
             again: false,
+        }
+    }
+
+    /// Counts a file that nobody needs and that stays where it is, by why it does.
+    fn leave(&mut self, looked: &Looked) {
+        match looked {
+            Looked::OnlyByName => self.only_by_name += 1,
+            Looked::NotItself => self.not_themselves += 1,
+            _ => {}
+        }
+        self.left_alone += 1;
+    }
+
+    /// If nothing stood in the way of the look, but files that nobody needs stayed all the
+    /// same, this says which and what to do about it, for the owner.
+    fn say_what_stayed(&mut self) {
+        if self.for_the_owner.is_some() {
+            return;
+        }
+        let place = match self.folder {
+            BackupFolder::First => "the backup folder",
+            BackupFolder::Second => "the second backup folder",
+        };
+        let mut said = Vec::new();
+        if let many @ 1.. = self.only_by_name {
+            said.push(format!(
+                "some that no backup needs any more are in {place} only by name ({many}), and \
+                 what is in them is somewhere else, as in iCloud Drive. Let the Mac download the \
+                 folders files and set-aside there, and they go."
+            ));
+        }
+        if let many @ 1.. = self.failed {
+            said.push(format!(
+                "Nonlinear couldn't move or remove some that no backup needs any more in \
+                 {place} ({many}). It tries again with the next backup. If this stays, look \
+                 whether they are locked."
+            ));
+        }
+        if let many @ 1.. = self.not_themselves {
+            said.push(format!(
+                "some in {place} that no backup needs any more aren't what their names say \
+                 ({many}), so Nonlinear leaves them where they are, in the folders files and \
+                 set-aside there. Take them out if you don't need them."
+            ));
+        }
+        if !said.is_empty() {
+            self.for_the_owner = Some(said.join(" "));
         }
     }
 
@@ -305,7 +359,9 @@ enum Looked {
     Whole(Whole),
     /// It was read to its end, and isn't what its name says.
     NotItself,
-    /// It isn't a plain file, or it is there only by name. Nothing of it was read.
+    /// It is there only by name. Nothing of it was read.
+    OnlyByName,
+    /// It isn't a plain file, or there is none. Nothing was read.
     NotRead,
     /// It couldn't be read.
     Failed,
@@ -326,8 +382,11 @@ fn look_at(
     let Ok(found) = fs::symlink_metadata(&path) else {
         return Looked::Failed;
     };
-    if !found.is_file() || meddle.is_only_by_name(&path, &found) {
+    if !found.is_file() {
         return Looked::NotRead;
+    }
+    if meddle.is_only_by_name(&path, &found) {
+        return Looked::OnlyByName;
     }
     // Read before, and still the same file.
     if known.was_left_alone(&path) {
@@ -532,7 +591,9 @@ impl Round<'_> {
     fn bring_back(&mut self, named: &Named) {
         let whole = match look_at(&self.aside, named, self.out.folder, self.known, self.meddle) {
             Looked::Whole(whole) => whole,
-            Looked::NotItself | Looked::NotRead => return self.out.left_alone += 1,
+            other @ (Looked::NotItself | Looked::OnlyByName | Looked::NotRead) => {
+                return self.out.leave(&other);
+            }
             Looked::Failed => return self.out.failed += 1,
         };
         let (_, to) = belongs(self.top, &named.name);
@@ -570,7 +631,9 @@ impl Round<'_> {
         }
         let whole = match look_at(&self.aside, named, self.out.folder, self.known, self.meddle) {
             Looked::Whole(whole) => whole,
-            Looked::NotItself | Looked::NotRead => return self.out.left_alone += 1,
+            other @ (Looked::NotItself | Looked::OnlyByName | Looked::NotRead) => {
+                return self.out.leave(&other);
+            }
             Looked::Failed => return self.out.failed += 1,
         };
         if !is_over(&whole.found) {
@@ -598,8 +661,8 @@ impl Round<'_> {
             self.before_each()?;
             let whole = match look_at(self.top, named, self.out.folder, self.known, self.meddle) {
                 Looked::Whole(whole) => whole,
-                Looked::NotItself | Looked::NotRead => {
-                    self.out.left_alone += 1;
+                other @ (Looked::NotItself | Looked::OnlyByName | Looked::NotRead) => {
+                    self.out.leave(&other);
                     continue;
                 }
                 Looked::Failed => {
@@ -637,6 +700,7 @@ impl Round<'_> {
                 self.out.failed += 1;
             }
         }
+        self.out.say_what_stayed();
         self.out
     }
 }

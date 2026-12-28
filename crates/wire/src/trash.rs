@@ -163,9 +163,11 @@ pub struct Trash {
     pub files_that_stay: FilesThatStay,
     /// Why files may stay in the backups past `in_backups_until`: each is what stood in the
     /// way when a backup last looked at one of the two backup folders, by its name there, and
-    /// what to do about it. It goes after "Files may stay longer:". Empty if nothing stands in
-    /// the way, and after a start until the first backup has looked. A name in it can be the
-    /// owner's own words.
+    /// what to do about it. Or, if nothing stood in the way, which files stayed all the same:
+    /// those that are on the Mac only by name, those that couldn't be moved, and those that
+    /// aren't what their names say. It goes after "Files may stay longer:". Empty if nothing
+    /// of that is so, and after a start until the first backup has looked. A name in it can
+    /// be the owner's own words.
     pub files_may_stay_longer: Vec<String>,
 }
 

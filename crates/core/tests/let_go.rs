@@ -1692,6 +1692,84 @@ fn the_trash_says_when_files_may_stay_longer_and_what_to_do() {
     assert_eq!(place(&backups(&b), &sha), "aside");
 }
 
+/// Nothing stands in the way of the look, and files that nobody needs stay all the same: one
+/// that is on the Mac only by name, one that isn't what its name says, one that is locked.
+/// The trash's day isn't true for those either, so it says so.
+#[test]
+fn the_trash_says_when_files_stay_although_nothing_is_in_the_way() {
+    let chflags = |flag: &str, path: &Path| {
+        let done = std::process::Command::new("/usr/bin/chflags")
+            .arg(flag)
+            .arg(path)
+            .status();
+        assert!(done.unwrap().success());
+    };
+    let may_stay = |b: &Bench| b.store.trashed().unwrap().files_may_stay_longer;
+
+    // Only by name.
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"its content is somewhere else");
+    let content = kept(&backups(&b), &sha);
+    let by_name = |path: &Path| is_at(path, &content);
+    b.clock.advance(2 * DAY);
+    b.store
+        .back_up_meddled(&Meddle {
+            only_by_name: &by_name,
+            ..Meddle::NOT
+        })
+        .unwrap();
+    assert!(!first.dir.exists());
+    let look = went(&b.store.take_let_go(), BackupFolder::First);
+    assert_eq!((look.only_by_name, look.nothing_because), (1, None));
+    assert_eq!(
+        may_stay(&b),
+        [
+            "some that no backup needs any more are in the backup folder only by name (1), and \
+          what is in them is somewhere else, as in iCloud Drive. Let the Mac download the \
+          folders files and set-aside there, and they go."
+        ]
+    );
+    // With it here, it goes its way, and nothing is said any more.
+    b.clock.advance(HOUR);
+    back_up(&b);
+    assert_eq!(place(&backups(&b), &sha), "aside");
+    assert_eq!(may_stay(&b), Vec::<String>::new());
+
+    // Not what its name says.
+    let b = Bench::new();
+    let (_, first) = only_the_first_backup_needs(&b, b"so that there is a look");
+    let wrong = hash(b"what its name says");
+    plant(&kept(&backups(&b), &wrong), b"something else");
+    let look = went(&the_first_backup_goes(&b, &first), BackupFolder::First);
+    assert_eq!(look.not_themselves, 1, "{look:?}");
+    assert_eq!(
+        may_stay(&b),
+        [
+            "some in the backup folder that no backup needs any more aren't what their names say \
+          (1), so Nonlinear leaves them where they are, in the folders files and set-aside \
+          there. Take them out if you don't need them."
+        ]
+    );
+
+    // Locked.
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"locked in the Finder");
+    let locked = kept(&backups(&b), &sha);
+    chflags("uchg", &locked);
+    let look = went(&the_first_backup_goes(&b, &first), BackupFolder::First);
+    let said = may_stay(&b);
+    chflags("nouchg", &locked);
+    assert_eq!((look.failed, look.set_aside), (1, 0), "{look:?}");
+    assert_eq!(
+        said,
+        [
+            "Nonlinear couldn't move or remove some that no backup needs any more in the backup \
+          folder (1). It tries again with the next backup. If this stays, look whether they \
+          are locked."
+        ]
+    );
+}
+
 /// Each thing that can stand in the way has a sentence that says what to do.
 #[test]
 fn each_copy_that_stands_in_the_way_is_named_with_what_to_do() {
