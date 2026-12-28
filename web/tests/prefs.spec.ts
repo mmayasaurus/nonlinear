@@ -788,6 +788,9 @@ test('what the issues of a team begin with goes by its name, a no is said, and a
 
   // What a team is stands behind the little "i", and not in the open.
   await expectNotSaid(page, /A team holds projects/)
+  // It is as large as anything that can be pressed has to be.
+  const about = await page.getByRole('button', { name: 'What a team is' }).boundingBox()
+  expect(Math.min(about?.width ?? 0, about?.height ?? 0)).toBeGreaterThanOrEqual(24)
   await page.getByRole('button', { name: 'What a team is' }).click()
   await expect(page.getByRole('dialog', { name: 'What a team is' })).toHaveText('A team holds projects and issues that belong together.')
 
