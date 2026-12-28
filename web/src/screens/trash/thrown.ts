@@ -1,4 +1,4 @@
-import { listed } from '../../parts/listed.ts'
+import { few, listed } from '../../parts/listed.ts'
 import type { ShownInTrash } from '../../wire/ShownInTrash.ts'
 import type { Trash } from '../../wire/Trash.ts'
 import type { TrashItem } from '../../wire/TrashItem.ts'
@@ -59,6 +59,27 @@ export function heldInWords({ kind, holds, on, author, fact, project }: TrashIte
       return `${what}, in the shared brain${project === null ? '' : ` of ${project}`}`
     }
   }
+}
+
+/** What is in the trash by itself and still goes for good only together with something that was
+    chosen: a sentence for each of those. The server refuses it as long as not all of them are
+    chosen. Only what the list tells is in here: what is on an issue, and the issues of a team.
+    That a project, a label or an entry of the shared brain belongs to a team or a project that
+    goes, the list doesn't say. Then only the server's own no names it. */
+export function goesOnlyWith(items: readonly TrashItem[], chosen: readonly TrashItem[]): string[] {
+  const isLeft = (item: TrashItem) => !chosen.includes(item)
+  return chosen.flatMap((one) => {
+    const isOfIt = (id: string | null) => id !== null && (one.kind === 'issue' ? id === one.id : id.startsWith(`${one.id}-`))
+    const its = one.kind === 'issue' || one.kind === 'team'
+      ? items.filter((item) => isLeft(item) && isOfIt(item.kind === 'issue' ? item.id : item.on))
+      : []
+    // An issue that is chosen with its team says itself what is on it.
+    const own = one.kind === 'team' ? its.filter(({ on }) => !chosen.some(({ kind, id }) => kind === 'issue' && id === on)) : its
+    if (own.length === 0) return []
+    const [is, goes, them] = own.length === 1 ? ['is', 'goes', 'it'] : ['are', 'go', 'them']
+    const where = one.kind === 'issue' ? `on ${one.id}` : `in the team ${one.title}`
+    return `${few(own.map(calledInTrash))} ${is} ${where} and ${goes} only together with it. Tick ${them} too, or put ${them} back first.`
+  })
 }
 
 /** Who still has the words of what is removed for good now. `until` is the day until which the

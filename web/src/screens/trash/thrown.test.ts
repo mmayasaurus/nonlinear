@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Holds } from '../../wire/Holds.ts'
 import type { TrashItem } from '../../wire/TrashItem.ts'
-import { calledInTrash, heldInWords, keptElsewhere, keyOf, stillThere } from './thrown.ts'
+import { calledInTrash, goesOnlyWith, heldInWords, keptElsewhere, keyOf, stillThere } from './thrown.ts'
 
 const nothing: Holds = {
   open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
@@ -71,4 +71,30 @@ test('why something of what was removed is still there is said for each reason, 
     // Not "it is tried again": these never go by themselves.
     '3 files of what you removed for good stay, because they may belong to a newer copy of your data. Nonlinear never removes them by itself.',
   ])
+})
+
+test('what is on an issue or in a team that goes for good, and wasn’t chosen, is named before', () => {
+  const issue = item({})
+  const comment = item({ kind: 'comment', id: '7', title: 'It takes a day', on: 'TST-16' })
+  const elsewhere = item({ kind: 'comment', id: '8', on: 'TST-160' })
+  const file = item({ kind: 'file', id: '3', title: 'wool.png', on: 'TST-16' })
+  const all = [issue, comment, elsewhere, file]
+  expect(goesOnlyWith(all, [])).toEqual([])
+  expect(goesOnlyWith(all, [comment])).toEqual([])
+  expect(goesOnlyWith(all, [issue, comment, file])).toEqual([])
+  expect(goesOnlyWith(all, [issue, file])).toEqual([
+    '“It takes a day” is on TST-16 and goes only together with it. Tick it too, or put it back first.',
+  ])
+  expect(goesOnlyWith(all, [issue])).toEqual([
+    '“It takes a day” and wool.png are on TST-16 and go only together with it. Tick them too, or put them back first.',
+  ])
+  const team = item({ kind: 'team', id: 'TST', title: 'Test' })
+  expect(goesOnlyWith([team, ...all], [team])).toEqual([
+    'TST-16, A title, “It takes a day”, “A title” and 1 more are in the team Test and go only together with it. Tick them too, or put them back first.',
+  ])
+  // Of a chosen issue its own sentence says what is on it.
+  expect(goesOnlyWith([team, issue, comment], [team, issue])).toEqual([
+    '“It takes a day” is on TST-16 and goes only together with it. Tick it too, or put it back first.',
+  ])
+  expect(goesOnlyWith([item({ kind: 'team', id: 'TS', title: 'Other' }), issue], [item({ kind: 'team', id: 'TS', title: 'Other' })])).toEqual([])
 })

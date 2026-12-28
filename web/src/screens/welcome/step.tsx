@@ -1,11 +1,17 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, type ReactNode } from 'react'
 import { Logo, StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
+import { restKeys } from '../../parts/hanging.ts'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Refused } from '../said/refused.tsx'
 import './welcome.css'
 
-const steps = ['You', 'Your first team', 'A second backup folder', 'Your first agent'] as const
+const steps = [
+  { id: 'you', name: 'You' },
+  { id: 'team', name: 'Your first team' },
+  { id: 'backup', name: 'A second backup folder' },
+  { id: 'agent', name: 'Your first agent' },
+] as const
 
 /** Why nothing of a step can be changed while it is being saved: what is typed then would be
     lost with the step, and nobody would see it go. */
@@ -20,6 +26,11 @@ export interface StepProps {
   /** Why nothing can be changed at the moment, such as while Nonlinear doesn't answer. What is
       written stays, and can be written on. */
   off?: string | undefined
+  /** The steps that were left for later. They are no done ones. */
+  left?: readonly string[]
+  /** Whether another window has moved the first start on to this step. It is asked when the step
+      comes up. */
+  isMoved?: () => boolean
 }
 
 interface AroundProps extends StepProps {
@@ -41,13 +52,20 @@ interface AroundProps extends StepProps {
 
 /** One step of the first start, alone in the window. The four of them stand at the left, with
     the marks that issues have too. */
-export function Step({ at, title: head, text, about, children, go, isWaiting = false, isGoing, error, off, onGo, onLater }: AroundProps) {
+export function Step({ at, title: head, text, about, children, go, isWaiting = false, isGoing, error, off, left = [], isMoved, onGo, onLater }: AroundProps) {
   const page = useRef<HTMLDivElement>(null)
   // The first field has the focus, at once: whoever types on after Enter loses no letter. With
   // `autoFocus` it would come a picture later, because the Enter that sends a form presses its
   // button, and React Aria takes that for a press by VoiceOver. A step without a field gives the
-  // focus to the page, so that the keys are somewhere, and Enter does nothing yet.
+  // focus to the page, so that the keys are somewhere, and Enter does nothing yet. So does one to
+  // which another window went: whoever is in the middle of a word here meant another field.
+  const wasMoved = useEffectEvent(() => isMoved?.() === true)
   useEffect(() => {
+    if (wasMoved()) {
+      restKeys()
+      page.current?.focus()
+      return
+    }
     const field = page.current?.querySelector<HTMLInputElement>('input:not([type="radio"], [type="checkbox"])')
     ;(field ?? page.current)?.focus()
   }, [at])
@@ -59,12 +77,16 @@ export function Step({ at, title: head, text, about, children, go, isWaiting = f
           <strong>Nonlinear</strong>
         </div>
         <ol>
-          {steps.map((name, i) => (
-            <li key={name} aria-current={i === at ? 'step' : undefined}>
-              <StatusMark kind={i < at ? 'done' : i === at ? 'progress' : 'todo'} silent={i >= at} />
-              {name}
-            </li>
-          ))}
+          {steps.map(({ id, name }, i) => {
+            const isLeft = i < at && left.includes(id)
+            return (
+              <li key={id} aria-current={i === at ? 'step' : undefined}>
+                <StatusMark kind={isLeft ? 'backlog' : i < at ? 'done' : i === at ? 'progress' : 'todo'} silent={isLeft || i >= at} />
+                {name}
+                {isLeft && <small>Later</small>}
+              </li>
+            )
+          })}
         </ol>
         <p>You can change all of this later.</p>
       </nav>

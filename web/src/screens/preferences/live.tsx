@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from '../../parts/toast.tsx'
 import { useNotNow, usePref, useStanding, useStore, useUnsaved } from '../../store/hooks.tsx'
-import { isDraftKey, prefOf } from '../../store/ops.ts'
+import { asKept, isDraftKey, prefOf } from '../../store/ops.ts'
 import { isMode, isRowHeight, lookPrefs, rowsPref, usualLook, usualRows, type Look } from '../../theme/look.ts'
 import type { MacShows } from '../../wire/MacShows.ts'
-import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { Preferences } from './general.tsx'
 import type { PreferencesPages, Saving, Written } from './head.tsx'
 import { PreferencesLook } from './look.tsx'
+import { NameChanged } from './name-changed.tsx'
 import { useOwnersName, type OwnersName } from './owners-name.ts'
 import { TellMe, TellMeOff } from './tell-me.tsx'
 import { tellings, type Telling } from './telling.ts'
@@ -23,15 +23,16 @@ export function PreferencesScreen({ page }: ScreenProps) {
 }
 
 /** Whether all that was changed here has arrived. Nothing is said while something else in the
-    window waits: "Everything is saved" wouldn't be true, and what waits says so by itself. */
-function useSaving({ isSaving }: OwnersName): Saving | undefined {
+    window waits: "Everything is saved" wouldn't be true, and what waits says so by itself.
+    `isAsking`: the Mac is asked to change something, which the store doesn't know. */
+function useSaving({ isSaving }: OwnersName, isAsking = false): Saving | undefined {
   const unsaved = useUnsaved().filter(({ state }) => state !== 'said')
   const choices = unsaved.filter(({ op }) => {
     const pref = prefOf(op)
     return pref !== undefined && !isDraftKey(pref.key)
   })
   if (choices.some(({ needsYou }) => needsYou)) return 'failed'
-  if (isSaving || choices.length > 0) return 'saving'
+  if (isSaving || isAsking || choices.length > 0) return 'saving'
   return unsaved.length > 0 ? undefined : 'saved'
 }
 
@@ -66,19 +67,34 @@ function Appearance() {
   )
 }
 
-/** Which kinds the Mac tells the owner, under this name: `{ "stuck": false }`. Only what was
-    chosen is in there. The server reads it before it hands the Mac a notice. */
-const NOTICES = 'mac_notices'
-type Chosen = Partial<Record<Telling, boolean>>
-const isChosen = (value: JsonValue): value is Chosen => typeof value === 'object' && value !== null && !Array.isArray(value)
+/** Whether the Mac tells the owner of this kind: `mac_notices.stuck`, and `true` or `false`. Each
+    kind has a choice of its own, so two windows never take back what the other one chose. Only
+    what was chosen is there. The server reads it before it hands the Mac a notice. */
+const noticeOf = (kind: Telling) => `mac_notices.${kind}`
+
+function useNotices(): [readonly Telling[], (kind: Telling, on: boolean) => void] {
+  const store = useStore()
+  const wanted = useSyncExternalStore(store.subscribe, () =>
+    tellings.filter(({ id, usual }) => asKept<boolean>(store.pref(noticeOf(id)), usual)).map(({ id }) => id).join(' '),
+  )
+  return [
+    tellings.map(({ id }) => id).filter((id) => wanted.split(' ').includes(id)),
+    (kind, on) => {
+      store.setPref(noticeOf(kind), on)
+    },
+  ]
+}
 
 function General() {
   const name = useOwnersName(true)
-  const saving = useSaving(name)
-  const off = useNotNow()
   const login = useAtLogin()
+  const saving = useSaving(name, login.isSaving)
+  const off = useNotNow()
+  // Going to another page is leaving the field too.
+  const { leave } = name
+  useEffect(() => leave, [leave])
   const mac = useMac()
-  const [chosen, setChosen] = usePref<Chosen>(NOTICES, {}, isChosen)
+  const [notices, setNotice] = useNotices()
   const [asks, setAsks] = useState(false)
   /** The Mac said no, and somebody is shown how to turn it on after all. */
   const [helps, setHelps] = useState(false)
@@ -100,10 +116,8 @@ function General() {
         isNameSaving={name.isSaving}
         atLogin={login.on}
         onAtLogin={login.set}
-        tells={tellings.filter(({ id, usual }) => chosen[id] ?? usual).map(({ id }) => id)}
-        onTell={(what, on) => {
-          setChosen({ ...chosen, [what]: on })
-        }}
+        tells={notices}
+        onTell={setNotice}
         // Nothing stands there until the Mac has said how it is, and nothing in a copy that can
         // have no notices: no setting of the Mac's would change that.
         mac={mac.says === 'unasked' || mac.says === 'off' ? mac.says : 'allowed'}
@@ -113,6 +127,7 @@ function General() {
         }}
         off={off}
       />
+      <NameChanged changed={name.changed} />
       <TellMe
         isOpen={asks}
         happened={null}
@@ -143,29 +158,59 @@ const failed = (text: string) => (why: unknown) => {
   toast({ text, note: why instanceof Error ? why.message : String(why), wrong: true })
 }
 
-/** Whether Nonlinear starts when the owner logs in. `null` until the Mac has said it. */
-function useAtLogin(): { on: boolean | null; set: (on: boolean) => void } {
+/** Whether Nonlinear starts when the owner logs in. `on` is `null` until the Mac has said it. It
+    can be changed in the Mac's settings too, so whoever comes back to the window looks again. */
+function useAtLogin(): { on: boolean | null; isSaving: boolean; set: (on: boolean) => void } {
   const store = useStore()
   const isHere = useStanding().is === 'here'
   const [on, setOn] = useState<boolean | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
   const isAsking = useRef(false)
+  /** Counts the changes. An answer from before the last one says nothing any more. */
+  const turn = useRef(0)
+  const look = useCallback(() => {
+    const mine = turn.current
+    store.call({ window: { at_login: { on: null } } }).then(
+      (said) => {
+        if (turn.current === mine) setOn(said)
+      },
+      () => {
+        // Then the switch goes on saying what it said, or that the Mac hasn't said it.
+      },
+    )
+  }, [store])
   useEffect(() => {
     if (!isHere) return
-    store.call({ window: { at_login: { on: null } } }).then(setOn, () => {
-      // Then the switch goes on saying that the Mac hasn't said it.
-    })
-  }, [store, isHere])
+    look()
+    window.addEventListener('focus', look)
+    return () => {
+      window.removeEventListener('focus', look)
+    }
+  }, [look, isHere])
   const set = (to: boolean) => {
     if (isAsking.current) return
     isAsking.current = true
-    store
-      .call({ window: { at_login: { on: to } } })
-      .then(setOn, failed('That wasn’t changed.'))
-      .finally(() => {
-        isAsking.current = false
-      })
+    turn.current += 1
+    setIsSaving(true)
+    const isOver = () => {
+      isAsking.current = false
+      turn.current += 1
+      setIsSaving(false)
+    }
+    store.call({ window: { at_login: { on: to } } }).then(
+      (said) => {
+        isOver()
+        setOn(said)
+      },
+      (why: unknown) => {
+        isOver()
+        failed('That wasn’t changed.')(why)
+        // It may have been done all the same: the answer can get lost.
+        look()
+      },
+    )
   }
-  return { on, set }
+  return { on, isSaving, set }
 }
 
 /** What the Mac says about notices of Nonlinear, as it is now: the owner changes that outside

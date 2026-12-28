@@ -24,7 +24,7 @@
     p {
       color: var(--mut);
     }
-    .button {
+    .thrown-empty {
       margin-left: auto;
     }
   }
@@ -92,7 +92,15 @@
     overflow-wrap: anywhere;
   }
   .thrown-error {
+    display: flex;
+    align-items: center;
+    gap: 11px;
     padding: 0 18px 10px;
+
+    > .refused-box {
+      flex: 1;
+      min-width: 0;
+    }
   }
 
   .empty-top {
@@ -130,6 +138,12 @@
     min-width: 0;
     font-weight: 500;
     overflow-wrap: anywhere;
+  }
+  .empty-along:not(:empty) {
+    margin-top: 15px;
+    font-weight: 600;
+    line-height: 1.5;
+    text-wrap: pretty;
   }
   .empty-warning {
     margin-top: 15px;

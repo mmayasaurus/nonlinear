@@ -181,6 +181,7 @@ export function History({
               {hasMore ? `${notYet[whose]} Show earlier ones to look further back.` : nobody[whose]}
             </Empty>
           )}
+          {shown.length > 0 && problem !== undefined && <Refused what="The history couldn’t be read just now.">{problem}</Refused>}
           {hasMore && <More last={shown.at(-1)?.event} onMore={onMore} isLoading={isLoading} />}
           {whyNotUndone(shown).map((reason) => (
             <p key={reason} className="past-why">

@@ -7,6 +7,7 @@ import { useIsBuilt, useKept } from '../shell/around.ts'
 import { useChoice } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
+import { useUntilShown } from '../shell/until-shown.ts'
 import { History, type Above } from './history.tsx'
 import { goesWithOthers, goingBack, type PastLine, type Whose } from './past.ts'
 import { reader, STEP, type Part, type Read } from './reader.ts'
@@ -74,7 +75,8 @@ function Live({ issue, above }: { issue: string | null; above: readonly Above[] 
   const [whose, setWhose] = useChoice<Whose>('by', 'everyone', kinds)
   // Whoever comes back finds as many as there were, and so the same line.
   const [count, setCount] = useKept('lines', STEP)
-  const { lines, hasMore, isLoading, problem } = useLines(issue, byOf[whose], count)
+  const { lines, hasMore, isLoading, at, problem } = useLines(issue, byOf[whose], count)
+  const takenBack = useUntilShown<number>(at)
   const [isMore, setIsMore] = useState(false)
   if (isMore && !isLoading) setIsMore(false)
   const isEverything = issue === null
@@ -91,11 +93,13 @@ function Live({ issue, above }: { issue: string | null; above: readonly Above[] 
       faceOf={(name) => [...crew, ...retired].find((one) => one.name === name)?.portrait ?? null}
       statusKind={(name) => statuses.flatMap((team) => team.statuses).find((one) => one.name === name)?.kind}
       onUndo={(line) => {
-        if (isGoing(store, line.event)) return
+        if (isGoing(store, line.event) || takenBack.has((event) => event === line.event)) return
         // The page has asked already if it knows that others go along. The window asks else.
-        undoing.undo(line.event, goesWithOthers(goesWith(line)) ? 0 : line.together)
+        undoing.undo(line.event, goesWithOthers(goesWith(line)) ? 0 : line.together, (by) => {
+          takenBack.note(line.event, by)
+        })
       }}
-      undoing={unsaved.flatMap((one) => undoneBy(one) ?? [])}
+      undoing={[...unsaved.flatMap((one) => undoneBy(one) ?? []), ...takenBack.done]}
       whose={whose}
       onWhose={(to) => {
         setWhose(to)

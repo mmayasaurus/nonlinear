@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
+import { same } from '../../store/shown.ts'
+import type { SharedBasics, Store } from '../../store/store.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
+import type { Op } from '../../wire/Op.ts'
+import { NameChanged } from '../preferences/name-changed.tsx'
 import { useOwnersName } from '../preferences/owners-name.ts'
 import { useGo } from '../shell/router.tsx'
-import { useHowFar, type HowFar } from './how-far.ts'
+import { goOn, leaveForLater, useHowFar, useLeft, type HowFar } from './how-far.ts'
 import { StartAgent, StartBackup, StartTeam, StartYou, type FoundProgram } from './welcome.tsx'
 
 // The first start, with what the store has. What is written in a step is a draft, and which step
@@ -15,52 +19,111 @@ const ABOUT = 'welcome'
 
 export function Welcome() {
   const go = useGo()
-  const [howFar, setHowFar] = useHowFar()
+  const store = useStore()
+  const howFar = useHowFar()
+  const left = useLeft()
+  /** The step to which this window has gone by itself, or with which it began. */
+  const own = useRef(howFar)
+  const around: Shared = {
+    left,
+    isMoved: () => own.current !== howFar,
+    onNext: (from, to) => {
+      const before = own.current
+      // Noted first: the next step looks at it as soon as it is there.
+      own.current = to
+      if (!goOn(store, from, to)) own.current = before
+    },
+  }
   const isOver = howFar === 'over'
   useEffect(() => {
-    if (isOver) go.to('/', { instead: true })
-  }, [isOver, go])
+    if (!isOver) return
+    // Nothing shows them any more, whichever window they were written in.
+    for (const name of Object.keys(store.drafts(ABOUT).drafts)) store.write(ABOUT, name, null)
+    go.to('/', { instead: true })
+  }, [isOver, go, store])
   switch (howFar) {
     case 'over':
       return null
     case 'team':
-      return <Team onNext={setHowFar} />
+      return <Team {...around} />
     case 'backup':
-      return <Backup onNext={setHowFar} />
+      return <Backup {...around} />
     case 'agent':
-      return <Agent onNext={setHowFar} />
+      return <Agent {...around} />
     default:
-      return <You onNext={setHowFar} />
+      return <You {...around} />
   }
 }
 
-interface NextProps {
-  /** Goes on with this step. It is called once the server has what was asked, also if the window
-      shows something else by then. */
-  onNext: (to: HowFar) => void
+interface Shared {
+  left: readonly HowFar[]
+  isMoved: () => boolean
+  /** Goes on from this step to that one. It is called once the server has what was asked, also if
+      the window shows something else by then. */
+  onNext: (from: HowFar, to: HowFar) => void
 }
 
-function You({ onNext }: NextProps) {
+function You({ onNext, ...shared }: Shared) {
   const name = useOwnersName(true)
   const off = useNotNow()
   return (
-    <StartYou
-      isGoing={name.isSaving}
-      error={name.refused?.name === name.writing.value.trim() ? name.refused.why : null}
-      off={off}
-      name={name.writing.value}
-      onName={name.writing.onChange}
-      onGo={() => {
-        name.save(() => {
-          onNext('team')
-        })
-      }}
-    />
+    <>
+      <StartYou
+        {...shared}
+        isGoing={name.isSaving}
+        error={name.refused?.name === name.writing.value.trim() ? name.refused.why : null}
+        off={off}
+        name={name.writing.value}
+        onName={name.writing.onChange}
+        onGo={() => {
+          name.save(() => {
+            onNext('you', 'team')
+          })
+        }}
+      />
+      <NameChanged changed={name.changed} />
+    </>
   )
+}
+
+type IsThere = (now: Pick<SharedBasics, 'teams' | 'crew'>) => boolean
+
+/** The server has said no to this, maybe because another window asked for the very same first, or
+    this one did before it was loaded anew. Then it is there, and the step is done. */
+function hearANo(store: Store, op: Op, isThere: IsThere, then: () => void) {
+  const its = () => store.unsaved().find((one) => one.before === undefined && same(one.op, op))
+  const key = its()?.key
+  if (key === undefined) return
+  // Until it is known, nobody else says that it wasn't done.
+  const isAsked = store.showsItself((one) => one.key === key && one.needsYou)
+  const ends = store.subscribe(() => {
+    const one = its()
+    if (one?.key === key && !one.needsYou) return
+    ends()
+    if (one?.key !== key) {
+      isAsked()
+      return
+    }
+    // The server knows it, and this window may not have heard it yet.
+    store
+      .call({ window: 'basics' })
+      .then(
+        (now) => {
+          if (!isThere(now)) return
+          its()?.drop()
+          then()
+        },
+        () => {
+          // Then the no stays, and is said.
+        },
+      )
+      .finally(isAsked)
+  })
 }
 
 /** What a step sends. A no goes away with the next letter that is written there. */
 function useStep() {
+  const store = useStore()
   const sending = useSend()
   const { drafts, write, putAway } = useDrafts(ABOUT)
   return {
@@ -71,15 +134,30 @@ function useStep() {
       if (sending.refused !== undefined) sending.forget()
       write(name, text)
     },
+    /** Sends what makes something new, unless that is there already: then it was sent before the
+        window was loaded anew, and only the answer never came. */
+    make: (op: Op, isThere: IsThere, then: () => void) => {
+      const now = store.basics()
+      if (now && isThere(now)) {
+        sending.forget()
+        then()
+        return
+      }
+      if (store.unsaved().some((one) => !one.needsYou && same(one.op, op))) return
+      sending.send(op, then)
+      hearANo(store, op, isThere, then)
+    },
   }
 }
 
-function Team({ onNext }: NextProps) {
-  const { send, isSaving, refused, forget, textOf, write, putAway } = useStep()
+function Team({ onNext, ...shared }: Shared) {
+  const store = useStore()
+  const { make, isSaving, refused, forget, textOf, write, putAway } = useStep()
   const off = useNotNow()
   const [name, prefix] = [textOf('team'), textOf('prefix')]
   return (
     <StartTeam
+      {...shared}
       isGoing={isSaving}
       error={refused ?? null}
       off={off}
@@ -88,21 +166,23 @@ function Team({ onNext }: NextProps) {
       prefix={prefix ?? null}
       onPrefix={write('prefix')}
       onGo={(team) => {
-        send({ owner: { add_team: team } }, () => {
+        const isThere: IsThere = ({ teams }) => teams.some((one) => one.prefix === team.prefix && one.name === team.name)
+        make({ owner: { add_team: team } }, isThere, () => {
           if (name !== undefined) putAway('team', name)
           if (prefix !== undefined) putAway('prefix', prefix)
-          onNext('backup')
+          onNext('team', 'backup')
         })
       }}
       onLater={() => {
         forget()
-        onNext('backup')
+        leaveForLater(store, 'team')
+        onNext('team', 'backup')
       }}
     />
   )
 }
 
-function Backup({ onNext }: NextProps) {
+function Backup({ onNext, ...shared }: Shared) {
   const store = useStore()
   const { send, isSaving, refused, forget, textOf, write, putAway } = useStep()
   const off = useNotNow()
@@ -129,6 +209,7 @@ function Backup({ onNext }: NextProps) {
   }
   return (
     <StartBackup
+      {...shared}
       isGoing={isSaving}
       error={refused ?? problem}
       off={off}
@@ -140,12 +221,13 @@ function Backup({ onNext }: NextProps) {
         if (!('folder' in where)) return
         send({ owner: { set_second_backup_folder: { folder: where.folder } } }, () => {
           putAway('folder', where.folder)
-          onNext('agent')
+          onNext('backup', 'agent')
         })
       }}
       onLater={() => {
         forget()
-        onNext('agent')
+        leaveForLater(store, 'backup')
+        onNext('backup', 'agent')
       }}
     />
   )
@@ -165,37 +247,40 @@ function found({ program, label, installed, signed_in: signedIn }: AccountView, 
   return as(signedIn === 'no' ? 'signed_out' : signedIn)
 }
 
-function Agent({ onNext }: NextProps) {
-  const { send, isSaving, refused, forget, textOf, write, putAway } = useStep()
+function Agent({ onNext, ...shared }: Shared) {
+  const { make, isSaving, refused, forget, textOf, write, putAway } = useStep()
   const off = useNotNow()
   // That asks the programs themselves, so it can take a few seconds.
-  const { answer } = useAnswer({ window: 'accounts' }, { parts: ['crew'] })
+  const { answer, problem } = useAnswer({ window: 'accounts' }, { parts: ['crew'] })
   const accounts = (answer?.accounts ?? []).filter(({ id }) => id === null)
   const looks = useBasics().copy === 'everyday'
   const programs = accounts.map((one) => found(one, looks)).sort((one, other) => order.indexOf(one.state) - order.indexOf(other.state))
   const text = textOf('agent')
   return (
     <StartAgent
+      {...shared}
       isGoing={isSaving}
       error={refused ?? null}
       off={off}
       name={text ?? ''}
       onName={write('agent')}
       programs={programs}
+      whyNone={problem === undefined ? 'Looking for the programs…' : `They can’t be looked up now. ${problem}`}
       // Where the command `non` is linked to, no call says yet.
       nonAt={null}
       onGo={({ name, face, program }) => {
         const account = accounts.find((one) => one.program === program)
         if (!account) return
         const agent = { name, family: account.family, portrait: face, strengths: '', account_label: account.label, teams: [] }
-        send({ owner: { add_crew: agent } }, () => {
+        const isThere: IsThere = ({ crew }) => crew.some((one) => one.name === agent.name && one.family === agent.family)
+        make({ owner: { add_crew: agent } }, isThere, () => {
           if (text !== undefined) putAway('agent', text)
-          onNext('over')
+          onNext('agent', 'over')
         })
       }}
       onLater={() => {
         forget()
-        onNext('over')
+        onNext('agent', 'over')
       }}
     />
   )

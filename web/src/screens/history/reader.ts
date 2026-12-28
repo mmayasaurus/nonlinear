@@ -20,6 +20,8 @@ export interface Read {
   hasMore: boolean
   /** Something of it is still on its way. */
   isLoading: boolean
+  /** The moment that all of it is at least of, as `Answered` has it. */
+  at: number | undefined
   problem: string | undefined
 }
 
@@ -32,6 +34,7 @@ export function reader(answered: (part: Part) => Answered<HistoryLine[]>) {
     const parts: Part[] = []
     const lines: HistoryLine[] = []
     const used: unknown[] = [count]
+    const moments: (number | undefined)[] = []
     let [hasMore, isWhole, problem] = [true, true, undefined as string | undefined]
     for (let left = count; left > 0 && hasMore; left -= MOST) {
       const some = Math.min(left, MOST)
@@ -44,15 +47,17 @@ export function reader(answered: (part: Part) => Answered<HistoryLine[]>) {
         isWhole = false
         break
       }
+      moments.push(said.at)
       lines.push(...said.answer.slice(0, some))
       hasMore = said.answer.length > some
     }
     const of = JSON.stringify([issue, by])
     const before = last?.of === of ? last : undefined
     if (before && before.used.length === used.length && before.used.every((one, i) => one === used[i])) return before.read
+    const at = moments.includes(undefined) ? undefined : Math.min(...(moments as number[]))
     const read: Read = isWhole
-      ? { parts, lines, hasMore, isLoading: false, problem }
-      : { parts, lines: before?.read.lines ?? lines, hasMore: before?.read.hasMore ?? false, isLoading: problem === undefined, problem }
+      ? { parts, lines, hasMore, isLoading: false, at, problem }
+      : { parts, lines: before?.read.lines ?? lines, hasMore: before?.read.hasMore ?? false, isLoading: problem === undefined, at: before?.read.at, problem }
     last = { of, used, read }
     return read
   }

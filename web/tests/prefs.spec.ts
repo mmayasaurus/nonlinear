@@ -654,7 +654,7 @@ test('in the history of one issue, the question before an undo says that other i
   await expect(page.locator('.past-line')).toHaveCount(7)
   // The first change of the one call is here, and that of the other isn't. Either can have
   // changed other issues, whose lines are never on this page.
-  for (const name of ['Undo all: agent-a changed the priority, with 1 other issue', 'Undo all: You moved it to another project, with 1 other issue']) {
+  for (const name of ['Undo all: agent-a changed the priority, with 1 other issue', 'Undo all: You moved it to another project, with others']) {
     await button(page, name).focus()
     await page.keyboard.press('Enter')
     const ask = page.getByRole('alertdialog', { name: 'Undo this action?' })

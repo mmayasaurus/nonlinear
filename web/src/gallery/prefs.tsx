@@ -164,7 +164,7 @@ const steps: PastLine[] = [
   past(44, 'agent-a', 'issue.label', null, 'Database', false, { event: 870, step: 870, undone: true }),
   past(50, 'owner', 'hooks.add', null, 'Claude', false, { event: 860, step: 860, issue: null }),
   // The first of these is further back than the page goes.
-  ...oneCall(70, 'owner', 850, 'TST-14', [['issue.project', 'Look and feel', 'Browser version'], ['issue.priority', 'High', 'Urgent']], { step: 830, together: 1 }),
+  ...oneCall(70, 'owner', 850, 'TST-14', [['issue.project', 'Look and feel', 'Browser version'], ['issue.priority', 'High', 'Urgent']], { step: 830 }),
 ]
 const everything = history.map((line, i) => (i % 3 === 1 ? { ...line, issue: 'TST-21' } : line))
 /** With `&long`, names and titles are as long as somebody can make them. */
@@ -812,7 +812,7 @@ function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptyin
             })
           }}
           puttingBack={puttingBack}
-          error={refused.putBack ?? null}
+          refused={refused.putBack === undefined ? [] : [{ key: 1, says: refused.putBack, onDrop: () => { setRefused({}) } }]}
           onEmpty={() => {
             setIsOpen(true)
           }}

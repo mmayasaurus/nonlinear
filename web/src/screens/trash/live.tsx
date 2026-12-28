@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { Empty } from '../../parts/empty.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { toast } from '../../parts/toast.tsx'
@@ -8,7 +8,8 @@ import type { TrashId } from '../../wire/TrashId.ts'
 import type { TrashItem } from '../../wire/TrashItem.ts'
 import { counted } from '../said/said.ts'
 import { useUndoing } from '../shell/undoing.tsx'
-import { calledInTrash } from './thrown.ts'
+import { useUntilShown } from '../shell/until-shown.ts'
+import { calledInTrash, keyOf } from './thrown.ts'
 import { Trash, TrashEmpty } from './trash.tsx'
 
 // The trash, with what the store has.
@@ -26,23 +27,13 @@ export function TrashScreen() {
   const store = useStore()
   const off = useNotNow()
   const undoing = useUndoing()
-  const { answer: trash, problem } = useAnswer({ window: 'trash' }, { parts: ['trash'] })
+  const { answer: trash, at, problem } = useAnswer({ window: 'trash' }, { parts: ['trash'] })
   const unsaved = useUnsaved()
   const [isOpen, setIsOpen] = useState(false)
   const removing = useSend()
-  /** Why the last one wasn't put back. */
-  const [error, setError] = useState<string | null>(null)
-
-  // As long as the page is there it says that, and not the window.
-  const isHere = useRef(false)
-  useLayoutEffect(() => {
-    isHere.current = true
-    const ends = store.showsItself(wasRefused)
-    return () => {
-      isHere.current = false
-      ends()
-    }
-  }, [store])
+  const isBack = useUntilShown<TrashItem>(at)
+  // The page says these, whoever sent them and whenever the answer comes.
+  useLayoutEffect(() => store.showsItself(wasRefused), [store])
 
   if (!trash) {
     return problem === undefined ? null : (
@@ -52,22 +43,18 @@ export function TrashScreen() {
     )
   }
 
-  const onPutBack = ({ kind, id, ...item }: TrashItem) => {
-    if (store.unsaved().some((one) => isOnItsWay(one) && putBackBy(one)?.some((other) => isSame(other, { kind, id })))) return
-    setError(null)
-    const { key, answer } = store.send({ owner: { put_back: [{ kind, id }] } })
-    answer.then(
-      (events) => {
-        undoing.changed(`${calledInTrash({ kind, id, ...item })} is back.`, events)
-      },
-      (why: unknown) => {
-        // Once the page was left, the window says it.
-        if (!isHere.current) return
-        // Nothing was written that could be lost with it, so nobody has to let it go by hand.
-        store.unsaved().find((one) => one.key === key && one.needsYou)?.drop()
-        setError(why instanceof Error ? why.message : String(why))
-      },
-    )
+  const refused = unsaved.filter(wasRefused)
+  const onPutBack = (item: TrashItem) => {
+    const isIt = (one: TrashId) => isSame(one, item)
+    if (store.unsaved().some((one) => isOnItsWay(one) && putBackBy(one)?.some(isIt)) || isBack.has((one) => keyOf(one) === keyOf(item))) return
+    for (const one of refused) if (putBackBy(one)?.some(isIt)) one.drop()
+    const { kind, id } = item
+    store.send({ owner: { put_back: [{ kind, id }] } }, (events) => {
+      isBack.note(item, events?.[0])
+      undoing.changed(`${calledInTrash(item)} is back.`, events ?? [])
+    }).answer.catch(() => {
+      // It is in the store, and said from there.
+    })
   }
   const going = unsaved.filter(isOnItsWay).flatMap((one) => putBackBy(one) ?? [])
   return (
@@ -75,11 +62,19 @@ export function TrashScreen() {
       <Trash
         trash={trash}
         onPutBack={onPutBack}
-        puttingBack={trash.items.filter((item) => going.some((one) => isSame(one, item)))}
+        puttingBack={[...trash.items.filter((item) => going.some((one) => isSame(one, item))), ...isBack.done]}
         onEmpty={() => {
           setIsOpen(true)
         }}
-        error={error}
+        refused={refused.map((one) => {
+          const item = trash.items.find((other) => putBackBy(one)?.some((it) => isSame(it, other)))
+          return {
+            key: one.key,
+            ...(item && { what: calledInTrash(item) }),
+            says: one.says,
+            onDrop: one.canDrop ? () => { one.drop() } : undefined,
+          }
+        })}
         off={off}
       />
       <TrashEmpty

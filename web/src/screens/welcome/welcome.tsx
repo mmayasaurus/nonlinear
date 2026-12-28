@@ -225,8 +225,10 @@ const saysOf = ({ state, why }: FoundProgram) => (state === 'unknown' ? <Words>{
 export interface StartAgentProps extends StepProps {
   name: string
   onName: (text: string) => void
-  /** At least one, the best first: found, and signed in with a plan. */
+  /** The best first: found, and signed in with a plan. */
   programs: readonly FoundProgram[]
+  /** What stands there while there are none: that they are looked for, or why they can't be. */
+  whyNone?: string
   /** Where the link to the command `non` would go. `null` if it is there already. */
   nonAt: string | null
   onGo: (agent: NewAgent) => void
@@ -239,7 +241,7 @@ const offered: readonly FaceName[] = [
 ]
 
 /** The last step. With `nonAt` it is `StartNon`: it offers the link for the command too. */
-export function StartAgent({ name, onName, programs, nonAt, onGo, ...rest }: StartAgentProps) {
+export function StartAgent({ name, onName, programs, whyNone, nonAt, onGo, ...rest }: StartAgentProps) {
   const [face, setFace] = useState<FaceName>('sheep-white')
   // Until somebody picks one it is the best that was found, also if the list comes later.
   const [picked, setPicked] = useState<AiProgram | null>(null)
@@ -292,7 +294,7 @@ export function StartAgent({ name, onName, programs, nonAt, onGo, ...rest }: Sta
             onChange={setPicked}
             off={saving}
             choices={programs.map(({ id, name: its }) => ({ id, name: its }))}
-            hint={found && saysOf(found)}
+            hint={found ? saysOf(found) : whyNone && <Words>{whyNone}</Words>}
           />
         </div>
       </div>

@@ -66,6 +66,11 @@
         font-weight: 600;
         --ko: var(--sel);
       }
+      > small {
+        margin-left: auto;
+        color: var(--mut);
+        font-size: 13px;
+      }
     }
   }
   .start-name {
