@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::edit::Purpose;
@@ -15,7 +15,7 @@ use crate::label_names::{Label, LabelKey, OWNER_CHECKS, in_group, label_key, par
 use crate::sizes::LABELS;
 use crate::things::{Thing, begin};
 use crate::undo::Event;
-use crate::{Actor, Change, CoreError, Field, Ms, Tx, What, given_back};
+use crate::{Actor, Change, CoreError, Field, Tx, What, given_back};
 
 /// The labels that a team's issues can have, and those that one issue or project has.
 /// Read once for however many labels it is given.
@@ -174,30 +174,34 @@ pub(crate) fn own_level(conn: &Connection, issue: i64) -> Result<Option<String>,
     Ok(conn.query_row(sql, [issue], |r| r.get(0))?)
 }
 
-/// A different level only counts beside the label if it was chosen with the label
-/// in sight. Look just before it returns, or just before the move or edit that
-/// took it off. A level that went away with the label needs no question on return.
+/// The last change of level while this label was in the trash, up to the
+/// moment it returns or the edit or move that took it off the issue.
+///
+/// An edit can put the label on and choose a level in the same step. An undo
+/// gives back what was there *before* the step it takes back. Don't go by what
+/// shows halfway through that undo, before a label comes off or a move goes back.
+pub(crate) const CHANGED_IN_TRASH: &str =
+    "SELECT issues.id, issues.proof_level, it.step != gone.step, it.actor, it.at
+     FROM issues, events gone, events it
+     WHERE gone.id = (SELECT max(id) FROM events WHERE id < ?2
+         AND kind IN ('label.trash', 'label.put_back') AND after ->> 'label' = ?1)
+       AND gone.kind = 'label.trash'
+       AND it.id = (SELECT max(id) FROM events WHERE issue_id = issues.id
+           AND id > gone.id AND id < ?2 AND after -> 'fields' -> 'proof_level' IS NOT NULL)
+       AND NOT (it.op IS 'edit' AND it.after ->> 'own_look' IS 1)
+       AND NOT EXISTS (SELECT 1 FROM events original
+           WHERE original.issue_id = issues.id AND original.id >= it.undoes
+             AND original.step = it.undoes AND original.before ->> 'own_look' IS 1
+             AND original.before -> 'fields' -> 'proof_level' IS NOT NULL)";
+
 pub(crate) fn changed_in_trash(
     conn: &Connection,
     issue: i64,
     label: i64,
     before: i64,
-) -> Result<Option<(bool, String, Ms)>, CoreError> {
-    // Another team's or an all-team label may still have shown when the
-    // owner chose the level. A move's undo can change it before moving back.
-    let sql = "SELECT it.step != gone.step, it.actor, it.at
-               FROM events gone, events it
-               WHERE gone.id = (SELECT max(id) FROM events WHERE id < ?3
-                   AND kind IN ('label.trash', 'label.put_back') AND after ->> 'label' = ?2)
-                 AND gone.kind = 'label.trash'
-                 AND it.id = (SELECT max(id) FROM events WHERE issue_id = ?1
-                     AND id > gone.id AND id < ?3 AND after -> 'fields' -> 'proof_level' IS NOT NULL)
-                 AND NOT (it.op = 'edit' AND it.after ->> 'own_look' IS 1)";
-    Ok(conn
-        .query_row(sql, params![issue, label, before], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })
-        .optional()?)
+) -> Result<bool, CoreError> {
+    let sql = format!("SELECT EXISTS({CHANGED_IN_TRASH} AND issues.id = ?3)");
+    Ok(conn.query_row(&sql, params![label, before, issue], |r| r.get(0))?)
 }
 
 /// Whether the owner's level has to come with that label when an undo puts it on again.
@@ -216,9 +220,7 @@ pub(crate) fn owner_comes_along(
         return Ok(true);
     }
     for label in worn {
-        if label.shows
-            && label.is_own_look()
-            && changed_in_trash(conn, issue, label.id, event.id)?.is_some()
+        if label.shows && label.is_own_look() && changed_in_trash(conn, issue, label.id, event.id)?
         {
             return Ok(true);
         }
@@ -565,7 +567,11 @@ impl Labels {
         let was_there = one_was_there(tx, issue.id, &own_looks(tx.conn, issue.id)?)?;
         let added = self.do_swap(tx, On::Issue(issue.id), issue.team, &swap)?;
         let mut said = note_swap(Said::of_issue(issue.id), &added, &swap.off);
-        let all_gone = one_goes && !self.worn.iter().any(Worn::is_own_look);
+        let is_there = self
+            .worn
+            .iter()
+            .any(|worn| worn.shows && worn.is_own_look());
+        let all_gone = one_goes && !is_there;
         let own = own_level(tx.conn, issue.id)?;
         let level = match (own.as_deref(), purpose) {
             (own, Purpose::TakeBack { event, .. }) => {
@@ -590,7 +596,6 @@ impl Labels {
                 params![level, issue.id],
             )?;
             // As with a change of the level itself, for whoever takes this back.
-            let is_there = one_shows(&own_looks(tx.conn, issue.id)?);
             said = said
                 .note("own_look", json!(was_there), json!(is_there))
                 .field(Field::ProofLevel, json!(own), json!(level));

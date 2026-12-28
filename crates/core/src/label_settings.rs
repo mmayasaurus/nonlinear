@@ -17,7 +17,7 @@ use crate::edit_issue::set_proof_level;
 use crate::edit_rules::{Kind, Rule};
 use crate::issues::{issue_name, touch};
 use crate::label_names::{OWNER_CHECKS, clean_label, in_group, own_look};
-use crate::labels::{Labels, On, changed_in_trash, note_swap, one_shows, own_looks, take_off};
+use crate::labels::{CHANGED_IN_TRASH, Labels, On, note_swap, one_shows, own_looks, take_off};
 use crate::projects::clean_color;
 use crate::teams::team_id;
 use crate::things::{Thing, begin};
@@ -422,15 +422,22 @@ fn lose(tx: &Tx, losing: Losing) -> Result<(), CoreError> {
 /// level now too, so it still has it when somebody puts the issue back.
 fn brings_the_level(tx: &Tx, label: i64, over: &mut Vec<ChangedSince>) -> Result<(), CoreError> {
     let conn = tx.conn;
-    let mut statement = conn.prepare(
-        "SELECT issue_id, proof_level FROM issue_labels JOIN issues ON issues.id = issue_id
-         WHERE label_id = ?1 AND proof_level IS NOT 'owner' ORDER BY issue_id",
-    )?;
-    let issues = statement.query_map([label], |r| Ok((r.get(0)?, r.get(1)?)))?;
-    for (issue, now) in issues.collect::<Result<Vec<_>, _>>()? {
-        let Some((ask, by, at)) = changed_in_trash(conn, issue, label, i64::MAX)? else {
-            continue;
-        };
+    // Find when the label went into the trash once for all its issues.
+    let mut statement = conn.prepare(&format!(
+        "{CHANGED_IN_TRASH}
+         AND issues.id IN (SELECT issue_id FROM issue_labels WHERE label_id = ?1)
+         AND issues.proof_level IS NOT 'owner' ORDER BY issues.id"
+    ))?;
+    let issues = statement.query_map([label, i64::MAX], |r| {
+        Ok((
+            r.get(0)?,
+            r.get(1)?,
+            r.get::<_, bool>(2)?,
+            r.get(3)?,
+            r.get(4)?,
+        ))
+    })?;
+    for (issue, now, ask, by, at) in issues.collect::<Result<Vec<_>, _>>()? {
         if one_shows(&own_looks(conn, issue)?) {
             continue;
         }

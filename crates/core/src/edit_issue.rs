@@ -287,7 +287,7 @@ pub(crate) fn stays_for_the_owner(
     while let Some(row) = rows.next()? {
         let (group, name): (Option<String>, String) = (row.get(2)?, row.get(3)?);
         if own_look(group.as_deref(), &name)
-            && changed_in_trash(tx.conn, issue, row.get(1)?, row.get(0)?)?.is_some()
+            && changed_in_trash(tx.conn, issue, row.get(1)?, row.get(0)?)?
         {
             return Ok(true);
         }

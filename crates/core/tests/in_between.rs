@@ -2991,6 +2991,43 @@ fn the_owners_label_comes_out_of_the_trash_with_its_level() {
     }
 }
 
+/// The label went into the trash a long time ago. Nobody has changed
+/// the levels since, so only the time to look that up counts here.
+#[test]
+fn bringing_back_one_label_on_five_hundred_issues() {
+    use std::time::{Duration, Instant};
+
+    let b = Bench::quick();
+    b.fill(500);
+    let label = NewLabel {
+        team: Some("TST".into()),
+        group: None,
+        name: LOOK.into(),
+        color: None,
+    };
+    let label = b.store.add_label_to_team(&owner_ctx(), label).unwrap();
+    seed(&b, "worn", &format!(
+        "INSERT INTO issue_labels(issue_id, label_id) SELECT id, {label} FROM issues WHERE id <= 500;
+         UPDATE issues SET proof_level = 'agent' WHERE id <= 500"
+    ));
+    trash(&b, TrashKind::Label, label);
+    seed(
+        &b,
+        "later",
+        "WITH RECURSIVE n(i) AS (
+             SELECT max(id) + 1 FROM events UNION ALL SELECT i + 1 FROM n WHERE i < 49999)
+         INSERT INTO events(id, at, actor, kind, issue_id, before, after)
+         SELECT i, i, 'owner', 'issue.status', i % 500 + 1, '{}', '{}' FROM n",
+    );
+    assert_eq!(newest_event(&b), 50_000);
+    let since = Instant::now();
+    put_back(&b, TrashKind::Label, label);
+    let took = since.elapsed();
+    assert_eq!(pair(&b, "TST-500"), (true, Some("agent".into())));
+    let limit = Duration::from_millis(if cfg!(debug_assertions) { 2000 } else { 100 });
+    assert!(took < limit, "{took:?}");
+}
+
 /// The other team's label was hidden when the move went back. It shows by the time
 /// that undo goes back, so the level chosen without it can't come back with it.
 #[test]
@@ -3179,14 +3216,61 @@ fn of_two_labels_for_the_owners_look_the_last_one_takes_the_level() {
     undo(&b, second).unwrap();
     assert_eq!(b.store.view_issue(&id).unwrap().labels, [""; 0]);
 
-    // The owner chose another level beside the team's label while the one
-    // for every team was hidden. It still counts when that one comes back first.
+    // What was chosen with the team's label in sight still counts when
+    // the other one comes back first, even after undoing a later choice.
+    for (together, take_back) in [(true, false), (false, false), (false, true)] {
+        let (b, id, [own, every], _) = bench();
+        if together {
+            by_number(&b, &id, own, false);
+        }
+        trash(&b, TrashKind::Label, every);
+        let what = What::Issue(id.clone());
+        let choice = edit(
+            what.clone(),
+            Field::ProofLevel,
+            json!("owner"),
+            json!("agent"),
+        );
+        if together {
+            let on = edit(what, Field::Labels, json!(null), add(json!([own])));
+            b.store.edit(&owner_ctx(), &[on, choice]).unwrap();
+        } else {
+            b.store.edit(&owner_ctx(), &[choice]).unwrap();
+        }
+        if take_back {
+            let events = set(&b, &id, Field::ProofLevel, json!("agent"), json!("owner")).unwrap();
+            undo(&b, events[0]).unwrap();
+        }
+        assert_eq!(pair(&b, &id), (true, Some("agent".into())));
+        trash(&b, TrashKind::Label, own);
+        put_back(&b, TrashKind::Label, every);
+        assert_eq!(
+            pair(&b, &id),
+            (true, Some("agent".into())),
+            "{together} {take_back}"
+        );
+    }
+
+    // Taking back the addition restores a choice made while both were hidden.
+    // The team's label still shows for the first part of that undo.
     let (b, id, [own, every], _) = bench();
+    by_number(&b, &id, own, false);
     trash(&b, TrashKind::Label, every);
     set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
-    trash(&b, TrashKind::Label, own);
+    let on = by_number(&b, &id, own, true);
+    undo(&b, on).unwrap();
+    assert_eq!(pair(&b, &id), (false, Some("agent".into())));
     put_back(&b, TrashKind::Label, every);
-    assert_eq!(pair(&b, &id), (true, Some("agent".into())));
+    assert_eq!(pair(&b, &id), by_the_owner());
+
+    // Only one still shows. Taking it off takes the level, and the hidden
+    // one brings it back when it shows again.
+    let (b, id, [own, every], _) = bench();
+    trash(&b, TrashKind::Label, every);
+    by_number(&b, &id, own, false);
+    assert_eq!(pair(&b, &id), (false, None));
+    put_back(&b, TrashKind::Label, every);
+    assert_eq!(pair(&b, &id), by_the_owner());
 
     // Around a move, which leaves one of them behind.
     let (b, id, _, _) = bench();

@@ -1294,8 +1294,12 @@ proptest! {
                 OfOne::Look(on) => {
                     let what = json!(["I want to see it"]);
                     let what = if *on { add(what) } else { remove(what) };
-                    // There is no such label to take off yet.
-                    let _ = set(&b, &id, Field::Labels, json!(null), what);
+                    // By name this takes off all that show. A hidden one can't keep the level.
+                    if let Ok(events) = set(&b, &id, Field::Labels, json!(null), what)
+                        && !on && !events.is_empty()
+                    {
+                        prop_assert_ne!(now().3, Some("owner".into()));
+                    }
                 }
                 OfOne::LookGone(and_level) => {
                     let label = format!(
