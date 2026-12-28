@@ -187,10 +187,13 @@ def count(n):
     g = GETS[n]
     whole = g.get("projects", [])
     return dict(projects=len(whole), pages=sum(IN[x]["pages"] for x in whole) + g.get("pages", 0), canvases=sum(IN[x]["canvases"] for x in whole) + g.get("canvases", 0), files=g.get("files", 0), conversations=g.get("talks", 0))
-def some(k, v): return f"{v} {k if v != 1 else 'canvas' if k == 'canvases' else k[:-1]}"
+def some(k, v):
+    """A project's room comes along with the project, and the words say so."""
+    one = f"{v} {k if v != 1 else 'canvas' if k == 'canvases' else k[:-1]}"
+    return one + (" with its room" if v == 1 else " with their rooms") if k == "projects" else one
 def listed(parts): return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}"
 def summary(n): return listed([some(k, v) for k, v in count(n).items() if v])
-assert summary("Nora") == "2 projects, 14 pages and 3 canvases" and summary("Yuki") == "1 conversation" and count("Nora")["conversations"] == 0
+assert summary("Nora") == "2 projects with their rooms, 14 pages and 3 canvases" and summary("Tomas").startswith("1 project with its room, ") and summary("Yuki") == "1 conversation" and count("Nora")["conversations"] == 0
 def here(n):
     """What a person has in the one project."""
     g = GETS[n]
@@ -289,7 +292,7 @@ def ProjectPeople():
 # In a room everybody can talk to every agent there, whoever's agent it is: they ask it something and get its answer,
 # and they can answer a question that it asked in the room. Giving it work is a step of its own, and off at first.
 THEIRS = ("Tweed", "Violet skein", "Nora")  # an agent that somebody else brings: its name, its face, whose it is
-TALK = ["Everybody in this room", "Only I"]  # who can talk to an agent of the owner's in a room. The first is how it is at first
+TALK = ["Everybody in this room", "Only me"]  # who can talk to an agent of the owner's in a room. The first is how it is at first
 WORK = "Also give it work"
 OUTSIDE = ["Nothing", "Answer questions", "Also work"]  # what a person may ask the owner's agents outside of rooms
 ELSEWHERE = "It could tell what it knows from elsewhere."  # at an agent that runs in another app
