@@ -1,28 +1,26 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { pickedColors } from '../icons/marks.tsx'
+import { blocksIn } from './blocks.ts'
 import { contrast, mixed } from './contrast.ts'
-import { colors, themes, type Color } from './palettes.ts'
-
-type Palette = Record<Color, string>
+import { colors, themes } from './palettes.ts'
+import { rules, under, type Rule } from './rules.ts'
 
 const sheet = readFileSync(join(import.meta.dirname, 'themes.css'), 'utf8')
 const icons = readFileSync(join(import.meta.dirname, '../icons/icons.css'), 'utf8')
-const palettes = [...sheet.matchAll(/\[data-theme='([^']+)'\] \{([^}]*)\}/g)].map(
-  ([, name = '', body = '']) => {
-    const set = Object.fromEntries(
-      [...body.matchAll(/--([a-z]+): ([^;]+);/g)].map(([, key = '', value = '']) => [key, value]),
-    )
-    return { name, body, set: set as Palette }
-  },
-)
+const palettes = [...blocksIn(sheet)].map(([name, set]) => ({ name, set }))
+const [first] = palettes
+if (!first) throw new Error('themes.css has no blocks.')
+const some = first.set
 
 test('every theme has a light and a dark side, and there is no other', () => {
   expect(palettes.map(({ name }) => name).sort()).toEqual(
     themes.flatMap(({ id }) => [`${id}-dark`, `${id}-light`]).sort(),
   )
-  for (const { name, body } of palettes) {
-    expect(body).toContain(`color-scheme: ${name.endsWith('-dark') ? 'dark' : 'light'};`)
+  for (const { name } of palettes) {
+    const scheme = name.endsWith('-dark') ? 'dark' : 'light'
+    expect(sheet).toContain(`[data-theme='${name}'] {\n  color-scheme: ${scheme};\n`)
   }
 })
 
@@ -34,56 +32,70 @@ test('contrast is worked out as WCAG says', () => {
   expect(() => contrast('red', '#ffffff')).toThrow('"red"')
 })
 
-const grounds = ['side', 'panel', 'card', 'well'] as const
-const marks = ['prog', 'rev', 'check', 'done', 'stuck', 'ask'] as const
+/** The rules in three lists, so that a failure says at once what kind of thing is too faint. */
+const isMixed = ({ over }: Rule) => over !== undefined
+const isWords = ({ needs }: Rule) => needs === 4.5
+
+test('no rule is gone, and none stands there twice', () => {
+  const count = (which: (rule: Rule) => boolean) => rules.filter(which).length
+  expect(count((rule) => !isMixed(rule) && isWords(rule))).toBe(42)
+  expect(count((rule) => !isMixed(rule) && !isWords(rule))).toBe(24)
+  expect(count((rule) => isMixed(rule) && isWords(rule))).toBe(7)
+  expect(count((rule) => isMixed(rule) && !isWords(rule))).toBe(18)
+  // `acc on side` stands there for words and for the ring, so what it needs belongs to it.
+  expect(new Set(rules.map(({ what, needs }) => `${what}, ${String(needs)}`)).size).toBe(rules.length)
+})
+
+test('a grip is as strong in the rules as on the page', () => {
+  const grip = /\.grip \{[^}]*color: var\(--mut\);\s+opacity: ([0-9.]+);/.exec(icons)?.[1]
+  expect(rules.find(({ what }) => what === 'a grip on a card')?.share).toBe(Number(grip))
+})
+
+test('a bar can have the colors that a project can have', () => {
+  const bars = rules.filter(({ onShare, text }) => onShare === 0.16 && text === 'ink')
+  expect(bars.map(({ on }) => on)).toEqual([...pickedColors])
+})
+
+test('4.499 is not enough', () => {
+  const brown = '#9a6c5a'
+  const has = contrast(brown, '#ffffff')
+  expect(has).toBeGreaterThan(4.499)
+  expect(has).toBeLessThan(4.5)
+  const found = under({ ...some, panel: '#ffffff', ink: brown }).find(({ rule }) => rule.what === 'ink on panel')
+  expect(found?.has).toBe(has)
+})
+
+test('what is drawn faintly is looked at as it is drawn', () => {
+  // This gray has 4.54 on white. 70% of it has 2.6, and a bar in a chart is only that.
+  const faint = under({ ...some, panel: '#ffffff', mut: '#767676' })
+  expect(faint.map(({ rule }) => rule.what)).toContain('a gray bar on the page')
+  expect(faint.map(({ rule }) => rule.what)).not.toContain('mut on panel')
+})
 
 describe.each(palettes)('$name', ({ set }) => {
   test('has every color', () => {
     expect(Object.keys(set)).toEqual([...colors])
   })
 
-  /** Every pair that is under what it needs, so that a failure names them all at once. */
-  function tooFaint(pairs: [string, string, string, string][], needed: number) {
-    return pairs
-      .map(([a, one, b, other]) => ({ pair: `${a} on ${b}`, has: contrast(one, other) }))
-      .filter(({ has }) => has < needed)
-  }
-  const pair = (one: Color, other: Color): [string, string, string, string] => [
-    one, set[one], other, set[other],
-  ]
+  /** Every rule that isn't kept, so that a failure names them all at once. */
+  const tooFaint = (which: (rule: Rule) => boolean) =>
+    under(set)
+      .filter(({ rule }) => which(rule))
+      .map(({ rule, has }) => ({ pair: rule.what, has }))
 
   test('text can be read: 4.5 to 1', () => {
-    const pairs = (['ink', 'mut', ...marks] as const).flatMap((text) =>
-      grounds.map((ground) => pair(text, ground)),
-    )
-    pairs.push(pair('onacc', 'acc'), pair('panel', 'stuck'))
-    pairs.push(pair('ink', 'sel'), pair('mut', 'sel'), pair('ink', 'soft'), pair('mut', 'soft'))
-    pairs.push(...(['side', 'panel', 'card', 'soft'] as const).map((on) => pair('acc', on)))
-    expect(tooFaint(pairs, 4.5)).toEqual([])
+    expect(tooFaint((rule) => !isMixed(rule) && isWords(rule))).toEqual([])
   })
 
   test('marks, and edges that say something, can be seen: 3 to 1', () => {
-    const pairs = marks.flatMap((mark) => [pair(mark, 'soft'), pair(mark, 'sel')])
-    // The ring around what the keyboard is at, the edge of what is chosen, and an empty
-    // box to tick. The ring can stand on any ground.
-    pairs.push(...([...grounds, 'sel', 'soft'] as const).map((on) => pair('acc', on)))
-    pairs.push(...([...grounds, 'sel', 'soft'] as const).map((on) => pair('mut', on)))
-    expect(tooFaint(pairs, 3)).toEqual([])
+    expect(tooFaint((rule) => !isMixed(rule) && !isWords(rule))).toEqual([])
   })
 
   test('bars in charts, and grips, can be seen: 3 to 1', () => {
-    const grip = Number(/\.grip \{[^}]*color: var\(--mut\);\s+opacity: ([0-9.]+);/.exec(icons)?.[1])
-    const track = (mark: Color) => mixed(set[mark], set.panel, 0.18)
-    expect(
-      tooFaint(
-        [
-          ['a gray bar', mixed(set.mut, set.panel, 0.7), 'the page', set.panel],
-          ['a grip', mixed(set.mut, set.card, grip), 'a card', set.card],
-          ['a blue bar', set.rev, 'its track', track('rev')],
-          ['a red bar', set.stuck, 'its track', track('stuck')],
-        ],
-        3,
-      ),
-    ).toEqual([])
+    expect(tooFaint((rule) => isMixed(rule) && !isWords(rule))).toEqual([])
+  })
+
+  test('words on a bar can be read: 4.5 to 1', () => {
+    expect(tooFaint((rule) => isMixed(rule) && isWords(rule))).toEqual([])
   })
 })

@@ -159,6 +159,14 @@ T = {
  "madder-l": "#F1DFDC #FDF8F7 #FFFFFF #F8ECEA #3A1A1A #75504D #E4CCC8 #E8CDC8 #9C2F2C #FFFFFF #F6DEDA #875900 #2C5F97 #7A4277 #2C6A43 #B02A22 #2C5F97",
  "madder-d": "#241112 #2E1718 #3A1F20 #291415 #F8ECEA #CDA9A5 #523031 #482829 #F4C4BC #351415 #4A2A2B #E8B95A #9CC3EE #D9B3E3 #93CCA5 #FF8F82 #9CC3EE",
 }
+# Marigold: warm paper, plum and brass. Sea Glass: green water and coral. They stand apart, because
+# every drawing brings the colors in T along, and only those in yours.py show these two.
+T_MORE = {
+ "gold-l": "#FBE4AE #FFFAEE #FFFFFF #FFF2D6 #33200F #745842 #EFD9A8 #F6D68B #A23A90 #FFFFFF #F6E3F0 #965501 #1967AB #804CB3 #1F743B #BE2F2C #A23A90",
+ "gold-d": "#1F1226 #2A1931 #37223F #24152B #FBF1E3 #BA9DB7 #523A5B #47304F #D59D01 #1F1226 #4A3536 #CD8134 #549AC9 #B97FC6 #49A46E #E2726B #D59D01",
+ "sea-l": "#BFEBE0 #F4FDFA #FFFFFF #E2F7F1 #07302F #325F62 #B5DDD3 #A3DDCF #BE2148 #FFFFFF #FFE4E6 #8C5700 #2863AB #7F46B4 #13723B #BA2D1F #BE2148",
+ "sea-d": "#04262B #083339 #0F4147 #062C32 #E9FBF6 #99C8C8 #1F5B61 #17545A #F78495 #04262B #4A3440 #D09F38 #61AFDA #C295E3 #41BB7F #F88876 #F78495",
+}
 MODES = {"Light": "l", "Dark": "d"}
 THEMES = {"Fleece": "fleece", "Black Sheep": "sheep", "Indigo": "indigo", "Madder": "madder"}
 SETS = {"Pencil": "p", "Stamp": "s", "Yarn": "y"}
@@ -182,7 +190,7 @@ def mixed(a, b, much):
     return "#" + "".join(f"{round(x * much + y * (1 - much)):02X}" for x, y in zip(part(a), part(b)))
 def check_contrast():
     bad = []
-    for n, v in T.items():
+    for n, v in {**T, **T_MORE}.items():
         t = dict(zip(KEYS, v.split()))
         for fg in ("ink", "mut", "prog", "rev", "merg", "done", "stuck", "ask"):
             for bg in ("side", "panel", "card", "well"):
