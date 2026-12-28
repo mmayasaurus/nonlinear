@@ -5,6 +5,7 @@ import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Ago } from '../../parts/ago.tsx'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -15,7 +16,7 @@ import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { called } from './happened.ts'
 import { useAfterMenu, useInPlace } from './in-place.tsx'
-import { Attach, Part, quotedText } from './pieces.tsx'
+import { Attach, Goes, Part, quotedText, useNeighbor } from './pieces.tsx'
 import { newLine, newLineOf, placeOf, type MeansChange, type Place, type To, type Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
 
@@ -37,7 +38,9 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
   const met = lines.filter(({ met_at }) => met_at !== null).length
   const isAtWork = met > 0 && !['needs_check', 'done', 'canceled', 'duplicate'].includes(kind)
   // A line can go while somebody writes in it: the next one gets the focus, and the keys rest.
-  const list = useNextLine()
+  /** The line that was taken away from here. Then nobody is surprised that it goes. */
+  const took = useRef<Place | null>(null)
+  const list = useNextLine((key) => took.current === key)
   const adds = useRef<HTMLButtonElement>(null)
   const then = issue.owner_accepts ? '. Then you check it.' : issue.proof_level === 'agent' ? '. Then another agent checks it.' : ''
 
@@ -94,7 +97,19 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
       {lines.length + places.length > 0 && (
         <ul ref={list} className="issue-lines">
           {lines.map((line, i) => (
-            <Line key={line.id} line={line} at={i} last={lines.length - 1} issue={issue} to={to} writing={writing} onMeans={onMeans} />
+            <Line
+              key={line.id}
+              line={line}
+              at={i}
+              last={lines.length - 1}
+              issue={issue}
+              to={to}
+              writing={writing}
+              onMeans={onMeans}
+              onTake={() => {
+                took.current = placeOf('line', line.id)
+              }}
+            />
           ))}
           {places.map((place) =>
             isComing(place) ? (
@@ -149,12 +164,18 @@ interface LineProps extends MeansProps {
   /** Counted from 0. */
   at: number
   last: number
+  /** It is about to be taken away from here. */
+  onTake: () => void
 }
 
-function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
+function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps) {
   const { id, text, met_at: metAt } = line
   const place = placeOf('line', id)
   const box = useRef<HTMLDivElement>(null)
+  const row = useRef<HTMLLIElement>(null)
+  /** Somebody ticked it here. Its ring goes then, and the line itself gets the focus. */
+  const ticked = useRef(false)
+  const neighbor = useNeighbor()
   const [isTicking, setTicking] = useState(false)
   /** Its new words wait for an answer: does what was shown still count? */
   const [asks, setAsks] = useState(false)
@@ -176,9 +197,22 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
   const isEmpty = it.shown.trim() === ''
   const words = <Words>{it.shown}</Words>
   return (
-    <li data-key={place} className="issue-line">
+    <li ref={row} data-key={place} tabIndex={-1} className="issue-line">
       {metAt === null ? (
-        <Show line={line} at={at} writing={writing} onMeans={onMeans} isOpen={isTicking} onOpenChange={setTicking} />
+        <Goes returnTo={() => row.current} isOwn={() => ticked.current}>
+          <Show
+            line={line}
+            at={at}
+            writing={writing}
+            onMeans={(change, then) => {
+              ticked.current = true
+              onMeans(change, then)
+            }}
+            isOpen={isTicking}
+            onOpenChange={setTicking}
+            returnTo={() => row.current}
+          />
+        </Goes>
       ) : (
         <span className="issue-ring">
           <StatusMark kind="done" name="Shown to work" size={20} />
@@ -228,6 +262,7 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
       <Menu
         label={`Line ${String(at + 1)}`}
         width={236}
+        returnTo={neighbor.returnTo}
         button={<IconButton onFocus={onFocus} icon="more" label={`More about line ${String(at + 1)}`} size={28} iconSize={17} />}
       >
         <MenuItem icon="write" onAction={begin}>
@@ -267,6 +302,8 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
         <MenuItem
           icon="close"
           onAction={() => {
+            onTake()
+            neighbor.note(row.current)
             onMeans({ do: 'take_away', id }, nothing)
           }}
         >
@@ -355,7 +392,8 @@ function Show({
   onMeans,
   isOpen,
   onOpenChange,
-}: Pick<LineProps, 'line' | 'at' | 'writing' | 'onMeans'> & { isOpen: boolean; onOpenChange: (isOpen: boolean) => void }) {
+  returnTo,
+}: Pick<LineProps, 'line' | 'at' | 'writing' | 'onMeans'> & { isOpen: boolean; onOpenChange: (isOpen: boolean) => void; returnTo: ReturnTo }) {
   const place = placeOf('tick', id)
   const [file, setFile] = useState<File | null>(null)
   const draft = writing.drafts[place]?.text ?? ''
@@ -366,6 +404,7 @@ function Show({
       width={520}
       isOpen={isOpen}
       onOpenChange={onOpenChange}
+      returnTo={returnTo}
       button={
         <MayBeOff className="issue-ring" aria-label={`Line ${String(at + 1)} isn’t shown yet. Tick it`}>
           <StatusMark kind="todo" size={20} silent />

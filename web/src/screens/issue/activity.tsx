@@ -30,7 +30,13 @@ interface ActivityProps extends Pick<IssuePageProps, 'onComment' | 'onEditCommen
 /** What happened, the newest at the end, and what you have to say about it. */
 export function Activity({ days, isMore, people, to, writing, ...does }: ActivityProps) {
   // A comment can go while somebody changes it: the next entry gets the focus, and the keys rest.
-  const list = useNextLine()
+  /** The comment that was put in the trash from here. */
+  const trashed = useRef<string | null>(null)
+  const list = useNextLine((key) => trashed.current === key)
+  const onTrashComment = (id: number) => {
+    trashed.current = placeOf('comment', id)
+    does.onTrashComment(id)
+  }
   return (
     <Part
       name="Activity"
@@ -53,7 +59,7 @@ export function Activity({ days, isMore, people, to, writing, ...does }: Activit
             </h3>
             <ol>
               {all.map((one) => (
-                <One key={one.key} one={one} people={people} to={to} writing={writing} {...does} />
+                <One key={one.key} one={one} people={people} to={to} writing={writing} {...does} onTrashComment={onTrashComment} />
               ))}
             </ol>
           </li>

@@ -784,6 +784,43 @@ test('another issue takes nothing along: not a question, not an open field, not 
   await expect(page.locator('.issue-title-place').getByRole('status')).toContainText('Not saved yet')
 })
 
+test('after something is done by the keys, the focus stays near it', async ({ page }) => {
+  await open(page, 'stuck')
+  const pick = (name: string) => page.getByRole('menuitem', { name }).press('Enter')
+  // Your flag comes off: its button is gone, and the menu that puts it on again has the focus.
+  await button(page, 'Take it off').press('Enter')
+  await expect(button(page, 'More about TST-21')).toBeFocused()
+  // A line is ticked: the focus is on that line.
+  await button(page, 'Line 1 isn’t shown yet. Tick it').press('Enter')
+  await button(page, 'Tick it without proof').press('Enter')
+  await expect(line(page, 'Done means', 0)).toBeFocused()
+  await expect(line(page, 'Done means', 0)).toContainText('Ticked by you')
+  // A line is taken away: the next one has it. That was asked for here, so the keys go on at once.
+  await button(page, 'More about line 2').press('Enter')
+  await pick('Take it away')
+  await expect(line(page, 'Done means', 1)).toBeFocused()
+  await expect(line(page, 'Done means', 1)).toContainText('What couldn’t come over is listed')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'What shows that it works?' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  // A tie is taken away: the next tie.
+  await button(page, 'More about the tie to TST-19').press('Enter')
+  await pick('Take it away')
+  await expect(part(page, 'Other issues').getByRole('listitem').filter({ hasText: 'TST-34' })).toBeFocused()
+  // A comment goes into the trash: the entry after it, or before it.
+  await button(page, 'More about agent-c’s comment').press('Enter')
+  await pick('Put it in the trash')
+  await expect(page.locator('.issue-happened [data-key]:focus')).toHaveCount(1)
+  // The claim is ended: the box that said who has it.
+  await button(page, 'End claim').press('Enter')
+  await button(page, 'End the claim').press('Enter')
+  await expect(part(page, 'Nobody has it')).toBeFocused()
+  await button(page, 'Give it to…').press('Enter')
+  await page.getByRole('menuitem', { name: /agent-b/ }).press('Enter')
+  await expect(part(page, 'agent-b has this')).toBeFocused()
+})
+
 test.describe('words whose place goes away', () => {
   const lost = (page: Page) => part(page, 'You were writing')
 

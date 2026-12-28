@@ -8,6 +8,7 @@ import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import type { Draft } from '../../parts/drafts.ts'
 import type { Place, Writing } from './props.ts'
+import { useNeighbor } from './pieces.tsx'
 import { SavingNote } from './saving.tsx'
 
 /** `false`: it can't be left like that, and the field stays. `then` is for the call that sends
@@ -186,6 +187,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
     it.start()
   }
   const { begin, onFocus } = useAfterMenu(start)
+  const neighbor = useNeighbor()
   const note = <SavingNote place={place} writing={writing} isWriting={it.isWriting} onSave={it.save} />
   if (it.isWriting) {
     return (
@@ -244,6 +246,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
           <Menu
             label={label}
             width={190}
+            returnTo={neighbor.returnTo}
             button={<IconButton ref={back} onFocus={onFocus} icon="more" label={`More about ${comment.whose} comment`} size={28} iconSize={17} />}
           >
             {comment.isMine && (
@@ -251,7 +254,13 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
                 Edit it
               </MenuItem>
             )}
-            <MenuItem icon="trash" onAction={comment.onTrash}>
+            <MenuItem
+              icon="trash"
+              onAction={() => {
+                neighbor.note(back.current)
+                comment.onTrash()
+              }}
+            >
               Put it in the trash
             </MenuItem>
           </Menu>

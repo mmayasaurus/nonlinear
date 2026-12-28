@@ -2,13 +2,15 @@ import { useRef, useState } from 'react'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Found } from '../../parts/found.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { useNextLine } from '../../parts/lines.ts'
 import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
-import { Part } from './pieces.tsx'
+import { Part, useNeighbor } from './pieces.tsx'
 import type { FoundIssue, TieKind, To, Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
 
@@ -44,24 +46,40 @@ function kindOf({ status, open }: Link, statuses: readonly StatusView[]): string
 export function BelongsTo({ issue, statuses, to, onUntie }: Pick<TiesProps, 'issue' | 'statuses' | 'to' | 'onUntie'>) {
   const parent = issue.links.find(({ kind }) => kind === 'parent')
   if (!parent) return null
+  return <Parent parent={parent} statuses={statuses} to={to} onUntie={onUntie} />
+}
+
+function Parent({ parent, statuses, to, onUntie }: Pick<TiesProps, 'statuses' | 'to' | 'onUntie'> & { parent: Link }) {
+  const untied = useRef(false)
+  // It goes with its menu. The title below it is the nearest thing that stays.
+  const title = () => document.querySelector<HTMLElement>('.issue-title-words, .issue-title input')
+  const box = useGoesAway<HTMLDivElement>(title, () => untied.current)
   return (
-    <div className="issue-parent">
+    <div ref={box} className="issue-parent">
       <span>Belongs to</span>
       <StatusMark kind={kindOf(parent, statuses)} name={parent.status} size={15} />
       <TextLink href={to.issue(parent.issue)}>
         <Words>{`${parent.issue}, ${parent.title}`}</Words>
       </TextLink>
       {parent.outside && <FromOutside />}
-      <Untie link={parent} onUntie={onUntie} />
+      <Untie
+        link={parent}
+        returnTo={title}
+        onUntie={(link) => {
+          untied.current = true
+          onUntie(link)
+        }}
+      />
     </div>
   )
 }
 
-function Untie({ link, onUntie }: { link: Link; onUntie: (link: Link) => void }) {
+function Untie({ link, onUntie, returnTo }: { link: Link; onUntie: (link: Link) => void; returnTo?: ReturnTo }) {
   return (
     <Menu
       label={link.issue}
       width={190}
+      returnTo={returnTo}
       button={<IconButton icon="more" label={`More about the tie to ${link.issue}`} size={28} iconSize={17} />}
     >
       <MenuItem
@@ -123,23 +141,53 @@ export function FirstTies(props: TiesProps) {
 }
 
 function Rows({ links, named = false, statuses, to, onUntie }: TiesProps & { links: readonly Link[]; named?: boolean }) {
+  /** The tie that was taken away from here. Then the keys go on at once. */
+  const untied = useRef<string | null>(null)
+  const list = useNextLine((key) => untied.current === key)
+  const keyOf = (link: Link) => `${link.kind} ${link.issue}`
   return (
-    <ul className="issue-lines">
+    <ul ref={list} className="issue-lines">
       {links.map((link) => (
-        <li key={`${link.kind} ${link.issue}`} className="issue-other">
-          <Leads href={to.issue(link.issue)} className="issue-other-link">
-            {named && <span className="issue-other-tie">{tieName(link.kind)}</span>}
-            <StatusMark kind={kindOf(link, statuses)} name={link.status} />
-            <span className="issue-other-id">{link.issue}</span>
-            <span className="issue-other-title">
-              <Words>{link.title}</Words>
-            </span>
-            {link.outside && <FromOutside />}
-          </Leads>
-          <Untie link={link} onUntie={onUntie} />
-        </li>
+        <Row
+          key={keyOf(link)}
+          name={keyOf(link)}
+          link={link}
+          named={named}
+          statuses={statuses}
+          to={to}
+          onUntie={(one) => {
+            untied.current = keyOf(one)
+            onUntie(one)
+          }}
+        />
       ))}
     </ul>
+  )
+}
+
+function Row({ name, link, named, statuses, to, onUntie }: Pick<TiesProps, 'statuses' | 'to' | 'onUntie'> & { name: string; link: Link; named: boolean }) {
+  const row = useRef<HTMLLIElement>(null)
+  const neighbor = useNeighbor()
+  return (
+    <li ref={row} data-key={name} className="issue-other">
+      <Leads href={to.issue(link.issue)} className="issue-other-link">
+        {named && <span className="issue-other-tie">{tieName(link.kind)}</span>}
+        <StatusMark kind={kindOf(link, statuses)} name={link.status} />
+        <span className="issue-other-id">{link.issue}</span>
+        <span className="issue-other-title">
+          <Words>{link.title}</Words>
+        </span>
+        {link.outside && <FromOutside />}
+      </Leads>
+      <Untie
+        link={link}
+        returnTo={neighbor.returnTo}
+        onUntie={(one) => {
+          neighbor.note(row.current)
+          onUntie(one)
+        }}
+      />
+    </li>
   )
 }
 

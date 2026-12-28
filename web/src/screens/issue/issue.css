@@ -630,6 +630,11 @@
     margin-top: 15px;
   }
 
+  /* Only there to know when what is in it goes away. */
+  .issue-goes {
+    display: contents;
+  }
+
   /* ---- A question, in its box ---- */
   .issue-page > .question {
     max-width: 760px;

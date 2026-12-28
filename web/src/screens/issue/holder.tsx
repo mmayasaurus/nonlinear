@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Ago, Lasting, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
-import { restKeys } from '../../parts/hanging.ts'
+import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import type { IssueView } from '../../wire/IssueView.ts'
@@ -57,6 +57,10 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
     if (closed > 0) restKeys()
   }, [closed])
   const box = useRef<HTMLDivElement>(null)
+  /** The whole box. It stays whoever has the issue, and gets the focus when its buttons go. */
+  const holder = useRef<HTMLElement>(null)
+  /** It was ended or given from here. Then nobody is surprised that the buttons change. */
+  const asked = useRef(false)
   const close = () => {
     setAsks(null)
   }
@@ -65,6 +69,7 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
     <Menu
       label={`Give ${id} to`}
       width={330}
+      returnTo={() => holder.current}
       button={<Button size="snug">Give it to…</Button>}
       foot={`It then has ${id} beside what it has already. Whoever isn’t on shift can’t be given anything.`}
     >
@@ -81,7 +86,10 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
               onAction={() => {
                 // Whoever has it would lose it. So that is asked first.
                 if (claim) setAsks({ crew: claim.crew, since: claim.since, to: one.name })
-                else onGive(one.name, null)
+                else {
+                  asked.current = true
+                  onGive(one.name, null)
+                }
               }}
             >
               {one.name}
@@ -92,7 +100,7 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
   )
   const why = kind === 'needs_check' ? ONLY_A_CHECK : undefined
   const card = (face: ReactNode, who: string, how: ReactNode, foot: string, acts?: ReactNode, note?: string) => (
-    <section className="issue-holder" aria-label={who}>
+    <section ref={holder} tabIndex={-1} className="issue-holder" aria-label={who}>
       <div className="issue-holder-who">
         {face}
         <div>
@@ -101,15 +109,19 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
         </div>
       </div>
       {acts && (
-        <div className="issue-holder-acts" ref={box}>
+        <Acts key={claim ? `${claim.crew} ${String(claim.since)}` : ''} at={box} returnTo={() => holder.current} isOwn={() => asked.current}>
           {acts}
-        </div>
+        </Acts>
       )}
       {note && <p className="issue-note">{note}</p>}
       <p className="issue-note">{foot}</p>
       <SavingNote place="claim" writing={writing} />
     </section>
   )
+
+  // The same box whoever has it, so that it can keep the focus: a question stands beside it
+  // only while somebody has the issue.
+  const alone = (...of: Parameters<typeof card>) => <>{card(...of)}</>
 
   if (claim) {
     const { crew, since, last_heard: heard } = claim
@@ -143,6 +155,7 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
           anchor={box}
           isOpen={asks !== null}
           onClose={close}
+          returnTo={() => holder.current}
           side="bottom end"
           width={300}
           answers={
@@ -151,6 +164,7 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
                 look="primary"
                 onPress={() => {
                   close()
+                  asked.current = true
                   if (to === null) onEndClaim(crew)
                   else onGive(to, crew)
                 }}
@@ -169,7 +183,7 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
 
   const last = finishedBy(issue)
   if (kind === 'needs_check' && issue.owner_accepts && last) {
-    return card(
+    return alone(
       <Face of={last.author} people={people} size={44} />,
       `${called(last.author)} did this`,
       <>
@@ -185,9 +199,22 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
       <Icon name="nobody" size={26} />
     </span>
   )
-  if (isOver) return card(nobody, 'Nobody has it', 'It is over', 'To work on it again, give it another status first.')
+  if (isOver) return alone(nobody, 'Nobody has it', 'It is over', 'To work on it again, give it another status first.')
   if (kind === 'needs_check') {
-    return card(nobody, 'Nobody has it', 'It waits for a check', 'An agent that didn’t work on it finds it when it asks what it could do.', undefined, why)
+    return alone(nobody, 'Nobody has it', 'It waits for a check', 'An agent that didn’t work on it finds it when it asks what it could do.', undefined, why)
   }
-  return card(nobody, 'Nobody has it', 'An agent can claim it', 'Agents find it when they ask what they could do. Only one of them can have it.', give)
+  return alone(nobody, 'Nobody has it', 'An agent can claim it', 'Agents find it when they ask what they could do. Only one of them can have it.', give)
+}
+
+/** The buttons of whoever has it now. When that changes they go, and the box around them gets
+    the focus, so that the next key isn't for a button that means something else. */
+function Acts({ at, returnTo, isOwn, children }: { at: RefObject<HTMLDivElement | null>; returnTo: ReturnTo; isOwn: () => boolean; children: ReactNode }) {
+  const goes = useGoesAway<HTMLDivElement>(returnTo, isOwn)
+  return (
+    <div ref={goes} className="issue-goes">
+      <div ref={at} className="issue-holder-acts">
+        {children}
+      </div>
+    </div>
+  )
 }

@@ -7,7 +7,7 @@ import type { Flag as FlagOfRow } from '../../wire/Flag.ts'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { called } from './happened.ts'
-import { quotedText } from './pieces.tsx'
+import { Goes, issueMenu, quotedText } from './pieces.tsx'
 import type { Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
 
@@ -31,10 +31,13 @@ interface Reason {
 export function Why({ issue, flags, history, writing, onNotStuck, onUnflag }: WhyProps) {
   const isOver = useClock((now) => issue.due_on !== null && issue.finished_at === null && daysOver(issue.due_on, now) > 0)
   const kinds = flags.map(flagKind)
+  // The button goes with the flag. The menu of the issue is where it is put on again.
   const unflag = (
-    <Button look="text" onPress={onUnflag}>
-      Take it off
-    </Button>
+    <Goes returnTo={issueMenu}>
+      <Button look="text" onPress={onUnflag}>
+        Take it off
+      </Button>
+    </Goes>
   )
   const notes = (
     <>
@@ -122,9 +125,11 @@ function reasonOf(flag: FlagOfRow, issue: IssueView, history: readonly HistoryLi
         </>
       ),
       action: (
-        <Button look="text" onPress={onNotStuck}>
-          It isn’t stuck any more
-        </Button>
+        <Goes>
+          <Button look="text" onPress={onNotStuck}>
+            It isn’t stuck any more
+          </Button>
+        </Goes>
       ),
     }
   }
