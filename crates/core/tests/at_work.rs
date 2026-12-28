@@ -90,7 +90,9 @@ fn its_work_shows_the_pull_requests_of_what_it_has_or_last_had() {
 
     // Not of an issue in the trash, and not if somebody said that it is about another one.
     b.clock.advance(3 * DAY);
-    b.store.end_claim(&owner_ctx(), &had, None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &had, None, b.shown(&had).as_ref())
+        .unwrap();
     trash(&b, TrashKind::Issue, &had);
     assert_eq!(pulls(&work(&b, &one)), (vec![1], 1));
     seed(&b, "seed", "UPDATE issue_pulls SET kind = 'not'");
@@ -174,7 +176,9 @@ fn what_it_has_checks_and_owns_is_told_apart() {
     assert_eq!(work(&b, &two), AgentWork::default());
 
     // An issue that goes to another agent leaves the first one.
-    b.store.end_claim(&owner_ctx(), &has, Some(two.id)).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &has, Some(two.id), b.shown(&has).as_ref())
+        .unwrap();
     assert_eq!(ids(&work(&b, &two).has), [&has]);
     assert!(work(&b, &one).has.is_empty());
 }
@@ -419,7 +423,13 @@ fn the_owners_verdict_isnt_the_agents() {
         status(&b, &id, "needs_check");
         claim(&b, &one, &id);
         b.store
-            .check(&owner_ctx(), &id, pass, "I looked myself.")
+            .check_as_shown(
+                &owner_ctx(),
+                &id,
+                pass,
+                "I looked myself.",
+                b.shown(&id).as_ref(),
+            )
             .unwrap();
         assert_eq!(work(&b, &one).lately[0].what, Became::LetGo, "{pass}");
     }
@@ -476,9 +486,7 @@ fn a_retired_agent_has_no_line_and_comes_back_to_its_account() {
     let before = account(&one);
 
     let kind = nonlinear_core::TrashKind::Crew;
-    b.store
-        .trash(&owner_ctx(), kind, &one.id.to_string())
-        .unwrap();
+    common::bin::trash(&b, kind, one.id);
     let names = || -> Vec<String> {
         let crew = b.store.crew_at_work().unwrap().into_iter();
         crew.map(|one| one.crew.name).collect()

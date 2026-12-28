@@ -5,6 +5,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,12 +19,12 @@ use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     Accounts, AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
     ChangedSince, Changes, ClaimReply, CommentView, CopyKind, CrewMember, DraftView, Edit, Emptied,
-    Field, GhState, GitHubNow, HeldIssue, HistoryLine, Hit, HookChange, HookDoes, HookPlace,
-    IssueView, ListFilter, MacShows, Me, MovedToTeam, NewAccount, NewAsk, NewCrew, NewHandoff,
-    NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
-    ProjectLine, ProofFile, RepoChoice, Report, Reported, Role, Rows, RowsPage, RunsOn, Saved,
-    ShownInTrash, Sign, SignInTo, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone,
-    What, WindowOp,
+    Field, Filed, GhState, GitHubNow, Had, HeldIssue, HistoryLine, Hit, HookChange, HookDoes,
+    HookPlace, IssueView, Joining, ListFilter, MacShows, Me, MovedToTeam, NewAccount, NewAsk,
+    NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op,
+    Outcome, OwnerOp, Part, ProjectLine, ProofFile, RepoChoice, Report, Reported, Role, Rows,
+    RowsPage, RunsOn, Saved, ShownInTrash, Sign, SignInTo, Start, ToTrash, Trash, TrashId,
+    TrashItem, TrashKind, Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -59,12 +60,15 @@ fn seen_by(op: &Op) -> fn() {
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
-            OwnerOp::AddTeam { .. } | OwnerOp::AddCrew(_) | OwnerOp::RenameCrew { .. } => {
-                who_works_here
-            }
+            OwnerOp::AddTeam { .. }
+            | OwnerOp::AddCrew(_)
+            | OwnerOp::RenameCrew { .. }
+            | OwnerOp::CallOwner { .. } => who_works_here,
             OwnerOp::AddProject(_) | OwnerOp::AddStatus { .. } | OwnerOp::AddLabelToTeam(_) => {
                 what_is_added_to_a_team
             }
+            OwnerOp::JoinLabels { .. } => two_labels_that_become_one,
+            OwnerOp::FileIssue { .. } => a_new_issue,
             OwnerOp::Place { .. } => a_card_that_is_dragged,
             OwnerOp::MoveToTeam { .. } => issues_for_another_team,
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } => a_question_and_its_answers,
@@ -91,6 +95,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::HookChange { .. }
             | WindowOp::ChangeHooks { .. } => which_account_and_which_hooks,
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
+            WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
             WindowOp::GitHub | WindowOp::ReposToChoose => what_is_linked_to_github,
             WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
@@ -178,6 +183,10 @@ fn plain(title: &str) -> NewIssue {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     }
 }
 
@@ -316,10 +325,64 @@ async fn a_new_issue() {
         done_means: vec!["First this".into(), "Then that".into()],
         touches: vec!["src/a.rs".into()],
         outside: false,
+        status: Some(s.one(&format!(
+            "SELECT id FROM statuses WHERE team_id = {other} AND kind = 'review'"
+        ))),
+        owners: vec!["owner".into(), "agent-o".into()],
+        due_on: Some("2027-01-31".into()),
+        files: vec![NewFile {
+            name: "plan.md".into(),
+            sha: send_file(&s, &s.owner(), "A plan.").await.sha,
+        }],
     };
-    let id = create(&s, whole).await;
+    s.agent("agent-o").await;
+    let id = create(&s, whole.clone()).await;
     let issue = view(&s, &id).await;
     assert_eq!(issue.id, id);
+    assert_eq!(issue.status_kind, "review");
+    assert_eq!(issue.owners, ["owner", "agent-o"]);
+    assert_eq!(issue.due_on.as_deref(), Some("2027-01-31"));
+    let [attached] = &issue.attachments[..] else {
+        panic!("{:?}", issue.attachments)
+    };
+    assert_eq!(
+        (attached.name.as_str(), attached.versions.len()),
+        ("plan.md", 1)
+    );
+    // A status and owners are the owner's to say, and an agent hears that.
+    let who = s.agent("agent-p").await;
+    for (status, owners) in [(whole.status, Vec::new()), (None, whole.owners.clone())] {
+        let mine = NewIssue {
+            title: "An agent's own".into(),
+            status,
+            owners,
+            files: Vec::new(),
+            ..whole.clone()
+        };
+        let op = file(mine, true, &[]);
+        let why = s.call(&who, serde_json::to_value(&op).unwrap()).await;
+        assert!(why.refused(403).starts_with("Only the owner "));
+    }
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM issues"), 2);
+    // The window files it with the owner's own call, and hears which event to take back.
+    // What it waits for comes with it.
+    let op = OwnerOp::FileIssue {
+        issue: NewIssue {
+            title: "For the window".into(),
+            files: Vec::new(),
+            ..whole.clone()
+        },
+        anyway: true,
+        blocked_by: vec![id.clone()],
+    };
+    let filed: Filed = owner(&s, op).await;
+    assert_eq!(view(&s, &filed.id).await.blocked_by, [id.as_str()]);
+    let event: i64 = s.one("SELECT max(id) FROM events WHERE kind = 'issue.create'");
+    assert_eq!(
+        (filed.id.as_str(), &filed.events[..]),
+        ("OTH-3", &[event][..])
+    );
+    assert_eq!(view(&s, &filed.id).await.status_kind, "review");
     assert_eq!(issue.team, "OTH");
     assert_eq!(issue.title, "The title");
     assert_eq!(issue.description, "The description");
@@ -571,12 +634,25 @@ async fn taking_and_letting_go() {
     // The owner gives it to somebody else, and takes it back.
     let b = s.agent("agent-b").await;
     let _: String = ask(&s, &b, sign_on()).await;
-    for (move_to, expected) in [(Some(2), Some("agent-b")), (None, None)] {
-        let end = OwnerOp::EndClaim {
+    for (move_to, before, expected) in [
+        (Some(2), "agent-a", Some("agent-b")),
+        (None, "agent-b", None),
+    ] {
+        let end = |had: Option<Had>| OwnerOp::EndClaim {
             id: third.clone(),
             move_to,
+            had,
         };
-        let () = owner(&s, end).await;
+        // Whoever doesn't say who had it ends no claim, and hears who has it.
+        let unseen = serde_json::to_value(Op::Owner(end(None))).unwrap();
+        let answer = s.call(&s.owner(), unseen).await;
+        assert_eq!(answer.status, 409, "{}", answer.body);
+        let has = answer.body["detail"]["now"]["had"].clone();
+        let has: Had = serde_json::from_value(has).unwrap();
+        assert_eq!(has.crew, before);
+        let still = view(&s, &third).await.claim.map(|claim| claim.crew);
+        assert_eq!(still.as_deref(), Some(before));
+        let () = owner(&s, end(Some(has))).await;
         let has = view(&s, &third).await.claim.map(|claim| claim.crew);
         assert_eq!(has.as_deref(), expected);
     }
@@ -755,6 +831,7 @@ async fn what_is_said_about_a_run() {
     let b = s.agent("agent-b").await;
     let _: ClaimReply = ask(&s, &b, claim(&checked)).await;
     let done = Op::Done {
+        had: None,
         id: checked.clone(),
         text: "Done".into(),
     };
@@ -765,12 +842,17 @@ async fn what_is_said_about_a_run() {
     for id in [&checked, &strange] {
         let _: ClaimReply = ask(&s, &a, claim(id)).await;
     }
+    let since = |id: &str| {
+        let page = s.store.rows(Rows::These(vec![id.into()])).unwrap();
+        page.rows[0].claim.as_ref().unwrap().since
+    };
     let held = |id: &str, title: &str, outside, check| HeldIssue {
         id: id.into(),
         title: title.into(),
         outside,
         crew: "agent-a".into(),
         check,
+        since: since(id),
     };
     let to_check = held(&checked, "To check", false, true);
     let to_do = held(&strange, "From outside", true, false);
@@ -821,10 +903,12 @@ async fn the_end_of_the_work() {
     let (a, b) = (s.agent("agent-a").await, s.agent("agent-b").await);
     let _: String = ask(&s, &b, sign_on()).await;
     let done = |text: &str| Op::Done {
+        had: None,
         id: id.clone(),
         text: text.into(),
     };
     let check = |pass, text: &str| Op::Check {
+        had: None,
         id: id.clone(),
         pass,
         text: text.into(),
@@ -854,15 +938,26 @@ async fn the_end_of_the_work() {
     }
 
     let id = create(&s, plain("Two")).await;
-    let mark = OwnerOp::MarkDone {
+    let mark = |had: Option<Had>| OwnerOp::MarkDone {
         id: id.clone(),
         text: "Seen it myself".into(),
+        had,
     };
-    let outcome: Outcome = owner(&s, mark).await;
+    // Somebody has taken it since the owner looked. That claim doesn't end without a word.
+    let taker = s.agent("agent-t").await;
+    let _: ClaimReply = ask(&s, &taker, claim(&id)).await;
+    let op = serde_json::to_value(Op::Owner(mark(None))).unwrap();
+    let answer = s.call(&s.owner(), op).await;
+    assert_eq!(answer.status, 409, "{}", answer.body);
+    let has: Had = serde_json::from_value(answer.body["detail"]["now"]["had"].clone()).unwrap();
+    assert_eq!(has.crew, "agent-t");
+    assert_eq!(view(&s, &id).await.claim.unwrap().since, has.since);
+    let outcome: Outcome = owner(&s, mark(Some(has))).await;
     assert_eq!(outcome, Outcome::Done);
     let issue = view(&s, &id).await;
-    assert_eq!(issue.status_kind, "done");
-    assert_eq!(issue.comments[0].body, "Seen it myself");
+    assert_eq!((issue.status_kind.as_str(), issue.claim), ("done", None));
+    let said: Vec<_> = issue.comments.iter().map(|c| c.body.as_str()).collect();
+    assert_eq!(said, ["Seen it myself"]);
 }
 
 #[tokio::test]
@@ -1112,6 +1207,80 @@ async fn what_is_added_to_a_team() {
 }
 
 #[tokio::test]
+async fn two_labels_that_become_one() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let label = |group: Option<&str>, name: &str| {
+        OwnerOp::AddLabelToTeam(NewLabel {
+            team: Some("TST".into()),
+            group: group.map(str::to_owned),
+            name: name.into(),
+            color: None,
+        })
+    };
+    let old: i64 = owner(&s, label(None, "Old")).await;
+    let big: i64 = owner(&s, label(Some("Size"), "Big")).await;
+    let small: i64 = owner(&s, label(Some("Size"), "Small")).await;
+    let id = s.issue("One").await;
+    let wear = one_change(
+        What::Issue(id.clone()),
+        Field::Labels,
+        json!(null),
+        json!({ "add": [old, small], "remove": [] }),
+    );
+    let _: Vec<i64> = ask(&s, &s.owner(), wear).await;
+    // The window asks first what it would do, and the answer goes back with the call.
+    let before = WindowOp::BeforeJoin {
+        from: old,
+        into: big,
+    };
+    let seen: Joining = ask(&s, &window, Op::Window(before)).await;
+    let counted = [
+        seen.issues,
+        seen.projects,
+        seen.lose_issues,
+        seen.lose_projects,
+    ];
+    assert_eq!(counted, [1, 0, 1, 0]);
+    let join = |seen: Option<String>| OwnerOp::JoinLabels {
+        from: old,
+        into: big,
+        seen,
+    };
+    // Without it, the answer has the numbers and nothing is joined.
+    let unseen = serde_json::to_value(Op::Owner(join(None))).unwrap();
+    let answer = s.call(&s.owner(), unseen).await;
+    assert_eq!(answer.status, 409, "{}", answer.body);
+    assert_eq!(
+        answer.body["detail"]["now"],
+        json!({ "issues": 1, "projects": 0, "mark": seen.mark })
+    );
+    // A yes to something else is no yes.
+    let other = serde_json::to_value(Op::Owner(join(Some("0123456789abcdef".into()))));
+    let answer = s.call(&s.owner(), other.unwrap()).await;
+    assert_eq!(answer.status, 409, "{}", answer.body);
+    assert_eq!(view(&s, &id).await.labels, ["Old", "Size › Small"]);
+    let events: Vec<i64> = owner(&s, join(Some(seen.mark))).await;
+    assert_eq!(events.len(), 3);
+    assert_eq!(view(&s, &id).await.labels, ["Size › Big"]);
+    let names: String = s.one(
+        "SELECT group_concat(name) FROM (SELECT name FROM labels WHERE trashed_at IS NULL
+         ORDER BY id)",
+    );
+    assert_eq!(names, "Big,Small");
+    // Taking back any of its lines takes back all of it.
+    let undo = OwnerOp::Undo {
+        event: events[1],
+        anyway: None,
+    };
+    let undone: Undone = owner(&s, undo).await;
+    assert_eq!(
+        undone.message,
+        "The label \"Old\" is back. \"Old\" and \"Size › Big\" are two labels again."
+    );
+    assert_eq!(view(&s, &id).await.labels, ["Old", "Size › Small"]);
+}
+
+#[tokio::test]
 async fn a_card_that_is_dragged() {
     let s = Server::new();
     let (one, two) = (s.issue("One").await, s.issue("Two").await);
@@ -1126,11 +1295,43 @@ async fn a_card_that_is_dragged() {
         from: 3,
         status: 3,
         after: after.cloned(),
+        had: None,
     };
     let events: Vec<i64> = owner(&s, place(Some(&one))).await;
     assert_eq!((events.len(), column()), (1, "One,Two".into()));
     let _: Vec<i64> = owner(&s, place(None)).await;
     assert_eq!(column(), "Two,One");
+
+    // A card that somebody took while it was in the air stays where it is, and the
+    // answer says who has it. Said again with that, it goes and the claim ends.
+    let a = s.agent("agent-a").await;
+    let _: ClaimReply = ask(&s, &a, claim(&two)).await;
+    let status =
+        |kind: &str| -> i64 { s.one(&format!("SELECT id FROM statuses WHERE kind = '{kind}'")) };
+    let to_done = |had: Option<Had>| OwnerOp::Place {
+        id: two.clone(),
+        from: status("progress"),
+        status: status("done"),
+        after: None,
+        had,
+    };
+    let op = serde_json::to_value(Op::Owner(to_done(None))).unwrap();
+    let answer = s.call(&s.owner(), op).await;
+    assert_eq!(answer.status, 409, "{}", answer.body);
+    assert_eq!(
+        answer.body["message"],
+        "agent-a has TST-2 by now, and this would end that claim. So nothing was saved. Look at \
+         who has it now, then decide."
+    );
+    let now = &answer.body["detail"]["now"];
+    assert_eq!(now["status"], json!(status("progress")));
+    let has: Had = serde_json::from_value(now["had"].clone()).unwrap();
+    assert_eq!(has.crew, "agent-a");
+    assert!(view(&s, &two).await.claim.is_some());
+    let events: Vec<i64> = owner(&s, to_done(Some(has))).await;
+    assert_eq!(events.len(), 1);
+    let issue = view(&s, &two).await;
+    assert_eq!((issue.status_kind.as_str(), issue.claim), ("done", None));
 }
 
 #[tokio::test]
@@ -1138,11 +1339,34 @@ async fn issues_for_another_team() {
     let s = Server::new();
     let ids = vec![s.issue("One").await, s.issue("Two").await];
     add_team(&s).await;
-    let to = OwnerOp::MoveToTeam {
+    // Somebody who works in the first team only has one of them. That claim ends by the
+    // move, so the owner has to have seen it.
+    let limit = Edit {
+        what: What::Crew(1),
+        changes: vec![Change {
+            field: Field::Teams,
+            from: json!([]),
+            to: json!(["TST"]),
+        }],
+    };
+    let a = s.agent("agent-a").await;
+    let _: Vec<i64> = ask(&s, &s.owner(), Op::Edit(vec![limit])).await;
+    let _: ClaimReply = ask(&s, &a, claim(&ids[1])).await;
+    let to = |had: BTreeMap<String, Had>| OwnerOp::MoveToTeam {
         ids: ids.clone(),
         team: "OTH".into(),
+        had,
     };
-    let moved: MovedToTeam = owner(&s, to).await;
+    let unseen = serde_json::to_value(Op::Owner(to(BTreeMap::new()))).unwrap();
+    let answer = s.call(&s.owner(), unseen).await;
+    assert_eq!(answer.status, 409, "{}", answer.body);
+    assert_eq!(answer.body["detail"]["what"], json!(ids[1]));
+    let has = answer.body["detail"]["now"]["had"].clone();
+    let has: Had = serde_json::from_value(has).unwrap();
+    assert_eq!(has.crew, "agent-a");
+    assert_eq!(view(&s, &ids[1]).await.id, ids[1]);
+    let moved: MovedToTeam = owner(&s, to(BTreeMap::from([(ids[1].clone(), has)]))).await;
+    assert!(view(&s, &ids[1]).await.claim.is_none());
     let went = moved
         .issues
         .iter()
@@ -1209,6 +1433,33 @@ async fn who_works_here() {
     let _: Vec<i64> = ask(&s, &s.owner(), edit).await;
     assert_eq!(s.key_of("agent-d"), key);
     assert_eq!(s.keys().len(), 2);
+
+    // What the agents call the owner stands in the owner's own line there.
+    let call = |name: Option<&str>| OwnerOp::CallOwner {
+        name: name.map(str::to_owned),
+    };
+    let events: Vec<i64> = owner(&s, call(Some("Skipper"))).await;
+    assert_eq!(events.len(), 1);
+    let me: Me = ask(&s, &agent(s.key_of("agent-d")), Op::Whoami).await;
+    assert_eq!(me.owner_name.as_deref(), Some("Skipper"));
+    let (other, window, _) = with_a_window(CopyKind::Test);
+    let _: Vec<i64> = ask(&other, &window, Op::Owner(call(Some("Skipper")))).await;
+    let basics: Basics = ask(&other, &window, Op::Window(WindowOp::Basics)).await;
+    assert_eq!(basics.owner_name.as_deref(), Some("Skipper"));
+    take_back(&s, &events).await;
+    let me: Me = ask(&s, &s.owner(), Op::Whoami).await;
+    assert_eq!(me.owner_name, None);
+    let _: Vec<i64> = owner(&s, call(Some("Skipper"))).await;
+    let _: Vec<i64> = owner(&s, call(None)).await;
+    let me: Me = ask(&s, &s.reader(), Op::Whoami).await;
+    assert_eq!(me.owner_name, None);
+    // Nobody of the crew can be called what the owner is, nor the other way round.
+    let taken = serde_json::to_value(Op::Owner(call(Some("Agent-B")))).unwrap();
+    let why = s.call(&s.owner(), taken).await.refused(400);
+    assert!(
+        why.starts_with("The name \"Agent-B\" is already used by \"agent-b\"."),
+        "{why}"
+    );
 }
 
 #[tokio::test]
@@ -1290,9 +1541,9 @@ async fn what_goes_away() {
     assert_eq!((&*held[0].id, &*held[0].crew), (two, "agent-a"));
 
     // Both or none, and the refusal says the same as the question did.
-    let to_trash = |held_by: Option<&str>| {
+    let to_trash = |held_by: Option<Had>| {
         let mut both: Vec<ToTrash> = these(&[one, two]).into_iter().map(Into::into).collect();
-        both[1].held_by = held_by.map(Into::into);
+        both[1].held_by = held_by;
         Op::Owner(OwnerOp::Trash(both))
     };
     let op = to_trash(None);
@@ -1306,8 +1557,20 @@ async fn what_goes_away() {
         let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
         trash.items.into_iter().map(|item| item.id).collect()
     };
-    // With the name from there the claim ends, and the agent is told at its next step.
-    let events: Vec<i64> = ask(&s, &window, to_trash(Some(&held[0].crew))).await;
+    // A name alone says nothing about which claim was shown.
+    let other = Had {
+        crew: held[0].crew.clone(),
+        since: held[0].since - 1,
+    };
+    let refused = serde_json::to_value(to_trash(Some(other))).unwrap();
+    assert_eq!(s.call(&window, refused).await.status, 409);
+    // With who has it, as the question said it, the claim ends, and the agent is told at its
+    // next step.
+    let shown = Had {
+        crew: held[0].crew.clone(),
+        since: held[0].since,
+    };
+    let events: Vec<i64> = ask(&s, &window, to_trash(Some(shown))).await;
     // The status that the second one lost with its claim can be taken back too.
     assert_eq!(events.len(), 3);
     assert_eq!(there().await.len(), 2);
@@ -1446,6 +1709,7 @@ async fn what_the_window_shows() {
     let since = WindowOp::ChangesSince { at: basics.at };
     let changes: Changes = ask(&s, &window, Op::Window(since)).await;
     assert_eq!((changes.at, changes.parts), (after.at, vec![Part::Prefs]));
+    assert_eq!(changes.issues, [""; 0]);
 
     let write = WindowOp::SetDraft {
         key: "draft.TST-1.comment".into(),
@@ -1656,6 +1920,82 @@ async fn which_account_and_which_hooks() {
     let list: Vec<HookPlace> = ask(&s, &window, Op::Window(WindowOp::Hooks)).await;
     assert!(!list[0].added && list[1].added);
     assert!(!home.join(".claude/settings.json").exists());
+}
+
+#[tokio::test]
+async fn the_window_sees_the_claim_before_done() {
+    finish_from_the_window(None).await;
+}
+
+#[tokio::test]
+async fn the_window_sees_the_claim_before_passing_a_check() {
+    finish_from_the_window(Some(true)).await;
+}
+
+#[tokio::test]
+async fn the_window_sees_the_claim_before_failing_a_check() {
+    finish_from_the_window(Some(false)).await;
+}
+
+async fn finish_from_the_window(pass: Option<bool>) {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let id = s.issue("One").await;
+    let a = s.agent("agent-a").await;
+    let mut op = if let Some(pass) = pass {
+        let b = s.agent("agent-b").await;
+        let _: String = ask(&s, &b, sign_on()).await;
+        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+        s.call(&a, json!({"done":{"id":id,"text":"Done"}}))
+            .await
+            .ok();
+        assert!(view(&s, &id).await.claim.is_none());
+        let _: ClaimReply = ask(&s, &b, claim(&id)).await;
+        json!({"check":{"id":id,"pass":pass,"text":"Checked"}})
+    } else {
+        assert!(view(&s, &id).await.claim.is_none());
+        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+        json!({"done":{"id":id,"text":"Done"}})
+    };
+    let before = view(&s, &id).await;
+    let reply = s.call(&window, op.clone()).await;
+    assert_eq!(reply.status, 409, "{op} {}", reply.body);
+    let now = &reply.body["detail"]["now"]["had"];
+    let held = before.claim.as_ref().unwrap();
+    assert_eq!(now, &json!({"crew":held.crew,"since":held.since}));
+    let call = if pass.is_some() { "check" } else { "done" };
+    op[call]["had"] = json!({"crew":held.crew,"since":held.since-1});
+    assert_eq!(s.call(&window, op.clone()).await.status, 409);
+    assert_eq!(view(&s, &id).await.claim, before.claim);
+    op[call]["had"] = now.clone();
+    s.call(&window, op).await.ok();
+    assert!(view(&s, &id).await.claim.is_none());
+}
+
+#[tokio::test]
+async fn the_window_sees_the_claims_before_retiring_somebody() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let id = s.issue("One").await;
+    let a = s.agent("agent-a").await;
+    let crew = TrashId {
+        kind: TrashKind::Crew,
+        id: s.one::<i64>("SELECT id FROM crew").to_string(),
+    };
+    let before = Op::Window(WindowOp::BeforeTrash(crew.clone()));
+    let shown: BeforeTrash = ask(&s, &window, before.clone()).await;
+    assert!(shown.held.is_empty());
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    let mut op = json!({"owner":{"trash":[crew]}});
+    let reply = s.call(&window, op.clone()).await;
+    assert_eq!(reply.status, 409, "{}", reply.body);
+    let shown: BeforeTrash = ask(&s, &window, before).await;
+    let held = &shown.held[0];
+    assert_eq!(held.id, id);
+    op["owner"]["trash"][0]["had"] = json!({&id:{"crew":held.crew,"since":held.since-1}});
+    assert_eq!(s.call(&window, op.clone()).await.status, 409);
+    assert!(view(&s, &id).await.claim.is_some());
+    op["owner"]["trash"][0]["had"][&id]["since"] = json!(held.since);
+    s.call(&window, op).await.ok();
+    assert!(view(&s, &id).await.claim.is_none());
 }
 
 #[tokio::test]

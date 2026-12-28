@@ -31,7 +31,12 @@ prefs: { [key in string]: JsonValue },
  * The names of what the owner chose and can't be read any more: Nonlinear only
  * writes JSON there. They are left out of `prefs`, and the window says so.
  */
-unread: Array<string>, copy: CopyKind, 
+unread: Array<string>, 
+/**
+ * What the agents call the owner, if the owner has said so. It stands in the owner's
+ * own line of the crew. `owner` still means the owner wherever somebody is named.
+ */
+owner_name: string | null, copy: CopyKind, 
 /**
  * The last event that is in here.
  */

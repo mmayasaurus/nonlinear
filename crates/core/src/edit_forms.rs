@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::lines::Line;
 use crate::stuck::Stuck;
-use crate::{CoreError, Field, Ms};
+use crate::{CoreError, Field, Had, Ms};
 
 /// How much proof something can need.
 pub(crate) const LEVELS: [&str; 3] = ["checks", "agent", "owner"];
@@ -40,6 +40,16 @@ pub(crate) struct Diff {
 pub(crate) struct StatusThen {
     pub status: i64,
     pub finished_at: Option<Ms>,
+}
+
+/// A status as somebody saw it, with who had the issue then. Nobody, if that is `null`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StatusSeen {
+    pub status: i64,
+    // It has to be there, or this is no such form.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub had: Option<Had>,
 }
 
 /// The owner's flag, and since when it is there.
@@ -86,6 +96,25 @@ pub(crate) fn status(value: &Value) -> Option<StatusThen> {
         }),
         None => object(value),
     }
+}
+
+/// A status as somebody saw it: in either form, or with who had the issue.
+pub(crate) fn status_seen(value: &Value) -> Option<StatusThen> {
+    let with_who = || {
+        let seen: StatusSeen = object(value)?;
+        number(&json!(seen.status))?;
+        Some(StatusThen {
+            status: seen.status,
+            finished_at: None,
+        })
+    };
+    status(value).or_else(with_who)
+}
+
+/// Who had an issue when somebody saw its status, if they say so. Whoever only says the
+/// status saw nobody.
+pub(crate) fn had(seen: &Value) -> Option<Had> {
+    object::<StatusSeen>(seen)?.had
 }
 
 /// The owner's flag in either form: whether it is there, and since when if that was said.
@@ -155,6 +184,7 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
         | Field::ShownName
         | Field::Portrait
         | Field::Account => (none || value.is_string(), "a text, or null for none"),
+        Field::Status if is_from => (status_seen(value).is_some(), "the number of a status"),
         Field::Status => (status(value).is_some(), "the number of a status"),
         Field::Priority => (
             value.as_u64().is_some_and(|priority| priority <= 4),
