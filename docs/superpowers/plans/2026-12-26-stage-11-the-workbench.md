@@ -134,7 +134,7 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 Those of 1b, 3 and 8, and:
 - **Whatever starts a program is a command of the app, for the page `pane` only.** It is never an `Op`, `OwnerOp`, `WindowOp` or `PhoneOp`. A test goes through all four lists. The exceptions are `open_in`, which hands a folder to the editor that the owner picked, and can name neither; and the three entries for a phone at the level "Also allow and start agents" (stage 2, "What can be set").
 - **No limit of our own stops the owner** (design 2.1, rule 12). The settings stand under "What can be set", and the task named there tests each choice beside the tests that it lists.
-- **Every path goes through the fence,** a type that only the core can make. No function takes a bare path of a repository. The fence is what reads the settings about hidden files and the main copy, so no page, no agent and no text gets around them.
+- **Every path goes through the fence,** a type that only the core can make. No function takes a bare path of a repository. The fence is what reads the settings about hidden files and the main copy. So whatever goes through Nonlinear keeps to them: a page, a note, a search, a call of an agent. A terminal, and an agent that runs commands outside of a sandbox, can read what you can; no fence of ours reaches there (point 5 above).
 - **Our own page's policy gets no looser.** CodeMirror makes a `<style>` in a normal page, which 1b's `style-src 'self'` stops. In a shadow root (a sealed part of a page) it hands over its styles in another way (`adoptedStyleSheets`, by `style-mod`'s source), which the policy should allow; Task 1 tries it. So the editor lives in one. xterm.js always makes a `<style>`; the pane has its own policy for that.
 - **Oldest git:** 2.36, as in stage 3. Every call has `GIT_OPTIONAL_LOCKS=0`, `--no-ext-diff`, `--no-textconv` and `-c core.fsmonitor=false`: that setting can name a program, and git would run it.
 - **No downloads.** A language server or an agent's program that isn't there is said, with its maker's page. **No text of the terminal** in the database, the logs or a backup.
@@ -220,9 +220,10 @@ impl Store { pub fn lines_moved(&self, clone: i64, branch: &str, path: &str, now
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 only_folders_of_added_repositories_open()        // another folder, `..`, an absolute path, a link that leads out, a link put there after the check
-the_main_copy_can_be_looked_at_and_not_written() // also through a second path to it
+the_main_copy_can_be_looked_at_and_not_written() // also through a second path to it; with "Yes" for this repository it can, and in another one still not
 nothing_under_git_opens()                        // `.git` as folder and as file, `.GIT`, and with an accent that the Mac folds away
 password_files_open_for_nobody()                 // table of 60 names, in subfolders, in capitals; and a key inside `notes.txt`
+a_name_that_the_owner_took_out_opens_and_no_other() // for this repository only; a name added there hides at once; a model gets it only with the second yes
 the_example_file_is_shown()   a_file_that_starts_programs_says_so()
 a_note_stays_on_its_lines()                      // table of 40 pairs of texts: moved, lines added above, reworded, doubled, removed, brought back
 a_doubled_function_isnt_taken_for_sure()   a_lost_note_shows_its_old_lines_and_is_found_when_they_return()
