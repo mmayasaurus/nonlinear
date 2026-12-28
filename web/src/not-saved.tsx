@@ -143,6 +143,7 @@ export function NotSaved() {
         lines={[...deciding, ...waiting].map((one) => ({
           id: one.key,
           what: nameOfChange(one.op, basics),
+          ...(one.before !== undefined && { before: one.before }),
           says: one.says,
           texts: writtenIn(one.op).map(({ key, text }) => ({ name: nameOfKey(key), text })),
           ...(one.canDrop && {
