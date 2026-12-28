@@ -41,7 +41,8 @@ first      12a, chats: just talk, after 1b ▸ 12b, chats that work in a project
 lane D     3, GitHub in full
 lane E     4, make it yours
 lane F     "Where it runs" 1 to 3 ▸ 2, the phone, with "Where it runs" 4 between its 6 and 10c ▸ "Where it runs" 1b, 4b to 9
-lane H     "Where work is saved": 10a to 11e after 1b and 2's 5 and 10b;  12 after 9e
+lane H     "Where work is saved": 10a and 10 after 1b;  11 after 1b's 17 and 2's 5;  then 11b ▸ 11c ▸ 11d ▸ 11e;  12 after 9e
+           (only the walks of 11, 11d and 12 wait for 2's 10b)
 lane G     11a, watching agents work, after 3 ▸ 11b, working by hand ▸ 11d, knowing the code
 later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each other;  10
 ```

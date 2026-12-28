@@ -64,7 +64,7 @@
 | A stranger with the address | Use up a free day, or fill the disk of a server | First the shape, then the door key. A stranger can store nothing. A server has a measure for each internet address, and one for all strangers | At Cloudflare a day without news. At home a slow line |
 | A stranger at a server of one's own | Get from there into the network at home | One small program: no shell, no files but its own, it calls nobody. In the container it has no rights and one folder to write in | A hole in the system or in what stands before it. Keeping a server mended is work |
 | **Somebody with the public key of a Supabase project.** Each one who takes part has it | Read or fill the tables; take up the 200 open lines | The tables answer nobody directly. The functions show and take only what fits the door key. The live channels have names that can't be guessed | All lines can be taken up by somebody who was let in once. The way out is a new public key there, which everybody gets by a sealed message |
-| Somebody who takes part over Supabase | Send without end. Above 100 messages a second Supabase closes the lines of all | The home counts, and gives the thing a new channel without them | A moment without a live line. Nothing is lost |
+| Somebody who takes part over Supabase | Send without end. Above 100 messages a second, counted for the whole project, Supabase closes the lines of all | The home counts, and gives the thing a new channel without them. **That alone doesn't stop them:** Supabase asks its rules only when somebody joins, so a line that is open can go on sending into the old channel. So the page names it and offers "Close all lines": by Supabase's own page any change in its Realtime settings disconnects everybody. Whoever comes back is asked anew, and the old channel lets nobody in | Until the owner presses that, live lines can break again and again. Nonlinear can't press it, because it has no key for the project. Meanwhile everybody asks, slower, and nothing is lost |
 | Whoever changes something in the same Supabase project | A rule of theirs that opens our tables | The page looks each day whether tables, rules and functions are as we made them | Whoever has the project can do everything there. What they get is locked text |
 | Somebody in the same network | Try the Mac's door | "Straight to this Mac" opens the **carrier's** door, never the server's. The server keeps `127.0.0.1` and its check of `Host` | The carrier's small surface, with an attack of its own |
 | Somebody who sends a false "we have moved" | Lead 25 people to an address of theirs | Only the home can seal it. The new address goes through the check of webhooks (9e, `where_to`), and a private one needs a press | Nothing known |
@@ -95,16 +95,18 @@
 | `doors` | place, hash of the door key, take or put | all | nothing | nothing | nothing |
 | `frames` | place, direction, series, number, piece, `fresh`, the locked bytes, when | all | reads those of its place that go to it | adds one to its place, toward the home, only the next number, not above the size | nothing |
 | `channels` | place, the live channel's name (32 random bytes), since when | all | the name for its place | the same | nothing |
-| `turns` | place, turn, the last number that was given | all | asks for the next number in its room | the same | nothing |
+| `turns` | place, turn, each number that was given in the last day, and the random id with which it was asked for; always the last number | all | asks for the next number in its room | the same | nothing |
 | `realtime.messages` (Supabase's own) | only the rule who may join a live channel | whoever knows a name that stands in `channels` may listen and send | the same | the same | nothing |
 
 **How a device shows who it is.** Three things, as at every carrier: the project's public key, which is no secret and only leads to the door; its *door key*, handed over inside each call and never in an address, of which the database has only the hash. The function puts it where the rules on rows read it, for this one call; and the sealing and signing inside, which only the home and the others judge. **Nobody signs in at Supabase,** and Nonlinear never has the project's secret key.
 
 Not in a header: a page may only send those that a list allows, and by PostgREST's own page ours isn't on it. Not by Supabase's sign-in without a name: that is a second kind of account, and they pile up. Not by passes that the home signs: their key would open the whole project.
 
-**Open lines and live rooms.** One line for each device, joined to a channel for itself and one for each log and room that it may see. The messages go through and are kept nowhere. **Supabase asks its rules only when somebody joins.** Whoever is taken out would go on hearing, so the thing gets a new channel, and the others get its name, sealed. "Allow public access" is off, so only names that stand in our table open. *If such a channel doesn't open without a sign-in (Task 3),* it stays on, and the secret name alone does it. One press less, but whoever has the public key could then use up the month with channels of their own. A line ends after a day and begins again by itself.
+**Open lines and live rooms.** One line for each device, joined to a channel for itself and one for each log and room that it may see. The messages go through and are kept nowhere. **Supabase asks its rules only when somebody joins.** Whoever is taken out would go on hearing, so the thing gets a new channel. **The order counts:** first the home sends nothing more into the old one and tells the others, sealed and each in their own box, to stop there. Then it closes the old name and gives the new one to whoever has said "stopped". Only on the new channel does anybody send again. Until all who had a line have answered or their line is gone, the page says "Being taken out" with who is missing, and not "Taken out": what a device writes that hasn't heard of it yet, the one who leaves could still hear. "Close all lines" ends that at once. A line ends after a day and begins again by itself.
 
-**What it can't do, and what happens then:** it gives messages in a room no common number. 9g needs one for two things: who may begin a live text, and which of two who move the same thing came later while the home sleeps. For these the sender first asks `nl_first`, and sends the number along. Letters need none. It can't hold one sender to a measure, and it doesn't say how many are sending: the home does both, and while it sleeps each one counts in their own room. Nobody tells us how much of the month is used, so the home counts, and the page says "about". Above 200 open lines the next one asks every 15 seconds. Pages are sent as plain text without a domain, so **the phone's app comes from a second place** (Task 4d): the owner's Cloudflare account, for the files only, which cost nothing there, or any other place where they can put files. With that a phone needn't be paired again when the carrier changes, because its address stays.
+**"Allow public access" is off,** so only names that stand in our table open. *If such a channel doesn't open without a sign-in (Task 3),* there is no live line at Supabase at first: everybody asks, as above 200 lines, and a live room says "Not over this one". Beside it stands the choice to turn public access on. Then the secret name alone guards a channel, nobody can listen in without it, but whoever has the project's public key can open channels of their own and use up the month for all.
+
+**What it can't do, and what happens then:** it gives messages in a room no common number. 9g needs one for two things: who may begin a live text, and which of two who move the same thing came later while the home sleeps. For these the sender first asks `nl_first`, and sends the number along. **Who asks again gets the same number:** each question has a random id of its own, and the same id is never given a second number, so an answer that was lost makes no second message. **A number only compares two, and nobody waits for one that is missing.** Of two moves the higher number counts, in whatever order they arrive, and a lower one that comes later changes nothing. Who has the lowest number begins the text; if nothing comes from them within 10 seconds, the others ask for a new turn. A number whose sender went away is a gap that no one notices. When the home is awake again, its state counts for all. Letters need none. It can't hold one sender to a measure, and it doesn't say how many are sending: the home does both, and while it sleeps each one counts in their own room. Nobody tells us how much of the month is used, so the home counts, and the page says "about". Above 200 open lines the next one asks every 15 seconds. Pages are sent as plain text without a domain, so **the phone's app comes from a second place** (Task 4d): the owner's Cloudflare account, for the files only, which cost nothing there, or any other place where they can put files. With that a phone needn't be paired again when the carrier changes, because its address stays.
 
 **Paused after a week.** Supabase counts "a few user requests to the database each day" as enough, and the home's sign of life is that. So it only happens when the Mac was off that long. Then the page says "Supabase has paused your project. Press *Resume project* there", with the link, and nothing is lost for a year.
 
@@ -137,7 +139,7 @@ Not in a header: a page may only send those that a list allows, and by PostgREST
 
 **One program for Cloudflare and for a server, or two? Two.** Cloudflare's own runtime `workerd` is open (Apache-2.0) and could very likely run stage 2's program on a server. But by its makers' pages keeping data on the local disk is "EXPERIMENTAL; SUBJECT TO BACKWARDS-INCOMPATIBLE CHANGE", and so is handing out files. And "Straight to this Mac" and the home on a server need a carrier inside our program anyway. So a small one of our own in Rust does all three, and the kit holds it, Cloudflare's and Supabase to the same behavior. `workerd` stays in the guide with "Not tried yet. It may not work"; Task 3 tries it.
 
-**Others,** by the kit: Firebase's free numbers are enough for two phones, but whether door keys can be checked there wasn't looked at. Render sleeps after 15 minutes on its free plan. Deno Deploy closes six months after 9 October 2026.
+**Others,** by the kit: Firebase's free numbers are enough for two phones, but whether door keys can be checked there wasn't looked at. Render sleeps after 15 minutes on its free plan. Deno Deploy is still open and closes in April 2027, by its own page (read on 2026-12-27), so nothing new is built on it.
 
 **A phone straight to the Mac: how the lock gets there**
 
@@ -188,7 +190,8 @@ The first choice is in bold. "Folded" means under "More options". **What costs m
 | How it gets to your phone and to other people | **Only on this Mac** / your ways | The five lines of each way | In sight | 8 |
 | For this project | **As everywhere** / another way | The same | The project, in sight | 8 |
 | Straight to this Mac, through | **Tailscale** / my own network / a tunnel | "Whoever is in that network can try the door." A tunnel: "Everybody can try this door." | In sight | 6 |
-| Your plan at Cloudflare, at Supabase | **Free** / Paid | Paid: "Cloudflare can then bill you." | In sight | 8 |
+| Your plan at Cloudflare, at Supabase | **Free** / Paid | Paid: "Cloudflare can then bill you." Every way works without a card and without paying, and no first setting ever costs anything; whoever wants to pay a company for more may, after a press that names what is paid for | In sight | 8 |
+| Live lines at Supabase, only if they don't open without a sign-in (Task 3) | **No, ask** / Yes, with public access on | "Whoever has the project's public key can then use up your month." | In sight | 4c |
 | How much of it Nonlinear may use | **Half, then slower** / another share / no end | "It may stop until the next day." At Supabase: "until the next month" | Folded | 8 |
 | The old way after a move | **Until I empty it** / after a number of days | "Who hasn't moved by then needs a new invitation." | Folded | 7 |
 
@@ -196,7 +199,7 @@ The first choice is in bold. "Folded" means under "More options". **What costs m
 
 ## The walks
 
-The form and the page are stage 2's Task 10b. A step has a check that changes nothing and costs nothing, and a green tick only after it worked. The last way to fail is always "other", with the service's own words. All walks here stand in the chapter "Your phone". **`Connection::OnlineCopy` of stage 2 becomes `Carrier(CarrierKind)`,** with Cloudflare as its first kind, so each connection is there once; `PhoneApp` is new. The phone's walk gets these ways as other choices in `first`: `[["cloudflare", "cloudflare-terminal", "server", "straight-tailscale", "straight-home", "phone-app"]]`. `phone-app` has `first: [["supabase"]]`.
+The form and the page are stage 2's Task 10b. A step has a check that changes nothing and costs nothing, and a green tick only after it worked. The last way to fail is always "other", with the service's own words. All walks here stand in the chapter "Your phone". **`Connection::OnlineCopy` becomes `Carrier(CarrierKind)`,** with Cloudflare as its first kind, so each connection is there once; `PhoneApp` is new. That enum is made in stage 13's Task 1, and stage 2's Task 10b sorts it with matches that have no "else". So whoever adds a kind changes all of it in the same pull request: the enum, `walk_of`, the tests `every_connection_is_sorted` and `every_connection_has_a_walk_or_says_who_owes_it`, and what stage 13 has built on it (`LEAVES`, `how_set_up.rs`). Task 4c does it for `Carrier`, with Cloudflare and Supabase; 4d adds `PhoneApp`; 5 and 6 add their kinds of carrier. The phone's walk gets these ways as other choices in `first`: `[["cloudflare", "cloudflare-terminal", "server", "straight-tailscale", "straight-home", "straight-tunnel", "phone-app"]]`. `phone-app` has `first: [["supabase"]]`.
 
 **`cloudflare` and `cloudflare-terminal`** (brought by stage 2's Task 10c, with the checks of Task 4 here):
 
@@ -220,7 +223,7 @@ The form and the page are stage 2's Task 10b. A step has a check that changes no
 | 1. *New project:* a name, a region near you, a password that Nonlinear doesn't need | You say so | Two free projects are there already. Pause one, or take the one you have |
 | 2. Paste the project's address and its *publishable* key | The project answers with them | The secret key was pasted. It is refused before it is sent, and the page says which one it is |
 | 3. "Copy the text", *SQL Editor*, paste, *Run* | `nl_about` answers, with our version and the hash of this home's door | It was pasted by halves, or without *Run*. The same text again does no harm |
-| 4. *Realtime*, settings: "Allow public access" off | A channel that isn't in our table can't be joined | It is still on, because it wasn't saved |
+| 4. *Realtime*, settings: "Allow public access" off | A channel that isn't in our table can't be joined | It is still on, because it wasn't saved. If Task 3 says that lines don't open this way: the choice from "What can be set" stands here |
 | 5. Nothing: a piece there and back, by the table and by the open line | The piece | The line doesn't open in this network. It goes on without it, slower, and says so |
 | 6. "On my phone, too?" opens the walk `phone-app`, or "Later" | Its last step | |
 
@@ -242,7 +245,7 @@ The form and the page are stage 2's Task 10b. A step has a check that changes no
 | 4. Paste its address | It answers as a carrier, the version, the parts; the certificate | Not reachable from here: the router doesn't let it through. The page names the two ports |
 | 5. Nothing: a piece there and back, then stopped and started once by you | The piece is still there afterwards | It keeps its folder inside the container. The line for it is shown |
 
-**`straight-tailscale` and `straight-home`** (Task 6):
+**`straight-tailscale`, `straight-home` and `straight-tunnel`** (Task 6):
 
 | Step | Looked at by | Most likely goes wrong, and what to try first |
 |---|---|---|
@@ -253,6 +256,10 @@ The form and the page are stage 2's Task 10b. A step has a check that changes no
 | *At home:* 1. Which network, and "Turn it on" | A request to this Mac's own address there | The Mac asks whether Nonlinear may be reached. Say yes, or in System Settings |
 | 2. The other Nonlinear takes the invitation | Its first request, with the right fingerprint | It is in a guest network, or the Mac has a new address. The invitation is made anew |
 | 3. For a phone, only if the trial says that it works: trust the certificate in its settings | The phone's first request | The second switch for it in the phone's settings was missed |
+| *Tunnel:* 1. Which one: Tailscale's Funnel, or one of my own. "Everybody can try this door" | The choice | |
+| 2. *Funnel:* allow it for this Mac, on Tailscale's page. *My own:* lead it to the port that is shown, on `127.0.0.1` | Tailscale's program says that it may; or you say so | Funnel isn't allowed in this network yet. The button opens the page. Or this kind of Tailscale app can't do it: the page says which one can |
+| 3. *Funnel:* "Turn it on", the whole command is shown. *My own:* paste its address | From outside: the carrier's door answers, with a lock, and the server's is nowhere | A new address can take 10 minutes, by Tailscale's page. It goes on looking |
+| 4. Nothing: a call without a key, then a piece there and back | The 404 that everybody gets, then the piece | The tunnel leads to another port. The right one is shown |
 
 ## Global Constraints
 
@@ -269,6 +276,8 @@ Those of 1b and stage 2 hold, and:
 - **No key of a project at Supabase that opens everything** is ever asked for. If somebody pastes one (`sb_secret_`, or the older `service_role`), it is refused before it is saved, with the name of the right one.
 - **Whoever builds something that gets connected brings its walk in the same pull request,** in the form of stage 2, Task 10b: `crates/wire/walks/<name>.json`, its `WalkWork` and its `Connection`. No page here has steps of its own. "The walks" below says which task brings which.
 - **What a word means** stands behind the little "i", never in the open.
+- **Each task that changes the board's tables has a numbered file of its own,** and none opens one that is merged: 7 `carriers.sql`, 19 `hand_over.sql`, 21 `new_home.sql`, 22 `lent.sql`. The others here change none. (`supabase/carrier.sql` is no such file: it is a text that is pasted again as a whole.)
+- **What may happen only once at a time is held by the database,** by a unique index or in one step, and not by the order of our calls. A test begins the second one in the moment in between.
 - A task that makes a setting brings its row for the table of stage 13. A new package gets its license and documentation read first.
 
 **Taking it away again** (`away` of each walk):
@@ -279,6 +288,7 @@ Those of 1b and stage 2 hold, and:
 | `supabase` | The same | **The tables: Nonlinear has no key that could remove them.** The page gives a second text to paste, which takes away only what the first one made. Or you delete the whole project there |
 | `phone-app` | Phones open what they have, and get no new version | The files, wherever you put them |
 | `server` | The same as at Cloudflare | The program and its folder. The page shows the two lines that stop and remove it |
+| `straight-tunnel` | The second port closes at once, and Funnel goes off if Nonlinear turned it on | At Tailscale: that this Mac may use Funnel. A tunnel of your own: you stop it where you started it |
 | `straight-tailscale`, `straight-home` | The second port closes at once | Nothing at Tailscale but its app. Certificates that were trusted on a phone: taken out in its settings |
 
 Before each of them the page offers to move first (Task 7), and names who still uses it.
@@ -287,7 +297,7 @@ Before each of them the page offers to move first (Task 7), and names who still 
 
 1. **A carrier that passes the kit and still loses a piece.** Pinned in Tasks 1 and 5.
 2. **"Straight to this Mac" gives somebody the server's door** in place of the carrier's. Pinned in Task 6.
-3. **A move is cut off in the middle.** Pinned in Task 7.
+3. **A move is cut off in the middle, or two run at once.** Pinned in Task 7.
 4. **A key for Cloudflare lands in a log, an error or a backup.** Pinned in Task 4.
 5. **Two homes think that they are the home.** Pinned in Task 19.
 6. **One rule on rows too many or too few at Supabase:** a door reads another one's place. Pinned in Task 4b.
@@ -307,7 +317,7 @@ crates/carrier/src/               lib.rs door.rs boxes.rs logs.rs lines.rs rooms
 crates/carry-kit/src/             main.rs, one file for each part, liar.rs (a stand-in that sits before any carrier)
 crates/server/src/put_up.rs       puts the program up at Cloudflare with a key that is used once
 crates/server/src/moving.rs       crates/core/src/carriers.rs
-crates/wire/walks/                supabase.json phone-app.json server.json straight-tailscale.json straight-home.json
+crates/wire/walks/                supabase.json phone-app.json server.json straight-{tailscale,home,tunnel}.json
 crates/server/src/walks/          the same names: how each step is looked at
 deploy/                           Dockerfile compose.yml nonlinear-carrier.service
 ```
@@ -336,12 +346,11 @@ a stage of its own 13 Linux (with stage 10) ┊ 14 a design first ─ 15 the own
 
 ```
 GET    /v1/about                                 with any door key: About. Without one: the 404 that everybody gets
-PUT    /v1/place/{place}                         keeper: { kind, doors, until }. Again: the doors as they are now
+PUT    /v1/place/{place}                         keeper: { kind, doors, until, app_at }. Again: as it is now
 DELETE /v1/place/{place}                         keeper: empties it, leaves one last frame if there is one
 POST   /v1/exchange                              keeper: frames up, "taken up to"; back: mail, who is looking, strangers refused
 GET    /v1/place/{place}/after/{series}/{n}      a door that may take: frames, and when the home was last here. ?looking= ?wait=
 POST   /v1/place/{place}                         a door that may put: one frame
-GET    /v1/line                                  one WebSocket. Places and door keys are in its first message, never in an address
 ```
 ```rust
 pub struct About { pub speaks: Vec<u32>, pub program: String, pub version: String, pub parts: Vec<CarrierPart>, pub limits: CarrierLimits }
@@ -363,7 +372,11 @@ pub trait Carrier: Send + Sync {               // crates/server/src/carry/mod.rs
 pub enum CarryError { NotThere, NotOurs, UsedUp { until: Option<Ms> }, TooBig { most: u64 }, Full, NotACarrier(String), OtherVersion(Vec<u32>) }
 ```
 
-`Frame` is stage 2's (its Task 5). **Of the open head a carrier reads version, place, direction (a log has none), series, number, piece and `fresh`,** and hands on the rest, so 9f can add its sender. In the kit a frame has random bytes in place of sealed text, because a carrier can't tell. `most` is how many messages a second a line may send (9f gives the numbers). `carry-kit <address>` runs everything that `about` names, over the address alone, so a carrier can be written in any language. Each test goes through the trait, so the same ones run over `OverSupabase`.
+**These calls wait for the network, so none runs on one of Tokio's workers.** Each goes through `spawn_blocking`, as the rounds of stage 2's Task 8 do, and has a time limit of 10 seconds. What waits longer, an `after` with `?wait=` and later the line, has one thread of its own for each carrier and never one of the shared ones, so many carriers can't use them up. `crates/carrier` is a server of its own: there a request that waits holds no thread.
+
+**A page from another address** (a phone's app at a second place, a domain of one's own) may speak to a carrier only if the home has named that address: `app_at` of a place, none at first. `docs/carrier.md` says it in full. For the calls that a device makes (`about`, `after`, putting one frame) a carrier answers the browser's question beforehand (`OPTIONS`) with exactly that address, `GET` and `POST`, and the headers `Authorization`, which holds the door key, and `Content-Type`; no cookies, never `*`. The keeper's calls are never opened to a page. From any other address, and for a place that isn't there, the answer is the 404 that everybody gets. An open line has no such question, so there the carrier compares `Origin` itself; a Nonlinear sends none. At Supabase its own interface answers, and the door key is inside the call.
+
+`Frame` is stage 2's (its Task 5). **Of the open head a carrier reads version, place, direction, series, number, piece and `fresh`,** and hands on the rest, so 9f can add its sender. **A log goes to everybody with a door, and its frames say so:** `Way` gets a third word, `ToAll` (Step 5). A box refuses `ToAll`, and a log refuses the other two. In the kit a frame has random bytes in place of sealed text, because a carrier can't tell. `most` is how many messages a second a line may send (9f gives the numbers). `carry-kit <address>` runs everything that `about` names, over the address alone, so a carrier can be written in any language. Each test goes through the trait, so the same ones run over `OverSupabase`.
 
 - [ ] **Step 1: Write `docs/carrier.md`,** one page, from which alone somebody can build a carrier: the addresses, the head, the parts, what a carrier must do and never do.
 - [ ] **Step 2: Write the kit,** for `box`, `app` and `wait` in full. `log`, `line` and `room` come with Task 1b:
@@ -376,20 +389,26 @@ what_was_taken_in_is_there_after_a_hard_stop()          // the kit is told how t
 two_puts_of_the_same_number_leave_one()                 fifty_puts_and_exchanges_at_once_lose_none()
 fresh_takes_the_older_ones_away_only_once_its_last_piece_is_there()
 a_closed_place_gives_only_its_last_frame()              an_unpaired_place_goes_by_itself()
-the_doors_as_they_are_now_shut_out_whoever_isnt_among_them()                // at once, also on an open line
+the_doors_as_they_are_now_shut_out_whoever_isnt_among_them()                // from the next call on. Open lines: Task 1b
 it_keeps_to_the_limits_that_it_names()                  // one byte more than `piece` is TooBig, and says the number
 a_day_that_is_used_up_is_said_with_its_end()            a_request_that_waits_ends_with_the_first_frame()
 the_app_comes_byte_for_byte_with_the_right_headers()    // those of stage 2, Task 6
 nothing_it_answers_says_what_kind_of_piece_it_was()
+a_page_from_the_named_address_gets_through_and_from_any_other_gets_the_404()   // in a real browser: the question beforehand, each call, a wrong key
+a_box_takes_no_frame_to_all_and_a_log_no_other()        // the second half with Task 1b
+```
+And in `crates/server`, not in the kit:
+```rust
+fifty_carriers_that_never_answer_hold_up_nobody()       // the window's calls and the phone's rounds go on as fast as before
 ```
 - [ ] **Step 3: The liar.** `Liar`, around anything that is a `Carrier`, so around Supabase too; and `carry-kit liar <address>`, which stands before a program and so also lies to the page. It repeats, drops, swaps, delays, mixes places and gives back yesterday's state. Stage 2's Tasks 8 and 13 use it in place of a stand-in of their own.
 - [ ] **Step 4: Implement** `OverHttp` and the Rust carrier with boxes in memory, until the kit passes. It is stage 2's stand-in and becomes the real one in Task 5. **Show that the kit bites:** ten breaks, each seen by its own test. Run: `cargo test -p nonlinear-carry-kit`. Expected: all pass.
-- [ ] **Step 5: What stage 2 does from the first day, so that nobody pairs twice.** In its table "The keys", each phone and the Mac get **a second key pair, only for signing** (ECDSA with P-256), because one made for opening can't sign (9f). In its Task 5 `Pair` gets `my_sign` and `their_sign`, and the hello carries both public halves. In its Task 7 `devices` gets `sign_key`. In its Task 8 the picture holds the Mac's signing half, too. In its Task 3 the row on keys that last for weeks counts for both.
+- [ ] **Step 5: What stage 2 does from the first day, so that nobody pairs twice.** In its table "The keys", each phone and the Mac get **a second key pair, only for signing** (ECDSA with P-256), because one made for opening can't sign (9f). In its Task 5 `Pair` gets `my_sign` and `their_sign`, and the hello carries both public halves; and `Way` is `ToPhone`, `ToMac` or `ToAll`, with `ToAll` in `sealed.json` and refused by `Order` for a box. Nothing has been sealed with this head yet, so there is no older form to go on with. If stage 2's Task 5 is merged before this, `v` goes up, and a home reads the last two. In its Task 6 the program at Cloudflare keeps `app_at` for each box and answers a page from there. In its Task 7 `devices` gets `sign_key`. In its Task 8 the picture holds the Mac's signing half, too. In its Task 3 the row on keys that last for weeks counts for both.
 - [ ] **Step 6:** An agent that has seen only `docs/carrier.md` writes a tiny carrier in another language. Where it has to ask, the page is mended. **Commit:** `git commit -m "wire, server: one way of speaking for everything that carries sealed pieces"`
 
 ### Task 1b: Logs, open lines and rooms
 
-**Before 9f's Task 6b,** and before live pages for one person with two devices. **Files:** Modify: `online/src/`, `crates/carrier/src/{logs,lines,rooms}.rs`, `crates/carry-kit/`, `docs/carrier.md`. Test: the kit.
+**Before 9f's Task 6b,** and before live pages for one person with two devices. **Files:** Modify: `online/src/`, `crates/carrier/src/{logs,lines,rooms}.rs`, `crates/carry-kit/`, `docs/carrier.md`. Test: the kit. **Interfaces, produces:** `Carrier::line`, and `GET /v1/line`: one WebSocket, with places and door keys in its first message, never in an address.
 
 - [ ] **Step 1: Read 9f as it is by then,** and correct the interface where it needs more. The table "What this plan needs from a carrier" there is the measure.
 - [ ] **Step 2: Write the failing tests** into the kit: a frame is written once, whether 2, 5, 25 or 100 read it, and a reader costs no row; who was away gets exactly what they missed; who came later gets from where their door begins; a door that is taken away ends that line within a second; one line hears of all places of a device, takes its mail and says what is looked at; it sleeps and wakes without losing anything; a room keeps nothing, and passes each message on once, in one order with a number, to those on the home's list; everybody in a room hears how many are sending right now in all rooms of this home; a line that sends more than its `most` is closed and may come back after a wait that doubles; 100 in a room where 5 write; one slow reader holds up nobody; a line that breaks 20 times. What a carrier can't do it says in `about` (`numbered`, `measured`), and the test then looks for the way around it.
@@ -411,13 +430,14 @@ nothing_it_answers_says_what_kind_of_piece_it_was()
 | Does stage 2's program pass the kit on `workerd`, also with sleeping lines? | One instance keeps objects on local disk, experimental. *Nothing on sleeping lines* | The guide says so. We ship ours anyway |
 | **(owner)** Does an iPhone take the app from `tailscale serve`: Home Screen, camera, storage, a notice? | It has a real certificate. *Nothing on Home Screen apps* | "Straight to this Mac" is for Nonlinears only, and a phone needs one of the other ways |
 | **(owner)** Does it take a certificate made at home, once that is trusted in its settings? | *Not found* | Tailscale only |
+| **(owner)** Does Tailscale's Funnel run from the usual Tailscale app on a Mac? | All plans have it; ports 443, 8443 and 10000. *By a summary a Mac needs the open source kind of its app* | The walk says which app it takes, and a tunnel of one's own stays |
 | Does the Mac ask before Nonlinear may reach, or be reached by, a computer at home? | *Not found* | One sentence before it asks |
-| Supabase, with an empty project and made-up words **(owner)**, or its own program in CI: does a live channel open with the public key alone, by a rule on its name? | Rules, the topic and headers are described. *That it works without a sign-in: not on that page* | The secret names alone, with "Allow public access" on |
+| Supabase, with an empty project and made-up words **(owner)**, or its own program in CI: does a live channel open with the public key alone, by a rule on its name? | Rules, the topic and headers are described. *That it works without a sign-in: not on that page* | No live line there at first: everybody asks. Beside it the choice "public access on", with what can happen |
 | May functions there belong to a role of ours, for which the rules on rows hold? | Roles can be made. *Not said for functions* | The check of the door inside each function, once more as a test |
 | How does Supabase count toward its 100 messages a second: sent, or also delivered? Do our locked bytes go through as they are? | A month counts both. Bytes go since version 2.91 of its program, and ours speaks the same form | Slower, and the table is corrected |
 | May the phone's app lie at a second place, with a list of allowed addresses in the page itself? | *Not tried* | Cloudflare only, which can send that list along |
 
-- [ ] **Step 1: On this Mac,** the rows that need nobody. **Step 2 (owner): Yes or no** to the three with an iPhone or an account, with made-up words and an empty place. **Step 3: Write down** what happened. **Commit:** `git commit -m "docs: record what the trials of the carriers showed"`
+- [ ] **Step 1: On this Mac,** the rows that need nobody. **Step 2 (owner): Yes or no** to those with an iPhone or an account, with made-up words and an empty place. **Step 3: Write down** what happened. **Commit:** `git commit -m "docs: record what the trials of the carriers showed"`
 
 ---
 
@@ -460,14 +480,14 @@ Then in Rust and on the page: the whole kit for `box` and `log`; two exchanges a
 
 ### Task 4c: Supabase: open lines, live rooms, and the month
 
-**Waits for** Tasks 1b and 4b. **Files:** Create: `crates/server/src/carry/{line,pace}.rs`. Modify: both `over_supabase`, `supabase/carrier.sql` (the rule on `realtime.messages`). Test: the kit, `crates/server/tests/month.rs`. Messages are made up here; 9g brings the real ones.
+**Waits for** Tasks 1b and 4b. **Files:** Create: `crates/server/src/carry/{line,pace}.rs`. Modify: both `over_supabase`, `supabase/carrier.sql` (the rule on `realtime.messages`), `Connection` and what hangs on it ("The walks"). Test: the kit, `crates/server/tests/month.rs`. Messages are made up here; 9g brings the real ones.
 
-- [ ] **Step 1: Write the failing tests:** a channel whose name doesn't stand in the table can't be joined; nobody can list names; somebody is taken out: the others are on the new channel within 5 seconds, and what goes there never reaches the old one, also if that one's line stays open; nothing of a room or a log's live step is kept in any table; `nl_first` gives each number once, 50 at the same moment; two who ask for the same thing get an order that all see the same; a line ends after a day in the middle of writing, and no letter is missing; more than 200 devices: the next one asks and says "a little later"; `the_month_of_the_table`, simulated for 2, 5, 25 and 100 people: messages, bytes and connections beside the table; at half of the month the pace doubles, and the page says so once; the home's own count and what a stand-in counted differ by less than 10%; 25 who write at once hear that this isn't live here; the brakes hold: never above four fifths of the messages a second that `about` names, none on a server of one's own.
+- [ ] **Step 1: Write the failing tests:** a channel whose name doesn't stand in the table can't be joined; nobody can list names; somebody is taken out: the others are on the new channel within 5 seconds, and what goes there never reaches the old one, also if that one's line stays open; **from the moment that the home takes somebody out** it sends nothing into the old channel, 5 devices that write at that moment stop there before any of them sends on the new one, and one that doesn't answer keeps the page at "Being taken out"; a line that goes on sending into the old channel until all lines break: the page names it, everybody asks meanwhile, and after "Close all lines" it can't join any more; without private channels nobody joins one before the owner has chosen it; nothing of a room or a log's live step is kept in any table; `nl_first` gives each number once, 50 at the same moment, and the same one to the same id, also when the first answer was lost; numbers 2 and 3 come before 1, or 1 never comes: all see the same in the end, and nobody waits; two who ask for the same thing get an order that all see the same; a line ends after a day in the middle of writing, and no letter is missing; more than 200 devices: the next one asks and says "a little later"; `the_month_of_the_table`, simulated for 2, 5, 25 and 100 people: messages, bytes and connections beside the table; at half of the month the pace doubles, and the page says so once; the home's own count and what a stand-in counted differ by less than 10%; 25 who write at once hear that this isn't live here; the brakes hold: never above four fifths of the messages a second that `about` names, none on a server of one's own.
 - [ ] **Step 2: Run, implement, run.** Brings the walk `supabase`. **Commit:** `git commit -m "supabase, server: open lines and live rooms within a free month"`
 
 ### Task 4d: The phone's app at a second place
 
-**Waits for** Tasks 4 and 4b, and the trial in Task 3. **Files:** Create: `crates/server/src/app_files.rs`. Modify: `web/phone.html`, `crates/server/src/phone/watch.rs`. Test: `crates/server/tests/app_files.rs`. **Interfaces, produces:** `app_files::folder(for_carrier: &Address) -> PathBuf`: the phone's files, with the list of allowed addresses inside the page, for places that can't send one along; `carriers.app_address`.
+**Waits for** Tasks 4 and 4b, and the trial in Task 3. **Files:** Create: `crates/server/src/app_files.rs`. Modify: `web/phone.html`, `crates/server/src/phone/watch.rs`. Test: `crates/server/tests/app_files.rs`. **Interfaces, produces:** `app_files::folder(for_carrier: &Address) -> PathBuf`: the phone's files, with the list of allowed addresses inside the page, for places that can't send one along. Where the app lies is kept in `prefs`, until Task 7's table has a column for it.
 
 - [ ] **Step 1: Write the failing tests:** the page may speak to this one carrier and to nothing else; each hour the files there are compared as at Cloudflare, and a changed one stops the sending; the carrier changes and the app's address stays: a phone needs no new scan, only the new files; a place that adds or changes a letter is named with the file; it isn't there: phones keep what they have, and the page says which of the two places is missing.
 - [ ] **Step 2: Run, implement, run.** Brings the walk `phone-app`. **Commit:** `git commit -m "server, web: let the phone's app lie at a second place"`
@@ -488,12 +508,12 @@ Then in Rust and on the page: the whole kit for `box` and `log`; two exchanges a
 
 The carrier of Task 5 runs inside the app, on a port of its own. Its file is in no backup: bundles are made anew, and mail stays with its sender until the home has it (stage 2).
 
-- [ ] **Step 1: Write the failing tests:** off, nothing listens; on, there is a second port, and no call of the server can be reached there: each is tried with every key there is, the window's too; with Tailscale and a tunnel it listens on `127.0.0.1` alone, with "my own network" only on the address that was picked; the certificate's fingerprint is in the invitation, and a false one is refused before a word is said; the network changes or the Mac sleeps: it says "Not reachable right now" and comes back; `tailscale` isn't there, isn't signed in, or has no certificates turned on: each has its sentence; Nonlinear runs `tailscale serve` only after a press that shows the whole command, and takes back only what it set itself; the one sentence about Tailscale comes when somebody picks it, and not before or again.
-- [ ] **Step 2: Run, implement, run.** With "my own network" a phone works only if Task 3 says so. Brings the walks `straight-tailscale` and `straight-home`. **Commit:** `git commit -m "app: let phones and people reach this Mac without anybody in between"`
+- [ ] **Step 1: Write the failing tests:** off, nothing listens; on, there is a second port, and no call of the server can be reached there: each is tried with every key there is, the window's too; with Tailscale and a tunnel it listens on `127.0.0.1` alone, with "my own network" only on the address that was picked; the certificate's fingerprint is in the invitation, and a false one is refused before a word is said; the network changes or the Mac sleeps: it says "Not reachable right now" and comes back; `tailscale` isn't there, isn't signed in, or has no certificates turned on: each has its sentence; a tunnel of one's own: Nonlinear starts nothing and shows the port, and what comes through it reaches the carrier's door only; Nonlinear runs `tailscale serve` or `tailscale funnel` only after a press that shows the whole command, and takes back only what it set itself; the one sentence about Tailscale comes when somebody picks it, and not before or again.
+- [ ] **Step 2: Run, implement, run.** With "my own network" a phone works only if Task 3 says so. Brings the walks `straight-tailscale`, `straight-home` and `straight-tunnel`. **Commit:** `git commit -m "app: let phones and people reach this Mac without anybody in between"`
 
 ### Task 7: Several carriers, and moving
 
-**Files:** Create: `crates/core/src/carriers.rs`, `carriers.sql`, `crates/server/src/moving.rs`. Modify: `post.rs`, `crates/server/src/homes/ask.rs` (9f), `web/src/phone/`. Test: `crates/server/tests/moving.rs`. **Interfaces, produces:** tables `carriers(id, name, address UNIQUE, is_main, made_at, ended_at)`, `moves(id, from_carrier, to_carrier, began_at, ended_at)`, `moved(move_id, place, went_at, PRIMARY KEY(move_id, place))`; `projects.carrier_id`; a kind of sealed message, `Moved { what: MovedWhat, kind, address, place, door, cert }`, `enum MovedWhat { Carrier, Home { open_key, sign_key }, OneProject { .. } }` (the last two for Tasks 19 and 21); `WindowOp::{Carriers, AddCarrier, TryCarrier, MoveTo { carrier }, EndMove}`. Door keys stay in the Keychain.
+**Files:** Create: `crates/core/src/carriers.rs`, `carriers.sql`, `crates/server/src/moving.rs`. Modify: `post.rs`, `crates/server/src/homes/ask.rs` (9f), `web/src/phone/`. Test: `crates/server/tests/moving.rs`. **Interfaces, produces:** tables `carriers(id, name, address UNIQUE, app_address, is_main, made_at, ended_at)`, with a unique index over `is_main` where it is 1, `moves(id, from_carrier, to_carrier, began_at, turned_at, ended_at)`, with one that allows a single row without `ended_at`, `moved(move_id, place, went_at, PRIMARY KEY(move_id, place))`; `projects.carrier_id`; a kind of sealed message, `Moved { what: MovedWhat, kind, address, place, door, cert }`, `enum MovedWhat { Carrier, Home { open_key, sign_key }, OneProject { .. } }` (the last two for Tasks 19 and 21); `WindowOp::{Carriers, AddCarrier, TryCarrier, MoveTo { carrier }, EndMove}`. Door keys stay in the Keychain. **One main carrier, and one move at a time.** The old main one ends and the new one begins in one step. Whoever wants a second move is told of the first, and may end it or turn it round; to turn round is the same row, not a new one.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -501,6 +521,8 @@ nothing_moves_before_the_new_one_was_tried()             // about, a place, a pi
 both_work_until_everybody_is_there()                     // 25 homes that take part, each asleep at another time
 what_was_put_into_the_old_one_after_the_move_still_arrives_once()
 a_move_cut_off_anywhere_goes_on()                        // 200 hard stops, on either side
+two_moves_begun_at_once_are_one()                        // two windows, and a hard stop between looking and writing. The second hears of the first
+there_is_always_one_main_one()                           // two who choose at the same moment, 200 hard stops: never two, never none
 a_move_can_be_turned_round()                             // and those who had gone come back without pairing
 a_moved_message_counts_once_and_only_from_the_home()     // repeated, old, and by the liar
 a_private_address_waits_for_a_press_on_the_other_side()  // and an address of clouds' sign-ins is never called
@@ -511,7 +533,7 @@ the_old_one_is_gone_already()                            // nobody can be told: 
 a_project_with_a_carrier_of_its_own_stays_when_the_main_one_moves()
 two_homes_with_different_carriers_share_both_ways()      // ten things, broken off at random
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 13 passed. **Commit:** `git commit -m "core, server: move to another carrier without losing anybody"`
+- [ ] **Step 2: Run, implement, run.** Expected: 15 passed. **Commit:** `git commit -m "core, server: move to another carrier without losing anybody"`
 
 ### Task 8: The page, the setup and the guides
 
@@ -578,9 +600,11 @@ As 9f has it, with one more line before they join: "This board is on a server th
 
 ### Task 19: Handing the home over
 
-**Interfaces, produces:** `HandOver { from, to, home_number }`. The home's number goes up with each handing over, stands in the database, in the keys and in each sealed message, and a lower one is refused.
+**Files:** Create: `hand_over.sql`. **Interfaces, produces:** `HandOver { from, to, home_number }`; table `hand_overs(home_number PRIMARY KEY, to_key, began_at, done_at, broken_off_at)`, with an index that allows a single open row. The home's number goes up with each handing over, stands in the database, in the keys and in each sealed message, and a lower one is refused.
 
-- [ ] **Tests:** cut off at every step, there is exactly one home, or none, which is said and mended with a press; the old one opens to be read only, and "Bring it back" makes it the home again after the new one has stopped; an old backup that is started somewhere doesn't get a single message, because its number is lower; agents, phones and people go on without pairing, since address and keys come along; a claim that was live stays live; keys travel only sealed from one home to the other.
+**A number belongs to one new home and is used once.** The old home takes the next number and writes the new one's key beside it in one step, before it sends a word. While that row is open there is no second handing over. If it is broken off, its number is gone, too, and the next try takes a higher one. The message "this is the home now" names number and key and is signed by the old home, once and as the last step. It can be broken off only before that. Whoever takes part holds on to the first key that they saw for a number, and says so if another comes with the same.
+
+- [ ] **Tests:** two handings over to two computers, begun at the same moment and with a hard stop between looking and writing: one goes on, the other is refused with the first one's name, and no number is ever given twice; one is broken off and its new home wakes up later: nobody follows it; cut off at every step, there is exactly one home, or none, which is said and mended with a press; the old one opens to be read only, and "Bring it back" makes it the home again after the new one has stopped; an old backup that is started somewhere doesn't get a single message, because its number is lower; agents, phones and people go on without pairing, since address and keys come along; a claim that was live stays live; keys travel only sealed from one home to the other.
 
 ### Task 20: The attack, and the yes
 
@@ -592,11 +616,11 @@ As 9f has it, with one more line before they join: "This board is on a server th
 
 ### Task 21: When a project gets another home, or its home is gone
 
-**The pages and rules are 9f's** (its Tasks 10e and 13d). Here is the road under them. **Files:** Modify: `crates/server/src/moving.rs`, `crates/server/src/homes/ask.rs`, `carriers.sql`. Test: `crates/server/tests/new_home.rs`. **Interfaces, produces:** `MovedWhat::OneProject { new_home, open_key, sign_key, agreed: Signature }`, signed by the old home **and** by the new one; `GoneHome { home: i64, silent_since: Ms }`.
+**The pages and rules are 9f's** (its Tasks 10e and 13d). Here is the road under them. **Files:** Create: `new_home.sql`. Modify: `crates/server/src/moving.rs`, `crates/server/src/homes/ask.rs`. Test: `crates/server/tests/new_home.rs`. **Interfaces, produces:** `MovedWhat::OneProject { new_home, open_key, sign_key, agreed: Signature }`, signed by the old home **and** by the new one; `GoneHome { home: i64, silent_since: Ms }`; table `new_homes(id, project_id, to_key, began_at, done_at, broken_off_at)`, with an index that allows one open row for each project, so a project is never on its way to two homes.
 
 **For good.** The new home makes a log and doors for everybody who had a share, at *its* carrier, and hands the message to the old one, which passes it on over the old log. So nobody pairs again. But the new home is another person, who can read what they write from then on: each one sees "This project lives with Person B now" and joins with one press. **A home that never comes back** can sign nothing, and its carrier may be gone, too. Then only what is here counts: whoever was allowed to keep a copy may make it their own, and one of them invites the others anew. Nobody becomes the home of the others by themselves.
 
-- [ ] **Step 1: Write the failing tests:** a message that only one of the two signed does nothing; from Cloudflare to a home at Supabase; cut off at 50 moments, there is one home, never two and never none; whoever was asleep for a month finds the message, as long as the old carrier is there, and else "This home hasn't answered since", after 30 days, a number of one's own, or never; whoever doesn't join keeps the state of that day as "ended", and sends nothing to the new home; claims end with a handoff before it goes; two who each made it theirs have two projects, and each says so; the old home comes back after that: it changes nothing here; a false "gone" by the carrier, which only holds back, offers nothing without the home's tick from before.
+- [ ] **Step 1: Write the failing tests:** a message that only one of the two signed does nothing; two new homes for one project at the same moment: one, and the other is told; from Cloudflare to a home at Supabase; cut off at 50 moments, there is one home, never two and never none; whoever was asleep for a month finds the message, as long as the old carrier is there, and else "This home hasn't answered since", after 30 days, a number of one's own, or never; whoever doesn't join keeps the state of that day as "ended", and sends nothing to the new home; claims end with a handoff before it goes; two who each made it theirs have two projects, and each says so; the old home comes back after that: it changes nothing here; a false "gone" by the carrier, which only holds back, offers nothing without the home's tick from before.
 - [ ] **Step 2: Run, implement, run.** Attacked with 9f's Task 13d. **Commit:** `git commit -m "server: carry a project to another home"`
 
 ### Task 22: A model of mine for somebody else, over the same line
@@ -619,6 +643,6 @@ Pages were read through a tool that sums up, so **read again what a task rests o
 - **`workerd`:** `README.md` and `src/workerd/server/workerd.capnp` in `github.com/cloudflare/workerd`; `workerd.dev/docs/` with `limitations/`, `cloudflare-compat/`, `security/`, `services/durable-objects/`; `developers.cloudflare.com/changelog/post/2026-12-03-workerd-self-hosted-durable-objects/`.
 - **Cloudflare,** `developers.cloudflare.com`: `/durable-objects/platform/pricing/`, `…/limits/`, `/durable-objects/best-practices/websockets/`; `/workers/static-assets/direct-upload/`, `/workers/configuration/multipart-upload-metadata/`, `/workers/platform/deploy-buttons/`; `/fundamentals/api/reference/permissions/`, `/fundamentals/api/how-to/account-owned-token-template/`.
 - **Supabase:** `supabase.com/pricing`; `supabase.com/docs/guides/` with `realtime/authorization` (rules are asked when joining), `realtime/broadcast`, `realtime/protocol`, `realtime/settings`, `realtime/limits`, `platform/manage-your-usage/realtime-messages` ("one message sent plus one message per subscribed client"), `…/egress`, `platform/free-project-pausing`, `platform/database-size`, `platform/personal-access-tokens`, `api/securing-your-api`, `getting-started/api-keys`, `auth/auth-anonymous`, `auth/signing-keys`, `database/connecting-to-postgres`, `self-hosting`; `supabase.com/changelog/29633…` (pages only with a domain); `postgrest.org/en/v12/references/api/cors.html` (which headers a page may send); `github.com/supabase/supabase-js`.
-- **Other services:** `deno.com/blog/cloudflare`, `deno.com/deploy/pricing`; `firebase.google.com/docs/firestore/quotas`; `render.com/docs/free`.
-- **The way in:** `tailscale.com/pricing` and `/terms`, `/kb/1312/serve`, `/kb/1153/enabling-https`; `caddyserver.com/docs/automatic-https`; `developer.mozilla.org` on secure addresses.
+- **Other services:** `deno.com/blog/cloudflare` (9 October 2026: "will continue operating for six months"), `deno.com/deploy` ("will be sunset in April 2027"), `deno.com/deploy/pricing`; `firebase.google.com/docs/firestore/quotas`; `render.com/docs/free`.
+- **The way in:** `tailscale.com/pricing` and `/terms`, `/kb/1312/serve`, `/kb/1223/funnel`, `/kb/1153/enabling-https`; `caddyserver.com/docs/automatic-https`; `developer.mozilla.org` on secure addresses.
 - **Not found or not read:** the limits of Val Town, PartyKit and ntfy.sh; Caddy's license; Apple's page on notices, whose text our tool didn't get.
