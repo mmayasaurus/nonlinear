@@ -172,6 +172,7 @@ fn watch_that(ends: Result<(), Why>) -> (Watch, mpsc::Sender<()>) {
         begun: Instant::now(),
         ended: None,
         said: None,
+        missed: 0,
         said_submodules: false,
         passed_on: None,
         is_new: false,
@@ -241,6 +242,21 @@ fn a_disk_that_does_not_answer_is_no_watch() {
     assert!(!watch.is_over() && !watch.can_begin_again(&how));
     // Whose sign it would be isn't known any more then.
     assert!(!watch.has_a_sign(&how));
+}
+
+#[test]
+fn git_gets_another_chance_soon_on_a_new_worktree() {
+    let how = Watching::default();
+    let mut missed = 0;
+    for seconds in [5, 20, 60, 300, 300] {
+        let (mut watch, go_on) = watch_that(Err(Why::Git));
+        watch.missed = missed;
+        drop(go_on);
+        wait_for_the_end(&watch);
+        assert_eq!(watch.has_ended(), Some(Why::Git));
+        assert_eq!(watch.pause(&how, Why::Git), Duration::from_secs(seconds));
+        missed = watch.missed;
+    }
 }
 
 #[test]
