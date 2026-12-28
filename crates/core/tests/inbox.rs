@@ -434,7 +434,12 @@ fn a_kind_that_this_version_doesnt_know_is_kept_and_shown_plainly() {
          INSERT INTO inbox(at, first_at, kind, issue_id, event_id, events)
          SELECT at, at, 'whistled', issue_id, event_id, events FROM inbox WHERE id = 2;
          INSERT INTO inbox(at, first_at, kind, event_id, events)
-         SELECT at, at, 'other', event_id, events FROM inbox WHERE id = 2;",
+         SELECT at, at, 'other', event_id, events FROM inbox WHERE id = 2;
+         INSERT INTO events(at, actor, kind, before, after)
+         SELECT at, actor, 'hummed', json_object('crew', 'somebody'),
+             json_object('reason', 2, 'words', 3) FROM events WHERE kind = 'comment.add';
+         UPDATE inbox SET event_id = last_insert_rowid(), events = json_array(last_insert_rowid())
+         WHERE kind = 'hummed';",
     );
     let shown = [
         (InboxKind::Stuck, "TST-1", "agent-a", "The import stops."),
@@ -1455,4 +1460,127 @@ fn the_numbers_and_the_first_page_come_in_under_50_ms() {
            AND kind IN ('stuck', 'needs_somebody', 'sent_back', 'finished')",
     );
     assert!(of_all > unread, "{of_all} {unread}");
+}
+
+#[test]
+fn a_line_from_a_restored_team_stays_unread_after_a_move() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    stuck(&b, &a, &id, "Why.");
+    trash(&b, TrashKind::Team, "TST");
+    let page = b.store.inbox(HAPPENED, None, 50).unwrap();
+    assert!(page.lines.is_empty());
+    put_back(&b, TrashKind::Team, "TST");
+    b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+    stays_unread(&b, lines(&b, HAPPENED)[0].id, page.at);
+}
+
+fn stays_unread(b: &Bench, id: i64, page_at: i64) {
+    let these = |page_at| ReadLines::These {
+        lines: vec![id],
+        page_at,
+    };
+    for which in [these(page_at), ReadLines::All { page_at }] {
+        assert_eq!(b.store.mark_read(&owner_ctx(), &which).unwrap(), 0);
+    }
+    assert_eq!(
+        b.store
+            .mark_read(&owner_ctx(), &these(newest_event(b)))
+            .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn a_comment_that_came_back_stays_unread() {
+    let b = Bench::quick();
+    let (_, comment) = told_of(&b);
+    trash(&b, TrashKind::Comment, comment);
+    let page = b.store.inbox(HAPPENED, None, 50).unwrap();
+    let line = page
+        .lines
+        .iter()
+        .find(|l| l.kind == InboxKind::SentBack)
+        .unwrap();
+    assert_eq!(line.text, None);
+    put_back(&b, TrashKind::Comment, comment);
+    let others = page
+        .lines
+        .iter()
+        .filter(|l| l.id != line.id)
+        .map(|l| l.id)
+        .collect();
+    b.store
+        .mark_read(
+            &owner_ctx(),
+            &ReadLines::These {
+                lines: others,
+                page_at: newest_event(&b),
+            },
+        )
+        .unwrap();
+    stays_unread(&b, line.id, page.at);
+}
+
+#[test]
+fn the_reason_that_an_undo_brought_back_stays_unread() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    stuck(&b, &a, &id, "First.");
+    let second = b.store.stuck(&a.ctx(), &id, Some("Second.")).unwrap()[0];
+    let page = b.store.inbox(HAPPENED, None, 50).unwrap();
+    assert_eq!(page.lines[0].text.as_deref(), Some("Second."));
+    b.store.undo(&owner_ctx(), second, None).unwrap();
+    stays_unread(&b, page.lines[0].id, page.at);
+}
+
+#[test]
+fn a_report_keeps_its_own_words_until_its_decision_is_emptied() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    let ask = asks(&b, &a, &id, "Which one?");
+    let report = |answer| b.store.report_answer(&a.ctx(), &id, Some(answer)).unwrap();
+    let reports = || {
+        lines(&b, EVERYTHING)
+            .into_iter()
+            .filter(|l| l.kind == InboxKind::Reported)
+            .map(|l| l.text)
+            .collect::<Vec<_>>()
+    };
+    report("Blue.");
+    b.store.reject_report(&owner_ctx(), ask).unwrap();
+    let decision = b.store.trashed().unwrap().items.remove(0).id;
+    let reopened = b.store.notice_for(a.id).unwrap().unwrap();
+    b.store.told(a.id, &reopened).unwrap();
+    report("Green.");
+    b.store.answer(&owner_ctx(), ask, "Orange.").unwrap();
+    assert_eq!(reports(), [Some("Blue.".into()), Some("Green.".into())]);
+    empty(&b, &[(TrashKind::Fact, &decision)]);
+    assert_eq!(reports(), [None, Some("Green.".into())]);
+}
+
+#[test]
+fn only_work_that_still_needs_the_owners_check_is_worth_a_notice() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    the_owner_checks(&b);
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    finishes(&b, &a, &id, "Built.");
+    let worth = || b.store.worth_a_notice(0, 1).unwrap();
+    assert_eq!(worth()[0].kind, InboxKind::NeedsYourCheck);
+    b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+    assert_eq!(numbers(&b).0, 0);
+    assert!(worth().is_empty());
+    assert!(
+        lines(&b, EVERYTHING)
+            .iter()
+            .any(|l| l.kind == InboxKind::NeedsYourCheck)
+    );
+    stuck(&b, &a, &b.issue("Two"), "Why.");
+    assert_eq!(worth()[0].kind, InboxKind::Stuck);
 }

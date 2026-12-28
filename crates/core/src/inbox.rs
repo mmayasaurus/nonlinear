@@ -310,11 +310,14 @@ fn list_of(kinds: impl Iterator<Item = InboxKind>) -> String {
 const LINES: &str = "
     SELECT l.id, l.at, l.kind, t.prefix || '-' || i.number, l.ask_id, l.count, l.read_at,
         l.done_at, e.actor,
-        iif(json_valid(e.before), e.before ->> 'crew', NULL),
-        iif(json_valid(e.after), e.after ->> 'reason', NULL),
-        iif(json_valid(e.after), e.after ->> 'words', NULL),
+        iif(l.kind = 'needs_somebody' AND json_valid(e.before), e.before ->> 'crew', NULL),
+        iif(l.kind IN ('stuck', 'needs_somebody') AND json_valid(e.after), e.after ->> 'reason', NULL),
+        iif(l.kind = 'needs_somebody' AND json_valid(e.after), e.after ->> 'words', NULL),
         substr(c.body, 1, ?1), coalesce(c.outside, 0),
-        substr(a.question, 1, ?1), substr(a.answer, 1, ?1), i.title, coalesce(i.outside, 0)
+        substr(a.question, 1, ?1),
+        iif(l.kind = 'reported' AND e.kind = 'ask.report' AND json_valid(e.after),
+            substr(e.after ->> 'answer', 1, ?1), NULL),
+        i.title, coalesce(i.outside, 0)
     FROM inbox l
     LEFT JOIN issues i ON i.id = l.issue_id
     LEFT JOIN teams t ON t.id = i.team_id
@@ -328,14 +331,10 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
     let name: String = r.get(2)?;
     let kind = InboxKind::named(&name);
     let actor: Option<String> = r.get(8)?;
-    let had_it: Option<i64> = r.get(9)?;
-    let (reason, words): (Option<String>, Option<String>) = (r.get(10)?, r.get(11)?);
-    let (said, said_outside): (Option<String>, bool) = (r.get(12)?, r.get(13)?);
-    let (question, answer): (Option<String>, Option<String>) = (r.get(14)?, r.get(15)?);
     let by = match kind {
         InboxKind::FromNonlinear => None,
         // Whoever ended the claim, it was theirs.
-        InboxKind::NeedsSomebody => match had_it {
+        InboxKind::NeedsSomebody => match r.get::<_, Option<i64>>(9)? {
             Some(crew) => Some(shown(conn, format!("crew:{crew}"))?),
             None => None,
         },
@@ -344,17 +343,21 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
             _ => None,
         },
     };
-    let (text, outside) = match kind {
-        InboxKind::Stuck => (reason, false),
-        InboxKind::NeedsSomebody => (words.or_else(|| reason.map(|why| let_go(&why))), false),
-        InboxKind::Asked | InboxKind::FromNonlinear => (question, false),
-        InboxKind::Reported => (answer, false),
+    let (text, outside): (Option<String>, bool) = match kind {
+        InboxKind::Stuck => (r.get(10)?, false),
+        InboxKind::NeedsSomebody => {
+            let reason: Option<String> = r.get(10)?;
+            let words: Option<String> = r.get(11)?;
+            (words.or_else(|| reason.map(|why| let_go(&why))), false)
+        }
+        InboxKind::Asked | InboxKind::FromNonlinear => (r.get(14)?, false),
+        InboxKind::Reported => (r.get(15)?, false),
         // Of one that isn't known only the comment, which says itself whether somebody
         // outside wrote it.
         InboxKind::NeedsYourCheck
         | InboxKind::SentBack
         | InboxKind::Finished
-        | InboxKind::Other => (said, said_outside),
+        | InboxKind::Other => (r.get(12)?, r.get(13)?),
         InboxKind::PullMerged => (None, false),
     };
     let line = InboxLine {
@@ -528,37 +531,36 @@ impl Store {
         self.write(ctx, "mark_read", which, |tx| {
             // By the newest event that a line is about, and not by its number: a line that
             // took something new in has its old number and says something else.
+            // A line can show older words again after an undo. And a move can hide
+            // which team was in the trash when the page was read. If in doubt, leave it.
+            let selected = match which {
+                ReadLines::These { .. } => "id IN (SELECT value FROM json_each(?3))".into(),
+                ReadLines::All { .. } => format!("kind {}", kinds_of(InboxFilter::Happened)),
+            };
+            let mut mark = tx.conn.prepare(&format!(
+                "UPDATE inbox SET read_at = ?1
+                 WHERE whose = 'owner' AND read_at IS NULL AND count > 0
+                   AND event_id <= ?2 AND {selected}
+                   AND NOT EXISTS(
+                       SELECT 1 FROM issues i JOIN teams t ON t.id = i.team_id
+                       WHERE i.id = inbox.issue_id
+                         AND (i.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL
+                           OR i.team_id IN (
+                               SELECT after ->> 'team' FROM events
+                               WHERE id > ?2 AND kind = 'team.put_back')
+                           OR EXISTS(
+                               SELECT 1 FROM events e
+                               WHERE e.issue_id = i.id AND e.id > ?2
+                                 AND (e.kind IN ('issue.put_back', 'issue.team')
+                                   OR (e.kind = 'comment.put_back'
+                                       AND e.after ->> 'comment' = inbox.comment_id)
+                                   OR e.undoes IS NOT NULL))))"
+            ))?;
             let read = match which {
-                ReadLines::These { lines, page_at } => tx.conn.execute(
-                    "UPDATE inbox SET read_at = ?1
-                     WHERE whose = 'owner' AND read_at IS NULL AND event_id <= ?3
-                       AND id IN (SELECT value FROM json_each(?2))",
-                    params![tx.now, serde_json::to_string(lines)?, page_at],
-                )?,
-                // Not what is in the trash: nobody has seen that. Nor what has come back since
-                // the page was loaded, from there or because something was taken back: its
-                // event is an old one, and the page didn't show it.
-                ReadLines::All { page_at } => tx.conn.execute(
-                    &format!(
-                        "UPDATE inbox SET read_at = ?1
-                         WHERE whose = 'owner' AND read_at IS NULL AND count > 0
-                           AND event_id <= ?2 AND kind {}
-                           AND NOT EXISTS(
-                               SELECT 1 FROM issues i JOIN teams t ON t.id = i.team_id
-                               WHERE i.id = inbox.issue_id
-                                 AND (i.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL
-                                   OR i.team_id IN (
-                                       SELECT after ->> 'team' FROM events
-                                       WHERE id > ?2 AND kind = 'team.put_back')
-                                   OR EXISTS(
-                                       SELECT 1 FROM events e
-                                       WHERE e.issue_id = i.id AND e.id > ?2
-                                         AND (e.kind = 'issue.put_back'
-                                           OR e.undoes IS NOT NULL))))",
-                        kinds_of(InboxFilter::Happened)
-                    ),
-                    params![tx.now, page_at],
-                )?,
+                ReadLines::These { lines, page_at } => {
+                    mark.execute(params![tx.now, page_at, serde_json::to_string(lines)?])?
+                }
+                ReadLines::All { page_at } => mark.execute(params![tx.now, page_at])?,
             };
             if read > 0 {
                 tx.event("inbox.read", None, Value::Null, json!({ "lines": read }))?;
@@ -578,15 +580,24 @@ impl Store {
     pub fn worth_a_notice(&self, after: i64, limit: u32) -> Result<Vec<WorthNotice>, CoreError> {
         at_once(limit as usize, "notices")?;
         self.read(|conn| {
-            let kinds = list_of(mac_notice_kinds(conn)?.into_iter());
+            let kinds = mac_notice_kinds(conn)?;
+            // Check before the limit, or an old check can crowd out a later notice.
+            let checks = if kinds.contains(&InboxKind::NeedsYourCheck) {
+                to_check(conn)?
+            } else {
+                Vec::new()
+            };
             let sql = format!(
                 "{LINES} AND l.kind IN ({}) AND l.id > ?2 AND l.read_at IS NULL
                      AND l.done_at IS NULL
+                     AND (l.kind <> 'needs_your_check'
+                          OR l.issue_id IN (SELECT value FROM json_each(?4)))
                  ORDER BY l.id LIMIT ?3",
-                kinds
+                list_of(kinds.into_iter())
             );
             let mut statement = conn.prepare(&sql)?;
-            let mut rows = statement.query(params![1, after, limit])?;
+            let mut rows =
+                statement.query(params![1, after, limit, serde_json::to_string(&checks)?])?;
             let mut notices = Vec::new();
             while let Some(row) = rows.next()? {
                 let (line, title, outside) = line(conn, row)?;
