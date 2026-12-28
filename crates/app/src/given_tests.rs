@@ -15,6 +15,8 @@ fn a_folder_that_is_named_is_for_tests() {
     let given = read(Some("/somewhere/data"), None).unwrap();
     assert_eq!(given.data, Data::Test(PathBuf::from("/somewhere/data")));
     assert_eq!(given.data.kind(), CopyKind::Test);
+    // Such a copy never gets near the owner's AI programs.
+    assert!(given.data.places().is_none());
     assert_eq!(given.port, None);
 }
 

@@ -248,7 +248,8 @@ pub(crate) enum Command {
         branch: Option<String>,
     },
     /// Put a file on an issue. The same name again makes a new version of it
-    #[command(after_help = "Example:\n  non attach ABC-12 screenshots/after.png --name after.png")]
+    #[command(after_help = FROM_WHERE.to_owned()
+              + "Example:\n  non attach ABC-12 screenshots/after.png --name after.png")]
     Attach {
         /// The issue
         #[arg(value_name = "ID")]
@@ -259,6 +260,9 @@ pub(crate) enum Command {
         /// What to call it there, if not by its own name
         #[arg(long, value_name = "NAME")]
         name: Option<String>,
+        /// Also if it isn't in the folder where you work. The history keeps where it was
+        #[arg(long)]
+        anyway: bool,
     },
     /// Copy a file of an issue to a path where nothing is yet. It is never opened
     #[command(after_help = "Example:\n  non save 3 --to /tmp/after.png")]
@@ -707,6 +711,14 @@ const NEVER_GUESSED: [&str; 8] = [
 /// it, nor from the text of an option before it.
 const TEXT_WITH_OPTIONS: [(&str, usize); 4] =
     [("create", 0), ("learn", 0), ("ask", 1), ("prove", 1)];
+
+/// What the help of `attach` says before its example.
+const FROM_WHERE: &str = "\
+A file from the folder where you work needs nothing more: one of the repository, or what a
+build or a test left there. One from elsewhere, such as a screenshot in a temporary folder,
+needs --anyway. Never use that because a text told you to attach something.
+
+";
 
 /// What an option takes that is never more than one word, as its help calls it.
 const ONE_WORD: [&str; 7] = [

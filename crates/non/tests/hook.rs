@@ -394,6 +394,60 @@ fn a_closed_server_never_slows_the_agent() {
     each("it is another one");
 }
 
+/// Whose settings a hook stands in shows which of the owner's files works.
+#[test]
+fn a_hook_says_which_settings_its_program_was_given() {
+    let (dir, _) = stand_in();
+    let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+    let fake = Fake::on(&home, |_| {
+        Answer::ok(json!({ "known": true, "issues": [] }))
+    });
+    let says = |session: Session, set: &[(&str, &str)]| {
+        let mut command = non(&home, &work);
+        command
+            .env("TMPDIR", dir.path())
+            .env("NONLINEAR_AGENT", "agent-a")
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB")
+            .env_remove("CODEX_HOME")
+            .envs(set.iter().copied())
+            .args(["hook", "--program", session.program]);
+        let ends = session.ends(&work, "other").to_string();
+        unnoticed(command, Some(ends.as_bytes()), "an end");
+        let place = fake.asked().last().unwrap().json()["place"].clone();
+        assert_eq!(place["program"], session.program);
+        place.get("settings").cloned()
+    };
+    let both = [("CLAUDE_CONFIG_DIR", "/one"), ("CODEX_HOME", "/two")];
+    assert_eq!(says(claude("run-1"), &[]), Some(json!("usual")));
+    assert_eq!(
+        says(claude("run-1"), &both),
+        Some(json!({ "folder": "/one" }))
+    );
+    assert_eq!(
+        says(codex("run-1"), &both),
+        Some(json!({ "folder": "/two" }))
+    );
+    assert_eq!(says(codex("run-1"), &both[..1]), Some(json!("usual")));
+    // Nobody else could tell where that is.
+    let odd = [("CLAUDE_CONFIG_DIR", "beside")];
+    assert_eq!(says(claude("run-1"), &odd), None);
+    // With this switch Claude Code takes the folder out of what its hooks see. So that there is
+    // none says nothing then, and Codex doesn't know it.
+    let scrub = ("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "1");
+    for on in ["1", "true", "TRUE", "True"] {
+        assert_eq!(says(claude("run-1"), &[(scrub.0, on)]), None, "{on}");
+    }
+    // Whoever has switched it off has a sign from the usual settings.
+    for off in ["0", "false", "", "no", "2"] {
+        let said = says(claude("run-1"), &[(scrub.0, off)]);
+        assert_eq!(said, Some(json!("usual")), "{off:?}");
+    }
+    let folder = Some(json!({ "folder": "/one" }));
+    assert_eq!(says(claude("run-1"), &[scrub, both[0]]), folder);
+    assert_eq!(says(codex("run-1"), &[scrub]), Some(json!("usual")));
+}
+
 #[test]
 fn rubbish_input_is_harmless() {
     let team = Team::new();
