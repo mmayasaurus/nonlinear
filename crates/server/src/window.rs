@@ -225,7 +225,7 @@ pub(crate) async fn answer(
         WindowOp::WorkStats { days } => {
             at_the_store(app, move |app| {
                 let store = &app.store;
-                let from = days.map_or(0, |days| store.last_days(days));
+                let from = usage::since(store, days)?;
                 value(store.work_stats(from, store.now(), None))
             })
             .await

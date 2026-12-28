@@ -10,6 +10,7 @@ use std::sync::{Mutex, PoisonError};
 
 use nonlinear_wire::{MAX_FILE, is_hidden, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::{Builder, NamedTempFile};
@@ -18,7 +19,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::access::find_to_change;
 use crate::disk::wait_for_the_disk;
 use crate::error::{about_path, disk_words};
-use crate::issues::{find_issue, issue_name, one_line, touch};
+use crate::issues::{Found, find_issue, issue_name, one_line, touch};
 use crate::sent::is_attached;
 use crate::sizes::{PATH, at_most_if_any};
 use crate::store::sync_folder;
@@ -64,17 +65,53 @@ impl Store {
         sha: &str,
         from: Option<&str>,
     ) -> Result<Attached, CoreError> {
+        let named = file_name(name);
+        self.attach_as(
+            ctx,
+            &(issue, name, sha, from),
+            (issue, sha, from),
+            |tx, on| under_name(tx, on.id, named?),
+        )
+    }
+
+    /// The same as the newest version of one file, by its number: another one on the issue can
+    /// have the same name. If that file is in the trash or gone, this is refused, and nothing
+    /// new comes of it.
+    pub fn attach_to(
+        &self,
+        ctx: &Ctx,
+        issue: &str,
+        file: i64,
+        sha: &str,
+        from: Option<&str>,
+    ) -> Result<Attached, CoreError> {
+        self.attach_as(
+            ctx,
+            &(issue, file, sha, from),
+            (issue, sha, from),
+            |tx, on| by_number(tx, on, file),
+        )
+    }
+
+    /// `asked` is all that was asked for, by which a repeated request is known. `under` finds
+    /// where it goes.
+    fn attach_as(
+        &self,
+        ctx: &Ctx,
+        asked: &impl Serialize,
+        (issue, sha, from): (&str, &str, Option<&str>),
+        under: impl FnOnce(&Tx, &Found) -> Result<Under, CoreError>,
+    ) -> Result<Attached, CoreError> {
         may_attach(ctx)?;
         let fits = at_most_if_any(PATH, from, "The path of a file", "Move it somewhere else.");
         // Before the change, which makes everyone else wait.
         let checked = self.checked(sha);
-        let named = file_name(name);
-        let attached = self.write(ctx, "attach", &(issue, name, sha, from), |tx| {
+        let attached = self.write(ctx, "attach", asked, |tx| {
             fits?;
             let issue = find_to_change(tx, issue)?;
-            let name = named?;
+            let under = under(tx, &issue)?;
             let saved = whole(tx.conn, self.dir(), sha, checked)?;
-            add_version(tx, issue.id, &name, &saved, from)
+            add_version(tx, issue.id, under, &saved, from)
         })?;
         // Whoever attaches the newest version once more changes nothing, but has sent it again.
         self.without_history(|tx| is_attached(tx, sha))?;
@@ -232,7 +269,8 @@ impl Brought {
         let name = self.name?;
         let saved = whole(tx.conn, &self.dir, &self.sha, self.checked)?;
         // It was sent by itself, from nowhere that the history would have to name.
-        add_version(tx, issue, &name, &saved, None).map(drop)
+        let under = under_name(tx, issue, name)?;
+        add_version(tx, issue, under, &saved, None).map(drop)
     }
 }
 
@@ -756,6 +794,41 @@ pub(crate) fn file_name(given: &str) -> Result<String, CoreError> {
     Ok(name)
 }
 
+/// Where a file goes that is attached.
+enum Under {
+    /// It becomes the newest version of this one, by its number and how it was first spelled.
+    File(i64, String),
+    /// It is the first one of this name.
+    New(String),
+}
+
+fn under_name(tx: &Tx, issue: i64, name: String) -> Result<Under, CoreError> {
+    let there = attachment_named(tx, issue, &name)?;
+    Ok(there.map_or(Under::New(name), |(id, first)| Under::File(id, first)))
+}
+
+fn by_number(tx: &Tx, issue: &Found, file: i64) -> Result<Under, CoreError> {
+    let found: Option<(String, bool, bool)> = tx
+        .conn
+        .query_row(
+            "SELECT name, trashed_at IS NOT NULL, emptied_at IS NOT NULL
+             FROM attachments WHERE id = ?1 AND issue_id = ?2",
+            [file, issue.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    Err(CoreError::NotFound(match found {
+        Some((name, false, false)) => return Ok(Under::File(file, name)),
+        Some((_, _, true)) => {
+            format!("File number {file} was removed for good, so it got no new version.")
+        }
+        Some(_) => format!(
+            "File number {file} is in the trash, so it got no new version. Put it back first."
+        ),
+        None => format!("There is no file number {file} on {}.", issue.name),
+    }))
+}
+
 /// The issue's attachment of this name, leaving out the trash: its number and
 /// how it was first spelled.
 fn attachment_named(tx: &Tx, issue: i64, name: &str) -> Result<Option<(i64, String)>, CoreError> {
@@ -792,17 +865,17 @@ fn size_column(size: u64) -> i64 {
     i64::try_from(size).unwrap_or(i64::MAX)
 }
 
-/// Adds the file as the newest version under this name. If the newest version
+/// Adds the file as the newest version of what it goes under. If the newest version
 /// holds this already, nothing changes.
 fn add_version(
     tx: &Tx,
     issue: i64,
-    name: &str,
+    under: Under,
     saved: &Saved,
     from: Option<&str>,
 ) -> Result<Attached, CoreError> {
-    let (id, name, version) = match attachment_named(tx, issue, name)? {
-        Some((id, first)) => {
+    let (id, name, version) = match under {
+        Under::File(id, first) => {
             let newest: Option<(u32, String)> = tx
                 .conn
                 .query_row(
@@ -825,15 +898,15 @@ fn add_version(
             }
             (id, first, newest.map_or(1, |(version, _)| version + 1))
         }
-        None => {
+        Under::New(name) => {
             tx.conn.execute(
                 "INSERT INTO attachments(issue_id, name) VALUES(?1, ?2)",
                 params![issue, name],
             )?;
             let id = tx.conn.last_insert_rowid();
             // A file is found by its name, which stays as it was first spelled.
-            search::add_file(tx.conn, id, name)?;
-            (id, name.to_owned(), 1)
+            search::add_file(tx.conn, id, &name)?;
+            (id, name, 1)
         }
     };
     let size = size_column(saved.size);

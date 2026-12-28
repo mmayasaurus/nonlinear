@@ -191,11 +191,15 @@ pub enum Op {
         handoff: NewHandoff,
     },
     /// Puts a file that was sent before on an issue. `from` is the path that it had, if that
-    /// wasn't in the folder where the agent works. Answers `Attached`.
+    /// wasn't in the folder where the agent works. With `file` it becomes the newest version of
+    /// the one on that issue with this number, whatever `name` says, and is refused if that one
+    /// is in the trash or gone. Without it, the first one of this name gets it. Answers `Attached`.
     Attach {
         issue: String,
         name: String,
         sha: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<String>,
     },

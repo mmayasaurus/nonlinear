@@ -271,3 +271,19 @@ fn the_work_of_some_days_begins_with_the_first_of_them() {
     // From the first day on which there was anything.
     assert_eq!(asks(None).days.len(), 1);
 }
+
+#[test]
+fn too_many_days_are_refused_in_plain_words() {
+    let w = world(NEVER);
+    for days in [3_661, 4_000_000, u32::MAX] {
+        for op in [
+            WindowOp::Tokens { days: Some(days) },
+            WindowOp::WorkStats { days: Some(days) },
+        ] {
+            let why = w.s.window(&json!({ "window": op })).refused(400);
+            let most = "3,660 days are the most that can be asked for.";
+            assert!(why.starts_with(most), "{days}: {why}");
+        }
+    }
+    assert_eq!(w.tokens(Some(3_660)).days.len(), 3_660);
+}

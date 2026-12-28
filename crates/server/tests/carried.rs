@@ -750,6 +750,7 @@ async fn a_file_from_sending_it_to_showing_it() {
             issue: id.clone(),
             name: "lamp.png".into(),
             sha: sha.clone(),
+            file: None,
             from: None,
         };
         let attached: Attached = ask(&s, &a, attach).await;
@@ -809,6 +810,28 @@ async fn a_file_from_sending_it_to_showing_it() {
 }
 
 /// The key that only looks is enough to ask, and only the run says whose it is.
+#[tokio::test]
+async fn a_new_version_for_the_file_whose_number_is_given() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    let attach = async |bytes, name: &str, file| -> Attached {
+        let sha = send_file(&s, &a, bytes).await.sha;
+        let op = Op::Attach {
+            issue: id.clone(),
+            name: name.into(),
+            sha,
+            file,
+            from: None,
+        };
+        ask(&s, &a, op).await
+    };
+    attach("one", "a.txt", None).await;
+    attach("two", "b.txt", None).await;
+    let made = attach("three", "a.txt", Some(2)).await;
+    assert_eq!((made.id, made.version, &*made.name), (2, 2, "b.txt"));
+}
+
 #[tokio::test]
 async fn whose_run_it_is() {
     let s = Server::new();

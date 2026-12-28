@@ -872,6 +872,7 @@ impl Ready {
             issue: id.into(),
             name,
             sha,
+            file: None,
             from: file.from,
         };
         self.change(command, op, |_, attached: Attached| {

@@ -636,8 +636,12 @@ impl Asked<'_> {
                 issue,
                 name,
                 sha,
+                file,
                 from,
-            } => value(store.attach_from(ctx, &issue, &name, &sha, from.as_deref())),
+            } => value(match file {
+                Some(file) => store.attach_to(ctx, &issue, file, &sha, from.as_deref()),
+                None => store.attach_from(ctx, &issue, &name, &sha, from.as_deref()),
+            }),
             Op::Prove {
                 id,
                 line,

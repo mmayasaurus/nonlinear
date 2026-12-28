@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use nonlinear_core::{
-    AccountLimits, CoreError, FilesRead, KnownLimits, Part, SessionFolder, Tokens,
+    AccountLimits, CoreError, FilesRead, KnownLimits, Ms, Part, SessionFolder, Store, Tokens,
 };
 use tokio::sync::Notify;
 use tokio::task;
@@ -156,10 +156,24 @@ fn try_to_look(app: &App, was_first: &mut bool) -> Result<Option<Counted>, CoreE
 
 // ---- What the page asks for ----
 
+/// Ten years. An answer has a line for each day, so no number of them may be without an end.
+const MOST_DAYS: u32 = 3_660;
+
+/// When the last so many days began. Without a number it is all there is.
+pub(crate) fn since(store: &Store, days: Option<u32>) -> Result<Ms, CoreError> {
+    match days {
+        None => Ok(0),
+        Some(days) if days <= MOST_DAYS => Ok(store.last_days(days)),
+        Some(_) => Err(CoreError::Invalid(
+            "3,660 days are the most that can be asked for. Ask for all of them instead.".into(),
+        )),
+    }
+}
+
 /// What was read and written on the last so many days.
 pub(crate) fn tokens(app: &App, days: Option<u32>) -> Result<Tokens, CoreError> {
     let store = &app.store;
-    let from = days.map_or(0, |days| store.last_days(days));
+    let from = since(store, days)?;
     let mut tokens = store.tokens(from, store.now())?;
     let of = app.counting.files.load(Ordering::SeqCst);
     if tokens.is_reading && of > 0 {
