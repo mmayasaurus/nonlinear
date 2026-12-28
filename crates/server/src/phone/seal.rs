@@ -10,6 +10,7 @@ use p256::ecdsa::{
     Signature, SigningKey, VerifyingKey,
     signature::{Signer, Verifier},
 };
+use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
 use crate::Secret;
@@ -22,10 +23,9 @@ pub type PrivateKey = <Curve as Kem>::PrivateKey;
 pub type PublicKey = <Curve as Kem>::PublicKey;
 
 const INFO: &[u8] = b"nonlinear phone 1";
-const CHECK: &[u8] = b"nonlinear check";
 const BLOCK: usize = 4096;
 const SIGNATURE: usize = 64;
-const KINDS: [Kind; 7] = [
+const KINDS: [Kind; 8] = [
     Kind::Hello,
     Kind::Place,
     Kind::Whole,
@@ -33,10 +33,11 @@ const KINDS: [Kind; 7] = [
     Kind::Mail,
     Kind::File,
     Kind::Cancelled,
+    Kind::Check,
 ];
 
-/// Use the picture's secret until the phone receives Place. Use the new one
-/// from its answer on. Like Secret, a pair cannot be printed or saved as JSON.
+/// The Mac seals Check and Place with the picture's secret and opens the answer only with the second one.
+/// Like Secret, a pair cannot be printed or saved as JSON.
 pub struct Pair {
     pub mine: PrivateKey,
     pub theirs: PublicKey,
@@ -57,7 +58,8 @@ impl fmt::Display for SealError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotForUs => f.write_str("This message could not be opened. Ask for it again."),
-            _ => f.write_str("This message could not be sealed. Try again."),
+            Self::OtherVersion(_) => f.write_str("Update the app on both devices and try again."),
+            Self::Damaged => f.write_str("This message could not be sealed. Try again."),
         }
     }
 }
@@ -71,8 +73,59 @@ fn psk<'a>(secret: &'a Secret, mailbox: &'a str) -> Option<PskBundle<'a>> {
     PskBundle::new(secret.open(), mailbox.as_bytes()).ok()
 }
 
-fn digits(bytes: [u8; 4]) -> String {
-    format!("{:06}", u32::from_be_bytes(bytes) % 1_000_000)
+/// Read the full hash as a big-endian number, keeping only its last six decimal digits.
+pub fn digits(hello: &Frame, bytes: &[u8; 32]) -> String {
+    let hash = Sha256::new()
+        .chain_update(b"nonlinear check 1")
+        .chain_update(Sha256::digest(&hello.0))
+        .chain_update(bytes)
+        .finalize();
+    let n = hash
+        .iter()
+        .fold(0u32, |n, &b| (n * 256 + u32::from(b)) % 1_000_000);
+    format!("{n:06}")
+}
+
+/// Keep one per picture. A retry gets the exact same seal even if the first answer was lost.
+#[derive(Default)]
+pub enum PictureCheck {
+    #[default]
+    Waiting,
+    Sent {
+        hello: Frame,
+        check: Frame,
+        digits: String,
+    },
+    Closed,
+}
+
+impl PictureCheck {
+    pub fn answer(&mut self, pair: &Pair, hello: &Frame) -> Result<(&Frame, &str), SealError> {
+        match self {
+            Self::Waiting => {
+                *self = Self::Closed;
+                let (mut head, public, sign) =
+                    open_hello(&pair.mine, &pair.secret, &pair.mailbox, hello)?;
+                if public != pair.theirs || sign != pair.their_sign {
+                    return Err(SealError::NotForUs);
+                }
+                let bytes = nonlinear_core::random_bytes().map_err(|_| SealError::Damaged)?;
+                head.way = Way::ToPhone;
+                head.n = 1;
+                *self = Self::Sent {
+                    hello: hello.clone(),
+                    check: seal(pair, &head, Kind::Check, &bytes)?,
+                    digits: digits(hello, &bytes),
+                };
+            }
+            Self::Sent { hello: first, .. } if first != hello => *self = Self::Closed,
+            _ => {}
+        }
+        match self {
+            Self::Sent { check, digits, .. } => Ok((check, digits)),
+            _ => Err(SealError::NotForUs),
+        }
+    }
 }
 
 fn hello_head(head: &Head) -> bool {
@@ -83,27 +136,24 @@ pub fn seal(pair: &Pair, head: &Head, kind: Kind, text: &[u8]) -> Result<Frame, 
     if head.v != 1 {
         return Err(SealError::OtherVersion(head.v));
     }
-    if kind == Kind::Hello {
+    if kind == Kind::Hello || (kind == Kind::Check && text.len() != 32) {
         return Err(SealError::Damaged);
     }
-    write(pair, head, kind, text)
-        .map(|(frame, _)| frame)
-        .ok_or(SealError::Damaged)
+    write(pair, head, kind, text).ok_or(SealError::Damaged)
 }
 
 /// The phone chooses a random mark and keeps the same frame until Place arrives.
-pub fn seal_hello(pair: &Pair, head: &Head) -> Result<(Frame, String), SealError> {
+pub fn seal_hello(pair: &Pair, head: &Head) -> Result<Frame, SealError> {
     if !hello_head(head) {
         return Err(SealError::Damaged);
     }
     let public = Curve::sk_to_pk(&pair.mine).to_bytes();
     let signing = pair.my_sign.verifying_key().to_sec1_point(false);
     let keys = [public.as_slice(), signing.as_bytes()].concat();
-    let (frame, check) = write(pair, head, Kind::Hello, &keys).ok_or(SealError::Damaged)?;
-    Ok((frame, digits(check)))
+    write(pair, head, Kind::Hello, &keys).ok_or(SealError::Damaged)
 }
 
-fn write(pair: &Pair, head: &Head, kind: Kind, text: &[u8]) -> Option<(Frame, [u8; 4])> {
+fn write(pair: &Pair, head: &Head, kind: Kind, text: &[u8]) -> Option<Frame> {
     let mut frame = Frame::new(head, &[])?;
     if frame.head()?.mailbox != pair.mailbox {
         return None;
@@ -116,12 +166,9 @@ fn write(pair: &Pair, head: &Head, kind: Kind, text: &[u8]) -> Option<(Frame, [u
     } else {
         OpModeS::AuthPsk((pair.mine.clone(), Curve::sk_to_pk(&pair.mine)), secret)
     };
+    // HPKE can panic here if the system cannot supply random bytes.
     let (enc, mut ctx) =
         hpke::setup_sender::<Cipher, Digest, Curve>(&mode, &pair.theirs, INFO).ok()?;
-    let mut check = [0; 4];
-    if hello {
-        ctx.export(CHECK, &mut check).ok()?;
-    }
 
     // Count the whole frame, including the tag and any signature. A length
     // inside the seal keeps even binary files and trailing spaces intact.
@@ -140,18 +187,24 @@ fn write(pair: &Pair, head: &Head, kind: Kind, text: &[u8]) -> Option<(Frame, [u
         let signature: Signature = pair.my_sign.try_sign(&frame.0).ok()?;
         frame.0.extend_from_slice(&signature.to_bytes());
     }
-    Some((frame, check))
+    Some(frame)
 }
 
+/// A signature can have two valid forms. Use the authenticated mark to spot
+/// repeated mail. Its frame bytes can change without changing the message.
 pub fn open(pair: &Pair, frame: &Frame, way: Way) -> Result<(Head, Kind, Vec<u8>), SealError> {
     let secret = psk(&pair.secret, &pair.mailbox).ok_or(SealError::NotForUs)?;
     let mode = OpModeR::AuthPsk(pair.theirs.clone(), secret);
     let sign = (way == Way::ToMac).then_some(&pair.their_sign);
-    let (head, kind, text, _) = read(&pair.mine, mode, sign, frame).ok_or(SealError::NotForUs)?;
-    if head.way != way || head.mailbox != pair.mailbox || kind == Kind::Hello {
+    let (head, plain) = read(&pair.mine, mode, sign, frame).ok_or(SealError::NotForUs)?;
+    if head.way != way || head.mailbox != pair.mailbox {
         return Err(SealError::NotForUs);
     }
-    Ok((head, kind, text))
+    let (kind, text) = message(head.v, &plain)?;
+    if kind == Kind::Hello || (kind == Kind::Check && text.len() != 32) {
+        return Err(SealError::NotForUs);
+    }
+    Ok((head, kind, text.to_vec()))
 }
 
 /// Only while pairing, before there is a Pair. Never retry a refused message
@@ -161,15 +214,20 @@ pub fn open_hello(
     secret: &Secret,
     mailbox: &str,
     frame: &Frame,
-) -> Result<(Head, PublicKey, VerifyingKey, String), SealError> {
+) -> Result<(Head, PublicKey, VerifyingKey), SealError> {
     let mode = OpModeR::Psk(psk(secret, mailbox).ok_or(SealError::NotForUs)?);
-    let (head, kind, text, check) = read(mine, mode, None, frame).ok_or(SealError::NotForUs)?;
-    if !hello_head(&head) || head.mailbox != mailbox || kind != Kind::Hello || text.len() != 130 {
+    let (head, plain) = read(mine, mode, None, frame).ok_or(SealError::NotForUs)?;
+    if !hello_head(&head) || head.mailbox != mailbox {
         return Err(SealError::NotForUs);
     }
-    let public = PublicKey::from_bytes(&text[..65]).map_err(|_| SealError::NotForUs)?;
-    let sign = VerifyingKey::from_sec1_bytes(&text[65..]).map_err(|_| SealError::NotForUs)?;
-    Ok((head, public, sign, digits(check)))
+    let (kind, text) = message(head.v, &plain)?;
+    if kind != Kind::Hello || text.len() != 130 {
+        return Err(SealError::NotForUs);
+    }
+    let (key, signing) = text.split_at_checked(65).ok_or(SealError::NotForUs)?;
+    let public = PublicKey::from_bytes(key).map_err(|_| SealError::NotForUs)?;
+    let sign = VerifyingKey::from_sec1_bytes(signing).map_err(|_| SealError::NotForUs)?;
+    Ok((head, public, sign))
 }
 
 fn read(
@@ -177,14 +235,14 @@ fn read(
     mode: OpModeR<'_, Curve>,
     sign: Option<&VerifyingKey>,
     frame: &Frame,
-) -> Option<(Head, Kind, Vec<u8>, [u8; 4])> {
+) -> Option<(Head, Zeroizing<Vec<u8>>)> {
     let all = &frame.0;
     if !all.len().is_multiple_of(BLOCK) {
         return None;
     }
     let (length, rest) = all.split_first_chunk::<2>()?;
     // A flipped length bit must not skip authentication. Keep the slice
-    // bounded. Frame::head checks the original length before accepting it.
+    // bounded. The head reader checks the original length before accepting it.
     let length = usize::from(u16::from_be_bytes(*length)).min(HEAD_MOST);
     let (aad, rest) = rest.split_at_checked(length)?;
     let (raw, sealed) = rest.split_first_chunk::<65>()?;
@@ -217,16 +275,21 @@ fn read(
     if !valid || !valid_point {
         return None;
     }
-    let head = frame.head()?;
-    let kind = *KINDS.get(usize::from(*plain.first()?))?;
-    let length = u32::from_be_bytes(plain.get(1..5)?.try_into().ok()?) as usize;
-    let (text, padding) = plain.get(5..)?.split_at_checked(length)?;
+    Some((frame.head_any_version()?, plain))
+}
+
+fn message(version: u8, plain: &[u8]) -> Result<(Kind, &[u8]), SealError> {
+    if version != 1 {
+        return Err(SealError::OtherVersion(version));
+    }
+    let (tag, rest) = plain.split_first().ok_or(SealError::NotForUs)?;
+    let kind = *KINDS.get(usize::from(*tag)).ok_or(SealError::NotForUs)?;
+    let (length, body) = rest.split_first_chunk::<4>().ok_or(SealError::NotForUs)?;
+    let (text, padding) = body
+        .split_at_checked(u32::from_be_bytes(*length) as usize)
+        .ok_or(SealError::NotForUs)?;
     if padding.len() >= BLOCK || padding.iter().any(|&b| b != b' ') {
-        return None;
+        return Err(SealError::NotForUs);
     }
-    let mut check = [0; 4];
-    if matches!(mode, OpModeR::Psk(_)) {
-        ctx.export(CHECK, &mut check).ok()?;
-    }
-    Some((head, kind, text.to_vec(), check))
+    Ok((kind, text))
 }

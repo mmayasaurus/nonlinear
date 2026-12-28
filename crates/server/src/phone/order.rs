@@ -7,6 +7,8 @@ pub struct Order(pub Mark);
 
 impl Order {
     /// Judge only after opening. Keep the last mark separately for each direction.
+    /// A gap can also mean a kind that never belongs here. Only ask for a
+    /// whole when a piece or step is missing.
     pub fn judge(&self, head: &Head, kind: Kind) -> Verdict {
         use std::collections::BTreeMap;
         use std::sync::LazyLock;
@@ -20,7 +22,16 @@ impl Order {
         let row = match (head.way, kind) {
             (Way::ToAll, _) => "refuse",
             (Way::ToPhone, Kind::Cancelled) => "cancelled",
-            (_, Kind::Place) if head.series == 0 && head.n == 1 && head.piece == (1, 1) => "next",
+            (Way::ToPhone, Kind::Check) | (Way::ToMac, Kind::Place)
+                if head.series == 0 && head.n == 1 && head.piece == (1, 1) =>
+            {
+                "next"
+            }
+            (Way::ToPhone, Kind::Place)
+                if head.series == 0 && head.n == 2 && head.piece == (1, 1) =>
+            {
+                "next"
+            }
             (Way::ToMac, Kind::Mail) if head.series == 0 => "next",
             (Way::ToPhone, Kind::Whole) if head.series > 0 && head.piece.0 == 1 => "first",
             (Way::ToPhone, Kind::Whole | Kind::Step | Kind::File) if head.series > 0 => "next",
@@ -60,7 +71,7 @@ mod tests {
             cases: Vec<Case>,
         }
         let examples: Examples = serde_json::from_str(TABLE).unwrap();
-        assert!(examples.cases.len() >= 39);
+        assert!(examples.cases.len() >= 57);
         for Case(last, way, kind, mark, piece, want) in examples.cases {
             let head = Head {
                 v: 1,

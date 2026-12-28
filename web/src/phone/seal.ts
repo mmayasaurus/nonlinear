@@ -1,5 +1,6 @@
 // One new HPKE context per frame. Judge the mark only after opening.
 import { CipherSuite, DhkemP256HkdfSha256, HkdfSha256, Aes256Gcm } from '@hpke/core'
+import { judge } from './order.ts'
 import type { Head } from '../wire/Head.ts'
 import type { Kind } from '../wire/Kind.ts'
 import type { Way } from '../wire/Way.ts'
@@ -19,13 +20,21 @@ export const suite = new CipherSuite({
 })
 const encode = (s: string) => new TextEncoder().encode(s)
 const info = encode('nonlinear phone 1')
-const check = encode('nonlinear check')
 const block = 4096
-const kinds: Kind[] = ['hello', 'place', 'whole', 'step', 'mail', 'file', 'cancelled']
+const kinds: Kind[] = ['hello', 'place', 'whole', 'step', 'mail', 'file', 'cancelled', 'check']
 const signature = { name: 'ECDSA', hash: 'SHA-256' }
 const signing = { name: 'ECDSA', namedCurve: 'P-256' }
 const refused = () => Error('This message could not be opened. Ask for it again.')
 const failed = () => Error('This message could not be sealed. Try again.')
+
+export class OtherVersion extends Error {
+  readonly version: number
+  constructor(version: number) {
+    super('Update the app on both devices and try again.')
+    this.name = 'OtherVersion'
+    this.version = version
+  }
+}
 
 // The library generates extractable keys. Give it both halves so it never
 // needs to export the private half to find the public one.
@@ -40,7 +49,7 @@ export async function keys() {
 }
 
 function valid(h: Omit<Head, 'piece'> & { piece: number[] }) {
-  return h.v === 1 && typeof h.mailbox === 'string' && /^[0-9a-f]{64}$/.test(h.mailbox) &&
+  return Number.isInteger(h.v) && h.v >= 0 && h.v <= 255 && typeof h.mailbox === 'string' && /^[0-9a-f]{64}$/.test(h.mailbox) &&
     ['to_mac', 'to_phone', 'to_all'].includes(h.way) && typeof h.fresh === 'boolean' &&
     Number.isSafeInteger(h.series) && h.series >= 0 && Number.isSafeInteger(h.n) && h.n >= 1 &&
     Array.isArray(h.piece) && h.piece.length === 2 && h.piece.every(Number.isInteger) &&
@@ -56,13 +65,19 @@ function readHead(aad: Bytes) {
   // object, including escaped spellings, without looking inside extensions.
   const names = new Set<string>()
   let depth = 0
-  for (const [token, name] of json.matchAll(/("(?:[^"\\]|\\.)*")\s*:|"(?:[^"\\]|\\.)*"|[{}[\]]/g)) {
+  let field = ''
+  for (const [token, name] of json.matchAll(/("(?:[^"\\]|\\.)*")\s*:|"(?:[^"\\]|\\.)*"|[{}[\]]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
     if (token === '{' || token === '[') depth++
     else if (token === '}' || token === ']') depth--
     else if (depth === 1 && name) {
-      const key = JSON.parse(name) as string
-      if (names.has(key)) throw refused()
-      names.add(key)
+      field = JSON.parse(name) as string
+      if (/[\uD800-\uDFFF]/u.test(field)) throw refused()
+      if (!['v', 'mailbox', 'way', 'series', 'n', 'piece', 'fresh'].includes(field)) continue
+      if (names.has(field)) throw refused()
+      names.add(field)
+    } else if ((depth === 1 && ['v', 'series', 'n'].includes(field)) || (depth === 2 && field === 'piece')) {
+      // JSON.parse can round a fraction to a safe integer.
+      if (!/^\d+$/.test(token)) throw refused()
     }
   }
   return h
@@ -72,13 +87,34 @@ function helloHead(h: Head) {
   return h.way === 'to_mac' && h.series === 0 && h.piece[1] === 1 && !h.fresh
 }
 
-function digits(value: ArrayBuffer) {
-  return String(new DataView(value).getUint32(0) % 1_000_000).padStart(6, '0')
+export async function digits(hello: Bytes, bytes: Bytes) {
+  try {
+    if (bytes.length !== 32) throw refused()
+    const name = encode('nonlinear check 1')
+    const input = new Uint8Array(name.length + 64)
+    input.set(name)
+    input.set(bytes, name.length + 32)
+    input.set(new Uint8Array(await crypto.subtle.digest('SHA-256', hello)), name.length)
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', input))
+    // Keep the last six decimal digits of the full big-endian number.
+    const n = hash.reduce((n, b) => (n * 256 + b) % 1_000_000, 0)
+    return String(n).padStart(6, '0')
+  } catch {
+    throw refused()
+  }
+}
+
+// Use the saved hello and only the first answer in this picture's box.
+export async function checkDigits(pair: Pair, hello: Bytes, frame: Bytes) {
+  const saved = new Uint8Array(hello)
+  const { head, kind, text } = await open(pair, frame, 'to_phone')
+  if (kind !== 'check' || judge({ series: 0, n: 0 }, head, kind) !== 'take') throw refused()
+  return digits(saved, text)
 }
 
 export async function seal(pair: Pair, head: Head, kind: Kind, text: Bytes) {
-  if (kind === 'hello') throw failed()
-  return (await write(pair, head, kind, text)).frame
+  if (kind === 'hello' || (kind === 'check' && text.length !== 32)) throw failed()
+  return write(pair, head, kind, text)
 }
 
 export async function sealHello(pair: Pair, head: Head) {
@@ -95,7 +131,7 @@ export async function sealHello(pair: Pair, head: Head) {
 
 async function write(pair: Pair, head: Head, kind: Kind, text: Bytes) {
   try {
-    if (!valid(head) || head.mailbox !== pair.mailbox || pair.secret.length !== 32 ||
+    if (head.v !== 1 || !valid(head) || head.mailbox !== pair.mailbox || pair.secret.length !== 32 ||
         !kinds.includes(kind) || text.length > 0xffffffff) throw failed()
     // Keep other properties of the caller's object out of the open head.
     const { v, mailbox, way, series, n, piece, fresh } = head
@@ -121,27 +157,30 @@ async function write(pair: Pair, head: Head, kind: Kind, text: Bytes) {
       const proof = await crypto.subtle.sign(signature, pair.mySign.privateKey, frame.subarray(0, -64))
       frame.set(new Uint8Array(proof), size - 64)
     }
-    return { frame, digits: hello ? digits(await ctx.export(check, 4)) : '' }
+    return frame
   } catch {
     throw failed()
   }
 }
 
+// A signature has two valid forms. Identify repeated mail by the authenticated
+// mark. Its frame bytes can change without changing the message.
 export async function open(pair: Pair, frame: Bytes, way: Way) {
   const { head, kind, text } = await read(pair.mine, pair.secret, pair.mailbox, frame, way, pair)
-  if (kind === 'hello') throw refused()
+  if (kind === 'hello' || (kind === 'check' && text.length !== 32)) throw refused()
   return { head, kind, text }
 }
 
 // Only while pairing. Never try this as a fallback for an ordinary message.
 export async function openHello(mine: CryptoKeyPair, secret: Bytes, mailbox: string, frame: Bytes) {
   try {
-    const { head, kind, text, digits } = await read(mine, secret, mailbox, frame, 'to_mac')
-    if (!helloHead(head) || kind !== 'hello' || text.length !== 130) throw refused()
+    const { head, kind, text } = await read(mine, secret, mailbox, frame, 'to_mac')
+    if (!helloHead(head) || kind !== 'hello' || text.length !== 130 || text[0] !== 4 || text[65] !== 4) throw refused()
     const theirs = await suite.kem.deserializePublicKey(text.subarray(0, 65))
     const theirSign = await crypto.subtle.importKey('raw', text.subarray(65), signing, true, ['verify'])
-    return { head, theirs, theirSign, digits }
-  } catch {
+    return { head, theirs, theirSign }
+  } catch (error) {
+    if (error instanceof OtherVersion) throw error
     throw refused()
   }
 }
@@ -170,12 +209,15 @@ async function read(mine: CryptoKeyPair, secret: Bytes, mailbox: string, bytes: 
     const plain = new Uint8Array(await ctx.open(data.subarray(2 + length + 65), aad))
     if (!point || !signed || claimed !== length) throw refused()
     const head = readHead(aad)
+    if (head.mailbox !== mailbox || head.way !== way) throw refused()
+    if (head.v !== 1) throw new OtherVersion(head.v)
     const kind = kinds[plain[0] ?? -1]
-    if (head.mailbox !== mailbox || head.way !== way || !kind) throw refused()
+    if (!kind) throw refused()
     const end = 5 + new DataView(plain.buffer).getUint32(1)
     if (end > plain.length || plain.length - end >= block || plain.subarray(end).some(b => b !== 32)) throw refused()
-    return { head, kind, text: plain.slice(5, end), digits: pair ? '' : digits(await ctx.export(check, 4)) }
-  } catch {
+    return { head, kind, text: plain.slice(5, end) }
+  } catch (error) {
+    if (error instanceof OtherVersion) throw error
     throw refused()
   }
 }

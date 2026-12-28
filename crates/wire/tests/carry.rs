@@ -128,3 +128,36 @@ fn mail_to_send_again_is_not_taken() {
         words["send_again"]
     );
 }
+
+#[test]
+fn only_the_seven_fields_are_counted_once() {
+    let json = serde_json::to_string(&head(7)).unwrap();
+    let read =
+        |bytes: &[u8]| Frame([&(bytes.len() as u16).to_be_bytes()[..], bytes].concat()).head();
+    let extra = json.replacen('{', r#"{"x":1.0,"x":{"n":7},"#, 1);
+    assert_eq!(read(extra.as_bytes()), Some(head(7)));
+    for bad in [
+        json.replace(r#""to_mac""#, r#"{"to_mac":null}"#),
+        json.replacen('{', r#"{"\ud800":1,"#, 1),
+        json.replacen('{', r#"{"\u006e":7,"#, 1),
+        json.replace(":7", ":7.0"),
+        json.replace(":7", ":7e0"),
+        json.replace(":0", ":-0"),
+        json.replace(":0", ":1e-400"),
+        json.replace(":7", ":9007199254740990.9"),
+    ] {
+        assert!(read(bad.as_bytes()).is_none(), "{bad}");
+    }
+}
+
+#[test]
+fn even_extra_text_in_a_head_is_utf8() {
+    let json = serde_json::to_string(&head(7)).unwrap();
+    let mut bytes = json.replacen('{', r#"{"x":"!","#, 1).into_bytes();
+    bytes[6] = 0xff;
+    assert!(
+        Frame([&(bytes.len() as u16).to_be_bytes()[..], &bytes].concat())
+            .head()
+            .is_none()
+    );
+}

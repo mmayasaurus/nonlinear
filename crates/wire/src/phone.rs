@@ -13,6 +13,7 @@ pub enum Kind {
     Mail,
     File,
     Cancelled,
+    Check,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]

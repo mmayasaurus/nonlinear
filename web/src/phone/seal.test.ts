@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 import type { Head } from '../wire/Head.ts'
 import type { Kind } from '../wire/Kind.ts'
 import type { Way } from '../wire/Way.ts'
-import { keys, open, openHello, seal, sealHello, suite, type Pair } from './seal.ts'
+import { checkDigits, digits, keys, open, openHello, seal, sealHello, suite, type Pair } from './seal.ts'
 
 const encode = (s: string) => new TextEncoder().encode(s)
 const hex = (s: string) => new Uint8Array(Buffer.from(s, 'hex'))
@@ -41,6 +41,8 @@ interface Vector {
   mode: number
   info: string
   ikmR: string
+  ikmS?: string
+  skEm?: string
   pkSm?: string
   enc: string
   psk: string
@@ -77,6 +79,51 @@ test('the_standards_own_examples_come_out_right', async () => {
 
 interface Example { from: string; kind: Kind; way: Way; size: number; frame: string; check?: string }
 
+function exampleHead(pair: Pair, row: Example, i: number) {
+  const h = { ...head(pair, row.way), n: i+1 }
+  if (row.kind === 'place' || row.kind === 'check') {
+    h.series = 0
+    h.n = row.kind === 'place' && row.way === 'to_phone' ? 2 : 1
+  }
+  return h
+}
+
+// Keep the case descriptions in sealed.json. Each writer replaces only its own frames.
+test.runIf(process.env['WRITE_SEALED'] === '1')('write_sealed_examples', async () => {
+  const rows = fixture('sealed') as Example[]
+  const v = (fixture('rfc9180') as Vector[])[1]
+  if (!v?.ikmS || !v.skEm) throw Error('The second example is missing.')
+  const point = hex(v.enc)
+  const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64url')
+  const signing = { name: 'ECDSA', namedCurve: 'P-256' }
+  const key = { kty: 'EC', crv: 'P-256', d: b64(hex(v.skEm)), x: b64(point.slice(1,33)), y: b64(point.slice(33)) }
+  const a = {
+    mine: await suite.kem.deriveKeyPair(hex(v.ikmS)),
+    theirs: (await suite.kem.deriveKeyPair(hex(v.ikmR))).publicKey,
+    mySign: {
+      publicKey: await crypto.subtle.importKey('raw', point, signing, true, ['verify']),
+      privateKey: await crypto.subtle.importKey('jwk', key, signing, false, ['sign']),
+    },
+    theirSign: (await keys()).mySign.publicKey,
+    secret: hex(v.psk), mailbox: 'a'.repeat(64),
+  }
+  let hello
+  for (const [i,row] of rows.entries()) {
+    if (row.from !== 'web') continue
+    const h = exampleHead(a, row, i)
+    delete row.check
+    const body = Uint8Array.from({ length: row.size }, (_, j) => (i + j) & 255)
+    const frame = row.kind === 'hello' ? await sealHello(a, h) : await seal(a, h, row.kind, body)
+    if (row.kind === 'hello') hello = frame
+    if (row.kind === 'check') {
+      if (!hello) throw Error('The hello is missing.')
+      row.check = await digits(hello, body)
+    }
+    row.frame = Buffer.from(frame).toString('base64')
+  }
+  writeFileSync(new URL('../../../crates/wire/fixtures/sealed.json', import.meta.url), JSON.stringify(rows, null, 2)+'\n')
+})
+
 test('rust_opens_what_the_web_sealed_and_back', async () => {
   const rows = fixture('sealed') as Example[]
   expect(rows.length).toBe(40)
@@ -92,14 +139,15 @@ test('rust_opens_what_the_web_sealed_and_back', async () => {
     theirSign: await crypto.subtle.importKey('raw', hex(v.enc), { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify']),
     secret: hex(v.psk), mailbox: 'a'.repeat(64),
   }
+  let hello
   for (const [i, row] of rows.entries()) {
     const frame = new Uint8Array(Buffer.from(row.frame, 'base64'))
-    const h = { ...head(receiver, row.way), n: i+1 }
-    if (row.kind === 'place') { h.series = 0; h.n = 1 }
+    const h = exampleHead(receiver, row, i)
     if (row.kind === 'hello') {
       const got = await openHello(receiver.mine, receiver.secret, receiver.mailbox, frame)
       expect(got.head).toEqual(h)
-      expect(got.digits === row.check).toBe(true)
+      expect(row.check === undefined).toBe(true)
+      hello = frame
       expect(Buffer.from(await crypto.subtle.exportKey('raw', got.theirs)).toString('hex') === v.pkSm).toBe(true)
       expect(Buffer.from(await crypto.subtle.exportKey('raw', got.theirSign)).toString('hex') === v.enc).toBe(true)
     } else {
@@ -108,6 +156,10 @@ test('rust_opens_what_the_web_sealed_and_back', async () => {
       expect(got.kind).toBe(row.kind)
       expect(got.text.length).toBe(row.size)
       expect(got.text.every((b, j) => b === ((i + j) & 255))).toBe(true)
+      if (row.kind === 'check') {
+        if (!hello) throw Error('The hello is missing.')
+        expect(await checkDigits(receiver, hello, frame) === row.check).toBe(true)
+      }
     }
   }
 })
@@ -198,10 +250,10 @@ test('a_refusal_says_nothing_about_why', async () => {
 
 test('the_open_head_says_only_what_it_must', async () => {
   const [a, b] = await pairs()
-  for (const kind of ['hello', 'place', 'whole', 'step', 'mail', 'file', 'cancelled'] as const) {
+  for (const kind of ['hello', 'check', 'place', 'whole', 'step', 'mail', 'file', 'cancelled'] as const) {
     const h = head(a, ['hello', 'place', 'mail'].includes(kind) ? 'to_mac' : 'to_phone')
-    if (kind === 'place') h.n = 1
-    const f = kind === 'hello' ? (await sealHello(a, h)).frame : await seal(a, h, kind, encode('marker'))
+    if (kind === 'place' || kind === 'check') { h.n = 1; h.series = 0 }
+    const f = kind === 'hello' ? await sealHello(a, h) : await seal(a, h, kind, kind === 'check' ? random() : encode('marker'))
     expect(new TextDecoder().decode(f.subarray(2, start(f)))).toBe(JSON.stringify(h))
     expect(f.length).toBe(4096)
     if (kind !== 'hello') expect((await open(b, f, h.way)).kind).toBe(kind)
@@ -244,14 +296,13 @@ test('the_same_text_sealed_twice_has_another_key', async () => {
 test('a_hello_for_a_paired_box_is_refused', async () => {
   const [phone, mac] = await pairs()
   const h = head(phone, 'to_mac')
-  const { frame, digits } = await sealHello(phone, h)
-  const got = await openHello(mac.mine, mac.secret, mac.mailbox, frame)
-  expect(/^\d{6}$/.test(digits) && got.digits === digits).toBe(true)
+  const frame = await sealHello(phone, h)
+  await openHello(mac.mine, mac.secret, mac.mailbox, frame)
   await refused(mac, frame, h.way)
   await expect(seal(phone, h, 'hello', random())).rejects.toThrow()
   h.n = 1
   const next = random()
-  const grant = await seal(mac, { ...h, way: 'to_phone' }, 'place', next)
+  const grant = await seal(mac, { ...h, way: 'to_phone', n: 2 }, 'place', next)
   const { text } = await open(phone, grant, 'to_phone')
   const answer = await seal({ ...phone, secret: text }, h, 'place', new Uint8Array())
   await refused(mac, answer, h.way)
@@ -259,18 +310,21 @@ test('a_hello_for_a_paired_box_is_refused', async () => {
   await expect(openHello(mac.mine, next, mac.mailbox, frame)).rejects.toThrow()
 })
 
-async function unusual(a: Pair, json: string, tag: number) {
-  const aad = encode(json)
+async function unusual(a: Pair, json: string | Uint8Array<ArrayBuffer>, tag: number,
+  body = new Uint8Array(), size = 4096, fill = 32) {
+  const aad = typeof json === 'string' ? encode(json) : json
   const ctx = await suite.createSenderContext({
-    senderKey: a.mine, recipientPublicKey: a.theirs, info: encode('nonlinear phone 1'),
+    senderKey: tag === 0 ? undefined : a.mine, recipientPublicKey: a.theirs, info: encode('nonlinear phone 1'),
     psk: { id: encode(a.mailbox), key: a.secret },
   })
-  const frame = new Uint8Array(4096)
+  const frame = new Uint8Array(size)
   new DataView(frame.buffer).setUint16(0, aad.length)
   frame.set(aad, 2)
   frame.set(new Uint8Array(ctx.enc), start(frame))
-  const plain = new Uint8Array(4096-start(frame)-65-16).fill(32)
-  plain.set([tag,0,0,0,0])
+  const plain = new Uint8Array(size-start(frame)-65-16).fill(fill)
+  plain[0] = tag
+  new DataView(plain.buffer).setUint32(1, body.length)
+  plain.set(body, 5)
   frame.set(new Uint8Array(await ctx.seal(plain,aad)), start(frame)+65)
   return frame
 }
@@ -301,4 +355,130 @@ test('the_head_must_be_an_object', async () => {
   const [a, b] = await pairs()
   const fields = [1, a.mailbox, 'to_phone', 7, 3, [1, 1], false]
   await refused(b, await unusual(a, JSON.stringify(fields), 3), 'to_phone')
+})
+
+test('a_good_seal_cannot_hide_a_bad_frame', async () => {
+  const [a, b] = await pairs()
+  const h = head(a, 'to_phone')
+  const json = JSON.stringify(h)
+  for (const [size, fill] of [[4096, 0], [8192, 32], [4095, 32]] as const) {
+    await refused(b, await unusual(a, json, 3, undefined, size, fill), h.way)
+  }
+  const long = await unusual(a, json.padEnd(1000), 3)
+  await open(b, long, h.way)
+  new DataView(long.buffer).setUint16(0, 1001)
+  await refused(b, long, h.way)
+  const other = { ...h, mailbox: Buffer.from(random()).toString('hex') }
+  for (const bad of [other, { ...h, series: -1 }, { ...h, series: 2**53 }, { ...h, piece: [3, 2] }]) {
+    await refused(b, await unusual(a, JSON.stringify(bad), 3), h.way)
+  }
+  await expect(seal(a, other, 'step', random())).rejects.toThrow()
+  const bytes = encode(json.replace('{', '{"x":"!",'))
+  bytes[6] = 255
+  await refused(b, await unusual(a, bytes, 3), h.way)
+})
+
+test('a_change_while_opening_cannot_change_the_frame', async () => {
+  const [a,b] = await pairs()
+  const f = await seal(a, head(a, 'to_phone'), 'step', random())
+  const pending = open(b, f, 'to_phone')
+  f.fill(0)
+  expect((await pending).kind).toBe('step')
+})
+
+async function helloKeys(a: Pair) {
+  const body = new Uint8Array(130)
+  body.set(new Uint8Array(await crypto.subtle.exportKey('raw', a.mine.publicKey)))
+  body.set(new Uint8Array(await crypto.subtle.exportKey('raw', a.mySign.publicKey)), 65)
+  return body
+}
+
+test('an_empty_or_misplaced_hello_is_refused', async () => {
+  const [a, b] = await pairs()
+  const h = head(a, 'to_mac')
+  const body = await helloKeys(a)
+  const read = async (h: Head, keys: Uint8Array<ArrayBuffer>) => {
+    const f = await unusual(a, JSON.stringify(h), 0, keys)
+    return openHello(b.mine, b.secret, b.mailbox, f).then(() => true, () => false)
+  }
+  expect(await read(h, body)).toBe(true)
+  expect(await read(h, new Uint8Array())).toBe(false)
+  for (const bad of [{ ...h, series: 1 }, { ...h, fresh: true }, { ...h, piece: [1, 2] as [number, number] },
+    { ...h, mailbox: Buffer.from(random()).toString('hex') }]) {
+    expect(await read(bad, body)).toBe(false)
+    await expect(sealHello(a, bad)).rejects.toThrow()
+  }
+})
+
+test('both_public_keys_in_a_hello_start_with_04', async () => {
+  const [a,b] = await pairs()
+  const h = head(a, 'to_mac')
+  const body = await helloKeys(a)
+  for (const index of [0, 65]) {
+    const bad = body.slice()
+    bad[index] = 6 + ((body[index+64] ?? 0) & 1)
+    const f = await unusual(a, JSON.stringify(h), 0, bad)
+    expect(await openHello(b.mine, b.secret, b.mailbox, f).then(() => true, () => false)).toBe(false)
+  }
+})
+
+test('only_the_seven_fields_are_counted_once', async () => {
+  const [a,b] = await pairs()
+  const h = head(a, 'to_phone')
+  const json = JSON.stringify(h)
+  await open(b, await unusual(a, json.replace('{', '{"x":1.0,"x":{"n":7},'), 3), h.way)
+  for (const extra of ['"\\ud800":1', '"\\u006e":3']) {
+    await refused(b, await unusual(a, json.replace('{', '{'+extra+','), 3), h.way)
+  }
+})
+
+test('the_numbers_in_a_head_are_digits_alone', async () => {
+  const [a,b] = await pairs()
+  const json = JSON.stringify(head(a,'to_phone'))
+  for (const n of ['7.0', '7e0', '-0', '1e-400', '9007199254740990.9']) {
+    await refused(b, await unusual(a, json.replace(':7', ':'+n), 3), 'to_phone')
+  }
+  await refused(b, await unusual(a, json.replace('[1,1]', '[1,1.0]'), 3), 'to_phone')
+})
+
+test('another_version_is_reported_only_after_opening', async () => {
+  const [a, b] = await pairs()
+  const h = { ...head(a, 'to_phone'), v: 2 }
+  const f = await unusual(a, JSON.stringify(h), 3)
+  const result = await open(b, f, h.way).catch((e: unknown) => e)
+  expect(result).toMatchObject({ name: 'OtherVersion', version: 2 })
+  f[1024] = (f[1024] ?? 0) ^ 1
+  await refused(b, f, h.way)
+})
+
+test('the_digits_keep_their_leading_zeros', async () => {
+  expect(await digits(encode('hello'), new Uint8Array(32).fill(46))).toBe('004878')
+})
+
+test('the_phone_waits_for_the_check_for_its_own_hello', async () => {
+  const [phone, mac] = await pairs()
+  const hello = await sealHello(phone, head(phone, 'to_mac'))
+  expect(hello instanceof Uint8Array).toBe(true)
+  const got = await openHello(mac.mine, mac.secret, mac.mailbox, hello)
+  expect('digits' in got).toBe(false)
+  const h = { ...head(mac, 'to_phone'), series: 0, n: 1 }
+  const bytes = random()
+  const check = await seal(mac, h, 'check', bytes)
+  expect(await checkDigits(phone, hello, check) === await digits(hello, bytes)).toBe(true)
+  const other = { ...phone, ...await keys() }
+  await expect(checkDigits(other, await sealHello(other, head(other, 'to_mac')), check)).rejects.toThrow()
+  await expect(checkDigits(phone, hello, await seal(mac, h, 'step', bytes))).rejects.toThrow()
+  await expect(checkDigits(phone, hello, await seal(mac, { ...h, n: 2 }, 'check', bytes))).rejects.toThrow()
+})
+
+test('a_check_has_exactly_32_bytes', async () => {
+  const [a,b] = await pairs()
+  const h = { ...head(a, 'to_phone'), series: 0, n: 1 }
+  const valid = await unusual(a, JSON.stringify(h), 7, random())
+  expect((await open(b, valid, h.way)).kind).toBe('check')
+  for (const size of [0, 31, 33]) {
+    const body = new Uint8Array(size)
+    await refused(b, await unusual(a, JSON.stringify(h), 7, body), h.way)
+    await expect(seal(a, h, 'check', body)).rejects.toThrow()
+  }
 })
