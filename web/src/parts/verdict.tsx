@@ -39,12 +39,16 @@ export function linesLeft(lines: readonly Pick<DoneMeans, 'met_at'>[]): string |
 }
 
 /** Why nobody else can say that it is done. Nothing if somebody else can. */
-export function OnlyYou({ issue }: { issue: Pick<IssueView, 'owner_accepts' | 'own_proof_level'> }) {
+export function OnlyYou({ issue }: { issue: Pick<IssueView, 'owner_accepts' | 'own_proof_level' | 'waiting_check_by'> }) {
   if (!issue.owner_accepts) return null
   return (
     <p className="only-you">
       <Icon name="seal" size={17} />
-      Only you can accept it: {issue.own_proof_level === 'owner' ? 'that was chosen for this issue' : 'the rules of its team say so'}
+      {issue.waiting_check_by !== null ? (
+        <span><Words>{issue.waiting_check_by}</Words> checked this in the same run that did the work. Only you can accept it.</span>
+      ) : (
+        <>Only you can accept it: {issue.own_proof_level === 'owner' ? 'that was chosen for this issue' : 'the rules of its team say so'}</>
+      )}
     </p>
   )
 }

@@ -261,6 +261,11 @@ test.describe('a check', () => {
   const saw = (page: Page) => verdict(page).getByRole('textbox', { name: 'What you saw' })
   const missing = (page: Page) => verdict(page).getByRole('textbox', { name: 'What is missing?' })
 
+  test('the owner sees who checked the work in the same run', async ({ page }) => {
+    await open(page)
+    await expect(page.locator('.only-you')).toHaveText('agent-b checked this in the same run that did the work. Only you can accept it.')
+  })
+
   test('Accept needs no words, and says which lines it counts although nobody showed them', async ({ page }) => {
     await open(page)
     await expect(verdict(page)).toContainText('Accept puts it in Done, with or without words from you. 2 of 3 lines were shown. Accepting counts the other one too.')

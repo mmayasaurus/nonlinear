@@ -391,7 +391,7 @@ export function Shared() {
           <Empty title="This doesn’t wait for you any more." />
         ) : (
           <div className="gallery-shared-box">
-            <OnlyYou issue={{ owner_accepts: true, own_proof_level: 'owner' }} />
+            <OnlyYou issue={{ owner_accepts: true, own_proof_level: null, waiting_check_by: 'agent-b' }} />
             <Checking
               key={isPlain ? 'the same' : checkKey(checked, finishedAt)}
               issue={checked}

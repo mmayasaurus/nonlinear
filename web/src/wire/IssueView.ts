@@ -58,6 +58,10 @@ own_proof_level: string | null,
  */
 owner_accepts: boolean, 
 /**
+ * Who passed the work in the same run, while that check waits for the owner.
+ */
+waiting_check_by: string | null, 
+/**
  * Where an agent's check is enough, it may be the agent that did the work.
  */
 own_checks: boolean, outside: boolean, comments: Array<CommentView>, 

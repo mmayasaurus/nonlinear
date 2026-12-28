@@ -10,7 +10,7 @@ use unicode_normalization::char::is_combining_mark;
 use crate::asks::of_issue;
 use crate::claims::NEEDS_CHECK;
 use crate::claims::quiet_before;
-use crate::issues::{area_key, find_issue, proof_level};
+use crate::issues::{area_key, find_issue, level_and_checker};
 use crate::proof::HAD_THE_WORK;
 use crate::pulls::pulls_on;
 use crate::teams::{finishes, open_condition, team_id};
@@ -175,6 +175,7 @@ pub(crate) fn issue_view(
                 proof_level: String::new(),
                 own_proof_level: r.get(23)?,
                 owner_accepts: false,
+                waiting_check_by: None,
                 own_checks: r.get(24)?,
                 comments: Vec::new(),
                 handoffs: Vec::new(),
@@ -202,7 +203,9 @@ pub(crate) fn issue_view(
     }
     view.created_by = shown(conn, created_by)?;
     view.stuck_by = view.stuck_by.take().map(|by| shown(conn, by)).transpose()?;
-    view.proof_level = proof_level(conn, issue)?;
+    let (level, checker) = level_and_checker(conn, issue)?;
+    view.proof_level = level;
+    view.waiting_check_by = checker.map(|by| shown(conn, by)).transpose()?;
     view.owner_accepts = owner_accepts(&view.proof_level, agents_check, &view.status_kind);
     view.branch_name = branch_name(&view.id, &view.title);
     view.labels = labels(conn, issue)?;

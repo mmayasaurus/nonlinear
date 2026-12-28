@@ -19,7 +19,7 @@ import { Segments } from '../parts/segments.tsx'
 import { Settings, SettingsLine } from '../parts/settings.tsx'
 import { Chip, Switch, Tick } from '../parts/tick.tsx'
 import { toast, Toasts, type ToastWords } from '../parts/toast.tsx'
-import { Verdict } from '../parts/verdict.tsx'
+import { OnlyYou, Verdict } from '../parts/verdict.tsx'
 import { YouWereWriting } from '../parts/you-were-writing.tsx'
 import type { AskView } from '../wire/AskView.ts'
 import { usualLook, useLook } from '../theme/look.ts'
@@ -268,6 +268,7 @@ export const places: Record<string, Words> = {
   'TextLink, to the internet': (text) => <TextLink href="https://example.com/">{text}</TextLink>,
   'TextLink, that can’t lead there': (text) => <TextLink href="nowhere">{text}</TextLink>,
   'Tick': (text) => <Tick label={text} />,
+  'OnlyYou, who checked': (text) => <OnlyYou issue={{ owner_accepts: true, own_proof_level: null, waiting_check_by: text }} />,
   'Verdict, why it was not sent': (text) => verdict(text),
   'Verdict, the name of a status': (text) => verdict(undefined, { done: text }),
   'YouWereWriting, where': (text) => <YouWereWriting drafts={{ one: { from: '', text: 'Words' } }} write={nothing} throwAway={nothing} gone={() => text} />,

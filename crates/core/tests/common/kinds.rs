@@ -8,14 +8,13 @@ use std::path::Path;
 
 /// What looks like a kind of event in the core's sources and isn't one: the names of
 /// three requests, columns, and a file's name in a test.
-const NO_KINDS: [&str; 8] = [
+const NO_KINDS: [&str; 7] = [
     "backup.failed",
     "backup.made",
     "backup.told",
     "a.b",
     "s.kind",
     "cs.kind",
-    "i.proof_level",
     "pass.step",
 ];
 

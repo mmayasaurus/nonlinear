@@ -253,9 +253,9 @@ pub(crate) fn issue_name(conn: &Connection, issue: i64) -> Result<String, CoreEr
 
 // Only a deciding check or a new submission ends the wait for good.
 // A move by hand can be reversed, and emptying can take the comment's words.
-pub(crate) const PROOF_LEVEL: &str = concat!(
-    "CASE WHEN s.kind = 'needs_check' AND EXISTS(
-         SELECT 1 FROM events pass WHERE pass.issue_id = i.id AND pass.kind = 'check.pass'
+pub(crate) const WAITING_PASS: &str = concat!(
+    "CASE WHEN s.kind = 'needs_check' THEN (
+         SELECT pass.id FROM events pass WHERE pass.issue_id = i.id AND pass.kind = 'check.pass'
            AND pass.step IS NOT NULL AND NOT EXISTS(
                SELECT 1 FROM events moved WHERE moved.issue_id = i.id AND moved.id > pass.id
                  AND moved.kind = 'issue.status' AND (moved.op = 'check'
@@ -263,38 +263,62 @@ pub(crate) const PROOF_LEVEL: &str = concat!(
                    OR (moved.op = 'saw_pulls' AND moved.after ->> 'kind' IN ('needs_check','done'))))
            AND (NOT EXISTS(SELECT 1 FROM events WHERE undoes = pass.step)
                 OR (", crate::undo_rules::about_it!("pass.step"),
-    "SELECT holds FROM about_it ORDER BY step DESC LIMIT 1)))
-     THEN 'owner' ELSE i.proof_level END"
+    "SELECT holds FROM about_it ORDER BY step DESC LIMIT 1))
+         ORDER BY pass.step DESC LIMIT 1) END"
 );
 
 pub(crate) fn proof_level(conn: &Connection, issue: i64) -> Result<String, CoreError> {
-    read_level(conn, issue, PROOF_LEVEL)
+    Ok(level_and_checker(conn, issue)?.0)
+}
+
+pub(crate) fn level_and_checker(
+    conn: &Connection,
+    issue: i64,
+) -> Result<(String, Option<String>), CoreError> {
+    read_level(conn, issue, WAITING_PASS)
 }
 
 /// What was chosen for the issue or, failing that, for its type on the team.
 pub(crate) fn chosen_level(conn: &Connection, issue: i64) -> Result<String, CoreError> {
-    read_level(conn, issue, "i.proof_level")
+    Ok(read_level(conn, issue, "NULL")?.0)
 }
 
-fn read_level(conn: &Connection, issue: i64, level: &str) -> Result<String, CoreError> {
-    let (own, rules, kind): (Option<String>, String, Option<String>) = conn.query_row(
+fn read_level(
+    conn: &Connection,
+    issue: i64,
+    pass: &str,
+) -> Result<(String, Option<String>), CoreError> {
+    let (own, rules, kind, checker) = conn.query_row(
         &format!(
-            "SELECT {level}, t.proof_rules, i.type FROM issues i
-                  JOIN teams t ON t.id = i.team_id JOIN statuses s ON s.id = i.status_id
-                  WHERE i.id = ?1"
+            "SELECT i.proof_level, t.proof_rules, i.type,
+                    (SELECT actor FROM events WHERE id = {pass})
+             FROM issues i JOIN teams t ON t.id = i.team_id JOIN statuses s ON s.id = i.status_id
+             WHERE i.id = ?1"
         ),
         [issue],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        |r| {
+            Ok((
+                r.get(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        },
     )?;
-    level_of(own, &rules, kind.as_deref())
+    let level = level_of(own, &rules, kind.as_deref(), checker.is_some())?;
+    Ok((level, checker))
 }
 
-/// The same, by the issue's own level, its team's rules and its type.
+/// The same for a row in a list, which needs no name for the checker.
 pub(crate) fn level_of(
     own: Option<String>,
     rules: &str,
     kind: Option<&str>,
+    waits: bool,
 ) -> Result<String, CoreError> {
+    if waits {
+        return Ok("owner".into());
+    }
     if let Some(level) = own {
         return Ok(level);
     }

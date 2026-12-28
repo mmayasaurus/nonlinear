@@ -50,6 +50,8 @@ pub struct IssueView {
     /// Nobody but the owner can accept the work, by that level or because the owner
     /// does this team's checks.
     pub owner_accepts: bool,
+    /// Who passed the work in the same run, while that check waits for the owner.
+    pub waiting_check_by: Option<String>,
     /// Where an agent's check is enough, it may be the agent that did the work.
     #[serde(default)]
     pub own_checks: bool,

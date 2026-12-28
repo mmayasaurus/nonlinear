@@ -2974,3 +2974,77 @@ fn moving_back_by_hand_restores_a_waiting_verdict() {
     set_status(&b, &id, "needs_check");
     assert!(!view(&b, &id).owner_accepts);
 }
+
+#[test]
+fn a_waiting_check_and_its_undo_stay_put_in_the_trash() {
+    use common::bin::{put_back, trash};
+    use nonlinear_core::TrashKind;
+
+    for (comment_in_trash, again) in [(true, false), (true, true), (false, true), (false, false)] {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let mut event = common::newest_event(&b);
+        if comment_in_trash {
+            trash(
+                &b,
+                TrashKind::Comment,
+                view(&b, &id).comments.last().unwrap().id,
+            );
+        }
+        if again {
+            event = b.store.undo(&owner_ctx(), event, None).unwrap().events[0];
+        }
+        let offered = || {
+            b.store
+                .history(None, None, 20)
+                .unwrap()
+                .into_iter()
+                .find(|line| line.event == event)
+                .unwrap()
+                .can_undo
+        };
+        assert!(offered());
+        trash(&b, TrashKind::Issue, &id);
+        let at = common::newest_event(&b);
+        let shown = offered();
+        let result = b.store.undo(&owner_ctx(), event, None);
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            format!("{id} is in the trash.")
+        );
+        assert!(!shown);
+        assert_eq!(common::newest_event(&b), at);
+        put_back(&b, TrashKind::Issue, &id);
+        assert!(offered());
+        b.store.undo(&owner_ctx(), event, None).unwrap();
+        assert_eq!(view(&b, &id).owner_accepts, again);
+    }
+}
+
+#[test]
+fn a_waiting_check_names_the_checker_even_after_emptying() {
+    use common::bin::{empty, trash};
+    use nonlinear_core::TrashKind;
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    let checker = || view(&b, &id).waiting_check_by;
+    assert_eq!(checker(), None);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = common::newest_event(&b);
+    assert_eq!(checker().as_deref(), Some("agent-b"));
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    assert_eq!(checker(), None);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    let comment = view(&b, &id).comments.last().unwrap().id;
+    trash(&b, TrashKind::Comment, comment);
+    b.store.rename_crew(&owner_ctx(), z.id, "agent-c").unwrap();
+    empty(&b, &[(TrashKind::Comment, &comment)]);
+    assert_eq!(checker().as_deref(), Some("agent-c"));
+    set_status(&b, &id, "todo");
+    assert_eq!(checker(), None);
+    set_status(&b, &id, "needs_check");
+    assert_eq!(checker().as_deref(), Some("agent-c"));
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    assert_eq!(checker(), None);
+}

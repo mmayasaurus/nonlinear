@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use crate::CoreError;
 use crate::edit_rules::{Kind, changed_by};
+use crate::issues::{find_issue, is_there, issue_name};
 use crate::label_join::{is_of_a_join, wears};
 
 /// The way back from an event.
@@ -283,6 +284,7 @@ pub(crate) struct Verdict {
     /// for it, and shows first what goes along. Whoever has just filed it can still take it
     /// back, by the event that the filing answered.
     filed: bool,
+    check_in_trash: Option<i64>,
     refused: Option<&'static str>,
 }
 
@@ -298,7 +300,7 @@ impl Verdict {
 
     /// Whether the history offers to take this event back.
     pub(crate) fn is_offered(&self, event: i64) -> bool {
-        !self.filed && self.why_not(event).is_none()
+        !self.filed && self.check_in_trash.is_none() && self.why_not(event).is_none()
     }
 
     /// Whether something went into the trash or came back.
@@ -318,6 +320,7 @@ impl Verdict {
         )?;
         let mut rows = statement.query((step, GONE))?;
         let mut ways = Vec::new();
+        let mut check_in_trash = None;
         // Where the status of an issue changed, and which issues went into the trash or came
         // back by themselves.
         let (mut moved, mut binned) = (Vec::new(), HashSet::new());
@@ -354,6 +357,20 @@ impl Verdict {
                 }
             });
             let (id, issue): (i64, Option<i64>) = (row.get(0)?, row.get(6)?);
+            // Undoing a check can leave only a change to its comment.
+            let comment = op.as_deref() == Some("undo")
+                && matches!(kind.as_str(), "comment.trash" | "comment.put_back");
+            if (way == Way::Verdict || comment)
+                && let Some(issue) = issue
+                && !is_there(conn, issue)?
+                && conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM events WHERE id = ?1 AND op = 'check')",
+                    [original_step(conn, step)?],
+                    |r| r.get::<_, bool>(0),
+                )?
+            {
+                check_in_trash = Some(issue);
+            }
             if kind == "issue.create" {
                 filed = true;
                 // What somebody else filed isn't the owner's to take back like this.
@@ -392,6 +409,7 @@ impl Verdict {
             undone,
             of_the_crew,
             filed,
+            check_in_trash,
             refused: refused.or(undone.then_some(UNDONE)),
         })
     }
@@ -429,6 +447,11 @@ pub(crate) fn verdict_on(
         return Ok(Err(OWN));
     };
     let verdict = Verdict::of(conn, step)?;
+    if verdict.refused.is_none()
+        && let Some(issue) = verdict.check_in_trash
+    {
+        find_issue(conn, &issue_name(conn, issue)?)?;
+    }
     Ok(match verdict.why_not(event) {
         Some(why) => Err(why),
         None => Ok(verdict),
