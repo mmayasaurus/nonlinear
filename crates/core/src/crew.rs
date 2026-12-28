@@ -1009,6 +1009,9 @@ pub(crate) fn shares_its_run(tx: &Tx, crew: i64, run: Option<&str>) -> Result<()
 
 /// Takes a run away from a session that only a hook had put into it. Nothing that was
 /// heard from that run was its agent's, so it counts as last heard from when it really was.
+/// Nobody works in it since then, as after a run that has said its end. So the next
+/// command or the next conversation of its agent goes on with what it holds. Without
+/// that it would pass for somebody at work who names no run, and keep its own agent out.
 fn leaves_the_run(tx: &Tx, session: &str, run: &str, heard: Ms) -> Result<(), CoreError> {
     tx.conn.execute(
         "UPDATE sessions SET external_id = NULL, hooked = 0, program_run = NULL,
@@ -1017,6 +1020,12 @@ fn leaves_the_run(tx: &Tx, session: &str, run: &str, heard: Ms) -> Result<(), Co
         [session],
     )?;
     claims::heard_last(tx, session, heard)?;
+    // After the time was counted: the end of this run was never heard, so its agent may
+    // have been where nobody saw it, and has the time of one without hooks.
+    tx.conn.execute(
+        "UPDATE sessions SET run_ended_at = ?1 WHERE id = ?2",
+        params![heard, session],
+    )?;
     let before = json!({ "session": session, "run": run });
     tx.event("session.run_end", None, before, Value::Null)
 }

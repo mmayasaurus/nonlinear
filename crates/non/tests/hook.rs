@@ -574,6 +574,86 @@ fn a_conversation_that_went_by_the_folder_first_is_its_own_once_it_signs_on() {
     }
 }
 
+/// An ordinary day: an agent has an issue and its folder's name. It goes on with the issue
+/// in a new conversation, or after `/clear`, and has typed nothing yet when a helper in
+/// that conversation signs on under a name of its own. That takes the run from the agent's
+/// shift. Nobody works in that shift then, so the agent's next command goes on with it:
+/// from this conversation or from its next one, and without `--take-over`, which would
+/// let go of the issue. The helper keeps its own shift for as long as its conversation
+/// lives.
+#[test]
+fn whoever_a_run_is_taken_from_goes_on_with_its_issue() {
+    let wheres = [
+        "here",
+        "in its next one beside this",
+        "in its next one after this",
+    ];
+    for (cleared, goes_on) in [false, true]
+        .into_iter()
+        .flat_map(|c| wheres.map(|w| (c, w)))
+    {
+        let case = format!("after /clear: {cleared}, {goes_on}");
+        let team = Team::new();
+        let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+        let id = team.issue("One");
+        fs::write(b.folder.join(".fleet-agent"), team.real("agent-b")).unwrap();
+        let hooks = nameless(&b);
+        let (first, next, third) = (claude("run-1"), claude("run-2"), claude("run-3"));
+        assert!(starts(&hooks, first).contains("on shift there as \"agent-b\""));
+        hooks.with(CLAUDE, "run-1").does(&["claim", &id]);
+        let (reason, source) = if cleared {
+            ("clear", "clear")
+        } else {
+            ("other", "startup")
+        };
+        assert_eq!(hook(&hooks, first, &first.ends(&b.folder, reason)), None);
+        let said = context(hook(&hooks, next, &next.starts(&b.folder, source)));
+        assert!(
+            said.contains("on shift there as \"agent-b\""),
+            "{case}: {said}"
+        );
+        assert!(said.contains("You have:\nTST-1:\n"), "{case}: {said}");
+
+        let helper = hooks.with(CLAUDE, "run-2");
+        helper.does(&["--agent", "agent-a", "sign-on"]);
+        // The agent of the folder goes on, as itself.
+        let helper_has_ended = goes_on == "in its next one after this";
+        if helper_has_ended {
+            assert_eq!(hook(&hooks, next, &next.ends(&b.folder, "other")), None);
+        }
+        let (run, session) = if goes_on == "here" {
+            ("run-2", next)
+        } else {
+            let said = starts(&hooks, third);
+            assert!(
+                said.contains("on shift there as \"agent-b\""),
+                "{case}: {said}"
+            );
+            assert!(said.contains("You have:\nTST-1:\n"), "{case}: {said}");
+            ("run-3", third)
+        };
+        let typed = hooks.with(CLAUDE, run);
+        let mine = typed.non(&["mine"]);
+        assert_eq!(mine.code, Some(0), "{case}: {mine:?}");
+        assert!(mine.out.contains("TST-1"), "{case}: {mine:?}");
+        let done = typed.non(&["done", &id, "It works"]);
+        assert_eq!(done.code, Some(0), "{case}: {done:?}");
+        let off = typed.non(&["sign-off"]);
+        assert_eq!(off.code, Some(0), "{case}: {off:?}");
+        let open = "iif(ended_at IS NULL, 'true', 'false')";
+        assert!(!about::<bool>(&b, open), "{case}");
+        // The helper is still on shift under its own name, unless its conversation has
+        // said its end: it holds nothing, so its shift ended with that.
+        assert_eq!(about::<bool>(&a, open), !helper_has_ended, "{case}");
+        if !helper_has_ended {
+            let whoami = helper.does(&["--agent", "agent-a", "whoami"]);
+            assert!(whoami.contains("agent-a"), "{case}: {whoami}");
+        }
+        // What the agent's program says afterwards troubles nobody.
+        hook(&hooks, session, &session.stops(&b.folder, false));
+    }
+}
+
 /// A program can name the folder by a link. The name is looked for above the real folder,
 /// as for a command that is typed there. What is above the link is another place.
 #[test]

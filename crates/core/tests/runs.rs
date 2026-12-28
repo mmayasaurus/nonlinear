@@ -2611,3 +2611,161 @@ fn a_run_that_a_hook_brought_to_a_shift_some_other_way_is_taken_away_as_well() {
     let whose = b.store.whose_run("run-2", None).unwrap();
     assert_eq!(whose.as_deref(), Some("agent-a"));
 }
+
+/// One thing that can happen in a folder where an agent has left an issue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// A new conversation begins.
+    Start,
+    /// The conversation that is there is taken up again, and says its start anew.
+    Resume,
+    SignOnA,
+    SignOnB,
+    /// The agent that left the issue comments on it.
+    Comment,
+    Tool,
+    Clear,
+    End,
+    SignOffA,
+    SignOffB,
+}
+
+/// What a hook does: it asks by its run first, and goes by the folder's name if the run is
+/// nobody's. A refusal is an answer too.
+fn a_hook(b: &Bench, run: &Run, report: Report, folders: Option<i64>) {
+    if says_by_its_run(b, run, report).is_some() {
+        return;
+    }
+    if let Some(crew) = folders {
+        let its = Run {
+            crew,
+            ..run.clone()
+        };
+        let _ = its.says(report);
+    }
+}
+
+/// agent-b has left an issue in a folder. Then three things happen there, in every order:
+/// conversations start, are taken up again, are cleared and end, either agent signs on
+/// from them or signs off, agent-b comments, tools are used. With a name in the folder
+/// and without. Whatever came, nobody has two shifts, and no shift is left that nobody
+/// can go on with: a command from the run that it is in gets to it, and if it is in none,
+/// a command from the agent's next conversation does.
+///
+/// A store of its own for each order would take minutes. So each thread has one, and
+/// every order has its own folder, issue and runs there, and ends with nobody on shift.
+#[test]
+fn whatever_happens_in_a_folder_no_shift_is_left_that_nobody_can_go_on_with() {
+    use Step::*;
+    const ALL: [Step; 10] = [
+        Start, Resume, SignOnA, SignOnB, Comment, Tool, Clear, End, SignOffA, SignOffB,
+    ];
+    const STEPS: u32 = 3;
+    let orders = ALL.len().pow(STEPS) * 2;
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let one = |b: &Bench, [a, other]: [i64; 2], order: usize| {
+        let (mut rest, named) = (order / 2, order % 2 == 0);
+        let steps: Vec<Step> = (0..STEPS)
+            .map(|_| {
+                let step = ALL[rest % ALL.len()];
+                rest /= ALL.len();
+                step
+            })
+            .collect();
+        let case = format!("a name in the folder: {named}, {steps:?}");
+        let here = folder(b, &format!("here {order}"));
+        let run = |crew: i64, conversation: &str| {
+            Run::plain(b, crew, &here, &format!("run-{order}-{conversation}")).of_claude()
+        };
+        let folders = named.then_some(other);
+        let left = b.issue("Left by agent-b");
+        let old = run(other, "0");
+        old.signs_on(false, false).unwrap();
+        old.claims(&left);
+        a_hook(b, &old, Report::Working, folders);
+        a_hook(b, &old, Report::Ended, folders);
+        let mut conversation = 1;
+        for step in &steps {
+            b.pass(MINUTE);
+            if *step == Start {
+                conversation += 1;
+            }
+            let (as_a, as_b) = [a, other]
+                .map(|crew| run(crew, &conversation.to_string()))
+                .into();
+            let signs_off = |run: &Run| {
+                if let Ok(Some(session)) = run.session() {
+                    b.store.sign_off(&run.ctx(Some(session))).unwrap();
+                }
+            };
+            match step {
+                Start | Resume => a_hook(b, &as_b, START, folders),
+                Tool => a_hook(b, &as_b, Report::Working, folders),
+                End => a_hook(b, &as_b, Report::Ended, folders),
+                Clear => {
+                    a_hook(b, &as_b, Report::Cleared, folders);
+                    conversation += 1;
+                    let goes_on = run(other, &conversation.to_string());
+                    a_hook(b, &goes_on, CLEAR_START, folders);
+                }
+                // A sign-on can be refused: after `/clear`, without `--take-over`.
+                SignOnA => drop(as_a.signs_on(false, false)),
+                SignOnB => drop(as_b.signs_on(false, false)),
+                Comment => {
+                    if let Ok(session) = as_b.session() {
+                        let _ = b.store.comment(&as_b.ctx(session), &left, "Hm.");
+                    }
+                }
+                SignOffA => signs_off(&as_a),
+                SignOffB => signs_off(&as_b),
+            }
+        }
+        for crew in [a, other] {
+            let open: Vec<(String, Option<String>, bool)> = b
+                .store
+                .read(|c| {
+                    let mut statement = c.prepare(
+                        "SELECT id, external_id, EXISTS(SELECT 1 FROM claims
+                             WHERE session_id = sessions.id AND ended_at IS NULL)
+                         FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
+                    )?;
+                    let rows =
+                        statement.query_map([crew], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+                    Ok(rows.collect::<Result<_, _>>()?)
+                })
+                .unwrap();
+            assert!(open.len() <= 1, "{case}: {open:?}");
+            let Some((session, in_run, has_claim)) = open.into_iter().next() else {
+                continue;
+            };
+            let from = match in_run {
+                Some(name) => Run::plain(b, crew, &here, &name).of_claude(),
+                None => run(crew, "next"),
+            };
+            let goes_on = from.session();
+            let goes_on = goes_on.unwrap_or_else(|refused| panic!("{case}: {refused}"));
+            // Without an issue it keeps nobody out, and a new shift would do as well.
+            if has_claim {
+                assert_eq!(goes_on.as_ref(), Some(&session), "{case}");
+            }
+            // The next order begins with nobody on shift.
+            let ctx = from.ctx(Some(session));
+            b.store.sign_off(&ctx).unwrap();
+        }
+    };
+    thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                let b = Bench::quick();
+                let crew = ["agent-a", "agent-b"].map(|name| agent(&b, name));
+                loop {
+                    let order = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if order >= orders {
+                        return;
+                    }
+                    one(&b, crew, order);
+                }
+            });
+        }
+    });
+}
