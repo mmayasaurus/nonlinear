@@ -634,6 +634,26 @@ fn an_agent_whose_run_nobody_knows_isnt_said_to_have_read_nothing() {
 }
 
 #[test]
+fn shifts_count_for_the_whole_day_even_when_asked_for_an_hour() {
+    let b = counting();
+    let morning = b.agent("agent-a", "one");
+    b.clock.advance(HOUR);
+    b.store.sign_off(&morning.ctx()).unwrap();
+    go_to(&b, "2024-01-16T00:00");
+    b.agent("agent-b", "one");
+
+    let hour = |at| {
+        let from = wall(at);
+        let one = b.store.tokens_in(&zone(), from, from + HOUR).unwrap();
+        (one.agents[0].counts, one.agents[1].counts)
+    };
+    let nothing = Some(Counts::default());
+    assert_eq!(hour("2024-01-15T12:00"), (None, nothing));
+    assert_eq!(hour("2024-01-15T07:00"), (None, nothing));
+    assert_eq!(hour("2024-01-16T00:00"), (nothing, None));
+}
+
+#[test]
 fn agents_stand_in_the_crews_order_and_issues_by_how_much() {
     let b = counting();
     let now = b.clock.now();

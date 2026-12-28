@@ -76,7 +76,8 @@ pub struct TokenDay {
     /// Such as `2026-12-27`, where the Mac was when it was counted.
     pub day: String,
     /// Read and written, without what was read again. `null`: nobody knows how much it was or
-    /// whether there was anything at all on that day, which isn't the same as 0.
+    /// whether there was anything at all on that day, which isn't the same as 0. For today it's
+    /// what was found so far, by the last look.
     pub tokens: Option<i64>,
 }
 

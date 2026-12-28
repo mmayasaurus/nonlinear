@@ -312,13 +312,12 @@ impl<'a> Look<'a> {
             keys.push(key);
         }
         for Packed { packed, unpacked } in there.packed {
-            // Keep its place only if we could read it before it was packed.
+            // Keep our place in case it comes back. More may have been written before packing.
             let read = self.known.get(&unpacked);
             if read.is_some_and(|mark| mark.unread_to.is_none() && mark.skipped.is_none()) {
                 keys.push(unpacked);
-            } else {
-                there.passed_by.push((packed, "The file is packed."));
             }
+            there.passed_by.push((packed, "The file is packed."));
         }
         // Count each one beside its folder, but no day waits for what we never read.
         for (key, why) in there.passed_by {

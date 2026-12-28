@@ -140,12 +140,13 @@ impl<'a> Span<'a> {
         each_day(self.first, self.last)
     }
 
-    /// From the beginning of its first day to the end of its last one, or until now.
+    /// From the beginning of its first day up to the first moment outside its last day.
+    /// Today includes what happens right now.
     pub(crate) fn whole_days(&self) -> Time {
         let begins = beginning_of(self.first, self.zone).unwrap_or(self.from);
         let next = self.last.tomorrow().ok();
         let ends = next.and_then(|next| beginning_of(next, self.zone));
-        (begins, ends.unwrap_or(self.now).min(self.now))
+        (begins, ends.unwrap_or(self.now + 1).min(self.now + 1))
     }
 
     pub(crate) fn day_of(&self, at: Ms) -> Option<Date> {

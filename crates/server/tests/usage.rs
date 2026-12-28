@@ -320,6 +320,22 @@ fn it_says_which_folders_are_read() {
     assert_eq!(tokens.days[0].tokens, Some(0));
 }
 
+#[test]
+fn a_zero_for_today_is_from_the_last_look_and_the_next_one_finds_more() {
+    let w = World::new();
+    assert!(w.look().is_done);
+    assert_eq!(on(&w, 0), Some(0));
+
+    w.b.clock.advance(60_000);
+    write(
+        &w.claude("one.jsonl"),
+        &[w.answer(RUN, "msg_1", [10, 1, 0, 0])],
+    );
+    assert_eq!(on(&w, 0), Some(0));
+    assert!(w.look().is_done);
+    assert_eq!(on(&w, 0), Some(11));
+}
+
 // ---- The folders of several accounts ----
 
 #[test]
@@ -1628,18 +1644,40 @@ fn a_session_that_was_put_away_counts_once_and_a_packed_one_says_so() {
     let away = w.home.path().join(".codex/archived_sessions");
     fs::create_dir_all(&away).unwrap();
     fs::rename(w.codex("one.jsonl"), away.join("one.jsonl")).unwrap();
-    // Packed after it was counted. Nothing of it is missing.
+    // The last answer came after the look, before the file was packed.
+    write(&w.codex("two.jsonl"), &[w.count([30, 0, 3], [20, 0, 2])]);
     fs::rename(w.codex("two.jsonl"), w.codex("two.jsonl.zst")).unwrap();
     w.look();
     w.look();
     assert_eq!(w.of(AiProgram::Codex), counts(20, 2, 0, 2));
-    assert_eq!(w.tokens().programs[1].not_read, 0);
+    assert_eq!(w.tokens().programs[1].not_read, 1);
+    assert_eq!(w.skipped(AiProgram::Codex), ["The file is packed."]);
     // One that was packed before anybody counted it.
     fs::write(w.codex("old.jsonl.zst"), "packed").unwrap();
     assert!(w.look().is_done);
     let tokens = w.tokens();
-    assert_eq!(tokens.programs[1].not_read, 1);
+    assert_eq!(tokens.programs[1].not_read, 2);
     assert!(!tokens.is_reading);
+
+    fs::rename(w.codex("two.jsonl.zst"), w.codex("two.jsonl")).unwrap();
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(40, 4, 0, 2));
+    assert_eq!(w.tokens().programs[1].not_read, 1);
+}
+
+#[test]
+fn a_file_packed_after_only_part_was_read_is_reported() {
+    let w = World::new();
+    let one = w.claude("one.jsonl");
+    let line = |id| w.answer(RUN, id, [10, 1, 0, 0]);
+    write(&one, &[line("msg_1"), line("msg_2")]);
+    let look = read_session_files(&w.b.store, &w.sources(), &TimeZone::UTC, &|| true).unwrap();
+    assert!(!look.is_done);
+    assert_eq!(w.of(AiProgram::Claude).read, 10);
+
+    fs::rename(&one, w.claude("one.jsonl.zst")).unwrap();
+    assert!(w.look().is_done);
+    assert_eq!(w.tokens().programs[0].not_read, 1);
 }
 
 // ---- Again and again ----

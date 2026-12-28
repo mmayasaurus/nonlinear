@@ -43,13 +43,13 @@ impl Store {
             let days: Vec<String> = span.days().map(|day| day.to_string()).collect();
             let rows = rows(conn, &days)?;
             let (issues, other_issues) = by_issue(conn, &rows)?;
-            let (begins, ends) = span.whole_days();
+            let (begins, until) = span.whole_days();
             Ok(Tokens {
                 is_counting: is_counting(conn)?,
                 from: begins,
-                to: ends,
+                to: until.min(now),
                 days: by_day(conn, &span, days, &rows)?,
-                agents: by_agent(conn, &span, &rows)?,
+                agents: by_agent(conn, begins, until, &rows)?,
                 no_agent: some(rows.iter().filter(|row| row.crew == 0)),
                 programs: by_program(conn, &rows)?,
                 counted_programs: COUNTED.map(|(_, name)| name.to_owned()).into(),
@@ -180,7 +180,9 @@ impl Folder {
         let (Some(sure_from), Some(read_on)) = (&self.sure_from, &self.read_on) else {
             return false;
         };
-        // On the day of the last look something can have come after it.
+        // On the day of the last look something can have come after it. Like every number for
+        // today, its 0 says what there was at the last look. On any other day it would be wrong
+        // for good.
         let is_today = Some(day) == today && Some(&**read_on) == today;
         let is_looked_at = self.left_on.is_none() && !self.is_away;
         day >= &**sure_from && (day < &**read_on || (is_today && is_looked_at))
@@ -239,10 +241,15 @@ fn by_day(
     Ok(days.into_iter().map(of).collect())
 }
 
-fn by_agent(conn: &Connection, span: &Span, rows: &[Row]) -> Result<Vec<AgentTokens>, CoreError> {
+fn by_agent(
+    conn: &Connection,
+    from: Ms,
+    until: Ms,
+    rows: &[Row],
+) -> Result<Vec<AgentTokens>, CoreError> {
     let mut on_shift = conn.prepare(
         "SELECT EXISTS(SELECT 1 FROM sessions
-         WHERE crew_id = ?1 AND started_at <= ?2 AND coalesce(ended_at, last_heard) >= ?3)",
+         WHERE crew_id = ?1 AND started_at < ?2 AND coalesce(ended_at, last_heard) >= ?3)",
     )?;
     let mut agents = Vec::new();
     for (agent, is_retired) in everybody(conn)? {
@@ -250,7 +257,7 @@ fn by_agent(conn: &Connection, span: &Span, rows: &[Row]) -> Result<Vec<AgentTok
         let counts = match some(its()) {
             None if is_retired => continue,
             None => {
-                let worked = params![agent.id, span.to, span.from];
+                let worked = params![agent.id, until, from];
                 let worked: bool = on_shift.query_row(worked, |r| r.get(0))?;
                 (!worked).then(Counts::default)
             }
