@@ -140,6 +140,9 @@ pub struct App {
 struct Seen {
     caller: Option<Caller>,
     name: &'static str,
+    /// Whoever asked reads the answer. Without it, what the answer tells an agent doesn't
+    /// count as told.
+    is_read: bool,
 }
 
 /// What a request gets if it isn't refused.
@@ -322,6 +325,7 @@ impl App {
                 let call = blocking(move || Arrived::read(&bytes)).await?;
                 // Before anything can go wrong with it.
                 seen.name = call.as_ref().map_or(call::UNREADABLE, |call| call.name);
+                seen.is_read = call.as_ref().is_ok_and(|call| call.is_read);
                 let answer = call::answer(self, caller, call?, link).await;
                 answer.map(|(ok, also)| Good::Answer(ok, also))
             }
@@ -388,18 +392,18 @@ impl App {
     /// What an agent hasn't heard yet, apart from what `said` tells it in the same answer.
     /// Trouble with that never spoils an answer. Whoever isn't in the crew any more hears
     /// nothing, as with a key that isn't known.
-    async fn notice(
-        self: &Arc<Self>,
-        caller: Option<Caller>,
-        said: Option<&str>,
-    ) -> Option<Notice> {
-        let Some(Caller::Crew(crew)) = caller else {
+    async fn notice(self: &Arc<Self>, seen: &Seen, said: Option<&str>) -> Option<Notice> {
+        let Some(Caller::Crew(crew)) = seen.caller else {
             return None;
         };
+        let is_read = seen.is_read;
         let (app, said) = (Arc::clone(self), said.map(str::to_owned));
         let look = move || {
             app.store.still_here(Actor::Crew(crew))?;
-            app.store.notice_to_send(crew, said.as_deref())
+            match is_read {
+                true => app.store.notice_to_send(crew, said.as_deref()),
+                false => app.store.notice_after(crew, said.as_deref()),
+            }
         };
         blocking(look).await.ok()?.ok()?
     }
@@ -445,6 +449,7 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
     let mut seen = Seen {
         caller: None,
         name: Address::of(request.uri.path(), app.settings.window.is_some()).name(),
+        is_read: false,
     };
     let answer = AssertUnwindSafe(app.answer(&request, &mut body, link, &mut seen))
         .catch_unwind()
@@ -455,7 +460,7 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
     let response = match answer {
         Ok(Good::Whole(response)) => response,
         Ok(Good::Answer(ok, also)) => {
-            let notice = app.notice(seen.caller, also.as_deref()).await;
+            let notice = app.notice(&seen, also.as_deref()).await;
             let notice = and_also(also, notice);
             json(StatusCode::OK, &Reply { ok, notice, life })
         }
@@ -464,7 +469,7 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
                 trouble = format!(": {}", without_folder(&app.store, &refusal.message));
             }
             read_the_rest(&request.headers, body);
-            let notice = app.notice(seen.caller, Some(&refusal.message)).await;
+            let notice = app.notice(&seen, Some(&refusal.message)).await;
             refused(refusal, notice, life)
         }
     };

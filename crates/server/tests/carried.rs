@@ -604,6 +604,10 @@ async fn an_agent_that_was_told_of_an_issue_is_told_that_it_lost_it() {
         told.as_str().unwrap_or_default().to_owned()
     };
     gives(&second, Some(1)).await;
+    // Its wrapper says all the time that it is still there, and shows nobody the answers.
+    for says in [Op::Run(Report::Running), Op::RunsOn, sign_on()] {
+        let _: Value = ask(&s, &a, says).await;
+    }
     gives(&second, None).await;
     assert_eq!(hears().await, "");
     gives(&first, Some(1)).await;

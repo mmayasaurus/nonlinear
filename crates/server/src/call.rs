@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
-use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, SettingsOf, WindowOp, is_readable_line};
+use nonlinear_wire::{
+    BackedUp, Call, Op, OwnerOp, Place, Report, SettingsOf, WindowOp, is_readable_line,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::time::timeout;
@@ -190,6 +192,8 @@ pub(crate) fn can_change(app: &App, needs: Needs) -> Result<(), Refusal> {
 pub(crate) struct Arrived {
     /// For the log.
     pub name: &'static str,
+    /// The agent itself reads the answer.
+    pub is_read: bool,
     needs: Needs,
     request_id: Uuid,
     place: Place,
@@ -206,11 +210,23 @@ impl Arrived {
         let (name, needs) = op.as_ref().map_or((UNREADABLE, Needs::Looks), rule);
         Ok(Arrived {
             name,
+            is_read: op.as_ref().is_ok_and(is_read),
             needs,
             request_id: call.request_id,
             place: call.place,
             op,
         })
+    }
+}
+
+/// Whether the agent itself reads the answer to this, with what else it has to hear. Its
+/// wrapper asks for some things too, and shows nobody what comes back. So does the word that
+/// a notice was read. Of the hooks, only those that can say something to the agent count.
+fn is_read(op: &Op) -> bool {
+    match op {
+        Op::Run(report) => matches!(report, Report::Started(_) | Report::Working),
+        Op::RunsOn | Op::SignOn { .. } | Op::Heard { .. } | Op::Told { .. } => false,
+        _ => true,
     }
 }
 
