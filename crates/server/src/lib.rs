@@ -6,6 +6,7 @@ mod auth;
 mod backups;
 mod blobs;
 mod call;
+pub mod carry;
 mod copies;
 mod desk;
 mod door;
