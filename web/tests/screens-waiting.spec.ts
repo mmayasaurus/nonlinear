@@ -352,12 +352,25 @@ test('the Inbox has what may need a look first, and nothing that waits for an an
   await expect(page.getByText('While you were away')).toBeVisible()
   await expect(page.locator('.news-flags')).toHaveText('Waiting on youOverdue by 2 daysFlagged by you')
   await expect(list.getByRole('img', { name: 'New' })).toHaveCount(11)
+  await expect(lines.filter({ hasText: 'TST-30' })).toContainText('agent-d checked it, and it is done')
 
-  // Going on marks both as read: the first one had opened by itself.
-  await lines.first().click()
+  // The first one opened by itself. Enter on it reads it, although it is open already.
+  await lines.first().focus()
+  await page.keyboard.press('Enter')
+  await expect(list.getByRole('img', { name: 'New' })).toHaveCount(10)
+  // So does a press on a line that is open.
   await page.keyboard.press('ArrowDown')
   await title(page, 'agent-d sent it back')
   await expect(list.getByRole('img', { name: 'New' })).toHaveCount(9)
+  await page.reload()
+  await expect(list.getByRole('img', { name: 'New' })).toHaveCount(11)
+  await lines.first().click()
+  await expect(list.getByRole('img', { name: 'New' })).toHaveCount(10)
+  await lines.nth(1).click()
+  // A title of any length takes two lines.
+  await meanwhile(page, 'long-title')
+  await expect(lines.first()).toContainText('Bring issues over from another tracker, and')
+  expect((await lines.first().boundingBox())?.height).toBeLessThan(90)
   // Nobody has this one, so there is nobody to write to.
   await expect(page.locator('.opened').getByRole('textbox')).toHaveCount(0)
   await button(page, 'Mark all as read').click()

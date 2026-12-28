@@ -5,7 +5,7 @@
 export type InboxKind =
   | 'asked' | 'reported' | 'needs_your_check' | 'from_nonlinear'
   | 'stuck' | 'needs_somebody' | 'sent_back'
-  | 'finished' | 'pull_merged'
+  | 'finished' | 'checked' | 'pull_merged'
 
 export interface InboxLine {
   id: number
@@ -25,7 +25,7 @@ export interface InboxLine {
 
 /** What needs an answer or a check stands under "Waiting on you", and never here as well. */
 const mayNeedALook: readonly InboxKind[] = ['stuck', 'needs_somebody', 'sent_back']
-const wentWell: readonly InboxKind[] = ['finished', 'pull_merged']
+const wentWell: readonly InboxKind[] = ['finished', 'checked', 'pull_merged']
 
 /** The lines in their groups, the newest first. `since` is when the owner was last here. */
 export function sortInbox(lines: readonly InboxLine[], since: number) {
@@ -55,6 +55,7 @@ export function sayInbox({ kind, by, pull, count }: InboxLine): string {
     case 'needs_somebody': return 'Nobody has it any more'
     case 'sent_back': return `${who} sent it back${often}`
     case 'finished': return `${who} finished it`
+    case 'checked': return `${who} checked it, and it is done`
     case 'pull_merged': return pull === null ? 'Its pull request is merged' : `Pull request ${String(pull)} is merged`
     // These never stand in the Inbox.
     case 'asked': return `${who} asks something`

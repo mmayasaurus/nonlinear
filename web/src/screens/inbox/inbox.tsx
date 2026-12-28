@@ -10,6 +10,7 @@ import { Field } from '../../parts/field.tsx'
 import { flagWords } from '../../parts/flag-words.ts'
 import { useGoesAway, useSentIt } from '../../parts/hanging.ts'
 import { TextLink } from '../../parts/link.tsx'
+import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
@@ -104,6 +105,11 @@ export function Inbox(props: InboxProps) {
             label="What happened"
             groups={groups}
             open={shown ? String(shown.id) : null}
+            // A press or Enter reads a line, also the one that is open already: the first one
+            // of a visit opens by itself, and would stay new otherwise.
+            onPress={(key) => {
+              if (off === undefined && unread.includes(Number(key))) onRead([Number(key)])
+            }}
             onOpen={(key) => {
               const next = Number(key)
               onOpen(next)
@@ -161,7 +167,7 @@ function Line({ line, row }: { line: InboxLine; row: IssueRow | undefined }) {
           <span className="news-when"><When at={line.at} /></span>
         </span>
         <span className="news-second">
-          <span><Words>{row ? `${line.issue}, ${row.title}` : line.issue}</Words></span>
+          <span className="news-about"><Title>{row ? `${line.issue}, ${row.title}` : line.issue}</Title></span>
           {isNew && <span className="news-dot" role="img" aria-label="New" />}
         </span>
       </span>
@@ -171,7 +177,8 @@ function Line({ line, row }: { line: InboxLine; row: IssueRow | undefined }) {
 
 function NewsMark({ kind }: { kind: InboxKind }) {
   switch (kind) {
-    case 'finished': return <StatusMark kind="done" size={17} silent />
+    case 'finished':
+    case 'checked': return <StatusMark kind="done" size={17} silent />
     case 'sent_back': return <Icon name="undo" size={17} color="prog" />
     case 'pull_merged': return <Icon name="pr" size={17} color="rev" />
     case 'needs_somebody': return <FlagMark kind="needs_owner" size={17} silent />

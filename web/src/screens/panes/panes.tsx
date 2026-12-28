@@ -99,11 +99,13 @@ export function PaneList({ label, groups, open, onOpen, onPress, isOwn = nobodyH
     <div
       ref={around}
       className="pane-list-around"
-      onClick={({ target }) => {
+      // On its way down, as the Enter below. A press that is held back never gets here.
+      onClickCapture={({ target }) => {
         const key = lineAt(target)
         if (key !== undefined) onPress?.(key)
       }}
-      onKeyDown={({ target, key: pressed }) => {
+      // On its way down: a line keeps its Enter to itself. Keys that rest never get here.
+      onKeyDownCapture={({ target, key: pressed }) => {
         const key = lineAt(target)
         if (key !== undefined && pressed === 'Enter') onPress?.(key)
       }}

@@ -25,3 +25,9 @@ test('several of the same are one line that says how many', () => {
   expect(sayInbox(line(1, 'pull_merged', { pull: 29 }))).toBe('Pull request 29 is merged')
   expect(sayInbox(line(1, 'finished', { by: null }))).toBe('Somebody finished it')
 })
+
+test('an issue that an agent checked and that is done went well, and says who checked it', () => {
+  const checked = line(4, 'checked', { by: 'agent-d' })
+  expect(sayInbox(checked)).toBe('agent-d checked it, and it is done')
+  expect(ids(sortInbox([checked], 0).well)).toEqual([4])
+})

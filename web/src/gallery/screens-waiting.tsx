@@ -283,7 +283,7 @@ const happened: InboxLine[] = [
   news(10, 'needs_somebody', 9, 87),
   news(9, 'pull_merged', 3, 1, { pull: 29 }), news(8, 'pull_merged', 31, 27, { pull: 30 }),
   news(7, 'finished', 29, 40, { by: 'agent-a' }), news(6, 'finished', 27, 61, { by: 'agent-e' }), news(5, 'finished', 32, 72, { by: 'agent-b' }),
-  news(4, 'pull_merged', 25, 95, { pull: 28 }), news(3, 'finished', 30, 114, { by: 'agent-d' }), news(2, 'finished', 22, 164, { by: 'agent-e' }),
+  news(4, 'pull_merged', 25, 95, { pull: 28 }), news(3, 'checked', 30, 114, { by: 'agent-d' }), news(2, 'finished', 22, 164, { by: 'agent-e' }),
   news(13, 'asked', 15, 8, { by: 'agent-b' }),
   news(1, 'pull_merged', 6, 24 * 60, { pull: 27, read_at: now - DAY }),
 ]
@@ -295,6 +295,7 @@ function InboxNow({ from }: { from: InboxLine[] }) {
   const [lines, setLines] = useState(from)
   const [open, setOpen] = useState<number | null>(null)
   const [isClaimed, setClaimed] = useState(true)
+  const [isLong, setLong] = useState(false)
   const { store, isElsewhere } = useMade(() => undefined)
   useAgent({
     'line-gone': () => {
@@ -305,6 +306,9 @@ function InboxNow({ from }: { from: InboxLine[] }) {
     },
     'claim-ends': () => {
       setClaimed(false)
+    },
+    'long-title': () => {
+      setLong(true)
     },
     'new-line': () => {
       setLines((all) => [...all, news(100 + all.length, 'finished', 24, 0, { by: 'agent-a', at: Date.now() })])
@@ -320,7 +324,8 @@ function InboxNow({ from }: { from: InboxLine[] }) {
       crew={crew}
       row={(id) => {
         const one = rowOf(id)
-        return one && id === 'TST-21' && !isClaimed ? { ...one, claim: null } : one
+        if (!one || id !== 'TST-21') return one
+        return { ...one, ...(!isClaimed && { claim: null }), ...(isLong && { title: `${one.title}, and ${'all that belongs to it '.repeat(20)}` }) }
       }}
       hrefOf={(id) => `#${id}`}
       today={today}
