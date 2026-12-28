@@ -97,8 +97,7 @@ CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT N
   told_event INTEGER) STRICT;                                 -- the last move to another team that its agent has heard of
 CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;
 -- What every write, tick and sign looks up. Without what has ended, it stays quick as that piles up.
--- With both columns SQLite prefers this to the index for stats, which also holds ended claims.
-CREATE INDEX live_claims_by_session ON claims(session_id, ended_at) WHERE ended_at IS NULL;
+CREATE INDEX live_claims_by_session ON claims(session_id) WHERE ended_at IS NULL;
 CREATE INDEX live_claims_by_expiry ON claims(expires_at) WHERE ended_at IS NULL;
 CREATE INDEX live_sessions_by_crew ON sessions(crew_id) WHERE ended_at IS NULL;
 CREATE INDEX claims_by_issue ON claims(issue_id);             -- how an agent's last claim on an issue ended
