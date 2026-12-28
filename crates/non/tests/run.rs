@@ -794,6 +794,36 @@ fn sign_on_names_the_folder_that_the_program_will_use() {
     );
 }
 
+/// The folder of an account helps only its own program, so another one is on its usual sign-in, and
+/// nothing holds an account that nobody uses. What a script starts isn't known: that may use it.
+#[test]
+fn sign_on_never_names_the_folder_of_an_account_for_another_program() {
+    let signed_on_with = |name: &str| {
+        let (dir, mut command) = stand_in();
+        let fake = Fake::on(&dir.path().join("home"), |asked| {
+            if asked.json()["op"] == "runs_on" {
+                return Answer::ok(json!({
+                    "label": "Second", "known": true, "program": "codex",
+                    "folder": "/accounts/second", "all": "/accounts"
+                }));
+            }
+            Answer::ok(json!("session-1"))
+        });
+        let path = dir.path().join(name);
+        fs::write(&path, "#!/bin/sh\necho ran\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        command.args(["run", "--", path.to_str().unwrap()]);
+        assert_eq!(run(command, None).out, "ran\n");
+        let on = fake.asked()[1].json();
+        assert!(on["op"]["sign_on"]["wrapped"] == true);
+        on["place"]["settings"].clone()
+    };
+    let folder = json!({"folder": "/accounts/second"});
+    assert_eq!(signed_on_with("claude"), json!("usual"));
+    assert_eq!(signed_on_with("codex"), folder);
+    assert_eq!(signed_on_with("my-agent"), folder);
+}
+
 #[test]
 fn a_run_is_on_the_account_of_its_agent() {
     let team = Team::new();

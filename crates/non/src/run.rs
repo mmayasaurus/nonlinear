@@ -354,11 +354,15 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(RunsOn, Option<
             let Some(runs_on) = shaped::<RunsOn>(&runs_on.ok) else {
                 return Ok(Came::Unreadable);
             };
-            // The agent may have been moved since we were told where to start.
-            place.settings = Some(match &runs_on.folder {
-                Some(folder) => SettingsOf::Folder(folder.clone()),
-                None => SettingsOf::Usual,
-            });
+            // The agent may have been moved since we were told where to start. The folder helps
+            // only the account's own program: any other is on its usual sign-in.
+            let folder = runs_on.folder.as_ref();
+            place.settings = Some(
+                match folder.filter(|_| for_another(&runs_on, &place.program).is_none()) {
+                    Some(folder) => SettingsOf::Folder(folder.clone()),
+                    None => SettingsOf::Usual,
+                },
+            );
             let on = Op::SignOn {
                 hooked: false,
                 wrapped: true,
@@ -471,6 +475,12 @@ fn folders(
     changes
 }
 
+/// Which program the account is for, if that is known to be another than this one.
+fn for_another(runs_on: &RunsOn, program: &str) -> Option<AiProgram> {
+    let started = AiProgram::from_command(program)?;
+    runs_on.program.filter(|of| *of != started)
+}
+
 /// What there is to know if the agent has no account, or if that is for another program than this
 /// one. Of a program that nobody knows, such as a script that starts one, nothing can be said.
 fn not_for(runs_on: &RunsOn, program: &str) -> Option<String> {
@@ -487,7 +497,7 @@ fn not_for(runs_on: &RunsOn, program: &str) -> Option<String> {
             named(started)
         ));
     };
-    let of = named(runs_on.program.filter(|of| *of != started)?);
+    let of = named(for_another(runs_on, program)?);
     Some(format!(
         "The account of this agent, \"{label}\", is one for {of}. So {program} starts on its usual \
          sign-in."
