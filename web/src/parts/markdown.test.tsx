@@ -2,12 +2,12 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { atMost } from '../../scripts/slower.ts'
 import { Button } from './button.tsx'
 import { LinksProvider, TextLink, webAddress, whereTo } from './link.tsx'
 import { allowed, countHolders, Markdown, OUTSIDE, shownBy, stopBeforeItGrows } from './markdown.tsx'
 import { Found } from './found.tsx'
 import { Words } from './long-words.tsx'
-import { atMost } from '../slower.ts'
 import { renew } from './share.ts'
 
 // Some tests draw hundreds of texts. Only the cost of each one has a short limit.
