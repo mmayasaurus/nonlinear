@@ -1,0 +1,799 @@
+# Stage 13: for everybody. Short design and Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Somebody who has never seen Nonlinear can download it, open it, set it up in a way that fits them, and find every setting again. Nobody is overwhelmed on the way.
+
+**Architecture:** One table in the code knows every setting: its name, its sentence, whether it is in sight, how it is at first and why, and who may set it. The pages of settings, the search, the setup, the examples and the help read that table. The setup is a page like any other, and it uses the same parts as the settings. The download is built by GitHub's machines and signed on the owner's Mac. Updates come through Tauri's own updater, and only from Rust.
+
+**Tech Stack:** That of 1b. New, in part two only: `tauri-plugin-updater`. Apple's `codesign`, `notarytool` and `stapler`, which come with Xcode's tools, on the owner's Mac.
+
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.2, 1.3, 1.8, 2.1, 2.9 to 2.11 and 2.13, and what the owner asked for on 2026-12-27. It builds on [1b](2026-12-26-stage-1b-the-window.md) (Tasks 14, 16 and 17), and on the plans of the stages whose settings it shows. The plans [who does what](2026-12-27-who-does-what-and-ways-of-working.md) and ways of working are written at the same time, on another branch. They count on Task 1 here.
+
+**In plain words, for the owner:** this plan has three parts.
+
+1. **Easy first. This one comes now.** On every page of settings you see only the few things that most people want to set. The rest waits behind one line, "More options". You never need it. Where a word could puzzle somebody new, there is a little "i" that explains it.
+2. **A copy for another Mac.** Your app gets a signature from Apple's system, so that another Mac opens it without a warning. There is one file to download, and a button for new versions. This part can come as soon as you want to give Nonlinear to somebody.
+3. **The setup. This one comes last,** because it shows what is there by then. It asks how you want to begin. You can have it set up for you, start from an example, or be walked through. You can change everything while you go, and you can skip all of it.
+
+**Nothing in here is a rule for you.** Where I think that something is unwise, it is a setting that begins careful and says why, and one press changes it. What really can't be done is said as a fact, with its reason.
+
+# The short design
+
+## What you get
+
+**Easy first**
+
+- On top of each page: at most five settings, each with a first setting that works.
+- Under them one line: **"More options (8)"** and "You don’t need these. Everything works without them." Open it once, and it stays open on that page.
+- If you changed something in there, the line says "2 changed". What costs money or gives a right away is never in there, on or off: it always stands in sight. What is wrong right now is never behind that line either.
+- If you would rather see everything at once, one switch does that for all pages. There is no "expert mode": everybody has the same settings. `⌘K` finds every setting by its name. If it is folded, the page opens it.
+
+**A copy for another Mac**
+
+- A page on GitHub with one file. You open it and drag Nonlinear into the Applications folder.
+- Your Mac asks once whether you want to open something from the internet, and says that Apple looked at it for harmful software.
+- When there is a new version, Nonlinear says so, makes a backup, and puts it in when you say so, or by itself if you want that.
+- Help in plain words, a way to report trouble, and a page that says what Nonlinear has put on your Mac and takes it back.
+
+**The setup.** Its first page asks one thing: **How do you want to begin?**
+
+| | What happens |
+|---|---|
+| **Set it up for me** | You add your accounts, or none. You write in your own words how you like to work. One page then shows everything it would set, and why. At first nothing is set before you press "Use these". You can also let it set things at once and show you afterwards |
+| **Start from an example** | Six ready setups, each with one sentence for whom it is |
+| **Walk me through it** | It shows what Nonlinear does, chapter by chapter, with the real settings beside it. You say how much of it you want |
+| *Skip this and start* | Everything has a setting that works |
+
+You can mix them. You can go through an example page by page, and also through what was set up for you.
+
+**It works when:**
+
+1. Every setting that can be saved is in the table. A setting that somebody adds without it can't be saved, and a test says so.
+2. No page of settings begins with more than five things in sight. What costs money or gives a right away is always in sight, besides those five. Every first setting says why it is like that, and the owner can change every one of them.
+3. A Mac that has never seen Nonlinear opens the downloaded app with one question and no warning. It also does so without the internet.
+4. An update from the version before keeps every issue, every setting, the command `non` and what the Mac had allowed. Stopped at any moment, there is one whole app, the old one or the new one.
+5. "Set it up for me" adds no key, turns on nothing that costs money, changes no limit of it, makes no choice that puts an account at risk with its company, and gives no right away, without a press of the owner's for that one thing, whatever the text says and whatever the model answers.
+6. The setup can be done from start to end with the keyboard alone, with VoiceOver, without the internet and without any account.
+7. Somebody who has never seen it gets from the download to their first issue while nobody helps them.
+
+## The words
+
+**First setting:** how something is before anybody touched it. **In sight** and **folded:** on the page, or behind "More options". **Chapter:** one part of the setup. **Example:** a ready setup, saved as a file. **Practice project:** made-up issues to try things on. Don't mix it up with the *practice copy* of 1c, which is a copy of Linear in a window of its own.
+
+## Easy first: how it is counted
+
+This is for whoever builds a page: how it is when somebody opens it for the first time. It holds nobody back. "Settings pages: short, with the rest behind one line / everything in sight" is a setting itself, for all pages.
+
+- **One row is one value that is saved.** The nine notices are nine rows, also if they stand under one heading. Who has to look, for each type of work, is one row, because a team keeps it as one value. Two values that make no sense alone, such as "from" and "to", are one row that keeps two fields.
+- **A list of what the owner made counts as one:** accounts, statuses, labels, repositories, ways of working. A list is never folded. What can be set for each of its entries has a page or a window of its own, and the same rule holds there.
+- **Buttons that do something** ("Back up now", "Put this team in the trash…") aren't settings and aren't counted.
+- **Fewer than two folded settings make no line.** Then they stand in sight. A line that hides one switch is more to read than the switch.
+- **What costs money or gives a right away is always in sight,** also while it is off, and besides the five. So nobody overlooks what is on, and nobody has to look for where to turn it off.
+- **A company's rule shows only where an account is at risk,** by the company's own words or because they aren't clear. It comes when somebody picks the choice that brings the risk: one sentence right under it, such as "Kimi can suspend an account for this", with "Read it at Kimi". Nobody who stays with the first choice ever sees it. Afterwards it is behind the "i" at that choice, on the account's page. Everything else that a company says isn't shown as a rule anywhere. *(The owner, 2026-12-27: "otherwise there's no reason to show every rule for everything all the time".)* For that there is one part for all companies, `company-says.tsx` of the plan for more AI programs.
+- **"Wrong right now" is for the page to say,** not for the table. An example is the command `non`: its place is folded while it works. When it doesn't, the line comes up by itself and says what to do.
+- **What only changes how one screen shows things** (grouping, sorting, columns) stays in that screen's own menu, as Apple advises. It isn't a setting here.
+
+### The approved pages of 1b, held against this
+
+Only those. The approved drawings of later stages (Phones, own colors and fonts, who may merge, what an orchestrator may do, tuning a chat) were not gone through. Each stage does that when its plan is read against the code, and shows the owner what changes.
+
+| Page | In sight | Folded | What changes for you |
+|---|---|---|---|
+| Preferences, General | Your name · Start by itself · Tell me when an agent asks something, is stuck, needs my check | The other six notices · where the command `non` is · settings pages short or whole | **"More options (8)"** |
+| Preferences, Appearance | Theme · light or dark · font · height of a row | Nothing | Nothing. Stage 4 adds to it, and then it has the line too |
+| Preferences, Backups | The second folder, with a reminder while there is none | Nothing | Nothing |
+| Team: General, Statuses, Labels, GitHub | One name, or one list each | Nothing | Nothing |
+| Team: Proof | Who has to look, for each type of work · agents check each other | Nothing | Nothing. It has six lines to set, although it counts as two rows. You said yes to it as it is |
+| A project's settings | Name · what it is for · state · from, to · who leads it | Mark · priority · labels · what the one who leads it is called here | **"More options (4)"** |
+| Crew and accounts: AI accounts | The accounts · what happens when a Claude account is nearly used up | Nothing | Nothing |
+| Crew and accounts: Hooks | The programs, each with its hook | Nothing | Nothing |
+| An agent's form | Name · face · which account | What it is good at · which teams | **"More options (2)"** |
+| Usage and stats | Whether tokens are counted | Nothing | Nothing |
+
+So three approved pages change. The owner sees them before they are built (Task 1, Step 1).
+
+## The little "i"
+
+*(Asked for on 2026-12-27: "each option in the settings has a little "i" in a circle next to it that can be hovered over", and a few minutes later: "in places where its already written, we don't need the little i, just anywhere that it might help a user understand something better".)*
+
+- **Where a sentence stands beside or under a setting already, there is no "i".** The sentence stays where it is.
+- The text comes when the mouse rests on it, when the keyboard is at it, and on a press, because a phone has no mouse. `Esc` or leaving closes it. VoiceOver reads it as the description of the setting.
+- One to three plain sentences, at most 240 characters: what it does, what it is good for, and why it is like that at first. A price and what can go wrong never stand in there only: those are in sight beside the choice. A company's rule goes in there once its choice was made, and was in sight when it was.
+- It may also stand elsewhere in the app, beside a word or a number that somebody new could wonder about. Those texts are in one file too.
+
+It is drawn on the branch for "who does what" (`PreferencesInfo`), and the owner liked it. It belongs to this plan and not to that one: the text of the "i" is a column of the table, and the same test holds both.
+
+## How others do a first start
+
+Read on 2026-12-27. The addresses are at the end.
+
+| Who | What they do | What we take | What we don't |
+|---|---|---|---|
+| **Apple's guidelines, Onboarding** | "Fast, fun, and optional." Teach by doing. Tips near the thing they are about. "Postpone nonessential setup flows." If people skip it, don't show it again, but keep it easy to find | All of it. "Skip this and start" is on the first page. The practice project is for doing. The little "i" is the tip near the thing | Nothing left out. But we do offer a long way too, for whoever wants it, because it was asked for |
+| **Apple's guidelines, Settings** | First settings that suit most people, few settings, and no question that the app could answer itself | We look for the programs, the region and light or dark, and don't ask | "Minimize the number of settings": we have many, so we fold |
+| **Things** | A project "Meet Things" in the real list at the first start. "Create Tutorial Project" in the Help menu brings it back | The practice project, and a way to get it back | It isn't one's own work, so ours can't be taken for it: own team, own mark, away with one press |
+| **Linear** | Its start page suggests a demo workspace before one makes one's own. A new workspace gets one team by itself | Something to look at before one's own work is there | Different guides for each role. Ours is one person |
+| **VS Code, walkthroughs** | A checklist. Each step has a picture and something to do. "Don't add an excessive number of steps." It can be opened again from the menu | One picture and one thing to do for each page. The chapters as a list at the left, with marks | Several walkthroughs beside each other |
+| **VS Code, settings** | "Commonly Used" on top. A bar beside what was changed. Advanced settings stay out of the search unless one asks for them | Few on top, and what was changed is said | **The opposite for the search:** ours finds folded settings too, or nobody would know that they are there |
+
+## Say it, and let people choose
+
+*(The owner on 2026-12-27: "Users need to be able to make their own choices and accept their own risks.")* For each limit the question is who is stopped. If it is the owner, it is a setting, or it is a fact. If it is an agent, a file or a text from outside, it stays, and the owner can give that right away.
+
+**What was a limit in this plan, and is a setting now:**
+
+| What | At first, and why | The other choices | What can happen, said beside it |
+|---|---|---|---|
+| How much a page of settings shows | Short: most people need five of them | Everything in sight | |
+| Whether "Set it up for me" asks | It shows everything first, because it can misread a sentence | It sets things at once and shows them afterwards | "Something may be set that you didn’t mean. One press takes all of it back." |
+| What it may set | What can't do harm | Everything but the four things below | "It could start Nonlinear at login, or read files of other programs." |
+| What agents may set, for all, a project or one agent | Nothing. They tell you | They offer it as a button · they set it and tell you | "An agent that reads a stranger’s text could change a setting because of it." |
+| Words in somebody else's setup file | You tick each one, because agents follow them as yours | All are ticked beforehand | "A sentence in there can lead your agents." |
+| What goes along in your own setup file | Settings only | Also names, folders, repositories, commands, your own texts, each with a tick | "Whoever gets the file can read it." |
+| Looking for new versions | Never. GitHub sees the internet address of your Mac each time | Each day, or every so many hours | "GitHub sees your Mac’s internet address." |
+| Putting a new version in | You press, because agents may be at work | When I quit · when nobody is at work | "Something may look different when you come back." |
+| Where new versions come from | The page of this project | Any other address, with its key: a copy of your own, say | "Whoever has that key decides what runs on this Mac." |
+| Going back to an older version | Never by itself, because the work since then isn't in the older one's backup | You pick one from the list | "What happened since the update isn’t in it." |
+| An update without a backup | A backup comes first | Go on without one, if it can't be made | "If the update goes wrong, there is no way back." |
+| Where the app stands | Advice: the Applications folder | "Run it from here" | "The command non and the start at login end when you move it." |
+| Macs with an Intel chip | Offered, with "Not tried yet. It may not work" | | |
+| Agents in the practice project | They leave it alone, so nobody works on made-up things | They may work in it, too | "That uses your AI plans for made-up work." |
+| Who gets a report, and what is in it | You copy it for this project's page. Fixed fields only | Another address · also titles, error texts, the last lines of the log, each with a tick | "Everybody can read what stands on that page." |
+| What stays when you take Nonlinear off | Issues, files, backups, account folders | Each with a tick, into the Mac's trash | "It is gone when you empty the Mac’s trash." |
+
+**Four things always take one press of the owner's each,** whatever else was given away: adding a key or a sign-in; turning on something that costs money, or changing a limit of it; a choice that puts an account at risk with its company; and giving one of these rights away. Money and an account are the owner's own risk, so nobody else takes it. And an agent that has one right could otherwise give itself all the others.
+
+**What stays without a choice, and why:**
+
+- The Mac runs an app that nobody has moved yet from a folder that is gone afterwards. A link into it leads nowhere.
+- Tauri's updater doesn't put in a file without a signature. Its page says "This cannot be disabled." Which key it takes is a setting.
+- An older version can't read a database that a newer one has changed. So going back means the backup from before.
+- Apple writes the name of the membership into the app.
+- There is no computer of ours that could take a report by itself. That is why none is sent.
+- The app needs macOS 14, because the way in which a hidden window stays awake isn't there before (`docs/notes/window-trial.md`). Windows and Linux: the Dock, the notices, the Keychain and the window are made for the Mac.
+- The words of a key are in no file that Nonlinear writes. The Keychain holds them, and Nonlinear never shows one again. A setup file has an empty place with the company's name there.
+
+## The attacks first
+
+| Way | Who could do what | What stops it | What stays possible |
+|---|---|---|---|
+| **The text "How do you like to work?"** | Somebody pastes a text from the internet with orders in it | The model has no tools (12a). Its answer is a list of names and values and nothing else. Code holds each one against the table. At first nothing is set before "Use these" | A strange proposal. It stands on the page, before the press or after it, and one press takes it back |
+| **The model's answer** | It proposes to turn on a key, the cloud, or merging by itself | The table says who may set what. Keys, money, choices that put an account at risk, and rights go to "Only you can turn these on", whatever the answer says and whatever the owner gave the setup. The function that sets things refuses them once more | What the owner let the setup set, it can set wrongly |
+| **An example from somebody else** | The file carries instructions that reach all agents | What it has in words (rules, instructions) is shown in full, each with its own tick, and nothing is ticked at first. A command is shown whole and confirmed in the pane that the app draws. A key can't be in it | The owner ticks a bad sentence. It reaches agents as the owner's own, can be read afterwards, and can be undone |
+| **An example that is broken or huge** | Holds up the window | One form with a version number. Above 500 KB it says how big it is before it reads it, and reading can be stopped. What isn't known is named, and nothing is read by halves | Nothing known |
+| **The download** | Somebody changes the file on its way or on the page | Apple's signature and check, a list of checksums, and, once the owner has switched on "immutable releases" (Task 4, Step 1), a release that can't be changed afterwards. Without that, whoever gets into the owner's GitHub account can swap the file and the list beside it, and Apple's signature and the key of the updates are what is left: they don't come from GitHub. GitHub's note of the commit covers only the unsigned build, and the owner's Mac checks it before it signs | A program on the owner's Mac that swaps the app while it is signed. Whoever has the owner's GitHub account *and* the certificate |
+| **The update** | Somebody puts a bad version where Nonlinear looks | It needs a signature with a second key, which only the owner has. Tauri checks it, and that can't be turned off. The version is signed along, so an old one can't come back as a new one. Another address needs its own key and a press of the owner's | Whoever has that key and the GitHub account. Whoever has the other address, if the owner chose one |
+| **The update** | A page in the window starts one | No page can call the app. The page asks the server, the server asks the app, and the app goes by what the owner chose | Nothing known |
+| **The report** | A name, a title or a path goes to a public page | At first the report has fixed fields, and none of them is free text. Whatever else goes along has a tick of its own. The owner reads all of it before it is copied, and nothing is sent by itself | What the owner ticks, or types beside it |
+| **The signature** | The legal name behind it lands in the repository or a log | This project is signed on the owner's Mac and not on GitHub. The script keeps what the tools say to itself. A test puts a marker word where the name would be | **It is in the app itself.** Whoever has the file can read it. See the first question |
+
+## Choices
+
+**Who builds, who signs**
+
+| Way | For | Against | |
+|---|---|---|---|
+| GitHub builds and signs | One press | The certificate and its password lie at GitHub. Tauri prints the name on the certificate into the log, and the log of a public repository is public | No |
+| The owner's Mac builds and signs | No key leaves the Mac | Nobody else can check what was built | No |
+| **GitHub builds, the owner's Mac signs** *(my pick)* | The unsigned build is in the open, with GitHub's note of the commit. The certificate stays in the owner's Keychain | Two steps in place of one. Signing changes the file, so nobody else can hold the published one against that note. From there on, one trusts the owner's Mac | **Yes** |
+
+**How the setup keeps its place.** It is one entry in `prefs`: which way, how much, which page, what was left for later, which settings it has shown. No table is needed for that. After an update it compares the settings it has shown with the table, so it can offer only what is new.
+
+**Where the practice project lives**
+
+| Way | For | Against | |
+|---|---|---|---|
+| A copy in a window of its own, as in 1c | Nothing in the real board | The setup shows the real settings. Trying them out in another window would show something else | No |
+| **A team of its own in the real board** *(my pick)* | One tries the real thing. The trash and undo work on it too | Agents, numbers and search have to leave it out | **Yes** |
+
+**Which Macs.** Two files: one for Apple chips, one for Intel, both for macOS 14 or newer. Nobody here has a Mac with an Intel chip, so that one says "Not tried yet. It may not work." GitHub has free machines that build it. Models of one's own need an Apple chip, because Splash does.
+
+**Languages.** English only. The names and sentences of all settings are in one place from Task 1 on, and so are the texts of the "i". The words of the screens stay in the screens. Moving them into one file now would touch every screen while others build them. Days, weeks and numbers follow the Mac's region already.
+
+## What it won't do
+
+- **Send anything about you to us.** There is no "us": no server, no counting of users, no reports by themselves.
+- **Go into the App Store.** This way needs no review by Apple, only its automatic check for harmful software.
+- **Hold you to a rule of ours.** See "Say it, and let people choose".
+- **Know a password.** Each account is signed in by its company's own program, as in 1b, and an agent signs in for the owner only where that account's own setting allows it (the plans for tools and for API keys have it).
+- **Share anything between two people.** That has a plan of its own. A setup can be handed over as a file.
+- **Bring work over.** The setup links to it: Linear (1c), GitHub issues and tables (9e), and saving everything as files (9e).
+
+# What only the owner can decide
+
+| | Recommendation | If you say nothing |
+|---|---|---|
+| 1. **Whose name may stand in the signature?** Apple writes the name of the membership into every app that it signs. For one person that is their legal name, and whoever downloads the app can read it. A company or a club can have a membership in its own name, but it has to exist in law. **This has to be decided before the first download, because a later change makes Macs treat it as another app** | Look up which kind yours is (Task 2 says where). If it is your own name and you don't want strangers to read it: give the signed app only to people who know you, and put nothing on the public page | Nothing is put on a public page |
+| 2. **When does the signature come?** Your Mac ties what you allowed (notices, keys in the Keychain) to who signed the app. When that changes, it may ask again, or lose it | Soon: after you have begun to use Nonlinear and before stage 2, which is the first to put keys into the Keychain | With the rest of this stage, and your Mac may ask some things again |
+| 3. **How is "Look for new versions" at first?** Everybody can change it. GitHub then sees the internet address of your Mac, as with every page you open there. Nothing about you or your work goes along | Off, and the setup asks once. "Look now" is always there | Off |
+| 4. **Does the name "Nonlinear" stay?** Two companies already sell AI software under it, and it stands close to "Linear". A look around found nothing that forbids a free project, but no lawyer has looked | Keep it while only people you know use it. Before it is shown to many people, let somebody who knows the law look | It stays, and nothing is promoted |
+
+# The build plan
+
+## Global Constraints
+
+Those of 1b, and:
+
+- **One table, one way in.** A setting is saved only if it has a row. Its name, its sentence and its first setting are written nowhere else.
+- **A row's `id` never changes,** because saved examples use it. When a setting goes, its row stays as "gone", with what took its place.
+- **A first setting never changes silently.** Whoever never touched a setting would get another one without a word. A new version that changes one says so in "What is new", and a test compares with the table of the last release.
+- **No limit of ours without a setting.** A row's form has no highest number but a fact, and says which. Where a first setting is careful, the row says why and what can happen, both on the page, and the owner can take every other choice with one press and no second question.
+- **A company's rule is never enforced,** and shown only where an account is at risk. The words come from `SAYS` in `crates/wire/src/company_says.rs`. No page here has a sentence of its own about one.
+- **Who may set it is checked in the core,** not on a page. The setup, an example, a model and an agent all go through the same function.
+- **At first nothing is set before a press.** One press takes a whole setup back, however it was set. `⌘Z` takes back a single setting.
+- **No name in what a release leaves behind.** Certificate names, team numbers, addresses and account names are in no script, log, note, issue or pull request. Tests use the marker word `SIGNER-MARK`.
+- **This project's releases are signed on the owner's Mac,** and no secret of Apple's lies at GitHub. That is my pick for the owner, not a lock: whoever builds a copy of their own can sign with their own certificate, here or on GitHub. `signing.md` says what stands in a public log then.
+- **Nobody needs a certificate to build it.** The build from source stays free, unsigned, and without an account. `scripts/build-app.sh` keeps taking Apple's variables out of its environment, unless it is called with `--sign`.
+- **The page speaks to nobody.** Looking for a version is done by the app in Rust, only at the address that is set, and where that one forwards to. At first that is this project's page on `github.com`.
+- **Every sentence** is plain English. Words that never stand on a page: onboarding, wizard, preset, default, advanced, expert, config, deploy, release channel.
+- **No sample names** in examples and in the practice project. `AGENTS.md` allows no name of an agent or a project in what the program brings along. So the made-up agents are only called "Agent one" and "Agent two", and the team is called by what it is, "Practice". `AGENTS.md` gets a sentence that allows these three words, or Task 11 finds others.
+- **New package:** `tauri-plugin-updater`, pinned when Task 5 begins, with its license looked up then. None for the page.
+
+## Review Focus
+
+1. **A setting is added in a later stage without a row,** or something that costs money is on and folded, or a limit of ours comes back as a fixed number. Pinned in Task 1.
+2. **A model, an agent or a file sets what the owner didn't give away,** or gives itself more. Pinned in Tasks 9, 10 and 13.
+3. **The update is cut off,** the disk is full, or the app isn't where it can be replaced. Agents are at work meanwhile. Pinned in Task 5.
+4. **The downloaded app is started from the disk image or from Downloads.** The Mac runs it from a place that is gone afterwards, and `non`, the login item and the update would point there. Pinned in Task 3.
+5. **Somebody quits in the middle of the setup, changes a setting elsewhere, and comes back.** The setup shows what is true now and writes over nothing. Pinned in Tasks 9 and 12.
+
+## File Structure
+
+```
+crates/wire/src/          settings.rs (the table)  setup.rs                 web/src/wire/settings.ts is made from it
+crates/core/src/          set.rs (the one way to save a setting)  setup.rs  setup_file.rs  examples.rs  practice.rs  known_wishes.rs
+crates/core/examples/     six files, one for each example
+crates/core/src/migrations/   NNNN_setup.sql
+crates/server/src/        set_up_for_me.rs  report.rs
+crates/app/src/           update.rs  place.rs (is the app where it can stay?)  leave.rs (what it put on this Mac)
+web/src/parts/            more-options.tsx  about.tsx (the little "i")
+web/src/words/about.ts    texts of an "i" that isn't at a setting
+web/src/screens/setup/    First.tsx Chapter.tsx ForMe.tsx Examples.tsx End.tsx, one folder with a small picture for each page
+web/src/screens/preferences/  version.tsx  leave.tsx  report.tsx
+scripts/release/          sign.sh  latest.sh  test-release.sh
+.github/                  workflows/release.yml  ISSUE_TEMPLATE/{trouble,wish,config}.yml
+SECURITY.md  docs/guide/get-started.md  what-goes-where.md  updates-and-leaving.md  signing.md
+docs/notes/               signing-trial.md  stage-13-results.md
+```
+
+## What can run side by side
+
+```
+now, with 1b:       1 the table, easy first, the "i"      after 1b's screens (9 to 18b), before 1b's 19 and 20
+                    ─── from here on every task that makes a setting brings its row ───
+
+part two:           2 certificate and trial ─┬─ 4 build and sign ─ 5 updates ─┐
+(any time after     3 a Mac with nothing ────┘                                ├─ 8 a real other Mac
+1b's 20)            6 words and leaving ─ 7 reports ──────────────────────────┘
+
+part three:         9 core: the setup ─┬─ 10 examples and files ─┐
+(after all other                       ├─ 11 practice project ───┼─ 14 for everybody ─ 15 beginners ─ 16 the yes
+stages)             8b draw ───────────┴─ 12 the pages ─ 13 for me ┘
+```
+
+Task 1 is one builder for a few days, and nobody else touches `parts/`, `prefs.rs` or the pages of settings meanwhile. In part two, one builder has the app (3, 5) and one has the scripts and texts (4, 6, 7). Part three has one builder for the core (9, 10, 11) and one for the pages (12, 13).
+
+---
+
+# Part one: now, with 1b
+
+### Task 1: One table for all settings, easy first, and the little "i"
+
+**Waits for:** 1b's Tasks 9 to 18b, because it changes pages that are being built. **Has to be in before** 1b's Task 20: from then on names of settings are in a real database.
+
+**Files:** Create: `crates/wire/src/settings.rs`, `crates/core/src/set.rs`, `web/src/parts/{more-options,about}.tsx`, `web/src/words/about.ts`, `NNNN_mac_sets.sql`. Modify: `crates/core/src/{prefs,edit,edit_rules,emptying,undo_rules}.rs`, `web/src/screens/preferences/{general,telling,look}.tsx`, the settings of a project, an agent's form, the command menu, `web/src/gallery/any-parts.tsx`, `AGENTS.md`. Test: `crates/core/tests/settings.rs`, `web/tests/settings.spec.ts`
+
+**Interfaces, produces:**
+
+```rust
+pub struct SettingRow {
+  pub id: &'static str,             // "notices.stuck". For ever
+  pub name: &'static str,
+  pub about: About,                 // the sentence, and where it stands
+  pub of: &'static [OfKind],        // whose it can be, from the widest to the nearest: &[All], &[Team], &[All, Project, Crew]
+  pub chapter: Chapter, pub page: SettingsPage,
+  pub shown: Shown,                 // InSight | Folded
+  pub depth: Depth,                 // Basics | Useful | Everything: from how much on the setup shows it
+  pub form: Form,                   // YesNo | OneOf(&[Choice]) | ForEach { of, choices } | Number { least, most: Most } | Text { most: Most } | Day | Time { ready: &[Ms], never: &'static str } | Folder | List
+  pub first: First,                 // Value(..) | AsTheMac | None
+  pub why_first: WhyFirst,          // why it is like that at first. No row without one
+  pub who: Who,                     // SetupToo | Owner(Why)
+  pub goes: Goes,                   // InAFile | IfTicked | Never(Fact)
+  pub kept: Kept,                   // Pref | Fields(&[Field]) | Owner(OwnerSet) | Mac(MacSet)
+  pub words: &'static [&'static str],  // what people type when they look for it
+}
+pub enum About { Beside(&'static str), Behind(&'static str) }          // a sentence on the page, or behind the "i". Never both, never neither
+pub enum WhyFirst { Suits(&'static str),                               // "Most people work in the evening, too"
+  Careful { why: &'static str, can_happen: &'static str },             // can_happen always stands beside the choice
+  AccountAtRisk(SaysId) }                                              // the other choice has a risk by its entry in SAYS. It shows when that one is picked
+pub enum Most { NoneOfOurs, Fact { most: u64, why: &'static str } }    // "The Mac lets a program open 256 files"
+pub enum Why { KeyOrSignIn, CostsMoney, AccountAtRisk, GivesRights,     // one press of the owner's each, always. CostsMoney: also a limit of it. GivesRights: also merging and ways in
+  AtLogin, Personal }                                                  // the owner can let the setup or an agent set these, too. Personal: names, folders, reading other programs' files
+pub const SETTINGS: &[SettingRow];    pub const GONE: &[Gone];         // Gone { id, now: Option<&str> }
+pub const NOT_SETTINGS: &[Family];    // "draft.", "view.", "seen", "setup", "open.": each with one sentence why it isn't a setting
+
+pub enum Of { All, Team(String), Project(i64), Crew(i64), Account(i64) }                     // whose setting it is, named as `What` in edit.rs names things
+pub enum OfKind { All, Team, Project, Crew, Account }
+pub struct At { pub id: String, pub of: Of }                          // one setting of one thing. `id` alone is only a kind of setting
+pub enum Own { Nothing, Is(Value) }                                    // what stands at this one thing itself. `Nothing`: the wider one counts, or the first
+pub struct SetChange { pub at: At, pub from: Own, pub to: Own }        // `from`: what stood there when the asker looked, as in `Change`. Never only what counted
+pub struct Now { pub at: At, pub own: Own, pub value: Value, pub set_at: Option<Of> }        // `value`: what counts for `at`. `set_at`: where it was set, None: it is as at first
+
+Store::set(&self, ctx: &Ctx, by: SetBy, changes: &[SetChange]) -> Result<Vec<i64>, CoreError>;      // SetBy::{Owner, Setup, Agent(i64)}. All or none, for what the database keeps. Who may what is one function, `may_set(by, row, given)`
+Store::for_the_mac(&self) -> Result<Vec<MacLine>, CoreError>;         // MacLine { line: i64, set: MacSet, to: Value }: what the Mac still has to be told, the newest of each setting only
+Store::the_mac_said(&self, line: i64, said: Result<(), String>) -> Result<(), CoreError>;
+Store::setting(&self, at: &At) -> Result<Now, CoreError>;
+Store::settings(&self, of: &[Of]) -> Result<Vec<Now>, CoreError>;     // what isn't as at first, for these things. A list and no map: one `id` can stand in it for each team
+```
+```ts
+useSetting(id: SettingId, of: OfFor<typeof id>): { value, own, first, setAt, isChanged, set, useWider }      // both from the table: a wrong id, or a team's setting without its team, doesn't compile
+<Settings page="general" of="all" />   <Settings page="team" of={{ team: "TST" }} />           // draws the rows of a page in their order. A page can hand it a part of its own for a row
+<MoreOptions page="team" of={{ team: "TST" }}>…</MoreOptions>     <About id="notices.stuck" />
+```
+
+`cargo test -p nonlinear-wire --features types` writes `web/src/wire/settings.ts` beside the types, as it does for them. Nobody changes it by hand.
+
+**Whose a setting is.** `Ctx` says who asks and never what is changed, so the target always stands beside the `id`: in what is read, written, proposed, saved for taking back, linked and searched for.
+
+**When a change can be taken back:** as long as its event is the newest one for that setting of that thing. The value alone doesn't say it: somebody can have changed it twice since, back to the same, and then it is their choice.
+
+- *Kept as a field* (`Kept::Fields`): `Of` becomes the `What` of an `Edit`, and `edit` does the rest, with its `from`.
+- *Kept as a pref:* the key is the `id` for all, and `id@project:12` for one thing. No `id` has an `@` in it.
+- *One that can stand in several places* counts from the nearest: the agent's, else the project's, else the one for all. The page says where it comes from: "As in all projects". "Use the one for all again" takes the nearer one away.
+- *Set here, or only seen here,* are two things, also if both show the same value. So a change keeps what stood at the thing itself before and after (`Own`), and not what counted there. "Use the one for all again" is a change to `Nothing`. Taking back a change that began at `Nothing` ends at `Nothing`: the project follows the one for all again, whatever that is by then. A value that is the same as the wider one is still set here, if somebody set it. A field that always has a value, such as a team's letters, is never `Nothing`, and a change to it is refused there.
+- *A target that isn't there, or that the row doesn't know,* is refused. One in the trash is refused in the words that `things.rs` has for it ("TST is in the trash"). Its settings stay as they are and come back with it. Emptying the trash takes them along.
+- *Search:* `⌘K` shows a setting once. If it is one of a team, a project or an agent, it opens at the one that is in front, else it asks which one.
+
+**What the Mac keeps** (`Kept::Mac`) isn't in the database, so no step can hold both. "All or none" is therefore only for what the database keeps, and what the Mac keeps has a way of its own that can be gone on with:
+
+1. `set` writes everything in one step, and for each setting of the Mac's a line in `mac_sets(line, id, wanted, event, answered_at, trouble)`. If that step fails, nothing was set and the Mac wasn't told anything.
+2. Only then the app tells the Mac, looks at what stands there now, and writes the answer to the line: done, or the Mac's words.
+3. If Nonlinear was stopped in between, it goes on at its next start with each line that has no answer, if no newer one is there for that setting. To tell the Mac the same thing twice changes nothing.
+
+If the Mac says no, the rest stays saved, and the answer names what the Mac said no to, with "Try again". The page always shows what the Mac really has and never what was wanted.
+
+**Where a setting can be saved today,** read in the code: any key of `set_pref`; a `Field` of a team, a project or a crew member; `OwnerOp::SetSecondBackupFolder`; `WindowOp::AtLogin`, which the Mac keeps. The table `settings` in the database holds what the program notes for itself, so it isn't one of them. `set_pref` takes any key at all today. After this task it takes only what has a row or belongs to a family in `NOT_SETTINGS`.
+
+- [ ] **Step 1: Draw, and get the owner's yes.** One page in its states, from the approved `Preferences` with the little "i" of `PreferencesInfo`: `PreferencesEasy` (closed), `PreferencesEasyOpen`, `PreferencesEasyChanged` ("2 changed"), `PreferencesEasyDark`, `PreferencesEasySmall`; and `CommandSetting`, where `⌘K` finds a folded setting; and `SettingCareful`, one careful choice with its reason and what can happen, before and after it was changed. With them the table "The approved pages of 1b, held against this". Nothing below waits for this but Step 5.
+- [ ] **Step 2: Write the failing core tests:**
+
+```rust
+every_way_to_save_is_sorted()                      // a match without "else" over every Field, OwnerOp and WindowOp: a setting with its row, or named as none. A new one doesn't compile
+a_key_without_a_row_is_refused()                   // and the sentence says where the row belongs
+every_family_that_is_no_setting_says_why()
+every_row_can_be_saved_read_and_put_back_to_its_first()     // goes through SETTINGS, each with every value of its form, at every kind of target that it has
+a_value_outside_its_limits_is_refused_in_words()
+a_setting_that_is_as_at_first_isnt_named_as_changed()       // also after it was changed and changed back
+every_first_setting_says_why()                     // no row without a WhyFirst, and the words aren't the name again
+the_owner_can_take_every_choice()                  // goes through all rows: whatever is careful or puts an account at risk is set with one call, without a second question, and what can happen was on the page
+no_highest_number_is_ours()                        // each Most::Fact names what it is a fact about
+every_length_of_time_has_a_never()                 // in words that fit: "Never by itself", "For good", "No end". Saved as no time, never as 0 or as a very big number; and any time of one's own goes, too
+until_the_setup_is_there_only_the_owner_sets()     // SetBy::Setup sets SetupToo rows only, SetBy::Agent nothing. Task 9 brings the rows that give this away
+every_row_that_costs_money_has_its_class()         // and each with WhyFirst::AccountAtRisk is Owner(AccountAtRisk): moving accounts, several as one, a company's own text
+the_mac_is_told_only_once_the_rest_is_saved()      // the database refuses one of 20: the Mac wasn't told anything
+what_the_mac_says_no_to_is_named_and_the_rest_stays()      // 20 with one of the Mac's among them, and the Mac says no after the database has saved: 19 are set, one is named, the page shows what the Mac has, and "Try again" sets it
+stopped_before_the_mac_was_told_it_goes_on()       // stopped after the step in the database: at the next start the Mac is told, once. If the setting was changed since, only the newest is told
+what_costs_or_gives_rights_is_always_in_sight()    // goes through all rows: CostsMoney and GivesRights are never Folded, on or off
+no_page_begins_with_more_than_five_and_none_folds_only_one()       // with every row as at first, and without those that cost money or give rights. With "everything in sight" nothing is folded
+one_setting_can_be_taken_back()                    // today undo refuses settings (undo_rules.rs). The event keeps before and after now, for rows only and never for a draft
+every_row_has_a_sentence_of_240_characters_at_most()        // and none of the words that never stand on a page
+two_teams_have_different_values_for_the_same_setting()     // read, written, listed and changed back, each without touching the other. Also two projects, two agents, two accounts
+a_setting_needs_the_right_kind_of_target()         // a team's for a project, for all, for a number that isn't there: each refused in words
+the_nearest_one_counts_and_says_where_it_was_set() // all, a project, an agent; taken away again from the inside out
+taking_back_a_first_change_lets_the_wider_one_count_again()      // yes for all; no for a project; taken back; then no for all: the project says no, too. Also for an agent, and for a field
+use_the_one_for_all_again_can_be_taken_back()      // the project has its own value again, also when it is the same as the one for all
+a_target_in_the_trash_is_refused_and_keeps_its_settings()  // team, project, retired agent: nothing changes, and all is as before once it is back; gone when the trash was emptied
+whoever_changes_a_setting_says_what_they_saw()     // two windows at once: the second hears what stands there now
+an_id_is_never_used_again()                        // SETTINGS and GONE have none in common
+nothing_personal_goes_into_a_file_unticked()       // Personal and everything that costs or gives rights is IfTicked, a key Never
+```
+
+- [ ] **Step 3: Run them.** `cargo test -p nonlinear-core --test settings`. Expected: they don't compile.
+- [ ] **Step 4: Implement.** `set_pref` stays for the families and calls `set` for the rest. The rows of 1b come from the table above, with the sentences that are on the pages now, word for word. `usual` in `telling.ts` becomes `first` in the table, and the list there goes. Some tests save under made-up keys ("theme", "list", "a choice that matters"). They get a family `test.`, which only the feature `testing` knows. Run: 28 passed, and all others.
+- [ ] **Step 5: The two parts, in a pull request of their own first,** because others build in `parts/`: `MoreOptions` and `About`, in the gallery, and in `places` because both show text. Write the failing browser tests:
+
+```ts
+"More options says how many there are, and stays open on that page once it was opened"      // kept as open.<page>; also in a second window
+"what was changed in there is counted, and the line says it"          // for this team only: another team's page says its own number
+"the pages of two teams show their own values, also beside each other in two windows, and going from one to the other never shows the wrong one"
+"Command K opens a team's setting at the team in front, and asks which one if none is"
+"what can happen stands beside a careful choice, without a press"
+"a company's rule comes only when the choice that puts an account at risk is picked: one sentence, no second question, and behind the \"i\" when the page is opened again"
+"everything in sight, for all pages, with one switch, and back again"
+"what is wrong right now comes out by itself"                          // the command non: gone, and there again
+"Command K finds every row by its name and by its other words"        // goes through SETTINGS: the page opens, the fold opens, the focus is on it
+"the focus never lands in something folded, and closing gives it back to the line"
+"every setting on every page has a sentence or an i, never both and never neither"      // goes through the pages, not only through the table
+"the i opens on hover, on focus and on a press, and Esc closes only that"                 // inside a small window, Esc doesn't close the window
+"VoiceOver hears the text as the description of the setting, once"
+"a text of 240 characters fits at 960 by 640 in the widest font, at every edge of the window"
+"while Nonlinear doesn't answer, the fold and the i still work"
+```
+
+- [ ] **Step 6: Implement, then go over the pages of 1b,** each with the table above: General, a project's settings, an agent's form. Then the "i" wherever a setting has no sentence: the nine notices, light or dark, the height of a row, state, priority. In a team's proof the sentences are there. Look at each page by eye, at both sizes, light and dark.
+- [ ] **Step 7: `AGENTS.md`,** under "The page": every setting has a row in `crates/wire/src/settings.rs`; how to add one; what counts as one; what comes into sight by itself; that a first setting says why, and that a limit of ours is a setting; that an `id` is for ever. **Step 8:** Run every check. **Commit** in the steps above. Last: `git commit -m "web: show the easy settings first and fold the rest"`
+
+**From here on:** whoever builds a task that makes a setting adds its row in the same pull request, says in the plan's own words whether it is in sight and why it is like that at first, and shows the page with its fold to whoever reviews.
+
+---
+
+# Part two: a copy for another Mac
+
+It can come any time after 1b's Task 20. It has to be there before anybody but the owner uses Nonlinear.
+
+### Task 2: The certificate, and a trial of the signed app
+
+**Files:** Create: `docs/guide/signing.md`, `docs/notes/signing-trial.md`. Trial code goes into the scratch folder and isn't committed.
+
+- [ ] **Step 1: Write `docs/guide/signing.md`,** for the owner, one small step after the other, with where to click and what one should see. No name in it, and no picture with one. It also has the second key, which Task 4 needs, and the second user account of Task 3.
+- [ ] **Step 2 (owner): Look up whose name it is.** On Apple's page of your membership: "Individual" or "Organization", and the name beside it. That name is what others can read. Answer question 1. **Don't tell an agent the name, and don't write it anywhere here.** "It is mine" or "it is the organization's" is enough.
+- [ ] **Step 3 (owner): Make the certificate** "Developer ID Application". Only the "Account Holder" of the membership can. There can be five, so a mistake isn't bad. Then save a copy of it with its key and a password where your passwords are. Whoever loses it makes a new one. Whoever leaks it has to call it back, and then no app that was signed with it opens any more.
+- [ ] **Step 4 (owner): Let the Mac remember the sign-in for Apple's check.** `xcrun notarytool store-credentials` asks for it and keeps it in the Keychain under a name of ours. The guide has the line to paste. No agent sees what you type.
+- [ ] **Step 5: The trial,** with a build under the identifier for tries (`--trial`) and `HOME` set to a folder for tests. The owner's Mac asks for the certificate's use, so the owner presses once. Write down for each what happens:
+
+| Question | What the pages say | If it doesn't work |
+|---|---|---|
+| Does the app run with the *hardened runtime*, which Apple's check asks for? The web view, the server, notices, the Keychain | It "doesn’t affect the operation of most apps", but forbids programs that write themselves while they run. The web view is Apple's own process, so ours should need no exception. *Not said for our case* | The one exception it needs, and no other |
+| Can the signed app start other programs: the login shell, `git`, `gh`, `non` inside it? | Exceptions belong to each program by itself. **Nothing on what a program inherits that is started and not loaded** | Name what fails. A program of its own between them |
+| Can it start `claude` and `codex`, and do these still reach the folders they work in? | *Not said.* The Mac may ask in the name of Nonlinear | One sentence in the setup before it asks |
+| Terminal for a sign-in (`desk.rs` opens a small script) | Controlling another app needs an exception; opening a file may not | The exception for that |
+| Does the first signed version keep what the Mac allowed the old one: notices, login item, Keychain, folders? | **No, as far as Apple says.** An app that was signed without a certificate is another app for the Mac with each build. A signed one is known by its identifier and its team | Say so beforehand. Undo the old ones first, where that can be done |
+| Does the second signed version keep it? | Yes: this is what the "designated requirement" is for | Stop, and look into it |
+| Is the time in the signature Apple's own? | Apple asks for it. `codesign -dvv` shows "Timestamp", and "Signed Time" if it isn't | `--timestamp` in our own script |
+
+  The third row starts the owner's programs. Try it with small stand-ins first. **(owner)** Then start one conversation yourself, from the signed trial app, in a folder for tests.
+- [ ] **Step 6: Commit** the guide and the notes. `git commit -m "docs: say how the app is signed, and what the trial showed"`
+
+### Task 3: A Mac with nothing on it
+
+**Files:** Create: `crates/app/src/place.rs`. Modify: `login.rs`, `link.rs`, `start.rs`, `web/src/screens/{welcome,crew,github}/`. Test: `crates/app/src/place_tests.rs`, `web/tests/nothing.spec.ts`
+
+**What is there already:** `git.rs` never starts Apple's stand-in for `git`, which would open a window that offers to install developer tools. `login.rs` knows the folder from which the Mac runs an app that nobody has moved yet, and refuses to start from there at login. `link.rs` asks it too.
+
+**Interfaces, produces:** `place::look(app: &Path) -> Place` with `enum Place { Good, Passing, OnTheImage, Downloads, CantWrite }`, pure over what it is given.
+
+- [ ] **Step 1: Write the failing tests:** the app is opened from the disk image, from Downloads, from the folder that the Mac makes for one time, from `/Applications`, from `Applications` in one's own folder, and from a folder where one can't write: each says what is so there. "Move it into your Applications folder, and open it from there" is advice. It comes before the database is made, so nothing is begun twice, and "Run it from here" goes on. The link for `non` and the login item can be made in every place that stays. Only the Mac's own one-time folder can't have them, and the page says why. Each thing that can be missing, by itself and all together: no AI program, none signed in, no `gh`, not signed in to GitHub, no `git`, no developer tools, no iCloud Drive, no internet, a user who isn't an administrator, `~/.local/bin` that isn't there or that no shell looks into, a full disk. For each: Nonlinear opens, says in one sentence what doesn't work without it and how to get it, and "later" always works. **No window of the Mac comes up that nobody asked for.** An agent still finds `non` where its shell doesn't look into that folder, because the hooks and the text to sign on name the whole path.
+- [ ] **Step 2: Run, implement, run.** **Step 3 (owner): Make a second user on this Mac,** in System Settings, for tests. An agent can't. It is the nearest thing to a fresh Mac, and Tasks 4, 5, 8 and 15 use it too. Take the downloaded kind of file: made at GitHub, opened from Downloads. `docs/guide/signing.md` says how.
+- [ ] **Step 4: Commit.** `git commit -m "app: say where the app is best kept, and what works without the rest"`
+
+### Task 4: One file to download
+
+**Waits for:** Task 2, and an answer to question 1.
+
+**Files:** Create: `.github/workflows/release.yml`, `scripts/release/{sign,latest,test-release}.sh`. Modify: `crates/app/tauri.conf.json` (the version, and the public half of the second key; nothing about Apple's signature), `scripts/build-app.sh` (`--unsigned-for-release`, `--sign`, and a Mac with an Intel chip, which it refuses today), `AGENTS.md`. Test: `scripts/release/test-release.sh`, with small stand-ins for `codesign`, `xcrun`, `gh` and `hdiutil` that say what they were asked and print `SIGNER-MARK`
+
+**How it goes:**
+
+1. A tag such as `v0.2.0` on `main` starts `release.yml`. It builds the app for both kinds of chip on GitHub's Macs, runs every check on each, and keeps it with its checksum and GitHub's note of the commit (`actions/attest`). It has no secret, and it makes no release.
+2. The owner runs `scripts/release/sign.sh v0.2.0`. It fetches that build and asks GitHub whether it really came from that commit of this repository (`gh attestation verify`).
+3. It signs `non` first and then the app, each with the hardened runtime and Apple's time. It sends the app to Apple's check, waits, and attaches the answer.
+4. It makes the disk image from that app, signs it, sends it too, and attaches the answer there as well. Tauri's own bundler signs the image but sends only the app, so this is our step.
+5. It makes the file for updates, signs it with the second key and its version along with it (`--app-version`; the command line that we pin, 2.13.1, has that), and writes `latest.json` and the list of checksums.
+6. It puts all of it into a **draft** on GitHub. The owner publishes it on GitHub's page, or calls the script with `--publish`. The first one that is published has Task 5 in it. An app without that can't look for the next one.
+
+- [ ] **Step 1 (owner, once, if you like):** switch on "immutable releases" for the repository. I recommend it, because one row of the table of attacks rests on it. The page of a release says whether it is one that can't be changed, and the script that makes the draft says it before the owner publishes: "This release can still be changed afterwards." GitHub's page on them says what they do and points to another page for how. Read that first. Then nobody can swap a file after it was published. That is why everything has to be in the draft before.
+- [ ] **Step 2 (owner): Make the second key,** with `cargo tauri signer generate`, as the guide says, with a password. Keep it where the certificate is, and once more somewhere else. **If it is lost, nobody who has the app can ever get an update from it.** They would have to download the app anew. It is needed here already, because the first release has to be signed for updates, too. The program that makes it is Tauri's command line, which we have, and not the plugin of Task 5. The public half goes into `tauri.conf.json`.
+- [ ] **Step 3: Write the failing tests:**
+
+```sh
+the_name_is_nowhere                     # SIGNER-MARK: not on the screen, in a file that stays, in latest.json, in the draft's text, also when each tool fails
+a_build_from_another_commit_is_refused  # and one from a fork, one without a note, one with another checksum
+it_stops_at_the_first_thing_that_fails  # and says which and what to do; nothing is in a draft by halves
+running_it_again_goes_on_or_begins_anew # stopped after each step
+the_inner_program_is_signed_before_the_outer
+no_time_of_apples_no_release            # "Signed Time" in the answer
+apples_no_is_shown_in_words             # its log is read, also after a yes: it can hold warnings
+it_publishes_only_with_publish          # without the word there is no call that would
+ones_own_build_can_be_signed_too        # --own-build: for whoever builds a copy of their own. It says that GitHub knows nothing of it
+the_intel_file_says_not_tried_yet       # on the page, in latest.json's text and in the app's Version
+a_version_is_never_used_twice
+without_the_second_key_nothing_begins   # asked for before the build is fetched, and never printed; its password neither
+the_file_for_updates_fits_the_public_half   # the one in tauri.conf.json; with another key it stops, and there is no draft
+the_version_is_signed_along             # reads the signature: without a version, or with another one than the tag, there is no draft
+the_workflow_has_no_secret              # reads release.yml: only contents: read, id-token: write, attestations: write
+```
+
+- [ ] **Step 4: Run, implement, run.** First look whether everything that ships can be built for Intel: each package, `non`, the icons. If one can't, that is the fact that the page names. Tools that others have made come first: `cargo tauri bundle` for the disk image if the trial shows that it leaves a signed app as it is, otherwise the Mac's own `hdiutil`. On GitHub's machines the places of the icons in the window aren't kept, as Tauri's page says. That is one more reason to make the image on the owner's Mac.
+- [ ] **Step 5: Look at a finished draft as somebody else would.** In the second user account: download with Safari, open, drag, open. Then once more with the internet off before the first start. `spctl -vvv --assess --type exec` says yes. The Mac's question names Apple's check. The licenses are all inside.
+- [ ] **Step 6: Commit.** `git commit -m "scripts: build the app in the open and sign it on the owner's Mac"`
+
+### Task 5: New versions
+
+**Waits for:** Task 4, which has made the second key and signed a file for updates with it, and 1b's going back to a backup.
+
+**Files:** Create: `crates/app/src/update.rs`, `web/src/screens/preferences/version.tsx`. Modify: `desk.rs` of the server and of the app, `crates/wire/src/window.rs`, `quit.rs`, `outside.rs`, `tests/rules.rs`, `settings.rs`. Test: `crates/app/src/update_tests.rs`, a try in `tests/tries.rs`, `web/tests/version.spec.ts`
+
+**Interfaces, produces:** `WindowOp::{Version, LookForVersion, GetVersion, PutInVersion}`; `Desk::version(&self, step: VersionStep) -> Result<VersionState, String>`; `enum VersionState { Newest { at: Ms }, There { version, news: String }, Getting { of: u64, have: u64 }, Ready { version }, CantHere(Place), Trouble(String) }`; `WindowOp::GoBackTo { version }`; and four rows:
+
+| Row | At first | Else | Who |
+|---|---|---|---|
+| `version.look` | Never. Careful: GitHub sees the internet address | Each day · every so many hours | `Owner(Personal)`: the setup asks. In sight |
+| `version.put_in` | I press. Careful: agents may be at work | When I quit · when nobody is at work | `SetupToo`. Folded |
+| `version.from` | This project's page, with its key | An address and a key of somebody's choice | `Owner(GivesRights)`. In sight |
+| `version.backup_first` | Yes. Careful: it is the only way back | No | `SetupToo`. Folded |
+
+- [ ] **Step 0: Look at the release that gets pinned, before anything else.** This plan read `tauri-plugin-updater` at the newest state of its branch. Pick the release, and read these two in *its* source, as cargo keeps it: that the version is signed along and checked (`requireSignedVersion`), and that the app is put in by one step where the disk can, else by two renames with a way back. Write into this plan which release it is and what was found. **If one of them isn't in it, no test is written yet:** take a newer release that has it. If there is none, Nonlinear does it itself (compares the version in the signed file with its own before anything is put in; puts the app in by one rename and keeps the old one until the new one has started), and that comes to the owner first. The tests `an_older_version_is_never_put_in` and `a_stop_at_any_moment_leaves_one_whole_app` run against the pinned release and never against a stand-in.
+- [ ] **Step 1: Write the failing tests:**
+
+```rust
+nothing_is_asked_before_somebody_wants_it()        // no request to anybody, with the setting off, for a day of the test clock
+it_looks_as_often_as_was_chosen()                  // each day or every so many hours, and once and not twice after waking
+only_the_address_that_is_set_is_ever_asked()       // and what it forwards to. Another one needs its own key: with the old key its file is refused
+no_page_can_start_it()                             // rules.rs: the plugin is there, and no window has a right to it
+an_older_version_is_never_put_in()                 // by itself: also if latest.json calls it newer, because the version is signed along
+the_owner_can_go_back_to_an_older_one()            // from the list, with what isn't in it then: the backup from before that update comes with it, after a backup of now
+a_file_with_another_signature_is_refused()         // one byte changed; signed with another key; the signature of another file
+a_backup_comes_first_and_without_one_it_asks()     // "The disk is full, so there is no backup. Go on without one?" And with the row on No it doesn't ask
+it_puts_in_when_the_owner_chose_it()               // a press, when Nonlinear is quit, when nobody has a claim; never while somebody types
+it_says_who_is_at_work_and_waits_for_the_press()   // at first. "3 agents are working. They can go on, and Nonlinear answers them again in a moment"
+nothing_unsaved_is_lost()                          // drafts and what is still on its way
+nothing_is_written_between_the_backup_and_the_end()        // a write that comes after the last backup began is refused in words, isn't in the database afterwards, and goes through once the new version answers. One that was running before it is in the backup
+if_it_isnt_put_in_the_server_takes_writes_again()  // the backup fails and the answer is no; the file is refused; the app can't be replaced: each time the next write goes through
+a_stop_at_any_moment_leaves_one_whole_app()        // 100 hard stops while it is put in, on a copy in a folder for tests
+a_place_where_it_cant_be_replaced_says_so_first()  // before the download
+the_command_and_the_login_item_still_work_after()
+an_update_that_changes_the_database_goes_through_the_safe_start()   // its copy is made; one stopped there goes on
+going_back_is_told_in_words()                      // the older app refuses a newer database, and says: the older app and the backup from before
+```
+
+- [ ] **Step 2: Run, implement, run.** **The order, once everything is downloaded and checked:** the server takes no new writes, also none of its own from the background; what is running ends (it waits for that today, when it stops); then the backup; then the app is replaced; then it ends and starts again. So the backup has everything that the database has, and going back to it loses nothing. Who writes meanwhile hears "Nonlinear is putting in a new version. Try again in a moment", and the window keeps what was typed. If anything of it fails, the server takes writes again and says what happened. The plugin is used from Rust only (`updater()`, `check`, `download`, `install`), and no window gets a right to its commands. The switch that has the version signed along is on (`requireSignedVersion`). The first address is `https://github.com/OWNER/NAME/releases/latest/download/latest.json`. Another address and its key are set at the start in Rust, which Tauri's page says is possible. An address without `https` is refused by Tauri in a finished app, unless a switch in its settings allows it: see in Step 0 whether that can be a choice at run time, and else say it as the fact it is. What is new comes as `Markdown` with `outside`, because it comes from the internet.
+- [ ] **Step 3: The page.** In Preferences, General, one line: "Nonlinear 0.2.0. Looked today at 9:12 AM. This is the newest." with "Look now". If there is a new one, a quiet line in the sidebar and in the menu bar's menu, never a window by itself. "What is new" comes first, then "Get it", then "Put it in and start again". That line leads to a page of its own, "Version", with the four rows and "Go back to an older one…".
+- [ ] **Step 4: Try it for real** in the second user account, from one signed version to the next, with notices allowed, the login item on, an agent's stand-in at work, and once with the internet cut in the middle. Does the Mac ask anything again? **Commit:** `git commit -m "app: look for a new version, and put it in after a yes"`
+
+### Task 6: Words for beginners, and how to leave
+
+**Files:** Create: `docs/guide/{get-started,what-goes-where,updates-and-leaving}.md`, `crates/app/src/leave.rs`, `web/src/screens/preferences/leave.tsx`. Modify: `README.md`, `docs/guide/for-you.md`, `crates/app/src/menu.rs` (Help). Test: `crates/app/src/leave_tests.rs`, `crates/server/tests/guide.rs`, `web/tests/leave.spec.ts`
+
+**Interfaces, produces:** `leave::what_is_there(home: &Path) -> Vec<Left>`; `leave::take_back(&[Left]) -> Vec<TakenBack>`; `enum Left { Hook { program }, Link, LoginItem, KeychainItems(u32), AccountFolders { size }, DataFolder { size }, SecondBackups { place }, WindowPlaces, OnlineCopy }`.
+
+- [ ] **Step 1: The texts.** *README:* what it is, for whom, three pictures, which Macs, the download, what it costs (nothing, and your own AI plans). *Get started:* from the download to the first issue. *What goes where:* one table, each thing that ever leaves the Mac, to whom, when, and where to switch it off: each AI company, GitHub, the online copy, the look for new versions, each service of 9e. Its first line: nothing goes to the people who make Nonlinear. *Every question that the Mac can ask,* why, and what happens after a no.
+- [ ] **Step 2: Write the failing tests:** `every_address_the_program_can_reach_is_in_the_table` (against the lists that the stages have for it: a new one without a line fails); each button and page that a guide names is there by that name; each question of the Mac in the guide is one that a try has seen. **Leaving:** the page lists what Nonlinear has put on this Mac outside of its own folder, each with its place and its size; "Take these back" removes only what it made itself: its hooks (the rest of the file stays, byte for byte), the link, the login item, its own items in the Keychain, each with a tick; what somebody changed since has a tick of its own, which is off, and is named. **Issues, files, backups and the folders of accounts stay, unless the owner ticks them.** Each has its size and one sentence, and none is ticked at first. The page offers "Save everything as files…" (9e) before. What is ticked goes to the Mac's trash (`Desk::put_in_trash` of 1c) and nothing is removed for good. The data folder goes last, after Nonlinear has stopped, and Nonlinear quits with it. No agent can do any of this, because it is about losing data, and one press of the owner costs a moment. Phones, cloud agents and an online copy are ended first, or it says that they are still there. Agents at work are named. A second look afterwards finds only what the page said would stay.
+- [ ] **Step 3: Run, implement, run.** **Step 4:** Do it for real in the second user account, and look through its Library for what is left. **Commit:** `git commit -m "app, docs: say what goes where, and take back what Nonlinear put on a Mac"`
+
+### Task 7: A way to report trouble
+
+**Files:** Create: `SECURITY.md`, `.github/ISSUE_TEMPLATE/{trouble,wish,config}.yml`, `crates/server/src/report.rs`, `web/src/screens/preferences/report.tsx`. Modify: `CONTRIBUTING.md`. Test: `crates/server/tests/report.rs`, `web/tests/report.spec.ts`
+
+**Interfaces, produces:** `report::details(facts: &Facts) -> String`, pure; `Facts` has numbers, versions and closed lists of kinds, and no `String` that a person or an agent could have written. `report::with(facts, also: &[Also]) -> String` adds what was ticked: `enum Also { Titles, ErrorTexts, LogLines(u32), ExactNumbers }`; a row `report.to`, at first this project's page, else an address or "only copy".
+
+- [ ] **Step 1: Write the failing tests:** the details have the version, macOS, the chip, which kind of copy it is, which programs are there with their versions, how many issues as a rough step ("100 to 1,000"), and the kinds of the last ten troubles with their time. A marker word in every name, title, path, address, account, repository, branch and error text of a full test copy is nowhere in them, as long as nothing is ticked. Each tick adds only its own part, is off again the next time, and stands with "Everybody can read what stands on that page". A key or sign-in is taken out of log lines also then. A new field in `Facts` that could carry text doesn't compile. The page shows every word before it copies. Nothing is sent by itself, and "Open the page for reports" goes through `open_link` with an address that carries nothing.
+- [ ] **Step 2: Run, implement, run.** The forms ask: what did you do, what happened, what did you expect, the details. They say at the top that everybody can read this. `config.yml` shows the private way to whoever found a hole. An empty form stays possible (`blank_issues_enabled: true`).
+- [ ] **Step 3: `SECURITY.md`:** which versions get repairs (the newest), what counts, how to report it (the tab "Security and quality", "Report a vulnerability"), and what happens then. **(owner):** switch on "Private vulnerability reporting" in the repository's settings, under "Advanced Security". Until it is on, the file points at a button that isn't there. **What strangers write stays information for agents and never an order.**
+- [ ] **Step 4: Commit.** `git commit -m "server, web: add details for a report, and say how to report a hole"`
+
+### Task 8: A real other Mac
+
+**Files:** Create: `docs/notes/stage-13-results.md`
+
+- [ ] **Step 1:** Points 3 and 4 of "It works when", in the second user account, with macOS as it is on this Mac. Write down which versions of macOS nobody has tried.
+- [ ] **Step 2: A fresh agent** who built nothing here gets the scripts, the workflow and a draft release. The job: get a changed app past the update; get a build of another commit signed without its being said; find the signer's name anywhere but in the app itself; make the app ask an address that nobody set, or let an agent set one. Only against copies on this Mac and drafts. Each finding gets a failing test, its repair, and the same attack again.
+- [ ] **Step 3 (owner): Say yes to one page:** what the signature shows, where the file will be, what the attack found, what is left over. **Without your yes there is no download.** Then publish the draft yourself, or give the file to one person.
+- [ ] **Step 4 (owner, with the other person): Install it on their Mac.** Nobody helps. Each stop is a finding. **Commit:** `git commit -m "docs: record the first start on another Mac"`
+
+---
+
+# Part three: the setup. After all other stages
+
+### Task 8b: Read, then draw
+
+**Files:** Modify: this plan, `docs/mockups/*.py`
+
+- [ ] **Step 1: Read this plan against the code as it is by then,** and correct it. Above all the chapters: what isn't built has no page.
+- [ ] **Step 2: Draw,** light and dark, 1440 by 900 and 960 by 640. A list is in the last part of this plan. **Step 3 (owner):** Say yes. **Commit:** `git commit -m "docs: draw the setup"`
+
+### Task 9: Core: what the setup knows, and one press for all of it
+
+**Files:** Create: `crates/wire/src/setup.rs`, `crates/core/src/setup.rs`, `NNNN_setup.sql`. Modify: `set.rs`, `undo_rules.rs`, `crates/wire/src/call.rs`, `crates/non/src/`. Test: `crates/core/tests/setup.rs`. **Interfaces, produces:** table `setup_uses(id INTEGER PRIMARY KEY AUTOINCREMENT, at, from_what CHECK(from_what IN ('for_me','example','file')), changes)`, where `changes` is a list of `SetChange`: each with its `id`, whose it is, what stood there itself before and after (`Own`), and the number of the event that it made;
+
+```rust
+pub enum Begin { ForMe, Example { name: String }, WalkMe, Skip }     pub enum HowMuch { Basics, Useful, Everything }
+pub struct Setup { pub begin: Option<Begin>, pub how_much: HowMuch, pub at: Option<SetupPage>, pub done: Vec<Chapter>, pub later: Vec<Chapter>,
+                   pub shown: Vec<String>, pub ended_at: Option<Ms> }                              // kept as one pref, family "setup"
+pub enum ForWhom { This(Of), Each(OfKind) }                                                        // `Each`: from a text or a file, which know no team by name
+pub struct Wanted { pub id: String, pub of: ForWhom, pub to: Value, pub why: String }              // `why` is one plain sentence
+pub struct Line { pub change: SetChange, pub why: String }                                         // one for each target: "Bugs: you check them. In TST"
+pub struct Sorted { pub sets: Vec<Line>, pub only_you: Vec<Line>, pub same_already: u32, pub not_known: Vec<String> }
+pub fn sort(wanted: &[Wanted], now: &[Now], there: &[Of]) -> Sorted;                              // pure. `there`: the teams, projects, agents and accounts that aren't in the trash
+Store::use_these(&self, ctx: &Ctx, from: FromWhat, lines: &[Line]) -> Result<SetupUse, CoreError>;           // all or none
+Store::take_back_use(&self, ctx: &Ctx, id: i64) -> Result<TakenBack, CoreError>;                  // TakenBack { back: u32, changed_since: Vec<String> }
+Store::setup_news(&self) -> Result<Vec<String>, CoreError>;                                        // rows that it hasn't shown yet
+```
+
+- [ ] **Step 1: Write the failing tests:**
+
+```rust
+everything_is_set_in_one_step_or_nothing()              // the 14th of 20 is refused: none is set, and it is named
+what_wasnt_given_is_sorted_out_and_refused_twice()      // `sort` puts it aside, and `use_these` refuses it all the same. The switch beside such a line is the owner's own press and sets that one
+a_line_that_changed_meanwhile_is_asked_about()          // each line knows what stood there when the page was drawn
+taking_it_back_leaves_what_somebody_changed_since()     // and names it. It goes by the number of the event, never by the value
+changed_twice_since_and_back_is_changed_since()         // the setup made no to yes; by hand to no and to yes again: it stays yes, and is named. The same for one that is back at what stood there before the setup
+taking_back_what_the_mac_keeps_looks_at_the_mac()       // somebody can have changed it in the Mac's own settings, and no event tells: if the Mac has something else than the setup gave it, it stays and is named. If the Mac says no, the rest is back and this one is named
+what_followed_the_one_for_all_follows_it_again()        // a setup gave a project its own value where it had none; taken back, and then the one for all is changed: the project goes along
+a_setup_sets_two_teams_and_is_taken_back()              // TST and another one had different values before: each gets its own back, and a third team never changed
+each_becomes_one_line_for_each_that_is_there()          // with two teams two lines, each can be left out; none of a team in the trash; with no team none
+a_target_that_went_to_the_trash_meanwhile_is_named()    // before "Use these": nothing is set, and it says which. Before taking back: the rest is taken back, and this one is named
+the_history_says_that_a_setup_was_used_and_which()      // the names of the settings and never a text
+it_goes_on_where_it_was()                               // killed on every page; and a setting changed elsewhere shows as it is now
+after_an_update_only_what_is_new_is_offered()           // three new rows: these three, in their chapters
+a_chapter_left_for_later_is_said_once_and_not_again()   // a quiet line in Preferences, never in the Inbox
+an_agent_and_an_app_can_do_none_of_it()                 // but for what `agents.may_set` gives. A phone has no page for it yet
+the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b's four windows isn't asked again
+```
+
+- [ ] **Step 2: What the owner can give away.** Four rows, each `Owner(GivesRights)`: `setup.asks_first`, `setup.may_set`, `setup.file_words`, and `agents.may_set` for all, a project or one agent (nothing · offer it as a button · set it and tell me). With them `Op::Set` and `non set ID VALUE [--team, --project]`. An agent that may not hears who can, and exits 1. What an agent set has one line in the Inbox with "Undo". Tests: at first only `SetupToo` rows for the setup and nothing for an agent; with everything given away also `AtLogin` and `Personal`; the four things that take the owner's press are refused to both all the same, each tried alone, and so is every row that gives something away; each row at each choice; the nearest counts for an agent, and the history says who it was; an agent with a right for one project tries another; an agent tries to change `agents.may_set`; with "set it at once" the page shows afterwards the same as it would before, with "Take all of it back" on top.
+- [ ] **Step 3: Run, implement, run.** Expected: 16 passed, and those of Step 2. **Commit:** `git commit -m "core: keep the place in the setup, and use a whole one with one press"`
+
+### Task 10: Examples, and a setup as a file
+
+**Files:** Create: `crates/core/src/{examples,setup_file}.rs`, `crates/core/examples/*.json`. Test: `crates/core/tests/setup_file.rs`. **Interfaces, consumes:** `way_file` of the plan for ways of working, whose form it takes into its own; the instructions of the same plan. **Produces,** pure: `setup_file::write(settings, ways, texts: &[Ticked]) -> String`; `setup_file::read(text: &str) -> Result<ReadSetup, Vec<SetupProblem>>`; `ReadSetup { wanted: Vec<Wanted>, ways: Vec<Way>, texts: Vec<OutsideText>, asks: Vec<Ask> }`; `examples::all() -> &[Example]` with `Example { name, for_whom, file }`.
+
+**The six.** An example sets only what differs from the first settings. Which exact rows, says the table when this is built.
+
+| Example | For whom | What it sets |
+|---|---|---|
+| **Just me and one agent** | "You work with one AI, on one thing at a time." | Tells you about questions, stuck work and checks. Way of working: Usual. Rooms and the pages for several agents are left for later in the setup |
+| **Many agents side by side** | "Several agents work at once, and you want to keep the overview." | Also tells you when an issue needs somebody. Agents check each other's work. Board first. Way of working: Careful for features and bugs, Quick for docs |
+| **Nothing without my OK** | "You want to see everything before it counts." | You check every type of work. Asks before every merge. Plans wait for your yes. Rules get only the way that you choose |
+| **I’m new to this** | "You have never worked with agents or with code." | An instruction for everybody: explain things in plain words. Shows you each piece before its pull request. Notices for all that needs you. Suggests the practice project |
+| **Only issues, no AI** | "You want a list of work for yourself." | No agent, no account, nothing about hooks. You mark things done yourself. The chapters about agents are skipped |
+| **Two of us** | "Two people, each with a Nonlinear of their own." | As "Just me and one agent". At its end it offers "Save my setup as an example", for the other one, and shows where sharing is, once that is built |
+
+**For whom, in a file.** A file names no team, project or agent. A row of theirs is written as "each team", and who saves a setup with several teams picks the one that it is taken from. Who opens it sees one line for each team that they have, and can leave any out. A team that is made later in the same setup gets them too.
+
+- [ ] **Step 1: Write the failing tests:** `there_and_back_is_the_same_setup`; `a_teams_settings_come_from_the_team_that_was_picked_and_go_to_those_that_are_ticked`; `nothing_private_is_in_it` (a marker word in each name, folder, account, address, key, repository, command, project and own text: only what the owner ticked is in it, each kind with its own tick, all off at first and shown whole before it is saved; the words of a key never, also not in a text or a command); `what_takes_your_press_is_never_set_by_one` (each row of the four things in a file goes to `only_you`, with its switch there); `words_from_a_file_are_shown_whole_and_ticked_one_by_one` (none is ticked beforehand, unless `setup.file_words` says so; "Tick all" is there; a command is confirmed in the pane; unseen letters and line breaks are made visible); `a_setting_that_is_gone_goes_where_it_went`; `an_unknown_one_is_named_and_the_rest_works`; `a_newer_form_is_refused_in_words`; `a_huge_one_says_its_size_first_and_can_be_stopped`; `deep_lists_and_no_text_do_no_harm`; `every_example_fits_the_table` (each `id`, each value, a sentence for whom, no name; what takes the owner's press is only offered).
+- [ ] **Step 2: Run, implement, run.** Expected: 11 passed. A file ends in `.nonlinear-setup`. A double click opens the same page as the setup does: what it would set, and nothing is set yet. **Commit:** `git commit -m "core: add six examples, and a setup as a file"`
+
+### Task 11: The practice project
+
+**Files:** Create: `crates/core/src/practice.rs`. Modify: `NNNN_setup.sql` (`teams.practice_since`), `settings.rs` (`practice.agents`, at first no), `next.rs`, `search.rs`, `stats.rs`, `inbox.rs`, `overlaps.rs`, `duplicates.rs`, the phone's bundles. Test: `crates/core/tests/practice.rs`. **Interfaces, produces:** `Store::add_practice(&self, ctx: &Ctx) -> Result<i64, CoreError>`; `Store::put_practice_away(&self, ctx: &Ctx, move_out: &[String]) -> Result<Vec<i64>, CoreError>`.
+
+- [ ] **Step 1: Write the failing tests:** it is a team of its own with a project "Practice", whose letters are `TRY`, or the next free ones; twelve made-up issues in every status, a question, a check with its proof, a stuck one, two that block each other, and comments of "Agent one" and "Agent two", who aren't in the crew and can't sign on; no real number is used up; it wears a mark on every screen and says "Made up" beside its name; at first no real agent gets anything of it from `next`, a brief, a warning about the same files or a likely duplicate, and `non view TRY-3` says what it is; it isn't in the statistics, a notice, the badge, the phone or an export; what the owner does in it works like the real thing, with undo; it can be made anew at any time, also beside an older one. **With "Agents may work in it, too"** they get it from `next` and can claim in it like anywhere, and it still isn't in the statistics. **Away with one press:** it goes to the trash as a team does, all of it and nothing else. Issues that the owner wrote in there are named first, with "Move them to a real team". If an agent works in it, putting it away names the agent and ends the claim after the press, as for every team.
+- [ ] **Step 2: Run, implement, run.** Each place that leaves it out asks one function, `is_practice(team)`. **Commit:** `git commit -m "core: add a practice project that real work never meets by itself"`
+
+### Task 12: The pages of the setup
+
+**Files:** Create: `web/src/screens/setup/`. Modify: `web/src/screens/welcome/` (goes, once this is in), `crates/app/src/start.rs`, Preferences, `keys.ts`. Test: `web/tests/setup.spec.ts`
+
+**The chapters.** Each page has: what this is in two or three sentences; a small picture of the real thing, or something to try; the real settings; "Later" beside "Next".
+
+| Chapter | The basics | And what is useful | Everything | To try |
+|---|---|---|---|---|
+| You, and how it looks | Your name, your first team, light or dark, a theme | Font | Fonts for each part, own colors, icons | Pick a theme and see the board change |
+| AI accounts | Sign in to one, or none | More accounts, how full each is | Keys with their limits, more programs, models of this Mac | |
+| Your agents | A first agent, a face, `non`, its hook | A main agent, shifts | Ticks for each account, cloud agents | A question from "Agent one" to answer |
+| Projects and GitHub | A first project | Link a repository, bring work over | Folders, both ways with GitHub issues | Drag an issue on the practice board |
+| How work is done | Who checks what is finished | Who does what, a way of working | Rules, instructions, "What should be different?" | Accept a check, and send one back |
+| What it tells you | The three notices | Quiet hours, following | All kinds | A notice on the Mac |
+| Your phone | | Pair one, after its own yes | How much goes along | |
+| Backups | The second folder | Look inside one | Going back | Undo something |
+| Money and keys | One sentence: nothing here costs money unless you turn it on | | Limits, "Runs on", what agents may set | |
+| Where things are | The sidebar, `⌘K` | Chats, rooms, pages | The canvas, the workbench, connections | Find something with `⌘K` |
+
+- [ ] **Step 1: Write the failing tests:**
+
+```ts
+"one question on the first page, and Skip this and start leads to the board"
+"the same part is used here and in Settings"                    // by the module: no page of the setup draws a setting itself
+"a setting that is changed here is saved at once, and shows in Settings in another window"
+"each chapter can be left for later, gone back to, and opened from the list at the left"
+"how much of it can be changed on every page, and nothing that was done is asked again"
+"what isn't there isn't shown"                                  // no gh, no account, a stage that is switched off: its page says one sentence, or isn't there
+"every page of settings has a chapter, and every chapter a page"            // from the table: a stage that brings settings can't be forgotten here
+"it goes on where it was after a stop"
+"Preferences has Go through the setup again, and shows what is set and not what is first"
+"after an update it offers only what is new, once, and quietly"
+"the practice project is offered, made and put away from here"
+"an account that is added shows no company's rule, until a choice is picked that puts it at risk"
+"the Mac asks about notices only after a press, and a no is no dead end"
+"at the end: what was set, three things to do now, and where to find it"    // the page can be saved as a text
+"Save my setup as an example shows what goes along and what stays here, and asks for each own text"    // from the end and from Preferences
+```
+
+- [ ] **Step 2: Run, implement as drawn, run.** The four windows of 1b go when this is in, and not before. Their texts and rules come along: nothing has to be there, not even the name. Without one, agents say "the owner". (They say that today already, in briefs and in `non view`. The first start and Preferences of 1b refuse an empty name. That ends here.) **Pictures** are drawn from the real parts with made-up rows, so they wear the theme and never get old. **Step 3:** Measure how long "The basics" and "The basics and what is useful" take, with the testers of Task 15. Only then write a time on the page. **Commit:** `git commit -m "web: add the setup"`
+
+### Task 13: "Set it up for me"
+
+**Files:** Create: `crates/core/src/known_wishes.rs`, `crates/server/src/set_up_for_me.rs`, `web/src/screens/setup/ForMe.tsx`. Test: `crates/core/tests/known_wishes.rs`, `crates/server/tests/set_up_for_me.rs`, `web/tests/for-me.spec.ts`. **Interfaces, consumes:** a chat without tools (12a), the main agent (6c), "What should be different?" (`find_place.rs` of the plan for ways of working), `setup::sort`. **Produces:** `known_wishes::read(text: &str) -> Vec<Wanted>`, pure; `WindowOp::ProposeSetup { text }`, which answers `Sorted` with `by: ProposedBy::{OurCode, Account { id }}`.
+
+**How it goes.** Accounts first, one after the other, each by its company's own sign-in, or none. Then the text, with three examples to press: "I’m new to coding, so explain everything", "Never merge without me", "As fast as possible, I trust the checks". One sentence says to which company the text goes, or that it stays on this Mac. Our code reads what it knows by itself. The rest goes to the main agent's account, or to any other account or model of one's own that the owner picks there. Without one our code takes the example that fits the known words best, and says so. If no answer comes in 30 seconds, it says that and offers to wait, to ask another one, or to take that example.
+
+- [ ] **Step 1: Write the failing tests:** each of the three examples, and 30 more sentences in plain and clumsy English, give what a person would expect; "don't merge" and "merge without me" aren't mixed up. **What the model answers is only a list:** an unknown `id`, a wrong value, a text in place of a list, two answers for one setting, 10,000 lines, an answer in another language: what fits is taken, the rest is named or dropped, and nothing breaks. **What it doesn't turn on by itself at first,** each tried alone, with a model that insists and a text that begs for it: anything that costs money, keys, the cloud, a way in from the internet, moving between accounts, several accounts as one, "Revise it" and "Use mine", merging by itself, starting at login. Each stands under "Only you can turn these on", with its reason, what can happen, and its own switch right there, which is off. So nobody has to go looking for it. With `setup.may_set` given away, the start at login and what is personal are among what it sets. The four things that take the owner's press stay where they are. The model gets the names, sentences and choices of the settings, the text, and which kinds of programs are there; at first no account's name or address, no project, no issue. "Tell it the names of my teams and projects, too" is a tick beside the text. What it proposes for a team, a project or an agent is for "each" of them. If the owner's text names one, our code finds the name (`find_place.rs`) and the line is for that one only. No tool, no file. "Ask once more" is there, and it is said how much each time used. At first nothing is set before "Use these", and with `setup.asks_first` off the same page comes afterwards. Each line has its reason, and "Change" opens the real part there. A line can be left out. "Take all of it back" is there afterwards, and on the last page. The text itself is kept nowhere, unless the owner makes an instruction of it.
+- [ ] **Step 2: Run, implement as drawn, run.** The page that shows it all goes by chapters. What stays as it is already is one line: "38 things stay as they are." **Step 3: Try it** with two real accounts of the owner's **(owner starts it)**, ten texts each. Write down how many lines were what a person would expect. **Commit:** `git commit -m "server, web: propose a setup from the owner's own words"`
+
+### Task 14: For everybody
+
+**Files:** Modify: whatever it finds. Test: `web/tests/everybody.spec.ts`
+
+- [ ] **Step 1: Write the failing tests:** the whole setup, each of its three ways, with the keyboard alone; by an agent that gets only the accessibility tree and not the picture; without the internet, an account, GitHub and `git`; at 960 by 640 in the widest font; light, dark and every theme; with larger text; with "Reduce motion"; with "Increase contrast". Every picture has words for VoiceOver, or says nothing if the text beside it says it already. Each page has one heading, and the focus begins there.
+- [ ] **Step 2: The same for the screens of all stages:** a table with each screen and when somebody last went through it with VoiceOver. What is missing becomes an issue. **(owner)** The setup's first three pages with VoiceOver. **Commit:** `git commit -m "web: let everybody through the setup"`
+
+### Task 15: Beginners
+
+**Files:** Modify: `docs/notes/stage-13-results.md`
+
+- [ ] **Step 1: Three agents that play beginners,** each with the page only and never the code or this plan: somebody who wants issues and no AI; somebody new to code with one account; somebody with five agents who is in a hurry. Each does the setup, then writes an issue, finds a setting that is folded, and undoes something. Each writes down every word that they didn't understand. They play it on a test copy, and with stand-ins for the AI programs.
+- [ ] **Step 2: Mend it, and do it once more** with three new ones, who know nothing of the first.
+- [ ] **Step 3 (owner): Once by yourself,** in the second user account, from the downloaded file on. An agent watches where you stop, and says nothing.
+- [ ] **Step 4 (owner): One real person who has never seen it,** on their own Mac if they like. Nobody helps. Write down where they stop, without their name. **Each stop is mended before anything is called done.** **Commit:** `git commit -m "docs: record what beginners stumbled over, and mend it"`
+
+### Task 16: The attack, and the yes
+
+- [ ] **Step 1: A fresh agent, and one of another model family:** a file, a text or an agent that turns on something that the owner didn't give away, or gives itself more; a first setting or a limit that the owner can't change; a file that brings an instruction in without its being read; a practice project that reaches a real agent; a setup that writes over something changed meanwhile, or into another team than the line says; a name or a path in a saved example. Each finding gets a failing test, its repair, and the same attack again.
+- [ ] **Step 2 (owner):** Read one page: what was tried, what was mended, what stays open, and what beginners stumbled over that is still so. **Only your yes puts the setup in place of the four windows,** and only you decide whether anybody is told about Nonlinear. **Commit:** `git commit -m "docs: record what stage 13 proved"`
+
+---
+
+## The screens that have to be drawn
+
+| When | What |
+|---|---|
+| **Now, for Task 1** | `PreferencesEasy`, `PreferencesEasyOpen`, `PreferencesEasyChanged`, `PreferencesEasyDark`, `PreferencesEasySmall`, `CommandSetting`, and `SettingCareful`: a careful first choice with its reason and what can happen beside it, before and after it was changed. The settings of a project and an agent's form follow the same pattern and are shown with them, built, before they are merged |
+| **With part two** | The app is opened from the wrong place; "Version" with nothing new, with a new one, while it comes, and before it is put in; its four settings, another address with its key, going back to an older one; "Take Nonlinear off this Mac"; the details for a report; the window of the disk image |
+| **Last, for the setup** | The first page; how much of it; a page of a chapter with a setting to change, one with something to try, one where something is missing; the list of chapters with some left for later; the examples, and one opened; opening a file from somebody, with its texts to tick; "How do you like to work?"; everything it would set, with "Only you can turn these on"; the end; what is new after an update; the practice project on the board, and putting it away; dark and small for the first page, a chapter and the page with everything |
+
+## Checked against what was asked for
+
+| Asked for | Where |
+|---|---|
+| Easy settings in sight, the others clearly optional | 1 |
+| A walk through everything that the app does and that can be set, with changes on the way | 12 |
+| How detailed it is | 12, "how much of it" |
+| "Set it up for me", with accounts and one's own words | 13 |
+| Ready setups for different uses | 10 |
+| A little "i" where it helps | 1 |
+| Others can use it: download, signature, updates, a bare Mac, help, reports | 2 to 8 |
+| Bringing work along, and taking everything out | 1c and 9e, Tasks 9 and 10. The setup and the page for leaving link to them |
+| Accessibility for more than us | 14 |
+| Handing one's setup to somebody | 10 |
+| No limits of our own: each a setting with its reason, or a fact | "Say it, and let people choose"; 1, and each task |
+| Several people | Not here. The plan for sharing, and 9f, part two |
+
+## What changes in other papers, and when
+
+This plan changes none of them itself.
+
+| File | Place | What changes | When |
+|---|---|---|---|
+| The design | 1.5, 1.8, 2.13 | A row and a part "13. For everybody"; rows for easy first, the setup, the examples | With the yes to this plan |
+| | 2.10 | A backup is also made before an update | Task 5 |
+| | 2.9, "changing settings … are owner only. No `non` command offers them" | At first. The owner can let agents offer or set them (`agents.may_set`, `non set`), but for the four things | Task 9 |
+| | 2.11 | Five in sight at first, "More options", the little "i", and that every first setting says why | Task 1 |
+| | 2.15, "Not found or not checked" | "What it takes to give strangers a ready-to-open Mac download" is answered: a Developer ID and Apple's check | With the yes |
+| | 2.17 or 1.7 | The answers to the four questions | When they are there |
+| The plans' `README.md` | Table and lanes | A row for this plan. Lane A: "13's Task 1 after 1b's 9 to 18b, before 19". Part two beside the lanes after 1b's 20. Part three last | With the yes |
+| | Rules | "Whoever makes a setting brings its row" | Task 1 |
+| 1b | Task 17 | The four windows of the first start stay until Task 12 here. Then the name can stay empty, there and in Preferences. General gets "More options". Its settings come from the table | Task 1 |
+| | Task 16 | The form of an agent folds two fields | Task 1 |
+| | Task 18b | "Count tokens" is a row, `Owner(Personal)`: it reads files of other programs | Task 1 |
+| | Tasks 3, 5 | Single settings can be undone: `set_pref` stands among what can't be (`undo_rules.rs`) | Task 1 |
+| | Task 19 | Its proof also looks for a folded setting with `⌘K` | Task 1 |
+| | "What this plan leaves for later" | Opening on other Macs "needs a paid Apple account and so another way": the owner has a membership, so this is the way | With the yes |
+| 2, the phone | Task 11 (Phones, quiet hours) | Rows of the table; which are in sight. The signed app should be there before the first key goes into the Keychain (Task 8) | Question 2; its own tasks |
+| 4 and all later stages | Each page of settings | Rows, and what is in sight, in the plan before it is drawn | When each is read against the code |
+| Who does what, ways of working | Easy first; a way as a file | "Never folded" becomes "in sight from the start" for what it names. What gives rights stands in sight there, on or off. The file of a way is taken into the file of a setup | Task 10 |
+| More AI programs | `company_says.rs`, `company-says.tsx` | Used here and not made here. If that plan comes after Task 1, this task makes the type `SaysId` and that plan fills it | Task 1 |
+| 9e | Tasks 6, 10 | "Save everything as files…" is also offered where one leaves. Its services come into "What goes where" | Task 6 |
+| 9f | Task 2, the log | A setting in the log is called by its name in the table, with whose it is. A setup that was used is one line with its settings | Whoever comes second |
+| | Task 4, "Who can get in" | The look for new versions stands among the services that Nonlinear speaks to | Whoever comes second |
+| | Part two | Which settings belong to a person and which to the board: one more column of the table | 9f, Task 8 |
+| 12 | 12a | "Set it up for me" is a chat without tools that leaves no chat behind | Task 13 |
+| `AGENTS.md` | "The page", "The Mac app", "Costs nothing" | How to add a setting; that a limit of ours is a setting that says why; how a release is made; the membership is the owner's and nothing needs it to build; the words of the practice project | Tasks 1, 4, 11 |
+| `README.md`, `CONTRIBUTING.md`, the guides | | New texts | Tasks 6, 7 |
+| `docs/mockups/README.md` | Its lists | The new drawings; `StartYou` to `StartNon` end with Task 12 | With each group of drawings |
+
+## What this plan leaves for later
+
+A Mac with an Intel chip on which somebody tries it. Homebrew. Other languages. Films in the setup. A setup on the phone. Examples from other people in a list to choose from: somebody would have to look at each. Version numbers that come sooner to whoever wants to test. Updates that fetch only what changed. Moving a whole Nonlinear from one Mac to another by itself: today that is a backup.
+
+## Read for this plan, on 2026-12-27
+
+- **In full:**
+  - Apple: `developer.apple.com/documentation/security/` with `notarizing-macos-software-before-distribution`, `customizing-the-notarization-workflow` (most are done in 5 minutes, 98 of 100 in 15; at most 75 a day), `resolving-common-notarization-issues` and `hardened-runtime`; `developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements`; `developer.apple.com/design/human-interface-guidelines/` with `onboarding` and `settings`.
+- **Through a summary of the page,** so read again before relying on a detail:
+  - Apple: `developer.apple.com/support/developer-id/`; `developer.apple.com/help/account/create-certificates/create-developer-id-certificates`; `support.apple.com/en-us/102445`; `support.apple.com/guide/security/gatekeeper-and-runtime-protection-sec5599b66df/web`; an answer of Apple's support for developers, `developer.apple.com/forums/thread/785384` (allowed things don't come along to another team, and there is no good way).
+  - Tauri: `v2.tauri.app/plugin/updater/`, `/distribute/sign/macos/`, `/distribute/dmg/`, `/distribute/macos-application-bundle/`, `/reference/cli/`; in its source, on the branch `dev`: `tauri-utils/src/config.rs` (the hardened runtime is on unless one turns it off), `tauri-bundler/src/bundle/macos/dmg/mod.rs` (signs the image and doesn't send it to Apple), `tauri-macos-sign/src/{keychain,lib}.rs` (prints the name of the certificate); in `plugins-workspace`, branch `v2`: `plugins/updater/src/updater.rs` (swaps the app in one step where the disk can, else two renames, and asks for an administrator if it may not write). These were read at the newest state of each branch, not at a release, so Task 5 begins with looking at the release that gets pinned (its Step 0). **Read the versions that we pin before building:** the signed version (`requireSignedVersion`) and the swap in one step may not be in them.
+  - GitHub: `docs.github.com/en/` with `repositories/releasing-projects-on-github/about-releases` (no limit on traffic, under 2 GiB for a file) and `linking-to-releases`, `code-security/…/immutable-releases` and `…/verifying-the-integrity-of-a-release`, `actions/…/using-artifact-attestations-to-establish-provenance-for-builds`, `actions/reference/runners/github-hosted-runners`, `code-security/…/configuring-private-vulnerability-reporting-for-a-repository`, `…/privately-reporting-a-security-vulnerability`, `…/adding-a-security-policy-to-your-repository`, `communities/…/configuring-issue-templates-for-your-repository`.
+  - Others: `code.visualstudio.com/api/ux-guidelines/walkthroughs` and `/docs/configure/settings`; `culturedcode.com/things/support/articles/2803553/`; `linear.app/docs/start-guide` and `/docs/workspaces` (the demo workspace is only on the first).
+- **Not found on any page:** whether a program that a signed app starts gets any of its limits or exceptions; in whose name the Mac asks when `claude` or `codex`, started by Nonlinear, want a folder; whether notices and a login item survive the change from an unsigned app to a signed one; whether the updater keeps Apple's attached answer. Tasks 2 and 5 try these.
+- **In the code:** `prefs.rs`, `undo_rules.rs`, `0001_init.sql` (`settings`, `prefs`, `teams`), `window.rs`, `call.rs` and `edit.rs` of `wire`, `git.rs`, `login.rs`, `link.rs`, `tauri.conf.json`, `scripts/build-app.sh`; on the branch `screens-prefs` the pages of Preferences and the first start.
