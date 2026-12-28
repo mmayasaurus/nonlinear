@@ -326,6 +326,7 @@ pub struct MadeKey { pub app: i64, pub key: Option<String> }        // None for 
 
 ### Task 6: The page "Connections"
 **Files:** Create: `web/src/screens/connections/`. Test: `web/tests/connections.spec.ts`
+*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): Connections lives inside `Preferences > Who can see what` as "Other apps and mail", keeping the sidebar calm; waiting for the owner.)*
 
 - [ ] **Step 1: Write the failing tests:** a new program in three steps (name, teams, may only look or more), with "only look" and no team chosen at the start; the key is shown once, copied with one press, and gone after the page is left; the sentence about AI apps stands there before the button; each line says what the program may do in words, when it was last here, and what it did today; "Take the key back" asks once and works at once; "Undo what it did since …" names how many things; nothing on the page can be reached by the API or `non`; keyboard, screen reader, light and dark.
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit:** `git commit -m "web: add the page for connections"`

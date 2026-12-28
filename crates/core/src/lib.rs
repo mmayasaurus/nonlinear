@@ -103,7 +103,7 @@ mod undo_ends;
 mod undo_rules;
 mod views;
 
-pub use accounts::Account;
+pub use accounts::{Account, LeftFolder, RemovedAccount, held_words};
 pub use backup_keep::{OF_THE_MAC, no_longer_needed};
 pub use cant_use::{CantUse, Lacking, Odd};
 pub use chats::ChatToRun;
@@ -120,21 +120,22 @@ pub use limits::{Reading, runs_out};
 // read them without this library.
 pub use moved::Moved;
 pub use nonlinear_wire::{
+    AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AiProgram, AskView, AtWorkOn,
+    Attached, AttachedFile, AttachmentView, Basics, Became, BeforeTrash, Change, ChangedSince,
+    Changes, ClaimReply, ClaimView, CommentView, CopyKind, CrewMember, CrewName, CrewView,
+    DecisionStays, DoneMeans, DraftView, Edit, Emptied, Field, FileView, FilesThatStay, Flag,
+    GoneFile, HadIt, Handoff, HeldIssue, HistoryLine, Hit, Holds, IssueRow, IssueView, LabelView,
+    Lately, Link, ListFilter, MAX_FILE, Me, Ms, NewAccount, NewAsk, NewCrew, NewHandoff, NewIssue,
+    NewLabel, NewProject, Newest, NextItem, NextKind, Notice, NoticeAsk, NoticeMove, Outcome,
+    Overlap, Part, ProjectLine, ProjectView, ProofFile, PullMark, PullState, PullView, Report,
+    Reported, RetiredView, Role, Rows, RowsPage, Shift, ShownInTrash, Sign, Snapshot, Start,
+    StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, UsualSignIn,
+    VersionView, What, WhichAccount,
+};
+pub use nonlinear_wire::{
     AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts, HowLong, IssueTokens,
     KnownLimits, Lasted, Limit, LimitView, ModelTokens, OtherTokens, ProgramTokens, ProjectStats,
     StuckTimes, TokenDay, Tokens, Took, WorkDay, WorkStats,
-};
-pub use nonlinear_wire::{
-    AccountView, Accounts, AgentWork, AiProgram, AskView, Attached, AttachedFile, AttachmentView,
-    Basics, Became, BeforeTrash, Change, ChangedSince, Changes, ClaimReply, ClaimView, CommentView,
-    CopyKind, CrewMember, CrewView, DecisionStays, DoneMeans, DraftView, Edit, Emptied, Field,
-    FileView, FilesThatStay, Flag, GoneFile, HadIt, Handoff, HeldIssue, HistoryLine, Hit, Holds,
-    IssueRow, IssueView, LabelView, Lately, Link, ListFilter, MAX_FILE, Me, Ms, NewAccount, NewAsk,
-    NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind, Notice,
-    NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile, PullMark,
-    PullState, PullView, Report, Reported, RetiredView, Role, Rows, RowsPage, Shift, ShownInTrash,
-    Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind,
-    Undone, VersionView, What,
 };
 // Chats with AI models.
 pub use nonlinear_wire::{

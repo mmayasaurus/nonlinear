@@ -160,6 +160,8 @@ const deeds: Record<string, string> = {
   'label.unjoin': 'took two joined labels apart again',
   'team.add': 'made a team',
   'account.add': 'added an AI account',
+  'account.rename': 'gave an AI account another name',
+  'account.remove': 'removed an AI account',
   'hooks.add': 'added the hooks',
   'hooks.take_away': 'took away the hooks',
   'crew.add': 'added an agent',
@@ -252,7 +254,8 @@ const wentOn = 'Claims, answers, checks and what was shown to work can’t be un
 const isNew = 'What is new can’t be undone. Put it in the trash instead.'
 const settings = 'Settings can’t be undone here. Set them back in Preferences.'
 const gone = 'What was emptied out of the trash for good can’t be undone.'
-const account = 'A new account can’t be undone. It stays in the list of AI accounts.'
+const account = 'A new account can’t be undone. Remove it on the page “AI accounts” instead.'
+const removed = 'A removed account can’t be undone. Add it again on the page “AI accounts”.'
 const hooks = 'Hooks can’t be undone here, because they are in the settings of another program. Add them or take them away on the page “Hooks”.'
 const reasons: [RegExp, string][] = [
   [/^(?:claim|ask|check|proof|handoff)\./, wentOn],
@@ -260,6 +263,7 @@ const reasons: [RegExp, string][] = [
   [/^pref\.|^backup\.second_folder$/, settings],
   [/^trash\.empty$/, gone],
   [/^account\.add$/, account],
+  [/^account\.remove$/, removed],
   [/^hooks\./, hooks],
 ]
 

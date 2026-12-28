@@ -48,12 +48,13 @@ impl World {
         let new = NewAccount {
             label: label.into(),
             program,
+            usual: false,
             own_key: false,
         };
         let added = self.b.store.add_account(&owner_ctx(), &new, label);
         let folder = Places::under(self.home.path()).accounts.join(label);
         fs::create_dir_all(&folder).unwrap();
-        (added.unwrap(), folder)
+        (added.unwrap().unwrap(), folder)
     }
 
     /// What was read on each account of a program, in the order of the list.
