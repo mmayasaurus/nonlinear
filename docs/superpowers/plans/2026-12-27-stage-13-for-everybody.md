@@ -83,7 +83,8 @@ Only those. The approved drawings of later stages (Phones, own colors and fonts,
 
 | Page | In sight | Folded | What changes for you |
 |---|---|---|---|
-| Preferences, General | Your name · Start by itself · Tell me when an agent asks something, is stuck, needs my check | The other six notices · where the command `non` is · settings pages short or whole | **"More options (8)"** |
+| Preferences, You *(new, the first page; the plan for [people](2026-12-26-stage-9f-people-and-security.md) has it)* | Picture · name · username. With 9f a sentence about you | Nothing before 9f | Your name moves here from General |
+| Preferences, General | Start by itself · Tell me when an agent asks something, is stuck, needs my check | The other six notices · where the command `non` is · settings pages short or whole | **"More options (8)"** |
 | Preferences, Appearance | Theme · light or dark · font · height of a row | Nothing | Nothing. Stage 4 adds to it, and then it has the line too |
 | Preferences, Backups | The second folder, with a reminder while there is none | Nothing | Nothing |
 | Team: General, Statuses, Labels, GitHub | One name, or one list each | Nothing | Nothing |
@@ -94,7 +95,7 @@ Only those. The approved drawings of later stages (Phones, own colors and fonts,
 | An agent's form | Name · face · which account | What it is good at · which teams | **"More options (2)"** |
 | Usage and stats | Whether tokens are counted | Nothing | Nothing |
 
-So three approved pages change. The owner sees them before they are built (Task 1, Step 1).
+So three approved pages change, and one is new. The owner sees them before they are built (Task 1, Step 1).
 
 ## The little "i"
 
@@ -150,7 +151,7 @@ Read on 2026-12-27. The addresses are at the end.
 | What another Mac may do that is connected to your board | What a phone may, because it can be lost like one | Everything that you can do here | "Whoever has that Mac unlocked can then empty the trash and add accounts here." |
 | What stays when you take Nonlinear off | Issues, files, backups, account folders | Each with a tick, into the Mac's trash | "It is gone when you empty the Mac’s trash." |
 
-**Four things always take one press of the owner's each,** whatever else was given away: adding a key or a sign-in; turning on something that costs money, or changing a limit of it; a choice that puts an account at risk with its company; and giving one of these rights away. Money and an account are the owner's own risk, so nobody else takes it. And an agent that has one right could otherwise give itself all the others.
+**Four things always take one press of the owner's each,** whatever else was given away: adding a key or an account; turning on something that costs money, or changing a limit of it; a choice that puts an account at risk with its company; and giving one of these rights away. Money and an account are the owner's own risk, so nobody else takes it. And an agent that has one right could otherwise give itself all the others.
 
 **What stays without a choice, and why:**
 
@@ -317,6 +318,8 @@ pub struct SettingRow {
   pub first: First,                 // Value(..) | AsTheMac | None
   pub why_first: WhyFirst,          // why it is like that at first. No row without one
   pub who: Who,                     // SetupToo | Owner(Why)
+  pub freer: Freer,                 // Never | Always | If(fn(&Value, &Value) -> bool): which changes only the pane may write (12b, stage 6, 6c). Stricter counts at once, from anywhere the owner can press
+  pub belongs: Belongs,             // Board | Person: from the first day. Person: the page "You", notices and quiet hours, look and font, favorites, what is kept open. With 9f these go along with the person, and a second one on the board has their own
   pub goes: Goes,                   // InAFile | IfTicked | Never(Fact)
   pub kept: Kept,                   // Pref | Fields(&[Field]) | Owner(OwnerSet) | Mac(MacSet)
   pub words: &'static [&'static str],  // what people type when they look for it
@@ -329,8 +332,12 @@ pub enum Most { NoneOfOurs, Fact { most: u64, why: &'static str } }    // "The M
 pub enum Why { KeyOrSignIn, CostsMoney, AccountAtRisk, GivesRights,     // one press of the owner's each, always. CostsMoney: also a limit of it. GivesRights: also merging and ways in
   AtLogin, Personal }                                                  // the owner can let the setup or an agent set these, too. Personal: names, folders, reading other programs' files
 pub enum Connection { AiAccount(AiProgram), GitHub, Phone, OnlineCopy }     // everything that can be connected, by kind. Here because Task 6 names it, long before stage 2 has its walks (`walk_of`, Task 10b there)
+// Whoever makes a new kind adds it here, with its walk, in one pull request ("Where it runs", "The walks", says what goes along). Which ones the plans name so far, so that no two make the same:
+//   1c, 3, 9e: Tracker(TrackerKind)    3: Repository    7: Folder    9e: Program, Webhook, Service(ServiceKind), Browser, Editor(EditorKind), OutsideDoor    9f: People, TakesPart    10: CloudAgent
+//   12: ModelsHere(EngineKind), Computer, OldTalks(BroughtFrom)    tools: Tool    Where it runs: Carrier(CarrierKind) in place of OnlineCopy, PhoneApp    Where work is saved: BackupPlace, Place(PlaceKind), DatabaseCopy
+//   More AI programs: ChatGpt, PlanKey(Company)    API keys: Key(CompanyId), CompanysCloud(Company)    OpenRouter: OtherService(i64), OtherProgram(i64)
 pub enum Chapter { You, AiAccounts, Agents, MayDo, FirstJob, IfWrong, Projects, OldThings, HowWork, Tools, ModelsHere, Tells, MacAsks,
-  Phone, People, Saved, Backups, Leaves, Money, WhereThings }          // all of the setup's, from now on: the walks of stage 2 name them long before the setup is built
+  Phone, People, Saved, Backups, Leaves, Money, WhereThings, Finding }          // all of the setup's, from now on: the walks of stage 2 name them long before the setup is built
 pub const SETTINGS: &[SettingRow];    pub const GONE: &[Gone];         // Gone { id, now: Option<&str> }
 pub const NOT_SETTINGS: &[Family];    // "draft.", "view.", "seen", "setup", "open.", "walk.": each with one sentence why it isn't a setting
 
@@ -341,7 +348,7 @@ pub enum Own { Nothing, Is(Value) }                                    // what s
 pub struct SetChange { pub at: At, pub from: Own, pub to: Own }        // `from`: what stood there when the asker looked, as in `Change`. Never only what counted
 pub struct Now { pub at: At, pub own: Own, pub value: Value, pub set_at: Option<Of> }        // `value`: what counts for `at`. `set_at`: where it was set, None: it is as at first
 
-Store::set(&self, ctx: &Ctx, by: SetBy, changes: &[SetChange]) -> Result<Vec<i64>, CoreError>;      // SetBy::{Owner, Setup, Agent(i64)}. All or none, for what the database keeps. Who may what is one function, `may_set(by, row, given)`
+Store::set(&self, ctx: &Ctx, by: SetBy, changes: &[SetChange]) -> Result<Vec<i64>, CoreError>;      // SetBy::{Owner, Pane, Setup, Agent(i64)}; `Pane` comes only by `Inside::freer(Vec<SetChange>)`, which 12b makes. Until then nothing is `freer` but what is confirmed in the Mac's own window. All or none, for what the database keeps. Who may what is one function, `may_set(by, row, given)`
 Store::for_the_mac(&self) -> Result<Vec<MacLine>, CoreError>;         // MacLine { line: i64, set: MacSet, to: Value }: what the Mac still has to be told, the newest of each setting only
 Store::the_mac_said(&self, line: i64, said: Result<(), String>) -> Result<(), CoreError>;
 Store::setting(&self, at: &At) -> Result<Now, CoreError>;
@@ -387,7 +394,7 @@ every_row_can_be_saved_read_and_put_back_to_its_first()     // goes through SETT
 a_value_outside_its_limits_is_refused_in_words()
 a_setting_that_is_as_at_first_isnt_named_as_changed()       // also after it was changed and changed back
 every_first_setting_says_why()                     // no row without a WhyFirst, and the words aren't the name again
-the_owner_can_take_every_choice()                  // goes through all rows: whatever is careful or puts an account at risk is set with one call, without a second question, and what can happen was on the page
+the_owner_can_take_every_choice()                  // goes through all rows: whatever is careful or puts an account at risk is set with one call (what is freer, from the pane), without a second question, and what can happen was on the page
 no_highest_number_is_ours()                        // each Most::Fact names what it is a fact about
 every_length_of_time_has_a_never()                 // in words that fit: "Never by itself", "For good", "No end". Saved as no time, never as 0 or as a very big number; and any time of one's own goes, too
 until_the_setup_is_there_only_the_owner_sets()     // SetBy::Setup sets SetupToo rows only, SetBy::Agent nothing. Task 9 brings the rows that give this away
@@ -408,10 +415,12 @@ a_target_in_the_trash_is_refused_and_keeps_its_settings()  // team, project, ret
 whoever_changes_a_setting_says_what_they_saw()     // two windows at once: the second hears what stands there now
 an_id_is_never_used_again()                        // SETTINGS and GONE have none in common
 nothing_personal_goes_into_a_file_unticked()       // Personal and everything that costs or gives rights is IfTicked, a key Never
+what_is_freer_is_written_by_the_pane_alone()       // goes through all rows: the freer value from the page, the setup or an agent is refused and nothing is saved, the stricter one is taken; from the pane both
+every_row_says_whose_it_is()                       // Board or Person; everything on the page "You" is Person, Owner(Personal), IfTicked, chapter You. The name keeps its id
 ```
 
 - [ ] **Step 3: Run them.** `cargo test -p nonlinear-core --test settings`. Expected: they don't compile.
-- [ ] **Step 4: Implement.** `set_pref` stays for the families and calls `set` for the rest. The rows of 1b come from the table above, with the sentences that are on the pages now, word for word. `usual` in `telling.ts` becomes `first` in the table, and the list there goes. Some tests save under made-up keys ("theme", "list", "a choice that matters"). They get a family `test.`, which only the feature `testing` knows. Run: 28 passed, and all others.
+- [ ] **Step 4: Implement.** `set_pref` stays for the families and calls `set` for the rest. The rows of 1b come from the table above, with the sentences that are on the pages now, word for word. `usual` in `telling.ts` becomes `first` in the table, and the list there goes. Some tests save under made-up keys ("theme", "list", "a choice that matters"). They get a family `test.`, which only the feature `testing` knows. Run: 30 passed, and all others.
 - [ ] **Step 5: The two parts, in a pull request of their own first,** because others build in `parts/`: `MoreOptions` and `About`, in the gallery, and in `places` because both show text. Write the failing browser tests:
 
 ```ts
@@ -691,7 +700,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 |---|---|---|---|---|---|
 | **You, and how it looks** | Your name, or none | Light or dark, a theme, the font | Fonts for each part, own colors, icons | Pick a theme and see the board change | |
 | **AI accounts** | One, or none | More accounts, how full each is | Keys with their limits, more programs | | Each company, by signing in and by key |
-| **What your agents may do** | "Ask me before anything", "Ask me for the risky things" or "Go ahead", each with one example | The same for one project | What agents may set, and their other rights | "Agent one" wants to run a command, and one says yes or no | |
+| **What your agents may do** | "Ask me before anything", "Ask me for the risky things" or "Go ahead", each with one example | The same for one project | What agents may set, and the table "What agents may change" | "Agent one" wants to run a command, and one says yes or no | |
 | **Your first job, start to finish** | On the practice project: write an issue, say what "done" means, give it to "Agent one", watch, answer its question, check it, done. Then "Do the same with yours": here one names the first team and the first agent, says yes to `non` and its hook, and sees which plan it uses | | | All of it. Without an AI one does the job oneself | |
 | **If something goes wrong** | | Undo, stop one agent, stop all of them, get something out of the trash, go back to a backup | | Each of them, for real, on the practice project | |
 | **Your agents** | | A main agent, more agents, faces, shifts | Ticks for each account, agents in the cloud | | |
@@ -700,11 +709,12 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 | **How work is done** | | Who checks what is finished, who does what, a way of working | Rules, instructions, "What should be different?" | | |
 | **Tools and skills** | | What the accounts have already, "Bring them all in", one sign-in for all agents | Each tool by itself | | One for each tool |
 | **Models on this Mac** | | What fits this Mac, how big it is, getting one | Everything there is to set | One question to it, without the internet | The program that runs it, and the model |
+| **Finding things** | | "Get it ready", so that searches also find what is said in other words | How much agents get, where it works, code by meaning | A question in other words, and the page that answers it | The model, if the Mac's own isn't enough ([Finding things](2026-12-27-finding-things.md)) |
 | **What it tells you** | | The three notices, quiet hours | All kinds, following | A notice on the Mac | |
 | **What the Mac asks** | | Each question of the Mac's that hasn't come yet: why, and what happens with a no. It is one list of what stands before each question anyway, at the place where it comes | | | |
 | **Your phone** | | Connect one | How much goes along | A notice on the phone | The phone, Cloudflare and the other ways |
-| **People, and what they see of you** | | Picture, a sentence about you, who can see what; invite somebody, or nobody | Each part by itself | See yourself as somebody else would | Inviting, taking an invitation |
-| **Where your work is saved** | | This Mac, a cloud, how long conversations are kept, with "For good" | For each kind of file | | One for each kind of place |
+| **People, and what they see of you** | | Picture, a sentence about you, who can see what; invite somebody, or nobody | Each part by itself | See yourself as somebody else would (9f, Task 11e) | `invite`, `take-invitation` (9f, Task 11g) |
+| **Where your work is saved** | | This Mac, a cloud, how long conversations are kept, with "For good" | For each kind of file; a copy in a database of one's own | | One for each kind of place, `copy-supabase`, `copy-postgres` ([Where work is saved](2026-12-27-where-work-is-saved.md)) |
 | **Backups** | | The second folder, look inside one | How many stay | | Another folder, a place of one's own |
 | **What leaves this Mac** | | One picture, made from `LEAVES`: what goes to which company right now, what stays, and beside each where to switch it off | | | |
 | **Money and keys** | | One sentence: nothing here costs money unless you turn it on | Limits, "Runs on" | | |
@@ -825,7 +835,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 ## What changes in other papers, and when
 
-This plan changes none of them itself.
+This plan changes none of them itself. The rows for the design and the README, and those that say "With the yes" there, stand in those files since 2026-12-27.
 
 | File | Place | What changes | When |
 |---|---|---|---|
@@ -840,6 +850,7 @@ This plan changes none of them itself.
 | 1b | Task 17 | The four windows of the first start stay until Task 12 here. Then the name can stay empty, there and in Preferences. General gets "More options". Its settings come from the table | Task 1 |
 | | Task 16 | The form of an agent folds two fields | Task 1 |
 | | Task 18b | "Count tokens" is a row, `Owner(Personal)`: it reads files of other programs | Task 1 |
+| | Task 17, the pages of Preferences | "You" is the first: picture, name, username. The name leaves General | 9f has it; Task 1 brings the rows |
 | | Task 17, `TellMe` and `TellMeOff` | Take a row of `MAC_ASKS`, so that every question of the Mac's has the same page before it | Task 12 |
 | | Tasks 3, 5 | Single settings can be undone: `set_pref` stands among what can't be (`undo_rules.rs`) | Task 1 |
 | | Task 19 | Its proof also looks for a folded setting with `⌘K` | Task 1 |
@@ -849,10 +860,11 @@ This plan changes none of them itself.
 | 4 and all later stages | Each page of settings | Rows, and what is in sight, in the plan before it is drawn | When each is read against the code |
 | Who does what, ways of working | Easy first; a way as a file | "Never folded" becomes "in sight from the start" for what it names. What gives rights stands in sight there, on or off. The file of a way is taken into the file of a setup | Task 10 |
 | More AI programs | `company_says.rs`, `company-says.tsx` | Used here and not made here. If that plan comes after Task 1, this task makes the type `SaysId` and that plan fills it | Task 1 |
+| Stage 6, 6c, 6d, 12b | Whatever is freer | `freer` at the row, `Inside::freer`, `SetBy::Pane` | Task 1; the pane with 12b |
 | 9e | Tasks 6, 10 | "Save everything as files…" is also offered where one leaves. Its services come into "What goes where" | Task 6 |
 | 9f | Task 2, the log | A setting in the log is called by its name in the table, with whose it is. A setup that was used is one line with its settings | Whoever comes second |
 | | Task 4, "Who can get in" | The look for new versions stands among the services that Nonlinear speaks to | Whoever comes second |
-| | Part two | Which settings belong to a person and which to the board: one more column of the table | 9f, Task 8 |
+| | Part two | Which settings belong to a person and which to the board is a column of the table from Task 1 on. 9f, Task 8 goes by it | Task 1 |
 | 12 | 12a | "Set it up for me" is a chat without tools that leaves no chat behind | Task 13 |
 | `AGENTS.md` | "The page", "The Mac app", "Costs nothing" | How to add a setting; that a limit of ours is a setting that says why; how a release is made; the membership is the owner's and nothing needs it to build; the words of the practice project | Tasks 1, 4, 11 |
 | `README.md`, `CONTRIBUTING.md`, the guides | | New texts | Tasks 6, 7 |
