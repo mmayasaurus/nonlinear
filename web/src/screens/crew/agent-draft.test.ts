@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Draft } from '../../parts/drafts.ts'
-import { agentDraft, agentOfDraft, firstAccount, isWritingAbout, NO_ACCOUNT, shownOf, toSend } from './agent-draft.ts'
+import { agentDraft, agentOfDraft, asItWas, firstAccount, isWritingAbout, NO_ACCOUNT, shownOf, toSend } from './agent-draft.ts'
 import type { Account } from './types.ts'
 
 const account = (label: string, some: Partial<Account> = {}): Account => ({
@@ -92,4 +92,16 @@ test('the family follows the account only when the account was changed here', ()
   // An account can be taken away again. What it is stays.
   const none = shownOf(drafts({ 'agent 3 account': NO_ACCOUNT }), odd, { faces, accounts: [plan, paid] })
   expect(toSend(none, odd, [plan, paid]).changes).toEqual([{ field: 'account', from: 'Codex', to: null }])
+})
+
+test('the agent as it was when the writing began counts only while something is written', () => {
+  const then = { ...was, strengths: 'Reviewing, long ago' }
+  const kept = { 'agent 3 was': JSON.stringify(then) }
+  // Somebody began to write earlier: the form goes on from what stood there then.
+  expect(asItWas(drafts({ ...kept, 'agent 3 name': 'agent-k' }), was)).toEqual(then)
+  // Nothing is written any more, and the old one was left lying: the agent as it is now counts.
+  expect(asItWas(drafts(kept), was)).toEqual(was)
+  expect(asItWas({}, was)).toEqual(was)
+  // What can't be read is no agent.
+  expect(asItWas(drafts({ 'agent 3 was': '{"id": "3"', 'agent 3 name': 'agent-k' }), was)).toEqual(was)
 })

@@ -15,7 +15,7 @@ import type { NewCrew } from '../../wire/NewCrew.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { No } from './no.tsx'
 import { HowItRuns, stateOf } from './account-state.tsx'
-import { agentDraft, NO_ACCOUNT, shownOf, teamsDraft, toSend, unwritten, WRITTEN, type FormPart } from './agent-draft.ts'
+import { agentDraft, asItWas, isWritingAbout, NO_ACCOUNT, shownOf, teamsDraft, toSend, unwritten, WRITTEN, type FormPart } from './agent-draft.ts'
 import type { Account } from './types.ts'
 import { nameTrouble } from './words.ts'
 import './agent.css'
@@ -80,7 +80,7 @@ function Form(props: AgentFormProps) {
   const draft = (part: FormPart) => agentDraft(id, part)
   // If the writing began earlier, as it was then. What goes to the server says what stood
   // there when the writing began, so that the server can tell if somebody changed it since.
-  const [was, setWas] = useState(() => (opened ? (asCrew(writing.drafts[draft('was')]?.text) ?? opened) : undefined))
+  const [was, setWas] = useState(() => (opened ? asItWas(writing.drafts, opened) : undefined))
   const form = useId()
 
   const taken = [...crew, ...retired].filter((one) => one.id !== id).map(({ portrait }) => portrait)
@@ -89,7 +89,8 @@ function Form(props: AgentFormProps) {
   const shown = shownOf(writing.drafts, was, { faces, accounts })
   const write = (part: (typeof WRITTEN)[number], text: string) => {
     if (text !== usual[part]) {
-      if (was && writing.drafts[draft('was')] === undefined) writing.write(draft('was'), JSON.stringify(was))
+      // With the first thing that is written: one that was left lying from before is written over.
+      if (was && !isWritingAbout(writing.drafts, id)) writing.write(draft('was'), JSON.stringify(was))
       writing.write(draft(part), text)
       return
     }
@@ -121,12 +122,14 @@ function Form(props: AgentFormProps) {
   const save = () => {
     if (!waits && !isSaving && off === undefined && lacks === undefined) send(was)
   }
-  /** From now on the form goes on from what is there. */
-  const goOnFrom = ({ field, there }: ChangedMeanwhile): CrewView | undefined => {
+  /** From now on the form goes on from what is there. `isKept`: something is still written
+      about it, so that is kept for the next time too. */
+  const goOnFrom = ({ field, there }: ChangedMeanwhile, isKept = true): CrewView | undefined => {
     if (!was) return undefined
     const next = { ...was, [field]: there }
     setWas(next)
-    writing.write(draft('was'), JSON.stringify(next))
+    if (isKept) writing.write(draft('was'), JSON.stringify(next))
+    else writing.throwAway(draft('was'))
     return next
   }
   // While it is being saved nobody would hear whether it worked.
@@ -240,25 +243,15 @@ function Form(props: AgentFormProps) {
           changed={changed}
           mine={toSend(shown, was, accounts).changes?.find(({ field }) => field === changed.field)?.to as ChangedMeanwhile['there']}
           onTheirs={() => {
-            goOnFrom(changed)
-            if (changed.field !== 'family') writing.throwAway(draft(changed.field))
+            const { field } = changed
+            goOnFrom(changed, WRITTEN.some((part) => part !== field && writing.drafts[draft(part)] !== undefined))
+            if (field !== 'family') writing.throwAway(draft(field))
           }}
           onMine={() => { send(goOnFrom(changed)) }}
         />
       )}
     </Dialog>
   )
-}
-
-/** The agent as it stood when the writing began, out of its draft. */
-function asCrew(text: string | undefined): CrewView | undefined {
-  if (text === undefined) return undefined
-  try {
-    const one = JSON.parse(text) as Partial<CrewView> | null
-    return one && typeof one.id === 'number' && typeof one.name === 'string' && Array.isArray(one.teams) ? (one as CrewView) : undefined
-  } catch {
-    return undefined
-  }
 }
 
 const called: Record<ChangedMeanwhile['field'], string> = {

@@ -38,6 +38,20 @@ export function isWritingAbout(drafts: Readonly<Record<string, Draft>>, id: numb
   return WRITTEN.some((part) => drafts[agentDraft(id, part)] !== undefined)
 }
 
+/** The agent as it stood when the writing about it began, which is kept among the drafts as
+    `was`. That counts only while something is written: one that was left lying after the words
+    were thrown away says nothing about the next writing. Else it is the agent as it is now. */
+export function asItWas(drafts: Readonly<Record<string, Draft>>, now: CrewView): CrewView {
+  const text = isWritingAbout(drafts, now.id) ? drafts[agentDraft(now.id, 'was')]?.text : undefined
+  if (text === undefined) return now
+  try {
+    const one = JSON.parse(text) as Partial<CrewView> | null
+    return one && typeof one.id === 'number' && typeof one.name === 'string' && Array.isArray(one.teams) ? (one as CrewView) : now
+  } catch {
+    return now
+  }
+}
+
 /** The account that a new agent begins with: the first that is signed in with a plan, or works
     with a key from one. Never one that costs money with each request, and never one that can't
     start. Somebody has to choose those. */
