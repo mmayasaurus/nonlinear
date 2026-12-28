@@ -11,17 +11,19 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::Method;
+use common::window_ops::places;
 use common::{Agent, Server, request};
-use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
-    AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
-    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, HeldIssue,
-    HistoryLine, Hit, InboxFilter, InboxKind, InboxPage, IssueView, ListFilter, MacShows, Me,
-    MovedToTeam, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind,
-    Notice, Numbers, Op, Outcome, OwnerOp, Part, ProjectLine, ProofFile, ReadLines, Report,
-    Reported, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo, Start, ToTrash, Trash,
-    TrashId, TrashItem, TrashKind, Undone, Waiting, What, WindowOp,
+    Accounts, AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
+    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, CrewMember, Edit, Emptied, Field,
+    HeldIssue, HistoryLine, Hit, HookChange, HookDoes, HookPlace, InboxFilter, InboxKind,
+    InboxPage, IssueView, ListFilter, MacShows, Me, MovedToTeam, NewAccount, NewAsk, NewCrew,
+    NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Numbers, Op, Outcome,
+    OwnerOp, Part, ProjectLine, ProofFile, ReadLines, Report, Reported, Role, Rows, RowsPage,
+    RunsOn, Saved, ShownInTrash, Sign, SignInTo, Start, ToTrash, Trash, TrashId, TrashItem,
+    TrashKind, Undone, Waiting, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -34,6 +36,7 @@ use uuid::Uuid;
 fn seen_by(op: &Op) -> fn() {
     match op {
         Op::Whoami | Op::SignOn { .. } | Op::SignOff | Op::Heard { .. } => who_and_where,
+        Op::RunsOn => which_account_and_which_hooks,
         Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
         Op::Projects => what_is_added_to_a_team,
@@ -78,6 +81,13 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::History { .. }
             | WindowOp::ChangesSince { .. }
             | WindowOp::SetPref { .. } => what_the_window_shows,
+            WindowOp::Crew
+            | WindowOp::WorkOf { .. }
+            | WindowOp::Accounts
+            | WindowOp::AddAccount(_)
+            | WindowOp::Hooks
+            | WindowOp::HookChange { .. }
+            | WindowOp::ChangeHooks { .. } => which_account_and_which_hooks,
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
             WindowOp::Waiting
             | WindowOp::Inbox { .. }
@@ -689,6 +699,7 @@ async fn a_file_from_sending_it_to_showing_it() {
             issue: id.clone(),
             name: "lamp.png".into(),
             sha: sha.clone(),
+            from: None,
         };
         let attached: Attached = ask(&s, &a, attach).await;
         assert_eq!((attached.id, attached.version), (1, version));
@@ -1671,10 +1682,10 @@ async fn what_the_window_asks_of_the_mac() {
     assert_eq!(asks(op).await, (Value::Null, expected));
     let codex = SignInTo::Ai {
         program: AiProgram::Codex,
-        account: Some(5),
+        account: None,
     };
     for to in [codex, SignInTo::GitHub] {
-        let expected = AskedOfMac::SignIn { to };
+        let expected = AskedOfMac::SignIn { to, folder: None };
         assert_eq!(asks(WindowOp::SignIn { to }).await, (Value::Null, expected));
     }
     for (on, now) in [(None, true), (Some(false), false), (None, false)] {
@@ -1701,4 +1712,74 @@ async fn what_the_window_asks_of_the_mac() {
     }
     let expected = (Value::Null, AskedOfMac::OpenNoticeSettings);
     assert_eq!(asks(WindowOp::OpenNoticeSettings).await, expected);
+}
+
+/// What is in these is tried in `tests/programs.rs` and `tests/hooks.rs`.
+#[tokio::test]
+async fn which_account_and_which_hooks() {
+    let desk = Arc::new(StandIn::default());
+    let window = Window::new(desk, CopyKind::Test).unwrap();
+    let key = window.key.clone();
+    let (dir, clock) = (TempDir::new().unwrap(), Arc::new(TestClock::new()));
+    let home = dir.path().join("home");
+    let places = places(&home);
+    let s = Server::on(dir, clock.clone(), clock, |settings| {
+        settings.window = Some(window);
+        settings.places = Some(places);
+    });
+    let window = Agent { key, ..s.owner() };
+    let new = NewAccount {
+        label: "Second".into(),
+        program: AiProgram::Claude,
+        own_key: true,
+    };
+    let id: i64 = ask(&s, &window, Op::Window(WindowOp::AddAccount(new))).await;
+    let accounts: Accounts = ask(&s, &window, Op::Window(WindowOp::Accounts)).await;
+    let second = accounts.accounts.last().unwrap();
+    assert_eq!(
+        (second.id, second.label.as_str(), second.own_key),
+        (Some(id), "Second", true)
+    );
+    assert!(accounts.asked_at <= s.store.now());
+
+    let new = NewCrew {
+        name: "agent-a".into(),
+        family: "one".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: Some("Second".into()),
+        teams: Vec::new(),
+    };
+    let crew: i64 = owner(&s, OwnerOp::AddCrew(new)).await;
+    let a = Agent {
+        key: s.key_of("agent-a"),
+        ..s.owner()
+    };
+    let runs_on: RunsOn = ask(&s, &a, Op::RunsOn).await;
+    assert_eq!(runs_on.label.as_deref(), Some("Second"));
+    assert!(runs_on.folder.unwrap().starts_with(runs_on.all.unwrap()));
+
+    let all: Vec<CrewMember> = ask(&s, &window, Op::Window(WindowOp::Crew)).await;
+    let one: CrewMember = ask(&s, &window, Op::Window(WindowOp::WorkOf { crew })).await;
+    assert_eq!(all, [one]);
+
+    let list: Vec<HookPlace> = ask(&s, &window, Op::Window(WindowOp::Hooks)).await;
+    let ids: Vec<&str> = list.iter().map(|one| one.id.as_str()).collect();
+    assert_eq!(ids, ["claude", "account-1"]);
+    let (place, does) = ("account-1".to_owned(), HookDoes::Add);
+    let look = WindowOp::HookChange {
+        place: place.clone(),
+        does,
+    };
+    let change: HookChange = ask(&s, &window, Op::Window(look)).await;
+    let seen = change.seen;
+    let () = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::ChangeHooks { place, does, seen }),
+    )
+    .await;
+    let list: Vec<HookPlace> = ask(&s, &window, Op::Window(WindowOp::Hooks)).await;
+    assert!(!list[0].added && list[1].added);
+    assert!(!home.join(".claude/settings.json").exists());
 }

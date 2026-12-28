@@ -5,7 +5,7 @@
 //! always 0, nothing goes to the errors, and it takes less than 2 seconds.
 
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
 use std::panic;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use nonlinear_wire::{Op, Report, Reported, Start};
+use nonlinear_wire::{Op, Report, Reported, SettingsOf, Start};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -27,7 +27,7 @@ use crate::place;
 use crate::words::{asked_for_a_handoff, failed, hint, started};
 
 /// What the programs call it by.
-pub(crate) const NAME: &str = "hook";
+pub(crate) const NAME: &str = nonlinear_wire::HOOK;
 
 /// How long all of it may take, from the first byte that is read to the word that a
 /// notice was heard. Then it ends where it stands.
@@ -36,6 +36,11 @@ const LONGEST: Duration = Duration::from_millis(1500);
 /// The folder in which Claude Code was started, in the environment of its hooks. It stays
 /// the same wherever the agent goes.
 pub(crate) const CLAUDE_STARTED_IN: &str = "CLAUDE_PROJECT_DIR";
+
+/// If this is `1` or `true`, Claude Code takes more out of the environment of its hooks, the
+/// folder of its settings too (code.claude.com/docs/en/env-vars, "What the subprocess
+/// environment scrub removes").
+const SCRUB: &str = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB";
 
 /// How often it is said that an agent uses tools.
 const EVERY: Duration = Duration::from_secs(20);
@@ -176,7 +181,8 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     // Without a name it could be any run here.
     let own = event.session_id.as_str();
     let own = own.filter(|own| !own.trim().is_empty())?;
-    let place = place::of_a_hook(&folder, program.name(), own).ok()?;
+    let mut place = place::of_a_hook(&folder, program.name(), own).ok()?;
+    place.settings = settings(program, |name| env::var_os(name));
     let home = home().ok()?;
     let run = place.session.as_deref().unwrap_or_default();
     // What gets no answer is counted apart. Otherwise a sign before each command would
@@ -251,6 +257,29 @@ pub(crate) fn whose(
         return None;
     }
     Some((identity::find(None, &started_in).ok()??.name, started_in))
+}
+
+/// Which settings the program read that runs this hook: its hooks have the same environment.
+/// Nothing if it was given a folder that nobody else can find by this, or if there may be one
+/// that hooks don't get to see.
+fn settings(program: Program, variable: impl Fn(&str) -> Option<OsString>) -> Option<SettingsOf> {
+    let name = program.ai().folder_variable()?;
+    match variable(name).filter(|folder| !folder.is_empty()) {
+        None if program == Program::Claude && variable(SCRUB).is_some_and(|it| is_on(&it)) => None,
+        None => Some(SettingsOf::Usual),
+        Some(folder) => {
+            let folder = PathBuf::from(folder);
+            let can_be_said = folder.is_absolute() && folder.to_str().is_some();
+            can_be_said.then_some(SettingsOf::Folder(folder))
+        }
+    }
+}
+
+/// Whether a switch is on. Somebody can also set it to `0`, to have it off.
+fn is_on(switch: &OsStr) -> bool {
+    ["1", "true"]
+        .iter()
+        .any(|on| switch.eq_ignore_ascii_case(on))
 }
 
 /// What an agent has to know when it starts and can't go on shift: who is there, and

@@ -770,8 +770,17 @@ fn a_name_that_cant_be_used_is_refused() {
             "{message}"
         );
     }
+    // Nor a path that no file on a Mac can have.
+    let from = |length: usize| format!("/{}", "a".repeat(length - 1));
+    let attach = |from: &str| {
+        let owner = owner_ctx();
+        b.store.attach_from(&owner, &id, "a.txt", &sha, Some(from))
+    };
+    let message = invalid(attach(&from(1025)));
+    assert!(message.contains("1,024 characters at most"), "{message}");
     assert_eq!(history(&b), before);
     assert_eq!(files(&b, &id), []);
+    attach(&from(1024)).unwrap();
     b.store
         .attach(&owner_ctx(), &id, &"a".repeat(255), &sha)
         .unwrap();

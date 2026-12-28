@@ -1,10 +1,11 @@
 //! The parts of a brief that come from the shared brain: how to work here, what
 //! was decided and what was learned.
 
+use nonlinear_wire::quoted_by;
 use rusqlite::{Row, params};
 
 use crate::brief::{Entry, Share};
-use crate::brief_parts::{About, field, who};
+use crate::brief_parts::{About, field, field_by, who};
 use crate::duplicates::telling;
 use crate::issues::{breaks_line, quoted};
 use crate::moved_issues::old_ids;
@@ -113,23 +114,26 @@ fn its_ids(about: &About) -> Result<String, CoreError> {
 /// saying what the answer was. No decision holds them.
 fn answered_without_words(about: &About) -> Result<Vec<Entry>, CoreError> {
     let mut statement = about.conn.prepare(
-        "SELECT reported_by, question, answered_at FROM asks
+        "SELECT reported_by, question, answered_at, crew_id FROM asks
          WHERE issue_id = ?1 AND reported_by IS NOT NULL AND decision_id IS NULL
            AND closed_at IS NOT NULL
          ORDER BY id DESC",
     )?;
-    let found: Vec<(i64, String, Ms)> = statement
-        .query_map([about.issue.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+    let found: Vec<(i64, String, Ms, i64)> = statement
+        .query_map([about.issue.id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
         .collect::<Result<_, _>>()?;
     let mut entries = Vec::new();
-    for (reporter, question, at) in found {
-        let by = who(&shown(about.conn, Actor::Crew(reporter).author()?)?);
+    for (reporter, question, at, asker) in found {
+        let name = |crew| shown(about.conn, Actor::Crew(crew).author()?);
+        let (by, asker) = (who(&name(reporter)?), name(asker)?);
         let label = format!(
             "A question was answered in chat. The words weren't written down. Reported by {by}, \
              {}. The owner hasn't confirmed it. The question was",
             about.ago(at)
         );
-        let text = field(&label, &question, false);
+        let text = field_by(&label, &question, false, about.another(&asker));
         entries.push(Entry::shared(Share::Reported, text));
     }
     Ok(entries)
@@ -197,13 +201,15 @@ fn rules(about: &About) -> Result<Vec<Fact>, CoreError> {
 /// An entry of the shared brain, with who wrote it and when.
 fn entry(about: &About, kind: &str, fact: &Fact) -> Result<String, CoreError> {
     let when = about.ago(fact.at);
-    let by = who(&shown(about.conn, fact.author.clone())?);
+    let author = shown(about.conn, fact.author.clone())?;
+    let by = who(&author);
     let head = if kind == "decision" && fact.author != "owner" {
         format!("Reported by {by}. The owner hasn't confirmed it. Saved {when}.")
     } else {
         format!("By {by}, {when}.")
     };
-    let mut entry = format!("{head}\n{}", quoted("", &fact.text));
+    let text = quoted_by(&fact.text, false, about.another(&author));
+    let mut entry = format!("{head}\n{text}");
     if let Some(source) = &fact.source {
         entry = format!("{entry}\n{}", field("Source", source, false));
     }

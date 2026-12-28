@@ -63,6 +63,9 @@ pub struct IssueView {
     /// Every other issue this one is tied to, finished ones too.
     pub links: Vec<Link>,
     pub created_by: String,
+    /// Who wrote the description as it is now, if that isn't whoever filed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub described_by: Option<String>,
     pub created_at: Ms,
     pub updated_at: Ms,
     pub finished_at: Option<Ms>,
@@ -159,6 +162,9 @@ pub struct DoneMeans {
     /// line by its place instead, counted from 1.
     pub id: i64,
     pub text: String,
+    /// Who wrote that text, if that isn't whoever filed the issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_by: Option<String>,
     pub met_at: Option<Ms>,
     pub proof: Option<String>,
     /// Who proved it.
@@ -418,8 +424,11 @@ pub struct Hit {
     pub snippet: String,
     /// Some of what it shows was written by someone outside.
     pub outside: bool,
-    /// Who wrote it: the issue, the comment or the fact.
+    /// Who filed the issue, or wrote the comment or the fact.
     pub by: String,
+    /// Everybody who wrote some of what `snippet` shows. In an issue that needn't be who
+    /// filed it.
+    pub authors: Vec<String>,
     /// A decision that an agent passed on, which the owner hasn't confirmed.
     pub reported: bool,
 }
