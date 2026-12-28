@@ -190,6 +190,23 @@ fn whatever_way_somebody_writes_it_a_description_counts() {
             "Closes [TST-1](https://example.com/TST-1)",
         ),
         (
+            "behind a link",
+            "See [this](https://a.b/c_(d) \"A title\"). Closes TST-1",
+        ),
+        ("behind a picture", "![a](https://a.b/c.png)\nFixes TST-1"),
+        (
+            "behind a link that isn't one",
+            "See [the plan](The plan.md). Fixes TST-1",
+        ),
+        ("behind an address", "See https://a.b/c. Fixes TST-1"),
+        (
+            "with a link of its own",
+            "Fixes [TST-1](/a), [the notes](/b) say",
+        ),
+        ("between two words", "Closes/Fixes TST-1"),
+        ("in words of a link", "[Fixes TST-1](https://a.b/c)"),
+        ("behind a box", "- [x](/a) one\n- [ ] Fixes TST-1"),
+        (
             "below a comment",
             "<!-- What does it do? -->\n\nFixes TST-1",
         ),
@@ -324,6 +341,74 @@ fn a_description_only_counts_where_it_is_in_sight() {
         ("a sign for programs", "<?\nfixes TST-1\n?>"),
         ("a definition", "[//]: # (fixes TST-1)"),
         ("one on three lines", "[a]:\n/b\n\"fixes TST-1\""),
+        ("where a link goes", "[notes](https://a.b/x,Fixes:TST-1)"),
+        (
+            "the same in a sentence",
+            "See [the notes](https://a.b/Fixes:TST-1), please.",
+        ),
+        (
+            "over the end of a line",
+            "[notes](\nhttps://a.b/Fixes:TST-1)",
+        ),
+        (
+            "with these around it",
+            "[notes](<https://a.b/a Fixes: TST-1>)",
+        ),
+        ("with brackets in it", "[notes](/a(b)Fixes:TST-1)"),
+        ("with a stroke before one", "[notes](/a\\)Fixes:TST-1)"),
+        (
+            "where a picture is",
+            "![a picture](https://a.b/Fixes:TST-1)",
+        ),
+        ("a picture in a link", "[![a](/b)](https://a.b/Fixes:TST-1)"),
+        ("the title of a link", "[notes](/a \"Fixes TST-1\")"),
+        ("in other quotes", "[notes](/a 'Fixes TST-1')"),
+        ("in brackets", "[notes](/a (Fixes TST-1))"),
+        ("over two lines", "[notes](/a \"one\nFixes TST-1\")"),
+        ("of a picture", "![a picture](/a \"Fixes TST-1\")"),
+        (
+            "behind where it goes on",
+            "[notes](/a \"b\n> c\")\nFixes TST-1",
+        ),
+        (
+            "what a link is called elsewhere",
+            "[notes][Fixes TST-1]\n\n[Fixes TST-1]: /a",
+        ),
+        ("a list where it goes on", "[a](\n10) > fixes TST-1"),
+        (
+            "a link in what is none",
+            "[a](b [c](/d \"e)\nfixes TST-1\")",
+        ),
+        (
+            "half a tag behind a comment",
+            "<!-- a --><a title=\"\n\">\nfixes TST-1",
+        ),
+        (
+            "a tag in what it is called",
+            "[a][<b title=\"] fixes TST-1\">",
+        ),
+        ("a tag in a title", "[a](/b \"<b title=\") fixes TST-1\">"),
+        ("a tag in no link", "[a](b <b title=\") fixes TST-1\">"),
+        ("a link without an end", "[notes](https://a.b/c Fixes TST-1"),
+        (
+            "the lines behind one",
+            "[notes](https://a.b/c\n\nFixes TST-1",
+        ),
+        ("code in a link", "[notes](/a ` b) Fixes TST-1 ` c"),
+        (
+            "folded in a link",
+            "<div>\n[a](<details>)\n</div>\n\nfixes TST-1",
+        ),
+        ("an address", "https://a.b/Fixes:TST-1"),
+        (
+            "one that ends with the word",
+            "See https://a.b/issues/Fixes: TST-1",
+        ),
+        (
+            "one without a beginning",
+            "See www.a.b/Fixes:TST-1 and a.b/Fixes:TST-1",
+        ),
+        ("one between signs", "<https://a.b/Fixes:TST-1>"),
         ("a title on two", "[a]: /b \"one\nfixes TST-1\""),
         ("a sign in the name", "[a\\]b]: /b \"fixes TST-1\""),
         (

@@ -101,6 +101,9 @@ fn ends_with_fixes(before: &str) -> bool {
     if !before[word.len()..].contains([' ', '\t', ':']) {
         return false;
     }
+    if is_address(word.rsplit(char::is_whitespace).next().unwrap_or_default()) {
+        return false;
+    }
     let last = word.rsplit(|c: char| !c.is_alphanumeric()).next();
     let last = last.unwrap_or_default().to_ascii_lowercase();
     matches!(
@@ -115,6 +118,13 @@ fn ends_with_fixes(before: &str) -> bool {
             | "resolves"
             | "resolved"
     )
+}
+
+/// Whether words without a space between them are where something is, on the internet or in a
+/// folder. A word in there says nothing.
+fn is_address(words: &str) -> bool {
+    let (before, _) = words.split_once('/').unwrap_or_default();
+    words.contains("://") || before.contains('.')
 }
 
 #[cfg(test)]

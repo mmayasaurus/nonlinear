@@ -1,6 +1,7 @@
 //! What of a description counts as said by whoever wrote it: all of it but comments, what is
-//! folded away, quotes, code, footnotes and the definitions of links. GitHub's page doesn't show
-//! those, or shows them as somebody else's words, such as the notes of a package.
+//! folded away, quotes, code, footnotes, the definitions of links, and where links go with their
+//! titles. GitHub's page doesn't show those, or shows them as somebody else's words, such as the
+//! notes of a package.
 //!
 //! This is no reader of Markdown, and it doesn't always know whether a sign means what it looks
 //! like: a tag can stand in code, and code in a comment. So it goes by one rule. What begins
@@ -206,9 +207,10 @@ impl<'a> Reader<'a> {
                     self.at += 1;
                 }
                 '<' => self.sign()?,
+                ']' => self.behind_the_words()?,
                 _ => {
                     let rest = self.rest();
-                    let end = rest[next.len_utf8()..].find(['\n', '`', '\\', '<']);
+                    let end = rest[next.len_utf8()..].find(['\n', '`', '\\', '<', ']']);
                     let end = end.map_or(rest.len(), |end| end + next.len_utf8());
                     self.say(&rest[..end]);
                     self.at += end;
@@ -268,6 +270,40 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The words of a link or a picture end here. Where it goes isn't shown, and neither are its
+    /// title and the name that it has elsewhere.
+    fn behind_the_words(&mut self) -> Goes {
+        self.say("]");
+        self.at += 1;
+        let rest = self.rest();
+        let line = first_line(rest);
+        let link = end_of_link(rest);
+        let end = match rest.chars().next() {
+            // Without an end this is no link. But whoever wrote it may have meant one, such as
+            // with a space in the name of a file. Then it ends with the bracket.
+            Some('(') => link.or_else(|| Some(line.find(')')? + 1))?,
+            Some('[') => match line.find(']') {
+                Some(end) => end,
+                None => return Some(()),
+            },
+            _ => return Some(()),
+        };
+        let piece = &rest[..end];
+        // The one around an address isn't a tag.
+        let inner = piece[1..].trim_start_matches([' ', '\t', '\n']);
+        let inner = inner.strip_prefix('<').filter(|_| link.is_some());
+        // Code and tags go before links, a line can begin something of its own, and what is no
+        // link can have one in it. Then nobody can tell whether this is its end.
+        let has_another = link.is_none() && piece.contains("](");
+        let is_unsure = has_another || inner.unwrap_or(piece).contains(['`', '<']);
+        let mut next = piece.match_indices('\n');
+        if is_unsure || next.any(|(at, _)| !goes_on_plainly(first_line(&rest[at + 1..]))) {
+            return None;
+        }
+        self.at += end;
+        self.opens(piece)
+    }
+
     /// A tag, a comment, or just a sign.
     fn sign(&mut self) -> Goes {
         let rest = self.rest();
@@ -306,8 +342,11 @@ impl<'a> Reader<'a> {
         };
         let inner = &rest[1..end];
         // The next lines may be something of their own, and then this is no tag.
+        let above = self.text[..self.at].rsplit('\n').next().unwrap_or_default();
         let mut more = rest[..=end].lines().skip(1);
         let is_none = match self.lost {
+            // What a comment begins at the beginning of a line ends with that line.
+            _ if is_odd(behind_all(above)) => more.next().is_some(),
             Lost::Quote => more.next().is_some(),
             // It began in a list, and there the list is over.
             _ if self.list && self.html == Html::Maybe => {
@@ -320,7 +359,6 @@ impl<'a> Reader<'a> {
         }
         let is_end = inner.starts_with('/');
         // What a table has too much of on a line is gone, and its tags too.
-        let above = self.text[..self.at].rsplit('\n').next().unwrap_or_default();
         let is_behind_a_sign = above.ends_with('\\') || above.contains('|');
         self.at += end + 1;
         if name.eq_ignore_ascii_case("br") {
@@ -541,6 +579,78 @@ fn other_half(text: &str, long: usize) -> Option<&str> {
         at += count;
     }
     None
+}
+
+/// Where a link ends that begins with this bracket: behind an address, which can have others
+/// around it, and a title. Between them there can be spaces and the end of a line.
+fn end_of_link(text: &str) -> Option<usize> {
+    let inner = text.strip_prefix('(')?;
+    let mut at = 1 + gap(inner);
+    at += match text[at..].strip_prefix('<') {
+        Some(inner) => {
+            let end = unescaped(inner, &['<', '>', '\n'])?;
+            inner[end..].starts_with('>').then_some(end + 2)?
+        }
+        None => bare_address(&text[at..])?,
+    };
+    let space = gap(&text[at..]);
+    at += space;
+    let end = match text[at..].chars().next().filter(|_| space > 0) {
+        Some('"') => Some('"'),
+        Some('\'') => Some('\''),
+        Some('(') => Some(')'),
+        _ => None,
+    };
+    if let Some(end) = end {
+        at += 1 + unescaped(&text[at + 1..], &[end])? + 1;
+        at += gap(&text[at..]);
+    }
+    let is_one = text[at..].starts_with(')') && !text[..at].split('\n').skip(1).any(is_blank);
+    is_one.then_some(at + 1)
+}
+
+/// How far spaces go, with the end of one line among them.
+fn gap(text: &str) -> usize {
+    let rest = text.trim_start_matches(SPACES);
+    let next = rest.strip_prefix('\n');
+    text.len()
+        - next
+            .map_or(rest, |next| next.trim_start_matches(SPACES))
+            .len()
+}
+
+/// Where the first of these signs is that has no stroke before it.
+fn unescaped(text: &str, signs: &[char]) -> Option<usize> {
+    let mut is_escaped = false;
+    text.char_indices().find_map(|(at, c)| {
+        let is_it = !is_escaped && signs.contains(&c);
+        is_escaped = !is_escaped && c == '\\';
+        is_it.then_some(at)
+    })
+}
+
+/// How long an address is that ends with a space, or with a bracket that doesn't begin in it.
+fn bare_address(text: &str) -> Option<usize> {
+    let (mut depth, mut is_escaped) = (0, false);
+    for (at, c) in text.char_indices() {
+        let is_sign = !is_escaped;
+        is_escaped = is_sign && c == '\\';
+        match c {
+            _ if c == ' ' || c.is_ascii_control() => return (depth == 0).then_some(at),
+            '(' if is_sign => depth += 1,
+            ')' if is_sign && depth == 0 => return Some(at),
+            ')' if is_sign => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether a line surely belongs to the words above it.
+fn goes_on_plainly(line: &str) -> bool {
+    let words = line.trim_start_matches(SPACES);
+    let is_plain = |c: char| c.is_alphanumeric() || matches!(c, '"' | '\'' | '(' | ')' | '/' | '.');
+    words.starts_with(is_plain) && behind_markers(words).len() == words.len()
 }
 
 /// A definition of a link or a footnote begins here: a name in brackets, and a colon.
