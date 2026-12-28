@@ -7,7 +7,8 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use nonlinear_wire::Place;
+use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde_json::{Value, json};
 
 use crate::claims::how_it_was_lost;
@@ -32,16 +33,21 @@ impl Store {
     /// Every reply asks this. A failure means "no notice", and must never fail
     /// the reply that the notice would go with.
     pub fn notice_for(&self, crew: i64) -> Result<Option<Notice>, CoreError> {
-        self.notice_after(crew, None)
+        self.notice_after(crew, None, None)
     }
 
     /// The same for an answer that says `said` already. If that tells the agent of a claim
     /// that it lost, the notice doesn't say it a second time, but it is about that claim
     /// all the same: so whoever marks the notice marks this too, and the agent hears it
     /// once. Such a notice can have an empty line.
-    pub fn notice_after(&self, crew: i64, said: Option<&str>) -> Result<Option<Notice>, CoreError> {
+    pub fn notice_after(
+        &self,
+        crew: i64,
+        place: Option<&Place>,
+        said: Option<&str>,
+    ) -> Result<Option<Notice>, CoreError> {
         let when = (self.now(), self.limits());
-        self.read(|conn| notice(conn, crew, when, said))
+        self.read(|conn| notice(conn, crew, place, when, said))
     }
 
     /// The same for an answer that is sent now. If it says that the owner gave the agent an
@@ -50,6 +56,7 @@ impl Store {
     pub fn notice_to_send(
         &self,
         crew: i64,
+        place: Option<&Place>,
         said: Option<&str>,
     ) -> Result<Option<Notice>, CoreError> {
         // Most replies have nothing new to note. Check in the same snapshot as the
@@ -65,7 +72,7 @@ impl Store {
             if pending {
                 Ok(None)
             } else {
-                Ok(Some(notice(conn, crew, when, said)?))
+                Ok(Some(notice(conn, crew, place, when, said)?))
             }
         })?;
         if let Some(answer) = answer {
@@ -75,7 +82,7 @@ impl Store {
         // the very same list while nobody else can change it.
         let mut answer = None;
         let noted = self.without_history(|tx| {
-            answer = notice(tx.conn, crew, (tx.now, tx.limits), said)?;
+            answer = notice(tx.conn, crew, place, (tx.now, tx.limits), said)?;
             if let Some(notice) = &answer {
                 let given: Vec<_> = notice
                     .news
@@ -93,7 +100,7 @@ impl Store {
         });
         // A failure to save the note mustn't cost the agent its answer.
         if noted.is_err() && answer.is_none() {
-            return self.notice_after(crew, said);
+            return self.notice_after(crew, place, said);
         }
         Ok(answer)
     }
@@ -101,6 +108,16 @@ impl Store {
     /// Marks a notice as heard. A question that has changed since the notice was
     /// made stays due, and so does one that someone else asked.
     pub fn told(&self, crew: i64, notice: &Notice) -> Result<(), CoreError> {
+        self.told_in(crew, None, notice)
+    }
+
+    /// Only the run that held a claim can confirm that it heard the claim ran out.
+    pub fn told_in(
+        &self,
+        crew: i64,
+        place: Option<&Place>,
+        notice: &Notice,
+    ) -> Result<(), CoreError> {
         let mut asks: BTreeMap<(i64, Ms), &NoticeAsk> = BTreeMap::new();
         for about in &notice.asks {
             asks.insert((about.ask, about.changed_at), about);
@@ -129,7 +146,7 @@ impl Store {
                 }
             }
             for about in &notice.news {
-                if unheard_of(conn, crew, about)?.is_some() {
+                if unheard_of(conn, crew, place, about)?.is_some() {
                     return Ok(true);
                 }
             }
@@ -171,7 +188,7 @@ impl Store {
                 )?;
             }
             for about in &notice.news {
-                let Some(issue) = unheard_of(tx.conn, crew, about)? else {
+                let Some(issue) = unheard_of(tx.conn, crew, place, about)? else {
                     continue;
                 };
                 tx.conn.execute(
@@ -198,12 +215,13 @@ impl Store {
 fn notice(
     conn: &Connection,
     crew: i64,
+    place: Option<&Place>,
     when: (Ms, Limits),
     said: Option<&str>,
 ) -> Result<Option<Notice>, CoreError> {
     let news = news(conn, crew)?;
     let moves = moves(conn, crew)?;
-    let claims = of_claims(conn, crew, when, said)?;
+    let claims = of_claims(conn, crew, place, when, said)?;
     if news.is_empty() && moves.is_empty() && claims.is_empty() {
         return Ok(None);
     }
@@ -246,6 +264,11 @@ const UNHEARD_COMMENT: &str = "comments.issue_id = claims.issue_id AND comments.
     AND comments.trashed_at IS NULL
     AND comments.id > max(claims.after_comment, coalesce(claims.told_comment, 0))";
 
+/// Like a hook that asks about its run, a command can know just the outer name.
+/// If it names a program inside that run too, that name must match as well.
+const FOR_THIS_RUN: &str = "(claims.end_reason IS NOT 'quiet' OR
+    (claims.quiet_run IS :run AND (:program IS NULL OR claims.quiet_program IS :program)))";
+
 /// What a crew member hasn't heard about its claims: which issues the owner gave it, on
 /// which of its issues the owner said something, and which claims it lost. Never more of
 /// each than can be marked at once. Nothing about an issue in the trash, apart from the
@@ -253,6 +276,7 @@ const UNHEARD_COMMENT: &str = "comments.issue_id = claims.issue_id AND comments.
 fn of_claims(
     conn: &Connection,
     crew: i64,
+    place: Option<&Place>,
     when: (Ms, Limits),
     said: Option<&str>,
 ) -> Result<Vec<OfClaim>, CoreError> {
@@ -298,13 +322,18 @@ fn of_claims(
         one.about.comment = row.get(2)?;
         all.push(one);
     }
-    let mut statement = conn.prepare(
+    let mut statement = conn.prepare(&format!(
         "SELECT claims.id, claims.issue_id, t.prefix || '-' || i.number
          FROM claims JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
-         WHERE claims.crew_id = ?1 AND claims.end_untold = 1 AND claims.ended_at IS NOT NULL
-         ORDER BY claims.id",
-    )?;
-    let mut rows = statement.query([crew])?;
+         WHERE claims.crew_id = :crew AND claims.end_untold = 1 AND claims.ended_at IS NOT NULL
+           AND {FOR_THIS_RUN}
+         ORDER BY claims.id"
+    ))?;
+    let mut rows = statement.query(named_params! {
+        ":crew": crew,
+        ":run": place.and_then(|p| p.session.as_deref()),
+        ":program": place.and_then(|p| p.program_run.as_deref()),
+    })?;
     while let Some(row) = rows.next()? {
         let Some(says) = how_it_was_lost(conn, when, row.get(1)?, crew, said)? else {
             continue;
@@ -343,15 +372,28 @@ fn commented(claims: &[OfClaim]) -> Option<String> {
 
 /// The issue of a piece of news that still waits to be marked: the claim is the crew
 /// member's, and what is said of it is so and hasn't been heard.
-fn unheard_of(conn: &Connection, crew: i64, about: &NoticeNews) -> Result<Option<i64>, CoreError> {
+fn unheard_of(
+    conn: &Connection,
+    crew: i64,
+    place: Option<&Place>,
+    about: &NoticeNews,
+) -> Result<Option<i64>, CoreError> {
     let sql = format!(
         "SELECT claims.issue_id FROM claims
-         WHERE claims.id = ?1 AND claims.crew_id = ?2 AND (
-             (?3 AND claims.given <> 1 AND claims.ended_at IS NULL)
-             OR (?4 AND claims.end_untold = 1 AND claims.ended_at IS NOT NULL)
-             OR EXISTS(SELECT 1 FROM comments WHERE {UNHEARD_COMMENT} AND comments.id <= ?5))"
+         WHERE claims.id = :claim AND claims.crew_id = :crew AND {FOR_THIS_RUN} AND (
+             (:given AND claims.given <> 1 AND claims.ended_at IS NULL)
+             OR (:ended AND claims.end_untold = 1 AND claims.ended_at IS NOT NULL)
+             OR EXISTS(SELECT 1 FROM comments WHERE {UNHEARD_COMMENT} AND comments.id <= :comment))"
     );
-    let values = params![about.claim, crew, about.given, about.ended, about.comment];
+    let values = named_params! {
+        ":claim": about.claim,
+        ":crew": crew,
+        ":given": about.given,
+        ":ended": about.ended,
+        ":comment": about.comment,
+        ":run": place.and_then(|p| p.session.as_deref()),
+        ":program": place.and_then(|p| p.program_run.as_deref()),
+    };
     Ok(conn.query_row(&sql, values, |r| r.get(0)).optional()?)
 }
 

@@ -17,8 +17,8 @@ use common::{DAY, MINUTE, new_issue, newest_event, seed};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
     Actor, AiProgram, BY_ITSELF, ChatFind, ChatPage, ChatPlace, ChatState, CoreError, Ctx,
-    HistoryLine, NewChat, NewChatFile, Part, QUIET, SaidBy, SaidState, Store, TrashKind, Tuning,
-    restore_into,
+    HistoryLine, InboxFilter, InboxKind, NewChat, NewChatFile, Part, QUIET, SaidBy, SaidState,
+    Store, TrashKind, Tuning, restore_into,
 };
 use rusqlite::Connection;
 use rusqlite::limits::Limit::SQLITE_LIMIT_LENGTH as LENGTH;
@@ -570,6 +570,11 @@ fn words_of_a_change_that_failed_are_back_before_anybody_is_told() {
         assert!(add(&store, &[(ending, " more")]).is_empty());
         assert!(store.chat_said(ending, SaidState::Whole).unwrap());
         assert_eq!(said(&store, one)[1].1, long.repeat(2) + " more");
+        // Only the claim that expired during the failed save belongs in the inbox.
+        let page = store.inbox(InboxFilter::Everything, None, 10).unwrap();
+        assert_eq!(page.lines.len(), 1);
+        assert_eq!(page.lines[0].kind, InboxKind::NeedsSomebody);
+        assert_eq!(page.lines[0].issue.as_ref(), Some(&issue));
     });
 }
 
@@ -2671,6 +2676,15 @@ fn a_notice_about_a_lost_file_of_a_chat_names_the_chat_and_not_the_file() {
     let said = about_files(&b).pop().expect("no notice");
     assert!(said.contains("\n> a file of chat number 1\n"), "{said}");
     assert!(!format!("{asks:?}").to_lowercase().contains(WORD), "{said}");
+    let warning = || {
+        let page = b.store.inbox(InboxFilter::Everything, None, 10).unwrap();
+        page.lines
+            .into_iter()
+            .find(|line| line.text.as_ref() == Some(&said))
+            .unwrap()
+    };
+    let open = warning();
+    assert_eq!((open.kind, open.done_at), (InboxKind::FromNonlinear, None));
     let history = format!("{:?}", b.store.history(None, None, 100).unwrap());
     assert!(!history.to_lowercase().contains(WORD), "{history}");
     // Whoever restores that backup is told the same.
@@ -2694,6 +2708,9 @@ fn a_notice_about_a_lost_file_of_a_chat_names_the_chat_and_not_the_file() {
     b.pass(DAY);
     b.store.back_up().unwrap();
     assert_eq!(about_files(&b), [""; 0]);
+    let closed = warning();
+    assert_eq!(closed.id, open.id);
+    assert!(closed.done_at.is_some());
 }
 
 /// The index that says who put what in the trash names every kind that can stand there, as

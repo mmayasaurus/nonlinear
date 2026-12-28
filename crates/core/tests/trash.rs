@@ -1868,7 +1868,11 @@ fn every_column_with_a_text_is_thought_of() {
         // Nor who had them in a brief last.
         ("brain", "author checked_by kind last_used_by"),
         // The reasons are Nonlinear's own words. The agent's are in the handoff.
-        ("claims", "end_reason ended_by kind session_id"),
+        // A run's name stays with its session, as it does in session_runs.
+        (
+            "claims",
+            "end_reason ended_by kind quiet_run quiet_program session_id",
+        ),
         ("comments", "author kind"),
         // A line of the inbox has no words: which of a few kinds it is, and the numbers of
         // the events that it is about, and who is told. It goes with its issue.

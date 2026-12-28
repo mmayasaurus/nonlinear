@@ -117,24 +117,25 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
     // read, or whose wait is over, takes nothing new in: what happens after that is
     // something new, with a line and a notice of its own. Neither does one that begins
     // later than now, which there is after a clock was set back: its time would go backward.
+    // A line has room for only one pull request number and one comment.
     let same: Option<i64> = tx
         .conn
         .query_row(
             "SELECT id FROM inbox
-             WHERE whose = 'owner'
+             WHERE whose = 'owner' AND kind <> 'pull_merged' AND comment_id IS ?6
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
              ORDER BY id DESC LIMIT 1",
-            params![issue, ask, kind.name(), tx.now - ONE_LINE, tx.now],
+            params![issue, ask, kind.name(), tx.now - ONE_LINE, tx.now, comment],
             |r| r.get(0),
         )
         .optional()?;
     if let Some(line) = same {
         tx.conn.execute(
             "UPDATE inbox SET at = ?1, event_id = ?2, events = json_insert(events, '$[#]', ?2),
-                 count = count + 1, comment_id = coalesce(?3, comment_id)
-             WHERE id = ?4",
-            params![tx.now, event, comment, line],
+                 count = count + 1
+             WHERE id = ?3",
+            params![tx.now, event, line],
         )?;
         return Ok(());
     }

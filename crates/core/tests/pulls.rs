@@ -701,6 +701,47 @@ fn what_goes_back_goes_by_who_has_it_by_then() {
 }
 
 #[test]
+fn two_merges_on_one_issue_each_keep_their_number() {
+    for together in [false, true] {
+        let b = bench();
+        let id = b.issue("One");
+        let (one, two) = (pull(17, &id, 1), pull(23, &id, 1));
+        look(&b, &[one.clone(), two.clone()]);
+        let both = [now(&one, Merged, 2), now(&two, Merged, 3)];
+        if !together {
+            look(&b, &both[..1]);
+        }
+        look(&b, &both);
+        let page = b.store.inbox(InboxFilter::Happened, None, 10).unwrap();
+        let mut pulls: Vec<_> = page
+            .lines
+            .iter()
+            .map(|line| (line.pull, line.count))
+            .collect();
+        pulls.sort();
+        assert_eq!(pulls, [(Some(17), 1), (Some(23), 1)]);
+        assert_eq!(page.numbers.unread, 2);
+    }
+}
+
+#[test]
+fn a_merge_followed_by_trash_tells_the_agent_where_the_issue_is() {
+    for kind in ["chore", "feature"] {
+        let b = bench();
+        let a = b.agent("agent-a", "one");
+        let id = with_lines(&b, kind, 0, 0);
+        claim(&b, &a, &id);
+        look(&b, &[now(&pull(7, &id, 1), Merged, later(&b))]);
+        trash(&b, TrashKind::Issue, &id);
+        let notice = b.store.notice_for(a.id).unwrap().unwrap();
+        assert!(notice.line.contains("in the trash"), "{}", notice.line);
+        assert!(!notice.line.contains("say so on the issue"));
+        b.store.told(a.id, &notice).unwrap();
+        assert_eq!(b.store.notice_for(a.id).unwrap(), None);
+    }
+}
+
+#[test]
 fn two_pull_requests_must_both_merge() {
     let b = bench();
     let id = b.issue("One");

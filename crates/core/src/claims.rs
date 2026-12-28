@@ -1071,7 +1071,11 @@ fn how_it_ended(
     let pull = merged_with(conn, issue, claim)?;
     let as_it_was = pull.is_some() && !moved_since(conn, issue, claim)?;
     // Then there is nothing to go on with, whoever is asked about it.
-    let is_over = as_it_was && holder.is_none() && (status == NEEDS_CHECK || status == "done");
+    let in_the_trash = !is_there(conn, issue)?;
+    let is_over = !in_the_trash
+        && as_it_was
+        && holder.is_none()
+        && (status == NEEDS_CHECK || status == "done");
     if let Some(pull) = pull.filter(|_| is_over) {
         return Ok(Some(Ended {
             message: format!(
@@ -1115,7 +1119,6 @@ fn how_it_ended(
         }
         reason => merged.as_deref().unwrap_or(what_happened(reason)),
     };
-    let in_the_trash = !is_there(conn, issue)?;
     let (team, team_name): (i64, String) = conn.query_row(
         "SELECT teams.id, prefix FROM issues JOIN teams ON teams.id = issues.team_id
          WHERE issues.id = ?1",
@@ -1133,6 +1136,7 @@ fn how_it_ended(
             ago(now - claim.last_heard, limits.gap),
         ),
         // Nobody can claim it there.
+        None if in_the_trash && pull.is_some() => "It is in the trash. Stop working on it.".into(),
         None if in_the_trash => "Stop working on it.".into(),
         // A check is over once the work was sent back or accepted, or the issue is
         // somewhere else: there is nothing to go on with.
@@ -1321,6 +1325,9 @@ fn end_with(
     tx.conn.execute(
         "UPDATE claims SET ended_at = ?1, end_reason = ?2, ended_by = ?6,
              ended_event = (SELECT coalesce(max(id), 0) FROM events),
+             (quiet_run, quiet_program) = (
+                 SELECT external_id, iif(program_heard IS NULL, NULL, program_run)
+                 FROM sessions WHERE id = claims.session_id AND ?2 = 'quiet'),
              end_untold = iif(given = 0 AND end_untold IS NULL AND NOT EXISTS(
                  SELECT 1 FROM events WHERE events.issue_id = claims.issue_id
                      AND events.id > claims.after_event AND events.actor = ?5), NULL, ?4)

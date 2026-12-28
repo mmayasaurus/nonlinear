@@ -16,7 +16,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use futures_util::FutureExt;
 use http_body_util::{BodyExt, LengthLimitError, Limited};
-use nonlinear_core::{Actor, CoreError, Spot, Store, random_bytes, without_path};
+use nonlinear_core::{Actor, CoreError, Spot, StandDownCode, Store, random_bytes, without_path};
 use nonlinear_wire::{
     CHALLENGE_HEADER, CopyKind, ErrorBody, FolderId, Health, MAX_CALL, MAX_FILE, Newest, Notice,
     Place, Reply, ServerFile, hex,
@@ -143,8 +143,10 @@ pub struct App {
     pub(crate) asked: Asked,
 }
 
-/// What the line in the log says about a request.
+/// What the log and the notice need to know about a request.
 struct Seen {
+    /// Only for choosing a notice. The log never sees it.
+    place: Option<Place>,
     caller: Option<Caller>,
     name: &'static str,
     /// Whoever asked reads the answer. Without it, what the answer tells an agent doesn't
@@ -337,6 +339,9 @@ impl App {
                 // Before anything can go wrong with it.
                 seen.name = call.as_ref().map_or(call::UNREADABLE, |call| call.name);
                 let call = call?;
+                if matches!(caller, Caller::Crew(_)) {
+                    seen.place = Some(call.place.clone());
+                }
                 seen.is_read = call.reads_refusal();
                 let (ok, is_read, newest) = call::answer(self, caller, call, link).await?;
                 seen.is_read = is_read;
@@ -416,18 +421,22 @@ impl App {
     /// What an agent hasn't heard yet, apart from what `said` tells it in the same answer.
     /// Trouble with that never spoils an answer. Whoever isn't in the crew any more hears
     /// nothing, as with a key that isn't known.
-    async fn notice(self: &Arc<Self>, seen: &Seen, said: Option<&str>) -> Option<Notice> {
+    async fn notice(self: &Arc<Self>, seen: &mut Seen, said: Option<&str>) -> Option<Notice> {
         let Some(Caller::Crew(crew)) = seen.caller else {
             return None;
         };
-        let is_read = seen.is_read;
+        let (is_read, place) = (seen.is_read, seen.place.take());
         let (app, said) = (Arc::clone(self), said.map(str::to_owned));
         let look = move || {
             app.store.still_here(Actor::Crew(crew))?;
             // That it was told is noted, but not in a backup that is only looked into.
             match is_read && !app.is_only_looked_at() {
-                true => app.store.notice_to_send(crew, said.as_deref()),
-                false => app.store.notice_after(crew, said.as_deref()),
+                true => app
+                    .store
+                    .notice_to_send(crew, place.as_ref(), said.as_deref()),
+                false => app
+                    .store
+                    .notice_after(crew, place.as_ref(), said.as_deref()),
             }
         };
         blocking(look).await.ok()?.ok()?
@@ -479,6 +488,7 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
     let started = Instant::now();
     let (request, mut body) = request.into_parts();
     let mut seen = Seen {
+        place: None,
         caller: None,
         name: Address::of(request.uri.path(), app.settings.window.is_some()).name(),
         is_read: false,
@@ -492,7 +502,7 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
     let response = match answer {
         Ok(Good::Whole(response)) => response,
         Ok(Good::Answer(ok, at)) => {
-            let notice = app.notice(&seen, None).await;
+            let notice = app.notice(&mut seen, None).await;
             // A view and its history each name the event they actually saw.
             let newest = match life {
                 Some(_) if at.is_some() || seen.name == "view" => at,
@@ -512,7 +522,12 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
                 trouble = format!(": {}", without_folder(&app.store, &refusal.message));
             }
             read_the_rest(&request.headers, body);
-            let notice = app.notice(&seen, Some(&refusal.message)).await;
+            // A run kept out under this name can't hear or confirm the other run's news.
+            let notice = if refusal.stand_down == Some(StandDownCode::NameInUse.name()) {
+                None
+            } else {
+                app.notice(&mut seen, Some(&refusal.message)).await
+            };
             refused(refusal, notice, life)
         }
     };

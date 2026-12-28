@@ -207,7 +207,7 @@ pub(crate) struct Arrived {
     is_read: bool,
     needs: Needs,
     request_id: Uuid,
-    place: Place,
+    pub(crate) place: Place,
     op: Result<Op, serde_json::Error>,
 }
 
@@ -712,7 +712,7 @@ impl Asked<'_> {
                     reply.known && (report != Report::Stopping || !reply.issues.is_empty());
                 value(Ok(reply))
             }
-            Op::Told { notice } => value(store.told(self.crew()?, &notice)),
+            Op::Told { notice } => value(store.told_in(self.crew()?, Some(self.place), &notice)),
             Op::Owner(op) => self.carry_out_for_owner(op),
             // Whatever the window itself asks for never comes this far.
             Op::Window(_) => Err(only_the_window()),

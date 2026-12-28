@@ -792,6 +792,32 @@ fn work_that_comes_back_for_a_second_check_is_a_new_line_with_a_notice_of_its_ow
     assert_eq!(numbers(&b), (1, 0));
 }
 
+#[test]
+fn repeated_checks_keep_each_verdict_with_its_comment() {
+    let b = Bench::new();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    for passed in [false, true] {
+        let id = b.issue(if passed { "Passed" } else { "Sent back" });
+        for words in ["First.", "Second."] {
+            finishes(&b, &a, &id, "Check it.");
+            b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+            b.store.check(&z.ctx(), &id, passed, words).unwrap();
+            if passed {
+                b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+            }
+        }
+    }
+    assert_eq!(
+        short(&lines(&b, HAPPENED)),
+        [
+            (InboxKind::SentBack, "TST-1", "agent-b", "First."),
+            (InboxKind::SentBack, "TST-1", "agent-b", "Second."),
+            (InboxKind::Finished, "TST-2", "agent-b", "First."),
+            (InboxKind::Finished, "TST-2", "agent-b", "Second."),
+        ]
+    );
+}
+
 // ---- Read ----
 
 #[test]
@@ -1082,6 +1108,30 @@ fn a_line_is_there_as_long_as_what_it_is_about_holds() {
     assert!(holds());
     undo(on);
     assert!(!holds());
+}
+
+#[test]
+fn undoing_a_team_move_ends_the_check_that_started_there() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    the_owner_checks(&b);
+    let ids = [b.issue("One")];
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+        .unwrap();
+    finishes(&b, &a, "OTH-1", "First try.");
+    let first = lines(&b, EVERYTHING).remove(0);
+    assert_eq!(first.kind, InboxKind::NeedsYourCheck);
+    common::asked::undo_anyway(&b, moved.events[0]).unwrap();
+    assert_eq!(numbers(&b).0, 0);
+    assert!(lines(&b, EVERYTHING)[0].done_at.is_some());
+    assert!(one::<bool>(&b, "SELECT done_step IS NOT NULL FROM inbox"));
+    finishes(&b, &a, &ids[0], "Second try.");
+    let next = b.store.worth_a_notice(first.id, 10).unwrap();
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0].kind, InboxKind::NeedsYourCheck);
 }
 
 /// The owner drags work that waits for their check somewhere else, and takes that back. It

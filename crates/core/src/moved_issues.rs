@@ -8,11 +8,13 @@ use serde_json::{Value, json};
 
 use crate::board::{above, place_before, top_of};
 use crate::claims::{
-    end_by_a_move, end_in_another_team, ends_in_another_team, status_kind, team_prefix, was_shown,
+    NEEDS_CHECK, end_by_a_move, end_in_another_team, ends_in_another_team, status_kind,
+    team_prefix, was_shown,
 };
 use crate::edit::now;
 use crate::edit_events::name_of;
 use crate::edit_issue::set_proof_level;
+use crate::inbox;
 use crate::issues::{Found, find_issue, issue_name, touch};
 use crate::label_names::in_group;
 use crate::labels::{
@@ -304,6 +306,10 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         set_stuck(tx, issue.id, None)?;
     }
     put_there(tx, &issue, &place, [&labels.before, &labels.after])?;
+    // The move kept the kind of status. Taking it back can end a later check.
+    if kind == NEEDS_CHECK && status.kind != NEEDS_CHECK {
+        inbox::check_is_over(tx, issue.id)?;
+    }
     // In an event of its own, so that whoever takes this back has the other level again.
     if let Some([_, back]) = &level {
         set_proof_level(tx, issue.id, back)?;

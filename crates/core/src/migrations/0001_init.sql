@@ -99,6 +99,8 @@ CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT N
   given INTEGER,                                              -- nothing if its agent took the issue itself. If the owner
                                                               -- gave it: 0 at first, 2 once an answer said so to the
                                                               -- agent, and 1 once the agent has said that it heard it
+  quiet_run TEXT, quiet_program TEXT,                        -- the run and its program when the claim ran out.
+                                                              -- The same session can later belong to another run.
   end_untold INTEGER) STRICT;                                 -- 1 for a loss the agent hasn't heard of. A live claim
                                                               -- can carry it when the owner gives the issue back.
 CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;
@@ -247,7 +249,8 @@ CREATE TABLE limit_readings(account TEXT NOT NULL,             -- the program, a
 -- Who checked something, and which issues were stuck. Whoever asks for it has to name the same three kinds.
 CREATE INDEX work_events ON events(kind) WHERE kind IN ('check.fail', 'check.pass', 'issue.stuck');
 -- Whose an answer was is asked for each one, also long after the claim has ended.
-CREATE INDEX claims_by_session ON claims(session_id);
+-- Usage looks back to when it was sent. For a sign of life SQLite prefers the smaller live index.
+CREATE INDEX claims_by_session ON claims(session_id, started_at);
 -- Which runs a session ever was. It forgets the name of a run once that has ended, and only then is it counted.
 CREATE TABLE session_runs(run TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES sessions,
   PRIMARY KEY(run, session_id)) STRICT, WITHOUT ROWID;

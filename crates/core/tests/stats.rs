@@ -803,17 +803,19 @@ fn how_long_the_owner_took_to_answer() {
     let (first, second, _open) = (ask(&one), ask(&two), ask(&three));
     let trouble = nonlinear_core::Trouble::Housekeeping;
     b.store.tell_trouble(trouble, true).unwrap();
-    b.store
-        .system_notice("Something of Nonlinear's own.")
-        .unwrap();
+    // Leave the housekeeping notice for Nonlinear to close.
+    let manual = "Something of Nonlinear's own.";
+    b.store.system_notice(manual).unwrap();
     let notices = b.store.open_asks().unwrap();
-    let notice = notices.iter().find(|ask| ask.issue.is_none()).unwrap();
+    let notice = notices.iter().find(|ask| ask.question == manual).unwrap();
     b.pass(35 * MINUTE);
     answer(first, "This one.");
     answer(notice.id, "I have seen it.");
     b.pass(25 * MINUTE);
     answer(second, "That one.");
     b.store.tell_trouble(trouble, false).unwrap();
+    let waiting = b.store.waiting().unwrap();
+    assert!(waiting.asks.iter().any(|ask| ask.closed_itself));
     // A better answer later doesn't make the first one late.
     b.pass(5 * HOUR);
     answer(first, "No, that one.");

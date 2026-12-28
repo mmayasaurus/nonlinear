@@ -340,20 +340,22 @@ fn only_what_was_chosen_goes() {
                 [REMOVED; 2]
             );
         }
-        // A filing keeps only an issue ID and event numbers. A repeat still gets them.
+        // Filing saves only the issue ID and the events for undo. Both must stay.
         let replies = before.iter().filter(|(row, _)| row.0 == "requests");
-        let replies = replies.map(|(row, reply)| {
-            let saved: Value = serde_json::from_str(text(&reply["reply"])).unwrap();
-            if text(&reply["op"]) == "create_issue" {
+        let mut words = Vec::new();
+        let mut found = false;
+        for (row, request) in replies {
+            let saved: Value = serde_json::from_str(text(&request["reply"])).unwrap();
+            if text(&request["op"]) == "create_issue" {
                 let filed: nonlinear_core::Filed = serde_json::from_value(saved.clone()).unwrap();
                 assert_eq!(saved, json!({ "id": filed.id, "events": filed.events }));
-                return (row.1.clone(), json!(filed.id));
+                found |= filed.id == two.issue;
+                assert_eq!(&after[row], request, "{kind:?}");
+            } else if has_words(&saved) {
+                words.push(row.1.clone());
             }
-            (row.1.clone(), saved)
-        });
-        let (words, others): (Vec<_>, Vec<_>) = replies.partition(|(_, reply)| has_words(reply));
-        assert!(others.iter().any(|(_, reply)| *reply == json!(two.issue)));
-        let words: Vec<String> = words.into_iter().map(|(id, _)| id).collect();
+        }
+        assert!(found, "{}", two.issue);
         assert_eq!(of("requests"), words, "{kind:?}");
 
         // Another issue has the same file, and the other team has one of its own.

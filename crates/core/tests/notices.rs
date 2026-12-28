@@ -442,7 +442,7 @@ fn an_agent_that_was_told_of_an_issue_hears_that_it_lost_it_though_nothing_was_c
             .end_claim(&owner_ctx(), "TST-1", to, b.shown("TST-1").as_ref())
             .unwrap()
     };
-    let sent = |agent: &Agent| b.store.notice_to_send(agent.id, None).unwrap();
+    let sent = |agent: &Agent| b.store.notice_to_send(agent.id, None, None).unwrap();
     give(Some(a.id));
     assert_eq!(sent(&z), None);
     let first = sent(&a).unwrap();
@@ -714,10 +714,17 @@ fn a_lost_claim_that_a_refusal_tells_of_is_told_with_that_answer() {
     );
     // An answer that says something else changes nothing in the notice.
     let whole = due(&b, &a).unwrap();
-    let other = b.store.notice_after(a.id, Some("TST-2 is fine.")).unwrap();
+    let other = b
+        .store
+        .notice_after(a.id, None, Some("TST-2 is fine."))
+        .unwrap();
     assert_eq!(other.as_ref(), Some(&whole));
 
-    let with_it = b.store.notice_after(a.id, Some(&refused)).unwrap().unwrap();
+    let with_it = b
+        .store
+        .notice_after(a.id, None, Some(&refused))
+        .unwrap()
+        .unwrap();
     assert_eq!(with_it.line, "");
     assert_eq!(with_it.news, whole.news);
     // If the answer is lost on its way, nobody marks it, and it comes again.
@@ -736,7 +743,7 @@ fn a_lost_claim_that_a_refusal_tells_of_is_told_with_that_answer() {
         .end_claim(&owner_ctx(), "TST-1", Some(a.id), b.shown("TST-1").as_ref())
         .unwrap();
     let refused = b.store.unclaim(&a.ctx(), "TST-2", None).unwrap_err();
-    let both = b.store.notice_after(a.id, Some(&refused.to_string()));
+    let both = b.store.notice_after(a.id, None, Some(&refused.to_string()));
     let both = both.unwrap().unwrap();
     assert_eq!(
         both.line,
@@ -997,11 +1004,11 @@ fn only_the_assignments_noted_as_sent_go_in_the_answer() {
             tx.event("seed", None, Value::Null, Value::Null)
         })
         .unwrap();
-    let first = b.store.notice_to_send(a.id, None).unwrap().unwrap();
+    let first = b.store.notice_to_send(a.id, None, None).unwrap().unwrap();
     assert_eq!(first.news.len(), 1);
     assert!(!first.line.contains("TST-2"));
     mark(&b, &a, &first);
-    let next = b.store.notice_to_send(a.id, None).unwrap().unwrap();
+    let next = b.store.notice_to_send(a.id, None, None).unwrap().unwrap();
     assert_eq!(next.news[0].claim, 2);
     assert_eq!(one::<i64>(&b, "SELECT given FROM claims WHERE id = 2"), 2);
 }

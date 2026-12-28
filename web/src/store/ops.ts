@@ -53,12 +53,19 @@ export function rebase(change: Change, from: JsonValue): Change {
   return typeof status === 'number' ? { ...change, from: statusSeen(status, claimIn(change.from)) } : change
 }
 
-/** A yes to the claim in a question about a call other than a drag or an edit. */
-export function withClaim(op: Op, id: string, had: Had | null): Op {
-  if (typeof op !== 'object') return op
+/** A yes to a call other than a drag or an edit. Only ask if we can send what was shown. */
+export function confirmed(op: Op, field: Field, what: What | undefined, now: JsonValue): Op | undefined {
+  if (typeof op !== 'object') return undefined
+  if (field === 'labels' && 'owner' in op && typeof op.owner === 'object' && 'join_labels' in op.owner) {
+    if (!now || typeof now !== 'object' || !('mark' in now) || typeof now.mark !== 'string') return undefined
+    return { owner: { join_labels: { ...op.owner.join_labels, seen: now.mark } } }
+  }
+  if (field !== 'status' || !what || !('issue' in what)) return undefined
+  const id = what.issue
+  const had = claimIn(now)
   if ('done' in op) return { done: { ...op.done, had } }
   if ('check' in op) return { check: { ...op.check, had } }
-  if (!('owner' in op) || typeof op.owner !== 'object') return op
+  if (!('owner' in op) || typeof op.owner !== 'object') return undefined
   const { owner } = op
   if ('end_claim' in owner) return { owner: { end_claim: { ...owner.end_claim, had } } }
   if ('mark_done' in owner) return { owner: { mark_done: { ...owner.mark_done, had } } }
@@ -67,7 +74,21 @@ export function withClaim(op: Op, id: string, had: Had | null): Op {
     const claims = had ? { ...move.had, [id]: had } : Object.fromEntries(Object.entries(move.had).filter(([key]) => key !== id))
     return { owner: { move_to_team: { ...move, had: claims } } }
   }
-  return op
+  return undefined
+}
+
+/** A new `from` can't keep a proof that's gone or replace a different proof (lines.rs). */
+export function conflictsWithProof(to: JsonValue, now: JsonValue): boolean {
+  if (!Array.isArray(to) || !Array.isArray(now)) return false
+  type Proof = { at?: number; proof?: string; attachment?: number; version?: number }
+  type Line = { id?: number; met?: Proof | null; still_met?: boolean }
+  const there = new Map((now as Line[]).map((line) => [line.id, line.met]))
+  return (to as Line[]).some(({ id, met, still_met }) => {
+    const other = there.get(id)
+    if (met === undefined) return still_met === true && other === null
+    if (!met || met.at != null || !other || (met.proof == null && met.attachment == null)) return false
+    return (['proof', 'attachment', 'version'] as const).some((key) => (met[key] ?? null) !== (other[key] ?? null))
+  })
 }
 
 /** What a call keeps for the owner, and under which name: a choice, or a draft. */

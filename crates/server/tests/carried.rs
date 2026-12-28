@@ -2214,6 +2214,99 @@ async fn an_explicit_sign_on_counts_even_if_its_confirmation_is_lost() {
 }
 
 #[tokio::test]
+async fn a_run_kept_out_neither_reads_nor_receives_an_assignment() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("one");
+    let id = s.issue("One").await;
+    let _: String = ask(&s, &a, sign_on()).await;
+    let () = owner(
+        &s,
+        OwnerOp::EndClaim {
+            id: id.clone(),
+            move_to: Some(1),
+            had: None,
+        },
+    )
+    .await;
+    let other = a.run("two");
+    let answer = s.call(&other, json!("whoami")).await;
+    assert_eq!(answer.stand_down(), Some("name_in_use"));
+    assert_eq!(
+        (answer.notice(), s.one::<i64>("SELECT given FROM claims")),
+        (None, 0)
+    );
+    let () = owner(
+        &s,
+        OwnerOp::EndClaim {
+            id: id.clone(),
+            move_to: None,
+            had: shown(&s, &id).await,
+        },
+    )
+    .await;
+    assert_eq!(s.call(&a, json!("whoami")).await.notice(), None);
+}
+
+#[tokio::test]
+async fn only_the_run_that_went_quiet_hears_once_that_its_claim_ended() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("one");
+    let id = s.issue("One").await;
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    s.pass(3 * 60 * 60_000);
+    let other = a.run("two");
+    let later = s.call(&other, json!("whoami")).await;
+    assert_eq!(later.status, 200);
+    assert_eq!(later.notice(), None);
+    let first = s.call(&a, json!("whoami")).await;
+    assert!(
+        first
+            .notice()
+            .unwrap()
+            .contains("nothing was heard from you for too long")
+    );
+    let told = json!({"told": {"notice": first.body["notice"]}});
+    s.call(&other, told.clone()).await.ok();
+    assert_eq!(s.call(&a, json!("whoami")).await.notice(), first.notice());
+    s.call(&a, told).await.ok();
+    assert_eq!(s.call(&a, json!("whoami")).await.notice(), None);
+}
+
+#[tokio::test]
+async fn a_quiet_run_can_hear_by_the_name_its_commands_know() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("wrapper-1");
+    let inside = async |who: &Agent, program: &str, op: Op| {
+        let mut place = who.place();
+        place["program_run"] = json!(program);
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
+        s.post(&who.key, serde_json::to_vec(&call).unwrap()).await
+    };
+    inside(&a, "one", Op::Run(Report::Started(Start::New)))
+        .await
+        .ok();
+    let id = s.issue("One").await;
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    s.pass(3 * 60 * 60_000);
+    let other = inside(&a.run("wrapper-2"), "one", Op::Whoami).await;
+    assert_eq!(other.notice(), None);
+    let helper = inside(&a, "two", Op::Whoami).await;
+    assert_eq!(helper.notice(), None);
+    // A command may know only the name that `non run` gave it.
+    let answer = s.call(&a, json!("whoami")).await;
+    assert!(
+        answer
+            .notice()
+            .unwrap()
+            .contains("nothing was heard from you for too long")
+    );
+    s.call(&a, json!({"told": {"notice": answer.body["notice"]}}))
+        .await
+        .ok();
+    assert_eq!(inside(&a, "one", Op::Whoami).await.notice(), None);
+}
+
+#[tokio::test]
 async fn an_unknown_run_never_counts_as_having_heard_an_assignment() {
     let s = Server::new();
     let id = s.issue("One").await;
