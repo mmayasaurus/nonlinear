@@ -4,7 +4,7 @@ import { Button } from '../../parts/button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { newLineOf, type Place, type Writing } from './props.ts'
+import { newLineOf, sentFrom, type Place, type Writing } from './props.ts'
 
 /** What a note says. */
 type Says = { state: 'saving' | 'saved' } | { state: 'only_here'; says?: string } | { state: 'refused'; says: string }
@@ -31,6 +31,9 @@ interface NoteProps {
   writing: Writing
   /** Somebody is writing there now. Then a draft is nothing to speak of yet. */
   isWriting?: boolean
+  /** What was written for this place shows somewhere else on the page now, with its own way to
+      throw it away. A no here is only about the change then. */
+  isElsewhere?: boolean
   /** Saves what is only here. Without it the server gets it by itself. */
   onSave?: (() => void) | undefined
   /** "Try again" does this, where words can have changed since: it sends what stands there
@@ -41,7 +44,7 @@ interface NoteProps {
 }
 
 /** Says how far a change has come, right below it. Nothing that isn't saved is ever quiet. */
-export function SavingNote({ place, writing, isWriting = false, onSave, onAgain, onGoOn }: NoteProps) {
+export function SavingNote({ place, writing, isWriting = false, isElsewhere = false, onSave, onAgain, onGoOn }: NoteProps) {
   const off = use(AllOff)
   const now = savingOf(writing, place, isWriting)
   const isMine = writing.drafts[place] !== undefined
@@ -97,7 +100,8 @@ export function SavingNote({ place, writing, isWriting = false, onSave, onAgain,
             >
               Try again
             </Button>
-            <Drop place={place} writing={writing} />
+            {/* If no words were sent, those that stand there are none of what was refused. */}
+            {isElsewhere || sentFrom(writing, place) === null ? <GiveUp place={place} writing={writing} /> : <Drop place={place} writing={writing} />}
           </Acts>
         </>
       )}
@@ -122,8 +126,28 @@ export function forget(writing: Writing, place: Place) {
   if (writing.saving[place]?.state === 'refused') writing.onLeave(place)
 }
 
-function Drop({ place, writing }: { place: Place; writing: Writing }) {
+interface ActProps {
+  place: Place
+  writing: Writing
+}
+
+/** Gives up what was refused, and nothing else. */
+function GiveUp({ place, writing }: ActProps) {
+  return (
+    <Button
+      look="text"
+      onPress={() => {
+        writing.onLeave(place)
+      }}
+    >
+      Leave it as it was
+    </Button>
+  )
+}
+
+function Drop({ place, writing }: ActProps) {
   const throwAway = use(ThrowAway)
+  if (!writing.drafts[place]) return <GiveUp place={place} writing={writing} />
   return (
     <Button
       look="text"
@@ -132,7 +156,7 @@ function Drop({ place, writing }: { place: Place; writing: Writing }) {
         writing.onLeave(place)
       }}
     >
-      {writing.drafts[place] ? 'Throw mine away' : 'Leave it as it was'}
+      Throw mine away
     </Button>
   )
 }

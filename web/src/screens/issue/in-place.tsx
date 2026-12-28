@@ -110,7 +110,9 @@ export function useInPlace(place: Place, text: string, writing: Writing, isLine:
     return isGone
   }
   const again = () => {
-    if (!draft || isSent) writing.onAgain(place)
+    // Without words it was another change of this place: a comment that goes into the trash.
+    // What is written here was kept back then.
+    if (!draft || isSent || sent === null) writing.onAgain(place)
     else send()
   }
   /** `isAsked`: by Enter. Who only looked at a text sends nothing. */

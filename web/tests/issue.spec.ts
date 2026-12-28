@@ -403,6 +403,87 @@ test.describe('its texts', () => {
     expect(await calls(page)).toHaveLength(count + 1)
   })
 
+  test('“Try again” never sends words that were kept back, and giving up a no throws none of them away', async ({ page }) => {
+    await open(page, 'page', { save: 'refused' })
+    const third = line(page, 'Done means', 2)
+    const ring = button(page, 'Line 3 isn’t shown yet. Tick it')
+    await ring.click()
+    await page.getByRole('dialog').locator('.field-box input[type=file]').setInputFiles({ name: 'one-each.csv', mimeType: 'text/csv', buffer: Buffer.from('1,1') })
+    await field(page, 'What you saw').fill('half a thought')
+    await button(page, 'Tick it without proof').click()
+    // The tick without proof is tried again. The words and the file aren't proof of anything.
+    const all: unknown[][] = [['means', { do: 'tick', id: 3 }], ['again', 'tick 3']]
+    await third.getByRole('button', { name: 'Try again' }).click()
+    await expectCalls(page, ...all)
+    // The same after the page was away.
+    await shows(page, null)
+    await shows(page, 'page')
+    await page.mouse.move(5, 5)
+    await third.getByRole('button', { name: 'Try again' }).click()
+    all.push(['again', 'tick 3'])
+    await expectCalls(page, ...all)
+    // The no was about the tick. Whoever gives that up keeps the words, and can throw them
+    // away by themselves.
+    await expect(third.getByRole('button', { name: 'Throw mine away' })).toHaveCount(0)
+    await third.getByRole('button', { name: 'Leave it as it was' }).click()
+    await expect(third.getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
+    await expect(third.getByRole('button', { name: 'Throw mine away' })).toBeVisible()
+    await expect.poll(() => drafts(page), SOON).toMatchObject({ 'tick 3': { text: 'half a thought' } })
+
+    // A line that is shown, with words left over that were never sent. It has to be shown
+    // again, and the server says no.
+    await answers(page, 'yes')
+    await ring.click()
+    await button(page, 'Tick it without proof').click()
+    all.push(['means', { do: 'tick', id: 3 }])
+    await expect(part(page, 'You were writing')).toContainText('half a thought')
+    await answers(page, 'refused')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await button(page, 'More about line 3').click()
+    await page.getByRole('menuitem', { name: 'It has to be shown again' }).click()
+    all.push(['means', { do: 'untick', id: 3 }])
+    await expect(third.getByRole('status').filter({ hasText: 'Not saved.' })).toBeVisible()
+    await third.getByRole('button', { name: 'Leave it as it was' }).press('Enter')
+    await expect(third.getByRole('status').filter({ hasText: 'Not saved' })).toHaveCount(0)
+    await expect(part(page, 'You were writing')).toContainText('half a thought')
+    // Words that were refused as proof, and then an agent shows the line. They are there too.
+    await page.evaluate(() => {
+      window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.map((one) => (one.id === 3 ? { ...one, met_at: null, by: null } : one)) }))
+    })
+    await ring.press('Enter')
+    await button(page, 'Tick it').click()
+    all.push(['means', { do: 'show', id: 3, line: 3, text: 'half a thought', file: null }])
+    await expect(third.getByRole('button', { name: 'Throw mine away' })).toBeVisible()
+    await page.evaluate(() => {
+      window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.map((one) => (one.id === 3 ? { ...one, met_at: Date.now(), by: 'agent-a' } : one)) }))
+    })
+    await third.getByRole('button', { name: 'Leave it as it was' }).press('Enter')
+    await expect(part(page, 'You were writing')).toContainText('half a thought')
+    await expectCalls(page, ...all)
+
+    // Your comment has new words that aren't sent, and doesn't get into the trash.
+    await button(page, 'More about your comment').click()
+    await page.getByRole('menuitem', { name: 'Edit it' }).click()
+    await expect(field(page, 'Your comment')).toBeFocused()
+    await page.keyboard.type(' Not yet')
+    await away(page)
+    await part(page, 'Activity').getByRole('heading', { name: 'Activity' }).click()
+    await expect(field(page, 'Your comment')).toHaveCount(0)
+    await away(page, null)
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await button(page, 'More about your comment').press('Enter')
+    await page.getByRole('menuitem', { name: 'Put it in the trash' }).press('Enter')
+    all.push(['trash comment', 2])
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    const mine = page.locator('.issue-said', { has: button(page, 'More about your comment') })
+    await mine.getByRole('button', { name: 'Try again' }).click()
+    all.push(['again', 'comment 2'])
+    await expectCalls(page, ...all)
+    await mine.getByRole('button', { name: 'Leave it as it was' }).press('Enter')
+    await expect(mine).toContainText('Not yet')
+    await expect(mine.getByRole('button', { name: 'Save it' })).toBeVisible()
+  })
+
   test('what is written while the last change is on its way stays, and says what was sent before it', async ({ page }) => {
     await open(page, 'stuck', { save: 'saving' })
     const title = 'Bring issues over from the old tracker'
