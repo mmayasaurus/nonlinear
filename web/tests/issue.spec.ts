@@ -618,6 +618,7 @@ test.describe('its texts', () => {
     await shows(page, 'page')
     await button(page, 'More about your comment').click()
     await page.getByRole('menuitem', { name: 'Edit it' }).click()
+    await expect(field(page, 'Your comment')).toBeFocused()
     await page.keyboard.type(' Thanks.')
     await page.keyboard.press('Escape')
     const mine = page.locator('.issue-said').filter({ hasText: 'before you finish' })
@@ -844,8 +845,11 @@ test.describe('Done means', () => {
     await page.getByRole('menuitem', { name: 'Change its words' }).click()
     // Typed at once, while the menu is still closing.
     await page.keyboard.type(', each time')
-    await page.keyboard.press('Enter')
     const from = '200 claims at once give exactly one owner each'
+    // On a slow Mac all of that is typed before the field is there. None of it is lost.
+    await expect(field(page, 'A line of Done means')).toBeFocused()
+    await expect(field(page, 'A line of Done means')).toHaveValue(`${from}, each time`)
+    await page.keyboard.press('Enter')
     await lastCall(page, ['means', { do: 'reword', id: 3, from, text: `${from}, each time`, stillMet: null }])
     await expect.poll(() => calls(page), SOON).toHaveLength(3)
     // Whoever goes to another field instead writes there, and not in the line.
@@ -1351,8 +1355,10 @@ test.describe('comments', () => {
     await page.getByRole('menuitem', { name: 'Edit it' }).click()
     // Typed at once, while the menu is still closing.
     await page.keyboard.type(' Thanks.')
-    await page.keyboard.press('Escape')
     const before = 'Good. Show me the 200 at once before you finish.'
+    await expect(field(page, 'Your comment')).toBeFocused()
+    await expect(field(page, 'Your comment')).toHaveValue(`${before} Thanks.`)
+    await page.keyboard.press('Escape')
     await expect.poll(async () => (await calls(page)).at(-1)).toEqual(['edit comment', 2, before, `${before} Thanks.`])
     await expect(button(page, 'More about your comment').first()).toBeFocused()
     // The field opened, and then somebody goes to another one. The letters are for that one.
