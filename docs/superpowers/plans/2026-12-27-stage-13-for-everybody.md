@@ -337,7 +337,7 @@ pub enum Connection { AiAccount(AiProgram), GitHub, Phone, OnlineCopy }     // e
 //   12: ModelsHere(EngineKind), Computer, OldTalks(BroughtFrom)    tools: Tool    Where it runs: Carrier(CarrierKind) in place of OnlineCopy, PhoneApp    Where work is saved: BackupPlace, Place(PlaceKind), DatabaseCopy
 //   More AI programs: ChatGpt, PlanKey(Company)    API keys: Key(CompanyId), CompanysCloud(Company)    OpenRouter: OtherService(i64), OtherProgram(i64)
 pub enum Chapter { You, AiAccounts, Agents, MayDo, FirstJob, IfWrong, Projects, OldThings, HowWork, Tools, ModelsHere, Tells, MacAsks,
-  Phone, People, Saved, Backups, Leaves, Money, WhereThings }          // all of the setup's, from now on: the walks of stage 2 name them long before the setup is built
+  Phone, People, Saved, Backups, Leaves, Money, WhereThings, Finding }          // all of the setup's, from now on: the walks of stage 2 name them long before the setup is built
 pub const SETTINGS: &[SettingRow];    pub const GONE: &[Gone];         // Gone { id, now: Option<&str> }
 pub const NOT_SETTINGS: &[Family];    // "draft.", "view.", "seen", "setup", "open.", "walk.": each with one sentence why it isn't a setting
 
