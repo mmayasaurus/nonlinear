@@ -47,7 +47,7 @@ const crew: CrewView[] = (
   [
     ['agent-a', 'sheep-white'], ['agent-b', 'sheep-four-horns'], ['agent-c', 'skein-yellow'], ['agent-d', 'spindle-blue'], ['agent-e', 'sheep-cream'],
   ] as const
-).map(([name, portrait], id) => ({ id, name, portrait, family: 'claude', strengths: '', account: null, teams: [] }))
+).map(([name, portrait], id) => ({ id, name, portrait, family: 'claude', strengths: '', account: null, teams: [], teams_in_trash: [] }))
 
 const statuses = [
   ['todo', 'To do'], ['progress', 'In progress'], ['review', 'In review'], ['merged', 'Needs a check'], ['done', 'Done'],
@@ -108,12 +108,12 @@ const check: IssueView = {
   proof_level: 'owner', own_proof_level: 'owner', owner_accepts: true, outside: false, handoffs: [], asks: [], waiting: false,
   branch_name: '', links: [], created_by: 'agent-a', created_at: yesterday - DAY, updated_at: yesterday, finished_at: null,
   done_means: [
-    { id: 1, text: 'Every change in the history has an Undo', met_at: yesterday, proof: null, by: 'agent-a', attachment: film },
-    { id: 2, text: 'An undo can be undone', met_at: yesterday, proof: '40 changes, each one back and forth.', by: 'agent-a', attachment: null },
-    { id: 3, text: 'If it has changed since, both values are shown', met_at: yesterday, proof: null, by: 'agent-a', attachment: both },
+    { id: 1, text: 'Every change in the history has an Undo', met_at: yesterday, proof: null, by: 'agent-a', attachment: film, gone_file: null },
+    { id: 2, text: 'An undo can be undone', met_at: yesterday, proof: '40 changes, each one back and forth.', by: 'agent-a', attachment: null, gone_file: null },
+    { id: 3, text: 'If it has changed since, both values are shown', met_at: yesterday, proof: null, by: 'agent-a', attachment: both, gone_file: null },
   ],
   comments: [{
-    id: 1, author: 'agent-a', kind: 'resolution', outside: false, at: yesterday, attachment: null,
+    id: 1, author: 'agent-a', kind: 'resolution', outside: false, at: yesterday, attachment: null, gone_file: null,
     body: 'Every change in the history has an Undo now. Claims and answers don’t, because an agent went on from there.',
   }],
 }
@@ -221,7 +221,7 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
       setChecks([])
     },
     'check-anew': () => {
-      const again = { id: 2, author: 'agent-a', kind: 'resolution', outside: false, at: Date.now(), attachment: null, body: 'Now with the claims too.' }
+      const again = { id: 2, author: 'agent-a', kind: 'resolution', outside: false, at: Date.now(), attachment: null, gone_file: null, body: 'Now with the claims too.' }
       // One of its lines was changed since, so nobody has shown that one.
       const lines = check.done_means.map((line) => (line.id === 3 ? { ...line, met_at: null, by: null, attachment: null } : line))
       setChecks([{ ...check, outside: true, done_means: lines, comments: [...check.comments, again] }])

@@ -12,7 +12,7 @@ const out = account('Gemini', { program: 'antigravity', family: 'Gemini', signed
 const plan = account('Claude, account 1')
 const ownKey = account('GLM', { family: 'GLM', signed_in: 'no', own_key: true })
 const was = {
-  id: 3, name: 'agent-c', family: 'Codex', portrait: 'skein-red', strengths: 'Reviewing', account: 'Codex', teams: ['TST'],
+  id: 3, name: 'agent-c', family: 'Codex', portrait: 'skein-red', strengths: 'Reviewing', account: 'Codex', teams: ['TST'], teams_in_trash: [],
 }
 const faces = ['skein-red', 'spool-green', 'sheep-brown']
 const drafts = (all: Record<string, string>): Record<string, Draft> =>

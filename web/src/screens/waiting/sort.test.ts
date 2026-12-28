@@ -8,7 +8,7 @@ const ask = (id: number, more: Partial<AskView> = {}): AskView => ({
   id, issue: 'TST-1', crew: 'agent-a', question: 'Which one?', choices: [], pick: null, reason: null, meanwhile: null,
   asked_at: id, answer: null, answered_at: null, reported_by: null, reopened_at: null, ...more,
 })
-const said = (kind: string, at: number): CommentView => ({ id: at, author: 'agent-b', kind, body: `At ${String(at)}`, outside: false, at, attachment: null })
+const said = (kind: string, at: number): CommentView => ({ id: at, author: 'agent-b', kind, body: `At ${String(at)}`, outside: false, at, attachment: null, gone_file: null })
 // Only what is looked at here.
 const issue = (id: string, comments: CommentView[]) => ({ id, comments, updated_at: 99 }) as unknown as IssueView
 

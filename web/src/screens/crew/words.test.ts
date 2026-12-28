@@ -9,7 +9,7 @@ const work = (some: Partial<AgentWork> = {}): AgentWork => ({
   has: [], checks: [], owns: [], lately: [], waiting_on_you: 0, ...some,
 })
 const crew = (id: number, name: string) => ({
-  id, name, family: 'Claude', portrait: null, strengths: '', account: null, teams: [],
+  id, name, family: 'Claude', portrait: null, strengths: '', account: null, teams: [], teams_in_trash: [],
 })
 
 test('when an agent is retired, only what is in progress goes back to To do', () => {

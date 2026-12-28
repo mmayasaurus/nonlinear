@@ -29,7 +29,7 @@ const work = (some: Partial<AgentWork>): AgentWork => ({
   has: [], checks: [], owns: [], lately: [], waiting_on_you: 0, ...some,
 })
 const agent = (id: number, letter: string, family: string, portrait: FaceName, strengths: string, account: string): CrewView => ({
-  id, name: `agent-${letter}`, family, portrait, strengths, account, teams: [],
+  id, name: `agent-${letter}`, family, portrait, strengths, account, teams: [], teams_in_trash: [],
 })
 const member = (crew: CrewView, heard: number, some: Partial<AgentWork>, on_shift = true): CrewMember => ({
   crew, on_shift, last_heard: before(heard), work: work(some),

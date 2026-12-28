@@ -243,7 +243,7 @@ function Window({ place }: { place: string }) {
     // An agent arrives in the crew, as the store says it by itself.
     on('gallery-joins', (name) => {
       setCrew(({ members, retired }) => ({
-        members: [...members, fresh({ id: 200 + members.length, name, family: 'Claude', portrait: null, strengths: '', account: null, teams: [] })],
+        members: [...members, fresh({ id: 200 + members.length, name, family: 'Claude', portrait: null, strengths: '', account: null, teams: [], teams_in_trash: [] })],
         retired,
       }))
     })
@@ -333,7 +333,7 @@ function Window({ place }: { place: string }) {
                 onAdd={({ account_label: account, ...agent }, then) => {
                   did('add', { ...agent, account })
                   send(() => {
-                    const saved = { ...agent, account, id: 100 + crew.members.length }
+                    const saved = { ...agent, account, id: 100 + crew.members.length, teams_in_trash: [] }
                     setCrew(({ members, retired }) => ({ members: [...members, fresh(saved)], retired }))
                     then()
                     // Asked at that moment: the new agent has its line by then.

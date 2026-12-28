@@ -80,7 +80,7 @@ function OnAnIssue({ files, going: first, trashed = false, off: given }: { files
           <ul>
             {isBack ? <li>A claim is saved even if the app closes mid-way, with its file</li> : (
               <ProofInTrash
-                line={{ id: 2, text: 'A claim is saved even if the app closes mid-way', met_at: now - 6 * MINUTE, proof: null, by: 'agent-b', attachment: null }}
+                line={{ id: 2, text: 'A claim is saved even if the app closes mid-way', met_at: now - 6 * MINUTE, proof: null, by: 'agent-b', attachment: null, gone_file: { id: 3, removed: false } }}
                 onPutBack={(...given: unknown[]) => { called('onPutBack', given.length); setBack(true) }}
                 off={off}
               />
