@@ -649,14 +649,25 @@ made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a 
 
 - **A way to a screen that isn't built yet** shows nowhere: `useIsBuilt()('/new')` says whether it
   is, and the prop for it is optional. It comes by itself once that line has its screen.
-- **After a change:** `useUndoing()` from `./shell/undoing.tsx`. `changed(text, events)` says it with
-  an "Undo", for whatever doesn't show where it was pressed. `undo(event, together)` is for a line
-  of the history, and asks first if it takes back more than that line says. `noted(events)` is for a
-  change that shows by itself: ⌘Z takes it back too.
+- **After a change:** `useUndoing()` from `./shell/undoing.tsx`. `changed(text, events, issues)` says
+  it with an "Undo", for whatever doesn't show where it was pressed. `undo(event, together)` is for a
+  line of the history, and asks first if it takes back more than that line says.
+  `noted(events, issues)` is for a change that shows by itself: ⌘Z takes it back too. Give
+  `sent(answer)` each of these calls at once, so that ⌘Z waits for it and doesn't take back the
+  change before. ⌘Z never touches a change that this window didn't make.
+- **An issue that goes to another team** gets another ID and is the same issue. Its screen goes on,
+  with the field that somebody types in. So a `key` for an issue is `useSameIssue(id)` and never the
+  ID, and what you note about an issue goes by `store.calledNow(id)`. A screen gets the new ID as a
+  prop, and what it asks for is asked for anew: keep the last answer until the next one is there.
 - **How far a change is, right where it was made:** the page of an issue notes what it sends by the
   place that it was written in, with `useSendsFrom(issue)` from `./issue/sent.ts`, and `savingOf`
   says it there. `<NotSaved />` leaves those out while the page is there. If somebody else changed
   the same first, the window asks, and the page says nothing.
+- **Changes that wait for each other** outside of the store's line, such as those of "Done means",
+  go into `store.keepsBeside()`: only then the window stays open for them, and a no that comes after
+  the page was left is said.
+- **Before the trash:** `<TrashQuestion>` from `./issues/trash-question.tsx`, wherever a claim can end
+  by it.
 - **"Done means"** goes through `changeMeans` in `./issue/means-changes.ts`: one line after the
   other, made from the lines as they are then. Never send the list as the page shows it.
 - **A bar with buttons at the bottom:** `useBelowToasts(ref)`, or messages lie on top of it.
@@ -688,7 +699,11 @@ When you build a screen:
 - **Off:** what would change something while the server is away gets
   `off="Not while Nonlinear doesn’t answer"`. It can still be reached, says why, and
   does nothing. If it is open, it closes. A `Popup` with a `Field` in it stays instead,
-  and everything in it is off by itself. In a menu without a button, on a card, each
+  and every button in it is off by itself. **A field is never off for that reason:** what is
+  written can still be written, only saving waits, and `Field` says so below the words. Give it
+  the same `off` as its button, with `whileAway(off)` from `web/src/parts/away.ts` if other
+  reasons don't concern it. What only opens a field stays on: `<StillWrites>` around it, or
+  `offToWrite(off)`. In a menu without a button, on a card, each
   line needs `off` of its own. `isDisabled` is only for a button that waits for a field
   here. If it turns itself off, as "Send" does when the field is empty again, it loses
   the focus: give that to the field.
@@ -709,7 +724,8 @@ When you build a screen:
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
   something calls `preventDefault`, or its letter is written into the line to search
   with. A list of React Aria on a page gets `{...lettersAreShortcuts}` from
-  `web/src/parts/lines.ts`, or it takes C and all the others for itself.
+  `web/src/parts/lines.ts`, or it takes C and all the others for itself. A closed `Picker` does
+  take letters: they open its list at the match, and change nothing.
 - **Agents change the lists while somebody uses the keyboard in them.** So the focus can
   stand on another line than a moment ago, and the next key would change an issue that
   nobody meant. One rule holds that: **a key that does something does nothing if the focus
