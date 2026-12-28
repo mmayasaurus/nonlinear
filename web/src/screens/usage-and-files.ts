@@ -130,7 +130,8 @@ export interface NotCounting {
 
 // ---------------------------------------------------------------- Work
 
-/** A number, and the issues behind it. */
+/** A number, and the issues behind it. The number can be bigger than there are issues: an issue
+    that was finished three times counts three times. Then the page says both. */
 export interface Behind {
   count: number
   issues: string[]
@@ -149,11 +150,19 @@ export interface HowLong {
   longest: { id: string; title: string; took: Ms }[]
 }
 
-/** What was done in the span that is chosen. */
+/** What was done in a span. */
 export interface WorkStats {
+  /** The span that these numbers are for. While that isn't the one that is chosen, the page
+      shows "Counting…" and none of them. */
+  span: Span
   days: WorkDay[]
   finished: Behind
   opened: Behind
+  /** How many issues were open at the beginning of the span, and how many are at its end. New
+      minus finished isn't that: issues are also canceled, put in the trash and opened again.
+      `null`: not known, and then nothing is said about the pile. */
+  open_before: number | null
+  open_now: number | null
   /** In the crew's order. `at_work` in milliseconds, `null` if it isn't known. */
   agents: (Agent & { finished: Behind; checked: Behind; sent_back: Behind; at_work: Ms | null })[]
   projects: {

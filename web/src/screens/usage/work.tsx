@@ -31,8 +31,12 @@ export interface UsageWorkProps extends UsageLinks {
 }
 
 /** "Usage and stats: Work". What waits for the owner stands at the top, then what was done. */
-export function UsageWork({ now, stats, span, onSpan, issueHref, waitingHref, onShowIssues, ...links }: UsageWorkProps) {
+export function UsageWork({ now, stats: given, span, onSpan, issueHref, waitingHref, onShowIssues, ...links }: UsageWorkProps) {
+  // Kept here, so that it holds while the numbers of another span come.
+  const [asTable, setAsTable] = useState(false)
   const name = span === 'all' ? 'From the beginning' : `The last ${span} days`
+  // Numbers for another span than the one that is chosen would stand under the wrong name.
+  const stats = given?.span === span ? given : null
   const isNothing = stats !== null && stats.finished.count === 0 && stats.opened.count === 0
   return (
     <UsageFrame page="work" {...links}>
@@ -40,7 +44,7 @@ export function UsageWork({ now, stats, span, onSpan, issueHref, waitingHref, on
       <section aria-label={name} className="work-span">
         <div className="usage-head">
           <h2>{name}</h2>
-          <p className="usage-sub">{stats && !isNothing && pile(stats.opened.count - stats.finished.count)}</p>
+          <p className="usage-sub">{stats && !isNothing && pile(stats.open_before, stats.open_now)}</p>
           <Segments label="How far back" choices={spans} value={span} onChange={onSpan} />
         </div>
         {!stats ? <p className="muted">Counting…</p> : (
@@ -48,13 +52,13 @@ export function UsageWork({ now, stats, span, onSpan, issueHref, waitingHref, on
             <div className="work-left">
               {isNothing
                 ? <Empty title="No issue was made or finished in this time">As soon as one is, it shows here day by day.</Empty>
-                : <Pile stats={stats} onShowIssues={onShowIssues} />}
+                : <Pile stats={stats} asTable={asTable} onAsTable={setAsTable} onShowIssues={onShowIssues} />}
               <Facts stats={stats} issueHref={issueHref} onShowIssues={onShowIssues} />
             </div>
             <div className="work-right">
               <ByAgent stats={stats} onShowIssues={onShowIssues} />
               <ByProject stats={stats} onShowIssues={onShowIssues} />
-              {!isNothing && <p className="usage-foot">Press any number to see the issues behind it.</p>}
+              {!isNothing && <p className="usage-foot">Press a number of issues to see them. A 0 opens nothing, and neither does how long something took.</p>}
             </div>
           </div>
         )}
@@ -63,8 +67,11 @@ export function UsageWork({ now, stats, span, onSpan, issueHref, waitingHref, on
   )
 }
 
-/** Whether there is more to do than before. */
-function pile(more: number): string {
+/** Whether there is more to do than at the beginning of the span, by how many issues were open
+    then and are now. Nothing if the server doesn't say. */
+function pile(before: number | null, after: number | null): string {
+  if (before === null || after === null) return ''
+  const more = after - before
   if (more === 0) return 'As many issues are open as before'
   const issues = many(Math.abs(more), `${more < 0 ? 'fewer' : 'more'} issue`)
   return `The pile got ${more < 0 ? 'smaller' : 'bigger'}: ${issues} ${Math.abs(more) === 1 ? 'is' : 'are'} open`
@@ -83,7 +90,7 @@ function Now({ now, issueHref, waitingHref }: { now: WorkNow; issueHref: (id: st
           </>
         )}{' '}
         {stuck.slice(0, 2).map(({ agent, issue }) => (
-          <span key={issue}>{agent ?? 'Somebody'} is stuck on <span className="whole"><TextLink href={issueHref(issue)}>{issue}</TextLink>.</span> </span>
+          <span key={issue}><Words>{agent ?? 'Somebody'}</Words> is stuck on <span className="whole"><TextLink href={issueHref(issue)}>{issue}</TextLink>.</span> </span>
         ))}
         {stuck.length > 2 && `${String(stuck.length - 2)} more ${stuck.length === 3 ? 'is' : 'are'} stuck.`}
       </p>
@@ -100,22 +107,26 @@ type Show = Pick<UsageWorkProps, 'onShowIssues'>
 
 const EACH_DAY = 'Finished and new issues, each day'
 
+/** The days of a week as one. Each issue is listed once, however often it was finished in it. */
+export function inWeek(days: readonly WorkDay[], of: 'finished' | 'opened'): Behind {
+  return {
+    count: days.reduce((all, day) => all + day[of].count, 0),
+    issues: [...new Set(days.flatMap((day) => day[of].issues))],
+  }
+}
+
 /** Finished grows up and new grows down, so nobody has to tell colors apart. */
-function Pile({ stats, onShowIssues }: { stats: WorkStats } & Show) {
-  const [asTable, setAsTable] = useState(false)
+function Pile({ stats, asTable, onAsTable, onShowIssues }: { stats: WorkStats; asTable: boolean; onAsTable: (asTable: boolean) => void } & Show) {
   const isNarrow = use(Narrow)
   const groups = inBars(stats.days)
-  const together = (group: WorkDay[], of: 'finished' | 'opened'): Behind => ({
-    count: group.reduce((all, day) => all + day[of].count, 0),
-    issues: group.flatMap((day) => day[of].issues),
-  })
+  const isWeeks = groups.length !== stats.days.length
   const bars = groups.map((group) => ({
     from: group[0]?.day ?? '',
     to: group.at(-1)?.day ?? '',
-    finished: together(group, 'finished'),
-    opened: together(group, 'opened'),
+    finished: inWeek(group, 'finished'),
+    opened: inWeek(group, 'opened'),
   }))
-  const label = groups.length === stats.days.length ? EACH_DAY : 'Finished and new issues, each week'
+  const label = isWeeks ? 'Finished and new issues, each week' : EACH_DAY
   const names = useClock((now) => dayNames(bars, now).join('\n')).split('\n')
   const most = Math.max(1, ...bars.map(({ finished }) => finished.count), ...bars.map(({ opened }) => opened.count))
   return (
@@ -123,11 +134,11 @@ function Pile({ stats, onShowIssues }: { stats: WorkStats } & Show) {
       <div className="pile-sums">
         <p><Count behind={stats.finished} what="finished" onShowIssues={onShowIssues}><big>{stats.finished.count}</big></Count><span data-side="up">finished</span></p>
         <p><Count behind={stats.opened} what="new" onShowIssues={onShowIssues}><big>{stats.opened.count}</big></Count><span data-side="down">new</span></p>
-        <Button look="text" onPress={() => { setAsTable(!asTable) }}>{asTable ? 'Show as a chart' : 'Show as a table'}</Button>
+        <Button look="text" onPress={() => { onAsTable(!asTable) }}>{asTable ? 'Show as a chart' : 'Show as a table'}</Button>
       </div>
       {asTable ? (
         <Scroller label={label} className="by-day-table">
-          <Numbers label={label} heads={[{ name: 'Day' }, { name: 'Finished', width: 90, isNumber: true }, { name: 'New', width: 70, isNumber: true }]}>
+          <Numbers label={label} heads={[{ name: isWeeks ? 'Week' : 'Day' }, { name: 'Finished', width: 90, isNumber: true }, { name: 'New', width: 70, isNumber: true }]}>
             {bars.map(({ to, finished, opened }, i) => (
               <tr key={to}>
                 <th scope="row">{names[i]}</th>

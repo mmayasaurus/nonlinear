@@ -268,7 +268,8 @@ test('counting is off until the owner turns it on, and the page says what is rea
 test('each number of "Work" opens the issues behind it', async ({ page }) => {
   // All of it is in sight then, so nothing scrolls between the presses.
   await page.setViewportSize(large)
-  await open(page, 'UsageWork')
+  await open(page, 'UsageWork', { hold: '1' })
+  await expect(page.locator('.work-span .usage-sub')).toHaveText('The pile got bigger: 5 more issues are open')
   const press = async (name: string, says: RegExp) => {
     await button(page, name).click()
     await expect(said(page)).toContainText(says)
@@ -277,6 +278,8 @@ test('each number of "Work" opens the issues behind it', async ({ page }) => {
   await press('8 finished by agent-b, show the issues', /Finished by agent-b: TST-\d+/)
   await press('2 overdue in Project A, show the issues', /Overdue in Project A: TST-\d+/)
   await press('4 were sent back, show the issues', /Were sent back: TST-\d+/)
+  // Three times, and all three on one issue: the number and the list that opens say both.
+  await press('3 times stuck, on 1 issue: show it', /3 times stuck, on 1 issue: TST-32$/)
   // What is 0 opens nothing.
   await expect(page.getByRole('button', { name: /^0 / })).toHaveCount(0)
   // A bar, too: above the line what was finished, below it what is new.
@@ -286,6 +289,26 @@ test('each number of "Work" opens the issues behind it', async ({ page }) => {
   await expect(said(page)).toContainText('Finished, Saturday, December 26, today: ')
   await page.mouse.click(box.x + box.width - 5, box.y + 175)
   await expect(said(page)).toContainText('New, Saturday, December 26, today: ')
+  // Up is what was finished, down what is new, and both by the same measure: 6 and 3 today.
+  await expect(page.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Saturday, December 26, today: 6 finished, 3 new')
+  const [up, down] = await page.locator('.day-chart-plot').evaluate((plot): [number, number] => {
+    const middle = plot.querySelector('.day-chart-middle')?.getBoundingClientRect().top ?? 0
+    const last = (side: string) => [...plot.querySelectorAll(`.day-chart-${side} rect`)].at(-1)?.getBoundingClientRect()
+    return [middle - (last('up')?.top ?? 0), (last('down')?.bottom ?? 0) - middle]
+  })
+  expect(up / down).toBeCloseTo(2, 1)
+  // The table says the same, and stays while the numbers of another span come.
+  await button(page, 'Show as a table').click()
+  const today = page.getByRole('row', { name: /Saturday, December 26, today/ })
+  await expect(page.getByRole('table', { name: 'Finished and new issues, each day' }).getByRole('columnheader')).toHaveText(['Day', 'Finished', 'New'])
+  await expect(today.getByRole('cell')).toHaveText(['6', '3'])
+  await page.getByRole('radio', { name: '7 days' }).focus()
+  await page.keyboard.press('Space')
+  await expect(page.locator('.work-span')).toContainText('Counting…')
+  await expect(page.getByRole('heading', { name: 'The last 7 days' })).toBeVisible()
+  await page.evaluate(() => { window.dispatchEvent(new Event('gallery-next')) })
+  await expect(today).toBeVisible()
+  await expect(page.getByRole('radio', { name: '7 days' })).toBeFocused()
 })
 
 test('every number can be pressed easily, and reached with Tab', async ({ page }) => {

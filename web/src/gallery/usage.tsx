@@ -111,6 +111,11 @@ const FINISHED = [1, 0, 0, 1, 2, 1, 2, 2, 0, 0, 1, 2, 1, 3, 2, 0, 0, 1, 2, 1, 3,
 const OPENED = [3, 1, 0, 2, 1, 0, 2, 1, 0, 1, 3, 1, 0, 2, 1, 0, 1, 2, 1, 0, 1, 2, 0, 1, 1, 2, 1, 3, 2, 3]
 const DID = [[3, 4, 0, 26], [8, 3, 1, 48], [6, 2, 1, 35], [4, 2, 0, 21], [4, 2, 1, 29], [5, 8, 0, 33], [2, 1, 0, 18], [7, 4, 1, 22], [2, 1, 0, 8]] as const
 const stats: WorkStats = {
+  span: '30',
+  // Three fewer by new and finished. But five were opened again, and three canceled ones were
+  // never finished: five more are open than a month ago.
+  open_before: 12,
+  open_now: 17,
   days: FINISHED.map((finished, i) => ({ day: dayBefore(29 - i), finished: behind(finished), opened: behind(OPENED[i] ?? 0) })),
   finished: behind(41),
   opened: behind(38),
@@ -122,7 +127,8 @@ const stats: WorkStats = {
     ([name, color, open, finished, overdue, long]) => ({ name, color, open: behind(open), finished: behind(finished), overdue: behind(overdue), at_work: long * HOUR })),
   waited: { half: 35 * MINUTE, longest: [{ id: 'TST-6', title: 'Undo anything an agent did', took: 27 * HOUR }] },
   took: { half: 160 * MINUTE, longest: [{ id: 'TST-32', title: 'Save a full copy first', took: 19 * HOUR }, { id: 'TST-29', title: 'End a claim with a handoff', took: 14 * HOUR }] },
-  stuck: { times: behind(3), longest: { id: 'TST-32', lasted: 130 * MINUTE } },
+  // All three times on the same issue.
+  stuck: { times: { count: 3, issues: ['TST-32'] }, longest: { id: 'TST-32', lasted: 130 * MINUTE } },
   checks: { passed: behind(25), sent_back: behind(4), open: behind(3) },
 }
 const nothing = behind(0)
@@ -188,12 +194,24 @@ function Plans({ of, with: counted, asking = [] }: { of: PlanAccount[]; with: To
 
 function Work({ of, waiting }: { of: WorkStats | null; waiting: number }) {
   const [span, setSpan] = useState<Span>('30')
+  const [now, setNow] = useState(of)
+  // As for the tokens: the numbers of another span come a moment later, or when a test says so.
+  const holds = new URLSearchParams(window.location.search).has('hold')
+  const chosen = useRef(span)
+  const [come] = useState(() => () => { setNow((had) => had && { ...had, span: chosen.current }) })
+  useEffect(() => {
+    chosen.current = span
+  }, [span])
+  useEffect(() => {
+    window.addEventListener('gallery-next', come)
+    return () => { window.removeEventListener('gallery-next', come) }
+  }, [come])
   return (
     <UsageWork
       now={{ waiting, oldest: waiting > 0 ? clock(-1, 16) : null, stuck: waiting > 0 ? [{ agent: 'agent-e', issue: 'TST-21' }] : [] }}
-      stats={of}
+      stats={now}
       span={span}
-      onSpan={setSpan}
+      onSpan={(to) => { setSpan(to); if (!holds) setTimeout(come, 300) }}
       issueHref={(id) => `#${id}`}
       waitingHref="#waiting"
       plansHref="/gallery.html?only=usage&show=Usage"

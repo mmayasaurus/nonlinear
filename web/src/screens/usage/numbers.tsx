@@ -36,17 +36,22 @@ interface CountProps {
   children?: ReactNode
 }
 
-/** A number that opens the issues behind it. */
+/** A number that opens the issues behind it. If there are fewer or more issues than the number
+    says, as with an issue that was stuck three times, it says both, and so does the title of the
+    list that opens. */
 export function Count({ behind, what, onShowIssues, children }: CountProps) {
   const { count, issues } = behind
   const words = children ?? count.toLocaleString('en-US')
   if (issues.length === 0) return words
+  const said = `${count.toLocaleString('en-US')} ${what}`
+  const on = issues.length === 1 ? 'on 1 issue' : `on ${issues.length.toLocaleString('en-US')} issues`
+  const isSame = issues.length === count
   return (
     <MayBeOff
       again
       className="count"
-      aria-label={`${count.toLocaleString('en-US')} ${what}, show the issues`}
-      onPress={() => { onShowIssues([...issues], capital(what)) }}
+      aria-label={isSame ? `${said}, show the issues` : `${said}, ${on}: show ${issues.length === 1 ? 'it' : 'them'}`}
+      onPress={() => { onShowIssues([...issues], isSame ? capital(what) : `${capital(said)}, ${on}`) }}
     >
       {words}
     </MayBeOff>
