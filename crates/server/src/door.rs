@@ -400,7 +400,8 @@ impl App {
         let (app, said) = (Arc::clone(self), said.map(str::to_owned));
         let look = move || {
             app.store.still_here(Actor::Crew(crew))?;
-            match is_read {
+            // That it was told is noted, but not in a backup that is only looked into.
+            match is_read && !app.is_only_looked_at() {
                 true => app.store.notice_to_send(crew, said.as_deref()),
                 false => app.store.notice_after(crew, said.as_deref()),
             }

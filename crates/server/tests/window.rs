@@ -276,6 +276,37 @@ fn nothing_is_told_or_forgotten_in_a_backup_that_is_looked_into() {
     }
 }
 
+/// An answer that tells an agent of an issue is noted, but not in here: nothing in a backup
+/// that is looked into changes, not even by itself.
+#[test]
+fn what_an_agent_is_told_isnt_noted_in_a_backup_that_is_looked_into() {
+    for (copy, only_looks) in LOOKED_INTO {
+        let s = open();
+        let key = s.crew_key();
+        let on = json!({ "sign_on": { "hooked": false, "wrapped": false, "take_over": false } });
+        assert_eq!(s.call(&key, &on).status, 200);
+        let id = s.issue("one");
+        s.store
+            .end_claim(&nonlinear_core::testing::owner_ctx(), &id, Some(1))
+            .unwrap();
+        s.clock.advance(61_000);
+        let backup = s.store.back_up().unwrap();
+        let dir = s.leave();
+        let back = dir.path().join("back");
+        restore_into(Path::new(&backup.dir), &back).unwrap();
+
+        let desk = Arc::new(StandIn::default());
+        let s = Open::at(dir, "back", copy, desk.clone(), desk, |_| ());
+        // One that isn't only looked into makes its keys anew.
+        let key = if only_looks { key } else { s.crew_key() };
+        let answer = s.call(&key, &json!("whoami")).all();
+        assert!(answer.contains("The owner gave you"), "{answer}");
+        let noted = common::one::<i64>(&s.store, "SELECT given FROM claims");
+        assert_eq!(noted, if only_looks { 0 } else { 2 }, "{copy:?}");
+        s.leave();
+    }
+}
+
 /// The start looks before anybody can say what kind of copy it is. But a copy that was made to
 /// look into has no log and no `server.json`, so there is nothing to look at and to keep.
 #[test]
