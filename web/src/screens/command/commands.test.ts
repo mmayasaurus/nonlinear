@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { anywhere, arrange, canDo, hasWords, lineOfIssue, marksFirst, mayChoose, onIssue, onSeveral, stillTrue, type Line, type OnIssue } from './commands.tsx'
+import { anywhere, arrange, canDo, hasWords, lineOfIssue, marksFirst, mayChoose, onIssue, onSeveral, stillTrue, type LastChange, type Line, type OnIssue } from './commands.tsx'
 
 const row = (id: string, title: string, more: Partial<IssueRow> = {}): IssueRow => ({
   id, team: 'TST', title, status: 11, status_kind: 'progress', priority: 3, type: null, area: null, project: 1, parent: null,
@@ -12,7 +12,7 @@ const claimed = row('TST-14', 'Two agents can’t claim the same issue', { claim
 const ids = (sections: readonly { lines: readonly Line[] }[]) => sections.flatMap(({ lines }) => lines.map(({ id }) => id))
 const words = (sections: readonly { lines: readonly Line[] }[]) =>
   sections.flatMap(({ lines }) => lines.map(({ command, issue }) => command?.words ?? issue?.id))
-const all = (did: (does: OnIssue) => void = () => undefined, issue = claimed, off?: string) => [onIssue(issue, [], did, off), ...anywhere(() => undefined, off)]
+const all = (did: (does: OnIssue) => void = () => undefined, issue = claimed, off?: string) => [onIssue(issue, [], did, off), ...anywhere(() => undefined, { event: 7, words: 'TST-21, status: To do → In progress' }, off)]
 
 test('a line says whose claim ends and which way the flag goes, and hands on just that', () => {
   const did = vi.fn<(does: OnIssue) => void>()
@@ -71,6 +71,25 @@ test('once the menu is open, a line that means something else by now is gone, an
   // The page shows another issue now: nothing about an issue is left.
   const next = stillTrue(opened, all(undefined, row('TST-99', 'Another one')))
   expect(arrange(next, [], '').map(({ title }) => title)).toEqual(['Anywhere', 'Go to'])
+})
+
+test('“Undo the last change” says which one, takes back only that, and goes when a newer one comes', () => {
+  const did = vi.fn()
+  const undoOf = (last: LastChange | null, off?: string) => {
+    const undo = anywhere(did, last, off).flatMap(({ commands }) => commands).find(({ words }) => words === 'Undo the last change')
+    if (!undo) throw new Error('The line is missing.')
+    return undo
+  }
+  const first = undoOf({ event: 7, words: 'TST-21, status: To do → In progress' })
+  expect(first).toMatchObject({ note: 'TST-21, status: To do → In progress', changes: true, off: undefined, caps: ['⌘', 'Z'] })
+  first.onDo()
+  expect(did).toHaveBeenLastCalledWith({ what: 'undo', event: 7 })
+  const last = { event: 8, words: 'TST-14, title: One → Two' }
+  expect(words(arrange(stillTrue(anywhere(did, { ...last, event: 7 }), anywhere(did, last)), [], 'undo'))).toEqual([])
+  expect(words(arrange(stillTrue(anywhere(did, last), anywhere(did, last)), [], 'undo'))).toEqual(['Undo the last change'])
+  // There is none.
+  expect(undoOf(null).off).toBe('There is nothing to undo')
+  expect(undoOf(null, 'Not now').off).toBe('Not now')
 })
 
 test('what begins with the typed words stands first, whatever it is', () => {

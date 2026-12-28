@@ -4,7 +4,7 @@ import { Button } from '../parts/button.tsx'
 import { Menu, MenuItem } from '../parts/menu.tsx'
 import { toast } from '../parts/toast.tsx'
 import { CommandMenu } from '../screens/command/command-menu.tsx'
-import { anywhere, hasWords, onIssue, onSeveral } from '../screens/command/commands.tsx'
+import { anywhere, hasWords, onIssue, onSeveral, type LastChange } from '../screens/command/commands.tsx'
 import { titleOf, type SearchHit } from '../screens/find/hits.ts'
 import { Search } from '../screens/find/search.tsx'
 import { emptyDraft, isEmpty, type DraftLine, type IssueDraft } from '../screens/new/draft.ts'
@@ -129,6 +129,8 @@ interface Tried {
   several?: boolean
   /** The first line of the command menu is one that changes something at once. */
   undoFirst?: boolean
+  /** The last change, for Undo. */
+  last?: LastChange | null
   /** The server takes so many milliseconds to file an issue. */
   lag?: number
   /** And then it says no. */
@@ -348,10 +350,10 @@ export function NewAndFind() {
                     toast({ text: `It would do this with ${does.issue}: ${does.what}${more}` })
                   }, off),
                 )),
-          ...anywhere((what) => {
-            if (what === 'new') openNew()
-            else toast({ text: `It would do this: ${what}` })
-          }, off),
+          ...anywhere((does) => {
+            if (does.what === 'new') openNew()
+            else toast({ text: `It would do this: ${does.what}${does.what === 'undo' ? ` ${String(does.event)}` : ''}` })
+          }, tried.last === undefined ? { event: 71, words: 'TST-21, status: To do → In progress' } : tried.last, off),
         ]}
         found={found}
         onSearch={ask}

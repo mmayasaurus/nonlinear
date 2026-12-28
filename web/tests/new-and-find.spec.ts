@@ -653,6 +653,10 @@ for (const [size, mode, name] of [[BIG, 'light', 'Command'], [SMALL, 'light', 'C
     await page.keyboard.press('ArrowDown')
     await expect(line(page, /^Change the status/)).toBeInViewport({ ratio: 0.95 })
     await expect(line(page, /^Change the status/)).toHaveAttribute('data-focused', 'true')
+    // With the title above them, which says which issue they change.
+    await expect(menu(page).getByText('TST-14, Two agents can’t claim the same issue')).toBeInViewport({ ratio: 1 })
+    // What would be undone stands there.
+    await expect(line(page, /^Undo the last change/)).toContainText('TST-21, status: To do → In progress')
     await expect(menu(page).getByRole('button', { name: 'All shortcuts' })).toBeInViewport({ ratio: 1 })
     await expectNoBarriers(page, '.dialog-frame')
     expect(said).toEqual([])
@@ -711,7 +715,7 @@ test('the command menu never does what nobody chose', async ({ page }) => {
   // What is typed never leads to a line that changes something at once. An arrow does.
   for (const [typed, words, done] of [
     ['claim', /^End agent-a’s claim/, 'It would do this with TST-14: end-claim of agent-a'],
-    ['undo', /^Undo the last change/, 'It would do this: undo'],
+    ['undo', /^Undo the last change/, 'It would do this: undo 71'],
   ] as const) {
     await page.keyboard.press('Meta+k')
     await page.keyboard.type(typed)
@@ -875,6 +879,15 @@ test('a line that means something else by now is gone, and several issues have t
   await expect(marked(page)).toHaveText(/^Put your flag on it/)
   await tryThis(page, { row: { claim: other, flags: ['flagged'] } })
   await expect(line(page, /your flag/)).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(did(page)).toHaveCount(0)
+  // Something newer was changed while "Undo the last change" is marked.
+  await page.keyboard.press('Meta+a')
+  await page.keyboard.type('undo')
+  await page.keyboard.press('ArrowDown')
+  await expect(marked(page)).toHaveText(/^Undo the last change/)
+  await tryThis(page, { last: { event: 72, words: 'TST-14, title: One → Two' } })
+  await expect(line(page, /^Undo the last change/)).toHaveCount(0)
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveCount(0)
   // The page behind shows another issue now.

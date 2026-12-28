@@ -22,6 +22,12 @@
     font-size: 13px;
   }
 
+  /* The first line of a group comes into sight with the title above it: that says which issue
+     the lines change. Room for a title of two lines. */
+  .command .pop-title + .pop-line {
+    scroll-margin-top: 56px;
+  }
+
   /* The number stays beside a title of two lines. */
   .command-issue {
     display: flex;

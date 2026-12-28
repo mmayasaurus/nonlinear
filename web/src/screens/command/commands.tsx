@@ -146,23 +146,43 @@ export function onSeveral(rows: readonly IssueRow[], act: (what: OnSeveral, ids:
   }
 }
 
-export type OnAnywhere = Extract<Does, 'new' | 'search' | 'undo' | 'waiting' | 'inbox' | 'mine' | 'all' | 'crew'> | 'trash'
+export type OnAnywhere =
+  | { what: Extract<Does, 'new' | 'search' | 'waiting' | 'inbox' | 'mine' | 'all' | 'crew'> | 'trash' }
+  /** Undo this one, and no newer one that came since. */
+  | { what: 'undo'; event: number }
 
-/** What can be done on every screen. */
-export function anywhere(act: (what: OnAnywhere) => void, off?: string): CommandGroup[] {
-  const one = (what: OnAnywhere, words: string, icon: IconName): Command => ({
+/** The change that "Undo the last change" takes back. */
+export interface LastChange {
+  /** Its number in the history, `event` of a `HistoryLine`. */
+  event: number
+  /** Which one it was, such as "TST-14, status: To do → In progress". */
+  words: string
+}
+
+/** What can be done on every screen. `last`: `null` if there is nothing to undo. Another change
+    is another line, so the line goes when a newer one comes while the menu is open. */
+export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | null, off?: string): CommandGroup[] {
+  const one = (what: Exclude<OnAnywhere, { what: 'undo' }>['what'], words: string, icon: IconName): Command => ({
     id: what, words, icon, ...(what !== 'trash' && { caps: capsFor(what) }),
     onDo: () => {
-      act(what)
+      act({ what })
     },
   })
+  const undo: Command = {
+    id: `undo of ${String(last?.event)}`, words: 'Undo the last change', icon: 'undo', caps: capsFor('undo'), changes: true,
+    note: last?.words,
+    off: off ?? (last ? undefined : 'There is nothing to undo'),
+    onDo: () => {
+      if (last) act({ what: 'undo', event: last.event })
+    },
+  }
   return [
     {
       title: 'Anywhere',
       commands: [
         one('new', 'New issue', 'write'),
         one('search', 'Search everything', 'search'),
-        { ...one('undo', 'Undo the last change', 'undo'), off, changes: true },
+        undo,
       ],
     },
     {
