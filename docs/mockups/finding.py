@@ -86,7 +86,7 @@ def FindHits(small=False, mode="Light"):
     chk = f'<span style="display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-weight: 600">{p.ic("seal", 14, "color: var(--done)")}Checked, good until January 23</span>'
     r1 = hitrow(p, p.ic("docs", 18, "color: var(--acc)"), "Refunds", "under After 14 days",
                 "“After 14 days we give shop credit, and only the owner can approve a full return to the card.”",
-                f'{why_tag("Means nearly the same", True)} {dot} {chk}', on=True, small=small)
+                f'{why_tag("Means nearly the same", True)}{"" if small else f" {dot}"} {chk}', on=True, small=small)
     r2 = hitrow(p, p.st("progress", 18), "NON-41, [Give money back] on canceled orders", "",
                 "“Let support [give money back] from the order page within 14 days, without asking Fred.”",
                 f'{why_tag("Same words")} {dot} <span>Merino</span> {dot} <span>Yesterday</span>', small=small)
@@ -98,8 +98,8 @@ def FindHits(small=False, mode="Light"):
                 f'{why_tag("Same words")} {dot} <span>2 days ago</span>', outside=True, more_line="9 more from the same author", small=small)
     left_w = 356 if small else 486
     left = f'<section aria-label="Search hits" style="flex: 0 0 {left_w}px; min-height: 0; overflow: hidden; border-right: 1px solid var(--line)"><ul role="listbox" aria-label="Hits" style="{UL}">{r1}{r2}{r3}{r4}</ul></section>'
-    tabs = [("Everything", 14), ("Pages", 2), ("Issues", 1), ("Decisions", 1)] + ([] if small else [("Comments", 10)])
-    mode_tag = "" if small else f'<span style="display: inline-flex; align-items: center; gap: 2px; {SMALL}; {MUT}">By words and {named("by meaning", "By meaning")}</span>'
+    tabs = [("Everything", 14), ("Pages", 2), ("Issues", 1), ("Decisions", 1), ("Comments", 10)]
+    mode_tag = f'<span style="display: inline-flex; align-items: center; gap: 2px; {SMALL}; {MUT}">By words and {named("by meaning", "By meaning")}</span>'
     body = searchbar(p, QUERY, small) + searchtabs(p, tabs, "Everything", mode_tag, small) + f'<div style="flex: 1; min-height: 0; display: flex">{left}{refunds_preview(p, small)}</div>'
     return page("Search with hits by meaning and by words", p, sidebar(p, "search", small) + main(body), small, mode=mode)
 

@@ -2,9 +2,9 @@
 a company's rule in its four states, company-specific choices, Sign in with ChatGPT,
 choosing a program or sign-in, program not on this Mac) and set companies2 (living with
 several accounts: signing in for you, signed-out states and news, account choices, moving
-between accounts before and after, limited account, nine accounts of six companies, night
-question, changed in another window, six programs in hooks, grouped Runs on, and Usage
-when a program doesn't tell)."""
+between accounts before and after, limited account, nine accounts of six companies,
+optional quiet hours under More options, changed in another window, six programs in hooks,
+grouped Runs on, and Usage when a program doesn't tell)."""
 from kit import *
 import tools  # its texts for the little i are numbered before the ones of this file
 import profiles  # and so are those of the profiles
@@ -14,7 +14,6 @@ import finding  # and of Finding
 import practice  # and of Practice
 import keys  # and of API keys
 import needs_you
-import rooms
 import usage
 import waiting
 from accounts import AgentAdd, MONO, QUIET, accountpage, because, footer, line, says, settings, title
@@ -25,9 +24,13 @@ from chats import CHATS, SMALL, UL, chat, purpose, ring, said, tabs
 from company import choose, companyrule
 from daily import DOWN, page, seg
 from needs_you import TICKS, realtick
-from routing import B, INFO, atbox, card, column, far, flip, fold, info, radios, told
+from routing import B, INFO, atbox, card, changed, column, far, flip, fold, info, radios, told
 from screens import MUT, top
 from setup import box
+
+ANTHROPIC_NIGHT_RULE = "Anthropic’s limits are meant for ordinary use by one person, and it isn’t clear whether work through the night is that."
+QUIET_INFO = f"Off at first, so every account works at any hour. Work that waits says “Goes on at 7 AM”, with “Go on now”. {ANTHROPIC_NIGHT_RULE}"
+assert len(QUIET_INFO) <= 240
 
 INFO.update({  # only added at the end, because each one is numbered by its place
  "Works by itself, Kimi": "Kimi can suspend an account for this.",
@@ -492,7 +495,6 @@ CO = [
 CO = [[(name, title_, told(draw), small) for name, title_, draw, small in row] for row in CO]
 
 # ================================================ Set companies2: living with several accounts
-ANTHROPIC_NIGHT_RULE = "Anthropic’s limits are meant for ordinary use by one person, and it isn’t clear whether work through the night is that."
 OPENAI_MOVE_RULE = "ChatGPT can lock out accounts when too many paid ones are used on one computer."
 SIGN_IN_RIGHT = "They use a sign-in that another app on this Mac has. With it they can do what you can do there."
 
@@ -773,24 +775,6 @@ def kimi_choices_body(p, small=False):
         f'{rad(p, "Works by itself", "Also by itself", "Only what I start and follow", "Also by itself", pad=rpad)}'
         f'</li>'
     )
-    night_rad = rad(p, "At night", "Only 7 AM to 11 PM", "Only 7 AM to 11 PM", "Also at night", pad=rpad)
-    if small:
-        night_row = (
-            f'<li style="padding: 10px 14px 11px; border-top: 1px solid var(--line)">'
-            f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 14px; {B}">At night</span>{night_rad}</div>'
-            f'<p style="margin: 5px 0 0; {SMALL}; line-height: 1.45; {MUT}">Night is 11 PM to 7 AM on this Mac. What you start yourself runs at any time.</p>'
-            f'</li>'
-        )
-    else:
-        night_row = (
-            f'<li style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 13px 16px; border-top: 1px solid var(--line)">'
-            f'<span style="flex: 1; min-width: 220px; line-height: 1.4">'
-            f'<span style="display: block; font-size: 15px; {B}">At night</span>'
-            f'<span style="display: block; {SMALL}; {MUT}">Night is 11 PM to 7 AM on this Mac. What you start yourself runs at any time.</span>'
-            f'</span>'
-            f'{night_rad}'
-            f'</li>'
-        )
     sign_rad = rad(p, "If this account gets signed out", "Ask me each time", "Ask me each time", "Yes, without asking", "No, wait for me", pad=rpad)
     if small:
         sign_top = f'<span style="display: block; margin-bottom: 6px; font-size: 14px; {B}">If this account gets signed out</span><div>{sign_rad}</div>'
@@ -802,11 +786,11 @@ def kimi_choices_body(p, small=False):
         f'<p style="margin: {5 if small else 6}px 0 0; {SMALL}; line-height: 1.45; {MUT}; max-width: 68ch">May your agents sign in for you? {SIGN_IN_RIGHT}</p>'
         f'</li>'
     )
-    more_ = fold(p, "More options", 4, "Other things, sign-in tries, night hours, conversations. You don’t need these.", pad=14 if small else 16)
+    more_ = fold(p, "More options", 3, "Other things, sign-in tries, conversations. You don’t need these.", pad=14 if small else 16)
     if small: more_ = more_.replace("min-height: 43px", "min-height: 36px")
     more_card = f'<div style="border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{more_}</div>'
-    foot = "" if small else f'<p style="margin: 0 2px; {SMALL}; {MUT}">This account has a settings folder of its own, so no key from elsewhere is used.</p>'
-    inner = acct_crumb(p, "Kimi", small) + f'<div style="display: flex; flex-direction: column; gap: {10 if small else 14}px">{status}{money}{card([works_row, night_row, sign_row], "What this account may do")}{more_card}{foot}</div>'
+    foot = f'<p style="margin: 0 2px; {SMALL}; {MUT}">This account has a settings folder of its own, so no key from elsewhere is used.</p>'
+    inner = acct_crumb(p, "Kimi", small) + f'<div style="display: flex; flex-direction: column; gap: {10 if small else 14}px">{status}{money}{card([works_row, sign_row], "What this account may do")}{more_card}{foot}</div>'
     return column(inner, small, wide=680 if small else 820, pad=12 if small else 20)
 
 def AccountChoices(small=False):
@@ -896,23 +880,17 @@ def AccountLimited():
         f'{rad(p, "Works by itself", "Also by itself", "Only what I start and follow", "Also by itself")}'
         f'</li>'
     )
-    night_row = (
-        f'<li style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 13px 16px; border-top: 1px solid var(--line)">'
-        f'<span style="flex: 1; min-width: 220px; line-height: 1.4">'
-        f'<span style="display: block; font-size: 15px; {B}">At night</span>'
-        f'<span style="display: block; {SMALL}; {MUT}">Night is 11 PM to 7 AM on this Mac.</span>'
-        f'</span>'
-        f'{rad(p, "At night", "Only 7 AM to 11 PM", "Only 7 AM to 11 PM", "Also at night")}'
-        f'</li>'
-    )
-    note_ = f'<p style="margin: 0 2px; {SMALL}; line-height: 1.5; {MUT}">You can still change these choices, move agents to another account now, or switch Kimi back to “Only what I start and follow” once the limit ends.</p>'
-    inner = acct_crumb(p, "Kimi") + f'<div style="display: flex; flex-direction: column; gap: 16px">{alert}{card([works_row, night_row], "Choices for Kimi")}{note_}</div>'
+    note_ = f'<p style="margin: 0 2px; max-width: 68ch; {SMALL}; line-height: 1.5; {MUT}; text-wrap: pretty">You can move agents to another account now, or switch Kimi back to “Only what I start and follow” once the limit ends.</p>'
+    inner = acct_crumb(p, "Kimi") + f'<div style="display: flex; flex-direction: column; gap: 16px">{alert}{card([works_row], "Choice for Kimi")}{note_}</div>'
     return page("An account limited by its company", p, acct_frame(p, column(inner, wide=820, pad=22)))
 
-# ------------------------------------------------ 10. AccountsMany (+ Dark, + Small)
-def AccountsMany(small=False, mode="Light"):
-    """Nine accounts of six companies, with Not known, money lines always visible, one untried program, and zero marks for company rules."""
-    p = Page()
+# ------------------------------------------------ 10 & 11. AccountsMany (+ Dark, + Small) and QuietHours (+ Dark)
+MANY_NAMES = [ONE, TWO, CODEX, "ChatGPT", "OpenAI, work", GEMINI, GLM, "Kimi", "Grok"]
+assert len(MANY_NAMES) == 9
+QUIET_PICKED = {ONE, TWO}
+
+def accounts_many_parts(p, small=False):
+    """Shared intro, nine-account list, and footer of AI accounts (used by AccountsMany and QuietHours)."""
     face = lambda a: "".join(p.av(n, 24 if small else 26) for n in on(a))
     def row_(mark, name, state_html, sub="", faces="", first=False, href=""):
         pad = "9px 4px 10px 14px" if small else "9px 4px 10px 16px"
@@ -950,49 +928,99 @@ def AccountsMany(small=False, mode="Light"):
     ]
     intro_ = f'<p style="margin: 0 0 {10 if small else 12}px; font-size: {14 if small else 15}px; line-height: 1.45; text-wrap: pretty">Your agents run on these. You sign in with each program itself. Nonlinear never sees your password.</p>'
     foot = f'<p style="margin: {8 if small else 10}px 2px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; {SMALL}; {MUT}"><span>Asked a moment ago.</span><button style="{LINK}">Ask again</button><span>· Only checks accounts whose program can answer.</span></p>'
-    more = f'<div style="margin-top: {18 if small else 12}px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{fold(p, "More options", 3, "When is night (11 PM to 7 AM), moving between accounts, conversations. You don’t need these.", pad=14 if small else 16)}</div>'
-    inner = intro_ + card(rows, "AI accounts") + foot + more
+    return intro_ + card(rows, "AI accounts") + foot
+
+def AccountsMany(small=False, mode="Light"):
+    """Nine accounts of six companies, with Not known, money lines always visible, one untried program, and zero marks for company rules."""
+    p = Page()
+    more = f'<div style="margin-top: {18 if small else 12}px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{fold(p, "More options", 3, "Quiet hours, moving between accounts, conversations. You don’t need these.", pad=14 if small else 16)}</div>'
+    inner = accounts_many_parts(p, small) + more
     return page("AI accounts: nine accounts of six companies", p, acct_frame(p, column(inner, small, wide=680 if small else 840, pad=12 if small else 18), small) + (thumb(78, 280) if small else ""), small, mode=mode)
 
-# ------------------------------------------------ 11. NightAsk (+ Dark)
-def goal_plan_bg(p):
-    """The plan waiting for your yes (from rooms.py), built on the caller's Page so Dark mode works cleanly."""
-    i = 0; out = []
-    for t, sub, rows in rooms.STEPS:
-        ls = ""
-        for name, who, proof in rows:
-            i += 1
-            person_ = f'<button style="flex: none; display: flex; align-items: center; gap: 8px; width: 150px; height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); text-align: left">{p.av(who, 22)}<span style="flex: 1; {B}">{who}</span>{DOWN(p, 11)}</button>'
-            tl = f'<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="font-size: 15px; font-weight: 600">{name}</span><br><span style="{SMALL}; {MUT}">Proven when: {proof[0].lower() + proof[1:]}</span></span>'
-            ls += f'<li style="display: flex; align-items: center; gap: 13px; min-height: 56px; padding: 0 10px 0 14px; {"border-top: 1px solid var(--line)" if ls else ""}"><span style="flex: none; width: 16px; text-align: right; font-weight: 600; {MUT}">{i}</span>{tl}{person_}</li>'
-        out.append(f'<section><h3 style="margin: 0 0 6px; font-size: 14px; font-weight: 700">{t} <span style="font-weight: 400; {MUT}">{sub}</span></h3><ul style="{UL}; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">{ls}</ul></section>')
-    yes = f'<div style="flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 28px; border-top: 1px solid var(--line); background: var(--soft); --ko: var(--soft)"><span style="flex: 1; min-width: 0; line-height: 1.45"><strong>Nothing has started.</strong> With your yes {rooms.LEAD} makes these 6 issues and starts Shetland.<br>It uses your plans, never money. Codex has the least left: 9% of these 30 days.</span><button style="{SEC}">Not now</button><button style="{PRIM}">{p.ic("check", 16)}Yes, start</button></div>'
-    left = f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column"><div style="flex: 1; min-height: 0; overflow: hidden; padding: 22px 28px 0; display: flex; flex-direction: column; gap: 17px">{rooms.goalhead(p, f"{rooms.LEAD}’s plan, 6 steps", rooms.GOAL, "", 52)}{"".join(out)}</div>{yes}</div>'
-    items = [
-        rooms.said(p, "you", "Move everything out of Linear, with nothing lost."),
-        rooms.said(p, "it", "Then it is six steps. The plan is beside this. The copy comes first, so that nothing can get lost."),
-        rooms.said(p, "it", "Weld does the import because it has done two before. Change who does what, or tell me what you’d do otherwise."),
-    ]
-    right = rooms.leadpanel(p, items, foot="Writing “yes” here starts nothing. The button does.")
-    return rooms.side(p, "plan") + main(rooms.head_(p, "plan") + f'<div style="flex: 1; min-height: 0; display: flex">{left}{right}</div>')
-
-def NightAsk(mode="Light"):
-    """Asked once before the first long work on an account that rests at night."""
+def QuietHours(mode="Light"):
+    """AI accounts with More options open: optional Quiet hours turned on (from, to, two of nine accounts),
+    moving between accounts, and conversations."""
+    INFO.setdefault("Quiet hours", QUIET_INFO)
     p = Page()
-    opts = choose(
-        "May Claude, account 2 also work at night",
-        purpose(True, "Yes, every night", f"Work that runs by itself goes on overnight on {TWO}.", rule_note(p, "Anthropic", True, ANTHROPIC_NIGHT_RULE)),
-        purpose(False, "Only this time", "Runs tonight for this goal, then rests from 11 PM on other nights."),
-        purpose(False, "No, rest from 11 PM", "Work pauses at 11 PM and goes on at 7 AM. You can always press “Go on now”."),
+    time_btn = lambda label, val: f'<button aria-haspopup="menu" aria-label="{label}: {val}" style="{SEC}; height: 30px; padding: 0 9px 0 11px; font-weight: 500">{val}{DOWN(p, 11)}</button>'
+    sub_lab = f"font-size: 14px; font-weight: 500; {MUT}"
+    times_ctrl = (
+        f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 9px">'
+        f'{time_btn("Quiet hours from", "11:00 PM")}'
+        f'<span style="{MUT}">to</span>{time_btn("Quiet hours to", "7:00 AM")}'
+        f'<span style="{SMALL}; {MUT}">on this Mac</span>'
+        f'</div>'
     )
-    body = f'<div style="padding: 15px 20px 19px">{opts}</div>'
-    d = dialog(
-        f"May {TWO} also work at night?", 600,
-        title(f"May {TWO} also work at night?", f"This goal is the first work that runs by itself on {TWO}. Right now it rests from 11 PM to 7 AM. What you start yourself runs at any time.")
-        + body
-        + footer(f"You can change this at {TWO}, or set night hours under AI accounts.", "Cancel", f'<button style="{PRIM}">Start the goal</button>'),
+    def pick_acct(name):
+        picked = name in QUIET_PICKED
+        return (
+            f'<label style="display: flex; align-items: center; gap: 8px; min-height: 26px; min-width: 0">'
+            f'{realtick(p, picked, name, 16)}'
+            f'<span style="font-size: 14px; font-weight: {600 if picked else 400}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{name}</span>'
+            f'</label>'
+        )
+    acct_grid = (
+        f'<fieldset style="margin: 8px 0 0; padding: 2px 0 2px 14px; border: 0; border-left: 2px solid var(--line)">'
+        f'<legend style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Accounts that use quiet hours</legend>'
+        f'<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 14px">'
+        f'{"".join(pick_acct(n) for n in MANY_NAMES)}'
+        f'</div></fieldset>'
     )
-    return page("May this account also work at night?", p, goal_plan_bg(p) + veil(d, 168), mode=mode)
+    scope_ctrl = (
+        f'<div>'
+        f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">'
+        f'{rad(p, "Accounts for quiet hours", "Only some", "All accounts", "Only some")}'
+        f'<span style="{SMALL}; {MUT}">{len(QUIET_PICKED)} of {len(MANY_NAMES)}</span>'
+        f'</div>{acct_grid}</div>'
+    )
+    controls = (
+        f'<div style="margin-top: 10px; display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px 12px; align-items: start">'
+        f'<span style="{sub_lab}; line-height: 30px">From</span>{times_ctrl}'
+        f'<span style="{sub_lab}; line-height: 30px">Accounts</span>{scope_ctrl}'
+        f'</div>'
+    )
+    quiet_note = (
+        f'<p style="margin: 10px 0 0; {SMALL}; line-height: 1.48; {MUT}; max-width: 76ch; text-wrap: pretty">'
+        f'Nothing begins by itself then; work under way finishes, and what you start runs.</p>'
+    )
+    row_quiet = (
+        f'<li style="padding: 12px 16px 13px 41px; border-top: 1px solid var(--line)">'
+        f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 14px">'
+        f'<span style="display: inline-flex; align-items: center; gap: 2px; font-size: 14px; {B}">Quiet hours{info("Quiet hours")}</span>'
+        f'{rad(p, "Quiet hours", "On", "Off", "On")}'
+        f'</div>'
+        f'{controls}{quiet_note}'
+        f'</li>'
+    )
+    row_move = (
+        f'<li style="display: flex; align-items: center; gap: 14px; padding: 11px 16px 12px 41px; border-top: 1px solid var(--line)">'
+        f'<span style="flex: 1; min-width: 0; line-height: 1.4">'
+        f'<span style="display: block; font-size: 14px; {B}">Moving between accounts</span>'
+        f'<span style="display: block; {SMALL}; {MUT}; max-width: 68ch; text-wrap: pretty">When a plan reaches {NEARLY}%, for companies where you have more than one.</span>'
+        f'</span>'
+        f'<span style="display: inline-flex; align-items: center; gap: 10px; flex: none">'
+        f'<span style="{SMALL}; {MUT}; white-space: nowrap">Suggest it</span>'
+        f'<a href="AccountMovesItself.dc.html" style="{SEC}; height: 30px; padding: 0 11px; {SMALL}">Change…</a>'
+        f'</span></li>'
+    )
+    row_conv = (
+        f'<li style="display: flex; align-items: center; gap: 14px; padding: 11px 16px 12px 41px; border-top: 1px solid var(--line)">'
+        f'<span style="flex: 1; min-width: 0; line-height: 1.4">'
+        f'<span style="display: block; font-size: 14px; {B}">Conversations</span>'
+        f'<span style="display: block; {SMALL}; {MUT}; max-width: 68ch; text-wrap: pretty">Kept as a copy on this Mac when a conversation ends. 1.2 GB since March.</span>'
+        f'</span>'
+        f'<span style="display: inline-flex; align-items: center; gap: 10px; flex: none">'
+        f'<span style="{SMALL}; {MUT}; white-space: nowrap">For good</span>'
+        f'<a href="KeepConversations.dc.html" style="{SEC}; height: 30px; padding: 0 11px; {SMALL}">Change…</a>'
+        f'</span></li>'
+    )
+    fold_bar = fold(p, "More options", 3, "Quiet hours, moving between accounts, conversations. You don’t need these.", changed(1), open_=True, pad=16)
+    more_open = (
+        f'<div style="margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">'
+        f'{fold_bar}<ul aria-label="More options" style="{UL}">{row_quiet}{row_move}{row_conv}</ul></div>'
+    )
+    inner = accounts_many_parts(p) + more_open
+    return page("AI accounts: quiet hours under More options", p, acct_frame(p, column(inner, wide=840, up=249, pad=18)) + thumb(310, 560), extra_css=TICKS, mode=mode)
 
 # ------------------------------------------------ 12. ChangedMeanwhile
 def ChangedMeanwhile():
@@ -1174,8 +1202,8 @@ CO2 = [
   ("AccountsMany", "AI accounts: nine accounts of six companies", AccountsMany, False),
   ("AccountsManyDark", "AI accounts: nine accounts of six companies, dark", lambda: AccountsMany(mode="Dark"), False),
   ("AccountsManySmall", "AI accounts: nine accounts of six companies, small window", lambda: AccountsMany(True), True)],
- [("NightAsk", "May this account also work at night?", NightAsk, False),
-  ("NightAskDark", "May this account also work at night?, dark", lambda: NightAsk("Dark"), False),
+ [("QuietHours", "AI accounts: quiet hours under More options", QuietHours, False),
+  ("QuietHoursDark", "AI accounts: quiet hours under More options, dark", lambda: QuietHours("Dark"), False),
   ("ChangedMeanwhile", "A setting changed in another window", ChangedMeanwhile, False),
   ("HooksMany", "Hooks, with six programs", HooksMany, False),
   ("AgentRunsOn", "Adding an agent: Runs on, grouped by company", AgentRunsOn, False),

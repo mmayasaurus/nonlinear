@@ -5716,22 +5716,22 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "NightAsk.dc.html": {
+  "QuietHours.dc.html": {
    "x": 0,
    "y": 70520,
    "w": 1440,
    "h": 900,
-   "title": "May this account also work at night?",
+   "title": "AI accounts: quiet hours under More options",
    "page": "later",
    "expand": "fill",
    "is_interactive": true
   },
-  "NightAskDark.dc.html": {
+  "QuietHoursDark.dc.html": {
    "x": 1520,
    "y": 70520,
    "w": 1440,
    "h": 900,
-   "title": "May this account also work at night?, dark",
+   "title": "AI accounts: quiet hours under More options, dark",
    "page": "later",
    "expand": "fill"
   },
@@ -7577,8 +7577,8 @@
   "AccountsMany.dc.html",
   "AccountsManyDark.dc.html",
   "AccountsManySmall.dc.html",
-  "NightAsk.dc.html",
-  "NightAskDark.dc.html",
+  "QuietHours.dc.html",
+  "QuietHoursDark.dc.html",
   "ChangedMeanwhile.dc.html",
   "HooksMany.dc.html",
   "AgentRunsOn.dc.html",
