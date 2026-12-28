@@ -1,0 +1,8 @@
+query ProjectAttachments($first: Int!, $after: String, $id: String!) {
+  project(id: $id) {
+    attachments(first: $first, after: $after, includeArchived: true) {
+      nodes { id createdAt updatedAt archivedAt title subtitle url metadata source sourceType creator { id } }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

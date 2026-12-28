@@ -1,0 +1,19 @@
+query History($first: Int!, $after: String, $id: String!) {
+  issue(id: $id) {
+    history(first: $first, after: $after, includeArchived: true) {
+      nodes {
+        id createdAt updatedAt archivedAt
+        actorId descriptionUpdatedBy { id } updatedDescription
+        botActor { id type name subType userDisplayName } issue { id } archived autoArchived autoClosed trashed
+        addedLabelIds removedLabelIds attachmentId customerNeedId addedToReleaseIds removedFromReleaseIds
+        relationChanges { identifier type } triageResponsibilityAutoAssigned
+        fromSlaBreached toSlaBreached fromSlaBreachesAt toSlaBreachesAt fromSlaStartedAt toSlaStartedAt fromSlaType toSlaType
+        fromTitle toTitle fromPriority toPriority fromEstimate toEstimate fromDueDate toDueDate
+        fromStateId toStateId fromTeamId toTeamId fromAssigneeId toAssigneeId fromDelegate { id } toDelegate { id }
+        fromProjectId toProjectId fromCycleId toCycleId fromParentId toParentId toConvertedProjectId
+        fromProjectMilestone { id } toProjectMilestone { id }
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

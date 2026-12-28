@@ -1,0 +1,8 @@
+query ProjectHistory($first: Int!, $after: String, $id: String!) {
+  project(id: $id) {
+    history(first: $first, after: $after, includeArchived: true) {
+      nodes { id createdAt updatedAt archivedAt entries }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

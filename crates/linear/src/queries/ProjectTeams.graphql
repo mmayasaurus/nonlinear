@@ -1,0 +1,8 @@
+query ProjectTeams($first: Int!, $after: String, $id: String!) {
+  project(id: $id) {
+    teams(first: $first, after: $after, includeArchived: true) {
+      nodes { id key }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

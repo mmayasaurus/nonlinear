@@ -1,0 +1,29 @@
+query SharedComments($first: Int!, $after: String, $teams: [ID!]!) {
+  comments(first: $first, after: $after, includeArchived: true, filter: { or: [
+    { project: { accessibleTeams: { some: { id: { in: $teams } } } } }
+    { projectUpdate: { project: { accessibleTeams: { some: { id: { in: $teams } } } } } }
+    { initiative: { null: false } }
+    { initiativeUpdate: { null: false } }
+    { documentContent: { project: { accessibleTeams: { some: { id: { in: $teams } } } } } }
+    { documentContent: { initiative: { teams: { some: { id: { in: $teams } } } } } }
+    { documentContent: { projectMilestone: { project: { accessibleTeams: { some: { id: { in: $teams } } } } } } }
+    { documentContent: { document: { or: [
+        { team: { id: { in: $teams } } }
+        { issue: { team: { id: { in: $teams } } } }
+        { project: { accessibleTeams: { some: { id: { in: $teams } } } } }
+        { isWorkspaceLevel: { eq: true } }
+        { cycle: { team: { id: { in: $teams } } } }
+        { initiative: { teams: { some: { id: { in: $teams } } } } }
+        { release: { pipeline: { teams: { some: { id: { in: $teams } } } } } }
+      ] } } }
+  ] }) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      documentContentId initiativeId initiativeUpdateId projectId projectUpdateId
+      issueId parentId body quotedText reactionData editedAt resolvedAt url
+      user { id } externalUser { id } onBehalfOf { id } resolvingUser { id } resolvingCommentId
+      botActor { id type subType name userDisplayName }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}
