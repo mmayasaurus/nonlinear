@@ -1,0 +1,37 @@
+[package]
+name = "nonlinear-linear"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+testing = ["dep:graphql-parser"]
+
+[dependencies]
+nonlinear-wire = { path = "../wire" }
+graphql-parser = { workspace = true, optional = true }
+keyring-core = { workspace = true }
+# ureq can log raw bytes on a worker. Runtime filters can change during a request.
+# This caps log output for all crates built together with the reader.
+log = { workspace = true, features = ["max_level_info"] }
+httpdate = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tempfile = { workspace = true }
+ureq = { workspace = true, features = ["native-tls-no-default"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { workspace = true }
+
+[dev-dependencies]
+nonlinear-linear = { path = ".", features = ["testing"] }
+rand = { workspace = true }
+
+[[bin]]
+name = "linear-stand-in"
+path = "src/stand_in/main.rs"
+required-features = ["testing"]

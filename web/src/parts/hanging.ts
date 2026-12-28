@@ -1,17 +1,37 @@
-import { use, useEffect, useEffectEvent, useState, type ReactElement } from 'react'
+import { use, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react'
+import { isComposing } from './composing.ts'
 import { AllOff, type CanBeOff } from './off.tsx'
+import { lineOf, wasPressedIn } from './press.ts'
+
+export { lineOf }
 
 /** Where the focus goes when what had it before is gone: the next card, for example. It is
     asked at that moment. */
 export type ReturnTo = () => HTMLElement | null | undefined
 
-/** In milliseconds. Whoever is in the middle of a word doesn't pause for that long. */
-const PAUSE = 400
+/** What something hangs on. A line of a list that draws only what is in sight comes from
+    `useLines`, and knows how to come back into sight. */
+export interface Anchor extends RefObject<Element | null> {
+  /** Says whether it is still there at all. */
+  bring?: () => boolean
+}
+
+/** In milliseconds. Whoever is in the middle of a word doesn't pause for that long, and
+    whoever had the focus on a line for that long has seen it. */
+export const PAUSE = 400
 let resting: ReturnType<typeof setTimeout> | undefined
+
+/** Gives this back as long as it is what it is now. A list that draws only what is in sight
+    uses the element of a line again for another one. So it isn't enough that it is still on
+    the page. */
+function asItIs(one: Element | null | undefined): () => HTMLElement | null {
+  const line = lineOf(one)
+  return () => (one instanceof HTMLElement && one !== document.body && one.isConnected && lineOf(one) === line ? one : null)
+}
 
 /** To call when something closes by itself. Somebody may be typing into it, and the rest of the
     word would go to whatever has the focus then: it could give an issue to somebody else. So
-    all keys rest until there is a pause. */
+    the keys that do something rest until there is a pause. `keepBack` says which ones those are. */
 export function restKeys() {
   if (resting === undefined) window.addEventListener('keydown', keepBack, true)
   clearTimeout(resting)
@@ -21,22 +41,55 @@ export function restKeys() {
   }, PAUSE)
 }
 
-function keepBack(event: KeyboardEvent) {
-  // These are no part of a word, and are meant for what is on the screen now.
-  if (event.key === 'Escape' || event.key === 'Tab' || event.metaKey || event.ctrlKey) return
+/** Holds this key back if it does something, and the keys rest from then on. For a key that
+    comes in a moment in which nobody can have seen what it is for: `restKeys` alone would
+    only hear the next one. */
+export function keepBack(event: KeyboardEvent) {
+  // These are no part of a word, and are meant for what is on the screen now. And a key that
+  // an input method takes has to get there.
+  if (event.key === 'Escape' || event.key === 'Tab' || event.metaKey || event.ctrlKey || isComposing(event)) return
+  // A key that is only held does nothing by itself.
+  if (['Shift', 'Alt', 'CapsLock'].includes(event.key)) return
+  // Whoever went to a field meanwhile writes there, and changes nothing else.
+  if (isWrittenIn(event.target, event.key)) return
+  // Neither does a key that only goes along the lines of a list. Whoever goes through one
+  // while agents work would lose keys all the time. It is part of what is typed without
+  // looking, though, so the pause begins again with it.
+  if (isMove(event)) {
+    restKeys()
+    return
+  }
   event.preventDefault()
   event.stopPropagation()
   restKeys()
 }
 
+/** Whether this key only writes into what has the focus: a field or a text. A box to tick is
+    none. Enter is a new line in a text of several lines. In a field of one line it does
+    something: it chooses a line of a menu, or leads to what was found. */
+function isWrittenIn(target: EventTarget | null, key: string): boolean {
+  if (target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return true
+  return target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'range'].includes(target.type) && key !== 'Enter'
+}
+
+/** The keys that lead from one line of a list to another. */
+export const MOVES = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']
+
+/** Whether this key only moves the focus: one of those in a list, with Shift or without.
+    React Aria sends an arrow once more, to what is around the lines, so the list as a whole
+    counts. Elsewhere an arrow can open something, as on a button with a menu. */
+function isMove({ key, target }: KeyboardEvent): boolean {
+  return MOVES.includes(key) && target instanceof Element && target.closest('[role=grid]') !== null
+}
+
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or
     with Enter or Space, where nothing is written. One turn later nobody remembers it. */
-let answered: EventTarget | null = null
+let answered: string | null = null
 let turn: MessageChannel | undefined
 let isListening = false
 
 function notePress(event: Event) {
-  answered = isAnswer(event) ? event.target : null
+  answered = answerIn(event)
   // A message comes when this turn is over, and everything that the press led to is done. A
   // timer could come much later.
   turn ??= new MessageChannel()
@@ -46,15 +99,15 @@ function notePress(event: Event) {
   turn.port2.postMessage(null)
 }
 
-/** A letter is never an answer: it may be the middle of a word. Enter and Space are part of a
-    word too, in a field. And a press with the pointer into a field only puts the cursor there:
-    whoever does that is about to write. */
-function isAnswer(event: Event): boolean {
+/** Which popup was answered. Enter on the question itself and a press on its words choose
+    nothing. A letter may be the middle of a word, even on a button. */
+export function answerIn(event: Event): string | null {
   const { target } = event
-  const isWritten =
-    target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)
-  if (isWritten) return false
-  return !(event instanceof KeyboardEvent) || event.key === 'Enter' || event.key === ' '
+  if (event instanceof KeyboardEvent && event.key !== 'Enter' && event.key !== ' ') return null
+  if (!(target instanceof Element) || target.closest('input, textarea, [contenteditable]')) return null
+  const choice = target.closest('button, [role=button], [role^=menuitem], [role=option]')
+  if (!choice || choice.matches(':disabled, [aria-disabled=true], [data-off]')) return null
+  return choice.closest('.pop')?.getAttribute('data-pop') ?? null
 }
 
 /** From the first time that something opens, and for good: several things can be open at once,
@@ -68,8 +121,10 @@ function listenForPresses() {
 /** Whether what closes now does so because of an answer inside of something that hangs: one
     that takes its own card away, for example. Then nobody is in the middle of a word. What
     another one does, an agent or the server, mostly comes in a turn of its own. If it comes
-    right behind a key, that key was a letter or it was not: only this tells them apart. */
-const isOwnDoing = () => answered instanceof Element && answered.closest('.pop') !== null
+    right behind a key, that key was a letter or it was not: only this tells them apart.
+
+    This is one of three measures of whose doing something was: press.ts says which is for what. */
+const isAnswerInThisTurn = (id: string) => answered === id
 
 interface HangingProps {
   /** What it hangs on, as it is on the page now. */
@@ -78,46 +133,87 @@ interface HangingProps {
   onOpenChange: ((isOpen: boolean) => void) | undefined
   /** What opens it can't be used now. */
   isOff: boolean
+  returnTo: ReturnTo | undefined
   /** Whether it stays open then, because somebody has written something in it. */
   stays?: () => boolean
+  bring?: Anchor['bring']
 }
 
 /** For whatever hangs on something: a menu, a picker, a small window. While it is open,
     agents go on working. So what it hangs on can move, and then it goes along. Or that goes
-    away, or can't be used any more, and then it closes and says so. Nobody asked for that, so
-    the keys rest. They don't if an answer inside of it took away what it hangs on.
+    away or out of sight, or can't be used any more, and then it closes and says so. Nobody
+    asked for that, so the keys rest. They don't if an answer inside of it took away what it
+    hangs on.
 
-    It gives back the two properties to pass on. */
-export function useHanging({ on, isOpen: given, onOpenChange, isOff, stays }: HangingProps) {
+    Only what somebody has written something in stays then, and what it hangs on comes back
+    into sight, if it is still there.
+
+    Give `open` to the trigger and `pop` to its popover. */
+export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, stays, bring }: HangingProps) {
+  const id = useId()
   const [own, setOwn] = useState(false)
   const isOpen = given ?? own
+  /** Somebody closed it: with a choice, with Esc, or with a press beside it. */
+  const isClosed = useRef(false)
   const change = (now: boolean) => {
+    isClosed.current = !now
     setOwn(now)
     onOpenChange?.(now)
   }
 
-  const isThere = useEffectEvent(() => on()?.isConnected ?? false)
+  const restoreFocus = useFocusBack(isOpen, returnTo)
+
+  const what = useEffectEvent(on)
   const place = useEffectEvent(() => on()?.getBoundingClientRect())
   const isStillOpen = useEffectEvent(() => isOpen)
   const close = useEffectEvent(() => {
-    if (!isOwnDoing()) restKeys()
+    if (!isAnswerInThisTurn(id)) restKeys()
     change(false)
   })
   const mayStay = useEffectEvent(() => stays?.() ?? false)
+  const isBrought = useEffectEvent(() => {
+    if (bring) return bring()
+    const its = on()
+    its?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    return its?.isConnected ?? false
+  })
 
   useEffect(() => {
     if (!isOpen) return
     listenForPresses()
-    let before = place()
+    isClosed.current = false
+    let its = what()
+    const line = lineOf(its)
+    const isThere = () => its?.isConnected === true && what() === its && lineOf(its) === line
+    const first = place()
+    let before = first
+    // It may be out of sight already when this opens. Only if it goes there, that counts. It
+    // can also go before anything has looked, and then it isn't where it was.
+    let wasSeen = false
+    const seeing = new IntersectionObserver((seen) => {
+      const its = seen.at(-1)
+      if (its?.isIntersecting) wasSeen = true
+      else if ((wasSeen || hasMoved(first, its?.boundingClientRect)) && !(mayStay() && isBrought())) close()
+    })
+    if (its) seeing.observe(its)
     // Once for each picture, and only while it is open. Nothing tells when something has
     // moved: it may be another part of the page that was drawn anew.
     let frame = requestAnimationFrame(function look() {
       if (!isThere()) {
-        close()
-        return
+        if (!mayStay() || !isBrought()) {
+          close()
+          return
+        }
+        // The same line, as soon as it is drawn again.
+        const other = what()
+        if (other && lineOf(other) === line) {
+          its = other
+          seeing.disconnect()
+          seeing.observe(other)
+        }
       }
       const now = place()
-      if (now?.x !== before?.x || now?.y !== before?.y) {
+      if (hasMoved(before, now)) {
         // React Aria places everything anew then. Its documentation says so of the window's
         // size only, and has no other way. hanging.spec.ts holds that it works.
         window.dispatchEvent(new Event('resize'))
@@ -127,10 +223,12 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, stays }: Ha
     })
     return () => {
       cancelAnimationFrame(frame)
-      if (!isStillOpen()) return
+      seeing.disconnect()
+      if (!isStillOpen() || isClosed.current) return
       // It leaves the page while it is open. Either what it hangs on went, and took it
       // along. Or the screen took only this away, and knows. In React's strict mode it is
-      // back at once.
+      // back at once. An answer inside of it can take away what it hangs on: `close` knows
+      // that, and nobody is surprised by it then.
       queueMicrotask(() => {
         if (!isThere()) close()
       })
@@ -144,7 +242,11 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, stays }: Ha
     if (mustClose && !mayStay()) close()
   }, [mustClose])
 
-  return { isOpen, onOpenChange: change }
+  return { open: { isOpen, onOpenChange: change }, pop: { className: 'pop', 'data-pop': id, restoreFocus } }
+}
+
+function hasMoved(from: DOMRectReadOnly | undefined, to: DOMRectReadOnly | undefined): boolean {
+  return from?.x !== to?.x || from?.y !== to?.y
 }
 
 /** Why the button of a menu or a small window is off, if it is. */
@@ -152,11 +254,84 @@ export function reasonOf(button: ReactElement | undefined): string | undefined {
   return (button?.props as CanBeOff | undefined)?.off
 }
 
-/** What React Aria asks where the focus goes back to. It proposes what had it before, if
-    that is still there. The last one is the page itself: its `<main>` needs `tabIndex={-1}`. */
-export function focusAfter(returnTo: ReturnTo | undefined) {
+/** For whatever takes the focus when it opens: gives what React Aria asks where the focus goes
+    back to. To what had it before, or if that is gone, where `returnTo` says. */
+export function useFocusBack(isOpen: boolean, returnTo: ReturnTo | undefined) {
+  const [before, setBefore] = useState<{ isOpen: boolean; had: () => HTMLElement | null }>({ isOpen: false, had: () => null })
+  if (isOpen !== before.isOpen) setBefore({ isOpen, had: isOpen ? asItIs(document.activeElement) : before.had })
+  return focusAfter(returnTo, before.had)
+}
+
+/** React Aria proposes what had the focus before. But if that is gone, it proposes what is
+    beside it: every list is a place of its own, and there it is the first line that Tab
+    leads to. So if there is a `returnTo`, only that counts then. The last one is the page
+    itself: its `<main>` needs `tabIndex={-1}`. */
+export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElement | null = () => null) {
   return ({ defaultTarget }: { defaultTarget: Element | null }): HTMLElement | null => {
-    if (defaultTarget instanceof HTMLElement) return defaultTarget
-    return returnTo?.() ?? document.querySelector('main')
+    const beside = defaultTarget instanceof HTMLElement ? defaultTarget : null
+    return had() ?? (returnTo ? returnTo() : beside) ?? document.querySelector('main')
   }
+}
+
+/** For what can go away while the focus is in it: a question that an agent passes an answer
+    on to, a check that is over, a field that closes. The focus goes where `returnTo` says,
+    such as the button that opens it again, or else to the page. If it went because whoever sits here
+    pressed something in it, that is all. If it went by itself, the keys rest: the rest of a
+    word would be keys of the page otherwise.
+
+    `isOwn` is for a part that knows better whose doing it was: one that sent something
+    knows whether the server took it. It is asked in the moment in which the part goes.
+
+    It gives back the `ref` for what goes away. */
+export function useGoesAway<E extends HTMLElement>(returnTo?: ReturnTo, isOwn?: () => boolean): RefObject<E | null> {
+  const given = useRef(isOwn)
+  useLayoutEffect(() => {
+    given.current = isOwn
+  })
+  const box = useRef<E>(null)
+  const where = useEffectEvent(() => returnTo?.())
+  useLayoutEffect(() => {
+    const it = box.current
+    return () => {
+      if (!it?.contains(document.activeElement)) return
+      const isTheirs = given.current ? given.current() : wasPressedIn(it)
+      // Only now it is known whether it went: React's strict mode only tries this out.
+      queueMicrotask(() => {
+        if (it.isConnected) return
+        if (!isTheirs) restKeys()
+        const has = document.activeElement
+        if (!has || has === document.body) (where() ?? document.querySelector('main'))?.focus()
+      })
+    }
+  }, [])
+  return box
+}
+
+/** For a box that sends something, such as a question or a check: whether it went away
+    because of what its owner sent. `sent()` right where something is sent, `taken()` in the
+    `then` of that call, `typed()` where a field of the box changes, and `isOwn` as the second
+    argument of `useGoesAway`.
+
+    It was the owner's doing if the server took what they sent, or still has it on its way,
+    and they wrote nothing since. A press alone says nothing: the server may have said no. And
+    whoever writes on after sending is in the middle of a word when the box goes. */
+export function useSentIt(isSaving: boolean) {
+  const now = useRef({ isSaving, isTaken: false, hasTyped: false })
+  useLayoutEffect(() => {
+    now.current.isSaving = isSaving
+  })
+  const [say] = useState(() => ({
+    sent: () => {
+      now.current.hasTyped = false
+    },
+    // Noted here, and not when the box is drawn next: it may go in this very turn.
+    taken: () => {
+      now.current.isTaken = true
+    },
+    typed: () => {
+      now.current.hasTyped = true
+    },
+    isOwn: () => (now.current.isTaken || now.current.isSaving) && !now.current.hasTyped,
+  }))
+  return say
 }

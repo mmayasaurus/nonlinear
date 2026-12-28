@@ -17,6 +17,7 @@ docs/mockups/static/
 /web/dist/
 /web/test-results/
 /web/playwright-report/
+/web/*.tsbuildinfo
 
 # What building the app makes
 /crates/app/gen/

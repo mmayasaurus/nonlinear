@@ -4,6 +4,7 @@
 //! `Authorization: Bearer …`. What is in a call is refused if the server doesn't
 //! know it. What is in a reply is not, so that a newer server can say more.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::de::Error;
@@ -12,8 +13,8 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    Change, Edit, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
-    ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
+    Change, Edit, Had, ListFilter, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
+    Notice, ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -118,6 +119,16 @@ pub enum Op {
     /// Also fine for an agent that is off shift already. Refused for one that is
     /// still on shift somewhere else.
     SignOff,
+    /// Whose run the one in the call's place is, for a hook that finds no name where it
+    /// runs. Answers the name of the crew member on shift in exactly this run, a list
+    /// of their names if several share it, or `null`. The folder says nothing here.
+    WhoseRun,
+    /// Whether the owner has retired somebody of this name. Answers their name as it is
+    /// kept, or `null`. An agent that was retired has no key to ask with, and its name is
+    /// in no file any more, so `non` asks this before it calls a name unknown.
+    Retired {
+        name: String,
+    },
     /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
     Next {
         area: Option<String>,
@@ -197,6 +208,9 @@ pub enum Op {
     /// Answers an `Outcome`.
     Check {
         id: String,
+        // Who had the issue when the owner saw it in the window.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        had: Option<Had>,
         pass: bool,
         text: String,
     },
@@ -217,7 +231,8 @@ pub enum Op {
         #[serde(deserialize_with = "Option::deserialize")]
         why: Option<String>,
     },
-    /// Answers the issue's ID.
+    /// Answers the issue's ID. All of it is there then, or nothing: its status, its owners,
+    /// its day and its files too. An agent that says a status or owners hears who can.
     Create {
         issue: NewIssue,
         #[serde(default)]
@@ -265,6 +280,9 @@ pub enum Op {
     /// Answers an `Outcome`.
     Done {
         id: String,
+        // Who had the issue when the owner saw it in the window.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        had: Option<Had>,
         text: String,
     },
     /// Answers the fact's number.
@@ -312,20 +330,30 @@ pub enum OwnerOp {
     AddLabelToTeam(NewLabel),
     /// Puts an issue into the column of a status, right below the issue `after`, or at
     /// the top if that is `null`. `from` is the status in which the window showed it. In
-    /// another one it stays where it is, and the refusal says where. Answers what
-    /// `Op::Edit` does.
+    /// another one it stays where it is, and the refusal says where. `had` is who had it
+    /// on its card, and `null` or nothing is nobody: if the move would end the claim of
+    /// somebody else, it stays where it is too, and the refusal says who has it. Answers
+    /// what `Op::Edit` does.
     Place {
         id: String,
         from: i64,
         status: i64,
         #[serde(deserialize_with = "Option::deserialize")]
         after: Option<String>,
+        #[serde(default)]
+        had: Option<Had>,
     },
     /// Moves issues to the team with this prefix. Each gets a new number there, and its
     /// old ID still finds it. Answers `MovedToTeam`.
+    ///
+    /// The claim on an issue ends if its agent may not work in that team. `had` says who had
+    /// each issue when it was shown, by its ID as in `ids`, and leaves out those that nobody
+    /// had. It is as in `Place`: if a claim would end that wasn't shown, nothing is moved.
     MoveToTeam {
         ids: Vec<String>,
         team: String,
+        #[serde(default)]
+        had: BTreeMap<String, Had>,
     },
     /// Answers the crew member's number. Its key is only ever in the file.
     AddCrew(NewCrew),
@@ -342,16 +370,22 @@ pub enum OwnerOp {
         ask: i64,
     },
     /// Moves the claim on an issue to the crew member `move_to`, or ends it if
-    /// that is `null`.
+    /// that is `null`. `had` is as in `Place`: who had the issue when it was shown. If that
+    /// isn't who has it now, nothing happens.
     EndClaim {
         id: String,
         #[serde(deserialize_with = "Option::deserialize")]
         move_to: Option<i64>,
+        #[serde(default)]
+        had: Option<Had>,
     },
-    /// Answers an `Outcome`.
+    /// Answers an `Outcome`. `had` is as in `Place`: this ends the claim of whoever has
+    /// the issue.
     MarkDone {
         id: String,
         text: String,
+        #[serde(default)]
+        had: Option<Had>,
     },
     /// Takes back all that was changed in one call, by the number of any of its events.
     /// Answers `Undone`. If something was changed again since then, it is refused with a
@@ -370,7 +404,7 @@ pub enum OwnerOp {
         anyway: Option<String>,
     },
     /// Puts all of these into the trash, or none. A crew member is retired. The claim on an
-    /// issue ends, if its `held_by` says whose it is. Refused if somebody else works on
+    /// issue ends, if its `held_by` says which claim it is. Refused if somebody else works on
     /// something there, and `detail` has a list of `HeldIssue` in `held`. Answers the numbers
     /// of the events that can be taken back.
     Trash(Vec<ToTrash>),
@@ -380,6 +414,36 @@ pub enum OwnerOp {
     /// Removes exactly these from the trash for good, or none if one of them went there again
     /// since it was shown. Answers `Emptied`.
     EmptyTrash(Vec<ShownInTrash>),
+    /// Joins the label `from` into the label `into`, by their numbers: every issue and
+    /// project that has the first has the second afterwards, and the first goes into the
+    /// trash. `seen` is the `mark` that `WindowOp::BeforeJoin` answered, and it is needed
+    /// only if something would lose a label of a group. If what would lose which label is
+    /// another list by now than the one that was shown, nothing happens, and `detail` has in
+    /// `now` how many `issues` and `projects` it is and the `mark` of that. Answers what
+    /// `Op::Edit` does: whoever takes back one of those events takes back all of it.
+    JoinLabels {
+        from: i64,
+        into: i64,
+        #[serde(default)]
+        seen: Option<String>,
+    },
+    /// Files an issue as `Op::Create` does, and answers a `Filed`: the ID, and the number
+    /// of the event to take back. That is for "TST-12 is filed. Undo". It can be taken back
+    /// only as long as nothing has happened to the issue since.
+    FileIssue {
+        issue: NewIssue,
+        #[serde(default)]
+        anyway: bool,
+        /// As in `Op::Create`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        blocked_by: Vec<String>,
+    },
+    /// Says what the agents call the owner, by the rules for a crew member's name. With
+    /// `null` they have no name for them. Answers what `Op::Edit` does.
+    CallOwner {
+        #[serde(deserialize_with = "Option::deserialize")]
+        name: Option<String>,
+    },
     /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
         #[serde(deserialize_with = "Option::deserialize")]
@@ -423,6 +487,24 @@ pub struct Reply {
     /// than before has to load everything anew.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub life: Option<String>,
+    /// Only for the window: the newest event that the data had when this was answered. A
+    /// window keeps the newest one that it was ever told. When the server was started
+    /// anew, it asks for the history up to that number: if the event there is another
+    /// one, or none, this is other data than the window has shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newest: Option<Newest>,
+}
+
+/// The newest event of the data, with what its line of the history says too: an event of
+/// the same number in other data was at another time, or is of another kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Newest {
+    /// The event's number. 0 if nothing has happened yet.
+    pub event: i64,
+    pub at: Ms,
+    /// The kind of event, such as `issue.status`. Empty if there is none.
+    pub what: String,
 }
 
 /// What the server says of a crash of its own. Then nobody knows what was done.
@@ -442,6 +524,10 @@ pub struct ErrorBody {
     /// As in `Reply`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub life: Option<String>,
+    /// No earlier try of this agent's request changed anything. The server checks
+    /// the history too, because saved replies go after seven days.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nothing_done: bool,
 }
 
 /// A yes that doesn't say what it is a yes to counts for nothing, so whoever sends one is asked.

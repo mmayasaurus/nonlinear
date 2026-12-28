@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use std::{io, thread};
 
 use nonlinear_core::{CoreError, Store, SystemClock, what_remains};
-use nonlinear_server::{Desk, Log, Settings, Window, listen, serve_until};
+use nonlinear_server::{Asking, Desk, Log, Places, Settings, Window, listen, serve_until};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Runtime;
@@ -158,6 +158,7 @@ pub fn begin(
     let settings = Settings {
         log,
         window: Some(window),
+        github: asks_github(places.as_ref()),
         places,
         ..Settings::default()
     };
@@ -202,6 +203,16 @@ pub fn begin(
     up.recv()
         .map_err(|error| failed(io::Error::other(error)))??;
     Ok(Begun { running, is_new })
+}
+
+/// GitHub's own program has the owner's sign-in. So only the app that has the places of the
+/// owner's programs uses it, and that one asks nobody until a repository is linked or the page
+/// about it is opened.
+fn asks_github(places: Option<&Places>) -> Asking {
+    Asking {
+        gh: places.map(Places::gh).unwrap_or_default(),
+        ..Asking::default()
+    }
 }
 
 impl Running {

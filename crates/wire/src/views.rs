@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GoneFile, Ms};
+use crate::{GoneFile, Ms, PullView};
 
 /// Everything about one issue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -62,6 +62,10 @@ pub struct IssueView {
     pub branch_name: String,
     /// Every other issue this one is tied to, finished ones too.
     pub links: Vec<Link>,
+    /// All its pull requests: those of the repository itself first, and then by number, the
+    /// highest first.
+    #[serde(default)]
+    pub pulls: Vec<PullView>,
     pub created_by: String,
     /// Who wrote the description as it is now, if that isn't whoever filed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -123,6 +127,8 @@ pub struct HeldIssue {
     pub crew: String,
     /// It is claimed to check the work, not to do it.
     pub check: bool,
+    /// When that claim began. With `crew` this is the `Had` that says which claim was shown.
+    pub since: Ms,
 }
 
 /// Another issue that touches some of the same files.
@@ -322,6 +328,10 @@ pub struct ClaimReply {
     /// The IDs of the issues it had and has now let go, because it has its own
     /// open question on each and has taken this one instead.
     pub let_go: Vec<String>,
+    /// The name of the issue's project if it is paused when the agent asks.
+    /// The agent may already have the issue when the owner pauses the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused_project: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -437,6 +447,10 @@ pub struct Me {
     pub teams_in_trash: Vec<String>,
     /// The session that the request comes from.
     pub session: Option<Shift>,
+    /// What the agents call the owner, if the owner has said so. For everybody who asks,
+    /// because the owner is the same for all of them.
+    #[serde(default)]
+    pub owner_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

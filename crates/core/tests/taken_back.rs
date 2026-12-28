@@ -524,7 +524,9 @@ fn a_card_that_was_in_another_team_since_is_asked_about() {
         }
         for team in ["OTH", "TST"] {
             let ids = std::slice::from_ref(&id);
-            b.store.move_to_team(&owner_ctx(), ids, team).unwrap();
+            b.store
+                .move_to_team(&owner_ctx(), ids, team, &b.shown_all(ids))
+                .unwrap();
         }
         assert_eq!(column(&b, todo)[0], id);
         let there = all_there_is(&b);

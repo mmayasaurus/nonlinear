@@ -1,5 +1,6 @@
 //! The files of the window: one page, and what it is made of. They hold nothing about
-//! anybody, so they need no key. Whatever the page shows it asks for afterwards.
+//! anybody, so they need no key. Whatever the page shows it asks for afterwards, apart from
+//! which of our own themes and fonts it wears.
 
 use std::borrow::Cow;
 
@@ -10,6 +11,7 @@ use axum::http::header::{
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 
+use crate::look::Look;
 use crate::refusal::Refusal;
 
 /// What the page may load, and where from: from here, and nothing else. It goes with every
@@ -50,8 +52,8 @@ fn built(_: &str) -> Option<Cow<'static, [u8]>> {
 }
 
 /// The page itself, whichever screen it is for.
-pub(crate) fn page() -> Response {
-    page_of(built)
+pub(crate) fn page(look: Look) -> Response {
+    page_of(built, look)
 }
 
 /// A file that the page is made of, by its name under `/assets/`.
@@ -59,9 +61,12 @@ pub(crate) fn asset(name: &str) -> Result<Response, Refusal> {
     asset_of(built, name)
 }
 
-fn page_of(files: Files) -> Response {
+fn page_of(files: Files, look: Look) -> Response {
     match files("index.html") {
-        Some(page) => file(StatusCode::OK, "text/html; charset=utf-8", page),
+        Some(page) => {
+            let worn = look.put_on(&String::from_utf8_lossy(&page)).into_bytes();
+            file(StatusCode::OK, "text/html; charset=utf-8", worn.into())
+        }
         None => {
             let words = Cow::Borrowed(NOT_BUILT.as_bytes());
             let status = StatusCode::SERVICE_UNAVAILABLE;

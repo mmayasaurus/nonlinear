@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { themes } from '../src/theme/palettes.ts'
 
 /** The Macs of GitHub have three cores, and share them with others. */
@@ -15,10 +15,37 @@ export const palettes = themes.flatMap(({ id }) =>
   (['light', 'dark'] as const).map((mode) => ({ theme: id, mode })),
 )
 
+/** What the page prints when a press was held back, see src/parts/press.ts. */
+const HELD = 'A press was held back'
+
+/** A press on what has just come up under a pointer that hasn't moved does nothing, and
+    neither does the second half of a double press. A test that presses the same place again
+    at once is no different from a hand. So each such press is said here, and nobody has to
+    look for long why a click did nothing: move the pointer away first, or let 1.5 seconds go
+    by with `page.clock.runFor(1500)`. */
+async function sayHeld(page: Page) {
+  await page.addInitScript((words) => {
+    window.addEventListener('nonlinear-press-held', (event) => {
+      const { why, on } = (event as CustomEvent<{ why: string; on: string }>).detail
+      console.info(`${words} (${why}): ${on}`)
+    })
+  }, HELD)
+}
+
+/** Every press that was held back since the page opened, as "came up: Continue". */
+export function heldIn(said: readonly string[]): string[] {
+  return said.flatMap((line) => (line.includes(HELD) ? [line.slice(line.indexOf('(') + 1).replace('): ', ': ')] : []))
+}
+
 /** Opens the gallery, and gives back everything that the page complains about. */
 export async function openGallery(page: Page, look: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  await sayHeld(page)
+  page.on('console', (message) => {
+    said.push(`${message.type()}: ${message.text()}`)
+    // Where held presses are what is tried, nobody has to read each one.
+    if (message.text().startsWith(HELD) && look['only'] !== 'press') console.log(`    ${message.text()}`)
+  })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   page.on('requestfailed', (request) => said.push(`failed: ${request.url()}`))
   const query = new URLSearchParams({ mode: 'light', ...look })
@@ -28,6 +55,28 @@ export async function openGallery(page: Page, look: Record<string, string> = {})
   await expect(page.getByRole('heading', { name: 'Gallery' })).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   return said
+}
+
+/** The same, and then the clock of the page stands still. It only goes on by `until` and by
+    `page.clock.runFor`. After something has closed by itself, the keys rest for 0.4 seconds, and
+    on a busy Mac a test alone can take that long. */
+export async function openStill(page: Page, look: Record<string, string> = {}) {
+  await page.clock.install()
+  const said = await openGallery(page, look)
+  await page.clock.pauseAt(Date.now() + 60_000)
+  return said
+}
+
+/** Goes on from picture to picture until this is so. That is a moment for the page, and by far
+    not so long that the keys are heard again. */
+export async function until(page: Page, isSo: () => Promise<unknown>) {
+  let took = 0
+  await expect(async () => {
+    await page.clock.runFor(8)
+    took += 8
+    await isSo()
+  }).toPass({ intervals: [5] })
+  expect(took, 'so many milliseconds for the page').toBeLessThan(300)
 }
 
 /** Goes to a button and presses it, as somebody with a keyboard does. */
@@ -100,4 +149,34 @@ export async function expectNoBarriers(page: Page, inside?: string) {
     if (!isShort(node) && !(await isCut(page, node))) unsure.push(node.html)
   }
   expect(unsure).toEqual([])
+}
+
+/** A Mac counts two presses as a double one if they come this close together. */
+const DOUBLE = 500
+
+export async function middle(one: Locator) {
+  await one.scrollIntoViewIfNeeded()
+  const box = await one.boundingBox()
+  if (!box) throw new Error('It is not on the page.')
+  return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
+}
+
+/** The pointer goes there, as a hand moves it. */
+export async function pointAt(page: Page, one: Locator) {
+  const { x, y } = await middle(one)
+  await page.mouse.move(x, y)
+  return { x, y }
+}
+
+/** A press where the pointer is, without moving it. `count`: what the Mac counts it as. */
+export async function press(page: Page, count = 1) {
+  await page.mouse.down({ clickCount: count })
+  await page.mouse.up({ clickCount: count })
+}
+
+/** Two presses this far apart, as a hand does them: the pointer stays where it is. */
+export async function twice(page: Page, gap: number) {
+  await press(page)
+  await page.clock.runFor(gap)
+  await press(page, gap <= DOUBLE ? 2 : 1)
 }
