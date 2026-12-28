@@ -1,6 +1,6 @@
 // The icons, taken over from the drawings (docs/mockups/kit.py, and the newer ones from yours.py)
 // on a square of 24 by 24. Each is drawn once. How each set inks it stands in ink.tsx, and for
-// that the shapes of a drawing stand apart, in three layers:
+// that the shapes of a drawing stand apart, in layers:
 
 /** At least one. A layer without any is left out, or Stamp would draw an empty one. */
 type Shapes = readonly [string, ...string[]]
@@ -8,10 +8,15 @@ type Shapes = readonly [string, ...string[]]
 export interface Layers {
   /** Closed shapes. */
   body?: Shapes
+  /** Closed shapes that lie over the body. Stamp leaves a gap around them. */
+  over?: Shapes
   /** Marks inside a body. Stamp cuts them out of it. */
   det?: Shapes
   /** Open lines. */
   line?: Shapes
+  /** What the open lines have of their own in Stamp, if its thick line with square ends would
+      close what makes the icon. */
+  inStamp?: { strokeWidth?: number; strokeLinecap?: 'round' | 'butt' }
 }
 
 /** One text is an icon that nobody has taken apart yet: all of it counts as open lines. */
@@ -188,7 +193,10 @@ export const icons = {
       'M9.3 15.8l5.6.1',
     ],
   },
-  clip: { line: ['M18.7 11.2l-6.9 7c-1.9 1.8-4.5 1.9-6.2.2-1.7-1.7-1.6-4.3.2-6.1l7-7.1c1.2-1.2 3-1.2 4.1-.1 1.2 1.2 1.1 2.9-.1 4.1l-6.9 7c-.6.6-1.4.6-2 .1-.5-.6-.5-1.4.1-2l6.3-6.4'] },
+  clip: {
+    line: ['M18.7 11.2l-6.9 7c-1.9 1.8-4.5 1.9-6.2.2-1.7-1.7-1.6-4.3.2-6.1l7-7.1c1.2-1.2 3-1.2 4.1-.1 1.2 1.2 1.1 2.9-.1 4.1l-6.9 7c-.6.6-1.4.6-2 .1-.5-.6-.5-1.4.1-2l6.3-6.4'],
+    inStamp: { strokeWidth: 2, strokeLinecap: 'round' },
+  },
   film: {
     body: ['M4.2 5.7c5.2-.4 10.4-.4 15.6 0 .4 4.2.4 8.5 0 12.7-5.2.4-10.4.4-15.6 0-.4-4.2-.4-8.5 0-12.7z'],
     det: ['M10.2 9.2c1.7.9 3.3 1.9 4.8 3-1.6 1.1-3.2 2-4.9 2.9-.1-2-.1-3.9.1-5.9z'],
@@ -202,10 +210,8 @@ export const icons = {
     line: ['M5 7.4c-.2 4.3-.2 8.6.1 12.8 3.4.3 6.8.3 10.2 0'],
   },
   mock: {
-    body: [
-      'M6.2 3.8c2.9-.2 5.8-.2 8.7 0 .3 5.4.3 10.9 0 16.3-2.9.2-5.8.2-8.7 0-.3-5.4-.3-10.9 0-16.3z',
-      'M12.8 10.8c2.8 1.1 5.4 2.3 7.9 3.7-1.3.5-2.5 1-3.6 1.6-.5 1.2-1 2.4-1.4 3.7-1.2-2.9-2.2-5.9-2.9-9z',
-    ],
+    body: ['M6.2 3.8c2.9-.2 5.8-.2 8.7 0 .3 5.4.3 10.9 0 16.3-2.9.2-5.8.2-8.7 0-.3-5.4-.3-10.9 0-16.3z'],
+    over: ['M12.8 10.8c2.8 1.1 5.4 2.3 7.9 3.7-1.3.5-2.5 1-3.6 1.6-.5 1.2-1 2.4-1.4 3.7-1.2-2.9-2.2-5.9-2.9-9z'],
   },
   home: {
     body: ['M4.2 11.2c2.5-2.5 5.1-4.8 7.9-7 2.7 2.1 5.3 4.4 7.7 6.9-.4 2.9-.6 5.9-.7 8.8-4.7.3-9.4.3-14.1 0-.1-2.9-.3-5.8-.8-8.7z'],
@@ -276,6 +282,7 @@ export const icons = {
       'M8.2 19.8c-2.5-.1-3.8-1.5-3.9-3.9',
       'M4.2 13.4l.1-2.7',
     ],
+    inStamp: { strokeLinecap: 'butt' },
   },
   same: {
     line: [
@@ -383,8 +390,8 @@ export const layersOf = (name: IconName): Layers => apart(icons[name])
 
 /** All shapes of an icon, those that lie below first. */
 export function shapesOf(name: IconName): readonly string[] {
-  const { body = [], det = [], line = [] } = layersOf(name)
-  return [...body, ...det, ...line]
+  const { body = [], over = [], det = [], line = [] } = layersOf(name)
+  return [...body, ...over, ...det, ...line]
 }
 
 /** All of them in one path, as Pencil draws them. */

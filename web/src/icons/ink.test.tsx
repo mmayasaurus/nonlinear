@@ -46,7 +46,8 @@ test('Stamp fills the body, cuts the marks out of it, and has thick lines with s
       '<path d="M9.8 8.5c.4-1.9 4.3-1.9 4.3.3 0 1.5-2.1 1.5-2.1 2.9"></path><path d="M12 13.7v.1"></path></g>',
   )
   for (const name of names) {
-    const { body, det, line } = layersOf(name)
+    const { body, over, det, line, inStamp } = layersOf(name)
+    if (over || inStamp) continue // see the next test
     const width = name === 'more' || name === 'pause' ? '3.8' : '2.9'
     expect(inside(name, 'stamp'), name).toBe(
       (body ? `<g fill="currentColor" stroke="currentColor" stroke-width="1.3">${paths(body)}</g>` : '') +
@@ -58,10 +59,29 @@ test('Stamp fills the body, cuts the marks out of it, and has thick lines with s
   }
 })
 
+test('three icons have something of their own in Stamp, or its thick lines would close what makes them', () => {
+  const own = names.filter((name) => layersOf(name).over ?? layersOf(name).inStamp)
+  expect(own).toEqual(['clip', 'mock', 'nobody'])
+  // The line of the paper clip is thinner, and the pieces of the dashed square end flat.
+  const line = '<g fill="none" stroke="currentColor"'
+  expect(inside('clip', 'stamp')).toBe(
+    `${line} stroke-width="2" stroke-linecap="round" stroke-linejoin="miter">${paths(layersOf('clip').line)}</g>`,
+  )
+  expect(inside('nobody', 'stamp')).toBe(
+    `${line} stroke-width="2.9" stroke-linecap="butt" stroke-linejoin="miter">${paths(layersOf('nobody').line)}</g>`,
+  )
+  // The pointer lies over the screen, with a gap around it.
+  const { body, over } = layersOf('mock')
+  const full = '<g fill="currentColor" stroke="currentColor" stroke-width="1.3">'
+  expect(inside('mock', 'stamp')).toBe(
+    `${full}${paths(body)}</g><g fill="none" stroke="var(--ko)" stroke-width="4.2">${paths(over)}</g>${full}${paths(over)}</g>`,
+  )
+})
+
 test('Yarn is a wide faint line with a dashed one over it, and only the sign to play is filled', () => {
   for (const name of names.filter((one) => one !== 'play')) {
-    const { body = [], det = [], line = [] } = layersOf(name)
-    const all = paths([...body, ...det, ...line])
+    const { body = [], over = [], det = [], line = [] } = layersOf(name)
+    const all = paths([...body, ...over, ...det, ...line])
     const [wide, thin] = name === 'more' || name === 'pause' ? ['4.6', '2.4'] : ['3.8', '1.6']
     expect(inside(name, 'yarn'), name).toBe(
       `<g stroke-width="${wide}" opacity="0.3">${all}</g>` +
@@ -144,9 +164,9 @@ test('the other flags go with the set, as every icon does', () => {
 
 test('marks are only cut out of a body, and a body is closed', () => {
   for (const name of names) {
-    const { body = [], det = [] } = layersOf(name)
-    if (det.length > 0) expect(body.length, name).toBeGreaterThan(0)
-    for (const shape of body) expect(shape, name).toMatch(/z$/)
+    const { body = [], over = [], det = [] } = layersOf(name)
+    if (over.length + det.length > 0) expect(body.length, name).toBeGreaterThan(0)
+    for (const shape of [...body, ...over]) expect(shape, name).toMatch(/z$/)
   }
 })
 

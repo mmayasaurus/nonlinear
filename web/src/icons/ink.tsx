@@ -31,14 +31,24 @@ export function Ink({ name }: { name: IconName }) {
 
 const each = (shapes: readonly string[]) => shapes.map((d) => <path key={d} d={d} />)
 
+const full = (shapes: readonly string[]) => (
+  <g fill="currentColor" stroke="currentColor" strokeWidth="1.3">
+    {each(shapes)}
+  </g>
+)
+
 function Stamp({ name }: { name: IconName }) {
-  const { body, det, line } = layersOf(name)
+  const { body, over, det, line, inStamp } = layersOf(name)
   return (
     <>
-      {body && (
-        <g fill="currentColor" stroke="currentColor" strokeWidth="1.3">
-          {each(body)}
-        </g>
+      {body && full(body)}
+      {over && (
+        <>
+          <g fill="none" stroke="var(--ko)" strokeWidth="4.2">
+            {each(over)}
+          </g>
+          {full(over)}
+        </>
       )}
       {det && (
         <g fill="none" stroke="var(--ko)" strokeWidth="2">
@@ -52,6 +62,7 @@ function Stamp({ name }: { name: IconName }) {
           strokeWidth={heavy.has(name) ? 3.8 : 2.9}
           strokeLinecap="square"
           strokeLinejoin="miter"
+          {...inStamp}
         >
           {each(line)}
         </g>

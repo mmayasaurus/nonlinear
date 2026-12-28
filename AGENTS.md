@@ -618,7 +618,9 @@ the pull request what changed in it: a rule that was loosened looks the same as 
   Tab key, and the size of what can be pressed.
 - **An icon** is drawn once, in `web/src/icons/icons.ts`, and `ink.tsx` inks it in three sets:
   Pencil, Stamp and Yarn. So write a new one in its layers: closed shapes in `body`, marks
-  inside of them in `det`, open lines in `line`. Then look at it in `gallery.html?only=icons`:
+  inside of them in `det`, open lines in `line`. A shape that lies over another goes into
+  `over`, and what Stamp's thick line would close gets an `inStamp`. Then look at it in
+  `gallery.html?only=icons`:
   every icon in every set, at three sizes and on every ground. `icons=stamp` in the address
   puts a set on any page of the gallery. What must look the same in every set, as a status
   does, stands in `<IconsProvider set="pencil">`.

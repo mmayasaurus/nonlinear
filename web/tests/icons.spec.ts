@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { icons, layersOf, type IconName } from '../src/icons/icons.ts'
 import { enter, openGallery } from './gallery.ts'
 
 // Stamp cuts its marks out in the color of the ground, which whatever has a ground of its own says
@@ -51,7 +52,10 @@ test('every icon in every set, on every ground, light and dark', async ({ page }
   expect(seen.rows).toBe(2 * 8 * 3 * 3)
   expect(seen.full).toBe(seen.rows)
   expect(seen.sizes).toEqual([16, 18, 24])
-  expect(seen.cut).toBeGreaterThan(500)
+  // The marks inside of a body, and the gap around what lies over one.
+  const cutOut = (Object.keys(icons) as IconName[]).filter((name) => layersOf(name).det ?? layersOf(name).over)
+  expect(cutOut).toContain('mock')
+  expect(seen.cut).toBe(2 * 8 * 3 * cutOut.length)
   expect(seen.cutWrong).toBe(0)
   expect((await grounds(page)).wrong).toEqual([])
   expect(said).toEqual([])
