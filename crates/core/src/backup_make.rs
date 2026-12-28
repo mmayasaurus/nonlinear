@@ -15,6 +15,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use crate::backup_files::copy_files;
 use crate::backup_keep::{PARTIAL, name_of, take_away_partial, take_away_unfinished};
 use crate::files::{StoredFile, files_in_use, look, remove_unfinished, write_failed};
+use crate::guarded;
 use crate::store::rename_in;
 use crate::{CoreError, Ms, Snapshot};
 
@@ -266,7 +267,7 @@ fn open_as_it_is(db: &Path) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
         | OpenFlags::SQLITE_OPEN_URI
         | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    Connection::open_with_flags(address, flags)
+    guarded::open(address, flags)
 }
 
 #[cfg(test)]

@@ -20,7 +20,7 @@ use crate::backup_notices::{
     self as notices, DAMAGED, DAY, FAILED, NO_SECOND, NOT_COPIED, UNREACHABLE, no_longer_applies,
     raise, told_otherwise, works_again,
 };
-use crate::backup_second::{Choice, is_there, kept_choice};
+use crate::backup_second::{Choice, explain, is_there, kept_choice};
 use crate::error::{ToGoBackTo, about_path, damaged, is_damaged};
 use crate::files::{copy_kept, make_folder};
 use crate::store::{SYSTEM, copy_database};
@@ -404,6 +404,8 @@ impl Store {
                 // the first one, which Nonlinear goes back to, can't.
                 let held = lock(&self.running.held).clone();
                 clear_old(top, now, &made.snapshot.dir, &held);
+                // The backup counts without them.
+                let _ = explain(top);
                 Second::Copied(made)
             }
             Err(error) => Second::Failed(error),

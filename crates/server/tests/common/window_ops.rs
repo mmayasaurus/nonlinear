@@ -1,6 +1,12 @@
 //! One of each call that only the window makes.
 
-use nonlinear_wire::{AiProgram, Rows, SignInTo, TrashId, TrashKind, WindowOp};
+use std::fs;
+use std::path::Path;
+
+use nonlinear_server::Places;
+use nonlinear_wire::{
+    AiProgram, HookDoes, NewAccount, Rows, SignInTo, TrashId, TrashKind, WindowOp,
+};
 use serde_json::json;
 
 /// `word` is in every text that a call can carry, so that a test can see where it goes.
@@ -38,6 +44,26 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         },
         WindowOp::NewWindow {
             address: format!("/{word}"),
+        },
+        WindowOp::Crew,
+        WindowOp::WorkOf { crew: 1 },
+        WindowOp::Accounts,
+        // This becomes the account with the number 1.
+        WindowOp::AddAccount(NewAccount {
+            label: word.into(),
+            program: AiProgram::Claude,
+            own_key: false,
+        }),
+        WindowOp::Hooks,
+        WindowOp::HookChange {
+            place: "claude".into(),
+            does: HookDoes::Add,
+        },
+        // Nobody has seen that file, so this one is always refused.
+        WindowOp::ChangeHooks {
+            place: "claude".into(),
+            does: HookDoes::Add,
+            seen: word.into(),
         },
         WindowOp::SignIn {
             to: SignInTo::Ai {
@@ -97,29 +123,50 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::OpenFile { .. } => 8,
         WindowOp::ShowInFinder { .. } => 9,
         WindowOp::NewWindow { .. } => 10,
+        WindowOp::Crew => 11,
+        WindowOp::WorkOf { .. } => 12,
+        WindowOp::Accounts => 13,
+        WindowOp::AddAccount(_) => 14,
+        WindowOp::Hooks => 15,
+        WindowOp::HookChange { .. } => 16,
+        WindowOp::ChangeHooks { .. } => 17,
         WindowOp::SignIn {
             to: SignInTo::Ai { .. },
-        } => 11,
-        WindowOp::AtLogin { on: Some(_) } => 12,
-        WindowOp::AtLogin { on: None } => 13,
+        } => 18,
+        WindowOp::AtLogin { on: Some(_) } => 19,
+        WindowOp::AtLogin { on: None } => 20,
         WindowOp::SignIn {
             to: SignInTo::GitHub,
-        } => 14,
-        WindowOp::Trash => 15,
-        WindowOp::BeforeTrash(_) => 16,
-        WindowOp::MacShows => 17,
-        WindowOp::AskForNotices => 18,
-        WindowOp::OpenNoticeSettings => 19,
-        WindowOp::LookInside { .. } => 20,
-        WindowOp::KeptInCopies => 21,
-        WindowOp::CloseCopy => 22,
-        WindowOp::AskToGoBack => 23,
-        WindowOp::Backups => 24,
-        WindowOp::LookAtFolder { .. } => 25,
-        WindowOp::ShowBackups => 26,
-        WindowOp::ShowFromBefore { .. } => 27,
-        WindowOp::TakeAwayLeftover => 28,
-        WindowOp::BeforeGoingBack { .. } => 29,
-        WindowOp::GoBack { .. } => 30,
+        } => 21,
+        WindowOp::Trash => 22,
+        WindowOp::BeforeTrash(_) => 23,
+        WindowOp::MacShows => 24,
+        WindowOp::AskForNotices => 25,
+        WindowOp::OpenNoticeSettings => 26,
+        WindowOp::LookInside { .. } => 27,
+        WindowOp::KeptInCopies => 28,
+        WindowOp::CloseCopy => 29,
+        WindowOp::AskToGoBack => 30,
+        WindowOp::Backups => 31,
+        WindowOp::LookAtFolder { .. } => 32,
+        WindowOp::ShowBackups => 33,
+        WindowOp::ShowFromBefore { .. } => 34,
+        WindowOp::TakeAwayLeftover => 35,
+        WindowOp::BeforeGoingBack { .. } => 36,
+        WindowOp::GoBack { .. } => 37,
+    }
+}
+
+/// A home folder with nothing in it but what these calls need: settings of Claude, and a
+/// `non` for the hooks. No program is in it, so none is ever started.
+pub fn places(home: &Path) -> Places {
+    let non = home.join("bin/non");
+    for folder in [home.join("bin"), home.join(".claude")] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    fs::write(&non, "").unwrap();
+    Places {
+        non: Some(non),
+        ..Places::under(home)
     }
 }

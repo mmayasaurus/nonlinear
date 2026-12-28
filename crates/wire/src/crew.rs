@@ -1,0 +1,208 @@
+//! Who is at work and on what, and the AI accounts that agents run on, as the owner sees
+//! them. Only `RunsOn` is for an agent.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{AiProgram, CrewView, IssueRow, Ms};
+
+/// One of the crew, and what it is doing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CrewMember {
+    pub crew: CrewView,
+    /// One of its sessions is open and was heard from not long ago.
+    pub on_shift: bool,
+    /// It is on shift and has an issue there, to work on it or to check it. The app counts
+    /// by the same.
+    pub working: bool,
+    /// `null` if it never signed on. Like `on_shift`, this changes without an event.
+    pub last_heard: Option<Ms>,
+    pub work: AgentWork,
+}
+
+/// What an agent has, checks and owns, and what it did lately. For the owner only.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct AgentWork {
+    /// Claimed to work on it, the oldest claim first.
+    pub has: Vec<IssueRow>,
+    /// Claimed to check it.
+    pub checks: Vec<IssueRow>,
+    /// The other open issues that it owns, the newest first. None that is in `lately` is in
+    /// here too, whichever of that comes along.
+    pub owns: Vec<IssueRow>,
+    /// The newest first. An issue that it has or checks now isn't in here.
+    pub lately: Vec<Lately>,
+    /// How many of its questions wait for the owner.
+    pub waiting_on_you: u32,
+    /// Each issue in `has` and `checks`, by its ID, and the session that has it.
+    pub held_by: Vec<(String, String)>,
+    /// How many lines the four lists have together. `WindowOp::WorkOf` brings all of them,
+    /// `WindowOp::Crew` 20 for each agent at most: first everything that it has or checks now,
+    /// also if that is more, then up to five of `lately`, and then what it owns.
+    pub all: u32,
+}
+
+/// What became of an issue in the last 24 hours, as far as this agent goes. Only the last
+/// thing is said of each issue.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Lately {
+    pub row: IssueRow,
+    pub what: Became,
+    pub at: Ms,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum Became {
+    /// Its work is finished. The issue may still need a check.
+    Done,
+    /// It hasn't got the issue any more, and didn't finish it.
+    LetGo,
+    /// It checked the work, and that was fine.
+    Checked,
+    /// It checked the work, and sent it back.
+    SentBack,
+}
+
+/// How a program says that it is signed in. What nobody can tell is never `plan`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum SignedIn {
+    Plan,
+    /// Each request costs money.
+    PaidKey,
+    No,
+    /// Why nobody can tell, in words of Nonlinear's own. Never what the program printed:
+    /// that can have an e-mail address in it.
+    Unknown(String),
+}
+
+/// An account that agents run on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct AccountView {
+    /// What `SignInTo::Ai` takes. `null` is the program's usual sign-in, which is always in
+    /// the list and was never added.
+    pub id: Option<i64>,
+    /// What a crew member's `account` names.
+    pub label: String,
+    pub program: AiProgram,
+    /// The model family of whoever runs on it, such as "Claude".
+    pub family: String,
+    pub signed_in: SignedIn,
+    /// The program was found on this Mac.
+    pub installed: bool,
+    /// Such as `2.1.354`.
+    pub version: Option<String>,
+    /// It has a folder of its own, so only `non run` starts a session on it.
+    pub own_folder: bool,
+    /// The plan works with a key that the owner puts into the program's own settings.
+    /// Nonlinear never sees it, and `signed_in` says nothing about it.
+    pub own_key: bool,
+    /// The page of its maker that says where that key goes.
+    pub guide: Option<String>,
+}
+
+/// What `WindowOp::Accounts` answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Accounts {
+    pub accounts: Vec<AccountView>,
+    /// When the programs were asked.
+    pub asked_at: Ms,
+}
+
+/// An account to add. It gets a folder of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct NewAccount {
+    pub label: String,
+    pub program: AiProgram,
+    /// The plan works with a key that the owner puts into the program's own settings.
+    pub own_key: bool,
+}
+
+/// The account that the agent who asks runs on, for `non run`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct RunsOn {
+    /// `null` if the agent has none.
+    pub label: Option<String>,
+    /// Nonlinear knows this account. One by another name may have been typed by hand.
+    pub known: bool,
+    pub program: Option<AiProgram>,
+    /// The account's own folder. Without one it is the program's usual sign-in.
+    pub folder: Option<PathBuf>,
+    /// Where the folders of all accounts are. A run that was started inside another one can
+    /// have the folder of that one's account in its environment, and mustn't keep it.
+    pub all: Option<PathBuf>,
+}
+
+/// One file of settings that hooks can be in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct HookPlace {
+    /// What `WindowOp::HookChange` takes.
+    pub id: String,
+    /// Such as "Codex, in Terminal".
+    pub name: String,
+    pub program: AiProgram,
+    /// Which of its programs reads that file.
+    #[serde(rename = "in")]
+    pub part: HookedPart,
+    /// The path as a person reads it, with `~` for the home folder.
+    pub file: String,
+    /// All of this Nonlinear's hooks are in it.
+    pub added: bool,
+    /// There are hooks of another Nonlinear in it, or of this one from before it was moved.
+    /// Adding writes over them where they are. If that can't be done, it says so, and they
+    /// have to be taken away first.
+    pub outdated: bool,
+    /// When a hook of an agent last said something out of this file, since they were added.
+    /// Like `on_shift`, this changes without an event.
+    pub last_sign: Option<Ms>,
+    /// Why the file can't be read or changed. Nothing in it was touched then.
+    pub trouble: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum HookedPart {
+    App,
+    Terminal,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum HookDoes {
+    Add,
+    TakeAway,
+}
+
+/// What adding the hooks, or taking them away, does to a file. Nothing was changed yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct HookChange {
+    /// As in `HookPlace`.
+    pub file: String,
+    /// The exact lines that go in, or out, and only our own. None if there is nothing to do.
+    /// The rest of the file never comes along: it holds other things of the owner's.
+    pub lines: Vec<String>,
+    /// How many hooks of somebody else stand behind these and move up when they go. Codex
+    /// doesn't run one that has moved until the owner has approved it again, with `/hooks`.
+    /// Adding never moves any.
+    pub moves: u32,
+    /// Marks the file as it was when it was looked at. `WindowOp::ChangeHooks` takes it, and
+    /// refuses if the file is another one by then.
+    /// Ask for `WindowOp::Hooks` again after each change that worked: see there.
+    pub seen: String,
+}

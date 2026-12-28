@@ -26,7 +26,7 @@ use crate::remains::BEFORE_UPGRADE;
 use crate::undo_rules::GONE;
 use crate::{
     Actor, CantUse, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims,
-    crew, files,
+    crew, files, guarded,
 };
 
 pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
@@ -175,7 +175,7 @@ impl Store {
             Ok((writer, readers, key_reader))
         };
         let (writer, readers, key_reader) = files::opened_after_clearing(&home.dir, open)
-            .map_err(|e| name_folder(e, &home.dir))
+            .map_err(|e| name_folder(e, &home.dir).at_the_start(&home.dir))
             .map_err(|e| crate::go_back::said_at_a_refused_start(e, &home.dir))?;
         home.database_is_open()?;
         // If the history can't be read, everything else still can. The first change says so.
@@ -790,7 +790,7 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
         // It may go away right now, and SQLite would make a new one.
         how.remove(OpenFlags::SQLITE_OPEN_CREATE);
     }
-    let mut conn = Connection::open_with_flags(database, how)?;
+    let mut conn = guarded::open(database, how)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     fold_in_by_itself(&conn, false)?;
 
@@ -867,7 +867,7 @@ fn write_safely(conn: &Connection) -> rusqlite::Result<()> {
 /// Another connection, which can only look. Opened after the upgrade and the
 /// switch to WAL.
 fn open_reader(home: &Home) -> Result<Connection, CoreError> {
-    let conn = Connection::open_with_flags(
+    let conn = guarded::open(
         home.database()?,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;

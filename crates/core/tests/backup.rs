@@ -65,10 +65,13 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
-/// Everything in a backup folder but the attachments.
+/// What says beside the second copies how to begin again from one.
+const READ_ME: &str = "READ ME.txt";
+
+/// Everything in a backup folder but the attachments and that text.
 fn folders(top: &Path) -> Vec<String> {
     let mut names = names(top);
-    names.retain(|name| name != "files");
+    names.retain(|name| name != "files" && name != READ_ME);
     names
 }
 
@@ -2015,6 +2018,58 @@ fn an_old_snapshot_that_cant_be_removed_doesnt_fail_the_backup() {
 
 // ---- The second folder ----
 
+/// Whoever has lost the Mac has nothing but this folder.
+#[test]
+fn the_second_folder_has_the_steps_for_beginning_again() {
+    let b = quick();
+    let chosen = TempDir::new().unwrap();
+    let own = second(&b, chosen.path());
+    b.store.back_up().unwrap();
+    let text = own.join(READ_ME);
+    let steps = fs::read_to_string(&text).unwrap();
+    assert!(steps.starts_with("How to begin again from one of these backups\n\n"));
+    let whole = include_str!("../src/before_start_read_me.txt");
+    let (_, section) = whole.split_once("\nIN A NEW FOLDER\n\n").unwrap();
+    assert!(steps.ends_with(section), "{steps}");
+    // It stands alone here.
+    for elsewhere in ["above", "before-start", "in here"] {
+        assert!(!steps.contains(elsewhere), "{elsewhere}: {steps}");
+    }
+    assert_eq!(mode(&text), 0o600);
+    assert!(!names(&b.store.dir().join("backups")).contains(&READ_ME.into()));
+
+    // Somebody has written into it, or put something else there.
+    fs::write(&text, "my own notes").unwrap();
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read_to_string(&text).unwrap(), "my own notes");
+    fs::remove_file(&text).unwrap();
+    let elsewhere = chosen.path().join("elsewhere.txt");
+    symlink(&elsewhere, &text).unwrap();
+    b.store.back_up().unwrap();
+    assert!(!elsewhere.exists());
+    fs::remove_file(&text).unwrap();
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read_to_string(&text).unwrap(), steps);
+    // Nothing unfinished is left beside it.
+    let others = names(&own);
+    assert!(
+        others.iter().all(|name| !name.starts_with('.')),
+        "{others:?}"
+    );
+}
+
+/// A backup counts without it.
+#[test]
+fn a_second_copy_does_without_the_steps() {
+    let b = quick();
+    let chosen = TempDir::new().unwrap();
+    let own = second(&b, chosen.path());
+    fs::create_dir(own.join(READ_ME)).unwrap();
+    b.store.back_up().unwrap();
+    assert_eq!(folders(&own).len(), 1);
+    assert_eq!(open_notices(&b, UNREACHABLE), []);
+}
+
 #[test]
 fn a_second_copy_goes_to_a_folder_of_its_own() {
     let b = quick();
@@ -2023,8 +2078,10 @@ fn a_second_copy_goes_to_a_folder_of_its_own() {
     let chosen = TempDir::new().unwrap();
     fs::write(chosen.path().join("mine.txt"), "mine").unwrap();
     let own = second(&b, chosen.path());
-    let hex = own.file_name().unwrap().to_str().unwrap().to_owned();
-    let hex = hex.strip_prefix("nonlinear-backup-").unwrap();
+    // With the time, so that somebody who finds two knows which one is newer.
+    let name = own.file_name().unwrap().to_str().unwrap().to_owned();
+    let begins = format!("nonlinear-backup-{START}-");
+    let hex = name.strip_prefix(&begins).expect(&name);
     assert!(
         hex.len() == 8 && hex.bytes().all(|b| b.is_ascii_hexdigit()),
         "{hex}"

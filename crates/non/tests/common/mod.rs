@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{CoreError, Home, Store, SystemClock};
-use nonlinear_server::{Log, Settings, Window, listen, serve_until};
+use nonlinear_server::{Log, Places, Settings, Window, listen, serve_until};
 use nonlinear_wire::{SERVER_FILE, ServerFile, name_key};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -80,6 +80,8 @@ impl Server {
         let settings = Settings {
             log: Log::new(|_| ()),
             window,
+            // Nothing of anybody's is in there.
+            places: Some(Places::under(&dir.path().join("owner"))),
             ..Settings::default()
         };
         let serving = runtime.spawn(async move {
@@ -150,6 +152,11 @@ impl Server {
             .unwrap_or_else(|error| panic!("{op}: {error}"));
         let text = answer.body_mut().read_to_string().unwrap();
         serde_json::from_str::<Value>(&text).unwrap()["ok"].clone()
+    }
+
+    /// What stands for the owner's home folder.
+    pub fn owners_home(&self) -> PathBuf {
+        self.dir.path().join("owner")
     }
 
     /// A folder in which nobody has said who works there.

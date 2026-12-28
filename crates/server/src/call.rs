@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use nonlinear_core::{CoreError, Ctx, ListFilter, SignOn, Spot, Store};
-use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, WindowOp, is_readable_line};
+use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
+use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, SettingsOf, WindowOp, is_readable_line};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::time::timeout;
@@ -18,7 +18,7 @@ use crate::copies::Copies;
 use crate::door::{App, blocking, without_folder};
 use crate::listen::Link;
 use crate::refusal::Refusal;
-use crate::{jobs, window};
+use crate::{accounts, hooks, jobs, window};
 
 /// What the log calls a call that can't be read.
 pub(crate) const UNREADABLE: &str = "unreadable call";
@@ -64,6 +64,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
     match op {
         Op::Whoami => ("whoami", Looks),
         Op::LeftOut { .. } => ("left_out", Looks),
+        Op::RunsOn => ("runs on", Looks),
         Op::Next { .. } => ("next", Looks),
         Op::List(_) => ("list", Looks),
         Op::Areas { .. } => ("areas", Looks),
@@ -123,6 +124,13 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Sets),
+        Op::Window(WindowOp::Crew) => ("crew", Shows),
+        Op::Window(WindowOp::WorkOf { .. }) => ("work of", Shows),
+        Op::Window(WindowOp::Accounts) => ("accounts", Shows),
+        Op::Window(WindowOp::AddAccount(_)) => ("add account", Sets),
+        Op::Window(WindowOp::Hooks) => ("hooks", Shows),
+        Op::Window(WindowOp::HookChange { .. }) => ("hook change", Shows),
+        Op::Window(WindowOp::ChangeHooks { .. }) => ("change hooks", Sets),
         Op::Window(WindowOp::PickFolder { .. }) => ("pick folder", Shows),
         Op::Window(WindowOp::SaveAs { .. }) => ("save as", Shows),
         Op::Window(WindowOp::OpenLink { .. }) => ("open link", Shows),
@@ -397,6 +405,8 @@ pub(crate) fn visit(store: &Store, needs: Needs, who: &Visitor) -> Result<Option
     };
     // What was asked for matters more than this.
     let _ = match &session {
+        // Whoever looks something up somewhere else doesn't work there.
+        Some(session) if needs == Needs::Looks => store.heard(session, Sign::Command).map(drop),
         Some(session) => store.asked_from(session, &who.spot),
         None => store.asked_elsewhere(who.crew, &who.spot),
     };
@@ -408,12 +418,17 @@ pub(crate) fn visit(store: &Store, needs: Needs, who: &Visitor) -> Result<Option
 /// a folder really is.
 fn readable(place: &Place) -> Result<(), Refusal> {
     let path = |path: &Path| path.to_string_lossy().into_owned();
+    let settings = match &place.settings {
+        Some(SettingsOf::Folder(folder)) => Some(folder.as_path()),
+        Some(SettingsOf::Usual) | None => None,
+    };
     for (field, limit, text) in [
         ("program", LABEL_LIMIT, Some(place.program.clone())),
         ("session", LABEL_LIMIT, place.session.clone()),
         ("program_run", LABEL_LIMIT, place.program_run.clone()),
         ("folder", PATH_LIMIT, Some(path(&place.folder))),
         ("worktree", PATH_LIMIT, place.worktree.as_deref().map(path)),
+        ("settings", PATH_LIMIT, settings.map(path)),
     ] {
         let fits = text.is_none_or(|text| {
             !text.trim().is_empty() && text.chars().count() <= limit && is_readable_line(&text)
@@ -462,8 +477,9 @@ impl Asked<'_> {
             }
             // Signing on finds its session itself, and may take one over. What is
             // said about a run may be about none that is known, and then it is no
-            // sign of life for the one that is here.
-            (_, None) | (Ok(Op::SignOn { .. } | Op::Run(_)), _) => Ok(None),
+            // sign of life for the one that is here. Which account an agent runs on is asked
+            // before its program is there, and is about no session at all.
+            (_, None) | (Ok(Op::SignOn { .. } | Op::Run(_) | Op::RunsOn), _) => Ok(None),
             // That a notice was read says as little about who is there as the look that
             // it came with: `non` says so by itself after it has printed one.
             (Ok(Op::Told { .. }), Some(who)) => visit(store, Needs::Looks, who),
@@ -545,6 +561,15 @@ impl Asked<'_> {
             } => value(Ok(
                 self.sign_on(self.signing_on(hooked, wrapped, take_over))?
             )),
+            Op::RunsOn => {
+                let places = self.app.settings.places.as_ref();
+                let crew = match self.caller {
+                    Caller::Crew(id) => Some(id),
+                    // They run on none.
+                    Caller::Window | Caller::Owner | Caller::ReadOnly => None,
+                };
+                value(Ok(accounts::runs_on(store, places, crew)?))
+            }
             Op::SignOff => value(store.sign_off(ctx)),
             Op::Next { area, limit } => value(store.next(ctx, area.as_deref(), limit)),
             Op::List(filter) => value(store.list_issues(ctx, filter)),
@@ -566,7 +591,12 @@ impl Asked<'_> {
             Op::Unclaim { id, reason } => value(store.unclaim(ctx, &id, reason.as_deref())),
             Op::Comment { id, body } => value(store.comment(ctx, &id, &body)),
             Op::Handoff { id, handoff } => value(store.handoff(ctx, &id, handoff)),
-            Op::Attach { issue, name, sha } => value(store.attach(ctx, &issue, &name, &sha)),
+            Op::Attach {
+                issue,
+                name,
+                sha,
+                from,
+            } => value(store.attach_from(ctx, &issue, &name, &sha, from.as_deref())),
             Op::Prove {
                 id,
                 line,
@@ -620,6 +650,16 @@ impl Asked<'_> {
                 let Some(who) = &self.visitor else {
                     return Err(not_an_agent());
                 };
+                // It has spoken, whatever becomes of what it says. And that it can't be noted
+                // is no trouble of the agent's.
+                let (settings, places) = (&self.place.settings, &self.app.settings.places);
+                if let (Some(settings), Some(places)) = (settings, places) {
+                    let noted = hooks::spoke(places, store, &self.place.program, settings);
+                    if let Err(error) = noted {
+                        let log = &self.app.settings.log;
+                        log.line(format!("the sign of a hook couldn't be noted: {error}"));
+                    }
+                }
                 value(store.report(ctx, &self.place.program, &who.spot, report))
             }
             Op::Told { notice } => value(store.told(self.crew()?, &notice)),

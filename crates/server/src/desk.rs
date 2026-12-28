@@ -80,9 +80,10 @@ pub trait Desk: Send + Sync {
     /// right behind `http://127.0.0.1:<port>`.
     fn new_window(&self, address: &str) -> Result<(), String>;
 
-    /// Opens Terminal with one of the fixed commands that sign in. An account is only a
-    /// number that Nonlinear knows. No word of a call ever gets here.
-    fn sign_in(&self, to: SignInTo) -> Result<(), String>;
+    /// Opens Terminal with one of the fixed commands that sign in. `folder` is the account's
+    /// own, if it has one, and its name is one that Nonlinear has made up. No word of a call
+    /// ever gets here.
+    fn sign_in(&self, to: SignInTo, folder: Option<&Path>) -> Result<(), String>;
 
     /// Sets whether the app starts when the owner logs in, or only looks. Gives back how it
     /// is now.
@@ -339,6 +340,9 @@ pub enum AskedOfMac {
     },
     SignIn {
         to: SignInTo,
+        /// The account's own folder.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        folder: Option<PathBuf>,
     },
     AtLogin {
         on: Option<bool>,
@@ -515,8 +519,9 @@ impl Desk for StandIn {
         self.done(AskedOfMac::NewWindow { address })
     }
 
-    fn sign_in(&self, to: SignInTo) -> Result<(), String> {
-        self.done(AskedOfMac::SignIn { to })
+    fn sign_in(&self, to: SignInTo, folder: Option<&Path>) -> Result<(), String> {
+        let folder = folder.map(Path::to_owned);
+        self.done(AskedOfMac::SignIn { to, folder })
     }
 
     fn at_login(&self, on: Option<bool>) -> Result<bool, String> {

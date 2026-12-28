@@ -1,6 +1,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use nonlinear_core::GoingBack;
@@ -210,7 +211,7 @@ fn signing_in_runs_one_of_four_fixed_commands() {
         (SignInTo::GitHub, "GitHub", "gh auth login"),
     ] {
         let b = bench(true, None);
-        b.mac.sign_in(to).unwrap();
+        b.mac.sign_in(to, None).unwrap();
         let did = b.did();
         let (first, text) = did[0].split_once('\n').unwrap();
         assert_eq!(first, format!("terminal Sign in to {name}.command 700"));
@@ -224,13 +225,59 @@ fn signing_in_runs_one_of_four_fixed_commands() {
 }
 
 #[test]
-fn an_account_that_nobody_knows_yet_opens_nothing() {
-    let b = bench(true, None);
-    let to = SignInTo::Ai {
-        program: AiProgram::Claude,
+fn a_second_account_signs_in_in_its_own_folder() {
+    let folder = Path::new("/a home/it's $(id)/claude-1");
+    let to = |program| SignInTo::Ai {
+        program,
         account: Some(1),
     };
-    assert!(b.mac.sign_in(to).unwrap_err().contains("account"));
+    for (program, variable, unset, line) in [
+        (
+            AiProgram::Claude,
+            "CLAUDE_CONFIG_DIR",
+            "unset CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+            "claude auth login",
+        ),
+        (
+            AiProgram::Codex,
+            "CODEX_HOME",
+            "unset CODEX_ACCESS_TOKEN",
+            "codex login",
+        ),
+    ] {
+        let b = bench(true, None);
+        b.mac.sign_in(to(program), Some(folder)).unwrap();
+        let did = b.did();
+        let (_, text) = did[0].split_once('\n').unwrap();
+        let lines: Vec<&str> = text.trim_end().lines().collect();
+        assert_eq!(lines[0], "#!/bin/sh");
+        // A shell takes all of it for one word.
+        let export = format!(r"export {variable}='/a home/it'\''s $(id)/claude-1'");
+        assert_eq!(lines[1], export);
+        // A token of the owner's shell would sign in to the account that it is from.
+        assert_eq!(lines[2], unset);
+        assert_eq!(*lines.last().unwrap(), format!("exec {line}"));
+        // Whatever is in the path, the shell gives back the same. Only the first two lines
+        // are run, and those start nothing.
+        let said = Command::new("/bin/sh")
+            .args(["-c", &format!("{}\nprintf %s \"${variable}\"", lines[1])])
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(said.stdout).unwrap(),
+            folder.to_str().unwrap()
+        );
+    }
+    // Google keeps one sign-in for the whole Mac.
+    let b = bench(true, None);
+    for to in [to(AiProgram::Antigravity), SignInTo::GitHub] {
+        assert!(
+            b.mac
+                .sign_in(to, Some(folder))
+                .unwrap_err()
+                .contains("only one")
+        );
+    }
     assert!(b.did().is_empty());
 }
 

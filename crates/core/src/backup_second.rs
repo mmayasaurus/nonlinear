@@ -1,6 +1,7 @@
 //! The folder that every backup is copied to as well, meant to be off this Mac.
 
 use std::fs::{self, DirBuilder};
+use std::io::{self, ErrorKind};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
@@ -8,18 +9,23 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::backup_keep::name_of;
 use crate::backup_make::random_ending;
 use crate::backup_notices::{NO_SECOND, UNREACHABLE, no_longer_applies};
+use crate::before_start::{TEXT, TEXT_NAME, take_away_unfinished, unfinished};
 use crate::crew::not_text;
 use crate::error::about_path;
 use crate::home::{is_inside, is_same, outside, real_data_folder};
 use crate::sizes::SECOND_FOLDER;
 use crate::store::sync_folder;
-use crate::{Actor, CoreError, Ctx, Store};
+use crate::{Actor, CoreError, Ctx, Ms, Store};
 
 const SETTING: &str = "backup.second_folder";
 /// How the name of a folder for second copies starts.
 const OWN: &str = "nonlinear-backup-";
+/// The heading of the part of the text about the copies from before a start that is about
+/// backups. It is the last one, and stands alone.
+const SECTION: &str = "\nIN A NEW FOLDER\n\n";
 
 /// What the setting holds. Both, because a restored copy has the setting too:
 /// it must not write into the original's folder, or clear old backups there.
@@ -58,7 +64,7 @@ impl Store {
         // All of it before the change, which makes everyone else wait: the disk
         // may take long to answer.
         let made = folder
-            .map(|folder| make_own(&self.can_serve(folder)?))
+            .map(|folder| make_own(&self.can_serve(folder)?, self.now()))
             .transpose();
         let own = made.as_ref().ok().cloned().flatten();
         let asked = folder.map(Path::to_string_lossy);
@@ -167,9 +173,31 @@ fn read_choice(kept: Option<&str>) -> Result<Option<Chosen>, CoreError> {
     Ok(kept.map(serde_json::from_str).transpose()?)
 }
 
-/// Makes a folder that nothing else uses in the chosen one.
-fn make_own(place: &Path) -> Result<PathBuf, CoreError> {
-    let own = place.join(format!("{OWN}{}", random_ending()?));
+/// Puts the steps for beginning again beside the backups: whoever has lost the Mac has nothing
+/// but this folder. If there is anything with that name it stays, because somebody may have
+/// written into it.
+pub(crate) fn explain(folder: &Path) -> io::Result<()> {
+    let text = folder.join(TEXT_NAME);
+    match fs::symlink_metadata(&text) {
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        there => return there.map(|_| ()),
+    }
+    // What a crash left of it.
+    take_away_unfinished(folder);
+    let (_, section) = TEXT.split_once(SECTION).unwrap_or(("", TEXT));
+    let steps = format!("How to begin again from one of these backups\n\n{section}");
+    // Not in the way that never writes over anything. Some of the disks that people keep
+    // backups on can't do that, and nobody else makes this name.
+    unfinished(folder, steps.as_bytes())?
+        .persist(&text)
+        .map_err(|error| error.error)?;
+    sync_folder(folder)
+}
+
+/// Makes a folder that nothing else uses in the chosen one. The time in its name, written as in
+/// the name of a backup, tells which is the newest if there are several.
+fn make_own(place: &Path, now: Ms) -> Result<PathBuf, CoreError> {
+    let own = place.join(format!("{OWN}{}-{}", name_of(now, 1)?, random_ending()?));
     // Fails if there is one of that name, so an earlier one is never used again.
     DirBuilder::new().mode(0o700).create(&own).map_err(|_| {
         CoreError::Invalid(about_path(
