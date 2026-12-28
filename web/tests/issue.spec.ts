@@ -275,6 +275,22 @@ test.describe('its texts', () => {
     await button(page, 'Undo that').click()
     await expect(button(page, `${old} at once, please`)).toBeVisible()
     await expect.poll(() => drafts(page), SOON).toMatchObject({ title: { from: `${old} at once`, text: `${old} at once, please` } })
+
+    // Undo never writes over newer words: both stay, the older ones first.
+    const say = page.locator('.issue-say')
+    await say.getByRole('button', { name: 'Throw mine away' }).press('Enter')
+    await expect(field(page, 'Comment')).toBeFocused()
+    await page.keyboard.type('Something newer')
+    await page.mouse.move(5, 5)
+    await button(page, 'Undo that').click()
+    await expect(field(page, 'Comment')).toHaveValue('Again\n\nSomething newer')
+    // A title is one line, and stays one.
+    await title.getByRole('button', { name: 'Throw mine away' }).press('Enter')
+    await button(page, `${old} at once`).click()
+    await field(page, 'Title').fill('Newer')
+    await page.mouse.move(5, 5)
+    await button(page, 'Undo that').click()
+    await expect.poll(async () => (await drafts(page))['title']?.text, SOON).toBe(`${old} at once, please Newer`)
   })
 
   test('what is written while the last change is on its way stays, and says what was sent before it', async ({ page }) => {

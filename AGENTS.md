@@ -336,7 +336,10 @@ When you build a screen:
   three. So what a message offers has to be somewhere else too: the undo of a change is in
   the history of its issue. Where it is nowhere else, as with words that were thrown away,
   the message gets `onlyWayBack`. Then it stays its whole time, and there is only ever one
-  of it, which counts what comes after. `YouWereWriting` does that by itself.
+  of it, which counts what comes after. `YouWereWriting` does that by itself. A page with
+  more buttons that throw words away calls `useThrowAway` from `web/src/parts/thrown-away.ts`
+  once, and gives what it gets to its `YouWereWriting` as `drop`. Its Undo never writes over
+  newer words.
 - **A question and a check** are `Question` and `Verdict` (with `OnlyYou`) from
   `web/src/parts/`, on every page. Each one stands in a small component of its own, which
   calls `useSend()` for it alone, and which gets a `key` where it is used:

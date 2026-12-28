@@ -1,12 +1,10 @@
-import { use, useRef, type ReactNode, type RefObject } from 'react'
+import { createContext, use, useRef, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
-import type { Draft } from '../../parts/drafts.ts'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { toast } from '../../parts/toast.tsx'
-import type { Place, Saving, Writing } from './props.ts'
+import { newLineOf, type Place, type Saving, type Writing } from './props.ts'
 
 /** What a draft says of itself while nothing was sent: where its words are. */
 function draftOnly({ states }: Writing, place: Place): Saving {
@@ -99,50 +97,24 @@ export function SavingNote({ place, writing, isWriting = false, onSave, onAgain,
   )
 }
 
-/** What was thrown away since the message about it came up, and what takes that message away. */
-let thrown: { texts: readonly { place: Place; draft: Draft; writing: Writing }[]; close?: () => void } = { texts: [] }
+/** What throws the draft of a place away, with an Undo: one for the whole page. */
+export const ThrowAway = createContext<(place: Place) => void>(() => undefined)
 
-/** The Undo goes with the page: from another issue nobody sees what it would write over. */
-export function forgetThrown() {
-  thrown.close?.()
-}
-
-/** One press throws a draft away, and the message at the bottom has the way back. Several of
-    them are one message with one Undo: these words are nowhere else, so that message is never
-    pushed out, and there may only be one of it. */
-function throwAway(writing: Writing, place: Place) {
-  const draft = writing.drafts[place]
-  writing.throwAway(place)
-  writing.onLeave(place)
-  if (!draft || draft.text.trim() === '') return
-  const texts = [...thrown.texts, { place, draft, writing }]
-  const mine: typeof thrown = { texts }
-  const { close } = thrown
-  // Before the old message goes, which would begin anew otherwise.
-  thrown = mine
-  close?.()
-  mine.close = toast({
-    text: texts.length === 1 ? 'Your words were thrown away' : `${String(texts.length)} texts were thrown away`,
-    action: {
-      name: 'Undo that',
-      icon: 'undo',
-      onPress: () => {
-        for (const one of texts) one.writing.writeOver(one.place, one.draft.text, one.draft.from)
-      },
-    },
-    onlyWayBack: true,
-    onGone: () => {
-      if (thrown === mine) thrown = { texts: [] }
-    },
-  })
+/** What goes between two texts that come back to the same place. */
+export function between(place: string): string {
+  if (place === 'touches') return '\n'
+  // These are one line each.
+  return place === 'title' || place.startsWith('line ') || newLineOf(place) !== null ? ' ' : '\n\n'
 }
 
 function Drop({ place, writing }: { place: Place; writing: Writing }) {
+  const throwAway = use(ThrowAway)
   return (
     <Button
       look="text"
       onPress={() => {
-        throwAway(writing, place)
+        throwAway(place)
+        writing.onLeave(place)
       }}
     >
       {writing.drafts[place] ? 'Throw mine away' : 'Leave it as it was'}
