@@ -13,7 +13,7 @@ use rusqlite::{Connection, params};
 
 use crate::overlaps::with_the_same_files;
 use crate::store::newest_event;
-use crate::{Changes, CoreError, Part, Store};
+use crate::{Changes, CoreError, Newest, Part, Store};
 
 /// How many issues are named at once. With more it is quicker to load all of them.
 const NAMED: usize = 500;
@@ -107,11 +107,12 @@ enum Others {
     ToCheck,
     /// Those in the column of a status, by the status's number.
     Column,
-    /// Those that show something of this one: its parent, those below it and those that it
-    /// blocks.
+    /// Its parent, its children and both ends of every relation shown on its page.
     Around,
     /// Those that have a label, by the label's number.
     Wearing,
+    /// Those that have a pull request in a repository, by the repository's number.
+    OfRepo,
     /// All of a team and those that show something of one of them, by the team's number.
     OfTeam,
     /// Nobody can tell any more, because what they went by is gone.
@@ -127,7 +128,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "issue.done_means" | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.label"
         | "issue.order" | "issue.owners" | "issue.priority" | "issue.project"
         | "issue.proof_level" | "issue.relate" | "issue.stuck" | "issue.title" | "issue.type"
-        | "issue.unrelate" | "proof.add" => (&[], Others::None),
+        | "issue.unrelate" | "proof.add" | "pull.change" | "pull.new" => (&[], Others::None),
+        // The name is on the mark of each of its pull requests.
+        "repo.name" => (&[], Others::OfRepo),
         "issue.create" | "issue.status" => (&[], Others::Tied),
         "issue.parent" => (&[], Others::Parents),
         "claim.end" | "claim.start" => (&[], Others::SameFiles),
@@ -182,6 +185,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "pref.set" | "tokens.count" => (&[Part::Prefs], Others::None),
+        "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
         "claim.ask_handoff" | "claim.told" | "clock.gap" | "requests.forget" | "session.watch" => {
             (&[], Others::None)
@@ -208,8 +212,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     })
 }
 
-/// Each kind of event since one, with its issue and the numbers that `Others` go by. Last
-/// the ID that an issue had until it went to another team.
+/// Each kind of event since one, with its issue and the numbers that `Others` go by. Then
+/// the ID that an issue had until it went to another team, and last the name of a draft.
 const SINCE: &str = "
     SELECT DISTINCT kind, issue_id,
         CASE kind
@@ -222,13 +226,39 @@ const SINCE: &str = "
             WHEN 'team.put_back' THEN after ->> 'team'
             WHEN 'label.trash' THEN after ->> 'label'
             WHEN 'label.put_back' THEN after ->> 'label'
+            WHEN 'repo.name' THEN after ->> 'repo'
             ELSE issue_id
         END,
         iif(kind = 'issue.parent', before ->> 'parent', NULL),
-        iif(kind = 'issue.team', before ->> 'issue', NULL)
+        iif(kind = 'issue.team', before ->> 'issue', NULL),
+        iif(kind = 'draft.set', after ->> 'pref', NULL)
     FROM events WHERE id > ?1";
 
+pub(crate) fn newest(conn: &Connection) -> Result<Newest, CoreError> {
+    let sql = "SELECT id, at, kind FROM events WHERE id = (SELECT max(id) FROM events)";
+    let mut statement = conn.prepare(sql)?;
+    let mut rows = statement.query([])?;
+    Ok(match rows.next()? {
+        Some(row) => Newest {
+            event: row.get(0)?,
+            at: row.get(1)?,
+            what: row.get(2)?,
+        },
+        None => Newest {
+            event: 0,
+            at: 0,
+            what: String::new(),
+        },
+    })
+}
+
 impl Store {
+    /// The newest event, with when it was and of which kind it is, as its line of the
+    /// history says it. Event 0 if nothing has happened yet.
+    pub fn newest(&self) -> Result<Newest, CoreError> {
+        self.read(newest)
+    }
+
     /// Which issues and which other parts changed after this event. It names whatever
     /// may look different now, so sometimes one that doesn't.
     ///
@@ -241,6 +271,7 @@ impl Store {
                 at: newest,
                 issues: Vec::new(),
                 parts: Part::ALL.to_vec(),
+                drafts: Vec::new(),
                 too_many: true,
             };
             // A number from other data, such as what was there before a backup was
@@ -251,6 +282,7 @@ impl Store {
             let mut parts = BTreeSet::new();
             let mut issues = BTreeSet::new();
             let mut old_ids = BTreeSet::new();
+            let mut drafts = BTreeSet::new();
             let mut others: BTreeMap<Others, Vec<i64>> = BTreeMap::new();
             let mut statement = conn.prepare(SINCE)?;
             let mut rows = statement.query([at])?;
@@ -267,6 +299,11 @@ impl Store {
                 by.extend(row.get::<_, Option<i64>>(3)?);
                 // Whoever has it under that one has to take it off.
                 old_ids.extend(row.get::<_, Option<String>>(4)?);
+                drafts.extend(row.get::<_, Option<String>>(5)?);
+            }
+            // More than are worth naming: `parts` says that they changed, and that is all.
+            if drafts.len() > NAMED {
+                drafts.clear();
             }
             if finished_by_the_retired(conn, &issues)? {
                 parts.insert(Part::Crew);
@@ -289,6 +326,7 @@ impl Store {
                 at: newest,
                 issues,
                 parts: parts.into_iter().collect(),
+                drafts: drafts.into_iter().collect(),
                 too_many,
             })
         })
@@ -351,12 +389,19 @@ impl Others {
                  CROSS JOIN issues ON issues.parent_id = these.value
                  UNION
                  SELECT relations.to_id FROM json_each(?1) these
-                 CROSS JOIN relations
-                     ON relations.from_id = these.value AND relations.kind = 'blocks'"
+                 CROSS JOIN relations ON relations.from_id = these.value
+                 UNION
+                 SELECT relations.from_id FROM json_each(?1) these
+                 CROSS JOIN relations ON relations.to_id = these.value"
             }
             Others::Wearing => {
                 "SELECT issue_id FROM issue_labels
                  WHERE label_id IN (SELECT value FROM json_each(?1))"
+            }
+            Others::OfRepo => {
+                "SELECT issue_pulls.issue_id FROM json_each(?1) these
+                 CROSS JOIN pull_requests ON pull_requests.repo_id = these.value
+                 CROSS JOIN issue_pulls ON issue_pulls.pull_id = pull_requests.id"
             }
             Others::OfTeam => {
                 "WITH its(id, parent) AS MATERIALIZED (
@@ -389,7 +434,7 @@ impl Others {
 fn finished_by_the_retired(conn: &Connection, issues: &BTreeSet<i64>) -> Result<bool, CoreError> {
     let sql = "SELECT 1 FROM json_each(?1) these
                CROSS JOIN claims ON claims.issue_id = these.value
-                   AND claims.kind = 'work' AND claims.end_reason = 'finished'
+                   AND claims.kind = 'work' AND claims.end_reason IN ('finished', 'merged')
                JOIN crew ON crew.id = claims.crew_id AND crew.trashed_at IS NOT NULL";
     Ok(conn
         .prepare(sql)?

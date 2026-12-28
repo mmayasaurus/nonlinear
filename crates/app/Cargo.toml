@@ -80,7 +80,7 @@ objc2-app-kit = { workspace = true, features = [
     "NSResponder",
     "NSWindow",
 ] }
-objc2-core-foundation = { workspace = true, features = ["CFRunLoop", "block2"] }
+objc2-core-foundation = { workspace = true, features = ["CFDate", "CFRunLoop", "CFString", "block2"] }
 objc2-core-graphics = { workspace = true, features = [
     "CGEventSource",
     "CGEventTypes",

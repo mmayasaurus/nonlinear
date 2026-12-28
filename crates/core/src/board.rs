@@ -11,7 +11,7 @@ use crate::proof;
 use crate::store::{SYSTEM, newest_event};
 use crate::teams::{Status, Way, put_in, status_to_choose};
 use crate::undo_rules::events_of_step;
-use crate::{Actor, CoreError, Ctx, Field, Store, Tx};
+use crate::{Actor, CoreError, Ctx, Field, Store, Tx, What};
 
 impl Store {
     /// Puts an issue into the column of a status, right below the issue `after`, or at
@@ -36,10 +36,11 @@ impl Store {
             let since = newest_event(tx.conn)?;
             let issue = find_issue(tx.conn, id)?;
             let now = status_of(tx.conn, issue.id)?;
-            let moved = |id: &str, now: i64| CoreError::Changed {
-                what: id.to_owned(),
+            let moved = |name: &str, now: i64| CoreError::Changed {
+                what: name.to_owned(),
                 field: Field::Status,
                 now: json!(now),
+                asked: Some(What::Issue(id.to_owned())),
             };
             if now != from {
                 return Err(moved(&issue.name, now));

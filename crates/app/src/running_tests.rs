@@ -8,12 +8,16 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
-use nonlinear_core::{CantUse, CoreError};
-use nonlinear_server::{Desk, Log, StandIn};
+use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::{CantUse, Change, CoreError, Edit, Field, What};
+use nonlinear_server::{Desk, Log, Places, StandIn};
 use nonlinear_wire::ServerFile;
+use serde_json::json;
 use tempfile::TempDir;
 
-use super::{Begun, Held, Hold, Running, answers, at_work, begin, close_last, has_issue};
+use super::{
+    Begun, Held, Hold, Running, answers, asks_github, at_work, begin, close_last, has_issue,
+};
 use crate::given::{Data, Given, PORT};
 use crate::quit::AtWork;
 
@@ -200,6 +204,64 @@ fn a_folder_that_cant_be_used_is_told_before_anything_runs() {
     assert_eq!(told.recv_timeout(LONG), Err(RecvTimeoutError::Disconnected));
 }
 
+/// `gh` has the owner's sign-in. Only the app that opens the everyday folder may use it, and
+/// that has the places of the owner's programs.
+#[test]
+fn a_copy_never_asks_github() {
+    let dir = TempDir::new().unwrap();
+    let given = given(&dir, Some(0));
+    assert!(asks_github(given.data.places().as_ref()).gh.is_empty());
+    let begun = start(&given);
+    let store = begun.running.store.upgrade().unwrap();
+    store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+    let link = Edit {
+        what: What::Team("TST".into()),
+        changes: vec![Change {
+            field: Field::Repos,
+            from: json!([]),
+            to: json!(["somebody/something"]),
+        }],
+    };
+    store.edit(&owner_ctx(), &[link]).unwrap();
+    drop(store);
+    // The page about it is open too.
+    let port = port_of(&begun);
+    let answer = calls(port, &begun.running.key, r#"{"window":"github"}"#).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(answer.contains(r#""gh":"off""#), "{answer}");
+    assert!(answer.contains("somebody/something"), "{answer}");
+    begun.stop();
+
+    // The owner's app looks for it where their other programs are.
+    let places = Places::under(Path::new("/h"));
+    let gh = asks_github(Some(&places)).gh;
+    assert_eq!(gh, [Path::new("/h/.local/bin/gh")]);
+}
+
+fn port_of(begun: &Started) -> u16 {
+    let origin = begun.running.ours.origin();
+    origin.rsplit_once(':').unwrap().1.parse().unwrap()
+}
+
+/// A call by the window, and everything that comes back.
+fn calls(port: u16, key: &str, op: &str) -> std::io::Result<String> {
+    let id = "8c5b1a9e-6a4f-4a35-9f3c-0f2f9b3f6d11";
+    let place = r#"{"program":"window","folder":"/"}"#;
+    let call = format!(r#"{{"request_id":"{id}","place":{place},"op":{op}}}"#);
+    let mut to = TcpStream::connect(("127.0.0.1", port))?;
+    to.set_read_timeout(Some(LONG))?;
+    write!(
+        to,
+        "POST /v1/call HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nauthorization: Bearer {key}\r\n\
+         content-type: application/json\r\nconnection: close\r\n\
+         content-length: {}\r\n\r\n{call}",
+        call.len()
+    )?;
+    let mut answer = String::new();
+    to.read_to_string(&mut answer)?;
+    Ok(answer)
+}
+
 /// Something is moved away while it runs. The app has words of its own for each.
 #[test]
 fn whoever_shows_the_windows_hears_that_it_ended_by_itself() {
@@ -213,24 +275,9 @@ fn whoever_shows_the_windows_hears_that_it_ended_by_itself() {
         let begun = start(&given(&dir, Some(0)));
         std::fs::rename(dir.path().join(what), dir.path().join("elsewhere")).unwrap();
         // Any call notices it at once. Without one it would be the next round of the regular jobs.
-        let origin = begun.running.ours.origin();
-        let port: u16 = origin.rsplit_once(':').unwrap().1.parse().unwrap();
-        let words = format!(
-            "POST /v1/call HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nauthorization: Bearer {}\r\n\
-             content-type: application/json\r\nconnection: close\r\n",
-            begun.running.key
-        );
-        let call = r#"{"request_id":"8c5b1a9e-6a4f-4a35-9f3c-0f2f9b3f6d11","place":{"program":"window","folder":"/"},"op":{"window":"basics"}}"#;
-        let ask = || {
-            let mut to = TcpStream::connect(("127.0.0.1", port))?;
-            to.set_read_timeout(Some(LONG))?;
-            write!(to, "{words}content-length: {}\r\n\r\n{call}", call.len())?;
-            let mut answer = String::new();
-            to.read_to_string(&mut answer)?;
-            std::io::Result::Ok(answer)
-        };
+        let port = port_of(&begun);
         // Nobody answers if one of those jobs was faster.
-        if let Ok(answer) = ask() {
+        if let Ok(answer) = calls(port, &begun.running.key, r#"{"window":"basics"}"#) {
             assert!(!answer.starts_with("HTTP/1.1 200"), "{answer}");
             assert!(!answer.contains("NONLINEAR_HOME"), "{answer}");
         }

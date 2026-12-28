@@ -1,0 +1,295 @@
+import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import type { Field } from '../wire/Field.ts'
+import type { IssueRow } from '../wire/IssueRow.ts'
+import type { IssueView } from '../wire/IssueView.ts'
+import type { Op } from '../wire/Op.ts'
+import type { What } from '../wire/What.ts'
+import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import type { AnswerTo, Look } from './calls.ts'
+import { asKept, draftAbout } from './ops.ts'
+import { same } from './shown.ts'
+import { words } from './words.ts'
+import type { Answered, DraftLine, Drafts, DraftState, GoesBy, SharedBasics, Standing, Store, Unsaved } from './store.ts'
+
+// How a component gets at the store. AGENTS.md has an example of each.
+
+const Here = createContext<Store | undefined>(undefined)
+
+/** Around the whole window. Until the first rows are there it shows `starting`, so what is
+    inside never has to ask whether they are. */
+export function StoreProvider({
+  store,
+  starting,
+  children,
+}: {
+  store: Store
+  starting: (problem: string | undefined) => ReactNode
+  children: ReactNode
+}) {
+  const hasAll = useSyncExternalStore(store.subscribe, () => store.basics() !== undefined && store.standing().is !== 'starting')
+  const standing = useSyncExternalStore(store.subscribe, store.standing)
+  if (!hasAll) return starting(standing.is === 'starting' ? standing.problem : standing.is === 'over' ? standing.says : undefined)
+  return <Here value={store}>{children}</Here>
+}
+
+/** The functions: `edit`, `place`, `call`, `fetchFile`, `sendFile`, `tryNow`. */
+export function useStore(): Store {
+  const store = use(Here)
+  if (!store) throw new Error('This needs a <StoreProvider> around it.')
+  return store
+}
+
+function useSeen<T>(see: (store: Store) => T): T {
+  const store = useStore()
+  return useSyncExternalStore(store.subscribe, () => see(store))
+}
+
+export function useRows({ team }: { team?: string } = {}): readonly IssueRow[] {
+  return useSeen((store) => store.rows(team))
+}
+
+export function useRow(id: string): IssueRow | undefined {
+  return useSeen((store) => store.row(id))
+}
+
+export function useBasics(): SharedBasics {
+  const basics = useSeen((store) => store.basics())
+  if (!basics) throw new Error('The basics are there before anything is drawn.')
+  return basics
+}
+
+export function useAnswer<O extends Look>(op: O, goesBy: GoesBy): Answered<AnswerTo<O>> {
+  const store = useStore()
+  // By what they say: whoever draws makes them anew each time.
+  const asked = JSON.stringify([op, goesBy])
+  useEffect(() => {
+    const [what, by] = JSON.parse(asked) as [Look, GoesBy]
+    return store.watch(what, by)
+  }, [store, asked])
+  return useSyncExternalStore(store.subscribe, () => store.answered(op)) as Answered<AnswerTo<O>>
+}
+
+export function useIssue(id: string): { issue: IssueView | undefined; isGone: boolean; problem: string | undefined } {
+  const { answer, problem, isGone } = useAnswer({ view: { id } }, { issues: [id] })
+  return { issue: answer, isGone, problem }
+}
+
+/** A choice of the owner's. If what is kept is of another kind than `fallback`, the fallback
+    counts: say with `isIt` what it has to be if that isn't enough. */
+export function usePref<T extends JsonValue>(key: string, fallback: T, isIt?: (value: JsonValue) => value is T): [T, (value: T) => void] {
+  const store = useStore()
+  const kept = useSeen(({ pref }) => pref(key))
+  const set = useCallback(
+    (to: T) => {
+      store.setPref(key, to)
+    },
+    [store, key],
+  )
+  return [asKept(kept, fallback, isIt), set]
+}
+
+export interface Drafting extends Drafts {
+  /** Keeps what somebody writes. Give it each letter. */
+  write: (name: string, text: string) => void
+  /** Puts a draft away once the text that it had was sent and saved. It stays if somebody has
+      written on since. */
+  putAway: (name: string, sent: string) => void
+  /** Throws a draft away, whatever it says: for "Cancel". */
+  throwAway: (name: string) => void
+}
+
+/** What somebody writes and hasn't sent, for things that aren't there yet: a comment, a new
+    issue. For a field of something that is there, take `useField`. */
+export function useDrafts(about: string): Drafting {
+  const store = useStore()
+  const drafts = useSeen((from) => from.drafts(about))
+  return useMemo(
+    () => ({
+      ...drafts,
+      write: (name, text) => {
+        store.write(about, name, text)
+      },
+      putAway: (name, sent) => {
+        store.putAway(about, name, sent)
+      },
+      throwAway: (name) => {
+        store.write(about, name, null)
+      },
+    }),
+    [store, about, drafts],
+  )
+}
+
+export interface Writing {
+  /** What the field shows: what somebody is writing, or else what is there. */
+  value: string
+  /** Give it each letter. */
+  onChange: (text: string) => void
+  /** For a field that is left, such as `onBlur`: sends what was typed in this window since the
+      field was last sent, or a question about it answered. A draft from another day stays one. */
+  saveTyped: () => void
+  /** For Enter, ⌘ Enter or a button: sends what the field shows, whenever it was written. */
+  saveShown: () => void
+  /** Throws away what was written, and shows what is there: for Esc. */
+  reset: () => void
+  /** Somebody has written something here that the server doesn't have as the field's value. */
+  isWritten: boolean
+  /** Whether the server has what is being written, as a draft. */
+  state: DraftState | undefined
+}
+
+/** A field of something that is there, to write in: a title, a description. `shown` is what the
+    field shows from the server, at every draw. The store notes it at the first letter, and the
+    edit expects to find that. So what somebody else changes while the owner types comes up as a
+    question, and is never written over. What is written is a draft until the server has it. */
+export function useField(what: What, field: Field, shown: string): Writing {
+  const store = useStore()
+  const about = draftAbout(what)
+  const { drafts, states } = useSeen((from) => from.drafts(about))
+  const named = JSON.stringify(what)
+  const [draft, state] = [drafts[field], states[field]]
+  return useMemo(() => {
+    const save = (which: 'typed' | 'shown') => () => {
+      store.saveField(JSON.parse(named) as What, field, which)?.catch(() => {
+        // The window says that it isn't saved, and why. The text is still in the field.
+      })
+    }
+    return {
+      value: draft?.text ?? shown,
+      isWritten: draft !== undefined,
+      state,
+      onChange: (text) => {
+        store.write(about, field, text, shown)
+      },
+      saveTyped: save('typed'),
+      saveShown: save('shown'),
+      reset: () => {
+        store.write(about, field, null)
+      },
+    }
+  }, [store, about, named, field, shown, draft, state])
+}
+
+/** Every draft there is, for a list of them. The one that was saved last comes first. */
+export function useAllDrafts(): readonly DraftLine[] {
+  return useSeen((store) => store.allDrafts())
+}
+
+/** Everything that isn't saved, or only what is about one thing. */
+export function useUnsaved(about?: What): readonly Unsaved[] {
+  const all = useSeen((store) => store.unsaved())
+  const named = about && JSON.stringify(about)
+  return useMemo(() => (named === undefined ? all : all.filter(({ op }) => isAbout(op, named))), [all, named])
+}
+
+/** The same of one thing, for a screen that shows all of it by itself: what it is, why, and what
+    can be done. As long as it is there, `<NotSaved />` leaves those out. */
+export function useUnsavedHere(about: What): readonly Unsaved[] {
+  const store = useStore()
+  const named = JSON.stringify(about)
+  // Before anything is on the screen, or it would be said twice for a moment.
+  useLayoutEffect(() => store.showsItself(({ op }) => isAbout(op, named)), [store, named])
+  return useUnsaved(about)
+}
+
+/** What isn't saved, and no screen shows by itself. */
+export function useUnshown(): readonly Unsaved[] {
+  return useSeen((store) => store.unshown())
+}
+
+export interface Sending {
+  /** Sends it. `then` comes once the server has it, also if the form is gone by then. While one
+      is on its way a second one does nothing: Enter twice is one thing, not two. */
+  send: <O extends Op>(op: O, then?: (answer: AnswerTo<O> | undefined) => void) => void
+  isSaving: boolean
+  /** Why the server said no, in its own words. */
+  refused: string | undefined
+  /** Lets go of what was refused, when somebody closes the form without it. */
+  forget: () => void
+}
+
+/** For a form that sends one thing: what its parts ask for. If the form goes before the answer
+    is there, `<NotSaved />` shows what was refused. */
+export function useSend(): Sending {
+  const store = useStore()
+  const unsaved = useUnsaved()
+  const [sent, setSent] = useState<{ key: number | undefined; refused?: string; retry?: boolean; warned?: Op }>()
+  /** Not the state: a second press can come before anything is drawn again. */
+  const isOnItsWay = useRef(false)
+  const one = unsaved.find(({ key }) => key === sent?.key)
+  const key = sent?.key
+  // Only a no. What waits for Nonlinear is said by the window, and two values are asked about there.
+  useLayoutEffect(
+    () => (key === undefined ? undefined : store.showsItself((other) => other.key === key && other.needsYou && other.state !== 'changed')),
+    [store, key],
+  )
+  // The first promise already ended. A retry stays with the same change in the line.
+  const retrying = sent?.retry === true && one !== undefined && !one.needsYou
+  useLayoutEffect(() => {
+    if (sent?.retry && !retrying) isOnItsWay.current = false
+  }, [sent, retrying])
+  // A refusal goes away if somebody decided about it elsewhere.
+  const refused = sent?.retry
+    ? (one?.needsYou ? one.says : undefined)
+    : one || sent?.key === undefined ? sent?.refused : undefined
+  const forget = () => {
+    if (one?.needsYou === true) one.drop()
+    setSent(undefined)
+  }
+  return {
+    isSaving: sent?.retry ? retrying : sent !== undefined && sent.refused === undefined,
+    refused,
+    forget,
+    send: (op, then) => {
+      if (isOnItsWay.current) return
+      if (one?.mayBeDone && one.needsYou) {
+        if (same(one.op, op)) {
+          isOnItsWay.current = true
+          setSent({ key: one.key, retry: true })
+          one.again()
+          return
+        }
+        if (!same(sent?.warned, op)) {
+          setSent({ key: one.key, refused: words.mayAlready, warned: op })
+          return
+        }
+      }
+      isOnItsWay.current = true
+      forget()
+      // `then` goes with the change and not with its first answer: after a no somebody can
+      // still save it again from the list, when this form is long gone.
+      const { key: number, answer } = store.send(op, then)
+      const mine = { key: number }
+      setSent(mine)
+      // The form may have let go of it by then, or have sent another.
+      answer.then(
+        () => {
+          isOnItsWay.current = false
+          setSent((now) => (now === mine ? undefined : now))
+        },
+        (why: unknown) => {
+          isOnItsWay.current = false
+          const says = why instanceof Error ? why.message : String(why)
+          setSent((now) => (now === mine ? { ...mine, refused: says } : now))
+        },
+      )
+    },
+  }
+}
+
+function isAbout(op: Op, about: string): boolean {
+  if (typeof op === 'string') return false
+  if ('edit' in op) return op.edit.some(({ what }) => JSON.stringify(what) === about)
+  // Others name an issue in one of these two ways.
+  const inside = Object.values('owner' in op && typeof op.owner === 'object' ? op.owner : op)[0] as unknown
+  const { id, issue } = (typeof inside === 'object' && inside !== null ? inside : {}) as { id?: unknown; issue?: unknown }
+  return [id, issue].some((one) => typeof one === 'string' && JSON.stringify({ issue: one }) === about)
+}
+
+export function useStanding(): Standing {
+  return useSeen((store) => store.standing())
+}
+
+export function useNotNow(): string | undefined {
+  return useSeen((store) => store.notNow())
+}

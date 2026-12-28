@@ -1,0 +1,1139 @@
+//! What Nonlinear knows of the pull requests in the linked repositories. The server asks
+//! GitHub, and hands what it saw to `saw_pulls`. `pull_ids.rs` says which issues each one is
+//! about, and `pull_moves.rs` what it does to them.
+//!
+//! A repository goes by GitHub's own number for it. Its name can change, and then somebody
+//! else can take the old one.
+//!
+//! Titles and branches are texts from outside. They are never in the history, and only kept
+//! for as long as the pull request belongs to an issue: a branch is often called like its
+//! issue, and nothing of that may be left once the issue was removed for good.
+
+use std::collections::{BTreeSet, HashMap};
+
+use nonlinear_wire::{PullMark, PullState, PullView, as_seen};
+use rusqlite::{Connection, OptionalExtension, Rows, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::history::one;
+use crate::issues::known_issue;
+use crate::pull_ids::named_in;
+use crate::pull_moves::{Changed, Counts, follow, is_its_branch, moves_issues_of};
+use crate::store::SYSTEM;
+use crate::things::Thing;
+use crate::{CoreError, Field, Ms, Store, Tx, What};
+
+/// How much of a title and of a branch's name is kept, in characters. GitHub allows 256 for a
+/// title.
+const TEXT: usize = 500;
+/// How long the two halves of a repository's name can be: its owner's and its own. GitHub says 39
+/// for the first, also with everything that a company puts behind it.
+const HALVES: [usize; 2] = [39, 100];
+
+/// How many marks a row has at most.
+const IN_A_ROW: usize = 10;
+
+/// What the history says of one that came to name an issue when it was merged already. It is
+/// shown there, and never counts for the issue: its tie is "related", as if somebody had said so.
+const LATE: &str = "merged before";
+
+/// What GitHub said about a linked repository in one look.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoSeen {
+    /// The name that it was asked by, which is how its teams have it.
+    pub linked_as: String,
+    /// When GitHub gave the first answer of this look, by GitHub's own clock.
+    pub answered_at: Ms,
+    /// How far the Mac's clock is ahead of GitHub's, at least. Nothing if the answers didn't
+    /// say. Then nobody can tell what came first, and nothing is moved.
+    pub ahead: Option<Ms>,
+    /// When the last look began that found out everything until then, by the Mac's clock.
+    /// Whatever is another by now changed after that.
+    pub last_look: Option<Ms>,
+    /// All that are open were asked for, and not only what changed. A team that has linked the
+    /// repository while somebody looked waits for such a look.
+    pub whole: bool,
+    /// Nothing if it has no pull request yet. Then GitHub says nothing about it either.
+    pub facts: Option<RepoFacts>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoFacts {
+    /// GitHub's own number for it.
+    pub github_id: i64,
+    /// What it is called today.
+    pub name: String,
+    pub private: bool,
+    pub default_branch: String,
+}
+
+/// A pull request as GitHub gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeenPull {
+    pub number: u32,
+    pub title: String,
+    pub body: String,
+    pub branch: String,
+    /// The branch that it goes into.
+    pub base: String,
+    pub commit: String,
+    pub state: PullState,
+    /// The repository that its branch is in. Nothing if that is gone.
+    pub from: Option<String>,
+    /// GitHub says that a person has opened it. Otherwise it was a program, or nobody knows.
+    pub by_a_person: bool,
+    pub created_at: Ms,
+    pub merged_at: Option<Ms>,
+    /// When it was closed, also by a merge.
+    pub closed_at: Option<Ms>,
+    /// When anything about it changed, such as a comment. It says nothing about when its state
+    /// did.
+    pub updated_at: Ms,
+}
+
+/// An issue that was moved because of a pull request, and the kinds of its two statuses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Followed {
+    pub issue: String,
+    pub pull: u32,
+    pub from: String,
+    pub to: String,
+}
+
+/// A repository that some team has linked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoToAsk {
+    pub name: String,
+    /// A team has it that didn't at the last look, so all that are open have to be seen again.
+    pub whole: bool,
+    /// All that changed before this has been seen, by GitHub's clock. Nothing if nobody has
+    /// ever looked.
+    pub known_until: Option<Ms>,
+}
+
+/// Whether this can be the name of a repository on GitHub, such as `somebody/something`. Only
+/// such a name ever stands in an address.
+pub fn is_repo_name(name: &str) -> bool {
+    let fits = |half: &str, most: usize| {
+        (1..=most).contains(&half.len())
+            && !matches!(half, "." | "..")
+            && half
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    };
+    name.split_once('/')
+        .is_some_and(|(owner, own)| fits(owner, HALVES[0]) && fits(own, HALVES[1]))
+}
+
+impl Store {
+    /// The repositories that the teams have linked, each once. Those of a team in the trash
+    /// don't count.
+    pub fn repos_to_ask(&self) -> Result<Vec<RepoToAsk>, CoreError> {
+        self.read(|conn| {
+            let mut statement = conn.prepare(
+                "SELECT chosen.value,
+                     (SELECT max(linked_at, coalesce(
+                             (SELECT max(updated_at) FROM pull_requests WHERE repo_id = repos.id), 0))
+                         FROM repo_teams JOIN repos ON repos.id = repo_id
+                         WHERE team_id = teams.id AND linked_at IS NOT NULL
+                             AND repos.name = chosen.value)
+                 FROM teams, json_each(teams.repos) chosen
+                 WHERE teams.trashed_at IS NULL ORDER BY teams.id, chosen.key",
+            )?;
+            let mut rows = statement.query([])?;
+            let mut all: Vec<RepoToAsk> = Vec::new();
+            while let Some(row) = rows.next()? {
+                let (name, known_until): (String, Option<Ms>) = (row.get(0)?, row.get(1)?);
+                let there = all
+                    .iter_mut()
+                    .find(|one| one.name.eq_ignore_ascii_case(&name));
+                match there {
+                    Some(there) => {
+                        there.whole |= known_until.is_none();
+                        there.known_until = there.known_until.max(known_until);
+                    }
+                    None => all.push(RepoToAsk {
+                        name,
+                        whole: known_until.is_none(),
+                        known_until,
+                    }),
+                }
+            }
+            Ok(all)
+        })
+    }
+
+    /// Notes what GitHub said about a repository and its pull requests, ties each to the
+    /// issues that it names, and moves those along. Whatever is known already changes nothing,
+    /// so the same can come as often as it likes and in any order.
+    ///
+    /// `seen` has to be all that changed since `RepoToAsk::known_until`, and with
+    /// `RepoToAsk::whole` also all that are open. Half of it would be taken for all.
+    ///
+    /// Refused as `NotFound` if GitHub gives another repository under this name than the one
+    /// that was linked.
+    pub fn saw_pulls(
+        &self,
+        repo: &RepoSeen,
+        seen: &[SeenPull],
+    ) -> Result<Vec<Followed>, CoreError> {
+        loop {
+            // Nearly always there is nothing new, and then nothing is written.
+            let look = self.read(|conn| Look::at(conn, repo, seen))?;
+            if look.tells() {
+                let followed = self.write(&SYSTEM, "saw_pulls", &(), |tx| {
+                    let look = Look::at(tx.conn, repo, seen)?;
+                    look.tells().then(|| look.save(tx)).transpose()
+                })?;
+                if let Some(followed) = followed {
+                    return Ok(followed);
+                }
+            } else if look.notes(repo) {
+                // Nobody is shown any of this, so the history has no line for it.
+                let noted = self.without_history(|tx| {
+                    let look = Look::at(tx.conn, repo, seen)?;
+                    (!look.tells()).then(|| look.note(tx)).transpose()
+                })?;
+                if noted.is_some() {
+                    return Ok(Vec::new());
+                }
+            } else {
+                return Ok(Vec::new());
+            }
+            // Somebody has changed something since the first look, and it has to be saved in the
+            // other way now. Nobody brings the same again, so it is looked at once more.
+        }
+    }
+}
+
+// ---- One look ----
+
+/// A team that has the repository.
+struct Linked {
+    team: i64,
+    prefix: String,
+    /// What was closed before this doesn't count for it.
+    since: Ms,
+    /// It had the repository at the last look already.
+    is_known: bool,
+}
+
+/// A repository as the database has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RepoRow {
+    id: i64,
+    github_id: Option<i64>,
+    name: String,
+    private: bool,
+    default_branch: Option<String>,
+}
+
+/// What is there, beside what was seen. It only reads.
+struct Look<'a> {
+    repo: &'a RepoSeen,
+    teams: Vec<Linked>,
+    row: Option<RepoRow>,
+    pulls: Vec<Pull<'a>>,
+}
+
+/// One pull request that isn't as it was, or that is new.
+struct Pull<'a> {
+    seen: &'a SeenPull,
+    was: Option<PullRow>,
+    now: Now,
+    /// The issues that it is tied to by now, and before.
+    ties: Ties,
+    /// It was closed before anybody here looked at the repository, so it moves nothing.
+    is_old: bool,
+    times: Times,
+}
+
+/// When something happened to a pull request, by the Mac's clock. Where GitHub doesn't say, it
+/// is the last moment at which it surely hadn't happened yet. Nothing if nobody can tell.
+#[derive(Clone, Copy, Default)]
+struct Times {
+    /// It became ready to be looked at.
+    ready: Option<Ms>,
+    merged: Option<Ms>,
+    /// It was closed, became a draft again, or lost the ID of an issue.
+    left: Option<Ms>,
+    /// The last time that everything about it was as it is stored.
+    as_it_was: Option<Ms>,
+}
+
+/// What is stored of a pull request, apart from its number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Now {
+    title: String,
+    branch: String,
+    state: PullState,
+    into_default: bool,
+    from_outside: bool,
+    by_a_person: bool,
+}
+
+impl Now {
+    /// How it counts for an issue that it finishes.
+    fn counts(&self, conn: &Connection, issue: i64) -> Result<Counts, CoreError> {
+        let is_own = self.by_a_person || is_its_branch(conn, &self.branch, issue)?;
+        let only_shown = self.from_outside || !is_own;
+        Ok(Counts::of(self.state, self.into_default, only_shown))
+    }
+}
+
+struct PullRow {
+    id: i64,
+    now: Now,
+    commit: String,
+    /// By GitHub's clock.
+    updated_at: Ms,
+    /// By that of the Mac, as in `Times`.
+    ready_at: Option<Ms>,
+    merged_at: Option<Ms>,
+}
+
+#[derive(Default)]
+struct Ties {
+    new: Vec<i64>,
+    /// Those that stay. Each with whether the pull request finishes the issue.
+    stay: Vec<(i64, bool)>,
+    /// The ID doesn't stand in it any more.
+    gone: Vec<i64>,
+}
+
+impl Pull<'_> {
+    /// There is something about it that somebody is shown.
+    fn tells(&self) -> bool {
+        self.was.is_none()
+            || !self.ties.new.is_empty()
+            || !self.ties.gone.is_empty()
+            || self.is_another()
+    }
+
+    /// It was there before, and what is shown of it isn't as it was.
+    fn is_another(&self) -> bool {
+        self.was.as_ref().is_some_and(|was| {
+            let now = Now {
+                into_default: was.now.into_default,
+                by_a_person: was.now.by_a_person,
+                ..self.now.clone()
+            };
+            now != was.now
+        })
+    }
+
+    fn differs(&self) -> bool {
+        let same = |was: &PullRow| {
+            was.now.into_default == self.now.into_default && was.commit == self.seen.commit
+        };
+        self.tells() || !self.was.as_ref().is_some_and(same)
+    }
+}
+
+impl<'a> Look<'a> {
+    fn at(
+        conn: &Connection,
+        repo: &'a RepoSeen,
+        seen: &'a [SeenPull],
+    ) -> Result<Look<'a>, CoreError> {
+        let row = row_of(conn, repo)?;
+        let teams = linked(conn, repo, row.as_ref())?;
+        let mut look = Look {
+            repo,
+            teams,
+            row,
+            pulls: Vec::new(),
+        };
+        let mut numbers = BTreeSet::new();
+        for pull in seen {
+            // GitHub gives the same one twice if it changes while somebody goes through the
+            // pages. The first one is the newest.
+            if numbers.insert(pull.number) {
+                look.pulls.extend(look.pull(conn, pull)?);
+            }
+        }
+        Ok(look)
+    }
+
+    /// Nothing if it is as it was, or was over before the repository was linked.
+    fn pull(&self, conn: &Connection, seen: &'a SeenPull) -> Result<Option<Pull<'a>>, CoreError> {
+        // Without these nobody can tell where it is from and where it goes.
+        let Some(facts) = &self.repo.facts else {
+            return Ok(None);
+        };
+        let was = match &self.row {
+            Some(row) => pull_row(conn, row.id, seen.number)?,
+            None => None,
+        };
+        // GitHub answers from more than one computer, and one of them can be behind.
+        let is_older = |was: &PullRow| was.updated_at > seen.updated_at;
+        if was.as_ref().is_some_and(is_older) {
+            return Ok(None);
+        }
+        let is_over = matches!(seen.state, PullState::Merged | PullState::Closed);
+        let over_at = seen.merged_at.or(seen.closed_at).unwrap_or(seen.updated_at);
+        let over_at = is_over.then_some(over_at);
+        let counts_for = |team: &Linked| over_at.is_none_or(|at| at > team.since);
+        let is_old = !self.teams.iter().any(counts_for);
+        if is_old && was.is_none() {
+            return Ok(None);
+        }
+        let from = seen.from.as_deref();
+        let from_outside = from.is_none_or(|from| !from.eq_ignore_ascii_case(&facts.name));
+        let ties = self.ties(conn, seen, from_outside, was.as_ref(), counts_for)?;
+        let is_tied = !ties.new.is_empty() || !ties.stay.is_empty();
+        let text = |text: &str| match is_tied {
+            true => clean(text),
+            false => String::new(),
+        };
+        // The main branch can get another name after the merge.
+        let merged = was.as_ref().map(|was| &was.now);
+        let merged = merged.filter(|was| was.state == PullState::Merged);
+        let now = Now {
+            title: text(&seen.title),
+            branch: text(&seen.branch),
+            state: seen.state,
+            into_default: merged.map_or(seen.base == facts.default_branch, |was| was.into_default),
+            from_outside,
+            by_a_person: seen.by_a_person,
+        };
+        let times = self.times(seen, was.as_ref(), is_old);
+        let pull = Pull {
+            seen,
+            was,
+            now,
+            ties,
+            is_old,
+            times,
+        };
+        Ok(pull.differs().then_some(pull))
+    }
+
+    fn times(&self, seen: &SeenPull, was: Option<&PullRow>, is_old: bool) -> Times {
+        let here = |at: Ms| self.repo.ahead.map(|ahead| at + ahead);
+        // It was as it is stored when that was written, and also at the last look.
+        let as_it_was = was.and_then(|was| here(was.updated_at).max(self.repo.last_look));
+        let since = here(seen.created_at).max(as_it_was);
+        let before = was.map(|was| was.now.state);
+        Times {
+            ready: match (before, was) {
+                (Some(PullState::Open), Some(was)) => was.ready_at,
+                _ => since,
+            },
+            merged: match (before, was) {
+                (Some(PullState::Merged), Some(was)) => was.merged_at,
+                // What happened while nobody had it linked never counts.
+                _ if is_old => None,
+                _ => seen.merged_at.and_then(here),
+            },
+            left: match seen.state {
+                PullState::Closed if before != Some(PullState::Closed) => {
+                    seen.closed_at.and_then(here)
+                }
+                _ => since,
+            },
+            as_it_was,
+        }
+    }
+
+    fn ties(
+        &self,
+        conn: &Connection,
+        seen: &SeenPull,
+        from_outside: bool,
+        was: Option<&PullRow>,
+        counts_for: impl Fn(&Linked) -> bool,
+    ) -> Result<Ties, CoreError> {
+        let sql = "SELECT issue_id, kind, by IS NULL FROM issue_pulls WHERE pull_id = ?1";
+        let mut before = conn.prepare(sql)?;
+        let before: Vec<(i64, String, bool)> = before
+            .query_map([was.map(|was| was.id)], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        let mut ties = Ties::default();
+        let mut named = BTreeSet::new();
+        for one in named_in(seen, from_outside) {
+            // Whoever wrote it may have meant anything. What is no issue's ID says nothing.
+            let (issue, shows) = match known_issue(conn, &one.id()) {
+                Ok(found) => found,
+                Err(CoreError::NotFound(_) | CoreError::Invalid(_)) => continue,
+                Err(error) => return Err(error),
+            };
+            named.insert(issue.id);
+            // By the letters that stand there: the issue may have gone to another team since.
+            let mut teams = self.teams.iter().filter(|team| team.prefix == one.prefix);
+            let may = teams.next().is_some_and(&counts_for);
+            // Nothing comes to an issue in the trash.
+            let is_there = before.iter().any(|(id, ..)| *id == issue.id);
+            if may && shows && !is_there && !ties.new.contains(&issue.id) {
+                ties.new.push(issue.id);
+            }
+        }
+        let was_merged = was.is_some_and(|was| was.now.state == PullState::Merged);
+        for (issue, kind, by_a_look) in before {
+            let finishes = kind == "finishes";
+            let may_go = finishes && by_a_look && !was_merged;
+            // What was merged stays with what it was merged for, and what somebody has tied
+            // isn't for a look to take away. If the ID went before anybody here saw the merge,
+            // whoever merged it may not have seen it either.
+            if may_go && !named.contains(&issue) {
+                ties.gone.push(issue);
+            } else if kind != "not" {
+                ties.stay.push((issue, finishes));
+            }
+        }
+        Ok(ties)
+    }
+
+    /// The repository has another name than the one that is known here.
+    fn new_name(&self) -> Option<&str> {
+        let (row, facts) = (self.row.as_ref()?, self.repo.facts.as_ref()?);
+        (row.name != facts.name).then_some(&facts.name)
+    }
+
+    /// A team has it under a name that isn't its own any more.
+    fn is_linked_by_an_old_name(&self) -> bool {
+        self.repo.facts.as_ref().is_some_and(|facts| {
+            is_repo_name(&facts.name) && !facts.name.eq_ignore_ascii_case(&self.repo.linked_as)
+        })
+    }
+
+    /// Whether the history gets something to say.
+    fn tells(&self) -> bool {
+        // Nobody has linked it any more by now.
+        !self.teams.is_empty()
+            && (self.new_name().is_some()
+                || self.is_linked_by_an_old_name()
+                || self.pulls.iter().any(Pull::tells))
+    }
+
+    /// Whether there is something to note that nobody is shown.
+    fn notes(&self, repo: &RepoSeen) -> bool {
+        let as_it_is = |row: &RepoRow| *row == RepoRow::from(repo, row.id, Some(row));
+        !self.teams.is_empty()
+            && (!self.pulls.is_empty()
+                || self.teams.iter().any(|team| !team.is_known)
+                || !self.row.as_ref().is_some_and(as_it_is))
+    }
+
+    /// Saves what nobody is shown, and gives back the repository's number here.
+    fn note(&self, tx: &Tx) -> Result<i64, CoreError> {
+        let conn = tx.conn;
+        let row = RepoRow::from(self.repo, 0, self.row.as_ref());
+        let id = match &self.row {
+            Some(was) => {
+                conn.execute(
+                    "UPDATE repos SET github_id = ?1, name = ?2, private = ?3, default_branch = ?4
+                     WHERE id = ?5",
+                    params![
+                        row.github_id,
+                        row.name,
+                        row.private,
+                        row.default_branch,
+                        was.id
+                    ],
+                )?;
+                was.id
+            }
+            None => {
+                conn.execute(
+                    "INSERT INTO repos(github_id, name, private, default_branch)
+                     VALUES(?1, ?2, ?3, ?4)",
+                    params![row.github_id, row.name, row.private, row.default_branch],
+                )?;
+                conn.last_insert_rowid()
+            }
+        };
+        for team in self.teams.iter().filter(|team| !team.is_known) {
+            conn.execute(
+                "INSERT INTO repo_teams(team_id, repo_id, linked_at) VALUES(?1, ?2, ?3)
+                 ON CONFLICT(team_id, repo_id) DO UPDATE SET linked_at = excluded.linked_at",
+                params![team.team, id, team.since],
+            )?;
+        }
+        for pull in &self.pulls {
+            pull.store(tx, id)?;
+        }
+        Ok(id)
+    }
+
+    fn save(&self, tx: &Tx) -> Result<Vec<Followed>, CoreError> {
+        let repo = self.note(tx)?;
+        if let (Some(row), Some(name)) = (&self.row, self.new_name()) {
+            tx.event(
+                "repo.name",
+                None,
+                json!({ "repo": repo, "name": row.name }),
+                json!({ "repo": repo, "name": name }),
+            )?;
+        }
+        if self.is_linked_by_an_old_name() {
+            self.rename(tx, &self.repo.linked_as, &self.teams)?;
+        }
+        // Whoever has it by the name that was known here until now means this one too. Under
+        // that name somebody else's would be taken for it.
+        if let (Some(row), Some(new)) = (&self.row, self.new_name())
+            && is_repo_name(new)
+            && !row.name.eq_ignore_ascii_case(new)
+        {
+            let by_the_old_name = RepoSeen {
+                linked_as: row.name.clone(),
+                // A team that has linked that name since the last look may mean the other one.
+                whole: false,
+                ..self.repo.clone()
+            };
+            let teams = linked(tx.conn, &by_the_old_name, Some(row))?;
+            self.rename(tx, &row.name, &teams)?;
+            rename_in_the_trash(tx.conn, row, new)?;
+        }
+        let mut changed: Vec<Changed> = Vec::new();
+        for pull in &self.pulls {
+            pull.save(tx, repo, &mut changed)?;
+        }
+        // Only now, because all pull requests of an issue count together.
+        let mut followed = Vec::new();
+        for one in &changed {
+            followed.extend(follow(tx, one)?);
+        }
+        Ok(followed)
+    }
+
+    /// These teams have it under its new name from now on. Nobody would hear of the repository
+    /// again otherwise once somebody else took the old one.
+    fn rename(&self, tx: &Tx, old: &str, teams: &[Linked]) -> Result<(), CoreError> {
+        let Some(facts) = &self.repo.facts else {
+            return Ok(());
+        };
+        for team in teams {
+            let thing = Thing::find(tx.conn, &What::Team(team.prefix.clone()))?;
+            let sql = "SELECT repos FROM teams WHERE id = ?1";
+            let before: String = tx.conn.query_row(sql, [team.team], |r| r.get(0))?;
+            let before: Vec<String> = serde_json::from_str(&before)?;
+            let after = json!(with_new_name(&before, old, &facts.name));
+            thing.store(tx, "repos", &after)?;
+            let said = thing.said().field(Field::Repos, json!(before), after);
+            said.save(tx, "team.repos")?;
+        }
+        Ok(())
+    }
+}
+
+/// A team's repositories, each once, with another name for one of them.
+fn with_new_name<'a>(before: &'a [String], old: &str, new: &'a str) -> Vec<&'a str> {
+    let mut after: Vec<&str> = Vec::new();
+    for name in before {
+        let is_it = name.eq_ignore_ascii_case(old);
+        let name = if is_it { new } else { name };
+        if !after.iter().any(|there| there.eq_ignore_ascii_case(name)) {
+            after.push(name);
+        }
+    }
+    after
+}
+
+/// A team in the trash can come back, and has to mean the same repository then. Nobody is told
+/// of it: what is in there can't be looked at.
+fn rename_in_the_trash(conn: &Connection, repo: &RepoRow, new: &str) -> Result<(), CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT id, repos FROM teams WHERE trashed_at IS NOT NULL
+             AND id IN (SELECT team_id FROM repo_teams WHERE repo_id = ?1)",
+    )?;
+    let teams: Vec<(i64, String)> = statement
+        .query_map([repo.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (team, before) in teams {
+        let before: Vec<String> = serde_json::from_str(&before)?;
+        let after = json!(with_new_name(&before, &repo.name, new)).to_string();
+        conn.execute(
+            "UPDATE teams SET repos = ?1 WHERE id = ?2",
+            params![after, team],
+        )?;
+    }
+    Ok(())
+}
+
+impl RepoRow {
+    /// As it is to be, by what GitHub said and by what is known already.
+    fn from(repo: &RepoSeen, id: i64, was: Option<&RepoRow>) -> RepoRow {
+        match (&repo.facts, was) {
+            (Some(facts), _) => RepoRow {
+                id,
+                github_id: Some(facts.github_id),
+                name: facts.name.clone(),
+                private: facts.private,
+                default_branch: Some(facts.default_branch.clone()),
+            },
+            (None, Some(was)) => RepoRow { id, ..was.clone() },
+            (None, None) => RepoRow {
+                id,
+                github_id: None,
+                name: repo.linked_as.clone(),
+                private: true,
+                default_branch: None,
+            },
+        }
+    }
+}
+
+impl Pull<'_> {
+    /// Its row, and what it is tied to. Gives back its number here.
+    fn store(&self, tx: &Tx, repo: i64) -> Result<i64, CoreError> {
+        let conn = tx.conn;
+        let now = &self.now;
+        conn.execute(
+            "INSERT INTO pull_requests(repo_id, number, title, branch, state, into_default,
+                 from_outside, by_a_person, commit_id, updated_at, ready_at, merged_at)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             ON CONFLICT(repo_id, number) DO UPDATE SET title = excluded.title,
+                 branch = excluded.branch, state = excluded.state,
+                 into_default = excluded.into_default, from_outside = excluded.from_outside,
+                 by_a_person = excluded.by_a_person,
+                 commit_id = excluded.commit_id, updated_at = excluded.updated_at,
+                 ready_at = excluded.ready_at, merged_at = excluded.merged_at",
+            params![
+                repo,
+                self.seen.number,
+                now.title,
+                now.branch,
+                now.state.word(),
+                now.into_default,
+                now.from_outside,
+                now.by_a_person,
+                self.seen.commit,
+                self.seen.updated_at,
+                self.times.ready,
+                self.times.merged,
+            ],
+        )?;
+        let pull: i64 = conn.query_row(
+            "SELECT id FROM pull_requests WHERE repo_id = ?1 AND number = ?2",
+            params![repo, self.seen.number],
+            |r| r.get(0),
+        )?;
+        if self
+            .was
+            .as_ref()
+            .is_some_and(|was| was.commit != self.seen.commit)
+        {
+            // If nobody can tell since when, it can have been at any time.
+            let after = self.times.as_it_was.unwrap_or_default();
+            conn.execute(
+                "INSERT INTO pull_commits(pull_id, after, seen_at) VALUES(?1, ?2, ?3)",
+                [pull, after, tx.now],
+            )?;
+        }
+        // One that comes late is shown, and finishes nothing.
+        for issue in &self.ties.new {
+            let kind = match self.is_late(conn, *issue)? {
+                true => "related",
+                false => "finishes",
+            };
+            conn.execute(
+                "INSERT INTO issue_pulls(issue_id, pull_id, kind) VALUES(?1, ?2, ?3)",
+                params![issue, pull, kind],
+            )?;
+        }
+        // Nor does one that is merged while the issue's team doesn't have the repository, also if
+        // the team has it again later.
+        let is_merged = now.state == PullState::Merged;
+        for (issue, _) in self.ties.stay.iter().filter(|_| is_merged) {
+            if !moves_issues_of(conn, repo, *issue)? {
+                conn.execute(
+                    "UPDATE issue_pulls SET kind = 'related'
+                     WHERE issue_id = ?1 AND pull_id = ?2 AND kind = 'finishes'",
+                    [*issue, pull],
+                )?;
+            }
+        }
+        for issue in &self.ties.gone {
+            conn.execute(
+                "DELETE FROM issue_pulls WHERE issue_id = ?1 AND pull_id = ?2",
+                [*issue, pull],
+            )?;
+        }
+        Ok(pull)
+    }
+
+    /// Says what changed, once for each issue that it is about. The row is stored already.
+    fn save(&self, tx: &Tx, repo: i64, changed: &mut Vec<Changed>) -> Result<(), CoreError> {
+        if !self.tells() {
+            return Ok(());
+        }
+        let number = self.seen.number;
+        let pull: i64 = tx.conn.query_row(
+            "SELECT id FROM pull_requests WHERE repo_id = ?1 AND number = ?2",
+            params![repo, number],
+            |r| r.get(0),
+        )?;
+        let side = |state: PullState| json!({ "pull": pull, "repo": repo, "number": number, "state": state });
+        let (is, was) = (self.now.state, self.was.as_ref().map(|was| was.now.state));
+        let say = |kind: &str, issue: Option<i64>, what: &str| {
+            let mut after = side(is);
+            after["what"] = json!(what);
+            let before = match kind {
+                "pull.new" => Value::Null,
+                _ => side(was.unwrap_or(is)),
+            };
+            tx.event(kind, issue, before, after)
+        };
+        let mut changes = Vec::new();
+        for issue in &self.ties.new {
+            let is_late = self.is_late(tx.conn, *issue)?;
+            if !is_late {
+                changes.push((*issue, None, Some(self.now.counts(tx.conn, *issue)?)));
+            }
+            let what = if is_late { LATE } else { self.how_it_is() };
+            say("pull.new", Some(*issue), what)?;
+        }
+        for issue in &self.ties.gone {
+            say("pull.change", Some(*issue), "untied")?;
+        }
+        // If only another issue came or went, there is nothing to say on this one.
+        for (issue, _) in self.ties.stay.iter().filter(|_| self.is_another()) {
+            say("pull.change", Some(*issue), self.what_changed())?;
+        }
+        let Ties { new, stay, gone } = &self.ties;
+        if new.is_empty() && stay.is_empty() && gone.is_empty() {
+            match was {
+                None => say("pull.new", None, self.how_it_is())?,
+                Some(_) => say("pull.change", None, self.what_changed())?,
+            }
+        }
+
+        if self.is_old {
+            return Ok(());
+        }
+        // One that was looked at before counts as it was stored then.
+        if let Some(old) = &self.was {
+            for issue in gone {
+                changes.push((*issue, Some(old.now.counts(tx.conn, *issue)?), None));
+            }
+            let finishes = stay.iter().filter(|(_, finishes)| *finishes);
+            for (issue, _) in finishes.filter(|_| old.now.state != self.now.state) {
+                let was = old.now.counts(tx.conn, *issue)?;
+                let is = self.now.counts(tx.conn, *issue)?;
+                changes.push((*issue, Some(was), Some(is)));
+            }
+        }
+        for (issue, was, is) in changes {
+            if !moves_issues_of(tx.conn, repo, issue)? {
+                continue;
+            }
+            // One of a stranger or a program is only shown, until it is merged. And one that was
+            // over before anybody saw it has changed nothing.
+            let only_shown = is.or(was) == Some(Counts::NotYet);
+            if only_shown || (was, is) == (None, Some(Counts::Closed)) {
+                continue;
+            }
+            let ready = Some(Counts::Ready);
+            // A merge is no reason to take anything back, whatever its times say.
+            let is_away = is != ready && is != Some(Counts::Merged);
+            let ready_at = self.times.ready.filter(|_| is == ready);
+            let left_at = self.times.left.filter(|_| was == ready && is_away);
+            match changed.iter_mut().find(|one| one.issue == issue) {
+                Some(there) => {
+                    there.ready_at = there.ready_at.max(ready_at);
+                    there.left_at = there.left_at.max(left_at);
+                }
+                None => changed.push(Changed {
+                    issue,
+                    pull: number,
+                    ready_at,
+                    left_at,
+                }),
+            }
+        }
+        Ok(())
+    }
+
+    /// Whoever opened it can write into it for ever, also after it was merged. Whoever merged
+    /// it hasn't said yes to that. If it is from a copy or a program's, that holds as well for
+    /// what was never seen before the merge. Only the branch of a program can't have come later.
+    fn is_late(&self, conn: &Connection, issue: i64) -> Result<bool, CoreError> {
+        let is_merged = |state: PullState| state == PullState::Merged;
+        if !is_merged(self.now.state) {
+            return Ok(false);
+        }
+        let was = self.was.as_ref();
+        if self.now.from_outside || was.is_some_and(|was| is_merged(was.now.state)) {
+            return Ok(true);
+        }
+        Ok(!self.now.by_a_person && !is_its_branch(conn, &self.now.branch, issue)?)
+    }
+
+    /// For the first time that it is told, which can be long after it was opened.
+    fn how_it_is(&self) -> &'static str {
+        match self.now.state {
+            PullState::Draft => "a draft",
+            PullState::Open => "open",
+            PullState::Merged => self.where_to(),
+            PullState::Closed => "closed",
+        }
+    }
+
+    fn what_changed(&self) -> &'static str {
+        let was = self.was.as_ref().map(|was| was.now.state);
+        match (was, self.now.state) {
+            (Some(was), is) if was == is => "other words",
+            (Some(PullState::Draft), PullState::Open) => "ready",
+            (_, PullState::Open) => "opened again",
+            (_, PullState::Draft) => "a draft again",
+            (_, PullState::Merged) => self.where_to(),
+            (_, PullState::Closed) => "closed",
+        }
+    }
+
+    fn where_to(&self) -> &'static str {
+        match self.now.into_default {
+            true => "merged",
+            false => "merged elsewhere",
+        }
+    }
+}
+
+/// A line of the history about a pull request. Only what there is since says something.
+pub(crate) fn about_a_pull(conn: &Connection, side: &Value) -> Result<Option<String>, CoreError> {
+    let what = match side["what"].as_str() {
+        Some("a draft") => "is a draft",
+        Some("open") => "is open",
+        Some("ready") => "is ready to be looked at",
+        Some("opened again") => "was opened again",
+        Some("a draft again") => "is a draft again",
+        Some("merged") => "was merged",
+        Some("merged elsewhere") => "was merged, but not into the main branch",
+        Some(LATE) => "names this issue now, and was merged already",
+        Some("closed") => "was closed without being merged",
+        Some("other words") => "has another title or comes from another branch",
+        Some("untied") => "doesn't name this issue any more",
+        _ => return Ok(None),
+    };
+    let Some(number) = side["number"].as_i64() else {
+        return Ok(None);
+    };
+    let sql = "SELECT name FROM repos WHERE id = ?1";
+    let repo = side["repo"].as_i64().map(|repo| one(conn, sql, repo));
+    let of = match repo.transpose()?.flatten() {
+        Some(name) => format!(" of {name}"),
+        None => String::new(),
+    };
+    Ok(Some(format!("Pull request {number}{of} {what}")))
+}
+
+/// One line without anything that nobody sees, and not longer than it has to be.
+fn clean(text: &str) -> String {
+    let text: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    as_seen(&text).chars().take(TEXT).collect()
+}
+
+// ---- What is there ----
+
+/// The row of the repository, if it has one.
+fn row_of(conn: &Connection, repo: &RepoSeen) -> Result<Option<RepoRow>, CoreError> {
+    let read = |condition: &str, value: &dyn rusqlite::ToSql| {
+        let sql = format!(
+            "SELECT id, github_id, name, private, default_branch FROM repos
+             WHERE {condition} ORDER BY id DESC LIMIT 1"
+        );
+        let row = conn.query_row(&sql, [value], |r| {
+            Ok(RepoRow {
+                id: r.get(0)?,
+                github_id: r.get(1)?,
+                name: r.get(2)?,
+                private: r.get(3)?,
+                default_branch: r.get(4)?,
+            })
+        });
+        row.optional()
+    };
+    let linked = "name = ?1 AND EXISTS(SELECT 1 FROM repo_teams
+        WHERE repo_id = repos.id AND linked_at IS NOT NULL)";
+    let linked = read(linked, &repo.linked_as)?;
+    let Some(facts) = &repo.facts else {
+        return Ok(linked);
+    };
+    let known = linked.as_ref().and_then(|row| row.github_id);
+    if known.is_some_and(|known| known != facts.github_id) {
+        return Err(CoreError::NotFound(format!(
+            "GitHub has another repository under the name {} now, so nothing of it was taken. \
+             Unlink it. If you want that one, link it after that.",
+            repo.linked_as
+        )));
+    }
+    Ok(read("github_id = ?1", &facts.github_id)?.or(linked))
+}
+
+/// The teams that have the repository under the name that it was asked by.
+fn linked(
+    conn: &Connection,
+    repo: &RepoSeen,
+    row: Option<&RepoRow>,
+) -> Result<Vec<Linked>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT id, prefix,
+             (SELECT linked_at FROM repo_teams WHERE team_id = teams.id AND repo_id = ?2)
+         FROM teams WHERE trashed_at IS NULL AND EXISTS(
+             SELECT 1 FROM json_each(teams.repos) WHERE value = ?1 COLLATE NOCASE)
+         ORDER BY id",
+    )?;
+    let teams: Vec<Linked> = statement
+        .query_map(params![repo.linked_as, row.map(|row| row.id)], |r| {
+            let since: Option<Ms> = r.get(2)?;
+            Ok(Linked {
+                team: r.get(0)?,
+                prefix: r.get(1)?,
+                since: since.unwrap_or(repo.answered_at),
+                is_known: since.is_some(),
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    let seen = |team: &Linked| team.is_known || repo.whole;
+    Ok(teams.into_iter().filter(seen).collect())
+}
+
+fn pull_row(conn: &Connection, repo: i64, number: u32) -> Result<Option<PullRow>, CoreError> {
+    let row = conn
+        .query_row(
+            "SELECT id, title, branch, state, into_default, from_outside, by_a_person,
+                 commit_id, updated_at, ready_at, merged_at
+             FROM pull_requests WHERE repo_id = ?1 AND number = ?2",
+            params![repo, number],
+            |r| {
+                let state: String = r.get(3)?;
+                let row = PullRow {
+                    id: r.get(0)?,
+                    now: Now {
+                        title: r.get(1)?,
+                        branch: r.get(2)?,
+                        // Put right below, where an error can say what is wrong.
+                        state: PullState::Draft,
+                        into_default: r.get(4)?,
+                        from_outside: r.get(5)?,
+                        by_a_person: r.get(6)?,
+                    },
+                    commit: r.get(7)?,
+                    updated_at: r.get(8)?,
+                    ready_at: r.get(9)?,
+                    merged_at: r.get(10)?,
+                };
+                Ok((row, state))
+            },
+        )
+        .optional()?;
+    let Some((mut row, state)) = row else {
+        return Ok(None);
+    };
+    row.now.state = state_of(&state)?;
+    Ok(Some(row))
+}
+
+/// A state as it is stored.
+pub(crate) fn state_of(word: &str) -> Result<PullState, CoreError> {
+    let mut all = PullState::ALL.into_iter();
+    all.find(|state| state.word() == word).ok_or_else(|| {
+        CoreError::Internal(format!(
+            "The database has a pull request with the state \"{word}\", which Nonlinear doesn't \
+             know."
+        ))
+    })
+}
+
+/// The repositories that a team took off its list. The row stays without a time: that is how this
+/// is told from a team that never had it. If it gets one back, what was closed meanwhile doesn't
+/// count.
+pub(crate) fn forget_unlinked(
+    conn: &Connection,
+    team: i64,
+    repos: &Value,
+) -> Result<(), CoreError> {
+    conn.execute(
+        "UPDATE repo_teams SET linked_at = NULL WHERE team_id = ?1 AND repo_id IN (
+             SELECT id FROM repos WHERE name NOT IN (SELECT value FROM json_each(?2)))",
+        params![team, repos.to_string()],
+    )?;
+    Ok(())
+}
+
+// ---- What is shown ----
+
+/// The pull requests of an issue, apart from those of which somebody said that they aren't
+/// about it. `these` is a list of the numbers of issues. Anybody can open as many as they
+/// like, so those of the repository itself come first.
+const SHOWN: &str = "
+    SELECT issue_pulls.issue_id, repos.name, pull_requests.number, pull_requests.state,
+        pull_requests.from_outside, pull_requests.title, pull_requests.branch
+    FROM json_each(?1) these
+    CROSS JOIN issue_pulls ON issue_pulls.issue_id = these.value AND issue_pulls.kind <> 'not'
+    CROSS JOIN pull_requests ON pull_requests.id = issue_pulls.pull_id
+    CROSS JOIN repos ON repos.id = pull_requests.repo_id
+    ORDER BY pull_requests.from_outside, pull_requests.number DESC, repos.name";
+
+/// The first few marks of each, and how many there are.
+type Marks = HashMap<i64, (Vec<PullMark>, u32)>;
+
+/// The marks for the rows of these issues, all with one question.
+pub(crate) fn pulls_of(conn: &Connection, these: &str) -> Result<Marks, CoreError> {
+    marks(conn.prepare(SHOWN)?.query([these])?)
+}
+
+/// The same for each of the crew, or for only one: those of the issues that it works on, or was
+/// the last to work on. In the same order, and each once.
+pub(crate) fn pulls_by_crew(conn: &Connection, only: Option<i64>) -> Result<Marks, CoreError> {
+    let sql = "
+        SELECT DISTINCT claims.crew_id, repos.name, pull_requests.number, pull_requests.state,
+            pull_requests.from_outside
+        FROM issue_pulls
+        JOIN claims ON claims.id = (SELECT max(id) FROM claims
+            WHERE claims.issue_id = issue_pulls.issue_id AND claims.kind = 'work')
+        JOIN issues ON issues.id = issue_pulls.issue_id AND issues.trashed_at IS NULL
+        JOIN teams ON teams.id = issues.team_id AND teams.trashed_at IS NULL
+        JOIN pull_requests ON pull_requests.id = issue_pulls.pull_id
+        JOIN repos ON repos.id = pull_requests.repo_id
+        WHERE issue_pulls.kind <> 'not' AND (?1 IS NULL OR claims.crew_id = ?1)
+        ORDER BY pull_requests.from_outside, pull_requests.number DESC, repos.name";
+    marks(conn.prepare(sql)?.query([only])?)
+}
+
+/// Each row begins with whose it is. Then comes what the mark says.
+fn marks(mut rows: Rows) -> Result<Marks, CoreError> {
+    let mut found = Marks::new();
+    while let Some(row) = rows.next()? {
+        let (marks, in_all) = found.entry(row.get(0)?).or_default();
+        *in_all += 1;
+        if marks.len() == IN_A_ROW {
+            continue;
+        }
+        let mark = PullMark {
+            repo: row.get(1)?,
+            number: row.get(2)?,
+            state: state_of(&row.get::<_, String>(3)?)?,
+            from_outside: row.get(4)?,
+        };
+        marks.push(mark);
+    }
+    Ok(found)
+}
+
+/// The pull requests of one issue, with their titles.
+pub(crate) fn pulls_on(conn: &Connection, issue: i64) -> Result<Vec<PullView>, CoreError> {
+    let mut statement = conn.prepare(SHOWN)?;
+    let mut rows = statement.query([json!([issue]).to_string()])?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next()? {
+        let (repo, number): (String, u32) = (row.get(1)?, row.get(2)?);
+        found.push(PullView {
+            url: format!("https://github.com/{repo}/pull/{number}"),
+            repo,
+            number,
+            state: state_of(&row.get::<_, String>(3)?)?,
+            from_outside: row.get(4)?,
+            title: row.get(5)?,
+            branch: row.get(6)?,
+        });
+    }
+    Ok(found)
+}

@@ -1,0 +1,675 @@
+import type { Change } from '../wire/Change.ts'
+import type { Field } from '../wire/Field.ts'
+import type { Op } from '../wire/Op.ts'
+import type { Reply } from '../wire/Reply.ts'
+import type { What } from '../wire/What.ts'
+import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import { Lost, Refused } from './carrier.ts'
+import { asFrom, bothTexts, changedIn, changesOf, draftAbout, eachChange, isDraftKey, isTyped, isWritten, keeps, prefOf, prefThing, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { same } from './shown.ts'
+import { words } from './words.ts'
+
+// Everything that changes something waits here in one line, until the server has it and the
+// screen shows what the server says about it. Nothing leaves the line without a word: it is
+// saved, or somebody lets it go.
+
+export type Winner = 'mine' | 'theirs' | 'both'
+
+/** A change that the server doesn't have.
+    - `saving`: it is on its way.
+    - `only_here`: it waits, because Nonlinear doesn't answer, has given no answer about this
+      one yet, or has other data now.
+    - `refused`: the server said no, and why.
+    - `changed`: somebody else changed the field first. `both` has the two values. */
+export interface Unsaved {
+  key: number
+  op: Op
+  state: 'saving' | 'only_here' | 'refused' | 'changed'
+  says: string
+  /** It doesn't go by itself any more. Somebody has to decide what becomes of it. */
+  needsYou: boolean
+  /** `about`: an issue's ID, or what the thing is and its name, for a sentence. `what`: the
+      thing as this call names it. One call can change the same field of several things, and
+      only one of them is in question: `mine` is what the owner wants for that one. */
+  both?: { about: string; what?: What; field: Field; now: JsonValue; mine: JsonValue }
+  /** Sends it once more, for what is there now. Nothing happens while it goes by itself. */
+  again: () => void
+  /** It can be let go now: somebody has to decide about it, or it only waits because
+      Nonlinear is away. Not while it is being sent, and not once the server has it. */
+  canDrop: boolean
+  /** It was sent, and nobody knows whether Nonlinear did it. Whoever lets it go is told so. */
+  mayBeDone: boolean
+  /** Lets it go, if `canDrop`. Gives back what takes that back, for an "Undo". */
+  drop: () => () => string | undefined
+  /** Ends `changed`. With `theirs`, a text of the owner's is put away and the field shows what
+      is there: the window says so, with an Undo. `both` is for two texts only: what is there
+      now, and mine below it, to be tidied up by hand. `shown` is what the question showed as
+      being there: the answer is for that value and for no other. If it is another one by now,
+      "mine" and "both" are refused and asked again. Without it, it is what the refusal said. */
+  answer: (which: Winner, shown?: JsonValue) => void
+}
+
+interface Waiting {
+  key: number
+  /** Repeating a call under the same id never does it twice. */
+  id: string
+  op: Op
+  things: readonly string[]
+  /** `said`: the server has it, and the screen doesn't show yet what it says about it. */
+  state: 'waiting' | 'sending' | 'said' | 'refused' | 'changed'
+  /** It was sent, and nobody knows whether it was done. */
+  unsure: boolean
+  tries: number
+  says: string
+  /** What is there instead, once it is `changed`, and of which thing of the call. */
+  clash?: { about: string; what?: What; field: Field; now: JsonValue }
+  /** It isn't sent by itself any more, and why. */
+  held?: string
+  /** It shows on the screen until everything that this load brings is there. */
+  untilLoad: number
+  /** When it was sent last. */
+  sentAt: number
+  /** Somebody was told that it has no answer yet. */
+  isSlow?: true
+  /** The server ran into a fault with it, and may have done it all the same. */
+  mayBeDone?: true
+  /** It went out once as it is. The same request can't say another thing the next time. */
+  wasSent?: true
+  /** Who waits for its answer. Each of them hears the first thing that becomes of it. */
+  tell: Tell[]
+  /** What is to happen once the server has it, whenever that is: it stays with the change for
+      as long as that can still be saved, also when nobody waits for an answer any more. */
+  then: Then[]
+}
+
+type Then = (answer: JsonValue | undefined) => void
+
+interface Tell {
+  kept: (answer: JsonValue) => void
+  broken: (why: Error) => void
+}
+
+/** What the line needs from the store around it. */
+export interface Around {
+  send: (op: Op, id: string) => Promise<Reply>
+  /** Whether the server is there, and is known to have the same data as before. */
+  canSend: () => boolean
+  isHere: () => boolean
+  /** The same as `canSend`, or it was so until a moment ago. */
+  wasJustSure: () => boolean
+  /** Why nothing can ever be sent from this window again. */
+  forGood: () => string | undefined
+  /** Nonlinear has other data now, and the window hasn't loaded it yet: what somebody types is
+      typed into what is gone. */
+  showsWhatIsGone: () => boolean
+  /** Asks for whatever a call changed. Gives the number of the load that will bring it, or 0
+      if nothing on a screen can be another now. */
+  askFor: (op: Op) => number
+  /** The key is no good any more. */
+  isOver: (why: Refused) => void
+  /** What the server said last about a field, if this window knows it. */
+  valueNow: (what: What, field: Field) => JsonValue | undefined
+  /** The same of a list of lines, which has to be asked for. Nothing if it isn't one. */
+  listNow: (what: What, field: Field) => Promise<JsonValue> | undefined
+  keepDraft: (about: string, name: string, draft: { from: string; text: string }) => void
+  /** Somebody answered the question about two texts of a field. `asked` is the owner's text
+      that it was about, `shown` what it showed as being there. `kept`: that one stays. */
+  isAnswered: (what: What, field: Field, texts: { asked: string; shown: string }, kept: boolean) => void
+  /** The server has this change of a field. */
+  saved: (what: What, change: Change) => void
+  /** Puts the draft away if it still says this. */
+  putAway: (about: string, name: string, sent: string) => void
+  /** The text that this window believes the server keeps as a draft. `null`: none. */
+  believed: (key: string) => string | null
+  /** The server has this value of a draft. */
+  draftKept: (key: string, value: JsonValue) => void
+  /** Another window wrote something else into a draft first, and `now` is what is there. `mine`
+      wasn't saved: the newest text of it that this window has sent or was about to. */
+  isOtherDraft: (key: string, mine: JsonValue, now: JsonValue) => void
+  draw: () => void
+  /** How long is waited before the next try, by the number of the last one. */
+  pause: (tries: number) => number
+  /** After this long without an answer, a change is spoken of. */
+  slow: number
+}
+
+/** A draft keeps its text in the field, whatever becomes of it. */
+const isDraft = ({ op }: Waiting) => isDraftKey(prefOf(op)?.key ?? '')
+
+/** It is sent by itself, now or as soon as Nonlinear answers. */
+const isOnItsWay = ({ state, held }: Waiting) => state === 'sending' || (state === 'waiting' && held === undefined)
+
+export class Line {
+  readonly #around: Around
+  #all: Waiting[] = []
+  #count = 0
+  #noes = 0
+  #later: ReturnType<typeof setTimeout> | undefined
+
+  constructor(around: Around) {
+    this.#around = around
+  }
+
+  /** Puts a change in line. `answer` comes once the server has it, or with the first no.
+      `then` happens once the server has it, also if that is after a no and "Save it again". */
+  add(op: Op, then: readonly Then[] = []): { key: number; answer: Promise<JsonValue> } {
+    const key = ++this.#count
+    const answer = new Promise<JsonValue>((kept, broken) => {
+      const tell: Tell[] = [{ kept, broken }]
+      const after = [...then]
+      const pref = prefOf(op)
+      for (const passed of pref ? this.#passed(prefThing(pref.key)) : []) {
+        tell.push(...passed.tell)
+        after.push(...passed.then)
+      }
+      const one: Waiting = {
+        key,
+        id: crypto.randomUUID(),
+        op,
+        things: thingsOf(op),
+        state: 'waiting',
+        unsure: false,
+        tries: 0,
+        says: words.saving,
+        untilLoad: 0,
+        sentAt: 0,
+        tell,
+        then: after,
+      }
+      this.#all.push(one)
+      // Nothing goes any more, or what the window shows is of data that is gone.
+      const forGood = this.#around.forGood() ?? (this.#around.showsWhatIsGone() ? words.otherData : undefined)
+      if (forGood !== undefined) this.#hold(one, forGood)
+      this.#around.draw()
+      this.send()
+    })
+    return { key, answer }
+  }
+
+  /** Of a choice, and of a draft, only the last one counts. Takes out those before it that
+      nobody has been asked about, and gives them back. One that is held back
+      goes too, also if it may have been done: else somebody could save the older text again,
+      over the newer one. */
+  #passed(thing: string) {
+    const isPassed = (one: Waiting) =>
+      one.things.includes(thing) && one.state !== 'said' && one.state !== 'sending' && (!one.unsure || one.held !== undefined)
+    const gone = this.#all.filter(isPassed)
+    this.#all = this.#all.filter((one) => !isPassed(one))
+    return gone
+  }
+
+  /** Sends whatever can go. Of those that change the same thing the first one goes, and the
+      next one after its answer: so no two answers can come the wrong way round. */
+  send() {
+    if (!this.#around.canSend()) return
+    const busy = new Set<string>()
+    for (const one of this.#all) {
+      if (!isOnItsWay(one)) continue
+      const isFree = one.state === 'waiting' && !one.things.some((what) => busy.has(what))
+      for (const what of one.things) busy.add(what)
+      if (isFree) this.#sendOne(one)
+    }
+  }
+
+  /** The page is thrown away, and nobody waits for it: the app asks first, with `leave` of the
+      store, and this is for when it can't. WebKit cancels whatever is on its way, and lets only
+      those through that are sent now. So all that has no answer goes once more, as the same
+      request: the server does none of them twice. Nothing waits for another any more, nor for the
+      stream: WebKit ends that first, and says only then that the page goes. Of a draft only the
+      last text goes, because an older one could get there after it. Edits on top of each other
+      that were never sent go as one, for the same reason. If one of them was sent before, they can
+      still arrive the wrong way round. */
+  sendLast() {
+    if (!this.#around.wasJustSure()) return
+    this.#fold()
+    const all = this.#all.filter(isOnItsWay)
+    const isLast = (one: Waiting, i: number) => !prefOf(one.op) || !all.slice(i + 1).some(({ things }) => things[0] === one.things[0])
+    for (const one of all.filter(isLast)) {
+      this.#asItGoes(one)
+      this.#around.send(one.op, one.id).catch(() => {
+        // Nobody is left to hear of it. If the window stays after all, it is sent as usual.
+      })
+      // A draft that goes on top of a save without an answer says that it expects that text.
+      // If that save never got there, it would be refused, with nobody to hear of it. So it
+      // goes a second time, as a request of its own, over what the server surely has. Only one
+      // of the two fits what is there, and the other one changes nothing.
+      const pref = prefOf(one.op)
+      if (!pref || !('there' in pref)) continue
+      const surely = this.#around.believed(pref.key)
+      if (surely === pref.there) continue
+      this.#around.send(keeps(pref.key, pref.value, surely), crypto.randomUUID()).catch(() => undefined)
+    }
+  }
+
+  /** A draft says what its window believes is there, at the moment when it first goes: the
+      text of its own save before this one if the server has that or is about to, and else
+      what the store believes. */
+  #asItGoes(one: Waiting) {
+    const pref = prefOf(one.op)
+    if (one.wasSent || !pref || !isDraftKey(pref.key)) return
+    one.wasSent = true
+    const mayBeThere = (other: Waiting) => other.state === 'said' || other.state === 'sending' || other.unsure
+    const before = this.#all.findLast((other) => other.key < one.key && other.things[0] === one.things[0] && mayBeThere(other))
+    one.op = keeps(pref.key, pref.value, before ? textOf(prefOf(before.op)?.value) : this.#around.believed(pref.key))
+  }
+
+  /** Makes one of edits that were made on top of each other and never sent: what the first
+      expected to find, and what the last one wants. Whoever waits for the first hears what
+      becomes of the last. */
+  #fold() {
+    for (const one of [...this.#all]) {
+      if (one.state === 'waiting' && !one.unsure && one.held === undefined && this.#passOn(one, 'all or nothing')) this.#take(one)
+    }
+  }
+
+  #sendOne(one: Waiting) {
+    this.#asItGoes(one)
+    one.state = 'sending'
+    one.sentAt = Date.now()
+    this.#lookLater()
+    // The window has gone over to other data since. A late answer is about what is gone: the
+    // data that is there now doesn't have this, whatever it says, so it stays held back.
+    const isLate = () => one.held === words.otherData
+    this.#around.send(one.op, one.id).then(
+      ({ ok }) => {
+        if (!isLate()) this.#isKept(one, ok)
+      },
+      (why: unknown) => {
+        if (isLate()) return
+        if (why instanceof Refused && why.status === 401) this.#around.isOver(why)
+        // It is stopping, or its folder has moved. Nothing was done.
+        else if (why instanceof Refused && why.status !== 503) this.#isRefused(one, why)
+        else this.#isUnknown(one)
+      },
+    )
+  }
+
+  /** Draws once more when the oldest one that is on its way has been so for long. */
+  #lookLater() {
+    if (this.#later !== undefined) return
+    const sent = this.#all.filter((one) => one.state === 'sending' && !this.#hasNoAnswer(one)).map(({ sentAt }) => sentAt)
+    if (sent.length === 0) return
+    this.#later = setTimeout(() => {
+      this.#later = undefined
+      this.#around.draw()
+      this.#lookLater()
+      // Never longer than the patience itself, whatever the clock says by now.
+    }, Math.min(this.#around.slow, Math.max(1, Math.min(...sent) + this.#around.slow - Date.now())))
+  }
+
+  /** Nonlinear is asked, and hasn't said yes or no: after the first try, or for long. Also if
+      the Mac's clock was set back since it was sent: then nobody knows how long it has been. */
+  #hasNoAnswer(one: Waiting): boolean {
+    return one.unsure || one.isSlow === true || (one.state === 'sending' && Math.abs(Date.now() - one.sentAt) >= this.#around.slow)
+  }
+
+  /** The same, or it waits behind one of which that is so. */
+  #isSlow(one: Waiting): boolean {
+    if (!isOnItsWay(one)) return false
+    const isAhead = (other: Waiting) => other.key < one.key && isOnItsWay(other) && other.things.some((what) => one.things.includes(what))
+    return this.#hasNoAnswer(one) || this.#all.some((other) => isAhead(other) && this.#hasNoAnswer(other))
+  }
+
+  /** Notices of requests that were done too long ago to give back the answer. */
+  readonly done: string[] = []
+
+  #isKept(one: Waiting, answer: JsonValue | Refused) {
+    one.state = 'said'
+    delete one.held
+    const pref = prefOf(one.op)
+    if (pref && isDraftKey(pref.key)) this.#around.draftKept(pref.key, pref.value)
+    // Before anything is asked for anew: the draft of a field is kept under the ID that its
+    // issue has now, and the window asks that anew with everything else.
+    for (const { what, change } of changesOf(one.op)) this.#around.saved(what, change)
+    one.untilLoad = this.#around.askFor(one.op)
+    if (one.untilLoad === 0) this.#take(one)
+    // The form can put its draft away, but a caller waiting for a number can't get one.
+    const expired = answer instanceof Refused
+    if (expired) this.done.push(answer.message)
+    for (const { kept, broken } of one.tell.splice(0)) {
+      if (expired) broken(answer)
+      else kept(answer)
+    }
+    // After whoever waits for the answer has heard it, as it was when this hung on the answer.
+    for (const then of one.then.splice(0)) {
+      queueMicrotask(() => {
+        then(expired ? undefined : answer)
+      })
+    }
+    this.#around.draw()
+    this.send()
+  }
+
+  /** The answer got lost. It goes again as the same request, once there is somebody to ask. */
+  #isUnknown(one: Waiting) {
+    if (one.state !== 'sending') return
+    one.state = 'waiting'
+    one.unsure = true
+    this.#around.draw()
+    // If all is well besides, nobody else would send it.
+    setTimeout(() => {
+      this.send()
+    }, this.#around.pause(one.tries++))
+  }
+
+  #isRefused(one: Waiting, why: Refused) {
+    const { field, now, what, draft, changed, done } = (why.detail ?? {}) as {
+      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean
+    }
+    if (done === true) {
+      this.#isKept(one, why)
+      return
+    }
+    const pref = prefOf(one.op)
+    if (pref && why.status === 409 && draft === pref.key && now !== undefined) {
+      // Another window wrote into the same draft first. That is no no to anybody: the store
+      // puts both texts together and saves that, and nothing of this one is left to decide.
+      this.#take(one)
+      for (const { broken } of one.tell.splice(0)) broken(why)
+      // A newer text of this window that waits behind it has this one in it.
+      const newer = this.#all.findLast((other) => other.key > one.key && other.things[0] === one.things[0])
+      this.#around.isOtherDraft(pref.key, newer ? (prefOf(newer.op)?.value ?? null) : pref.value, now)
+      this.#around.draw()
+      this.send()
+      return
+    }
+    one.unsure = false
+    one.says = why.message
+    this.#noes += 1
+    if (why.status === 409 && field !== undefined && now !== undefined) {
+      one.state = 'changed'
+      const mine = changedIn(one.op, field, changed, what)
+      one.clash = { about: what ?? '', ...(mine && { what: mine.what }), field, now: field === 'labels' || field === 'owners' ? now : asFrom(field, now) }
+    } else {
+      one.state = 'refused'
+      if (why.status >= 500) one.mayBeDone = true
+    }
+    // Whoever changed it once more meanwhile wants that, and not this one.
+    const isPassed = this.#passOn(one)
+    one.untilLoad = this.#around.askFor(one.op)
+    const superseded = isDraft(one) && this.#all.some((other) => other.key > one.key && other.things[0] === one.things[0])
+    if (isPassed || superseded) this.#take(one)
+    for (const { broken } of one.tell.splice(0)) broken(why)
+    this.#around.draw()
+    this.send()
+  }
+
+  /** Gives what a change expected to find to those that were made on top of it. Gives back
+      whether they change all that it wanted to change. With `all or nothing`, nothing is given
+      unless that is so, and who waits for it goes along. */
+  #passOn(one: Waiting, how?: 'all or nothing'): boolean {
+    // None of them has been sent: they wait for this one.
+    const later = this.#all.filter((other) => other.key > one.key && isOnItsWay(other))
+    const heirs = changesOf(one.op).map(({ what, change }) => ({
+      what,
+      change,
+      next: later.find(({ op }) =>
+        changesOf(op).some((other) => other.change.field === change.field && same(other.what, what) && same(other.change.from, change.to)),
+      ),
+    }))
+    const isPassed = heirs.length > 0 && heirs.every(({ next }) => next)
+    if (how === 'all or nothing' && !isPassed) return false
+    for (const { what, change, next } of heirs) {
+      if (!next) continue
+      next.op = eachChange(next.op, (other, about) =>
+        other.field === change.field && same(about, what) && same(other.from, change.to) ? { ...other, from: change.from } : other,
+      )
+      if (how === 'all or nothing') {
+        next.tell.push(...one.tell.splice(0))
+        next.then.push(...one.then.splice(0))
+      }
+    }
+    return isPassed
+  }
+
+  /** Nothing of all this is sent by itself from now on. */
+  hold(says: string) {
+    for (const one of this.#all) this.#hold(one, says)
+    // Of a choice and of a draft only the last one is left to decide about.
+    const isOlder = (one: Waiting, i: number) =>
+      prefOf(one.op) !== undefined && one.held !== undefined && this.#all.slice(i + 1).some(({ things }) => things[0] === one.things[0])
+    this.#all = this.#all.filter((one, i) => !isOlder(one, i))
+  }
+
+  #hold(one: Waiting, says: string) {
+    if (!isOnItsWay(one)) return
+    this.#noes += 1
+    const mayBeDone = one.unsure || one.state === 'sending'
+    one.held = mayBeDone && says === words.over ? words.overUnsure : says
+    one.state = 'waiting'
+    for (const { broken } of one.tell.splice(0)) broken(new Lost(one.held))
+  }
+
+  // ---- What somebody decides ----
+
+  #again(one: Waiting, op: Op) {
+    // One that is on its way goes by itself, and always as the same request. A new one could do
+    // it twice.
+    if (isOnItsWay(one) || this.#around.forGood() !== undefined || !this.#all.includes(one)) return
+    if (one.mayBeDone) {
+      // The same request once more, as it was: if the server did it, it says so, and does
+      // nothing twice.
+      one.state = 'waiting'
+      one.unsure = true
+      this.#around.draw()
+      this.send()
+      return
+    }
+    this.#take(one)
+    // What was to happen once it is saved goes along: it hangs on the change, and whoever sent
+    // it has heard a no long ago.
+    this.add(op, one.then.splice(0)).answer.catch(() => {
+      // It is in the line again, with the new reason.
+    })
+  }
+
+  /** Nothing goes that is being sent at this moment, or that the server has: its answer comes.
+      What goes by itself as soon as Nonlinear answers can go while it is away: else a window
+      with it could never be closed. */
+  #canDrop(one: Waiting): boolean {
+    if (!this.#all.includes(one) || one.state === 'said' || one.state === 'sending') return false
+    return !isOnItsWay(one) || !this.#around.isHere()
+  }
+
+  #drop(one: Waiting): () => string | undefined {
+    if (!this.#canDrop(one)) return () => undefined
+    this.#take(one)
+    for (const { broken } of one.tell.splice(0)) broken(new Lost(words.letGo))
+    this.#around.draw()
+    this.send()
+    return () => {
+      if (this.#all.includes(one)) return undefined
+      const fields = changesOf(one.op)
+      const pref = prefOf(one.op)
+      const newer = this.#all.some(({ key, op }) => key > one.key && (
+        (pref && prefOf(op)?.key === pref.key) ||
+        changesOf(op).some(({ what, change }) => fields.some((old) => same(old.what, what) && old.change.field === change.field))
+      ))
+      if (newer) return words.newerChoice
+      // Where it was in the line.
+      this.#all = [...this.#all, one].sort((some, other) => some.key - other.key)
+      this.#around.draw()
+      this.send()
+      return undefined
+    }
+  }
+
+  #answer(one: Waiting, which: Winner, shown?: JsonValue) {
+    const { clash } = one
+    if (one.state !== 'changed' || !clash) return
+    const { field } = clash
+    const now = shown === undefined ? clash.now : shown
+    const mine = this.#mineIn(one)
+    const to = mine?.change.to
+    // A text that somebody typed into a field, sentences or a word. Where nothing is, a field
+    // shows an empty one.
+    const typed =
+      isWritten(field) && typeof to === 'string' && (typeof now === 'string' || now === null) ? { now: now ?? '', mine: to } : undefined
+    // Only sentences can be put into one. With anything else, nothing is decided.
+    const texts = typed && isTyped(field) ? typed : undefined
+    if (which === 'both' && !texts) return
+    if (mine && typed) this.#around.isAnswered(mine.what, field, { asked: typed.mine, shown: typed.now }, which === 'theirs')
+    if (which === 'theirs') {
+      // Of a list, the lines that somebody wrote: no field shows those, so they are kept as a
+      // draft. Of what was only picked, nothing.
+      const written = mine && !typed ? writtenIn({ edit: [{ what: mine.what, changes: [mine.change] }] }) : []
+      const lines = written.map(({ text }) => text).join('\n')
+      if (mine && lines !== '') this.#around.keepDraft(draftAbout(mine.what), field, { from: '', text: lines })
+      // The question was about one field of one thing. What else the call changes was never
+      // in question, so it goes on without this one.
+      const rest = mine && withoutChange(one.op, mine.what, field)
+      if (rest) this.#again(one, rest)
+      else this.#drop(one)
+      return
+    }
+    // Both in one is another text than the draft has. Mine is in there, so the draft is done.
+    if (which === 'both' && texts && mine) this.#around.putAway(draftAbout(mine.what), field, texts.mine)
+    this.#again(
+      one,
+      eachChange(one.op, (change, what) => {
+        if (change.field !== field || !same(what, mine?.what)) return change
+        const to = which === 'both' && texts ? bothTexts(texts.now, texts.mine, field) : change.to
+        return { ...change, from: asFrom(field, now), to }
+      }),
+    )
+  }
+
+  /** The owner's own change that a conflict is about: of that thing, and of that field. */
+  #mineIn({ op, clash }: Waiting): { what: What; change: Change } | undefined {
+    if (!clash) return undefined
+    const all = changesOf(op).filter(({ change }) => change.field === clash.field)
+    // Nobody could say which thing it was: then there is only the field to go by.
+    return clash.what === undefined ? all[0] : all.find(({ what }) => same(what, clash.what))
+  }
+
+  #take(one: Waiting) {
+    this.#all = this.#all.filter((other) => other !== one)
+  }
+
+  // ---- What the store asks ----
+
+  /** Everything that this load was to bring is here. */
+  loaded(number: number) {
+    this.#all = this.#all.filter((one) => one.state !== 'said' || one.untilLoad > number)
+    for (const one of this.#all) if (one.untilLoad <= number) one.untilLoad = 0
+  }
+
+  /** Nobody comes who could say what is there instead of what was refused. So it goes now. */
+  isAlone() {
+    for (const one of this.#all) if (one.state !== 'said') one.untilLoad = 0
+  }
+
+  /** What shows on top of what the server said, the last one last. Not what was meant for other
+      data: the same ID can be another issue there. */
+  onTop(): Op[] {
+    const isOnTop = (one: Waiting) =>
+      isDraft(one) ||
+      one.untilLoad > 0 ||
+      (one.state !== 'refused' && one.state !== 'changed' && one.held !== words.otherData)
+    return this.#all.filter(isOnTop).map(({ op }) => op)
+  }
+
+  hasUnsaved(): boolean {
+    return this.#all.some(({ state }) => state !== 'said')
+  }
+
+  /** How many changes got a no, or were held back, since the window opened. */
+  noes(): number {
+    return this.#noes
+  }
+
+  /** Whether one of these is still sent by itself. */
+  hasOnItsWay(which: (op: Op) => boolean): boolean {
+    return this.#all.some((one) => isOnItsWay(one) && which(one.op))
+  }
+
+  /** Somebody has written something newer into the same field. What was refused of it before
+      goes, and whoever waited for it has heard of the no already. */
+  passedBy(which: (op: Op) => boolean) {
+    this.#all = this.#all.filter((one) => !((one.state === 'refused' || one.state === 'changed') && which(one.op)))
+  }
+
+  /** Somebody wanted to close the window, and what is on its way took too long. From now on it
+      is spoken of. */
+  sayNow() {
+    for (const one of this.#all) if (isOnItsWay(one)) one.isSlow = true
+  }
+
+  /** The last value of a choice or a draft that is in the line, also if the server has it and
+      the window hasn't loaded that yet. Nothing if none is. */
+  newestOf(key: string): { value: JsonValue } | undefined {
+    const pref = prefOf(this.#all.findLast(({ things }) => things.includes(prefThing(key)))?.op ?? 'whoami')
+    return pref && { value: pref.value }
+  }
+
+  /** Takes out what waits of a choice or a draft and was never sent: something else counts by
+      now. Whoever waited for it hears that it was let go. */
+  passed(key: string) {
+    for (const { tell } of this.#passed(prefThing(key))) for (const { broken } of tell) broken(new Lost(words.letGo))
+  }
+
+  /** Whether the last value of a choice or a draft isn't sent by itself any more. */
+  isHeldBack(key: string): boolean {
+    return this.#all.findLast(({ things }) => things.includes(prefThing(key)))?.held !== undefined
+  }
+
+  /** How far the last value of a choice or a draft has come. Nothing if the server has it. */
+  stateOf(key: string): Pick<Unsaved, 'state' | 'says'> | undefined {
+    const one = this.#all.findLast(({ things }) => things.includes(prefThing(key)))
+    return one && one.state !== 'said' ? this.#stateOf(one) : undefined
+  }
+
+  #stateOf(one: Waiting): Pick<Unsaved, 'state' | 'says'> {
+    if (one.state === 'refused' || one.state === 'changed') return { state: one.state, says: one.says }
+    if (one.held !== undefined) return { state: 'only_here', says: one.held }
+    if (!this.#around.isHere()) return { state: 'only_here', says: words.onlyHere }
+    return this.#isSlow(one) ? { state: 'only_here', says: words.notTakenYet } : { state: 'saving', says: words.saving }
+  }
+
+  /** Everything that isn't saved. A draft that is just being saved is nothing to speak of. */
+  unsaved(): Unsaved[] {
+    const isQuiet = (one: Waiting) => isDraft(one) && this.#stateOf(one).state === 'saving'
+    return this.#all.filter((one) => one.state !== 'said' && !isQuiet(one)).map((one) => this.#asUnsaved(one))
+  }
+
+  #asUnsaved(one: Waiting): Unsaved {
+    const { key, op, clash } = one
+    const mine = this.#mineIn(one)
+    // What somebody has changed again since, once the window has loaded it after the refusal. Of
+    // an issue the question loads that by itself, together with who it was.
+    const now = clash?.what && !('issue' in clash.what) && one.untilLoad === 0 ? this.#around.valueNow(clash.what, clash.field) : undefined
+    return {
+      key,
+      op,
+      ...this.#stateOf(one),
+      needsYou: one.state === 'refused' || one.state === 'changed' || one.held !== undefined,
+      canDrop: this.#canDrop(one),
+      mayBeDone: one.unsure || one.mayBeDone === true,
+      ...(clash && { both: { ...clash, ...(now !== undefined && { now }), mine: mine?.change.to ?? null } }),
+      again: () => {
+        const { valueNow, listNow } = this.#around
+        const changes = changesOf(op)
+        const send = (lists: readonly (JsonValue | undefined)[]) => {
+          // changesOf walks in this same order. An edit_issue makes a new what on each walk.
+          let at = 0
+          this.#again(
+            one,
+            eachChange(op, (change, what) => {
+              const now = lists[at++] ?? valueNow(what, change.field)
+              return now === undefined ? change : { ...change, from: asFrom(change.field, now) }
+            }),
+          )
+        }
+        const lists = changes.map(({ what, change }) => listNow(what, change.field))
+        // At once, unless a list of lines has to be asked for first. If Nonlinear doesn't
+        // answer that, it stays as it is.
+        if (lists.every((list) => list === undefined)) send([])
+        else Promise.all(lists.map((list) => list ?? Promise.resolve(undefined))).then(send, () => undefined)
+      },
+      drop: () => this.#drop(one),
+      answer: (which, shown) => {
+        this.#answer(one, which, shown)
+      },
+    }
+  }
+}

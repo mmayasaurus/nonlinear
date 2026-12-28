@@ -59,6 +59,10 @@ mod prefs;
 mod project_lines;
 mod projects;
 mod proof;
+mod pull_ids;
+mod pull_moves;
+mod pull_text;
+mod pulls;
 mod relations;
 mod remains;
 mod replies;
@@ -114,16 +118,18 @@ pub use nonlinear_wire::{
 pub use nonlinear_wire::{
     AccountView, Accounts, AgentWork, AiProgram, AskView, Attached, AttachedFile, AttachmentView,
     Basics, Became, BeforeTrash, Change, ChangedSince, Changes, ClaimReply, ClaimView, CommentView,
-    CopyKind, CrewMember, CrewView, DecisionStays, DoneMeans, Edit, Emptied, Field, FileView,
-    FilesThatStay, Flag, GoneFile, HadIt, Handoff, HeldIssue, HistoryLine, Hit, Holds, IssueRow,
-    IssueView, LabelView, Lately, Link, ListFilter, MAX_FILE, Me, Ms, NewAccount, NewAsk, NewCrew,
-    NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, NoticeAsk, NoticeMove,
-    Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile, Report, Reported, RetiredView,
-    Role, Rows, RowsPage, Shift, ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView,
-    ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, VersionView, What,
+    CopyKind, CrewMember, CrewView, DecisionStays, DoneMeans, DraftView, Edit, Emptied, Field,
+    FileView, FilesThatStay, Flag, GoneFile, HadIt, Handoff, HeldIssue, HistoryLine, Hit, Holds,
+    IssueRow, IssueView, LabelView, Lately, Link, ListFilter, MAX_FILE, Me, Ms, NewAccount, NewAsk,
+    NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind, Notice,
+    NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile, PullMark,
+    PullState, PullView, Report, Reported, RetiredView, Role, Rows, RowsPage, Shift, ShownInTrash,
+    Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind,
+    Undone, VersionView, What,
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
+pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
 pub use remains::{FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};
