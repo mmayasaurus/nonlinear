@@ -33,9 +33,9 @@ const NOT_FOUND: OSStatus = -25300;
 /// A place for keys. Every call can take up to 10 seconds, so make it where that holds nobody
 /// up: `spawn_blocking`, and never while the database is held.
 ///
-/// A name isn't secret. Every program of this Mac's owner can list the names in the Keychain
-/// without a question. So it says what the key is for by a number, such as `key.3`, and never
-/// says a person, an address or a project.
+/// Don't take a name for secret: other programs of this Mac's owner may be able to read it. So it
+/// says what the key is for by a number, such as `key.3`, and never says a person, an address or
+/// a project.
 pub trait Safe: fmt::Debug + Send + Sync {
     /// Nothing if there is none by that name.
     fn get(&self, name: &str) -> Result<Option<Secret>, NoSafe>;
@@ -46,7 +46,8 @@ pub trait Safe: fmt::Debug + Send + Sync {
 }
 
 /// The place for the keys of this database: the Mac's Keychain for the owner's own, and memory
-/// for every other. No build for tests can open the owner's own, so none gets at the Keychain.
+/// for every other. Only a release build with `everyday` can open the owner's own. Such a one
+/// uses the Keychain with another `HOME` too, so never let a test of it get here.
 /// Make one when the server starts, and share it.
 pub fn safe_for(store: &Store) -> Result<Arc<dyn Safe>, CoreError> {
     chosen(store.is_everyday(), || store.word_for_names())

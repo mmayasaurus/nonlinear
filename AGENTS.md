@@ -121,8 +121,8 @@ nowhere else: in no file, database, log, answer or message.
   every other folder. Make one when the server starts, and share it. No test needs to choose.
 - A key is a `Secret` from the moment it arrives. Hand `open()` straight to whoever needs the
   bytes. What you copy from there isn't overwritten.
-- A name is for a thing and its number, such as `key.3`. Every program of the owner's can read
-  the names, so put no person, address or project into one.
+- A name is for a thing and its number, such as `key.3`. Other programs may be able to read the
+  names, so put no person, address or project into one.
 - Each call can take 10 seconds, because the Mac may ask the owner. Use `spawn_blocking`, and
   hold neither the database nor anything else that others wait for.
 - After `NoSafe::Silent` nobody knows whether it was done. Do the same again, or ask with `get`.
