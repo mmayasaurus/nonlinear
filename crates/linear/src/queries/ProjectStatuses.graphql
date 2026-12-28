@@ -1,0 +1,9 @@
+query ProjectStatuses($first: Int!, $after: String) {
+  projectStatuses(first: $first, after: $after, includeArchived: true) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      name type description position color indefinite
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

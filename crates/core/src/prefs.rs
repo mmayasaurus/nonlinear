@@ -27,7 +27,7 @@ impl Store {
                     .into(),
             ));
         }
-        self.keep(ctx, key, None, value)
+        self.keep(ctx, key, None, value, None)
     }
 
     /// Keeps a draft of the owner's, or with `null` puts it away. `there` is the text of the
@@ -42,6 +42,7 @@ impl Store {
         key: &str,
         there: Option<&str>,
         value: Value,
+        copied_to: Option<&(String, String)>,
     ) -> Result<(), CoreError> {
         if !key.starts_with(DRAFT) {
             return Err(CoreError::Invalid(
@@ -50,7 +51,14 @@ impl Store {
                     .into(),
             ));
         }
-        self.keep(ctx, key, Some(there), value)
+        if let Some((copy, _)) = copied_to
+            && (!value.is_null() || copy == key || !copy.starts_with(DRAFT))
+        {
+            return Err(CoreError::Invalid(
+                "Only put a draft away after copying it to another draft.".into(),
+            ));
+        }
+        self.keep(ctx, key, Some(there), value, copied_to)
     }
 
     /// `believed`: only of a draft, what is said to be there.
@@ -60,6 +68,7 @@ impl Store {
         key: &str,
         believed: Option<Option<&str>>,
         value: Value,
+        copied_to: Option<&(String, String)>,
     ) -> Result<(), CoreError> {
         // Checked here because a repeated request never reaches the change.
         if ctx.actor != Actor::Owner {
@@ -76,6 +85,7 @@ impl Store {
         };
         // A choice is remembered as it was before drafts said what is there.
         let asked = match believed {
+            Some(there) if copied_to.is_some() => json!([key, there, value, copied_to]),
             Some(there) => json!([key, there, value]),
             None => json!([key, value]),
         };
@@ -95,7 +105,17 @@ impl Store {
                 // As a window is shown it.
                 let now = stored.map(stored_draft);
                 let text_now = now.as_ref().and_then(as_draft).map(|(_, text)| text);
-                if text_now != believed {
+                // The issue can have moved back since the window saw the copy.
+                // Check both texts in the transaction that puts the old one away.
+                let copied = match copied_to {
+                    Some((copy, expected)) => {
+                        let saved = stored_now(tx.conn, copy)?.map(stored_draft);
+                        saved.as_ref().and_then(as_draft).map(|(_, text)| text)
+                            == Some(expected.as_str())
+                    }
+                    None => true,
+                };
+                if text_now != believed || !copied {
                     return Err(CoreError::OtherDraft {
                         key: key.to_owned(),
                         now: now.unwrap_or(Value::Null),
@@ -287,9 +307,19 @@ fn stored_now(conn: &Connection, key: &str) -> Result<Option<String>, CoreError>
 /// Whether each line of `text` that has something in it stands in `kept` as a line of its
 /// own. A word that is only a piece of another one there was never written there.
 fn has_each_line(kept: &str, text: &str) -> bool {
-    let there: Vec<&str> = kept.lines().map(str::trim).collect();
+    let mut there = BTreeMap::<&str, usize>::new();
+    for line in kept.lines().map(str::trim) {
+        *there.entry(line).or_default() += 1;
+    }
     let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
-    lines.all(|line| there.contains(&line))
+    lines.all(|line| {
+        let left = there.entry(line).or_default();
+        if *left == 0 {
+            return false;
+        }
+        *left -= 1;
+        true
+    })
 }
 
 /// A name beside one that is taken, for a draft that can't go there: `comment-2`, or the

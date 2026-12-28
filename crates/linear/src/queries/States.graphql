@@ -1,0 +1,9 @@
+query States($first: Int!, $after: String, $team: ID!) {
+  workflowStates(first: $first, after: $after, includeArchived: true, filter: { team: { id: { eq: $team } } }) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      name type description color position team { id } inheritedFrom { id }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

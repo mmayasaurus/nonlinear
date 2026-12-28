@@ -1,0 +1,20 @@
+query Initiatives($first: Int!, $after: String) {
+  initiatives(first: $first, after: $after, includeArchived: true) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      history(first: 5, includeArchived: true) {
+        nodes { id createdAt updatedAt archivedAt entries }
+        pageInfo { hasNextPage endCursor }
+      }
+      links(first: 5, includeArchived: true) {
+        nodes { id createdAt updatedAt archivedAt label sortOrder url creator { id } }
+        pageInfo { hasNextPage endCursor }
+      }
+      health healthUpdatedAt startedAt completedAt frequencyResolution prioritySortOrder
+      updateReminderFrequency updateReminderFrequencyInWeeks updateRemindersDay updateRemindersHour visibility
+      name description content status priority targetDate targetDateResolution labelIds trashed
+      color icon url slugId sortOrder owner { id } creator { id } parentInitiative { id } leadTeam { id } documentContent { id }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

@@ -1,0 +1,8 @@
+query ProjectInverse($first: Int!, $after: String, $id: String!) {
+  project(id: $id) {
+    inverseRelations(first: $first, after: $after, includeArchived: true) {
+      nodes { id type createdAt updatedAt archivedAt anchorType relatedAnchorType project { id } relatedProject { id } projectMilestone { id } relatedProjectMilestone { id } user { id } }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}
