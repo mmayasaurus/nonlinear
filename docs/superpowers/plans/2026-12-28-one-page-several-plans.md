@@ -14,7 +14,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 ## Decisions that hold across all plans
 
-1. **Left list for Preferences and Crew and accounts** *(waits for the owner: the approved drawings have tabs)*. Once either area has more than six sections, its top tabs become a grouped list on the left. Until the owner says yes, Stage 1 plans keep their top tabs as drawn.
+1. **Left list for Preferences and Crew and accounts, from the first day** *(the owner approved the drawings on 2026-12-28)*. On the first day both share one list with two groups, as drawn in `SettingsToday`: **Preferences** (`General`, `Appearance`, `Backups`) and **Crew and accounts** (`Crew`, `AI accounts`, `Hooks`). Once either area has more than six pages, each gets a list of its own with three groups, as drawn in `SettingsGeneral` and `CrewList`. No settings page has tabs at the top for its sections.
 2. **Quiet hours** is for agents only (under AI accounts). The phone's setting for notices at night is called **Notices at night**.
 3. **Proof** keeps three levels: **Checks**, **Another agent**, **You**. Once a repository is linked, **Checks** also counts GitHub's own checks. **Nobody has to check** is not a level: it is a choice under **Who checks**, for single types of work (docs, chores, bugs, features, everything else). It only counts where the level is **Another agent**: then the agent's own word is enough. Where the level is **Checks**, the checks still have to pass, and where it is **You**, or an issue has the label "I want to see it", it is still you.
 4. **Merging:** Nonlinear never merges by itself outside of a goal. In a goal it merges by itself only where the owner turned that on for that repository. Who may mark an issue **Also on GitHub** is a choice for each repository, as drawn: **Only me** at first (an agent can suggest it), or **My agents too**.
@@ -30,7 +30,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 **What was in conflict:** Stage 1b drew 3 top tabs (`General`, `Appearance`, `Backups`). Stage 2 added `Phones`. Stage 9f and Stage 13 moved your name into a new `You` tab and added `People` and `Who can see what`. Later plans added `Places`, `Finding`, `How it gets there`, and `New versions`. Twelve tabs cannot fit across the top. Also, Stage 2 called phone notice times "Quiet hours", clashing with `More AI programs`.
 
-**How it is now:** **Waits for the owner: the approved drawings have tabs.** Until the owner says yes, Stage 1 plans keep their top tabs (`General`, `Appearance`, `Backups`, with `Your name` and the 3 Mac notices on `General` as in `easy.py`). Once there are more than six sections, Preferences switches to a left-side list in three groups (**You**, **This Mac**, **Phones and people**), twelve pages total.
+**How it is now:** The list stands at the left from the first day (the owner, 2026-12-28; `settings_list.py`). "Back to app", "Find a setting" and the list take the place of the app's sidebar; "Waiting on you" and the agents on shift stay at its foot. Stage 1b builds `SettingsToday`: one list with **Preferences** (`General` with `Your name` and the 3 Mac notices, `Appearance`, `Backups`) and **Crew and accounts** (`Crew`, `AI accounts`, `Hooks`). Once Preferences has more than six pages, it gets its own list in three groups (**You**, **This Mac**, **Phones and people**), twelve pages in the end. Then `Your name` moves to `Your profile`, and the Mac notices to `Notices`.
 
 **How it grows:** 1b (`General`, `Appearance`, `Backups`) -> 1c (Practice copy row on `General`) -> 13 Task 1 (easy settings order) -> 2 (`Phones` with **Notices at night**) -> Where it runs (`How it gets there`) -> Where work is saved (`Where work is saved`, backups to a place) -> Finding things (`Finding`) -> 4 (`Appearance` looks, Quick-Add) -> 7 (pictures/films) -> 9a (time zone) -> 9d (recording/mail limits) -> 9e (private word list, Connections) -> 9f (`Your profile`, `People`, `Who can see what`) -> 9g (presence) -> 13 (`New versions`, setup check, uninstall).
 
@@ -166,9 +166,9 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 
 **What was in conflict:** Stage 1b drew 3 top tabs (`Crew`, `AI accounts`, `Hooks`). Stage 3 added `Worktrees`, Stage 12 added `On this Mac` (later `Your own models`), `API keys` added `API keys`, `Tools and skills` added `Tools and skills`, `6c` added `Who does what` and `Instructions`, `6d` added `Ways of working` and `Rules`. Eleven tabs cannot fit across the top. Also, `Helpers of agents` conflicted between `LeadMay` ("Never"), `Project settings` (on/off switch), and `Who does what`; `Ways` in `routing.py` folded "What protects you" under "More options" instead of keeping rights in sight; and `Hooks`, `Instructions`, and `Cloud agents` needed clean homes inside the 9-page left list.
 
-**How it is now:** **Waits for the owner: the approved drawings have tabs.** Until the owner says yes, Stage 1 plans keep their 3 top tabs (`Crew`, `AI accounts`, `Hooks`). Once there are more than six sections, Crew and accounts switches to a left-side list in three groups (**Crew**, **Accounts**, **Tools**), nine pages total.
+**How it is now:** The list stands at the left from the first day (the owner, 2026-12-28; `settings_list.py`). Stage 1b has `Crew`, `AI accounts` and `Hooks` as a group in the shared list, as drawn in `SettingsToday`. Once Crew and accounts has more than six pages, it gets its own list in three groups (**Crew**, **Accounts**, **Tools**), nine pages in the end.
 
-- **My pick for `Hooks`:** Keep `Hooks` as a top tab in Stage 1b; once the left list lands, place a `Hooks` summary card on **AI accounts** ("3 of 6 programs send signs · Manage hooks...") opening the full `AI accounts > Hooks` sub-page, because hooks belong to those AI programs and this keeps the left list at nine pages.
+- **My pick for `Hooks`:** Keep `Hooks` as a row of its own in Stage 1b's list; once Crew and accounts has its own list, place a `Hooks` summary card on **AI accounts** ("3 of 6 programs send signs · Manage hooks...") opening the full `AI accounts > Hooks` sub-page, because hooks belong to those AI programs and this keeps the left list at nine pages.
 - **My pick for `Instructions`:** Place `Instructions` as a top `Rules | Instructions` switch on the **Rules** page, because "Every agent is told" rules compile directly into instructions and both sit under "What should be different?", matching how **Tools and skills** uses a `Tools | Skills` switch.
 - **My pick for `Cloud agents` (Stage 10):** Place Stage 10's cloud agent tickets and stays as a section at the bottom of **Who is there**, because active cloud agents already appear in the crew list and tickets only appear when Stage 10 is used.
 
@@ -562,7 +562,7 @@ Per Decision 8, **Stage 6a** (the orchestrator / main agent chat) needs **Stage 
 
 Where neither the owner nor the newest approved drawing decided, these are **my picks**:
 
-1. **`Hooks` inside `AI accounts` (once the left list lands):** Put a `Hooks` summary card on `AI accounts` opening the full `Hooks` sub-page, because hooks belong to those AI programs and this keeps Crew and accounts at nine pages.
+1. **`Hooks` inside `AI accounts` (once Crew and accounts has its own list):** Put a `Hooks` summary card on `AI accounts` opening the full `Hooks` sub-page, because hooks belong to those AI programs and this keeps Crew and accounts at nine pages.
 2. **`Instructions` inside `Rules`:** Put a `Rules | Instructions` switch at the top of `Rules`, because "Every agent is told" rules compile into instructions and both share the "What should be different?" box.
 3. **`Cloud agents` (Stage 10) on `Who is there`:** Put cloud agent tickets and stays at the bottom of `Who is there`, because active cloud agents already live in the crew list and tickets only appear when Stage 10 is used.
 4. **`Connections` (9e) and `Who can get in / The log` (9f) inside `Preferences > Who can see what`:** Keep everything that leaves this Mac or lets somebody in on one honest page without adding extra sidebar or Preferences pages.
@@ -572,24 +572,23 @@ Where neither the owner nor the newest approved drawing decided, these are **my 
 
 ---
 
-## Open for the owner (at most five questions)
+## Open for the owner
 
-1. **Switch Preferences (12 pages) and Crew and accounts (9 pages) from top tabs to the three-group left list once either passes six pages?**
-   *My pick:* Yes, once a page passes six sections; keep top tabs in Stage 1 as drawn until then.
-2. **In Crew and accounts' left list, keep `Hooks` inside `AI accounts` and `Instructions` inside `Rules` (9 rows), or give each its own row (11 rows: `Instructions` under Crew and `Hooks` under Tools)?**
-   *My pick:* Keep 9 rows (`Hooks` under `AI accounts`, `Instructions` as a switch inside `Rules`) so the left list stays compact, and split them out only if you find yourself opening them often.
-3. **On the phone, put an `Inbox | Rooms` switch at the top of the `Inbox` tab (above `While you were away`) so the bottom bar stays at four tabs?**
+1. **On the phone, put an `Inbox | Rooms` switch at the top of the `Inbox` tab (above `While you were away`) so the bottom bar stays at four tabs?**
    *My pick:* Yes, it works cleanly even at 320 px and keeps Rooms one tap away.
-4. **Put Stage 9e's `Connections` (mail, webhooks, Slack, copies) and Stage 9f's `Who can get in` / `The log` inside `Preferences > Who can see what` instead of adding new sidebar entries?**
-   *My pick:* Yes, one place for everything that leaves this Mac or lets somebody in keeps the sidebar calm.
-5. **Group a project's views (`Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`) under one `Issues` tab with a view switcher, keeping a project header to at most six tabs?**
-   *My pick:* Yes, it matches Linear and prevents a 12-tab project header later.
+
+**Settled on 2026-12-28, as drawn and approved** (`settings_list.py`, `github_fixes.py`):
+
+- Settings have their list at the left, from the first day.
+- `Hooks` stands on `AI accounts`, and `Instructions` is a switch inside `Rules`: nine rows, not eleven.
+- Mail, webhooks, Slack, who can get in and the access log stand in `Preferences > Who can see what`.
+- A project's views (`Board`, `List`, `Calendar`, `Table` and more later) stand under its one `Issues` tab.
 
 ---
 
 ## Older drawings that aren't right any more
 
-- **Preferences & Crew top tabs** *(still right for Stage 1 until the owner approves the left list)*: `Preferences`, `PreferencesLook`, `Backups` (`rest.py`), `PreferencesEasy`, `PreferencesEasyOpen`, `PreferencesEasyChanged` (`easy.py`), `Phones`, `PhonesQuiet` (`phone.py`), `Places`, `KeepConversations` (`places.py`), `PlacesMore`, `ProfileMineMore`, `SettingCareful` (`careful.py`), `FindingBefore`, `FindingReady`, `FindingTrouble` (`finding.py`), `HowItGets`, `HowItGetsNone`, `HowItGetsUse`, `HowItGetsMove`, `HowItGetsEnd`, `HowItGetsBroken` (`gets_there.py`), `ProfileMine`, `PeopleList`, `WhoSeesWhat` (`profiles.py`), `PracticeFind` (`practice.py`), `Accounts`, `Hooks` (`accounts.py`), `AccountsSuggest`, `AccountsAuto` (`accounts_more.py`), `AccountsMany`, `QuietHours`, `HooksMany`, `AccountChoices`, `AccountLimited`, `ChatGptAccount` (`companies.py`), `Keys`, `KeysNone`, `KeyNoLimit`, `KeyLimits`, `KeyHandedOver`, `KeysPaused` (`keys.py`), `Tools`, `ToolsMore`, `ToolOpen`, `Skills`, `SkillsFirst`, `SkillsMore` (`tools.py`), `Worktrees` (`github.py`), `Jobs`, `Ways`, `WaysMore`, `Instructions` (`routing.py`), `ChatModels` (`chats.py`).
+- **Preferences & Crew top tabs** *(the words and parts on the pages still hold; the tabs at the top don't)*: `Preferences`, `PreferencesLook`, `Backups` (`rest.py`), `PreferencesEasy`, `PreferencesEasyOpen`, `PreferencesEasyChanged` (`easy.py`), `Phones`, `PhonesQuiet` (`phone.py`), `Places`, `KeepConversations` (`places.py`), `PlacesMore`, `ProfileMineMore`, `SettingCareful` (`careful.py`), `FindingBefore`, `FindingReady`, `FindingTrouble` (`finding.py`), `HowItGets`, `HowItGetsNone`, `HowItGetsUse`, `HowItGetsMove`, `HowItGetsEnd`, `HowItGetsBroken` (`gets_there.py`), `ProfileMine`, `PeopleList`, `WhoSeesWhat` (`profiles.py`), `PracticeFind` (`practice.py`), `Accounts`, `Hooks` (`accounts.py`), `AccountsSuggest`, `AccountsAuto` (`accounts_more.py`), `AccountsMany`, `QuietHours`, `HooksMany`, `AccountChoices`, `AccountLimited`, `ChatGptAccount` (`companies.py`), `Keys`, `KeysNone`, `KeyNoLimit`, `KeyLimits`, `KeyHandedOver`, `KeysPaused` (`keys.py`), `Tools`, `ToolsMore`, `ToolOpen`, `Skills`, `SkillsFirst`, `SkillsMore` (`tools.py`), `Worktrees` (`github.py`), `Jobs`, `Ways`, `WaysMore`, `Instructions` (`routing.py`), `ChatModels` (`chats.py`).
 - **Chat head with model picker on top (model & effort now sit beside the text box everywhere):** `Chats`, `ChatsDark`, `ChatsSmall`, `ChatMove`, `ChatFloat`, `ChatTune`, `ChatTunes`, `ChatStart` (`chats.py`), `ChatTroubles`, `ChatTroublesDark`, `ChatSearch`, `ChatFiles`, `ChatWindow` (`chat_states.py`), `LeadChat`, `GoalPlan`, `GoalPlanSmall`, `GoalRun`, `GoalRunDark`, `GoalFailed`, `GoalRests`, `GoalDone` (`rooms.py`), `CodeChat` (`workbench.py`), `CanvasTalk`, `CanvasTalkSmall` (`canvas.py`).
 - **Chat tuning locked wording (paid credits are now a per-account choice):** `ChatTune`, `ChatTunes` (`chats.py`).
 - **Local models tab named `On this Mac` instead of `Your own models` (with two sections):** `ChatModels` (`chats.py`).
@@ -605,6 +604,4 @@ Where neither the owner nor the newest approved drawing decided, these are **my 
 
 ## What wasn't sure
 
-- Whether the owner prefers `Instructions` and `Hooks` tucked inside `Rules` and `AI accounts` (keeping the exact 9 rows decided for Crew and accounts) or given their own rows in the left list (11 rows).
-- Whether Stage 1b's `General` page should move `Your name` to `Your profile` and Mac notices to `Notices` immediately during Stage 1b or only when the left-side list is approved (this plan keeps Stage 1b's approved `easy.py` layout until the owner says yes).
 - Whether `Cloud runs` (API keys Part B) belongs solely on `Project settings` and `A repository's page`, or will also want a small summary card on `Crew > Who is there` beside Stage 10's cloud agents once both exist.

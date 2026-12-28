@@ -97,7 +97,7 @@ Only those. The approved drawings of later stages (Phones, own colors and fonts,
 
 So three approved pages change, and one is new. The owner sees them before they are built (Task 1, Step 1).
 
-*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): Stage 1 plans keep their approved top tabs until the owner approves switching Preferences and Crew and accounts to grouped left lists once either passes six sections. Under that left list, Preferences splits **You** into `Your profile`, `Appearance`, `Notices`, and places `New versions` under **This Mac**.)*
+*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): settings have their list at the left from the first day. Once Preferences and Crew and accounts each have a list of their own, Preferences splits **You** into `Your profile`, `Appearance`, `Notices`, and places `New versions` under **This Mac**.)*
 
 ## The little "i"
 
