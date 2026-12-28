@@ -29,7 +29,7 @@ session: string | null,
  */
 program_run?: string | null, 
 /**
- * Which settings the program read that ran a hook. Only a hook says this. It shows
- * which of the owner's files works, and is kept nowhere.
+ * A hook says which settings worked. A companion signing on late says that
+ * the program started on its usual sign-in. The path is kept nowhere.
  */
 settings?: SettingsOf | null, };

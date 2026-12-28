@@ -7,30 +7,16 @@ mod common;
 use std::fs::{self, Permissions};
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use common::ai::{EMAIL, PLAN, accounts, add, is_gone, places, program, program_with};
 use common::open::{Open, files_in, holds, open, until};
-use nonlinear_core::testing::{owner_ctx, stand_in};
+use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::{AskedOfMac, Places};
-use nonlinear_wire::{Accounts, AiProgram, CopyKind, SignInTo, SignedIn};
+use nonlinear_wire::{AiProgram, CopyKind, SignInTo, SignedIn};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-
-/// What a program could say of whoever is signed in.
-const EMAIL: &str = "somebody@example.com";
-const PLAN: &str =
-    r#"echo '{"loggedIn": true, "authMethod": "claude.ai", "email": "somebody@example.com"}'"#;
-
-/// Long enough that a program which answers does so in time on a busy Mac.
-const PATIENT: Duration = Duration::from_secs(60);
-
-fn places(dir: &Path) -> Places {
-    Places {
-        patience: PATIENT,
-        ..Places::under(&dir.join("home"))
-    }
-}
 
 /// A server that looks for programs in a folder of its own.
 fn server(change: impl FnOnce(&mut Places)) -> Open {
@@ -43,23 +29,7 @@ fn server(change: impl FnOnce(&mut Places)) -> Open {
     })
 }
 
-/// Puts a small program into the folder where programs are looked for.
-fn program(s: &Open, name: &str, script: &str) -> PathBuf {
-    let version = format!("echo '1.2.3 ({EMAIL})'");
-    program_with(s, name, &version, script)
-}
-
-/// The same with other words for its version.
-fn program_with(s: &Open, name: &str, version: &str, script: &str) -> PathBuf {
-    let path = s.dir.path().join("home/.local/bin").join(name);
-    let lines = format!("case \"$1\" in --version) {version}; exit;; esac\n{script}");
-    stand_in(&path, &lines);
-    path
-}
-
-fn accounts(s: &Open) -> Accounts {
-    serde_json::from_value(s.asks(&json!("accounts")).ok()).unwrap()
-}
+const LINK: &str = "There is a link in the place of this account's folder. Nonlinear doesn't go through it. Put the folder itself back.";
 
 /// How the account with this name is signed in.
 fn signed_in(s: &Open, label: &str) -> SignedIn {
@@ -68,12 +38,6 @@ fn signed_in(s: &Open, label: &str) -> SignedIn {
         .find(|one| one.label == label)
         .unwrap()
         .signed_in
-}
-
-fn add(s: &Open, label: &str, program: &str, own_key: bool) -> i64 {
-    let new = json!({ "label": label, "program": program, "own_key": own_key });
-    let added = s.asks(&json!({ "add_account": new })).ok();
-    added.as_i64().unwrap()
 }
 
 #[test]
@@ -175,15 +139,6 @@ fn one_that_hangs_is_given_up_on_and_ended_with_all_it_has_started() {
         return;
     }
     panic!("it never ran");
-}
-
-fn is_gone(pid: i32) {
-    let pid = rustix::process::Pid::from_raw(pid).unwrap();
-    // A sandbox refuses to say anything about a process, and that isn't "gone".
-    let gone = Err(rustix::io::Errno::SRCH);
-    until("it is gone", || {
-        rustix::process::test_kill_process(pid) == gone
-    });
 }
 
 /// The program ends at once and leaves something behind that holds its output open. That goes
@@ -472,6 +427,10 @@ fn the_own_sign_in_opens_for_the_folder_of_the_account() {
         "{gone:?}"
     );
     assert!(!folder.exists());
+    std::os::unix::fs::symlink(folder.with_extension("away"), folder).unwrap();
+    let status = signed_in(&s, "$(id)");
+    assert_eq!(status, SignedIn::Unknown(LINK.into()));
+    assert_eq!(sign_in("claude", json!(id)).refused(400), LINK);
 }
 
 #[test]
@@ -517,6 +476,8 @@ fn an_agent_hears_which_account_it_runs_on_and_nothing_of_others() {
     fs::rename(&folder, folder.with_extension("away")).unwrap();
     let why = runs_on(json!("Second")).refused(400);
     assert!(why.contains("\"Second\" isn't there"), "{why}");
+    std::os::unix::fs::symlink(folder.with_extension("away"), &folder).unwrap();
+    assert_eq!(runs_on(json!("Second")).refused(400), LINK);
     let sessions: i64 = common::one(store, "SELECT count(*) FROM sessions");
     assert_eq!(sessions, 0);
 }

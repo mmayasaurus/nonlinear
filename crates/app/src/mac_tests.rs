@@ -1,10 +1,14 @@
+use std::env;
+use std::fs;
+use std::path::Path;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_server::Log;
+use tempfile::TempDir;
 
-use super::{END, STAY, ago, decide, if_it_answers, last_input};
+use super::{END, STAY, ago, decide, if_it_answers, last_input, to_the_trash};
 
 /// Agents may be at work, and nobody has said yes.
 #[test]
@@ -84,4 +88,36 @@ fn a_mac_that_doesnt_answer_is_asked_again_after_five_minutes() {
     assert_eq!(if_it_answers(&silent, at(611), &log, || 5), Some(5));
     hangs(612);
     assert_eq!(how_often_said(), 2);
+}
+
+/// The real Trash, with one small folder of this test's own. It comes back out right away, and
+/// nothing else in there is looked at. Where a program may not look into the Trash, it couldn't
+/// take that out again, so it doesn't put anything there.
+#[test]
+fn a_folder_goes_to_the_trash_with_all_that_is_in_it() {
+    let Some(home) = env::var_os("HOME") else {
+        return;
+    };
+    let may_look = fs::read_dir(Path::new(&home).join(".Trash")).is_ok();
+    if !may_look {
+        eprintln!("Not tried: this program may not look into the Trash.");
+        return;
+    }
+    let dir = TempDir::new().unwrap();
+    let name = dir.path().file_name().unwrap().to_str().unwrap();
+    let folder = dir.path().join(format!("nonlinear-test-{name}"));
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("one.txt"), "one").unwrap();
+    let there = to_the_trash(&folder).unwrap();
+    assert!(!folder.exists());
+    let back = dir.path().join("back");
+    fs::rename(&there, &back).unwrap_or_else(|error| {
+        panic!("{} is still in the Trash: {error}", there.display());
+    });
+    // On another disk than the home folder it is `.Trashes` there.
+    let is_the_trash = |part: &Path| part.ends_with(".Trash") || part.ends_with(".Trashes");
+    assert!(there.ancestors().any(is_the_trash), "{there:?}");
+    assert_eq!(fs::read_to_string(back.join("one.txt")).unwrap(), "one");
+    // What isn't there can't go.
+    assert!(!to_the_trash(&folder).unwrap_err().is_empty());
 }

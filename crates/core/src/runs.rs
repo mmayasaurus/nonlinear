@@ -75,6 +75,36 @@ impl Store {
         }
     }
 
+    /// After retirement only the hold on the account can change. Never start a
+    /// session, renew a claim or give back anything about the crew.
+    pub fn report_after_retirement(
+        &self,
+        key: i64,
+        run: &str,
+        report: Report,
+    ) -> Result<Reported, CoreError> {
+        self.without_history(|tx| {
+            let heard = match report {
+                Report::Running => Some(tx.now),
+                Report::Ended => None,
+                _ => return Err(CoreError::UnknownKey),
+            };
+            let changed = tx.conn.execute(
+                "UPDATE sessions SET companion_heard = ?1
+                 WHERE companion_key = ?2 AND external_id = ?3 AND companion_heard IS NOT NULL
+                 AND companion_key IN (SELECT id FROM crew_keys WHERE revoked_at IS NOT NULL)",
+                params![heard, key, run],
+            )?;
+            if changed == 0 {
+                return Err(CoreError::UnknownKey);
+            }
+            Ok(Reported {
+                known: true,
+                issues: Vec::new(),
+            })
+        })
+    }
+
     fn started(
         &self,
         ctx: &Ctx,
@@ -221,6 +251,7 @@ impl Store {
                 )?;
                 goes_on_with(tx, &session.id, "wrapped", true)?;
                 refresh(tx, &session.id, sign)?;
+                companion_heard(tx, crew, at, Some(&session))?;
                 Ok(true)
             })?;
             if first {
@@ -238,6 +269,7 @@ impl Store {
             if let Some(session) = &session {
                 refresh(tx, &session.id, sign)?;
             }
+            companion_heard(tx, crew, at, session.as_ref())?;
             Ok(session.is_some())
         })?;
         Ok(Reported {
@@ -308,8 +340,26 @@ impl Store {
     /// as it would have, so that the next run here can go on with it. Without a
     /// claim nothing is left to go on with, and the agent isn't on shift any more.
     fn ended(&self, ctx: &Ctx, crew: i64, at: &Spot) -> Result<Reported, CoreError> {
+        if at.program_run.is_none() {
+            self.program_is_closed(crew, at)?;
+        }
         self.on_known(ctx, "run_ended", crew, at, |tx, session, _| {
             is_over(tx, session, at)
+        })
+    }
+
+    /// What `non run` started is over, so it holds no account any more. Also where its agent had
+    /// signed off before, and nobody knows the run.
+    fn program_is_closed(&self, crew: i64, at: &Spot) -> Result<(), CoreError> {
+        let its = "external_id = ?1 AND crew_id = ?2 AND companion_heard IS NOT NULL";
+        let sql = format!("SELECT EXISTS(SELECT 1 FROM sessions WHERE {its})");
+        if !self.read(|conn| Ok(conn.query_row(&sql, params![at.run, crew], |r| r.get(0))?))? {
+            return Ok(());
+        }
+        self.without_history(|tx| {
+            let sql = format!("UPDATE sessions SET companion_heard = NULL WHERE {its}");
+            tx.conn.execute(&sql, params![at.run, crew])?;
+            Ok(())
         })
     }
 
@@ -395,6 +445,27 @@ impl Store {
     }
 }
 
+/// After sign-off the original session still holds the account. A later shift
+/// in that run must not leave a second hold that the original key can't release.
+fn companion_heard(tx: &Tx, crew: i64, at: &Spot, live: Option<&Session>) -> Result<(), CoreError> {
+    let held = tx.conn.execute(
+        "UPDATE sessions SET companion_heard = ?1
+         WHERE external_id = ?2 AND crew_id = ?3 AND companion_heard IS NOT NULL",
+        params![tx.now, at.run, crew],
+    )?;
+    if held == 0
+        && let Some(session) = live
+    {
+        tx.conn.execute(
+            "UPDATE sessions SET companion_heard = ?1, companion_key = (
+                 SELECT id FROM crew_keys WHERE crew_id = ?2 AND revoked_at IS NULL
+             ) WHERE id = ?3",
+            params![tx.now, crew, session.id],
+        )?;
+    }
+    Ok(())
+}
+
 /// What `ended` notes about one shift.
 fn is_over(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
     // If only a program in it ended, `non run` says when all of it has. Until
@@ -414,7 +485,7 @@ fn is_over(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
     if !only_the_program {
         tx.conn.execute(
             "UPDATE sessions SET external_id = NULL, wrapped = 0, watched = 0,
-                 by_itself = 1, run_ended_at = ?1
+                 by_itself = 1, run_ended_at = ?1, companion_heard = NULL
              WHERE id = ?2",
             params![tx.now, session.id],
         )?;
