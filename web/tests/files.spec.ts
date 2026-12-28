@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, pointAt, press } from './gallery.ts'
-import { AWAY, button, called, openScreen as open, pressAll, said } from './usage-and-files.ts'
+import { expectNoBarriers, heldIn, pointAt, press, until } from './gallery.ts'
+import { AWAY, button, called, goOn, openScreen as open, pressAll, said } from './usage-and-files.ts'
 
 // The files of an issue, with the made-up ones of the gallery. The picture, the sound and the
 // film are real, and WebKit shows and plays them.
@@ -149,6 +149,12 @@ test('files are chosen, several at once', async ({ page }) => {
   expect(asks.isMultiple()).toBe(true)
   await asks.setFiles([{ name: 'one.txt', mimeType: 'text/plain', buffer: Buffer.from('1') }, { name: 'two.txt', mimeType: 'text/plain', buffer: Buffer.from('2') }])
   await expect(said(page)).toContainText('onAttach one.txt, two.txt')
+  // The next time the field is empty. Else the same file again would be no change to the web
+  // view, and nothing would happen: that is the only way back after "Stop".
+  const again = page.waitForEvent('filechooser')
+  await page.keyboard.press('Enter')
+  await again
+  expect(await page.locator('.files input[type=file]').evaluate((field: HTMLInputElement) => field.value)).toBe('')
 })
 
 test('while Nonlinear doesn’t answer nothing can be attached, and it says why', async ({ page }) => {
@@ -221,6 +227,69 @@ test('files on their way: how far, a way to stop, and what wasn’t attached sta
   await expect(button(page, 'Attach')).toBeFocused()
   await expect(lines.nth(3)).toContainText('Stopped, so it isn’t attached')
   expect(await called(page)).toEqual(['onStop 2', 'onStop 3', 'onAgain 5', 'onTakeAway 4', 'onStopAll 0'])
+})
+
+test('what happens by itself to files on their way never changes what a key or a press means', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'FilesSending')
+  await page.clock.pauseAt(Date.now() + 60_000)
+  const lines = page.locator('.files-going > li')
+  const stop = button(page, 'Stop who-has-it.png')
+  const hasBegun = () => until(page, () => expect(lines.nth(2)).toHaveAttribute('data-state', 'going', { timeout: 100 }))
+  // The file begins to go while the focus is on its "Stop". That is the same button still.
+  await stop.focus()
+  await goOn(page)
+  await hasBegun()
+  await expect(stop).toBeFocused()
+  await page.keyboard.press('Enter')
+  await until(page, () => expect(lines.nth(2)).toContainText('Stopped', { timeout: 100 }))
+  expect(await called(page)).toEqual(['onStop 3'])
+
+  // The same with the pointer: right before a press, and in the middle of one.
+  for (const isInPress of [false, true]) {
+    const complaints = await open(page, 'FilesSending')
+    await pointAt(page, stop)
+    await page.clock.runFor(2_000)
+    if (isInPress) await page.mouse.down()
+    await goOn(page)
+    await hasBegun()
+    if (isInPress) await page.mouse.up()
+    else await press(page)
+    expect(heldIn(complaints)).toEqual([])
+    expect(await called(page)).toEqual(['onStop 3'])
+  }
+
+  // Files begin to go by a paste, in the moment in which somebody presses "Attach".
+  let choosers = 0
+  page.on('filechooser', () => { choosers++ })
+  await open(page, 'FilesSending', { hold: '1' })
+  await paste(page, ['a.png'])
+  // Only what is over has gone. A pasted picture that was refused is nowhere else.
+  await until(page, () => expect(lines).toHaveCount(4, { timeout: 100 }))
+  await expect(lines.locator('strong')).toHaveText(['two-agents.mov', 'who-has-it.png', 'notes.txt', 'a.png'])
+  await expect(button(page, 'Try again: notes.txt')).toBeVisible()
+  await open(page, 'Files', { hold: '1' })
+  await button(page, 'Attach').focus()
+  await paste(page, ['a.png'])
+  await until(page, () => expect(button(page, 'Stop all of them')).toBeFocused({ timeout: 100 }))
+  await page.keyboard.press('Enter')
+  expect(await called(page)).toEqual(['onAttach a.png'])
+  // The other way round: all of them are there, in the middle of a press of "Stop all of them".
+  await goOn(page)
+  await until(page, () => expect(lines).toHaveAttribute('data-state', 'going', { timeout: 100 }))
+  await page.clock.runFor(500)
+  await page.keyboard.down('Enter')
+  await goOn(page)
+  await until(page, () => expect(button(page, 'Attach')).toBeFocused({ timeout: 100 }))
+  await page.keyboard.up('Enter')
+  await page.keyboard.press('Enter')
+  expect(await called(page)).toEqual(['onAttach a.png'])
+  expect(choosers).toBe(0)
+  // After a pause the keys mean what stands there.
+  await page.clock.runFor(500)
+  const chooser = page.waitForEvent('filechooser')
+  await page.keyboard.press('Enter')
+  await chooser
 })
 
 test('a picture fits its place, or has its real size', async ({ page }) => {
@@ -416,7 +485,7 @@ test('what the server said stands there, and a file from outside says so above t
 test('another file in the same place begins anew', async ({ page }) => {
   await open(page, 'FileAfterFile')
   await expect(page.getByRole('heading', { name: 'This film can’t be played here' })).toBeVisible()
-  await page.evaluate(() => { window.dispatchEvent(new Event('gallery-next')) })
+  await goOn(page)
   // Both are version 1. What was found out about the film says nothing about the picture.
   await expect(page.getByRole('img', { name: 'who-has-it.png' })).toBeVisible()
   await expect(about(page)).toContainText('1120 × 700')
@@ -427,7 +496,8 @@ test('a proof that is in the trash says so, and can be put back', async ({ page 
   await expect(page.locator('.proof-gone')).toContainText('Shown by agent-b, 6 min ago, with a file that is in the trash')
   await page.getByRole('button', { name: /^Put it back/ }).focus()
   await page.keyboard.press('Enter')
-  await expect(said(page)).toContainText('onPutBack')
+  // It is given nothing, not even the press.
+  await expect.poll(() => called(page)).toEqual(['onPutBack 0'])
   // The line with its file stands there now, and has the focus.
   await expect(page.locator('.gallery-issue li').first()).toBeFocused()
   await expect(page.locator('.gallery-issue li').first()).toHaveText('A claim is saved even if the app closes mid-way, with its file')

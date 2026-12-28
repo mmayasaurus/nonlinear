@@ -2,7 +2,7 @@ import { use, useEffect, useState, type ReactNode } from 'react'
 import { MenuItem } from '../parts/menu.tsx'
 import { DropFiles } from '../screens/files/drop.tsx'
 import { FilePage, type FilePageProps } from '../screens/files/file-page.tsx'
-import { Files } from '../screens/files/files.tsx'
+import { Files, staysWithNext } from '../screens/files/files.tsx'
 import { MOST } from '../screens/files/kinds.ts'
 import { ProofInTrash } from '../screens/files/trashed.tsx'
 import type { FileContent, Going } from '../screens/usage-and-files.ts'
@@ -44,10 +44,30 @@ function OnAnIssue({ files, going: first, trashed = false, off: given }: { files
   const [isBack, setBack] = useState(false)
   const attach = (chosen: File[]) => {
     called('onAttach', chosen.map(({ name }) => name).join(', '))
-    setGoing(chosen.map(({ name, size }, i) => ({ key: `new ${String(i)}`, name, size, state: size > MOST ? 'too_big' : 'attached' })))
+    const isSlow = new URLSearchParams(window.location.search).has('hold')
+    const come = chosen.map(({ name, size }): Going => {
+      const one = { key: `new ${String(next++)}`, name, size }
+      return size > MOST ? { ...one, state: 'too_big' } : isSlow ? { ...one, state: 'next', version: null } : { ...one, state: 'attached' }
+    })
+    setGoing([...going.filter(staysWithNext), ...come])
   }
+  // What waits begins to go, and after that all of it is there. The tests say when.
+  useEffect(() => {
+    const go = () => {
+      setGoing((had) => {
+        const waits = had.some(({ state }) => state === 'next')
+        return had.map((one): Going => {
+          const { key, name, size, state } = one
+          if (waits) return state === 'next' ? { key, name, size, state: 'going', sent: 0 } : one
+          return state === 'going' ? { key, name, size, state: 'attached' } : one
+        })
+      })
+    }
+    window.addEventListener('gallery-next', go)
+    return () => { window.removeEventListener('gallery-next', go) }
+  }, [])
   // As the store does it: a file that is stopped keeps its line, so that no other one comes to
-  // lie under the pointer. The lines go when the next files come.
+  // lie under the pointer. It goes when the next files come.
   const become = (state: 'stopped' | 'next', which: (one: Going) => boolean) => {
     setGoing(going.map((one) => (which(one) ? { key: one.key, name: one.name, size: one.size, ...(state === 'next' ? { state, version: null } : { state }) } : one)))
   }
@@ -61,7 +81,7 @@ function OnAnIssue({ files, going: first, trashed = false, off: given }: { files
             {isBack ? <li>A claim is saved even if the app closes mid-way, with its file</li> : (
               <ProofInTrash
                 line={{ id: 2, text: 'A claim is saved even if the app closes mid-way', met_at: now - 6 * MINUTE, proof: null, by: 'agent-b', attachment: null }}
-                onPutBack={() => { called('onPutBack'); setBack(true) }}
+                onPutBack={(...given: unknown[]) => { called('onPutBack', given.length); setBack(true) }}
                 off={off}
               />
             )}

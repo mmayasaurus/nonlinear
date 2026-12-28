@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 import type { Going } from '../usage-and-files.ts'
-import { Files, howMany } from './files.tsx'
+import { Files, howMany, staysWithNext } from './files.tsx'
 
 const nothing = () => undefined
 const one = (key: string, more: Going extends infer G ? (G extends Going ? Omit<G, 'key' | 'name' | 'size'> : never) : never, name = `${key}.png`): Going => ({ key, name, size: 2048, ...more })
@@ -17,6 +17,14 @@ test('the count says how many were attached, and how many weren’t', () => {
   // The server went away with the last one. It wasn't attached, so it still counts.
   expect(howMany([attached, attached, attached, one('4', { state: 'refused', why: 'No answer.' })])).toBe('3 of 4 attached, 1 wasn’t')
   expect(howMany([attached, one('2', { state: 'too_big' }), one('3', { state: 'stopped' })])).toBe('1 of 3 attached, 2 weren’t')
+})
+
+test('the next files take away only what is over: what is on its way or was refused stays', () => {
+  const all = [
+    one('1', { state: 'attached' }), one('2', { state: 'going', sent: 1 }), one('3', { state: 'next', version: null }),
+    one('4', { state: 'too_big' }), one('5', { state: 'refused', why: 'No answer.' }), one('6', { state: 'stopped' }),
+  ]
+  expect(all.filter(staysWithNext).map(({ state }) => state)).toEqual(['going', 'next', 'refused'])
 })
 
 test('a line says why its file isn’t attached, and offers only what fits', () => {

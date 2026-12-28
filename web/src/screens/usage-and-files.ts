@@ -195,8 +195,10 @@ export interface WorkNow {
     window is there, also when another page is open, and the bar at the bottom of the window
     counts them. A window that closes meanwhile asks first, as for anything unsaved.
 
-    A line stays until the next files come or until somebody takes it away, so that what wasn't
-    attached can be read, and so that no other line comes to lie under a pointer or a key. */
+    A line stays until somebody takes it away or the next files come, so that what wasn't
+    attached can be read, and so that no other line comes to lie under a pointer or a key. The
+    next files take away only what is `attached`, `stopped` or `too_big`. What is on its way
+    stays, and so does what was `refused`: a pasted picture is nowhere else. */
 export type Going = {
   /** Given by the window. */
   key: string

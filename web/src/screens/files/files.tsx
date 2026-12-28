@@ -1,9 +1,10 @@
-import { useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { restKeys } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -17,12 +18,12 @@ import './files.css'
 export interface FilesProps {
   /** The files of the issue, without those in the trash. */
   files: readonly FileView[]
-  /** What is being attached now, was stopped or was refused, in the order in which it came. A
-      line stays until the next files come, or until `onTakeAway`. */
+  /** What is being attached now, was stopped or was refused, in the order in which it came.
+      Which lines stay when the next files come, `staysWithNext` says. */
   going: readonly Going[]
   fileHref: (file: FileView) => string
-  /** They were chosen. What is too big comes back in `going` and isn't sent. The lines of
-      before go now. */
+  /** They were chosen. What is too big comes back in `going` and isn't sent. They come after
+      the lines of before that stay. */
   onAttach: (files: File[]) => void
   /** Stops one. It becomes `stopped` and keeps its line. */
   onStop: (key: string) => void
@@ -36,6 +37,10 @@ export interface FilesProps {
 }
 
 const notAttached = new Set<Going['state']>(['too_big', 'refused', 'stopped'])
+
+/** What stays when the next files come: what is on its way, and what was refused. That can be
+    tried again, and a pasted picture is nowhere else. The other lines are over, and go. */
+export const staysWithNext = ({ state }: Going) => state === 'going' || state === 'next' || state === 'refused'
 
 /** "3 of 4 attached, 1 wasn’t". Nothing while nothing was sent. */
 export function howMany(going: readonly Going[]): string {
@@ -51,6 +56,16 @@ export function Files({ files, going, fileHref, onAttach, onStop, onStopAll, onA
   const isGoing = going.some(({ state }) => state === 'going' || state === 'next')
   const chooser = useRef<HTMLInputElement>(null)
   const lines = useNextLine()
+  // The button at the top is one button with two meanings. When it gets the other one, a key that
+  // was meant for the first is on its way. So the keys rest, and a press that has begun does nothing.
+  const top = useRef<HTMLButtonElement>(null)
+  const was = useRef(isGoing)
+  const begun = useRef(isGoing)
+  useLayoutEffect(() => {
+    if (was.current === isGoing) return
+    was.current = isGoing
+    if (top.current === document.activeElement) restKeys()
+  }, [isGoing])
   return (
     <section aria-label="Files" className="files">
       <div className="files-head">
@@ -60,13 +75,20 @@ export function Files({ files, going, fileHref, onAttach, onStop, onStopAll, onA
         {/* One button that stays, so it keeps the focus when the files are on their way and when
             the last one is there. Stopping needs no server, so it is never off. */}
         <Button
+          ref={top}
           look="quiet"
           size="small"
           icon={isGoing ? 'close' : 'clip'}
           off={isGoing ? undefined : off}
+          onPressStart={() => { begun.current = isGoing }}
           onPress={() => {
+            if (begun.current !== isGoing) return
             if (isGoing) onStopAll()
-            else chooser.current?.click()
+            else if (chooser.current) {
+              // Else the same file again would be no change to the web view, and nothing would happen.
+              chooser.current.value = ''
+              chooser.current.click()
+            }
           }}
         >
           {isGoing ? 'Stop all of them' : 'Attach'}
@@ -131,8 +153,9 @@ function OnItsWay({ file, onStop, onAgain, onTakeAway, off }: OnItsWayProps) {
         </ProgressBar>
       )}
       {state === 'attached' ? <StatusMark kind="done" size={20} name="Attached" /> : (
-        // Other buttons for each state. The line has the focus when they change.
-        <Goes key={state} to={line} className="going-does">
+        // Other buttons once it is over. The line has the focus when they change. While it is on
+        // its way, "Stop" stays the same button, also when its turn comes.
+        <Goes key={isLeft ? state : 'on its way'} to={line} className="going-does">
           {state === 'refused' && <Button size="small" off={off} label={`Try again: ${name}`} onPress={() => { onAgain(key) }}>Try again</Button>}
           {isLeft
             ? <IconButton icon="close" iconSize={15} size={28} label={`Take away the line about ${name}`} onPress={() => { onTakeAway(key) }} />
