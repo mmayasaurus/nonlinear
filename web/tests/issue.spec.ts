@@ -38,6 +38,7 @@ const AWAY = 'Not while Nonlinear doesn’t answer'
 /** What the gallery gives to do things as somebody else would: see src/gallery/issue.tsx. */
 interface MadeUp {
   two: (two: { place: 'title' | 'description'; there: string; by: string; at: number; mine: string } | null) => void
+  look: (theme: string, mode: 'light' | 'dark') => void
   change: (by: (now: Issue) => Partial<Issue>) => void
   answers: (how: 'yes' | 'saving' | 'only_here' | 'refused') => void
   lands: () => void
@@ -85,24 +86,33 @@ const shows = (page: Page, sample: Show | null) =>
   }, sample)
 
 test.describe('to look at', () => {
-  for (const { theme, mode } of palettes) {
-    test(`no barriers in ${theme}, ${mode}`, async ({ page }) => {
-      const said = await open(page, 'stuck', { theme, mode })
-      await expectNoBarriers(page)
-      expect(said).toEqual([])
-    })
-  }
-  for (const show of ['page', 'check', 'free', 'outside'] as const) {
-    test(`no barriers on "${show}", and nothing sticks out in the smallest window`, async ({ page }) => {
-      await page.setViewportSize({ width: 960, height: 640 })
-      const said = await open(page, show)
-      await expectNoBarriers(page)
-      for (const box of ['.issue', '.issue-page', '.issue-aside']) {
-        expect(await page.locator(box).evaluate((it) => it.scrollWidth - it.clientWidth), box).toBeLessThanOrEqual(0)
-      }
-      expect(said).toEqual([])
-    })
-  }
+  test('no barriers on the stuck issue, in every theme, light and dark', async ({ page }) => {
+    const said = await open(page, 'stuck')
+    for (const { theme, mode } of palettes) {
+      await page.evaluate(([theme, mode]) => {
+        window.madeUp.look(theme, mode)
+      }, [theme, mode] as const)
+      await expect(page.locator('html')).toHaveAttribute('data-theme', `${theme}-${mode}`)
+      await test.step(`${theme}, ${mode}`, () => expectNoBarriers(page))
+    }
+    expect(said).toEqual([])
+  })
+
+  test('no barriers on the other issues, and nothing sticks out in the smallest window', async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 640 })
+    const said = await open(page)
+    for (const show of ['page', 'check', 'free', 'outside'] as const) {
+      await shows(page, show)
+      await expect(page.locator('.gallery-window-side [aria-current]')).toHaveAttribute('href', new RegExp(`show=${show}&`))
+      await test.step(show, async () => {
+        await expectNoBarriers(page)
+        for (const box of ['.issue', '.issue-page', '.issue-aside']) {
+          expect(await page.locator(box).evaluate((it) => it.scrollWidth - it.clientWidth), box).toBeLessThanOrEqual(0)
+        }
+      })
+    }
+    expect(said).toEqual([])
+  })
 
   test('everything that can be pressed is big enough, and Tab reaches it', async ({ page }) => {
     await open(page, 'stuck')
@@ -151,8 +161,15 @@ test.describe('to look at', () => {
 })
 
 test.describe('its texts', () => {
-  test('the title is changed where it stands, by the keys alone', async ({ page }) => {
+  test('the title is changed where it stands, by the keys alone, and can’t be empty', async ({ page }) => {
     await open(page)
+    await button(page, old).click()
+    await field(page, 'Title').fill('')
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('An issue needs a title.')).toBeVisible()
+    await button(page, 'Take the old one back').click()
+    await expect(button(page, old)).toBeVisible()
+    await expectCalls(page)
     await button(page, old).focus()
     await page.keyboard.press('Enter')
     await expect(field(page, 'Title')).toBeFocused()
@@ -177,19 +194,18 @@ test.describe('its texts', () => {
     expect((await calls(page)).at(-1)).toEqual(['edit', { field: 'title', from: `${old} twice`, to: 'One two' }])
   })
 
-  test('a title can’t be empty, and the old one comes back', async ({ page }) => {
-    await open(page)
-    await button(page, old).click()
-    await field(page, 'Title').fill('')
-    await page.keyboard.press('Enter')
-    await expect(page.getByText('An issue needs a title.')).toBeVisible()
-    await button(page, 'Take the old one back').click()
-    await expect(button(page, old)).toBeVisible()
-    await expectCalls(page)
-  })
-
   test('the description is saved when its field is left, with what stood there before', async ({ page }) => {
     await open(page)
+    // Leaving a field in which nothing changed saves nothing.
+    await button(page, 'Change the description').focus()
+    await page.keyboard.press('Enter')
+    await expect(field(page, 'Description')).toBeFocused()
+    await page.keyboard.type('x')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.press('Escape')
+    await expect(button(page, 'Change the description')).toBeFocused()
+    await expect(page.locator('.issue-page > .issue-text').getByRole('status')).toBeEmpty()
+    await expectCalls(page)
     await page.getByText('Today an agent checks who owns an issue').click()
     await expect(field(page, 'Description')).toBeFocused()
     await page.keyboard.type(' One step.')
@@ -207,53 +223,53 @@ test.describe('its texts', () => {
     expect(change.to).toBe(`${change.from} One step. Yet more.`)
   })
 
-  test('leaving a field in which nothing changed saves nothing', async ({ page }) => {
-    await open(page)
-    await button(page, 'Change the description').focus()
+  test('what isn’t saved says so, and stays: on its way, kept on this Mac, and refused', async ({ page }) => {
+    await open(page, 'page', { save: 'saving' })
+    const title = page.locator('.issue-title-place')
+    await button(page, old).click()
+    await page.keyboard.type(' at once')
     await page.keyboard.press('Enter')
-    await expect(field(page, 'Description')).toBeFocused()
-    await page.keyboard.type('x')
-    await page.keyboard.press('Backspace')
-    await page.keyboard.press('Escape')
-    await expect(button(page, 'Change the description')).toBeFocused()
-    await expect(page.locator('.issue-page > .issue-text').getByRole('status')).toBeEmpty()
-    await expectCalls(page)
-  })
+    await expect(title.getByRole('status')).toContainText('Saving…')
+    await expect(button(page, `${old} at once`)).toBeVisible()
 
-  for (const [save, words] of [
-    ['saving', 'Saving…'],
-    ['only_here', 'Not saved yet. It is kept on this Mac'],
-    ['refused', 'Not saved. agent-a changed the priority just before you.'],
-  ] as const) {
-    test(`what isn’t saved says so, and stays: ${save}`, async ({ page }) => {
-      await open(page, 'page', { save })
-      await button(page, old).click()
-      await page.keyboard.type(' at once')
-      await page.keyboard.press('Enter')
-      await expect(page.getByRole('status').filter({ hasText: words })).toBeVisible()
-      await expect(button(page, `${old} at once`)).toBeVisible()
-      await button(page, 'Urgent Priority').click()
-      await page.getByRole('option', { name: 'Low' }).click()
-      await expect(page.locator('[data-place=priority]').getByRole('status')).toContainText(words)
-      await page.getByPlaceholder('Leave a comment').fill('Halfway')
-      await button(page, 'Send').click()
-      await expect(page.locator('.issue-say').getByRole('status')).toContainText(words)
-      await expect(field(page, 'Comment')).toHaveValue('Halfway')
-      // The same words are not a second comment: after a no the key tries the first one again.
-      await field(page, 'Comment').press('Meta+Enter')
-      expect((await calls(page)).filter(([what]) => what === 'comment')).toHaveLength(1)
-      if (save !== 'refused') return
-      expect((await calls(page)).at(-1)).toEqual(['again', 'comment'])
-      await page.locator('.issue-title-place').getByRole('button', { name: 'Try again' }).click()
-      expect((await calls(page)).at(-1)).toEqual(['again', 'title'])
-      // One press throws the words away. The message has the way back, and the focus stays near.
-      await page.locator('.issue-title-place').getByRole('button', { name: 'Throw mine away' }).press('Enter')
-      await expect(button(page, old)).toBeFocused()
-      await button(page, 'Undo that').click()
-      await expect(button(page, `${old} at once`)).toBeVisible()
-      expect(await drafts(page)).toMatchObject({ title: { from: old, text: `${old} at once` } })
-    })
-  }
+    await answers(page, 'only_here')
+    const kept = 'Not saved yet. It is kept on this Mac'
+    await button(page, 'Urgent Priority').click()
+    await page.getByRole('option', { name: 'Low' }).click()
+    await expect(page.locator('[data-place=priority]').getByRole('status')).toContainText(kept)
+    await page.getByPlaceholder('Leave a comment').fill('Halfway')
+    await button(page, 'Send').click()
+    await expect(page.locator('.issue-say').getByRole('status')).toContainText(kept)
+    await expect(field(page, 'Comment')).toHaveValue('Halfway')
+    // The same words are not a second comment while the first one waits.
+    await field(page, 'Comment').press('Meta+Enter')
+    expect((await calls(page)).filter(([what]) => what === 'comment')).toHaveLength(1)
+
+    // Everything arrives. After that the server says no.
+    await lands(page)
+    await expect(field(page, 'Comment')).toHaveValue('')
+    await answers(page, 'refused')
+    const no = 'Not saved. agent-a changed the priority just before you.'
+    await button(page, `${old} at once`).click()
+    await page.keyboard.type(', please')
+    await page.keyboard.press('Enter')
+    await expect(title.getByRole('status')).toContainText(no)
+    await field(page, 'Comment').fill('Again')
+    await page.keyboard.press('Meta+Enter')
+    await expect(page.locator('.issue-say').getByRole('status')).toContainText(no)
+    await expect(field(page, 'Comment')).toHaveValue('Again')
+    // After a no, the key tries the same words again, and sends no second comment.
+    await page.keyboard.press('Meta+Enter')
+    expect((await calls(page)).at(-1)).toEqual(['again', 'comment'])
+    await title.getByRole('button', { name: 'Try again' }).click()
+    expect((await calls(page)).at(-1)).toEqual(['again', 'title'])
+    // One press throws the words away. The message has the way back, and the focus stays near.
+    await title.getByRole('button', { name: 'Throw mine away' }).press('Enter')
+    await expect(button(page, `${old} at once`)).toBeFocused()
+    await button(page, 'Undo that').click()
+    await expect(button(page, `${old} at once, please`)).toBeVisible()
+    expect(await drafts(page)).toMatchObject({ title: { from: `${old} at once`, text: `${old} at once, please` } })
+  })
 
   test('what is written while the last change is on its way stays, and says what was sent before it', async ({ page }) => {
     await open(page, 'stuck', { save: 'saving' })
@@ -405,6 +421,7 @@ test.describe('its texts', () => {
   })
 
   test('two people changed the description: both are shown, and Enter alone picks none', async ({ page }) => {
+    await page.clock.install()
     await open(page, 'page', { two: '1' })
     const both = page.getByRole('alertdialog')
     await expect(both).toContainText('agent-a changed the description while you were writing')
@@ -428,11 +445,8 @@ test.describe('its texts', () => {
     await page.keyboard.press('Escape')
     await expect(both).toHaveCount(0)
     expect((await calls(page)).at(-1)).toEqual(['two', null])
-  })
 
-  test('both texts wait until whoever is writing elsewhere pauses', async ({ page }) => {
-    await page.clock.install()
-    await open(page)
+    // While somebody writes elsewhere, the two texts wait for a pause.
     await field(page, 'Comment').focus()
     await page.keyboard.type('Half a sen')
     await page.evaluate(() => {
@@ -444,6 +458,7 @@ test.describe('its texts', () => {
     await page.clock.runFor(1500)
     await expect(page.getByRole('alertdialog')).toBeVisible()
   })
+
 })
 
 test.describe('Done means', () => {
@@ -545,10 +560,7 @@ test.describe('Done means', () => {
     await button(page, 'More about line 1').click()
     await page.getByRole('menuitem', { name: 'It has to be shown again' }).click()
     expect((await calls(page)).at(-1)).toEqual(['means', { do: 'untick', id: 1 }])
-  })
-
-  test('the menu of a line begins the writing too, and nothing typed is lost', async ({ page }) => {
-    await open(page)
+    // The menu of a line begins the writing too.
     await button(page, 'More about line 3').focus()
     await page.keyboard.press('Enter')
     await page.getByRole('menuitem', { name: 'Change its words' }).click()
@@ -556,7 +568,8 @@ test.describe('Done means', () => {
     await page.keyboard.type(', each time')
     await page.keyboard.press('Enter')
     const from = '200 claims at once give exactly one owner each'
-    await expectCalls(page, ['means', { do: 'reword', id: 3, from, text: `${from}, each time`, stillMet: null }])
+    expect((await calls(page)).at(-1)).toEqual(['means', { do: 'reword', id: 3, from, text: `${from}, each time`, stillMet: null }])
+    await expect.poll(() => calls(page)).toHaveLength(3)
   })
 
   test('closing that question throws nothing away, neither by Esc nor by Cancel', async ({ page }) => {
@@ -947,7 +960,7 @@ test.describe('other issues', () => {
 })
 
 test.describe('comments', () => {
-  test('one is written and sent, and the field keeps the focus', async ({ page }) => {
+  test('one is written and sent, only your own is changed, and each one can go into the trash', async ({ page }) => {
     await open(page)
     const say = field(page, 'Comment')
     await expect(button(page, 'Send')).toBeDisabled()
@@ -957,24 +970,20 @@ test.describe('comments', () => {
     await expect(say).toHaveValue('')
     await expect(say).toBeFocused()
     await expect(part(page, 'Activity')).toContainText('Looks good')
-  })
-
-  test('only your own is changed, and each one can go into the trash', async ({ page }) => {
-    await open(page)
     await button(page, 'More about agent-a’s comment').click()
     await expect(page.getByRole('menuitem')).toHaveText(['Put it in the trash'])
     await page.keyboard.press('Escape')
     // A press on somebody else's words opens no field.
     await page.getByText('The app can close halfway now').click()
     await expect(page.getByRole('textbox', { name: /^Comment by/ })).toHaveCount(0)
-    await button(page, 'More about your comment').click()
+    await button(page, 'More about your comment').first().click()
     await page.getByRole('menuitem', { name: 'Edit it' }).click()
     // Typed at once, while the menu is still closing.
     await page.keyboard.type(' Thanks.')
     await page.keyboard.press('Escape')
     const before = 'Good. Show me the 200 at once before you finish.'
-    await expectCalls(page, ['edit comment', 2, before, `${before} Thanks.`])
-    await expect(button(page, 'More about your comment')).toBeFocused()
+    await expect.poll(async () => (await calls(page)).at(-1)).toEqual(['edit comment', 2, before, `${before} Thanks.`])
+    await expect(button(page, 'More about your comment').first()).toBeFocused()
     await page.keyboard.press('Enter')
     await page.getByRole('menuitem', { name: 'Put it in the trash' }).click()
     expect((await calls(page)).at(-1)).toEqual(['trash comment', 2])
@@ -1164,7 +1173,7 @@ test.describe('words whose place goes away', () => {
   })
 })
 
-test('the menu of the issue', async ({ page }) => {
+test('the menu of the issue, and files that are dropped on the page', async ({ page }) => {
   await open(page)
   for (const name of ['Copy as Markdown', 'Copy a name for its branch', 'Move it to another team…', 'Put your flag on it', 'Put it in the trash']) {
     await button(page, 'More about TST-14').click()
@@ -1172,17 +1181,14 @@ test('the menu of the issue', async ({ page }) => {
   }
   await expectCalls(page, ['copy as Markdown'], ['copy the branch'], ['move to another team'], ['edit', { field: 'flagged', from: false, to: true }], ['trash'])
   await expect(page.locator('.issue-flagged')).toContainText('Flagged by you')
-})
-
-test('files are dropped anywhere on the page', async ({ page }) => {
-  await open(page)
+  // Files are dropped anywhere on the page.
   const data = await page.evaluateHandle(() => {
     const all = new DataTransfer()
     all.items.add(new File(['1,2'], 'numbers.csv'))
     return all
   })
   await page.locator('.issue-page').dispatchEvent('drop', { dataTransfer: data })
-  await expectCalls(page, ['attach', ['numbers.csv']])
+  await expect.poll(async () => (await calls(page)).at(-1)).toEqual(['attach', ['numbers.csv']])
 })
 
 test('what somebody outside wrote is marked, each line of it', async ({ page }) => {

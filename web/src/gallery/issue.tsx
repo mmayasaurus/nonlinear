@@ -5,7 +5,7 @@ import { answerDraft } from '../parts/question.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { IssuePage } from '../screens/issue/issue-page.tsx'
 import { placeOf, type IssuePageProps, type MeansChange, type Place, type Saving, type TwoTexts } from '../screens/issue/props.ts'
-import { usualLook, useLook } from '../theme/look.ts'
+import { usualLook, useLook, type Look } from '../theme/look.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Flag } from '../wire/Flag.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
@@ -33,7 +33,7 @@ const stays: Record<string, Saving> = {
 type How = 'yes' | 'saving' | 'only_here' | 'refused'
 const first = from.get('show') ?? 'page'
 const mode = from.get('mode')
-const look = { theme: from.get('theme') ?? usualLook.theme, mode: mode === 'dark' ? 'dark' : 'light', font: from.get('font') ?? usualLook.font } as const
+const look: Look = { theme: from.get('theme') ?? usualLook.theme, mode: mode === 'dark' ? 'dark' : 'light', font: from.get('font') ?? usualLook.font }
 
 /** What the tests do to the made-up server and to the issue, as somebody else would. */
 export interface MadeUp {
@@ -49,19 +49,22 @@ export interface MadeUp {
   show: (sample: string | null) => void
   /** Two people changed the same text. */
   two: (two: TwoTexts | null) => void
+  /** Another theme, light or dark. */
+  look: (theme: string, mode: 'light' | 'dark') => void
   /** The drafts of the issue that shows. */
   drafts: () => Readonly<Record<string, Draft>>
 }
 
 export function IssueGallery() {
-  useLook(look)
-  return <One />
+  const [worn, setWorn] = useState<Look>(look)
+  useLook(worn)
+  return <One onLook={setWorn} />
 }
 
 type Drafts = Readonly<Record<string, Draft>>
 const without = <T,>(all: Readonly<Record<string, T>>, name: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([key]) => key !== name))
 
-function One() {
+function One({ onLook }: { onLook: (look: Look) => void }) {
   const [show, setShow] = useState<string | null>(samples[first] ? first : 'page')
   const [issues, setIssues] = useState<Record<string, IssueView>>(() => Object.fromEntries(Object.entries(samples).map(([name, { issue }]) => [name, issue])))
   const [flagsOf, setFlagsOf] = useState<Record<string, Flag[]>>(() => Object.fromEntries(Object.entries(samples).map(([name, { flags }]) => [name, flags])))
@@ -102,6 +105,7 @@ function One() {
   })
   const change = useEffectEvent(setIssue)
   const draftsNow = useEffectEvent(() => drafts)
+  const wear = useEffectEvent(onLook)
   useEffect(() => {
     window.addEventListener('gallery-agent-hears', onHears)
     window.addEventListener('gallery-answer-passed-on', onPassedOn)
@@ -122,6 +126,9 @@ function One() {
       },
       show: setShow,
       two: setTwo,
+      look: (theme, mode) => {
+        wear({ ...look, theme, mode })
+      },
       drafts: () => draftsNow(),
     }
     Object.assign(window, { madeUp })
