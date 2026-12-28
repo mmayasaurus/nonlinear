@@ -17,12 +17,13 @@ use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     Accounts, AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
-    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, CrewMember, Edit, Emptied, Field,
-    HeldIssue, HistoryLine, Hit, HookChange, HookDoes, HookPlace, IssueView, ListFilter, MacShows,
-    Me, MovedToTeam, NewAccount, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
-    NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, ProjectLine, ProofFile, Report,
-    Reported, Role, Rows, RowsPage, RunsOn, Saved, ShownInTrash, Sign, SignInTo, Start, ToTrash,
-    Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
+    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, CrewMember, DraftView, Edit, Emptied,
+    Field, GhState, GitHubNow, HeldIssue, HistoryLine, Hit, HookChange, HookDoes, HookPlace,
+    IssueView, ListFilter, MacShows, Me, MovedToTeam, NewAccount, NewAsk, NewCrew, NewHandoff,
+    NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
+    ProjectLine, ProofFile, RepoChoice, Report, Reported, Role, Rows, RowsPage, RunsOn, Saved,
+    ShownInTrash, Sign, SignInTo, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone,
+    What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -78,7 +79,10 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::Basics
             | WindowOp::History { .. }
             | WindowOp::ChangesSince { .. }
-            | WindowOp::SetPref { .. } => what_the_window_shows,
+            | WindowOp::SetPref { .. }
+            | WindowOp::SetDraft { .. }
+            | WindowOp::Drafts
+            | WindowOp::DraftsNamed { .. } => what_the_window_shows,
             WindowOp::Crew
             | WindowOp::WorkOf { .. }
             | WindowOp::Accounts
@@ -87,6 +91,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::HookChange { .. }
             | WindowOp::ChangeHooks { .. } => which_account_and_which_hooks,
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
+            WindowOp::GitHub | WindowOp::ReposToChoose => what_is_linked_to_github,
             WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
@@ -969,7 +974,7 @@ async fn what_is_changed() {
     assert_eq!((answer.status, answer.stand_down()), (409, None));
     assert_eq!(
         answer.body["detail"],
-        json!({ "what": id, "field": "title", "now": "A new one" })
+        json!({ "what": id, "field": "title", "now": "A new one", "changed": { "issue": id } })
     );
     let why = answer.refused(409);
     let words = format!("{id} has another title by now, so nothing was saved.");
@@ -1441,6 +1446,31 @@ async fn what_the_window_shows() {
     let since = WindowOp::ChangesSince { at: basics.at };
     let changes: Changes = ask(&s, &window, Op::Window(since)).await;
     assert_eq!((changes.at, changes.parts), (after.at, vec![Part::Prefs]));
+
+    let write = WindowOp::SetDraft {
+        key: "draft.TST-1.comment".into(),
+        there: None,
+        value: json!({ "from": "", "text": "Hm" }),
+    };
+    let _: Value = ask(&s, &window, Op::Window(write)).await;
+    let drafts: Vec<DraftView> = ask(&s, &window, Op::Window(WindowOp::Drafts)).await;
+    let [draft] = drafts.as_slice() else {
+        panic!("one draft: {drafts:?}")
+    };
+    assert_eq!(draft.key, "draft.TST-1.comment");
+    assert_eq!(draft.value, json!({ "from": "", "text": "Hm" }));
+    let since = WindowOp::ChangesSince { at: after.at };
+    let changes: Changes = ask(&s, &window, Op::Window(since)).await;
+    assert_eq!(changes.parts, [Part::Drafts]);
+    // It says which one, and that one can be asked for by itself.
+    assert_eq!(changes.drafts, ["draft.TST-1.comment"]);
+    let named = WindowOp::DraftsNamed {
+        keys: vec!["draft.TST-1.comment".into(), "draft.TST-2.comment".into()],
+    };
+    let one: Vec<DraftView> = ask(&s, &window, Op::Window(named)).await;
+    assert_eq!(one, drafts);
+    let again: Basics = ask(&s, &window, Op::Window(WindowOp::Basics)).await;
+    assert_eq!(again.prefs, after.prefs);
     assert_eq!(changes.issues, [""; 0]);
 }
 
@@ -1537,6 +1567,27 @@ async fn what_the_window_asks_of_the_mac() {
     assert_eq!(asks(WindowOp::OpenNoticeSettings).await, expected);
 }
 
+/// With a program that is asked: `github.rs`. Here nobody asks one.
+#[tokio::test]
+async fn what_is_linked_to_github() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let link = Edit {
+        what: What::Team("TST".into()),
+        changes: vec![Change {
+            field: Field::Repos,
+            from: json!([]),
+            to: json!(["b/a", "a/b"]),
+        }],
+    };
+    let _: Value = ask(&s, &window, Op::Edit(vec![link])).await;
+    let now: GitHubNow = ask(&s, &window, Op::Window(WindowOp::GitHub)).await;
+    assert_eq!(now.gh, GhState::Off);
+    let names: Vec<_> = now.repos.iter().map(|repo| &*repo.name).collect();
+    assert_eq!(names, ["a/b", "b/a"]);
+    let choices: Vec<RepoChoice> = ask(&s, &window, Op::Window(WindowOp::ReposToChoose)).await;
+    assert_eq!(choices, []);
+}
+
 /// What is in these is tried in `tests/programs.rs` and `tests/hooks.rs`.
 #[tokio::test]
 async fn which_account_and_which_hooks() {
@@ -1605,4 +1656,64 @@ async fn which_account_and_which_hooks() {
     let list: Vec<HookPlace> = ask(&s, &window, Op::Window(WindowOp::Hooks)).await;
     assert!(!list[0].added && list[1].added);
     assert!(!home.join(".claude/settings.json").exists());
+}
+
+#[tokio::test]
+async fn the_window_can_save_three_full_texts_in_one_draft() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let from = "a".repeat(nonlinear_wire::MAX_TEXT);
+    let mut there = None;
+    for letter in ["b", "c"] {
+        let text = letter.repeat(nonlinear_wire::MAX_TEXT);
+        let write = WindowOp::SetDraft {
+            key: "draft.TST-1.description".into(),
+            there,
+            value: json!({ "from": from, "text": text }),
+        };
+        let _: Value = ask(&s, &window, Op::Window(write)).await;
+        there = Some(text);
+    }
+}
+
+#[tokio::test]
+async fn a_repeat_after_a_week_tells_the_window_the_comment_was_saved() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let id = s.issue("One").await;
+    let number = Uuid::new_v4();
+    let op = json!({"comment": {"id": id, "body": "Once."}});
+    s.repeat(&window, number, op.clone()).await.ok();
+    s.clock.advance(8 * 24 * 60 * 60 * 1000);
+    s.store.forget_old_replies().unwrap();
+    let repeat = s.repeat(&window, number, op).await;
+    assert_eq!(repeat.body["detail"]["done"], true);
+    assert!(repeat.refused(400).contains("That was done on"));
+    assert_eq!(s.store.view_issue(&id).unwrap().comments.len(), 1);
+}
+
+#[tokio::test]
+async fn the_view_and_history_each_name_their_own_moment() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let id: String = ask(&s, &window, file(plain("one"), true, &[])).await;
+    let first = s.store.newest().unwrap().event;
+    let store = Arc::clone(&s.store);
+    let issue = id.clone();
+    let writer = std::thread::spawn(move || {
+        for _ in 0..100 {
+            store.comment(&owner_ctx(), &issue, "Another.").unwrap();
+        }
+    });
+    for _ in 0..40 {
+        let view = s.call(&window, json!({"view": {"id": id}})).await.body;
+        let count = i64::try_from(view["ok"]["comments"].as_array().unwrap().len()).unwrap();
+        assert_eq!(view["newest"]["event"], first + count);
+        let history = s
+            .call(
+                &window,
+                json!({"window":{"history":{"issue":id,"limit":1}}}),
+            )
+            .await
+            .body;
+        assert_eq!(history["newest"]["event"], history["ok"][0]["event"]);
+    }
+    writer.join().unwrap();
 }

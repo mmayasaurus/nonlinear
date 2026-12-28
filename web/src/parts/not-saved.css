@@ -1,0 +1,68 @@
+@layer parts {
+  .not-saved-words > [data-wrong] {
+    color: var(--stuck);
+    font-weight: 600;
+  }
+
+  .not-saved {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 13px 16px 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+    h3 {
+      font-size: 15px;
+      line-height: 1.35;
+    }
+    p {
+      color: var(--mut);
+      line-height: 1.45;
+    }
+    small {
+      display: block;
+      color: var(--mut);
+      font-family: var(--font-app);
+      font-size: 13px;
+    }
+  }
+
+  .not-saved-text {
+    max-height: 30vh;
+    margin-top: 4px;
+    padding: 9px 12px;
+    overflow: auto;
+    border-radius: 8px;
+    background: var(--well);
+    font-family: var(--font-docs);
+    font-size: 15px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+
+    /* Each line runs the way of its own first letter, and stands at the side where it begins.
+       On each part of the text, because this isn't handed down. */
+    > div {
+      unicode-bidi: plaintext;
+      text-align: start;
+    }
+  }
+
+  .not-saved-answers {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 6px;
+  }
+}

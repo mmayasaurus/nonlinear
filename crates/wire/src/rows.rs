@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{ClaimView, Ms, RetiredView};
+use crate::{ClaimView, Ms, PullMark, RetiredView};
 
 /// As much of an issue as a list or a card shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,6 +46,11 @@ pub struct IssueRow {
     /// How many attachments it has.
     pub files: u32,
     pub comments: u32,
+    /// Its first 10 pull requests: those of the repository itself first, and then by number,
+    /// the highest first.
+    pub pulls: Vec<PullMark>,
+    /// How many pull requests it has, with those that aren't in `pulls`.
+    pub pulls_in_all: u32,
     /// Such as `2026-12-31`. Whoever shows the row says whether that is over:
     /// it changes at midnight, when nothing else does.
     pub due_on: Option<String>,
@@ -128,7 +133,9 @@ pub enum Part {
     Asks,
     Inbox,
     Backups,
+    /// Without the drafts, which change with each pause while somebody types.
     Prefs,
+    Drafts,
     /// What is in it. On how many issues a label in it is can change without this.
     Trash,
     /// Which chats there are, how each is set, and that something was said in one. The words
@@ -137,7 +144,7 @@ pub enum Part {
 }
 
 impl Part {
-    pub const ALL: [Part; 11] = [
+    pub const ALL: [Part; 12] = [
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -147,6 +154,7 @@ impl Part {
         Part::Inbox,
         Part::Backups,
         Part::Prefs,
+        Part::Drafts,
         Part::Trash,
         Part::Chats,
     ];
@@ -163,6 +171,11 @@ pub struct Changes {
     /// that it had before.
     pub issues: Vec<String>,
     pub parts: Vec<Part>,
+    /// The names of the drafts that changed, each once, also of one that was put away. A
+    /// window asks for these with `WindowOp::DraftsNamed`. If `parts` names the drafts and
+    /// this is empty, nobody can tell which, and all of them have to be asked for.
+    #[serde(default)]
+    pub drafts: Vec<String>,
     /// More issues changed than are worth naming, or nobody can tell what did. `issues`
     /// is empty then, and all rows have to be asked for anew. `parts` still says which
     /// parts: all of them, if nobody can tell.
@@ -181,10 +194,26 @@ pub struct Basics {
     pub crew: Vec<CrewView>,
     /// Those who aren't in the crew any more, whoever retired last first.
     pub retired: Vec<RetiredView>,
+    /// Without the drafts: see `WindowOp::Drafts`.
     pub prefs: BTreeMap<String, Value>,
+    /// The names of what the owner chose and can't be read any more: Nonlinear only
+    /// writes JSON there. They are left out of `prefs`, and the window says so.
+    #[serde(default)]
+    pub unread: Vec<String>,
     pub copy: CopyKind,
     /// The last event that is in here.
     pub at: i64,
+}
+
+/// Something that the owner has begun to write in the window, and that isn't sent yet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct DraftView {
+    /// The name that it is kept under, which begins with `draft.`.
+    pub key: String,
+    pub value: Value,
+    /// When it was saved last.
+    pub at: Ms,
 }
 
 /// What kind of copy of Nonlinear's data this is.

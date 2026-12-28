@@ -1,0 +1,50 @@
+import { expect, test } from 'vitest'
+import { answerDraft, askOfDraft, choiceOf, questionOf } from './question.tsx'
+import { checkDrafts, checkOfDraft, linesLeft } from './verdict.tsx'
+
+const lines = (...shown: boolean[]) => shown.map((is) => ({ met_at: is ? 1_766_000_000_000 : null }))
+
+test('Accept says which lines it counts although nobody showed them', () => {
+  expect(linesLeft([])).toBeNull()
+  expect(linesLeft(lines(true, true, true))).toBeNull()
+  expect(linesLeft(lines(true, true, false))).toBe('2 of 3 lines were shown. Accepting counts the other one too.')
+  expect(linesLeft(lines(true, false, false))).toBe('1 of 3 lines was shown. Accepting counts the other 2 too.')
+  expect(linesLeft(lines(false, false, false))).toBe('None of its 3 lines was shown. Accepting counts all of them too.')
+  expect(linesLeft(lines(false))).toBe('Its one line wasn’t shown. Accepting counts it too.')
+  expect(linesLeft(lines(true))).toBeNull()
+})
+
+test('the drafts of a check go by the check, and say so by their names', () => {
+  const first = checkDrafts(1_766_000_000_000)
+  const second = checkDrafts(1_766_500_000_000)
+  expect(new Set([first.saw, first.missing, second.saw, second.missing]).size).toBe(4)
+  expect(checkOfDraft(first.saw)).toEqual({ kind: 'check', finishedAt: 1_766_000_000_000 })
+  expect(checkOfDraft(second.missing)).toEqual({ kind: 'send back', finishedAt: 1_766_500_000_000 })
+  for (const other of ['comment', 'title', 'answer 12', 'check', 'send back', 'check 12 more', 'recheck 12']) {
+    expect(checkOfDraft(other), other).toBeNull()
+  }
+})
+
+test('the draft of an answer says which question it was for', () => {
+  expect(askOfDraft(answerDraft(12))).toBe(12)
+  for (const other of ['comment', 'answer', 'answer twelve', 'answer 12 more', 'my answer 12', 'check 12']) {
+    expect(askOfDraft(other), other).toBeNull()
+  }
+})
+
+test('the first line of a choice is the answer, and the rest explains it', () => {
+  expect(choiceOf('Keep them for a day')).toEqual({ answer: 'Keep them for a day', why: '' })
+  expect(choiceOf(' Keep them for a day \nNothing is lost.\nThey are greyed out.')).toEqual({
+    answer: 'Keep them for a day',
+    why: 'Nothing is lost. They are greyed out.',
+  })
+  expect(choiceOf('')).toEqual({ answer: '', why: '' })
+})
+
+test('only the first line of a question is asked in big letters', () => {
+  expect(questionOf('Which one do you want?')).toEqual({ asked: 'Which one do you want?', more: '' })
+  expect(questionOf('I found two ways to do it.\n\n1. Keep them\n2. Remove them\n\nWhich one do you want?')).toEqual({
+    asked: 'I found two ways to do it.',
+    more: '1. Keep them\n2. Remove them\n\nWhich one do you want?',
+  })
+})

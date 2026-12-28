@@ -531,6 +531,9 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
             .collect::<Vec<_>>();
         statement.execute(used.as_slice())?;
     }
+    if going.of(TrashKind::Team).next().is_some() {
+        repositories_of_nobody(tx.conn)?;
+    }
     for (kind, of) in [
         (TrashKind::Issue, "issue"),
         (TrashKind::Comment, "comment"),
@@ -593,6 +596,21 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         TrashKind::Issue,
         "DELETE FROM issue_labels WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        // The branch of a pull request is often called like its issue. One that is about
+        // another issue too stays as it is, because that issue shows it. `pulls.rs` keeps no
+        // words of one that belongs to no issue, so the next look doesn't bring them back.
+        TrashKind::Issue,
+        "UPDATE pull_requests SET title = '', branch = ''
+         WHERE id IN (SELECT pull_id FROM issue_pulls
+                 WHERE issue_id IN (SELECT value FROM json_each(:these)))
+             AND id NOT IN (SELECT pull_id FROM issue_pulls
+                 WHERE issue_id NOT IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM issue_pulls WHERE issue_id IN (SELECT value FROM json_each(:these))",
     ),
     (
         TrashKind::Issue,
@@ -696,6 +714,10 @@ const BLANK: &[(TrashKind, &str)] = &[
         TrashKind::Chat,
         "DELETE FROM prefs WHERE key IN
              (SELECT 'draft.chat.' || value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Team,
+        "DELETE FROM repo_teams WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
 ];
 
@@ -984,6 +1006,47 @@ fn names_in_notices(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         }
     }
     Ok(())
+}
+
+/// A repository that no team has any more goes with its team, and with it what was known of its
+/// pull requests: all of that is on GitHub. If an issue that stays has one of them, the
+/// repository stays too.
+fn repositories_of_nobody(conn: &Connection) -> Result<(), CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT id FROM repos
+         WHERE NOT EXISTS(SELECT 1 FROM repo_teams
+                 WHERE repo_id = repos.id AND linked_at IS NOT NULL)
+             AND NOT EXISTS(SELECT 1 FROM pull_requests JOIN issue_pulls ON pull_id = pull_requests.id
+                 WHERE repo_id = repos.id)",
+    )?;
+    let repos = statement
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<Vec<i64>, _>>()?;
+    let repos = json!(repos).to_string();
+    // Those that other teams once had.
+    conn.execute(
+        "DELETE FROM repo_teams WHERE repo_id IN (SELECT value FROM json_each(?1))",
+        [&repos],
+    )?;
+    conn.execute(
+        "DELETE FROM pull_commits WHERE pull_id IN (SELECT id FROM pull_requests
+             WHERE repo_id IN (SELECT value FROM json_each(?1)))",
+        [&repos],
+    )?;
+    conn.execute(
+        "DELETE FROM pull_requests WHERE repo_id IN (SELECT value FROM json_each(?1))",
+        [&repos],
+    )?;
+    conn.execute(
+        "DELETE FROM repos WHERE id IN (SELECT value FROM json_each(?1))",
+        [&repos],
+    )?;
+    // Every other event has only its number.
+    blank(
+        conn,
+        "kind = 'repo.name' AND after ->> 'repo' IN (SELECT value FROM json_each(?2))",
+        repos,
+    )
 }
 
 /// The files of what goes, each as it is now. One that something else has too stays all the

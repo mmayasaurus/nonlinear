@@ -2419,9 +2419,10 @@ fn emptied_the_words_are_gone() {
         .unwrap();
     // What the owner had begun to write there, as the window keeps it.
     b.store
-        .set_pref(
+        .set_draft(
             &owner_ctx(),
             &format!("draft.chat.{chat}"),
+            None,
             json!(named("draft")),
         )
         .unwrap();

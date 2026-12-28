@@ -2846,6 +2846,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         let changes = matches!(
             op,
             WindowOp::SetPref { .. }
+                | WindowOp::SetDraft { .. }
                 | WindowOp::AddAccount(_)
                 | WindowOp::ChangeHooks { .. }
                 | WindowOp::SignIn { .. }

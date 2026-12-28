@@ -214,7 +214,12 @@ WAYS = [("Quick", "Docs and chores", ["Build", "Your commands", "Pull request", 
         ("Usual", "Bugs, and everything else", ["Build", "Your commands", "1 adversarial review", "Pull request", "Check that it works", "Merge"], "About 1 more run"),
         ("Careful", "Features, and anything marked “Look closer” or “Be careful”", ["Plan", "Build", "Your commands", "3 adversarial reviews", "Second opinion", "5 more steps"], "About 4 more runs")]
 RULES = [("At most 400 changed lines in a pull request", True), ("At most 4 agents at once", True), ("Ask me before you add a package", False), ("Write so that somebody new understands it", False)]
-FIXED = ["One agent for each issue", "Nobody accepts proof of their own work", "Whoever reviews it didn’t build it", "Nothing on GitHub is overwritten by force", "The limits on money hold", "Stop always works"]
+# Rules of our own, as they are at first: three are on, and one is off. Each is a setting with one plain sentence, and none of them is locked:
+# what nobody can turn off is only what the Mac or a company doesn't let anybody do, and that is said where it comes up.
+ATFIRST = [("Nobody accepts proof of their own work", "Without it, an agent can call its own work done.", True),
+           ("Whoever reviews it didn’t build it", "Whoever built it often misses the same thing twice.", True),
+           ("Nothing on GitHub is overwritten by force", "Force can wipe out what others have saved there. Each project can have its own.", True),
+           ("Several agents on one issue", "One has the issue and the others join it. Only the one that has it finishes it. Each team can have its own.", False)]
 def sure(p, yes):
     """The two kinds of rules, told apart by a mark and by words."""
     ic, c, t = ("seal", "--done", "Nonlinear makes sure") if yes else ("comment", "--mut", "Every agent is told")
@@ -224,19 +229,20 @@ def wayrow(p, way, first):
     then = f'<span style="flex: none; display: flex; {MUT}; opacity: .8">{p.ic("chevron", 11)}</span>'
     words = then.join(f'<span style="white-space: nowrap; {MUT if "more steps" in s else ""}">{s}</span>' for s in steps)
     return f'<li style="{"" if first else "border-top: 1px solid var(--line)"}"><a {"href=\"Way.dc.html\"" if name == "Careful" else "role=\"link\" tabindex=\"0\""} style="display: flex; align-items: center; gap: 14px; padding: 12px 16px 13px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="display: flex; align-items: baseline; gap: 10px"><span style="font-size: 15px; font-weight: 700">{name}</span><span style="{MUT}">{which}</span></span><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; margin-top: 3px">{words}</span></span><span style="flex: none; {SMALL}; {MUT}">{more}</span>{far(p)}</a></li>'
-def waysbody(p, rules_=RULES, offers={}, first="", more=False, up=0):
-    """`offers`: what is offered below a rule. `first`: the box on top, with its answers. `more`: what no rule can turn off is open."""
+def waysbody(p, rules_=RULES, offers=None, first="", more=False, up=0):
+    """`offers`: what is offered below a rule. `first`: the box on top, with its answers. `more`: the rules that are set at first are open."""
     ways = card([wayrow(p, w, i == 0) for i, w in enumerate(WAYS)] + [adding(p, "Add a way")], "Ways of working")
     dots = lambda t: f'<button aria-label="More about “{t}”" style="flex: none; width: 28px; height: 28px; margin-right: -6px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("more", 17)}</button>'
+    offers = offers or {}
     rules = card([f'<li style="{"" if i == 0 else "border-top: 1px solid var(--line)"}"><div style="display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 14px 0 16px"><span style="flex: 1; min-width: 0; font-weight: 500">{t}</span>{sure(p, yes)}{dots(t)}</div>{offers.get(t, "")}</li>' for i, (t, yes) in enumerate(rules_)] + [adding(p, "Add a rule")], "Rules for everybody")
     honest = f'<p style="margin: 9px 0 0; {SMALL}; line-height: 1.5; {MUT}">What Nonlinear makes sure of is checked before the work goes on. What agents are told, they mostly follow, but nobody can promise it.</p>'
-    fixed = f'<section style="margin-top: 8px"><h2 style="margin: 0; font-size: inherit; font-weight: inherit">{fold(p, "What no rule can turn off", len(FIXED), "", open_=more, pad=2)}</h2>'
-    if more: fixed += f'<ul style="{UL}; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 28px; padding-left: 25px; {SMALL}; line-height: 1.6; {MUT}">{"".join(f"<li style=\"display: flex; gap: 9px\"><span aria-hidden=\"true\" style=\"flex: none; width: 4px; height: 4px; margin-top: 9px; border-radius: 2px; background: var(--mut)\"></span>{t}</li>" for t in FIXED)}</ul>'
+    fixed = f'<section style="margin-top: 8px"><h2 style="margin: 0; font-size: inherit; font-weight: inherit">{fold(p, "More options", len(ATFIRST), "Rules that are set at first. You don’t need these.", open_=more, pad=2)}</h2>'
+    if more: fixed += f'<ul style="{UL}; padding-left: 25px">{"".join(f"<li style=\"display: flex; align-items: center; gap: 14px; min-height: 46px; border-top: 1px solid var(--line)\"><span style=\"flex: 1; min-width: 0; line-height: 1.4\"><span style=\"font-weight: 500\">{t}</span><span style=\"display: block; {SMALL}; {MUT}\">{why}</span></span><span style=\"flex: none; margin-right: -6px\">{flip(on, t)}</span></li>" for t, why, on in ATFIRST)}</ul>'
     body = (first or wishbox(p, "", "Three reviews before every pull request")) + intro("The steps that each piece of work goes through, from before anybody starts until after it is merged.") + ways + f'<h2 style="margin: 22px 0 9px; font-size: 15px; font-weight: 700">Rules for everybody</h2>' + rules + honest + fixed + "</section>"
     return column(body, up=up)
 def Ways(more=False):
     p = Page()
-    return page("Ways of working, with everything open" if more else "Ways of working", p, crewpage(p, "ways", waysbody(p, more=more, up=100 if more else 0)))
+    return page("Ways of working, with everything open" if more else "Ways of working", p, crewpage(p, "ways", waysbody(p, more=more, up=250 if more else 0)))
 
 # ------------------------------------------------ One way, opened
 # name, what it does here, who (None: the main agent picks)
@@ -304,37 +310,40 @@ def JobWho():
     two = f'<ol style="{UL}; margin-top: 10px; display: flex; flex-direction: column; gap: 7px">{one("First", *who[0])}{one("Then", *who[1])}</ol><button style="display: inline-flex; align-items: center; gap: 6px; height: 30px; margin: 5px 0 -3px 38px; padding: 0 8px; border: 0; background: none; {SMALL}; {B}">{p.ic("plus", 14)}One more</button>'
     kinds = radiogroup("Who does it", purpose(False, f"{LEAD} picks", "Whoever suits, each time anew"), purpose(False, "Somebody of the crew", "One of your agents, with their name and what they have learned"), purpose(True, "An account and a model", "The second one takes over when the first one rests, or built the work itself", two))
     firmly = radiogroup("How firmly", purpose(True, "Always", "If both rest, it waits."), purpose(False, "Usually", f"{LEAD} may take somebody else, and says why."), side=True)
-    true_ = f'<p style="margin: 0; display: flex; gap: 10px; line-height: 1.5">{p.ic("seal", 19, "flex: none; margin-top: 1px; color: var(--done)")}<span><strong>In any case:</strong> never whoever built it, and another family of models if there is one.</span></p>'
+    true_ = f'<div style="display: flex; align-items: flex-start; gap: 12px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="{B}">Never whoever built it</span><span style="display: block; {SMALL}; margin-top: 2px; {MUT}">Whoever built it often misses the same thing twice. Another family of models is taken if there is one.</span></span><span style="flex: none; margin: -5px -8px 0 0">{flip(True, "Never whoever built it")}</span></div>'
     body = f'<div style="padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 17px">{kinds}<div><h3 style="margin: 0 0 7px; font-size: 14px; font-weight: 700">How firmly?</h3>{firmly}</div>{true_}</div>'
     d = dialog("Who does the adversarial review?", 580, title("Who does the adversarial review?", f'<span style="{MUT}">{what}.</span>') + body + footer("Counts for work that starts from now on.", "Cancel", f'<button style="{PRIM}">Save</button>'))
     return page("Who does one job", p, jobspage(p) + veil(d, 94))
 
 # ------------------------------------------------ The main agent
-CANT = [(GEMINI, "Its program can’t be limited to Nonlinear’s own tools."), (GLM, "Nobody can see how much of it is left."), ("The models of this Mac", "They never work alone. Somebody has to look after them.")]
+# What to know about an account before it is chosen. It is said, and the owner chooses.
+OWN = "Your own models"
+KNOW = {GEMINI: "Its program can’t be kept to Nonlinear’s own tools. It could also run commands by itself.", GLM: "Nobody can see how much of it is left.",
+        OWN: f"Small models make more mistakes, and some don’t stop at anything. <span style=\"{MUT}\">Choosing one turns on “It works alone” for it.</span>"}
 def roomy(p, a):
     """How much of an account is used, in words, with the numbers of these drawings."""
     if ROOM[a] is None: return f'<span style="display: flex; align-items: center; gap: 5px; {WARN}">{p.ic("key", 15)}Runs on a paid key. Each request costs money</span>'
     what, u, when = ROOM[a]
     return f"{u}% of {what} used, full again {when}"
 def MainAgent():
-    """Whoever can't be it stays in the list, with the reason."""
+    """Every account can be chosen, and so can a model of one's own. What to know about one stands at it."""
     p = Page()
     model_, effort_ = MODEL[LEAD]
     def can(a, first):
         on = a == TWO
-        return f'<div role="radio" aria-checked="{"true" if on else "false"}" tabindex="{0 if on else -1}" style="display: flex; align-items: center; gap: 12px; padding: 7px 14px 8px 13px{"" if first else "; border-top: 1px solid var(--line)"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}">{chats.ring(on)}<span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-size: 15px; {B}">{a}</span><span style="display: block; {SMALL}; {MUT}">{roomy(p, a)}</span></span>{gauge(ROOM[a][1]) if ROOM[a] else ""}</div>'
-    cant = lambda a, why: f'<div role="radio" aria-checked="false" aria-disabled="true" style="display: flex; align-items: center; gap: 12px; padding: 7px 14px 8px 13px; border-top: 1px solid var(--line); {MUT}"><span style="opacity: .45; display: flex">{chats.ring(False)}</span><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-size: 15px; font-weight: 500">{a}</span><span style="display: block; {SMALL}">Can’t be it yet. {why}</span></span></div>'
-    list_ = f'<div role="radiogroup" aria-label="Account" style="border: 1px solid var(--line); border-radius: 10px; overflow: hidden">{"".join(can(a, i == 0) for i, a in enumerate((ONE, TWO, CODEX, KEY)))}{"".join(cant(*c) for c in CANT)}</div>'
+        return f'<div role="radio" aria-checked="{"true" if on else "false"}" tabindex="{0 if on else -1}" style="display: flex; align-items: center; gap: 12px; padding: 7px 14px 8px 13px{"" if first else "; border-top: 1px solid var(--line)"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}">{chats.ring(on)}<span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-size: 15px; {B}">{a}</span>{"" if a in (GLM, OWN) else f"<span style=\"display: block; {SMALL}; {MUT}\">{roomy(p, a)}</span>"}{f"<span style=\"display: block; {SMALL}; text-wrap: pretty\">{KNOW[a]}</span>" if a in KNOW else ""}</span>{gauge(ROOM[a][1]) if ROOM.get(a) else ""}</div>'
+    list_ = f'<div role="radiogroup" aria-label="Account" style="border: 1px solid var(--line); border-radius: 10px; overflow: hidden">{"".join(can(a, i == 0) for i, a in enumerate((ONE, TWO, CODEX, KEY, GEMINI, GLM, OWN)))}</div>'
     pick_ = lambda t, v: f'<div style="flex: 1; min-width: 0"><span style="{SMALL}; {B}">{named(t)}</span>{picked(p, v).replace("<button ", f"<button aria-label={chr(34)}{t}: {v}. Change{chr(34)} ", 1)}</div>'
     body = f'<div style="padding: 15px 20px 20px; display: flex; flex-direction: column; gap: 15px">{list_}<div style="display: flex; gap: 12px">{pick_("Model", model_)}{pick_("Effort", effort_)}{pick_("If this account rests", "They wait")}</div></div>'
     d = dialog(f"What does {LEAD} run on?", 600, title(f"What does {LEAD} run on?", f"{LEAD} is your main agent. You talk with them, and they hand on the work.") + body + footer("Counts from your next message on.", "Cancel", f'<button style="{PRIM}">Save</button>'))
-    return page("Choosing the main agent", p, jobspage(p) + veil(d, 96))
+    return page("Choosing the main agent", p, jobspage(p) + veil(d, 58))
 
 # ------------------------------------------------ The question before the main agent picks for the first time
 # account, where what you write goes, may get work, private projects too
 MAY = [(ONE, "Goes to Anthropic", True, True), (TWO, "Goes to Anthropic", True, True), (CODEX, "Goes to OpenAI", True, True), (KEY, "Goes to OpenAI. Each request costs money", False, False),
-       (GEMINI, "Goes to Google. Only for questions", False, False), (GLM, "Goes to Z.ai", False, False), ("The models of this Mac", "Nothing leaves your Mac", True, True)]
+       (GEMINI, "Goes to Google", False, False), (GLM, "Goes to Z.ai", False, False), ("Your own models", "Go to where you run them", True, True)]
 def JobsTurnOn():
+    """Nothing is ticked or turned on here that puts an account at risk, so no rule of a company is said."""
     p = Page()
     n = sum(m[2] for m in MAY)
     cols = "display: grid; grid-template-columns: minmax(0, 1fr) 126px 168px; align-items: center"
@@ -345,7 +354,7 @@ def JobsTurnOn():
         return f'<span style="{mid}">{realtick(p, on, f"{a}: may get work", 18)}</span><span style="{mid}">{second}</span>'
     rows = "".join(f'<li style="{cols}; padding: 7px 0 8px 15px; border-top: 1px solid var(--line)"><span style="line-height: 1.4"><span style="font-size: 15px; {B}">{a}</span><span style="display: block; {SMALL}; {MUT}">{to}</span></span>{two(a, on, private)}</li>' for a, to, on, private in MAY)
     list_ = f'<div style="border: 1px solid var(--line); border-radius: 10px; overflow: hidden"><div style="{cols}; min-height: 34px; padding-left: 15px; background: var(--well); --ko: var(--well); {SMALL}; {B}"><span></span><span style="{mid}; margin-left: 20px">{named("May get work")}</span><span style="{mid}; margin-left: 8px">{named("Private projects too")}</span></div><ul style="{UL}">{rows}</ul></div>'
-    share = f'<div style="display: flex; align-items: flex-start; gap: 12px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="{B}">Share work between your two Claude accounts</span><span style="display: block; {SMALL}; margin-top: 2px">Anthropic’s rules don’t clearly say whether a program may do this. So there is some risk for your accounts. <span style="{MUT}">While this is off, every agent stays on its own account.</span></span></span><span style="flex: none; margin: -5px -8px 0 0">{flip(False, "Share work between your two Claude accounts")}</span></div>'
+    share = f'<div style="display: flex; align-items: flex-start; gap: 12px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="{B}">Share work between your two Claude accounts</span><span style="display: block; {SMALL}; margin-top: 2px; {MUT}">While this is off, every agent stays on its own account.</span></span><span style="flex: none; margin: -5px -8px 0 0">{flip(False, "Share work between your two Claude accounts")}</span></div>'
     body = f'<div style="padding: 14px 20px 19px; display: flex; flex-direction: column; gap: 16px">{list_}{share}</div>'
     d = dialog(f"May {LEAD} pick for the rest?", 640, title(f"May {LEAD} pick for the rest?", "What you write can then go to every company that you tick here.") + body + footer("You can change this at any time.", "Cancel", f'<button style="{PRIM}">Let {LEAD} pick among these {n}</button>'))
     return page("Before the main agent picks for the first time", p, jobspage(p, on="mine") + veil(d, 94), extra_css=TICKS)
@@ -364,7 +373,7 @@ def whyopen(p):
     list_ = lambda gap, *rows: f'<ul style="{UL}; display: flex; flex-direction: column; gap: {gap}px">{"".join(rows)}</ul>'
     taken = h("Suggested") + list_(8, who("Madder", "Knows these files already", went("Madder"), used_("Madder")))
     could = h("Could do it too") + list_(9, who("Shetland", went("Shetland"), used_("Shetland"), "NON-12 waits for its review"), who("Romney", went("Romney"), used_("Romney"), "Hasn’t seen these files"))
-    couldnt = h("Can’t do it now") + list_(0, no("Merino", "Is at work on NON-14"), no("Jacob", "Waits for your answer on NON-15"), no("Weld", "Is stuck on NON-21"), no("Niddy", "Gemini can’t be given work in projects yet"), no("Bobbin", "You haven’t ticked GLM"), no(KEY, "This project runs on plans only"))
+    couldnt = h("Can’t do it now") + list_(0, no("Merino", "Is at work on NON-14"), no("Jacob", "Waits for your answer on NON-15"), no("Weld", "Is stuck on NON-21"), no("Niddy", "You haven’t ticked Gemini"), no("Bobbin", "You haven’t ticked GLM"), no(KEY, "This project runs on plans only"))
     always = f'<div style="display: flex; align-items: center; gap: 11px; padding-top: 12px; border-top: 1px solid var(--line)"><button style="{SEC}; height: 30px">Always for this kind of work</button><span style="{SMALL}; {MUT}">Then Build is Madder’s, under <a href="Jobs.dc.html" style="text-decoration: underline">Who does what</a>.</span></div>'
     return f'<div style="margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 13px"><div>{taken}</div><div>{could}</div><div>{couldnt}</div>{always}</div>'
 def HandedWhy():
