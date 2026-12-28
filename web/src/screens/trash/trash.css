@@ -43,6 +43,11 @@
     }
   }
 
+  /* "The trash is empty" stands in the page, not in its corner. */
+  .thrown > .empty {
+    margin: 48px 40px;
+  }
+
   .thrown-scroll {
     flex: 1;
     min-height: 0;
