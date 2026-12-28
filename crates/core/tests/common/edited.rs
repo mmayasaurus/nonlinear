@@ -8,7 +8,7 @@ use nonlinear_core::testing::{Bench, owner_ctx, shown};
 use nonlinear_core::{Actor, Ctx, Field, NewLabel, ToTrash, TrashId, TrashKind, What};
 use serde_json::{Value, json};
 
-use super::edits::{add, basics, change_it, drag, new_project, set, status};
+use super::edits::{add, basics, change_it, drag, new_project, row, set, status, status_from};
 use super::{create, new_issue, question, row_id, seed};
 
 /// Who did it, which kind of event it is, and what can be read of it before and after.
@@ -171,7 +171,7 @@ pub fn issues_are_edited(b: &Bench, [one, other]: [&Ctx; 2], says: Says) {
         ),
     ] {
         let from = match field {
-            Field::Order => json!(super::edits::row(b, &id).order),
+            Field::Order => json!(row(b, &id).order),
             _ => from,
         };
         says(
@@ -185,7 +185,7 @@ pub fn issues_are_edited(b: &Bench, [one, other]: [&Ctx; 2], says: Says) {
     );
     // Nobody works on it there.
     let backlog = json!(status(b, "TST", "backlog"));
-    let progress = json!(status(b, "TST", "progress"));
+    let progress = status_from(&row(b, &id));
     says(
         &|| drop(set(b, &id, Field::Status, progress.clone(), backlog.clone()).unwrap()),
         &[

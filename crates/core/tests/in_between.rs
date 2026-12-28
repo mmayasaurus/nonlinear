@@ -3223,6 +3223,58 @@ fn taking_back_a_hidden_label_removal_after_the_label_returns() {
 }
 
 #[test]
+fn a_level_chosen_after_taking_a_label_off_in_the_same_step() {
+    for hidden in [false, true] {
+        let b = Bench::quick();
+        let id = b.issue("One");
+        look(&b, &id, true);
+        let label = look_of(&b, "TST");
+        if hidden {
+            trash(&b, TrashKind::Label, label);
+            set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+        }
+        let what = What::Issue(id.clone());
+        let off = edit(
+            what.clone(),
+            Field::Labels,
+            json!(null),
+            remove(json!([label])),
+        );
+        let from = if hidden { "agent" } else { "owner" };
+        let choice = edit(what, Field::ProofLevel, json!(from), json!("checks"));
+        let (events, lines) = left(&b, || b.store.edit(&owner_ctx(), &[off, choice]).unwrap());
+        assert_eq!(kinds(&lines), ["issue.label", "issue.proof_level"]);
+        assert_eq!(pair(&b, &id), (false, Some("checks".into())));
+        if hidden {
+            put_back(&b, TrashKind::Label, label);
+        }
+        let back = undo(&b, events[0]).unwrap();
+        assert_eq!(pair(&b, &id), by_the_owner(), "hidden: {hidden}");
+        undo(&b, back.events[0]).unwrap();
+        assert_eq!(pair(&b, &id), (false, Some("checks".into())));
+    }
+}
+
+#[test]
+fn undo_asks_once_about_a_choice_after_a_step_that_changed_the_level_twice() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let what = What::Issue(id.clone());
+    let on = edit(what.clone(), Field::Labels, json!(null), add(json!([LOOK])));
+    let choice = edit(what, Field::ProofLevel, json!(null), json!("checks"));
+    let events = b.store.edit(&owner_ctx(), &[on, choice]).unwrap();
+    assert_eq!(pair(&b, &id), (true, Some("checks".into())));
+    set(&b, &id, Field::ProofLevel, json!("checks"), json!("agent")).unwrap();
+    let last = *events.last().unwrap();
+    let (over, _) = asked(&b, last);
+    assert_eq!(level_asked(&over), [[Some("agent"), None, Some("owner")]]);
+    let back = undo_anyway(&b, last).unwrap();
+    assert_eq!(pair(&b, &id), (false, None));
+    undo(&b, back.events[0]).unwrap();
+    assert_eq!(pair(&b, &id), (true, Some("agent".into())));
+}
+
+#[test]
 fn taking_back_a_hidden_label_removal_restores_a_choice_from_before_the_trash() {
     let b = Bench::quick();
     let id = b.issue("One");

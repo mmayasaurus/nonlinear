@@ -1,0 +1,361 @@
+//! One page at a time. Only variables, never the query, come from outside.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde_json::{Value, json};
+use ureq::Agent;
+use ureq::http::HeaderMap;
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+
+use crate::queries::Query;
+use crate::{Error, Secret};
+
+#[path = "files.rs"]
+mod files;
+#[path = "key.rs"]
+pub(super) mod key;
+
+// Unit tests exercise both a long download and a silent one at this shorter limit.
+const TIMEOUT: Duration = if cfg!(test) {
+    Duration::from_millis(350)
+} else {
+    Duration::from_secs(60)
+};
+const TICK: Duration = Duration::from_millis(100);
+
+#[derive(Default, Clone)]
+pub struct Stop {
+    stopped: Arc<AtomicBool>,
+    until: Arc<AtomicU64>,
+}
+
+impl Stop {
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::Relaxed);
+    }
+
+    /// End of a rate limit wait in milliseconds since 1970, also for who and file.
+    pub fn waits_until(&self) -> Option<u64> {
+        let until = self.until.load(Ordering::Relaxed);
+        (until != 0).then_some(until)
+    }
+
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        if self.stopped.load(Ordering::Relaxed) {
+            Err(Error::Stopped)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+pub struct Linear {
+    agent: Agent,
+    key: Secret,
+    #[cfg(feature = "testing")]
+    pub(crate) port: Option<u16>,
+    #[cfg(feature = "testing")]
+    pub(crate) clock: Option<(u64, std::sync::Arc<std::sync::Mutex<Vec<u64>>>)>,
+}
+
+impl Linear {
+    pub fn new(key: Secret) -> Self {
+        let agent = Agent::config_builder()
+            .proxy(None)
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .timeout_global(Some(TIMEOUT))
+            .tls_config(
+                TlsConfig::builder()
+                    .provider(TlsProvider::NativeTls)
+                    .root_certs(RootCerts::PlatformVerifier)
+                    .build(),
+            )
+            .build()
+            .into();
+        Self {
+            agent,
+            key,
+            #[cfg(feature = "testing")]
+            port: None,
+            #[cfg(feature = "testing")]
+            clock: None,
+        }
+    }
+
+    fn address(&self) -> String {
+        #[cfg(feature = "testing")]
+        if let Some(port) = self.port {
+            return format!("http://127.0.0.1:{port}/graphql");
+        }
+        "https://api.linear.app/graphql".into()
+    }
+
+    fn now_ms(&self) -> u64 {
+        #[cfg(feature = "testing")]
+        if let Some((now, waits)) = &self.clock {
+            return now.saturating_add(
+                waits
+                    .lock()
+                    .ok()
+                    .map_or(0, |ws| ws.iter().sum::<u64>().saturating_mul(1000)),
+            );
+        }
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64
+    }
+
+    fn wait_for_limit(
+        &self,
+        headers: &HeaderMap,
+        repeated: bool,
+        stop: &Stop,
+        waiting: &dyn Fn(u64),
+    ) -> Result<(), Error> {
+        let now = self.now_ms();
+        let seconds = delay(headers, now).clamp(if repeated { 60 } else { 1 }, 65 * 60);
+        let until = now.saturating_add(seconds * 1000);
+        stop.until.store(until, Ordering::Relaxed);
+        waiting(until);
+        let result = self.wait(seconds, stop);
+        stop.until.store(0, Ordering::Relaxed);
+        result
+    }
+
+    fn wait(&self, seconds: u64, stop: &Stop) -> Result<(), Error> {
+        #[cfg(feature = "testing")]
+        if let Some((_, waits)) = &self.clock {
+            waits.lock().map_err(|_| Error::Connection)?.push(seconds);
+            return stop.check();
+        }
+        // The wall clock counts time asleep. A clock set back mustn't extend a wait.
+        let until = self.now_ms().saturating_add(seconds * 1000);
+        let mut budget = Duration::from_secs(seconds);
+        while !budget.is_zero() {
+            stop.check()?;
+            let left = Duration::from_millis(until.saturating_sub(self.now_ms()));
+            if left.is_zero() {
+                break;
+            }
+            let tick = left.min(TICK).min(budget);
+            thread::sleep(tick);
+            budget -= tick;
+        }
+        stop.check()
+    }
+
+    pub(crate) fn ask(
+        &self,
+        query: Query,
+        mut variables: Value,
+        first: &mut usize,
+        saved: bool,
+        stop: &Stop,
+        waiting: &dyn Fn(u64),
+    ) -> Result<Value, Error> {
+        let mut limited = false;
+        let mut reconnected = false;
+        let mut server_retries = 0;
+        loop {
+            stop.check()?;
+            if *first > 0 {
+                variables["first"] = json!(*first);
+            }
+            // A lost connection costs at most one more request. If it stays down,
+            // leave the last saved marker for the next run.
+            let (status, headers, mut body) = match self.send(query, &variables, stop) {
+                Err(Error::Connection) if !reconnected => {
+                    reconnected = true;
+                    thread::sleep(TICK);
+                    continue;
+                }
+                Err(Error::TooLarge) if *first > 5 => {
+                    *first = (*first / 2).max(5);
+                    continue;
+                }
+                result => result?,
+            };
+            let errors = &body["errors"];
+            let code = |name: &str| {
+                errors
+                    .as_array()
+                    .is_some_and(|list| list.iter().any(|e| e["extensions"]["code"] == name))
+            };
+            if status == 401 || code("UNAUTHENTICATED") || code("AUTHENTICATION_ERROR") {
+                return Err(Error::Key);
+            }
+            if status == 429 || code("RATELIMITED") {
+                self.wait_for_limit(&headers, limited, stop, waiting)?;
+                limited = true;
+                continue;
+            }
+            if (500..600).contains(&status) {
+                if server_retries >= 2 {
+                    return Err(Error::Server);
+                }
+                server_retries += 1;
+                self.wait(server_retries, stop)?;
+                continue;
+            }
+            if code("FORBIDDEN") || code("FEATURE_NOT_ACCESSIBLE") {
+                return Err(Error::Hidden);
+            }
+            if status == 403 {
+                return if errors.as_array().is_some_and(|items| {
+                    items.iter().any(|e| {
+                        e["extensions"]["code"]
+                            .as_str()
+                            .is_some_and(|s| !s.is_empty())
+                    })
+                }) {
+                    Err(Error::Hidden)
+                } else {
+                    // A firewall can also send a 403.
+                    Err(Error::Answer)
+                };
+            }
+            let refused = body
+                .get("errors")
+                .is_some_and(|e| !e.is_null() && !e.as_array().is_some_and(Vec::is_empty));
+            if status == 200 && !refused && body["data"].is_object() {
+                return Ok(body["data"].take());
+            }
+            // There is no documented code for a query that costs too much.
+            // A partial answer is never a page, even if some nodes look whole.
+            if saved || variables["id"].is_string() {
+                return Err(Error::Refused);
+            }
+            if status == 400 || status == 413 || refused {
+                if *first <= 5 {
+                    return Err(Error::Refused);
+                }
+                *first = (*first / 2).max(5);
+                continue;
+            }
+            return Err(if (400..500).contains(&status) {
+                Error::Refused
+            } else {
+                Error::Answer
+            });
+        }
+    }
+
+    fn send(
+        &self,
+        query: Query,
+        variables: &Value,
+        stop: &Stop,
+    ) -> Result<(u16, HeaderMap, Value), Error> {
+        let request = self
+            .agent
+            .post(self.address())
+            .header("Authorization", self.key.header()?)
+            .header("Content-Type", "application/json");
+        let bytes = json!({"query":query.text(), "variables":variables}).to_string();
+        worker(stop, move || {
+            let mut answer = request
+                .send(bytes.as_bytes())
+                .map_err(|_| Error::Connection)?;
+            let bytes = answer
+                .body_mut()
+                .with_config()
+                .limit(64 * 1024 * 1024)
+                .read_to_vec()
+                .map_err(|e| match e {
+                    ureq::Error::BodyExceedsLimit(_) => Error::TooLarge,
+                    _ => Error::Connection,
+                })?;
+            let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            Ok((
+                answer.status().as_u16(),
+                answer.into_parts().0.headers,
+                body,
+            ))
+        })
+    }
+}
+
+// A slow connection can outlast the time allowed to stop. The worker can
+// finish just one request. It has neither the destination nor the store.
+fn worker<T: Send + 'static>(
+    stop: &Stop,
+    job: impl FnOnce() -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    stop.check()?;
+    let (tx, rx) = mpsc::channel();
+    thread::Builder::new()
+        .spawn(move || {
+            let _ = tx.send(job());
+        })
+        .map_err(|_| Error::Connection)?;
+    loop {
+        stop.check()?;
+        match rx.recv_timeout(TICK) {
+            Ok(answer) => {
+                stop.check()?;
+                return answer;
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Err(Error::Connection),
+        }
+    }
+}
+
+fn delay(headers: &HeaderMap, now_ms: u64) -> u64 {
+    let number = |v: &ureq::http::HeaderValue| v.to_str().ok()?.parse::<u64>().ok();
+    let date_ms = |v: &ureq::http::HeaderValue| {
+        let date = httpdate::parse_http_date(v.to_str().ok()?).ok()?;
+        Some(date.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
+    };
+    let now_ms = headers.get("date").and_then(date_ms).unwrap_or(now_ms);
+    let until = |reset: u64| reset.saturating_sub(now_ms).div_ceil(1000);
+    if let Some(wait) = headers
+        .get("retry-after")
+        .and_then(|v| number(v).or_else(|| date_ms(v).map(until)))
+    {
+        return wait.max(1);
+    }
+    headers
+        .iter()
+        .filter_map(|(key, value)| {
+            let limit = key.as_str().strip_suffix("-reset")?;
+            if !limit.starts_with("x-ratelimit-") {
+                return None;
+            }
+            let left = headers.get(format!("{limit}-remaining")).and_then(number);
+            if left.is_some_and(|n| n > 0) {
+                return None;
+            }
+            number(value).map(until)
+        })
+        .max()
+        .filter(|s| *s > 0)
+        .unwrap_or(60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_release_build_takes_no_other_address() {
+        let client = Linear::new(Secret::new("invented".into()).unwrap());
+        assert_eq!(client.address(), "https://api.linear.app/graphql");
+        let config = client.agent.config();
+        assert_eq!(config.tls_config().provider(), TlsProvider::NativeTls);
+        assert!(matches!(
+            config.tls_config().root_certs(),
+            RootCerts::PlatformVerifier
+        ));
+        assert!(!config.tls_config().disable_verification());
+        assert!(config.timeouts().global.is_some());
+        assert!(config.proxy().is_none());
+        assert_eq!(config.max_redirects(), 0);
+    }
+}

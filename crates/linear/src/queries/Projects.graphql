@@ -1,0 +1,45 @@
+query Projects($team: String!, $first: Int!, $after: String) {
+  team(id: $team) {
+    projects(first: $first, after: $after, includeArchived: true) {
+      nodes {
+        id createdAt updatedAt archivedAt
+        history(first: 5, includeArchived: true) {
+          nodes { id createdAt updatedAt archivedAt entries }
+          pageInfo { hasNextPage endCursor }
+        }
+        attachments(first: 5, includeArchived: true) {
+          nodes { id createdAt updatedAt archivedAt title subtitle url metadata source sourceType creator { id } }
+          pageInfo { hasNextPage endCursor }
+        }
+        members(first: 5, includeArchived: true, includeDisabled: true) {
+          nodes { id }
+          pageInfo { hasNextPage endCursor }
+        }
+        name description content startDate targetDate startDateResolution targetDateResolution
+        priority sortOrder color icon url slugId labelIds trashed startedAt completedAt canceledAt
+        lastAppliedTemplate { id } documentContent { id } creator { id } lead { id } status { id type name } convertedFromIssue { id }
+        health healthUpdatedAt autoArchivedAt completedIssueCountHistory completedScopeHistory
+        frequencyResolution inProgressScopeHistory issueCountHistory microsoftTeamsChannelId priorityLabel
+        prioritySortOrder progress projectUpdateRemindersPausedUntilAt resourceCount scope scopeHistory slackChannelId
+        updateReminderFrequency updateReminderFrequencyInWeeks updateRemindersDay updateRemindersHour
+        teams(first: 20, includeArchived: true) {
+          nodes { id key }
+          pageInfo { hasNextPage endCursor }
+        }
+        externalLinks(first: 10, includeArchived: true) {
+          nodes { id label url sortOrder createdAt updatedAt archivedAt creator { id } project { id } }
+          pageInfo { hasNextPage endCursor }
+        }
+        relations(first: 5, includeArchived: true) {
+          nodes { id type createdAt updatedAt archivedAt anchorType relatedAnchorType project { id } relatedProject { id } projectMilestone { id } relatedProjectMilestone { id } user { id } }
+          pageInfo { hasNextPage endCursor }
+        }
+        inverseRelations(first: 5, includeArchived: true) {
+          nodes { id type createdAt updatedAt archivedAt anchorType relatedAnchorType project { id } relatedProject { id } projectMilestone { id } relatedProjectMilestone { id } user { id } }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

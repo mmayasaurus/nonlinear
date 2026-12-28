@@ -99,6 +99,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         },
         WindowOp::SetDraft {
             key: format!("draft.{word}"),
+            copied_to: None,
             there: None,
             value: json!({ "from": word, "text": word }),
         },

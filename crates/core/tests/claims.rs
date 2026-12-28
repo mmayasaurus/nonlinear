@@ -1887,13 +1887,13 @@ fn an_agent_is_told_how_its_last_claim_ended() {
     // And so does somebody whom the owner has brought back.
     claim(&back.ctx());
     let crew = a.id.to_string();
-    let retiring = nonlinear_core::ToTrash {
+    let retire = nonlinear_core::ToTrash {
         kind: nonlinear_core::TrashKind::Crew,
         id: crew.clone(),
         had: b.shown_all(std::slice::from_ref(&id)),
         held_by: None,
     };
-    b.store.trash_all(&owner_ctx(), &[retiring]).unwrap();
+    b.store.trash_all(&owner_ctx(), &[retire]).unwrap();
     b.store
         .put_back(&owner_ctx(), nonlinear_core::TrashKind::Crew, &crew)
         .unwrap();

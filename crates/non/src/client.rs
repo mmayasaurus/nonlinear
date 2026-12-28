@@ -98,11 +98,10 @@ impl ClientError {
     /// The same, of a try that came after another one was sent and its answer lost.
     fn after_a_loss(self) -> ClientError {
         match self {
-            // The server looks whether it has answered this request before it makes
-            // anybody stand down. So it hasn't, and nothing was done.
-            ClientError::Refused(body) if body.stand_down.is_some() => ClientError::Refused(body),
-            // Or it says so itself.
-            ClientError::Refused(body) if body.nothing_done => ClientError::Refused(body),
+            // A stand-down can come before the server looks up the first try.
+            ClientError::Refused(body) if body.nothing_done || body.detail["done"] == true => {
+                ClientError::Refused(body)
+            }
             unsure if unsure.is_unsure() => unsure,
             error => ClientError::Later(Box::new(error)),
         }
@@ -409,29 +408,38 @@ impl Client {
         let agent = self.agent.clone();
         let (patience, all) = (self.patience, self.until);
         let mut until = self.after(wait);
-        let mut sent = false;
+        let mut sent_as = None;
+        let mut same_key = true;
         let told = |error: ClientError, sent| if sent { error.after_a_loss() } else { error };
         loop {
+            let sent = sent_as.is_some();
             let running = match self.open(until).map_err(|error| told(error, sent))? {
                 None => false,
                 Some(open) => {
-                    let done = go(&agent, open, shortened(patience, all));
+                    let mut done = go(&agent, open, shortened(patience, all));
+                    // The server checks only this agent's tries. The same name can
+                    // belong to somebody else by the time the key is read again.
+                    if let Some(key) = &sent_as {
+                        same_key &= key == &open.key;
+                    }
+                    if !same_key && let Err(ClientError::Refused(body)) = &mut done {
+                        body.nothing_done = false;
+                    }
                     if let Some(done) = done.map_err(|error| told(error, sent))? {
                         return Ok(done);
                     }
-                    self.open = None;
+                    sent_as = self.open.take().map(|open| open.key);
                     // The first try may have taken long, and a server that was there
                     // gets the whole time to come back. But only once.
                     if !sent {
                         until = self.after(wait);
                     }
-                    sent = true;
                     true
                 }
             };
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Err(match sent {
+                return Err(match sent_as.is_some() {
                     true => ClientError::Lost { running },
                     false => ClientError::NotRunning,
                 });

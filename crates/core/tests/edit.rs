@@ -10,7 +10,7 @@ use std::thread;
 use common::edits::{
     Event, add, agent_in, all_there_is, change, change_it, changed, column, difference, drag, edit,
     events_after, every_field_of_an_issue, id_of, invalid, kinds, left, new_project,
-    nothing_changes, remove, row, set, status, take_back,
+    nothing_changes, remove, row, set, status, status_from, take_back,
 };
 use common::{create, new_issue, newest_event, row_id, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
@@ -962,8 +962,8 @@ fn moving_to_a_finished_status_ends_the_claim_with_a_handoff() {
             let to = status(&b, "TST", kind);
             let (_, events) = left(&b, || match way {
                 "edit" => {
-                    let from = status(&b, "TST", "progress");
-                    set(&b, &id, Field::Status, json!(from), json!(to)).map(drop)
+                    let from = status_from(&row(&b, &id));
+                    set(&b, &id, Field::Status, from, json!(to)).map(drop)
                 }
                 "place" => drag(&b, &id, to, None).map(drop),
                 _ => b.store.set_status(&owner_ctx(), &id, kind),
@@ -1040,7 +1040,7 @@ fn dragging_to_done_is_mark_done() {
             drag(b, "TST-1", done, None).unwrap();
         },
         |b, done| {
-            let from = json!(status(b, "TST", "progress"));
+            let from = status_from(&row(b, "TST-1"));
             set(b, "TST-1", Field::Status, from, json!(done)).unwrap();
         },
     ];
