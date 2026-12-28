@@ -1,6 +1,6 @@
 //! Records from elsewhere. Only the act of importing is a local event.
 //! References in a batch are source IDs, except for crew chosen by the owner.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -921,6 +921,8 @@ impl Copying<'_> {
         let Some((id, team, event, parts)) = waiting else {
             return Ok(None);
         };
+        // After a local edit or move, an area or a link still waiting costs
+        // only a few reads on each repeat.
         let mut can_fill = !(self.changed_here(kind, id, event)?
             || kind == "issue" && crate::claims::holder(conn, id)?.is_some());
         for (what, number) in [(kind, id), ("team", team)] {
@@ -1006,11 +1008,15 @@ impl Copying<'_> {
         labels: &[String],
         missing: &mut Missing,
     ) -> Result<Vec<i64>, CoreError> {
-        let mut candidates = vec![];
-        let mut groups = BTreeMap::new();
+        let mut ids = vec![];
+        if labels.is_empty() {
+            return Ok(ids);
+        }
+        let rules = crate::labels::Labels::of_team(self.tx.conn, team)?;
+        let mut reserved = BTreeSet::new();
         for label in labels {
-            let (id, group, one, removed, trashed): (i64, Option<String>, bool, bool, bool) = self.tx.conn
-                .query_row("SELECT l.id,l.grp,l.pick_one,l.emptied_at IS NOT NULL,l.trashed_at IS NOT NULL
+            let (id, group, name, removed, trashed): (i64, Option<String>, String, bool, bool) = self.tx.conn
+                .query_row("SELECT l.id,l.grp,l.name,l.emptied_at IS NOT NULL,l.trashed_at IS NOT NULL
                  FROM imported_ids m JOIN labels l ON l.id=m.ours
                  WHERE m.kind='label' AND m.source=?1 AND m.theirs=?2 AND (m.team_id=?3 OR m.team_id IS NULL)
                  ORDER BY m.team_id DESC LIMIT 1", (self.source, label, team), |r| {
@@ -1041,36 +1047,33 @@ impl Copying<'_> {
                     ));
                     continue;
                 }
-            }
-            let group = group.as_deref().map(nonlinear_wire::name_key);
-            if let Some(key) = &group {
-                let (only_one, reserved) = groups.entry(key.clone()).or_insert((false, false));
-                *only_one |= one;
-                *reserved |= trashed;
-            }
-            candidates.push((id, group, trashed));
-        }
-        // The source can name the hidden label last. Keep its place either way.
-        let mut ids = vec![];
-        let mut used = BTreeSet::new();
-        for (id, group, trashed) in candidates {
-            if !trashed
-                && let Some(key) = group
-                && let Some(&(true, reserved)) = groups.get(&key)
-            {
-                if reserved {
-                    self.stays.borrow_mut().push(format!(
-                        "Label number {id} was left out. Another label in this group is in the trash and still has its place."
-                    ));
-                    continue;
-                }
-                if !used.insert(key) {
-                    return Err(invalid("Choose only one label in this group."));
+                let key = crate::label_names::label_key(group.as_deref(), &name);
+                if rules.one_at_most(&key)
+                    && let Some(group) = key.0
+                {
+                    reserved.insert(group);
                 }
             }
             ids.push(id);
         }
-        Ok(ids)
+        // The source can name the hidden label last. Keep its place either way.
+        if !reserved.is_empty() {
+            ids.retain(|&id| {
+                let group = rules.group_of(id).map(nonlinear_wire::name_key);
+                if group.is_some_and(|key| reserved.contains(&key)) {
+                    self.stays.borrow_mut().push(format!(
+                        "Label number {id} was left out. Another label in this group is in the trash and still has its place."
+                    ));
+                    return false;
+                }
+                true
+            });
+        }
+        let (fits, no_room) = rules.with_room_for(&ids);
+        if !no_room.is_empty() {
+            return Err(invalid("Choose only one label in this group."));
+        }
+        Ok(fits)
     }
 
     // Even a record without a local row can be named by later pages.

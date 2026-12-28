@@ -335,8 +335,9 @@ fn level_has_its_own_line(conn: &Connection, event: i64) -> Result<bool, CoreErr
 /// Which of these labels aren't in the trash, the lowest first.
 pub(crate) fn those_that_show(conn: &Connection, labels: &[i64]) -> Result<Vec<i64>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT id FROM labels WHERE id IN (SELECT value FROM json_each(?1))
-             AND trashed_at IS NULL ORDER BY id",
+        "SELECT l.id FROM labels l LEFT JOIN teams t ON t.id=l.team_id
+         WHERE l.id IN (SELECT value FROM json_each(?1))
+           AND l.trashed_at IS NULL AND t.trashed_at IS NULL ORDER BY l.id",
     )?;
     let shown = statement
         .query_map([json!(labels).to_string()], |r| r.get(0))?

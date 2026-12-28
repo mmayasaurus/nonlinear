@@ -4265,3 +4265,155 @@ fn a_returned_label_does_not_wait_out_a_claim_or_an_edit() {
         assert!(s.view_issue(ID).unwrap().labels.is_empty());
     }
 }
+
+#[test]
+fn a_group_rule_on_an_unworn_label_applies_to_the_first_import() {
+    for team in [None, Some("t".to_owned())] {
+        let b = Bench::empty();
+        let mut d = with_project();
+        d.labels[0].group = Some("Size".into());
+        d.labels.push(LabelIn {
+            theirs: "m".into(),
+            name: "Large".into(),
+            ..d.labels[0].clone()
+        });
+        d.labels.push(LabelIn {
+            theirs: "other".into(),
+            name: "Other".into(),
+            group: Some("SIZE".into()),
+            team,
+            pick_one: true,
+            ..Default::default()
+        });
+        d.issues[0].project = None;
+        d.issues[0].labels.push("m".into());
+        d.projects[0].labels = d.issues[0].labels.clone();
+        let r = b.store.import(&owner_ctx(), d).unwrap();
+        assert_eq!(
+            r.warnings
+                .iter()
+                .filter(|w| w.contains("one label"))
+                .count(),
+            2,
+            "{r:?}"
+        );
+        assert!(b.store.view_issue(ID).is_err());
+        assert!(b.store.basics(CopyKind::Test).unwrap().projects.is_empty());
+    }
+}
+
+#[test]
+fn a_group_rule_for_every_team_keeps_a_hidden_labels_place() {
+    let b = Bench::empty();
+    let (mut d, _, large) = waiting_labels(&b, false);
+    trash(&b, TrashKind::Label, large);
+    let all = b
+        .store
+        .add_label_to_team(
+            &owner_ctx(),
+            NewLabel {
+                team: None,
+                group: Some("Size".into()),
+                name: "Other".into(),
+                color: None,
+            },
+        )
+        .unwrap();
+    common::edits::change_it(
+        &b,
+        What::Label(all),
+        Field::PickOne,
+        json!(false),
+        json!(true),
+    )
+    .unwrap();
+    d.issues[0].title = "Later".into();
+    d.projects[0].goal = "Later".into();
+    d.projects[0].labels.reverse();
+    let r = b.store.import(&owner_ctx(), d.clone()).unwrap();
+    common::bin::put_back(&b, TrashKind::Label, large);
+    assert_eq!((r.changed, r.warnings.len()), (2, 2), "{r:?}");
+    assert_eq!(b.store.view_issue(ID).unwrap().labels.len(), 1);
+    assert_eq!(
+        b.store.basics(CopyKind::Test).unwrap().projects[0].labels,
+        [large]
+    );
+    quiet_copy(&b, &d);
+}
+
+#[test]
+fn a_trashed_labels_old_rule_cannot_keep_out_a_second_label() {
+    let b = Bench::empty();
+    let (mut d, small, large) = waiting_labels(&b, true);
+    trash(&b, TrashKind::Label, large);
+    common::edits::change_it(
+        &b,
+        What::Label(small),
+        Field::PickOne,
+        json!(true),
+        json!(false),
+    )
+    .unwrap();
+    d.issues[0].title = "Later".into();
+    d.projects[0].goal = "Later".into();
+    let r = b.store.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (2, 0), "{r:?}");
+    common::bin::put_back(&b, TrashKind::Label, large);
+    assert_eq!(b.store.view_issue(ID).unwrap().labels.len(), 2);
+    assert_eq!(
+        b.store.basics(CopyKind::Test).unwrap().projects[0]
+            .labels
+            .len(),
+        2
+    );
+    quiet_copy(&b, &d);
+}
+
+#[test]
+fn a_label_waits_for_its_team_to_come_back() {
+    let b = Bench::empty();
+    let (d, small, large) = waiting_labels(&b, false);
+    trash(&b, TrashKind::Team, "TST");
+    quiet_copy(&b, &d);
+    for kind in ["issue", "project"] {
+        assert_eq!(waiting(&b, kind)[0]["labels"], json!([small]));
+    }
+    common::bin::put_back(&b, TrashKind::Team, "TST");
+    let r = b.store.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (2, 0), "{r:?}");
+    assert_eq!(b.store.view_issue(ID).unwrap().labels.len(), 2);
+    let worn = &b.store.basics(CopyKind::Test).unwrap().projects[0].labels;
+    assert!(worn.contains(&large) && worn.contains(&small));
+    quiet_copy(&b, &d);
+}
+
+#[test]
+fn a_local_edit_or_move_keeps_a_waiting_area_from_being_applied() {
+    for moved in [false, true] {
+        let b = Bench::empty();
+        let s = &b.store;
+        let mut d = shared();
+        d.issues[0].area = Some("Here".into());
+        s.import(&owner_ctx(), d.clone()).unwrap();
+        if moved {
+            let away = [ID.to_owned()];
+            s.move_to_team(&owner_ctx(), &away, "TST2", &b.shown_all(&away))
+                .unwrap();
+        } else {
+            set(
+                &b,
+                ID,
+                Field::Title,
+                json!("Vanishingtitle"),
+                json!("Local"),
+            )
+            .unwrap();
+        }
+        let mut n = new_issue("Local area");
+        n.area = Some("Here".into());
+        s.create_issue(&owner_ctx(), n, true).unwrap();
+        quiet_copy(&b, &d);
+        assert_eq!(s.view_issue(ID).unwrap().area, None);
+        assert_eq!(waiting(&b, "issue")[0]["area"], true);
+    }
+}
