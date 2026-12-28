@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { countOf, inGroups, MOST, titleOf, whatShows, whoOf, type SearchHit } from './hits.ts'
 
 const hit = (kind: string, id: string, more: Partial<SearchHit> = {}): SearchHit => ({
-  kind, id, title: `Title of ${id}`, snippet: 'the marker', outside: false, by: 'agent-a', reported: false, ...more,
+  kind, id, title: `Title of ${id}`, snippet: 'the marker', outside: false, by: 'agent-a', authors: ['agent-a'], reported: false, ...more,
 })
 const hits = [hit('learned', '4'), hit('comment', 'TST-21'), hit('issue', 'TST-35'), hit('comment', 'TST-21'), hit('issue', 'TST-21'), hit('file', '9'), hit('rule', '4'), hit('decision', '5')]
 

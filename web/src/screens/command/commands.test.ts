@@ -4,7 +4,7 @@ import { anywhere, arrange, canDo, lineOfIssue, marksFirst, mayChoose, onIssue, 
 
 const row = (id: string, title: string, more: Partial<IssueRow> = {}): IssueRow => ({
   id, team: 'TST', title, status: 11, status_kind: 'progress', priority: 3, type: null, area: null, project: 1, parent: null,
-  labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, due_on: null,
+  labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0, due_on: null,
   order: 1, outside: false, created_at: 0, updated_at: 0, finished_at: null, ...more,
 })
 const claim = (crew: string) => ({ crew, kind: 'work', since: 0, last_heard: 0, running_quiet: false })

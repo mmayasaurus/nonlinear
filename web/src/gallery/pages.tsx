@@ -8,6 +8,7 @@ import { CrewScreens } from './crew.tsx'
 import { Gallery } from './gallery.tsx'
 import { Issues } from './issues.tsx'
 import { Lines } from './lines.tsx'
+import { NewAndFindAlone } from './new-and-find.tsx'
 import { NamesPage } from './part.tsx'
 import { PrefsScreens } from './prefs.tsx'
 import { Presses } from './presses.tsx'
@@ -24,6 +25,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },
   waiting: { about: 'Waiting on you, Inbox, My issues, How to work here, teams and projects', show: () => <WaitingList /> },
   ...Object.fromEntries(Object.keys(screens).map((name) => [name, { about: 'One of “waiting”', show: () => <OneScreen name={name} /> }])),
+  new: { about: 'New issue, the command menu, Search and the shortcuts', show: () => <NewAndFindAlone /> },
   shared: { about: 'What all screens share', show: () => <Shared /> },
   parts: { about: 'Every place where somebody’s text can stand', show: () => <AnyParts /> },
   texts: { about: 'Any text, as an agent may write it', show: () => <AnyTexts /> },

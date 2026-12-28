@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Does } from '../keys.ts'
 import { Button } from '../parts/button.tsx'
+import { LinksProvider } from '../parts/link.tsx'
 import { Menu, MenuItem } from '../parts/menu.tsx'
 import { hasWords } from '../parts/plain.ts'
-import { toast } from '../parts/toast.tsx'
+import { toast, Toasts } from '../parts/toast.tsx'
 import { CommandMenu } from '../screens/command/command-menu.tsx'
 import { anywhere, onIssue, onSeveral, type LastChange } from '../screens/command/commands.tsx'
 import { titleOf, type SearchHit } from '../screens/find/hits.ts'
@@ -12,7 +13,9 @@ import { emptyDraft, isEmpty, type DraftLine, type IssueDraft } from '../screens
 import { NewIssue } from '../screens/new/new-issue.tsx'
 import { Shortcuts } from '../screens/shortcuts/shortcuts.tsx'
 import { useShortcuts } from '../screens/shortcuts/use-shortcuts.ts'
+import { useLook } from '../theme/look.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
+import { asked as look } from './asked.ts'
 import { basics, hits, made, rows, type KeptDraft } from './new-and-find-data.ts'
 import { Part, Row } from './part.tsx'
 
@@ -399,5 +402,19 @@ export function NewAndFind() {
           under the messages at the bottom of the window. */}
       <div style={{ height: 260 }} />
     </Part>
+  )
+}
+
+/** The same alone: `gallery.html?only=new`. */
+export function NewAndFindAlone() {
+  useLook(look())
+  return (
+    <LinksProvider openLink={(address) => { toast({ text: `This would open ${address}`, icon: 'link' }) }} issue={() => undefined}>
+      <main className="gallery" tabIndex={-1}>
+        <h1 className="unseen">New issue, the command menu, Search and the shortcuts</h1>
+        <NewAndFind />
+      </main>
+      <Toasts />
+    </LinksProvider>
   )
 }
