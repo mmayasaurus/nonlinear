@@ -62,7 +62,6 @@ fn tries_the_older_one(b: Bench, older: &[u8]) -> (Store, tempfile::TempDir) {
 /// The older database knows only that the file was sent. Nobody sent it again after that: it
 /// was only attached, in each of the ways that there are.
 #[test]
-#[ignore = "not mended yet"]
 fn an_older_database_takes_no_file_that_was_attached_since() {
     let b = Bench::quick();
     let id = b.issue("One");
@@ -102,7 +101,6 @@ fn an_older_database_takes_no_file_that_was_attached_since() {
 /// The older one was in the middle of emptying its trash. The file was still there then, and
 /// somebody attached it to something else without sending it again.
 #[test]
-#[ignore = "not mended yet"]
 fn an_older_database_that_goes_on_emptying_takes_no_file_that_was_attached_since() {
     let b = Bench::quick();
     let (goes, stays) = (b.issue("Goes"), b.issue("Stays"));
@@ -176,7 +174,6 @@ fn allows_all(b: &Bench) {
 /// Nothing is wrong once the attachment, its line in the history and the answer are saved,
 /// whatever becomes of what Nonlinear notes for itself after that.
 #[test]
-#[ignore = "not mended yet"]
 fn a_file_that_is_attached_is_never_said_to_have_failed() {
     let b = Bench::quick();
     let id = b.issue("One");

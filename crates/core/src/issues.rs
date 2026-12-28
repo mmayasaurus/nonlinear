@@ -72,7 +72,9 @@ impl Store {
         // Before the change, which makes everyone else wait.
         let given = Given::read(&new);
         let given = given.map(|given| given.with(self.brought(ctx, &new.files)));
-        self.write(ctx, "create_issue", &(&new, anyway, blocked_by), |tx| {
+        let files: Vec<&str> = new.files.iter().map(|file| file.sha.as_str()).collect();
+        let input = (&new, anyway, blocked_by);
+        self.write_naming(ctx, "create_issue", &input, &files, |tx| {
             let (issue, event) = insert_issue(tx, &new, given?, anyway)?;
             set_blockers(tx, &issue, blocked_by, &[])?;
             // Keep the whole answer with the request. The issue may be in the trash

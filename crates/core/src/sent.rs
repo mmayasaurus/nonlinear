@@ -7,14 +7,25 @@
 //! Only a file with such a note is ever taken away because nobody attached it. One without
 //! belongs to somebody that this database doesn't know: people put an older one back, and
 //! then the newer one again. That one still needs whatever was attached meanwhile.
+//!
+//! An older database can have the note too: the file was sent before it was put aside, and
+//! attached after that. So a file gets another time on the disk in the change that begins to
+//! name it, and no older note fits it any more. The note goes by that time.
 
 use std::collections::BTreeSet;
+use std::fs::{File, FileTimes};
+use std::io;
 use std::path::Path;
+use std::sync::PoisonError;
+use std::time::{Duration, SystemTime};
 
 use rusqlite::{Connection, params};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use crate::crew::still_here;
-use crate::files::{files_in_use, take_away, written_at};
+use crate::disk::wait_for_the_disk;
+use crate::files::{files_in_use, kept_at, take_away, write_failed, written_at};
 use crate::{CoreError, Ctx, FilesThatStay, Ms, Store, Tx};
 
 /// How long a file is kept that was sent and isn't attached.
@@ -32,6 +43,55 @@ impl Store {
                  ON CONFLICT(sha) DO UPDATE SET at = excluded.at, written = excluded.written",
                 params![sha, tx.now, written],
             )?;
+            Ok(())
+        })
+    }
+
+    /// The same as `write`, for a change that may begin to name these files, by their hashes.
+    /// Such a change calls `is_named_from_now` for each of them. If nothing comes of it, each
+    /// is again the file that the note is about.
+    ///
+    /// Nobody sends one of them meanwhile: the note comes before the file has its name, and in
+    /// between it would be about a file that isn't there yet.
+    pub(crate) fn write_naming<T: Serialize + DeserializeOwned>(
+        &self,
+        ctx: &Ctx,
+        op: &str,
+        input: &impl Serialize,
+        files: &[&str],
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        if files.is_empty() {
+            return self.write(ctx, op, input, f);
+        }
+        let naming = self.naming.lock().unwrap_or_else(PoisonError::into_inner);
+        let time = |sha: &&str| Some(kept_at(self.dir(), sha)?.metadata().ok()?.modified());
+        let before: Vec<_> = files.iter().map(time).collect();
+        let (result, news) = self.write_untold(ctx, op, input, f);
+        if result.is_err() {
+            for (sha, before) in files.iter().zip(before) {
+                // If that fails too, the file stays for good. That costs room and loses nothing.
+                let _ = self.is_as_it_was(sha, before);
+            }
+        }
+        drop(naming);
+        self.news.tell(news);
+        result
+    }
+
+    /// Gives a file the time back that it had, unless something names it after all.
+    fn is_as_it_was(
+        &self,
+        sha: &str,
+        before: Option<io::Result<SystemTime>>,
+    ) -> Result<(), CoreError> {
+        let (Some(Ok(before)), Some(path)) = (before, kept_at(self.dir(), sha)) else {
+            return Ok(());
+        };
+        self.while_nobody_writes(|conn| {
+            if !is_named(conn, sha)? {
+                set_time(&path, before).map_err(|error| write_failed(self.dir(), error))?;
+            }
             Ok(())
         })
     }
@@ -96,6 +156,48 @@ pub(crate) fn those_that_stay<'a>(
         }
     }
     Ok(stay)
+}
+
+/// Something in this change is about to name a file that is kept. Before the row that does it:
+/// if nothing named it until now, it gets a time that it never had. Then its note goes.
+///
+/// Whoever lets something new name a file calls this, in a change made by `write_naming`.
+pub(crate) fn is_named_from_now(tx: &Tx, dir: &Path, sha: &str) -> Result<(), CoreError> {
+    if !is_named(tx.conn, sha)?
+        && let Some(path) = kept_at(dir, sha)
+    {
+        gets_another_time(&path).map_err(|error| write_failed(dir, error))?;
+    }
+    tx.conn
+        .execute("DELETE FROM sent_files WHERE sha = ?1", [sha])?;
+    Ok(())
+}
+
+/// The time goes on also if the clock went back, so it is none that the file had before. Some
+/// disks keep times only to two seconds.
+fn gets_another_time(path: &Path) -> io::Result<()> {
+    let had = path.metadata()?.modified()?;
+    let from = SystemTime::now().max(had);
+    for more in [1, 20_000_000, 3_000_000_000] {
+        set_time(path, from + Duration::from_nanos(more))?;
+        if path.metadata()?.modified()? != had {
+            return Ok(());
+        }
+    }
+    Err(io::Error::other(
+        "the disk doesn't keep when a file was changed",
+    ))
+}
+
+/// It is on the disk when this returns: the database may only name the file after that.
+fn set_time(path: &Path, to: SystemTime) -> io::Result<()> {
+    let file = File::open(path)?;
+    file.set_times(FileTimes::new().set_modified(to))?;
+    wait_for_the_disk(&file)
+}
+
+fn is_named(conn: &Connection, sha: &str) -> rusqlite::Result<bool> {
+    conn.query_row(&format!("SELECT {IS_NAMED}"), [sha], |r| r.get(0))
 }
 
 /// The note goes, if the file is attached now.

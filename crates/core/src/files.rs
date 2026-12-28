@@ -19,7 +19,7 @@ use crate::access::find_to_change;
 use crate::disk::wait_for_the_disk;
 use crate::error::{about_path, disk_words};
 use crate::issues::{find_issue, issue_name, one_line, touch};
-use crate::sent::is_attached;
+use crate::sent::{is_attached, is_named_from_now};
 use crate::sizes::{PATH, at_most_if_any};
 use crate::store::sync_folder;
 use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, NewFile, Store, Tx};
@@ -76,15 +76,17 @@ impl Store {
         // Before the change, which makes everyone else wait.
         let checked = self.checked(sha);
         let named = file_name(name);
-        let attached = self.write(ctx, "attach", &(issue, name, sha, from), |tx| {
+        let input = (issue, name, sha, from);
+        let attached = self.write_naming(ctx, "attach", &input, &[sha], |tx| {
             fits?;
             let issue = find_to_change(tx, issue)?;
             let name = named?;
             let saved = whole(tx.conn, self.dir(), sha, checked)?;
-            add_version(tx, issue.id, &name, &saved, from)
+            add_version(tx, self.dir(), issue.id, &name, &saved, from)
         })?;
-        // Whoever attaches the newest version once more changes nothing, but has sent it again.
-        self.without_history(|tx| is_attached(tx, sha))?;
+        // Whoever attaches the newest version once more changes nothing, but has sent it again. It
+        // is attached whatever comes of this. A note that stays goes a day later.
+        let _ = self.without_history(|tx| is_attached(tx, sha));
         Ok(attached)
     }
 
@@ -238,7 +240,7 @@ impl Brought {
         let name = self.name?;
         let saved = whole(tx.conn, &self.dir, &self.sha, self.checked)?;
         // It was sent by itself, from nowhere that the history would have to name.
-        add_version(tx, issue, &name, &saved, None).map(drop)
+        add_version(tx, &self.dir, issue, &name, &saved, None).map(drop)
     }
 }
 
@@ -826,6 +828,7 @@ fn size_column(size: u64) -> i64 {
 /// holds this already, nothing changes.
 fn add_version(
     tx: &Tx,
+    dir: &Path,
     issue: i64,
     name: &str,
     saved: &Saved,
@@ -858,6 +861,7 @@ fn add_version(
             (tx.conn.last_insert_rowid(), name.to_owned(), 1)
         }
     };
+    is_named_from_now(tx, dir, &saved.sha)?;
     let size = size_column(saved.size);
     tx.conn.execute(
         "INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
@@ -870,7 +874,6 @@ fn add_version(
         after["from"] = json!(from);
     }
     tx.event("attachment.add", Some(issue), Value::Null, after)?;
-    is_attached(tx, &saved.sha)?;
     Ok(Attached { id, version, name })
 }
 
