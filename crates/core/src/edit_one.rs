@@ -93,12 +93,16 @@ impl Store {
                     |row| row.get::<_, bool>(0),
                 )?
             {
-                let same = json!({"with":true,"outside":true});
-                tx.event("issue.outside", Some(issue.id), same.clone(), same)?;
+                confirm_outside(tx, issue.id)?;
             }
             Ok(events)
         })
     }
+}
+
+pub(crate) fn confirm_outside(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+    let same = json!({"with":true,"outside":true});
+    tx.event("issue.outside", Some(issue), same.clone(), same)
 }
 
 /// Only a change of the mark itself gets a line of its own.

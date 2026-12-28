@@ -19,12 +19,21 @@ enum Step {
     Outside(Field),
     Own(Field),
     Mark,
+    MarkAndLabel,
     Undo(usize),
 }
 
 fn walk(b: &Bench, steps: &[Step]) -> IssueView {
-    let id = b.issue("Own title");
+    let mut new = common::new_issue("Own title");
+    new.description = "Own description".into();
+    let id = common::create(b, new);
+    if steps.iter().any(|s| matches!(s, MarkAndLabel)) {
+        b.store
+            .add_label(&owner_ctx(), &b.issue("Other"), "bug")
+            .unwrap();
+    }
     let mut events = Vec::new();
+    let mut taken_back_by = vec![None; steps.len()];
     let mut issue = b.store.view_issue(&id).unwrap();
     for (n, step) in steps.iter().enumerate() {
         let edit = |field, outside, to: String| {
@@ -38,12 +47,29 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
                 .edit_issue(&owner_ctx(), &id, &[edit], Default::default(), outside)
                 .unwrap()
         };
+        let mut taking_back = None;
         let made = match *step {
             Own(field) => edit(field, false, format!("Own {n}")),
             Outside(field) => edit(field, true, format!("OUT {n}")),
             Mark => edit(Title, true, issue.title.clone()),
+            MarkAndLabel => {
+                let same = json!(issue.description);
+                let labels = if issue.labels.is_empty() {
+                    json!({"add":["bug"], "remove":[]})
+                } else {
+                    json!({"add":[], "remove":["bug"]})
+                };
+                let changes = [
+                    change(Description, same.clone(), same),
+                    change(Field::Labels, json!(null), labels),
+                ];
+                b.store
+                    .edit_issue(&owner_ctx(), &id, &changes, Default::default(), true)
+                    .unwrap()
+            }
             Undo(which) => {
-                let event = events[which % events.len()];
+                let (event, index) = events[which % events.len()];
+                taking_back = Some(index);
                 match undo(b, event) {
                     Ok(done) => done,
                     Err(CoreError::ChangedSince { shown, .. }) => {
@@ -60,9 +86,25 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
                 .events
             }
         };
-        events.extend(made.first().copied());
+        if let Some(&event) = made.first() {
+            events.push((event, n));
+            if let Some(index) = taking_back {
+                taken_back_by[index] = Some(n);
+            }
+        }
+        // Count from the end, so that we know which undos still stand.
+        let mut stands = vec![true; n + 1];
+        for i in (0..n).rev() {
+            if let Some(by) = taken_back_by[i] {
+                stands[i] = !stands[by];
+            }
+        }
+        let outside = steps
+            .iter()
+            .zip(stands)
+            .any(|(step, stands)| stands && matches!(step, Outside(_) | Mark | MarkAndLabel));
         issue = b.store.view_issue(&id).unwrap();
-        if issue.title.starts_with("OUT ") || issue.description.starts_with("OUT ") {
+        if outside || issue.title.starts_with("OUT ") || issue.description.starts_with("OUT ") {
             assert!(
                 issue.outside,
                 "{:?} left {} / {} unmarked",
@@ -73,6 +115,28 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
         }
     }
     issue
+}
+
+#[test]
+fn a_redone_label_still_marks_the_unchanged_description() {
+    let issue = walk(
+        &Bench::quick(),
+        &[MarkAndLabel, Undo(0), Outside(Title), Undo(1), Undo(2)],
+    );
+    assert_eq!(issue.labels, ["bug"]);
+    assert_eq!(issue.description, "Own description");
+    assert_eq!(issue.title, "Own title");
+    assert!(issue.outside);
+}
+
+#[test]
+fn redoing_the_label_alone_restores_its_warning() {
+    let issue = walk(
+        &Bench::quick(),
+        &[MarkAndLabel, Outside(Title), Undo(0), Undo(1), Undo(2)],
+    );
+    assert_eq!(issue.labels, ["bug"]);
+    assert!(issue.outside);
 }
 
 #[test]
@@ -107,7 +171,10 @@ fn undoing_all_the_outside_edits_clears_the_warning() {
     let b = Bench::quick();
     for steps in [
         [Outside(Title), Undo(0), Undo(1), Undo(0)],
+        [Mark, Undo(0), Undo(1), Undo(2)],
+        [MarkAndLabel, Outside(Title), Undo(1), Undo(0)],
         [Outside(Title), Outside(Description), Undo(1), Undo(0)],
+        [Outside(Title), Outside(Description), Undo(0), Undo(1)],
     ] {
         let issue = walk(&b, &steps);
         assert!(!issue.outside, "{steps:?}");
@@ -146,6 +213,8 @@ fn outside_words_always_have_the_warning() {
         Outside(Description),
         Own(Title),
         Own(Description),
+        Mark,
+        MarkAndLabel,
     ]);
     let steps = prop::collection::vec(
         prop_oneof![4 => edit.clone(), 5 => (0..6usize).prop_map(Undo)],

@@ -93,9 +93,9 @@ impl Event {
 
 fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> {
     let verdict = verdict_on(tx.conn, event)?.map_err(|why| CoreError::Invalid(why.into()))?;
-    let step = verdict.ways.first().map(|(first, _)| *first);
+    let taking_back = verdict.ways.first().map(|(first, _)| *first);
     let call = tx.call.map(|call| Call {
-        undoes: step,
+        undoes: taking_back,
         ..call
     });
     let tx = &Tx { call, ..*tx };
@@ -133,9 +133,15 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 }
             }
             Way::Outside => {
-                let issue = event.issue.unwrap_or_default();
-                let mark = event.before["outside"] == true;
-                warnings.insert(issue, Some((event.id, mark)));
+                warnings.insert(
+                    event.issue.unwrap_or_default(),
+                    Some(event.before["outside"] == true),
+                );
+            }
+            // A confirmation has no line of its own. The edit it confirmed
+            // may already have been taken back.
+            Way::None if event.kind == "issue.outside" => {
+                warnings.insert(event.issue.unwrap_or_default(), Some(false));
             }
             Way::Untie => tie_again(tx, &event.after, false)?,
             Way::Tie => tie_again(tx, &event.before, true)?,
@@ -165,10 +171,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     // the step being undone was an edit by hand.
     for (issue, change) in warnings {
         let mark = match change {
-            Some((_, true)) => true,
-            Some((at, false)) if later_warning(tx.conn, issue, at)? => continue,
+            _ if standing_warning(tx.conn, issue, taking_back)? => true,
             _ if holds_outside_words(tx.conn, issue)? => true,
-            Some(_) => false,
+            Some(before) => before,
             None => continue,
         };
         if crate::edit_one::set_outside(tx, issue, mark)? {
@@ -178,6 +183,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 None,
                 format!("{what} the warning about outside text on {name}."),
             ));
+        } else if mark && change.is_some() && newest_event(tx.conn)? > at {
+            // Redo must check the warning even if only a label changed.
+            crate::edit_one::confirm_outside(tx, issue)?;
         }
     }
     said.ended.reverse();
@@ -220,14 +228,18 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     })
 }
 
-// Only an edit that still stands can keep an earlier warning in place.
-fn later_warning(conn: &Connection, issue: i64, at: i64) -> Result<bool, CoreError> {
+// A redo can put an earlier edit back without changing the warning.
+fn standing_warning(
+    conn: &Connection,
+    issue: i64,
+    taking_back: Option<i64>,
+) -> Result<bool, CoreError> {
     let mut edits = conn.prepare(
-        "SELECT step FROM events WHERE issue_id=?1 AND step>?2
+        "SELECT step FROM events WHERE issue_id=?1
          AND kind='issue.outside' AND op='edit'",
     )?;
-    for step in edits.query_map([issue, at], |row| row.get(0))? {
-        if !crate::undo_rules::is_undone(conn, step?)? {
+    for step in edits.query_map([issue], |row| row.get(0))? {
+        if !crate::undo_rules::is_undone_after(conn, step?, taking_back)? {
             return Ok(true);
         }
     }
