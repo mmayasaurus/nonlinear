@@ -159,6 +159,8 @@ const REFRESH = 60_000
 const A_MOMENT = 5_000
 /** How many answers are kept that no screen shows any more. */
 const KEPT = 30
+/** And how many halves of a draft, one for each pause of whoever writes. */
+const KEPT_HALVES = 20
 
 const place = { program: 'window', folder: '/', worktree: null, session: null }
 
@@ -223,6 +225,11 @@ export class Store {
   #renamed = new Map<string, string>()
   /** How often the server came back with other data than this window knew. */
   #otherData = 0
+  /** What this window sent as the draft of a key, the last ones. */
+  readonly #wrote = new Map<string, readonly string[]>()
+  /** Drafts under an old ID whose words this window took along to the ID of now, by their key:
+      all that they were. Under the old one the server can still get, or give, an earlier half. */
+  readonly #tookAlong = new Map<string, ReadonlySet<string>>()
   /** Files that are on their way to the server. */
   #files = 0
   /** What isn't saved and isn't in the line, by numbers that no call of the line has. */
@@ -686,6 +693,8 @@ export class Store {
       this.#newest = undefined
       // The same ID can be another issue there.
       this.#renamed.clear()
+      this.#wrote.clear()
+      this.#tookAlong.clear()
       this.#unnamed.clear()
       this.#namedAt.clear()
       this.#moves.clear()
@@ -1277,7 +1286,14 @@ export class Store {
       if (!place || !draft) continue
       clearTimeout(timer)
       this.#typing.delete(key)
-      this.#keepDraft(place.about, place.name, draft)
+      this.#takeOne(key, place, draft)
+    }
+    // What was sent and has no answer yet is still a draft that a field shows. It doesn't wait for
+    // the answer: the next letter would begin anew.
+    for (const key of [...this.#seen.prefs.keys()]) {
+      const place = this.#tookAlong.has(key) ? undefined : places(key)
+      const draft = place && asDraft(this.#line.newestOf(key)?.value)
+      if (place && draft) this.#takeOne(key, place, draft)
     }
     for (const { key, value } of this.#draftsSaid) {
       const [place, draft] = [places(key), asDraft(value)]
@@ -1287,6 +1303,16 @@ export class Store {
       // The save asks for this draft again. Only the copy read back from the server
       // lets us put the old one away, even if another window made the copy.
       const saved = asDraft(this.#saidDraft(to))
+      if (this.#tookAlong.get(key)?.has(draft.text)) {
+        // Its words went along already, and somebody may have written on, or sent them.
+        // The old one stays until the new one is safe, and that needn't wait for a pause.
+        this.#saveDraft(to)
+        if (this.#line.newestOf(to)) continue
+        this.call({ window: { set_draft: { key, there: draft.text, value: null, ...(saved && { copied_to: [to, saved.text] }) } } }).catch(() => {
+          // A changed copy is read again. Other refusals stay in the line.
+        })
+        continue
+      }
       if (saved && isKeptIn(saved.text, draft.text, place.name)) {
         if (!this.#line.newestOf(to)) {
           this.call({ window: { set_draft: { key, there: draft.text, value: null, copied_to: [to, saved.text] } } }).catch(() => {
@@ -1295,10 +1321,16 @@ export class Store {
         }
         continue
       }
-      this.#keepDraft(place.about, place.name, draft)
+      this.#takeOne(key, place, draft)
       // Nobody is typing this one: there is no pause to wait for.
       this.#saveDraft(to)
     }
+  }
+
+  /** Takes one along to the ID of now. */
+  #takeOne(key: string, { about, name }: { about: string; name: string }, draft: Draft) {
+    this.#tookAlong.set(key, new Set([...(this.#wrote.get(key) ?? []), draft.text]))
+    this.#keepDraft(about, name, draft)
   }
 
   /** A draft as it is at this moment, with the last letter. */
@@ -1414,6 +1446,8 @@ export class Store {
   }
 
   #setDraft(key: string, value: Draft | null) {
+    // Somebody writes there anew, as after the issue went back.
+    if (value) this.#tookAlong.delete(key)
     clearTimeout(this.#typing.get(key)?.timer)
     const save = () => {
       this.#saveDraft(key)
@@ -1448,6 +1482,8 @@ export class Store {
     if (!typing || (this.#previous && this.#loading && !finishing)) return
     clearTimeout(typing.timer)
     this.#typing.delete(key)
+    const draft = asDraft(typing.value ?? undefined)
+    if (draft && isDraftKey(key)) this.#wrote.set(key, [...(this.#wrote.get(key) ?? []), draft.text].slice(-KEPT_HALVES))
     this.setPref(key, typing.value)
   }
 

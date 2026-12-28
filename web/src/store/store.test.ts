@@ -1683,6 +1683,49 @@ test('what is written for an issue that has another ID by now is kept under that
   expect(store.drafts('TST-1').drafts).toEqual({})
 })
 
+for (const when of ['before', 'after'] as const) {
+  test(`a draft whose save is on its way under the old ID goes along at once, and its saved half never comes back, if that is saved ${when} the rest`, async () => {
+    const server = one()
+    const store = await open(server)
+    server.byHand.add('set_draft')
+    store.write('TST-1', 'comment', 'Hello th')
+    // Whoever types on a slow Mac pauses in the middle of a word.
+    await until('the draft to be on its way', () => server.held.length === 1)
+    const [first] = server.held
+    const shown = new Set<string | undefined>()
+    store.subscribe(() => shown.add(store.drafts('TST-1').drafts['comment']?.text))
+    await learnsTheNewId(server, store)
+    // Not for a moment was the field without it.
+    expect([...shown]).toEqual(['Hello th'])
+    expect(store.drafts('OTH-1').drafts['comment']?.text).toBe('Hello th')
+    store.write('TST-1', 'comment', 'Hello there')
+    server.byHand.clear()
+    if (when === 'before') first?.answer()
+    await until('the rest to be saved or to wait', () => when === 'before' ? server.drafts.has('draft.OTH-1.comment') : store.hasUnsaved())
+    if (when === 'after') first?.answer()
+    await until('all to be saved, and the old one to be gone', () => !store.hasUnsaved() && !server.drafts.has('draft.TST-1.comment'))
+    expect((server.drafts.get('draft.OTH-1.comment')?.value as { text?: string }).text).toBe('Hello there')
+    expect([...shown].filter((text) => !['Hello th', 'Hello there'].includes(text ?? ''))).toEqual([])
+  })
+}
+
+test('a draft that was taken along and sent doesn’t come back from under the old ID', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_draft')
+  store.write('TST-1', 'comment', 'Hello th')
+  await until('the draft to be on its way', () => server.held.length === 1)
+  const [first] = server.held
+  await learnsTheNewId(server, store)
+  store.write('TST-1', 'comment', 'Hello there')
+  server.byHand.clear()
+  // It was sent, and goes before the half of it is saved.
+  store.putAway('TST-1', 'comment', 'Hello there')
+  first?.answer()
+  await until('nothing to be left', () => !store.hasUnsaved() && server.drafts.size === 0)
+  expect(store.drafts('OTH-1').drafts).toEqual({})
+})
+
 for (const page of ['is still open', 'was closed meanwhile']) {
   test(`an issue that is back under its old ID has its drafts there again, if its page ${page}`, async () => {
   const server = one()

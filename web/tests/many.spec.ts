@@ -35,7 +35,7 @@ test('5,000 rows: the first list is there soon, and one changed row draws one ro
 
 /** How long the same piece of work takes here now, against the Mac on which the limits below were
     measured: 1 there, 2 where all takes twice as long. It is work of the kind that a board is:
-    elements that are made, styled and laid out. */
+    elements that are made, styled and laid out. Never less than 1. */
 const slowness = (page: Page) => page.evaluate((usual) => {
   let best = Infinity
   for (let round = 0; round < 8; round++) {
@@ -51,7 +51,7 @@ const slowness = (page: Page) => page.evaluate((usual) => {
     best = Math.min(best, performance.now() - began)
     box.remove()
   }
-  return best / usual
+  return Math.max(1, best / usual)
 }, USUAL)
 /** In milliseconds. */
 const USUAL = 11

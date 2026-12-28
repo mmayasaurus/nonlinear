@@ -70,6 +70,23 @@ test.describe('the issue goes to another team', () => {
     await nothingIsLeft(nonlinear)
   })
 
+  test('while the draft of half a word is on its way', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    const held = await hold(page, '"set_draft"', { reach: true })
+    await field(page, 'Comment').click()
+    await page.keyboard.type('Hello th')
+    await held.isHeld()
+    await move(nonlinear, id)
+    await expect.poll(() => pathOf(page)).toBe('/issue/WEB-1')
+    await expect(field(page, 'Comment')).toHaveValue('Hello th')
+    await page.keyboard.type('ere')
+    held.go('on')
+    await expect(field(page, 'Comment')).toHaveValue('Hello there')
+    await expect.poll(async () => JSON.stringify(await nonlinear.call({ window: 'drafts' }))).toContain('"Hello there"')
+    await expect.poll(() => drafts(nonlinear)).toEqual(['draft.WEB-1.comment'])
+    await expect(field(page, 'Comment')).toHaveValue('Hello there')
+  })
+
   test('while a question is answered', async ({ nonlinear, openWindow }) => {
     const its = await opened(nonlinear, openWindow)
     const agent = await nonlinear.asAgent('agent-a')

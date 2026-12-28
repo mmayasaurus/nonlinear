@@ -247,7 +247,9 @@ test('a small window that hangs in another one is off for the reason of that one
   await more.fill('Nothing')
   await expect(add).toHaveAccessibleDescription('There is nothing more to say')
   await change()
-  await expect(popup('A reason').getByText(HERE)).toBeAttached()
+  // Nothing was written there since.
+  await expect(popup('A reason').locator('input')).toHaveValue('It was lost')
+  await expect(popup('A reason').getByText(HERE)).toHaveCount(0)
   await expect(add).toHaveAccessibleDescription('There is nothing more to say')
 })
 
