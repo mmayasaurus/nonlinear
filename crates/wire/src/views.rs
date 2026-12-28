@@ -50,6 +50,9 @@ pub struct IssueView {
     /// Nobody but the owner can accept the work, by that level or because the owner
     /// does this team's checks.
     pub owner_accepts: bool,
+    /// Where an agent's check is enough, it may be the agent that did the work.
+    #[serde(default)]
+    pub own_checks: bool,
     pub outside: bool,
     pub comments: Vec<CommentView>,
     /// The one saved last, then up to four before it that say something, the
@@ -180,6 +183,8 @@ pub struct DoneMeans {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct CommentView {
     pub id: i64,
+    /// Where a verdict came from, if the run or folder was also used for the work.
+    pub check_mark: Option<String>,
     pub author: String,
     pub kind: String,
     pub body: String,

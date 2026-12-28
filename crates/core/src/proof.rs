@@ -1,5 +1,5 @@
 //! Handoffs, done-means, proof, checks, done and stuck: when work counts as
-//! done. Nobody accepts their own work.
+//! done, and who can accept it.
 
 use std::collections::BTreeMap;
 
@@ -208,11 +208,35 @@ impl Store {
             if text.trim().is_empty() {
                 return Err(CoreError::Invalid("Say what you found.".into()));
             }
+            let kind = if pass { "proof" } else { "comment" };
+            let comment = add_comment(tx, issue.id, kind, text, None)?;
+            if let Some(claim) = &mine
+                && let Some(mark) = check_mark(tx.conn, claim)?
+            {
+                tx.conn.execute(
+                    "UPDATE comments SET check_mark = ?1 WHERE id = ?2",
+                    params![mark, comment],
+                )?;
+                if pass && mark == SAME_RUN && !own_checks(tx.conn, issue.team)? {
+                    // The owner still has to look. Leave every unproven line for them.
+                    claims::end(tx, claim, Ending::Checked, None)?;
+                    change_level(tx, issue.id, &level, "owner")?;
+                    tx.event(
+                        "check.pass",
+                        Some(issue.id),
+                        Value::Null,
+                        json!({ "comment": comment, "lines": [], "ids": [], "waits": true }),
+                    )?;
+                    return Ok(Outcome::NeedsCheck {
+                        level: "owner".into(),
+                    });
+                }
+            }
             if pass {
-                accept(tx, &issue, text)?;
+                accept(tx, &issue, comment, text)?;
                 Ok(Outcome::Done)
             } else {
-                send_back(tx, &issue, mine, text)?;
+                send_back(tx, &issue, mine, comment, text)?;
                 Ok(Outcome::SentBack)
             }
         })
@@ -370,31 +394,27 @@ pub(crate) fn moved_by_hand(tx: &Tx, issue: i64, to: &str) -> Result<(), CoreErr
     if status_kind(tx.conn, issue)? == NEEDS_CHECK
         && to != NEEDS_CHECK
         && !finishes(to)
-        && let Some(own) = ask_for_a_checker(tx, issue)?
+        && proof_level(tx.conn, issue)? == "checks"
     {
-        Said::of_issue(issue)
-            .note("proof_level", json!("checks"), json!("agent"))
-            .field(Field::ProofLevel, json!(own), json!("agent"))
-            .save(tx, "issue.proof_level")?;
+        change_level(tx, issue, "checks", "agent")?;
         touch(tx, issue)?;
     }
     Ok(())
 }
 
-/// Somebody looked at the work and said no, so checks alone won't pass it again. If that
-/// changed its level, gives back the one it had of its own, which is none if it only
-/// followed the rules.
-fn ask_for_a_checker(tx: &Tx, issue: i64) -> Result<Option<Option<String>>, CoreError> {
-    if proof_level(tx.conn, issue)? != "checks" {
-        return Ok(None);
-    }
+/// Keep both what the issue asked for and whether it followed the team's rules.
+/// Undo needs the latter even when the team has changed its rules since.
+fn change_level(tx: &Tx, issue: i64, before: &str, after: &str) -> Result<(), CoreError> {
     let sql = "SELECT proof_level FROM issues WHERE id = ?1";
-    let own = tx.conn.query_row(sql, [issue], |r| r.get(0))?;
+    let own: Option<String> = tx.conn.query_row(sql, [issue], |r| r.get(0))?;
     tx.conn.execute(
-        "UPDATE issues SET proof_level = 'agent' WHERE id = ?1",
-        [issue],
+        "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
+        params![after, issue],
     )?;
-    Ok(Some(own))
+    Said::of_issue(issue)
+        .note("proof_level", json!(before), json!(after))
+        .field(Field::ProofLevel, json!(own), json!(after))
+        .save(tx, "issue.proof_level")
 }
 
 /// Refuses an agent to take off or replace what somebody else said about why an issue is
@@ -492,6 +512,9 @@ pub(crate) fn may_take_check(
         )));
     }
     if worked_on(conn, issue.id, crew)? {
+        if own_checks(conn, issue.team)? {
+            return Ok(());
+        }
         return Err(worked_on_it(&issue.name));
     }
     let worked = worked_families(conn, issue.id)?;
@@ -565,6 +588,14 @@ fn agents_check(conn: &Connection, team: i64) -> Result<bool, CoreError> {
     )?)
 }
 
+fn own_checks(conn: &Connection, team: i64) -> Result<bool, CoreError> {
+    Ok(
+        conn.query_row("SELECT own_checks FROM teams WHERE id = ?1", [team], |r| {
+            r.get(0)
+        })?,
+    )
+}
+
 fn waits_for_owner(issue: &str) -> CoreError {
     CoreError::Forbidden(format!("Only the owner can check {issue}, so it waits."))
 }
@@ -630,7 +661,7 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
         )));
     };
     // Asked again now: it may have worked on the issue since it claimed it.
-    if worked_on(tx.conn, issue.id, crew)? {
+    if worked_on(tx.conn, issue.id, crew)? && !own_checks(tx.conn, issue.team)? {
         return Err(own_work(format!(
             "You worked on {}, so you can't check it. Let it go, so that somebody else can \
              check it.",
@@ -640,9 +671,34 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
     Ok(claim)
 }
 
+const SAME_RUN: &str = "from the same run as the work";
+const SAME_FOLDER: &str = "from the same folder as the work";
+
+/// Any work claim counts, even one long since given up. The run matters more than
+/// the folder. The checker may have changed runs since claiming the check.
+fn check_mark(conn: &Connection, claim: &Held) -> Result<Option<&'static str>, CoreError> {
+    let (run, folder): (bool, bool) = conn.query_row(
+        "SELECT coalesce(max(theirs.run IS NOT NULL), 0),
+                coalesce(max(work.claimed_in IN (checking.claimed_in, s.folder)), 0)
+         FROM claims checking JOIN sessions s ON s.id = checking.session_id
+         JOIN claims work ON work.issue_id = checking.issue_id AND work.kind = 'work'
+         LEFT JOIN claim_runs ours ON ours.claim_id = checking.id
+         LEFT JOIN claim_runs theirs ON theirs.claim_id = work.id AND theirs.run = ours.run
+         WHERE checking.id = ?1",
+        [claim.id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(if run {
+        Some(SAME_RUN)
+    } else if folder {
+        Some(SAME_FOLDER)
+    } else {
+        None
+    })
+}
+
 /// A check that passed: every line is met, and the issue is done.
-fn accept(tx: &Tx, issue: &Found, text: &str) -> Result<(), CoreError> {
-    let comment = add_comment(tx, issue.id, "proof", text, None)?;
+fn accept(tx: &Tx, issue: &Found, comment: i64, text: &str) -> Result<(), CoreError> {
     let mut statement = tx.conn.prepare(
         "SELECT id, met_at IS NULL FROM done_means WHERE issue_id = ?1 ORDER BY position, id",
     )?;
@@ -670,8 +726,13 @@ fn accept(tx: &Tx, issue: &Found, text: &str) -> Result<(), CoreError> {
 /// A check that failed: back to To do, with the reason for whoever takes it.
 /// The handoff holds only that reason, so that nobody's words stand under
 /// another's name. What the worker wrote is shown beside it.
-fn send_back(tx: &Tx, issue: &Found, mine: Option<Held>, text: &str) -> Result<(), CoreError> {
-    let comment = add_comment(tx, issue.id, "comment", text, None)?;
+fn send_back(
+    tx: &Tx,
+    issue: &Found,
+    mine: Option<Held>,
+    comment: i64,
+    text: &str,
+) -> Result<(), CoreError> {
     // The owner ends whatever check there is.
     let checking = holder(tx.conn, issue.id)?.filter(|claim| claim.check);
     if let Some(claim) = checking {
@@ -685,7 +746,12 @@ fn send_back(tx: &Tx, issue: &Found, mine: Option<Held>, text: &str) -> Result<(
     let handoff = add_handoff(tx, issue.id, mine.map(|claim| claim.id), &verdict)?;
     let mut before = json!({});
     let mut after = json!({ "comment": comment, "handoff": handoff });
-    if ask_for_a_checker(tx, issue.id)?.is_some() {
+    // After a failure, meeting the lines alone won't pass it again.
+    if proof_level(tx.conn, issue.id)? == "checks" {
+        tx.conn.execute(
+            "UPDATE issues SET proof_level = 'agent' WHERE id = ?1",
+            [issue.id],
+        )?;
         before["proof_level"] = json!("checks");
         after["proof_level"] = json!("agent");
     }

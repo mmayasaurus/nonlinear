@@ -197,7 +197,9 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
         Field::Order => (value.is_number(), "a number"),
         Field::Position => (value.is_u64(), "a number from 0 up"),
         Field::Flagged => (flag(value).is_some(), "true or false"),
-        Field::AgentsCheck | Field::Hidden => (value.is_boolean(), "true or false"),
+        Field::AgentsCheck | Field::OwnChecks | Field::Hidden => {
+            (value.is_boolean(), "true or false")
+        }
         Field::NotStuck => (
             none || value.is_string() || object::<Stuck>(value).is_some(),
             "why it is stuck, or null if it isn't",

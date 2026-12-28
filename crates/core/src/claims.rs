@@ -1139,8 +1139,9 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
     // `last_heard` is the session's own: the owner may be the one doing this.
     let (claim, crew): (i64, i64) = tx.conn.query_row(
         "INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard,
-             last_moved, expires_at, after_event, after_comment)
+             last_moved, expires_at, claimed_in, after_event, after_comment)
          SELECT ?1, ?5, crew_id, id, ?2, last_heard, ?2, ?3,
+             nullif(folder, ''),
              (SELECT coalesce(max(id), 0) FROM events),
              (SELECT coalesce(max(id), 0) FROM comments)
          FROM sessions WHERE id = ?4

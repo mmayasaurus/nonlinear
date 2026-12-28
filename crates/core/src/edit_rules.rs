@@ -234,6 +234,7 @@ const RULES: &[Rule] = &[
     rule(Kind::Team, Field::Name, "team.name", TEAMS),
     rule(Kind::Team, Field::ProofRules, "team.proof_rules", TEAMS),
     rule(Kind::Team, Field::AgentsCheck, "team.agents_check", TEAMS),
+    rule(Kind::Team, Field::OwnChecks, "team.own_checks", TEAMS),
     rule(Kind::Team, Field::Repos, "team.repos", TEAMS),
     rule(Kind::Status, Field::Name, "status.rename", TEAMS),
     rule(Kind::Status, Field::Hidden, "status.hidden", TEAMS),
@@ -279,7 +280,7 @@ pub(crate) fn says_what_agents_may_do(kind: Kind, field: Field) -> bool {
     matches!(
         (kind, field),
         (Kind::Crew, Field::Teams)
-            | (Kind::Team, Field::AgentsCheck)
+            | (Kind::Team, Field::AgentsCheck | Field::OwnChecks)
             | (Kind::Team, Field::ProofRules)
     )
 }

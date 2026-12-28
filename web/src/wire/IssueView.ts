@@ -55,7 +55,11 @@ own_proof_level: string | null,
  * Nobody but the owner can accept the work, by that level or because the owner
  * does this team's checks.
  */
-owner_accepts: boolean, outside: boolean, comments: Array<CommentView>, 
+owner_accepts: boolean, 
+/**
+ * Where an agent's check is enough, it may be the agent that did the work.
+ */
+own_checks: boolean, outside: boolean, comments: Array<CommentView>, 
 /**
  * The one saved last, then up to four before it that say something, the
  * newest first.

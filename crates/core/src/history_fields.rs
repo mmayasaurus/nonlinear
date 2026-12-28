@@ -92,6 +92,10 @@ pub(crate) fn field_words(
             "Agents check each other's work",
             "The owner does the checks",
         ),
+        Field::OwnChecks => either(
+            "An agent may check its own work",
+            "Another agent must check the work",
+        ),
         Field::PickOne => either("One label at most", "Any number of labels"),
         // The status has its name beside it, and a place in a column says nothing.
         Field::Status | Field::Order => None,

@@ -138,7 +138,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "status.add" | "status.hidden" | "status.position" | "status.rename" | "team.add"
         | "team.name" | "team.repos" => (&[Part::Teams], Others::None),
         // Whether the owner has to accept what is done goes by these.
-        "team.agents_check" | "team.proof_rules" => (&[Part::Teams], Others::ToCheck),
+        "team.agents_check" | "team.own_checks" | "team.proof_rules" => {
+            (&[Part::Teams], Others::ToCheck)
+        }
         "label.color" | "label.create" | "label.group" | "label.name" | "label.pick_one" => {
             (&[Part::Labels], Others::None)
         }
@@ -217,6 +219,7 @@ const SINCE: &str = "
             WHEN 'board.renumber' THEN after ->> 'status'
             WHEN 'issue.parent' THEN after ->> 'parent'
             WHEN 'team.agents_check' THEN after ->> 'team'
+            WHEN 'team.own_checks' THEN after ->> 'team'
             WHEN 'team.proof_rules' THEN after ->> 'team'
             WHEN 'team.trash' THEN after ->> 'team'
             WHEN 'team.put_back' THEN after ->> 'team'

@@ -437,7 +437,8 @@ fn ending(reason: &str, said: Option<String>) -> String {
 fn comment(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
     let found = conn
         .query_row(
-            "SELECT body, attachment_id, outside FROM comments WHERE id = ?1 AND trashed_at IS NULL",
+            "SELECT coalesce(check_mark || ': ', '') || body, attachment_id, outside
+             FROM comments WHERE id = ?1 AND trashed_at IS NULL",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )

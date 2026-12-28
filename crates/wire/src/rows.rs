@@ -219,6 +219,8 @@ pub struct TeamView {
     pub proof_rules: BTreeMap<String, String>,
     /// Agents check each other's work. If not, the owner does all of it.
     pub agents_check: bool,
+    /// An agent may check its own work. This never replaces a check by the owner.
+    pub own_checks: bool,
     /// The repositories that are linked to it.
     pub repos: Vec<String>,
 }

@@ -2,7 +2,11 @@
 import type { AttachmentView } from "./AttachmentView.ts";
 import type { GoneFile } from "./GoneFile.ts";
 
-export type CommentView = { id: number, author: string, kind: string, body: string, 
+export type CommentView = { id: number, 
+/**
+ * Where a verdict came from, if the run or folder was also used for the work.
+ */
+check_mark: string | null, author: string, kind: string, body: string, 
 /**
  * Written by someone other than the owner or the crew.
  */

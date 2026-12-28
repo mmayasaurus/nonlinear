@@ -86,6 +86,7 @@ pub(crate) fn team_now(conn: &Connection, team: &Thing, field: Field) -> Result<
         Field::ProofRules => stored("proof_rules"),
         Field::Repos => stored("repos"),
         Field::AgentsCheck => Ok(json!(team.column(conn, "agents_check")? == json!(1))),
+        Field::OwnChecks => Ok(json!(team.column(conn, "own_checks")? == json!(1))),
         _ => Err(nobody_knows(team, field)),
     }
 }
@@ -113,6 +114,7 @@ pub(crate) fn set_team(
         Field::ProofRules => "proof_rules",
         Field::Repos => "repos",
         Field::AgentsCheck => "agents_check",
+        Field::OwnChecks => "own_checks",
         _ => return Err(nobody_knows(team, *field)),
     };
     let (before, after) = (team_now(tx.conn, team, *field)?, to.clone());

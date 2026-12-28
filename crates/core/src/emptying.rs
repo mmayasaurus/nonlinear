@@ -604,7 +604,8 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Comment,
-        "UPDATE comments SET body = '', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+        "UPDATE comments SET body = '', check_mark = NULL, emptied_at = :now,
+             trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (
@@ -782,6 +783,16 @@ fn folders_named_after_it(tx: &Tx, going: &Going) -> Result<Vec<String>, CoreErr
     if branches.is_empty() {
         return Ok(Vec::new());
     }
+    // A claim remembers where it began even after its session moves.
+    let claims: Vec<i64> = named_so(
+        tx.conn,
+        "SELECT id, claimed_in, NULL FROM claims WHERE claimed_in IS NOT NULL",
+        &branches,
+    )?;
+    tx.conn.execute(
+        "UPDATE claims SET claimed_in = NULL WHERE id IN (SELECT value FROM json_each(?1))",
+        [json!(claims).to_string()],
+    )?;
     let sessions: Vec<i64> = named_so(
         tx.conn,
         "SELECT rowid, folder, worktree FROM sessions WHERE ended_at IS NOT NULL",

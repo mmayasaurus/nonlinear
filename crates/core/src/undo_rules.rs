@@ -26,6 +26,8 @@ pub(crate) enum Way {
     PutBack,
     /// Or goes there again.
     Trash,
+    /// A verdict still waiting for the owner goes into the trash with its mark.
+    Verdict,
     /// Nothing has to be done: it only came with what is taken back.
     None,
     /// There is none.
@@ -41,6 +43,7 @@ impl Way {
 /// The calls whose changes can be taken back, and for all others why they can't.
 const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_label", Ok(())),
+    ("check", Ok(())),
     ("edit", Ok(())),
     ("move_to_team", Ok(())),
     ("place", Ok(())),
@@ -63,13 +66,6 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     (
         "ask",
         Err("A question can't be taken back, because an agent waits for its answer."),
-    ),
-    (
-        "check",
-        Err(
-            "A check can't be taken back, because an agent went on from there. Give the issue \
-             another status instead.",
-        ),
     ),
     (
         "claim",
@@ -181,6 +177,8 @@ const SETTING: &str = "A setting can't be taken back. Set it to what it was inst
 const OWN: &str = "This can't be taken back, because it wasn't a change to anything of yours.";
 const UNKNOWN: &str = "This can't be taken back.";
 const REMOVED: &str = "This can't be taken back, because what it was about was removed for good.";
+const CHECKED: &str = "A check can't be taken back, because an agent went on from there. Give the issue \
+             another status instead.";
 const UNDONE: &str = "This was taken back already, so nothing changed.";
 const CAME_ALONG: &str =
     "This only came with another change. Take that one back, and this goes with it.";
@@ -250,13 +248,15 @@ impl Verdict {
         // They were all made in one change, so they stand one after the other.
         let mut statement = conn.prepare(
             "SELECT id, kind, op, step IS ?1, before = ?2,
-                 iif(json_valid(before), before -> 'with' IS NOT NULL, 0), issue_id
+                 iif(json_valid(before), before -> 'with' IS NOT NULL, 0), issue_id,
+                 iif(kind = 'check.pass' AND json_valid(after), after ->> 'waits' IS 1, 0)
              FROM events WHERE id >= ?1 ORDER BY id",
         )?;
         let mut rows = statement.query((step, GONE))?;
         let mut ways = Vec::new();
         // Where the status of an issue changed, and which issues went into the trash or came
         // back by themselves.
+        let mut level = None;
         let (mut moved, mut binned) = (Vec::new(), HashSet::new());
         let (mut refused, mut of_the_crew) = (None, false);
         while let Some(row) = rows.next()? {
@@ -267,13 +267,21 @@ impl Verdict {
             let call = CALLS.iter().find(|(name, _)| op.as_deref() == Some(*name));
             of_the_crew |= kind.starts_with("crew.");
             let along = row.get::<_, bool>(5)?;
-            let way = if along { Way::None } else { way(&kind) };
+            // A verdict that left the issue waiting changed only the level and added a
+            // comment. A pass or failure that moved the work on still stands.
+            let way = match (op.as_deref(), kind.as_str()) {
+                (Some("check"), "comment.add") => Way::None,
+                (Some("check"), "check.pass") if row.get(7)? => Way::Verdict,
+                _ if along => Way::None,
+                _ => way(&kind),
+            };
             refused = refused.or(if row.get(4)? {
                 Some(REMOVED)
             } else {
                 match call {
                     None => Some(UNKNOWN),
                     Some((_, Err(why))) => Some(*why),
+                    Some(("check", _)) if way == Way::Never => Some(CHECKED),
                     Some(_) if way == Way::Never => Some(UNKNOWN),
                     Some(_) => None,
                 }
@@ -281,6 +289,7 @@ impl Verdict {
             let (id, issue): (i64, Option<i64>) = (row.get(0)?, row.get(6)?);
             match kind.as_str() {
                 "issue.status" => moved.push((id, issue)),
+                "issue.proof_level" => level = Some(id),
                 "issue.trash" | "issue.put_back" if !along => {
                     binned.insert(issue);
                 }
@@ -288,12 +297,15 @@ impl Verdict {
             }
             ways.push((id, way));
         }
-        // What goes into the trash or comes back takes along all that happened with it. Only an
-        // issue that lost its claim by that has another status since then, and gets it back.
+        // A verdict going back or forth takes its level along. An issue that lost its
+        // claim to the trash gets its status back. The rest follows the trash itself.
         if is_of_the_trash(&ways) {
             moved.retain(|(_, issue)| binned.contains(issue));
             for (id, way) in &mut ways {
-                if !way.is_of_the_trash() && !moved.iter().any(|(moved, _)| moved == id) {
+                if !way.is_of_the_trash()
+                    && Some(*id) != level
+                    && !moved.iter().any(|(moved, _)| moved == id)
+                {
                     *way = Way::None;
                 }
             }

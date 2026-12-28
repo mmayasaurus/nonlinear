@@ -121,7 +121,7 @@ pub(crate) fn issue_view(
         "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
              pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
-             i.updated_at, i.finished_at, i.stuck_by, t.agents_check, i.proof_level
+             i.updated_at, i.finished_at, i.stuck_by, t.agents_check, i.proof_level, t.own_checks
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -164,6 +164,7 @@ pub(crate) fn issue_view(
                 proof_level: String::new(),
                 own_proof_level: r.get(23)?,
                 owner_accepts: false,
+                own_checks: r.get(24)?,
                 comments: Vec::new(),
                 handoffs: Vec::new(),
                 asks: Vec::new(),
@@ -607,7 +608,7 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
              attachments.id, attachments.name, comments.attachment_version,
              (SELECT max(version) FROM attachment_versions
                  WHERE attachment_id = attachments.id),
-             {}, comments.id, gone.id, gone.emptied_at IS NOT NULL
+             {}, comments.id, gone.id, gone.emptied_at IS NOT NULL, comments.check_mark
          FROM comments
          LEFT JOIN attachments
            ON attachments.id = comments.attachment_id AND attachments.trashed_at IS NULL
@@ -621,6 +622,7 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
         .query_map([issue], |r| {
             Ok(CommentView {
                 id: r.get(10)?,
+                check_mark: r.get(13)?,
                 author: r.get(0)?,
                 kind: r.get(1)?,
                 body: r.get(2)?,

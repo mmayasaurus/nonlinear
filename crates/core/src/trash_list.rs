@@ -124,8 +124,9 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::Issue => "SELECT NULL, title FROM issues WHERE id = ?1",
         // One that only came with a file says nothing by itself.
         TrashKind::Comment => {
-            "SELECT NULL, iif(trim(body) = '', coalesce((SELECT name FROM attachments
-                 WHERE id = attachment_id), ''), body) FROM comments WHERE id = ?1"
+            "SELECT NULL, coalesce(check_mark || ': ', '') ||
+                 iif(trim(body) = '', coalesce((SELECT name FROM attachments
+                     WHERE id = attachment_id), ''), body) FROM comments WHERE id = ?1"
         }
         TrashKind::File => "SELECT NULL, name FROM attachments WHERE id = ?1",
         TrashKind::Project => "SELECT NULL, name FROM projects WHERE id = ?1",

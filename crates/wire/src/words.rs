@@ -39,6 +39,8 @@ impl IssueView {
         let alone = self.proof_level == "checks" && self.status_kind != NEEDS_CHECK;
         Some(if self.owner_accepts {
             "Only the owner can accept the work."
+        } else if !alone && self.own_checks {
+            "An agent has to check the work. It may check its own work."
         } else if !alone {
             "Another agent has to check the work before it is done."
         } else if self.done_means.is_empty() {
