@@ -45,7 +45,7 @@ What costs is **how often** an agent hears something, not how long the message i
 | Nobody is started or woken by an agent's message | always | Two agents that have finished can't start a circle at all |
 | An agent hears of other agents' messages | 6 times an hour. Several messages at once are one time | The rest waits, and comes together later. This holds for every shape of circle, also with three or ten agents |
 | Two agents back and forth in one room, while nothing else happens there | 3 rounds | The next message is kept, but the other one isn't told. The writer reads: "Saved. agent-b isn't told any more: you two have gone back and forth 3 times and nothing has changed on TST-12. Decide it yourself, or ask the owner." You find it in your inbox |
-| Names in one message | 3. "Everybody" is only for you | Refused, with a word |
+| Names in one message | 3. "Everybody" is only for you, and in stage 9f for people whom you let work with your agents | Refused, with a word |
 | An agent whose plan is 90 percent used | hears only you | What is left is for the work |
 | Length | 2,000 characters from an agent, more goes in a file | Refused, with a word |
 
@@ -119,8 +119,8 @@ Read on 2026-12-26.
 ### What it won't do
 - No model reads along, sums up or decides who should answer.
 - No votes yet: "Ask for a vote" from the first drawing comes with planning poker (9a). "Ask somebody in…" is the same as naming that agent, because whoever may work there can look anyway.
-- No rooms besides these. A talk about something is about a project or an issue, or it is for everyone. "Room for an issue…" only brings that issue's room into the list.
-- No secret rooms. You can read everything that agents write to each other here.
+- At first there are only these rooms. Rooms with a name of their own, and other people in rooms, come with stage 9f (its Task 7e). "Room for an issue…" only brings that issue's room into the list.
+- No secret rooms between agents. You can read everything that agents write to each other here.
 - It can't see what agents say to each other outside Nonlinear, for example by Claude Code's own messages.
 - What was said isn't taken back by an undo. It can go to the trash.
 
@@ -172,11 +172,11 @@ docs/notes/           stage-5-trial.md stage-5-results.md
 1 drawings, trial ─┬─ 8 resting ─┬─ 9 pause ─ 10 take back since ─ 13 crew page ───────────────┐
                    │             │                                                           │
                    └─ 2 rooms ───┴─ 3 who is told ─┬─ 4 what is read ───┬─ 6 doors ─┬─ 7 non ─┤
-                                                   └─ 5 what it becomes ┘           ├─ 11 Rooms ─ 12 letters
+                                                   └─ 5 what it becomes ┘           ├─ 11 Rooms ─ 11b settled ─ 12 letters
                                                                                     └─ 14 phone (after stage 2)
 15 waking: after 7 and 11, needs a yes                                    all of it ──▶ 16 attack, prove
 ```
-**Who builds what:** a *talk builder* (2 to 7), a *crew builder* (8 to 10, 13), a *screen builder* (11, 12, 14). Never more than one open change to the tables.
+**Who builds what:** a *talk builder* (2 to 7), a *crew builder* (8 to 10, 13), a *screen builder* (11, 11b, 12, 14). Never more than one open change to the tables.
 
 **What it waits for:** 2 to 7 need 1b. 12 needs 12a, and its part about running chats 12b. 8 needs 1b's Task 18b. 9 needs stage 3's Task 10. 14 needs stage 2. **8 to 10 don't need rooms** and can come earlier.
 
@@ -208,7 +208,7 @@ docs/notes/           stage-5-trial.md stage-5-results.md
 | `StopFailure` when a limit is reached: does it come, with `error: "rate_limit"`? Seen only when a real limit is reached, so this may take days | It does (`/docs/en/hooks`). *Else:* the readings of 1b alone, up to 10 minutes later |
 | `crossSessionInbound: "refuse"` in `--settings` for a session that Nonlinear starts | `/status` or a message that is dropped shows it. *Else:* decision 4 is told, not done |
 
-- [ ] **Step 3: Draw,** in Fleece light and dark, 1440 × 900 and 960 × 640, what `rooms.py` doesn't have yet: "Between two agents" in the list; the same talk on the issue's own page; each state of a message ("Not told yet", "Told", "Read", "Finished at 2:10 PM"); "went back and forth 3 times"; writing @name; an empty room; a letter on Chats and the change to a running chat; a plan nearly used up, with who could take over; pausing and what is paused; "Talk between agents"; taking back since a time; the phone's rooms.
+- [ ] **Step 3: Draw,** in Fleece light and dark, 1440 × 900 and 960 × 640, what `rooms.py` doesn't have yet: "Between two agents" in the list; the same talk on the issue's own page; each state of a message ("Not told yet", "Told", "Read", "Finished at 2:10 PM"); "went back and forth 3 times"; a settled thread, closed and open (Task 11b); writing @name; an empty room; a letter on Chats and the change to a running chat; a plan nearly used up, with who could take over; pausing and what is paused; "Talk between agents"; taking back since a time; the phone's rooms.
 - [ ] **Step 4 (owner):** yes or no to each group, those of `rooms.py` too if they have none yet, and the six decisions. **Step 5: Commit.** `git commit -m "docs: record the trial of stage 5 and draw its pages"`
 
 ### Task 2: Core: rooms, and what is said in them
@@ -217,10 +217,10 @@ docs/notes/           stage-5-trial.md stage-5-results.md
 
 **Interfaces (produces):**
 ```rust
-pub enum RoomId { Everyone, Project(i64), Issue(String), One(i64), Pair(i64, i64) }   // One: the owner and that crew member
+pub enum RoomId { Everyone, Project(i64), Issue(String), One(i64), Pair(i64, i64) }   // One: the owner and that crew member. Stage 9f adds `Own(i64)`, a room with a name and a list of people and agents
 pub enum SaidId { Comment(i64), Message(i64) }                       // written c812 and m41
 pub struct Say { pub room: RoomId, pub text: String, pub names: Vec<Name>, pub answers: Option<SaidId>, pub files: Vec<ProofFile> }
-pub enum Name { Crew(i64), Holder, Everybody, Owner }                // Everybody: only from the owner, and only who is on shift right then
+pub enum Name { Crew(i64), Holder, Everybody, Owner }                // Everybody: only from the owner, and only who is on shift right then. 9f adds `Person(i64)`, for rooms, comments, pages and notes, and in rooms people may name every agent there
 pub struct SaidView { pub id: SaidId, pub by: String, pub at: Ms, pub text: String, pub outside: bool, pub answers: Option<SaidId>,
                       pub names: Vec<NamedView>, pub files: Vec<AttachedFile>, pub became: Vec<Became> }
 pub enum Line { Said(SaidView), Asks(AskView), Handoff(HandoffView) }   // what a room shows, in order of time
@@ -266,7 +266,7 @@ Notice { .., #[serde(default)] rooms: Vec<i64>, #[serde(default)] from_owner: bo
 fn may_tell(now: Ms, told: &[Ms], talk: Talk, plan: PlanLeft) -> bool         // pure
 fn rounds(since_a_change: &[(i64, i64)], a: i64, b: i64) -> usize             // pure: who named whom, in order
 ```
-Table `names(id, comment_id, message_id, who, crew_id, issue_id, by_crew, told_at, again_at, read_at, no_more)` with a CHECK that exactly one of the first two is set, and an index on `(crew_id) WHERE told_at IS NULL`, because every reply asks. A name `holder` has only the issue; that one is looked up when the line is made. A column `sessions.finished_at` holds when an agent stopped and nothing kept it going (`Report::Stopping`). Any later sign clears it. Like "last heard from" it has no event.
+Table `names(id, comment_id, message_id, who, crew_id, issue_id, by_crew, told_at, again_at, read_at, no_more)` with a CHECK that exactly one of the first two is set, and an index on `(crew_id) WHERE told_at IS NULL`, because every reply asks. `who` can also be `person:3` (9f), and then `crew_id` is empty. A name `holder` has only the issue; that one is looked up when the line is made. A column `sessions.finished_at` holds when an agent stopped and nothing kept it going (`Report::Stopping`). Any later sign clears it. Like "last heard from" it has no event.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -327,7 +327,7 @@ reading_is_marked_once()                             // the same reply asked for
 **Files:** Create: `crates/core/src/rooms/became.rs`, `migrations/NNNN_became.sql`. Modify: `issues.rs`, `brain.rs`, `trash.rs`, `search.rs`, `undo.rs`. Test: `crates/core/tests/became.rs`
 **Waits for:** 2
 
-**Interfaces (produces):** `NewIssue.from: Option<SaidId>`; `Store::learn` gets `from: Option<SaidId>`; `Store::decide(&Ctx, &Decide { text, from: Option<SaidId>, project, check_again_on, instead_of: Option<i64> })`, for the owner; `instead_of` puts the older decision into the trash; `enum Became { Issue(String), Fact(i64), Decision(i64) }`; `TrashKind::Message`; the search's kind `message`. Table `became(comment_id, message_id, issue_id, brain_id, by, at)`.
+**Interfaces (produces):** `NewIssue.from: Option<SaidId>`; `Store::learn` gets `from: Option<SaidId>`; `Store::decide(&Ctx, &Decide { text, from: Option<SaidId>, project, check_again_on, instead_of: Option<i64> })`, for the owner; `instead_of` puts the older decision into the trash; `enum Became { Issue(String), Fact(i64), Decision(i64) }`; `TrashKind::Message`; the search's kind `message`. Table `became(comment_id, message_id, issue_id, brain_id, by, at)`. `by` is who pressed. What it became keeps the author of the message, also if that is a person or an agent of somebody else (9f), and stays outside text then.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -426,6 +426,17 @@ the_hook_reports_it_and_says_nothing()               // StopFailure: no output, 
 - [ ] **Step 1: Write the failing tests:** the list as drawn, with what is new; a project's room is the same behind its tab "Room"; a question in a room is answered there and gone from "Waiting on you"; answers stand below what they answer; under your own message, how many have read it; an issue's room and its comments are the same, and what is written in one shows in the other within a second; `@` opens the list of names by keyboard and with VoiceOver, with "Everybody here" and "Whoever has it"; each name says how far it got, in words and live, and "Finished" has "Copy a line for it"; what is written stays when the server doesn't answer, as in 1b; a message becomes an issue in 1b's "New issue", filled in and not saved by itself, and a decision or a fact with its words to change; what it became stands under it; a message to the trash and back; "went back and forth 3 times" shows the last six messages and has "Say something" and "Leave it"; who was here lately and what each has now, with `<AgentWork>` at a press; between two agents: to read, and writing there is allowed and says that both will hear; HTML, a link and a picture address in a message do nothing by themselves; 10,000 messages; "Room for an issue…" finds the issue; empty rooms say what they are for; 960 by 640, every theme; `<RoomTalk size="small">` at 320 pixels.
 - [ ] **Step 2: Run, implement as drawn, run.** The parity list has no row for it: this is ours. **Step 3: Commit.** `git commit -m "web: add the rooms"`
 
+### Task 11b: Threads that can be settled
+**Files:** Create: `crates/core/src/rooms/settled.rs`, `migrations/NNNN_settled.sql`. Modify: `rooms/{mod,read}.rs`, `views.rs`, `brief_parts.rs`, `undo_rules.rs`, `crates/wire/src/{rooms,call}.rs`, `crates/non/src/{rooms,args}.rs`, `web/src/parts/room-talk.tsx`, `web/src/screens/issue/`. Test: `crates/core/tests/settled.rs`, `crates/non/tests/settled.rs`, `web/tests/settled.spec.ts`
+**Waits for:** 4, 7, 11, and its drawing
+
+A thread is a comment or a message with the answers below it. "Settled" says that nothing is left to do about it. It is folded to one line then: who settled it, and how many answers it has. It works on an issue, in a room, and with 9f for people.
+
+**Interfaces (produces):** columns `settled_at`, `settled_by` for `comments` and `messages`, only on the one that began the thread; `Store::settle(&Ctx, SaidId, on: bool)`; `Op::Settle`; `non settle c812`, `non settle c812 --open`, `non view TST-12 --settled`; `SaidView.settled: Option<(String, Ms)>`. Who may: the owner, whoever began it, the agent that has the issue, and with 9f each person who can change that issue or room (its table of rights). A setting for each team, folded: "Agents may settle what you began: **No** / Yes". "Then something you asked could be folded away before you have read the answer."
+
+- [ ] **Step 1: Write the failing tests:** `settled_and_open_again_are_in_the_history_and_can_be_undone`; `an_answer_opens_it_again`, by whoever; `settling_answers_no_question` (an open question of an agent stays in "Waiting on you", and its thread can't be settled); `a_name_that_waits_for_an_answer_says_so_first`; `an_agent_settles_its_own_and_not_the_owners`, and with the setting on it does; `the_brief_has_one_line_for_all_settled_ones` (how many, and the command that shows them; no word of theirs is in it); `the_search_finds_them_and_says_settled`; `an_answer_of_a_thread_cant_be_settled_alone`; `in_the_trash_and_back_it_is_as_it_was`; in the browser: one line, opened by a press and by keyboard, read out as "Settled by Agent one, 4 answers"; "Hide settled" is kept for each place; two windows show the same within a second.
+- [ ] **Step 2: Run, implement as drawn, run.** Expected: 9 passed in the core. It changes `undo_rules.rs`, so also `PROPTEST_CASES=500 cargo test --release -p nonlinear-core --test undo_walk`. Notes on a canvas and on lines of code have the same word and their own table (stage 8, Task 3). Threads on GitHub stay GitHub's (9c). Set the row in `docs/linear-parity.md`. **Commit.** `git commit -m "core, non, web: settle a thread, and fold it away"`
+
 ### Task 12: Web: letters among the chats
 **Files:** Create: `web/src/screens/chats/Letters.tsx`. Modify: `Chats.tsx`, `Chat.tsx`, `Pick.tsx`. Test: `web/tests/letters.spec.ts`
 **Waits for:** 11 and 12a. The change to a running chat waits for 12b
@@ -477,6 +488,7 @@ the_hook_reports_it_and_says_nothing()               // StopFailure: no output, 
 | Agents post when they need help, can answer, or have news for others | 7, the help |
 | Information and never orders | Section 4; 4, 16 |
 | Messages become issues, decisions or facts | 5, 11 |
+| Threads that can be settled (from the parity list) | 11b |
 | Crew page: on shift, which account, how much is left | 8, 13 |
 | "Pause new claims" | 9, 13 |
 | Undo of everything one agent did since a time (1.9) | 10, 13 |
@@ -485,9 +497,9 @@ the_hook_reports_it_and_says_nothing()               // StopFailure: no output, 
 | The strip with an agent's work beside a one-to-one | 12, with 1b's `<AgentWork>` |
 | Rooms on the phone | 14 |
 
-**Where it differs from the design or a drawing, and why:** an issue's room is its comments (no second place for the same words). The one-to-one is on "Chats" (approved with those drawings). The first drawing had "New room" and "Ask for a vote"; the newer one has neither, and nor has this plan. "Nonlinear can wake only the agents it started" (1.6) may no longer hold for Claude Code: Task 15, only with a yes.
+**Where it differs from the design or a drawing, and why:** an issue's room is its comments (no second place for the same words). The one-to-one is on "Chats" (approved with those drawings). The first drawing had "New room" and "Ask for a vote"; the newer one has neither, and nor has this plan. "New room" comes back with people in rooms (9f, Task 7e). "Nonlinear can wake only the agents it started" (1.6) may no longer hold for Claude Code: Task 15, only with a yes.
 
 **Not checked:** several of the pages above were read through a tool that sums them up, not word by word; `asyncRewake` in the Claude app; whether a limit really gives `StopFailure` with `rate_limit`; whether Codex has anything like the two; how much a told message costs in tokens on a real plan; whether 6 and 3 are the right numbers. Tasks 1 and 16 look at each of these. If Codex has no sign of its own for a used-up plan, its agents rest by 1b's readings alone.
 
 ## What this plan leaves for later
-A message that points at a spot on a canvas (8, Task 12), or at lines of code (11a). Votes (9a). The orchestrator reading rooms and answering for others (6). Agents in the cloud in the same rooms (10). Slack and other chat programs (9e). Reactions to messages, if 4 has them for comments: one line more there. Quiet hours for agents. Searching rooms on the phone.
+A message that points at a spot on a canvas (8, Task 12), or at lines of code (11a). Votes (9a). The orchestrator reading rooms and answering for others (6). Agents in the cloud in the same rooms (10). Other people in rooms, with their own agents, and rooms of one's own (9f, Task 7e). Slack and other chat programs (9e). Reactions to messages, if 4 has them for comments: one line more there. Quiet hours for agents. Searching rooms on the phone.
