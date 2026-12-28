@@ -3200,7 +3200,8 @@ fn the_choice_and_the_exchange_both_skip_names_used_before() {
     fs::create_dir(&occupied).unwrap();
     p.close();
     let went = go_back(ready, Home::open(&p.data).unwrap()).unwrap();
-    assert_eq!(went.kept_as, p.top.path().join(format!("{first} (3)")));
+    let above = p.top.path().canonicalize().unwrap();
+    assert_eq!(went.kept_as, above.join(format!("{first} (3)")));
 }
 
 #[test]
