@@ -362,7 +362,10 @@ for each type. Those files are made. Never change one by hand.
 
 Everything goes to the server and comes from it through `web/src/store/`. A screen never
 calls the server itself: `check` refuses `fetch` and its like anywhere else, and the browser's
-storage everywhere. The parts of a screen get all they need as props, and what puts a screen
+storage everywhere. Only `screens/new/notes.ts` (issues that are being filed) and
+`screens/files/noted.ts` (files on their way) use `sessionStorage`, because after a reload nobody
+else knows what was going on: each is a note for this window alone, and nothing that somebody
+wrote is kept only there. The parts of a screen get all they need as props, and what puts a screen
 together takes it from the hooks here. `const store = useStore()` gives the functions. They
 stay the same, so they can go into a list of dependencies.
 
