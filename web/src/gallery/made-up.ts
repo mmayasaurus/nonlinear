@@ -46,7 +46,7 @@ function issue(number: number, kind: Kind, priority: number, title: string, more
   return {
     id: `TST-${String(number)}`, team: 'TST', title, status: numberOf(kind), status_kind: kind, priority, type: null, area: null,
     project: 1, parent: null, labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0,
-    comments: 0, due_on: null, order: number, outside: false, created_at: now - number * HOUR, updated_at: now - 10 * MINUTE,
+    pulls: [], pulls_in_all: 0, comments: 0, due_on: null, order: number, outside: false, created_at: now - number * HOUR, updated_at: now - 10 * MINUTE,
     finished_at: kind === 'done' ? now - 20 * HOUR : null, ...more,
   }
 }

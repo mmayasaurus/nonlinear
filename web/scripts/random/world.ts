@@ -594,7 +594,7 @@ export class World {
     const link = this.data.rows.get(this.data.idOf.get(other) ?? '')
     return {
       id: row.id, team: row.team, title: row.title, description: this.data.descriptions.get(row.id) ?? '', priority: row.priority,
-      type: row.type, stuck: null, stuck_at: null, stuck_by: null, estimate: null, due_on: row.due_on,
+      type: row.type, pulls: [], stuck: null, stuck_at: null, stuck_by: null, estimate: null, due_on: row.due_on,
       project: row.project, parent: row.parent, claim: null, needs_owner: false, blocked_by: [], attachments: [],
       proof_level: this.data.levels.get(row.id) ?? 'checks', own_proof_level: this.data.levels.get(row.id) ?? null, owner_accepts: false, outside: row.outside, handoffs: [], asks: [],
       waiting: false, branch_name: '', created_by: 'owner', created_at: row.created_at, updated_at: row.updated_at,
