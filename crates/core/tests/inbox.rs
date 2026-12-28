@@ -789,6 +789,76 @@ fn what_changed_after_the_page_was_loaded_stays_unread() {
     assert_eq!((read(&b), numbers(&b).1), (vec![true; 4], 0));
 }
 
+/// What lay in the trash while the page was loaded, or had been taken back, isn't on it. If
+/// it comes back before the owner presses "Mark all as read", they haven't seen its line.
+#[test]
+fn what_came_back_after_the_page_was_loaded_stays_unread() {
+    let comes_back = |away: &dyn Fn(&Bench) -> i64, back: &dyn Fn(&Bench, i64)| {
+        let b = Bench::new();
+        let a = b.agent("agent-a", "one");
+        let project = b.store.add_project(&owner_ctx(), new_project("P"));
+        let mut new = new_issue("Goes and comes back");
+        new.project = Some(project.unwrap());
+        let id = create(&b, new);
+        stuck(&b, &a, &id, "Why.");
+        // One of another team, which is on the page all the time.
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        let mut other = new_issue("Is there");
+        other.team = Some("OTH".into());
+        let other = create(&b, other);
+        stuck(&b, &a, &other, "This one is seen.");
+
+        let gone = away(&b);
+        let page = b.store.inbox(HAPPENED, None, 50).unwrap();
+        assert_eq!(page.lines.len(), 1);
+        back(&b, gone);
+        assert_eq!(numbers(&b).1, 2);
+        let mark = |page_at| {
+            let all = ReadLines::All { page_at };
+            b.store.mark_read(&owner_ctx(), &all).unwrap()
+        };
+        assert_eq!(mark(page.at), 1);
+        let unread = lines(&b, HAPPENED)
+            .into_iter()
+            .filter(|line| line.read_at.is_none());
+        let unread: Vec<_> = unread.map(|line| line.issue).collect();
+        assert_eq!(unread, [Some(id)]);
+        // Once a page has shown it, it can be read like any other.
+        assert_eq!(mark(b.store.inbox(HAPPENED, None, 50).unwrap().at), 1);
+        assert_eq!(numbers(&b).1, 0);
+    };
+    let undo = |b: &Bench, event: i64| {
+        let undone = b.store.undo(&owner_ctx(), event, None).unwrap();
+        undone.events[0]
+    };
+    let put = |kind: TrashKind, id: &'static str| {
+        let away = move |b: &Bench| {
+            let before = newest_event(b);
+            trash(b, kind, id);
+            before + 1
+        };
+        let back = move |b: &Bench, _: i64| put_back(b, kind, id);
+        (away, back)
+    };
+    for (kind, id) in [
+        (TrashKind::Issue, "TST-1"),
+        (TrashKind::Project, "1"),
+        (TrashKind::Team, "TST"),
+    ] {
+        let (away, back) = put(kind, id);
+        comes_back(&away, &back);
+        // The same if the owner takes the trashing back.
+        comes_back(&away, &|b, gone| {
+            undo(b, gone);
+        });
+    }
+    // What the agent said was taken back while the page was loaded, and is so again.
+    let said = |b: &Bench| one::<i64>(b, "SELECT event_id FROM inbox WHERE id = 1");
+    comes_back(&|b| undo(b, said(b)), &|b, undone| {
+        undo(b, undone);
+    });
+}
+
 /// The newest come first, and the next ones are asked for from the last one.
 #[test]
 fn the_inbox_comes_in_pages() {

@@ -515,7 +515,9 @@ impl Store {
                        AND id IN (SELECT value FROM json_each(?2))",
                     params![tx.now, serde_json::to_string(lines)?, page_at],
                 )?,
-                // Not what is in the trash: nobody has seen that.
+                // Not what is in the trash: nobody has seen that. Nor what has come back since
+                // the page was loaded, from there or because something was taken back: its
+                // event is an old one, and the page didn't show it.
                 ReadLines::All { page_at } => tx.conn.execute(
                     &format!(
                         "UPDATE inbox SET read_at = ?1
@@ -524,7 +526,15 @@ impl Store {
                            AND NOT EXISTS(
                                SELECT 1 FROM issues i JOIN teams t ON t.id = i.team_id
                                WHERE i.id = inbox.issue_id
-                                 AND (i.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL))",
+                                 AND (i.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL
+                                   OR i.team_id IN (
+                                       SELECT after ->> 'team' FROM events
+                                       WHERE id > ?2 AND kind = 'team.put_back')
+                                   OR EXISTS(
+                                       SELECT 1 FROM events e
+                                       WHERE e.issue_id = i.id AND e.id > ?2
+                                         AND (e.kind = 'issue.put_back'
+                                           OR e.undoes IS NOT NULL))))",
                         kinds_of(InboxFilter::Happened)
                     ),
                     params![tx.now, page_at],

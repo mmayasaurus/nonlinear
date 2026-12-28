@@ -189,7 +189,8 @@ pub struct Waiting {
 pub enum ReadLines {
     /// The lines with these numbers, 1,000 at most, as that page showed them.
     These { lines: Vec<i64>, page_at: i64 },
-    /// Every line of the Inbox, as it was then ("Mark all as read").
+    /// Every line of the Inbox, as it was then ("Mark all as read"). What has come back
+    /// from the trash since then stays unread.
     All { page_at: i64 },
 }
 
