@@ -32,9 +32,8 @@ type Label = (Option<String>, String);
 const TRASHED_FILE: &str = "a file that is in the trash";
 
 impl Store {
-    /// What happened to an issue, or without one everything that did, the newest
-    /// first. `before` is the number of an event: only what came before that one is
-    /// given.
+    /// The history of one issue or all of it, newest first, leaving out draft saves.
+    /// `before` is the number of an event. Only earlier lines are given.
     pub fn history(
         &self,
         issue: Option<&str>,
@@ -80,7 +79,9 @@ impl Store {
                            FROM events
                            LEFT JOIN issues ON issues.id = issue_id
                            LEFT JOIN teams ON teams.id = team_id";
-            let last = format!("{theirs} ORDER BY events.id DESC LIMIT");
+            // Other windows need draft events, but they must never crowd out a page of history.
+            let last =
+                format!("AND events.kind <> 'draft.set' {theirs} ORDER BY events.id DESC LIMIT");
             let history = match issue {
                 Some(issue) => {
                     let issue = find_issue(conn, issue)?.id;
@@ -334,7 +335,7 @@ fn words(
             1 => "1 reply older than 7 days".into(),
             _ => format!("{replies} replies older than 7 days"),
         }),
-        "draft.set" | "pref.set" => text("pref"),
+        "pref.set" => text("pref"),
         "owner.name" => text("name"),
         // Before it the one that went, and after it the one that everything has instead.
         "label.join" | "label.unjoin" => {

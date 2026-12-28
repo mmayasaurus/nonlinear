@@ -165,6 +165,8 @@ CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FR
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
 CREATE INDEX events_by_request ON events(request_id) WHERE request_id IS NOT NULL;  -- after a reply was forgotten
 CREATE INDEX events_by_issue ON events(issue_id) WHERE issue_id IS NOT NULL;  -- the history of one issue
+-- Each group, owner or crew, is already in event order by rowid.
+CREATE INDEX history_by ON events(actor = 'owner') WHERE actor <> 'system' AND kind <> 'draft.set';
 -- When a question on an issue was last answered, which `next` looks up.
 CREATE INDEX answers_by_issue ON events(issue_id) WHERE kind IN ('ask.answer', 'ask.report');
 CREATE INDEX moves_by_issue ON events(issue_id) WHERE kind = 'issue.team';  -- what every reply looks up for an agent's issues

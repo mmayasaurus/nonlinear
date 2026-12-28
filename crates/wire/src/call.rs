@@ -492,14 +492,13 @@ pub struct Reply {
     pub life: Option<String>,
     /// Only for the window: the newest event that the data had when this was answered. A
     /// window keeps the newest one that it was ever told. When the server was started
-    /// anew, it asks for the history up to that number: if the event there is another
-    /// one, or none, this is other data than the window has shown.
+    /// anew, it checks with `HasEvent` that the same event is still there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newest: Option<Newest>,
 }
 
-/// The newest event of the data, with what its line of the history says too: an event of
-/// the same number in other data was at another time, or is of another kind.
+/// The newest event, including draft saves. In other data the same number can have
+/// another time or another kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Newest {

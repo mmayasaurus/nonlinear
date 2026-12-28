@@ -22,9 +22,9 @@ use nonlinear_wire::{
     Emptied, Field, Filed, GhState, GitHubNow, Had, HeldIssue, HistoryBy, HistoryLine, Hit,
     HookChange, HookDoes, HookPlace, IssueRow, IssueView, Joining, ListFilter, MacShows, Me,
     MovedToTeam, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject,
-    NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, ProjectLine, ProofFile, RepoChoice,
-    Report, Reported, Role, Rows, RowsPage, RunsOn, Saved, ShownInTrash, Sign, SignInTo, Spent,
-    Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
+    Newest, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, ProjectLine, ProofFile,
+    RepoChoice, Report, Reported, Role, Rows, RowsPage, RunsOn, Saved, ShownInTrash, Sign,
+    SignInTo, Spent, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -84,6 +84,7 @@ fn seen_by(op: &Op) -> fn() {
             WindowOp::Rows(_)
             | WindowOp::Basics
             | WindowOp::History { .. }
+            | WindowOp::HasEvent(_)
             | WindowOp::ChangesSince { .. }
             | WindowOp::SetPref { .. }
             | WindowOp::SetDraft { .. }
@@ -1810,6 +1811,22 @@ async fn what_the_window_shows() {
         value: json!({ "from": "", "text": "Hm" }),
     };
     let _: Value = ask(&s, &window, Op::Window(write)).await;
+    // After a restart the window still needs to recognise a draft as the last event it saw.
+    let Newest { event, at, what } = s.store.newest().unwrap();
+    assert_eq!(what, "draft.set");
+    assert_eq!(history(None, None, 1).await[0].event, after.at);
+    let has = async |event, at, what: &str| -> bool {
+        let seen = Newest {
+            event,
+            at,
+            what: what.into(),
+        };
+        ask(&s, &window, Op::Window(WindowOp::HasEvent(seen))).await
+    };
+    assert!(has(event, at, &what).await);
+    assert!(!has(event + 1, at, &what).await);
+    assert!(!has(event, at + 1, &what).await);
+    assert!(!has(event, at, "pref.set").await);
     let drafts: Vec<DraftView> = ask(&s, &window, Op::Window(WindowOp::Drafts)).await;
     let [draft] = drafts.as_slice() else {
         panic!("one draft: {drafts:?}")

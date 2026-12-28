@@ -114,6 +114,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   rows: RowsPage
   basics: Basics
   history: HistoryLine[]
+  has_event: boolean
   changes_since: Changes
   brain: BrainPage
   alike: IssueRow[]
@@ -230,6 +231,7 @@ const windowKinds = {
   rows: 'looks',
   basics: 'looks',
   history: 'looks',
+  has_event: 'looks',
   changes_since: 'looks',
   brain: 'looks',
   alike: 'looks',

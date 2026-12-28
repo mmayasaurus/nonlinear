@@ -61,11 +61,10 @@ fn saving_a_draft_says_why_it_cannot_be_taken_back() {
         json!({"from":"","text":"Still writing"}),
     )
     .unwrap();
-    let line = &b.store.history(None, None, 1).unwrap()[0];
-    assert_eq!(line.what, "draft.set");
+    let draft = b.store.newest().unwrap();
+    assert_eq!(draft.what, "draft.set");
     let why = "A draft can't be taken back. Edit the draft instead.";
-    assert_eq!(line.why_not.as_deref(), Some(why));
-    assert_eq!(invalid(undo(&b, line.event)), why);
+    assert_eq!(invalid(undo(&b, draft.event)), why);
 }
 
 #[test]
@@ -225,8 +224,12 @@ fn every_kind_and_every_call_is_thought_of() {
                 tx.event(kind, None, json!({}), json!({}))
             })
             .unwrap();
-        let line = &lines_after(&b, at)[0];
-        assert_eq!(line.can_undo, can_go_back(kind), "{kind}");
+        let lines = lines_after(&b, at);
+        if kind == "draft.set" {
+            assert!(lines.is_empty());
+        } else {
+            assert_eq!(lines[0].can_undo, can_go_back(kind), "{kind}");
+        }
     }
     // And each call that can't says why, in words of its own.
     for call in all_calls() {

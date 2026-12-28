@@ -5,7 +5,8 @@ use std::path::Path;
 
 use nonlinear_server::Places;
 use nonlinear_wire::{
-    AiProgram, HistoryBy, HookDoes, NewAccount, Rows, SignInTo, TrashId, TrashKind, WindowOp,
+    AiProgram, HistoryBy, HookDoes, NewAccount, Newest, Rows, SignInTo, TrashId, TrashKind,
+    WindowOp,
 };
 use serde_json::json;
 
@@ -111,6 +112,11 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             before: None,
             limit: 10,
         },
+        WindowOp::HasEvent(Newest {
+            event: 1,
+            at: 2,
+            what: word.into(),
+        }),
     ]
 }
 
@@ -159,6 +165,7 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::TimeSpent { .. } => 34,
         WindowOp::AsText { .. } => 35,
         WindowOp::Brain { .. } => 36,
+        WindowOp::HasEvent(_) => 37,
     }
 }
 

@@ -282,10 +282,18 @@ pub(crate) fn newest(conn: &Connection) -> Result<Newest, CoreError> {
 }
 
 impl Store {
-    /// The newest event, with when it was and of which kind it is, as its line of the
-    /// history says it. Event 0 if nothing has happened yet.
+    /// The newest event, including draft saves, with its time and kind.
+    /// Event 0 if nothing has happened yet.
     pub fn newest(&self) -> Result<Newest, CoreError> {
         self.read(newest)
+    }
+
+    /// After a restart the last event a window saw might be a draft, absent from history.
+    pub fn has_event(&self, seen: &Newest) -> Result<bool, CoreError> {
+        self.read(|conn| {
+            let sql = "SELECT EXISTS(SELECT 1 FROM events WHERE id = ?1 AND at = ?2 AND kind = ?3)";
+            Ok(conn.query_row(sql, (seen.event, seen.at, &seen.what), |r| r.get(0))?)
+        })
     }
 
     /// Which issues and which other parts changed after this event. It names whatever

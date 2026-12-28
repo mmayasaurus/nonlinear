@@ -514,6 +514,20 @@ test('while the server is away everything stays, and it comes back by itself', a
   expect(store.notNow()).toBeUndefined()
 })
 
+test('a draft as the last event still identifies the same data after a restart', async () => {
+  const server = one()
+  const store = await open(server)
+  store.write('TST-1', 'comment', 'Half a sentence')
+  await until('the draft', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  server.change('TST-2', { priority: 1 })
+  server.comeBack('two')
+  expect(await saved).toBe('kept')
+  expect(server.rows.get('TST-1')?.title).toBe('Mine')
+})
+
 test('what was typed while the server was away is saved as soon as it is back', async () => {
   const server = one()
   const store = await open(server)
@@ -724,7 +738,7 @@ test('a server that stops just after this window has heard of something is the s
   const server = one()
   const store = await open(server)
   // It hears of an event, and is cut off before anything that it asks because of it is answered.
-  server.byHand.add('rows').add('history')
+  server.byHand.add('rows').add('has_event')
   server.change('TST-2', { priority: 1 })
   await until('the rows to be asked for', () => server.held.some(({ name }) => name === 'rows'))
   server.goAway()
@@ -1865,11 +1879,11 @@ test('nothing is sent while it isn’t known whether the server has other data',
   server.byHand.add('comment')
   const saved = outcome(store.call({ comment: { id: 'TST-1', body: 'Some words' } }))
   // The server is another one within a moment, and the window hears of that late.
-  server.byHand.add('history')
+  server.byHand.add('has_event')
   held(server).lose()
   server.comeBack('two', { rows: [row('TST-1')], at: 40 })
   server.cut()
-  await until('the window to look', () => server.held.some(({ name }) => name === 'history'))
+  await until('the window to look', () => server.held.some(({ name }) => name === 'has_event'))
   await settled()
   expect(server.names().filter((name) => name === 'comment')).toHaveLength(1)
   server.byHand.clear()
@@ -2070,7 +2084,7 @@ test('when the window goes, nothing is sent to a server that may have other data
     const store = await open(server)
     server.goAway()
     store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')).catch(() => undefined)
-    server.byHand.add('history').add('basics')
+    server.byHand.add('has_event').add('basics')
     server.comeBack('two', { rows: [row('TST-1')], at: 40 })
     await until('the window to look', () => server.held.length > 0)
     if (isKnown) {

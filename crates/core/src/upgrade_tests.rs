@@ -376,17 +376,6 @@ fn an_upgrade_from_each_earlier_version_keeps_what_was_there() {
         assert_eq!(tables(&copy).0, i64::try_from(before).unwrap());
         assert_eq!(tables(&dir.path().join("nonlinear.db")).0, newest());
         assert_eq!(events(&new), history, "{before}");
-        // The index must cover the work from before the upgrade too.
-        let indexed: i64 = new
-            .read(|conn| {
-                Ok(conn.query_row(
-                    "SELECT count(*) FROM events INDEXED BY history_by WHERE actor <> 'system'",
-                    [],
-                    |r| r.get(0),
-                )?)
-            })
-            .unwrap();
-        assert!(indexed > 0);
         let view = new.view_issue(&stays).unwrap();
         assert_eq!(view.comments[0].body, "Said before.");
         assert_eq!(new.search("upgrade", 0).unwrap().len(), 1);

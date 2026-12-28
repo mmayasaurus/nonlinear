@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::reads::HistoryBy;
-use crate::{HookDoes, NewAccount, Rows, TrashId};
+use crate::{HookDoes, NewAccount, Newest, Rows, TrashId};
 
 /// Sent as `Op::Window`, with the window's own key. Nobody else may, not even the
 /// owner's key in a test copy.
@@ -23,7 +23,7 @@ pub enum WindowOp {
     Rows(Rows),
     /// Answers `Basics`.
     Basics,
-    /// Answers a list of `HistoryLine`, the newest first: of one issue, or of everything.
+    /// Answers a list of `HistoryLine` for one issue or all, newest first, without draft saves.
     /// `before` is the number of an event. 1,000 at most. `by` says whose lines are wanted,
     /// and `limit` counts those only. Without it they are everybody's.
     History {
@@ -33,6 +33,8 @@ pub enum WindowOp {
         #[serde(default)]
         by: HistoryBy,
     },
+    /// Whether the event the window saw before a restart still has the same time and kind.
+    HasEvent(Newest),
     /// Answers `Changes`, as they come on `GET /v1/changes?at=N` too.
     ChangesSince { at: i64 },
     // ---- What the screens read beside the rows ----

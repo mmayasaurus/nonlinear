@@ -85,6 +85,9 @@ pub(crate) async fn answer(
             *newest = Some(at);
             value(Ok(lines))
         }
+        WindowOp::HasEvent(seen) => {
+            at_the_store(app, move |app| value(app.store.has_event(&seen))).await
+        }
         WindowOp::ChangesSince { at } => {
             at_the_store(app, move |app| value(app.live.since(&app.store, at))).await
         }

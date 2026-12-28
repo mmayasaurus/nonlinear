@@ -638,11 +638,16 @@ export class World {
       const found = [...this.data.drafts.values()].filter(({ key }) => keys.includes(key))
       return found.sort((one, other) => other.at - one.at)
     }
+    if ('has_event' in asked) {
+      const { event, at, what } = asked.has_event
+      const found = this.data.events[event - 1]
+      return found?.when === at && found.kind === what
+    }
     if ('history' in asked) {
       const { issue, before, limit } = asked.history
       const lines = this.data.events
         .map((event, i) => ({ ...event, number: i + 1 }))
-        .filter(({ number, issue: its }) => number < (before ?? Infinity) && (issue === null || its === issue))
+        .filter(({ number, issue: its, kind }) => kind !== 'draft.set' && number < (before ?? Infinity) && (issue === null || its === issue))
         .reverse()
         .slice(0, limit)
       return lines.map(({ number, when, kind, issue: its }) => ({

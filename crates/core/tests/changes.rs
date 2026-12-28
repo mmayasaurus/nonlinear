@@ -1169,15 +1169,16 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.count_tokens(&owner(), true).unwrap(),
         &[("owner", "tokens.count", off, on)],
     );
-    // Which one, and never what is in it.
+    // Other windows need to hear about drafts, but they leave no line in the history.
     for value in [json!({ "from": "", "text": "A secret plan" }), json!(null)] {
         says(
             &|| {
                 let key = "draft.TST-1.comment";
                 common::keep(b, key, value.clone()).unwrap();
             },
-            &[("owner", "draft.set", "", "draft.TST-1.comment")],
+            &[],
         );
+        assert_eq!(b.store.newest().unwrap().what, "draft.set");
     }
     let account = NewAccount {
         label: "Second".into(),
@@ -1342,7 +1343,9 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     seen.insert("backup.not_copied".into());
     seen.insert("backup.second_folder".into());
 
-    assert_eq!(seen, all_kinds(), "each kind was seen");
+    let mut visible = all_kinds();
+    assert!(visible.remove("draft.set"));
+    assert_eq!(seen, visible, "each visible kind was seen");
 }
 
 /// What is only counted is said in words too.

@@ -212,6 +212,37 @@ fn the_history_gives_the_lines_of_whoever_is_wanted() {
 }
 
 #[test]
+fn draft_saves_leave_room_for_a_full_page_of_history() {
+    let b = Bench::quick();
+    let id = b.issue("An issue");
+    let filed = newest_event(&b);
+    let mut comments = Vec::new();
+    for words in ["First", "Second"] {
+        b.store.comment(&owner_ctx(), &id, words).unwrap();
+        comments.push(newest_event(&b));
+        for n in 0..30 {
+            let draft = json!({"from": "", "text": format!("{words} {n}")});
+            common::keep(&b, "draft.TST-1.comment", draft).unwrap();
+        }
+    }
+    let newest = b.store.newest().unwrap();
+    assert_eq!(newest.what, "draft.set");
+    for by in [HistoryBy::Everyone, HistoryBy::Owner] {
+        let (page, at) = b.store.history_at(None, None, 2, by).unwrap();
+        assert_eq!(at.event, newest.event);
+        assert_eq!(
+            page.iter().map(|line| line.event).collect::<Vec<_>>(),
+            [comments[1], comments[0]]
+        );
+        let older = b
+            .store
+            .history_by(None, Some(page[1].event), 1, by)
+            .unwrap();
+        assert_eq!(older[0].event, filed);
+    }
+}
+
+#[test]
 fn a_filtered_page_skips_other_authors_and_looks_for_no_undo_of_a_comment() {
     let b = Bench::quick();
     common::seed(
