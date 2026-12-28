@@ -154,11 +154,16 @@ CREATE TABLE events(id INTEGER PRIMARY KEY CHECK(id > 0), at INTEGER NOT NULL, a
   undoes INTEGER,                                             -- the step that this one takes back
   kind TEXT NOT NULL, issue_id INTEGER, before TEXT NOT NULL, after TEXT NOT NULL) STRICT;
 -- One change to the history is allowed: what is emptied from the trash loses its words. Who did what and when stays.
+-- A line about proofs can lose the words of one proof and nothing else, because the rest of it is about other work.
 CREATE TRIGGER events_no_update BEFORE UPDATE ON events
   WHEN NOT (NEW.id IS OLD.id AND NEW.at IS OLD.at AND NEW.actor IS OLD.actor AND NEW.session_id IS OLD.session_id
     AND NEW.request_id IS OLD.request_id AND NEW.op IS OLD.op AND NEW.step IS OLD.step AND NEW.undoes IS OLD.undoes
     AND NEW.kind IS OLD.kind AND NEW.issue_id IS OLD.issue_id
-    AND NEW.before IS '{"removed":true}' AND NEW.after IS '{"removed":true}')
+    AND (NEW.before IS '{"removed":true}' AND NEW.after IS '{"removed":true}'
+      OR NEW.kind IN ('issue.done_means', 'proof.add') AND NOT EXISTS(
+        SELECT 1 FROM json_tree(json_array(json(OLD.before), json(OLD.after))) was
+        FULL JOIN json_tree(json_array(json(NEW.before), json(NEW.after))) now ON now.fullkey = was.fullkey
+        WHERE (was.type IS NOT now.type OR was.atom IS NOT now.atom) AND NOT (was.key IS 'proof' AND now.type IS 'null'))))
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
 CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
 -- INSERT OR REPLACE only fires the delete guard when recursive_triggers is on; this one needs no setting.

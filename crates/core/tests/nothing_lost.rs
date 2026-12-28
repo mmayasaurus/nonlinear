@@ -216,7 +216,6 @@ fn with_lines(b: &Bench, title: &str, lines: &[&str]) -> String {
 /// taken away in one edit, so the history has the only copy of them. The words of the check go
 /// with its comment, and nothing else does.
 #[test]
-#[ignore = "not mended yet"]
 fn only_the_words_of_the_comment_go_from_the_history_of_the_lines() {
     const CHECKED: &str = "Looked at all of it.";
     let b = Bench::quick();
@@ -287,7 +286,6 @@ fn only_the_words_of_the_comment_go_from_the_history_of_the_lines() {
 
 /// The database lets nobody change the history, but for the words of a proof that go.
 #[test]
-#[ignore = "not mended yet"]
 fn nothing_else_of_the_history_can_be_changed() {
     let b = Bench::quick();
     let id = with_lines(&b, "An issue", &["It is quick."]);

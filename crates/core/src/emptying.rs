@@ -806,24 +806,59 @@ fn proofs_of_checks(tx: &Tx, going: &Going) -> Result<(), CoreError> {
                  AND id IN (SELECT value FROM json_each(?4))",
             params![at, by, words, lines],
         )?;
-        // An event of the lines has all that was known of each, on both sides. One of a new
-        // proof has the old one.
-        tx.conn.execute(
-            "UPDATE events SET before = ?1, after = ?1
-             WHERE issue_id = ?2 AND kind = 'issue.done_means' AND EXISTS(
-                 SELECT 1 FROM (SELECT value AS line FROM json_each(before, '$.fields.done_means')
-                     UNION ALL SELECT value FROM json_each(after, '$.fields.done_means'))
-                 WHERE line -> 'met' ->> 'at' = ?3 AND line -> 'met' ->> 'by' = ?4
-                     AND line -> 'met' ->> 'proof' = ?5
-                     AND line ->> 'id' IN (SELECT value FROM json_each(?6)))",
-            params![GONE, issue, at, by, words, lines],
-        )?;
-        tx.conn.execute(
-            "UPDATE events SET before = ?1, after = ?1
-             WHERE issue_id = ?2 AND kind = 'proof.add' AND before ->> 'met_at' = ?3
-                 AND before ->> 'by' = ?4 AND before ->> 'proof' = ?5",
-            params![GONE, issue, at, by, words],
-        )?;
+        let its = |met: &Value, at_name: &str| {
+            met[at_name] == at && met["by"] == by.as_str() && met["proof"] == words.as_str()
+        };
+        let lines: Vec<i64> = serde_json::from_str(&lines)?;
+        // An event of the lines has all that was known of each, on both sides.
+        let sql = "SELECT id, before, after FROM events
+                   WHERE issue_id = ?1 AND kind = 'issue.done_means'
+                       AND (instr(before, '\"proof\"') OR instr(after, '\"proof\"'))";
+        proofs_go(tx.conn, sql, issue, |side| {
+            let all = side["fields"]["done_means"].as_array_mut();
+            let its = all.into_iter().flatten().filter(|line| {
+                line["id"].as_i64().is_some_and(|id| lines.contains(&id)) && its(&line["met"], "at")
+            });
+            its.map(|line| line["met"]["proof"].take()).count()
+        })?;
+        // One of a new proof has the old one before it, and beside that the new one.
+        let sql = "SELECT id, before, after FROM events WHERE issue_id = ?1 AND kind = 'proof.add'";
+        proofs_go(tx.conn, sql, issue, |side| match its(side, "met_at") {
+            true => {
+                side["proof"].take();
+                1
+            }
+            false => 0,
+        })?;
+    }
+    Ok(())
+}
+
+/// Takes the words of proofs out of the events that a query finds for an issue. `take` does it
+/// to one side of an event, and says how many went. All the rest of the event stays: other
+/// lines can be in it, and it can be the only place that still has them.
+fn proofs_go(
+    conn: &Connection,
+    sql: &str,
+    issue: i64,
+    mut take: impl FnMut(&mut Value) -> usize,
+) -> Result<(), CoreError> {
+    let mut statement = conn.prepare(sql)?;
+    let events = statement
+        .query_map([issue], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<Vec<(i64, String, String)>, _>>()?;
+    for (event, before, after) in events {
+        let mut sides: [Value; 2] = [
+            serde_json::from_str(&before)?,
+            serde_json::from_str(&after)?,
+        ];
+        if sides.iter_mut().map(&mut take).sum::<usize>() > 0 {
+            let [before, after] = sides.map(|side| side.to_string());
+            conn.execute(
+                "UPDATE events SET before = ?1, after = ?2 WHERE id = ?3",
+                params![before, after, event],
+            )?;
+        }
     }
     Ok(())
 }

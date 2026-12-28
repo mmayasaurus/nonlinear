@@ -325,28 +325,45 @@ fn the_words_of_a_check_that_passed_go_from_the_lines_too() {
     assert_eq!(proofs(id), [Some("Look again.".into()), said(), said()]);
     assert_eq!(proofs(&ids[1]), other);
     let after = events_after(&b, 0);
-    let mut blank: Vec<_> = before
+    let mut changed: Vec<_> = before
         .iter()
         .zip(&after)
         .filter(|(before, after)| before.before != after.before || before.after != after.after)
         .map(|(before, after)| {
-            assert_eq!(after.before, json!({ "removed": true }));
-            (&*before.kind, before.id > away)
+            let is_blank = after.before == json!({ "removed": true });
+            (&*before.kind, before.id > away, is_blank)
         })
         .collect();
-    blank.sort_unstable();
+    changed.sort_unstable();
     let gone = [
-        ("check.pass", false),
-        ("comment.add", false),
-        ("comment.body", true),
+        ("check.pass", false, true),
+        ("comment.add", false, true),
+        ("comment.body", true, true),
         // The one that took the first line away. The one that only moved two says nothing of
-        // what is under them.
-        ("issue.done_means", true),
-        // Both have what was under their line before.
-        ("proof.add", true),
-        ("proof.add", true),
+        // what is under them. It is about the line too, so only the proof goes.
+        ("issue.done_means", true, false),
+        // Both have what was under their line before, and what is there since.
+        ("proof.add", true, false),
+        ("proof.add", true, false),
     ];
-    assert_eq!(blank, gone);
+    assert_eq!(changed, gone);
+    let of = |kind: &'static str| {
+        let since = after.iter().filter(move |one| one.id > away);
+        since.filter(move |one| one.kind == kind)
+    };
+    let line = &of("issue.done_means").next().unwrap().before["fields"]["done_means"][0];
+    assert_eq!(
+        (&line["text"], &line["met"]["proof"]),
+        (&json!("One"), &json!(null))
+    );
+    let proofs: Vec<_> = of("proof.add")
+        .map(|one| [&one.before["proof"], &one.after["proof"]])
+        .collect();
+    let nothing = json!(null);
+    assert_eq!(
+        proofs,
+        [[&nothing, &json!("Look again.")], [&nothing, &json!(SAID)]]
+    );
 }
 
 /// Everything that is left of a word in the database: the table, the column and the text. For
