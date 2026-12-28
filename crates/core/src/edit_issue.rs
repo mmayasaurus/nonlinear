@@ -129,14 +129,12 @@ pub(crate) fn as_seen(
             }
             Ok(true)
         }
-        // The owner can have chosen the same level again since this step.
-        Field::ProofLevel if let Purpose::TakeBack { event, .. } = purpose => {
-            let before = tx.call.map_or(i64::MAX, |call| call.step);
-            Ok(there(to)?
-                || there(from)?
-                    && !level_since(conn, issue.id, event, before)?
-                        .is_some_and(|change| change.chosen && change.step > event))
-        }
+        // Count later choices, including one in the same step. Read through
+        // this undo too, since it may already have taken that choice back.
+        Field::ProofLevel if let Purpose::TakeBack { event, .. } = purpose => Ok(there(to)?
+            || there(from)?
+                && !level_since(conn, issue.id, event, i64::MAX)?
+                    .is_some_and(|change| change.chosen)),
         // Two who change different ones don't undo each other.
         Field::Owners => Ok(true),
         Field::Labels => labels(tx, issue)?.as_seen(change, purpose),
@@ -292,13 +290,15 @@ pub(crate) fn stays_for_the_owner(
     {
         return Ok(false);
     }
-    // The level goes back before the move does. A label hidden then can
-    // already be out again in the team that the issue is going back to.
+    // The level can go back before the move or edit that took a hidden
+    // label off. By now the label may be out of the trash again.
     let mut statement = conn.prepare(
-        "SELECT moving.id, labels.id, labels.grp, labels.name
-         FROM events it JOIN events moving ON moving.issue_id = ?1 AND moving.step = it.step
-         JOIN json_each(moving.before -> 'labels') old JOIN labels ON labels.id = old.value
-         WHERE it.id = ?2 AND moving.kind = 'issue.team' AND labels.trashed_at IS NULL",
+        "SELECT made.id, labels.id, labels.grp, labels.name
+         FROM events it JOIN events made ON made.issue_id = ?1 AND made.step = it.step
+         JOIN json_each(coalesce(made.before -> 'fields' -> 'labels' -> 'add',
+                                 made.before -> 'labels')) old JOIN labels ON labels.id = old.value
+         WHERE it.id = ?2 AND made.kind IN ('issue.team', 'issue.label')
+           AND labels.trashed_at IS NULL",
     )?;
     let mut rows = statement.query([issue, event.id])?;
     while let Some(row) = rows.next()? {
