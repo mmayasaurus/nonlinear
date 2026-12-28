@@ -858,7 +858,7 @@ test('the mark stays on the line that was chosen, whatever moves under a pointer
   await enter(page, 'Find or do something')
   await rest(page, copy)
   await tryThis(page, { row: { claim: null } })
-  await slid('Put it in the trash', 'Copy as Markdown')
+  await slid('Copy a name for its branch', 'Copy as Markdown')
   await expect(did(page)).toHaveText(['It would do this with TST-14: copy'])
 
   // Lines come in above it: the answer of the server for what was typed.
@@ -925,6 +925,7 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await page.setViewportSize(BIG)
   await openStill(page)
   const copy = line(page, 'Copy as Markdown')
+  const branch = line(page, 'Copy a name for its branch')
   const trash = line(page, 'Put it in the trash')
   const history = line(page, 'Show the history')
 
@@ -953,7 +954,7 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await tryThis(page, { row: { claim: null } })
   await expect(line(page, /^End agent/)).toHaveCount(0)
   await page.mouse.move(x + 1, y)
-  await expect(trash).toHaveAttribute('data-hovered', 'true')
+  await expect(branch).toHaveAttribute('data-hovered', 'true')
   await page.mouse.move(x + 9, y)
   await expect(marked(page)).toHaveText(['Copy as Markdown'])
   await page.keyboard.press('Enter')
@@ -967,7 +968,7 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await expect(line(page, /^End agent/)).toHaveCount(0)
   await page.mouse.move(x + 1, y)
   await page.mouse.move(x + 12, y)
-  await expect(marked(page)).toHaveText(['Put it in the trash'])
+  await expect(marked(page)).toHaveText(['Copy a name for its branch'])
   await page.mouse.move(x + 12, y - 34)
   await expect(marked(page)).toHaveText(['Copy as Markdown'])
 
@@ -975,10 +976,10 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await again(page)
   ;({ x, y } = await rest(page, trash))
   await page.keyboard.press('ArrowUp')
-  await expect(marked(page)).toHaveText(['Copy as Markdown'])
+  await expect(marked(page)).toHaveText(['Copy a name for its branch'])
   await page.mouse.move(x + 1, y)
   await page.mouse.move(x + 9, y)
-  await expect(marked(page)).toHaveText(['Copy as Markdown'])
+  await expect(marked(page)).toHaveText(['Copy a name for its branch'])
   // A letter begins anew, also if the same lines stay.
   const end = line(page, /^End agent-a’s claim/)
   await page.keyboard.type('clai')
@@ -1028,14 +1029,14 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await expect(line(page, 'Change the priority')).not.toHaveAttribute('data-hovered')
   await page.mouse.move(x + 9, y)
   await expect(marked(page)).toHaveText([/^Change the priority/])
-  await expect(line(page, 'Change the owner')).toHaveAttribute('data-hovered', 'true')
+  await expect(line(page, 'Change the project')).toHaveAttribute('data-hovered', 'true')
   await page.mouse.wheel(0, 34)
-  await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
+  await expect(line(page, /^Change the owner/)).toHaveAttribute('data-hovered', 'true')
   // On a slow Mac the page hears only after the first pixel that it was scrolled.
   await expect(async () => {
     await page.mouse.move(x + 8, y)
     await page.mouse.move(x + 9, y)
-    await expect(marked(page)).toHaveText([/^End agent-a’s claim/], { timeout: 200 })
+    await expect(marked(page)).toHaveText([/^Change the owner/], { timeout: 200 })
   }).toPass()
 })
 
@@ -1063,7 +1064,7 @@ test('a line that goes while the list still rolls from the wheel leads the mark 
   await expect(line(page, /^End agent/)).toHaveCount(0)
   await roll(1)
   await page.mouse.move(x + 1, y)
-  await expect(line(page, 'Put it in the trash')).toHaveAttribute('data-hovered', 'true')
+  await expect(line(page, 'Copy a name for its branch')).toHaveAttribute('data-hovered', 'true')
   await expect(marked(page)).toHaveText(['Copy as Markdown'])
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveText(['It would do this with TST-14: copy'])
