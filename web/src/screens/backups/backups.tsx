@@ -7,7 +7,7 @@ import { Words } from '../../parts/long-words.tsx'
 import type { Snapshot } from '../../wire/Snapshot.ts'
 import { PreferencesColumn, PreferencesHead, type PreferencesPages } from '../preferences/head.tsx'
 import { counted, listed, sizeInWords } from '../said/said.ts'
-import { inGroups, type BackupGroup, type Often } from './groups.ts'
+import { inGroups, sharingADay, type BackupGroup, type Often } from './groups.ts'
 import './backups.css'
 
 /** The folder that every backup is copied to as well. */
@@ -293,11 +293,14 @@ function Times({ often, snapshots, opening, onLookInside, off }: TimesProps) {
   const [isOpen, setIsOpen] = useState(false)
   const { title: name, first } = kinds[often]
   const rest = snapshots.slice(first)
-  const more = useClock((now) =>
-    often === 'hour'
-      ? `${String(rest.length)} more from ${listed([...new Set(rest.map(({ at }) => when(at, now, 'on')))])}`
-      : counted(rest.length, `more ${often}`),
-  )
+  // How many there are, and not how many days or months: several can be of one day.
+  const more = useClock((now) => {
+    const count = `${String(rest.length)} more`
+    if (often !== 'hour') return count
+    const days = [...new Set(rest.map(({ at }) => when(at, now, 'on')))]
+    return days.length <= 2 ? `${count} from ${listed(days)}` : `${count}, back to ${days.at(-1) ?? ''}`
+  })
+  const shared = sharingADay(snapshots)
   return (
     <section aria-label={name}>
       <h3 className="backups-often">{name}</h3>
@@ -307,6 +310,7 @@ function Times({ often, snapshots, opening, onLookInside, off }: TimesProps) {
             key={snapshot.dir}
             snapshot={snapshot}
             form={often === 'hour' ? 'line' : often === 'day' ? 'date' : 'plain'}
+            withTime={shared.has(snapshot.dir)}
             isOpening={opening?.dir === snapshot.dir}
             onLookInside={onLookInside}
             off={off}
@@ -321,6 +325,7 @@ function Times({ often, snapshots, opening, onLookInside, off }: TimesProps) {
             size="small"
             icon={isOpen ? 'undo' : 'plus'}
             aria-expanded={isOpen}
+            again
             onPress={() => {
               setIsOpen(!isOpen)
             }}
@@ -336,13 +341,19 @@ function Times({ often, snapshots, opening, onLookInside, off }: TimesProps) {
 interface TimeProps {
   snapshot: Snapshot
   form: 'line' | 'date' | 'plain'
+  /** Another one of the same group is from the same day, so the day alone doesn't say which. */
+  withTime: boolean
   isOpening: boolean
   onLookInside: (snapshot: Snapshot) => void
   off: string | undefined
 }
 
-function Time({ snapshot, form, isOpening, onLookInside, off }: TimeProps) {
-  const words = useClock((now) => when(snapshot.at, now, form))
+function Time({ snapshot, form, withTime, isOpening, onLookInside, off }: TimeProps) {
+  const words = useClock((now) => {
+    const day = when(snapshot.at, now, form)
+    // By the hour the line has its time already.
+    return withTime && form !== 'line' ? `${day}, ${when(snapshot.at, now, 'time')}` : day
+  })
   return (
     <li className="backups-time">
       <Icon name="away" size={17} color="mut" />

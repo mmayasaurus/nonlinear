@@ -66,7 +66,7 @@ async function expectNotSaid(page: Page, words: string | RegExp) {
 
 const pages = [
   'Preferences', 'PreferencesOff', 'PreferencesUnasked', 'PreferencesLook',
-  'Backups', 'BackupsTrouble', 'BackupsSame', 'BackupsNone', 'LookInside', 'BarTest', 'BarPractice',
+  'Backups', 'BackupsTrouble', 'BackupsSame', 'BackupsNone', 'BackupsFewHours', 'LookInside', 'BarTest', 'BarPractice',
   'History', 'HistoryAll', 'Trash', 'TrashNothing',
   'StartYou', 'StartTeam', 'StartTeamRefused', 'StartBackup', 'StartBackupFolder', 'StartAgent', 'StartNon',
 ]
@@ -169,17 +169,38 @@ test('only the window of a backup leads back to it', async ({ page }) => {
   }
 })
 
-test('all backups can be seen, and the button for that keeps the focus', async ({ page }) => {
+test('all backups can be seen and told apart, and the one that is pressed is the one that opens', async ({ page }) => {
   await open(page, 'Backups')
   const hours = page.getByRole('region', { name: 'Every hour' })
   await expect(hours.getByRole('listitem')).toHaveCount(3)
-  const more = hours.getByRole('button', { name: /^\d+ more from / })
-  const hidden = parseInt((await more.textContent()) ?? '')
-  expect(hidden).toBeGreaterThan(30)
+  const more = hours.getByRole('button', { name: '21 more from today and yesterday' })
   await more.focus()
   await page.keyboard.press('Enter')
-  await expect(hours.getByRole('listitem')).toHaveCount(3 + hidden)
+  await expect(hours.getByRole('listitem')).toHaveCount(24)
   await expect(hours.getByRole('button', { name: 'Show fewer' })).toBeFocused()
+
+  // A Mac that is on for three hours a day keeps what is a week old by the hour still.
+  await open(page, 'BackupsFewHours')
+  const days = page.getByRole('region', { name: 'Every day' })
+  // How many there are, and not how many days: two of them are of one day.
+  await hours.getByRole('button', { name: /^21 more, back to / }).click()
+  await days.getByRole('button', { name: '30 more', exact: true }).click()
+  await page.getByRole('region', { name: 'Every month' }).getByRole('button', { name: /^\d more$/ }).click()
+  const names = await page.getByRole('button', { name: /^Look inside, / }).evaluateAll((all) => all.map((one) => one.getAttribute('aria-label') ?? ''))
+  expect(names).toHaveLength(58)
+  expect(new Set(names).size).toBe(names.length)
+  // Two of one day have their time, by the day and by the month. One that is alone has none.
+  const namesIn = (group: string) =>
+    page.getByRole('region', { name: group }).getByRole('button', { name: /^Look inside, / }).evaluateAll((all) => all.map((one) => one.getAttribute('aria-label') ?? ''))
+  const withTime = (all: string[]) => all.filter((name) => /, \d+:\d\d [AP]M$/.test(name))
+  expect(withTime(await namesIn('Every day'))).toHaveLength(2)
+  expect(withTime(await namesIn('Every month'))).toHaveLength(2)
+  expect((await namesIn('Every day')).filter((name) => /^Look inside, \w+day, \w+ \d+$/.test(name)).length).toBeGreaterThan(27)
+
+  // The second one of the list opens, not the first.
+  await hours.getByRole('button', { name: /^Look inside, / }).nth(1).click()
+  expect(await asked(page)).toEqual(['look inside -300'])
+  await expect(hours.getByRole('listitem').nth(1).getByRole('button')).toHaveText('Opening…')
 })
 
 test('the history has an Undo only for what can be taken back, and says why not for the rest', async ({ page }) => {

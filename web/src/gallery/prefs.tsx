@@ -64,13 +64,27 @@ const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 const minusMinutes = (minutes: number) => now - minutes * MINUTE
 
-/** One for each of the last 48 hours, of 28 days before that, and of two months. */
+const snapshot = (at: number): Snapshot => ({ at, dir: `backups/${String(at)}`, bytes: 24_000_000 })
+/** As the core keeps them on a Mac that is always on: one for each of the last 24 hours, of
+    30 days before that, and of two months. The days begin three days ago, so that none of them
+    is younger than two days at any hour at which somebody looks at this. */
 const snapshots: Snapshot[] = [
-  ...Array.from({ length: 48 }, (_, i) => now - 20 * MINUTE - i * HOUR),
-  ...Array.from({ length: 28 }, (_, i) => now - (i + 3) * DAY),
-  now - 40 * DAY,
-  now - 65 * DAY,
-].map((at) => ({ at, dir: `backups/${String(at)}`, bytes: 24_000_000 }))
+  ...Array.from({ length: 24 }, (_, i) => now - 20 * MINUTE - i * HOUR),
+  ...Array.from({ length: 30 }, (_, i) => now - (i + 3) * DAY),
+  now - 62 * DAY,
+  now - 93 * DAY,
+].map(snapshot)
+/** The same on a Mac that is on from nine to twelve: its 24 hours are eight days, so what is
+    older than a week is still kept by the hour. And a day that has two, as after a copy by hand. */
+const morning = now - 4 * HOUR
+const fewHours: Snapshot[] = [
+  ...Array.from({ length: 8 }, (_, day) => [0, 1, 2].map((hour) => morning - day * DAY - hour * HOUR)).flat(),
+  ...Array.from({ length: 30 }, (_, i) => morning - (i + 8) * DAY),
+  morning - 20 * DAY - 3 * HOUR,
+  morning - 70 * DAY,
+  morning - 70 * DAY - 2 * HOUR,
+  morning - 100 * DAY,
+].map(snapshot)
 /** The one that is looked into. */
 const looked = now - 80 * MINUTE
 
@@ -172,6 +186,7 @@ const screens: Record<string, () => ReactElement> = {
     />
   ),
   BackupsNone: () => <Kept snapshots={[]} bytes={0} second={null} />,
+  BackupsFewHours: () => <Kept snapshots={fewHours} />,
   LookInside: () => <Back since={{ issues: 2, comments: 9, others: 31 }} closed />,
   GoBack: () => <Back since={{ issues: 2, comments: 9, others: 31 }} />,
   GoBackCounting: () => <Back since={null} />,
@@ -313,7 +328,10 @@ function Kept(props: Partial<BackupsProps>) {
         onShowInFinder={say('The Finder would open.')}
         onChooseSecond={say('The Mac would ask for a folder.')}
         onTakeAway={say('What is left over would go.')}
-        onLookInside={setOpening}
+        onLookInside={(one) => {
+          note(`look inside ${String(Math.round((one.at - now) / MINUTE))}`)
+          setOpening(one)
+        }}
         opening={opening}
         off={off}
         {...props}
