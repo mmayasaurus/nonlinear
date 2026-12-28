@@ -33,8 +33,9 @@ export interface CommandMenuProps {
   found: { words: string; issues: readonly IssueRow[] }
   crew: readonly CrewView[]
   onOpenIssue: (id: string) => void
-  onSearchEverything: (words: string) => void
-  onNewIssue: (title: string) => void
+  /** Without one of these two the menu doesn't offer that. */
+  onSearchEverything?: ((words: string) => void) | undefined
+  onNewIssue?: ((title: string) => void) | undefined
   onShortcuts: () => void
 }
 
@@ -124,18 +125,18 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
     words === ''
       ? []
       : [
-          {
-            id: 'search-everything', words: `Search everything for “${words}”`, icon: 'search',
+          ...(onSearchEverything ? [{
+            id: 'search-everything', words: `Search everything for “${words}”`, icon: 'search' as const,
             onDo: () => {
               onSearchEverything(words)
             },
-          },
-          {
-            id: 'new-called', words: `New issue called “${words}”`, icon: 'write',
+          }] : []),
+          ...(onNewIssue ? [{
+            id: 'new-called', words: `New issue called “${words}”`, icon: 'write' as const,
             onDo: () => {
               onNewIssue(words)
             },
-          },
+          }] : []),
         ]
   const sections = arrange(stillTrue(opened, groups), issues, words, more)
   const lineOf = (id: string) => sections.flatMap(({ lines }) => lines).find((line) => line.id === id)

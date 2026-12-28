@@ -1,0 +1,164 @@
+import { useMemo, useState } from 'react'
+import type { IconName } from '../../icons/icons.ts'
+import { hasWords, plain } from '../../parts/plain.ts'
+import { useAnswer, useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
+import { nameOfChange } from '../../store/named.ts'
+import type { Edit } from '../../wire/Edit.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import { copyLater } from '../copying.ts'
+import { useLook } from '../find/look.ts'
+import { searchFor } from '../find/leads.ts'
+import { toFlagged } from '../issues/edits.ts'
+import { useNewIssues } from '../new/live.tsx'
+import { counted } from '../said/said.ts'
+import { useIsBuilt } from '../shell/around.ts'
+import { useAddress, useGo } from '../shell/router.tsx'
+import { addressOf, type AlwaysProps } from '../shell/screen.ts'
+import { useUndoing } from '../shell/undoing.tsx'
+import { aboutNow, type About } from './about.ts'
+import { CommandMenu } from './command-menu.tsx'
+import { anywhereAmong, onIssue, onSeveral, type OnIssue, type OnSeveral, type Reached } from './commands.tsx'
+import { Doing, type Do } from './doing.tsx'
+import { lastChangeIn } from './last-change.ts'
+
+/** So many issues at most stand in the menu. For the others there is Search. */
+const MOST = 30
+
+/** For the screens that have no icon of their own, because nothing in the sidebar leads there. */
+const icons: Record<string, IconName | undefined> = { '/history': 'away', '/trash': 'trash', '/drafts': 'text', '/teams/new': 'crew', '/projects/new': 'folder' }
+
+/** The command menu, with what the screen that is open is about, and all that can be reached. */
+export function LiveCommandMenu({ isOpen, onClose, press, reach }: AlwaysProps) {
+  const store = useStore()
+  const basics = useBasics()
+  const { crew } = basics
+  const off = useNotNow()
+  const go = useGo()
+  const { path } = useAddress()
+  const isBuilt = useIsBuilt()
+  const undoing = useUndoing()
+  const newIssues = useNewIssues()
+
+  // What it is about is decided when it opens, by what has the focus then.
+  const [opened, setOpened] = useState<{ isOpen: boolean; about: About }>({ isOpen: false, about: undefined })
+  if (opened.isOpen !== isOpen) setOpened({ isOpen, about: isOpen ? aboutNow(path) : opened.about })
+  const { about } = opened
+  const [doing, setDoing] = useState<Do>()
+  const doNext = (next: Omit<Do, 'nth'>) => {
+    setDoing((before) => ({ ...next, nth: (before?.nth ?? 0) + 1 }))
+  }
+
+  const all = useRows()
+  const ids = about === undefined ? [] : 'selected' in about ? about.selected.ids : [about.issue]
+  // One that was finished long ago isn't among those that the window has by itself.
+  const older = ids.filter((id) => store.row(id) === undefined)
+  const asked = useLook(older.length === 0 ? undefined : { window: { rows: { these: older } } }, { issues: older })?.answer
+  const rows = ids.flatMap((id) => store.row(id) ?? asked?.rows.find((row) => row.id === id) ?? [])
+
+  // Always here, and not only from the moment when the menu opens: its lines stay as they were
+  // then, and no line comes in under somebody's hands.
+  const { answer: lines } = useAnswer({ window: { history: { issue: null, before: null, limit: 20, by: 'owner' } } }, { anyIssue: true, parts: ['teams', 'projects', 'labels', 'crew', 'brain'] })
+  const last = useMemo(() => lastChangeIn(lines ?? []), [lines])
+
+  const edit = (edits: Edit[]) => {
+    store.edit(edits).then(
+      (events) => { undoing.changed(`${nameOfChange({ edit: edits }, basics)} was changed.`, events) },
+      () => {
+        // The window says that it isn't saved, and why.
+      },
+    )
+  }
+  const copy = (these: readonly string[]) => {
+    const text = Promise.all(these.map((id) => store.call({ window: { as_text: { id } } }))).then((each) => each.join('\n\n---\n\n'))
+    copyLater(these.length === 1 ? (these[0] ?? '') : counted(these.length, 'issue'), text)
+  }
+  const withOne = (row: IssueRow) => (does: OnIssue) => {
+    switch (does.what) {
+      case 'history':
+        go.to(addressOf('/issue/:issue/history', { issue: row.id }))
+        return
+      case 'copy':
+        copy([row.id])
+        return
+      case 'flag':
+        edit(toFlagged([row], does.on))
+        return
+      case 'label':
+      case 'owner':
+        doNext({ what: `${does.what}s`, rows: [row] })
+        return
+      default:
+        doNext({ what: does.what, rows: [row] })
+    }
+  }
+  const withSeveral = (what: OnSeveral) => {
+    if (what === 'none') {
+      if (about && 'selected' in about) about.selected.onNone()
+    } else if (what === 'copy') copy(ids)
+    else if (what === 'flag') edit(toFlagged(rows, true))
+    else doNext({ what, rows })
+  }
+  const its = rows.length === 0 ? [] : [
+    about && 'selected' in about
+      ? onSeveral(rows, withSeveral, off, { canMove: basics.teams.length > 1 })
+      : onIssue(rows[0] as IssueRow, crew, withOne(rows[0] as IssueRow), off, { hasHistory: isBuilt('/issue/:issue/history') }),
+  ]
+
+  const places = reach.map(({ name, address, line }): Reached & { makes: boolean; isSearch: boolean } => ({
+    name, address, icon: line.icon ?? icons[line.address] ?? 'point', key: line.key, makes: line.makes === true, isSearch: line.key === 'search',
+  }))
+  const search = places.find(({ isSearch }) => isSearch)
+  const canMake = places.some(({ key }) => key === 'new')
+
+  const [typed, setTyped] = useState('')
+  const canOpen = isBuilt('/issue/:issue')
+  const issues = useMemo(() => (isOpen && canOpen ? findIn(all, typed) : []), [isOpen, canOpen, all, typed])
+  return (
+    <>
+      <CommandMenu
+        isOpen={isOpen}
+        onClose={onClose}
+        groups={[
+          ...its,
+          ...anywhereAmong({ makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch) }, (does) => {
+            if (does.what === 'go') go.to(does.address)
+            else if (does.what === 'undo') undoing.undo(does.event, last?.event === does.event ? last.others : 0)
+          }, last, off),
+        ]}
+        onSearch={setTyped}
+        found={{ words: typed, issues }}
+        crew={crew}
+        onOpenIssue={(issue) => { go.to(addressOf('/issue/:issue', { issue })) }}
+        onSearchEverything={search ? (words) => { go.to(searchFor(words)) } : undefined}
+        onNewIssue={canMake ? (title) => {
+          newIssues.begin(title)
+          press('new')
+        } : undefined}
+        onShortcuts={() => { press('shortcuts') }}
+      />
+      {doing && (
+        <Doing
+          key={doing.nth}
+          what={doing.what}
+          rows={doing.rows}
+          onEdit={edit}
+          onEnd={() => {
+            setDoing((now) => (now === doing ? undefined : now))
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+/** The issues that have all the words in their ID or title: the one with this very ID first, then
+    those that are open, and in each the one that was changed last. */
+function findIn(rows: readonly IssueRow[], typed: string): IssueRow[] {
+  const words = plain(typed.trim())
+  if (words === '') return []
+  const rank = (row: IssueRow) => (plain(row.id) === words ? 0 : row.finished_at === null ? 1 : 2)
+  return rows
+    .filter(({ id, title }) => hasWords(`${id} ${title}`, words))
+    .sort((one, other) => rank(one) - rank(other) || other.updated_at - one.updated_at)
+    .slice(0, MOST)
+}

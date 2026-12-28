@@ -87,6 +87,18 @@ export interface AlwaysProps {
   /** Its key was pressed, and it hasn't been closed since. */
   isOpen: boolean
   onClose: () => void
+  /** Does what this key does while nothing is open, and says whether it did. */
+  press: (does: Does) => boolean
+  /** The screens that somebody can go to from anywhere now, in the order of the list: those that
+      are built, and need nothing in their address but a team. */
+  reach: readonly Reach[]
+}
+
+export interface Reach {
+  name: string
+  /** The line of the list, and where it leads now. */
+  line: Screen
+  address: string
 }
 
 export type Line = Screen | Always
@@ -325,6 +337,15 @@ export function entryOf(line: Screen, team: string | undefined): string | undefi
   const names = line.address.split('/').filter((part) => part.startsWith(':') && !part.endsWith('?'))
   if (names.some((name) => name !== ':team') || (names.length > 0 && team === undefined)) return undefined
   return addressOf(line.address, team === undefined ? {} : { team })
+}
+
+/** Where somebody can go from anywhere: to each of these screens that knows its name and its
+    address without anything else. */
+export function reachOf(lines: readonly Built[], team: string | undefined): Reach[] {
+  return lines.flatMap((line) => {
+    const address = line.alone ? undefined : entryOf(line, team)
+    return address !== undefined && typeof line.name === 'string' ? [{ name: line.name, line, address }] : []
+  })
 }
 
 /** Where the window begins, and where it leads from an address with nothing at it: the first

@@ -6,6 +6,7 @@ import { useLines } from '../../parts/lines.ts'
 import { Segments } from '../../parts/segments.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { useSelected } from '../command/selected.ts'
 import { arrange, withHidden, type Group } from './arrange.ts'
 import { IssueBoard, isColumnOpen, type OpenColumns } from './board.tsx'
 import { ChangeMenu } from './change-menu.tsx'
@@ -180,6 +181,9 @@ export function Issues(props: IssuesProps) {
   // the last ones and nobody here took them away.
   const { chosen, choose } = useChosen({ shown: lines, isOwn })
   const picked = shown.filter(({ id }) => chosen.has(id))
+  useSelected(picked.map(({ id }) => id), () => {
+    choose(new Set())
+  })
   /** Hits of the search that a folded column keeps out of sight. */
   const folded = useMemo(
     () => (isBoard && word !== '' ? groups.filter((group) => group.rows.length > 0 && !isColumnOpen(group, columns, isNarrow)) : []),

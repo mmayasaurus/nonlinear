@@ -1,4 +1,9 @@
+import { LiveCommandMenu } from './command/live.tsx'
+import { LiveSearch } from './find/live.tsx'
+import { LiveDrafts } from './new/live-drafts.tsx'
+import { LiveNewIssue, SaysFiled } from './new/live.tsx'
 import type { Line } from './shell/screen.ts'
+import { LiveShortcuts } from './shortcuts/live.tsx'
 
 // Every screen of the window, in one list: its address, its name, where its entry stands in the
 // sidebar, the key that leads to it, and the screen itself.
@@ -10,8 +15,8 @@ import type { Line } from './shell/screen.ts'
 
 export const screens: readonly Line[] = [
   // Beside the team's name.
-  { address: '/search', name: 'Search', place: 'head', icon: 'search', key: 'search' },
-  { address: '/new', name: 'New issue', place: 'head', icon: 'write', key: 'new', over: true, makes: true },
+  { address: '/search', name: 'Search', place: 'head', icon: 'search', key: 'search', screen: LiveSearch },
+  { address: '/new', name: 'New issue', place: 'head', icon: 'write', key: 'new', over: true, makes: true, screen: LiveNewIssue },
 
   // What needs the owner, and what happened.
   { address: '/waiting', name: 'Waiting on you', place: 'news', icon: 'waiting', key: 'waiting' },
@@ -62,6 +67,11 @@ export const screens: readonly Line[] = [
   // Reached from a menu or from another screen. The trash has no entry in the sidebar.
   { address: '/history', name: 'History' },
   { address: '/trash', name: 'Trash' },
-  { address: '/drafts', name: 'Drafts' },
+  { address: '/drafts', name: 'Drafts', screen: LiveDrafts },
   { address: '/welcome', name: 'Welcome to Nonlinear', alone: true },
+
+  // Always there, over whatever screen is open.
+  { name: 'Command menu', key: 'command', always: LiveCommandMenu },
+  { name: 'Shortcuts', key: 'shortcuts', always: LiveShortcuts },
+  { name: 'What was filed', always: SaysFiled },
 ]

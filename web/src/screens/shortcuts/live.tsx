@@ -1,0 +1,25 @@
+import type { Does } from '../../keys.ts'
+import { useIsBuilt } from '../shell/around.ts'
+import type { AlwaysProps } from '../shell/screen.ts'
+import { Shortcuts } from './shortcuts.tsx'
+
+// The lines of the list of screens on which a key counts that leads nowhere by itself. A key that
+// is for none of the screens that are there isn't in the list.
+const lists = ['/team/:team/issues', '/project/:project/:page?', '/mine'] as const
+const cards = ['/team/:team/issues', '/project/:project/:page?'] as const
+const issues = [...lists, '/issue/:issue'] as const
+const needs: Partial<Record<Does, readonly string[]>> = {
+  up: lists, down: lists, open: lists, select: cards, 'select-all': cards,
+  'pick-up': cards, 'move-left': cards, 'move-up': cards, 'move-down': cards, 'move-right': cards,
+  status: issues, priority: issues, label: issues, owner: issues,
+  send: ['/issue/:issue', '/new'],
+}
+/** These count everywhere. */
+const always: readonly Does[] = ['command', 'shortcuts', 'undo', 'back']
+
+/** The list of shortcuts, with the keys of the screens that are there. */
+export function LiveShortcuts({ isOpen, onClose, reach }: AlwaysProps) {
+  const isBuilt = useIsBuilt()
+  const isThere = (does: Does) => always.includes(does) || (needs[does]?.some(isBuilt) ?? reach.some(({ line }) => line.key === does))
+  return <Shortcuts isOpen={isOpen} onClose={onClose} isThere={isThere} />
+}

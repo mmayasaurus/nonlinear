@@ -5,6 +5,7 @@ import { LinksProvider } from '../../parts/link.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
 import { useBasics, useIssue, useNotNow, usePref, useRow, useRows, useStanding, useStore } from '../../store/hooks.tsx'
 import { useChosenLook } from '../../theme/chosen-look.ts'
+import type { Does } from '../../keys.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 import { useShortcuts } from '../shortcuts/use-shortcuts.ts'
 import { Around, type AroundAScreen, type ScreenKeys } from './around.ts'
@@ -15,7 +16,7 @@ import { Nowhere, titleOf } from './nowhere.tsx'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf } from './places.ts'
 import { ChoicesBelow, find, Router, useAddress, useGo } from './router.tsx'
-import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
+import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { NARROWEST, Sidebar, WIDEST } from './sidebar.tsx'
 import { UndoingProvider } from './undoing.tsx'
 import './shell.css'
@@ -182,24 +183,23 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const [open, setOpen] = useState<string>()
   const newWindow = useCallback((to: string) => store.call({ window: { new_window: { address: to } } }), [store])
   useOwnKeys({ ...go, newWindow })
-  useShortcuts(
-    () => keys.current?.where() ?? 'page',
-    (does) => {
-      if (keys.current?.act(does) === true) return true
-      const piece = always.find(({ key }) => key === does)
-      if (piece) {
-        setOpen(piece.name)
-        return true
-      }
-      // From a screen that stands alone, such as the first start, only the screen leads on.
-      if (isAlone) return false
-      const line = offered.find(({ key }) => key === does)
-      const leads = line && entryOf(line, team)
-      if (leads === undefined) return false
-      go.to(leads)
+  const press = (does: Does) => {
+    if (keys.current?.act(does) === true) return true
+    const piece = always.find(({ key }) => key === does)
+    if (piece) {
+      setOpen(piece.name)
       return true
-    },
-  )
+    }
+    // From a screen that stands alone, such as the first start, only the screen leads on.
+    if (isAlone) return false
+    const line = offered.find(({ key }) => key === does)
+    const leads = line && entryOf(line, team)
+    if (leads === undefined) return false
+    go.to(leads)
+    return true
+  }
+  useShortcuts(() => keys.current?.where() ?? 'page', press)
+  const reach = useMemo(() => (isAlone ? [] : reachOf(offered, team)), [isAlone, offered, team])
 
   // ---- What every screen needs around it ----
 
@@ -298,7 +298,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           }
           return (
             <Broke key={piece} as="piece" name={piece} onBroke={onClose}>
-              <Piece isOpen={open === piece} onClose={onClose} />
+              <Piece isOpen={open === piece} onClose={onClose} press={press} reach={reach} />
             </Broke>
           )
         })}
