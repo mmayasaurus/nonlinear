@@ -4,6 +4,7 @@
 mod boxes;
 mod liar;
 mod limits;
+mod marks;
 mod pages;
 mod raw;
 
@@ -83,6 +84,13 @@ checks! {
     boxes::the_doors_as_they_are_now_shut_out_whoever_isnt_among_them,
     boxes::a_request_that_waits_ends_with_the_first_frame,
     boxes::nothing_it_answers_says_what_kind_of_piece_it_was,
+    marks::a_mark_is_its_series_and_its_number,
+    marks::only_the_named_marks_are_let_go,
+    marks::a_place_keeps_its_marks_until_it_is_closed,
+    marks::a_full_place_still_knows_what_it_has,
+    marks::many_small_frames_all_come,
+    marks::everybody_who_waits_hears_of_a_frame,
+    marks::half_a_frame_is_never_kept,
     limits::it_keeps_to_the_limits_that_it_names,
     pages::the_app_comes_byte_for_byte_with_the_right_headers,
     pages::a_page_from_the_named_address_gets_through_and_from_any_other_gets_the_404,

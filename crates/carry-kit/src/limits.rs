@@ -6,12 +6,12 @@ use nonlinear_wire::carry::{Head, May, Of, Taken, Up, Way, WhyNot};
 use crate::{Kit, Opened, Seen, Stop, frame, misfit, not_looked_at, refused, same, until, wrong};
 
 /// More than this isn't sent only to see whether a limit holds.
-const FILL_MOST: u64 = 64 * 1024 * 1024;
+pub(crate) const FILL_MOST: u64 = 64 * 1024 * 1024;
 const PLACES_MOST: u64 = 2000;
 const REQUESTS_MOST: u64 = 5000;
 
 /// A frame that has exactly so many bytes.
-fn of_size(head: &Head, bytes: u64) -> Result<nonlinear_wire::carry::Frame, Stop> {
+pub(crate) fn of_size(head: &Head, bytes: u64) -> Result<nonlinear_wire::carry::Frame, Stop> {
     let beside = frame(head, 0)?.len();
     let sealed = usize::try_from(bytes.saturating_sub(beside));
     frame(
@@ -202,12 +202,24 @@ pub(crate) fn what_was_taken_in_is_there_after_a_hard_stop(kit: &Kit) -> Seen {
     let Some(again) = kit.again else {
         return not_looked_at("the kit wasn't told how to stop it and start it again");
     };
+    crate::marks::room(kit, 1, 1)?;
     let one = kit.open(May::Both)?;
     let (mail, step) = (one.mail(2)?, one.step(1, 1)?);
     kit.carrier.put(&one.key, &one.name, &one.mail(1)?)?;
     kit.exchange(Up {
         taken: one.taken(1),
         frames: vec![step.clone()],
+        ..Up::default()
+    })?;
+    // One that was let go of may come again, also after the stop.
+    let released = one.mail(4)?;
+    same(
+        "the piece before release",
+        &kit.carrier.put(&one.key, &one.name, &released)?,
+        &Taken::New,
+    )?;
+    kit.exchange(Up {
+        send_again: one.taken(4),
         ..Up::default()
     })?;
     // Right after this answer.
@@ -220,7 +232,19 @@ pub(crate) fn what_was_taken_in_is_there_after_a_hard_stop(kit: &Kit) -> Seen {
     same("the mail", &kit.mail(&one.name)?, &vec![mail])?;
     same("the frames", &one.after(0, 0)?.frames, &vec![step])?;
     let got = kit.carrier.put(&one.key, &one.name, &one.mail(1)?)?;
-    same("mail that the home had before", &got, &Taken::Before)
+    same("mail that the home had before", &got, &Taken::Before)?;
+    // Even a place with room for only one mail can take the released one now.
+    kit.exchange(Up {
+        taken: one.taken(2),
+        ..Up::default()
+    })?;
+    let got = kit.carrier.put(&one.key, &one.name, &released)?;
+    same("mail that was released before the stop", &got, &Taken::New)?;
+    same(
+        "the released piece after the stop",
+        &kit.mail(&one.name)?,
+        &vec![released],
+    )
 }
 
 pub(crate) fn a_day_that_is_used_up_is_said_with_its_end(kit: &Kit) -> Seen {

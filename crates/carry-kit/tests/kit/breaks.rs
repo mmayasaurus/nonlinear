@@ -1,0 +1,308 @@
+//! Each carrier gets just one thing wrong. Check the reason too, so a failure
+//! to reach the carrier can't stand in for finding a lost frame.
+
+use std::io::Read;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+
+use super::*;
+use nonlinear_server::carry::{Asking, CarryError};
+use nonlinear_wire::carry::{
+    About, Down, Frame, Frames, MailMark, Mark, PlaceId, PlaceNow, Taken, Up,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Fault {
+    ReleaseThrough,
+    ReleaseDown,
+    TakeDown,
+    UndoTaken,
+    TakeByNumber,
+    AfterByNumber,
+    ShortNumber,
+    ShortStepNumber,
+    ShortSeries,
+    OneStep,
+    ForgetClose,
+    FullBeforeDuplicate,
+    ShortSteps,
+    ShortMail,
+    ForgetRelease,
+    HalfPut,
+    NoRefusal,
+    SlowSend,
+    LateSend,
+    WakeOne,
+}
+
+struct Broken {
+    carrier: OverHttp,
+    fault: Fault,
+    marks: Mutex<Vec<MailMark>>,
+    restarted: AtomicBool,
+    cut: Option<std::net::TcpListener>,
+}
+
+impl Carrier for Broken {
+    fn about(&self, key: &DoorKey) -> Result<About, CarryError> {
+        self.carrier.about(key)
+    }
+
+    fn place(&self, home: &DoorKey, place: &PlaceId, now: &PlaceNow) -> Result<(), CarryError> {
+        self.carrier.place(home, place, now)
+    }
+
+    fn empty(
+        &self,
+        home: &DoorKey,
+        place: &PlaceId,
+        last: Option<&Frame>,
+    ) -> Result<(), CarryError> {
+        if self.fault == Fault::ForgetClose {
+            return Ok(());
+        }
+        self.carrier.empty(home, place, last)
+    }
+
+    fn exchange(&self, home: &DoorKey, up: &Up) -> Result<Down, CarryError> {
+        use Fault::*;
+        let mut up = up.clone();
+        match self.fault {
+            ReleaseThrough => up.taken.append(&mut up.send_again),
+            ReleaseDown | UndoTaken | ForgetRelease => {
+                self.marks.lock().unwrap().extend_from_slice(&up.send_again)
+            }
+            TakeDown => self.marks.lock().unwrap().extend_from_slice(&up.taken),
+            SlowSend if !up.frames.is_empty() => thread::sleep(Duration::from_secs(16)),
+            LateSend if !up.frames.is_empty() => thread::sleep(Duration::from_secs(26)),
+            ShortStepNumber | ShortSeries => {
+                let mut keys = std::collections::BTreeSet::new();
+                up.frames.retain(|frame| {
+                    let head = frame.head().unwrap();
+                    if self.fault == ShortStepNumber {
+                        keys.insert((head.series, u64::from(head.n as u32)))
+                    } else {
+                        keys.insert((i64::from(head.series as u32), head.n))
+                    }
+                });
+            }
+            _ => (),
+        }
+        let mut got = self.carrier.exchange(home, &up)?;
+        match self.fault {
+            TakeByNumber => got.mail.retain(|frame| {
+                let head = frame.head().unwrap();
+                !up.taken.iter().any(|it| it.mark.n >= head.n)
+            }),
+            ShortMail if got.mail.len() > 100 => {
+                got.mail.truncate(100);
+                got.more = false;
+            }
+            HalfPut => {
+                // Only the cut-off request goes to this listener. Hand its
+                // unfinished body back to the home as though it were whole.
+                let (mut stream, _) = self.cut.as_ref().unwrap().accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut bytes = Vec::new();
+                stream.read_to_end(&mut bytes).unwrap();
+                let start = bytes.windows(4).position(|it| it == b"\r\n\r\n").unwrap() + 4;
+                got.mail.push(Frame(bytes[start..].to_vec()));
+            }
+            NoRefusal => got.not_taken.clear(),
+            _ => (),
+        }
+        Ok(got)
+    }
+
+    fn after(
+        &self,
+        key: &DoorKey,
+        place: &PlaceId,
+        from: Mark,
+        how: &Asking,
+    ) -> Result<Frames, CarryError> {
+        use Fault::*;
+        let mut got = self.carrier.after(key, place, from, how)?;
+        match self.fault {
+            TakeDown | ReleaseDown => {
+                let marks = self.marks.lock().unwrap();
+                got.frames.retain(|frame| {
+                    let mark = Mark::from(&frame.head().unwrap());
+                    !marks.iter().any(|it| {
+                        if self.fault == TakeDown {
+                            mark <= it.mark
+                        } else {
+                            mark == it.mark
+                        }
+                    })
+                });
+            }
+            AfterByNumber => got.frames.retain(|frame| frame.head().unwrap().n > from.n),
+            OneStep if got.frames.len() > 1 => {
+                got.frames.truncate(1);
+                got.more = true;
+            }
+            ShortSteps if got.frames.len() > 100 => {
+                got.frames.truncate(100);
+                got.more = false;
+            }
+            WakeOne if how.wait > 0 => {
+                let first = {
+                    let mut marks = self.marks.lock().unwrap();
+                    marks.push(MailMark {
+                        place: place.clone(),
+                        mark: from,
+                    });
+                    marks.len() == 1
+                };
+                if !first {
+                    thread::sleep(Duration::from_secs(how.wait));
+                }
+            }
+            _ => (),
+        }
+        Ok(got)
+    }
+
+    fn put(&self, key: &DoorKey, place: &PlaceId, frame: &Frame) -> Result<Taken, CarryError> {
+        use Fault::*;
+        let mark = Mark::from(&frame.head().unwrap());
+        let mut marks = self.marks.lock().unwrap();
+        let named = marks.iter().any(|it| it.place == *place && it.mark == mark);
+        match self.fault {
+            UndoTaken if named => {
+                self.carrier.put(key, place, frame)?;
+                return Ok(Taken::New);
+            }
+            ForgetRelease if named && self.restarted.load(Ordering::Relaxed) => {
+                return Ok(Taken::Before);
+            }
+            ShortNumber
+                if marks.iter().any(|it| {
+                    it.mark.series == mark.series && it.mark.n as u32 == mark.n as u32
+                }) =>
+            {
+                return Ok(Taken::Before);
+            }
+            FullBeforeDuplicate if marks.len() == 2 => return Err(CarryError::Full),
+            ShortNumber | FullBeforeDuplicate => marks.push(MailMark {
+                place: place.clone(),
+                mark,
+            }),
+            _ => (),
+        }
+        self.carrier.put(key, place, frame)
+    }
+}
+
+fn try_fault(fault: Fault, name: &str) -> Result<(), Stop> {
+    let ours = Ours::with_limits(None, |settings| {
+        if fault == Fault::FullBeforeDuplicate {
+            settings.limits.piece = Some(512);
+            settings.limits.waiting = Some(1024);
+        }
+    });
+    let mut address = ours.address.clone();
+    let cut = (fault == Fault::HalfPut).then(|| {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        address = format!("http://{}", listener.local_addr().unwrap());
+        listener
+    });
+    let broken = Broken {
+        carrier: over_http(&ours.address),
+        fault,
+        marks: Mutex::default(),
+        restarted: AtomicBool::new(false),
+        cut,
+    };
+    let again = || {
+        broken.restarted.store(true, Ordering::Relaxed);
+        Ok(())
+    };
+    let kit = Kit {
+        carrier: &broken,
+        home: ours.home.clone(),
+        address: Some(address),
+        app: None,
+        again: Some(&again),
+        use_up_the_day: false,
+    };
+    let check = CHECKS.iter().find(|(it, _)| *it == name).unwrap().1;
+    check(&kit)
+}
+
+const WAIT: &str = "everybody_who_waits_hears_of_a_frame";
+const MARK: &str = "a_mark_is_its_series_and_its_number";
+const RELEASE: &str = "only_the_named_marks_are_let_go";
+const MANY: &str = "many_small_frames_all_come";
+const KEEP: &str = "a_place_keeps_its_marks_until_it_is_closed";
+
+#[test]
+fn the_kit_notices_each_break_in_the_mail() {
+    use Fault::*;
+    let mut missed = Vec::new();
+    for (fault, name, reason) in [
+        (
+            HalfPut,
+            "half_a_frame_is_never_kept",
+            "mail after half a frame",
+        ),
+        (ReleaseThrough, RELEASE, "mail around a released mark"),
+        (ReleaseDown, RELEASE, "steps with the same marks"),
+        (TakeDown, RELEASE, "steps with the same marks"),
+        (UndoTaken, RELEASE, "released through taken"),
+        (TakeByNumber, MARK, "mail of a later series"),
+        (AfterByNumber, MARK, "a lower number in a later series"),
+        (ShortNumber, MARK, "mail with large marks"),
+        (ShortStepNumber, MARK, "steps with large marks"),
+        (ShortSeries, MARK, "steps with large marks"),
+        (ForgetClose, KEEP, "steps in a place opened again"),
+        (
+            FullBeforeDuplicate,
+            "a_full_place_still_knows_what_it_has",
+            "mail that is there already",
+        ),
+        (ShortSteps, MANY, "more steps"),
+        (ShortMail, MANY, "more mail"),
+        (
+            ForgetRelease,
+            IN_MEMORY,
+            "mail that was released before the stop",
+        ),
+    ] {
+        let seen = try_fault(fault, name);
+        if !matches!(&seen, Err(Stop::Wrong(why)) if why.contains(reason)) {
+            missed.push((fault, seen));
+        }
+    }
+    assert!(missed.is_empty(), "{missed:?}");
+}
+
+#[test]
+#[ignore = "waits for a slow exchange and for the end of a wait"]
+fn waiting_ends_after_the_send_even_when_the_send_takes_time() {
+    assert_eq!(try_fault(Fault::SlowSend, WAIT), Ok(()));
+    assert!(matches!(
+        try_fault(Fault::LateSend, WAIT),
+        Err(Stop::NotLookedAt(_))
+    ));
+    let seen = try_fault(Fault::WakeOne, WAIT);
+    assert!(matches!(seen, Err(Stop::Wrong(why)) if why.contains("one of three")));
+}
+
+#[test]
+fn missing_refusals_are_reported() {
+    let seen = try_fault(Fault::NoRefusal, KEEP);
+    assert!(matches!(seen, Err(Stop::Wrong(why)) if why.contains("a refused piece")));
+}
+
+#[test]
+fn a_phone_can_get_just_one_step_at_a_time() {
+    for name in [MARK, RELEASE, KEEP, MANY] {
+        assert_eq!(try_fault(Fault::OneStep, name), Ok(()), "{name}");
+    }
+}

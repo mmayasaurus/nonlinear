@@ -36,6 +36,10 @@ impl Ours {
     }
 
     fn with_a_day(requests: Option<u64>) -> Ours {
+        Self::with_limits(requests, |_| {})
+    }
+
+    fn with_limits(requests: Option<u64>, set: impl FnOnce(&mut Settings)) -> Ours {
         let app = TempDir::new().unwrap();
         fs::create_dir(app.path().join("assets")).unwrap();
         fs::create_dir(app.path().join(".folder")).unwrap();
@@ -54,6 +58,7 @@ impl Ours {
         settings.limits.places = Some(20);
         settings.requests_a_day = requests;
         settings.app = Some(AppFiles::read(app.path()).unwrap());
+        set(&mut settings);
         let runtime = Runtime::new().unwrap();
         let (listener, at) = listen(&runtime);
         runtime.spawn(serve(listener, settings, std::future::pending()));
@@ -126,6 +131,13 @@ passes! {
     the_doors_as_they_are_now_shut_out_whoever_isnt_among_them,
     a_request_that_waits_ends_with_the_first_frame,
     nothing_it_answers_says_what_kind_of_piece_it_was,
+    a_mark_is_its_series_and_its_number,
+    only_the_named_marks_are_let_go,
+    a_place_keeps_its_marks_until_it_is_closed,
+    a_full_place_still_knows_what_it_has,
+    many_small_frames_all_come,
+    everybody_who_waits_hears_of_a_frame,
+    half_a_frame_is_never_kept,
     it_keeps_to_the_limits_that_it_names,
     the_app_comes_byte_for_byte_with_the_right_headers,
     a_page_from_the_named_address_gets_through_and_from_any_other_gets_the_404,
@@ -262,7 +274,7 @@ fn the_programs_work_together_and_a_carrier_that_forgets_is_found_out() {
             second
         });
         let (fine, said) = kit(&["--again", &again]);
-        assert!(!fine && said.contains("1 of 17 are wrong"), "{said}");
+        assert!(!fine && said.contains("1 of 24 are wrong"), "{said}");
         assert!(said.contains("WRONG          what was taken in"), "{said}");
         restart.join().unwrap()
     });
@@ -379,3 +391,99 @@ fn one_door_doesnt_stop_another_from_looking() {
     );
     assert!(carrier.about(&a).unwrap().requests_today.is_empty());
 }
+
+#[test]
+fn our_home_can_find_and_shut_a_busy_door_after_the_day_runs_out() {
+    use nonlinear_server::carry::{Asking, CarryError};
+    use nonlinear_wire::carry::{DoorHash, Mark, May, PlaceId, PlaceKind, PlaceNow};
+
+    let ours = Ours::with_a_day(Some(2));
+    let carrier = over_http(&ours.address);
+    let key = DoorKey::random().unwrap();
+    let name = PlaceId::random().unwrap();
+    let mut place = PlaceNow {
+        kind: PlaceKind::Box,
+        doors: [&key, &ours.home]
+            .map(|key| DoorHash {
+                hash: key.hash(),
+                may: May::Both,
+                most: None,
+            })
+            .to_vec(),
+        until: None,
+        app_at: None,
+    };
+    carrier.place(&ours.home, &name, &place).unwrap();
+    carrier.about(&key).unwrap();
+    let about = carrier.about(&ours.home).unwrap();
+    assert_eq!(about.requests_today[&name], 1);
+    assert_eq!(about.limits.allowance[0].used, Some(3));
+    let used = CarryError::UsedUp {
+        until: Some(about.limits.allowance[0].ends_at),
+    };
+    assert_eq!(carrier.about(&key), Err(used.clone()));
+    assert_eq!(
+        carrier.exchange(&ours.home, &Default::default()),
+        Err(used.clone())
+    );
+    assert_eq!(
+        carrier.after(&ours.home, &name, Mark::default(), &Asking::default()),
+        Err(used)
+    );
+    place.doors.clear();
+    carrier.place(&ours.home, &name, &place).unwrap();
+    assert_eq!(carrier.about(&key), Err(CarryError::NotOurs));
+    carrier.empty(&ours.home, &name, None).unwrap();
+    let about = carrier.about(&ours.home).unwrap();
+    assert!(about.requests_today.is_empty());
+    assert_eq!(about.limits.allowance[0].used, Some(6));
+}
+
+#[test]
+fn the_new_checks_respect_small_boxes_and_short_answers() {
+    for (piece, waiting, stored, frames) in [
+        (512, 1024, 2048, 1),
+        (256, 256, 256, 2),
+        (1024, 8192, 8192, 3),
+    ] {
+        let ours = Ours::with_limits(None, |settings| {
+            settings.limits.piece = Some(piece);
+            settings.limits.waiting = Some(waiting);
+            settings.limits.stored = Some(stored);
+            settings.limits.frames = Some(frames);
+            settings.limits.places = Some(1);
+        });
+        let carrier = over_http(&ours.address);
+        let mut failures = Vec::new();
+        for &(name, check) in CHECKS {
+            if !matches!(
+                name,
+                "a_mark_is_its_series_and_its_number"
+                    | "only_the_named_marks_are_let_go"
+                    | "a_place_keeps_its_marks_until_it_is_closed"
+                    | "a_full_place_still_knows_what_it_has"
+                    | "many_small_frames_all_come"
+                    | "everybody_who_waits_hears_of_a_frame"
+                    | "half_a_frame_is_never_kept"
+                    | IN_MEMORY
+            ) {
+                continue;
+            }
+            let kit = Kit {
+                carrier: &carrier,
+                home: ours.home.clone(),
+                address: Some(ours.address.clone()),
+                app: None,
+                again: Some(&|| Ok(())),
+                use_up_the_day: false,
+            };
+            if let Err(Stop::Wrong(why)) = check(&kit) {
+                failures.push((name, why));
+            }
+        }
+        assert!(failures.is_empty(), "{piece}: {failures:?}");
+    }
+}
+
+#[path = "kit/breaks.rs"]
+mod breaks;
