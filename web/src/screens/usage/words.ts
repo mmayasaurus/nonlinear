@@ -1,5 +1,5 @@
 import { when } from '../../parts/ago.tsx'
-import { listed } from '../issues/words.tsx'
+import { listed } from '../../parts/listed.ts'
 import type { Limit, Ms, PlanAccount } from '../usage-and-files.ts'
 
 /** 951_000 -> "951K", 2_100_000 -> "2.1M", 38_000_000 -> "38M". Small numbers as they are. */

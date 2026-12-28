@@ -4,9 +4,10 @@ import type { IconName } from '../../icons/icons.ts'
 import { useClock, when } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
+import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../said/refused.tsx'
-import { counted, listed } from '../said/said.ts'
+import { counted } from '../said/said.ts'
 import './backups.css'
 
 /** What happened after a backup was made, so it isn't in it. */

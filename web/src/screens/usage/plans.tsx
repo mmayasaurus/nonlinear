@@ -8,7 +8,7 @@ import { Empty } from '../../parts/empty.tsx'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Goes } from '../goes.tsx'
-import { listed } from '../issues/words.tsx'
+import { listed } from '../../parts/listed.ts'
 import type { Agent, LastKnown, Limit, PlanAccount } from '../usage-and-files.ts'
 import { around, atTime, capital, headline, isKnown, isUsedUp, many, percent, quoted, runsOut, tooEarly, troubles } from './words.ts'
 
