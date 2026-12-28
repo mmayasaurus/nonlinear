@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::edit::Purpose;
@@ -14,7 +14,7 @@ use crate::label_names::{Label, LabelKey, OWNER_CHECKS, in_group, label_key, par
 use crate::sizes::LABELS;
 use crate::things::{Thing, begin};
 use crate::undo::Event;
-use crate::{Actor, Change, CoreError, Field, Tx, What, given_back};
+use crate::{Actor, Change, CoreError, Field, Ms, Tx, What, given_back};
 
 /// The labels that a team's issues can have, and those that one issue or project has.
 /// Read once for however many labels it is given.
@@ -173,14 +173,56 @@ pub(crate) fn own_level(conn: &Connection, issue: i64) -> Result<Option<String>,
     Ok(conn.query_row(sql, [issue], |r| r.get(0))?)
 }
 
+/// A different level only counts beside the label if it was chosen with the label
+/// in sight. Look just before it returns, or just before the move or edit that
+/// took it off. A level that went away with the label needs no question on return.
+pub(crate) fn changed_in_trash(
+    conn: &Connection,
+    issue: i64,
+    label: i64,
+    before: i64,
+) -> Result<Option<(bool, String, Ms)>, CoreError> {
+    // Another team's or an all-team label may still have shown when the
+    // owner chose the level. A move's undo can change it before moving back.
+    let sql = "SELECT it.step != gone.step, it.actor, it.at
+               FROM events gone, events it
+               WHERE gone.id = (SELECT max(id) FROM events WHERE id < ?3
+                   AND kind IN ('label.trash', 'label.put_back') AND after ->> 'label' = ?2)
+                 AND gone.kind = 'label.trash'
+                 AND it.id = (SELECT max(id) FROM events WHERE issue_id = ?1
+                     AND id > gone.id AND id < ?3 AND after -> 'fields' -> 'proof_level' IS NOT NULL)
+                 AND NOT (it.op = 'edit' AND it.after ->> 'own_look' IS 1)";
+    Ok(conn
+        .query_row(sql, params![issue, label, before], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .optional()?)
+}
+
 /// Whether the owner's level has to come with that label when an undo puts it on again.
-/// `before` is what the history kept from when it was on: if somebody had chosen another level
+/// The history says what the level was when it was on. If somebody chose another level
 /// beside the label, it is as they left it. If the history didn't keep that yet, it comes, or an
 /// agent could pass what the owner wants to see.
-pub(crate) fn owner_comes_along(before: &Value) -> bool {
-    let changed = before["fields"].get(name_of(Field::ProofLevel));
-    let level = changed.or(before.get("own_level"));
-    level.is_none_or(|level| level == "owner")
+pub(crate) fn owner_comes_along(
+    conn: &Connection,
+    issue: i64,
+    event: &Event,
+    worn: &[Worn],
+) -> Result<bool, CoreError> {
+    let changed = event.before["fields"].get(name_of(Field::ProofLevel));
+    let level = changed.or(event.before.get("own_level"));
+    if level.is_none_or(|level| level == "owner") {
+        return Ok(true);
+    }
+    for label in worn {
+        if label.shows
+            && label.is_own_look()
+            && changed_in_trash(conn, issue, label.id, event.id)?.is_some()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether the step of this event has changed the issue's level by a line of its own. Then it
@@ -525,8 +567,8 @@ impl Labels {
         let own = own_level(tx.conn, issue.id)?;
         let level = match (own.as_deref(), purpose) {
             (own, Purpose::TakeBack { event, .. }) => {
-                let before = Event::read(tx.conn, event)?.before;
-                let along = comes && owner_comes_along(&before);
+                let line = Event::read(tx.conn, event)?;
+                let along = comes && owner_comes_along(tx.conn, issue.id, &line, &self.worn)?;
                 if along && !level_has_its_own_line(tx.conn, event)? {
                     Some("owner")
                 } else {

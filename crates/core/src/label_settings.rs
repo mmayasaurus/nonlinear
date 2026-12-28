@@ -13,15 +13,17 @@ use serde_json::{Value, json};
 use crate::edit::{Purpose, nobody_knows};
 use crate::edit_events::Said;
 use crate::edit_forms::{GroupSeen, object};
+use crate::edit_issue::set_proof_level;
 use crate::edit_rules::{Kind, Rule};
-use crate::issues::touch;
+use crate::issues::{issue_name, touch};
 use crate::label_names::{OWNER_CHECKS, clean_label, in_group, own_look};
-use crate::labels::{Labels, On, note_swap, take_off};
+use crate::labels::{Labels, On, changed_in_trash, note_swap, one_shows, own_looks, take_off};
 use crate::projects::clean_color;
 use crate::teams::team_id;
 use crate::things::{Thing, begin};
 use crate::undo::Event;
-use crate::{Actor, Change, CoreError, Ctx, Field, NewLabel, Store, Tx};
+use crate::views::shown;
+use crate::{Actor, Change, ChangedSince, CoreError, Ctx, Field, NewLabel, Store, Tx};
 
 impl Store {
     /// Adds a label to a team, or to every team, and gives back its number. Owner only.
@@ -416,10 +418,48 @@ fn lose(tx: &Tx, losing: Losing) -> Result<(), CoreError> {
 
 // ---- Out of the trash ----
 
+/// An issue can itself be in the trash when its label comes back. Give it the
+/// level now too, so it still has it when somebody puts the issue back.
+fn brings_the_level(tx: &Tx, label: i64, over: &mut Vec<ChangedSince>) -> Result<(), CoreError> {
+    let conn = tx.conn;
+    let mut statement = conn.prepare(
+        "SELECT issue_id, proof_level FROM issue_labels JOIN issues ON issues.id = issue_id
+         WHERE label_id = ?1 AND proof_level IS NOT 'owner' ORDER BY issue_id",
+    )?;
+    let issues = statement.query_map([label], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    for (issue, now) in issues.collect::<Result<Vec<_>, _>>()? {
+        let Some((ask, by, at)) = changed_in_trash(conn, issue, label, i64::MAX)? else {
+            continue;
+        };
+        if one_shows(&own_looks(conn, issue)?) {
+            continue;
+        }
+        if ask {
+            over.push(ChangedSince {
+                what: issue_name(conn, issue)?,
+                field: Some(Field::ProofLevel),
+                called: Field::ProofLevel.called().into(),
+                now,
+                back: Some("owner".into()),
+                by: Some(shown(conn, by)?),
+                at: Some(at),
+                also: None,
+            });
+        }
+        set_proof_level(tx, issue, &json!("owner"))?;
+    }
+    Ok(())
+}
+
 /// Fits a label that is about to come out of the trash to what is there by now: whether its
 /// group allows one label at most. Refuses it if something would lose a label then. The event
 /// of its return gets a note of what it had in the trash, see `lies_there_again`.
-pub(crate) fn comes_back(tx: &Tx, id: i64, said: Said) -> Result<Said, CoreError> {
+pub(crate) fn comes_back(
+    tx: &Tx,
+    id: i64,
+    said: Said,
+    over: &mut Vec<ChangedSince>,
+) -> Result<Said, CoreError> {
     let sql = "SELECT team_id, grp, name, pick_one FROM labels WHERE id = ?1";
     let (team, group, name, own): (Option<i64>, Option<String>, String, bool) =
         tx.conn.query_row(sql, [id], |r| {
@@ -432,6 +472,9 @@ pub(crate) fn comes_back(tx: &Tx, id: i64, said: Said) -> Result<Said, CoreError
             "There is another label \"{written}\" by now, so this one can't come back. Give that \
              one another name first, or put it into the trash."
         )));
+    }
+    if own_look(group.as_deref(), &name) {
+        brings_the_level(tx, id, over)?;
     }
     let Some(group) = group else {
         return Ok(said);

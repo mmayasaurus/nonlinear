@@ -18,14 +18,14 @@ use crate::claims::holder;
 use crate::crew_settings::teams_in_words;
 use crate::edit::{Purpose, Since, edit_in, now};
 use crate::edit_events::name_of;
-use crate::edit_issue::stays_for_the_owner;
+use crate::edit_issue::{set_proof_level, stays_for_the_owner};
 use crate::edit_rules::{Kind, changed_by};
 use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
 use crate::issues::{is_there, issue_name};
 use crate::label_names::OWNER_CHECKS;
-use crate::labels::{one_shows, own_looks};
+use crate::labels::{one_shows, own_level, own_looks};
 use crate::moved_issues::{Moving, move_back};
 use crate::relations::tie_again;
 use crate::retired::is_about_an_owner;
@@ -148,6 +148,20 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 let issue = issue.map(|issue| issue_name(tx.conn, issue)).transpose()?;
                 said.also.push((issue, so));
                 went_too.extend(more);
+            }
+            // The label is in the trash again. Only take away a level it brought
+            // if nobody has replaced it and no other such label still shows.
+            Way::None if event.kind == "issue.proof_level" => {
+                if let Some(issue) = event.issue
+                    && own_level(tx.conn, issue)?.as_deref() == Some("owner")
+                    && !one_shows(&own_looks(tx.conn, issue)?)
+                {
+                    set_proof_level(
+                        tx,
+                        issue,
+                        &event.before["fields"][name_of(Field::ProofLevel)],
+                    )?;
+                }
             }
             // Whoever had it doesn't have it again. For who was retired that is said already.
             Way::None => {

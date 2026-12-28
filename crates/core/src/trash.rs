@@ -101,7 +101,7 @@ impl Store {
             // An issue that went along with its project comes back with that.
             found.retain(|one| !one.with.is_some_and(|with| projects.contains(&with)));
             for one in found {
-                take_out(tx, &one.inside()?)?;
+                take_out(tx, &one.inside()?, &mut Vec::new())?;
             }
             events_of_step(tx.conn, since)
         })
@@ -512,7 +512,7 @@ fn went_along(project: i64, issue: i64) -> Said {
 // ---- And out ----
 
 /// Puts one thing back. It is clear by now that it is in the trash.
-pub(crate) fn take_out(tx: &Tx, one: &Binned) -> Result<(), CoreError> {
+fn take_out(tx: &Tx, one: &Binned, over: &mut Vec<ChangedSince>) -> Result<(), CoreError> {
     let conn = tx.conn;
     let (name, went_with) = (begin(&one.name), one.went_with());
     if let Some(project) = went_with {
@@ -533,7 +533,7 @@ pub(crate) fn take_out(tx: &Tx, one: &Binned) -> Result<(), CoreError> {
     let kind = match one.kind {
         TrashKind::Crew => return retired::bring_back(tx, one.id),
         TrashKind::Label => {
-            said = comes_back(tx, one.id, said)?;
+            said = comes_back(tx, one.id, said, over)?;
             "label.put_back"
         }
         TrashKind::Issue => "issue.put_back",
@@ -633,8 +633,9 @@ pub(crate) fn turn_around(
                 Vec::new(),
             ));
         }
-        take_out(tx, &one)?;
-        return Ok((format!("{name} is back."), Vec::new()));
+        let mut over = Vec::new();
+        take_out(tx, &one, &mut over)?;
+        return Ok((format!("{name} is back."), over));
     }
     let one = one.outside(tx.conn)?;
     if is_crew {

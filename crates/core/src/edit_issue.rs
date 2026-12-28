@@ -14,7 +14,7 @@ use crate::issues::{
     issue_name, proof_level, same_issue, touch,
 };
 use crate::label_names::own_look;
-use crate::labels::{Labels, On, one_shows, own_level, own_looks, shown_now};
+use crate::labels::{Labels, On, changed_in_trash, one_shows, own_level, own_looks, shown_now};
 use crate::lines::{as_seen as lines_as_seen, as_wanted as lines_as_wanted, lines_now, set_lines};
 use crate::people::{Person, person};
 use crate::projects::in_this_team;
@@ -270,6 +270,23 @@ pub(crate) fn stays_for_the_owner(
     };
     if to == "owner" || own_level(tx.conn, issue)?.as_deref() != Some("owner") {
         return Ok(false);
+    }
+    // The level goes back before the move does. A label hidden then can
+    // already be out again in the team that the issue is going back to.
+    let mut statement = tx.conn.prepare(
+        "SELECT moving.id, labels.id, labels.grp, labels.name
+         FROM events it JOIN events moving ON moving.issue_id = ?1 AND moving.step = it.step
+         JOIN json_each(moving.before -> 'labels') old JOIN labels ON labels.id = old.value
+         WHERE it.id = ?2 AND moving.kind = 'issue.team' AND labels.trashed_at IS NULL",
+    )?;
+    let mut rows = statement.query([issue, event])?;
+    while let Some(row) = rows.next()? {
+        let (group, name): (Option<String>, String) = (row.get(2)?, row.get(3)?);
+        if own_look(group.as_deref(), &name)
+            && changed_in_trash(tx.conn, issue, row.get(1)?, row.get(0)?)?.is_some()
+        {
+            return Ok(true);
+        }
     }
     let looks = own_looks(tx.conn, issue)?;
     let came = came_in_this_step(tx.conn, issue, event)?;
