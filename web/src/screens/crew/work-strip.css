@@ -1,0 +1,218 @@
+/* What an agent is working on. 320 pixels wide, wherever it stands. */
+@layer screens {
+  .work {
+    flex: none;
+    display: flex;
+    width: 320px;
+    min-height: 0;
+    background: var(--panel);
+    --ko: var(--panel);
+  }
+
+  .work-all {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+
+    > div {
+      display: flex;
+      flex-direction: column;
+      gap: 17px;
+      padding: 16px 16px 18px;
+    }
+    h3 {
+      margin-bottom: 7px;
+      color: var(--mut);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+    }
+  }
+
+  .work-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    /* So that the mark of the button to close it stands in line with what is below. */
+    margin-right: -7px;
+  }
+
+  .work-who {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.35;
+
+    h2 {
+      font-size: 16px;
+      overflow-wrap: anywhere;
+    }
+    small {
+      color: var(--mut);
+      font-family: var(--font-app);
+      font-size: 13px;
+      font-weight: 400;
+    }
+    p {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  .work-loud {
+    font-weight: 600;
+  }
+
+  .work-close {
+    align-self: flex-start;
+    margin-top: -3px;
+  }
+
+  .work-asks {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 11px;
+    border-radius: 9px;
+    background: var(--soft);
+    font-weight: 600;
+    --ko: var(--soft);
+
+    > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    &[data-hovered] {
+      filter: brightness(0.97);
+    }
+  }
+  .work-answer {
+    margin-left: auto;
+    color: var(--acc);
+  }
+
+  .work-line {
+    display: flex;
+    gap: 10px;
+    padding: 9px 0;
+    border-top: 1px solid var(--line);
+
+    > .mark {
+      margin-top: 1px;
+    }
+    > div {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 5px;
+      min-width: 0;
+    }
+  }
+
+  .work-issue {
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+
+    &[data-hovered] .work-title {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+  .work-title {
+    display: block;
+    font-weight: 600;
+
+    .work-over & {
+      font-weight: 500;
+    }
+  }
+  .work-note,
+  .work-proof {
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .work-proof {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    white-space: nowrap;
+  }
+  .work-bits {
+    display: flex;
+    gap: 3px;
+    max-width: 134px;
+
+    i {
+      flex: 0 1 20px;
+      width: 20px;
+      height: 5px;
+      border-radius: 3px;
+      background: var(--line);
+    }
+    i[data-met] {
+      background: var(--done);
+    }
+  }
+
+  .work-pull {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 3px;
+    padding: 7px 10px 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: 13px;
+
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+  }
+  .work-pull-head,
+  .work-pull-line,
+  .work-pull-over {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .work-pull-head {
+    font-weight: 500;
+
+    strong {
+      flex: 1;
+      font-weight: 600;
+    }
+    > span {
+      color: var(--mut);
+    }
+  }
+  .work-pull-line {
+    color: var(--mut);
+    font-weight: 500;
+
+    &[data-loud] {
+      font-weight: 600;
+    }
+  }
+  .work-pull-over {
+    min-height: 24px;
+    margin: -2px 0 -3px;
+    color: var(--mut);
+    font-size: 13px;
+
+    &[data-hovered] {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+
+  .work :is(.work-asks, .work-issue, .work-pull, .work-pull-over)[data-focus-visible] {
+    border-radius: 6px;
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
+  }
+}

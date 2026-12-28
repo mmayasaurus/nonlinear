@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { AnyBoth } from './any-both.tsx'
 import { AnyParts } from './any-parts.tsx'
 import { AnyTexts } from './any-texts.tsx'
+import { CrewScreens } from './crew.tsx'
 import { Gallery } from './gallery.tsx'
 import { Issues } from './issues.tsx'
 import { Lines } from './lines.tsx'
@@ -29,6 +30,8 @@ createRoot(root).render(
       <Presses />
     ) : only === 'shared' ? (
       <Shared />
+    ) : only === 'crew' ? (
+      <CrewScreens />
     ) : (
       <Gallery />
     )}
