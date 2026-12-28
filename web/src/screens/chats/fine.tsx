@@ -9,7 +9,7 @@ import type { Tuning } from '../../wire/Tuning.ts'
 import type { MoreOfModel } from './not-in-wire.ts'
 import type { ChatDoes, ChatSaving } from './props.ts'
 import { SettingRow } from './setting-rows.tsx'
-import { byMoney, Money, useTuning } from './tune.tsx'
+import { besidesMoney, byMoney, Money, useTuning } from './tune.tsx'
 import { plainSetting, setOf } from './words.ts'
 import './settings.css'
 
@@ -50,8 +50,8 @@ export function Fine({ model, more, tuning: given, saving, onTune, onUsual, onMo
       }
       actions={
         <>
-          <Button onPress={() => { set({}) }}>Back to the model’s own</Button>
-          <Button isPending={saving.usual?.isSaving ?? false} onPress={() => { onUsual(tuning, () => { setUsual(tuning) }) }}>
+          <Button onPress={() => { set(besidesMoney({}, tuning, more)) }}>Back to the model’s own</Button>
+          <Button isPending={saving.usual?.isSaving ?? false} onPress={() => { onUsual(besidesMoney(tuning, {}, more), () => { setUsual(tuning) }) }}>
             Use for new chats
           </Button>
           <Button look="primary" onPress={onClose}>

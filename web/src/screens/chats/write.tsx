@@ -68,8 +68,9 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
         does.onAddFiles(pastedFiles(pasted))
       }}
     >
+      <div role="status">
       {pictures.length > 0 && (
-        <div className="chat-cannot" role="status">
+        <div className="chat-cannot">
           <strong><Words>{to}</Words> reads text only.</strong> {pictures.length === 1 ? 'The picture can’t go along.' : 'The pictures can’t go along.'}
           <div>
             <Button size="snug" onPress={onAskOther}>Ask another model too…</Button>
@@ -85,6 +86,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
           </div>
         </div>
       )}
+      </div>
       <Files files={files} noPictures={noPictures} onLeaveOut={does.onLeaveOut} />
       <div
         onKeyDown={(event) => {
@@ -115,7 +117,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
                 </Button>
               )}
               {(!isBusy || !isEmpty) && (
-                <Button look="primary" label="Send" icon="send" isDisabled={isEmpty && why === undefined} isPending={isSaving} off={why} onPress={send}>
+                <Button look="primary" label="Send" icon="send" isDisabled={isEmpty && why === undefined && around === undefined} isPending={isSaving} off={why} onPress={send}>
                   {null}
                 </Button>
               )}

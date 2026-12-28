@@ -21,6 +21,10 @@ interface SliderProps extends CanBeOff {
   onChangeEnd: (value: number) => void
 }
 
+/** Where a place on the line is. The thumb is 24 pixels wide, and at both ends all of it has
+    room. */
+const along = (share: number) => `calc(12px + ${String(share)} * (100% - 24px))`
+
 /** A number, or one of a few steps, by dragging and by the arrow keys. What it is stands beside
     it, because a place on a line alone says nothing exact. */
 export function Slider({ label, value, from, to, step, says, dots = false, onChange, onChangeEnd, off }: SliderProps): ReactNode {
@@ -30,6 +34,11 @@ export function Slider({ label, value, from, to, step, says, dots = false, onCha
   // only when the number changes, and that draws this again.
   useLayoutEffect(() => {
     if (says !== undefined) input.current?.setAttribute('aria-valuetext', says)
+    // React Aria names it by what is around it. Not every reader follows that to words that
+    // nobody sees.
+    input.current?.setAttribute('aria-label', label)
+    input.current?.toggleAttribute('aria-disabled', isOff)
+    if (isOff) input.current?.setAttribute('aria-disabled', 'true')
   })
   const share = to > from ? (Math.min(to, Math.max(from, value)) - from) / (to - from) : 0
   const steps = dots ? Math.round((to - from) / step) + 1 : 0
@@ -50,16 +59,16 @@ export function Slider({ label, value, from, to, step, says, dots = false, onCha
           if (!isOff) onChangeEnd(now)
         }}
       >
+        <span className="slider-fill" style={{ width: along(share) }} />
+        {Array.from({ length: steps }, (_, i) => (
+          <span
+            key={i}
+            className="slider-dot"
+            data-on={i / (steps - 1) < share || undefined}
+            style={{ left: along(i / (steps - 1)) }}
+          />
+        ))}
         <SliderTrack className="slider-track">
-          <span className="slider-fill" style={{ width: `calc(${String(share * 100)}% + 9px)` }} />
-          {Array.from({ length: steps }, (_, i) => (
-            <span
-              key={i}
-              className="slider-dot"
-              data-on={i / (steps - 1) < share || undefined}
-              style={{ left: `${String((i / (steps - 1)) * 100)}%` }}
-            />
-          ))}
           <SliderThumb className="slider-thumb" inputRef={input} aria-describedby={describedBy} />
         </SliderTrack>
       </Slid>

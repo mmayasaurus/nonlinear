@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
+import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { textOf, type Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
@@ -9,13 +10,14 @@ import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import type { ChatPage } from '../../wire/ChatPage.ts'
+import type { LimitView } from '../../wire/LimitView.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import type { MoreOfModel } from './not-in-wire.ts'
 import { INSTRUCTIONS, type ChatDoes, type ChatSaving } from './props.ts'
 import { SmallSetting } from './setting-rows.tsx'
 import { Where } from './where.tsx'
-import { inSmallWindow, placeIcon, placeName, plainSetting, tuningWords, valueOf, type ChatAccount } from './words.ts'
+import { inSmallWindow, placeIcon, placeName, plainSetting, tuningWords, valueOf, whatIsLeft, type ChatAccount } from './words.ts'
 import './settings.css'
 
 export const REAL_MONEY = 'This is real money, also on a plan.'
@@ -34,6 +36,14 @@ export function useTuning(given: Tuning, refused: string | undefined, onTune: (t
     onTune(next)
   }
   return { tuning, set, change: (name: string, value: string | number | boolean) => { set({ ...tuning, [name]: value }) } }
+}
+
+/** Another setting for all of it, but what costs real money stays as it is now. Only its own switch
+    changes that, and the Mac's own yes. */
+export function besidesMoney(next: Tuning, now: Tuning, more: MoreOfModel | undefined): Tuning {
+  const money = more?.money ?? []
+  const pick = (from: Tuning, isMoney: boolean) => Object.entries(from).filter(([name]) => money.includes(name) === isMoney)
+  return Object.fromEntries([...pick(next, false), ...pick(now, true)])
 }
 
 /** The settings of a model that cost nothing beyond the plan, and those that do. */
@@ -121,14 +131,15 @@ function Sheet({ page, model, accounts, more, saving, does, onTune, onOther, onF
   return (
     <div className="tune">
       <div className="tune-top">
-        <Button icon={<Icon name={icon} size={15} color={color} />} onPress={onOther} label={`Model: ${chat.model}. Choose another one`}>
+        <Button icon={<Icon name={icon} size={15} color={color} />} onPress={onOther}>
           <span>
             <strong><Words>{chat.model}</Words></strong> · <Words>{placeName(chat.place, accounts, more?.runs)}</Words>
+            <span className="unseen">. Choose another model</span>
           </span>
           <Icon name="chevron" size={12} />
         </Button>
         {model && (
-          <Button look="quiet" size="small" onPress={() => { set(model.usual) }}>
+          <Button look="quiet" size="small" onPress={() => { set(besidesMoney(model.usual, tuning, more)) }}>
             Reset
           </Button>
         )}
@@ -154,7 +165,8 @@ function Sheet({ page, model, accounts, more, saving, does, onTune, onOther, onF
           <Button
             isPending={saving.usual?.isSaving ?? false}
             onPress={() => {
-              does.onUsual(tuning, () => { setUsual(tuning) })
+              // A new chat never begins with what costs money.
+              does.onUsual(besidesMoney(tuning, {}, more), () => { setUsual(tuning) })
             }}
           >
             Use for new chats with {model.name}
@@ -167,10 +179,19 @@ function Sheet({ page, model, accounts, more, saving, does, onTune, onOther, onF
       </div>
       <div className="tune-foot">
         <Icon name={icon} size={16} color={color} />
-        <Where place={chat.place} runs={more?.runs} />
+        <div>
+          <Where place={chat.place} runs={more?.runs} />
+          {page.limit && <LeftOf limit={page.limit} />}
+        </div>
       </div>
     </div>
   )
+}
+
+/** What is left of the plan, as the program said it last. */
+function LeftOf({ limit }: { limit: LimitView }) {
+  const left = useClock((now) => whatIsLeft({ at: now, limits: [limit] }, now)[0]?.left ?? -1)
+  return left < 0 ? null : <div><Words>{limit.name}</Words>: {left}% left</div>
 }
 
 /** A line that leads further. */

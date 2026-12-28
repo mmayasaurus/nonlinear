@@ -31,19 +31,27 @@ test('the small window has what the server lists for this model, and nothing els
   await press(page, 'Model: GPT-6.3-Astra, Medium, Fast')
   await expect(small(page)).toMatchAriaSnapshot(`
     - dialog "Model and how it is set":
-      - button /Model. GPT-6.3-Astra\\. Choose another one/
+      - button "GPT-6.3-Astra · Codex . Choose another model"
       - button "Reset"
       - heading "Effort" [level=3]
-      - slider "Effort"
+      - text: Medium
+      - group "Effort":
+        - slider "Effort"
       - heading "Fast" [level=3]
+      - paragraph: Twice as fast. Uses more of your plan.
       - switch "Fast" [checked]
       - heading "Answers" [level=3]
       - radiogroup "Answers":
         - radio "Short"
         - radio "Normal" [checked]
         - radio "Long"
+      - paragraph: This counts from your next message on.
+      - status
       - button "Instructions for this chat…"
       - button "Use for new chats with GPT-6.3-Astra"
+      - status
+      - status
+      - text: "Counts toward your plan. This week: 9% left"
   `)
   await expect(small(page)).not.toContainText('real money')
 })
@@ -100,6 +108,23 @@ test('what costs real money is off, in sight, and changes only after the Mac’s
   await expect(button(page, 'Model: Opus 5.6, High, Fast mode')).toBeVisible()
 })
 
+test('what costs real money never goes along: not into new chats, and no “Reset” touches it', async ({ page }) => {
+  await open(page, 'chats/code')
+  await press(page, /^Model: Opus/)
+  await page.getByRole('switch', { name: /^Fast mode/ }).focus()
+  await page.keyboard.press('Space')
+  await slider(page, 'Effort').focus()
+  await page.keyboard.press('ArrowLeft')
+  await press(page, 'Use for new chats with Opus 5.6')
+  await press(page, 'Reset')
+  await expect(page.getByRole('switch', { name: /^Fast mode/ })).toBeChecked()
+  expect((await did(page)).slice(1)).toEqual([
+    ['tune', { tuning: { fast_mode: true, effort: 'medium' }, instructions: '' }],
+    ['usual', { effort: 'medium' }],
+    ['tune', { tuning: { fast_mode: true }, instructions: '' }],
+  ])
+})
+
 test('the instructions are a draft until they are saved', async ({ page }) => {
   await open(page, 'chats/second', { wait: '1' })
   await press(page, /^Model: GPT/)
@@ -124,7 +149,7 @@ test('a model that isn’t on the list any more says so, and another one can be 
   await open(page, 'chats/gone')
   await press(page, /^Model: A model that has gone/)
   await expect(small(page)).toContainText('This model isn’t on the list any more. Choose another one to go on.')
-  await press(page, /Choose another one$/)
+  await press(page, /Choose another model$/)
   await expect(page.getByRole('dialog', { name: 'Go on with another model' })).toBeVisible()
 })
 
@@ -218,7 +243,7 @@ test('before a big model starts it says what it takes and who has to make room',
 })
 
 const windows: [string, string | undefined, (page: Page, look: Record<string, string>) => Promise<unknown>][] = [
-  ['the small window', '.pop', async (page, look) => { await open(page, 'chats/code', look); await press(page, /^Model: /) }],
+  ['the small window', '.popup', async (page, look) => { await open(page, 'chats/code', look); await press(page, /^Model: /) }],
   ['everything there is to set', '.dialog-frame', (page, look) => openFine(page, look)],
   ['a model on this Mac', undefined, (page, look) => open(page, 'mac', look)],
   ['before a big start', '.dialog-frame', (page, look) => open(page, 'big', look)],
@@ -228,7 +253,7 @@ for (const [name, inside, show] of windows) {
     await page.setViewportSize({ width: 960, height: 640 })
     await show(page, { font: 'lexend' })
     await expectNothingCutOff(page, name)
-    await expectBigEnough(page, inside)
+    await expectBigEnough(page, inside === '.dialog-frame' ? '.dialog' : inside)
     for (const { theme, mode } of palettes) {
       await show(page, { theme, mode })
       await expectNoBarriers(page, inside)

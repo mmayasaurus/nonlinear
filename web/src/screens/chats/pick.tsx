@@ -12,6 +12,7 @@ import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { useVirtualLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { Reached } from '../../parts/menu.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { lineOf } from '../../parts/press.ts'
 import { Refused } from '../../parts/refused.tsx'
@@ -21,7 +22,7 @@ import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import type { MoreOfModel, MoreOfModels } from './not-in-wire.ts'
 import { SmallSetting } from './setting-rows.tsx'
-import { byMoney } from './tune.tsx'
+import { besidesMoney, byMoney } from './tune.tsx'
 import { Where } from './where.tsx'
 import { inPicker, inSmallWindow, LITTLE, modelOf, placeIcon, tuningWords, whatIsLeft, type ChatAccount, type ModelGroup, type NoTalk, type OffAccount } from './words.ts'
 import './pick.css'
@@ -75,7 +76,7 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
         const { free } = byMoney(model, more)
         const { small } = inSmallWindow(free)
         if (small.length === 0) return null
-        const tuning = tuningOf(model) ?? model.usual
+        const tuning = tuningOf(model) ?? besidesMoney(model.usual, {}, more)
         return (
           <Popup
             label={`How ${model.name} is set`}
@@ -165,7 +166,7 @@ function Pick(props: AnyPickProps) {
 /** The key of a line in the list. An account that is off has a line of its own. */
 const keyOf = (model: ModelView) => `model ${String(model.id)}`
 
-function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false, refused, off, label, verb, onPick, lastIs = 'Used last', keys = false, above, settings }: AnyPickProps) {
+function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', keys = false, above, settings }: AnyPickProps) {
   const [typed, setTyped] = useState('')
   const [went, setWent] = useState<string | null>(null)
   const { groups, off: offs } = inPicker(models, accounts, more, typed)
@@ -198,7 +199,8 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
       onKeyDownCapture={(event) => {
         virtual.onKeyDownCapture(event)
         const { key, shiftKey, target } = event
-        if (key !== 'Enter' || event.isDefaultPrevented() || !(target instanceof HTMLInputElement) || target.type !== 'search') return
+        const isAtLines = target instanceof HTMLInputElement ? target.type === 'search' : target instanceof Element && target.closest('[role=option]') !== null
+        if (key !== 'Enter' || event.isDefaultPrevented() || !isAtLines) return
         event.preventDefault()
         event.stopPropagation()
         act(shiftKey)
@@ -230,11 +232,12 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
                 {models.length + accounts.length === 0 ? 'There is no model yet. Sign in to an AI account under Crew and accounts.' : <>No model is found for “<Words>{typed}</Words>”.</>}
               </p>
             ) : (
+              <Reached>
               <ListBox
                 // New lines are a new list, and its mark begins anew.
                 key={typed}
                 aria-label="Models"
-                className="pick-lines"
+                className="pop-lines pick-lines"
                 autoFocus
                 selectionMode="single"
                 disallowEmptySelection
@@ -270,6 +273,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
                   </ListBoxSection>
                 )}
               </ListBox>
+              </Reached>
             )}
           </div>
           <div className="pick-right">
@@ -288,7 +292,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
               </>
             )}
             <Refused what="Not started.">{refused}</Refused>
-            <Button look="primary" off={off} isDisabled={!model} isPending={isPending} onPress={() => { act(false) }} label={label}>
+            <Button look="primary" off={off} isDisabled={!model} isPending={isPending} onPress={() => { act(false) }}>
               <Words>{model ? verb(model) : 'Choose a model'}</Words>
             </Button>
             {keys && (

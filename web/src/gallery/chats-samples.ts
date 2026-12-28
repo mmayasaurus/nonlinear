@@ -137,7 +137,7 @@ export const samples: Readonly<Record<string, Sample>> = {
     it('The first one. It’s the only rule that everybody can check afterwards. “Faster” changes from day to day, so two agents could both believe that they won.'),
     you('And if the first one stops answering?'),
     it('Then its claim should run out by itself, and the next one gets it.'),
-  ], { tuning: { fast: true } }),
+  ], { tuning: { fast: true }, limit: limit('This week', 91) }),
   writes: chat(2, 'Names for wool colors', 6, [you(green), it(names, { state: 'coming' })], { state: 'writes', tuning: { temperature: 1.2 } }),
   code: chat(3, 'How a claim is tested', 1, [you('How do I test a claim?'), it(code)], { used: 2 * HOUR }),
   old: chat(4, 'A long talk about colors', 1, Array.from({ length: 14 }, (_, i) =>

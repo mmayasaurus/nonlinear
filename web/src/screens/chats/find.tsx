@@ -10,6 +10,7 @@ import { Keys } from '../../parts/keys.tsx'
 import { useVirtualLines } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { Reached } from '../../parts/menu.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { ChatList } from '../../wire/ChatList.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
@@ -93,15 +94,17 @@ function Inside({ onSearch, found, open, onOpen, hasTabs = false, trash }: FindC
           <Keys press={['Esc']} />
         </SearchField>
         {chats.length > 0 ? (
+          <Reached>
           <ListBox
             key={`${typed}\n${found.words}`}
             aria-label={words === '' ? 'All chats' : `Chats with “${words}”`}
-            className="find-lines"
+            className="pop-lines find-lines"
             autoFocus="first"
             onAction={(key) => { isOpened(String(key), false) }}
           >
             {chats.map((chat) => <Line key={chat.id} chat={chat} words={found.words.trim()} isOpen={open.has(chat.id)} />)}
           </ListBox>
+          </Reached>
         ) : (
           <p className="pick-nothing">
             {isSearching ? 'Searching…' : words === '' ? 'There is no chat yet.' : <>No chat has “<Words>{words}</Words>” in it.</>}

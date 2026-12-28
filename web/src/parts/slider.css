@@ -5,28 +5,31 @@
     min-width: 0;
   }
 
-  /* The thumb stands out at both ends, so there is room for half of it. */
-  .slider-track {
+  /* The line itself. */
+  .slider {
     position: relative;
-    height: 24px;
-    margin: 0 9px;
 
-    /* The line itself. */
     &::before {
       content: '';
       position: absolute;
-      inset: 8px -9px;
+      inset: 8px 0;
       border: 1px solid var(--line);
       border-radius: 4px;
       background: var(--well);
     }
   }
 
+  /* The middle of the thumb goes from one end of this to the other. */
+  .slider-track {
+    height: 24px;
+    margin: 0 12px;
+  }
+
   .slider-fill {
     position: absolute;
     top: 8px;
     bottom: 8px;
-    left: -9px;
+    left: 0;
     border-radius: 4px 0 0 4px;
     background: var(--acc);
   }
@@ -45,30 +48,27 @@
     }
   }
 
+  /* As big as anything that is pressed. What shows of it is smaller. */
   .slider-thumb {
     top: 50%;
-    width: 18px;
-    height: 18px;
-    border: 1.5px solid var(--acc);
-    border-radius: 9px;
-    background: var(--card);
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
 
-    &[data-dragging] {
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 3px;
+      border: 1.5px solid var(--acc);
+      border-radius: 9px;
+      background: var(--card);
+    }
+    &[data-dragging]::before {
       background: var(--soft);
     }
     &[data-focus-visible] {
       outline: 2px solid var(--acc);
-      outline-offset: 2px;
+      outline-offset: -1px;
     }
-    /* As big as anything that is pressed. */
-    &::before {
-      content: '';
-      position: absolute;
-      inset: -4px;
-    }
-  }
-
-  .slider-around[data-off] .slider {
-    opacity: 0.55;
   }
 }

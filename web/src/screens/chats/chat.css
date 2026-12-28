@@ -224,6 +224,29 @@
     margin-top: 9px;
   }
 
+  .chat-between {
+    display: flex;
+    flex-direction: column;
+
+    &:empty {
+      position: absolute;
+    }
+    /* Above the message that waits, in the middle of what is left. */
+    &[data-first] {
+      order: -1;
+      margin: auto;
+
+      strong {
+        margin: 9px 0 3px;
+        font-family: var(--font-head);
+        font-size: 17px;
+      }
+    }
+  }
+  .chat-said > div:has(> [data-first]) > ol {
+    margin-top: 0;
+  }
+
   .chat-starts {
     max-width: 420px;
     margin: 0 auto;
@@ -234,23 +257,6 @@
     > strong {
       display: block;
     }
-    &[data-first] {
-      /* Above the message that waits, in the middle of what is left. */
-      order: -1;
-      margin: auto;
-
-      > strong {
-        margin: 9px 0 3px;
-        font-family: var(--font-head);
-        font-size: 17px;
-      }
-      ~ ol {
-        margin-top: 0;
-      }
-    }
-  }
-  .chat-said > div:has(> .chat-starts[data-first]) > ol {
-    margin-top: 0;
   }
 
   /* The line to write in. */
@@ -266,6 +272,13 @@
     textarea {
       max-height: 34vh;
       font-size: 14px;
+
+      /* A model can have a long name. VoiceOver says all of it. */
+      &::placeholder {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
     }
     .field-box .button-primary,
     .field-box > .button[aria-label='Stop'] {
@@ -398,6 +411,10 @@
     }
     .said-model {
       padding-right: 0;
+    }
+    /* Where the bar to scroll with comes up, no press gets through to it. */
+    .said-copy {
+      right: 5px;
     }
     .tune-button {
       max-width: 120px;

@@ -24,7 +24,7 @@ export function isTextPaste(at: EventTarget | null, data: DataTransfer) {
 }
 
 /** The files in what was dropped or pasted, and how many folders were among them. */
-function taken(data: DataTransfer): { files: File[]; folders: number } {
+export function taken(data: DataTransfer): { files: File[]; folders: number } {
   const items = [...data.items].filter(({ kind }) => kind === 'file')
   const isFolder = (item: DataTransferItem) => item.webkitGetAsEntry()?.isDirectory === true
   const folders = items.filter(isFolder).length

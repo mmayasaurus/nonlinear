@@ -12,24 +12,26 @@ const NEAR = 32
 export function useFollowing(first: number | undefined, sent: number | undefined) {
   const box = useRef<HTMLDivElement>(null)
   const isAtEnd = useRef(true)
-  /** How far it is from what shows to the end. */
-  const toEnd = useRef(0)
+  /** Where it was scrolled to last, by a hand or from here, and how far that is from the end. */
+  const last = useRef({ top: 0, toEnd: 0 })
+  const goTo = (at: HTMLElement, top: number) => {
+    at.scrollTop = top
+    last.current = { top: at.scrollTop, toEnd: at.scrollHeight - at.scrollTop }
+  }
 
   useLayoutEffect(() => {
     const at = box.current
     const inside = at?.firstElementChild
     if (!at || !inside) return
-    let top = at.scrollTop
     const look = () => {
-      toEnd.current = at.scrollHeight - at.scrollTop
+      const { scrollTop: top, scrollHeight, clientHeight } = at
       // What has just grown is below, too, and nobody went anywhere. Only whoever went up did.
-      if (toEnd.current - at.clientHeight <= NEAR) isAtEnd.current = true
-      else if (at.scrollTop < top) isAtEnd.current = false
-      top = at.scrollTop
+      if (scrollHeight - top - clientHeight <= NEAR) isAtEnd.current = true
+      else if (top < last.current.top) isAtEnd.current = false
+      last.current = { top, toEnd: scrollHeight - top }
     }
     const grown = new ResizeObserver(() => {
-      if (isAtEnd.current) at.scrollTop = at.scrollHeight
-      toEnd.current = at.scrollHeight - at.scrollTop
+      goTo(at, isAtEnd.current ? at.scrollHeight : at.scrollTop)
     })
     grown.observe(at)
     grown.observe(inside)
@@ -48,8 +50,8 @@ export function useFollowing(first: number | undefined, sent: number | undefined
     if (!at) return
     if (before.sent !== sent) {
       isAtEnd.current = true
-      at.scrollTop = at.scrollHeight
-    } else if (before.first !== first && !isAtEnd.current) at.scrollTop = at.scrollHeight - toEnd.current
+      goTo(at, at.scrollHeight)
+    } else if (before.first !== first && !isAtEnd.current) goTo(at, at.scrollHeight - last.current.toEnd)
   }, [first, sent])
   return box
 }

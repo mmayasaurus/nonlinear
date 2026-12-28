@@ -8,8 +8,10 @@ import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Title } from '../../parts/title.tsx'
+import { toast } from '../../parts/toast.tsx'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
+import { taken } from '../files/drop.tsx'
 import { Fine } from './fine.tsx'
 import { useFollowing } from './following.ts'
 import { plainWords } from './heard.ts'
@@ -48,14 +50,35 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   const last = said.at(-1)
   const field = () => section.current?.querySelector<HTMLElement>('.chat-write textarea')
   const isActing = saving.act?.isSaving ?? false
+  /** Nothing has answered here yet, so it stands in the middle. */
+  const isFirstStart = chat.state === 'starts' && !moreOfChat?.line && !said.some(({ by }) => by === 'model')
 
   return (
-    <section ref={section} className="chat" aria-label={`Chat: ${name}`} data-chat={chat.id} data-now={isNow || undefined}>
+    <section
+      ref={section}
+      className="chat"
+      aria-label={`Chat: ${name}`}
+      data-chat={chat.id}
+      data-now={isNow || undefined}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = off === undefined ? 'copy' : 'none'
+      }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        // Or the web view would leave the page and open the file.
+        event.preventDefault()
+        const { files: dropped, folders } = taken(event.dataTransfer)
+        if (folders > 0) toast({ text: 'A folder can’t go along', note: 'Add the files in it, or a .zip of it.', wrong: true })
+        if (off === undefined && dropped.length > 0) does.onAddFiles(dropped)
+      }}
+    >
       <header className="chat-head">
         <Icon {...placeIcon(chat.place, about?.runs)} size={17} />
         {isNaming ? (
           <Name
-            {...{ writing, saving, name: chat.name }}
+            {...{ writing, saving, off, name: chat.name }}
             onRename={does.onRename}
             onDone={(byKey) => {
               setNaming(false)
@@ -124,14 +147,17 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
               />
             ))}
           </ol>
-          {!moreOfChat?.line && <Starts page={page} took={moreOfChat?.startTook} runs={about?.runs} />}
-          <AllOff value={off}>
-            <Trouble
-              {...{ page, accounts, model, moreOfChat, isActing, does }}
-              more={about}
-              onOther={() => { setOpens('goes_on') }}
-            />
-          </AllOff>
+          {/* VoiceOver only reads out what comes into something that it knows. */}
+          <div role="status" className="chat-between" data-first={isFirstStart || undefined}>
+            {!moreOfChat?.line && <Starts page={page} took={moreOfChat?.startTook} runs={about?.runs} isFirst={isFirstStart} />}
+            <AllOff value={off}>
+              <Trouble
+                {...{ page, accounts, model, moreOfChat, isActing, does }}
+                more={about}
+                onOther={() => { setOpens('goes_on') }}
+              />
+            </AllOff>
+          </div>
           <Refused what="That didn’t work.">{saving.act?.refused ?? saving.model?.refused}</Refused>
         </div>
       </div>
@@ -200,11 +226,10 @@ function waitsFor({ chat: { state } }: ChatPage, more: MoreOfChat | undefined, a
 }
 
 /** That a model on this Mac is starting: that can take a while, and one can write already. */
-function Starts({ page: { chat, said }, took, runs }: { page: ChatPage; took: number | undefined; runs: RunsAt | undefined }) {
+function Starts({ page: { chat }, took, runs, isFirst }: { page: ChatPage; took: number | undefined; runs: RunsAt | undefined; isFirst: boolean }) {
   if (chat.state !== 'starts') return null
-  const isFirst = !said.some(({ by }) => by === 'model')
   return (
-    <div className="chat-starts" role="status" data-first={isFirst || undefined}>
+    <div className="chat-starts">
       {isFirst && <Icon {...placeIcon(chat.place, runs)} size={40} />}
       <strong><Words>{chat.model}</Words> is starting</strong>
       <p>
@@ -227,7 +252,7 @@ function Heard({ said, model }: { said: readonly ChatSaid[]; model: string }) {
   return <p className="unseen" role="status">{words}</p>
 }
 
-interface NameProps extends Pick<ChatProps, 'writing'> {
+interface NameProps extends Pick<ChatProps, 'writing' | 'off'> {
   name: string
   saving: NonNullable<ChatProps['saving']>
   onRename: ChatProps['does']['onRename']
@@ -236,13 +261,13 @@ interface NameProps extends Pick<ChatProps, 'writing'> {
 }
 
 /** The name, where it stands. Enter and leaving it save. Esc takes the old one back. */
-function Name({ name, writing, saving, onRename, onDone }: NameProps) {
+function Name({ name, writing, saving, off, onRename, onDone }: NameProps) {
   const text = textOf(writing, NAME, name)
   const error = useId()
   /** Esc and Enter end it, and then the field loses the focus as well. */
   const isOver = useRef(false)
   const save = (byKey: boolean) => {
-    if (isOver.current || saving.rename?.isSaving) return
+    if (isOver.current || saving.rename?.isSaving || off !== undefined) return
     const to = text.trim()
     if (to === name || (to === '' && name === '')) {
       isOver.current = true
@@ -264,6 +289,7 @@ function Name({ name, writing, saving, onRename, onDone }: NameProps) {
         look="medium"
         autoFocus
         onFocus={({ target }) => { if (target instanceof HTMLInputElement) target.select() }}
+        off={off}
         placeholder="How its first message begins"
         aria-describedby={error}
         value={text}

@@ -80,6 +80,9 @@ test('what isn’t there is said, and Enter starts nothing', async ({ page }) =>
   await expect(page.getByText('No model is found for “nobody”.')).toBeVisible()
   await page.keyboard.press('Enter')
   expect(await did(page)).toEqual([])
+  // The first Esc empties the line, as in the command menu.
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('option').first()).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
@@ -122,8 +125,7 @@ test('a model is set before its chat begins, and a no stands in the window', asy
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('Escape')
   await expect(button(page, 'High')).toBeVisible()
-  await button(page, 'New chat').last().focus()
-  await page.keyboard.press('Enter')
+  await press(page, 'Start GPT-6.3-Astra')
   await answer(page, 'All programs are busy. Close one, and try again.')
   await expect(page.getByRole('dialog', { name: 'New chat' })).toContainText('Not started. All programs are busy. Close one, and try again.')
   expect(await did(page)).toEqual([['new', { model: 5, tuning: { effort: 'high' }, isTab: false }]])
@@ -321,6 +323,30 @@ test('a picture that is pasted into the line goes along, and a text stays a text
   await expect(page.getByRole('list', { name: 'Goes along' }).getByRole('listitem')).toHaveCount(1)
 })
 
+test('files that are let go over a chat go along with that chat, and a folder doesn’t', async ({ page }) => {
+  await open(page, 'chats/second,runs')
+  const taken = await page.evaluate(() => {
+    const data = new DataTransfer()
+    data.items.add(new File(['x'], 'plan.txt', { type: 'text/plain' }))
+    const over = document.querySelectorAll('.chat')[1]
+    const event = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data })
+    over?.dispatchEvent(event)
+    return event.defaultPrevented
+  })
+  expect(taken).toBe(true)
+  await expect(chat(page, 'How a claim runs out').getByRole('list', { name: 'Goes along' })).toContainText('plan.txt')
+  await expect(chat(page, 'A second opinion').getByRole('list', { name: 'Goes along' })).toHaveCount(0)
+})
+
+test('while an answer is written, one more message can be sent', async ({ page }) => {
+  await open(page, 'chats/writes')
+  await expect(button(page, 'Send')).toHaveCount(0)
+  await field(page).fill('And ten for gray.')
+  await expect(button(page, 'Stop')).toBeVisible()
+  await field(page).press('Enter')
+  expect(await did(page)).toEqual([['say', { words: 'And ten for gray.', files: [] }]])
+})
+
 // ---------------------------------------------------------------- When something comes in between
 
 const troubles: [string, string, string, string[]][] = [
@@ -515,19 +541,22 @@ for (const [name, hash, does] of screens) {
     const inside = does ? '.dialog-frame' : undefined
     await expectNoBarriers(page, inside)
     await expectNothingCutOff(page, name)
-    await expectBigEnough(page, inside)
+    await expectBigEnough(page, does ? '.dialog' : undefined)
     expect(said).toEqual([])
     expect(heldIn(said)).toEqual([])
   })
 }
 
-test('a chat stands in 320 pixels, also with a very long name', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 })
-  for (const name of ['notes', 'charts', 'code', 'stuck', 'letter', 'money']) {
+for (const name of ['notes', 'charts', 'code', 'stuck', 'letter', 'money']) {
+  test(`a chat stands in 320 pixels: ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
     await open(page, `alone/${name}`)
     await expectNothingCutOff(page, name)
     await expectBigEnough(page)
-  }
+  })
+}
+test('a chat stands in 320 pixels also with a very long name', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
   await open(page, 'alone/long')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
