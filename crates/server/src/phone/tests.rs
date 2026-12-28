@@ -140,7 +140,7 @@ struct Example {
 impl Example {
     fn head(&self, pair: &Pair, i: usize) -> Head {
         let mut h = head(pair, self.way);
-        h.n = (i + 1) as u64;
+        h.n = (i + 1).max(2) as u64; // The first one is a hello, so it can't be 1.
         if matches!(self.kind, Kind::Check | Kind::Place) {
             h.series = 0;
             h.n = if self.kind == Kind::Place && self.way == Way::ToPhone {
@@ -598,6 +598,7 @@ fn an_empty_or_misplaced_hello_is_refused() {
     let short = [&keys[..65], b.their_sign.to_sec1_point(true).as_bytes()].concat();
     assert!(matches!(read(&h, &short), Err(SealError::NotForUs)));
     for bad in [
+        Head { n: 1, ..h.clone() },
         Head {
             series: 1,
             ..h.clone()

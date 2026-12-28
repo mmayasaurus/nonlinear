@@ -80,7 +80,7 @@ test('the_standards_own_examples_come_out_right', async () => {
 interface Example { from: string; kind: Kind; way: Way; size: number; frame: string; check?: string }
 
 function exampleHead(pair: Pair, row: Example, i: number) {
-  const h = { ...head(pair, row.way), n: i+1 }
+  const h = { ...head(pair, row.way), n: Math.max(i+1, 2) } // The first one is a hello, so it can't be 1.
   if (row.kind === 'place' || row.kind === 'check') {
     h.series = 0
     h.n = row.kind === 'place' && row.way === 'to_phone' ? 2 : 1
@@ -403,7 +403,7 @@ test('an_empty_or_misplaced_hello_is_refused', async () => {
   }
   expect(await read(h, body)).toBe(true)
   expect(await read(h, new Uint8Array())).toBe(false)
-  for (const bad of [{ ...h, series: 1 }, { ...h, fresh: true }, { ...h, piece: [1, 2] as [number, number] },
+  for (const bad of [{ ...h, n: 1 }, { ...h, series: 1 }, { ...h, fresh: true }, { ...h, piece: [1, 2] as [number, number] },
     { ...h, mailbox: Buffer.from(random()).toString('hex') }]) {
     expect(await read(bad, body)).toBe(false)
     await expect(sealHello(a, bad)).rejects.toThrow()

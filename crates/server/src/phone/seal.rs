@@ -128,8 +128,13 @@ impl PictureCheck {
     }
 }
 
+/// The phone's answer to Place has the number 1 in the same box. A hello at 1 would hide it.
 fn hello_head(head: &Head) -> bool {
-    head.way == Way::ToMac && head.series == 0 && head.piece == (1, 1) && !head.fresh
+    head.way == Way::ToMac
+        && head.series == 0
+        && head.n > 1
+        && head.piece == (1, 1)
+        && !head.fresh
 }
 
 pub fn seal(pair: &Pair, head: &Head, kind: Kind, text: &[u8]) -> Result<Frame, SealError> {
@@ -142,7 +147,7 @@ pub fn seal(pair: &Pair, head: &Head, kind: Kind, text: &[u8]) -> Result<Frame, 
     write(pair, head, kind, text).ok_or(SealError::Damaged)
 }
 
-/// The phone chooses a random mark and keeps the same frame until Place arrives.
+/// The phone chooses a random number above 1 and keeps the same frame until Place arrives.
 pub fn seal_hello(pair: &Pair, head: &Head) -> Result<Frame, SealError> {
     if !hello_head(head) {
         return Err(SealError::Damaged);

@@ -83,8 +83,9 @@ function readHead(aad: Bytes) {
   return h
 }
 
+// The phone's answer to Place has the number 1 in the same box. A hello at 1 would hide it.
 function helloHead(h: Head) {
-  return h.way === 'to_mac' && h.series === 0 && h.piece[1] === 1 && !h.fresh
+  return h.way === 'to_mac' && h.series === 0 && h.n > 1 && h.piece[1] === 1 && !h.fresh
 }
 
 export async function digits(hello: Bytes, bytes: Bytes) {
