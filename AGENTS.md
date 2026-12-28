@@ -600,6 +600,47 @@ node scripts/random/run.ts --tally --no-backups --no-new-keys   # how often a wi
 Its first lines name the other kinds of run. If you change `scripts/random/course.ts`, say in
 the pull request what changed in it: a rule that was loosened looks the same as a mend.
 
+## Putting a screen into the window
+
+`web/src/screens/all.ts` lists every screen: its address, name, place in the sidebar and key.
+A line without `screen` isn't built yet, and has no entry, no key and no address. So a screen
+is put in by its `screen` on that line, and its import. `./shell/screen.ts` says what each word
+means.
+
+```ts
+{ address: '/waiting', name: 'Waiting on you', place: 'news', icon: 'waiting', key: 'waiting', screen: Waiting },
+```
+
+That is all that has to be written: no test asks for a list without screens. Then:
+
+1. `npx vitest run src/screens/shell`: `faults` says in a sentence what is wrong with a line. An
+   entry needs a name that is no function. The window itself leads to the lines with `is`: the
+   settings of a team, "Add a team" and "Add a project" show as soon as those have a screen.
+2. If an address or `pages` changed: `MAKE_ADDRESSES=1 npx vitest run src/screens/shell/screen.test.ts`,
+   and commit `addresses.txt`. Then the tests of the server that read it:
+   `cargo test -p nonlinear-server --features pages --lib -- pages_tests window_tests`.
+3. `npm run e2e -- tests/shell.spec.ts`, and a browser test of the screen's own.
+
+What the window does for a screen, and what the screen does itself:
+
+- The screen gets what its address names, looked up: `function Issues({ team, page }: ScreenProps)`.
+  What isn't there never reaches it: the window says so. One that is `over` another gets `close`.
+- It begins with an `<h1>`: `PageHead` from `web/src/parts/`, or its own. `<main>`, the window's
+  title, the focus after a change and the frame around an error are the window's.
+- Addresses come from `addressOf('/issue/:issue', { issue: id })`.
+- **A choice that belongs to the address:** `useChoice('view', 'board', ['board', 'list'])` from
+  `./shell/router.tsx`. Only that file knows the router: `check` refuses it anywhere else.
+- **Going back to where one was:** give a list that scrolls a `data-place="issues"`, on the element
+  that scrolls itself, and with a name of its own for each list or column. The window
+  keeps how far it was scrolled and which line (`data-key`) had the focus, also if the lines come
+  later: it goes there once the list is long enough. Anything else:
+  `const [folded, setFolded] = useKept('folded', [])` from `./shell/around.ts`.
+- **Keys:** only those of `web/src/keys.ts`, through `useScreenKeys(where, act)`. Backspace, ⌘[,
+  ⌘] and ⌘Z for a message are the window's, and so is the letter after G. A letter never
+  changes a `Picker` that is closed. On a screen that stands alone no key leads away. **The number
+  beside an entry** is its `useCount`.
+- Try it with `openWindow({ shows: 'shell' })`: made-up screens, in `./shell/made-up/`.
+
 ## The look of the window
 
 - The parts that every screen is made of are in `web/src/parts/`, the icons, marks
@@ -652,7 +693,8 @@ When you build a screen:
   its `onKeyDown` as well. So that begins with
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
   something calls `preventDefault`, or its letter is written into the line to search
-  with.
+  with. A list of React Aria on a page gets `{...lettersAreShortcuts}` from
+  `web/src/parts/lines.ts`, or it takes C and all the others for itself.
 - **Agents change the lists while somebody uses the keyboard in them.** So the focus can
   stand on another line than a moment ago, and the next key would change an issue that
   nobody meant. One rule holds that: **a key that does something does nothing if the focus
@@ -760,7 +802,11 @@ When you build a screen:
   three. So what a message offers has to be somewhere else too: the undo of a change is in
   the history of its issue. Where it is nowhere else, as with words that were thrown away,
   the message gets `onlyWayBack`. Then it stays its whole time, and there is only ever one
-  of it, which counts what comes after. `YouWereWriting` does that by itself.
+  of it, which counts what comes after. `YouWereWriting` does that by itself. A page with
+  more buttons that throw words away calls `useThrowAway` from `web/src/parts/thrown-away.ts`
+  once, and gives what it gets to its `YouWereWriting` as `drop`. Its Undo never writes over
+  newer words. Where a draft is something new, such as a comment or a new line of a list,
+  give it `isOnItsWay` and `placeAgain` too.
 - **A question and a check** are `Question` and `Verdict` (with `OnlyYou`) from
   `web/src/parts/`, on every page. Each one stands in a small component of its own, which
   calls `useSend()` for it alone, and which gets a `key` where it is used:

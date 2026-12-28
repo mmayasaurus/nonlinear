@@ -43,6 +43,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   whoami: Me
   /** Only an agent's program asks this. */
   runs_on: RunsOn
+  whose_run: string | string[] | null
+  retired: string | null
   sign_on: string
   sign_off: null
   next: NextItem[]
@@ -155,6 +157,8 @@ export type Kind = 'looks' | 'changes' | 'once'
 const kinds = {
   whoami: 'looks',
   runs_on: 'looks',
+  whose_run: 'looks',
+  retired: 'looks',
   sign_on: 'changes',
   sign_off: 'changes',
   next: 'looks',

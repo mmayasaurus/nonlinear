@@ -1,0 +1,649 @@
+import { createContext, use, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { Button } from '../parts/button.tsx'
+import { dayAt } from '../parts/days.ts'
+import { LinksProvider, TextLink } from '../parts/link.tsx'
+import { toast, Toasts } from '../parts/toast.tsx'
+import { Brain } from '../screens/brain/brain.tsx'
+import type { BrainLine } from '../screens/brain/line.ts'
+import { Inbox } from '../screens/inbox/inbox.tsx'
+import type { InboxLine } from '../screens/inbox/lines.ts'
+import { OWNER } from '../screens/issues/words.tsx'
+import { groupMine } from '../screens/mine/group.ts'
+import { MyIssues } from '../screens/mine/mine.tsx'
+import { aboutOf } from '../screens/panes/store.ts'
+import { isMakingProject, ProjectNew } from '../screens/project/new.tsx'
+import { ProjectSettings } from '../screens/project/settings.tsx'
+import { ProjectScreen } from '../screens/project/top.tsx'
+import { TeamSwitch } from '../screens/team/switch.tsx'
+import { Waiting } from '../screens/waiting/waiting.tsx'
+import { usualLook, useLook } from '../theme/look.ts'
+import type { AskView } from '../wire/AskView.ts'
+import type { CrewView } from '../wire/CrewView.ts'
+import type { LabelView } from '../wire/LabelView.ts'
+import type { IssueRow } from '../wire/IssueRow.ts'
+import type { IssueView } from '../wire/IssueView.ts'
+import type { Op } from '../wire/Op.ts'
+import type { ProjectView } from '../wire/ProjectView.ts'
+import type { TeamView } from '../wire/TeamView.ts'
+import { asked as askedLook } from './asked.ts'
+import { changed, madeUp, type MadeUp, type Takes } from './made-up-store.ts'
+import { NamesPage, Part, Row } from './part.tsx'
+import './screens-waiting.css'
+
+// "Waiting on you" and what belongs to it, as whole screens with made-up things:
+// `gallery.html?only=WaitingAsk`, with `&mode=dark`, `&away`, `&slow` or `&fails` if that is to
+// be seen. At the left stands what was sent, and what the window would say isn't saved. A test
+// says what an agent does meanwhile with the event `gallery-do`, such as `passed-on`.
+
+const MIN = 60_000
+const HOUR = 60 * MIN
+const DAY = 24 * HOUR
+const now = Date.now()
+const today = dayAt(now)
+const asked = new URLSearchParams(window.location.search)
+const AWAY = 'Not while Nonlinear doesn’t answer'
+const awayAtFirst = asked.has('away') ? AWAY : undefined
+
+const crew: CrewView[] = (
+  [
+    ['agent-a', 'sheep-white'], ['agent-b', 'sheep-four-horns'], ['agent-c', 'skein-yellow'], ['agent-d', 'spindle-blue'], ['agent-e', 'sheep-cream'],
+  ] as const
+).map(([name, portrait], id) => ({ id, name, portrait, family: 'claude', strengths: '', account: null, teams: [], teams_in_trash: [] }))
+
+const statuses = [
+  ['todo', 'To do'], ['progress', 'In progress'], ['review', 'In review'], ['merged', 'Needs a check'], ['done', 'Done'],
+].map(([kind = '', name = ''], id) => ({ id, name, kind, hidden: false }))
+const teams: TeamView[] = [{ id: 1, prefix: 'TST', name: 'Test', statuses, proof_rules: {}, agents_check: true, repos: [] }]
+
+const titles: Record<string, string> = {
+  'TST-3': 'Copy the database off the Mac every night',
+  'TST-6': 'Undo anything an agent did',
+  'TST-9': 'Draw the pencil icon set',
+  'TST-15': 'Waiting on you inbox',
+  'TST-21': 'Bring issues over from another tracker',
+  'TST-34': 'Labels that mean the same',
+}
+const about = (id: string) => {
+  const title = titles[id]
+  return title === undefined ? undefined : { title, href: `#${id}`, hasProject: id !== 'TST-9' }
+}
+
+const ask = (id: number, more: Partial<AskView>): AskView => ({
+  id, issue: null, crew: null, question: '', choices: [], pick: null, reason: null, meanwhile: null,
+  asked_at: now, answer: null, answered_at: null, reported_by: null, reopened_at: null, ...more,
+})
+
+const asks: AskView[] = [
+  ask(15, {
+    issue: 'TST-15', crew: 'agent-b', asked_at: now - 8 * MIN, question: 'Should answered questions stay in the inbox for a day?',
+    choices: ['Keep them for a day\nGreyed out at the bottom, then gone.', 'Remove them right away\nYou can still find them on their issue.'],
+    pick: 'Keep them for a day',
+    reason: 'Keeping them makes it easy to change your mind. Removing them right away keeps the list short. I’d keep them, greyed out at the bottom, so they never get in your way.',
+    meanwhile: 'I go on with the order of the list.',
+  }),
+  ask(21, { issue: 'TST-21', crew: 'agent-c', asked_at: now - 25 * MIN, question: 'The import failed three times. Keep trying, or hand it over?' }),
+  ask(9, { issue: 'TST-9', crew: 'agent-e', asked_at: now - HOUR, question: 'Which pencil line do you like: thin or medium?', choices: ['Thin', 'Medium'] }),
+  ask(6, {
+    issue: 'TST-6', crew: 'agent-a', asked_at: now - 30 * MIN, answered_at: now - 20 * MIN, reported_by: 'agent-a',
+    question: 'OK to remove 3 finished worktrees?', answer: 'Yes, remove them.', reason: 'All of it is merged, and they take 4 GB.',
+  }),
+  ask(2, { question: 'The last backup didn’t work. Free up some space on the disk.', asked_at: now - 5 * HOUR, answered_at: now - 4 * HOUR, answer: 'This works again.' }),
+  ask(34, {
+    issue: 'TST-34', crew: 'agent-d', asked_at: now - 7 * HOUR, answered_at: now - 6 * HOUR,
+    question: 'May two labels become one of ours?', answer: 'Yes, if the name is the same.',
+  }),
+]
+const notice = ask(40, {
+  asked_at: now - 4 * MIN,
+  question: 'The second backup folder can’t be reached. Connect the disk it’s on. If it is connected, check that it has free space and that you’re allowed to change the folder, or choose another folder. The backups on this Mac still work.',
+})
+
+const file = (id: number, name: string) => ({ id, name, version: 1, newest: 1, outside: false })
+const film = file(1, 'undo-on-the-board.mov')
+const both = file(2, 'both-values.png')
+const yesterday = now - DAY
+const check: IssueView = {
+  id: 'TST-6', team: 'TST', title: titles['TST-6'] ?? '', description: '', type: 'feature', area: null, status: 'Needs a check',
+  status_kind: 'merged', stuck: null, stuck_at: null, stuck_by: null, priority: 2, estimate: null, due_on: null, project: 1,
+  parent: null, labels: [], claim: null, needs_owner: false, owners: [], blocked_by: [], attachments: [], touches: [],
+  proof_level: 'owner', own_proof_level: 'owner', owner_accepts: true, outside: false, handoffs: [], asks: [], waiting: false,
+  branch_name: '', links: [], pulls: [], created_by: 'agent-a', created_at: yesterday - DAY, updated_at: yesterday, finished_at: null,
+  done_means: [
+    { id: 1, text: 'Every change in the history has an Undo', met_at: yesterday, proof: null, by: 'agent-a', attachment: film, gone_file: null },
+    { id: 2, text: 'An undo can be undone', met_at: yesterday, proof: '40 changes, each one back and forth.', by: 'agent-a', attachment: null, gone_file: null },
+    { id: 3, text: 'If it has changed since, both values are shown', met_at: yesterday, proof: null, by: 'agent-a', attachment: both, gone_file: null },
+  ],
+  comments: [{
+    id: 1, author: 'agent-a', kind: 'resolution', outside: false, at: yesterday, attachment: null, gone_file: null,
+    body: 'Every change in the history has an Undo now. Claims and answers don’t, because an agent went on from there.',
+  }],
+}
+/** The same, and two of the files that showed it aren't there any more. */
+const lostFiles: IssueView = {
+  ...check,
+  done_means: check.done_means.map((line, i) => (i === 1 ? line : { ...line, attachment: null, gone_file: { id: line.id, removed: i === 0 } })),
+}
+
+/** The owner filed it, and agents wrote two of the lines by which it is accepted. */
+const agentsLines: IssueView = {
+  ...check,
+  created_by: 'owner',
+  done_means: check.done_means.map((line, i) => (i === 0 ? line : { ...line, written_by: i === 1 ? 'agent-a' : 'agent-b' })),
+}
+
+/** The store that is made up, one for a page, and whether something else is looked at now. */
+const Made = createContext<{ store: MadeUp; isElsewhere: boolean; off: string | undefined; lose: () => void } | null>(null)
+
+/** The store of the page, with a server that does this with what it gets. */
+function useMade(takes: Takes) {
+  const made = use(Made)
+  if (!made) throw new Error('A screen of the gallery needs its made-up store around it.')
+  const { store } = made
+  useLayoutEffect(() => {
+    store.serve(takes)
+  })
+  return made
+}
+
+/** What an agent does meanwhile, by its name, as a test says it. */
+function useAgent(does: Record<string, () => void>) {
+  const made = use(Made)
+  useEffect(() => {
+    const hear = (event: Event) => {
+      const what = (event as CustomEvent<string>).detail
+      if (what === 'away') made?.lose()
+      else if (what === 'fails') made?.store.fail(true)
+      else if (what === 'works') made?.store.fail(false)
+      else if (what === 'holds') made?.store.hold(true)
+      else if (what === 'answers') made?.store.hold(false)
+      else does[what]?.()
+    }
+    window.addEventListener('gallery-do', hear)
+    return () => {
+      window.removeEventListener('gallery-do', hear)
+    }
+  })
+}
+
+const elsewhere = <p className="one-screen-alone">Something else is looked at meanwhile.</p>
+const inner = (op: Op, kind: string): Record<string, unknown> | undefined => {
+  const from = typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' ? op.owner : op
+  return typeof from === 'object' && kind in from ? (from as Record<string, Record<string, unknown>>)[kind] : undefined
+}
+
+function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[]; checks?: IssueView[]; open: string | null }) {
+  const [all, setAll] = useState(from)
+  const [checks, setChecks] = useState(first)
+  const [open, setOpen] = useState(opened)
+  const [knowsAll, setKnowsAll] = useState(true)
+  const change = (id: number, more: Partial<AskView>) => {
+    setAll((before) => before.map((one) => (one.id === id ? { ...one, ...more } : one)))
+  }
+  const { store, isElsewhere, off } = useMade((op) => {
+    const answer = inner(op, 'answer') as { ask: number; answer: string } | undefined
+    const reject = inner(op, 'reject_report') as { ask: number } | undefined
+    const verdict = inner(op, 'check') as { id: string } | undefined
+    const one = all.find(({ id }) => id === (answer ?? reject)?.ask)
+    if (answer) {
+      if (!one) return `There is no question ${String(answer.ask)}.`
+      change(answer.ask, { answer: answer.answer, answered_at: Date.now(), reported_by: null })
+    } else if (reject) {
+      if (!one || one.reported_by === null) return `Nobody passed on an answer to question ${String(reject.ask)}.`
+      change(reject.ask, { answer: null, answered_at: null, reported_by: null, reopened_at: Date.now() })
+    } else if (verdict) {
+      if (!checks.some(({ id }) => id === verdict.id)) return `${verdict.id} isn’t waiting for a check.`
+      setChecks((before) => before.filter(({ id }) => id !== verdict.id))
+    }
+    return undefined
+  })
+  // What agents do while the owner is here.
+  useAgent({
+    'passed-on': () => {
+      change(15, { answer: 'Keep them for a day', answered_at: Date.now(), reported_by: 'agent-b' })
+    },
+    'passed-on-no-words': () => {
+      change(15, { answer: 'Answered in chat', answered_at: Date.now(), reported_by: 'agent-b' })
+    },
+    // The page has the owner's answer before the store hears that the server took it.
+    'answer-shows': () => {
+      change(15, { answer: 'Only for an hour', answered_at: Date.now(), reported_by: null })
+    },
+    another: () => {
+      setAll((before) => [ask(50, { issue: 'TST-3', crew: 'agent-e', question: 'Every night, or every hour?', asked_at: Date.now() }), ...before])
+    },
+    'long-ask': () => {
+      const long = 'I found two ways to do it, and each of them has something for it that I can say in many words. '.repeat(4).trim()
+      change(15, { question: `${long}\n\n1. Keep them.\n2. Remove them.\n\nWhich one do you want?` })
+    },
+    'files-notice': () => {
+      setAll((before) => [ask(41, { question: 'Three files couldn’t be copied. Look at each of them:\n\n- notes.md\n- board.png\n- film.mov', asked_at: Date.now() }), ...before])
+    },
+    'ask-gone': () => {
+      setAll((before) => before.filter(({ id }) => id !== 15))
+    },
+    'notice-over': () => {
+      change(40, { answer: 'This works again.', answered_at: Date.now() })
+    },
+    'knows-less': () => {
+      setKnowsAll(false)
+    },
+    'knows-all': () => {
+      setKnowsAll(true)
+    },
+    'check-over': () => {
+      setChecks([])
+    },
+    'check-anew': () => {
+      const again = { id: 2, author: 'agent-a', kind: 'resolution', outside: false, at: Date.now(), attachment: null, gone_file: null, body: 'Now with the claims too.' }
+      // One of its lines was changed since, so nobody has shown that one.
+      const lines = check.done_means.map((line) => (line.id === 3 ? { ...line, met_at: null, by: null, attachment: null } : line))
+      setChecks([{ ...check, outside: true, done_means: lines, comments: [...check.comments, again] }])
+    },
+  })
+  if (isElsewhere) return elsewhere
+  return (
+    <Waiting
+      {...store}
+      off={off}
+      asks={all}
+      checks={checks}
+      knowsAll={knowsAll}
+      crew={crew}
+      teams={teams}
+      about={about}
+      open={open}
+      onOpen={setOpen}
+      helpWith={() => ({
+        actions: (
+          <>
+            <Button look="primary" off={off}>Choose another folder…</Button>
+            <Button href="#backups">Look at the backups</Button>
+          </>
+        ),
+        note: 'This goes away by itself once the folder can be reached. If you close it and nothing changes, it comes back after a day.',
+      })}
+      fileHref={(one) => `#file-${String(one.id)}`}
+      pull={() => 'with pull request 27, which is merged'}
+      boardHref="#board"
+    />
+  )
+}
+
+// ---------- Inbox ----------
+
+const dayOf = (at: number) => new Date(at).toLocaleDateString('sv')
+const project = (id: number, name: string, color: string): ProjectView => ({
+  id, team: 'TST', name, goal: '', color, state: 'started', priority: 0, labels: [], lead: 'agent-a', starts_on: null, due_on: null,
+  health: null, orchestrator: null, shown_name: null,
+  agreement: 'No two agents ever do the same work, and the owner can always see who has what. Write in plain English. If you need a technical word, explain it.',
+})
+const claims = project(1, 'Claims and status', 'prog')
+const projects = [claims, project(2, 'Phone app', 'rev'), project(3, 'Look and feel', 'check')]
+
+const row = (n: number, title: string, more: Partial<IssueRow> = {}): IssueRow => ({
+  id: `TST-${String(n)}`, team: 'TST', title, status: 1, status_kind: 'todo', priority: 3, type: null, area: null, project: 1,
+  parent: null, labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0,
+  due_on: null, order: n, outside: false, created_at: now - 9 * DAY, updated_at: now - HOUR, finished_at: null, ...more,
+})
+const has = (name: string) => ({ crew: name, kind: 'work', since: now - HOUR, last_heard: now - 2 * MIN, running_quiet: false })
+const late = dayOf(now - 2 * DAY)
+const finishedAt = (at: number) => ({ status_kind: 'done', finished_at: at })
+const rows: IssueRow[] = [
+  row(18, 'Answer a question from the lock screen', { owners: [OWNER], project: 2, priority: 2 }),
+  row(26, 'A calendar that shows due dates and night shifts', { owners: [OWNER], project: 3, updated_at: now - DAY }),
+  row(21, 'Bring issues over from another tracker', { status_kind: 'progress', priority: 2, claim: has('agent-c'), due_on: late, flags: ['stuck', 'waiting_on_you', 'flagged'] }),
+  row(17, 'Claims expire when an agent goes quiet', { priority: 2, flags: ['flagged'] }),
+  row(37, 'Drag a card between columns with the keyboard'),
+  row(23, 'Show pull request checks on the card', { due_on: late }),
+  row(12, 'Drag a card between columns', { status_kind: 'review', claim: has('agent-b') }),
+  row(9, 'Draw the pencil icon set', { status_kind: 'review', priority: 4, flags: ['waiting_on_you', 'needs_owner'], updated_at: now - DAY }),
+  row(30, 'Keep a claim while files change', { owners: [OWNER], ...finishedAt(now - 3 * HOUR) }),
+  row(32, 'Save a full copy first', { owners: [OWNER], priority: 2, ...finishedAt(now - 4 * HOUR) }),
+]
+const others = [
+  row(3, 'Copy the database off the Mac every night'), row(6, 'Undo anything an agent did'), row(22, 'Draw a mark for each priority', finishedAt(now)),
+  row(24, 'Keep a draft when the window closes', finishedAt(now)), row(25, 'Show a picture that is attached', finishedAt(now)),
+  row(27, 'Sort the list by due date', finishedAt(now)), row(29, 'End a claim with a handoff', finishedAt(now)), row(31, 'Say what a good handoff needs'),
+]
+const rowOf = (id: string) => [...rows, ...others].find((one) => one.id === id)
+
+const news = (id: number, kind: InboxLine['kind'], n: number, ago: number, more: Partial<InboxLine> = {}): InboxLine => ({
+  id, kind, issue: `TST-${String(n)}`, at: now - ago * MIN, by: null, text: null, pull: null, count: 1, read_at: null, ...more,
+})
+const happened: InboxLine[] = [
+  news(12, 'stuck', 21, 10, { by: 'agent-c', text: 'The import stops after the first page every time. I tried smaller batches and a slower pace. It stops at the same spot.' }),
+  news(11, 'sent_back', 23, 52, { by: 'agent-d', text: 'The card shows the checks of the pull request before.' }),
+  news(10, 'needs_somebody', 9, 87),
+  news(9, 'pull_merged', 3, 1, { pull: 29 }), news(8, 'pull_merged', 31, 27, { pull: 30 }),
+  news(7, 'finished', 29, 40, { by: 'agent-a' }), news(6, 'finished', 27, 61, { by: 'agent-e' }), news(5, 'finished', 32, 72, { by: 'agent-b' }),
+  news(4, 'pull_merged', 25, 95, { pull: 28 }), news(3, 'checked', 30, 114, { by: 'agent-d' }), news(2, 'finished', 22, 164, { by: 'agent-e' }),
+  news(13, 'asked', 15, 8, { by: 'agent-b' }),
+  news(1, 'pull_merged', 6, 24 * 60, { pull: 27, read_at: now - DAY }),
+]
+
+/** So many more lines of what went well, for a list that is long. */
+const many = (count: number) => Array.from({ length: Math.max(0, count - happened.length) }, (_, i) => news(1000 + i, 'finished', 24, 120 + i, { by: 'agent-a', read_at: now }))
+
+function InboxNow({ from }: { from: InboxLine[] }) {
+  const [lines, setLines] = useState(from)
+  const [open, setOpen] = useState<number | null>(null)
+  const [isClaimed, setClaimed] = useState(true)
+  const [isLong, setLong] = useState(false)
+  const { store, isElsewhere, off } = useMade(() => undefined)
+  useAgent({
+    'line-gone': () => {
+      setLines((all) => all.filter(({ id }) => id !== 12))
+    },
+    'second-gone': () => {
+      setLines((all) => all.filter(({ id }) => id !== 11))
+    },
+    'claim-ends': () => {
+      setClaimed(false)
+    },
+    'long-title': () => {
+      setLong(true)
+    },
+    'new-line': () => {
+      setLines((all) => [...all, news(100 + all.length, 'finished', 24, 0, { by: 'agent-a', at: Date.now() })])
+    },
+  })
+  if (isElsewhere) return elsewhere
+  return (
+    <Inbox
+      {...store}
+      off={off}
+      lines={lines}
+      since={now - 192 * MIN}
+      crew={crew}
+      row={(id) => {
+        const one = rowOf(id)
+        if (!one || id !== 'TST-21') return one
+        return { ...one, ...(!isClaimed && { claim: null }), ...(isLong && { title: `${one.title}, and ${'all that belongs to it '.repeat(20)}` }) }
+      }}
+      hrefOf={(id) => `#${id}`}
+      today={today}
+      open={open}
+      onOpen={setOpen}
+      onRead={(read) => {
+        setLines((all) => all.map((one) => (read.includes(one.id) ? { ...one, read_at: Date.now() } : one)))
+      }}
+      onGive={(issue) => {
+        toast({ text: `This would ask who gets ${issue}` })
+      }}
+      waitingHref="#waiting"
+    />
+  )
+}
+
+const mine = groupMine(rows, { you: OWNER, isFiled: () => true, now })
+const soon = (what: string) => () => {
+  toast({ text: `This would open: ${what}` })
+}
+
+// ---------- The shared brain ----------
+
+const fact = (id: number, kind: BrainLine['kind'], text: string, more: Partial<BrainLine> = {}): BrainLine => ({
+  id, kind, text, author: null, at: now - 12 * DAY, source: null, asked: null, checked_at: null, checked_by: null, check_again_on: null,
+  last_used_at: null, last_used_by: null, ...more,
+})
+const used = (by: string, ago: number) => ({ last_used_by: by, last_used_at: now - ago * MIN })
+const facts: BrainLine[] = [
+  fact(2, 'rule', 'Claim before you code. If somebody has it, take something else.', used('agent-a', 12)),
+  fact(1, 'rule', 'Merged isn’t done. Show that it works, or say what you couldn’t try.', used('agent-e', 1)),
+  fact(5, 'decision', 'A claim ends after 30 quiet minutes', { at: now - HOUR, ...used('agent-b', 40) }),
+  fact(4, 'decision', 'Undo covers one agent at a time, never everyone\n\nThe question was:\n> Everyone at once?', { at: now - DAY, asked: { by: 'agent-a', href: '#ask-3' } }),
+  fact(3, 'decision', 'It stays on the Mac and the phone for now', { at: now - 5 * DAY, ...used('agent-d', 60), check_again_on: dayOf(now + 20 * DAY) }),
+  fact(8, 'learned', 'The other tracker sends issues one page at a time. Use the marker, not a row count.', { author: 'agent-d', source: 'TST-21', ...used('agent-c', 4), checked_at: now - HOUR, at: now - HOUR }),
+  fact(7, 'learned', 'Let the database refuse the second claim. Checking twice still fails.', { author: 'agent-a', source: 'TST-14', ...used('agent-b', 12), at: now - 2 * HOUR }),
+  fact(6, 'learned', 'GitHub answers 5,000 requests an hour, and then none until the next hour.', { author: 'agent-c', source: 'TST-23', ...used('agent-e', 17 * 24 * 60), check_again_on: dayOf(now - DAY), at: now - 20 * DAY }),
+]
+
+const other: ProjectView = { ...project(3, 'Look and feel', 'check'), agreement: 'Of the other project. Keep it calm.' }
+
+function BrainNow() {
+  const [lines, setLines] = useState(facts)
+  const [one, setOne] = useState(claims)
+  const { store, isElsewhere, off } = useMade((op) => {
+    const learn = inner(op, 'learn') as { kind: BrainLine['kind']; text: string } | undefined
+    if (learn) setLines((all) => [...all, fact(100 + all.length, learn.kind, learn.text, { at: Date.now() })])
+    if (typeof op !== 'object' || !('edit' in op)) return undefined
+    for (const { what, changes } of op.edit) {
+      if ('project' in what) {
+        const next = changed(one, changes, 'this project')
+        if (typeof next === 'string') return next
+        setOne(next)
+      } else if ('fact' in what) {
+        const line = lines.find(({ id }) => id === what.fact)
+        if (!line) return 'This line isn’t there any more.'
+        const next = changed({ ...line, checked_by: line.checked_at === null ? null : (line.checked_by ?? 'owner') }, changes, 'this line')
+        if (typeof next === 'string') return next
+        const isChecked = changes.some(({ field }) => field === 'checked_by')
+        setLines((all) => all.map((each) => (each.id === line.id ? { ...next, checked_by: null, ...(isChecked && { checked_at: Date.now(), check_again_on: null }) } : each)))
+      }
+    }
+    return undefined
+  })
+  useAgent({
+    'other-project': () => {
+      setOne(other)
+      setLines([fact(50, 'rule', 'A rule of the other project.')])
+    },
+    'agent-changes': () => {
+      setOne((before) => ({ ...before, agreement: 'New words of agent-a, all of them.' }))
+    },
+    'line-gone': () => {
+      setLines((all) => all.filter(({ id }) => id !== 4))
+    },
+  })
+  return (
+    <ProjectScreen
+      project={one}
+      tab="brain"
+      issuesHref="#issues"
+      brainHref="#brain"
+      settingsHref="#settings"
+      onTrash={soon('the question before the trash')}
+      crew={crew}
+      onNew={soon('New issue')}
+      off={off}
+    >
+      {isElsewhere ? elsewhere : (
+        <Brain
+          {...store}
+          off={off}
+          project={one}
+          lines={lines}
+          crew={crew}
+          hrefOf={(id) => `#${id}`}
+          today={today}
+          onTrash={(id) =>
+            store.ask(`trash fact ${String(id)}`, () => {
+              setLines((all) => all.filter((line) => line.id !== id))
+              return undefined
+            })
+          }
+        />
+      )}
+    </ProjectScreen>
+  )
+}
+
+// ---------- Teams and projects ----------
+
+const labels: LabelView[] = [
+  { id: 1, team: 'TST', group: 'Area', pick_one: true, name: 'Screens', color: 'check' },
+  { id: 2, team: 'TST', group: 'Area', pick_one: true, name: 'Database', color: 'rev' },
+  { id: 3, team: null, group: null, pick_one: false, name: 'Old idea', color: 'mut' },
+]
+const looks: ProjectView = {
+  ...project(3, 'Look and feel', 'check'), goal: 'It is pleasant to look at all day, in light and in dark.', priority: 3, labels: [1],
+  lead: 'agent-e', orchestrator: 'agent-e', starts_on: '2026-12-01',
+}
+
+function SettingsNow() {
+  const [one, setOne] = useState(looks)
+  const { store, isElsewhere, off } = useMade((op) => {
+    if (typeof op !== 'object' || !('edit' in op)) return undefined
+    for (const { changes } of op.edit) {
+      const next = changed({ ...one, shown_name: one.shown_name ?? '' }, changes, 'this project')
+      if (typeof next === 'string') return next
+      setOne(next)
+    }
+    return undefined
+  })
+  useAgent({
+    'other-project': () => {
+      setOne({ ...claims, starts_on: '2026-11-02', due_on: '2026-11-20' })
+    },
+    'agent-changes': () => {
+      setOne((before) => ({ ...before, goal: 'New words of agent-a, all of them.' }))
+    },
+  })
+  if (isElsewhere) return elsewhere
+  return (
+    <ProjectSettings
+      {...store}
+      off={off}
+      project={one}
+      crew={crew.map((somebody) => ({ ...somebody, id: somebody.id + 1 }))}
+      labels={labels}
+      today="2026-12-27"
+      onTrash={soon('the question before the trash')}
+    />
+  )
+}
+
+function NewNow() {
+  const [isOpen, setOpen] = useState(true)
+  const [team, setTeam] = useState('TST')
+  const [made, setMade] = useState<readonly string[]>([])
+  const { store, off } = useMade((op) => {
+    const { name } = (inner(op, 'add_project') ?? {}) as { name?: string }
+    if (name !== undefined) setMade((all) => [...all, name])
+    return undefined
+  })
+  const ofTeam = store.useDrafts(aboutOf({ team }))
+  useAgent({
+    'other-team': () => {
+      setTeam('WEB')
+    },
+    'first-team': () => {
+      setTeam('TST')
+    },
+  })
+  return (
+    <div className="one-screen-alone">
+      <Button onPress={() => { setOpen(true) }}>{isMakingProject(ofTeam) ? 'Go on writing the project' : 'Make a project'}</Button>
+      <ul aria-label="What was made">{made.map((name) => <li key={name}>{name}</li>)}</ul>
+      <ProjectNew {...store} off={off} team={team} crew={crew} isOpen={isOpen} onClose={() => { setOpen(false) }} />
+    </div>
+  )
+}
+
+const threeTeams: TeamView[] = [...teams, { ...teams[0], id: 2, prefix: 'WEB', name: 'Website' }, { ...teams[0], id: 3, prefix: 'REC', name: 'Recipe book' }] as TeamView[]
+function SwitchNow() {
+  const [team, setTeam] = useState('TST')
+  const counts: Record<string, { open: number; waiting: number }> = { TST: { open: 17, waiting: 4 }, WEB: { open: 9, waiting: 1 } }
+  return (
+    <TeamSwitch
+      teams={threeTeams}
+      value={team}
+      onChange={setTeam}
+      counts={(prefix) => counts[prefix] ?? { open: 23, waiting: 0 }}
+      settingsHref="#team"
+      onAdd={soon('Add a team')}
+      off={awayAtFirst}
+    />
+  )
+}
+
+/** What stands where the sidebar is. */
+const beside: Record<string, () => ReactNode> = { TeamSwitch: () => <SwitchNow /> }
+const known = { teams, projects, labels, crew }
+export const screens: Record<string, () => ReactNode> = {
+  WaitingAsk: () => <WaitingNow from={asks} checks={[check]} open={null} />,
+  WaitingCheck: () => <WaitingNow from={asks} checks={[check]} open="check-TST-6" />,
+  WaitingGone: () => <WaitingNow from={asks} checks={[lostFiles]} open="check-TST-6" />,
+  WaitingLines: () => <WaitingNow from={asks} checks={[agentsLines]} open="check-TST-6" />,
+  WaitingSaid: () => <WaitingNow from={asks} checks={[check]} open="ask-6" />,
+  WaitingNotice: () => <WaitingNow from={[notice, ...asks]} checks={[check]} open="ask-40" />,
+  WaitingEmpty: () => <WaitingNow from={[]} open={null} />,
+  Inbox: () => <InboxNow from={asked.has('many') ? [...happened, ...many(Number(asked.get('many')))] : happened} />,
+  InboxEmpty: () => <InboxNow from={[]} />,
+  MyIssues: () => <MyIssues {...mine} known={known} today={today} hrefOf={(id) => `#${id}`} onNew={soon('New issue')} onEdit={(edits) => { toast({ text: JSON.stringify(edits) }) }} off={awayAtFirst} />,
+  BrainPage: () => <BrainNow />,
+  TeamSwitch: () => <h1 className="one-screen-alone">The team is at the top left</h1>,
+  ProjectNew: () => <NewNow />,
+  ProjectSettings: () => <SettingsNow />,
+}
+
+/** One of them alone, in a frame as large as the window's. Nothing if there is none. */
+export function OneScreen({ name }: { name: string }) {
+  useLook({
+    theme: asked.get('theme') ?? usualLook.theme,
+    mode: asked.get('mode') === 'dark' ? 'dark' : 'light',
+    font: usualLook.font,
+  })
+  const [store] = useState(madeUp)
+  const [isElsewhere, setElsewhere] = useState(false)
+  const [off, setOff] = useState(awayAtFirst)
+  return (
+    <LinksProvider openLink={say} issue={() => undefined}>
+      <div className="one-screen">
+        <nav aria-label="Where the sidebar is">
+          {beside[name]?.()}
+          <TextLink href="/gallery.html">Back to the gallery</TextLink>
+          <Button size="small" again onPress={() => { setElsewhere(!isElsewhere) }}>{isElsewhere ? 'Come back' : 'Look at something else'}</Button>
+          <Said store={store} />
+        </nav>
+        <Made value={{ store, isElsewhere, off, lose: () => { setOff(AWAY) } }}>
+          <main tabIndex={-1}>{screens[name]?.()}</main>
+        </Made>
+      </div>
+      <Toasts />
+    </LinksProvider>
+  )
+}
+const say = (address: string) => {
+  toast({ text: `This would open ${address}` })
+}
+
+/** What was sent, and what the window would say isn't saved. */
+function Said({ store }: { store: MadeUp }) {
+  const sent = store.useSent()
+  const unsaved = store.useNotSaved()
+  return (
+    <div className="one-screen-said">
+      <ol aria-label="What was sent">
+        {/* They only ever get more, so each stays where it is. */}
+        {sent.map((what, i) => <li key={i}>{what}</li>)}
+      </ol>
+      <ul aria-label="What isn’t saved">
+        {unsaved.filter(({ state }) => state !== 'saving').map(({ key, says, again }) => (
+          <li key={key}>
+            {says} <Button size="small" onPress={again}>Try again</Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** `gallery.html?only=waiting`: the list of them alone. */
+export function WaitingList() {
+  useLook(askedLook())
+  return <NamesPage names={Object.keys(screens).map((name) => ({ name, href: `/gallery.html?only=${name}` }))} />
+}
+
+/** The list of them in the gallery. */
+export function WaitingScreens() {
+  return (
+    <Part name="Screens: what needs you">
+      <Row name="Each one alone">
+        {Object.keys(screens).map((name) => (
+          <TextLink key={name} href={`/gallery.html?only=${name}`}>{name}</TextLink>
+        ))}
+      </Row>
+    </Part>
+  )
+}

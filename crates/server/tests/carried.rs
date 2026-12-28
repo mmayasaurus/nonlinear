@@ -56,6 +56,8 @@ fn seen_by(op: &Op) -> fn() {
         }
         Op::Learn { .. } => what_is_learned,
         Op::Run(_) => what_is_said_about_a_run,
+        Op::WhoseRun => whose_run_it_is,
+        Op::Retired { .. } => who_was_retired,
         Op::Edit(_) => what_is_changed,
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
@@ -793,6 +795,70 @@ async fn a_file_from_sending_it_to_showing_it() {
         (last.kind.as_str(), last.body.as_str()),
         ("proof", "And it is quiet")
     );
+}
+
+/// The key that only looks is enough to ask, and only the run says whose it is.
+#[tokio::test]
+async fn whose_run_it_is() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    let _: String = ask(&s, &a, sign_on()).await;
+    let reader = s.reader().at(&s.folder("elsewhere"));
+    let whose = async |who: &Agent| -> Option<String> { ask(&s, who, Op::WhoseRun).await };
+    assert_eq!(
+        whose(&reader.run("run-1")).await.as_deref(),
+        Some("agent-a")
+    );
+    // Not in the agent's own folder either.
+    assert_eq!(whose(&reader.at(&a.folder).run("run-2")).await, None);
+    assert_eq!(whose(&reader.at(&a.folder)).await, None);
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM sessions"), 1);
+    let b = s.agent("agent-b").await.run("run-1");
+    let _: String = ask(&s, &b, sign_on()).await;
+    let names: Vec<String> = ask(&s, &reader.run("run-1"), Op::WhoseRun).await;
+    assert_eq!(names, ["agent-a", "agent-b"]);
+    let () = ask(&s, &b, Op::SignOff).await;
+    // In a run that `non run` named, the program's own name is asked about too. Another
+    // program in that run is nobody.
+    let b = b.run("wrapper-1");
+    let inside = async |who: &Agent, own: &str, op: Op| -> Value {
+        let mut place = who.place();
+        place["program_run"] = json!(own);
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
+        let answer = s.post(&who.key, serde_json::to_vec(&call).unwrap()).await;
+        answer.ok()
+    };
+    let start = Op::Run(Report::Started(Start::New));
+    inside(&b, "program-1", start).await;
+    let wrapper = reader.run("wrapper-1");
+    let whose = inside(&wrapper, "program-1", Op::WhoseRun).await;
+    assert_eq!(whose, json!("agent-b"));
+    let whose = inside(&wrapper, "program-2", Op::WhoseRun).await;
+    assert_eq!(whose, Value::Null);
+}
+
+/// The key that only looks is enough to ask: whoever was retired has no other.
+#[tokio::test]
+async fn who_was_retired() {
+    let s = Server::new();
+    let (_, _) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    let reader = s.reader();
+    let asks = async |name: &str| -> Option<String> {
+        let name = name.into();
+        ask(&s, &reader, Op::Retired { name }).await
+    };
+    assert_eq!(asks("agent-a").await, None);
+    let it = TrashId {
+        kind: TrashKind::Crew,
+        id: "1".into(),
+    };
+    let _: Vec<i64> = owner(&s, OwnerOp::Trash(vec![it.clone().into()])).await;
+    // As it is kept, however it is written. Nobody else is, and nobody that never was.
+    assert_eq!(asks("AGENT-A").await.as_deref(), Some("agent-a"));
+    assert_eq!(asks("agent-b").await, None);
+    assert_eq!(asks("agent-x").await, None);
+    let _: Vec<i64> = owner(&s, OwnerOp::PutBack(vec![it])).await;
+    assert_eq!(asks("agent-a").await, None);
 }
 
 #[tokio::test]
