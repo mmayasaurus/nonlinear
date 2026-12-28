@@ -12,8 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use common::asked::{Asked, all, ask, asked, lines_after, undo, undo_anyway};
 use common::edits::{
-    add, all_there_is, basics, change, difference, drag, edit, edit_and_say_yes, had, new_project,
-    remove, row, set, status,
+    add, all_there_is, basics, change, difference, drag, edit, edit_and_say_yes, new_project,
+    remove, row, set, status, status_from,
 };
 use common::{LABELS, Step, World, create, new_issue, newest_event, parts, row_id, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
@@ -44,7 +44,7 @@ enum Call {
     Trash(Vec<(TrashKind, Index)>),
     PutBack(Vec<(TrashKind, Index)>),
     /// A new issue with a status, an owner, a day and so many files, in one step.
-    File(usize, Option<usize>, bool, usize),
+    File(Index, bool, Option<usize>, bool, usize),
     /// Two labels become one.
     Join(Index, Index),
     /// What the agents call the owner.
@@ -79,8 +79,8 @@ fn call() -> impl Strategy<Value = Call> {
         1 => (0..3_usize, 0..4_usize).prop_map(|(who, teams)| Call::Teams(who, teams)),
         4 => things().prop_map(Call::Trash),
         2 => things().prop_map(Call::PutBack),
-        2 => (0..18_usize, prop::option::of(0..4_usize), any::<bool>(), 0..3_usize)
-            .prop_map(|(status, owner, day, files)| Call::File(status, owner, day, files)),
+        2 => (one(), prop::bool::weighted(0.25), prop::option::of(0..4_usize), any::<bool>(), 0..3_usize)
+            .prop_map(|(status, other, owner, day, files)| Call::File(status, other, owner, day, files)),
         2 => (one(), one()).prop_map(|(from, into)| Call::Join(from, into)),
         1 => (0..3_usize).prop_map(Call::OwnerNamed),
     ]
@@ -300,11 +300,7 @@ impl Walk {
                 let changes = vec![
                     change(Field::Title, json!(row.title), json!(word)),
                     // As somebody who sees who has it.
-                    change(
-                        Field::Status,
-                        json!({ "status": row.status, "had": had(b, &row.id) }),
-                        json!(to_status),
-                    ),
+                    change(Field::Status, status_from(&row), json!(to_status)),
                     change(Field::Area, json!(row.area), json!("Somewhere")),
                     change(Field::Owners, json!(null), add(json!(["owner"]))),
                 ];
@@ -413,7 +409,19 @@ impl Walk {
             Call::PutBack(things) => {
                 let _ = b.store.put_all_back(&owner, &these(things, true));
             }
-            Call::File(status, somebody, day, files) => {
+            Call::File(which, other, somebody, day, files) => {
+                let issue = new_issue(&word);
+                // One time in four, try a status the issue can't have.
+                let statuses: Vec<_> = basics
+                    .teams
+                    .iter()
+                    .filter(|team| (Some(&team.prefix) != issue.team.as_ref()) == *other)
+                    .flat_map(|team| &team.statuses)
+                    .filter(|status| !status.hidden)
+                    .collect();
+                let Some(status) = one_of(&statuses, which) else {
+                    return;
+                };
                 let owners = match somebody.map(|at| basics.crew.get(at)) {
                     None => Vec::new(),
                     Some(None) => vec!["owner".to_owned()],
@@ -425,11 +433,11 @@ impl Walk {
                     NewFile { name, sha }
                 };
                 let new = NewIssue {
-                    status: Some(i64::try_from(*status).unwrap() + 1),
+                    status: Some(status.id),
                     owners,
                     due_on: day.then(|| "2027-01-31".into()),
                     files: (0..*files).map(file).collect(),
-                    ..new_issue(&word)
+                    ..issue
                 };
                 // As the window files it: with the event to take back.
                 if let Ok(filed) = b.store.file(&owner, new, false, &[]) {
@@ -803,7 +811,25 @@ fn has_happened(why: &str) -> bool {
 
 /// What can stand in the way of a call that is taken back, once others did something. Each of
 /// these says what it is, and so what somebody can do about it. No other refusal is meant.
-fn is_in_the_way(why: &str) -> bool {
+fn is_in_the_way(b: &Bench, event: i64, why: &str) -> bool {
+    if why.contains("\". Move the issue back to ") {
+        // Undo visits the step backwards. Which issue would get another team's label?
+        let sql = format!(
+            r#"SELECT now.prefix || '-' || i.number || ' can''t have the label "' ||
+                      coalesce(l.grp || ' › ', '') || l.name || '". Move the issue back to ' ||
+                      former.prefix || ' first.'
+               FROM events e JOIN issues i ON i.id = e.issue_id
+               JOIN teams now ON now.id = i.team_id
+               JOIN json_each(e.before, '$.fields.labels.add') added
+               JOIN labels l ON l.id = added.value JOIN teams former ON former.id = l.team_id
+               WHERE e.step = (SELECT step FROM events WHERE id = {event}) AND e.kind = 'issue.label'
+                 AND l.team_id <> i.team_id AND l.emptied_at IS NULL
+               ORDER BY e.id DESC, l.id LIMIT 1"#
+        );
+        return texts(b, &sql)
+            .first()
+            .is_some_and(|expected| expected == why);
+    }
     let ends = [
         // What the call was about, or what it would be given again.
         " is in the trash.",
@@ -839,7 +865,6 @@ fn is_in_the_way(why: &str) -> bool {
     has_the_name(why)
         || has_happened(why)
         || ends.iter().any(|end| why.ends_with(end))
-        || why.contains("\". Move the issue back to ")
         || why.contains("\" belongs to another team than ")
         || why.starts_with("That would make a circle: ")
         // Somebody works in a project or a team that would go there again.
@@ -1148,8 +1173,8 @@ fn worlds(usual: u32) -> ProptestConfig {
 proptest! {
     #![proptest_config(worlds(6))]
 
-    /// Up to eleven calls, all of them taken back, all of them done again, and all of them
-    /// taken back once more. Each time everything is as it was then.
+    /// Take back up to eleven calls, stopping at the first refusal. Do those that went back
+    /// again, then take them back once more. Each time everything is as it was then.
     #[test]
     fn a_chain_of_calls_goes_back_and_there_again(
         before in prop::collection::vec(happens(), 0..14),
@@ -1182,7 +1207,7 @@ proptest! {
         for (which, event, there, _) in done.iter().rev() {
             let events = match goes_back(&walk, *event, retired) {
                 Ok(events) => events,
-                Err(why) if has_the_name(&why) || has_happened(&why) => return Ok(()),
+                Err(why) if has_the_name(&why) || has_happened(&why) => break,
                 Err(why) => panic!("{why}"),
             };
             prop_assert_eq!(another(there, &values(b), retired), [""; 0], "after {}", event);
@@ -1192,11 +1217,13 @@ proptest! {
             }
             undone.push(*which.get(&events));
         }
+        // A refusal leaves the earlier calls in place. Replay only what went back.
+        let done = &done[done.len() - undone.len()..];
         let mut again = Vec::new();
         for ((which, .., after), event) in done.iter().zip(undone.iter().rev()) {
             let events = match goes_back(&walk, *event, retired) {
                 Ok(events) => events,
-                Err(why) if has_the_name(&why) || has_happened(&why) => return Ok(()),
+                Err(why) if has_the_name(&why) || has_happened(&why) => break,
                 Err(why) => panic!("{why}"),
             };
             prop_assert_eq!(another(after, &values(b), retired), [""; 0], "after {}", event);
@@ -1294,7 +1321,7 @@ proptest! {
                 Err(
                     why @ (CoreError::Invalid(_) | CoreError::NotFound(_) | CoreError::Held { .. }),
                 ) => {
-                    prop_assert!(is_in_the_way(&why.to_string()), "{}: {:?}", why, lines);
+                    prop_assert!(is_in_the_way(b, event, &why.to_string()), "{}: {:?}", why, lines);
                     continue;
                 }
                 Err(other) => panic!("{other:?}"),
@@ -1855,7 +1882,7 @@ proptest! {
                 Err(
                     why @ (CoreError::Invalid(_) | CoreError::NotFound(_) | CoreError::Held { .. }),
                 ) => {
-                    prop_assert!(is_in_the_way(&why.to_string()), "{}", why);
+                    prop_assert!(is_in_the_way(b, event, &why.to_string()), "{}", why);
                     prop_assert_eq!(difference(&there, &all_there_is(b)), [""; 0]);
                     prop_assert_eq!(newest_event(b), at);
                     return Ok(());
@@ -2164,7 +2191,7 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
                         next[n] = done.events[0];
                         holds[n] = !holds[n];
                     }
-                    Err(why) => assert!(is_in_the_way(&why.to_string()), "{why}"),
+                    Err(why) => assert!(is_in_the_way(&b, event, &why.to_string()), "{why}"),
                 }
             }
         }
