@@ -40,7 +40,8 @@ const DAY = 24 * HOUR
 const now = Date.now()
 const today = dayAt(now)
 const asked = new URLSearchParams(window.location.search)
-const off = asked.has('away') ? 'Not while Nonlinear doesn’t answer' : undefined
+const AWAY = 'Not while Nonlinear doesn’t answer'
+const awayAtFirst = asked.has('away') ? AWAY : undefined
 
 const crew: CrewView[] = (
   [
@@ -118,7 +119,7 @@ const check: IssueView = {
 }
 
 /** The store that is made up, one for a page, and whether something else is looked at now. */
-const Made = createContext<{ store: MadeUp; isElsewhere: boolean } | null>(null)
+const Made = createContext<{ store: MadeUp; isElsewhere: boolean; off: string | undefined; lose: () => void } | null>(null)
 
 /** The store of the page, with a server that does this with what it gets. */
 function useMade(takes: Takes) {
@@ -137,7 +138,8 @@ function useAgent(does: Record<string, () => void>) {
   useEffect(() => {
     const hear = (event: Event) => {
       const what = (event as CustomEvent<string>).detail
-      if (what === 'fails') made?.store.fail(true)
+      if (what === 'away') made?.lose()
+      else if (what === 'fails') made?.store.fail(true)
       else if (what === 'works') made?.store.fail(false)
       else does[what]?.()
     }
@@ -161,7 +163,7 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
   const change = (id: number, more: Partial<AskView>) => {
     setAll((before) => before.map((one) => (one.id === id ? { ...one, ...more } : one)))
   }
-  const { store, isElsewhere } = useMade((op) => {
+  const { store, isElsewhere, off } = useMade((op) => {
     const answer = inner(op, 'answer') as { ask: number; answer: string } | undefined
     const reject = inner(op, 'reject_report') as { ask: number } | undefined
     const verdict = inner(op, 'check') as { id: string } | undefined
@@ -297,7 +299,7 @@ function InboxNow({ from }: { from: InboxLine[] }) {
   const [open, setOpen] = useState<number | null>(null)
   const [isClaimed, setClaimed] = useState(true)
   const [isLong, setLong] = useState(false)
-  const { store, isElsewhere } = useMade(() => undefined)
+  const { store, isElsewhere, off } = useMade(() => undefined)
   useAgent({
     'line-gone': () => {
       setLines((all) => all.filter(({ id }) => id !== 12))
@@ -371,7 +373,7 @@ const other: ProjectView = { ...project(3, 'Look and feel', 'check'), agreement:
 function BrainNow() {
   const [lines, setLines] = useState(facts)
   const [one, setOne] = useState(claims)
-  const { store, isElsewhere } = useMade((op) => {
+  const { store, isElsewhere, off } = useMade((op) => {
     const learn = inner(op, 'learn') as { kind: BrainLine['kind']; text: string } | undefined
     if (learn) setLines((all) => [...all, fact(100 + all.length, learn.kind, learn.text, { at: Date.now() })])
     if (typeof op !== 'object' || !('edit' in op)) return undefined
@@ -450,7 +452,7 @@ const looks: ProjectView = {
 
 function SettingsNow() {
   const [one, setOne] = useState(looks)
-  const { store, isElsewhere } = useMade((op) => {
+  const { store, isElsewhere, off } = useMade((op) => {
     if (typeof op !== 'object' || !('edit' in op)) return undefined
     for (const { changes } of op.edit) {
       const next = changed({ ...one, shown_name: one.shown_name ?? '' }, changes, 'this project')
@@ -484,7 +486,7 @@ function SettingsNow() {
 function NewNow() {
   const [isOpen, setOpen] = useState(true)
   const [team, setTeam] = useState('TST')
-  const { store } = useMade(() => undefined)
+  const { store, off } = useMade(() => undefined)
   const ofTeam = store.useDrafts(aboutOf({ team }))
   useAgent({
     'other-team': () => {
@@ -511,7 +513,7 @@ function SwitchNow() {
       counts={(prefix) => counts[prefix] ?? { open: 23, waiting: 0 }}
       settingsHref="#team"
       onAdd={soon('Add a team')}
-      off={off}
+      off={awayAtFirst}
     />
   )
 }
@@ -527,7 +529,7 @@ const screens: Record<string, () => ReactNode> = {
   WaitingEmpty: () => <WaitingNow from={[]} open={null} />,
   Inbox: () => <InboxNow from={asked.has('many') ? [...happened, ...many(Number(asked.get('many')))] : happened} />,
   InboxEmpty: () => <InboxNow from={[]} />,
-  MyIssues: () => <MyIssues {...mine} known={known} today={today} hrefOf={(id) => `#${id}`} onNew={soon('New issue')} onEdit={(edits) => { toast({ text: JSON.stringify(edits) }) }} off={off} />,
+  MyIssues: () => <MyIssues {...mine} known={known} today={today} hrefOf={(id) => `#${id}`} onNew={soon('New issue')} onEdit={(edits) => { toast({ text: JSON.stringify(edits) }) }} off={awayAtFirst} />,
   BrainPage: () => <BrainNow />,
   TeamSwitch: () => <h1 className="one-screen-alone">The team is at the top left</h1>,
   ProjectNew: () => <NewNow />,
@@ -543,6 +545,7 @@ export function OneScreen({ name }: { name: string }) {
   })
   const [store] = useState(madeUp)
   const [isElsewhere, setElsewhere] = useState(false)
+  const [off, setOff] = useState(awayAtFirst)
   return (
     <LinksProvider openLink={say} issue={() => undefined}>
       <div className="one-screen">
@@ -552,7 +555,7 @@ export function OneScreen({ name }: { name: string }) {
           <Button size="small" again onPress={() => { setElsewhere(!isElsewhere) }}>{isElsewhere ? 'Come back' : 'Look at something else'}</Button>
           <Said store={store} />
         </nav>
-        <Made value={{ store, isElsewhere }}>
+        <Made value={{ store, isElsewhere, off, lose: () => { setOff(AWAY) } }}>
           <main tabIndex={-1}>{screens[name]?.()}</main>
         </Made>
       </div>

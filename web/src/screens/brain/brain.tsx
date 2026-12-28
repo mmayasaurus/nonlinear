@@ -64,7 +64,7 @@ function Inside(props: BrainProps) {
             <p className="brain-sub">Every agent reads this before it starts.</p>
             <Agreement {...props} />
             <Adding {...props} kind="rule" head={<h3>Rules</h3>} words="Add a rule" does="Every agent has it in its next brief." />
-            <Lines {...props} lines={rules ?? []} nothing="There is no rule yet. A rule is for every issue of this project." />
+            <Lines {...props} lines={rules ?? []} nothing="There is no rule yet." />
           </section>
           <section>
             <Adding

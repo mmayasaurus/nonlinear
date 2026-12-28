@@ -39,6 +39,10 @@ const answer = (ask: number, words: string) => JSON.stringify({ owner: { answer:
 const verdict = (pass: boolean, text: string) => JSON.stringify({ check: { id: 'TST-6', pass, text } })
 const edit = (what: object, field: string, from: unknown, to: unknown) => JSON.stringify({ edit: [{ what, changes: [{ field, from, to }] }] })
 
+/** How long the made-up server takes, in milliseconds, where a test does something while an
+    answer is on its way. Long enough that a busy Mac still gets its keys in before it comes. */
+const WHILE = '1200'
+
 const question = 'Should answered questions stay in the inbox for a day?'
 const own = 'Or say it your way'
 
@@ -114,7 +118,7 @@ test('an agent that didn’t say what the answer was can’t have a sentence of 
 })
 
 test('with the keyboard alone: to the list, along it, and an answer in own words that is sent once', async ({ page }) => {
-  await open(page, 'WaitingAsk', { slow: '300' })
+  await open(page, 'WaitingAsk', { slow: WHILE })
   for (let i = 0; i < 6 && !(await option(page, /agent-b/).evaluate((one) => one === document.activeElement)); i++) await page.keyboard.press('Tab')
   await expect(option(page, /agent-b/)).toBeFocused()
   await page.keyboard.press('ArrowDown')
@@ -288,6 +292,7 @@ test('sending back needs words, Cancel keeps them, and words about one check nev
   // What was seen is back in its own field, and the reason waits behind its button.
   await expect(field(page, 'What you saw')).toHaveValue('It looks right')
   await expect(button(page, 'Go on writing what is missing')).toBeFocused()
+  await expect(button(page, 'Go on writing what is missing')).toHaveText('Go on writing')
   // Somebody else checks it meanwhile. Both texts are still on the page.
   await meanwhile(page, 'check-over')
   await expect(lost(page)).toContainText('The card still shows it.')
@@ -297,6 +302,8 @@ test('sending back needs words, Cancel keeps them, and words about one check nev
   await meanwhile(page, 'check-anew')
   await option(page, /Undo anything/).click()
   await expect(field(page, 'What you saw')).toHaveValue('')
+  // What was seen isn't what is missing: only the reason goes back.
+  await field(page, 'What you saw').fill('Half of it works')
   await button(page, 'Send back…').click()
   await expect(missing).toHaveValue('')
   await missing.fill('The claims are missing.')
@@ -364,7 +371,14 @@ test('while Nonlinear doesn’t answer, words can be written and nothing is sent
   await expect(page.getByRole('dialog')).toBeVisible()
   await expect(sent(page)).toHaveCount(0)
 
-  await open(page, 'ProjectSettings', { away: '' })
+  // Nonlinear stops answering while a name is half written. Neither Enter nor leaving the field sends it.
+  await open(page, 'ProjectSettings')
+  await field(page, 'Name').click()
+  await page.keyboard.type(' all')
+  await meanwhile(page, 'away')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  await expect(page.locator('.project-saved')).toHaveText('Not everything is saved')
   await page.getByRole('radio', { name: 'Paused' }).click({ force: true })
   await page.getByRole('radio', { name: 'Moss' }).click({ force: true })
   await button(page, 'Put this project in the trash…').click({ force: true })
@@ -401,6 +415,12 @@ test('the Inbox has what may need a look first, and nothing that waits for an an
   await meanwhile(page, 'long-title')
   await expect(lines.first()).toContainText('Bring issues over from another tracker, and')
   expect((await lines.first().boundingBox())?.height).toBeLessThan(90)
+  // The claim ends while the owner is in the empty field. The field goes, and the focus doesn't.
+  await lines.first().click()
+  await field(page, 'Write to agent-c').click()
+  await meanwhile(page, 'claim-ends')
+  await expect(page.locator('.opened').getByRole('textbox')).toHaveCount(0)
+  await expect(page.locator('body')).not.toBeFocused()
   // Nobody has this one, so there is nobody to write to.
   await expect(page.locator('.opened').getByRole('textbox')).toHaveCount(0)
   await button(page, 'Mark all as read').click()
@@ -435,7 +455,7 @@ test('a long Inbox draws only what is in sight, and a line that goes by itself l
 })
 
 test('a comment from the Inbox says where it goes, is sent once, and stays if its line or the server goes', async ({ page }) => {
-  await open(page, 'Inbox', { slow: '300' })
+  await open(page, 'Inbox', { slow: WHILE })
   await expect(page.getByText('agent-c reads it at its next step. It is kept on the issue as a comment.')).toBeVisible()
   const write = field(page, 'Write to agent-c')
   await write.click()
@@ -520,6 +540,7 @@ test('a rule and a decision are added as what they are, a line is checked, and o
   await button(page, 'Add a rule').click()
   await field(page, 'Add a rule').fill('Never ask twice.')
   await button(page, 'Cancel').click()
+  await expect(button(page, 'Go on writing: add a rule')).toHaveText('Go on writing')
   await button(page, 'Go on writing: add a rule').click()
   await expect(field(page, 'Add a rule')).toHaveValue('Never ask twice.')
   await button(page, 'Add it').click()
@@ -562,6 +583,15 @@ test('a rule and a decision are added as what they are, a line is checked, and o
 
 test('another project takes nothing over from the one before, and the day window sends nothing while Nonlinear is away', async ({ page }) => {
   await open(page, 'BrainPage')
+  // An answer is taken back, and its decision goes with it, while the owner writes new words for it.
+  const decision = page.locator('.brain-lines').getByRole('listitem').filter({ hasText: 'Undo covers one agent' })
+  await decision.getByRole('button', { name: /^More about/ }).click()
+  await page.getByRole('menuitem', { name: 'Change its words' }).click()
+  await field(page, 'This decision').fill('Undo covers everybody')
+  await meanwhile(page, 'line-gone')
+  await expect(lost(page)).toContainText('Undo covers everybody')
+  await expect(lost(page)).toContainText('new words for a line that was taken away since')
+  await expect(page.locator('body')).not.toBeFocused()
   await button(page, 'Add a rule').click()
   await page.keyboard.type('Never change the ')
   await meanwhile(page, 'other-project')
@@ -574,8 +604,17 @@ test('another project takes nothing over from the one before, and the day window
   await page.getByRole('menuitem', { name: 'Put it in the trash…' }).click()
   await expect(page.locator('.toasts')).toContainText('This would open: the question before the trash')
 
-  await open(page, 'BrainPage', { away: '' })
+  // The window for a day is open when Nonlinear stops answering. It sends nothing after that.
+  await open(page, 'BrainPage')
   const line = page.locator('.brain-lines').getByRole('listitem').filter({ hasText: 'Undo covers one agent' })
+  await line.getByRole('button', { name: /^More about/ }).click()
+  await page.getByRole('menuitem', { name: 'Check it again by…' }).click()
+  await expect(page.getByRole('textbox', { name: 'Type a day' })).toBeFocused()
+  await meanwhile(page, 'away')
+  await page.keyboard.type('tomorrow')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  // Neither does anything else of the page.
   await line.getByRole('button', { name: /^More about/ }).click()
   await page.getByRole('menuitem', { name: 'Check it again by…' }).click({ force: true })
   await page.getByRole('menuitem', { name: 'I checked it: still right' }).click({ force: true })
@@ -583,7 +622,6 @@ test('another project takes nothing over from the one before, and the day window
   await page.locator('.agreement').click()
   await button(page, 'Add a rule').click({ force: true })
   await expect(page.getByRole('textbox')).toHaveCount(0)
-  await expect(page.getByRole('textbox', { name: 'Type a day' })).toHaveCount(0)
   await expect(sent(page)).toHaveCount(0)
 })
 
@@ -603,7 +641,7 @@ test('the menu at the team leads to another one, and says what waits there', asy
 })
 
 test('a project is made with all that was chosen, and Esc and Cancel keep it', async ({ page }) => {
-  await open(page, 'ProjectNew', { slow: '300' })
+  await open(page, 'ProjectNew', { slow: WHILE })
   await expect(field(page, 'Name')).toBeFocused()
   await expect(button(page, 'Make it')).toBeDisabled()
   await page.keyboard.type('Night shift')
@@ -633,12 +671,19 @@ test('a project is made with all that was chosen, and Esc and Cancel keep it', a
   await page.keyboard.press('Enter')
   // While it is being made the window stays, whatever is pressed.
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(sent(page)).toHaveCount(2)
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const made = { team: 'TST', name: 'Night shift', goal: 'In the morning I see what they did.', color: 'done', state: null, priority: 0, lead: 'agent-b', starts_on: null, due_on: null }
   await expect(sent(page)).toHaveText([JSON.stringify({ owner: { add_project: made } }), JSON.stringify({ owner: { add_project: made } })])
   await button(page, 'Make a project').click()
   await expect(field(page, 'Name')).toHaveValue('')
+  // The window shows another team meanwhile. What was begun for the first one stays with that one.
+  await page.keyboard.type('Half a na')
+  await meanwhile(page, 'other-team')
+  await expect(field(page, 'Name')).toHaveValue('')
+  await expect(sent(page)).toHaveCount(2)
 })
 
 test('each setting of a project is saved at once, a text when its field is left, and each says what stood there', async ({ page }) => {
