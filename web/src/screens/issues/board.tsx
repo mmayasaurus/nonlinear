@@ -13,6 +13,7 @@ import { useAsked } from './claim-question.tsx'
 import { toStatus } from './edits.ts'
 import { finishes } from './flags.ts'
 import { GroupHead } from './list.tsx'
+import { roomOf, useNear, type Near } from './near.ts'
 import { CardInside, Look } from './row.tsx'
 import { useRows, type RowsProps } from './rows.ts'
 import { groupHead, issues, rowSaid } from './words.tsx'
@@ -57,6 +58,7 @@ export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, hidden, han
   const { around, list } = useRows({ ...props, groups: groups.filter((group) => isColumnOpen(group, open, isNarrow)) }, true)
   const carrying = useCarrying({ hand, props, focusOn })
   const board = useRef<HTMLDivElement>(null)
+  const { isNear, watch, scrolled } = useNear(board, groups.filter((group) => isColumnOpen(group, open, isNarrow)).map(({ id }) => id))
   /** The column that was opened or folded right now. What was pressed for it goes, and with
       it the focus. */
   const turned = useRef<Group>(null)
@@ -93,6 +95,8 @@ export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, hidden, han
             props={props}
             list={list}
             carrying={carrying}
+            isNear={isNear(group.id)}
+            {...{ watch, scrolled }}
             isOpen={isColumnOpen(group, open, isNarrow)}
             canFold={!isColumnOpen(group, {}, isNarrow) || open[group.id] !== undefined}
             onTurn={(isOpen) => {
@@ -127,16 +131,20 @@ interface ColumnProps {
   props: RowsProps
   list: ReturnType<typeof useRows>['list']
   carrying: Carrying
+  /** Near what is in sight, so its cards are drawn. */
+  isNear: boolean
+  watch: Near['watch']
+  scrolled: Near['scrolled']
   isOpen: boolean
   /** It is folded as long as nobody opens it. */
   canFold: boolean
   onTurn: (isOpen: boolean) => void
 }
 
-function Column({ group, props: { known, today, chosen }, list, carrying, isOpen, canFold, onTurn }: ColumnProps) {
+function Column({ group, props, list, carrying, isNear, watch, scrolled, isOpen, canFold, onTurn }: ColumnProps) {
+  const { known } = props
   const name = groupHead(group.of, known).title
   const said = `${name}, ${issues(group.rows.length)}`
-  const { dragAndDropHooks } = useDragAndDrop(carrying.column(group))
   if (!isOpen) {
     const strip = (
       <Pressed
@@ -153,7 +161,16 @@ function Column({ group, props: { known, today, chosen }, list, carrying, isOpen
     return <Strip carrying={carrying} group={group}>{strip}</Strip>
   }
   return (
-    <section className="issue-column" aria-label={said} data-column={group.id}>
+    <section
+      ref={watch}
+      className="issue-column"
+      aria-label={said}
+      data-column={group.id}
+      data-far={isNear ? undefined : true}
+      onScrollCapture={({ target }) => {
+        scrolled.set(group.id, (target as Element).scrollTop)
+      }}
+    >
       <h2 className="issue-column-head">
         <GroupHead group={group} known={known} />
         {canFold && (
@@ -169,42 +186,90 @@ function Column({ group, props: { known, today, chosen }, list, carrying, isOpen
           />
         )}
       </h2>
-      <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 118, gap: 9 }} shouldObserveItemSize>
-        <GridList
-          aria-label={name}
-          className="issue-cards"
-          data-place={`issues in ${group.id}`}
-          {...(carrying.isOn && { dragAndDropHooks })}
-          data-choosing={chosen.size > 0 || undefined}
-          items={group.rows}
-          dependencies={[known, today]}
-          // So that the arrow keys to the left and right are free for the next column.
-          keyboardNavigationBehavior="tab"
-          {...list}
-          {...(carrying.isDropped(group) && { selectionMode: 'none' })}
-        >
-          {(row) => (
-            <GridListItem
-              id={row.id}
-              textValue={rowSaid(row, known, today)}
-              className="issue-card"
-              data-issue={row.id}
-              data-carried={carrying.isHeld(row.id) || undefined}
-              data-stuck={row.flags.includes('stuck') || undefined}
-            >
-              {({ isSelected }) => (
-                <>
-                  <CardInside row={row} isChosen={isSelected} />
-                  {/* For VoiceOver, which has no pointer: React Aria's own way to drag. With the
-                      keys it is Space on the card itself, so Tab passes by. */}
-                  {carrying.isOn && <Pressed slot="drag" className="unseen" excludeFromTabOrder>Move {row.id}</Pressed>}
-                </>
-              )}
-            </GridListItem>
-          )}
-        </GridList>
-      </Virtualizer>
+      {isNear ? <Cards {...{ group, props, list, carrying, name, scrolled }} /> : <Room {...{ group, scrolled }} />}
     </section>
+  )
+}
+
+/** A column that is far away: as long as with its cards, and as far down as it was. */
+function Room({ group: { id, rows }, scrolled }: Pick<ColumnProps, 'group' | 'scrolled'>) {
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (box.current) box.current.scrollTop = scrolled.get(id) ?? 0
+  }, [id, scrolled])
+  return (
+    <div ref={box} className="issue-cards" data-room={rows.length > 0 ? 'cards' : 'none'} data-place={`issues in ${id}`}>
+      <div style={{ height: roomOf(rows.length) }} />
+    </div>
+  )
+}
+
+interface CardsProps extends Pick<ColumnProps, 'group' | 'props' | 'list' | 'carrying' | 'scrolled'> {
+  name: string
+}
+
+/** The cards of a column. */
+function Cards({ group, props: { known, today, chosen }, list, carrying, name, scrolled }: CardsProps) {
+  const { dragAndDropHooks } = useDragAndDrop(carrying.column(group))
+  const cards = useRef<HTMLDivElement>(null)
+  /** Where it stood. Its list says that it stands at the top while it has no lines yet. */
+  const to = useRef(scrolled.get(group.id) ?? 0)
+  const goBack = useEffectEvent(() => {
+    const box = cards.current
+    if (!box || to.current === 0) return true
+    box.scrollTop = to.current
+    return Math.abs(box.scrollTop - to.current) <= 1
+  })
+  useLayoutEffect(() => {
+    // It takes a picture or two until it is long enough to stand where it stood.
+    let tries = 0
+    let frame = 0
+    const look = () => {
+      if (!goBack() && ++tries < 10) frame = requestAnimationFrame(look)
+    }
+    look()
+    return () => {
+      cancelAnimationFrame(frame)
+    }
+  }, [])
+  return (
+    <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 118, gap: 9 }} shouldObserveItemSize>
+      <GridList
+        ref={cards}
+        aria-label={name}
+        className="issue-cards"
+        data-place={`issues in ${group.id}`}
+        {...(carrying.isOn && { dragAndDropHooks })}
+        data-choosing={chosen.size > 0 || undefined}
+        items={group.rows}
+        // A card that was picked up looks so at once, and not only once it has moved.
+        dependencies={[known, today, group.rows.some(({ id }) => carrying.isHeld(id))]}
+        // So that the arrow keys to the left and right are free for the next column.
+        keyboardNavigationBehavior="tab"
+        {...list}
+        {...(carrying.isDropped(group) && { selectionMode: 'none' })}
+      >
+        {(row) => (
+          <GridListItem
+            id={row.id}
+            textValue={rowSaid(row, known, today)}
+            className="issue-card"
+            data-issue={row.id}
+            data-carried={carrying.isHeld(row.id) || undefined}
+            data-stuck={row.flags.includes('stuck') || undefined}
+          >
+            {({ isSelected }) => (
+              <>
+                <CardInside row={row} isChosen={isSelected} />
+                {/* For VoiceOver, which has no pointer: React Aria's own way to drag. With the
+                    keys it is Space on the card itself, so Tab passes by. */}
+                {carrying.isOn && <Pressed slot="drag" className="unseen" excludeFromTabOrder>Move {row.id}</Pressed>}
+              </>
+            )}
+          </GridListItem>
+        )}
+      </GridList>
+    </Virtualizer>
   )
 }
 
@@ -212,6 +277,8 @@ function Column({ group, props: { known, today, chosen }, list, carrying, isOpen
 const CARD = 'application/x-nonlinear-issue'
 /** In milliseconds. React Aria is done with a drop after 50. */
 const SETTLED = 150
+/** For so many pictures a carried card is followed after each step. */
+const FOLLOWED = 12
 const ways: Record<string, Way> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
 
 interface CarryingProps {
@@ -322,12 +389,29 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
   }, [isByKeys])
   // The card has the focus wherever it goes, and stays in sight.
   const where = isByKeys ? `${carried.row.id} ${carried.to} ${String(carried.at)}` : ''
+  const frame = useRef(0)
   const follow = useEffectEvent(() => {
-    if (carried) focusOn(carried.row.id)
+    if (!carried) return
+    const { id } = carried.row
+    focusOn(id)
+    // Its new column draws it a picture later. Until then React Aria can give the focus to what
+    // stood below it in the old one, so for a few pictures it is asked for again.
+    let left = FOLLOWED
+    const look = () => {
+      const at = document.activeElement
+      if (at !== document.body && !(at instanceof HTMLElement && at.dataset['issue'] === id)) focusOn(id)
+      if (--left > 0) frame.current = requestAnimationFrame(look)
+    }
+    cancelAnimationFrame(frame.current)
+    frame.current = requestAnimationFrame(look)
   })
+  // It goes on when the card is put down right after its last step.
   useLayoutEffect(() => {
     if (where !== '') follow()
   }, [where])
+  useEffect(() => () => {
+    cancelAnimationFrame(frame.current)
+  }, [])
 
   /** Lets a card go in a column, `at` so many from its top. */
   const drop = (group: Group, at: number) => {
@@ -421,11 +505,24 @@ function toNextColumn({ key, target, currentTarget, metaKey, ctrlKey, altKey }: 
   const at = columns.findIndex((one) => one.contains(target))
   const others = key === 'ArrowRight' ? columns.slice(at + 1) : columns.slice(0, at).reverse()
   const { top } = target.getBoundingClientRect()
-  for (const column of others) {
-    const away = (card: Element) => Math.abs(card.getBoundingClientRect().top - top)
+  const away = (card: Element) => Math.abs(card.getBoundingClientRect().top - top)
+  /** Says whether there was a card to go to. */
+  const goTo = (column: Element) => {
     const [nearest] = [...column.querySelectorAll<HTMLElement>('[data-issue]')].sort((one, other) => away(one) - away(other))
-    if (!nearest) continue
-    nearest.focus()
+    nearest?.focus()
+    return nearest !== undefined
+  }
+  for (const column of others) {
+    if (goTo(column)) return true
+    if (!column.querySelector('[data-room=cards]')) continue
+    // Whoever holds the key down is faster than its cards. The card that has the focus keeps it
+    // until they are there.
+    column.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    let left = 60
+    const look = () => {
+      if (document.activeElement === target && !goTo(column) && --left > 0) requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
     return true
   }
   return false

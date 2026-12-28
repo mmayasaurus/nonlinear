@@ -698,3 +698,81 @@ test.describe('a long list', () => {
     expect(Math.abs((await list.evaluate((one) => one.scrollTop)) - 4_000)).toBeLessThan(2)
   })
 })
+
+test.describe('a board with many columns', () => {
+  const COLUMNS = 24
+  const names = Array.from({ length: COLUMNS }, (_, i) => `Step ${String(i + 1).padStart(2, '0')}`)
+  /** A status for each step, with one issue in it, and the board at its first column. */
+  async function many(nonlinear: Nonlinear, openWindow: Opens) {
+    for (const name of names) await nonlinear.call({ owner: { add_status: { team: 'TST', name, kind: 'progress' } } } as never)
+    const { teams } = await nonlinear.call({ window: 'basics' })
+    const statuses = names.map((name) => teams[0]?.statuses.find((one) => one.name === name)?.id ?? 0)
+    const ids: string[] = []
+    for (const [i, status] of statuses.entries()) ids.push(await file(nonlinear.call, `Issue of ${names[i] ?? ''}`, { status }))
+    const page = await openWindow({ path: '/team/TST/issues?view=board' })
+    await expect(row(page, ids[0] ?? '')).toBeVisible()
+    // The last ones are far away, and have no cards yet.
+    await expect(row(page, ids.at(-1) ?? '')).toHaveCount(0)
+    await expect(page.locator('.issue-column').filter({ has: page.getByRole('heading', { name: names.at(-1) ?? '' }) })).toHaveAttribute('data-far', 'true')
+    await page.waitForTimeout(500)
+    return { page, ids, first: ids[0] ?? '', last: ids.at(-1) ?? '' }
+  }
+
+  test('the arrows go over all of them, and back', async ({ nonlinear, openWindow }) => {
+    const { page, ids, first, last } = await many(nonlinear, openWindow)
+    await row(page, first).focus()
+    for (const id of ids.slice(1)) {
+      await page.keyboard.press('ArrowRight')
+      await expect(row(page, id)).toBeFocused()
+    }
+    await expect(row(page, last)).toBeInViewport({ ratio: 1 })
+    // Held down, faster than cards can come: it stops nowhere for good.
+    await expect(async () => {
+      await page.keyboard.press('ArrowLeft')
+      await expect(row(page, first)).toBeFocused({ timeout: 20 })
+    }).toPass({ intervals: [1] })
+  })
+
+  test('a card is carried to the last one with the keys, and keeps the focus', async ({ nonlinear, openWindow }) => {
+    const { page, first } = await many(nonlinear, openWindow)
+    await row(page, first).focus()
+    await page.keyboard.press('Space')
+    for (let i = 1; i < COLUMNS; i++) await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Space')
+    await has(nonlinear, first).toBe({ status: names.at(-1) ?? '' })
+    await expect(row(page, first)).toBeFocused()
+    await expect(row(page, first)).toBeInViewport({ ratio: 1 })
+  })
+
+  test('a card is dragged to one that had no cards when the drag began', async ({ nonlinear, openWindow }) => {
+    const { page, first, last } = await many(nonlinear, openWindow)
+    await row(page, first).hover()
+    await page.mouse.down()
+    await page.mouse.move(500, 400, { steps: 6 })
+    await page.locator('.issue-board').evaluate((board) => { board.scrollLeft = board.scrollWidth })
+    await expect(row(page, last)).toBeVisible()
+    const box = await row(page, last).boundingBox()
+    if (!box) throw new Error('It isn’t there')
+    await expect(async () => {
+      await page.mouse.move(box.x + 40, box.y + box.height + 60, { steps: 4 })
+      await expect(page.locator('[data-drop-target]').first()).toBeAttached({ timeout: 200 })
+    }).toPass()
+    await page.mouse.up()
+    await has(nonlinear, first).toBe({ status: names.at(-1) ?? '' })
+  })
+
+  test('an issue that gets a status far away takes the focus along, and whoever comes back from it is there again', async ({ nonlinear, openWindow }) => {
+    const { page, first } = await many(nonlinear, openWindow)
+    await row(page, first).focus()
+    await page.keyboard.press('s')
+    await choose(page, names.at(-1) ?? '')
+    await has(nonlinear, first).toBe({ status: names.at(-1) ?? '' })
+    await expect(row(page, first)).toBeFocused()
+    await expect(row(page, first)).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Enter')
+    await expect(heading(page, `Issue of ${names[0] ?? ''}`)).toBeVisible()
+    await page.goBack()
+    await expect(row(page, first)).toBeFocused()
+    await expect(row(page, first)).toBeInViewport({ ratio: 1 })
+  })
+})
