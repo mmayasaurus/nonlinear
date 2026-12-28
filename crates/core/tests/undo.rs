@@ -46,6 +46,29 @@ fn since(result: Result<Undone, CoreError>) -> Vec<ChangedSince> {
 }
 
 #[test]
+fn the_list_of_calls_includes_both_ways_to_save_a_preference() {
+    let calls = all_calls();
+    assert!(calls.contains("set_pref"));
+    assert!(calls.contains("set_draft"));
+}
+
+#[test]
+fn saving_a_draft_says_why_it_cannot_be_taken_back() {
+    let b = Bench::quick();
+    common::keep(
+        &b,
+        "draft.TST-1.comment",
+        json!({"from":"","text":"Still writing"}),
+    )
+    .unwrap();
+    let line = &b.store.history(None, None, 1).unwrap()[0];
+    assert_eq!(line.what, "draft.set");
+    let why = "A draft can't be taken back. Edit the draft instead.";
+    assert_eq!(line.why_not.as_deref(), Some(why));
+    assert_eq!(invalid(undo(&b, line.event)), why);
+}
+
+#[test]
 fn one_line_of_one_issue_says_what_else_goes_back_and_who_took_it_back() {
     let b = Bench::quick();
     let first = b.issue("First");

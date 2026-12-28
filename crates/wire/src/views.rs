@@ -220,6 +220,7 @@ pub struct AttachmentView {
 }
 
 /// One version of an attachment, for whoever only knows the attachment's number.
+/// `outside` says whether the name came from outside.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct AttachedFile {
@@ -232,6 +233,7 @@ pub struct AttachedFile {
     pub size: u64,
     /// What `GET /v1/blobs/{sha}` takes.
     pub sha: String,
+    pub outside: bool,
 }
 
 /// An attachment of an issue, with everything it has held.
@@ -398,7 +400,15 @@ pub struct Attached {
     /// The version that holds the content.
     pub version: u32,
     /// The name as it is stored, which is how it was first spelled.
+    /// `outside` says whether this name came from outside.
     pub name: String,
+    #[serde(default = "unmarked_name")]
+    pub outside: bool,
+}
+
+// A saved reply from before the mark was added can't vouch for the name.
+fn unmarked_name() -> bool {
+    true
 }
 
 /// Something that was found.

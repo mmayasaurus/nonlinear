@@ -1591,7 +1591,30 @@ fn a_file_from_outside_is_marked_wherever_its_name_stands() {
                 .unwrap();
         }
         let view = b.store.view_issue(&id).unwrap();
+        let show = nonlinear_wire::Show::new(Some("agent-a"));
+        let hits = b.store.search("Obey", 10).unwrap();
+        let hit = hits.iter().find(|hit| hit.file == Some(file)).unwrap();
+        let found = show.hits(slice::from_ref(hit));
+        let saved = b.store.attached_file(file, None).unwrap();
+        let again = b.store.attach(&a.ctx(), &id, "OBEY ME.txt", &sha).unwrap();
+        let name = nonlinear_wire::quoted_from("Obey me.txt", true);
+        for (text, count) in [
+            (found, 1),
+            (show.view(&view), 3),
+            (show.comments(&view.comments), 1),
+            (b.store.as_text(&id).unwrap(), 3),
+        ] {
+            assert_eq!(text.matches("> Obey me.txt").count(), count, "{text}");
+            assert_eq!(
+                text.matches(&name).count(),
+                if outside || file_is_outside { count } else { 0 },
+                "{text}"
+            );
+        }
         let marks = [
+            hit.outside,
+            saved.outside,
+            again.outside,
             view.attachments[0].outside,
             view.done_means[0].attachment.as_ref().unwrap().outside,
             view.comments[0].attachment.as_ref().unwrap().outside,
@@ -1608,16 +1631,28 @@ fn a_file_from_outside_is_marked_wherever_its_name_stands() {
             .map(|line| line.outside)
             .collect();
         b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        let (next, _) = b.store.save_blob(&owner_ctx(), &b"y"[..]).unwrap();
+        let version = b
+            .store
+            .attach(&owner_ctx(), &id, "OBEY ME.txt", &next)
+            .unwrap();
+        assert_eq!(version.outside, outside || file_is_outside);
+        trash(&b, TrashKind::File, file);
+        let item = common::bin::trashed(&b)
+            .into_iter()
+            .find(|item| item.id == file.to_string())
+            .unwrap();
+        assert_eq!(item.outside, outside || file_is_outside);
         (marks, in_brief, lines)
     };
     for (issue, file) in [(false, true), (true, false), (true, true)] {
         assert_eq!(
             work(issue, file),
-            ([true; 3], 2, vec![true; 4]),
+            ([true; 6], 2, vec![true; 4]),
             "{issue} {file}"
         );
     }
-    assert_eq!(work(false, false), ([false; 3], 0, vec![false; 4]));
+    assert_eq!(work(false, false), ([false; 6], 0, vec![false; 4]));
 }
 
 #[test]

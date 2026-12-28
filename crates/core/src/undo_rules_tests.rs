@@ -39,7 +39,7 @@ fn a_step_that_takes_back_itself_ends_no_look_at_the_history() {
         )
         .unwrap();
         for step in [3, 5, 7, 9, 11, 13] {
-            says.send((step, undone_by(&conn, step).unwrap().is_some()))
+            says.send((step, undone_by(&conn, step).unwrap().1.is_some()))
                 .unwrap();
         }
     });
@@ -92,7 +92,7 @@ fn the_last_step_about_a_decision_says_whether_it_holds() {
         }
     }
     // Nobody has taken back step 6 itself.
-    assert!(undone_by(&conn, 6).unwrap().is_none());
+    assert!(undone_by(&conn, 6).unwrap().1.is_none());
 }
 
 /// As with `undone_by`, there is an answer whatever a damaged database says.

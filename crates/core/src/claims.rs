@@ -592,10 +592,10 @@ pub(crate) fn quiet_before(conn: &Connection, now: Ms, limits: Limits) -> Result
 }
 
 /// Now, as far as time counts. Someone may look before `catch_up` has made up
-/// for a sleep, and the time since the last tick doesn't count then.
+/// for sleep or a clock change. Hold the time at the last tick in either direction.
 pub(crate) fn awake_until(conn: &Connection, now: Ms, limits: Limits) -> Result<Ms, CoreError> {
     Ok(match last_tick(conn)? {
-        Some(last) if now - last > limits.gap => last,
+        Some(last) if now.abs_diff(last) > limits.gap.unsigned_abs() => last,
         _ => now,
     })
 }

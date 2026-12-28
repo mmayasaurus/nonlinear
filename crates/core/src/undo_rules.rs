@@ -52,7 +52,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_label", Ok(())),
     ("call_owner", Ok(())),
     ("join_labels", Ok(())),
-    // Only by the owner who has just filed it, see `Verdict::filed`.
+    // Only by the owner who has just filed it, see `why_not_in_history`.
     ("create_issue", Ok(())),
     ("edit", Ok(())),
     ("move_to_team", Ok(())),
@@ -188,6 +188,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     // ---- Settings ----
     ("count_tokens", Err(SETTING)),
     ("set_pref", Err(SETTING)),
+    (
+        "set_draft",
+        Err("A draft can't be taken back. Edit the draft instead."),
+    ),
     ("set_second_backup_folder", Err(SETTING)),
     // ---- What agents and Nonlinear do for themselves ----
     ("ask_for_handoffs", Err(OWN)),
@@ -283,10 +287,8 @@ pub(crate) struct Verdict {
     pub undone_by: Option<String>,
     /// Something about somebody of the crew is among them.
     pub of_the_crew: bool,
-    /// An issue was filed by this. The history offers no way back from that: the trash is
-    /// for it, and shows first what goes along. Whoever has just filed it can still take it
-    /// back, by the event that the filing answered.
-    filed: bool,
+    /// A direct request can still work when the history points elsewhere.
+    not_offered: Option<&'static str>,
     refused: Option<&'static str>,
 }
 
@@ -308,7 +310,7 @@ impl Verdict {
     /// About all events that have this step.
     pub(crate) fn of(conn: &Connection, step: i64) -> Result<Verdict, CoreError> {
         // They were all made in one change, so they stand one after the other.
-        let mut statement = conn.prepare(
+        let mut statement = conn.prepare_cached(
             "SELECT id, kind, op, step IS ?1, before = ?2,
                  iif(json_valid(before), before -> 'with' IS NOT NULL, 0), issue_id,
                  actor = 'owner',
@@ -382,12 +384,24 @@ impl Verdict {
                 }
             }
         }
-        let undone_by = undone_by(conn, step)?;
+        // Even a step since removed for good may have been taken back first.
+        let (latest, undone_by) = match refused {
+            None | Some(REMOVED) => undone_by(conn, step)?,
+            Some(_) => (step, None),
+        };
+        // A repeated join can affect different issues. Only its latest count describes Undo.
+        let not_offered = if filed {
+            Some("To remove this issue, put it in the trash.")
+        } else if joined && latest != step {
+            Some("Use the newest entry for this join.")
+        } else {
+            None
+        };
         Ok(Verdict {
             ways,
             issues: issues.len(),
             of_the_crew,
-            filed,
+            not_offered,
             refused: refused.or(undone_by.is_some().then_some(UNDONE)),
             undone_by,
         })
@@ -420,9 +434,7 @@ pub(crate) fn why_not_in_history(verdict: Option<&Verdict>, event: i64) -> Optio
     let Some(verdict) = verdict else {
         return Some(OWN);
     };
-    verdict.why_not(event).or(verdict
-        .filed
-        .then_some("To remove this issue, put it in the trash."))
+    verdict.why_not(event).or(verdict.not_offered)
 }
 
 /// What can be done about an event, or why nothing can.
@@ -443,10 +455,10 @@ pub(crate) fn verdict_on(
     })
 }
 
-/// Who took a step back, if that still holds. Following only later steps makes
+/// The latest step and who took this one back, if that still holds. Following later steps makes
 /// this stop even if a damaged database says a step took itself back.
-fn undone_by(conn: &Connection, step: i64) -> Result<Option<String>, CoreError> {
-    let mut statement = conn.prepare(
+fn undone_by(conn: &Connection, step: i64) -> Result<(i64, Option<String>), CoreError> {
+    let mut statement = conn.prepare_cached(
         "SELECT step, actor FROM events WHERE undoes = ?1 AND step > ?1 ORDER BY step DESC LIMIT 1",
     )?;
     let (mut at, mut by) = (step, None);
@@ -457,7 +469,7 @@ fn undone_by(conn: &Connection, step: i64) -> Result<Option<String>, CoreError> 
         at = next;
         by = if by.is_none() { Some(actor) } else { None };
     }
-    Ok(by)
+    Ok((at, by))
 }
 
 /// Follow an undo back to the decision it belongs to. UNION stops even on a loop.

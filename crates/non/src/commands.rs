@@ -7,7 +7,7 @@ use std::path::Path;
 use nonlinear_wire::{
     AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, Me, NewAsk,
     NewHandoff, NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile, Reply, Saved,
-    for_a_shell, quoted,
+    for_a_shell, quoted, quoted_from,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -886,7 +886,7 @@ impl Ready {
             format!(
                 "{what} It is called:\n{}\nTo show with it that the work does what it should: \
                  non prove {id} TEXT --file {number}",
-                quoted("", &attached.name)
+                quoted_from(&attached.name, attached.outside)
             )
         })
     }

@@ -945,6 +945,25 @@ fn a_label_on_a_thousand_issues_is_joined_in_one_step() {
 }
 
 #[test]
+fn only_the_latest_join_offers_to_take_back_the_issues_it_changed() {
+    let b = Bench::quick();
+    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let id = issue(&b, "First", &[old]);
+    let first = join(&b, old, new).unwrap()[0];
+    let back = undo(&b, first).unwrap().events[0];
+    let other = issue(&b, "Second", &[old]);
+    let latest = undo_anyway(&b, back).unwrap().events[0];
+    let lines = b.store.history(Some(&id), None, 50).unwrap();
+    let line = |step| lines.iter().find(|line| line.step == Some(step)).unwrap();
+    assert!(line(latest).can_undo);
+    assert_eq!(line(latest).together, 1);
+    assert!(!line(first).can_undo, "{:?}", line(first));
+    assert!(line(first).why_not.is_some());
+    undo(&b, line(latest).event).unwrap();
+    assert_eq!(worn(&b, &other), set_of(&[old]));
+}
+
+#[test]
 fn joining_again_finds_out_who_still_has_both_labels() {
     let w = World::new();
     let (b, old, new) = (&w.b, w.old, w.new);

@@ -65,11 +65,13 @@ impl Store {
         by: HistoryBy,
     ) -> Result<(Vec<HistoryLine>, crate::Newest), CoreError> {
         at_once(limit as usize, "lines of the history")?;
-        // Who did something is kept as a comment's author is.
-        let theirs = match by {
-            HistoryBy::Everyone => "",
-            HistoryBy::Agents => "AND actor LIKE 'crew:%'",
-            HistoryBy::Owner => "AND actor = 'owner'",
+        // One issue has its own index. For all issues, use the two groups in history_by.
+        let theirs = match (issue, by) {
+            (_, HistoryBy::Everyone) => "",
+            (Some(_), HistoryBy::Agents) => "AND actor LIKE 'crew:%'",
+            (Some(_), HistoryBy::Owner) => "AND actor = 'owner'",
+            (None, HistoryBy::Agents) => "AND actor <> 'system' AND (actor = 'owner') = 0",
+            (None, HistoryBy::Owner) => "AND actor <> 'system' AND (actor = 'owner') = 1",
         };
         self.read(|conn| {
             let before = before.unwrap_or(i64::MAX);
@@ -96,11 +98,21 @@ impl Store {
 }
 
 fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<HistoryLine>, CoreError> {
-    let mut statement = conn.prepare(sql)?;
+    let mut statement = conn.prepare_cached(sql)?;
     let mut rows = statement.query(values)?;
     let mut lines = Vec::new();
     // What one call did stands together, and is judged once.
     let mut verdicts: HashMap<i64, Verdict> = HashMap::new();
+    // An agent can have many lines on one page, all under the same current name.
+    let mut authors = HashMap::<String, String>::new();
+    let mut author = |actor: String| -> Result<String, CoreError> {
+        if let Some(name) = authors.get(&actor) {
+            return Ok(name.clone());
+        }
+        let name = shown(conn, actor.clone())?;
+        authors.insert(actor, name.clone());
+        Ok(name)
+    };
     while let Some(row) = rows.next()? {
         let what: String = row.get(3)?;
         let (event, step): (i64, Option<i64>) = (row.get(0)?, row.get(8)?);
@@ -120,7 +132,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         let undone_by = verdict
             .as_ref()
             .and_then(|v| v.undone_by.clone())
-            .map(|actor| shown(conn, actor))
+            .map(&mut author)
             .transpose()?;
         let why_not = why_not_in_history(verdict.as_deref(), event);
         let [(before, was_outside), (after, is_outside)] = match of_the_trash {
@@ -134,7 +146,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             event,
             step,
             at: row.get(1)?,
-            by: shown(conn, row.get(2)?)?,
+            by: author(row.get(2)?)?,
             issue: row.get(7)?,
             outside: was_outside || is_outside,
             what,

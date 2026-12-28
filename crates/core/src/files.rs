@@ -178,6 +178,7 @@ impl Store {
                     ))
                 })?;
             Ok(AttachedFile {
+                outside: name_from_outside(conn, id)?,
                 issue,
                 name,
                 version,
@@ -814,7 +815,12 @@ fn add_version(
                 && *sha == saved.sha
             {
                 let (version, name) = (*version, first);
-                return Ok(Attached { id, version, name });
+                return Ok(Attached {
+                    id,
+                    version,
+                    name,
+                    outside: name_from_outside(tx.conn, id)?,
+                });
             }
             (id, first, newest.map_or(1, |(version, _)| version + 1))
         }
@@ -842,7 +848,21 @@ fn add_version(
     }
     tx.event("attachment.add", Some(issue), Value::Null, after)?;
     is_attached(tx, &saved.sha)?;
-    Ok(Attached { id, version, name })
+    Ok(Attached {
+        id,
+        version,
+        name,
+        outside: name_from_outside(tx.conn, id)?,
+    })
+}
+
+// Even a new version keeps the name that came with the first one.
+fn name_from_outside(conn: &Connection, id: i64) -> Result<bool, CoreError> {
+    let sql = format!(
+        "SELECT {} FROM attachments WHERE id = ?1",
+        crate::views::file_is_outside("attachments")
+    );
+    Ok(conn.prepare_cached(&sql)?.query_row([id], |r| r.get(0))?)
 }
 
 /// A size as a person says it, to one decimal at most.

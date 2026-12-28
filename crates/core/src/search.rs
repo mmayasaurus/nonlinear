@@ -288,7 +288,7 @@ impl Store {
             let mut statement = conn.prepare(&format!(
                 "SELECT search.kind, search.ref, search.rowid,
                      t.prefix || '-' || i.number, i.title,
-                     ifnull(i.outside, 0) OR ifnull(c.outside, 0),
+                     ifnull(i.outside, 0) OR ifnull(c.outside, 0) OR ifnull(f.outside, 0),
                      b.text, coalesce(c.author, fv.author, b.author, i.created_by),
                      ifnull(b.kind = 'decision' AND b.author <> 'owner', 0),
                      {SHOWN_AT}, c.kind,
