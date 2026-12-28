@@ -330,6 +330,7 @@ enum Came {
     Unreadable,
     /// The crew has nobody by that name. With a name: the owner retired whoever had it.
     Nobody(Option<String>),
+    LeftOut(String),
 }
 
 /// Signs on, and gives back which account the program is to run on.
@@ -345,8 +346,13 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(RunsOn, Option<
         let asked = within(most, move || {
             let mut key = None;
             if !client.for_run(&name, &mut key, Duration::ZERO)? {
-                // The name of somebody who was retired is in no file any more.
-                return Ok(Came::Nobody(client.retired(&place, &name)));
+                let retired = client.retired(&place, &name);
+                if retired.is_none()
+                    && let Some(why) = client.left_out(&place, &name)
+                {
+                    return Ok(Came::LeftOut(why));
+                }
+                return Ok(Came::Nobody(retired));
             }
             // First, because without its account nobody comes on shift. Also not if the answer
             // isn't known: then nothing is started, and a sign-on would keep the next run out.
@@ -384,9 +390,14 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(RunsOn, Option<
                 failed.message.push_str("\nNothing was started.");
                 return Err(Trouble::Stop(failed.into()));
             }
-            Some(Ok(Came::Nobody(None))) => {
+            Some(Ok(came @ (Came::Nobody(None) | Came::LeftOut(_)))) => {
                 let who = unknown(named);
-                let why = format!("{WHO}\n{who}\n{SPELLING}\nNothing was started.");
+                let advice = if let Came::LeftOut(why) = &came {
+                    why
+                } else {
+                    SPELLING
+                };
+                let why = format!("{WHO}\n{who}\n{advice}\nNothing was started.");
                 return Err(Trouble::Stop(why.into()));
             }
             Some(Err(error)) => error,
