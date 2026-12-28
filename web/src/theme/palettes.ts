@@ -18,3 +18,5 @@ export const colors = [
   'prog', 'rev', 'check', 'done', 'stuck', 'ask',
 ] as const
 export type Color = (typeof colors)[number]
+/** One side of a theme, each color as `#rrggbb`. */
+export type Colors = Record<Color, string>
