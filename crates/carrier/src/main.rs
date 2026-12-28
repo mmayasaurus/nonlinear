@@ -1,6 +1,6 @@
 //! `nonlinear-carrier`: the carrier as a program of its own, on this computer only.
 //!
-//! - `CARRIER_KEEPERS`: a file with the fingerprints of the homes that may use it, one a line
+//! - `CARRIER_HOMES`: a file with the fingerprints of the homes that may use it, one a line
 //! - `CARRIER_PORT`: the port. Without it, or with 0, the system picks one
 //! - `CARRIER_APP`: the folder with the phone's app, if it is to hand that out
 
@@ -66,19 +66,19 @@ fn run() -> Result<(), String> {
 }
 
 fn homes() -> Result<Vec<KeyHash>, String> {
-    let file = env::var_os("CARRIER_KEEPERS").ok_or(
-        "Set CARRIER_KEEPERS to a file with the fingerprints of the homes that may use this \
+    let file = env::var_os("CARRIER_HOMES").ok_or(
+        "Set CARRIER_HOMES to a file with the fingerprints of the homes that may use this \
          carrier, one a line.",
     )?;
     let text = fs::read_to_string(&file)
-        .map_err(|error| format!("The file in CARRIER_KEEPERS can't be read. Details: {error}"))?;
+        .map_err(|error| format!("The file in CARRIER_HOMES can't be read. Details: {error}"))?;
     let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
     let homes: Vec<KeyHash> = lines
         .map(|line| KeyHash::try_from(line.to_owned()))
         .collect::<Result<_, _>>()
-        .map_err(|why| format!("A line in CARRIER_KEEPERS can't be right: {why}."))?;
+        .map_err(|why| format!("A line in CARRIER_HOMES can't be right: {why}."))?;
     if homes.is_empty() {
-        return Err("There is no fingerprint in the file in CARRIER_KEEPERS.".into());
+        return Err("There is no fingerprint in the file in CARRIER_HOMES.".into());
     }
     Ok(homes)
 }

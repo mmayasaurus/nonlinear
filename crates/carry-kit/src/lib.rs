@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 
 use nonlinear_server::carry::{Asking, Carrier, CarryError};
 use nonlinear_wire::carry::{
-    CarrierPart, DoorHash, DoorKey, Down, Frame, Frames, Head, Mark, May, PlaceId, PlaceKind,
-    PlaceNow, TakenUpTo, Up, Way,
+    CarrierPart, DoorHash, DoorKey, Down, Frame, Frames, Head, MailMark, Mark, May, PlaceId,
+    PlaceKind, PlaceNow, Up, Way,
 };
 use rand::RngExt;
 
@@ -72,16 +72,17 @@ macro_rules! checks {
 checks! {
     boxes::without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the_same,
     boxes::a_door_that_may_take_cant_put_and_the_other_way_round,
-    boxes::only_the_keeper_opens_closes_and_exchanges,
+    boxes::only_the_home_opens_closes_and_exchanges,
     boxes::two_puts_of_the_same_number_leave_one,
     boxes::fifty_puts_and_exchanges_at_once_lose_none,
     boxes::fresh_takes_the_older_ones_away_only_once_its_last_piece_is_there,
+    // Check for misplaced frames before any closed place can hide one.
+    boxes::a_box_takes_no_frame_to_all_and_a_log_no_other,
     boxes::a_closed_place_gives_only_its_last_frame,
     boxes::an_unpaired_place_goes_by_itself,
     boxes::the_doors_as_they_are_now_shut_out_whoever_isnt_among_them,
     boxes::a_request_that_waits_ends_with_the_first_frame,
     boxes::nothing_it_answers_says_what_kind_of_piece_it_was,
-    boxes::a_box_takes_no_frame_to_all_and_a_log_no_other,
     limits::it_keeps_to_the_limits_that_it_names,
     pages::the_app_comes_byte_for_byte_with_the_right_headers,
     pages::a_page_from_the_named_address_gets_through_and_from_any_other_gets_the_404,
@@ -224,8 +225,8 @@ impl Opened<'_> {
         self.kit.carrier.after(&self.key, &self.name, mark, &how)
     }
 
-    pub(crate) fn taken(&self, n: u64) -> Vec<TakenUpTo> {
-        vec![TakenUpTo {
+    pub(crate) fn taken(&self, n: u64) -> Vec<MailMark> {
+        vec![MailMark {
             place: self.name.clone(),
             mark: Mark { series: 0, n },
         }]

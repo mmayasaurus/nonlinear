@@ -172,23 +172,23 @@ impl<C: Carrier> Carrier for Lying<C> {
         self.carrier.about(key)
     }
 
-    fn place(&self, keeper: &DoorKey, place: &PlaceId, now: &PlaceNow) -> Result<(), CarryError> {
-        self.carrier.place(keeper, place, now)
+    fn place(&self, home: &DoorKey, place: &PlaceId, now: &PlaceNow) -> Result<(), CarryError> {
+        self.carrier.place(home, place, now)
     }
 
     fn empty(
         &self,
-        keeper: &DoorKey,
+        home: &DoorKey,
         place: &PlaceId,
         last: Option<&Frame>,
     ) -> Result<(), CarryError> {
-        self.carrier.empty(keeper, place, last)
+        self.carrier.empty(home, place, last)
     }
 
-    fn exchange(&self, keeper: &DoorKey, up: &Up) -> Result<Down, CarryError> {
+    fn exchange(&self, home: &DoorKey, up: &Up) -> Result<Down, CarryError> {
         let mut up = up.clone();
         self.liar.touch(None, &mut up.frames);
-        let mut down = self.carrier.exchange(keeper, &up)?;
+        let mut down = self.carrier.exchange(home, &up)?;
         self.liar.touch(Some(MAIL), &mut down.mail);
         Ok(down)
     }

@@ -38,10 +38,14 @@ impl Ours {
     fn with_a_day(requests: Option<u64>) -> Ours {
         let app = TempDir::new().unwrap();
         fs::create_dir(app.path().join("assets")).unwrap();
+        fs::create_dir(app.path().join(".folder")).unwrap();
         for (name, text) in [
             ("index.html", "<h1>\u{e9}</h1>"),
             ("assets/index-a1.js", "1"),
             ("assets/index-a1.css", ""),
+            (".hidden", "private"),
+            (".folder/index.html", "private"),
+            ("assets/.hidden", "private"),
         ] {
             fs::write(app.path().join(name), text).unwrap();
         }
@@ -112,16 +116,16 @@ const A_DAY: &str = "a_day_that_is_used_up_is_said_with_its_end";
 passes! {
     without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the_same,
     a_door_that_may_take_cant_put_and_the_other_way_round,
-    only_the_keeper_opens_closes_and_exchanges,
+    only_the_home_opens_closes_and_exchanges,
     two_puts_of_the_same_number_leave_one,
     fifty_puts_and_exchanges_at_once_lose_none,
     fresh_takes_the_older_ones_away_only_once_its_last_piece_is_there,
+    a_box_takes_no_frame_to_all_and_a_log_no_other,
     a_closed_place_gives_only_its_last_frame,
     an_unpaired_place_goes_by_itself,
     the_doors_as_they_are_now_shut_out_whoever_isnt_among_them,
     a_request_that_waits_ends_with_the_first_frame,
     nothing_it_answers_says_what_kind_of_piece_it_was,
-    a_box_takes_no_frame_to_all_and_a_log_no_other,
     it_keeps_to_the_limits_that_it_names,
     the_app_comes_byte_for_byte_with_the_right_headers,
     a_page_from_the_named_address_gets_through_and_from_any_other_gets_the_404,
@@ -199,7 +203,7 @@ impl Drop for Stopped {
 fn start(folder: &Path, port: u16) -> (Stopped, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_kit-carrier"))
         .env_clear()
-        .env("CARRIER_KEEPERS", folder.join("keepers"))
+        .env("CARRIER_HOMES", folder.join("homes"))
         .env("CARRIER_PORT", port.to_string())
         .stderr(Stdio::piped())
         .spawn()
@@ -219,7 +223,7 @@ fn the_programs_work_together_and_a_carrier_that_forgets_is_found_out() {
     let folder = TempDir::new().unwrap();
     let home = DoorKey::random().unwrap();
     fs::write(
-        folder.path().join("keepers"),
+        folder.path().join("homes"),
         String::from(home.hash()) + "\n",
     )
     .unwrap();
@@ -229,7 +233,7 @@ fn the_programs_work_together_and_a_carrier_that_forgets_is_found_out() {
         let ran = Command::new(env!("CARGO_BIN_EXE_carry-kit"))
             .arg(format!("http://{at}"))
             .args(more)
-            .env("CARRY_KIT_KEEPER", home.as_str())
+            .env("CARRY_KIT_HOME", home.as_str())
             .output()
             .unwrap();
         (ran.status.success(), String::from_utf8(ran.stdout).unwrap())
@@ -273,4 +277,105 @@ fn the_page_about_carriers_has_the_headers_that_the_kit_asks_for() {
         let line = format!("\n{name}: {value}\n");
         assert!(page.contains(&line), "{line}");
     }
+}
+
+#[test]
+fn files_with_a_dot_stay_private() {
+    let ours = Ours::new();
+    let http: ureq::Agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .max_redirects(0)
+        .build()
+        .into();
+    for path in ["/.hidden", "/assets/.hidden", "/.folder/index.html"] {
+        let answer = http.get(format!("{}{path}", ours.address)).call();
+        assert!(
+            matches!(answer, Err(ureq::Error::StatusCode(404))),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "waits a minute for the last frame to go"]
+fn the_kit_leaves_no_place_for_thirty_days() {
+    let ours = Ours::new();
+    let carrier = over_http(&ours.address);
+    ours.try_with(
+        &carrier,
+        &ours.address,
+        "a_closed_place_gives_only_its_last_frame",
+    )
+    .unwrap();
+    let now = carrier
+        .exchange(&ours.home, &Default::default())
+        .unwrap()
+        .now;
+    // The carrier uses its own clock. Check again just after the minute is over.
+    std::thread::sleep(Duration::from_secs(61));
+    assert!(
+        carrier
+            .exchange(&ours.home, &Default::default())
+            .unwrap()
+            .now
+            >= now + 60_000
+    );
+    let place: nonlinear_wire::carry::PlaceNow =
+        serde_json::from_str(r#"{"kind":"box","doors":[]}"#).unwrap();
+    for _ in 0..20 {
+        carrier
+            .place(
+                &ours.home,
+                &nonlinear_wire::carry::PlaceId::random().unwrap(),
+                &place,
+            )
+            .unwrap();
+    }
+}
+
+#[test]
+fn one_door_doesnt_stop_another_from_looking() {
+    use nonlinear_server::carry::Asking;
+    use nonlinear_wire::carry::*;
+    let ours = Ours::new();
+    let carrier = over_http(&ours.address);
+    let (a, b) = (DoorKey::random().unwrap(), DoorKey::random().unwrap());
+    let name = PlaceId::random().unwrap();
+    let doors = [&a, &b]
+        .map(|key| DoorHash {
+            hash: key.hash(),
+            may: May::Take,
+            most: None,
+        })
+        .to_vec();
+    carrier
+        .place(
+            &ours.home,
+            &name,
+            &PlaceNow {
+                kind: PlaceKind::Box,
+                doors,
+                until: None,
+                app_at: None,
+            },
+        )
+        .unwrap();
+    for (key, looking) in [(&a, true), (&b, false)] {
+        carrier
+            .after(key, &name, Mark::default(), &Asking { looking, wait: 0 })
+            .unwrap();
+    }
+
+    assert_eq!(
+        carrier.about(&ours.home).unwrap().requests_today.get(&name),
+        Some(&2)
+    );
+    assert_eq!(
+        carrier
+            .exchange(&ours.home, &Up::default())
+            .unwrap()
+            .looking,
+        [name]
+    );
+    assert!(carrier.about(&a).unwrap().requests_today.is_empty());
 }

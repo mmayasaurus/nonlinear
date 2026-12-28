@@ -1,8 +1,10 @@
 //! The boxes, in memory: what lies in them, who may come in, and what goes when. It knows
 //! nothing of the network, and is told what time it is.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ops::Bound::{Excluded, Unbounded};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use nonlinear_wire::Ms;
 use nonlinear_wire::carry::{
@@ -76,7 +78,10 @@ struct Place {
     down: Lane,
     /// When it was closed, and the one frame that it still gives.
     closed: Option<(Ms, Frame)>,
-    looked_at_until: Ms,
+    /// Each waiting request holds another copy until it ends, even if cut off.
+    looking: HashMap<KeyHash, Arc<AtomicI64>>,
+    /// The end of the day and the number of calls through its doors.
+    requests: (Ms, u64),
     /// Wakes whoever waits. It ends together with the place.
     changed: watch::Sender<()>,
 }
@@ -98,6 +103,8 @@ pub(crate) struct Boxes {
     /// Whose places these are, and when each of them was last here.
     homes: HashMap<KeyHash, Option<Ms>>,
     places: BTreeMap<PlaceId, Place>,
+    /// Where the last answer for each home left off.
+    last: HashMap<KeyHash, PlaceId>,
     pub limits: CarrierLimits,
 }
 
@@ -106,6 +113,7 @@ impl Boxes {
         Boxes {
             homes: homes.into_iter().map(|home| (home, None)).collect(),
             places: BTreeMap::new(),
+            last: HashMap::new(),
             limits,
         }
     }
@@ -123,8 +131,35 @@ impl Boxes {
     }
 
     /// Whether this is anybody's key at all.
-    pub(crate) fn knows(&self, key: &KeyHash) -> bool {
-        self.homes.contains_key(key) || self.places.values().any(|place| place.may(key, |_| true))
+    pub(crate) fn knows(&mut self, key: &KeyHash, now: Ms) -> bool {
+        self.home(key, now).is_ok() || self.places.values().any(|place| place.may(key, |_| true))
+    }
+
+    pub(crate) fn count(&mut self, key: &KeyHash, name: Option<&PlaceId>, end: Ms) {
+        let count = |place: &mut Place| {
+            if place.requests.0 != end {
+                place.requests = (end, 0);
+            }
+            place.requests.1 += 1;
+        };
+        if let Some(name) = name {
+            if let Some(place) = self.places.get_mut(name) {
+                count(place);
+            }
+        } else if !self.homes.contains_key(key) {
+            // A door's call to about names no place. Count it wherever that key fits.
+            for place in self.places.values_mut().filter(|p| p.may(key, |_| true)) {
+                count(place);
+            }
+        }
+    }
+
+    pub(crate) fn requests_today(&self, home: &KeyHash, end: Ms) -> BTreeMap<PlaceId, u64> {
+        self.places
+            .iter()
+            .filter(|(_, p)| p.home == *home && p.requests.0 == end)
+            .map(|(id, p)| (id.clone(), p.requests.1))
+            .collect()
     }
 
     /// The address whose page may speak to this place.
@@ -143,12 +178,15 @@ impl Boxes {
     }
 
     pub(crate) fn may(&self, key: &KeyHash, place: &PlaceId, may: May) -> Result<(), No> {
-        self.door(
+        let there = self.door(
             key,
             place,
             if may == May::Put { May::put } else { May::take },
-        )
-        .map(drop)
+        )?;
+        if may == May::Put && there.closed.is_some() {
+            return Err(No::Nobody);
+        }
+        Ok(())
     }
 
     fn stored(&self, home: &KeyHash) -> u64 {
@@ -191,6 +229,13 @@ impl Boxes {
                 return Err(No::Misfit("This place was closed. Open another one."));
             }
             place.now = as_it_is;
+            place.looking.retain(|key, _| {
+                place
+                    .now
+                    .doors
+                    .iter()
+                    .any(|door| door.hash == *key && door.may.take())
+            });
             place.changed.send_replace(());
             return Ok(());
         }
@@ -205,7 +250,8 @@ impl Boxes {
             mail: Lane::default(),
             down: Lane::default(),
             closed: None,
-            looked_at_until: 0,
+            looking: HashMap::new(),
+            requests: (0, 0),
             changed: watch::Sender::new(()),
         };
         self.places.insert(name, place);
@@ -299,6 +345,9 @@ impl Boxes {
     }
 
     pub(crate) fn exchange(&mut self, home: &KeyHash, up: Up, now: Ms) -> Result<Down, No> {
+        if up.frames.len() > self.limits.frame_limit() {
+            return Err(No::Misfit("Too many frames. Send fewer at a time."));
+        }
         let sent = up.frames.iter().map(Frame::len).sum::<u64>();
         if let Some(most) = self.limits.together().filter(|&most| sent > most) {
             return Err(No::TooBig(most));
@@ -312,6 +361,17 @@ impl Boxes {
                 });
             }
         }
+        // A gap says nothing about an earlier mark. In particular the missing
+        // piece may already have arrived since the home asked.
+        for again in up.send_again {
+            if let Some(place) = self
+                .places
+                .get_mut(&again.place)
+                .filter(|place| place.home == *home)
+            {
+                place.mail.frames.remove(&again.mark);
+            }
+        }
         let mut not_taken = Vec::new();
         for (frame, it) in up.frames.into_iter().enumerate() {
             if let Err(why) = self.put_down(home, it) {
@@ -319,12 +379,42 @@ impl Boxes {
             }
         }
         let theirs = || self.places.iter().filter(|(_, place)| place.home == *home);
-        let mail = theirs().flat_map(|(_, place)| place.mail.frames.values());
+        // Give each place one turn before any gets a second. Start just after
+        // the last place served, even if it has since gone away.
+        let mut turns: VecDeque<_> = theirs()
+            .filter(|(_, p)| !p.mail.frames.is_empty())
+            .map(|(id, p)| (id, p.mail.frames.values()))
+            .collect();
+        if let Some(last) = self.last.get(home) {
+            let skip = turns.iter().take_while(|(id, _)| *id <= last).count();
+            turns.rotate_left(skip);
+        }
+        let mut order = Vec::new();
+        let mail = std::iter::from_fn(|| {
+            let (id, mut frames) = turns.pop_front()?;
+            let frame = frames.next()?;
+            order.push(id);
+            if frames.len() > 0 {
+                turns.push_back((id, frames));
+            }
+            Some(frame)
+        });
         let (mail, more) = self.as_many_as_fit(mail);
+        // The last turn we tried may have been the one that didn't fit.
+        if more {
+            order.pop();
+        }
+        if let Some(id) = order.pop() {
+            self.last.insert(home.clone(), id.clone());
+        }
         Ok(Down {
             now,
             looking: theirs()
-                .filter(|(_, place)| place.looked_at_until > now)
+                .filter(|(_, place)| {
+                    place.looking.values().any(|at| {
+                        Arc::strong_count(at) > 1 || at.load(Ordering::Relaxed) + LOOKED_AT > now
+                    })
+                })
                 .map(|(name, _)| name.clone())
                 .collect(),
             strangers: 0,
@@ -343,7 +433,7 @@ impl Boxes {
         let (mut some, mut bytes) = (Vec::new(), 0);
         for (_, frame) in all {
             bytes += frame.len();
-            if bytes > most && !some.is_empty() {
+            if some.len() == self.limits.frame_limit() || (bytes > most && !some.is_empty()) {
                 return (some, true);
             }
             some.push(frame.clone());
@@ -378,17 +468,23 @@ impl Boxes {
         Ok((frames, changed))
     }
 
-    /// Notes until when somebody looks at this place. 0 is that nobody does.
-    pub(crate) fn looks(&mut self, name: &PlaceId, until: Ms) {
-        if let Some(place) = self.places.get_mut(name) {
-            place.looked_at_until = until;
+    pub(crate) fn looks(
+        &mut self,
+        name: &PlaceId,
+        key: &KeyHash,
+        looking: bool,
+    ) -> Option<Arc<AtomicI64>> {
+        let place = self.places.get_mut(name)?;
+        if !looking {
+            place.looking.remove(key);
+            return None;
         }
+        Some(place.looking.entry(key.clone()).or_default().clone())
     }
-}
 
-/// How long somebody counts as looking who asked now and may wait for so many seconds.
-pub(crate) fn looks_until(now: Ms, wait: u64) -> Ms {
-    now + LOOKED_AT + i64::try_from(wait).unwrap_or(0) * 1000
+    pub(crate) fn until(&self, name: &PlaceId) -> Option<Ms> {
+        self.places.get(name)?.now.until
+    }
 }
 
 fn fits(frame: &Frame, place: &PlaceId, way: Way) -> bool {

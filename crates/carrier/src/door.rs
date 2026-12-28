@@ -26,7 +26,15 @@ use serde::Serialize;
 use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::Settings;
-use crate::boxes::{Boxes, No, looks_until};
+use crate::boxes::{Boxes, No};
+
+/// A connection can go away while the request is asleep.
+struct Looking(Arc<std::sync::atomic::AtomicI64>);
+impl Drop for Looking {
+    fn drop(&mut self) {
+        self.0.store(now(), Ordering::Relaxed);
+    }
+}
 
 /// The longest JSON that says how a place is.
 const PLACE_MOST: u64 = 1024 * 1024;
@@ -72,7 +80,7 @@ impl App {
     }
 
     /// Counts one more. Strangers don't count, or they could use up a day.
-    fn count(&self) -> Result<(), No> {
+    fn count(&self, key: &KeyHash, wants: &Wants) -> Result<(), No> {
         let mut day = self.day();
         if self
             .settings
@@ -82,17 +90,20 @@ impl App {
             return Err(No::UsedUp(day.1));
         }
         day.0 += 1;
+        if wants.at_a_door().is_some() || matches!(wants, Wants::About) {
+            self.boxes().count(key, wants.at_a_door(), day.1);
+        }
         Ok(())
     }
 
-    fn about(&self) -> About {
+    fn about(&self, key: &KeyHash) -> About {
         let mut parts = vec![CarrierPart::Box, CarrierPart::Wait];
         if self.settings.app.is_some() {
             parts.push(CarrierPart::App);
         }
         let mut limits = self.settings.limits.clone();
+        let day = *self.day();
         if let Some(most) = self.settings.requests_a_day {
-            let day = self.day();
             limits.allowance.push(Allowance {
                 of: Of::Requests,
                 most,
@@ -101,6 +112,7 @@ impl App {
             });
         }
         About {
+            requests_today: self.boxes().requests_today(key, day.1),
             speaks: vec![CARRY],
             program: "nonlinear-carrier".into(),
             version: env!("CARGO_PKG_VERSION").into(),
@@ -201,6 +213,10 @@ pub(crate) async fn door(State(app): State<Arc<App>>, request: Request) -> Respo
         app.strangers.fetch_add(1, Ordering::Relaxed);
         // Whatever was found out about a page until then isn't said.
         page = None;
+    }
+    // Don't close on a sender that is still writing. A reset would hide the
+    // refusal, including when the day starts again.
+    if !answer.status().is_success() {
         let _ = read(&mut body, 0, &app).await;
     }
     let headers = answer.headers_mut();
@@ -236,11 +252,11 @@ async fn answer(
             return Err(No::Nobody);
         }
     }
-    app.count()?;
+    app.count(&key, &wants)?;
     let limits = &app.settings.limits;
     let piece = limits.piece.unwrap_or(u64::MAX);
     match wants {
-        Wants::About => json(&app.about()),
+        Wants::About => json(&app.about(&key)),
         Wants::Open(place) => {
             let as_it_is = read(body, PLACE_MOST, app).await?;
             let as_it_is: PlaceNow = serde_json::from_slice(&as_it_is)
@@ -267,9 +283,13 @@ async fn answer(
                 No::TooBig(_) => No::TooBig(most),
                 no => no,
             })?;
+            let size = up.len() as u64;
             let (up, frames) = unbundle::<Up>(&up).ok_or(No::Misfit(
                 "That isn't a bundle, or a part of it is missing.",
             ))?;
+            if size - frames.iter().map(Frame::len).sum::<u64>() > BESIDE {
+                return Err(No::TooBig(most));
+            }
             let mut down = app.boxes().exchange(&key, Up { frames, ..up }, now())?;
             down.strangers = app.strangers.load(Ordering::Relaxed);
             bundled(&down, &down.mail)
@@ -281,16 +301,22 @@ async fn answer(
             wait,
         } => {
             let until = Instant::now() + Duration::from_secs(wait);
-            let looks = |wait| if looking { looks_until(now(), wait) } else { 0 };
-            app.boxes().looks(&place, looks(wait));
+            let _looking = app.boxes().looks(&place, &key, looking).map(Looking);
             loop {
-                let (frames, mut changed) = app.boxes().after(&key, &place, from, now())?;
+                let (frames, mut changed, deadline) = {
+                    let boxes = app.boxes();
+                    let (frames, changed) = boxes.after(&key, &place, from, now())?;
+                    let deadline = boxes.until(&place).map_or(until, |end| {
+                        let left = end.saturating_sub(now()).clamp(0, wait as Ms * 1000);
+                        until.min(Instant::now() + Duration::from_millis(left as u64))
+                    });
+                    (frames, changed, deadline)
+                };
                 if !frames.frames.is_empty() || Instant::now() >= until {
-                    app.boxes().looks(&place, looks(0));
                     return bundled(&frames, &frames.frames);
                 }
                 // It changed, the place is gone, or the time is over: look again.
-                let _ = timeout_at(until, changed.changed()).await;
+                let _ = timeout_at(deadline, changed.changed()).await;
             }
         }
         Wants::Before(_) => Err(No::Nobody),
@@ -301,7 +327,7 @@ async fn answer(
 fn who(app: &App, key: &KeyHash, wants: &Wants) -> Result<(), No> {
     let mut boxes = app.boxes();
     match wants {
-        Wants::About => boxes.knows(key).then_some(()).ok_or(No::Nobody),
+        Wants::About => boxes.knows(key, now()).then_some(()).ok_or(No::Nobody),
         Wants::Exchange | Wants::Open(_) | Wants::Close(_) => boxes.home(key, now()),
         Wants::Put(place) => boxes.may(key, place, May::Put),
         Wants::After { place, .. } => boxes.may(key, place, May::Take),
@@ -351,7 +377,9 @@ fn before(app: &App, place: &PlaceId, headers: &HeaderMap) -> Result<Response, N
 /// up to four pieces and a little, or the connection would break before the answer arrives.
 async fn read(body: &mut Body, most: u64, app: &App) -> Result<Bytes, No> {
     let together = app.settings.limits.together().unwrap_or(0);
-    let patience = together.max(most).saturating_add(BESIDE);
+    // Take it once. On a refusal the caller drains only a body we haven't read.
+    let mut body = std::mem::take(body);
+    let patience = together.saturating_add(BESIDE).max(most);
     let all = async {
         let (mut kept, mut count) = (Vec::new(), 0);
         while let Some(part) = body.frame().await {
@@ -455,4 +483,66 @@ fn file(app: &App, path: &str) -> Option<Response> {
         answer.headers_mut().insert(name, value);
     }
     Some(answer)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use nonlinear_wire::carry::{DoorHash, LOOKED_AT, PlaceKind};
+
+    #[tokio::test]
+    async fn a_wait_that_was_dropped_counts_for_only_thirty_more_seconds() {
+        let home = DoorKey::random().unwrap().hash();
+        let key = DoorKey::random().unwrap();
+        let name = PlaceId::random().unwrap();
+        let app = Arc::new(App::new(Settings::new(vec![home.clone()])));
+        let place = PlaceNow {
+            kind: PlaceKind::Box,
+            doors: vec![DoorHash {
+                hash: key.hash(),
+                may: May::Take,
+                most: None,
+            }],
+            until: None,
+            app_at: None,
+        };
+        app.boxes().place(&home, name.clone(), place).unwrap();
+        let request = Request::builder()
+            .uri(format!(
+                "/v1/place/{}/after/0/0?wait=60&looking=1",
+                name.as_str()
+            ))
+            .header(AUTHORIZATION, format!("Bearer {}", key.as_str()))
+            .body(Body::empty())
+            .unwrap();
+        let waiting = door(State(app.clone()), request);
+        assert!(timeout(Duration::from_millis(10), waiting).await.is_err());
+        let looking = |at| {
+            app.boxes()
+                .exchange(&home, Up::default(), at)
+                .unwrap()
+                .looking
+        };
+        assert_eq!(looking(now()), [name]);
+        assert!(looking(now() + LOOKED_AT).is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_exchange_cant_spend_spare_frame_bytes_on_its_list() {
+        let key = DoorKey::random().unwrap();
+        let app = Arc::new(App::new(Settings::new(vec![key.hash()])));
+        let mut json = vec![b' '; BESIDE as usize];
+        json[..2].copy_from_slice(b"{}");
+        let mut bytes = (json.len() as u32).to_be_bytes().to_vec();
+        bytes.extend(json);
+        let request = Request::builder()
+            .uri("/v1/exchange")
+            .method(Method::POST)
+            .header(AUTHORIZATION, format!("Bearer {}", key.as_str()))
+            .body(Body::from(bytes))
+            .unwrap();
+        let answer = door(State(app), request).await;
+        assert_eq!(answer.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
 }

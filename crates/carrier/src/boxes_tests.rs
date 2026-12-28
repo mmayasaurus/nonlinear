@@ -1,7 +1,7 @@
 //! What takes too long to wait for, or can't be seen from outside. The rest is in the kit.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use nonlinear_wire::carry::{CarrierLimits, DoorHash, DoorKey, TakenUpTo};
+use nonlinear_wire::carry::{CarrierLimits, DoorHash, DoorKey, MailMark};
 
 use super::*;
 
@@ -88,12 +88,23 @@ fn a_home_neither_sees_nor_changes_the_places_of_another() {
     t.boxes.homes.insert(other.clone(), None);
     let mail = t.frame(Way::ToMac, 1);
     t.boxes.put(&t.phone, &t.place, mail.clone()).unwrap();
-    let taken = vec![TakenUpTo {
+    let taken = vec![MailMark {
         place: t.place.clone(),
         mark: Mark { series: 0, n: 1 },
     }];
     let frames = vec![t.frame(Way::ToPhone, 1)];
-    let down = t.boxes.exchange(&other, Up { taken, frames }, 5).unwrap();
+    let down = t
+        .boxes
+        .exchange(
+            &other,
+            Up {
+                taken,
+                frames,
+                ..Up::default()
+            },
+            5,
+        )
+        .unwrap();
     assert!(down.mail.is_empty());
     assert_eq!(down.not_taken[0].why, WhyNot::NoPlace);
     let as_it_is = now_is(&other);
@@ -125,4 +136,25 @@ fn only_a_plain_address_can_be_named_for_a_page() {
     ] {
         assert!(!is_origin(wrong), "{wrong}");
     }
+}
+
+#[test]
+fn a_small_limit_on_parts_holds_in_both_directions() {
+    let mut t = new();
+    t.boxes.limits = serde_json::from_str(r#"{"frames":2}"#).unwrap();
+    let mut up = Up::default();
+    for n in 1..=3 {
+        t.boxes
+            .put(&t.phone, &t.place, t.frame(Way::ToMac, n))
+            .unwrap();
+        up.frames.push(t.frame(Way::ToPhone, n));
+    }
+    assert!(matches!(
+        t.boxes.exchange(&t.home, up.clone(), 0),
+        Err(No::Misfit(_))
+    ));
+    up.frames.pop();
+    let down = t.boxes.exchange(&t.home, up, 0).unwrap();
+    assert_eq!(down.mail.len(), 2);
+    assert!(down.more);
 }

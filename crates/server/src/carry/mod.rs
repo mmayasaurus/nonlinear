@@ -33,20 +33,16 @@ pub use used::Used;
 pub trait Carrier: Send + Sync {
     fn about(&self, key: &DoorKey) -> Result<About, CarryError>;
     /// Opens a place, or makes one that is there exactly like this.
-    fn place(
-        &self,
-        keeper: &DoorKey,
-        place: &PlaceId,
-        as_it_is: &PlaceNow,
-    ) -> Result<(), CarryError>;
+    fn place(&self, home: &DoorKey, place: &PlaceId, as_it_is: &PlaceNow)
+    -> Result<(), CarryError>;
     /// Closes a place. All that it still gives is this last frame.
     fn empty(
         &self,
-        keeper: &DoorKey,
+        home: &DoorKey,
         place: &PlaceId,
         last: Option<&Frame>,
     ) -> Result<(), CarryError>;
-    fn exchange(&self, keeper: &DoorKey, up: &Up) -> Result<Down, CarryError>;
+    fn exchange(&self, home: &DoorKey, up: &Up) -> Result<Down, CarryError>;
     fn after(
         &self,
         key: &DoorKey,

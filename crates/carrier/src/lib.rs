@@ -33,6 +33,7 @@ impl Settings {
             limits: CarrierLimits {
                 piece: Some(600 * 1024),
                 waiting: Some(6 * 1024 * 1024),
+                frames: Some(nonlinear_wire::carry::FRAMES_MOST),
                 places: Some(1000),
                 lines: None,
                 // It is all in memory.

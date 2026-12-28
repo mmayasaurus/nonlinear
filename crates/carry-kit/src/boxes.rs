@@ -21,6 +21,7 @@ pub(crate) fn without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the
     let (one, other) = (kit.open(May::Both)?, kit.open(May::Both)?);
     let (nowhere, stranger) = (PlaceId::random()?, DoorKey::random()?);
     let (from, how) = (Mark::default(), Asking::default());
+    let before = kit.exchange(Up::default())?.strangers;
     for key in [&stranger, &other.key] {
         let got = kit.carrier.after(key, &one.name, from, &how);
         refused("taking with a wrong key", got, &NOT_OURS)?;
@@ -35,6 +36,14 @@ pub(crate) fn without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the
         &NOT_OURS,
     )?;
     kit.carrier.about(&one.key)?;
+    if kit
+        .exchange(Up::default())?
+        .strangers
+        .saturating_sub(before)
+        < 6
+    {
+        return wrong("some of the six refusals were missing from strangers");
+    }
 
     // The same once more, byte for byte.
     let web = kit.web()?;
@@ -48,6 +57,43 @@ pub(crate) fn without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the
         Some(format!("Basic {}", one.key.as_str())),
     ];
     let place = |name: &str| format!("/v1/place/{name}");
+    let key = bearer(one.key.as_str());
+    let yes = web.send("GET", "/v1/about", &[("authorization", &key)], b"")?;
+    same("about with a door key", &yes.status, &200)?;
+    same(
+        "cache-control on a yes",
+        &yes.header("cache-control"),
+        &Some("no-store"),
+    )?;
+
+    // A single slow answer says nothing. Look for a large difference every time,
+    // alternating which place is asked about first.
+    let timed = |name: &PlaceId| {
+        let path = place(name.as_str()) + "/after/0/0";
+        let start = Instant::now();
+        let got = web.send(
+            "GET",
+            &path,
+            &[("authorization", &bearer(stranger.as_str()))],
+            b"",
+        )?;
+        same("a stranger", &got.status, &404)?;
+        Ok::<_, Stop>(start.elapsed())
+    };
+    for i in 0..8 {
+        let (here, away) = if i % 2 == 0 {
+            (timed(&one.name)?, timed(&nowhere)?)
+        } else {
+            let away = timed(&nowhere)?;
+            (timed(&one.name)?, away)
+        };
+        if here.abs_diff(away) < Duration::from_millis(35) {
+            break;
+        }
+        if i == 7 {
+            return wrong("a stranger can tell the places apart by how long the answer takes");
+        }
+    }
     let mut asked = Vec::new();
     for name in [one.name.as_str(), nowhere.as_str(), "a", ""] {
         asked.push(("GET", place(name) + "/after/0/0"));
@@ -106,7 +152,7 @@ pub(crate) fn a_door_that_may_take_cant_put_and_the_other_way_round(kit: &Kit) -
     )
 }
 
-pub(crate) fn only_the_keeper_opens_closes_and_exchanges(kit: &Kit) -> Seen {
+pub(crate) fn only_the_home_opens_closes_and_exchanges(kit: &Kit) -> Seen {
     let one = kit.open(May::Both)?;
     let step = one.step(1, 1)?;
     kit.send(vec![step.clone()])?;
@@ -166,14 +212,62 @@ pub(crate) fn two_puts_of_the_same_number_leave_one(kit: &Kit) -> Seen {
         &Taken::Before,
     )?;
     same("the mail after that", &kit.mail(&one.name)?, &left)?;
+    // Everybody tries the same mark with different bytes. The one who heard
+    // "new" has to be the one whose bytes the home gets.
+    let tries: Vec<_> = (0..20).map(|_| one.mail(3)).collect::<Result<_, _>>()?;
+    let start = std::sync::Barrier::new(tries.len());
+    let mut new = Vec::new();
+    thread::scope(|scope| {
+        let all: Vec<_> = tries
+            .iter()
+            .map(|mail| {
+                scope.spawn(|| {
+                    start.wait();
+                    put(mail)
+                })
+            })
+            .collect();
+        for (call, mail) in all.into_iter().zip(&tries) {
+            if call
+                .join()
+                .map_err(|_| Stop::Wrong("The kit itself broke off.".into()))??
+                == Taken::New
+            {
+                new.push(mail.clone());
+            }
+        }
+        Ok::<_, Stop>(())
+    })?;
+    same("new answers for one mark", &new.len(), &1)?;
+    let mut want = left;
+    want.extend(new);
+    same("whose mail was kept", &kit.mail(&one.name)?, &want)?;
+    for n in [3, 1] {
+        kit.exchange(Up {
+            taken: one.taken(n),
+            ..Up::default()
+        })?;
+    }
+    same(
+        "an old acknowledgement after a new one",
+        &put(&want[0])?,
+        &Taken::Before,
+    )?;
+    same(
+        "mail after an old acknowledgement",
+        &kit.mail(&one.name)?.len(),
+        &0,
+    )?;
     // The same downwards.
     let (step, other) = (one.step(5, 1)?, one.step(5, 1)?);
     kit.send(vec![step.clone(), other.clone()])?;
     kit.send(vec![other])?;
+    let later = one.step(6, 1)?;
+    kit.send(vec![later.clone()])?;
     same(
-        "two steps with one number",
+        "two series with the same number",
         &one.after(0, 0)?.frames,
-        &vec![step],
+        &vec![step, later],
     )
 }
 
@@ -229,8 +323,7 @@ pub(crate) fn fifty_puts_and_exchanges_at_once_lose_none(kit: &Kit) -> Seen {
                 let Some(which) = which else { continue };
                 same("the next number", &head.n, &(got[which].len() as u64 + 1))?;
                 got[which].push(frame);
-                taken
-                    .retain(|it: &nonlinear_wire::carry::TakenUpTo| it.place != phones[which].name);
+                taken.retain(|it: &nonlinear_wire::carry::MailMark| it.place != phones[which].name);
                 taken.extend(phones[which].taken(head.n));
             }
             Ok(got.iter().all(|got| got.len() == 10))
@@ -276,6 +369,16 @@ pub(crate) fn fresh_takes_the_older_ones_away_only_once_its_last_piece_is_there(
     }
     kit.send(vec![old[1].clone()])?;
     same("an old one, sent once more", &there()?, &before)?;
+    let future = one.step(4, 1)?;
+    let mut fresh = whole(3, 1)?;
+    kit.send(vec![future.clone()])?;
+    kit.send(fresh.clone())?;
+    fresh.push(future);
+    same(
+        "a later series already there when a whole arrived",
+        &there()?,
+        &fresh,
+    )?;
     // Mail stays until the home has it, whatever it says.
     let first = one.mail(1)?;
     let mut head = one.head(Way::ToMac, 0, 2);
@@ -292,10 +395,48 @@ pub(crate) fn a_closed_place_gives_only_its_last_frame(kit: &Kit) -> Seen {
     let one = kit.open(May::Both)?;
     let empty = |last| kit.carrier.empty(&kit.home, &one.name, last);
     kit.send(vec![one.step(1, 1)?, one.step(1, 2)?])?;
-    kit.carrier.put(&one.key, &one.name, &one.mail(1)?)?;
+    let waiting = one.mail(1)?;
+    kit.carrier.put(&one.key, &one.name, &waiting)?;
     let (last, another, mail) = (one.step(1, 3)?, one.step(1, 4)?, one.mail(4)?);
     misfit("a last frame the wrong way", empty(Some(&mail)))?;
-    empty(Some(&last))?;
+    same(
+        "mail after a refused last frame",
+        &kit.mail(&one.name)?,
+        &vec![waiting],
+    )?;
+    let mut now = as_it_is(&[(&one.key, May::Both)]);
+    now.until = Some(kit.exchange(Up::default())?.now + 60_000);
+    kit.carrier.place(&kit.home, &one.name, &now)?;
+    let waits = kit.has(CarrierPart::Wait)?;
+    thread::scope(|scope| {
+        let waiting = scope.spawn(|| {
+            let how = Asking {
+                looking: true,
+                wait: if waits { 15 } else { 0 },
+            };
+            kit.carrier
+                .after(&one.key, &one.name, Mark { series: 1, n: 2 }, &how)
+        });
+        if waits {
+            is_looked_at(kit, &one.name)?;
+        }
+        let start = Instant::now();
+        empty(Some(&last))?;
+        let got = waiting
+            .join()
+            .map_err(|_| Stop::Wrong("The kit itself broke off.".into()))??;
+        if waits {
+            same(
+                "what came when the place closed",
+                &got.frames,
+                &vec![last.clone()],
+            )?;
+            if start.elapsed() > Duration::from_secs(6) {
+                return wrong("the place closed and the request went on waiting");
+            }
+        }
+        Ok(())
+    })?;
     // The home asks again if an answer got lost.
     empty(Some(&another))?;
     empty(None)?;
@@ -305,6 +446,20 @@ pub(crate) fn a_closed_place_gives_only_its_last_frame(kit: &Kit) -> Seen {
     }
     let got = kit.carrier.put(&one.key, &one.name, &one.mail(2)?);
     refused("mail for a closed place", got, &NOT_OURS)?;
+    if let Some(most) = kit
+        .carrier
+        .about(&kit.home)?
+        .limits
+        .piece
+        .filter(|&n| n <= 64 * 1024 * 1024)
+    {
+        let big = frame(&one.head(Way::ToMac, 0, 3), most as usize)?;
+        refused(
+            "a large piece at a closed place",
+            kit.carrier.put(&one.key, &one.name, &big),
+            &NOT_OURS,
+        )?;
+    }
     same("mail from a closed place", &kit.mail(&one.name)?.len(), &0)?;
     let frames = vec![one.step(1, 5)?];
     let down = kit.exchange(Up {
@@ -324,7 +479,15 @@ pub(crate) fn a_closed_place_gives_only_its_last_frame(kit: &Kit) -> Seen {
     let other = kit.open(May::Both)?;
     kit.carrier.empty(&kit.home, &other.name, None)?;
     kit.carrier.empty(&kit.home, &other.name, None)?;
-    refused("a place without a last frame", other.after(0, 0), &NOT_OURS)
+    refused("a place without a last frame", other.after(0, 0), &NOT_OURS)?;
+    // Catch a last frame kept for just a few seconds. Thirty days need a clock
+    // that the carrier's own tests can move.
+    thread::sleep(Duration::from_millis(5100));
+    same(
+        "the last frame after five seconds",
+        &one.after(0, 0)?.frames,
+        &vec![last],
+    )
 }
 
 pub(crate) fn an_unpaired_place_goes_by_itself(kit: &Kit) -> Seen {
@@ -346,6 +509,20 @@ pub(crate) fn an_unpaired_place_goes_by_itself(kit: &Kit) -> Seen {
             continue;
         }
         there?;
+        if kit.has(CarrierPart::Wait)? {
+            let how = Asking {
+                wait: soon as u64 / 1000 + 10,
+                looking: false,
+            };
+            let since = Instant::now();
+            let got = kit
+                .carrier
+                .after(&goes.key, &goes.name, Mark::default(), &how);
+            refused("waiting past until", got, &NOT_OURS)?;
+            if since.elapsed() > Duration::from_millis(soon as u64 + 4000) {
+                return wrong("the place expired and the request went on waiting");
+            }
+        }
         until("a place to go by itself", || match goes.after(0, 0) {
             Err(CarryError::NotOurs) => Ok(true),
             got => Ok(got.map(|_| false)?),
@@ -361,6 +538,20 @@ pub(crate) fn the_doors_as_they_are_now_shut_out_whoever_isnt_among_them(kit: &K
     let next = DoorKey::random()?;
     let step = one.step(1, 1)?;
     kit.send(vec![step.clone()])?;
+    let mail = one.mail(1)?;
+    kit.carrier.put(&one.key, &one.name, &mail)?;
+    let take = as_it_is(&[(&one.key, May::Take)]);
+    kit.carrier.place(&kit.home, &one.name, &take)?;
+    same(
+        "waiting mail after changing a door",
+        &kit.mail(&one.name)?,
+        &vec![mail],
+    )?;
+    refused(
+        "a door cut down to taking",
+        kit.carrier.put(&one.key, &one.name, &one.mail(2)?),
+        &NOT_OURS,
+    )?;
     let now = as_it_is(&[(&next, May::Both)]);
     let waits = kit.has(CarrierPart::Wait)?;
     thread::scope(|scope| {
@@ -393,11 +584,29 @@ pub(crate) fn the_doors_as_they_are_now_shut_out_whoever_isnt_among_them(kit: &K
         Ok(())
     })?;
     refused("the old door", one.after(0, 0), &NOT_OURS)?;
+    refused(
+        "about after the last door for this key closed",
+        kit.carrier.about(&one.key),
+        &NOT_OURS,
+    )?;
     let got = kit.carrier.put(&one.key, &one.name, &one.mail(1)?);
     refused("putting at the old door", got, &NOT_OURS)?;
     let how = Asking::default();
     let got = kit.carrier.after(&next, &one.name, Mark::default(), &how)?;
-    same("what the new door gives", &got.frames, &vec![step])
+    same("what the new door gives", &got.frames, &vec![step.clone()])?;
+    let other = kit.open(May::Both)?;
+    kit.carrier.place(&kit.home, &other.name, &now)?;
+    let another = other.step(1, 1)?;
+    kit.send(vec![another.clone()])?;
+    for (name, want) in [(&one.name, step), (&other.name, another)] {
+        let got = kit.carrier.after(&next, name, Mark::default(), &how)?;
+        same(
+            "two places with the same door key",
+            &got.frames,
+            &vec![want],
+        )?;
+    }
+    Ok(())
 }
 
 fn is_looked_at(kit: &Kit, place: &PlaceId) -> Seen {
@@ -414,7 +623,29 @@ pub(crate) fn a_request_that_waits_ends_with_the_first_frame(kit: &Kit) -> Seen 
         let how = Asking { looking, wait };
         kit.carrier.after(&one.key, &one.name, from, &how)
     };
-    ask(true, 0)?;
+    let next = DoorKey::random()?;
+    let both = as_it_is(&[(&one.key, May::Both), (&next, May::Take)]);
+    kit.carrier.place(&kit.home, &one.name, &both)?;
+    let seen = kit.carrier.about(&kit.home)?.requests_today;
+    let at = ask(true, 0)?.home_at.ok_or(Stop::Wrong(
+        "home_at is missing after opening a place".into(),
+    ))?;
+    until("the carrier's clock to move", || Ok(ask(true, 0)?.now > at))?;
+    let today = kit.carrier.about(&kit.home)?.requests_today;
+    if today.get(&one.name) <= seen.get(&one.name) {
+        return wrong("about didn't count this place's calls");
+    }
+    if !kit.carrier.about(&next)?.requests_today.is_empty() {
+        return wrong("a door could see the home's counts");
+    }
+    if ask(true, 0)?.home_at <= Some(at) {
+        return wrong("home_at didn't move after about");
+    }
+    kit.carrier
+        .after(&next, &one.name, from, &Asking::default())?;
+    if !kit.exchange(Up::default())?.looking.contains(&one.name) {
+        return wrong("another door ended the looking");
+    }
     is_looked_at(kit, &one.name)?;
     ask(false, 0)?;
     let looking = kit.exchange(Up::default())?.looking;
@@ -491,7 +722,24 @@ pub(crate) fn a_box_takes_no_frame_to_all_and_a_log_no_other(kit: &Kit) -> Seen 
     let to_all = frame(&one.head(Way::ToAll, 1, 1), 300)?;
     let mut newer = one.head(Way::ToMac, 0, 1);
     newer.v = 2;
+    let json = serde_json::to_string(&one.head(Way::ToMac, 0, 7)).unwrap_or_default();
+    let changed = |old: &str, new: &str| {
+        let text = json.replace(old, new);
+        let size = (text.len() as u16).to_be_bytes();
+        Frame([&size[..], text.as_bytes(), b"x"].concat())
+    };
     let wrong_ones = [
+        ("number zero", one.mail(0)?),
+        ("a negative series", frame(&one.head(Way::ToMac, -1, 1), 1)?),
+        ("piece three of two", changed("[1,1]", "[3,2]")),
+        ("too many pieces", changed("[1,1]", "[1,65536]")),
+        (
+            "a long head",
+            changed("{", &format!("{{{}", " ".repeat(1000))),
+        ),
+        ("two numbers", changed("{", r#"{"n":4,"#)),
+        ("no fresh", changed(r#","fresh":false"#, "")),
+        ("no piece", changed(r#","piece":[1,1]"#, "")),
         ("a frame to everybody", to_all.clone()),
         ("mail for another place", other.mail(1)?),
         ("a head of another version", frame(&newer, 300)?),
@@ -505,15 +753,37 @@ pub(crate) fn a_box_takes_no_frame_to_all_and_a_log_no_other(kit: &Kit) -> Seen 
     misfit("a step, put at a door", put(&one.step(1, 1)?))?;
     // One that doesn't fit holds up none of the others.
     let fine = one.step(1, 7)?;
-    let frames = vec![to_all, one.mail(1)?, Frame(vec![1]), fine.clone()];
+    let first = one.step(1, 1)?;
+    let frames = vec![
+        first.clone(),
+        to_all,
+        one.mail(1)?,
+        Frame(vec![1]),
+        Frame(vec![]),
+        fine.clone(),
+    ];
     let down = kit.exchange(Up {
         frames,
         ..Up::default()
     })?;
     let why = WhyNot::Misfit;
-    let want: Vec<_> = (0..3).map(|frame| NotTaken { frame, why }).collect();
+    let want: Vec<_> = (1..=4).map(|frame| NotTaken { frame, why }).collect();
     same("what an exchange didn't take", &down.not_taken, &want)?;
-    same("what it took", &one.after(0, 0)?.frames, &vec![fine])?;
+    let missing = other.step(1, 9)?;
+    kit.carrier.empty(&kit.home, &other.name, None)?;
+    let down = kit.exchange(Up {
+        frames: vec![missing],
+        ..Up::default()
+    })?;
+    same(
+        "a step for a missing place",
+        &down.not_taken,
+        &vec![NotTaken {
+            frame: 0,
+            why: WhyNot::NoPlace,
+        }],
+    )?;
+    same("what it took", &one.after(0, 0)?.frames, &vec![first, fine])?;
     same("its mail", &kit.mail(&one.name)?.len(), &0)
     // A log and its frames come with that part.
 }

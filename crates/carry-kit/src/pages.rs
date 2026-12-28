@@ -24,7 +24,13 @@ pub(crate) fn the_app_comes_byte_for_byte_with_the_right_headers(kit: &Kit) -> S
         for entry in fs::read_dir(folder).map_err(unread)? {
             let entry = entry.map_err(unread)?;
             let path = format!("{at}/{}", entry.file_name().to_string_lossy());
-            if entry.path().is_dir() {
+            let kind = entry.file_type().map_err(unread)?;
+            if entry.file_name().to_string_lossy().starts_with('.') || kind.is_symlink() {
+                let got = web.send("GET", &path, &[], b"")?;
+                same("a hidden file or link", &got.status, &404)?;
+                continue;
+            }
+            if kind.is_dir() {
                 folders.push((entry.path(), path));
                 continue;
             }
@@ -187,6 +193,18 @@ pub(crate) fn a_page_from_the_named_address_gets_through_and_from_any_other_gets
             same(&format!("beforehand for {method} {path}"), &got, &nobody)?;
         }
     }
+    kit.carrier
+        .place(&kit.home, &one.name, &as_it_is(&[(&one.key, May::Both)]))?;
+    same(
+        "beforehand, after removing the address",
+        &before(&after, APP, "GET")?,
+        &nobody,
+    )?;
+    same(
+        "a page whose address was removed",
+        &send("GET", &after, APP, &key, b"")?,
+        &nobody,
+    )?;
     same("the mail after all that", &kit.mail(&one.name)?.len(), &2)
 }
 

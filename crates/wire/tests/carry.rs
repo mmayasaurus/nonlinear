@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use nonlinear_wire::carry::{
-    About, CarrierPart, DoorKey, Frame, HEAD_MOST, Head, KeyHash, Mark, Of, PlaceId, TakenUpTo, Up,
+    About, CarrierPart, DoorKey, Frame, HEAD_MOST, Head, KeyHash, MailMark, Mark, Of, PlaceId, Up,
     Way, bundle, unbundle,
 };
 
@@ -65,11 +65,11 @@ fn what_cant_be_a_frame_has_no_head() {
 #[test]
 fn a_bundle_comes_out_as_it_went_in_and_never_cut_off() {
     let up = Up {
-        taken: vec![TakenUpTo {
+        taken: vec![MailMark {
             place: PlaceId::random().unwrap(),
             mark: Mark { series: 0, n: 4 },
         }],
-        frames: vec![],
+        ..Up::default()
     };
     let frames = vec![Frame(vec![]), Frame::new(&head(1), &[9; 300]).unwrap()];
     let bytes = bundle(&up, &frames).unwrap();
@@ -103,4 +103,25 @@ fn what_a_newer_carrier_can_do_breaks_no_older_home() {
     assert_eq!(about.parts, [CarrierPart::Box, CarrierPart::Unknown]);
     assert_eq!(about.limits.allowance[0].of, Of::Unknown);
     assert_eq!(about.limits.piece, None);
+}
+
+#[test]
+fn a_bundle_cant_make_millions_of_frames_from_just_the_lengths() {
+    let mut bytes = bundle(&Up::default(), &[]).unwrap();
+    bytes.extend(vec![0; 4096 * 4]);
+    assert_eq!(unbundle::<Up>(&bytes).unwrap().1.len(), 4096);
+    bytes.extend([0; 4]);
+    assert!(unbundle::<Up>(&bytes).is_none());
+}
+
+#[test]
+fn mail_to_send_again_is_not_taken() {
+    let place = PlaceId::random().unwrap();
+    let words = serde_json::json!({"send_again":[{"place":place,"series":0,"n":2}]});
+    let up: Up = serde_json::from_value(words.clone()).unwrap();
+    assert!(up.taken.is_empty());
+    assert_eq!(
+        serde_json::to_value(up).unwrap()["send_again"],
+        words["send_again"]
+    );
 }

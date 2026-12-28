@@ -2,6 +2,7 @@
 //! and can read none. `docs/carrier.md` says all of it in words, for somebody who writes one
 //! in another language. Whoever changes something here changes it there too.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use rand::TryRng;
@@ -24,6 +25,8 @@ pub const NUMBER_MOST: u64 = (1 << 53) - 1;
 /// So many times `piece` is the most that the frames of one exchange, or of one answer, may
 /// have together.
 pub const TOGETHER: u64 = 4;
+/// Even an empty part costs a frame in memory and may need a refusal of its own.
+pub const FRAMES_MOST: usize = 4096;
 /// A place counts as looked at for so long after somebody asked with `looking=1`.
 pub const LOOKED_AT: Ms = 30_000;
 /// What a closed place still gives is kept for so long.
@@ -139,6 +142,9 @@ pub struct About {
     pub version: String,
     pub parts: Vec<CarrierPart>,
     pub limits: CarrierLimits,
+    /// Only the home sees how many calls came through each place today.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub requests_today: BTreeMap<PlaceId, u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +169,8 @@ pub struct CarrierLimits {
     pub piece: Option<u64>,
     /// The bytes of mail that may wait for the home in one place.
     pub waiting: Option<u64>,
+    /// A carrier can set a lower limit than the one for every bundle.
+    pub frames: Option<usize>,
     pub places: Option<u64>,
     pub lines: Option<u64>,
     /// The bytes of everything that one home keeps there.
@@ -171,6 +179,10 @@ pub struct CarrierLimits {
 }
 
 impl CarrierLimits {
+    pub fn frame_limit(&self) -> usize {
+        self.frames.unwrap_or(FRAMES_MOST).clamp(1, FRAMES_MOST)
+    }
+
     /// The most that the frames of one exchange may have together.
     pub fn together(&self) -> Option<u64> {
         self.piece.map(|piece| piece.saturating_mul(TOGETHER))
@@ -328,9 +340,9 @@ impl From<&Head> for Mark {
     }
 }
 
-/// The home has this place's mail up to here, so the carrier lets go of it.
+/// A mark in the mail of one place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TakenUpTo {
+pub struct MailMark {
     pub place: PlaceId,
     #[serde(flatten)]
     pub mark: Mark,
@@ -340,7 +352,10 @@ pub struct TakenUpTo {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Up {
     #[serde(default)]
-    pub taken: Vec<TakenUpTo>,
+    pub taken: Vec<MailMark>,
+    /// Release just these frames. A gap is not an acknowledgement.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub send_again: Vec<MailMark>,
     #[serde(skip)]
     pub frames: Vec<Frame>,
 }
@@ -449,6 +464,9 @@ pub fn unbundle<T: DeserializeOwned>(mut all: &[u8]) -> Option<(T, Vec<Frame>)> 
     let first = serde_json::from_slice(next()?).ok()?;
     let mut frames = Vec::new();
     while let Some(part) = next() {
+        if frames.len() == FRAMES_MOST {
+            return None;
+        }
         frames.push(Frame(part.to_vec()));
     }
     all.is_empty().then_some((first, frames))

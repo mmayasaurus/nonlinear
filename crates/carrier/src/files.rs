@@ -19,6 +19,9 @@ impl AppFiles {
                 let name = entry.file_name().into_string().map_err(|_| {
                     io::Error::new(ErrorKind::InvalidData, "a file has a name that isn't text")
                 })?;
+                if name.starts_with('.') {
+                    continue;
+                }
                 let at = format!("{at}/{name}");
                 // What is only a link could lead anywhere, so it is passed over.
                 let kind = entry.file_type()?;

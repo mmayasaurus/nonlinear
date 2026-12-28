@@ -19,9 +19,9 @@ use tokio::runtime::Runtime;
 
 /// Where the home's key comes from. Not from the command: everybody on a computer can read
 /// those.
-const KEEPER: &str = "CARRY_KIT_KEEPER";
+const HOME: &str = "CARRY_KIT_HOME";
 
-/// Tries out a carrier. CARRY_KIT_KEEPER has to hold the home's key.
+/// Tries out a carrier. CARRY_KIT_HOME has to hold the home's key.
 #[derive(Parser)]
 #[command(args_conflicts_with_subcommands = true)]
 struct Asked {
@@ -122,11 +122,11 @@ fn lie(address: &str, liar: Liar, port: u16) -> Result<bool, String> {
 
 /// Whether nothing was wrong.
 fn tries(asked: Tried) -> Result<bool, String> {
-    let home = env::var(KEEPER)
+    let home = env::var(HOME)
         .ok()
         .and_then(|key| DoorKey::try_from(key).ok());
     let home = home.ok_or(format!(
-        "Put the home's key into {KEEPER}: 64 letters, 0 to 9 and a to f. `carry-kit key` makes \
+        "Put the home's key into {HOME}: 64 letters, 0 to 9 and a to f. `carry-kit key` makes \
          one. The carrier has to know its fingerprint."
     ))?;
     let carrier = OverHttp::typed(&asked.address, Some(Duration::from_secs(30)))?;
