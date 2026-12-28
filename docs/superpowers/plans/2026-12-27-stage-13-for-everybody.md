@@ -90,12 +90,14 @@ Only those. The approved drawings of later stages (Phones, own colors and fonts,
 | Team: General, Statuses, Labels, GitHub | One name, or one list each | Nothing | Nothing |
 | Team: Proof | Who has to look, for each type of work · agents check each other | Nothing | Nothing. It has six lines to set, although it counts as two rows. You said yes to it as it is |
 | A project's settings | Name · what it is for · state · from, to · who leads it | Mark · priority · labels · what the one who leads it is called here | **"More options (4)"** |
-| Crew and accounts: AI accounts | The accounts · what happens when a Claude account is nearly used up | Nothing | Nothing |
+| Crew and accounts: AI accounts | The accounts with their allowances · what happens when an allowance is nearly used up | Nothing | Nothing |
 | Crew and accounts: Hooks | The programs, each with its hook | Nothing | Nothing |
 | An agent's form | Name · face · which account | What it is good at · which teams | **"More options (2)"** |
 | Usage and stats | Whether tokens are counted | Nothing | Nothing |
 
 So three approved pages change, and one is new. The owner sees them before they are built (Task 1, Step 1).
+
+*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): Stage 1 plans keep their approved top tabs until the owner approves switching Preferences and Crew and accounts to grouped left lists once either passes six sections. Under that left list, Preferences splits **You** into `Your profile`, `Appearance`, `Notices`, and places `New versions` under **This Mac**.)*
 
 ## The little "i"
 
@@ -160,7 +162,7 @@ Read on 2026-12-27. The addresses are at the end.
 - An older version can't read a database that a newer one has changed. So going back means the backup from before.
 - Apple writes the name of the membership into the app.
 - There is no computer of ours that could take a report by itself. That is why none is sent.
-- The app needs macOS 14, because the way in which a hidden window stays awake isn't there before (`docs/notes/window-trial.md`). Windows and Linux: the Dock, the notices, the Keychain and the window are made for the Mac.
+- The app needs macOS 14, because the way in which a hidden window stays awake isn't there before (`docs/notes/window-trial.md`). Windows and Linux: the Dock, the notices, the Keychain and the window are made for the Mac. A Windows version is stage 15, after this one.
 - The words of a key are in no file that Nonlinear writes. The Keychain holds them, and Nonlinear never shows one again. A setup file has an empty place with the company's name there.
 
 ## The attacks first
@@ -319,7 +321,7 @@ pub struct SettingRow {
   pub why_first: WhyFirst,          // why it is like that at first. No row without one
   pub who: Who,                     // SetupToo | Owner(Why)
   pub freer: Freer,                 // Never | Always | If(fn(&Value, &Value) -> bool): which changes only the pane may write (12b, stage 6, 6c). Stricter counts at once, from anywhere the owner can press
-  pub belongs: Belongs,             // Board | Person: from the first day. Person: the page "You", notices and quiet hours, look and font, favorites, what is kept open. With 9f these go along with the person, and a second one on the board has their own
+  pub belongs: Belongs,             // Board | Person: from the first day. Person: the page "Your profile", notices and "Notices at night" (renamed from "quiet hours" on 2026-12-28; see 2026-12-28-one-page-several-plans.md), look and font, favorites, what is kept open. With 9f these go along with the person, and a second one on the board has their own
   pub goes: Goes,                   // InAFile | IfTicked | Never(Fact)
   pub kept: Kept,                   // Pref | Fields(&[Field]) | Owner(OwnerSet) | Mac(MacSet)
   pub words: &'static [&'static str],  // what people type when they look for it
@@ -709,8 +711,8 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 | **How work is done** | | Who checks what is finished, who does what, a way of working | Rules, instructions, "What should be different?" | | |
 | **Tools and skills** | | What the accounts have already, "Bring them all in", one sign-in for all agents | Each tool by itself | | One for each tool |
 | **Models on this Mac** | | What fits this Mac, how big it is, getting one | Everything there is to set | One question to it, without the internet | The program that runs it, and the model |
-| **Finding things** | | Find by meaning, how many pages are done. "Get it ready" only if the owner chose (a) | "More options" always offers an engine on this Mac. How much agents get, where it works, code by meaning (off at first) | Ask in other words while the rest of the pages are being read | Choose an engine and set up EmbeddingGemma 2. In (a) show both sizes, sources and licenses before the press ([Finding things](2026-12-27-finding-things.md), Task 4) |
-| **What it tells you** | | The three notices, quiet hours | All kinds, following | A notice on the Mac | |
+| **Finding things** | | Find by meaning, "Get it ready", how many pages are done | "More options" offers an engine already on this Mac. How much agents get, where it works, code by meaning (off at first) | Ask in other words while the rest of the pages are being read | "Get it ready" (show both sizes, sources and licenses before the press), or choose an engine on this Mac and set up EmbeddingGemma 2 ([Finding things](2026-12-27-finding-things.md), Task 4) |
+| **What it tells you** | | The three notices, Notices at night (phone) | All kinds, following | A notice on the Mac | |
 | **What the Mac asks** | | Each question of the Mac's that hasn't come yet: why, and what happens with a no. It is one list of what stands before each question anyway, at the place where it comes | | | |
 | **Your phone** | | Connect one | How much goes along | A notice on the phone | The phone, Cloudflare and the other ways |
 | **People, and what they see of you** | | Picture, a sentence about you, who can see what; invite somebody, or nobody | Each part by itself | See yourself as somebody else would (9f, Task 11e) | `invite`, `take-invitation` (9f, Task 11g) |
@@ -856,7 +858,7 @@ This plan changes none of them itself. The rows for the design and the README, a
 | | Task 19 | Its proof also looks for a folded setting with `⌘K` | Task 1 |
 | | "What this plan leaves for later" | Opening on other Macs "needs a paid Apple account and so another way": the owner has a membership, so this is the way | With the yes |
 | 2, the phone | Tasks 10b, 10c | The part for a walk, and the first two. In there already | Now |
-| | Task 11 (Phones, quiet hours) | Rows of the table; which are in sight. The signed app should be there before the first key goes into the Keychain (Task 8) | Question 2; its own tasks |
+| | Task 11 (Phones, Notices at night) | Rows of the table; which are in sight. The signed app should be there before the first key goes into the Keychain (Task 8) | Question 2; its own tasks |
 | 4 and all later stages | Each page of settings | Rows, and what is in sight, in the plan before it is drawn | When each is read against the code |
 | Who does what, ways of working | Easy first; a way as a file | "Never folded" becomes "in sight from the start" for what it names. What gives rights stands in sight there, on or off. The file of a way is taken into the file of a setup | Task 10 |
 | More AI programs | `company_says.rs`, `company-says.tsx` | Used here and not made here. If that plan comes after Task 1, this task makes the type `SaysId` and that plan fills it | Task 1 |

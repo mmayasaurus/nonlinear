@@ -97,7 +97,7 @@ The object that holds the boxes is already counted as awake all day in stage 2 (
 | 3. Which team does a cloud agent see? | One, whose words wouldn't hurt if a stranger read them. A public project is ideal | None is chosen beforehand. You have to pick |
 | 4. How long does a ticket live? | Seven days. Then you make a new one, which takes a minute. Any other time, or no end, is there | Seven days |
 | 5. May it write facts into the shared brain, or check others' work? | Facts wait for a yes. Checking: not at first | As recommended |
-| 6. May it start by itself at night? | Yes, after its first stay had your yes. A line in the inbox tells you | As recommended |
+| 6. ~~May it start by itself at night?~~ | Answered on 2026-12-28: yes, at any hour after its first stay had your yes, with a line in the inbox. Nothing rests at night unless you turn on "Quiet hours" under "More options" ([More AI programs](2026-12-27-more-ai-programs.md)) | |
 
 # What can be set
 
@@ -268,6 +268,7 @@ the_non_for_the_mac_has_no_way_to_the_internet()         // looks into the built
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "server, non: set up an agent in the cloud with one text"`
 
 ### Task 9: The page on the Mac
+*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): Cloud agents tickets and stays sit as a section on `Crew and accounts > Who is there`, keeping Crew and accounts at nine pages in the grouped left list.)*
 **The walk `cloud-agent`,** in the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter `Agents`. `Connection` gets `CloudAgent`. The page has no other steps than these.
 
 | Step | Looked at by | Most likely goes wrong, and what to try first |

@@ -130,7 +130,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | For each automation: what it may touch, and questions about a run | Not planned yet. Ours only do the fixed things that their own sentence names |
 | An automation that a call from another program sets off | Not planned yet. 9e lets a service call in only if you switch that on (its Task 15b) |
 | Choosing the model for each job | 6b for a goal; 6c, "Who does what", for all work |
-| Usage explorer and spending limits | 1b, as "Usage and stats": what is left on each plan, tokens by day, agent, model and issue |
+| Usage explorer and spending limits | 1b, as "Usage and stats": what is left on each allowance of each account, tokens by day, agent, model and issue |
 | Signals (a preview with a waiting list), Autopilot (announced), feature flags (hardly documented) | Watch, then decide |
 
 ## Code
