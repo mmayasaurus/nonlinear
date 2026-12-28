@@ -92,7 +92,7 @@ function useMadeUpDrafts(): Drafting {
     `#hooks`, and `#strips` for the strip alone. More of what can be so: `&paid=1` (Codex runs
     on a paid key), `&paidfirst=1` (and stands first), `&noplan=1` (no account has a plan),
     `&unknown=1` (Codex doesn't say), `&missing=1` (Antigravity isn't on this Mac),
-    `&lost=1` (the account of agent-g isn't known), `&many=1` (agent-a owns 80 issues),
+    `&lost=1` (the account of agent-g isn't known), `&many=1` (two agents own 80 issues each),
     `&retired=1`, `&off=1`, `&empty=1`, `&long=1`, `&asking=1`, `&trouble=1`, `&looking=1`,
     `&oldsign=1`, `&moves=1`, and `&wait=1` for a server that takes its time. `gallery-off` is the
     moment in which Nonlinear stops answering. What the page was asked to do is in `window.did`. And `&theme=sheep&mode=dark`, as in the gallery. */
@@ -446,7 +446,7 @@ function Accounts({ accounts, setAccounts, crew, writing, off }: AccountsProps) 
 
 const DAYS = 24 * 3_600_000
 
-/** `gallery-lines` is the server's answer about a place, by its `id`. With `&looking=1` none
+/** `gallery-lines` is the server's answer about a place, by its `id`, and with `@` the file that it means. With `&looking=1` none
     comes by itself. */
 function Hooks({ off }: { off: string | undefined }) {
   const [places, setPlaces] = useState<HookPlace[]>(() => hookPlaces.map((one) => {
@@ -457,9 +457,11 @@ function Hooks({ off }: { off: string | undefined }) {
   const [open, setOpen] = useState<{ does: 'add' | 'take_away'; place: HookPlace } | null>(null)
   const [change, setChange] = useState<HookChange | null>(null)
   const server = useMadeUp()
-  const linesFor = (id: string): HookChange | null => {
+  /** The server's answer about a place. It says itself which file it means: `codex@~/x.json`. */
+  const linesFor = (about: string): HookChange | null => {
+    const [id = '', file] = about.split('@')
     const place = hookPlaces.find((one) => one.id === id)
-    return place ? { place: id, file: place.file, lines: linesOf(place), ...(asked.has('moves') && { moves: 2 }) } : null
+    return place ? { place: id, file: file ?? place.file, lines: linesOf(place), ...(asked.has('moves') && { moves: 2 }) } : null
   }
   useEffect(() => {
     const onLines = (event: Event) => { setChange(linesFor((event as CustomEvent<string>).detail)) }
@@ -497,7 +499,7 @@ function Hooks({ off }: { off: string | undefined }) {
             server.send(() => {
               const added = open.does === 'add'
               // Only the place that the yes was about.
-              setPlaces((now) => now.map((one) => (one.id === place.id && one.file === given.file ? { ...one, added, last_sign: null } : one)))
+              setPlaces((now) => now.map((one) => (one.id === place.id ? { ...one, added, last_sign: null } : one)))
               close()
             })
           }}

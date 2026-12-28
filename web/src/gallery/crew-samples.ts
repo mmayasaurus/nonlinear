@@ -88,9 +88,9 @@ export const longMembers = members.map((one, i): CrewMember => (i > 1 ? one : {
   crew: { ...one.crew, name: (i === 0 ? 'agentwithoutaspace' : 'agent with many words ').repeat(6).slice(0, 100).trim(), strengths: 'Everythingthatnobodyelsewantstodo and also what somebody else would like to do, but has no time for' },
 }))
 
-/** An agent that owns very many issues. */
-export const manyIssues = (all: CrewMember[]) => all.map((one, i): CrewMember => (i > 0 ? one : {
-  ...one, work: { ...one.work, owns: Array.from({ length: 80 }, (_, n) => row(100 + n, `Issue ${String(n + 1)} of many`, 'todo')) },
+/** Two agents that own very many issues each. */
+export const manyIssues = (all: CrewMember[]) => all.map((one, i): CrewMember => (i > 1 ? one : {
+  ...one, work: { ...one.work, owns: Array.from({ length: 80 }, (_, n) => row(100 + 100 * i + n, `Issue ${String(n + 1)} of many`, 'todo')) },
 }))
 
 export const retired: RetiredMember[] = [

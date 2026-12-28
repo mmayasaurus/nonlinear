@@ -1,9 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
-import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { HowItRuns, stateOf } from './account-state.tsx'
 import type { Account } from './types.ts'
@@ -42,10 +42,6 @@ export function AgentSignOn({ crew, accounts, accountsHref, isNew = false, onCop
   // It has an account, and nobody here knows it: not loaded yet, called something else now, or
   // taken out. Then no text is right. The one for an ordinary session would run on another account.
   const isUnknown = crew.account !== null && !account
-  // This comes up by itself, in the place of the form. A second Enter was meant for the form.
-  useEffect(() => {
-    if (isNew) restKeys()
-  }, [isNew])
   const runs = account?.own_folder === true
   const program = account && programs[account.program]
   const usual = account && accounts.find((one) => one.program === account.program && !one.own_folder)

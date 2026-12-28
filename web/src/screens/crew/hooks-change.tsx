@@ -1,9 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
-import { restKeys } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import type { HookChange, HookPlace } from './types.ts'
 import { inWords, programs } from './words.ts'
@@ -37,17 +36,6 @@ export interface HooksChangeProps {
 export function HooksChange({ does, place, change: given, refused, isSaving = false, off, onYes, onLookAgain, onClose }: HooksChangeProps) {
   const change = given?.place === place.id ? given : null
   const hasNo = refused !== undefined && !isSaving
-  // After a yes the button that opened this is another one, and has the focus. A second Enter
-  // that was meant for the yes isn't for that one.
-  const said = useRef(false)
-  const now = useRef({ isSaving, refused })
-  useLayoutEffect(() => {
-    now.current = { isSaving, refused }
-  })
-  useEffect(() => () => {
-    // After a no the button that opened this is still what it was.
-    if (said.current && (now.current.isSaving || now.current.refused === undefined)) restKeys()
-  }, [])
   // While it is being saved nobody would hear whether it worked.
   const close = () => {
     if (!isSaving || off !== undefined) onClose()
@@ -82,9 +70,7 @@ export function HooksChange({ does, place, change: given, refused, isSaving = fa
               isPending={isSaving}
               off={off}
               onPress={() => {
-                if (!change) return
-                said.current = true
-                onYes(place, change)
+                if (change) onYes(place, change)
               }}
             >
               {change === null ? 'One moment' : count === 0 ? 'Nothing to do' : `${isAdd ? 'Add' : 'Take away'} ${theLines}`}

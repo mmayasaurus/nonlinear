@@ -207,7 +207,7 @@ function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, 
   const now = { color: `var(--${isChosen && color !== 'mut' ? 'ink' : color})` }
   return (
     <li className="crew-row" data-key={crew.id} data-agent={crew.id} data-chosen={isChosen || undefined}>
-      <Leads href={href} className="crew-line crew-columns">
+      <Leads href={href} className="crew-line crew-columns" current={isChosen}>
         <span className="crew-who">
           <Portrait name={crew.name} face={crew.portrait} size={38} silent />
           <span>
@@ -233,7 +233,6 @@ function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, 
         </span>
       </Leads>
       <span className="crew-more">{menu}</span>
-      {isChosen && <span className="unseen">Its work is open beside the list.</span>}
     </li>
   )
 }

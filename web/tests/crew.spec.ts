@@ -56,6 +56,12 @@ async function meanwhile(page: Page, does: () => Promise<void>) {
   await page.clock.runFor(450)
   await page.clock.resume()
 }
+/** Sends the form however that is done. While its button is off or at work, Enter and a press
+    do nothing by themselves. This asks the form itself, as a program beside the page could. */
+const sendForm = (page: Page) =>
+  page.locator('form.agent-form').evaluate((form) => {
+    ;(form as HTMLFormElement).requestSubmit()
+  })
 /** A press that was held back says so on the console. */
 const sayHeld = (page: Page) =>
   page.addInitScript(() => {
@@ -144,7 +150,12 @@ test('an agent’s work opens beside the list with Enter, and the focus comes ba
   expect(await scrolled()).toBe(400)
   await row(page, 'agent-b').getByRole('link').press('Enter')
   await expect(strip(page, 'agent-b')).toBeVisible()
+  // This one is as long, so nothing but a new beginning brings it to its top.
+  expect(await page.locator('.work-all').evaluate((one) => one.scrollHeight - one.clientHeight)).toBeGreaterThan(400)
   expect(await scrolled()).toBe(0)
+  // The row that is open says so through its link.
+  await expect(row(page, 'agent-b').getByRole('link')).toHaveAttribute('aria-current', 'page')
+  await expect(row(page, 'agent-a').getByRole('link')).not.toHaveAttribute('aria-current')
   await strip(page, 'agent-b').getByRole('button', { name: 'Close' }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('complementary')).toHaveCount(0)
@@ -245,7 +256,8 @@ test('adding an agent with the keys alone, and nothing that was written is lost 
   await expect(dialog(page).getByRole('textbox', { name: 'Good at' })).toHaveValue('Quiet work')
   await expect(dialog(page).getByRole('button', { name: /Runs on/ })).toContainText('Codex')
 
-  // Enter twice: the second one was meant for the form, and not for what comes up in its place.
+  // Enter twice: the second one was meant for the form. What comes up in its place has no
+  // button under it.
   await name.focus()
   await meanwhile(page, async () => {
     await page.keyboard.press('Enter')
@@ -322,7 +334,7 @@ test('a form that the server says no to stays as it is, and can be sent again', 
   // While it is on its way: no second time, no way out by Esc, and no red word if the new
   // agent arrives before the answer does.
   await press(page, 'Add agent-k')
-  await name.press('Enter')
+  await sendForm(page)
   await tell(page, 'gallery-joins', 'agent-k')
   await expect(row(page, 'agent-k')).toHaveCount(1)
   await page.keyboard.press('Escape')
@@ -341,7 +353,7 @@ test('a form that the server says no to stays as it is, and can be sent again', 
   // Nonlinear stops answering: what was written stays, and Enter sends nothing.
   await answer(page, 'The disk is full.')
   await tell(page, 'gallery-off')
-  await name.press('Enter')
+  await sendForm(page)
   expect(await didOnly(page, 'add')).toHaveLength(2)
   await expect(name).toHaveValue('agent-m')
 })
@@ -736,8 +748,12 @@ test('the question about hooks shows only the lines of the place that it asks ab
   await expect(dialog(page)).toContainText('~/.codex/hooks.json')
   await expect(button(page, 'Look again')).toHaveCount(0)
 
+  // What is shown and agreed to is the file that the answer names, wherever the page thought it was.
+  await tell(page, 'gallery-lines', 'codex@~/elsewhere/hooks.json')
+  await expect(dialog(page).locator('.hooks-file')).toContainText('~/elsewhere/hooks.json')
   // The file changed since. The no stands at the foot, with a way to look again. Esc waits for the answer.
   await press(page, 'Add the four lines')
+  expect((await did(page)).at(-1)).toMatchObject(['add', { place: 'codex', file: '~/elsewhere/hooks.json' }])
   await page.keyboard.press('Escape')
   await expect(dialog(page)).toBeVisible()
   await answer(page, 'The file has changed since. Look at it again.')
