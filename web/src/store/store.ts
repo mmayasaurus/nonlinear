@@ -1162,6 +1162,9 @@ export class Store {
     }
   }
 
+  /** The ID that an issue has now, by one that it had, as far as this window was told. */
+  readonly calledNow = (id: string): string => this.#calledNow(id)
+
   /** The ID that something has now. What is no issue, or was never moved, is called as it is. */
   #calledNow(about: string): string {
     let now = about

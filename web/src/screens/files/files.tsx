@@ -40,7 +40,7 @@ const notAttached = new Set<Going['state']>(['too_big', 'refused', 'stopped'])
 
 /** What stays when the next files come: what is on its way, and what was refused. That can be
     tried again, and a pasted picture is nowhere else. The other lines are over, and go. */
-export const staysWithNext = ({ state }: Going) => state === 'going' || state === 'next' || state === 'refused'
+export const staysWithNext = ({ state }: Pick<Going, 'state'>) => state === 'going' || state === 'next' || state === 'refused'
 
 /** "3 of 4 attached, 1 wasn’t". Nothing while nothing was sent. */
 export function howMany(going: readonly Going[]): string {
@@ -55,7 +55,6 @@ export function howMany(going: readonly Going[]): string {
 export function Files({ files, going, fileHref, onAttach, onStop, onStopAll, onAgain, onTakeAway, off }: FilesProps) {
   const isGoing = going.some(({ state }) => state === 'going' || state === 'next')
   const chooser = useRef<HTMLInputElement>(null)
-  const lines = useNextLine()
   // The button at the top is one button with two meanings. When it gets the other one, a key that
   // was meant for the first is on its way. So the keys rest, and a press that has begun does nothing.
   const top = useRef<HTMLButtonElement>(null)
@@ -95,11 +94,7 @@ export function Files({ files, going, fileHref, onAttach, onStop, onStopAll, onA
         </Button>
         <FileTrigger ref={chooser} allowsMultiple onSelect={(chosen) => { if (chosen && chosen.length > 0) onAttach([...chosen]) }} />
       </div>
-      {going.length > 0 && (
-        <ul className="files-going" ref={lines}>
-          {going.map((one) => <OnItsWay key={one.key} file={one} onStop={onStop} onAgain={onAgain} onTakeAway={onTakeAway} off={off} />)}
-        </ul>
-      )}
+      <GoingFiles going={going} onStop={onStop} onAgain={onAgain} onTakeAway={onTakeAway} off={off} />
       {files.length > 0 && (
         <ul className="files-there">
           {files.map((file) => <li key={file.id}><FileChip file={file} href={fileHref(file)} /></li>)}
@@ -127,6 +122,17 @@ export function FileChip({ file, href }: { file: FileView; href: string }) {
         </small>
       </span>
     </Leads>
+  )
+}
+
+/** Those that are on their way, or didn't get there, a line for each. */
+export function GoingFiles({ going, ...does }: Pick<FilesProps, 'going' | 'onStop' | 'onAgain' | 'onTakeAway' | 'off'>) {
+  const lines = useNextLine()
+  if (going.length === 0) return null
+  return (
+    <ul className="files-going" ref={lines}>
+      {going.map((one) => <OnItsWay key={one.key} file={one} {...does} />)}
+    </ul>
   )
 }
 

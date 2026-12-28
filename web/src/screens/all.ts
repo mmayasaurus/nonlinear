@@ -1,3 +1,4 @@
+import { FileScreen } from './files/live-file.tsx'
 import type { Line } from './shell/screen.ts'
 import { UsageScreen } from './usage/live.tsx'
 
@@ -40,7 +41,7 @@ export const screens: readonly Line[] = [
   // One issue.
   { address: '/issue/:issue', name: ({ issue, row }) => (row ? `${row.id}, ${row.title}` : (issue ?? 'An issue')) },
   { address: '/issue/:issue/history', name: ({ issue }) => `History of ${issue ?? 'an issue'}` },
-  { address: '/issue/:issue/file/:file', name: ({ issue }) => `A file of ${issue ?? 'an issue'}` },
+  { address: '/issue/:issue/file/:file', name: ({ issue }) => `A file of ${issue ?? 'an issue'}`, screen: FileScreen },
 
   // At the bottom.
   { address: '/usage/:page?', name: 'Usage and stats', place: 'foot', icon: 'stats', pages: { plans: 'AI plans', work: 'Work' }, screen: UsageScreen },

@@ -271,7 +271,8 @@ function ByWhat({ tokens, by, onBy, issueHref, shownAbove }: ByWhatProps) {
       )}
       <p className="usage-foot">
         {tokens.counted_programs.length === 0 ? 'No program’s files are read now.'
-          : `${isLeftOut ? 'Not counted: only' : 'Only'} the files of ${listed(tokens.counted_programs)} are read.`}
+          // An agent can also run on one of them, and nothing says which session was its own.
+          : `${isLeftOut ? (by === 'agent' ? 'Not counted: nothing that was read can be told to be theirs. Only' : 'Not counted: only') : 'Only'} the files of ${listed(tokens.counted_programs)} are read.`}
         {above.length > 0 && ` The ${above.length === 1 ? 'plan' : 'plans'} of ${listed(above)} ${above.length === 1 ? 'is' : 'are'} shown above.`}
         {differs !== '' && ` ${differs}`}
         {tokens.missing.map(({ program, not_read, not_understood }) => {

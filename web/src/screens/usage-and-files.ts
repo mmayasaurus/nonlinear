@@ -222,8 +222,9 @@ export type Going = {
 /** What was fetched of a file. The window decides by `fileKind` how much of it. */
 export type FileContent =
   | { state: 'fetching'; got: number | null }
-  /** What the server said. */
-  | { state: 'refused'; why: string }
+  /** What the server said. `isLost`: it said nothing, because it was away. Then it is fetched
+      again once it is back. */
+  | { state: 'refused'; why: string; isLost?: boolean }
   /** Pictures, sound and films: all of it. */
   | { state: 'here'; blob: Blob }
   /** Text, web pages and SVG. `lines` and `whole` are about the file, not about `text`. */

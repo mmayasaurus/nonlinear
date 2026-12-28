@@ -254,7 +254,7 @@ function Checks({ checks, onShowIssues }: { checks: WorkStats['checks'] } & Show
   )
 }
 
-const HOURS = { name: 'At work', width: 76, isNumber: true }
+const HOURS = { name: 'At work', width: 84, isNumber: true }
 const atWork = (ms: number | null) => (ms === null ? <span className="muted">Not known</span> : hours(ms))
 
 function ByAgent({ stats, onShowIssues }: { stats: WorkStats } & Show) {
