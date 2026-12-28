@@ -1549,4 +1549,315 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     const exBody = unpackBundle<{ looking: string[] }>(new Uint8Array(await ex.arrayBuffer()));
     expect(exBody.first.looking).toEqual([]);
   });
+
+  const pausedStream = (bytes: Uint8Array) => {
+    const split = Math.max(1, Math.floor(bytes.length / 2));
+    let sentFirst!: () => void;
+    const firstPulled = new Promise<void>((resolve) => {
+      sentFirst = resolve;
+    });
+    let allowRest!: () => void;
+    const restReady = new Promise<void>((resolve) => {
+      allowRest = resolve;
+    });
+    let step = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (step === 0) {
+          step = 1;
+          controller.enqueue(bytes.subarray(0, split));
+          sentFirst();
+        } else if (step === 1) {
+          step = 2;
+          await restReady;
+          controller.enqueue(bytes.subarray(split));
+        } else {
+          controller.close();
+        }
+      },
+    });
+    return { stream, firstPulled, allowRest };
+  };
+
+  const causeDoubleFault = async (place: string, failBoxReads: number) => {
+    await runInDurableObject(mainStub(), (_obj, state) => {
+      const orig = state.storage.sql.exec.bind(state.storage.sql);
+      let failedInsert = false;
+      let readsLeft = failBoxReads;
+      state.storage.sql.exec = ((q: string, ...a: unknown[]) => {
+        if (!failedInsert && q.startsWith("INSERT INTO frames")) {
+          failedInsert = true;
+          throw new Error("write fault");
+        }
+        if (failedInsert && readsLeft > 0 && q === "SELECT * FROM boxes") {
+          readsLeft--;
+          if (readsLeft === 0) {
+            state.storage.sql.exec = orig;
+          }
+          throw new Error("read fault");
+        }
+        return orig(q, ...a);
+      }) as SqlStorage["exec"];
+    });
+    const faulted = await exchange({}, [makeFrame(makeHead(place, "to_phone", 9, 1))]);
+    expect(faulted.status).toBe(503);
+    await faulted.arrayBuffer();
+  };
+
+  it("in_flight_delete_reloads_after_double_fault", async () => {
+    const place = hex64(1);
+    const key = hex64(0xe1);
+    const hash = await sha256Hex(key);
+    expect((await openBox(place, [{ hash, may: "both" }])).status).toBe(204);
+    const last = makeFrame(makeHead(place, "to_phone", 1, 9));
+
+    const downBody = pausedStream(last);
+    const delDown = SELF.fetch(`${URL_BASE}/v1/place/${place}`, {
+      method: "DELETE",
+      headers: bearer(HOME_KEY),
+      body: downBody.stream,
+      duplex: "half",
+    } as RequestInit);
+    await downBody.firstPulled;
+    await causeDoubleFault(place, 2);
+    downBody.allowRest();
+    const resDown = await delDown;
+    expect(resDown.status).toBe(503);
+    await resDown.arrayBuffer();
+
+    const okBody = pausedStream(last);
+    const delOk = SELF.fetch(`${URL_BASE}/v1/place/${place}`, {
+      method: "DELETE",
+      headers: bearer(HOME_KEY),
+      body: okBody.stream,
+      duplex: "half",
+    } as RequestInit);
+    await okBody.firstPulled;
+    await causeDoubleFault(place, 1);
+    okBody.allowRest();
+    const resOk = await delOk;
+    expect(resOk.status).toBe(204);
+    await resOk.arrayBuffer();
+    const mailAfterClose = await putMail(place, key, makeFrame(makeHead(place, "to_mac", 0, 1)));
+    expect(mailAfterClose.status).toBe(404);
+  });
+
+  it("in_flight_exchange_reloads_after_double_fault", async () => {
+    const place = hex64(2);
+    const key = hex64(0xe2);
+    const hash = await sha256Hex(key);
+    expect((await openBox(place, [{ hash, may: "both" }])).status).toBe(204);
+    const mail1 = makeFrame(makeHead(place, "to_mac", 0, 1));
+    expect((await putMail(place, key, mail1)).status).toBe(200);
+    const step1 = makeFrame(makeHead(place, "to_phone", 1, 1));
+    const payload = packBundle({ taken: [{ place, series: 0, n: 1 }] }, [step1]);
+
+    const downBody = pausedStream(payload);
+    const exDown = SELF.fetch(`${URL_BASE}/v1/exchange`, {
+      method: "POST",
+      headers: bearer(HOME_KEY),
+      body: downBody.stream,
+      duplex: "half",
+    } as RequestInit);
+    await downBody.firstPulled;
+    await causeDoubleFault(place, 2);
+    downBody.allowRest();
+    const resDown = await exDown;
+    expect(resDown.status).toBe(503);
+    await resDown.arrayBuffer();
+
+    const okBody = pausedStream(payload);
+    const exOk = SELF.fetch(`${URL_BASE}/v1/exchange`, {
+      method: "POST",
+      headers: bearer(HOME_KEY),
+      body: okBody.stream,
+      duplex: "half",
+    } as RequestInit);
+    await okBody.firstPulled;
+    await causeDoubleFault(place, 1);
+    okBody.allowRest();
+    const resOk = await exOk;
+    expect(resOk.status).toBe(200);
+    const exBody = unpackBundle<{ not_taken: unknown[] }>(
+      new Uint8Array(await resOk.arrayBuffer()),
+    );
+    expect(exBody.first.not_taken).toEqual([]);
+    expect(exBody.frames).toEqual([]);
+    const stepRes = await after(place, key);
+    const gotSteps = unpackBundle(new Uint8Array(await stepRes.arrayBuffer())).frames;
+    expect(gotSteps).toEqual([step1]);
+  });
+
+  it("in_flight_phone_mail_reloads_after_double_fault", async () => {
+    const place = hex64(3);
+    const key = hex64(0xe3);
+    const hash = await sha256Hex(key);
+    expect((await openBox(place, [{ hash, may: "both" }])).status).toBe(204);
+    const mail1 = makeFrame(makeHead(place, "to_mac", 0, 1));
+
+    const downBody = pausedStream(mail1);
+    const putDown = SELF.fetch(`${URL_BASE}/v1/place/${place}`, {
+      method: "POST",
+      headers: bearer(key),
+      body: downBody.stream,
+      duplex: "half",
+    } as RequestInit);
+    await downBody.firstPulled;
+    await causeDoubleFault(place, 2);
+    downBody.allowRest();
+    const resDown = await putDown;
+    expect(resDown.status).toBe(503);
+    await resDown.arrayBuffer();
+
+    const okBody = pausedStream(mail1);
+    const putOk = SELF.fetch(`${URL_BASE}/v1/place/${place}`, {
+      method: "POST",
+      headers: bearer(key),
+      body: okBody.stream,
+      duplex: "half",
+    } as RequestInit);
+    await okBody.firstPulled;
+    await causeDoubleFault(place, 1);
+    okBody.allowRest();
+    const resOk = await putOk;
+    expect(resOk.status).toBe(200);
+    expect(await resOk.json()).toEqual({ taken: "new" });
+  });
+
+  it("in_flight_phone_wait_reloads_after_double_fault", async () => {
+    const place = hex64(4);
+    const key = hex64(0xe4);
+    const hash = await sha256Hex(key);
+    expect((await openBox(place, [{ hash, may: "both" }])).status).toBe(204);
+
+    const waitDown = after(place, key, 0, 0, "?wait=1");
+    await waitUntilWaiting(place);
+    await causeDoubleFault(place, 2);
+    const resDown = await waitDown;
+    expect(resDown.status).toBe(503);
+    await resDown.arrayBuffer();
+
+    const waitOk = after(place, key, 0, 0, "?wait=1");
+    await waitUntilWaiting(place);
+    await causeDoubleFault(place, 1);
+    const resOk = await waitOk;
+    expect(resOk.status).toBe(200);
+    await resOk.arrayBuffer();
+  });
+
+  it("counts_survive_when_reload_after_fault_also_fails", async () => {
+    const t0 = 1_800_000_000_000;
+    await setClock(t0);
+    const place = hex64(1);
+    const key = hex64(0xe5);
+    const strangerKey = hex64(0x99);
+    const hash = await sha256Hex(key);
+    expect((await openBox(place, [{ hash, may: "both" }])).status).toBe(204);
+
+    for (let i = 0; i < 5; i++) {
+      const s = await after(place, strangerKey);
+      expect(s.status).toBe(404);
+      await s.arrayBuffer();
+    }
+    for (let i = 0; i < 2; i++) {
+      const p = await after(place, key);
+      expect(p.status).toBe(200);
+      await p.arrayBuffer();
+    }
+    await setClock(t0 + 45_000);
+
+    // Fail both the exchange write and the SELECT * FROM boxes inside reloadAfterFault.
+    await runInDurableObject(mainStub(), (_obj, state) => {
+      const orig = state.storage.sql.exec.bind(state.storage.sql);
+      let failedWrite = false;
+      state.storage.sql.exec = ((q: string, ...a: unknown[]) => {
+        if (!failedWrite && q.startsWith("INSERT INTO frames")) {
+          failedWrite = true;
+          throw new Error("write fault");
+        }
+        if (failedWrite && q === "SELECT * FROM boxes") {
+          state.storage.sql.exec = orig;
+          throw new Error("reload read fault");
+        }
+        return orig(q, ...a);
+      }) as SqlStorage["exec"];
+    });
+    const failed = await exchange({}, [makeFrame(makeHead(place, "to_phone", 1, 1))]);
+    expect(failed.status).toBe(503);
+    await failed.arrayBuffer();
+
+    // Once storage recovers on the next call, higher counts must still be there.
+    const ex = await exchange();
+    expect(ex.status).toBe(200);
+    const exBody = unpackBundle<{ strangers: number }>(new Uint8Array(await ex.arrayBuffer()));
+    expect(exBody.first.strangers).toBe(5);
+
+    const poll = await after(place, key);
+    expect(poll.status).toBe(200);
+    const pollBody = unpackBundle<{ home_at: number | null }>(
+      new Uint8Array(await poll.arrayBuffer()),
+    );
+    expect(pollBody.first.home_at).toBe(t0 + 45_000);
+
+    const aboutRes = await SELF.fetch(`${URL_BASE}/v1/about`, { headers: bearer(HOME_KEY) });
+    const about = (await aboutRes.json()) as { requests_today?: Record<string, number> };
+    expect(about.requests_today?.[place]).toBe(3);
+  });
+
+  it("fault_just_after_midnight_keeps_new_day_counts", async () => {
+    const midnightUtc = Math.floor(1_800_000_000_000 / DAY) * DAY;
+    const place = hex64(1);
+    const key = hex64(0xe6);
+    const hash = await sha256Hex(key);
+
+    // Day 1: open box, record 5 door polls, and flush Day 1's meta row 20s before midnight.
+    await setClock(midnightUtc - 90_000);
+    expect((await openBox(place, [{ hash, may: "both" }])).status).toBe(204);
+    for (let i = 0; i < 5; i++) {
+      const p = await after(place, key);
+      expect(p.status).toBe(200);
+      await p.arrayBuffer();
+    }
+    await setClock(midnightUtc - 20_000);
+    const flushDay1 = await exchange();
+    expect(flushDay1.status).toBe(200);
+    await flushDay1.arrayBuffer();
+
+    // Day 2, 5s after midnight (before meta can flush again): 1 poll, then an exchange fault.
+    await setClock(midnightUtc + 5_000);
+    const day2Poll = await after(place, key);
+    expect(day2Poll.status).toBe(200);
+    await day2Poll.arrayBuffer();
+
+    await runInDurableObject(mainStub(), (_obj, state) => {
+      const orig = state.storage.sql.exec.bind(state.storage.sql);
+      state.storage.sql.exec = ((q: string, ...a: unknown[]) => {
+        if (q.startsWith("INSERT INTO frames")) {
+          state.storage.sql.exec = orig;
+          throw new Error("after-midnight fault");
+        }
+        return orig(q, ...a);
+      }) as SqlStorage["exec"];
+    });
+    const failed = await exchange({}, [makeFrame(makeHead(place, "to_phone", 1, 1))]);
+    expect(failed.status).toBe(503);
+    await failed.arrayBuffer();
+
+    // Day 2 counts stay (1 door poll, not yesterday's 5) and advance to 2 on next door poll.
+    const about1Res = await SELF.fetch(`${URL_BASE}/v1/about`, { headers: bearer(HOME_KEY) });
+    const about1 = (await about1Res.json()) as { requests_today?: Record<string, number> };
+    expect(about1.requests_today?.[place]).toBe(1);
+
+    await setClock(midnightUtc + 50_000);
+    const day2Poll2 = await after(place, key);
+    expect(day2Poll2.status).toBe(200);
+    await day2Poll2.arrayBuffer();
+
+    // Persists across eviction with Day 2's count (2), not Day 1's (5).
+    await evictDurableObject(mainStub());
+    await setClock(midnightUtc + 60_000);
+    const about2Res = await SELF.fetch(`${URL_BASE}/v1/about`, { headers: bearer(HOME_KEY) });
+    const about2 = (await about2Res.json()) as { requests_today?: Record<string, number> };
+    expect(about2.requests_today?.[place]).toBe(2);
+  });
 });

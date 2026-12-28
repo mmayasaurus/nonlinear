@@ -527,6 +527,7 @@ export class Boxes extends DurableObject<Env> {
   private strangers = 0;
   private lastPlace = "";
   private loaded = false;
+  private preserveHigherCounts = false;
   private metaSavedAt = -Infinity;
   private metaDirty = false;
 
@@ -546,15 +547,8 @@ export class Boxes extends DurableObject<Env> {
       }
     }
 
-    this.boxes.clear();
-    this.requestsByPlace.clear();
-    this.homeAt = null;
-    this.strangers = 0;
-    this.dayEnd = 0;
-    this.dayReqs = 0;
-    this.metaSavedAt = -Infinity;
-    this.metaDirty = false;
-
+    // Read both tables into locals first so a failed read never clears in-memory state.
+    const nextBoxes = new Map<string, BoxState>();
     for (const row of this.sql.exec<BoxRow>("SELECT * FROM boxes")) {
       const doors = JSON.parse(textDecoder.decode(new Uint8Array(row.doors))) as Door[];
       const box = createBoxState(
@@ -571,8 +565,16 @@ export class Boxes extends DurableObject<Env> {
       if (savedLooking) {
         box.looking = savedLooking;
       }
-      this.boxes.set(row.place, box);
+      nextBoxes.set(row.place, box);
     }
+
+    let nextHomeAt: number | null = null;
+    let nextStrangers = 0;
+    let nextDayEnd = 0;
+    let nextDayReqs = 0;
+    let nextMetaSavedAt = -Infinity;
+    let nextMetaDirty = false;
+    const nextRequestsByPlace = new Map<string, number>();
 
     const meta = this.sql
       .exec<MetaRow>(
@@ -580,66 +582,72 @@ export class Boxes extends DurableObject<Env> {
       )
       .toArray()[0];
     if (meta) {
-      this.homeAt = meta.home_at;
-      this.strangers = meta.strangers;
-      this.dayEnd = meta.day_end;
-      this.dayReqs = meta.day_reqs;
-      this.metaSavedAt = meta.saved_at;
+      nextHomeAt = meta.home_at;
+      nextStrangers = meta.strangers;
+      nextDayEnd = meta.day_end;
+      nextDayReqs = meta.day_reqs;
+      nextMetaSavedAt = meta.saved_at;
       const counts = JSON.parse(meta.reqs) as Record<string, number>;
       for (const [place, count] of Object.entries(counts)) {
-        if (this.boxes.has(place)) {
-          this.requestsByPlace.set(place, count);
+        if (nextBoxes.has(place)) {
+          nextRequestsByPlace.set(place, count);
         }
       }
     }
+
+    // Keep the higher in-memory counts after a fault even if an earlier reload also failed.
+    if (this.preserveHigherCounts) {
+      if (this.homeAt !== null && (nextHomeAt === null || this.homeAt > nextHomeAt)) {
+        nextHomeAt = this.homeAt;
+        nextMetaDirty = true;
+      }
+      if (this.strangers > nextStrangers) {
+        nextStrangers = this.strangers;
+        nextMetaDirty = true;
+      }
+      if (this.dayEnd > nextDayEnd) {
+        nextDayEnd = this.dayEnd;
+        nextDayReqs = this.dayReqs;
+        nextRequestsByPlace.clear();
+        for (const [place, count] of this.requestsByPlace) {
+          if (nextBoxes.has(place)) {
+            nextRequestsByPlace.set(place, count);
+          }
+        }
+        nextMetaDirty = true;
+      } else if (this.dayEnd === nextDayEnd && this.dayEnd > 0) {
+        if (this.dayReqs > nextDayReqs) {
+          nextDayReqs = this.dayReqs;
+          nextMetaDirty = true;
+        }
+        for (const [place, count] of this.requestsByPlace) {
+          if (nextBoxes.has(place) && count > (nextRequestsByPlace.get(place) ?? 0)) {
+            nextRequestsByPlace.set(place, count);
+            nextMetaDirty = true;
+          }
+        }
+      }
+    }
+
+    this.boxes = nextBoxes;
+    this.requestsByPlace = nextRequestsByPlace;
+    this.homeAt = nextHomeAt;
+    this.strangers = nextStrangers;
+    this.dayEnd = nextDayEnd;
+    this.dayReqs = nextDayReqs;
+    this.metaSavedAt = nextMetaSavedAt;
+    this.metaDirty = nextMetaDirty;
+    this.preserveHigherCounts = false;
     this.loaded = true;
   }
 
   private reloadAfterFault(): void {
-    const savedHomeAt = this.homeAt;
-    const savedStrangers = this.strangers;
-    const savedDayEnd = this.dayEnd;
-    const savedDayReqs = this.dayReqs;
-    const savedRequestsByPlace = new Map(this.requestsByPlace);
-
     this.loaded = false;
+    this.preserveHigherCounts = true;
     try {
       this.load();
     } catch {
-      // Leave loaded false so the next call retries once storage recovers.
-      return;
-    }
-
-    // Keep the higher in-memory counts when they are ahead of the last periodic meta save.
-    if (savedHomeAt !== null && (this.homeAt === null || savedHomeAt > this.homeAt)) {
-      this.homeAt = savedHomeAt;
-      this.metaDirty = true;
-    }
-    if (savedStrangers > this.strangers) {
-      this.strangers = savedStrangers;
-      this.metaDirty = true;
-    }
-    if (savedDayEnd > this.dayEnd) {
-      this.dayEnd = savedDayEnd;
-      this.dayReqs = savedDayReqs;
-      this.requestsByPlace.clear();
-      for (const [place, count] of savedRequestsByPlace) {
-        if (this.boxes.has(place)) {
-          this.requestsByPlace.set(place, count);
-        }
-      }
-      this.metaDirty = true;
-    } else if (savedDayEnd === this.dayEnd && savedDayEnd > 0) {
-      if (savedDayReqs > this.dayReqs) {
-        this.dayReqs = savedDayReqs;
-        this.metaDirty = true;
-      }
-      for (const [place, count] of savedRequestsByPlace) {
-        if (this.boxes.has(place) && count > (this.requestsByPlace.get(place) ?? 0)) {
-          this.requestsByPlace.set(place, count);
-          this.metaDirty = true;
-        }
-      }
+      // Leave loaded false and preserveHigherCounts true so the next load recovers counts too.
     }
   }
 
@@ -662,7 +670,7 @@ export class Boxes extends DurableObject<Env> {
 
   /** Persists the single meta row at most once per minute, and only on authenticated calls. */
   private flushMeta(now: number): void {
-    if (!this.metaDirty || now - this.metaSavedAt < META_FLUSH_INTERVAL_MS) {
+    if (!this.loaded || !this.metaDirty || now - this.metaSavedAt < META_FLUSH_INTERVAL_MS) {
       return;
     }
     try {
@@ -732,6 +740,10 @@ export class Boxes extends DurableObject<Env> {
 
   /** Removes boxes whose explicit `until` time has passed. */
   private sweepExpired(now: number): void {
+    // Reload before touching boxes if a concurrent fault left memory unloaded while we awaited.
+    if (!this.loaded) {
+      this.load();
+    }
     for (const [place, box] of this.boxes) {
       if (box.until === null || box.until > now) {
         continue;
