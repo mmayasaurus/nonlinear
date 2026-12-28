@@ -2289,6 +2289,41 @@ fn a_check_from_the_same_run_can_send_work_back() {
 }
 
 #[test]
+fn a_pass_waits_when_only_an_earlier_run_was_shared() {
+    let (b, id, a, z) = two();
+    let folder = b.dir.path();
+    let a = sign_in(&b, &a, folder, Some("shared"));
+    work(&b, &id, &a);
+    let z = sign_in(&b, &z, folder, Some("shared"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    let place = |run: &str| {
+        Spot::look_up(&Place {
+            program: "test".into(),
+            folder: folder.into(),
+            worktree: None,
+            session: Some(run.into()),
+            program_run: None,
+            settings: None,
+        })
+        .unwrap()
+    };
+    let said = b
+        .store
+        .report(&a.ctx(), "test", &place("shared"), Report::Cleared)
+        .unwrap();
+    assert!(said.known);
+    assert_eq!(
+        b.store.session_for(z.id, &place("checking")).unwrap(),
+        Some(z.session.clone())
+    );
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        needs_check("owner")
+    );
+    assert_eq!(mark(&view(&b, &id)), Some("from the same run as the work"));
+}
+
+#[test]
 fn a_check_from_the_same_run_remembers_earlier_claims_and_sessions() {
     let (b, id, a, z) = two();
     let mut a = sign_in(&b, &a, b.dir.path(), Some("first"));

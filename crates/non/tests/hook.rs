@@ -249,15 +249,16 @@ fn an_agent_that_was_only_told_its_name_is_heard_by_its_run() {
     let session = claude("run-1");
     let whose = || {
         let store = &team.server.store;
-        store.whose_run(&team.run("run-1"), None).unwrap()
+        store.names_in_run(&team.run("run-1"), None).unwrap()
     };
     // The program starts, and nobody has said a name yet.
     let start = session.starts(&a.folder, "startup");
     assert_eq!(hook(&hooks, session, &start), None);
-    assert_eq!(whose(), None);
+    assert!(whose().is_empty());
     // The agent does what the text says.
     let typed = hooks.with(CLAUDE, "run-1");
     typed.does(&["--agent", "agent-a", "sign-on"]);
+    assert_eq!(whose(), [team.real("agent-a")]);
     typed.does(&["--agent", "agent-a", "claim", &id]);
     let limit = || about::<i64>(&a, "expires_at - last_heard");
     let (hooked, by_hand) = ("iif(hooked, 'true', 'false')", limit());
@@ -282,7 +283,7 @@ fn an_agent_that_was_only_told_its_name_is_heard_by_its_run() {
         None
     );
     assert_eq!(who_has(&a, &id)["crew"], team.real("agent-a"));
-    assert_eq!(whose(), None);
+    assert!(whose().is_empty());
 }
 
 /// The same agent where nothing says its name: no variable, and no file in its folder.
@@ -622,6 +623,37 @@ fn each_agent_goes_on_with_its_issue_after_a_shared_conversation() {
             }
         }
     }
+}
+
+/// The start hook after `/clear` can be slow. A second window that types in the meantime
+/// must not get the issue, also if a helper had signed on in the conversation.
+#[test]
+fn a_second_window_gets_nothing_while_the_start_after_a_clear_is_slow() {
+    let team = Team::new();
+    let (_a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+    fs::write(b.folder.join(".fleet-agent"), team.real("agent-b")).unwrap();
+    let hooks = nameless(&b);
+    let (first, next) = (claude("run-1"), claude("run-2"));
+    let (id, theirs) = (team.issue("One"), team.issue("Two"));
+    starts(&hooks, first);
+    let typed = hooks.with(CLAUDE, "run-1");
+    typed.does(&["claim", &id]);
+    typed.does(&["--agent", "agent-a", "claim", &theirs]);
+    let window = hooks.with(CLAUDE, "run-9");
+    window.fails(2, &["mine"]);
+    assert_eq!(hook(&hooks, first, &first.ends(&b.folder, "clear")), None);
+    let why = window.fails(2, &["mine"]);
+    assert!(
+        why.contains("/clear") && why.contains("wait") && why.contains("--take-over"),
+        "{why}"
+    );
+    window.fails(2, &["done", &id, "It works."]);
+    let said = context(hook(&hooks, next, &next.starts(&b.folder, "clear")));
+    assert!(said.contains(&id) && !said.contains(&theirs), "{said}");
+    let real = hooks.with(CLAUDE, "run-2");
+    real.does(&["comment", &id, "Hm."]);
+    window.fails(2, &["mine"]);
+    assert!(real.does(&["--agent", "agent-a", "mine"]).contains(&theirs));
 }
 
 #[test]

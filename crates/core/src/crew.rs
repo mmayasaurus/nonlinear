@@ -175,19 +175,6 @@ impl Session {
         }
     }
 
-    /// A shift without hooks cannot count on hearing the new start after a clear.
-    /// Its agent's own command here can give it the new name instead. Where hooks
-    /// do work, another window must still wait for that start.
-    fn after_clear(&self, spot: &Spot) -> bool {
-        self.cleared_at.is_some()
-            && !self.seen
-            && self.program_run.is_none()
-            && spot.program_run.is_none()
-            && spot.run.is_some()
-            && self.external_id != spot.run
-            && self.is_at(spot)
-    }
-
     /// Whether who asks is a program that was started inside the one that this
     /// session belongs to. It was handed down the name of the run, and only its own
     /// name tells it apart.
@@ -457,8 +444,7 @@ impl Store {
         let Some(session) = self.find_session(crew, from)? else {
             return Ok(None);
         };
-        if ((session.external_id.is_some() && !session.after_clear(from))
-            || (run.is_none() && session.run_ended_at.is_none()))
+        if (session.external_id.is_some() || (run.is_none() && session.run_ended_at.is_none()))
             && (session.command_run == from.program_run || session.program().is_some())
         {
             return Ok(Some(session.id));
@@ -476,7 +462,7 @@ impl Store {
             let Some(session) = belongs_to(&sessions, from) else {
                 return Ok(None);
             };
-            if !session.may_be_run(from, tx.now) && !session.after_clear(from) {
+            if !session.may_be_run(from, tx.now) {
                 if !session.keeps_others_out() {
                     return Ok(None);
                 }
@@ -563,7 +549,7 @@ impl Store {
             };
             // Time the computer slept doesn't count, as when signing on.
             let now = awake_until(conn, self.now(), limits)?;
-            if session.may_be_run(spot, now) || session.after_clear(spot) {
+            if session.may_be_run(spot, now) {
                 return Ok(Some(session.clone()));
             }
             if session.past_limit(now) || !session.keeps_others_out() {
@@ -963,15 +949,12 @@ pub(crate) fn come_on_shift(
     // on in that one's place, and that one would share its claims.
     let takes_from =
         |session: &Session| on.take_over && at.run.is_none() && session.external_id.is_some();
-    let goes_on = |session: &&Session| {
-        (session.may_be_run(at, tx.now) || (!on.hooked && session.after_clear(at)))
-            && !takes_from(session)
-    };
+    let goes_on = |session: &&Session| session.may_be_run(at, tx.now) && !takes_from(session);
     if let Some(session) = belongs_to(&sessions, at).filter(goes_on) {
         if by_itself {
             take_run(tx, session, at.run.as_deref())?;
         } else {
-            let same_run = session.external_id.is_some() && !session.after_clear(at);
+            let same_run = session.external_id.is_some();
             resume(tx, session, on, at, same_run)?;
         }
         if !on.hooked {
@@ -1049,11 +1032,7 @@ pub(crate) fn shares_its_run(tx: &Tx, crew: i64, run: Option<&str>) -> Result<()
 /// command or the next conversation of its agent goes on with what it holds. Without
 /// that it would pass for somebody at work who names no run, and keep its own agent out.
 fn leaves_the_run(tx: &Tx, session: &str, run: &str, heard: Ms) -> Result<(), CoreError> {
-    tx.conn.execute(
-        "UPDATE work_places SET run = NULL WHERE run = ?2 AND claim_id IN
-             (SELECT id FROM claims WHERE session_id = ?1 AND ended_at IS NULL)",
-        [session, run],
-    )?;
+    claims::forget_run(tx, session)?;
     tx.conn.execute(
         "UPDATE sessions SET external_id = NULL, hooked = 0, program_run = NULL, command_run = NULL,
              program_heard = NULL, run_by_hook = NULL, cleared_at = NULL, cleared_in = NULL
@@ -1196,14 +1175,12 @@ pub(crate) fn resume(
 /// waits for the place still does if nothing names the one that goes on: that can be a
 /// command that somebody typed beside it.
 pub(crate) fn take_run(tx: &Tx, session: &Session, run: Option<&str>) -> Result<(), CoreError> {
-    let new_name = session.cleared_at.is_some() && session.external_id.as_deref() != run;
-    let knows = (session.external_id.is_some() && !new_name) || run.is_none();
+    let knows = session.external_id.is_some() || run.is_none();
     if knows && session.run_ended_at.is_none() {
         return Ok(());
     }
     tx.conn.execute(
-        "UPDATE sessions SET external_id = coalesce(?1, external_id), run_ended_at = NULL,
-             cleared_at = NULL, cleared_in = NULL,
+        "UPDATE sessions SET external_id = coalesce(external_id, ?1), run_ended_at = NULL,
              program_run = NULL, program_heard = NULL, command_run = NULL,
              run_before = iif(?1 IS NULL, run_before, NULL), took_over = 0
          WHERE id = ?2",
@@ -1388,6 +1365,11 @@ fn name_in_use(
              {ago}. If another program is at work here, leave this as it is and do what you \
              were asked to do. If that was done for you, end that shift, and claim again what \
              you go on with. {frees_itself}{counts_too}"
+        ),
+        Whose::Here if session.cleared_at.is_some() => format!(
+            "After /clear, \"{name}\" is still on shift in the folder below.{has} Please wait for \
+             the new conversation to start, then try again. {frees_itself}{counts_too} If this \
+             is your shift and the start was missed, you can take over and claim again."
         ),
         // It can also be a helper of the one that is there. Nobody can tell, but it can.
         Whose::Here => format!(

@@ -732,9 +732,14 @@ async fn whose_run_it_is() {
     assert_eq!(whose(&reader.at(&a.folder).run("run-2")).await, None);
     assert_eq!(whose(&reader.at(&a.folder)).await, None);
     assert_eq!(s.one::<i64>("SELECT count(*) FROM sessions"), 1);
+    let b = s.agent("agent-b").await.run("run-1");
+    let _: String = ask(&s, &b, sign_on()).await;
+    let names: Vec<String> = ask(&s, &reader.run("run-1"), Op::WhoseRun).await;
+    assert_eq!(names, ["agent-a", "agent-b"]);
+    let () = ask(&s, &b, Op::SignOff).await;
     // In a run that `non run` named, the program's own name is asked about too. Another
     // program in that run is nobody.
-    let b = s.agent("agent-b").await.run("wrapper-1");
+    let b = b.run("wrapper-1");
     let inside = async |who: &Agent, own: &str, op: Op| -> Value {
         let mut place = who.place();
         place["program_run"] = json!(own);

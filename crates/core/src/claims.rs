@@ -800,10 +800,17 @@ fn said_itself(tx: &Tx, session: &str) -> Result<(), CoreError> {
 /// tells an agent to read its issue. Whoever reads for hours is at work, and losing an
 /// issue that somebody works on is worse than keeping one for 2 hours too long.
 pub(crate) fn its_own_command(tx: &Tx, session: &str) -> Result<(), CoreError> {
-    tx.conn.execute(
+    let first = tx.conn.execute(
         "UPDATE sessions SET run_by_hook = NULL WHERE id = ?1 AND run_by_hook IS NOT NULL",
         [session],
     )?;
+    if first != 0 {
+        tx.conn.execute(
+            "UPDATE work_places SET by_hook = 0 WHERE by_hook AND claim_id IN
+                 (SELECT id FROM claims WHERE session_id = ?1 AND ended_at IS NULL)",
+            [session],
+        )?;
+    }
     Ok(())
 }
 
@@ -1132,6 +1139,16 @@ impl Store {
 
 // ---- Starting and ending ----
 
+/// Only a hook placed this shift in the run. Keep the folder and the other runs.
+pub(crate) fn forget_run(tx: &Tx, session: &str) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE work_places SET run = NULL, by_hook = 0 WHERE by_hook AND claim_id IN
+             (SELECT id FROM claims WHERE session_id = ?1 AND ended_at IS NULL)",
+        [session],
+    )?;
+    Ok(())
+}
+
 /// Remember the place of one issue, or of every live claim when a run becomes
 /// known. A resolution or a handoff can be the only record of the work.
 pub(crate) fn note_place(tx: &Tx, session: &str, issue: Option<i64>) -> Result<(), CoreError> {
@@ -1151,8 +1168,8 @@ pub(crate) fn note_place(tx: &Tx, session: &str, issue: Option<i64>) -> Result<(
         return Ok(());
     }
     tx.conn.execute(
-        "INSERT INTO work_places(issue_id, session_id, claim_id, run, folder)
-         SELECT coalesce(?2, c.issue_id), ?1, c.id, ?3, ?4
+        "INSERT INTO work_places(issue_id, session_id, claim_id, run, folder, by_hook)
+         SELECT coalesce(?2, c.issue_id), ?1, c.id, ?3, ?4, s.run_by_hook IS NOT NULL
          FROM sessions s LEFT JOIN claims c ON c.session_id = s.id AND c.ended_at IS NULL
               AND (?2 IS NULL OR c.issue_id = ?2)
          WHERE s.id = ?1 AND (c.id IS NOT NULL OR ?2 IS NOT NULL)
