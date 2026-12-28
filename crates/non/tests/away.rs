@@ -14,8 +14,10 @@ use std::time::{Duration, Instant};
 
 use common::fake::{Answer, Fake, Seen};
 use common::{NOT_RUNNING, Said, Server, Team, non, run, when_no_backup_runs};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use nonlinear_core::testing::owner_ctx;
-use nonlinear_core::{Home, go_back};
+use nonlinear_core::{Clock, Home, SystemClock, go_back};
 use nonlinear_wire::SERVER_FILE;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -275,17 +277,31 @@ fn after_nonlinear_went_back_to_a_backup_each_agent_hears_what_became_of_it() {
         ),
         "{said}"
     );
+    // Midnight can be between the two, or the end of the year. Then it isn't from today any more.
+    let backup_from = |now: i64| {
+        let here = |at| {
+            let at = Timestamp::from_millisecond(at).unwrap();
+            at.to_zoned_datetime(TimeZone::system())
+        };
+        let (at, now) = (here(snapshot.at), here(now));
+        let form = match (at.date() == now.date(), at.year() == now.year()) {
+            (true, _) => "today at %H:%M",
+            (_, true) => "%-d %B at %H:%M",
+            _ => "%-d %B %Y at %H:%M",
+        };
+        let from = at.strftime(form);
+        format!("Nonlinear went back to a backup from {from}. That backup's crew")
+    };
     for words in [&["mine"][..], &["comment", "BAK-1", "And me"], &["sign-on"]] {
+        let before = SystemClock.now();
         let (code, said) = says(&server, "agent-b", words);
         assert_eq!(code, Some(1), "{said}");
         assert!(
             said.contains("Nobody in the crew has this name, which NONLINEAR_AGENT gives:"),
             "{said}"
         );
-        assert!(
-            said.contains("Nonlinear went back to a backup from today at "),
-            "{said}"
-        );
+        let mut from = [before, SystemClock.now()].map(backup_from).into_iter();
+        assert!(from.any(|from| said.contains(&from)), "{said}");
         assert!(
             said.ends_with(
                 "That backup's crew doesn't have you, so you aren't in the crew now. Ask the \
