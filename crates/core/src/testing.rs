@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use nonlinear_wire::Place;
+use rusqlite::Connection;
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -82,9 +83,6 @@ impl Bench {
             .store
             .with_writer(|c| {
                 c.pragma_update(None, "synchronous", "OFF")?;
-                // Room for all that `fill` writes. Else SQLite puts it into the log bit by bit,
-                // and reads it from there again.
-                c.pragma_update(None, "cache_size", -200_000)?;
                 Ok(c.pragma_update(None, "fullfsync", false)?)
             })
             .expect("the settings");
@@ -102,12 +100,19 @@ impl Bench {
     /// It goes around every rule, or it would take minutes. So nothing of it is found
     /// by searching, and no history says how it came about in full.
     pub fn fill(&self, issues: i64) -> Vec<Agent> {
-        let agents = ('a'..='j').map(|letter| self.agent(&format!("agent-{letter}"), "one"));
-        let agents: Vec<Agent> = agents.collect();
+        let agents = self.ten_agents();
         self.store
-            .write(&owner_ctx(), "fill", &issues, |tx| fill(tx, issues))
+            .write(&owner_ctx(), "fill", &issues, |tx| {
+                Ok(fill(tx.conn, tx.now, issues)?)
+            })
             .expect("the bench is filled");
         agents
+    }
+
+    /// `agent-a` to `agent-j`, whom `fill` needs.
+    pub fn ten_agents(&self) -> Vec<Agent> {
+        let agents = ('a'..='j').map(|letter| self.agent(&format!("agent-{letter}"), "one"));
+        agents.collect()
     }
 
     /// A feature in team `TST`, created by the owner. Gives back its ID. Tests
@@ -200,10 +205,11 @@ fn empty_database() -> &'static [u8] {
     })
 }
 
-/// Each table as one statement, in which `i` counts from 0.
-fn fill(tx: &Tx, issues: i64) -> Result<(), CoreError> {
+/// What `Bench::fill` does once its agents are there. Each table as one statement, in which `i`
+/// counts from 0.
+pub fn fill(conn: &Connection, now: Ms, issues: i64) -> rusqlite::Result<()> {
     const WORDS: &str = "Some words that somebody wrote about this. ";
-    let (now, all) = (tx.now, issues + issues / 5);
+    let all = issues + issues / 5;
     let (description, comment) = (WORDS.repeat(50), WORDS.repeat(10));
     let team = "(SELECT id FROM teams WHERE prefix = 'TST')";
     let crew = "(SELECT min(id) FROM crew) + i % 10";
@@ -320,7 +326,7 @@ fn fill(tx: &Tx, issues: i64) -> Result<(), CoreError> {
         ),
     ];
     for (count, table, values) in rows {
-        tx.conn.execute(
+        conn.execute(
             &format!(
                 "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < {count})
                  INSERT INTO {table} SELECT {values} FROM n"
@@ -328,7 +334,7 @@ fn fill(tx: &Tx, issues: i64) -> Result<(), CoreError> {
             [],
         )?;
     }
-    tx.conn.execute(
+    conn.execute(
         "UPDATE teams SET next_number = ?1 WHERE prefix = 'TST'",
         [all + 1],
     )?;

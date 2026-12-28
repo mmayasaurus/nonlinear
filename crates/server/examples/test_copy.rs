@@ -13,23 +13,25 @@
 
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Read, Write};
+use std::ops::Range;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use nonlinear_core::testing::{Bench, nothing_waits_for_the_disk};
+use nonlinear_core::testing::{Bench, fill, nothing_waits_for_the_disk};
 use nonlinear_core::{Clock, Home, Store, SystemClock};
 use nonlinear_server::{Log, Settings, StandIn, Window, close, listen, serve_until};
 use nonlinear_wire::CopyKind;
-use rusqlite::Connection;
 use rusqlite::config::DbConfig;
+use rusqlite::{Connection, MAIN_DB};
 use serde_json::{Value, json};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
 
 /// The clock with which a bench begins.
 const BEGINNING: i64 = 1_700_000_000_000;
+const DATABASE: &str = "nonlinear.db";
 
 fn main() {
     let given: Vec<String> = std::env::args().skip(1).collect();
@@ -78,10 +80,8 @@ fn with_a_server(folder: &Path, work: impl AsyncFnOnce(Arc<Store>)) {
 
 /// Everything that a data folder has once a server has run on it for a while.
 fn finish(issues: i64) {
-    let folder = fill(issues);
+    let folder = fill_one(issues);
     with_a_server(&folder, async |store| {
-        // Then none is due while a test runs.
-        store.back_up().unwrap();
         // It makes the keys, and stops at once.
         let listener = listen(0).await.unwrap();
         let settings = Settings {
@@ -95,37 +95,80 @@ fn finish(issues: i64) {
     say(&json!({ "folder": folder }));
 }
 
+/// The team `TST` with ten agents, and as many issues as asked for with what hangs on them.
+/// All of it is as if it had happened until now. Each agent has a folder of its own in there,
+/// which is named for its number.
+fn fill_one(issues: i64) -> PathBuf {
+    let bench = Bench::quick();
+    bench.clock.advance(SystemClock.now() - BEGINNING);
+    if issues > 0 {
+        bench.ten_agents();
+    } else {
+        for name in ["agent-a", "agent-b"] {
+            bench.agent(name, "one");
+        }
+    }
+    // Then none is due while a test runs. It is from before the issues, so that it is small.
+    bench.store.back_up().unwrap();
+    let Bench { store, dir, clock } = bench;
+    store.close().expect("all of it is in the database");
+    if issues > 0 {
+        let database = dir.path().join(DATABASE);
+        change(&database, &database, |conn| {
+            fill(conn, clock.now(), issues).unwrap();
+        });
+    }
+    dir.keep()
+}
+
 /// A folder of its own for one test, with all that is in a finished one. Where the agents of the
 /// bench are at work is in there as whole paths, and those lead into the copy then.
 fn copy(finished: &Path, folder: &Path) {
     copy_all(finished, folder);
-    let conn = Connection::open(folder.join("nonlinear.db")).unwrap();
-    conn.pragma_update(None, "synchronous", false).unwrap();
-    // The history can't be changed otherwise.
-    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, false)
-        .unwrap();
-    let texts: Vec<(String, String)> = conn
-        .prepare(
-            "SELECT t.name, c.name FROM sqlite_schema t, pragma_table_info(t.name) c
-             WHERE t.type = 'table' AND c.type = 'TEXT'",
-        )
-        .unwrap()
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
     let paths = [finished, folder].map(|path| path.to_str().expect("a path in plain letters"));
-    for (table, column) in texts {
-        conn.execute(
-            &format!(
-                "UPDATE \"{table}\" SET \"{column}\" = replace(\"{column}\", ?1, ?2)
-                 WHERE instr(\"{column}\", ?1)"
-            ),
-            paths,
-        )
+    change(&finished.join(DATABASE), &folder.join(DATABASE), |conn| {
+        // The history can't be changed otherwise.
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, false)
+            .unwrap();
+        let texts: Vec<(String, String)> = conn
+            .prepare(
+                "SELECT t.name, c.name FROM sqlite_schema t, pragma_table_info(t.name) c
+                     WHERE t.type = 'table' AND c.type = 'TEXT'",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        for (table, column) in texts {
+            conn.execute(
+                &format!(
+                    "UPDATE \"{table}\" SET \"{column}\" = replace(\"{column}\", ?1, ?2)
+                         WHERE instr(\"{column}\", ?1)"
+                ),
+                paths,
+            )
+            .unwrap();
+        }
+    });
+}
+
+/// Changes a database that nobody has open. That happens in memory, and it is written in one go:
+/// SQLite writes a file page by page, first into its log and then into the database, and on a
+/// busy disk 5,000 issues took a minute like that.
+fn change(from: &Path, to: &Path, work: impl FnOnce(&Connection)) {
+    // Where a database says that it has a log beside it. In memory there is none
+    // (sqlite.org: c3ref/deserialize.html).
+    const HAS_A_LOG: Range<usize> = 18..20;
+    let mut bytes = fs::read(from).unwrap();
+    bytes[HAS_A_LOG].fill(1);
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.deserialize_read_exact(MAIN_DB, bytes.as_slice(), bytes.len(), false)
         .unwrap();
-    }
-    conn.close().unwrap();
+    work(&conn);
+    let mut bytes = conn.serialize(MAIN_DB).unwrap().to_vec();
+    bytes[HAS_A_LOG].fill(2);
+    fs::write(to, bytes).unwrap();
 }
 
 /// Reads and writes each file. A clone, which `fs::copy` makes where it can, isn't faster for files
@@ -148,24 +191,6 @@ fn copy_all(from: &Path, to: &Path) {
             new.write_all(&fs::read(from).unwrap()).unwrap();
         }
     }
-}
-
-/// The team `TST` with ten agents, and as many issues as asked for with what hangs on them.
-/// All of it is as if it had happened until now. Each agent has a folder of its own in there,
-/// which is named for its number.
-fn fill(issues: i64) -> PathBuf {
-    let bench = Bench::quick();
-    bench.clock.advance(SystemClock.now() - BEGINNING);
-    if issues > 0 {
-        bench.fill(issues);
-    } else {
-        for name in ["agent-a", "agent-b"] {
-            bench.agent(name, "one");
-        }
-    }
-    let Bench { store, dir, .. } = bench;
-    drop(store);
-    dir.keep()
 }
 
 /// One line for whoever started this.

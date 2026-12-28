@@ -36,7 +36,8 @@ uuid = { workspace = true, features = ["v4"] }
 [dev-dependencies]
 # For the test bench.
 nonlinear-core = { path = "../core", features = ["testing"] }
-rusqlite = { workspace = true }
+# Lets the server for the window's tests change a database in memory.
+rusqlite = { workspace = true, features = ["serialize"] }
 # Lets a test stop the clock.
 tokio = { workspace = true, features = ["test-util"] }
 tower = { workspace = true }
