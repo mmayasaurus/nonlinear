@@ -1,7 +1,5 @@
 //! How long things took: work, questions, and being stuck.
 
-use std::collections::HashSet;
-
 use rusqlite::{Connection, params};
 
 use crate::edit_events::name_of;
@@ -170,22 +168,18 @@ pub(crate) fn stuck_times(conn: &Connection, issue: i64, now: Ms) -> Result<Vec<
          ORDER BY id",
     )?;
     let mut rows = statement.query(params![issue, mark])?;
-    let mut changes = HashSet::new();
     let mut times = Vec::new();
     let mut began = None;
     while let Some(row) = rows.next()? {
         let (was, is): (bool, bool) = (row.get(3)?, row.get(4)?);
-        if was == is {
+        // Taking a change back usually puts us where the walk already is. But a
+        // confirmed undo can also clear a later mark, or bring one back.
+        if was == is || began.is_some() == is {
             continue;
         }
         if let Some(step) = row.get::<_, Option<i64>>(1)? {
-            changes.insert(step);
             let undoes: Option<i64> = row.get(2)?;
-            // Count a change at its original time, however often it was taken back.
-            if undoes.is_some_and(|other| changes.contains(&other)) {
-                continue;
-            }
-            // Taking back a status can itself be the first time a mark was cleared.
+            // Count each change at its original time, however often it was taken back.
             let then = undoes.is_none() || held_after(conn, step, step)?;
             if held_after(conn, step, i64::MAX)? != then {
                 continue;
@@ -246,3 +240,7 @@ pub(crate) fn verdicts(conn: &Connection) -> Result<Vec<Verdict>, CoreError> {
         .collect::<Result<_, _>>()?;
     Ok(verdicts)
 }
+
+#[cfg(test)]
+#[path = "stats_times_tests.rs"]
+mod tests;
