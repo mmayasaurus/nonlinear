@@ -382,6 +382,36 @@ fn without_an_answer_it_says_whether_something_can_have_changed() {
     }
 }
 
+#[test]
+fn a_changed_text_on_a_retry_doesnt_say_the_first_edit_did_nothing() {
+    let server = Arc::new(Server::start());
+    let team = Team::on(Arc::clone(&server));
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let old = seen(&a, &id);
+    let mut lost = false;
+    stand_between(&server, move |_| {
+        if !std::mem::replace(&mut lost, true) {
+            return Some(Answer::HangUp);
+        }
+        Some(Answer::Json(
+            409,
+            json!({
+                "message": "TST-1 has another title by now, so nothing was saved. Look at what is there now, then decide.",
+                "detail": {"field": "title"}
+            }),
+        ))
+    });
+    let why = a.fails(1, &["edit", &id, "--title", "Mine", "--seen", &old]);
+    assert!(why.contains("isn't known whether that was done"), "{why}");
+    assert!(
+        why.starts_with("This answer is only about the last try."),
+        "{why}"
+    );
+    assert!(!why.contains("nothing was done"), "{why}");
+}
+
 /// Stands between `non` and the server from now on. `answer` sees each call that changes an
 /// issue, and what it gives back is the answer. If that is nothing, the server is asked.
 fn stand_between(

@@ -142,12 +142,15 @@ endings! {
 }
 
 impl Ending {
-    /// Whether a claim that ended for this reason, as it is stored, was lost. A reason
-    /// that nobody knows counts as lost: an agent is better told once too often than left
-    /// at work on what somebody else has.
-    fn lost(reason: Option<&str>) -> bool {
+    /// Whether a claim that ended for this reason, as it is stored, was lost. `by_itself`
+    /// says that its agent was the one that ended it. An issue can be finished, and a
+    /// check get its verdict, by the owner as well, and then the agent has done nothing.
+    /// A reason that nobody knows counts as lost, and so does an end of which nobody knows
+    /// who did it: an agent is better told once too often than left at work on what
+    /// somebody else has.
+    fn lost(reason: Option<&str>, by_itself: bool) -> bool {
         let own = |way: &Ending| way.whose() == Whose::Own && Some(way.reason()) == reason;
-        !Ending::ALL.iter().any(own)
+        !by_itself || !Ending::ALL.iter().any(own)
     }
 }
 
@@ -236,6 +239,7 @@ impl Store {
                     },
                     handoffs,
                     let_go,
+                    paused_project: paused_project(tx.conn, issue.id)?,
                 })
             };
             if let Some(claim) = holder(tx.conn, issue.id)? {
@@ -358,7 +362,8 @@ impl Store {
 
     /// Notes a sign of life from a session, which adds nothing to the history,
     /// and says whether it is still open. One from a session that has ended, if
-    /// only in this very moment, changes nothing.
+    /// only in this very moment, changes nothing. A command is the agent's own word,
+    /// also one that only looks: that is how a look is counted.
     pub fn heard(&self, session: &str, sign: Sign) -> Result<bool, CoreError> {
         let live = self.without_history(|tx| {
             let live: Option<bool> = tx
@@ -369,8 +374,10 @@ impl Store {
                     |r| r.get(0),
                 )
                 .optional()?;
-            if live == Some(true) {
-                refresh(tx, session, sign)?;
+            match (live, sign) {
+                (Some(true), Sign::Command) => said_itself(tx, session)?,
+                (Some(true), _) => refresh(tx, session, sign)?,
+                _ => {}
             }
             Ok(live)
         })?;
@@ -389,7 +396,7 @@ impl Store {
             moves_to(conn, session, from, awake_until(conn, self.now(), limits)?)
         };
         let Some(crew) = self.read(moves)? else {
-            return self.without_history(|tx| refresh(tx, session, Sign::Command));
+            return self.without_history(|tx| said_itself(tx, session));
         };
         let ctx = Ctx {
             actor: Actor::Crew(crew),
@@ -414,7 +421,7 @@ impl Store {
                         "worktree": worktree }),
                 )?;
             }
-            refresh(tx, session, Sign::Command)
+            said_itself(tx, session)
         })
     }
 
@@ -790,12 +797,48 @@ pub(crate) fn lengthen(tx: &Tx, session: &str) -> Result<(), CoreError> {
 }
 
 /// Counts a request as a sign of life, if it comes from a live session of the
-/// crew member's own.
+/// crew member's own. It is the agent itself that asks, so its run isn't one that only a
+/// hook has put it into any more.
 pub(crate) fn asked(tx: &Tx) -> Result<(), CoreError> {
     match own_session(tx.conn, tx.ctx)? {
-        Some(session) => refresh(tx, session, Sign::Command),
+        Some(session) => said_itself(tx, session),
         None => Ok(()),
     }
+}
+
+/// A command of a session's own agent has come from it: a sign of life, and the word
+/// that it is the agent itself who is in this run.
+fn said_itself(tx: &Tx, session: &str) -> Result<(), CoreError> {
+    its_own_command(tx, session)?;
+    refresh(tx, session, Sign::Command)
+}
+
+/// Notes that a command of a session's own agent has come from it. One that only looks
+/// is such a command too: it is a sign of life everywhere else, and the start hook itself
+/// tells an agent to read its issue. Whoever reads for hours is at work, and losing an
+/// issue that somebody works on is worse than keeping one for 2 hours too long.
+pub(crate) fn its_own_command(tx: &Tx, session: &str) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE sessions SET run_by_hook = NULL WHERE id = ?1 AND run_by_hook IS NOT NULL",
+        [session],
+    )?;
+    Ok(())
+}
+
+/// Sets a session and what it holds back to when its agent was last really heard from,
+/// with the time that goes for it from then. What has run out by that ends with the next
+/// look, as it does for everybody. What had run out before stays so.
+pub(crate) fn heard_last(tx: &Tx, session: &str, heard: Ms) -> Result<(), CoreError> {
+    for (table, owner) in TIMED {
+        tx.conn.execute(
+            &format!(
+                "UPDATE {table} SET last_heard = ?1, expires_at = min(expires_at, ?2)
+                 WHERE {owner} = ?3 AND ended_at IS NULL"
+            ),
+            params![heard, tx.now, session],
+        )?;
+    }
+    lengthen(tx, session)
 }
 
 // ---- Who has what ----
@@ -907,6 +950,14 @@ pub(crate) fn holding(
     Ok(held)
 }
 
+/// The name of an issue's project, if the owner has paused it. `next` offers nothing of
+/// such a project, and a claim on one of its issues says so.
+pub(crate) fn paused_project(conn: &Connection, issue: i64) -> Result<Option<String>, CoreError> {
+    let sql = "SELECT p.name FROM issues i JOIN projects p ON p.id = i.project_id
+               WHERE i.id = ?1 AND p.state = 'paused' AND p.trashed_at IS NULL";
+    Ok(conn.query_row(sql, [issue], |r| r.get(0)).optional()?)
+}
+
 /// The live claims of a session.
 pub(crate) fn held_by(conn: &Connection, session: &str) -> Result<Vec<Held>, CoreError> {
     live_where(conn, "claims.session_id = ?1", session)
@@ -951,6 +1002,9 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     }
 }
 
+/// What to do first to go on with an issue that the owner took away.
+const ASK_FIRST: &str = " Ask the owner before you claim it again.";
+
 /// What became of the last claim that a crew member had on an issue which it doesn't have
 /// now.
 struct Ended {
@@ -982,20 +1036,26 @@ fn how_it_ended(
     crew: i64,
     holder: Option<&Held>,
 ) -> Result<Option<Ended>, CoreError> {
-    let ended: Option<(i64, Ms, Option<String>, bool, bool)> = conn
+    type Row = (i64, Ms, Option<String>, bool, bool, Option<String>);
+    let ended: Option<Row> = conn
         .query_row(
             "SELECT claims.id, claims.ended_at, end_reason, kind = 'check',
-                 (SELECT run_ended_at IS NOT NULL FROM sessions WHERE id = session_id)
+                 (SELECT run_ended_at IS NOT NULL FROM sessions WHERE id = session_id), ended_by
              FROM claims WHERE issue_id = ?1 AND crew_id = ?2 AND claims.ended_at IS NOT NULL
              ORDER BY claims.id DESC LIMIT 1",
             [issue, crew],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            |r| {
+                let (id, at, reason) = (r.get(0)?, r.get(1)?, r.get(2)?);
+                Ok((id, at, reason, r.get(3)?, r.get(4)?, r.get(5)?))
+            },
         )
         .optional()?;
-    let Some((claim, at, reason, checking, after_a_run)) = ended else {
+    let Some((claim, at, reason, checking, after_a_run, ended_by)) = ended else {
         return Ok(None);
     };
     let status = status_kind(conn, issue)?;
+    let by_itself = ended_by.is_some() && ended_by == Actor::Crew(crew).author().ok();
+    let by_the_owner = ended_by == Actor::Owner.author().ok();
     let pull = merged_with(conn, issue, claim)?;
     let as_it_was = pull.is_some() && !moved_since(conn, issue, claim)?;
     // Then there is nothing to go on with, whoever is asked about it.
@@ -1019,9 +1079,16 @@ fn how_it_ended(
     }
     let merged = pull.map(|pull| format!("pull request {pull} was merged"));
     let happened = match reason.as_deref() {
+        // What an agent does itself to end a claim, the owner can do in its place.
+        Some("finished") if by_the_owner => "the owner finished it",
+        Some("checked") if by_the_owner => "the owner gave the verdict",
+        // A row from before doesn't say who did it. That may have been the agent itself.
+        Some("finished" | "checked") if ended_by.is_none() => what_happened(reason.as_deref()),
+        Some("finished") if !by_itself => "somebody else finished it",
+        Some("checked") if !by_itself => "somebody else gave the verdict",
         // `done` ends a claim as finished, though the issue may only need a check,
         // or be open again after a check that failed.
-        Some("finished") if !finishes(&status) => "you said it was done, or it was finished",
+        Some("finished") if !finishes(&status) => "you said it was done",
         // Whoever was last at work there said that it ended. That is the agent itself, or
         // a program that it started and that had its place: nothing shows which.
         Some("quiet") if after_a_run => {
@@ -1049,6 +1116,15 @@ fn how_it_ended(
         issue_name(conn, issue)?,
         ago(now - at, limits.gap),
     );
+    // The owner took it away, in whichever way: by ending the claim, by giving the issue to
+    // somebody else, by another status, or by finishing it and opening it again. So the
+    // agent asks before it takes it back. What the owner has put back from the trash, and
+    // whom they have brought back, goes on.
+    let came_back = [Ending::Trashed, Ending::Retired]
+        .iter()
+        .any(|way| Some(way.reason()) == reason.as_deref());
+    let by_owner = by_the_owner && !came_back;
+    let go_on = |otherwise: &'static str| if by_owner { ASK_FIRST } else { otherwise };
     // By what the issue is now, whatever ended the claim.
     let mut to_go_on = "";
     if holder.is_some() || in_the_trash {
@@ -1056,18 +1132,21 @@ fn how_it_ended(
     } else if status == NEEDS_CHECK {
         message.push_str(" It needs a check.");
         if checking {
-            to_go_on = " To go on checking it, claim it again first.";
+            to_go_on = go_on(" To go on checking it, claim it again first.");
         }
-    } else if !finishes(&status) {
-        to_go_on = " If you're still working on it, claim it again first.";
+    } else if !finishes(&status) && !checking {
+        // Whoever only checked it never worked on it, and the check is over.
+        to_go_on = go_on(" If you're still working on it, claim it again first.");
     }
     Ok(Some(Ended {
         message,
         to_go_on,
-        lost: Ending::lost(reason.as_deref()),
+        lost: Ending::lost(reason.as_deref(), by_itself),
         as_it_was,
         detail: json!({
             "claim": claim, "reason": reason, "ended_at": at, "in_the_trash": in_the_trash,
+            // For the words about what to type: not how to claim it again.
+            "by_owner": by_owner,
         }),
     }))
 }
@@ -1116,9 +1195,11 @@ impl Store {
             }
             let ended = how_it_ended(conn, when, issue, crew, holder.as_ref())?;
             Ok(ended.filter(|ended| ended.lost).map(|ended| {
-                let to_go_on = ended.to_go_on.trim_end_matches(" first.");
-                let stop = if to_go_on.is_empty() { "" } else { "." };
-                format!("{}{to_go_on}{stop}", ended.message)
+                // Nothing was refused, so there is nothing to do "first".
+                match ended.to_go_on.strip_suffix(" first.") {
+                    Some(to_go_on) => format!("{}{to_go_on}.", ended.message),
+                    None => format!("{}{}", ended.message, ended.to_go_on),
+                }
             }))
         })
     }
@@ -1183,11 +1264,12 @@ fn end_with(
     note: Option<&str>,
     pull: Option<u32>,
 ) -> Result<(), CoreError> {
+    // Who did it is kept too. The reason alone doesn't say whether the agent did it.
     tx.conn.execute(
-        "UPDATE claims SET ended_at = ?1, end_reason = ?2,
+        "UPDATE claims SET ended_at = ?1, end_reason = ?2, ended_by = ?4,
              ended_event = (SELECT coalesce(max(id), 0) FROM events)
          WHERE id = ?3",
-        params![tx.now, ending.reason(), claim.id],
+        params![tx.now, ending.reason(), claim.id, tx.ctx.actor.author()?],
     )?;
     // A check leaves the work as it was, so it has nothing to hand on but words.
     let hands_on = ending != Ending::Finished && (!claim.check || words.is_some());
