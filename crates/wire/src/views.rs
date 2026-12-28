@@ -322,9 +322,8 @@ pub struct ClaimReply {
     /// The IDs of the issues it had and has now let go, because it has its own
     /// open question on each and has taken this one instead.
     pub let_go: Vec<String>,
-    /// The name of the issue's project, if the owner has paused it. Nothing of such a
-    /// project is offered as what to do next, so whoever has this was told to take it, or
-    /// found it by itself.
+    /// The name of the issue's project if it is paused when the agent asks.
+    /// The agent may already have the issue when the owner pauses the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused_project: Option<String>,
 }
