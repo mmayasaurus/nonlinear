@@ -3,6 +3,7 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { isLimited } from '../crew/agent-draft.ts'
 
 /** What was written and not filed yet. The window keeps it as it is, spaces and all. */
 export interface IssueDraft {
@@ -55,8 +56,8 @@ export function emptyDraft(id: string, { team, project, priority = 0 }: { team: 
 export const YOU = 'owner'
 
 /** Who can own an issue of this team: crew that works in every team, or in this one. */
-export function crewOf<C extends Pick<CrewView, 'teams'>>(crew: readonly C[], team: string): C[] {
-  return crew.filter(({ teams }) => teams.length === 0 || teams.includes(team))
+export function crewOf<C extends Pick<CrewView, 'teams' | 'teams_in_trash'>>(crew: readonly C[], team: string): C[] {
+  return crew.filter((one) => !isLimited(one) || one.teams.includes(team))
 }
 
 /** Nothing in it would have to be written again. Then it needn't be kept. */
@@ -70,7 +71,7 @@ export function isEmpty({ title, description, doneMeans, files }: IssueDraft): b
 export function intoTeam(
   draft: IssueDraft,
   team: string,
-  { teams, labels, crew }: { teams: readonly TeamView[]; labels: readonly LabelView[]; crew: readonly Pick<CrewView, 'name' | 'teams'>[] },
+  { teams, labels, crew }: { teams: readonly TeamView[]; labels: readonly LabelView[]; crew: readonly Pick<CrewView, 'name' | 'teams' | 'teams_in_trash'>[] },
 ): IssueDraft {
   if (team === draft.team) return draft
   const statusesOf = (prefix: string) => teams.find((one) => one.prefix === prefix)?.statuses ?? []

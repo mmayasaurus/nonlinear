@@ -35,19 +35,27 @@ function taken(data: DataTransfer): { files: File[]; folders: number } {
 /** One for the whole window: two pastes in the same second can be on two pages. */
 const nameIt = pasteNamer()
 
+export function pastedFiles(files: File[]): File[] {
+  const now = Date.now()
+  return files.map((file) => {
+    const name = nameIt(file.name, now)
+    return name === file.name ? file : new File([file], name, { type: file.type })
+  })
+}
+
 /** Takes files that are dropped on the page of an issue, or pasted there. */
 export function DropFiles({ issue, children, onAttach, off }: DropFilesProps) {
   /** How many are held over the page. 0 if the web view doesn't say. */
   const [over, setOver] = useState<number | null>(null)
 
   /** The same for a drop and a paste: nothing while the server is away, never a folder. */
-  const attach = ({ files, folders }: ReturnType<typeof taken>, named: (file: File) => File = (file) => file) => {
+  const attach = ({ files, folders }: ReturnType<typeof taken>, pasted = false) => {
     if (off !== undefined) {
       toast({ text: 'Nothing was attached', note: off, wrong: true })
       return
     }
     if (folders > 0) toast({ text: 'A folder can’t be attached', note: 'Attach the files in it, or a .zip of it.', wrong: true })
-    if (files.length > 0) onAttach(files.map(named))
+    if (files.length > 0) onAttach(pasted ? pastedFiles(files) : files)
   }
 
   const paste = useEffectEvent((event: ClipboardEvent) => {
@@ -57,11 +65,7 @@ export function DropFiles({ issue, children, onAttach, off }: DropFilesProps) {
     const pasted = taken(data)
     if (pasted.files.length === 0 && pasted.folders === 0) return
     event.preventDefault()
-    const now = Date.now()
-    attach(pasted, (file) => {
-      const name = nameIt(file.name, now)
-      return name === file.name ? file : new File([file], name, { type: file.type })
-    })
+    attach(pasted, true)
   })
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => { paste(event) }

@@ -14,9 +14,9 @@ vi.mock('../../parts/dialog.tsx', () => ({
   },
 }))
 
-for (const later of ['strengths', 'name', undefined] as const) {
-  test(`after a save, a draft goes on from what was sent: ${later ?? 'nothing left'}`, () => {
-    const was = { id: 3, name: 'agent-a', family: '', portrait: null, strengths: 'Before', account: null, teams: ['TST'], teams_in_trash: [] }
+for (const [later, teams] of [['strengths'], ['name'], [undefined], ['name', 'every'], ['name', 'only TST']] as const) {
+  test(`after a save, a draft goes on from what was sent: ${later ?? 'nothing left'}, ${teams ?? 'same teams'}`, () => {
+    const was = { id: 3, name: 'agent-a', family: '', portrait: null, strengths: 'Before', account: null, teams: [], teams_in_trash: ['WEB'] }
     let drafts: Record<string, Draft> = {}
     const writing: Drafting = {
       get drafts() { return drafts },
@@ -30,12 +30,17 @@ for (const later of ['strengths', 'name', undefined] as const) {
     }
     writing.write('agent 3 was', JSON.stringify(was))
     writing.write('agent 3 strengths', ' Sent ')
+    if (teams) writing.write('agent 3 teams', teams)
+    const after = teams === 'only TST' ? ['TST'] : []
     let saved: () => void = () => { throw new Error('Nothing was sent') }
     renderToStaticMarkup(
       <AgentForm
         was={was} crew={[was]} retired={[]} accounts={[]} teams={[]} accountsHref="#" writing={writing} onClose={() => undefined}
         onChange={(changes, then) => {
-          expect(changes).toEqual([{ field: 'strengths', from: 'Before', to: 'Sent' }])
+          expect(changes).toEqual([
+            { field: 'strengths', from: 'Before', to: 'Sent' },
+            ...(teams ? [{ field: 'teams', from: [], to: after }] : []),
+          ])
           saved = then
         }}
       />,
@@ -47,7 +52,7 @@ for (const later of ['strengths', 'name', undefined] as const) {
     else {
       expect(drafts[`agent 3 ${later}`]?.text).toBe('Later')
       const now = { ...was, name: 'agent-b', strengths: 'Elsewhere' }
-      expect(asItWas(drafts, now)).toEqual({ ...was, strengths: 'Sent' })
+      expect(asItWas(drafts, now)).toEqual({ ...was, strengths: 'Sent', teams: after, teams_in_trash: teams === 'every' ? [] : ['WEB'] })
     }
   })
 }

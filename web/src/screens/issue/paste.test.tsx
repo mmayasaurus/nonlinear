@@ -17,6 +17,7 @@ vi.mock('./saving.tsx', async (original) => ({
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 test('a field on the issue keeps a paste of words and a picture', () => {
@@ -26,7 +27,7 @@ test('a field on the issue keeps a paste of words and a picture', () => {
     }
   }
   vi.stubGlobal('Element', Field)
-  const onAttach = vi.fn()
+  const onAttach = vi.fn<(files: File[]) => void>()
   const props = { ...samples['page'], choices, crew, writing: { saving: {}, unsaved: [] }, to: {}, onAttach } as unknown as IssuePageProps
   renderToStaticMarkup(<IssuePage {...props} />)
   const preventDefault = vi.fn()
@@ -36,6 +37,14 @@ test('a field on the issue keeps a paste of words and a picture', () => {
   expect(preventDefault).not.toHaveBeenCalled()
   expect(onAttach).not.toHaveBeenCalled()
   event.clipboardData.types = ['Files']
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date(2026, 11, 26, 14, 46, 5))
+  event.clipboardData.files.push(picture, new File(['1'], 'notes.txt'))
   paste(event as unknown as Parameters<typeof paste>[0])
-  expect(onAttach).toHaveBeenCalledWith([picture])
+  event.clipboardData.files = [picture]
+  paste(event as unknown as Parameters<typeof paste>[0])
+  expect(onAttach.mock.calls.map(([files]) => files.map(({ name }) => name))).toEqual([
+    ['Pasted 2026-12-26 at 14.46.05.png', 'Pasted 2026-12-26 at 14.46.05 (2).png', 'notes.txt'],
+    ['Pasted 2026-12-26 at 14.46.05 (3).png'],
+  ])
 })

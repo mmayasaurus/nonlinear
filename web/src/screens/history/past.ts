@@ -42,12 +42,12 @@ export function goingBack(lines: readonly PastLine[], isEverything: boolean): (l
     // What only came along, such as a claim that ended, is no change to take back.
     const others = its.filter((one) => one.can_undo && one.event !== event).length
     const isCut = !its.some((one) => one.event === step)
-    return { others, isCut, isAll: !isCut && (isEverything || others === 0) }
+    return { others, isCut, isAll: !isCut && isEverything }
   }
 }
 
-/** Whether an undo of this line takes back more than the line says. */
-export const goesWithOthers = ({ others, isCut }: GoesWith) => others > 0 || isCut
+/** Whether an undo of this line may take back more than the line says. */
+export const goesWithOthers = ({ others, isAll }: GoesWith) => others > 0 || !isAll
 
 /** Whether every change that goes back with this line is among those that are here. */
 export function isAllHere(line: PastLine, lines: readonly PastLine[], goesWith: (line: PastLine) => GoesWith): boolean {

@@ -141,6 +141,8 @@ function Form(props: AgentFormProps) {
       if (from && changes) {
         // Only what we sent is known. Other fields may have changed in another window.
         const next = { ...from, ...Object.fromEntries(changes.map(({ field, to }) => [field, to])) }
+        // Only choosing every team lets go of those in the trash too.
+        if (changes.some(({ field }) => field === 'teams') && next.teams.length === 0) next.teams_in_trash = []
         keepBase(next, hasMore)
       }
     }

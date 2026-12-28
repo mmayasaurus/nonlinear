@@ -373,7 +373,11 @@ test('everything that is picked, pasted or attached is kept, and goes to the ser
   await pick(/Priority/, 'High')
   await pick(/Label/, /^Board/)
   await page.keyboard.press('Escape')
-  await pick(/Owner/, 'agent-b')
+  await newIssue(page).getByRole('button', { name: /Owner/ }).click()
+  // The only team of agent-a is in the trash.
+  await expect(page.getByRole('option', { name: 'agent-b' })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'agent-a' })).toHaveCount(0)
+  await page.getByRole('option', { name: 'agent-b' }).click()
   await page.keyboard.press('Escape')
   await newIssue(page).getByRole('button', { name: 'Due' }).click()
   await page.getByRole('menuitemradio', { name: 'Tomorrow' }).click()

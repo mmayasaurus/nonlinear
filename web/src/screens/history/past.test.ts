@@ -107,12 +107,20 @@ test('who took back several changes meanwhile is said, or only that somebody did
 describe('what goes back with a line', () => {
   const made = (event: number, step: number | null, more: Partial<PastLine> = {}) => line('issue.priority', { event, step, can_undo: true, ...more })
 
-  test('one change goes back alone, also if something came along with it', () => {
+  test('one issue can’t tell whether the same call changed another issue', () => {
+    const one = made(12, 12)
+    const goes = goingBack([one], false)
+    expect(goesWithOthers(goes(one))).toBe(true)
+    expect(goes(one).isAll).toBe(false)
+    expect(goesWithOthers(goes({ ...one, together: 1 }))).toBe(false)
+    expect(goes({ ...one, together: 3 })).toEqual({ others: 2, isAll: true, isCut: false })
+  })
+
+  test('one change goes back alone in the full history, also if something came along with it', () => {
     const lines = [made(12, 12), made(11, 10), line('claim.end', { event: 10, step: 10 }), made(9, null)]
-    for (const isEverything of [true, false]) {
-      const goes = goingBack(lines, isEverything)
-      expect(lines.map((one) => goesWithOthers(goes(one)))).toEqual([false, false, false, false])
-    }
+    const asks = (all: boolean) => lines.map((one) => goesWithOthers(goingBack(lines, all)(one)))
+    expect(asks(true)).toEqual([false, false, false, false])
+    expect(asks(false)).toEqual([true, true, false, false])
   })
 
   test('the whole call is counted if its first line is here, and a number is said only if nothing can be missing', () => {

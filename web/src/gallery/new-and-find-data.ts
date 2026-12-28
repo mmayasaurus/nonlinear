@@ -35,7 +35,7 @@ export const basics: Pick<Basics, 'teams' | 'projects' | 'labels' | 'crew'> = {
     { id: 2, team: 'TST', group: null, pick_one: false, name: 'Board', color: 'rev' },
     { id: 3, team: 'TST', group: 'Size', pick_one: true, name: 'Small', color: 'done' },
   ],
-  crew: [crew(1, 'agent-a', 'spindle-blue'), crew(2, 'agent-b', 'spool-green')],
+  crew: [{ ...crew(1, 'agent-a', 'spindle-blue'), teams_in_trash: ['OLD'] }, crew(2, 'agent-b', 'spool-green')],
 }
 
 const row = (id: number, title: string, status_kind: string, more: Partial<IssueRow> = {}): IssueRow => ({

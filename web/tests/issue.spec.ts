@@ -2035,6 +2035,7 @@ test.describe('words whose place goes away', () => {
 })
 
 test('a paste with words and a picture leaves the words for the field', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 46, 5))
   await open(page)
   for (const [start, name] of [[old, 'Title'], ['Change the description', 'Description']] as const) {
     await button(page, start).press('Enter')
@@ -2045,8 +2046,12 @@ test('a paste with words and a picture leaves the words for the field', async ({
   await field(page, 'Comment').focus()
   expect(await paste(page, ['image.png'], ':focus', 'a\tb')).toBe(true)
   await expectCalls(page)
+  expect(await paste(page, ['image.png', 'image.png'], ':focus')).toBe(false)
   expect(await paste(page, ['image.png'], ':focus')).toBe(false)
-  await expectCalls(page, ['attach', ['image.png']])
+  await expectCalls(page,
+    ['attach', ['Pasted 2026-12-26 at 14.46.05.png', 'Pasted 2026-12-26 at 14.46.05 (2).png']],
+    ['attach', ['Pasted 2026-12-26 at 14.46.05 (3).png']],
+  )
 })
 
 test('the menu of the issue, and files that are dropped on the page', async ({ page }) => {
@@ -2062,10 +2067,11 @@ test('the menu of the issue, and files that are dropped on the page', async ({ p
   const data = await page.evaluateHandle(() => {
     const all = new DataTransfer()
     all.items.add(new File(['1,2'], 'numbers.csv'))
+    all.items.add(new File(['x'], 'image.png', { type: 'image/png' }))
     return all
   })
   await page.locator('.issue-page').dispatchEvent('drop', { dataTransfer: data })
-  await expect.poll(async () => (await calls(page)).at(-1)).toEqual(['attach', ['numbers.csv']])
+  await expect.poll(async () => (await calls(page)).at(-1)).toEqual(['attach', ['numbers.csv', 'image.png']])
 })
 
 test('what somebody outside wrote is marked, each line of it', async ({ page }) => {

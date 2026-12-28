@@ -15,7 +15,7 @@ import { OnlyYou, Verdict } from '../../parts/verdict.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { FileView } from '../../wire/FileView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
-import { isTextPaste } from '../files/drop.tsx'
+import { isTextPaste, pastedFiles } from '../files/drop.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { Activity, OneFile } from './activity.tsx'
 import { asRow } from './as-row.ts'
@@ -91,7 +91,7 @@ function OneIssue(props: IssuePageProps) {
     onPaste: (event: ClipboardEvent) => {
       if (event.clipboardData.files.length === 0 || isTextPaste(event.target, event.clipboardData)) return
       event.preventDefault()
-      attach([...event.clipboardData.files])
+      attach(pastedFiles([...event.clipboardData.files]))
     },
   }
 

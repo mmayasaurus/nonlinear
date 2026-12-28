@@ -12,7 +12,7 @@ const label = (id: number, of: string | null, group: string | null = null): Labe
 })
 const teams = [team(1, 'TST', [status(10, 'backlog'), status(11, 'todo')]), team(2, 'WEB', [status(20, 'todo'), status(21, 'backlog')])]
 const labels = [label(1, null), label(2, 'TST'), label(3, 'TST', 'Size')]
-const crew = [{ name: 'agent-a', teams: ['TST'] }, { name: 'agent-b', teams: [] }, { name: 'agent-c', teams: ['WEB'] }]
+const crew = [{ name: 'agent-a', teams: ['TST'], teams_in_trash: [] }, { name: 'agent-b', teams: [], teams_in_trash: [] }, { name: 'agent-c', teams: ['WEB'], teams_in_trash: [] }]
 const full: IssueDraft = {
   id: 'a', team: 'TST', title: ' Say who has it ', description: 'More\n\nwords', project: 7, status: 10, priority: 2,
   doneMeans: [{ id: '1', text: ' It is said ' }, { id: '2', text: '  ' }],
@@ -66,6 +66,12 @@ test('an owner who doesn’t work in the new team is taken off, and whoever sits
   expect(intoTeam(draft, 'WEB', { teams, labels, crew }).owners).toEqual(['owner', 'agent-b'])
   expect(intoTeam(draft, 'TST', { teams, labels, crew }).owners).toEqual(['owner', 'agent-a', 'agent-b'])
   expect(crewOf(crew, 'WEB').map(({ name }) => name)).toEqual(['agent-b', 'agent-c'])
+})
+
+test('an agent whose only team is in the trash can’t own an issue in another team', () => {
+  const limited = { name: 'agent-a', teams: [], teams_in_trash: ['TST'] }
+  expect(crewOf([limited], 'WEB')).toEqual([])
+  expect(intoTeam(full, 'WEB', { teams, labels, crew: [limited] }).owners).toEqual([])
 })
 
 test('pasted lines are lines, without the signs of a list', () => {
