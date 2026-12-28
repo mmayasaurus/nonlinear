@@ -219,17 +219,14 @@ pub(crate) fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
     }
     if let Some(project) = &reply.paused_project {
         let project = quoted("", project);
-        lines.push(match reply.already_yours {
-            // It was offered, or the agent was told to take it. The work may be half done.
-            true => format!(
-                "Take care: the owner has paused its project since:\n{project}\nAsk whether to \
-                 go on."
-            ),
-            false => format!(
-                "Take care: the owner has paused its project, so it wasn't offered to \
-                 you:\n{project}\nGo on only if you were told to take this issue."
-            ),
-        });
+        let advice = if reply.already_yours {
+            "Ask the owner whether to go on."
+        } else {
+            "Go on only if you were told to take this issue."
+        };
+        lines.push(format!(
+            "The owner has paused this project.\n{project}\n{advice}"
+        ));
     }
     if !reply.let_go.is_empty() {
         lines.push(format!(

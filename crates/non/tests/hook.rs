@@ -395,6 +395,18 @@ fn stand_in() -> (TempDir, Command) {
     (dir, command)
 }
 
+/// The run is nobody's yet, so the hook may use the name from the folder.
+fn hears_hooks(home: &Path) -> Fake {
+    fs::write(home.join("read.key"), "key").unwrap();
+    Fake::on(home, |seen| {
+        if seen.json()["op"] == "whose_run" {
+            Answer::ok(Value::Null)
+        } else {
+            Answer::ok(json!({ "known": true, "issues": [] }))
+        }
+    })
+}
+
 /// Runs a hook where something is wrong, and holds that nobody notices.
 fn unnoticed(command: Command, input: Option<&[u8]>, what: &str) {
     in_time(LONGEST, what, || {
@@ -402,6 +414,26 @@ fn unnoticed(command: Command, input: Option<&[u8]>, what: &str) {
         let got = (said.code, said.out.as_str(), said.err.as_str());
         assert_eq!(got, (Some(0), "", ""), "{what}");
     });
+}
+
+#[test]
+fn a_failed_lookup_never_gives_the_run_to_the_folder() {
+    let (dir, command) = stand_in();
+    let home = dir.path().join("home");
+    let start = claude("run-1")
+        .starts(&dir.path().join("work"), "startup")
+        .to_string();
+    let fake = Fake::on(&home, |_| Answer::ok(json!({ "unexpected": true })));
+    unnoticed(again(&command), Some(start.as_bytes()), "no read key");
+    fs::write(home.join("read.key"), "key").unwrap();
+    unnoticed(again(&command), Some(start.as_bytes()), "bad answer");
+    let closed = Fake::on(&home, |_| Answer::HangUp);
+    unnoticed(command, Some(start.as_bytes()), "lost answer");
+    for server in [fake, closed] {
+        let asked = server.asked();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].json()["op"], "whose_run");
+    }
 }
 
 /// The hooks of an agent whose name only a file in its folder says, once it is in
@@ -841,10 +873,7 @@ fn a_shared_hook_neither_shows_nor_marks_one_agents_news_as_heard() {
 fn the_hook_says_whether_it_will_show_the_answer() {
     let (dir, mut command) = stand_in();
     command.env("NON_TEST_LONGEST", "60");
-    let home = dir.path().join("home");
-    let fake = Fake::on(&home, |_| {
-        Answer::ok(json!({ "known": true, "issues": [] }))
-    });
+    let fake = hears_hooks(&dir.path().join("home"));
     let session = claude("run-1");
     let work = dir.path().join("work");
     for event in [session.starts_a_command(&work), session.used_a_tool(&work)] {
@@ -854,7 +883,8 @@ fn the_hook_says_whether_it_will_show_the_answer() {
             "a tool",
         );
     }
-    let calls = fake.asked();
+    let mut calls = fake.asked();
+    calls.retain(|call| call.json()["op"] != "whose_run");
     assert_eq!(calls.len(), 2);
     for (call, shown) in calls.iter().zip([false, true]) {
         assert_eq!(call.json()["op"], json!({ "run": "working" }));
@@ -867,9 +897,7 @@ fn tool_use_is_a_sign_of_life_at_most_every_20_seconds() {
     let (dir, mut command) = stand_in();
     command.env("NON_TEST_LONGEST", "60");
     let home = dir.path().join("home");
-    let fake = Fake::on(&home, |_| {
-        Answer::ok(json!({ "known": true, "issues": [] }))
-    });
+    let fake = hears_hooks(&home);
     let used = |name: &str| {
         claude(name)
             .used_a_tool(&dir.path().join("work"))
@@ -892,7 +920,13 @@ fn tool_use_is_a_sign_of_life_at_most_every_20_seconds() {
         thread.join().unwrap();
     }
     let most = 1 + since.elapsed().as_secs() / 20;
-    let asked = fake.asked();
+    let reports = || {
+        fake.asked()
+            .into_iter()
+            .filter(|seen| seen.json()["op"] != "whose_run")
+            .collect::<Vec<_>>()
+    };
+    let asked = reports();
     assert!(
         (1..=most).contains(&(asked.len() as u64)),
         "{}",
@@ -902,7 +936,7 @@ fn tool_use_is_a_sign_of_life_at_most_every_20_seconds() {
     // Another session has a count of its own.
     let before = asked.len();
     unnoticed(again(&command), Some(used("run-2").as_bytes()), "a tool");
-    assert_eq!(fake.asked().len(), before + 1);
+    assert_eq!(reports().len(), before + 1);
     // Nobody can read out of the file which session it is about.
     let names: Vec<String> = fs::read_dir(dir.path())
         .unwrap()
@@ -930,6 +964,7 @@ fn tool_use_is_a_sign_of_life_at_most_every_20_seconds() {
 fn a_closed_server_never_slows_the_agent() {
     let (dir, command) = stand_in();
     let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+    fs::write(home.join("read.key"), "key").unwrap();
     let session = claude("run-1");
     let all = [
         session.starts(&work, "startup"),
@@ -986,9 +1021,7 @@ fn a_closed_server_never_slows_the_agent() {
 fn a_hook_says_which_settings_its_program_was_given() {
     let (dir, _) = stand_in();
     let (home, work) = (dir.path().join("home"), dir.path().join("work"));
-    let fake = Fake::on(&home, |_| {
-        Answer::ok(json!({ "known": true, "issues": [] }))
-    });
+    let fake = hears_hooks(&home);
     let says = |session: Session, set: &[(&str, &str)]| {
         let mut command = non(&home, &work);
         command
@@ -1695,9 +1728,7 @@ fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
 fn what_is_shown_for_the_settings_runs_this_non_and_no_other() {
     let (dir, _) = stand_in();
     let (home, work) = (dir.path().join("home"), dir.path().join("work"));
-    let fake = Fake::on(&home, |_| {
-        Answer::ok(json!({ "known": true, "issues": [] }))
-    });
+    let fake = hears_hooks(&home);
     // A folder that a shell would take apart.
     let odd = dir.path().join("it's $HOME; \"here\"");
     fs::create_dir_all(&odd).unwrap();
@@ -1732,7 +1763,7 @@ fn what_is_shown_for_the_settings_runs_this_non_and_no_other() {
         let said = run(shell, Some(event.as_bytes()));
         assert!(said.out.contains("tracked in Nonlinear"), "{said:?}");
     }
-    assert_eq!(fake.asked().len(), 2);
+    assert_eq!(fake.asked().len(), 4);
 }
 
 #[test]

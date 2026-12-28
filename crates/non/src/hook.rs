@@ -209,11 +209,8 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     // That somebody signed on from this very run is known. A name that a folder says is
     // only what is usual there. So the run is asked about first, and the place counts if
     // the run is nobody's.
-    let looks = client.sign_in(None, Duration::ZERO).is_ok();
-    let names = looks
-        .then(|| by_its_run(&mut client, &place))
-        .flatten()
-        .unwrap_or_default();
+    client.sign_in(None, Duration::ZERO).ok()?;
+    let names = by_its_run(&mut client, &place)?;
     // One key lets the hook report what happened to the whole conversation.
     // Only the server can tell whether that says anything about one agent.
     // The start after a clear goes by the name that is said here, so that one's comes first.
@@ -293,6 +290,7 @@ fn by_its_run(client: &mut Client, place: &Place) -> Option<Vec<String>> {
         .call_with_notice(place, Op::WhoseRun, Duration::ZERO, false)
         .ok()?;
     match whose.ok {
+        Value::Null => Some(Vec::new()),
         Value::String(name) => Some(vec![name]),
         names => shaped(&names),
     }

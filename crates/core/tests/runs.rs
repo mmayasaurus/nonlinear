@@ -2231,6 +2231,84 @@ fn the_end_of_a_shared_run_reaches_every_shift_without_giving_any_claim_more_tim
     }
 }
 
+#[test]
+fn a_programs_end_reaches_the_helper_that_signed_on_by_command() {
+    for (end, names_it_later) in [
+        (Report::Ended, false),
+        (Report::Cleared, false),
+        (Report::Ended, true),
+    ] {
+        let b = Bench::quick();
+        let here = folder(&b, "here");
+        let (wrapper, first) = wrapped(&b, agent(&b, "agent-a"), &here);
+        let program = wrapper.program("program-1");
+        assert!(program.known(START));
+        let helper = Run {
+            crew: agent(&b, "agent-b"),
+            ..program.clone()
+        };
+        // A command in the script may have signed on before the program started.
+        let mut on = helper.clone();
+        if names_it_later {
+            on.program_run = None;
+        }
+        let session = on.signs_on(false, false).unwrap();
+        let id = b.issue("One");
+        helper.claims(&id);
+        let until = row::<Ms>(&b, "expires_at", &session);
+        b.pass(MINUTE);
+        let heard = program.known(Report::Working);
+        assert!(program.known(end));
+        assert!(row::<bool>(&b, "wrapped", &first));
+        assert!(row::<bool>(&b, "external_id IS NULL", &session));
+        assert!(!heard);
+        assert_eq!(row::<Ms>(&b, "expires_at", &session), until);
+        let next = Run::plain(&b, helper.crew, &here, "next");
+        assert_eq!(next.session().unwrap(), Some(session.clone()));
+        assert_eq!(holder(&b, &id), Some(session));
+    }
+}
+
+#[test]
+fn an_agent_outside_a_run_cannot_end_or_clear_it() {
+    let b = Bench::quick();
+    let here = folder(&b, "here");
+    let first = Run::plain(&b, agent(&b, "agent-a"), &here, "run-1");
+    assert!(first.known(START));
+    let id = b.issue("One");
+    first.claims(&id);
+    let session = first.session_to_look();
+    let other = Run::plain(&b, agent(&b, "agent-b"), &here, "run-1");
+    for end in [Report::Ended, Report::Cleared] {
+        assert!(!other.known(end));
+        assert!(row::<bool>(
+            &b,
+            "hooked AND external_id = 'run-1' AND cleared_at IS NULL",
+            &session
+        ));
+        assert_eq!(holder(&b, &id).as_ref(), Some(&session));
+    }
+    let left = other.signs_on(false, false).unwrap();
+    b.store.sign_off(&other.ctx(Some(left))).unwrap();
+    b.pass(MINUTE);
+    assert!(!other.known(Report::Ended));
+    assert!(row::<bool>(&b, "external_id = 'run-1'", &session));
+}
+
+#[test]
+fn an_end_on_its_way_when_the_reporter_signs_off_still_counts() {
+    let b = Bench::quick();
+    let here = folder(&b, "here");
+    let first = Run::plain(&b, agent(&b, "agent-a"), &here, "run-1");
+    let other = Run::plain(&b, agent(&b, "agent-b"), &here, "run-1");
+    let left = first.signs_on(false, false).unwrap();
+    let session = other.signs_on(false, false).unwrap();
+    b.store.sign_off(&first.ctx(Some(left))).unwrap();
+    b.clock.advance(100);
+    assert!(!first.known(Report::Ended));
+    assert!(!live(&b, &session));
+}
+
 /// The hook may have asked who was there just before the first agent signed off.
 #[test]
 fn the_companions_end_reaches_the_helper_even_if_the_first_agent_just_signed_off() {
@@ -2641,6 +2719,35 @@ fn a_shift_that_only_a_hook_began_ends_when_somebody_else_signs_on_from_its_run(
     }
 }
 
+#[test]
+fn a_command_can_name_the_run_after_the_hook_asked() {
+    let b = Bench::quick();
+    let here = folder(&b, "here");
+    let folder = Run::plain(&b, agent(&b, "agent-a"), &here, "run-1");
+    let nameless = Run {
+        name: None,
+        ..folder.clone()
+    };
+    let session = b
+        .store
+        .start_session_at(folder.crew, nameless.by_hand(), &nameless.spot())
+        .unwrap();
+    nameless.claims(&b.issue("One"));
+    // The hook found nobody and will report with the key from the folder.
+    assert!(b.store.names_in_run("run-1", None).unwrap().is_empty());
+    let other = Run::plain(&b, agent(&b, "agent-b"), &here, "run-1");
+    other.signs_on(false, false).unwrap();
+    for report in [Report::Working, Report::Stopping, START] {
+        assert!(!folder.known(report));
+        assert!(row::<bool>(
+            &b,
+            "external_id IS NULL AND NOT hooked",
+            &session
+        ));
+        assert_eq!(b.store.names_in_run("run-1", None).unwrap(), ["agent-b"]);
+    }
+}
+
 /// A hook can bring a run to a shift in other ways than with a start: the shift was begun
 /// by a command that named no run, and the first tool of a conversation there counts for
 /// it. That is the same kind of guess, and a sign-on by hand from that run ends it in the
@@ -2873,18 +2980,23 @@ fn a_shared_hook_only_counts_for_the_program_that_is_still_there() {
     assert!(program.known(START));
     assert!(program.known(Report::Ended));
     // The companion remembers the name even after the program said its end.
-    // Two more shifts hear from that program under their own keys.
+    // Two more shifts name that program in their own commands.
     let starts = |name| {
         let run = Run {
             crew: agent(&b, name),
             ..program.clone()
         };
         let session = run.signs_on(false, false).unwrap();
-        assert!(run.known(Report::Working));
         (run, session)
     };
     let (first, a) = starts("agent-b");
     let (_, second) = starts("agent-c");
+    assert_eq!(
+        b.store
+            .names_in_run("wrapper-1", Some("program-1"))
+            .unwrap(),
+        ["agent-b", "agent-c"]
+    );
     b.pass(MINUTE);
     assert!(!first.known(Report::Working));
     for session in [a, second] {

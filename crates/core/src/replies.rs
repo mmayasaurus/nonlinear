@@ -2,9 +2,10 @@
 
 use rusqlite::params;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::store::SYSTEM;
-use crate::{CoreError, Ctx, Ms, Store};
+use crate::{Actor, CoreError, Ctx, Ms, Store};
 
 /// How long a reply is kept. A request is repeated within seconds, when its
 /// reply got lost on the way.
@@ -22,6 +23,21 @@ impl Store {
             Ok(conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM requests WHERE id = ?1 AND actor = ?2)",
                 params![id.to_string(), actor],
+                |r| r.get(0),
+            )?)
+        })
+    }
+
+    /// A reply can be forgotten after seven days. A change stays in the history
+    /// with the request that made it, even after the trash is emptied.
+    pub fn request_changed_nothing(&self, crew: i64, request: Uuid) -> Result<bool, CoreError> {
+        let actor = Actor::Crew(crew);
+        self.read(|conn| {
+            crate::crew::still_here(conn, actor)?;
+            Ok(conn.query_row(
+                "SELECT NOT EXISTS(SELECT 1 FROM requests WHERE id = ?1 AND actor = ?2)
+                    AND NOT EXISTS(SELECT 1 FROM events WHERE request_id = ?1 AND actor = ?2)",
+                params![request.to_string(), actor.author()?],
                 |r| r.get(0),
             )?)
         })

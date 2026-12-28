@@ -48,11 +48,11 @@ impl Store {
         if matches!(
             report,
             Report::Working | Report::Stopping | Report::Started(_)
-        ) && self.read(|conn| shared(conn, at))?
+        ) && self.read(|conn| another_agent(conn, crew, at))?
         {
             self.without_history(|tx| {
                 // One of them may have left since the hook asked.
-                if !shared(tx.conn, at)? || known_run(tx.conn, crew, at)?.is_none() {
+                if !another_agent(tx.conn, crew, at)? || known_run(tx.conn, crew, at)?.is_none() {
                     return Ok(());
                 }
                 tx.conn.execute(
@@ -96,7 +96,7 @@ impl Store {
             take_over: false,
         };
         let session = self.write(ctx, "run_started", &(&on, &at.program_run, start), |tx| {
-            if shared(tx.conn, at)? {
+            if another_agent(tx.conn, crew, at)? {
                 return Ok(None);
             }
             let sessions = live_sessions(tx.conn, crew)?;
@@ -338,6 +338,27 @@ impl Store {
                     let before = json!({ "session": session.id, "run": at.own_run() });
                     tx.event("session.run_end", None, before, Value::Null)?;
                 }
+                // A hook can be on its way when its agent signs off. A companion
+                // can outlive that shift and still report the end of its own run.
+                let companion = op == "run_ended" && at.program_run.is_none();
+                let belonged: bool = tx.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sessions
+                     WHERE crew_id = ?1 AND external_id = ?2 AND ended_at IS NOT NULL
+                       AND (?3 IS NULL OR (program_run = ?3 AND program_heard IS NOT NULL))
+                       AND (ended_at BETWEEN ?4 AND ?5 OR (?6 AND wrapped)))",
+                    params![
+                        crew,
+                        at.run,
+                        at.program_run,
+                        tx.now - UNDER_WAY,
+                        tx.now,
+                        companion
+                    ],
+                    |r| r.get(0),
+                )?;
+                if !belonged {
+                    return Ok(false);
+                }
             }
             // The end or clearing is true for every shift in the conversation, also if the
             // one whose key says it has just signed off. It says nothing about whose work
@@ -426,13 +447,15 @@ fn agents_in_run(
     Ok(names)
 }
 
-/// A hook that found no single name may have gone by the folder. Check again
-/// inside the transaction, since a helper can sign on between the two calls.
-fn shared(conn: &Connection, at: &Spot) -> Result<bool, CoreError> {
+/// A hook may have gone by the folder just before somebody else signed on.
+/// Even one other name rules out that guess. Check again inside the change.
+fn another_agent(conn: &Connection, crew: i64, at: &Spot) -> Result<bool, CoreError> {
     let Some(run) = &at.run else {
         return Ok(false);
     };
-    Ok(agents_in_run(conn, run, at.program_run.as_deref())?.len() > 1)
+    Ok(agents_in_run(conn, run, at.program_run.as_deref())?
+        .iter()
+        .any(|(id, _)| *id != crew))
 }
 
 /// The session of exactly this run, and in a run that `non run` named, of exactly
@@ -472,7 +495,7 @@ fn at_work(
     at: &Spot,
     (now, limits): (Ms, Limits),
 ) -> Result<Option<(Session, Shows)>, CoreError> {
-    if shared(conn, at)? {
+    if another_agent(conn, crew, at)? {
         return Ok(None);
     }
     if let Some(session) = known_run(conn, crew, at)? {
