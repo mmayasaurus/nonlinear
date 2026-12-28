@@ -8,14 +8,17 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_wire::Place;
+use rusqlite::Connection;
 use tempfile::TempDir;
 use uuid::Uuid;
 
+use crate::backup_make::DATABASE;
+pub use crate::disk::nothing_waits_for_the_disk;
 use crate::edit::{Purpose, edit_in};
 use crate::{
     Actor, Clock, CoreError, Ctx, Edit, Home, Ms, NewCrew, NewIssue, ShownInTrash, SignOn, Spot,
@@ -135,9 +138,11 @@ impl Bench {
         bench
     }
 
-    /// A bench with nothing in it.
+    /// A bench with nothing in it. The database was there before, as at most starts. A test of
+    /// how one begins opens a folder of its own.
     pub fn empty() -> Bench {
         let dir = TempDir::new().expect("a temporary folder");
+        fs::write(dir.path().join(DATABASE), empty_database()).expect("a database");
         let clock = Arc::new(TestClock::new());
         let home = Home::open(dir.path()).expect("the folder opens");
         let store = Store::open(home, clock.clone()).expect("the store opens");
@@ -169,12 +174,19 @@ impl Bench {
     /// It goes around every rule, or it would take minutes. So nothing of it is found
     /// by searching, and no history says how it came about in full.
     pub fn fill(&self, issues: i64) -> Vec<Agent> {
-        let agents = ('a'..='j').map(|letter| self.agent(&format!("agent-{letter}"), "one"));
-        let agents: Vec<Agent> = agents.collect();
+        let agents = self.ten_agents();
         self.store
-            .write(&owner_ctx(), "fill", &issues, |tx| fill(tx, issues))
+            .write(&owner_ctx(), "fill", &issues, |tx| {
+                Ok(fill(tx.conn, tx.now, issues)?)
+            })
             .expect("the bench is filled");
         agents
+    }
+
+    /// `agent-a` to `agent-j`, whom `fill` needs.
+    pub fn ten_agents(&self) -> Vec<Agent> {
+        let agents = ('a'..='j').map(|letter| self.agent(&format!("agent-{letter}"), "one"));
+        agents.collect()
     }
 
     /// A feature in team `TST`, created by the owner. Gives back its ID. Tests
@@ -252,10 +264,26 @@ impl Bench {
     }
 }
 
-/// Each table as one statement, in which `i` counts from 0.
-fn fill(tx: &Tx, issues: i64) -> Result<(), CoreError> {
+/// The file of a database that has nothing but its tables. Making one takes longer than most
+/// tests, so each program makes one, when it first needs it, and every bench begins with a copy.
+fn empty_database() -> &'static [u8] {
+    static MADE: OnceLock<Vec<u8>> = OnceLock::new();
+    MADE.get_or_init(|| {
+        let dir = TempDir::new().expect("a temporary folder");
+        let home = Home::open(dir.path()).expect("the folder opens");
+        let store = Store::open(home, Arc::new(TestClock::new())).expect("the store opens");
+        store.start_worked().expect("the start works");
+        // Nothing is left beside it, or a copy of this one file would lack that.
+        store.close().expect("all of it is in the database");
+        fs::read(dir.path().join(DATABASE)).expect("the database")
+    })
+}
+
+/// What `Bench::fill` does once its agents are there. Each table as one statement, in which `i`
+/// counts from 0.
+pub fn fill(conn: &Connection, now: Ms, issues: i64) -> rusqlite::Result<()> {
     const WORDS: &str = "Some words that somebody wrote about this. ";
-    let (now, all) = (tx.now, issues + issues / 5);
+    let all = issues + issues / 5;
     let (description, comment) = (WORDS.repeat(50), WORDS.repeat(10));
     let team = "(SELECT id FROM teams WHERE prefix = 'TST')";
     let crew = "(SELECT min(id) FROM crew) + i % 10";
@@ -392,7 +420,7 @@ fn fill(tx: &Tx, issues: i64) -> Result<(), CoreError> {
         ),
     ];
     for (count, table, values) in rows {
-        tx.conn.execute(
+        conn.execute(
             &format!(
                 "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < {count})
                  INSERT INTO {table} SELECT {values} FROM n"
@@ -400,7 +428,7 @@ fn fill(tx: &Tx, issues: i64) -> Result<(), CoreError> {
             [],
         )?;
     }
-    tx.conn.execute(
+    conn.execute(
         "UPDATE teams SET next_number = ?1 WHERE prefix = 'TST'",
         [all + 1],
     )?;
