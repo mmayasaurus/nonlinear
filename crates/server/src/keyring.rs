@@ -10,7 +10,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nonlinear_core::{
     Actor, CantUse, CoreError, Ctx, Edit, Field, Moved, NewCrew, Store, ToTrash, TrashId,
-    TrashKind, Undone, What, key_hash, new_key, same_hash,
+    TrashKind, Undone, What, key_hash, new_key, same_hash, wait_for_the_disk,
 };
 use nonlinear_wire::{CREW_FILE, CopyKind, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile};
 
@@ -135,7 +135,13 @@ impl KeyRing {
         if read {
             return Ok(Some(Caller::ReadOnly));
         }
-        Ok(crew?.filter(|_| self.crew_gets_in).map(Caller::Crew))
+        if !self.crew_gets_in {
+            return Ok(None);
+        }
+        if let Some(id) = crew? {
+            return Ok(Some(Caller::Crew(id)));
+        }
+        Ok(store.companion_for_key(key)?.map(Caller::Companion))
     }
 
     /// Adds a crew member and puts its key into the file. The key goes nowhere
@@ -229,7 +235,7 @@ impl KeyRing {
         store: &Store,
         ctx: &Ctx,
         these: &[TrashId],
-    ) -> Result<Vec<i64>, CoreError> {
+    ) -> Result<nonlinear_wire::CameBack, CoreError> {
         const DONE: &str = "The agent is back in the crew, but its new key couldn't be saved in \
                             keys.json.";
         let kinds = these.iter().map(|one| one.kind);
@@ -449,9 +455,9 @@ fn write_private(store: &Store, name: &str, bytes: &[u8]) -> Result<(), Unsaved>
     file.as_file()
         .set_permissions(Permissions::from_mode(0o600))?;
     file.write_all(bytes)?;
-    file.as_file().sync_all()?;
+    wait_for_the_disk(file.as_file())?;
     file.persist(dir.join(name)).map_err(|error| error.error)?;
-    File::open(dir)?.sync_all()?;
+    wait_for_the_disk(&File::open(dir)?)?;
     Ok(())
 }
 

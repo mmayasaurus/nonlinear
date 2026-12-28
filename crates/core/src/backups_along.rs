@@ -43,11 +43,9 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Re
     new_folder.create(&coming)?;
     let aside = from.join(ASIDE);
     let snapshots = snapshots_in(from).map_err(io::Error::other)?;
-    let (mut waiting, mut unchecked) = match set_aside_in(&aside) {
-        Some(names) => (names, 0),
-        None => (Default::default(), snapshots.len()),
-    };
-    for snapshot in snapshots {
+    let (mut waiting, skipped_part) = set_aside_in(&aside);
+    let mut unchecked = 0;
+    for snapshot in &snapshots {
         let Some(name) = snapshot.dir.file_name() else {
             continue;
         };
@@ -131,7 +129,12 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Re
         RenameFlags::NOREPLACE,
     )?;
     sync_folder(copy)?;
-    Ok(unchecked)
+    // A part we couldn't see could hold files for any of the backups.
+    Ok(if skipped_part {
+        snapshots.len()
+    } else {
+        unchecked
+    })
 }
 
 /// Refuses a link at either end when checked. Another process of the same user

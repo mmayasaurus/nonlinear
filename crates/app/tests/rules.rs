@@ -234,10 +234,16 @@ fn no_page_can_call_the_app() {
 #[test]
 fn nothing_lies_in_the_folder_that_nobody_expects() {
     let names = |folder: &str, made: &[&str]| -> Vec<String> {
-        let all = fs::read_dir(here().join(folder)).unwrap();
+        let folder = here().join(folder);
+        let all = fs::read_dir(&folder).unwrap();
         let all = all.map(|entry| entry.unwrap().file_name().into_string().unwrap());
-        // The Finder leaves the first one wherever somebody looks.
-        let all = all.filter(|name| name != ".DS_Store" && !made.contains(&&**name));
+        // Tools leave empty hidden folders. A folder with settings must still count.
+        let empty = |name: &String| {
+            name.starts_with('.')
+                && fs::read_dir(folder.join(name)).is_ok_and(|mut dir| dir.next().is_none())
+        };
+        let all =
+            all.filter(|name| name != ".DS_Store" && !empty(name) && !made.contains(&&**name));
         all.collect::<BTreeSet<_>>().into_iter().collect()
     };
     assert_eq!(
@@ -335,6 +341,7 @@ fn only_one_file_reaches_other_programs() {
             "open_notice_settings",
             "open_url(bundle::notice_settings(), None::<&str>)",
         ),
+        ("to_the_trash", "mac::to_the_trash(folder).map(drop)"),
         ("run_in_terminal", "open_path(program, Some(\"Terminal\"))"),
         ("at_login", "login::at_login(&self.app, on)"),
         ("ask", "mac::ask(question)"),
@@ -343,7 +350,7 @@ fn only_one_file_reaches_other_programs() {
         let (_, body) = after.split_once(" {\n").unwrap();
         let (body, _) = body.split_once("\n    }").unwrap();
         let expected = match what {
-            "ask" | "at_login" => how.to_owned(),
+            "ask" | "at_login" | "to_the_trash" => how.to_owned(),
             _ => format!("{how}.map_err(|error| error.to_string())"),
         };
         assert_eq!(body.trim(), expected, "{what}");
@@ -559,7 +566,7 @@ fn what_gets_into_the_window_names_no_setting_for_a_terminal() {
         for entry in fs::read_dir(here().join("..").join(part).join("src")).unwrap() {
             let path = entry.unwrap().path();
             let name = path.file_name().unwrap().to_str().unwrap().to_owned();
-            if !name.ends_with(".rs") || name.ends_with("_tests.rs") {
+            if !name.ends_with(".rs") || name.ends_with("_tests.rs") || path.is_dir() {
                 continue;
             }
             let text = fs::read_to_string(&path).unwrap();

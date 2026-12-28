@@ -73,6 +73,135 @@ async fn a_revoked_key_is_refused() {
 }
 
 #[tokio::test]
+async fn a_retired_key_can_only_report_on_the_run_it_started() {
+    let s = Server::new();
+    let old = s.agent("agent-a").await.run("run-1");
+    // Even keys issued in the same millisecond must be told apart.
+    let a = Agent {
+        key: s.store.issue_keys(&[1]).unwrap().remove(0).1,
+        ..old.clone()
+    };
+    let b = s.agent("agent-b").await.run("run-2");
+    let on = json!({"sign_on": {"hooked": false, "wrapped": true, "take_over": false}});
+    s.call(&a, on.clone()).await.ok();
+    s.call(&b, on).await.ok();
+    s.call(&a, json!("sign_off")).await.ok();
+    let retire =
+        json!({"owner": {"trash": [{"kind":"crew", "id":"1"}, {"kind":"crew", "id":"2"}]}});
+    s.call(&s.owner(), retire).await.ok();
+    let s = s.again();
+    let before: i64 = s.one("SELECT count(*) FROM events");
+    let others = agent_ops()
+        .into_iter()
+        .map(|(op, _)| op)
+        .chain(owner_ops().into_iter().map(Op::Owner))
+        .chain(window_ops("one").into_iter().map(Op::Window))
+        .chain(
+            [
+                Report::Started(Start::New),
+                Report::Started(Start::Cleared),
+                Report::Started(Start::Compacted),
+                Report::Stopping,
+                Report::Cleared,
+            ]
+            .map(Op::Run),
+        );
+    for op in others {
+        let answer = s.call(&a, json!(op)).await;
+        assert_eq!(answer.status, 401, "{op:?}");
+        assert!(answer.notice().is_none());
+    }
+    for (method, path) in [
+        (Method::GET, "/v1/blobs/00"),
+        (Method::PUT, "/v1/blobs"),
+        (Method::GET, "/v1/changes"),
+    ] {
+        let ask = request(method, path, Some(&a.key));
+        assert_eq!(s.raw(ask.body(Body::empty()).unwrap()).await.status(), 401);
+    }
+    let running = json!(Op::Run(Report::Running));
+    let ended = json!(Op::Run(Report::Ended));
+    for wrong in [old, a.run("run-2"), a.run("not-known"), b.run("run-1")] {
+        for op in [&running, &ended] {
+            s.call(&wrong, op.clone()).await.refused(401);
+        }
+    }
+    let heard = || s.one::<Option<i64>>("SELECT companion_heard FROM sessions WHERE crew_id = 1");
+    let last = heard().unwrap();
+    s.clock.advance(MINUTE);
+    for op in [running.clone(), ended] {
+        let answer = s.call(&a, op.clone()).await;
+        assert!(answer.notice().is_none());
+        assert_eq!(answer.ok(), json!({"known":true,"issues":[]}));
+        assert_eq!(heard(), (op == running).then_some(last + MINUTE));
+    }
+    s.call(&a, running).await.refused(401);
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM events"), before);
+    assert_eq!(
+        s.one::<i64>("SELECT count(*) FROM sessions WHERE ended_at IS NULL"),
+        0
+    );
+    assert_eq!(
+        s.one::<i64>("SELECT count(companion_heard) FROM sessions"),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_companion_keeps_only_its_run_when_the_agent_comes_back() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    let account = s.store.accounts().unwrap()[0].which();
+    s.store.move_crew(&owner_ctx(), &[1], account).unwrap();
+    s.call(&a, json!({"sign_on": {"wrapped": true}})).await.ok();
+    for action in ["trash", "put_back"] {
+        let change = json!({"owner": {action: [{"kind": "crew", "id": "1"}]}});
+        s.call(&s.owner(), change).await.ok();
+    }
+    s.call(&a, json!("whoami")).await.refused(401);
+    let running = json!(Op::Run(Report::Running));
+    s.call(&a.run("run-2"), running.clone()).await.refused(401);
+    let other = s.store.accounts().unwrap()[1].which();
+    s.store.move_crew(&owner_ctx(), &[1], other).unwrap();
+    s.pass(20 * MINUTE);
+    s.call(&a, running.clone()).await.ok();
+    s.pass(20 * MINUTE);
+    let remove = || s.store.remove_account(&owner_ctx(), account, &[]);
+    assert!(remove().is_err());
+    s.call(&a, json!(Op::Run(Report::Ended))).await.ok();
+    remove().unwrap();
+    s.call(&a, running).await.refused(401);
+}
+
+#[tokio::test]
+async fn a_late_sign_on_holds_the_usual_sign_in_instead_of_the_assigned_folder() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    let new = nonlinear_wire::NewAccount {
+        label: "Second".into(),
+        program: AiProgram::Claude,
+        own_key: false,
+        usual: false,
+    };
+    s.store.add_account(&owner_ctx(), &new, "second").unwrap();
+    let second = s.store.accounts().unwrap().pop().unwrap().which();
+    s.store.move_crew(&owner_ctx(), &[1], second).unwrap();
+    let mut place = a.place();
+    place["program"] = json!("claude");
+    place["settings"] = json!("usual");
+    let on = json!({"sign_on": {"wrapped": true}});
+    let call = json!({"request_id": Uuid::new_v4(), "place": place, "op": on});
+    s.post(&a.key, serde_json::to_vec(&call).unwrap())
+        .await
+        .ok();
+    s.call(&a, json!("sign_off")).await.ok();
+    let held = s.store.at_work_on().unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].0, s.store.accounts().unwrap()[0].which());
+    assert!(!held[0].1.on_shift);
+}
+
+#[tokio::test]
 async fn another_website_is_refused() {
     let s = Server::new();
     let key = s.owner().key;
@@ -2930,6 +3059,9 @@ fn sets_something(op: &WindowOp) -> bool {
         WindowOp::SetPref { .. }
         | WindowOp::SetDraft { .. }
         | WindowOp::AddAccount(_)
+        | WindowOp::RenameAccount { .. }
+        | WindowOp::RemoveAccount { .. }
+        | WindowOp::MoveCrew { .. }
         | WindowOp::ChangeHooks { .. }
         | WindowOp::SignIn { .. }
         | WindowOp::AtLogin { on: Some(_) }
@@ -3175,19 +3307,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
     assert!(file.refused(403).starts_with(only));
     assert!(refused > 25);
     for op in window_ops("word") {
-        let changes = matches!(
-            op,
-            WindowOp::SetPref { .. }
-                | WindowOp::SetDraft { .. }
-                | WindowOp::AddAccount(_)
-                | WindowOp::ChangeHooks { .. }
-                | WindowOp::SignIn { .. }
-                | WindowOp::AtLogin { on: Some(_) }
-                | WindowOp::LookInside { .. }
-                | WindowOp::TakeAwayLeftover
-                | WindowOp::GoBack { .. }
-                | WindowOp::AskForNotices
-        );
+        let changes = sets_something(&op);
         // Looking at what a join would do is looking, also where there are no labels.
         let expected = match op {
             WindowOp::BeforeJoin { .. } => 404,

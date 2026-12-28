@@ -127,6 +127,9 @@ struct Note {
     /// Backups that came along without a check for files still set aside.
     #[serde(default)]
     unchecked_backups: usize,
+    /// Sign-ins and account folders don't go back with the list.
+    #[serde(default)]
+    check_accounts: bool,
     /// The names of attached files that the backup doesn't have whole. Five at most.
     #[serde(default)]
     missing: Vec<String>,
@@ -443,6 +446,7 @@ impl Store {
                 .zip(self.second_choice().ok().and_then(|choice| choice.folder)),
             backups_stayed: false,
             unchecked_backups: 0,
+            check_accounts: false,
             missing: Vec::new(),
             more_missing: 0,
             more_missing_now: u32::try_from(missing_now.len().saturating_sub(NAMED))
@@ -481,7 +485,7 @@ impl Store {
         };
         save(&copy, &note).map_err(|e| given_up(unsaved(e), &note))?;
         at(Step::Copied);
-        let (ended, untold) = self
+        let (ended, untold, check_accounts) = self
             .end_claims_in(&copy, found.at, &current)
             .map_err(|why| given_up(why, &note))?;
         // Opening the copy may have made an upgrade backup and added it to the note.
@@ -497,6 +501,7 @@ impl Store {
         let more = untold.len().saturating_sub(NAMED);
         note.more = u32::try_from(more).unwrap_or(u32::MAX);
         note.untold = untold.into_iter().take(NAMED).collect();
+        note.check_accounts = check_accounts;
         note.backups_stayed = !has_the_backups;
         let more = restored.missing.len().saturating_sub(NAMED);
         note.more_missing = u32::try_from(more).unwrap_or(u32::MAX);
@@ -559,13 +564,13 @@ impl Store {
     /// Ends every claim in a copy that nobody can reach yet, and closes the copy so that
     /// nothing is left beside its database. Those that somebody holds in this data folder
     /// at this moment are ended in the copy too, if it knows the agent and the issue: see
-    /// `left_out.rs`. Gives back how many claims were ended, and whom Nonlinear can't tell.
+    /// `left_out.rs`. Also checks whether the owner needs to look at the crew's accounts.
     fn end_claims_in(
         &self,
         copy: &Path,
         to: Ms,
         current: &AsItIs,
-    ) -> Result<(usize, Vec<Untold>), CoreError> {
+    ) -> Result<(usize, Vec<Untold>, bool), CoreError> {
         let note = format!(
             "Nonlinear went back to a backup from {}, in which this claim was still open. What \
              was done on the issue after that backup isn't here any more. Look at what is there \
@@ -574,6 +579,21 @@ impl Store {
         );
         let home = Home::open(copy)?.only_what_is_there();
         let opened = Store::open_with_limits(home, self.clock(), self.limits())?;
+        // Compare the folders too. Another account can have the same name by now.
+        let accounts = |conn: &rusqlite::Connection| {
+            let mut rows = conn.prepare(
+                "SELECT name_key, account_label FROM crew WHERE account_label IS NOT NULL ORDER BY name_key",
+            )?;
+            let crew = rows
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok((crate::accounts::all(conn)?, crew))
+        };
+        // A damaged database mustn't prevent going back.
+        let check_accounts = match (self.read(accounts), opened.read(accounts)) {
+            (Ok(before), Ok(after)) => before != after,
+            _ => true,
+        };
         let (ended, untold) = opened.write(&SYSTEM, "go_back", &to, |tx| {
             let ended = end_all_after_going_back(tx, &note)?;
             let carried = carry_over(tx, current, to)?;
@@ -623,7 +643,7 @@ impl Store {
             )));
         }
         sync_folder(copy).map_err(|error| CoreError::Internal(disk_words_for(copy, &error)))?;
-        Ok((ended, untold))
+        Ok((ended, untold, check_accounts))
     }
 
     /// For whoever has just opened the store, before anybody can reach it. If Nonlinear went
@@ -1275,6 +1295,12 @@ const MISSING_BEFORE: &str = "The folder with everything from before isn't where
     Look for it in the Finder. Keep both folders if another one has taken its place.";
 
 fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
+    let accounts = if note.check_accounts {
+        " The backup brought back the list of AI accounts and who uses them. It didn't bring back \
+         sign-ins or account folders. Check each agent's account before starting a program."
+    } else {
+        ""
+    };
     let answers = match note.unsaved_answers {
         0 => String::new(),
         n => {
@@ -1295,7 +1321,7 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
     };
     if !is_original(&went.kept_as, note) {
         return format!(
-            "{}{answers}{unchecked} {MISSING_BEFORE} Its name just after the change was \"{BUILD}{}\". \
+            "{}{answers}{accounts}{unchecked} {MISSING_BEFORE} Its name just after the change was \"{BUILD}{}\". \
              The Finder hides names that begin with a dot.{}",
             WENT_BACK.what,
             note.ending,
@@ -1362,7 +1388,7 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
         "{}{answers} It is as it was {} now. Everything as it was before that is in the folder \"{name}\", \
          beside Nonlinear's data folder, and nothing in it was changed.{hidden} What was done \
          after the backup is only in there. Every claim that was open in the backup was ended, \
-         with a note for whoever had it.{}{missing} {undo}{missing_now}{unchecked} {} The folder is here:",
+         with a note for whoever had it.{}{accounts}{missing} {undo}{missing_now}{unchecked} {} The folder is here:",
         WENT_BACK.what,
         on_when(went.to, now),
         words_for_the_owner(&note.untold, note.more),

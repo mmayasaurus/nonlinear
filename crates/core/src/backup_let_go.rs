@@ -274,6 +274,8 @@ struct Named {
 struct Listed {
     named: Vec<Named>,
     others: usize,
+    /// A folder that could have held files couldn't be checked.
+    skipped_part: bool,
 }
 
 /// Lists the files in a place, which is a backup folder or what is set aside in one. Nothing
@@ -282,6 +284,7 @@ fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, InTheWay> {
     let mut all = Listed {
         named: Vec::new(),
         others: 0,
+        skipped_part: false,
     };
     let files = place.join("files");
     for folder in [place, &files] {
@@ -315,6 +318,7 @@ fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, InTheWay> {
         let found = part.metadata().map_err(|_| Doubt::CantLook)?;
         if !is_part || !found.is_dir() || meddle.is_only_by_name(&part.path(), &found) {
             all.others += 1;
+            all.skipped_part |= is_part;
             continue;
         }
         for entry in fs::read_dir(part.path()).map_err(|_| Doubt::CantLook)? {
@@ -342,10 +346,13 @@ fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, InTheWay> {
     Ok(all)
 }
 
-/// Only these names can fill a gap when the backups come along.
-pub(crate) fn set_aside_in(aside: &Path) -> Option<BTreeSet<String>> {
-    let files = listed(aside, &Meddle::NOT).ok()?;
-    Some(files.named.into_iter().map(|file| file.name).collect())
+/// What can fill a gap when the backups come along, and whether any part was missed.
+pub(crate) fn set_aside_in(aside: &Path) -> (BTreeSet<String>, bool) {
+    let Ok(files) = listed(aside, &Meddle::NOT) else {
+        return (BTreeSet::new(), true);
+    };
+    let names = files.named.into_iter().map(|file| file.name).collect();
+    (names, files.skipped_part)
 }
 
 /// Whether this is a plain file that the Mac itself put beside another file or folder.

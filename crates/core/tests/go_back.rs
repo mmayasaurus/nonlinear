@@ -1138,6 +1138,41 @@ fn the_notice(store: &Store) -> String {
     text
 }
 
+#[test]
+fn going_back_keeps_the_account_of_a_run_separate_from_the_crews_choice() {
+    use nonlinear_core::{AiProgram, WhichAccount};
+    let mut p = place();
+    let a = agent(&p.store, p.top.path(), "agent-a");
+    p.store.sign_off(&again(&a)).unwrap();
+    let first = WhichAccount {
+        program: AiProgram::Claude,
+        id: None,
+    };
+    let next = WhichAccount {
+        program: AiProgram::Codex,
+        id: None,
+    };
+    p.store.move_crew(&owner_ctx(), &[1], first).unwrap();
+    let on = SignOn {
+        program: first.program.word().into(),
+        folder: p.top.path().join("work-1"),
+        worktree: None,
+        external_id: Some("run-1".into()),
+        hooked: false,
+        wrapped: true,
+        take_over: false,
+    };
+    p.store.sign_on(&again(&a), on).unwrap();
+    p.store.move_crew(&owner_ctx(), &[1], next).unwrap();
+    let backup = p.store.back_up().unwrap();
+    p.store.move_crew(&owner_ctx(), &[1], first).unwrap();
+    goes_back(&mut p, &backup);
+    assert_eq!(p.store.at_work_on().unwrap()[0].0, first);
+    assert_eq!(p.store.account_of(1).unwrap().1.unwrap().which(), next);
+    let text = the_notice(&p.store);
+    assert!(text.contains("Check each agent's account"), "{text}");
+}
+
 /// A claim that was taken after the backup isn't in it. Its agent is at work all the same,
 /// and has to hear at its next word on the issue that the claim is gone and why, as one
 /// does whose claim the backup has.
@@ -4022,7 +4057,7 @@ fn a_newer_backup_comes_along_without_guessing_what_it_needs() {
 
 #[test]
 fn an_unusable_set_aside_does_not_cost_the_backups() {
-    for name in ["set-aside/files", "set-aside"] {
+    for name in ["set-aside/files/aa", "set-aside/files", "set-aside"] {
         for link in [true, false] {
             let mut p = place();
             let chosen = worked(&p.store, p.top.path());
@@ -4073,6 +4108,8 @@ fn a_file_still_set_aside_comes_with_the_backups_that_need_it() {
     fs::create_dir_all(aside.parent().unwrap()).unwrap();
     fs::rename(top.join(&file), &aside).unwrap();
     spare(&top.join("set-aside"));
+    fs::write(top.join("set-aside/files/.DS_Store"), b"other").unwrap();
+    fs::write(top.join("set-aside/files/zz"), b"other").unwrap();
     // Another file in its place keeps the good one from coming back.
     fs::write(top.join(&file), b"changed").unwrap();
     let opened = p.store.open_backup(&chosen.dir).unwrap();

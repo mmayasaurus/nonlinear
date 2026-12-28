@@ -16,6 +16,7 @@ use tempfile::NamedTempFile;
 
 use crate::backup_keep::take_away_copy;
 use crate::backup_make::{DATABASE, is_sound};
+use crate::disk::wait_for_the_disk;
 use crate::error::{about_path, damaged, damaged_before_start, disk_words, is_damaged};
 use crate::files::make_folder;
 use crate::guarded;
@@ -410,7 +411,7 @@ pub(crate) fn unfinished(copies: &Path, what: &[u8]) -> io::Result<NamedTempFile
         .permissions(Permissions::from_mode(0o600))
         .tempfile_in(copies)?;
     file.write_all(what)?;
-    file.as_file().sync_all()?;
+    wait_for_the_disk(file.as_file())?;
     Ok(file)
 }
 
@@ -432,7 +433,7 @@ fn copy_both(
         let names = copy_once(home, to, at)?;
         if as_they_are(home)? == before {
             for name in &names {
-                File::open(to.join(name))?.sync_all()?;
+                wait_for_the_disk(&File::open(to.join(name))?)?;
             }
             return Ok(names);
         }

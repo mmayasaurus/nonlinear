@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{HookDoes, NewAccount, Rows, TrashId};
+use crate::{AccountMove, HookDoes, NewAccount, Rows, TrashId, WhichAccount};
 
 /// Sent as `Op::Window`, with the window's own key. Nobody else may, not even the
 /// owner's key in a test copy.
@@ -69,8 +69,33 @@ pub enum WindowOp {
     /// Asks each AI program how it is signed in, four at a time. That can take a few seconds,
     /// and longer with many accounts of a program that hangs. Answers `Accounts`.
     Accounts,
-    /// Adds an account with a folder of its own. Answers its number.
+    /// Adds an account with a folder of its own. Answers its number. If the list has none for
+    /// that program, its usual sign-in comes back instead, and the answer is `null`.
     AddAccount(NewAccount),
+    /// Gives an account another name. Everybody who runs on it stays on it. Answers the numbers
+    /// of the events that `OwnerOp::Undo` takes, none if it had that name already.
+    RenameAccount {
+        account: WhichAccount,
+        label: String,
+    },
+    /// Takes an account out of the list, once and for good. `moves` says for each of the crew who
+    /// runs on it which account they get, and for nobody else. Refused while a program runs on it:
+    /// see `AccountView::at_work`.
+    ///
+    /// The program's usual sign-in only goes out of the list. Any other account is signed out, and
+    /// its folder goes to the Mac's Trash. That can take up to a minute. Answers an
+    /// `AccountRemoved`.
+    RemoveAccount {
+        account: WhichAccount,
+        moves: Vec<AccountMove>,
+    },
+    /// Gives several of the crew this account, all of them or nobody. Whoever is at work goes on
+    /// where they are until their program starts the next time. Their model family becomes that
+    /// of the account. Answers the numbers of the events: taking back one takes back all.
+    MoveCrew {
+        crew: Vec<i64>,
+        account: WhichAccount,
+    },
     /// The files that hooks can be in. Answers a list of `HookPlace`.
     Hooks,
     /// Looks what would change in one of them. Answers a `HookChange`.
@@ -373,6 +398,16 @@ pub enum AiProgram {
 
 impl AiProgram {
     pub const ALL: [AiProgram; 3] = [AiProgram::Claude, AiProgram::Codex, AiProgram::Antigravity];
+
+    /// The program that `non run` started, if the command tells us.
+    pub fn from_command(command: &str) -> Option<Self> {
+        match command {
+            "claude" => Some(Self::Claude),
+            "codex" => Some(Self::Codex),
+            "agy" => Some(Self::Antigravity),
+            _ => None,
+        }
+    }
 
     /// As it is written in a call, and after `--program`.
     pub fn word(self) -> &'static str {

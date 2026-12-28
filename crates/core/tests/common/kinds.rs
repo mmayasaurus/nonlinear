@@ -42,7 +42,7 @@ pub fn all_kinds() -> BTreeSet<String> {
         let name = path.file_name().unwrap().to_str().unwrap();
         // These two only read events, and the tests are no part of the core.
         let skipped = ["changes.rs", "history.rs"].contains(&name) || name.ends_with("_tests.rs");
-        if path.is_file() && !skipped {
+        if path.is_file() && !name.starts_with('.') && !skipped {
             kinds.extend(kinds_in(&fs::read_to_string(&path).unwrap()));
         }
     }
@@ -63,7 +63,11 @@ pub fn all_calls() -> BTreeSet<String> {
         let path = file.unwrap().path();
         let name = path.file_name().unwrap().to_str().unwrap();
         // The bench fills itself in a call of its own.
-        if !path.is_file() || name == "testing.rs" || name.ends_with("_tests.rs") {
+        if !path.is_file()
+            || name.starts_with('.')
+            || name == "testing.rs"
+            || name.ends_with("_tests.rs")
+        {
             continue;
         }
         let source = fs::read_to_string(&path).unwrap();

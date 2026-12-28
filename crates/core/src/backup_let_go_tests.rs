@@ -14,6 +14,24 @@ use crate::testing::Bench;
 
 const HOUR: Ms = 60 * 60_000;
 
+#[test]
+fn a_folder_only_in_the_cloud_can_hide_files_set_aside() {
+    let aside = TempDir::new().unwrap();
+    let part = aside.path().join("files/aa");
+    fs::create_dir_all(&part).unwrap();
+    fs::write(aside.path().join("files/.DS_Store"), b"other").unwrap();
+    let cloud = Meddle {
+        only_by_name: &|path| path == part,
+        ..Meddle::NOT
+    };
+    assert!(super::listed(aside.path(), &cloud).unwrap().skipped_part);
+    assert!(
+        !super::listed(aside.path(), &Meddle::NOT)
+            .unwrap()
+            .skipped_part
+    );
+}
+
 /// The owner is told a day until when the backups still have what is removed for good today.
 /// A file is set aside for a day after its last backup went, and the backup of the hour after
 /// that takes it away. So that day can't be the one on which the last backup goes.

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::backup_keep::holds_only;
+use crate::disk::wait_for_the_disk;
 
 /// The file in each copy that says it. It is hidden, because nobody who uses a copy needs it.
 pub(crate) const MADE_HERE: &str = ".made-by-nonlinear";
@@ -64,7 +65,7 @@ pub(crate) fn note_what_it_holds(copy: &Path, number: u64, names: &[&str]) -> io
     let made = serde_json::to_vec(&Made { number, files })?;
     let mut file = File::create_new(copy.join(MADE_HERE))?;
     file.write_all(&made)?;
-    file.sync_all()
+    wait_for_the_disk(&file)
 }
 
 /// Whether this is a copy with this number that still has all it had. There can be something

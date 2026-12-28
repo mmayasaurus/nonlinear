@@ -7,13 +7,15 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use nonlinear_wire::{
-    Place, as_seen, is_hidden, is_readable_line, name_key, names_its_run, retired,
+    AiProgram, Place, SettingsOf, as_seen, is_hidden, is_readable_line, name_key, names_its_run,
+    retired,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::accounts;
 use crate::claims::{self, Ending, awake_until, refresh};
 use crate::clock::{ago, how_long};
 use crate::crew_settings::{fits_account, fits_family, fits_portrait, fits_strengths, teams};
@@ -34,7 +36,7 @@ use crate::{
 };
 
 const KEY_PREFIX: &str = "nlc_";
-const NAME_LIMIT: usize = 100;
+pub(crate) const NAME_LIMIT: usize = 100;
 
 /// What an agent says about itself when it starts.
 #[derive(Debug, Clone, Serialize)]
@@ -108,6 +110,8 @@ pub struct Spot {
     pub(crate) run: Option<String>,
     /// The program's own name for a run that `non run` named.
     pub(crate) program_run: Option<String>,
+    /// What the launcher or a hook says the program uses.
+    settings: Option<SettingsOf>,
     /// Every command of the program that asks names its run. So a session without a
     /// name that somebody works in is never its own.
     names_its_run: bool,
@@ -123,6 +127,7 @@ impl Spot {
             worktree: from.worktree.as_deref().map(real_path).transpose()?,
             run: from.session.clone(),
             program_run: from.program_run.clone(),
+            settings: from.settings.clone(),
             names_its_run: names_its_run(&from.program),
         })
     }
@@ -294,13 +299,29 @@ impl Store {
     /// Whose key this is, if it still works. Every key that does is looked at, so
     /// the time this takes says nothing about any of them.
     pub fn crew_for_key(&self, key: &str) -> Result<Option<i64>, CoreError> {
+        self.matching_key(
+            key,
+            "SELECT crew.id, crew_keys.hash FROM crew_keys
+             JOIN crew ON crew.id = crew_keys.crew_id
+             WHERE crew_keys.revoked_at IS NULL AND crew.trashed_at IS NULL",
+        )
+    }
+
+    /// A revoked key never stands for the agent, even after they come back.
+    /// Its number only lets the companion report on a program started with that key.
+    pub fn companion_for_key(&self, key: &str) -> Result<Option<i64>, CoreError> {
+        self.matching_key(
+            key,
+            "SELECT k.id, k.hash FROM crew_keys k
+             WHERE k.revoked_at IS NOT NULL
+             AND k.id IN (SELECT companion_key FROM sessions WHERE companion_heard IS NOT NULL)",
+        )
+    }
+
+    fn matching_key(&self, key: &str, sql: &str) -> Result<Option<i64>, CoreError> {
         let hash = key_hash(key);
         self.read_keys(|conn| {
-            let mut statement = conn.prepare(
-                "SELECT crew.id, crew_keys.hash FROM crew_keys
-                 JOIN crew ON crew.id = crew_keys.crew_id
-                 WHERE crew_keys.revoked_at IS NULL AND crew.trashed_at IS NULL",
-            )?;
+            let mut statement = conn.prepare(sql)?;
             let mut rows = statement.query([])?;
             let mut whose = None;
             while let Some(row) = rows.next()? {
@@ -438,8 +459,26 @@ impl Store {
             session: None,
             ..ctx.clone()
         };
-        self.write(&ctx, "sign_on", on, |tx| {
-            come_on_shift(tx, crew, on, at, by_itself)
+        self.write(&ctx, "sign_on", &(on, &at.settings), |tx| {
+            let session = come_on_shift(tx, crew, on, at, by_itself)?;
+            if on.wrapped {
+                let account = match &at.settings {
+                    Some(SettingsOf::Folder(folder)) => {
+                        Some(accounts::key_for_folder(tx.conn, folder)?)
+                    }
+                    // A script may not tell us which program it runs.
+                    Some(SettingsOf::Usual) | None => AiProgram::from_command(&on.program)
+                        .map(|program| program.word().to_owned()),
+                };
+                // A new key can have the same date as the one it replaced.
+                tx.conn.execute(
+                    "UPDATE sessions SET companion_key = (
+                         SELECT id FROM crew_keys WHERE crew_id = ?1 AND revoked_at IS NULL
+                     ), account = iif(?3 OR account IS NULL, ?4, account) WHERE id = ?2",
+                    params![crew, session, at.settings.is_some(), account],
+                )?;
+            }
+            Ok(session)
         })
     }
 
@@ -502,6 +541,7 @@ impl Store {
                 let after = json!({ "session": session.id, "run": from.program_run });
                 tx.event("session.run", None, Value::Null, after)?;
             } else {
+                is_on_its_account(tx, crew, session, from, None, false)?;
                 take_run(tx, session, run)?;
             }
             shares_its_run(tx, crew, from)?;
@@ -796,6 +836,7 @@ fn insert_crew(
     hash: &[u8],
 ) -> Result<i64, CoreError> {
     let name_key = free_name_key(tx.conn, name, None)?;
+    accounts::is_known(tx.conn, new.account_label.as_deref())?;
     tx.conn.execute(
         "INSERT INTO crew(name, name_key, family, portrait, strengths, account_label)
          VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
@@ -975,11 +1016,18 @@ pub(crate) fn come_on_shift(
     let takes_from =
         |session: &Session| on.take_over && at.run.is_none() && session.external_id.is_some();
     let goes_on = |session: &&Session| session.may_be_run(at, tx.now) && !takes_from(session);
+    let usual = match (on.hooked, &at.settings) {
+        (true, Some(SettingsOf::Usual)) => AiProgram::from_command(&on.program),
+        _ => None,
+    };
     if let Some(session) = belongs_to(&sessions, at).filter(goes_on) {
+        let same_run = session.external_id.is_some();
+        if !same_run {
+            is_on_its_account(tx, crew, session, at, usual, on.wrapped)?;
+        }
         if by_itself {
             take_run(tx, session, at.run.as_deref())?;
         } else {
-            let same_run = session.external_id.is_some();
             resume(tx, session, on, at, same_run)?;
         }
         if !on.hooked {
@@ -995,7 +1043,8 @@ pub(crate) fn come_on_shift(
         }
         end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
     }
-    let id = start(tx, crew, on, at, by_itself)?;
+    let account = account_of_run(tx, crew, at.run.as_deref(), usual)?;
+    let id = start(tx, crew, on, at, by_itself, account)?;
     // A hook doesn't know better than whoever is there. It was asked whose run this is.
     if !on.hooked {
         shares_its_run(tx, crew, at)?;
@@ -1108,13 +1157,79 @@ pub(crate) fn goes_on_with(
     )
 }
 
-fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<String, CoreError> {
+/// A new run can use a different account even when it keeps the session's claims.
+fn is_on_its_account(
+    tx: &Tx,
+    crew: i64,
+    session: &Session,
+    at: &Spot,
+    usual: Option<AiProgram>,
+    wrapped: bool,
+) -> Result<(), CoreError> {
+    // A command can be the first word from a program left in the background.
+    if at.program_run.is_some() && session.program() == at.program_run.as_deref() {
+        return Ok(());
+    }
+    let run = at.run.as_deref();
+    let account = if session.run_ended_at.is_some() || wrapped || usual.is_some() {
+        account_of_run(tx, crew, run, usual)?
+    } else {
+        // A name alone doesn't change the account. A companion knows which one it is.
+        let Some(account) = launched_on(tx, run)? else {
+            return Ok(());
+        };
+        account
+    };
+    tx.conn.execute(
+        "UPDATE sessions SET account = ?1 WHERE id = ?2",
+        params![account, session.id],
+    )?;
+    Ok(())
+}
+
+fn account_of_run(
+    tx: &Tx,
+    crew: i64,
+    run: Option<&str>,
+    usual: Option<AiProgram>,
+) -> Result<Option<String>, CoreError> {
+    if let Some(account) = launched_on(tx, run)? {
+        return Ok(account);
+    }
+    if let Some(program) = usual {
+        return Ok(Some(program.word().to_owned()));
+    }
+    accounts::key_of(tx.conn, crew)
+}
+
+/// Helpers use the launcher's account, even when it has none. Only the
+/// original session keeps the companion's time, even after sign-off.
+fn launched_on(tx: &Tx, run: Option<&str>) -> Result<Option<Option<String>>, CoreError> {
+    let sql = "SELECT account FROM sessions
+               WHERE external_id = ?1 AND companion_heard + ?2 >= ?3
+               ORDER BY rowid DESC LIMIT 1";
+    Ok(tx
+        .conn
+        .query_row(sql, params![run, tx.limits.quiet, tx.now], |r| r.get(0))
+        .optional()?)
+}
+
+fn start(
+    tx: &Tx,
+    crew: i64,
+    on: &SignOn,
+    at: &Spot,
+    by_itself: bool,
+    account: Option<String>,
+) -> Result<String, CoreError> {
     let (folder, worktree) = (&at.folder, &at.worktree);
     let id = Uuid::new_v4().to_string();
     tx.conn.execute(
         "INSERT INTO sessions(id, crew_id, program, folder, worktree, external_id, hooked,
-             wrapped, started_at, last_heard, last_moved, expires_at, by_itself, took_over)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9, ?10, ?11)",
+             wrapped, started_at, last_heard, last_moved, expires_at, by_itself, took_over,
+             account, companion_heard)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9, ?10, ?11, ?12,
+             iif(?8, ?9, NULL))",
         params![
             id,
             crew,
@@ -1126,7 +1241,8 @@ fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<
             on.wrapped,
             tx.now,
             by_itself,
-            on.take_over && at.run.is_none()
+            on.take_over && at.run.is_none(),
+            account
         ],
     )?;
     // Gives it its limit.
@@ -1180,7 +1296,8 @@ pub(crate) fn resume(
              folder = ?5, worktree = ?6, by_itself = 0, cleared_at = NULL, cleared_in = NULL,
              run_ended_at = NULL, program_run = iif(?8, program_run, NULL),
              program_heard = iif(?8, program_heard, NULL),
-             took_over = took_over AND ?2 IS NULL
+             took_over = took_over AND ?2 IS NULL,
+             companion_heard = iif(?4, ?10, companion_heard)
          WHERE id = ?7",
         params![
             on.program,
@@ -1191,7 +1308,8 @@ pub(crate) fn resume(
             worktree,
             id,
             same_run,
-            by_hand
+            by_hand,
+            tx.now
         ],
     )?;
     refresh(tx, id, Sign::Command)?;

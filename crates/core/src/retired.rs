@@ -18,8 +18,8 @@ use crate::undo::who_changed;
 use crate::views::shown;
 use crate::{Actor, ChangedSince, CoreError, Field, TrashKind, Tx};
 
-/// Takes a crew member out of the crew. Its work ends as if it had let go of it, and from
-/// this moment on its key opens nothing.
+/// Takes a crew member out of the crew. Its work ends as if it had let go of it, and only
+/// its companion can still say whether the program is open.
 pub(crate) fn retire(tx: &Tx, crew: i64) -> Result<(), CoreError> {
     let had = holding(tx.conn, TrashKind::Crew, crew)?;
     let had: Vec<&str> = had.iter().map(|one| one.id.as_str()).collect();
@@ -48,6 +48,11 @@ pub(crate) fn bring_back(tx: &Tx, crew: i64) -> Result<(), CoreError> {
     let key: Option<String> = tx.conn.query_row(key, [crew], |r| r.get(0)).optional()?;
     if let Some(key) = key {
         is_in_the_crew_again(tx, &key)?;
+    }
+    // An old list may name an account that never existed. Leave the choice to the owner.
+    if !crate::accounts::without_account(tx.conn, &[crew])?.is_empty() {
+        tx.conn
+            .execute("UPDATE crew SET account_label = NULL WHERE id = ?1", [crew])?;
     }
     Said::of("crew", crew).save(tx, "crew.bring_back")
 }

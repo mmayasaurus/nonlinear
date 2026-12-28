@@ -14,6 +14,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 use crate::backup_files::copy_files;
 use crate::backup_keep::{PARTIAL, name_of, take_away_partial, take_away_unfinished};
+use crate::disk::wait_for_the_disk;
 use crate::files::{StoredFile, files_in_use, look, remove_unfinished, write_failed};
 use crate::guarded;
 use crate::store::rename_in;
@@ -103,7 +104,7 @@ fn fill(
         .ok_or_else(damaged)?;
     let missing = copy_files(copy.files().map_err(|_| damaged())?, order)?;
     File::open(partial)
-        .and_then(|folder| folder.sync_all())
+        .and_then(|folder| wait_for_the_disk(&folder))
         .map_err(failed)?;
     Ok((fs::metadata(&db).map_err(failed)?.len(), missing))
 }
@@ -157,7 +158,7 @@ pub(crate) fn copy_file(from: &Path, to: &Path, dir: &Path) -> Result<(), CoreEr
     let copy = || {
         let mut to = File::options().write(true).open(to)?;
         io::copy(&mut File::open(from)?, &mut to)?;
-        to.sync_all()
+        wait_for_the_disk(&to)
     };
     copy().map_err(|error| write_failed(dir, error))
 }

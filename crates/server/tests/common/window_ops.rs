@@ -5,9 +5,15 @@ use std::path::Path;
 
 use nonlinear_server::Places;
 use nonlinear_wire::{
-    AiProgram, HookDoes, NewAccount, Rows, SignInTo, TrashId, TrashKind, WindowOp,
+    AiProgram, HookDoes, NewAccount, Rows, SignInTo, TrashId, TrashKind, WhichAccount, WindowOp,
 };
 use serde_json::json;
+
+/// The account that `AddAccount` adds.
+const SECOND: WhichAccount = WhichAccount {
+    program: AiProgram::Claude,
+    id: Some(1),
+};
 
 /// `word` is in every text that a call can carry, so that a test can see where it goes.
 /// Everything about a file is about the attachment with the number 1, and what could go to the
@@ -53,6 +59,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             label: word.into(),
             program: AiProgram::Claude,
             own_key: false,
+            usual: false,
         }),
         WindowOp::Hooks,
         WindowOp::HookChange {
@@ -118,6 +125,19 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::GoBack {
             backup: format!("/{word}").into(),
         },
+        WindowOp::RenameAccount {
+            account: SECOND,
+            label: format!("Another {word}"),
+        },
+        WindowOp::MoveCrew {
+            crew: vec![1],
+            account: WhichAccount { id: None, ..SECOND },
+        },
+        // Last, when nobody needs it any more.
+        WindowOp::RemoveAccount {
+            account: SECOND,
+            moves: Vec::new(),
+        },
     ]
 }
 
@@ -173,6 +193,9 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::TakeAwayLeftover => 41,
         WindowOp::BeforeGoingBack { .. } => 42,
         WindowOp::GoBack { .. } => 43,
+        WindowOp::RenameAccount { .. } => 44,
+        WindowOp::MoveCrew { .. } => 45,
+        WindowOp::RemoveAccount { .. } => 46,
     }
 }
 

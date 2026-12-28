@@ -10,6 +10,8 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use nonlinear_core::testing::built;
+
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -47,7 +49,7 @@ impl Running {
     }
 
     pub fn begin_on(top: &Path, port: u16) -> Running {
-        let mut child = Command::new(PROGRAM)
+        let mut child = Command::new(built(PROGRAM))
             .env_clear()
             .env("HOME", top)
             .env("NONLINEAR_HOME", top.join("data"))
