@@ -424,7 +424,7 @@ impl<'a, 't> Work<'a, 't> {
 }
 
 /// Some parts of a text, as they stand there. `None` if there are none.
-fn spoken(side: &Side, parts: &[usize]) -> Option<String> {
+pub(super) fn spoken(side: &Side, parts: &[usize]) -> Option<String> {
     let mut text = String::new();
     let mut before: Option<usize> = None;
     for &part in parts {
@@ -461,7 +461,8 @@ impl Work<'_, '_> {
             let own = is_gone(origin);
             hook = own.or(hook);
             if matches!(part.kind, PieceKind::Heading(_)) {
-                heading = own;
+                // A new one is left out like all that is new here, and what is below it too.
+                heading = own.or(Some(is_lost));
             }
             is_lost
         });
@@ -839,15 +840,21 @@ impl Draft<'_> {
         wrong.or_else(|| too_many.then_some(self.there.len()))
     }
 
-    /// What the second one did closest to a part, first of all before it.
+    /// What the second one did closest to a part, first of all before it. Under another heading, it
+    /// has nothing to do with it.
     pub fn nearest_deed(&self, wrong: usize) -> Option<Deed> {
         let wrong = self.there.get(wrong).copied();
         let mut before = None;
         let mut is_behind = false;
         for at in self.chain.in_order() {
-            let deed = self.chain.nodes[at].deed;
-            if is_behind && before.is_some() {
+            let node = &self.chain.nodes[at];
+            let deed = node.deed;
+            let is_heading = matches!(node.kind, PieceKind::Heading(_)) && deed.is_none();
+            if is_behind && (before.is_some() || is_heading) {
                 break;
+            }
+            if is_heading {
+                before = None;
             }
             before = deed.or(before);
             is_behind |= Some(at) == wrong;

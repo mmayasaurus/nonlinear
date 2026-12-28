@@ -389,7 +389,17 @@ fn cost(a: &Look, b: &Look, kinds: [PieceKind; 2], firm: f32) -> Option<f32> {
     if a.is_row != b.is_row || is_property {
         return None;
     }
+    if is_beginning(&a.says, &b.says) || is_beginning(&b.says, &a.says) {
+        return Some(0.9);
+    }
     Some(1.04 + firm * 0.9 + if is_same_kind { 0.0 } else { 0.5 })
+}
+
+/// Whether the long one is the short one with more behind it: "Buy milk" and "Buy milk, but only
+/// the one with the blue cap". Few of its words are the same, but nothing else is meant.
+fn is_beginning(short: &str, long: &str) -> bool {
+    let more = long.strip_prefix(short);
+    more.is_some_and(|more| !more.starts_with(char::is_alphanumeric))
 }
 
 /// How much each part of a stretch is like the one that it is most like.

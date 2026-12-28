@@ -112,3 +112,67 @@ fn each_works_in_other_sections() {
     println!("{all} rounds, {wrong} wrong, {needless} asked without need");
     assert_eq!(wrong, 0, "of {all}");
 }
+
+/// One ticks boxes of a list, and perhaps takes the ticked ones out. The other one sorts it, turns
+/// it around, or changes it in other ways, and writes into two sentences elsewhere. What becomes
+/// of the list can be a question, but the sentences have nothing to do with it.
+#[test]
+fn a_list_that_both_work_on_doesnt_give_up_the_page() {
+    let mut dice = Dice::new("a_list_that_both_work_on_doesnt_give_up_the_page");
+    let all = rounds(3_000);
+    let mut given_up = 0;
+    for _ in 0..all {
+        let mut pen = Pen {
+            kind: dice.below(3),
+            own: 0,
+        };
+        let base: Vec<Line> = (0..3 + dice.below(5))
+            .map(|_| (pen.line(&mut dice), dice.one_in(3)))
+            .collect();
+        let mut ticked = base.clone();
+        for _ in 0..=dice.below(2) {
+            let at = dice.below(ticked.len());
+            ticked[at].1 = true;
+        }
+        if dice.one_in(3) {
+            ticked.retain(|(_, is_ticked)| !is_ticked);
+        }
+        let mut sorted = base.clone();
+        match dice.below(3) {
+            0 => sorted.sort(),
+            1 => sorted.reverse(),
+            _ => {}
+        }
+        for _ in 0..=dice.below(2) {
+            change(&mut sorted, &mut pen, &mut dice);
+        }
+        let write = |day: &str, lines: &[Line], costs: &str| {
+            let lines: String = lines.iter().map(|line| show(3, line)).collect();
+            format!(
+                "# Week\n\nWe go on {day}, all of us.\n\n## List\n\n{lines}\n\
+                 ## Costs\n\nAbout {costs} for the week.\n"
+            )
+        };
+        let base = write("Saturday", &base, "80");
+        let here = write("Saturday", &ticked, "80");
+        let there = write("Sunday", &sorted, "95");
+        for (first, second) in [(&here, &there), (&there, &here)] {
+            let joined = join(&base, first, second);
+            let is_in = ["We go on Sunday, all of us.", "About 95 for the week."]
+                .iter()
+                .all(|sentence| joined.text.contains(sentence));
+            let is_whole = joined
+                .places
+                .iter()
+                .any(|place| place.second.as_ref() == Some(second));
+            if is_whole || !is_in {
+                given_up += 1;
+                println!(
+                    "given up:\nbase {base:?}\nfirst {first:?}\nsecond {second:?}\n{joined:?}\n"
+                );
+            }
+        }
+    }
+    println!("{all} rounds, {given_up} given up");
+    assert!(given_up * 1_000 <= all, "{given_up} of {all}");
+}

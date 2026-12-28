@@ -70,6 +70,13 @@ fn equal_pieces_are_counted() {
     tells([&base, &first, &second], &right, &wrong);
 }
 
+/// A mixture of both, or two that ran together.
+#[test]
+fn words_that_nobody_wrote_are_noticed() {
+    let sides = ["a\n\nb\n", "a 1\n\nb\n", "a\n\nb 2\n"];
+    tells(sides, "a 1\n\nb 2\n", "a 1\n\nb 2\n\na 1 b 2\n");
+}
+
 #[test]
 fn a_lost_tick_is_noticed() {
     let page = |a: &str, b: &str| format!("- [{a}] Test\n- [{b}] Test\n");

@@ -1,6 +1,7 @@
 //! The text of a page: cut into pieces, and two versions of it joined. No database, no clock.
 #![cfg_attr(not(test), expect(dead_code, reason = "nothing writes pages yet"))]
 
+mod aside;
 mod check;
 mod compare;
 mod draft;

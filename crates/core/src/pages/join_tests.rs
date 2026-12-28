@@ -970,6 +970,133 @@ fn a_point_that_both_cut_doesnt_give_up_the_page() {
     }
 }
 
+/// "Buy milk" got longer in both, and in one of them something new stands in front of it. The place
+/// is about the milk.
+#[test]
+fn a_short_point_that_got_long_is_still_the_same() {
+    let base = "- Buy milk\n- Call the bank about the card\n";
+    let first = base.replace("milk", "milk today");
+    let long = "- Buy milk, but only the one with the blue cap, from the shop at the corner";
+    let second = base.replace("- Buy milk", &format!("- Eggs\n{long}"));
+    let joined = join(base, &first, &second);
+    let [place] = joined.places.as_slice() else {
+        panic!("{joined:?}")
+    };
+    assert_eq!(place.first.as_deref(), Some("- Buy milk today"));
+    assert_eq!(place.second.as_deref(), Some(long));
+    assert!(joined.text.contains("- Eggs\n"), "{joined:?}");
+    // "no" is not the beginning of "nobody".
+    let long = "- no, not at all, says Anna from the bank";
+    asks(
+        [
+            "- no\n\nThe end.\n",
+            "- maybe\n\nThe end.\n",
+            &format!("{long}\n- nobody knows\n\nThe end.\n"),
+        ],
+        "- maybe\n- nobody knows\n\nThe end.\n",
+        [Some("- no"), Some("- maybe"), Some(long)],
+    );
+}
+
+/// The first one took the section out. All that the second one wrote in it is asked about, also
+/// below a heading of its own.
+#[test]
+fn a_new_heading_in_a_section_that_is_gone_keeps_its_words() {
+    let page = |costs: &str| format!("# Week\n\n## Plan\n\nWe go on Saturday.\n\n{costs}");
+    let costs = "## Costs\n\nAbout 80 for the week.\n";
+    let more = "\nIt was less last week.\n\n### Who pays\n\nAnna pays for all of us.\n";
+    let joined = join(&page(costs), &page(""), &page(&format!("{costs}{more}")));
+    assert_eq!(joined.text, page(""), "{joined:?}");
+    let named: Vec<_> = joined
+        .places
+        .iter()
+        .filter_map(|place| place.second.as_deref())
+        .collect();
+    assert_eq!(
+        named,
+        [
+            "It was less last week.",
+            "### Who pays",
+            "Anna pays for all of us."
+        ]
+    );
+}
+
+/// The second half got as many new words as it had, and the first one changed the paragraph.
+#[test]
+fn a_half_with_many_new_words_is_still_a_half() {
+    let base = "The owner decides that alone on Monday.\n";
+    let first = "The owner decides that alone on Monday, or Anna does.\n";
+    let second = "The owner decides that,\n\nalone on some days.\n";
+    let joined = join(base, first, second);
+    assert_eq!(joined.text, first);
+    assert_eq!(joined.places.len(), 1, "{joined:?}");
+}
+
+/// Two boxes say the same. One was ticked, and the other side wrote other words into it.
+#[test]
+fn one_of_two_equal_boxes_is_reworded_and_ticked() {
+    joins(
+        "- [ ] Test\n- [ ] Test\n\nThe end.\n",
+        "- [x] Test\n- [ ] Test\n\nThe end.\n",
+        "- [ ] Try\n- [ ] Test\n\nThe end.\n",
+        "- [x] Try\n- [ ] Test\n\nThe end.\n",
+    );
+}
+
+/// The check says no as long as the train is in, or beside the bus alone. The second one moved Bert
+/// from there to another stretch, so that one is a place too, and Bert is there once.
+#[test]
+fn only_the_stretch_that_cant_be_joined_is_set_aside() {
+    let page = |bus: &str, way: &str, day: &str| {
+        format!("# Costs\n\n{bus}\n\n# Way\n\n{way}\n\n# Day\n\n{day}\n")
+    };
+    let (bus, bert) = ("Anna pays for the bus.", "Bert brings the bread.");
+    let (way, both) = ("Cleo knows the way.", format!("{bus}\n\n{bert}"));
+    let base = page(&both, way, "We go on Saturday.");
+    let first = page(&both, way, "We go on Saturday.\n\nWe meet at nine.");
+    let train = "Anna pays for the train.";
+    let second = page(train, &format!("{way}\n\n{bert}"), "We go on Sunday.");
+    let joined = join_if(&base, &first, &second, |_, joined, _| {
+        let alone = |place: &Place| place.was.as_deref() == Some(bus);
+        let is_wrong = joined.text.contains(train) || joined.places.iter().any(alone);
+        is_wrong.then_some(Wrong::OfSecond(1)).into_iter().collect()
+    });
+    assert_eq!(
+        joined.text,
+        page(&both, way, "We go on Sunday.\n\nWe meet at nine.")
+    );
+    let [costs, moved] = joined.places.as_slice() else {
+        panic!("{joined:?}")
+    };
+    assert_eq!(piece(&joined, costs.piece.unwrap()), bus);
+    assert_eq!(costs.first.as_ref(), Some(&both));
+    assert_eq!(costs.second.as_deref(), Some(train));
+    assert_eq!(
+        (&moved.piece, &moved.was, &moved.first),
+        (&None, &None, &None)
+    );
+    assert_eq!(moved.second.as_deref(), Some(bert));
+}
+
+/// The same at the top of a page with Windows line ends.
+#[test]
+fn a_stretch_at_the_top_is_set_aside_too() {
+    let page = |top: &str, end: &str| format!("{top}\r\n\r\n# Day\r\n\r\n{end}\r\n");
+    let base = page("One.\r\n\r\nTwo.", "The end.");
+    let first = page("One.\r\n\r\nTwo.", "The end.\r\n\r\nMore.");
+    let second = page("Three.\r\n\r\nFour.", "The very end.").replace("\r\n", "\n");
+    let joined = join_if(&base, &first, &second, |_, joined, _| {
+        let alone = |place: &Place| place.was.as_deref() == Some("One.");
+        let is_wrong = joined.text.contains("Three") || joined.places.iter().any(alone);
+        is_wrong.then_some(Wrong::OfSecond(0)).into_iter().collect()
+    });
+    let text = page("One.\r\n\r\nTwo.", "The very end.\r\n\r\nMore.");
+    assert_eq!(joined.text, text);
+    assert_eq!(joined.places[0].piece, Some(0));
+    assert_eq!(joined.places[0].second.as_deref(), Some("Three.\n\nFour."));
+}
+
 /// Both ticked it, and one of them also moved it to the top.
 #[test]
 fn a_move_counts_though_both_changed_the_same() {
@@ -1538,6 +1665,11 @@ fn pages_that_are_hard_to_compare_dont_take_long() {
             "# A\n\nThe end.\n",
             "# A\n\nThe very end.\n",
             &format!("# A\n\n{anew}The end.\n"),
+        ],
+        [
+            &equal,
+            &format!("Mine.\n\n{}", third(0)),
+            &format!("{}\nYours.\n", third(1).replacen("the same", "another", 9)),
         ],
         [&table, &words, &table.replace("9 |", "ten |")],
     ] {
