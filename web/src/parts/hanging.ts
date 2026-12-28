@@ -1,4 +1,4 @@
-import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react'
+import { use, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react'
 import { isComposing } from './composing.ts'
 import { AllOff, type CanBeOff } from './off.tsx'
 import { lineOf, wasPressedIn } from './press.ts'
@@ -84,12 +84,12 @@ function isMove({ key, target }: KeyboardEvent): boolean {
 
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or
     with Enter or Space, where nothing is written. One turn later nobody remembers it. */
-let answered: EventTarget | null = null
+let answered: string | null = null
 let turn: MessageChannel | undefined
 let isListening = false
 
 function notePress(event: Event) {
-  answered = isAnswer(event) ? event.target : null
+  answered = answerIn(event)
   // A message comes when this turn is over, and everything that the press led to is done. A
   // timer could come much later.
   turn ??= new MessageChannel()
@@ -99,15 +99,15 @@ function notePress(event: Event) {
   turn.port2.postMessage(null)
 }
 
-/** A letter is never an answer: it may be the middle of a word. Enter and Space are part of a
-    word too, in a field. And a press with the pointer into a field only puts the cursor there:
-    whoever does that is about to write. */
-function isAnswer(event: Event): boolean {
+/** Which popup was answered. Enter on the question itself and a press on its words choose
+    nothing. A letter may be the middle of a word, even on a button. */
+export function answerIn(event: Event): string | null {
   const { target } = event
-  const isWritten =
-    target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)
-  if (isWritten) return false
-  return !(event instanceof KeyboardEvent) || event.key === 'Enter' || event.key === ' '
+  if (event instanceof KeyboardEvent && event.key !== 'Enter' && event.key !== ' ') return null
+  if (!(target instanceof Element) || target.closest('input, textarea, [contenteditable]')) return null
+  const choice = target.closest('button, [role=button], [role^=menuitem], [role=option]')
+  if (!choice || choice.matches(':disabled, [aria-disabled=true], [data-off]')) return null
+  return choice.closest('.pop')?.getAttribute('data-pop') ?? null
 }
 
 /** From the first time that something opens, and for good: several things can be open at once,
@@ -124,7 +124,7 @@ function listenForPresses() {
     right behind a key, that key was a letter or it was not: only this tells them apart.
 
     This is one of three measures of whose doing something was: press.ts says which is for what. */
-const isAnswerInThisTurn = () => answered instanceof Element && answered.closest('.pop') !== null
+const isAnswerInThisTurn = (id: string) => answered === id
 
 interface HangingProps {
   /** What it hangs on, as it is on the page now. */
@@ -148,8 +148,9 @@ interface HangingProps {
     Only what somebody has written something in stays then, and what it hangs on comes back
     into sight, if it is still there.
 
-    It gives back the two properties to pass on, and where the focus goes back to. */
+    Give `open` to the trigger and `pop` to its popover. */
 export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, stays, bring }: HangingProps) {
+  const id = useId()
   const [own, setOwn] = useState(false)
   const isOpen = given ?? own
   /** Somebody closed it: with a choice, with Esc, or with a press beside it. */
@@ -166,7 +167,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   const place = useEffectEvent(() => on()?.getBoundingClientRect())
   const isStillOpen = useEffectEvent(() => isOpen)
   const close = useEffectEvent(() => {
-    if (!isAnswerInThisTurn()) restKeys()
+    if (!isAnswerInThisTurn(id)) restKeys()
     change(false)
   })
   const mayStay = useEffectEvent(() => stays?.() ?? false)
@@ -241,7 +242,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
     if (mustClose && !mayStay()) close()
   }, [mustClose])
 
-  return { open: { isOpen, onOpenChange: change }, restoreFocus }
+  return { open: { isOpen, onOpenChange: change }, pop: { className: 'pop', 'data-pop': id, restoreFocus } }
 }
 
 function hasMoved(from: DOMRectReadOnly | undefined, to: DOMRectReadOnly | undefined): boolean {

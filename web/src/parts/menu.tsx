@@ -98,7 +98,7 @@ export function Menu({
 }: MenuProps) {
   const beforeButton = useRef<HTMLSpanElement>(null)
   const anchor = 'anchor' in of ? of.anchor : undefined
-  const { open, restoreFocus } = useHanging({
+  const { open, pop } = useHanging({
     on: () => (anchor ? anchor.current : beforeButton.current?.nextElementSibling),
     isOpen,
     onOpenChange,
@@ -117,11 +117,10 @@ export function Menu({
         <Button aria-label={of.label} style={{ display: 'none' }} />
       )}
       <Popover
-        className="pop"
+        {...pop}
         placement={side}
         offset={6}
         style={{ width }}
-        restoreFocus={restoreFocus}
         {...(anchor && { triggerRef: anchor })}
       >
         <List {...of} startsAtFirst={anchor !== undefined} />

@@ -62,7 +62,7 @@ export function Popup({
   const dialog = useRef<HTMLElement>(null)
   const button = 'button' in of ? of.button : undefined
   const anchor = 'anchor' in of ? of.anchor : undefined
-  const { open, restoreFocus } = useHanging({
+  const { open, pop } = useHanging({
     on: () => (anchor ? anchor.current : beforeButton.current?.nextElementSibling),
     isOpen,
     onOpenChange,
@@ -89,12 +89,11 @@ export function Popup({
     </AllOff>
   )
   const place = {
-    className: 'pop',
+    ...pop,
     placement: side,
     offset: 6,
     style: { width, height },
     onPointerDownCapture: hold,
-    restoreFocus,
   } as const
   if (!('button' in of)) {
     return (

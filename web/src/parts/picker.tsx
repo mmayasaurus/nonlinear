@@ -85,7 +85,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
   // The button itself has to tell. While its list is open, React Aria counts the picker as
   // focused, and says nothing when the focus comes back.
   const { onFocus, onBlur, ...whilePointed } = whileOff
-  const { open, restoreFocus } = useHanging({
+  const { open, pop } = useHanging({
     on: () => button.current,
     isOpen,
     onOpenChange,
@@ -180,10 +180,9 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
         )}
         {error && <FieldError className="field-error"><AnyWords inRow>{error}</AnyWords></FieldError>}
         <Popover
-          className="pop"
+          {...pop}
           placement="bottom start"
           offset={6}
-          restoreFocus={restoreFocus}
           style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)' } : { width }}
         >
           <Searched
