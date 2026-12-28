@@ -86,8 +86,8 @@ fn every_column_that_can_name_a_file_is_known() {
     for column in columns {
         match column.as_str() {
             "crew_keys.hash" | "requests.input_hash" => (),
-            // An upload alone is kept only in the live folder.
-            "sent_files.sha" => (),
+            // An upload alone, and who sent it, is kept only in the live folder.
+            "sent_files.sha" | "file_senders.sha" => (),
             // Where a reading of usage left off in another program's file.
             "token_files.file" => (),
             _ => assert!(
