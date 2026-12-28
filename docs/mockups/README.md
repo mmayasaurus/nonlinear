@@ -349,7 +349,7 @@ The owner hasn't said yes to these yet. They are for any number of people. No dr
 | Who can talk to one agent in a room, and the step of its own that lets others give it work | `RoomRights`, `RoomRightsWork` |
 | A conversation in a shared project that stays with you | `OnlyMe` |
 
-- **A person or an agent.** A person's face is the first letter of their name on a color of their own (`face`). An agent's face is a picture. So the two can't be mixed up at any size, and not without color either.
+- **A person or an agent.** A person's face is the first letter of their name on a color of their own (`face`). An agent's face is a picture. So the two can't be mixed up at any size, and not without color either. The profiles let a person have a photo or a drawn face, too. What tells the two apart then stands under "Profiles" below.
 - **A person's color** is also the color of their line in the text, of what they have selected, of their pointer and of the frame around what they hold on a canvas (`hue`). It is mixed with the ink of the theme, so the name on it can be read in light and in dark. None is red, amber, blue, purple or green, as the colors of a status are, and each is measurably away from those and from the accent, in light and in dark. Measure again before a color is added or changed.
 - **Somebody else's agent** has its picture, and the small face of its person on the corner (`theirs`). Its line says "an agent of Nora".
 - **A name covers no words.** It stands above the line, in the space before a paragraph, or beside the thing. Keep the place where somebody writes on the first line of its paragraph, or the name falls onto the line above.
@@ -379,6 +379,65 @@ The owner hasn't said yes to these yet.
 - In the list it stands where the day stood, and the first group says once what the column is: "In this status for". The smallest window has no day in a row, so there it stands after the face.
 - Under Display it is one more of "Show on each card": "How long it has waited". The sentence under them says from when it counts.
 - The words are in `WAITED` in `waited.py`, one for each issue, so the list and the board say the same.
+
+### Profiles (stage 9f)
+
+The owner hasn't said yes to these yet. All people and agents in them are made up, and the photos are drawn and show nobody.
+
+| What | Drawings |
+|---|---|
+| One's own profile: four things in sight, then each part with who can see it | `ProfileMine` |
+| The page of a person as somebody else gets it, full and with only a name | `ProfileSeen`, `ProfileSeenDark`, `ProfileLittle` |
+| The small card at a face | `ProfileCard` |
+| The page of an agent | `ProfileAgent` |
+| The page of a person on the phone | `ProfilePhone` |
+| Everybody in one list, with 25 people | `PeopleList` |
+| Everything that anybody else can see, in one list | `WhoSeesWhat` |
+
+- **A person or an agent, now that people have pictures.** A person has a photo, one of the drawn faces, or the first letter of their name (`pic`). So the picture alone no longer tells. An agent always has its model after its name. Outside one's own crew it also has the small face of its person on the corner. A person never has either. The drawings of rooms and pages from before still show letters.
+- **Nothing that is empty leaves a gap or a title.** A profile is built from a table of parts (`profile`), and a part without anything in it isn't drawn. `ProfileLittle` is the same page for somebody who shows a name and a username only.
+- **Who can see a part is a right, so it stays in sight** at each part of `ProfileMine` (`sees`). It names the people or their number, so nobody has to open it. At first others see the picture, the name and the username. The rest is "Only me".
+- **A number on a profile counts what the reader can open.** That is behind the little "i", as is what a username is, and that an address wasn't checked.
+- **The 25 people** are in `EVERYBODY` in `profiles.py`. The first nine are the people of "Working together". No two of them have the same letter on the same color (`hue_of` checks it).
+- **The photos** are drawn in `PHOTO`: a ground, a skin, hair, and how the hair is worn. Nine people have one. The others have a letter.
+- Preferences has seven tabs in these drawings: "You" in front, "Places" after the backups, and "Who can see what" at the end. The approved heads have four.
+
+### OpenRouter, and any other service
+
+The owner hasn't said yes to these yet. The models, their prices and their numbers are samples. Read the service's own page before a number goes onto a real screen.
+
+| What | Drawings |
+|---|---|
+| Adding OpenRouter: sign in there, or paste a key | `AddOpenRouter` |
+| Its models in one list, with "Free" as the first filter | `ModelList`, `ModelListDark` |
+| An agent made of a model | `ModelToAgent` |
+| Any service by its address and a key | `AddAnother` |
+
+- **"Free" is one press away.** It is the first filter, it has a frame in the accent, and it says how many there are.
+- **A price is said in pages,** and exactly in brackets behind it (`words`, `exact`). A page is taken as 700 tokens, and that stands behind the little "i".
+- **Money stays in sight:** what the key may spend, that the key never ends by itself, and at a free model how many of the day's free requests are used. One sentence in `ModelToAgent` says what they are worth for an agent.
+- **A model that can't use tools** says "Chats only". Why is behind the little "i".
+- **No drawing shows a key.** The field says that it was pasted and where it is kept.
+- `AddAnother` says what was found, form by form, and guesses nothing. The price is typed in, or "I don't know".
+
+### Where work is saved, and how long conversations are kept
+
+The owner hasn't said yes to these yet. The sizes, the places and the free part of a storage are samples.
+
+| What | Drawings |
+|---|---|
+| Every place in one list, "This Mac" first | `Places`, `PlacesDark` |
+| Adding a place | `AddPlace` |
+| What a project saves where | `ProjectSaves` |
+| "Save to" at one issue | `IssueSaveTo` |
+| The quiet line of a file, in its five states | `FileWhere` |
+| How long conversations are kept | `KeepConversations` |
+
+- **What costs money or gives rights stays in sight:** that a company can bill above its free part, whether a place is locked, who can read a folder (once, where the folder is chosen), and that agents may not add places. What a word means is behind the little "i".
+- **One line for a project,** "Files that agents make", and each other kind of work under "More options": "As for all projects" or a place, and "Also a copy in …". `ProjectSaves` is the project's settings scrolled down. The line is an optional part of `projectpage`, and off elsewhere.
+- **"Save to" is one more line in the side of an issue,** an optional part of `facts`. Its first choice is what the project does.
+- **The five states** in `FileWhere` are five files of one issue: "On this Mac", "Going up", "Handed to Google Drive", "In Google Drive", "Couldn't go up: the storage is full". Each has "Show in Finder", and "Open there" once the file is there or handed over.
+- **Conversations are kept "For good" at first.** Every choice of a time has such an end. "As the company does" says right there what that company does. Each account has one line, and begins with "As for all accounts".
 
 ### Stage 8: the canvas
 
