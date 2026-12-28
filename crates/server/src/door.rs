@@ -340,7 +340,8 @@ impl App {
     }
 
     /// What this server says about itself. Whoever brings a challenge learns
-    /// whether it is the one that wrote `server.json`, if they can read that.
+    /// whether it is the one that wrote `server.json`, if they can read that. Its
+    /// process number is for them too: whoever only knocks has no use for it.
     fn health(&self, headers: &HeaderMap) -> Result<Health, Refusal> {
         let name = HeaderName::from_static(CHALLENGE_HEADER);
         let proof = if headers.contains_key(&name) {
@@ -357,7 +358,7 @@ impl App {
         Ok(Health {
             name: "nonlinear".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            pid: self.here.pid,
+            pid: proof.is_some().then_some(self.here.pid),
             proof,
         })
     }

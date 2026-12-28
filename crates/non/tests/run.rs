@@ -244,7 +244,9 @@ fn keys_that_cost_money_stay_behind_unless_one_is_kept() {
     }
     let names = |options: &[&str]| {
         let said = says(&rich, options, "env");
-        assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+        assert_eq!(said.code, Some(0));
+        // Not one of the values is ever said.
+        assert!(!said.err.contains("worth-money"), "{}", said.err);
         let mut names: Vec<String> = said
             .out
             .lines()
@@ -265,7 +267,6 @@ fn keys_that_cost_money_stay_behind_unless_one_is_kept() {
     let why = rich.fails(1, &["run", "--keep-env", "OPENAI_API_KY", "--", "env"]);
     assert!(why.contains("\n> OPENAI_API_KY\n"), "{why}");
     assert!(why.contains("non run --help"), "{why}");
-    // Not one of the values is ever said.
     assert!(!why.contains("worth-money"), "{why}");
 }
 
@@ -286,6 +287,57 @@ fn what_goes_before_an_account_cant_be_kept_and_that_is_said() {
         assert!(!why.contains("isn't one of those"), "{why}");
         assert!(help.contains(name), "{help}");
     }
+}
+
+/// No list of what to take out is ever complete. So whoever starts a program sees what else
+/// it gets that looks like a key: the names, once, and never what is in them.
+#[test]
+fn what_else_looks_like_a_key_is_named_before_the_program_starts() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    assert_eq!(says(&a, &[], "true").err, "");
+    let mut rich = a.clone();
+    for name in [
+        "SOME_SERVICE_API_KEY",
+        "GITHUB_TOKEN",
+        "a_client_secret",
+        // It is taken out, unless it is kept.
+        "OPENAI_API_KEY",
+        "AWS_SECRET_ACCESS_KEY",
+        "MY_PASSWORD",
+        "api_key",
+        "TOKEN",
+        "SECRET",
+        "PASSWORD",
+        // These don't look like one.
+        "TOKENS",
+        "KEYBOARD",
+        "NOTOKEN",
+        "PASSWORD_FILE",
+        // This one hides a sign, so a list could show something else than its name.
+        "A\u{202e}B_TOKEN",
+    ] {
+        rich = rich.with(name, "worth-money");
+    }
+    let rich = rich.with("EMPTY_TOKEN", "");
+    let told = |names: &str| {
+        format!(
+            "The program also gets these variables. By their names they hold keys, and they were \
+             set where you typed this:\n{names}If it needs none of them, take them out first: env \
+             -u NAME non run -- PROGRAM\n"
+        )
+    };
+    let said = says(&rich, &[], "echo $GITHUB_TOKEN");
+    let names = |kept: &str| {
+        format!(
+            "> AWS_SECRET_ACCESS_KEY\n> GITHUB_TOKEN\n> MY_PASSWORD\n{kept}> PASSWORD\n> SECRET\n\
+             > SOME_SERVICE_API_KEY\n> TOKEN\n> a_client_secret\n> api_key\n"
+        )
+    };
+    assert_eq!((said.code, said.err), (Some(0), told(&names(""))));
+    assert_eq!(said.out, "worth-money\n");
+    let said = says(&rich, &["--keep-env", "OPENAI_API_KEY"], "true");
+    assert_eq!(said.err, told(&names("> OPENAI_API_KEY\n")));
 }
 
 #[test]

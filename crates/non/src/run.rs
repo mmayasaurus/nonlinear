@@ -74,7 +74,8 @@ pub(crate) fn help() -> String {
         text.push_str(&format!("  For {whose}:\n    {name}\n"));
     }
     text.push_str(
-        "A key in the program's own settings isn't touched.\n\n\
+        "Every other variable stays. Those that are called like a key are named once, without\n\
+         what is in them. A key in the program's own settings isn't touched.\n\n\
          Example:\n  non run -- claude -p \"Take the next issue\"",
     );
     text
@@ -269,6 +270,15 @@ impl Run<'_> {
         if !self.stdin && !io::stdin().is_terminal() {
             command.stdin(Stdio::null());
         }
+        let keys = keys_left(&command);
+        if !keys.is_empty() {
+            self.say(&format!(
+                "The program also gets these variables. By their names they hold keys, and they \
+                 were set where you typed this:\n{}\nIf it needs none of them, take them out \
+                 first: env -u NAME non run -- PROGRAM",
+                quoted("", &keys.join("\n"))
+            ));
+        }
         Ok(command)
     }
 
@@ -276,6 +286,25 @@ impl Run<'_> {
     fn say(&self, text: &str) {
         print(To::Errors, What::Text(text));
     }
+}
+
+/// What a program gets from here that is called like a key. No list of what to take out is
+/// ever complete, so this is for whoever starts it. Only the names, never what is in them.
+fn keys_left(command: &Command) -> Vec<String> {
+    let like_a_key = |name: &str| {
+        // So that each of these can also be the whole name.
+        let name = format!("_{}", name.to_uppercase());
+        let ends = ["_API_KEY", "_ACCESS_KEY", "_TOKEN", "_SECRET", "_PASSWORD"];
+        ends.iter().any(|end| name.ends_with(end))
+    };
+    let own: Vec<_> = command.get_envs().map(|(name, _)| name).collect();
+    let left = env::vars_os().filter(|(name, value)| !value.is_empty() && !own.contains(&&**name));
+    let names = left.filter_map(|(name, _)| name.into_string().ok());
+    let mut names: Vec<String> = names
+        .filter(|name| like_a_key(name) && is_readable_line(name))
+        .collect();
+    names.sort();
+    names
 }
 
 /// Why nobody is signed on.

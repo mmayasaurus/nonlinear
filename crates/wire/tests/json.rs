@@ -163,7 +163,7 @@ fn a_proof_is_a_hash_over_the_secret_and_the_challenge() {
     let health = |proof: Option<&str>| Health {
         name: "nonlinear".into(),
         version: "0.1.0".into(),
-        pid: there.pid,
+        pid: Some(there.pid),
         proof: proof.map(str::to_owned),
     };
     assert!(there.is_from(&health(Some(proof)), &hex(32)));

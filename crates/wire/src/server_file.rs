@@ -96,9 +96,11 @@ pub struct Health {
     /// Always `nonlinear`.
     pub name: String,
     pub version: String,
-    /// The server's process number. It proves nothing: anybody can ask for it.
-    pub pid: u32,
-    /// Only there if a challenge came with the question.
+    /// The server's process number. Only there if a challenge came with the question, which
+    /// anybody can send, so it is no secret and proves nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    /// Only there with a challenge too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proof: Option<String>,
 }
