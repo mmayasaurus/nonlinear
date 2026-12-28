@@ -49,6 +49,7 @@ export const screens: readonly Line[] = [
     place: 'foot',
     icon: 'crew',
     key: 'crew',
+    settings: true,
     pages: { crew: 'Crew', accounts: 'AI accounts', hooks: 'Hooks' },
   },
   {
@@ -56,6 +57,7 @@ export const screens: readonly Line[] = [
     name: 'Preferences',
     place: 'foot',
     icon: 'display',
+    settings: true,
     pages: { general: 'General', look: 'Appearance', backups: 'Backups' },
   },
 

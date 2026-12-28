@@ -137,7 +137,7 @@ function Entry({ line, team, isHere }: { line: Built; team: string | undefined; 
 
 /** The number beside an entry. A part of its own, because the number comes from a hook of the
     screen that the entry leads to. */
-function Count({ useCount, loud }: { useCount: () => number | undefined; loud: boolean }) {
+export function Count({ useCount, loud }: { useCount: () => number | undefined; loud: boolean }) {
   const count = useCount()
   if (count === undefined || count <= 0) return null
   return <span className={loud ? 'side-count side-count-loud' : 'side-count'}>{count}</span>
@@ -207,7 +207,7 @@ function TeamSwitch({ built, teams, team, onTeam, rows }: TeamSwitchProps) {
 /** The edge between the sidebar and the screen. It is dragged with the pointer, or moved with
     the arrow keys once Tab has reached it. Enter, or a double press, gives the usual width
     back. */
-function Edge({ width, isUsual, onWidth }: Pick<SidebarProps, 'width' | 'isUsual' | 'onWidth'>) {
+export function Edge({ width, isUsual, onWidth }: Pick<SidebarProps, 'width' | 'isUsual' | 'onWidth'>) {
   /** Where the pointer was when it took hold, and how wide the sidebar was then. */
   const held = useRef<{ x: number; width: number }>(undefined)
   const [isHeld, setHeld] = useState(false)

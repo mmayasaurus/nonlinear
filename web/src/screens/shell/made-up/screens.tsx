@@ -225,6 +225,21 @@ function withPages(address: string, title: string, pages: Readonly<Record<string
   }
 }
 
+/** A settings page in the left-list shell: page name at the top, no top tabs. */
+function settingsPage(pages: Readonly<Record<string, string>>, fallback: string) {
+  return function SettingsPage({ page }: ScreenProps) {
+    const name = pages[page ?? ''] ?? fallback
+    return (
+      <>
+        <Head title={name} />
+        <div className="made-up">
+          <p>The page “{name}”.</p>
+        </div>
+      </>
+    )
+  }
+}
+
 /** A screen that stands over the one below, as "New issue" does. */
 function NewIssue({ close }: ScreenProps) {
   const { drafts, write } = useDrafts('new')
@@ -302,16 +317,18 @@ const all: readonly Line[] = [
     place: 'foot',
     icon: 'crew',
     key: 'crew',
+    settings: true,
     pages: ofCrew,
-    screen: withPages('/crew/:page?', 'Crew and accounts', ofCrew),
+    screen: settingsPage(ofCrew, 'Crew and accounts'),
   },
   {
     address: '/preferences/:page?',
     name: 'Preferences',
     place: 'foot',
     icon: 'display',
+    settings: true,
     pages: ofPreferences,
-    screen: withPages('/preferences/:page?', 'Preferences', ofPreferences),
+    screen: settingsPage(ofPreferences, 'Preferences'),
   },
   { address: '/projects/new', is: 'new-project', name: 'Add a project', over: true, makes: true, screen: NewProject },
   { address: '/pieces', name: 'In pieces', screen: InPieces },

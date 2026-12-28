@@ -65,6 +65,8 @@ export interface Screen {
   makes?: true
   /** It stands alone in the window, without the sidebar: the first start. */
   alone?: true
+  /** It lives in the settings list, which takes the place of the main sidebar while it is open. */
+  settings?: true
   /** The number beside its entry: how many things wait. A hook. Nothing or 0 shows none. */
   useCount?: () => number | undefined
   /** That number is what needs the owner, so it stands out. */

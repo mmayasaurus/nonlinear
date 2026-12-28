@@ -7,7 +7,7 @@ import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { About } from '../said/about.tsx'
-import { PreferencesColumn, PreferencesHead, Setting, type PreferencesPages, type Saving } from './head.tsx'
+import { PreferencesColumn, PreferencesHead, Setting, type Saving } from './head.tsx'
 import { tellings, type Telling } from './telling.ts'
 
 /** What the Mac says about notices of Nonlinear. `unasked`: it hasn't asked the owner yet. */
@@ -34,7 +34,6 @@ export interface Writing {
 }
 
 export interface PreferencesProps {
-  pages: PreferencesPages
   /** Whether the switches of this page have arrived. The name says for itself whether it has. */
   saving: Saving
   /** What the agents call the owner: `useField` of the store for it. An empty name is never
@@ -61,7 +60,7 @@ export interface PreferencesProps {
 
 /** Preferences, the first page. */
 export function Preferences({
-  pages, saving, name, nameRefused = null, atLogin, onAtLogin, non, onMoveNon, tells, onTell, mac, onMac, off,
+  saving, name, nameRefused = null, atLogin, onAtLogin, non, onMoveNon, tells, onTell, mac, onMac, off,
 }: PreferencesProps) {
   const switches = useRef<HTMLDivElement>(null)
   const refused = name.isWritten && nameRefused?.name.trim() === name.value.trim() ? nameRefused.why : null
@@ -69,7 +68,6 @@ export function Preferences({
     <div className="prefs">
       <PreferencesHead
         on="general"
-        pages={pages}
         saving={saving}
         written={name.isWritten ? { what: 'Your name', wasRefused: refused !== null } : undefined}
       />

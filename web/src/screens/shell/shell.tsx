@@ -3,7 +3,7 @@ import { NotSaved } from '../../not-saved.tsx'
 import { Button } from '../../parts/button.tsx'
 import { LinksProvider } from '../../parts/link.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
-import { useBasics, useIssue, useNotNow, usePref, useRow, useRows, useStanding, useStore } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useIssue, useNotNow, usePref, useRow, useRows, useStanding, useStore } from '../../store/hooks.tsx'
 import { useChosenLook } from '../../theme/chosen-look.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 import { useShortcuts } from '../shortcuts/use-shortcuts.ts'
@@ -16,6 +16,8 @@ import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, find, Router, useAddress, useGo } from './router.tsx'
 import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
+import { buildSettingsGroups, focusSetting, isSettingsScreen, onShiftFrom, settingsTarget, type ReturnPlace, type SettingHit } from './settings-find.ts'
+import { SettingsSide } from './settings-side.tsx'
 import { NARROWEST, Sidebar, WIDEST } from './sidebar.tsx'
 import './shell.css'
 
@@ -44,6 +46,10 @@ const prefs = { width: 'shell.sidebar', team: 'shell.team' } as const
 
 /** A small window, as the drawings have it at 960 by 640: the sidebar is narrower there. */
 const small = '(max-width: 1100px), (max-height: 700px)'
+/** Something on the page where somebody types: Esc belongs to the field first, not to leaving settings. */
+const WRITING =
+  'textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], ' +
+  'input:not([type=checkbox], [type=radio], [type=button], [type=range])'
 function onSize(tell: () => void) {
   const query = window.matchMedia(small)
   query.addEventListener('change', tell)
@@ -95,6 +101,26 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   if (isOver && shown.to === 'elsewhere') shown = whereTo(built, basics, shown.address, home)
   const shownPath = below.path
   const isAlone = shown.to === 'screen' && shown.screen.alone === true
+  const isSettings = shown.to === 'screen' && isSettingsScreen(shown.screen)
+
+  // Remember the last screen outside of settings, so "Back to app" and Esc lead back there even
+  // after looking at several settings pages.
+  const [beforeSettings, setBeforeSettings] = useState<ReturnPlace>()
+  if (!isOver && !isSettings && !isAlone && shown.to === 'screen') {
+    if (
+      beforeSettings?.path !== below.path ||
+      beforeSettings.choices !== below.choices ||
+      beforeSettings.step !== below.step
+    ) {
+      setBeforeSettings({ path: below.path, choices: below.choices, step: below.step })
+    }
+  }
+  const leaveSettings = () => {
+    const move = settingsTarget(beforeSettings, address.step, home)
+    if (!move) return
+    if (move.kind === 'by') go.by(move.steps)
+    else go.to(move.address)
+  }
 
   // The sidebar follows the address to another team, once for each address. After that the owner
   // can choose another one, also on a screen that is about a project or an issue.
@@ -137,6 +163,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   // ---- Where somebody was ----
 
   const main = useRef<HTMLElement>(null)
+  const pendingSetting = useRef<{ href: string; id?: string | undefined; name: string; focusLabel?: string | undefined }>(undefined)
   const before = useRef({ below, entry: address.entry })
   useLayoutEffect(() => {
     const was = before.current
@@ -146,11 +173,39 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     if (address.came === 'instead') moveOn(was.entry, address.entry)
     const frame = main.current
     if (!frame || isOver || staysHere(was.below, below, address.came)) return
+    const target = pendingSetting.current
+    pendingSetting.current = undefined
+    if (target && target.href === below.path) {
+      if (focusSetting(frame, target)) return
+      const id = requestAnimationFrame(() => {
+        if (!focusSetting(frame, target) && !frame.contains(document.activeElement)) frame.focus()
+      })
+      return () => {
+        cancelAnimationFrame(id)
+      }
+    }
     if (address.came === 'back') return bringBack(frame, address.entry)
     // A new screen: the focus goes to where it begins, unless the screen took it itself.
     if (!frame.contains(document.activeElement)) frame.focus()
     return
   }, [address, below, isOver])
+
+  const chooseSetting = (hit: SettingHit, fromLink: boolean) => {
+    const frame = main.current
+    if (hit.href === below.path) {
+      pendingSetting.current = undefined
+      if (frame) {
+        if (hit.settingId !== undefined && focusSetting(frame, { id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel })) return
+        frame.focus()
+      }
+      return
+    }
+    pendingSetting.current =
+      hit.settingId !== undefined
+        ? { href: hit.href, id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel }
+        : undefined
+    if (!fromLink) go.to(hit.href)
+  }
 
   // ---- Its width ----
 
@@ -179,6 +234,14 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     () => keys.current?.where() ?? 'page',
     (does) => {
       if (keys.current?.act(does) === true) return true
+      if (does === 'back' && isSettings && !isOver && !isAlone) {
+        const active = document.activeElement
+        if (active instanceof Element && main.current?.contains(active) === true && active.closest(WRITING) !== null) {
+          return false
+        }
+        leaveSettings()
+        return true
+      }
       const piece = always.find(({ key }) => key === does)
       if (piece) {
         setOpen(piece.name)
@@ -245,20 +308,32 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           <CopyBar copy={copy} />
           <AwayBar standing={standing} onTryNow={store.tryNow} />
           <div className="window-body">
-            {!isAlone && (
-              <Sidebar
-                built={offered}
-                teams={basics.teams}
-                team={team}
-                onTeam={onTeam}
-                projects={basics.projects.filter((one) => one.team === team)}
-                rows={rows}
-                here={shown.to === 'screen' ? { line: shown.screen, project: shown.at.project?.id } : undefined}
-                width={chosen ?? usual}
-                isUsual={chosen === undefined}
-                onWidth={onWidth}
-              />
-            )}
+            {!isAlone &&
+              (isSettings ? (
+                <LiveSettingsSide
+                  offered={offered}
+                  team={team}
+                  current={shownPath}
+                  onBack={leaveSettings}
+                  onChoose={chooseSetting}
+                  width={chosen ?? usual}
+                  isUsual={chosen === undefined}
+                  onWidth={onWidth}
+                />
+              ) : (
+                <Sidebar
+                  built={offered}
+                  teams={basics.teams}
+                  team={team}
+                  onTeam={onTeam}
+                  projects={basics.projects.filter((one) => one.team === team)}
+                  rows={rows}
+                  here={shown.to === 'screen' ? { line: shown.screen, project: shown.at.project?.id } : undefined}
+                  width={chosen ?? usual}
+                  isUsual={chosen === undefined}
+                  onWidth={onWidth}
+                />
+              ))}
             <main
               id="content"
               ref={main}
@@ -375,4 +450,39 @@ function ForAnIssue({ id, now, gone, onGone, children }: ForAnIssueProps) {
   if (isGone) return gone
   if (called !== undefined && called !== id) return <Elsewhere address={now(called)} />
   return children
+}
+
+interface LiveSettingsSideProps {
+  offered: readonly Built[]
+  team: string | undefined
+  current: string
+  onBack: () => void
+  onChoose: (hit: SettingHit, fromLink: boolean) => void
+  width: number
+  isUsual: boolean
+  onWidth: (width: number | undefined, isDone: boolean) => void
+}
+
+/** Connects SettingsSide to the store's live crew and "Waiting on you" count while in settings. */
+function LiveSettingsSide({ offered, team, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
+  const { answer: crew } = useAnswer({ window: 'crew' }, { parts: ['crew'], anyIssue: true })
+  const groups = useMemo(() => buildSettingsGroups(offered), [offered])
+  const waitingLine = offered.find(({ address }) => address === '/waiting')
+  const waitingHref = waitingLine && entryOf(waitingLine, team)
+  const crewLine = offered.find(({ address }) => address === '/crew/:page?')
+  const crewHref = crewLine && entryOf(crewLine, team)
+  const agents = useMemo(() => (crew && crewHref !== undefined ? onShiftFrom(crew, crewHref) : []), [crew, crewHref])
+  return (
+    <SettingsSide
+      groups={groups}
+      current={current}
+      onBack={onBack}
+      onChoose={onChoose}
+      waiting={waitingHref !== undefined ? { href: waitingHref, useCount: waitingLine?.useCount } : undefined}
+      agents={agents}
+      width={width}
+      isUsual={isUsual}
+      onWidth={onWidth}
+    />
+  )
 }

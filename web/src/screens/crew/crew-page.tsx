@@ -95,7 +95,7 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
     return one ? `${what} ${one.name}, which is retired now` : `${what} an agent that isn’t in the crew any more`
   }
   return (
-    <CrewScreen page="crew" links={links} action={add}>
+    <CrewScreen page="crew" action={add}>
       <PaidKey names={members.filter(isPaid).map(({ crew }) => crew.name)} href={links.accounts} />
       <div className="crew-body">
         <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1}>

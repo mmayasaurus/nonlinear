@@ -8,7 +8,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import type { Snapshot } from '../../wire/Snapshot.ts'
-import { PreferencesColumn, PreferencesHead, type PreferencesPages } from '../preferences/head.tsx'
+import { PreferencesColumn, PreferencesHead } from '../preferences/head.tsx'
 import { counted, sizeInWords } from '../said/said.ts'
 import { inGroups, sharingADay, type BackupGroup, type Often } from './groups.ts'
 import './backups.css'
@@ -28,7 +28,6 @@ export interface SecondPlace {
 }
 
 export interface BackupsProps {
-  pages: PreferencesPages
   /** Every backup on this Mac, in any order. */
   snapshots: readonly Snapshot[]
   /** What all of them take on the disk, with their files. */
@@ -58,7 +57,7 @@ const DAY = 24 * 60 * 60_000
 
 /** Preferences, the page of the backups. */
 export function Backups({
-  pages, snapshots, bytes, failed, second, leftover, isRunning,
+  snapshots, bytes, failed, second, leftover, isRunning,
   onBackUp, onShowInFinder, onChooseSecond, onTakeAway, isTakingAway = false, onLookInside, opening = null, off,
 }: BackupsProps) {
   const times = snapshots.map(({ at }) => at)
@@ -71,7 +70,7 @@ export function Backups({
   const state = failed !== null ? 'trouble' : newest === null ? 'none' : warned ? 'warned' : 'fine'
   return (
     <div className="prefs">
-      <PreferencesHead on="backups" pages={pages} />
+      <PreferencesHead on="backups" />
       <PreferencesColumn label="Preferences, Backups">
         <div className="backups-now" data-state={state}>
           {/* Not the mark of "all is well" beside a "but". */}
