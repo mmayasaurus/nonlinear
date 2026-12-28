@@ -270,17 +270,26 @@ fn a_question_in_search_isnt_the_owners_answer() {
         b.ok(&["search", "quokka"])[0]["authors"],
         json!(["agent-a"])
     );
-    let middle = format!("{corrected}\n\nKeep the burrow.\n\nThe question was:\n> {question}");
-    change(&repeated, &middle);
-    assert_eq!(
-        b.ok(&["search", "quokka"])[0]["authors"],
-        json!(["agent-a"])
-    );
-    for word in ["woodchuck", "burrow"] {
-        assert_eq!(b.ok(&["search", word])[0]["authors"], json!(["owner"]));
+    let quote = format!("The question was:\n> {question}");
+    let mut previous = repeated;
+    for prefix in ["A woodchuck.\n\n", "A woodchuck.\n", ""] {
+        let copied = format!("{prefix}{quote}\n\nKeep the burrow.\n\n{quote}");
+        change(&previous, &copied);
+        assert_eq!(
+            b.ok(&["search", "quokka"])[0]["authors"],
+            json!(["agent-a"])
+        );
+        assert_eq!(b.ok(&["search", "burrow"])[0]["authors"], json!(["owner"]));
+        if !prefix.is_empty() {
+            assert_eq!(
+                b.ok(&["search", "woodchuck"])[0]["authors"],
+                json!(["owner"])
+            );
+        }
+        previous = copied;
     }
     let edited = corrected.replace("quokka?", "quokka!");
-    change(&middle, &edited);
+    change(&previous, &edited);
     assert_eq!(
         b.ok(&["search", "quokka"])[0]["authors"],
         json!(["owner", "agent-a"])

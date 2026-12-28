@@ -531,6 +531,7 @@ fn marking_alone_changes_the_time_and_can_be_undone() {
         )
         .unwrap();
     let count = b.store.history(Some(&id), None, 20).unwrap().len();
+    let last = common::newest_event(&b);
     assert!(
         b.store
             .edit_issue(&owner_ctx(), &id, &[same], Default::default(), true)
@@ -538,8 +539,9 @@ fn marking_alone_changes_the_time_and_can_be_undone() {
             .is_empty()
     );
     assert_eq!(b.store.history(Some(&id), None, 20).unwrap().len(), count);
+    let after = common::newest_event(&b);
     b.store.undo(&owner_ctx(), again[0], None).unwrap();
-    assert!(view(&b, &id).outside);
+    assert_eq!((after, view(&b, &id).outside), (last, false));
 }
 
 #[test]

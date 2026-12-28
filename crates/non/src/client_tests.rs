@@ -249,7 +249,12 @@ fn a_refused_numbered_key_can_still_be_in_the_file() {
     let home = home();
     let keys = json!({"crew:1":"AGENT-A", "AGENT-A":"key-of-a"});
     fs::write(home.path().join("keys.json"), keys.to_string()).unwrap();
-    let fake = Fake::on(home.path(), |_| {
+    let mut calls = 0;
+    let fake = Fake::on(home.path(), move |_| {
+        calls += 1;
+        if calls == 3 {
+            return Answer::HangUp;
+        }
         Answer::Json(
             401,
             json!({"stand_down":null,"message":nonlinear_core::UNKNOWN_KEY,
@@ -257,8 +262,11 @@ fn a_refused_numbered_key_can_still_be_in_the_file() {
         )
     });
     let mut client = client(home.path());
-    for op in [view(), Op::RunsOn] {
-        let Err(ClientError::Refused(body)) = client.call(&place(), op, LONG) else {
+    let mut messages = Vec::new();
+    for (op, lost) in [(view(), false), (Op::RunsOn, false), (view(), true)] {
+        let error = client.call(&place(), op, LONG).unwrap_err();
+        assert_eq!(error.is_unsure(), lost);
+        let Some(ClientError::Refused(body)) = error.refusal() else {
             panic!("the key was refused");
         };
         assert!(
@@ -269,8 +277,12 @@ fn a_refused_numbered_key_can_still_be_in_the_file() {
         );
         assert!(!body.message.contains("keys.json"));
         assert_eq!(body.detail["crew_gone"], true);
+        messages.push(body.message);
     }
-    assert_eq!(fake.asked().len(), 2);
+    assert_eq!(messages[0], messages[2]);
+    let asked = fake.asked();
+    assert_eq!(asked.len(), 4);
+    assert_eq!(asked[2].body, asked[3].body);
 }
 
 #[test]

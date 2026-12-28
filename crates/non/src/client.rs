@@ -300,7 +300,7 @@ impl Client {
         let call = written(place, op)?;
         loop {
             let mut rejected = false;
-            let result = self.again(wait, |agent, open, patience| {
+            let mut result = self.again(wait, |agent, open, patience| {
                 let answer = agent
                     .post(open.at("/v1/call"))
                     .config()
@@ -322,7 +322,13 @@ impl Client {
             let (key, who) = self.key()?;
             let same_key = self.open.as_ref().is_some_and(|open| open.key == key);
             if who != SignedIn::Crew || (self.crew.is_some() && same_key) {
-                if let Err(ClientError::Refused(mut body)) = result {
+                // Keep Later: the first request may have gone through.
+                let error = match &mut result {
+                    Err(ClientError::Later(error)) => error.as_mut(),
+                    Err(error) => error,
+                    Ok(_) => return result,
+                };
+                if let ClientError::Refused(body) = error {
                     // The refusal can arrive before the new key file.
                     body.message = if who == SignedIn::Crew {
                         "Nonlinear didn't accept this run's key. The crew member may have been \
@@ -332,7 +338,6 @@ impl Client {
                     }
                     .into();
                     body.detail = serde_json::json!({"crew_gone":true});
-                    return Err(ClientError::Refused(body));
                 }
                 return result;
             }

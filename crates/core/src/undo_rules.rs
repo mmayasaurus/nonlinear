@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::CoreError;
 use crate::edit_rules::{Kind, changed_by};
@@ -352,26 +352,14 @@ pub(crate) fn verdict_on(
 /// either decides. A step is only ever taken back by a later one, so this comes to an end
 /// whatever a damaged database says.
 pub(crate) fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError> {
-    is_undone_after(conn, step, None)
-}
-
-/// An undo of the warning alone hasn't written an event yet.
-pub(crate) fn is_undone_after(
-    conn: &Connection,
-    step: i64,
-    taking_back: Option<i64>,
-) -> Result<bool, CoreError> {
     let mut statement =
         conn.prepare("SELECT max(step) FROM events WHERE undoes = ?1 AND step > ?1")?;
     let (mut at, mut undone) = (step, false);
-    while Some(at) != taking_back {
-        let Some(by) = statement.query_row([at], |r| r.get::<_, Option<i64>>(0))? else {
-            return Ok(undone);
-        };
+    while let Some(by) = statement.query_row([at], |r| r.get::<_, Option<i64>>(0))? {
         at = by;
         undone = !undone;
     }
-    Ok(!undone)
+    Ok(undone)
 }
 
 /// Whether the decision that a step is about held right after the step `at`. The step can have
@@ -381,6 +369,17 @@ pub(crate) fn is_undone_after(
 /// `is_undone` can't say that. It only knows what came of one step, and somebody can take back
 /// a decision by its own line although another step has done it again.
 pub(crate) fn held_after(conn: &Connection, step: i64, at: i64) -> Result<bool, CoreError> {
+    held_after_undo(conn, step, at, None)
+}
+
+/// If the pending undo belongs to this decision, it has the last word,
+/// even when the warning is the only event it will write.
+pub(crate) fn held_after_undo(
+    conn: &Connection,
+    step: i64,
+    at: i64,
+    taking_back: Option<i64>,
+) -> Result<bool, CoreError> {
     // Up to the step that made it, and from there down to all that are about it. `UNION` leaves
     // out what was found already, so both come to an end in a damaged database too.
     let sql = "WITH RECURSIVE
@@ -392,9 +391,12 @@ pub(crate) fn held_after(conn: &Connection, step: i64, at: i64) -> Result<bool, 
                    SELECT min(step), 1 FROM up
                    UNION SELECT it.step, NOT holds FROM about_it
                    JOIN events it ON it.undoes = about_it.step)
-               SELECT holds FROM about_it WHERE step <= ?2 ORDER BY step DESC LIMIT 1";
+               SELECT iif(step = ?3, NOT holds, holds) FROM about_it
+               WHERE step <= ?2 ORDER BY step IS ?3 DESC, step DESC LIMIT 1";
     let mut statement = conn.prepare_cached(sql)?;
-    let held = statement.query_row([step, at], |r| r.get(0)).optional()?;
+    let held = statement
+        .query_row(params![step, at, taking_back], |r| r.get(0))
+        .optional()?;
     Ok(held.unwrap_or(false))
 }
 

@@ -83,25 +83,25 @@ impl Store {
             let events: Vec<i64> = statement
                 .query_map([since, issue.id], |r| r.get(0))?
                 .collect::<Result<_, _>>()?;
-            // Even an unchanged text can confirm an earlier mark. Keep each
-            // confirmation for undo, without repeating the line in the history.
+            // A confirmation needs a change that can take it back.
             if outside
                 && !marked
+                && !events.is_empty()
                 && tx.conn.query_row(
                     "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND kind='issue.outside')",
                     [issue.id],
                     |row| row.get::<_, bool>(0),
                 )?
             {
-                confirm_outside(tx, issue.id)?;
+                confirm_outside(tx, issue.id, true)?;
             }
             Ok(events)
         })
     }
 }
 
-pub(crate) fn confirm_outside(tx: &Tx, issue: i64) -> Result<(), CoreError> {
-    let same = json!({"with":true,"outside":true});
+pub(crate) fn confirm_outside(tx: &Tx, issue: i64, outside: bool) -> Result<(), CoreError> {
+    let same = json!({"with":true,"outside":outside});
     tx.event("issue.outside", Some(issue), same.clone(), same)
 }
 

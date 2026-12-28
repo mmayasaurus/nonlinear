@@ -20,6 +20,7 @@ enum Step {
     Own(Field),
     Mark,
     MarkAndLabel,
+    Priority { outside: bool },
     Undo(usize),
 }
 
@@ -33,7 +34,7 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
             .unwrap();
     }
     let mut events = Vec::new();
-    let mut taken_back_by = vec![None; steps.len()];
+    let mut stands = vec![false; steps.len()];
     let mut issue = b.store.view_issue(&id).unwrap();
     for (n, step) in steps.iter().enumerate() {
         let edit = |field, outside, to: String| {
@@ -47,7 +48,7 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
                 .edit_issue(&owner_ctx(), &id, &[edit], Default::default(), outside)
                 .unwrap()
         };
-        let mut taking_back = None;
+        let mut decision = (n, true);
         let made = match *step {
             Own(field) => edit(field, false, format!("Own {n}")),
             Outside(field) => edit(field, true, format!("OUT {n}")),
@@ -67,9 +68,18 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
                     .edit_issue(&owner_ctx(), &id, &changes, Default::default(), true)
                     .unwrap()
             }
+            Priority { outside } => {
+                let mut changes = vec![change(Field::Priority, json!(issue.priority), json!(1))];
+                if outside {
+                    changes.push(change(Title, json!(issue.title), json!(issue.title)));
+                }
+                b.store
+                    .edit_issue(&owner_ctx(), &id, &changes, Default::default(), outside)
+                    .unwrap()
+            }
             Undo(which) => {
-                let (event, index) = events[which % events.len()];
-                taking_back = Some(index);
+                let (event, (root, held)) = events[which % events.len()];
+                decision = (root, !held);
                 match undo(b, event) {
                     Ok(done) => done,
                     Err(CoreError::ChangedSince { shown, .. }) => {
@@ -87,34 +97,81 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
             }
         };
         if let Some(&event) = made.first() {
-            events.push((event, n));
-            if let Some(index) = taking_back {
-                taken_back_by[index] = Some(n);
-            }
+            // Each undo reverses its parent. The latest step on any branch
+            // decides whether the original edit stands.
+            events.push((event, decision));
+            stands[decision.0] = decision.1;
         }
-        // Count from the end, so that we know which undos still stand.
-        let mut stands = vec![true; n + 1];
-        for i in (0..n).rev() {
-            if let Some(by) = taken_back_by[i] {
-                stands[i] = !stands[by];
-            }
-        }
-        let outside = steps
-            .iter()
-            .zip(stands)
-            .any(|(step, stands)| stands && matches!(step, Outside(_) | Mark | MarkAndLabel));
+        let outside = steps.iter().zip(&stands).any(|(step, &held)| {
+            held && matches!(
+                step,
+                Outside(_) | Mark | MarkAndLabel | Priority { outside: true }
+            )
+        });
         issue = b.store.view_issue(&id).unwrap();
-        if outside || issue.title.starts_with("OUT ") || issue.description.starts_with("OUT ") {
-            assert!(
-                issue.outside,
-                "{:?} left {} / {} unmarked",
-                &steps[..=n],
-                issue.title,
-                issue.description
-            );
+        let words = issue.title.starts_with("OUT ") || issue.description.starts_with("OUT ");
+        // With only marks and no outside words, the warning must also go away.
+        if outside || words || !steps[..=n].iter().any(|s| matches!(s, Outside(_))) {
+            assert_eq!(issue.outside, outside || words, "{:?}", &steps[..=n]);
         }
     }
     issue
+}
+
+#[test]
+fn a_redo_on_an_older_branch_keeps_the_warning() {
+    let issue = walk(
+        &Bench::quick(),
+        &[
+            Priority { outside: true },
+            Undo(0),
+            Undo(1),
+            Undo(0),
+            Priority { outside: false },
+            Undo(2),
+            Undo(1),
+            Outside(Title),
+            Undo(7),
+        ],
+    );
+    assert_eq!(issue.priority, 1);
+    assert_eq!(issue.title, "Own title");
+    assert!(issue.outside);
+}
+
+#[test]
+fn an_undo_on_an_older_branch_clears_the_warning() {
+    let issue = walk(
+        &Bench::quick(),
+        &[
+            Priority { outside: true },
+            Undo(0),
+            Undo(1),
+            Undo(0),
+            Undo(3),
+            Undo(2),
+        ],
+    );
+    assert_eq!(issue.priority, 0);
+    assert!(!issue.outside);
+}
+
+#[test]
+fn redoing_the_priority_restores_an_already_cleared_warning() {
+    let issue = walk(
+        &Bench::quick(),
+        &[
+            Priority { outside: true },
+            Undo(0),
+            Undo(1),
+            Undo(0),
+            Priority { outside: false },
+            Undo(2),
+            Undo(5),
+        ],
+    );
+    assert_eq!(issue.priority, 1);
+    assert!(issue.outside);
 }
 
 #[test]
@@ -217,14 +274,27 @@ fn outside_words_always_have_the_warning() {
         MarkAndLabel,
     ]);
     let steps = prop::collection::vec(
-        prop_oneof![4 => edit.clone(), 5 => (0..6usize).prop_map(Undo)],
-        1..=5,
+        prop_oneof![4 => edit.clone(), 5 => (0..10usize).prop_map(Undo)],
+        1..=9,
     );
+    let mixed = (edit, steps).prop_map(|(first, mut steps)| {
+        steps.insert(0, first);
+        steps
+    });
+    // Open two branches at the same edit, then take back steps on either.
+    let branches = (
+        prop::sample::select(vec![Mark, MarkAndLabel, Priority { outside: true }]),
+        prop::collection::vec(0..10usize, 5..=6),
+    )
+        .prop_map(|(first, undos)| {
+            let mut steps = vec![first, Undo(0), Undo(1), Undo(0)];
+            steps.extend(undos.into_iter().map(Undo));
+            steps
+        });
     // Opening a database costs more than a walk. Give each its own issue instead.
     let b = Bench::quick();
     TestRunner::new(config)
-        .run(&(edit, steps), |(first, mut steps)| {
-            steps.insert(0, first);
+        .run(&prop_oneof![3 => mixed, 1 => branches], |steps| {
             walk(&b, &steps);
             Ok(())
         })

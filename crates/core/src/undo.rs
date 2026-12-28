@@ -183,9 +183,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 None,
                 format!("{what} the warning about outside text on {name}."),
             ));
-        } else if mark && change.is_some() && newest_event(tx.conn)? > at {
-            // Redo must check the warning even if only a label changed.
-            crate::edit_one::confirm_outside(tx, issue)?;
+        } else if change.is_some() && newest_event(tx.conn)? > at {
+            // Redo must check the warning even if it was already on or off.
+            crate::edit_one::confirm_outside(tx, issue, mark)?;
         }
     }
     said.ended.reverse();
@@ -239,7 +239,7 @@ fn standing_warning(
          AND kind='issue.outside' AND op='edit'",
     )?;
     for step in edits.query_map([issue], |row| row.get(0))? {
-        if !crate::undo_rules::is_undone_after(conn, step?, taking_back)? {
+        if crate::undo_rules::held_after_undo(conn, step?, i64::MAX, taking_back)? {
             return Ok(true);
         }
     }
