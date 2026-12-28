@@ -12,6 +12,7 @@ import { AwayBar, CopyBar } from './bars.tsx'
 import { bringBack } from './bring-back.ts'
 import { Broke } from './broke.tsx'
 import { Nowhere, titleOf } from './nowhere.tsx'
+import { GoneIssue } from './gone-issue.tsx'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, find, Router, useAddress, useGo } from './router.tsx'
@@ -358,7 +359,7 @@ function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = f
       id={at.issue}
       onGone={onGone}
       now={isUnder ? undefined : (id) => addressOf(screen.address, { ...parts, issue: id }) + choices}
-      gone={<Nowhere nothing={{ to: 'nowhere', why: 'issue', named: at.issue }} path={path} home={home} />}
+      gone={(says) => <GoneIssue id={at.issue ?? ''} says={says} home={home} />}
     >
       {drawn}
     </ForAnIssue>
@@ -378,8 +379,8 @@ interface ForAnIssueProps {
   id: string
   /** The address of the same screen for another ID. Without it the window goes nowhere now. */
   now: ((id: string) => string) | undefined
-  /** What to say if there is no such issue. */
-  gone: ReactNode
+  /** What stands there if there is no such issue, by what the server says of it. */
+  gone: (says: string) => ReactNode
   onGone: (id: string | undefined) => void
   children: ReactNode
 }
@@ -388,13 +389,13 @@ interface ForAnIssueProps {
     one leads there, while the screen goes on. One that is in the trash, or never was, has no
     screen. */
 function ForAnIssue({ id, now, gone, onGone, children }: ForAnIssueProps) {
-  const { issue, isGone } = useIssue(id)
+  const { issue, isGone, problem = '' } = useIssue(id)
   const called = useCalledNow(id)
   useEffect(() => {
     // One can come back from the trash.
     onGone(isGone ? id : undefined)
   }, [isGone, id, onGone])
-  if (isGone) return gone
+  if (isGone) return gone(problem)
   return (
     <>
       {children}

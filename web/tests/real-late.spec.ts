@@ -421,3 +421,53 @@ test.describe('⌘Z', () => {
     expect(await priorities()).toEqual([0, 1, 1, 1, 1, 1, 1])
   })
 })
+
+test.describe('an issue that goes while somebody writes on its page', () => {
+  const writes = async (page: Page) => {
+    await page.locator('.issue-text').first().click()
+    await field(page, 'Description').fill('With indigo and a lot of salt.')
+  }
+  const trash = (nonlinear: Nonlinear, id: string) => nonlinear.call({ owner: { trash: [{ kind: 'issue', id, held_by: null }] } })
+  const kept = (page: Page) => page.getByRole('region', { name: 'You were writing' })
+
+  test('in the trash: that is said, the words stand there, and one press puts it back with them', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    await writes(page)
+    await trash(nonlinear, id)
+    await expect(page.getByRole('heading', { name: `${id} is in the trash` })).toBeVisible()
+    await expect(page.locator('main')).toContainText('Your words are kept as a draft.')
+    await expect(kept(page)).toContainText('in the description')
+    await expect(kept(page)).toContainText('With indigo and a lot of salt.')
+    await button(page, 'Put it back').click()
+    await expect(heading(page, 'Dye the wool')).toBeVisible()
+    await expect(page.locator('main')).toContainText('With indigo and a lot of salt.')
+    await expect(page.locator('main')).toContainText('Not saved yet')
+    await has(nonlinear, id).toBe({ description: 'With indigo.' })
+  })
+
+  test('if it can’t be put back, the server’s reason is said, and the button is there still', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    await trash(nonlinear, id)
+    const back = await hold(page, '"put_back"')
+    await button(page, 'Put it back').click()
+    back.go('no')
+    await expect(page.locator('.toast')).toContainText('The test said no.')
+    await expect(page.locator('.toast')).toHaveCount(1)
+    await expect(page.locator('main')).not.toContainText('Your words')
+    await button(page, 'Put it back').click()
+    await expect(heading(page, 'Dye the wool')).toBeVisible()
+  })
+
+  test('removed for good: that is said, and the words can still be copied', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    await writes(page)
+    await trash(nonlinear, id)
+    await expect(button(page, 'Put it back')).toBeVisible()
+    const { items } = await nonlinear.call({ window: 'trash' })
+    await nonlinear.call({ owner: { empty_trash: items.map((one) => ({ kind: one.kind, id: one.id, at: one.at })) } })
+    await expect(page.getByRole('heading', { name: `${id} was removed for good` })).toBeVisible()
+    await expect(button(page, 'Put it back')).toHaveCount(0)
+    await expect(kept(page)).toContainText('With indigo and a lot of salt.')
+    await expect(kept(page).getByRole('button', { name: 'Copy it' })).toBeVisible()
+  })
+})
