@@ -1551,7 +1551,9 @@ test.describe('at the right', () => {
     await button(page, 'In progress Status').click()
     await page.getByRole('option', { name: 'Done' }).click()
     await button(page, 'Move it, end the claim').click()
-    await expectCalls(page, ['edit', { field: 'status', from: 3, to: 6 }])
+    // It says whose claim the question was about, so that nobody else's ends.
+    const from = { status: 3, had: { crew: 'agent-a', since: expect.any(Number) as number } }
+    await expectCalls(page, ['edit', { field: 'status', from, to: 6 }])
   })
 
   test('the question about a claim is about one agent, and never comes by itself', async ({ page }) => {
