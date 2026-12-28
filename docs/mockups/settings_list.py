@@ -483,7 +483,7 @@ def SettingsAppearance():
 def seewhat_body(p, small=False):
     """Section 1.12: one honest list of everything that leaves this Mac or lets somebody in, from four parts."""
     few = lambda names: f'<span style="display: inline-flex; align-items: center; gap: 3px; flex: none">{"".join(pic(p, n, 20) for n in names)}</span>'
-    pad_y = 5 if small else 5
+    pad_y = 5
     min_h = 38 if small else 40
 
     def row(i, lead, title_t, sub, right_meta, action_label, href="", extra_tag=""):
