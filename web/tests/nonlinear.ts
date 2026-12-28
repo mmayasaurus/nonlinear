@@ -31,16 +31,19 @@ export interface Asks {
 export class Nonlinear implements Asks {
   #there: There
   #process: ChildProcess
+  /** The finished folder that this one began as a copy of. */
+  readonly finished: string
 
-  private constructor(there: There, process: ChildProcess) {
+  private constructor(there: There, process: ChildProcess, finished: string) {
     this.#there = there
     this.#process = process
+    this.finished = finished
   }
 
   /** On a copy of a finished folder, which nobody else has. */
   static async start(scratch: string, finished: string): Promise<Nonlinear> {
     const { process, there } = await run(scratch, ['copy', finished, join(scratch, 'data')])
-    return new Nonlinear(there, process)
+    return new Nonlinear(there, process, finished)
   }
 
   /** As the app does it: whatever is asked is still answered. */
