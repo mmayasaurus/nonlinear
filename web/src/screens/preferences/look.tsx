@@ -4,15 +4,13 @@ import { useOff } from '../../parts/off.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { fonts } from '../../theme/fonts.ts'
-import type { Look } from '../../theme/look.ts'
+import type { Look, RowHeight } from '../../theme/look.ts'
 import { themes } from '../../theme/palettes.ts'
 import { PreferencesColumn, PreferencesHead, Setting, type PreferencesPages, type Saving, type Written } from './head.tsx'
 
-export type RowHeight = 'roomy' | 'compact'
-
 export interface PreferencesLookProps {
   pages: PreferencesPages
-  saving: Saving
+  saving: Saving | undefined
   /** The owner's name, if it is written on the first page and the server doesn't have it. */
   written: Written | undefined
   look: Look
@@ -28,7 +26,7 @@ export function PreferencesLook({ pages, saving, written, look, onLook, rowHeigh
   return (
     <div className="prefs">
       <PreferencesHead on="look" pages={pages} saving={saving} written={written} />
-      <PreferencesColumn label="Preferences, Appearance">
+      <PreferencesColumn label="Preferences, Appearance" place="preferences-look">
         <Setting name="Theme" hint="Every theme has a light and a dark side.">
           <Themes
             value={look.theme}
