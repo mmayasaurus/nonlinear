@@ -1,0 +1,447 @@
+import { SELF, reset } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import headersRaw from "../public/_headers?raw";
+import redirectsRaw from "../public/_redirects?raw";
+import assetsIgnoreRaw from "../public/.assetsignore?raw";
+import wranglerRaw from "../wrangler.jsonc?raw";
+import workerSrc from "../src/worker.ts?raw";
+import boxesSrc from "../src/boxes.ts?raw";
+import {
+  HOME_KEY,
+  bearer,
+  hex64,
+  makeFrame,
+  makeHead,
+  measureRows,
+  packBundle,
+  sha256Hex,
+  unpackBundle,
+} from "./helpers";
+
+const URL_BASE = "http://carrier.test";
+
+const EXPECTED_APP_HEADERS: Record<string, string> = {
+  "content-security-policy":
+    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o='; img-src 'self' blob: data:; media-src blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "x-robots-tag": "noindex",
+  "permissions-policy": "camera=(self), microphone=(), geolocation=()",
+};
+
+async function openBox(
+  place: string,
+  doors: Array<{ hash: string; may: "take" | "put" | "both" }>,
+  opts: { until?: number | null; app_at?: string | null } = {},
+) {
+  return SELF.fetch(`${URL_BASE}/v1/place/${place}`, {
+    method: "PUT",
+    headers: { ...bearer(HOME_KEY), "content-type": "application/json" },
+    body: JSON.stringify({
+      kind: "box",
+      doors,
+      until: opts.until ?? null,
+      app_at: opts.app_at ?? null,
+    }),
+  });
+}
+
+async function snapshot(res: Response) {
+  const headers = [...res.headers.entries()]
+    .map(([k, v]) => [k.toLowerCase(), v] as const)
+    .filter(([k]) => k !== "date" && !k.startsWith("cf-"))
+    .sort(([a], [b]) => a.localeCompare(b));
+  const body = new Uint8Array(await res.arrayBuffer());
+  return { status: res.status, headers, body };
+}
+
+beforeEach(async () => {
+  await reset();
+});
+
+describe("door: auth, 404 shape, CORS, about, headers and hygiene", () => {
+  it("a_stranger_learns_nothing", async () => {
+    const one = hex64(1);
+    const other = hex64(2);
+    const nowhere = hex64(3);
+    const key1 = hex64(0x11);
+    const key2 = hex64(0x12);
+    const stranger = hex64(0x99);
+
+    expect((await openBox(one, [{ hash: await sha256Hex(key1), may: "both" }])).status).toBe(204);
+    expect((await openBox(other, [{ hash: await sha256Hex(key2), may: "both" }])).status).toBe(204);
+
+    // Put a step so we can prove no frame is read on stranger refusals.
+    const step = makeFrame(makeHead(one, "to_phone", 1, 1));
+    const putStep = await SELF.fetch(`${URL_BASE}/v1/exchange`, {
+      method: "POST",
+      headers: bearer(HOME_KEY),
+      body: packBundle({}, [step]),
+    });
+    expect(putStep.status).toBe(200);
+
+    const mail = makeFrame(makeHead(one, "to_mac", 0, 1));
+    const keys = [
+      undefined,
+      `Bearer ${stranger}`,
+      `Bearer ${key2}`,
+      "Bearer short",
+      `Basic ${key1}`,
+    ];
+    const cases: Array<[string, string, Uint8Array | undefined]> = [
+      ["GET", `/v1/place/${one}/after/0/0`, undefined],
+      ["GET", `/v1/place/${nowhere}/after/0/0`, undefined],
+      ["GET", `/v1/place/${one}/after/+5/0`, undefined],
+      ["GET", `/v1/place/${one}/after/00/07`, undefined],
+      ["GET", `/v1/place/${one}/after/0/9007199254740992`, undefined],
+      ["GET", `/v1/place/bad/after/0/0`, undefined],
+      ["POST", `/v1/place/${one}`, mail],
+      ["POST", `/v1/place/${nowhere}`, mail],
+      ["PUT", `/v1/place/${one}`, new TextEncoder().encode("{}")],
+      ["DELETE", `/v1/place/${one}`, undefined],
+      ["PATCH", `/v1/place/${one}`, undefined],
+      ["OPTIONS", `/v1/place/${one}`, undefined],
+      ["POST", "/v1/exchange", packBundle({})],
+      ["GET", "/v1/about", undefined],
+      ["GET", "/v1/nothing", undefined],
+    ];
+
+    const first = await snapshot(await SELF.fetch(`${URL_BASE}/v1/nothing`));
+    expect(first.status).toBe(404);
+    expect(first.body.length).toBe(0);
+    expect(Object.fromEntries(first.headers)).toEqual({
+      "cache-control": "no-store",
+      nonlinear: "1",
+    });
+
+    const { rows } = await measureRows(async () => {
+      for (const [method, path, body] of cases) {
+        for (const auth of keys) {
+          if (auth === `Bearer ${key2}` && path === "/v1/about") continue;
+          const headers: Record<string, string> = {};
+          if (auth) headers.authorization = auth;
+          const init: RequestInit = { method, headers };
+          if (body && method !== "GET" && method !== "HEAD") init.body = body;
+          const res = await SELF.fetch(`${URL_BASE}${path}`, init);
+          expect(await snapshot(res), `${method} ${path} ${auth ?? "none"}`).toEqual(first);
+        }
+      }
+    });
+    expect(rows.read).toBe(0);
+    expect(rows.written).toBe(0);
+  });
+
+  it("a_stranger_costs_no_row", async () => {
+    const place = hex64(1);
+    const doorKey = hex64(0x11);
+    const strangerKey = hex64(0x99);
+    expect((await openBox(place, [{ hash: await sha256Hex(doorKey), may: "both" }])).status).toBe(204);
+
+    const beforeRes = await SELF.fetch(`${URL_BASE}/v1/exchange`, {
+      method: "POST",
+      headers: bearer(HOME_KEY),
+      body: packBundle({}),
+    });
+    const before = unpackBundle<{ strangers: number }>(
+      new Uint8Array(await beforeRes.arrayBuffer()),
+    ).first.strangers;
+
+    const { rows } = await measureRows(async () => {
+      const checks = [
+        SELF.fetch(`${URL_BASE}/v1/place/${place}/after/0/0`, { headers: bearer(strangerKey) }),
+        SELF.fetch(`${URL_BASE}/v1/place/${place}`, {
+          method: "POST",
+          headers: bearer(strangerKey),
+          body: makeFrame(makeHead(place, "to_mac", 0, 1)),
+        }),
+        SELF.fetch(`${URL_BASE}/v1/place/${hex64(999)}/after/0/0`, { headers: bearer(doorKey) }),
+        SELF.fetch(`${URL_BASE}/v1/about`, { headers: bearer(strangerKey) }),
+        SELF.fetch(`${URL_BASE}/v1/place/${place}/after/0/0`),
+        SELF.fetch(`${URL_BASE}/v1/exchange`, {
+          method: "POST",
+          headers: bearer(strangerKey),
+          body: packBundle({}),
+        }),
+      ];
+      for (const p of checks) {
+        const res = await p;
+        expect(res.status).toBe(404);
+      }
+    });
+
+    expect(rows.read).toBe(0);
+    expect(rows.written).toBe(0);
+
+    const afterRes = await SELF.fetch(`${URL_BASE}/v1/exchange`, {
+      method: "POST",
+      headers: bearer(HOME_KEY),
+      body: packBundle({}),
+    });
+    const after = unpackBundle<{ strangers: number }>(
+      new Uint8Array(await afterRes.arrayBuffer()),
+    ).first.strangers;
+    expect(after - before).toBeGreaterThanOrEqual(4);
+  });
+
+  it("a_phone_cant_use_the_macs_addresses", async () => {
+    const place = hex64(1);
+    const phoneKey = hex64(0x21);
+    expect((await openBox(place, [{ hash: await sha256Hex(phoneKey), may: "both" }])).status).toBe(204);
+
+    for (const [method, path, body] of [
+      ["PUT", `/v1/place/${hex64(2)}`, JSON.stringify({ kind: "box", doors: [] })],
+      ["PUT", `/v1/place/${place}`, JSON.stringify({ kind: "box", doors: [] })],
+      ["DELETE", `/v1/place/${place}`, undefined],
+      ["POST", "/v1/exchange", packBundle({})],
+    ] as const) {
+      const init: RequestInit = { method, headers: bearer(phoneKey) };
+      if (body !== undefined) init.body = body;
+      const res = await SELF.fetch(`${URL_BASE}${path}`, init);
+      expect(res.status, `${method} ${path}`).toBe(404);
+    }
+
+    // And the Mac's key cannot use a door unless listed in doors.
+    const macTake = await SELF.fetch(`${URL_BASE}/v1/place/${place}/after/0/0`, {
+      headers: bearer(HOME_KEY),
+    });
+    expect(macTake.status).toBe(404);
+  });
+
+  it("a_door_that_may_take_cant_put_and_the_other_way_round", async () => {
+    const pTake = hex64(1);
+    const pPut = hex64(2);
+    const kTake = hex64(0x31);
+    const kPut = hex64(0x32);
+    expect((await openBox(pTake, [{ hash: await sha256Hex(kTake), may: "take" }])).status).toBe(204);
+    expect((await openBox(pPut, [{ hash: await sha256Hex(kPut), may: "put" }])).status).toBe(204);
+
+    const badPut = await SELF.fetch(`${URL_BASE}/v1/place/${pTake}`, {
+      method: "POST",
+      headers: bearer(kTake),
+      body: makeFrame(makeHead(pTake, "to_mac", 0, 1)),
+    });
+    expect(badPut.status).toBe(404);
+
+    const badTake = await SELF.fetch(`${URL_BASE}/v1/place/${pPut}/after/0/0`, {
+      headers: bearer(kPut),
+    });
+    expect(badTake.status).toBe(404);
+
+    expect((await SELF.fetch(`${URL_BASE}/v1/place/${pTake}/after/0/0`, { headers: bearer(kTake) })).status).toBe(200);
+    expect(
+      (
+        await SELF.fetch(`${URL_BASE}/v1/place/${pPut}`, {
+          method: "POST",
+          headers: bearer(kPut),
+          body: makeFrame(makeHead(pPut, "to_mac", 0, 1)),
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it("a_page_from_app_at_gets_through_and_any_other_origin_gets_404", async () => {
+    const app = "https://app.example";
+    const place = hex64(1);
+    const phoneKey = hex64(0x41);
+    const phoneHash = await sha256Hex(phoneKey);
+    expect((await openBox(place, [{ hash: phoneHash, may: "both" }])).status).toBe(204);
+
+    // Invalid app_at refused with 400.
+    for (const bad of ["*", "null", "https://", "https://app.example/", "https://a@b", "app.example"]) {
+      const r = await openBox(place, [{ hash: phoneHash, may: "both" }], { app_at: bad });
+      expect(r.status, bad).toBe(400);
+    }
+
+    // No app_at yet: Origin refused.
+    expect(
+      (
+        await SELF.fetch(`${URL_BASE}/v1/place/${place}/after/0/0`, {
+          headers: { ...bearer(phoneKey), origin: app },
+        })
+      ).status,
+    ).toBe(404);
+
+    expect((await openBox(place, [{ hash: phoneHash, may: "both" }], { app_at: app })).status).toBe(204);
+
+    // Preflight for GET and POST.
+    for (const [path, reqMethod] of [
+      [`/v1/place/${place}/after/0/0`, "GET"],
+      [`/v1/place/${place}`, "POST"],
+    ] as const) {
+      const pre = await SELF.fetch(`${URL_BASE}${path}`, {
+        method: "OPTIONS",
+        headers: { origin: app, "access-control-request-method": reqMethod },
+      });
+      expect(pre.status).toBe(204);
+      expect(pre.headers.get("access-control-allow-origin")).toBe(app);
+      expect(pre.headers.get("access-control-allow-methods")).toBe("GET, POST");
+      expect(pre.headers.get("access-control-allow-headers")).toBe("Authorization, Content-Type");
+      expect(pre.headers.get("access-control-allow-credentials")).toBeNull();
+      expect(pre.headers.get("nonlinear")).toBe("1");
+      expect(pre.headers.get("cache-control")).toBe("no-store");
+    }
+
+    // Preflight for DELETE refused.
+    expect(
+      (
+        await SELF.fetch(`${URL_BASE}/v1/place/${place}`, {
+          method: "OPTIONS",
+          headers: { origin: app, "access-control-request-method": "DELETE" },
+        })
+      ).status,
+    ).toBe(404);
+
+    // Door GET, POST, and 400 from app_at all carry CORS headers.
+    const got = await SELF.fetch(`${URL_BASE}/v1/place/${place}/after/0/0`, {
+      headers: { ...bearer(phoneKey), origin: app },
+    });
+    expect(got.status).toBe(200);
+    expect(got.headers.get("access-control-allow-origin")).toBe(app);
+    expect(got.headers.get("access-control-expose-headers")).toBe("nonlinear");
+
+    const bad = await SELF.fetch(`${URL_BASE}/v1/place/${place}`, {
+      method: "POST",
+      headers: { ...bearer(phoneKey), origin: app },
+      body: "not a frame",
+    });
+    expect(bad.status).toBe(400);
+    expect(bad.headers.get("access-control-allow-origin")).toBe(app);
+
+    // Same-origin (own host) allowed on door without ACAO.
+    const own = await SELF.fetch(`${URL_BASE}/v1/place/${place}/after/0/0`, {
+      headers: { ...bearer(phoneKey), origin: URL_BASE, host: "carrier.test" },
+    });
+    expect(own.status).toBe(200);
+    expect(own.headers.get("access-control-allow-origin")).toBeNull();
+
+    // Any other origin or any origin on home calls gets 404.
+    for (const badOrigin of ["https://app.example.net", "http://app.example", "https://APP.example", "null", "*"]) {
+      expect(
+        (
+          await SELF.fetch(`${URL_BASE}/v1/place/${place}/after/0/0`, {
+            headers: { ...bearer(phoneKey), origin: badOrigin },
+          })
+        ).status,
+      ).toBe(404);
+    }
+    for (const [method, path] of [
+      ["GET", "/v1/about"],
+      ["POST", "/v1/exchange"],
+      ["DELETE", `/v1/place/${place}`],
+    ] as const) {
+      expect(
+        (
+          await SELF.fetch(`${URL_BASE}${path}`, {
+            method,
+            headers: { ...bearer(HOME_KEY), origin: app },
+          })
+        ).status,
+      ).toBe(404);
+    }
+  });
+
+  it("about_reports_box_app_wait_limits_and_home_only_counts", async () => {
+    const place = hex64(1);
+    const doorKey = hex64(0x51);
+    expect((await openBox(place, [{ hash: await sha256Hex(doorKey), may: "both" }])).status).toBe(204);
+
+    // Door call + door about count toward place's requests_today.
+    expect((await SELF.fetch(`${URL_BASE}/v1/place/${place}/after/0/0`, { headers: bearer(doorKey) })).status).toBe(200);
+    const doorAboutRes = await SELF.fetch(`${URL_BASE}/v1/about`, { headers: bearer(doorKey) });
+    expect(doorAboutRes.status).toBe(200);
+    const doorAbout = (await doorAboutRes.json()) as Record<string, unknown>;
+    expect(doorAbout.requests_today).toBeUndefined();
+
+    const homeAboutRes = await SELF.fetch(`${URL_BASE}/v1/about`, { headers: bearer(HOME_KEY) });
+    expect(homeAboutRes.status).toBe(200);
+    expect(homeAboutRes.headers.get("nonlinear")).toBe("1");
+    expect(homeAboutRes.headers.get("cache-control")).toBe("no-store");
+    const about = (await homeAboutRes.json()) as {
+      speaks: number[];
+      program: string;
+      parts: string[];
+      requests_today?: Record<string, number>;
+      limits: {
+        piece: number;
+        frames: number;
+        waiting: number;
+        places: number;
+        lines: null;
+        stored: number;
+        allowance: Array<{ of: string; most: number; used: number | null; ends_at: number }>;
+      };
+    };
+    expect(about.speaks).toEqual([1]);
+    expect(about.parts).toEqual(["box", "app", "wait"]);
+    expect(about.parts).not.toContain("log");
+    expect(about.parts).not.toContain("line");
+    expect(about.parts).not.toContain("room");
+    expect(about.requests_today?.[place]).toBe(2);
+    expect(about.limits.piece).toBe(614_400);
+    expect(about.limits.frames).toBe(4096);
+    expect(about.limits.waiting).toBe(6_291_456);
+    expect(about.limits.places).toBe(1000);
+    expect(about.limits.lines).toBeNull();
+    expect(about.limits.stored).toBeGreaterThanOrEqual(64 * 1024 * 1024);
+    expect(about.limits.allowance.map((a) => [a.of, a.most])).toEqual([
+      ["requests", 100_000],
+      ["rows", 100_000],
+    ]);
+  });
+
+  it("headers_of_the_apps_files_match_carry_1_and_policy", () => {
+    const lines = headersRaw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0 && !l.startsWith("#"));
+    expect(lines[0]).toBe("/*");
+    const parsed: Record<string, string> = {};
+    for (const line of lines.slice(1)) {
+      const idx = line.indexOf(":");
+      expect(idx).toBeGreaterThan(0);
+      parsed[line.slice(0, idx).trim().toLowerCase()] = line.slice(idx + 1).trim();
+    }
+    expect(parsed).toEqual(EXPECTED_APP_HEADERS);
+    expect(redirectsRaw.trim()).toBe("/ /index.html 200");
+    expect(assetsIgnoreRaw.trim()).toBe(".*");
+  });
+
+  it("wrangler_config_disables_logs_previews_metrics_and_requires_mac_door", () => {
+    const cfg = JSON.parse(wranglerRaw) as {
+      observability: { enabled: boolean };
+      preview_urls: boolean;
+      send_metrics: boolean;
+      dependencies_instrumentation: { enabled: boolean };
+      secrets: { required: string[] };
+      assets: { run_worker_first: string[]; html_handling: string; not_found_handling: string };
+      migrations: Array<{ new_sqlite_classes: string[] }>;
+    };
+    expect(cfg.observability.enabled).toBe(false);
+    expect(cfg.preview_urls).toBe(false);
+    expect(cfg.send_metrics).toBe(false);
+    expect(cfg.dependencies_instrumentation.enabled).toBe(false);
+    expect(cfg.secrets.required).toEqual(["MAC_DOOR"]);
+    expect(cfg.assets.run_worker_first).toEqual(["/v1/*"]);
+    expect(cfg.assets.html_handling).toBe("none");
+    expect(cfg.assets.not_found_handling).toBe("none");
+    expect(cfg.migrations[0]?.new_sqlite_classes).toEqual(["Boxes"]);
+  });
+
+  it("nothing_in_src_calls_another_address_or_uses_console_and_src_is_under_300_lines", () => {
+    const all = workerSrc + "\n" + boxesSrc;
+    expect(all).not.toMatch(/\bconsole\b/);
+    // No global fetch(...), only method declarations (`async fetch(`) or binding `.fetch(`.
+    const withoutDecl = all.replace(/\basync\s+fetch\s*\(/g, "");
+    expect(withoutDecl).not.toMatch(/(?<![.\w])fetch\s*\(/);
+    expect(withoutDecl).not.toMatch(/\bnew\s+WebSocket\b/);
+    // Allow only the plain-English example in the app_at refusal message, never any real address.
+    const withoutExample = all.replaceAll("https://app.example", "");
+    expect(withoutExample).not.toMatch(/https?:\/\/[a-z0-9]/i);
+    const totalLines =
+      workerSrc.split(/\r?\n/).length -
+      (workerSrc.endsWith("\n") ? 1 : 0) +
+      boxesSrc.split(/\r?\n/).length -
+      (boxesSrc.endsWith("\n") ? 1 : 0);
+    expect(totalLines).toBeLessThan(300);
+  });
+});

@@ -1,0 +1,19 @@
+# Online copy
+
+One Cloudflare Worker with one SQLite Durable Object, speaking `carry/1` for boxes (`box`, `app`, `wait`).
+
+## Tests
+
+```sh
+npm run types
+npm test
+```
+
+## Run the kit against wrangler dev
+
+Run `online/test/kit.sh` from the repository root, or start `wrangler dev` and run `carry-kit` by hand:
+
+```sh
+(cd online && npx wrangler dev --local --ip 127.0.0.1 --port 8787 --var "MAC_DOOR:$FINGERPRINT")
+CARRY_KIT_HOME="$KEY" cargo run -p nonlinear-carry-kit -- http://127.0.0.1:8787
+```

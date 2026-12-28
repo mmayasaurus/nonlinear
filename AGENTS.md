@@ -129,6 +129,18 @@ for three minutes and then fails.
 For the types alone use `npm run types`. `npx tsc` looks at nothing here, and
 says nothing about that.
 
+If you changed something under `online/`, also run these there. `npm ci` comes first.
+`online/.node-version` says which Node.
+
+```sh
+npm run types
+npm test
+```
+
+`npm test` starts `workerd` on `127.0.0.1`, so run it outside a command sandbox. To run
+`carry-kit` against local `wrangler dev` on this Mac, run `online/test/kit.sh` from the
+repository root (outside a command sandbox too). Nothing asks for a Cloudflare account.
+
 The server hands out the page from `web/dist` only if it was built with it:
 `npm run build` in `web/` first, then `cargo build -p nonlinear-server --features pages`.
 Without that feature the page's address says so. To see the page in a browser, start

@@ -19,6 +19,11 @@ docs/mockups/static/
 /web/playwright-report/
 /web/*.tsbuildinfo
 
+# The online copy's packages and local state
+/online/node_modules/
+/online/.wrangler/
+/online/*.tsbuildinfo
+
 # What building the app makes
 /crates/app/gen/
 /crates/app/binaries/
