@@ -2437,6 +2437,94 @@ fn when_an_issue_was_finished_again_since_a_move_stays_unless_the_owner_is_asked
     assert_eq!(finished(&there), first);
 }
 
+/// Somebody ends an issue in the same way once more, after an undo. That is another decision than
+/// the one that the undo has brought back, so taking the undo back asks first.
+#[test]
+fn an_issue_that_was_canceled_again_after_an_undo_is_asked_about() {
+    let b = two_teams();
+    let finished = |id: &str| row(&b, id).finished_at;
+    let to = |id: &str, kind: &str| {
+        b.clock.advance(1000);
+        b.store.set_status(&owner_ctx(), id, kind).unwrap();
+        finished(id)
+    };
+    let status_of = |event: i64| {
+        let (over, _) = asked(&b, event);
+        let [one] = &over[..] else { panic!("{over:?}") };
+        assert_eq!(
+            (one.field, one.by.as_deref()),
+            (Some(Field::Status), Some("owner"))
+        );
+        assert_eq!(one.at, Some(b.store.now()));
+        [&one.now, &one.back].map(|words| words.clone().unwrap())
+    };
+
+    let id = b.issue("Canceled, and done in the other team");
+    to(&id, "canceled");
+    let event = moved(&b, &id);
+    let there = row(&b, &id).id;
+    let done = to(&there, "done");
+    let undone = undo_anyway(&b, event).unwrap().events[0];
+    to(&id, "todo");
+    let again = to(&id, "canceled");
+    assert_eq!(status_of(undone), ["Canceled", "Done"]);
+    let redone = undo_anyway(&b, undone).unwrap();
+    assert_eq!(finished(&there), done);
+    assert!(
+        redone.message.contains("It was: Canceled."),
+        "{}",
+        redone.message
+    );
+    undo(&b, redone.events[0]).unwrap();
+    assert_eq!(
+        (row(&b, &id).status_kind.as_str(), finished(&id)),
+        ("canceled", again)
+    );
+}
+
+/// The same if the way back leads to an open status. Then it would be opened again. A line from
+/// before the history kept the time can't tell, and asks nobody, as it did then.
+#[test]
+fn an_issue_that_was_canceled_again_is_not_opened_without_a_question() {
+    for older in [false, true] {
+        let b = two_teams();
+        let to = |id: &str, kind: &str| {
+            b.clock.advance(1000);
+            b.store.set_status(&owner_ctx(), id, kind).unwrap();
+        };
+        let id = b.issue("Open, and canceled in the other team");
+        let event = moved(&b, &id);
+        let there = row(&b, &id).id;
+        to(&there, "canceled");
+        let undone = undo_anyway(&b, event).unwrap().events[0];
+        let redone = undo(&b, undone).unwrap().events[0];
+        to(&there, "todo");
+        to(&there, "canceled");
+        if older {
+            without(&b, "finished_at");
+            assert_eq!(undo(&b, redone).unwrap().over, []);
+            assert_eq!(row(&b, &id).status_kind, "todo");
+            continue;
+        }
+        let (over, _) = asked(&b, redone);
+        let words = |one: &ChangedSince| [one.now.clone(), one.back.clone()].map(Option::unwrap);
+        let words: Vec<_> = over.iter().map(words).collect();
+        assert_eq!(words, [["Canceled", "To do"]]);
+    }
+}
+
+/// Makes the history of all moves and labels as it was before it kept this.
+fn without(b: &Bench, kept: &str) {
+    // Nothing of the history can be changed as long as this one is there.
+    let forget = format!(
+        "DROP TRIGGER IF EXISTS events_no_update;
+         UPDATE events SET before = json_remove(before, '$.{kept}'),
+             after = json_remove(after, '$.{kept}')
+         WHERE kind IN ('issue.team', 'issue.label')"
+    );
+    seed(b, "seed", &forget);
+}
+
 /// A move from before the history kept when an issue was finished goes back as it did then: with
 /// the time that is there, or else the one of this moment. What takes that back has the time.
 #[test]
@@ -2447,11 +2535,7 @@ fn an_older_move_goes_back_without_the_time() {
         b.store.set_status(&owner_ctx(), &id, "done").unwrap();
         b.clock.advance(1000);
         let event = moved(&b, &id);
-        // Nothing of the history can be changed as long as this one is there.
-        let forget = "DROP TRIGGER events_no_update;
-                      UPDATE events SET before = json_remove(before, '$.finished_at'),
-                          after = json_remove(after, '$.finished_at') WHERE kind = 'issue.team'";
-        seed(&b, "seed", forget);
+        without(&b, "finished_at");
         let kept = |event: i64| {
             let of = &events_after(&b, event - 1)[0];
             [&of.before, &of.after].map(|side| side.get("finished_at").cloned())

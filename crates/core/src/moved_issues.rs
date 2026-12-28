@@ -285,7 +285,7 @@ fn when_finished(tx: &Tx, issue: i64, event: &Event, can_stay: bool) -> Result<M
     let now: Option<Ms> = tx.conn.query_row(sql, [issue], |r| r.get(0))?;
     let [then, since] = [&event.before, &event.after].map(|side| side["finished_at"].as_i64());
     let at = if can_stay && now != since {
-        now.or(then)
+        now
     } else {
         then.or(now)
     };
@@ -328,6 +328,9 @@ fn changed_there(
         return Ok(vec![one(None, "team", Some(now), Some(back))]);
     }
     let its = Thing::find(conn, &What::Issue(issue.name.clone()))?;
+    let back = status_numbered(conn, then["status"].as_i64().unwrap_or_default())?;
+    // Going back would make something else of it: open, or finished in another way.
+    let turns = status_kind(conn, issue.id)? != back.kind;
     let mut over = Vec::new();
     for field in [Field::Status, Field::Project, Field::Labels] {
         let name = name_of(field);
@@ -339,7 +342,14 @@ fn changed_there(
             Field::Labels => json!(those_that_show(conn, &numbers(&since[&name]))?),
             _ => since[&name].clone(),
         };
-        if *is != was {
+        // Somebody gave it the same status once more, at another time. A move from before the
+        // history kept that time can't say so.
+        let once_more = turns
+            && field == Field::Status
+            && since
+                .get("finished_at")
+                .is_some_and(|at| at.as_i64() != now["finished_at"].as_i64());
+        if *is != was || once_more {
             let words = |value: &Value| value_words(conn, field, value);
             let (now, back) = (words(&now)?, words(&then[&name])?);
             over.push(one(Some(field), field.called(), now, back));
