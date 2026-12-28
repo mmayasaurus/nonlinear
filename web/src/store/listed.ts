@@ -329,7 +329,10 @@ export class Listed implements Carrier {
       for (const { field, from, to } of changes) {
         const has = one as unknown as Record<string, JsonValue>
         const now: JsonValue = has[field] ?? null
-        if (now !== from && now !== to) {
+        // As the core has it: an empty text and none look the same.
+        const nothing = (value: JsonValue) => value === null || value === ''
+        const same = (value: JsonValue) => now === value || (nothing(now) && nothing(value))
+        if (!same(from) && !same(to)) {
           const message = `${id} has another ${field} by now, so nothing was saved.`
           throw new Refused(409, { message, detail: { what: id, field, now, changed: what }, life: this.life })
         }
