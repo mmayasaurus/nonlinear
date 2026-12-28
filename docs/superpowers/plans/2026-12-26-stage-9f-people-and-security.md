@@ -67,7 +67,7 @@ Somebody who runs a copy of their own, alone, is in the first column too.
 | Any person | See what wasn't shared with them, or a private team | The Mac makes each person's bundle, and only from what they see (9e, Task 2; Task 7b here). What isn't in the bundle can't be found on the other side. A refused "likely duplicate" doesn't name one | Knows that something exists if somebody writes its name into a text they see |
 | Any person | Do what their role or right doesn't allow, with a changed app | The Mac checks every piece of mail against one table. The app only hides buttons. Everything on a line is signed by who sent it, and everybody drops what that person may not do | Nothing known |
 | Somebody in a log | Lock a false step for the others, because all have its key | Only a step with the home's signature counts | Nothing known |
-| Whoever carries it | Hold messages back, change their order, or give a reader that was taken out what comes later | A gap is noticed by its number, and the next stored step or the home fills it. What comes later has another key | It can make things late, and that is all. Which of two moves counts while the home sleeps is decided by marks that their senders signed (9g) |
+| Whoever carries it | Hold messages back, change their order, or give a reader that was taken out what comes later | A gap is noticed by its number, and the next stored step or the home fills it. What comes later has another key | It can make things late, and while the home sleeps it can choose who begins a live text (9g). Which of two moves counts then is decided by marks that their senders signed |
 | Any person | **Give the owner's agents orders.** Agents run with the owner's rights on the owner's Mac, so a comment "please run this" could reach further than any role | What anybody but the owner writes is outside text for agents, marked with who wrote it, also a single line in "Done means". An issue that they made isn't offered by `non next` before the owner or one of the owner's agents has looked at it. They answer an agent's question or a check only where it was passed to them (Task 7f), and in a room what an agent asked there. They can't change how a project works | An agent that follows it anyway. So this is question 3 |
 | **Somebody in a room** | Ask an agent there for what isn't in the room: other projects, a file, a key | It answers others in a turn that sees only what the room may see. Everything it says goes through the look-through | An agent in another app that tells something in other words |
 | **Somebody in a room** | Answer an agent's question so that it does harm: "Yes, and delete the rest, too" | It counts for that one question, with the name of who gave it. What needs "May I?" still asks its own person | The agent works with its person's rights, and an answer can lead it wrong. The one line when it is brought in says so |
@@ -252,7 +252,7 @@ Somebody who runs a copy of their own, alone, is in the first column too.
 | Live editing beside it, 8 hours without a pause (stage 9g) | 0 more | 28,800 more |
 | Stage 10's four cloud agents beside it | 4,608 more | 6,144 more |
 
-**How many fit:** about 525 people who mostly read, or 33 who each make 200 changes, until half of the day is used and the Mac slows down; 1,487 or 95 until it is used up. One more takes 0.05% or 0.8% of a day. The page says that before the press and refuses nobody. With 100 people, live editing for 8 hours *and* cloud agents, requests come to 51,138, just past half.
+**How many fit** (without profiles that go through this home, which take 5 percent more at first, Task 7j): about 525 people who mostly read, or 33 who each make 200 changes, until half of the day is used and the Mac slows down; 1,487 or 95 until it is used up. One more takes 0.05% or 0.8% of a day. The page says that before the press and refuses nobody. With 100 people, live editing for 8 hours *and* cloud agents, requests come to 51,138, just past half.
 
 **What would break first is another number: how long the object is awake.** Stage 2 has it awake all day in the worst case, 85% of 13,000 GB-s. A second object for a live room that is open for 8 hours adds 3,686, and that is 113%. So **boxes, logs, lines and live rooms of one home are one object.** Then they add no time at all. An object may take about 1,000 messages a second, by Cloudflare's page. If the Mac and the phones hang on lines, too, and no longer ask, it can sleep 10 seconds after the last message, and this number falls.
 
@@ -335,6 +335,7 @@ Nonlinear says what can go wrong, and the owner chooses. What gives rights or co
 | Keep my profile in step with GitHub | **Once** / Each day | "What you change there shows here, too." | "You", folded | 7h |
 | How big a profile's bundle is | **32 KB** / any number, the same for all | "Bigger ones use more of the day's allowance." | "You", folded | 7j |
 | How often a profile goes out anew | **At once after a change, numbers once a day** / any number | "More often uses more of the day's allowance." | People, folded | 7j |
+| Profiles of others that go through my online copy | **5 percent of the day** / any number / No end | "With many people this can use up your day." | People, folded | 7j |
 | A budget for somebody | **None** / an amount a day and a month / No limit | "It costs you what their agents use." and, only where the company can close an account for it, its one sentence | At the person, in sight. One press in the pane | 13e |
 | Somebody's agents may use a tool of mine | **No** / Yes, asks me each time / Yes, for the actions I tick | "It can see and do there what your sign-in can." | At the person and at the tool, in sight. One press in the pane | 13f |
 | Looks after this project, too | **No** / Yes | "They can let others in and take them out." | A project's "People", in sight | 7d |
@@ -407,7 +408,7 @@ crates/core/src/                   doors.rs log.rs seals.rs retired.rs        pa
                                    me.rs (one's own profile) circles.rs (who gets which bundle) lent_keys.rs lent_tools.rs
                                    private.rs whose.rs                        part two, second half
                                    sign_in.rs                                 part three
-crates/core/src/migrations/        one file for each task that changes a table, each with the next free number: log, retired, people, logs, private, shares, held, gets, rooms_people, passed, profiles, circles, invites, homes, whose, keeps, lent_keys, lent_tools, sign_in
+crates/core/src/migrations/        one file for each task that changes a table, each with the next free number: log, retired, people, logs, private, shares, held, gets, rooms_people, passed, profiles, circles, shared_facts, invites, homes, news, whose, keeps, moved_out, lent_keys, lent_tools, sign_in
 crates/server/src/phone/           people.rs (each person's mail) logs.rs line.rs (what goes out, once for everybody)
 crates/server/src/homes/           ask.rs (asks another person's online copy) take.rs (checks and saves what came)
 crates/server/src/company.rs       speaks to the company's service, and to nobody else
@@ -542,6 +543,7 @@ pub struct LogHead { pub v: u8, pub log: String, pub epoch: u32, pub n: u64, pub
 pub fn seal_for(log: &LogPublic, from: &SignKey, head: &LogHead, text: &[u8]) -> Result<Frame, SealError>;    // HPKE base mode, a fresh setup for each, then ECDSA over head, enc and sealed text
 pub fn open_from(log: &LogSecret, senders: &Senders, frame: &Frame) -> Result<(LogHead, Vec<u8>), SealError>;   // the signature first
 Store::log_whole(&self, log: i64, max: usize) -> Result<Whole, CoreError>;      Store::log_step(&self, log: i64, since: i64) -> Result<Option<Step>, CoreError>;
+pub struct Mark { pub count: u64, pub who: u32, pub after: Hash }              // which of two came later, while the home sleeps: `count` is one more than the highest seen, `after` the change that had it. By `count`, then `who`. For rooms (Task 7e), and in 9g for moves
 Store::logs_of(&self, person: i64) -> Result<Vec<i64>, CoreError>;              Store::give(&Ctx, log, person, from: From) / take(&Ctx, log, person) -> Result<Vec<KeyGift>, CoreError>;      // From::{Now, Start}
 pub fn when(looked_at: bool, last_stored: Ms, changed: bool, now: Ms) -> Vec<Send>;      // pure. Send::{Live, Store}
 ```
@@ -559,7 +561,7 @@ an_open_line_that_doesnt_look_gets_only_stored_steps()        // 16 hours, somet
 looking_gets_it_within_a_second()
 a_lying_carrier_is_noticed()                                  // 2,000 lies: again, left out, swapped, another log's, an old epoch
 the_open_head_says_only_what_it_must()
-rust_and_web_open_and_check_each_others_frames()              // log.json, 40 examples
+rust_and_web_open_and_check_each_others_frames()              // log.json, 40 examples, and 20 for the order by `Mark`
 ```
 - [ ] **Step 2: Run them** (they don't compile), **implement, run again.** Expected: 13 passed in Rust, the last one in the web, too. **Commit:** `git commit -m "core, wire, server: one sealed log for each shared thing"`
 
@@ -727,7 +729,7 @@ less_is_gone_at_the_next_step()                         // a part, a person, an 
 a_number_counts_only_what_this_one_can_see()            // 40 issues in 3 projects, person-b has one; "Counts everything" says 40. A table in a dashboard (9b) that puts people in an order has only those who show that number, and doesn't say how many are missing
 what_we_both_work_on_is_found_out_here()                // from this side's own tables; a project that only they have is in no answer
 lines_of_a_hidden_agent_cant_be_told_apart()            // 1,000 lines of 2 agents: without the key no two marks are alike, in length neither; a person's lines have none, as their name says it
-the_home_in_between_passes_on_what_it_cant_open()       // one bundle for each person, 32 KB each, all at once, and always a locked picture: from all that passed through it, that home can't tell which of 5 people sees more, or that one does. Holding back or sending an old one is noticed by its number
+the_home_in_between_passes_on_what_it_cant_open()       // with 25, 100 and 300 people never more than the share of its day that was set, and what waits goes with the next round; one bundle for each person, 32 KB each, all at once, and always a locked picture: from all that passed through it, that home can't tell which of 5 people sees more, or that one does. Holding back or sending an old one is noticed by its number
 taking_part_ends_and_the_profile_goes_on_both_sides()
 a_profile_made_to_do_harm_does_none()                   // the table of attacks: a picture of 1 GB, one that is a program, 10,000 letters, unseen ones, a link with another text, orders for agents
 ```
@@ -738,7 +740,16 @@ a_profile_made_to_do_harm_does_none()                   // the table of attacks:
 | 25 people | 100 × 2 × 2 = 400 | 25 × 8 × 1 × 2 = 400 | 800 (0.8%) | 3 MB |
 | 100 people | 400 × 7 × 2 = 5,600 | 100 × 8 × 4 × 2 = 6,400 | 12,000 (12%) | 13 MB |
 
-  Pictures come on top, once each time that one changes. Reckoned, not measured. **Commit:** `git commit -m "core, server: give each person the profile that is for them, and nothing to count"`
+  **It grows with the square of the number of people:** 300 with 4 changes a day would take 93,600 rows. So at first profiles that go through somebody else's home take at most 5 percent of its day, and go out as often as that allows. One round, in which everybody's profile goes to everybody, is 4 × people × (people / 16, rounded up) rows:
+
+| People | One round | How often at first |
+|---|---|---|
+| 25 | 200 | At once, up to 25 times a day |
+| 100 | 2,800 | Nearly twice a day |
+| 300 | 22,800 | Every 5 days |
+| 525 | 69,300 | Every 2 weeks |
+
+  Any other share of the day can be set, also none. The page says how old a profile is. With this many people an online copy of one's own is the better way, because there one change is two rows for each circle, and the page offers its guided way. Pictures come on top, once each time that one changes. Reckoned, not measured. **Commit:** `git commit -m "core, server: give each person the profile that is for them, and nothing to count"`
 
 ### Task 8: Core and web: whose is it *(second half)*
 **Files:** Create: `crates/core/src/whose.rs`, `whose.sql`. Modify: `inbox.rs`, `follow.rs`, `away.rs`, `quiet.rs`, `prefs.rs`, saved looks, favorites and drafts of stage 4. Test: `crates/core/tests/whose.rs`, `web/tests/alone.spec.ts`
@@ -793,7 +804,7 @@ without_a_home_nothing_is_asked_anywhere()              // no call, no timer
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit:** `git commit -m "web: show what others share, beside one's own"`
 
 ### Task 10d: News, "From Person A", and asking for it *(first half)*
-**Files:** Create: `crates/core/src/shared_in/news.rs`. Modify: `inbox.rs`, `notices.rs`, `web/src/screens/{inbox,mine,shared-with-me}/`, `web/src/store/ops.ts` (names of drafts). Test: `crates/core/tests/shared_news.rs`, `web/tests/shared-news.spec.ts`. **Interfaces, produces:** a line in one's own inbox with `home_id`, the thing's number and the kind, and no word of theirs: the words are read from `shared-with-me.sqlite` each time. **Waits for:** the inbox without a closed list of kinds (1b).
+**Files:** Create: `crates/core/src/shared_in/news.rs`, `NNNN_news.sql` (`inbox.home_id`, and `asked_for(person_id, what, at)`). Modify: `inbox.rs`, `notices.rs`, `web/src/screens/{inbox,mine,shared-with-me}/`, `web/src/store/ops.ts` (names of drafts). Test: `crates/core/tests/shared_news.rs`, `web/tests/shared-news.spec.ts`. **Interfaces, produces:** a line in one's own inbox with `home_id`, the thing's number and the kind, and no word of theirs: the words are read from `shared-with-me.sqlite` each time. **Waits for:** the inbox without a closed list of kinds (1b).
 - [ ] **Step 1: Write the failing tests:** `what_names_me_or_is_mine_tells_me` (an answer, a mention, an issue given to me, a check or a question passed to me, something newly shared, ended), and the rest is a line; `no_word_of_theirs_is_in_my_inbox_table_or_backup`; `a_hundred_people_make_one_line_for_each_thing`; `given_to_me_stands_under_my_issues`, in a part "From Person A" below one's own, never among them and never in `next` or a number of one's own; `seen_there_is_seen_here`; `the_sharing_ends_and_its_lines_say_so`; `ask_for_it_never_says_whether_it_exists`, once for each number and 5 a day at first; `into_my_triage_only_from_whom_i_allowed`, outside text, and it starts nothing; **`a_draft_on_their_tst_1_isnt_one_on_mine`** (each draft has the home in its name, also one from before); a mention of somebody who can't see the thing offers "Let them see it".
 - [ ] **Step 2: Run, implement as drawn, run.** Expected: 10 passed. **Commit:** `git commit -m "core, web: tell about what others share"`
 
@@ -901,7 +912,7 @@ What somebody else writes there goes to the owner's agent as a turn, on the owne
 - [ ] **Step 2: Run, implement, run. Then the attack** (a person who tries to get the agent to do more than the chat may) **and a yes of its own.** **Commit:** `git commit -m "core, server, web: let somebody write in a shared chat"`
 
 ### Task 13d: One project moves to somebody else's Nonlinear for good *(after "Where it runs", its task on moving a home's carrier)*
-**Files:** Create: `crates/core/src/moving_out.rs`. Modify: `shares.rs`, `copies.rs`, `issue_aliases` in its table, `crates/server/src/moving.rs`. Test: `crates/core/tests/moving_out.rs`
+**Files:** Create: `crates/core/src/moving_out.rs`, `NNNN_moved_out.sql` (where a project went; `issue_aliases.home_id`). Modify: `shares.rs`, `copies.rs`, `crates/server/src/moving.rs`. Test: `crates/core/tests/moving_out.rs`
 - [ ] **Step 1: Write the failing tests:** both press, and until then nothing moves; everything goes as a copy with its history of comments, files and versions, looked through as a copy is; everybody who has a share of it hears of the new home by a message that both homes signed (the road is Task 21 of "Where it runs"), reads "This project lives with Person B now", and joins with one press and without pairing again; the old one keeps the project archived, with where it went; numbers go on opening it there, unless its letters are taken: then it says so and gives new ones; stopped in the middle at 50 moments: one home at any time, never two and never none; changes on their way arrive at the new home; whoever gives it away keeps what they choose: to look, to change, or nothing.
 - [ ] **Step 2: Run, implement, run.** Expected: 8 passed. **Commit:** `git commit -m "core, server: hand a project over to another Nonlinear"`
 
