@@ -4,7 +4,8 @@ import { describe, expect, test } from 'vitest'
 import { hasValues, inDays, isLong, isOf, pastInWords, takenBackBy, whyNotUndone, type PastLine } from './past.ts'
 
 const line = (what: string, more: Partial<PastLine> = {}): PastLine => ({
-  event: 1, at: 0, by: 'agent-a', issue: 'TST-14', what, before: null, after: null, can_undo: false, outside: false, ...more,
+  event: 1, at: 0, by: 'agent-a', issue: 'TST-14', what, before: null, after: null, step: null, can_undo: false, undone: false,
+  outside: false, ...more,
 })
 const says = (what: string, more?: Partial<PastLine>) => pastInWords(line(what, more))
 
@@ -15,6 +16,9 @@ describe('what happened, in words', () => {
     expect(says('claim.end')).toBe('agent-a let it go')
     expect(says('claim.end', { by: 'system' })).toBe('Nonlinear ended the claim')
     expect(says('claim.end', { by: 'owner' })).toBe('You ended the claim')
+    expect(says('account.add', { by: 'owner', after: 'Second' })).toBe('You added an AI account')
+    expect(says('hooks.add', { by: 'owner', after: 'Claude' })).toBe('You added the hooks')
+    expect(says('hooks.take_away', { by: 'owner', before: 'Claude' })).toBe('You took away the hooks')
   })
 
   test('tells what came from what went', () => {
@@ -97,6 +101,10 @@ test('why something can’t be undone is said once for all that have it, and not
   expect(whyNotUndone([line('claim.start'), line('proof.add'), line('issue.create')])).toEqual([
     'Claims, answers, checks and what was shown to work can’t be undone, because an agent went on from there.',
     'What is new can’t be undone. Put it in the trash instead.',
+  ])
+  expect(whyNotUndone([line('account.add'), line('hooks.add'), line('hooks.take_away')])).toEqual([
+    'A new account can’t be undone. It stays in the list of AI accounts.',
+    'Hooks can’t be undone here, because they are in the settings of another program. Add them or take them away on the page “Hooks”.',
   ])
   expect(whyNotUndone([line('issue.priority', { can_undo: true }), line('claim.start', { undone: true })])).toEqual([])
 })

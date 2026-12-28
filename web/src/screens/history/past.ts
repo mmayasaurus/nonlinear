@@ -1,15 +1,9 @@
 import { dayAt } from '../../parts/days.ts'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
 
-/** A line of the history, with what the core's `HistoryLine` has by now and `web/src/wire/`
-    doesn't yet: `step` and `undone`. And with what the core doesn't say yet: `together` and
-    `undone_by`. */
+/** A line of the history, with what the server doesn't say yet: `undone_by` and `together`.
+    Without them the page says only what it knows. */
 export type PastLine = HistoryLine & {
-  /** The number of the first event of the same call. All that one call did has the same, and
-      goes back as a whole. `null` if nobody asked for it. */
-  step?: number | null
-  /** It was taken back, and that still holds. */
-  undone?: boolean
   /** Who took it back, as in `by`. */
   undone_by?: string
   /** How many changes the same call made, this one among them. An undo takes back all of
@@ -104,6 +98,9 @@ const deeds: Record<string, string> = {
   'status.add': 'made a status',
   'label.create': 'made a label',
   'team.add': 'made a team',
+  'account.add': 'added an AI account',
+  'hooks.add': 'added the hooks',
+  'hooks.take_away': 'took away the hooks',
   'crew.add': 'added an agent',
   'crew.rename': 'gave an agent another name',
   'crew.key': 'gave an agent a new key',
@@ -174,17 +171,21 @@ const wentOn = 'Claims, answers, checks and what was shown to work can’t be un
 const isNew = 'What is new can’t be undone. Put it in the trash instead.'
 const settings = 'Settings can’t be undone here. Set them back in Preferences.'
 const gone = 'What was emptied out of the trash for good can’t be undone.'
+const account = 'A new account can’t be undone. It stays in the list of AI accounts.'
+const hooks = 'Hooks can’t be undone here, because they are in the settings of another program. Add them or take them away on the page “Hooks”.'
 const reasons: [RegExp, string][] = [
   [/^(?:claim|ask|check|proof|handoff)\./, wentOn],
   [/^(?:issue|label)\.create$|^(?:comment|attachment|brain|project|team)\.add$/, isNew],
   [/^pref\.|^backup\.second_folder$/, settings],
   [/^trash\.empty$/, gone],
+  [/^account\.add$/, account],
+  [/^hooks\./, hooks],
 ]
 
 /** Why some of these can't be undone, each reason once. */
 export function whyNotUndone(lines: readonly PastLine[]): string[] {
   const said = lines
-    .filter((line) => !line.can_undo && line.undone !== true)
+    .filter((line) => !line.can_undo && !line.undone)
     .flatMap(({ what }) => reasons.find(([kind]) => kind.test(what))?.[1] ?? [])
   return [...new Set(said)]
 }

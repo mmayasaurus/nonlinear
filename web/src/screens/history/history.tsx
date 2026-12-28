@@ -86,7 +86,7 @@ export function History({
   }
   // Somebody else has taken it back meanwhile, so there is nothing left to say yes to.
   const [over, setOver] = useState<{ says: string } | null>(null)
-  if (asking?.isOpen && asked?.undone === true) {
+  if (asking?.isOpen && asked?.undone) {
     setAsking({ ...asking, isOpen: false })
     setOver({ says: takenBackBy(asked) })
   }
@@ -346,7 +346,7 @@ function Past({ line, issue, ownerName, face, statusKind, onUndo, isUndoing, off
         <When at={at} form="time" />
       </span>
       <div className="past-undo">
-        {undone === true ? (
+        {undone ? (
           <span className="past-taken">Taken back</span>
         ) : can_undo ? (
           <Undo
