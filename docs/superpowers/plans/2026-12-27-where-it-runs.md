@@ -32,7 +32,7 @@
 
 ## What you get
 
-**In Preferences: "How it gets to your phone and to other people".** First "Only on this Mac", then the ways, each with these five lines in sight:
+**In Preferences: "How it gets there"** ("How it gets to your phone and to other people"). *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): sits under **Phones and people** in Preferences' grouped left list once Preferences passes six sections, waiting for the owner; "What hangs on the makers" sits on `New versions` under **This Mac**; and Task 22's lent models sit under `Crew and accounts > Your own models`.)* First "Only on this Mac", then the ways, each with these five lines in sight:
 
 | | Your Cloudflare account | Your Supabase project | A server of yours | Straight to this Mac |
 |---|---|---|---|---|
