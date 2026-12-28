@@ -260,6 +260,26 @@ fn git_gets_another_chance_soon_on_a_new_worktree() {
 }
 
 #[test]
+fn a_stopped_watch_leaves_no_old_git_failures_for_the_next_one() {
+    let how = Watching::default();
+    let (mut watch, go_on) = watch_that(Ok(()));
+    watch.missed = 1;
+    watch.shared.is_in_order(false);
+    watch.stop();
+    drop(go_on);
+    wait_for_the_end(&watch);
+    assert_eq!(watch.has_ended(), None);
+    assert!(watch.can_begin_again(&how));
+
+    let (mut again, go_on) = watch_that(Err(Why::Git));
+    again.missed = watch.missed;
+    drop(go_on);
+    wait_for_the_end(&again);
+    assert_eq!(again.has_ended(), Some(Why::Git));
+    assert_eq!(again.pause(&how, Why::Git), Duration::from_secs(5));
+}
+
+#[test]
 fn why_a_watch_ended_is_said_once_and_decides_when_it_is_tried_again() {
     // Neither pause is over while this runs, or both are.
     let how = Watching {

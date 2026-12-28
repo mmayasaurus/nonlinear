@@ -331,7 +331,9 @@ impl Watch {
         }
     }
 
-    fn stop(&self) {
+    fn stop(&mut self) {
+        // If the folder is wanted again before this thread lets go, it starts afresh.
+        self.missed = 0;
         self.shared.state().stop = true;
         self.shared.woken.notify_all();
     }
