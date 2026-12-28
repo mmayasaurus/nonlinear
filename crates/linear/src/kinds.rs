@@ -1,0 +1,105 @@
+//! The store saves each page and its marker together.
+
+use crate::Error;
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    Team,
+    TeamMembership,
+    Emoji,
+    State,
+    Label,
+    User,
+    ExternalUser,
+    Project,
+    ProjectLink,
+    ProjectRelation,
+    InitiativeUpdate,
+    ProjectStatus,
+    ProjectLabel,
+    Milestone,
+    Cycle,
+    Issue,
+    Relation,
+    Comment,
+    Link,
+    History,
+    Document,
+    ProjectUpdate,
+    Initiative,
+    InitiativeLabel,
+    InitiativeProject,
+    Template,
+    View,
+    Customer,
+    CustomerNeed,
+}
+
+impl std::fmt::Display for Kind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::ProjectLink => "project links",
+            Self::ProjectRelation => "project relations",
+            Self::InitiativeUpdate => "initiative updates",
+            Self::TeamMembership => "team members",
+            Self::Emoji => "custom emoji",
+            Self::Team => "teams",
+            Self::State => "states",
+            Self::Label => "labels",
+            Self::User => "people",
+            Self::ExternalUser => "external users",
+            Self::Project => "projects",
+            Self::ProjectStatus => "project statuses",
+            Self::ProjectLabel => "project labels",
+            Self::Milestone => "milestones",
+            Self::Cycle => "cycles",
+            Self::Issue => "issues",
+            Self::Relation => "relations",
+            Self::Comment => "comments",
+            Self::Link => "links",
+            Self::History => "history",
+            Self::Document => "documents",
+            Self::ProjectUpdate => "project updates",
+            Self::InitiativeLabel => "initiative labels",
+            Self::Initiative => "initiatives",
+            Self::InitiativeProject => "initiative projects",
+            Self::Template => "templates",
+            Self::View => "views",
+            Self::Customer => "customers",
+            Self::CustomerNeed => "customer needs",
+        })
+    }
+}
+
+pub struct Page {
+    pub kind: Kind,
+    /// None for a workspace list. Otherwise the team or parent ID,
+    /// `inverse:<id>` for incoming relations, or `label:<id>` for a missing label.
+    /// The Team page uses the sorted selection as a JSON array of IDs.
+    pub of: Option<String>,
+    pub records: Vec<(String, Value)>,
+    pub cursor: Option<String>,
+    pub done: bool,
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Mark {
+    pub cursor: Option<String>,
+    pub done: bool,
+}
+
+pub trait Raw: RawRead {
+    /// Upsert by (kind, id) and save the marker in the same change.
+    /// A relation may arrive from either end. Keep only one copy.
+    fn keep(&self, page: &Page) -> Result<(), Error>;
+    /// An empty owner means the whole selection. Use the same teams on resuming.
+    fn marks(&self) -> Result<BTreeMap<(Kind, String), Mark>, Error>;
+}
+
+pub trait RawRead {
+    /// In number order, then by ID for ties and records without a number.
+    fn records(&self, kind: Kind) -> Result<Vec<(String, Value)>, Error>;
+    fn get(&self, kind: Kind, id: &str) -> Result<Option<Value>, Error>;
+}

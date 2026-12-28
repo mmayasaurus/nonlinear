@@ -1,0 +1,9 @@
+query Milestones($first: Int!, $after: String, $teams: [ID!]!) {
+  projectMilestones(first: $first, after: $after, includeArchived: true, filter: { project: { accessibleTeams: { some: { id: { in: $teams } } } } }) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      name description targetDate sortOrder status progress project { id }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}
