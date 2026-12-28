@@ -221,7 +221,7 @@ impl Store {
             })?,
         };
         // With any other one, two databases could share their names.
-        if word.len() != 32 || !word.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if word.len() != 32 || !word.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
             return Err(CoreError::Internal(WRONG_WORD.into()));
         }
         Ok(word)

@@ -54,7 +54,13 @@ async fn a_word_that_is_missing_is_made_and_a_wrong_one_is_refused() {
     assert!(new.len() == 32 && new != word, "{new}");
     assert_eq!(s.store.word_for_names().unwrap(), new);
 
-    for wrong in ["", "0123", &"g".repeat(32), &"0".repeat(33)] {
+    for wrong in [
+        "",
+        "0123",
+        &"g".repeat(32),
+        &"A".repeat(32),
+        &"0".repeat(33),
+    ] {
         set(&format!(
             "UPDATE settings SET value = '{wrong}' WHERE key = 'safe.word'"
         ));
