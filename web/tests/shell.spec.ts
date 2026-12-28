@@ -32,6 +32,8 @@ async function scrollTo(page: Page, top: number) {
     box.scrollTo(0, to)
   }, top)
   await expect.poll(() => scrolled(page)).toBe(top)
+  // The window hears of it with the next picture. Nobody leaves sooner than that, but a test does.
+  await pictures(page, 3)
 }
 /** So many pictures of the page later, however slowly the computer draws them. */
 const pictures = (page: Page, count: number, least = 0) =>
@@ -379,6 +381,7 @@ async function openAtTheEnd(page: Page, id: string, above = 0) {
   }, above)
   await line(page, id).focus()
   await expect.poll(() => toTheEnd(page)).toBe(above)
+  await pictures(page, 3)
   await keys(page, 'Enter')
   await expect(heading(page, id)).toBeVisible()
 }
@@ -477,7 +480,6 @@ test('a place that was in another view holds up nothing in the view that is ther
     }, to)
   await rename('issues', 'board')
   await scrollTo(page, 500)
-  await pictures(page, 3)
   await rename('board', 'issues')
   await scrollTo(page, 1_000)
   await line(page, 'TST-36').focus()
