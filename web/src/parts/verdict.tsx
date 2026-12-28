@@ -8,6 +8,7 @@ import { Field } from './field.tsx'
 import { useGoesAway, type ReturnTo, useSentIt } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { AllOff } from './off.tsx'
+import { Refused } from './refused.tsx'
 import './verdict.css'
 
 type Kind = 'check' | 'send back'
@@ -127,16 +128,7 @@ function Said({ issue, finishedAt, writing, sending, onAccept, onSendBack, off, 
     // The button that opened this isn't there before the next moment.
     requestAnimationFrame(() => again.current?.focus())
   }
-  const said = (
-    <p className="verdict-said" role="status">
-      {sending.refused !== undefined && (
-        <>
-          <strong>Not sent.</strong> <Words>{sending.refused}</Words>
-          {(isBack ? lacks : seen).trim() !== '' && ' What you wrote is still here.'}
-        </>
-      )}
-    </p>
-  )
+  const said = <Refused isKept={(isBack ? lacks : seen).trim() !== ''}>{sending.refused}</Refused>
 
   if (isBack) {
     return (

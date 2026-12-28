@@ -45,16 +45,4 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
     max-width: none;
   }
-
-  /* Without words it takes no room, but it is there: VoiceOver only reads words that come
-     into something that it knows already. */
-  .question-said {
-    color: var(--stuck);
-    font-size: 13px;
-    line-height: 1.4;
-
-    &:empty {
-      position: absolute;
-    }
-  }
 }

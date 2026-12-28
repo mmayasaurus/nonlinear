@@ -26,18 +26,6 @@
     text-wrap: pretty;
   }
 
-  /* Without words it takes no room, but it is there: VoiceOver only reads words that come
-     into something that it knows already. */
-  .verdict-said {
-    color: var(--stuck);
-    font-size: 13px;
-    line-height: 1.4;
-
-    &:empty {
-      position: absolute;
-    }
-  }
-
   .only-you {
     display: flex;
     align-items: center;

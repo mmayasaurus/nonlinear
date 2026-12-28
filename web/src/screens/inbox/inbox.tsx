@@ -9,6 +9,7 @@ import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
 import { flagWords } from '../../parts/flag-words.ts'
 import { useGoesAway, useSentIt } from '../../parts/hanging.ts'
+import { Refused } from '../../parts/refused.tsx'
 import { TextLink } from '../../parts/link.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -291,9 +292,7 @@ function Writes({ issue, has, writing, off, useSend }: WritesProps) {
         }}
         end={<Button icon="send" isDisabled={text.trim() === ''} isPending={sending.isSaving} off={off} keys="⌘ Enter" onPress={write}>Send</Button>}
       />
-      <p className="pane-refused" role="status">
-        {sending.refused !== undefined && <><strong>Not sent.</strong> <Words>{sending.refused}</Words> What you wrote is still here.</>}
-      </p>
+      <Refused isKept>{sending.refused}</Refused>
       <p className="opened-note">
         <Words>
           {has === undefined ? 'Nobody has it now. It is kept on the issue as a comment.' : `${has} reads it at its next step. It is kept on the issue as a comment.`}

@@ -5,7 +5,7 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { textOf, type Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { Words } from '../../parts/long-words.tsx'
+import { Refused } from '../../parts/refused.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { NewProject } from '../../wire/NewProject.ts'
 import { aboutOf, type FromStore } from '../panes/store.ts'
@@ -131,9 +131,7 @@ function Making({ team, crew, onClose, off, useSend, useDrafts }: ProjectNewProp
             <p className="opened-note">You can leave this empty.</p>
           </div>
         </div>
-        <p className="pane-refused" role="status">
-          {sending.refused !== undefined && <><strong>Not made.</strong> <Words>{sending.refused}</Words> What you wrote is still here.</>}
-        </p>
+        <Refused what="Not made." isKept>{sending.refused}</Refused>
       </div>
     </Dialog>
   )

@@ -14,6 +14,7 @@ import { PageHead } from '../parts/page-head.tsx'
 import { Picker, type PickerChoice } from '../parts/picker.tsx'
 import { Ask, Popup } from '../parts/popup.tsx'
 import { Question, type QuestionProps } from '../parts/question.tsx'
+import { Refused } from '../parts/refused.tsx'
 import { Segments } from '../parts/segments.tsx'
 import { Settings, SettingsLine } from '../parts/settings.tsx'
 import { Chip, Switch, Tick } from '../parts/tick.tsx'
@@ -243,6 +244,7 @@ export const places: Record<string, Words> = {
   'Question, the answer so far': (text) => question({}, { was: text }),
   'Question, about': (text) => question({}, { about: text }),
   'Question, why it was not sent': (text) => question({}, { sending: { isSaving: false, refused: text } }),
+  'Refused': (text) => <Refused>{text}</Refused>,
   'Settings, what it is for': (text) => settings(<SettingsLine name="One" />, { intro: text }),
   'Settings, foot': (text) => settings(<SettingsLine name="One" />, { foot: text }),
   'SettingsLine, name': (text) => settings(<SettingsLine name={text} />),

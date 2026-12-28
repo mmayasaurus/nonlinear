@@ -207,7 +207,7 @@ test('what is being written stays: beside another thing, on another page, and wh
 
   await meanwhile(page, 'fails')
   await button(page, 'Answer').click()
-  const said = page.locator('.question-said')
+  const said = page.locator('.refused')
   await expect(said).toHaveText('Not sent. Nonlinear isn’t running. Try again in a moment. What you wrote is still here.')
   await expect(field(page, own)).toHaveValue('Only for an hour')
   await expect(field(page, own)).toBeEditable()
@@ -216,7 +216,7 @@ test('what is being written stays: beside another thing, on another page, and wh
   await expect(said).toHaveText('')
   await option(page, /Undo anything/).click()
   await button(page, 'Accept').click()
-  await expect(page.locator('.verdict-said')).toContainText('Not sent. Nonlinear isn’t running.')
+  await expect(page.locator('.refused')).toContainText('Not sent. Nonlinear isn’t running.')
   await expect(field(page, 'What you saw')).toHaveValue('It works')
 })
 
@@ -360,7 +360,7 @@ test('sending back needs words, Cancel keeps them, and words about one check nev
   // The server says no first. The reason is still there, and goes out at the next try.
   await meanwhile(page, 'fails')
   await button(page, 'Send it back').click()
-  await expect(page.locator('.verdict-said')).toContainText('Not sent.')
+  await expect(page.locator('.refused')).toContainText('Not sent.')
   await expect(missing).toHaveValue('The claims are missing.')
   await meanwhile(page, 'works')
   await page.keyboard.press('Meta+Enter')
@@ -523,7 +523,7 @@ test('a comment from the Inbox says where it goes, is sent once, and stays if it
 
   await meanwhile(page, 'fails')
   await page.keyboard.press('Meta+Enter')
-  await expect(page.locator('.pane-refused')).toContainText('Not sent. Nonlinear isn’t running.')
+  await expect(page.locator('.refused')).toContainText('Not sent. Nonlinear isn’t running.')
   await expect(write).toHaveValue('Try one page only. Then stop.')
   // The line goes while the owner writes. The words are on the page, and the keys rest.
   await meanwhile(page, 'line-gone')
@@ -715,7 +715,7 @@ test('a project is made with all that was chosen, and Esc and Cancel keep it', a
   // The server says no first. All of it is still there.
   await meanwhile(page, 'fails')
   await page.keyboard.press('Enter')
-  await expect(page.locator('.pane-refused')).toContainText('Not made. Nonlinear isn’t running.')
+  await expect(page.locator('.refused')).toContainText('Not made. Nonlinear isn’t running.')
   await expect(field(page, 'Name')).toHaveValue('Night shift')
   await meanwhile(page, 'works')
   await page.keyboard.press('Enter')

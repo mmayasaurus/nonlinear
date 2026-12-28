@@ -14,6 +14,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
+import { Refused } from '../../parts/refused.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
@@ -152,9 +153,7 @@ function Writing({ label, value, onChange, lines, press, does, why, isSame, isSa
       }}
     >
       <Field label={label} hideLabel lines={lines} look="medium" autoFocus value={value} onChange={onChange} error={why} />
-      <p className="pane-refused" role="status">
-        {refused !== undefined && <><strong>Not saved.</strong> <Words>{refused}</Words> What you wrote is still here.</>}
-      </p>
+      <Refused what="Not saved." isKept>{refused}</Refused>
       <div className="brain-writing-acts">
         <p>{does}</p>
         <Button size="small" onPress={onCancel}>Cancel</Button>
@@ -354,9 +353,7 @@ function Line({ line, crew, today, off, hrefOf, useField, edit, onTrash }: All &
         <div className="brain-by"><By line={line} hrefOf={hrefOf} /></div>
         <Checked line={line} today={today} />
         {writing.isWritten && <p className="brain-state">You wrote new words for it. They aren’t saved yet.</p>}
-        <p className="pane-refused" role="status">
-          {refused !== undefined && <><strong>It is still here.</strong> <Words>{refused}</Words></>}
-        </p>
+        <Refused what="It is still here.">{refused}</Refused>
       </div>
       <span ref={more} className="brain-more">
         <Menu

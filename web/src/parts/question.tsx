@@ -10,6 +10,7 @@ import { useGoesAway, type ReturnTo, useSentIt } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { Markdown } from './markdown.tsx'
 import { AllOff } from './off.tsx'
+import { Refused } from './refused.tsx'
 import './question.css'
 
 /** The name of the draft of an answer, among the drafts of its issue. */
@@ -217,14 +218,7 @@ function Asked({ ask, writing, sending, onAnswer, off, face, about, hideWho = fa
           }
         />
       </div>
-      <p className="question-said" role="status">
-        {sending.refused !== undefined && (
-          <>
-            <strong>Not sent.</strong> <Words>{sending.refused}</Words>
-            {text.trim() !== '' && ' What you wrote is still here.'}
-          </>
-        )}
-      </p>
+      <Refused isKept={text.trim() !== ''}>{sending.refused}</Refused>
       <p className="question-note">
         <Words>
           {before === null

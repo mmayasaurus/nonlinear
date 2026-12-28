@@ -12,6 +12,7 @@ import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { askKey, askOfDraft, Question, questionOf } from '../../parts/question.tsx'
+import { Refused } from '../../parts/refused.tsx'
 import { checkKey, checkOfDraft, OnlyYou, Verdict } from '../../parts/verdict.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { AskView } from '../../wire/AskView.ts'
@@ -460,7 +461,7 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
       >
         <Asking {...props} ask={ask} hideWho />
         <div ref={acts} className="opened-acts">{reject('I didn’t answer this')}</div>
-        <NotSent>{sending.refused}</NotSent>
+        <Refused>{sending.refused}</Refused>
         <p className="opened-note">
           <Words>{`If you say what you answered, it is kept as your answer. If you didn’t answer it, the question is open again, and ${who} is told.`}</Words>
         </p>
@@ -499,21 +500,11 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
         </Button>
         {reject('That’s not what I said')}
       </div>
-      <NotSent>{sending.refused}</NotSent>
+      <Refused>{sending.refused}</Refused>
       <p className="opened-note">
         <Words>{`You don’t have to do anything: ${who} goes on with this answer. If it isn’t what you said, the question is open again, and ${who} is told.`}</Words>
       </p>
     </Opened>
-  )
-}
-
-/** Why the server said no. Without words it takes no room, but it is there: VoiceOver only
-    reads words that come into something that it knows already. */
-function NotSent({ children }: { children: string | undefined }) {
-  return (
-    <p className="pane-refused" role="status">
-      {children !== undefined && <><strong>Not sent.</strong> <Words>{children}</Words></>}
-    </p>
   )
 }
 
@@ -550,7 +541,7 @@ function Notice({ ask, helpWith, off, returnTo, useSend }: WaitingProps & { ask:
           Close it for now
         </Button>
       </div>
-      <NotSent>{sending.refused}</NotSent>
+      <Refused>{sending.refused}</Refused>
       {help?.note && <p className="opened-note"><Words>{help.note}</Words></p>}
     </Opened>
   )
