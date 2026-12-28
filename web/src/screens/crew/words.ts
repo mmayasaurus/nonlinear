@@ -11,6 +11,23 @@ export function inARow(names: readonly string[]): string {
   return names.length < 2 ? last : `${names.slice(0, -1).join(', ')} and ${last}`
 }
 
+/** The same, but of many only the first three: "TST-1, TST-2, TST-3 and 77 more". */
+export function someOf(names: readonly string[]): string {
+  if (names.length <= 3) return inARow(names)
+  return `${names.slice(0, 3).join(', ')} and ${String(names.length - 3)} more`
+}
+
+/** What becomes of an agent's issues when it is retired, as when it lets go of them: only
+    what is in progress goes back to To do. Whatever else it has stays in its status, without
+    anybody on it. `seen` are all the issues that the question names. */
+export function whenRetired({ has, checks, owns }: Pick<AgentWork, 'has' | 'checks' | 'owns'>) {
+  const ids = (rows: readonly IssueRow[]) => rows.map(({ id }) => id)
+  const back = ids(has.filter(({ status_kind }) => status_kind === 'progress'))
+  const stays = ids(has.filter(({ status_kind }) => status_kind !== 'progress'))
+  const seen = [...new Set([...back, ...stays, ...ids(checks), ...ids(owns)])]
+  return { back, stays, checks: ids(checks), owns: ids(owns), seen }
+}
+
 export interface Doing {
   /** In the strip: "Working". */
   word: string

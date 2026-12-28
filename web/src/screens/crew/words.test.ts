@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { Flag } from '../../wire/Flag.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { AgentWork } from './types.ts'
-import { asWord, doingNow, inARow, nameTrouble } from './words.ts'
+import { asWord, doingNow, inARow, nameTrouble, someOf, whenRetired } from './words.ts'
 
 const row = (id: string, ...flags: Flag[]) => ({ id, flags }) as IssueRow
 const work = (some: Partial<AgentWork> = {}): AgentWork => ({
@@ -14,6 +14,26 @@ const crew = (id: number, name: string) => ({
 
 test('names in a row', () => {
   expect([[], ['a'], ['a', 'b'], ['a', 'b', 'c']].map(inARow)).toEqual(['', 'a', 'a and b', 'a, b and c'])
+})
+
+test('of many names only three are said, and how many more there are', () => {
+  const ids = (count: number) => Array.from({ length: count }, (_, i) => `TST-${String(i + 1)}`)
+  expect(someOf(ids(3))).toBe('TST-1, TST-2 and TST-3')
+  expect(someOf(ids(4))).toBe('TST-1, TST-2, TST-3 and 1 more')
+  expect(someOf(ids(80))).toBe('TST-1, TST-2, TST-3 and 77 more')
+})
+
+test('when an agent is retired, only what is in progress goes back to To do', () => {
+  const kind = (id: string, status_kind: string) => ({ id, status_kind, flags: [] }) as unknown as IssueRow
+  const has = [kind('TST-1', 'progress'), kind('TST-2', 'review'), kind('TST-3', 'progress'), kind('TST-4', 'needs_check')]
+  expect(whenRetired(work({ has, checks: [row('TST-5')], owns: [row('TST-6'), row('TST-1')] }))).toEqual({
+    back: ['TST-1', 'TST-3'],
+    stays: ['TST-2', 'TST-4'],
+    checks: ['TST-5'],
+    owns: ['TST-6', 'TST-1'],
+    // What the question names, each issue once: the yes carries these.
+    seen: ['TST-1', 'TST-3', 'TST-2', 'TST-4', 'TST-5', 'TST-6'],
+  })
 })
 
 test('what an agent is doing: what needs the owner goes first', () => {
