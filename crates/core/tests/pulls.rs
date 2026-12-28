@@ -13,8 +13,9 @@ use common::{create, new_issue, newest_event, row_id, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     CoreError, Field, Followed, HistoryLine, Ms, NewHandoff, PullMark, PullState, RepoFacts,
-    RepoSeen, RepoToAsk, SeenPull, StandDownCode, TrashKind, What, is_repo_name,
+    RepoSeen, RepoToAsk, SeenPull, StandDownCode, Store, TrashKind, What, is_repo_name,
 };
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{Value, json};
 
 const REPO: &str = "somebody/something";
@@ -2956,6 +2957,69 @@ fn it_goes_along_with_everything_else_at_the_same_time() {
     assert_eq!(*failed.lock().unwrap(), [""; 0]);
     let twice = "SELECT count(*) - count(DISTINCT issue_id) FROM issue_pulls";
     assert_eq!(count(&b, twice), 0);
+}
+
+/// Does something once, while the next look reads what was known until now. That goes on to read
+/// what was there before.
+fn meanwhile(store: &Arc<Store>, does: impl FnOnce(&Store) + Send + 'static) -> Arc<Mutex<bool>> {
+    let is_over = Arc::new(Mutex::new(false));
+    let (over, there) = (Arc::clone(&is_over), Arc::downgrade(store));
+    let mut does = Some(does);
+    let hears = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event
+            && statement.sql().contains("FROM pull_requests WHERE repo_id")
+            && let Some(does) = does.take()
+        {
+            does(&there.upgrade().unwrap());
+            *over.lock().unwrap() = true;
+        }
+    };
+    let codes = TraceEventCodes::SQLITE_TRACE_STMT;
+    let listen = store.with_reader(|c| Ok(c.trace_v2(codes, Some(hears))?));
+    listen.unwrap();
+    is_over
+}
+
+/// The server takes a look for done when this is through, and doesn't bring the same again.
+#[test]
+fn what_changes_while_a_look_is_saved_isnt_lost() {
+    // Nothing was to be told of it, and then somebody files the issue that it names.
+    let b = bench();
+    let mut one = pull(1, "tst-1", 1);
+    look(&b, slice::from_ref(&one));
+    one.commit = "new".into();
+    let repo = seen_as(REPO, Some(facts(5, REPO)));
+    let store = Arc::new(b.store);
+    let is_over = meanwhile(&store, |store| {
+        store
+            .create_issue(&owner_ctx(), new_issue("One"), false)
+            .unwrap();
+    });
+    let moved = store
+        .saw_pulls(&repo, slice::from_ref(&now(&one, Open, 2)))
+        .unwrap();
+    assert!(*is_over.lock().unwrap());
+    let view = store.view_issue("TST-1").unwrap();
+    assert_eq!(view.pulls.len(), 1);
+    assert_eq!(moved, [followed("TST-1", 1, "todo", "review")]);
+
+    // And the other way round: the issue goes, and only a new commit is left to note.
+    let b = bench();
+    let id = b.issue("One");
+    trash(&b, TrashKind::Issue, &id);
+    look(&b, slice::from_ref(&pull(1, &id, 1)));
+    put_back(&b, TrashKind::Issue, &id);
+    let store = Arc::new(b.store);
+    let is_over = meanwhile(&store, move |store| {
+        store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
+    });
+    assert_eq!(store.saw_pulls(&repo, &[now(&one, Open, 2)]).unwrap(), []);
+    assert!(*is_over.lock().unwrap());
+    let commits = "SELECT count(*) FROM pull_commits";
+    let noted: i64 = store
+        .read(|c| Ok(c.query_row(commits, [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(noted, 1);
 }
 
 #[test]

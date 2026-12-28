@@ -178,30 +178,32 @@ impl Store {
         repo: &RepoSeen,
         seen: &[SeenPull],
     ) -> Result<Vec<Followed>, CoreError> {
-        // Nearly always there is nothing new, and then nothing is written.
-        let look = self.read(|conn| Look::at(conn, repo, seen))?;
-        if look.tells() {
-            return self.write(&SYSTEM, "saw_pulls", &(), |tx| {
-                // Somebody may have changed something meanwhile.
-                let look = Look::at(tx.conn, repo, seen)?;
-                if look.tells() {
-                    look.save(tx)
-                } else {
-                    Ok(Vec::new())
+        loop {
+            // Nearly always there is nothing new, and then nothing is written.
+            let look = self.read(|conn| Look::at(conn, repo, seen))?;
+            if look.tells() {
+                let followed = self.write(&SYSTEM, "saw_pulls", &(), |tx| {
+                    let look = Look::at(tx.conn, repo, seen)?;
+                    look.tells().then(|| look.save(tx)).transpose()
+                })?;
+                if let Some(followed) = followed {
+                    return Ok(followed);
                 }
-            });
-        }
-        if look.notes(repo) {
-            // Nobody is shown any of this, so the history has no line for it.
-            self.without_history(|tx| {
-                let look = Look::at(tx.conn, repo, seen)?;
-                if !look.tells() {
-                    look.note(tx)?;
+            } else if look.notes(repo) {
+                // Nobody is shown any of this, so the history has no line for it.
+                let noted = self.without_history(|tx| {
+                    let look = Look::at(tx.conn, repo, seen)?;
+                    (!look.tells()).then(|| look.note(tx)).transpose()
+                })?;
+                if noted.is_some() {
+                    return Ok(Vec::new());
                 }
-                Ok(())
-            })?;
+            } else {
+                return Ok(Vec::new());
+            }
+            // Somebody has changed something since the first look, and it has to be saved in the
+            // other way now. Nobody brings the same again, so it is looked at once more.
         }
-        Ok(Vec::new())
     }
 }
 
