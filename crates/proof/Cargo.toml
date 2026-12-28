@@ -29,6 +29,7 @@ non = { path = "../non" }
 nonlinear-server = { path = "../server" }
 
 [dev-dependencies]
+nonlinear-core = { path = "../core", features = ["testing"] }
 nonlinear-wire = { path = "../wire" }
 rand = { workspace = true }
 rusqlite = { workspace = true }

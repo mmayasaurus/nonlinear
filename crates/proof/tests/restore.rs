@@ -16,7 +16,13 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::{
+    AiProgram, ChatFind, ChatPlace, Home, NewChat, NewChatFile, SaidState, Store, SystemClock,
+    TrashKind, Tuning,
+};
 use rusqlite::Row;
 use rusqlite::types::Value as Cell;
 use serde_json::{Value, json};
@@ -27,6 +33,62 @@ use common::timed::Timed;
 use common::{Agent, Look};
 
 const TEXT: &str = include_str!("../../core/src/before_start_read_me.txt");
+const CHAT_FILE: &str = "The words on the sign are Café and 漢字.";
+
+// Only while the server is away. It has no calls for chats yet.
+fn open(place: &Place) -> Store {
+    let store = Store::open(Home::open(&place.data).unwrap(), Arc::new(SystemClock)).unwrap();
+    store.start_worked().unwrap();
+    store
+}
+
+fn some_chats(place: &Place) {
+    let store = open(place);
+    // There is no call yet to put a model on this Mac or take it away.
+    let sql = "INSERT INTO mac_models(name, folder, added_at, trashed_at)
+               VALUES('local-a', '/models/a', ?1 - 1000, ?1)";
+    store
+        .write(&owner_ctx(), "seed", &sql, |tx| {
+            tx.conn.execute(sql, [tx.now])?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+
+    let new = NewChat {
+        place: ChatPlace::Account {
+            program: AiProgram::ALL[0],
+            account: None,
+        },
+        model: "model-a".into(),
+    };
+    let usual = Tuning(BTreeMap::from([("temperature".into(), json!(0.5))]));
+    store
+        .set_tuning_usual(&owner_ctx(), &new.place, &new.model, &usual)
+        .unwrap();
+    let chat = store.chat_new(&owner_ctx(), &new).unwrap();
+    let (sha, _) = store.save_blob(&owner_ctx(), CHAT_FILE.as_bytes()).unwrap();
+    let file = NewChatFile {
+        name: "sign.txt".into(),
+        sha,
+    };
+    let question = store
+        .chat_say(&owner_ctx(), chat, "What does the sign say?", &[file])
+        .unwrap();
+    let answer = store.chat_take(question).unwrap().unwrap();
+    let refused = store
+        .chat_add(&[(answer, "Café and 漢字.".into())])
+        .unwrap();
+    assert!(refused.is_empty());
+    assert!(store.chat_said(answer, SaidState::Whole).unwrap());
+
+    let other = store.chat_new(&owner_ctx(), &new).unwrap();
+    store
+        .chat_rename(&owner_ctx(), other, "An earlier draft")
+        .unwrap();
+    store
+        .trash(&owner_ctx(), TrashKind::Chat, &other.to_string())
+        .unwrap();
+}
 
 /// What is done here has to be in the text, wherever its lines end.
 fn says(words: &str) {
@@ -285,6 +347,7 @@ fn newest_backup(data: &Path) -> PathBuf {
 fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     let _timed = Timed::new("restore");
     let old = Place::new();
+    some_chats(&old);
     let mut server = Running::start(&old.top);
     server.is_quiet();
     let made = some_of_everything(&server, &old);
@@ -338,6 +401,27 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     server.stops();
     restored.stops();
     is_the_same(&Look::at(&old.data), &Look::at(&new.data));
+
+    let chats = |place: &Place| {
+        let store = open(place);
+        let list = store.chats(&ChatFind::default()).unwrap();
+        assert_eq!(list.chats.len(), 1);
+        assert_eq!(list.in_trash, 1);
+        let page = store.chat(list.chats[0].id, None).unwrap();
+        let (_, sha) = store.chat_file(page.said[0].files[0].id).unwrap();
+        assert_eq!(
+            fs::read(store.blob_path(&sha).unwrap()).unwrap(),
+            CHAT_FILE.as_bytes()
+        );
+        let find = ChatFind {
+            words: "漢字".into(),
+            limit: 0,
+        };
+        let found = store.chats(&find).unwrap();
+        assert_eq!(found.chats[0].id, page.chat.id);
+        (list, page, found)
+    };
+    assert_eq!(chats(&old), chats(&new));
 
     // The agents are where they were, and only Nonlinear's data folder is another one.
     let restored = Running::start(&new.top);
