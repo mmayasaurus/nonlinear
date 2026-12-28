@@ -11,7 +11,7 @@ use crate::CoreError;
 use crate::search::{SNIPPET_SHOWN, cut, one_line, query_of};
 
 /// How long a text that is left to SQLite can be, in characters.
-const PIECE: usize = 2_000;
+pub(crate) const PIECE: usize = 2_000;
 /// How much of a long text is looked at to find its best piece. Only if nothing
 /// is found in it, as much again is looked at after that.
 const LOOKED_AT: usize = 100_000;
@@ -52,7 +52,7 @@ pub(crate) fn decision(
 
 /// The same for a long text. The best piece has the most of the words, and is the
 /// first of several that do. The title counts if it has more of them than any.
-fn of_pieces(title: &str, body: &str, typed: &[String]) -> Result<String, CoreError> {
+pub(crate) fn of_pieces(title: &str, body: &str, typed: &[String]) -> Result<String, CoreError> {
     let mut left = body;
     loop {
         let begins = left.len() == body.len();

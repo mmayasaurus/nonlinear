@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, Change, CoreError, Ctx, Edit, Field, Hit, IssueView, NewAsk, NewHandoff, NewIssue,
-    NextItem, NextKind, ProofFile, StandDownCode, What,
+    NextItem, NextKind, ProofFile, StandDownCode, TrashKind, What,
 };
 use serde_json::{Value, json};
 
@@ -52,6 +52,10 @@ fn new_issue(title: &str) -> NewIssue {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     }
 }
 
@@ -3008,4 +3012,69 @@ fn next_leaves_the_owners_own_issues_out() {
     );
     assert_eq!(offered().len(), 2);
     b.store.claim(&a.ctx(), &nobodys, false, &[]).unwrap();
+}
+
+/// The owner has paused a project, so nothing of it is offered. An agent that is told to
+/// take one of its issues still can, by its ID, and reads that the project is paused.
+#[test]
+fn nothing_of_a_paused_project_is_offered() {
+    let b = Bench::new();
+    seed(
+        &b,
+        "INSERT INTO projects(id, team_id, name, state)
+         VALUES(7, 1, 'Later', 'started'), (8, 1, 'Now', 'started')",
+    );
+    let (a, _) = crew(&b);
+    let in_project = |title: &str, project: Option<i64>| {
+        let id = b.issue(title);
+        if let Some(project) = project {
+            let number = id.rsplit_once('-').unwrap().1;
+            let sql = format!("UPDATE issues SET project_id = {project} WHERE number = {number}");
+            seed(&b, &sql);
+        }
+        id
+    };
+    let later = in_project("For later", Some(7));
+    let now = in_project("For now", Some(8));
+    let free = in_project("Of no project", None);
+    let all = [later.clone(), now.clone(), free.clone()];
+    assert_eq!(ids(&b, &a), all);
+    let state = |project: i64, state: &str| {
+        let sql = format!("UPDATE projects SET state = '{state}' WHERE id = {project}");
+        seed(&b, &sql);
+    };
+    state(7, "paused");
+    assert_eq!(ids(&b, &a), [now.clone(), free.clone()]);
+    // By its ID it can still be claimed, with a word about its project. Other claims
+    // have none.
+    let claimed = b.store.claim(&a.ctx(), &later, false, &[]).unwrap();
+    assert_eq!(claimed.paused_project.as_deref(), Some("Later"));
+    let again = b.store.claim(&a.ctx(), &later, false, &[]).unwrap();
+    assert_eq!(again.paused_project.as_deref(), Some("Later"));
+    let claimed = b.store.claim(&a.ctx(), &now, false, &[]).unwrap();
+    assert_eq!(claimed.paused_project, None);
+    b.store.unclaim(&a.ctx(), &later, None).unwrap();
+    b.store.unclaim(&a.ctx(), &now, None).unwrap();
+    // Every other state offers what is open in it, and so does it once it goes on.
+    for other in ["planned", "started", "completed", "canceled"] {
+        state(7, other);
+        assert_eq!(ids(&b, &a), all, "{other}");
+    }
+    // A project in the trash takes its issues along, and they come back with it. Then it
+    // is paused as before.
+    state(7, "paused");
+    b.store
+        .trash(&owner_ctx(), TrashKind::Project, "7")
+        .unwrap();
+    assert_eq!(ids(&b, &a), [now.clone(), free.clone()]);
+    b.store
+        .put_back(&owner_ctx(), TrashKind::Project, "7")
+        .unwrap();
+    assert_eq!(ids(&b, &a), [now.clone(), free.clone()]);
+    // Nothing leaves an issue behind when its project goes to the trash. If a row ever
+    // says so, that project holds nothing back: nobody could let it go on.
+    seed(&b, "UPDATE projects SET trashed_at = 1 WHERE id = 7");
+    assert_eq!(ids(&b, &a), all);
+    let claimed = b.store.claim(&a.ctx(), &later, false, &[]).unwrap();
+    assert_eq!(claimed.paused_project, None);
 }

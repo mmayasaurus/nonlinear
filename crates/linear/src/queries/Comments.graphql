@@ -1,0 +1,12 @@
+query Comments($first: Int!, $after: String, $team: ID!) {
+  comments(first: $first, after: $after, includeArchived: true, filter: { issue: { team: { id: { eq: $team } } } }) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      documentContentId initiativeId initiativeUpdateId projectId projectUpdateId
+      issueId parentId body quotedText reactionData editedAt resolvedAt url
+      user { id } externalUser { id } onBehalfOf { id } resolvingUser { id } resolvingCommentId
+      botActor { id type subType name userDisplayName }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

@@ -28,7 +28,7 @@ use crate::identity::{self, Named};
 use crate::output::{To, What, print};
 use crate::place::{self, CLAUDE_RUN, CODEX_RUN, CODEX_THREAD, PROGRAM, RUN};
 use crate::words::{
-    NO_ANSWER, NOT_RUNNING, SPELLING, WHO, before_the_start, failed, hint, nobody, unknown,
+    NO_ANSWER, NOT_RUNNING, SPELLING, WHO, before_the_start, failed, hint, nobody, retired, unknown,
 };
 
 /// What a shell says of a program that isn't there, and of one that can't be started.
@@ -62,7 +62,8 @@ pub(crate) fn help() -> String {
          The program gets the terminal, or else nothing on standard input. With --stdin it\n\
          gets what comes there.\n\n\
          The exit code is the program's own. If it can't be started: 127 it isn't there,\n\
-         126 it can't be run, 2 you are at work already in another run, 1 anything else.\n\n\
+         126 it can't be run, 2 you are retired or already at work in another run,\n\
+         1 anything else.\n\n\
          So that nobody pays by accident, these variables are taken out of the program's\n\
          environment. It uses the sign-in of the plan instead. To keep one: --keep-env NAME\n",
     );
@@ -358,7 +359,8 @@ fn sign_on(
     .ok_or_else(late)?;
     *crew = client.crew.clone();
     let name = named.name.clone();
-    let (client, who) = within(most.saturating_sub(started.elapsed()), move || {
+    let left = || most.saturating_sub(started.elapsed());
+    let (mut client, who) = within(left(), move || {
         let who = client.sign_in(Some(&name), Duration::ZERO);
         (client, who)
     })
@@ -369,6 +371,13 @@ fn sign_on(
             return Err(Trouble::Stop(
                 format!("{}\nNothing was started.", crate::client::LOST_NUMBER).into(),
             ));
+        }
+        let here = place.clone();
+        let name = named.name.clone();
+        if let Some(name) = within(left(), move || client.retired(&here, &name)).flatten() {
+            let mut failed = retired(&name);
+            failed.message.push_str("\nNothing was started.");
+            return Err(Trouble::Stop(failed.into()));
         }
         let who = unknown(named);
         return Err(Trouble::Stop(
@@ -384,7 +393,6 @@ fn sign_on(
         })
         .ok_or_else(late)
     };
-    let left = || most.saturating_sub(started.elapsed());
     let (mut client, answer) = ask(client, Op::RunsOn, left())?;
     *runs_on = shaped(&answer.map_err(trouble)?.ok);
     if runs_on.is_none() {

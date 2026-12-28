@@ -6,7 +6,9 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
-use nonlinear_wire::{Place, as_seen, is_hidden, is_readable_line, name_key, names_its_run};
+use nonlinear_wire::{
+    Place, as_seen, is_hidden, is_readable_line, name_key, names_its_run, retired,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -19,6 +21,7 @@ use crate::edit_events::Said;
 use crate::error::about_path;
 use crate::issues::{issue_name, no_hidden_words};
 use crate::keys::{key_hash, new_key, same_hash};
+use crate::owner_name::{not_the_owners, owner_name};
 use crate::sizes::TEAMS;
 use crate::store::{SYSTEM, newest_event};
 use crate::teams::team_id;
@@ -60,9 +63,9 @@ pub(crate) struct Session {
     /// The run's name: what `non run` called it, or else the agent program's own.
     pub external_id: Option<String>,
     /// If `non run` named it, the own name of the program that was last at work in it.
-    /// Only a hook of the program says that.
+    /// A command can name it too.
     pub program_run: Option<String>,
-    /// When a hook of that program last said something, or of the one whose run this is.
+    /// When that program last named itself in a command or a hook.
     /// Nothing once it has said that the program ended.
     pub program_heard: Option<Ms>,
     cleared_at: Option<Ms>,
@@ -90,6 +93,10 @@ pub(crate) struct Session {
     pub took_over: bool,
     /// It holds an issue.
     has_claim: bool,
+    /// Only a hook has said that its run is this agent's, and no command of its own has
+    /// come since. Then: when it was last heard from before that, or 0 if that hook began
+    /// it.
+    pub run_by_hook: Option<Ms>,
 }
 
 /// Where a request comes from, as real paths, and which run it says it is.
@@ -175,8 +182,7 @@ impl Session {
             && matches!((self.program(), &spot.program_run), (Some(a), Some(b)) if a != b)
     }
 
-    /// In a run that `non run` named, the program that is at work in it, as far as its
-    /// hooks say so.
+    /// In a run that `non run` named, the program last heard from until it ends.
     pub(crate) fn program(&self) -> Option<&str> {
         self.program_heard.and(self.program_run.as_deref())
     }
@@ -212,6 +218,13 @@ impl Session {
     pub(crate) fn was_cleared_for(&self, spot: &Spot, now: Ms) -> bool {
         let said_there = self.cleared_in.as_deref().map(Path::new) == Some(spot.path());
         self.was_cleared(now) && (said_there || self.is_at(spot))
+    }
+
+    /// What to note when a hook says that a run is this session's which it didn't have: that
+    /// only a hook has said so, and when its agent was last heard from before. If that is
+    /// noted already, it stays, because no command of its own has come since.
+    pub(crate) fn before_a_hook(&self) -> Ms {
+        self.run_by_hook.unwrap_or(self.last_heard)
     }
 
     /// Whether this one keeps the same agent from working anywhere else. One
@@ -263,6 +276,18 @@ impl Store {
     /// and what it asks for may have to wait after that.
     pub fn still_here(&self, actor: Actor) -> Result<(), CoreError> {
         self.read(|conn| still_here(conn, actor))
+    }
+
+    /// The name of whoever the owner has retired under this name, as it is kept. Nothing if
+    /// nobody was, also if the crew has somebody by that name now. Capitals make no
+    /// difference, as wherever a name is looked up.
+    pub fn retired_name(&self, name: &str) -> Result<Option<String>, CoreError> {
+        let sql = "SELECT name FROM crew WHERE name_key = ?1 AND trashed_at IS NOT NULL";
+        self.read(|conn| {
+            Ok(conn
+                .query_row(sql, [name_key(name)], |r| r.get(0))
+                .optional()?)
+        })
     }
 
     /// Whose key this is, if it still works. Every key that does is looked at, so
@@ -320,11 +345,21 @@ impl Store {
             teams: Vec::new(),
             teams_in_trash: Vec::new(),
             session: None,
+            owner_name: None,
+        };
+        // Everybody hears what the owner is called.
+        let nobody = |role| {
+            self.read(|conn| {
+                Ok(Me {
+                    owner_name: owner_name(conn)?,
+                    ..nobody(role)
+                })
+            })
         };
         let id = match ctx.actor {
             Actor::Crew(id) => id,
-            Actor::Owner | Actor::System => return Ok(nobody(Role::Owner)),
-            Actor::ReadOnly => return Ok(nobody(Role::ReadOnly)),
+            Actor::Owner | Actor::System => return nobody(Role::Owner),
+            Actor::ReadOnly => return nobody(Role::ReadOnly),
         };
         self.read(|conn| {
             let (name, family) =
@@ -355,6 +390,7 @@ impl Store {
                 teams: teams(conn, id, false)?,
                 teams_in_trash: teams(conn, id, true)?,
                 session,
+                owner_name: owner_name(conn)?,
             })
         })
     }
@@ -417,7 +453,26 @@ impl Store {
         let Some(session) = self.find_session(crew, from)? else {
             return Ok(None);
         };
-        if session.external_id.is_some() || (run.is_none() && session.run_ended_at.is_none()) {
+        // Only a command that names the program says it is still there. It may
+        // have ended or given way to another program since we looked.
+        if from.program_run.is_some() && session.program() == from.program_run.as_deref() {
+            self.without_history(|tx| {
+                tx.conn.execute(
+                    "UPDATE sessions SET program_heard = ?1 WHERE id = ?2 AND ended_at IS NULL
+                     AND external_id = ?3 AND program_run = ?4 AND program_heard IS NOT NULL",
+                    params![tx.now, session.id, run, from.program_run],
+                )?;
+                Ok(())
+            })?;
+        }
+        // A script can sign on before its program names itself. After a program
+        // ends, a different one can name itself in the same way.
+        let names_program = |s: &Session| {
+            run.is_some() && from.program_run.is_some() && s.program_run != from.program_run
+        };
+        if (session.external_id.is_some() && !names_program(&session))
+            || (run.is_none() && session.run_ended_at.is_none())
+        {
             return Ok(Some(session.id));
         }
         // From no session: it may turn out to be another run's request, which is
@@ -439,7 +494,16 @@ impl Store {
                 }
                 return another_run(tx.conn, crew, tx.now, tx.limits, session, from);
             }
-            take_run(tx, session, run)?;
+            if session.external_id.is_some() {
+                if !names_program(session) {
+                    return Ok(Some(session.id.clone()));
+                }
+                let after = json!({ "session": session.id, "run": from.program_run });
+                tx.event("session.run", None, Value::Null, after)?;
+            } else {
+                take_run(tx, session, run)?;
+            }
+            shares_its_run(tx, crew, from)?;
             Ok(Some(session.id.clone()))
         })
     }
@@ -676,6 +740,7 @@ pub(crate) fn set_name(tx: &Tx, id: i64, name: &str) -> Result<(), CoreError> {
 /// The form names are compared in, refused if someone else has it. Those who are
 /// retired keep their names.
 fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<String, CoreError> {
+    not_the_owners(conn, name)?;
     let key = name_key(name);
     let holder: Option<(i64, String, bool)> = conn
         .query_row(
@@ -832,7 +897,7 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
              program_run, cleared_at, run_ended_at, program_heard, wrapped, watched, {},
              cleared_in, EXISTS(SELECT 1 FROM claims
                  WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL), run_before,
-             took_over
+             took_over, run_by_hook
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
         claims::SEEN
     ))?;
@@ -857,6 +922,7 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
                 has_claim: r.get(15)?,
                 run_before: r.get(16)?,
                 took_over: r.get(17)?,
+                run_by_hook: r.get(18)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -912,6 +978,10 @@ pub(crate) fn come_on_shift(
             let same_run = session.external_id.is_some();
             resume(tx, session, on, at, same_run)?;
         }
+        if !on.hooked {
+            claims::its_own_command(tx, &session.id)?;
+            shares_its_run(tx, crew, at)?;
+        }
         return Ok(session.id.clone());
     }
     for session in in_the_way(tx, &sessions)? {
@@ -921,7 +991,117 @@ pub(crate) fn come_on_shift(
         }
         end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
     }
-    start(tx, crew, on, at, by_itself)
+    let id = start(tx, crew, on, at, by_itself)?;
+    // A hook doesn't know better than whoever is there. It was asked whose run this is.
+    if !on.hooked {
+        shares_its_run(tx, crew, at)?;
+    }
+    Ok(id)
+}
+
+/// A command of somebody says that it comes from a run in which another agent has a shift
+/// too. Who is in the run by a command of their own is there for good: a helper with a name
+/// of its own in the conversation of whoever started it, or one conversation under two
+/// names. From then on a hook of that run can't tell which of the two it is for, and counts
+/// for nobody. So the other one isn't heard as an agent with hooks any more, and gets the
+/// time of one without.
+///
+/// But if only a hook has said that the run is the other one's, that went by the name of a
+/// folder, and this command knows better: the run is taken away from that shift. It goes on
+/// without the run, with the time of an agent without hooks from when it was last really
+/// heard. If that hook began it and it holds nothing, nothing is left to go on for, and it
+/// ends.
+///
+/// In a run that `non run` named, the program's own name still tells two apart.
+pub(crate) fn shares_its_run(tx: &Tx, crew: i64, at: &Spot) -> Result<(), CoreError> {
+    let Some(run) = at.run.as_deref() else {
+        return Ok(());
+    };
+    // A helper's command can name the program before any hook speaks for it.
+    // That tells us which end to listen for, but not that it has working hooks.
+    if let Some(program) = &at.program_run {
+        tx.conn.execute(
+            "UPDATE sessions SET program_run = ?1, program_heard = ?2,
+                 run_before = iif(run_before = ?1, NULL, run_before)
+             WHERE crew_id = ?3 AND external_id = ?4 AND ended_at IS NULL
+               AND (program_run IS NOT ?1 OR program_heard IS NOT NULL)",
+            params![program, tx.now, crew, run],
+        )?;
+    }
+    type Other = (String, Option<Ms>, bool, bool, Ms);
+    let mut others = tx.conn.prepare(
+        "SELECT id, run_by_hook, hooked, EXISTS(SELECT 1 FROM claims
+             WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL), started_at
+         FROM sessions
+         WHERE external_id = ?1 AND crew_id != ?2 AND ended_at IS NULL AND NOT wrapped
+           AND (?3 IS NULL OR program_run = ?3)
+         ORDER BY rowid",
+    )?;
+    let others = others
+        .query_map(params![run, crew, at.program_run], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })?
+        .collect::<Result<Vec<Other>, _>>()?;
+    for (other, by_hook, hooked, has_claim, started) in others {
+        match by_hook {
+            Some(0) if !has_claim => end(tx, &other, "session.end", Ending::SignedOff)?,
+            Some(before) => leaves_the_run(tx, &other, run, before.max(started))?,
+            None if hooked => {
+                tx.conn
+                    .execute("UPDATE sessions SET hooked = 0 WHERE id = ?1", [&other])?;
+                claims::lengthen(tx, &other)?;
+                goes_on_with(tx, &other, "hooked", false)?;
+            }
+            None => {}
+        }
+    }
+    Ok(())
+}
+
+/// Takes a run away from a session that only a hook had put into it. Nothing that was
+/// heard from that run was its agent's, so it counts as last heard from when it really was.
+/// Nobody works in it since then, as after a run that has said its end. So the next
+/// command or the next conversation of its agent goes on with what it holds. Without
+/// that it would pass for somebody at work who names no run, and keep its own agent out.
+fn leaves_the_run(tx: &Tx, session: &str, run: &str, heard: Ms) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE sessions SET external_id = NULL, hooked = 0, program_run = NULL,
+             program_heard = NULL, run_by_hook = NULL, cleared_at = NULL, cleared_in = NULL
+         WHERE id = ?1",
+        [session],
+    )?;
+    claims::heard_last(tx, session, heard)?;
+    // After the time was counted: the end of this run was never heard, so its agent may
+    // have been where nobody saw it, and has the time of one without hooks.
+    tx.conn.execute(
+        "UPDATE sessions SET run_ended_at = ?1 WHERE id = ?2",
+        params![heard, session],
+    )?;
+    let before = json!({ "session": session, "run": run });
+    tx.event("session.run_end", None, before, Value::Null)
+}
+
+/// Says in the history that a session goes on with a program whose hooks are heard
+/// (`hooked`), or in a run whose companion is (`wrapped`), or that it isn't any more. That
+/// changes its limit and how long it is on shift, so it is no mere sign of life.
+pub(crate) fn goes_on_with(
+    tx: &Tx,
+    session: &str,
+    shown: &str,
+    is_so: bool,
+) -> Result<(), CoreError> {
+    let (program, folder, worktree): (String, String, Option<String>) = tx.conn.query_row(
+        "SELECT program, folder, worktree FROM sessions WHERE id = ?1",
+        [session],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    tx.event(
+        "session.continue",
+        None,
+        Value::Null,
+        json!({ "session": session, "program": program, "folder": folder,
+            "worktree": worktree, shown: is_so }),
+    )
 }
 
 fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<String, CoreError> {
@@ -1215,6 +1395,11 @@ fn name_in_use(
              were asked to do. If that was done for you, end that shift, and claim again what \
              you go on with. {frees_itself}{counts_too}"
         ),
+        Whose::Here if session.cleared_at.is_some() => format!(
+            "After /clear, \"{name}\" is still on shift in the folder below.{has} Please wait for \
+             the new conversation to start, then try again. {frees_itself}{counts_too} If this \
+             is your shift and the start was missed, you can take over and claim again."
+        ),
         // It can also be a helper of the one that is there. Nobody can tell, but it can.
         Whose::Here => format!(
             "If another agent started you, leave this as it is and do what you were asked to do. \
@@ -1259,14 +1444,23 @@ fn in_use(session: &Session, message: &str, whose: Whose, issues: &[String]) -> 
 }
 
 /// Refuses whoever isn't in the crew any more. They asked while they still were, and had to
-/// wait for their turn.
+/// wait for their turn. So they are told that they were retired, and to stop: a word about
+/// their key would send them to look for one.
 pub(crate) fn still_here(conn: &Connection, actor: Actor) -> Result<(), CoreError> {
     let Actor::Crew(id) = actor else {
         return Ok(());
     };
-    let sql = "SELECT EXISTS(SELECT 1 FROM crew WHERE id = ?1 AND trashed_at IS NULL)";
-    match conn.query_row(sql, [id], |r| r.get(0))? {
-        true => Ok(()),
-        false => Err(CoreError::UnknownKey),
+    let sql = "SELECT name, trashed_at IS NULL FROM crew WHERE id = ?1";
+    let found: Option<(String, bool)> = conn
+        .query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    match found {
+        Some((_, true)) => Ok(()),
+        Some((name, false)) => Err(CoreError::StandDown {
+            code: StandDownCode::Retired,
+            message: retired(&name),
+            detail: json!({ "name": name }),
+        }),
+        None => Err(CoreError::UnknownKey),
     }
 }

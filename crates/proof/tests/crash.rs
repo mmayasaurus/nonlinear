@@ -1164,8 +1164,14 @@ fn nothing_was_done_twice(changes: &[Change], passing: &Passing, look: &Look) {
         };
         let (at, reply) = &saved[id];
         let reply: Value = serde_json::from_str(reply).unwrap();
+        // The store keeps the whole filing. An agent gets just the ID and has no undo.
+        let expected = if change.kind == Kind::Create {
+            json!({"id": told, "events": []})
+        } else {
+            told.clone()
+        };
         assert_eq!(
-            *told, reply,
+            expected, reply,
             "change {} got another answer than was kept",
             sent.number
         );

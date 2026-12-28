@@ -383,6 +383,36 @@ fn without_an_answer_it_says_whether_something_can_have_changed() {
     }
 }
 
+#[test]
+fn a_changed_text_on_a_retry_doesnt_say_the_first_edit_did_nothing() {
+    let server = Arc::new(Server::start());
+    let team = Team::on(Arc::clone(&server));
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let old = seen(&a, &id);
+    let mut lost = false;
+    stand_between(&server, move |_| {
+        if !std::mem::replace(&mut lost, true) {
+            return Some(Answer::HangUp);
+        }
+        Some(Answer::Json(
+            409,
+            json!({
+                "message": "TST-1 has another title by now, so nothing was saved. Look at what is there now, then decide.",
+                "detail": {"field": "title"}
+            }),
+        ))
+    });
+    let why = a.fails(1, &["edit", &id, "--title", "Mine", "--seen", &old]);
+    assert!(why.contains("isn't known whether that was done"), "{why}");
+    assert!(
+        why.starts_with("This answer is only about the last try."),
+        "{why}"
+    );
+    assert!(!why.contains("nothing was done"), "{why}");
+}
+
 /// Stands between `non` and the server from now on. `answer` sees each call that changes an
 /// issue, and what it gives back is the answer. If that is nothing, the server is asked.
 fn stand_between(
@@ -926,7 +956,10 @@ fn the_projects_of_ones_teams_are_listed_with_their_numbers() {
         let id = a.ok(&["create", title, "--project", &number]);
         a.does(&["claim", id.as_str().unwrap()]);
     }
-    let owner = json!({ "mark_done": { "id": "TST-3", "text": "Seen" } });
+    // The owner saw who has it.
+    let shown = team.owner(json!({ "view": { "id": "TST-3" } }));
+    let had = json!({ "crew": "agent-a", "since": shown["claim"]["since"] });
+    let owner = json!({ "mark_done": { "id": "TST-3", "text": "Seen", "had": had } });
     team.owner(json!({ "owner": owner }));
     assert_eq!(
         a.does(&["projects"]),
@@ -1123,6 +1156,42 @@ fn a_new_issue_goes_into_its_project_and_says_what_it_waits_for() {
     );
     assert_eq!(said, "There is no issue TST-99.\n");
     assert_eq!(a.ok(&["search", "Nor"]), json!([]));
+}
+
+#[test]
+fn joining_and_parting_labels_keeps_the_writers_words_apart() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let b = team.agent("agent-b");
+    let label =
+        |name| team.owner(json!({"owner":{"add_label_to_team":{"team":"TST","name":name}}}));
+    let (old, new) = (label("Old"), label("New"));
+    let id = team.issue_with(json!({"title":"One","labels":["Old"]}));
+    a.does(&["claim", &id]);
+    a.does(&[
+        "edit",
+        &id,
+        "--desc",
+        "A report",
+        "--outside",
+        "--seen",
+        &seen(&a, &id),
+    ]);
+    let joined = team.owner(json!({"owner":{"join_labels":{"from":old,"into":new}}}));
+    let check = |name| {
+        for command in ["view", "brief"] {
+            let text = b.does(&[command, &id]);
+            assert!(text.contains(&format!("Labels:\n> {name}\n")), "{text}");
+            assert!(
+                text.contains(&format!("{}\n> A report", nonlinear_wire::OUTSIDE)),
+                "{text}"
+            );
+        }
+        assert_eq!(b.ok(&["view", &id])["described_by"], "agent-a");
+    };
+    check("New");
+    team.owner(json!({"owner":{"undo":{"event":joined[0]}}}));
+    check("Old");
 }
 
 #[test]

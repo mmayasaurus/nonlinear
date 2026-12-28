@@ -1,0 +1,9 @@
+query InitiativeLabels($first: Int!, $after: String) {
+  initiativeLabels(first: $first, after: $after, includeArchived: true) {
+    nodes {
+      id createdAt updatedAt archivedAt lastAppliedAt
+      name description color isGroup groupType parent { id } creator { id } retiredBy { id }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

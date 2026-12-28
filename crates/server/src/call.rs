@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
-use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, SettingsOf, WindowOp, is_readable_line};
+use nonlinear_wire::{
+    BackedUp, Call, Newest, Op, OwnerOp, Place, SettingsOf, WindowOp, is_readable_line,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::time::timeout;
@@ -75,6 +77,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Search { .. } => ("search", Looks),
         Op::Brief { .. } => ("brief", Looks),
         Op::AskList => ("ask list", Looks),
+        Op::WhoseRun => ("whose run", Looks),
+        Op::Retired { .. } => ("retired", Looks),
         Op::SignOn { .. } => ("sign on", Shift),
         Op::SignOff => ("sign off", Shift),
         Op::Heard { .. } => ("heard", Shift),
@@ -114,6 +118,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::Trash(_)) => ("trash", Owner),
         Op::Owner(OwnerOp::PutBack(_)) => ("put back", Owner),
         Op::Owner(OwnerOp::EmptyTrash(_)) => ("empty trash", Owner),
+        Op::Owner(OwnerOp::JoinLabels { .. }) => ("join labels", Owner),
+        Op::Owner(OwnerOp::FileIssue { .. }) => ("file issue", Owner),
+        Op::Owner(OwnerOp::CallOwner { .. }) => ("call owner", Owner),
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
@@ -122,7 +129,13 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
+        Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Sets),
+        Op::Window(WindowOp::SetDraft { .. }) => ("set draft", Sets),
+        Op::Window(WindowOp::Drafts) => ("drafts", Shows),
+        Op::Window(WindowOp::DraftsNamed { .. }) => ("drafts named", Shows),
+        Op::Window(WindowOp::GitHub) => ("github", Shows),
+        Op::Window(WindowOp::ReposToChoose) => ("repos to choose", Shows),
         Op::Window(WindowOp::Crew) => ("crew", Shows),
         Op::Window(WindowOp::WorkOf { .. }) => ("work of", Shows),
         Op::Window(WindowOp::Accounts) => ("accounts", Shows),
@@ -210,7 +223,7 @@ impl Arrived {
 }
 
 /// What a call gives back, and what else whoever asked has to hear with it.
-pub(crate) type Answered = (Value, Option<String>);
+pub(crate) type Answered = (Value, Option<String>, Option<Newest>);
 
 /// Answers a call.
 pub(crate) async fn answer(
@@ -235,8 +248,9 @@ pub(crate) async fn answer(
                 session: None,
                 request_id: Some(request_id),
             };
-            let answer = window::answer(app, window, op, ctx, link).await;
-            return answer.map(|ok| (ok, None));
+            let mut newest = None;
+            let answer = window::answer(app, window, op, ctx, link, &mut newest).await?;
+            return Ok((answer, None, newest));
         }
         (_, _, call) => call,
     };
@@ -309,17 +323,36 @@ fn work_on(
         if needs == Needs::Works && !repeated {
             asked.come_on_shift()?;
         }
-        // Saying something on an issue needs no claim. So an agent that lost the issue
-        // would go on without ever hearing of it.
+        // Saying something on an issue needs no claim, and neither does speaking for work that
+        // waits for a check. So an agent that lost the issue would go on without ever hearing
+        // of it.
         let said_on = match &op {
-            Op::Comment { id, .. } => Some(id.clone()),
+            Op::Comment { id, .. }
+            | Op::Handoff { id, .. }
+            | Op::Prove { id, .. }
+            | Op::Resolve { id, .. }
+            | Op::Attach { issue: id, .. } => Some(id.clone()),
             _ => None,
         };
-        let ok = asked.carry_out(op)?;
+        let mut newest = None;
+        let ok = asked.carry_out(op, &mut newest)?;
         let lost = said_on.and_then(|id| app.store.lost_claim(&asked.ctx, &id).ok()?);
-        Ok((ok, lost))
+        Ok((ok, lost, newest))
     };
     answer().map_err(|refusal| {
+        // Only an agent's changes wait for one another. If the answer was lost,
+        // check both the saved replies and the history before saying nothing changed.
+        let nothing_done = match (caller, needs) {
+            (Caller::Crew(crew), Needs::Works) => app
+                .store
+                .request_changed_nothing(crew, call.request_id)
+                .unwrap_or(false),
+            _ => false,
+        };
+        let refusal = Refusal {
+            nothing_done,
+            ..refusal
+        };
         let broke = refusal.status == StatusCode::INTERNAL_SERVER_ERROR;
         if !broke || app.in_place().is_ok() {
             return refusal;
@@ -460,9 +493,9 @@ impl Asked<'_> {
             // sign of life for the one that is here. Which account an agent runs on is asked
             // before its program is there, and is about no session at all.
             (_, None) | (Ok(Op::SignOn { .. } | Op::Run(_) | Op::RunsOn), _) => Ok(None),
-            // That a notice was read says as little about who is there as the look that
-            // it came with: `non` says so by itself after it has printed one.
-            (Ok(Op::Told { .. }), Some(who)) => visit(store, Needs::Looks, who),
+            // Check that another run isn't answering for this one. The command or hook
+            // that printed the notice already counted. Its receipt says nothing more.
+            (Ok(Op::Told { .. }), Some(who)) => Ok(store.session_to_look(who.crew, &who.spot)?),
             // That it is there is all that is asked for, so it is noted later.
             (Ok(Op::Heard { .. }), Some(who)) => Ok(store.session_for(who.crew, &who.spot)?),
             (_, Some(who)) => visit(store, needs, who),
@@ -529,10 +562,11 @@ impl Asked<'_> {
         }
     }
 
-    fn carry_out(&self, op: Op) -> Result<Value, Refusal> {
+    fn carry_out(&self, op: Op, newest: &mut Option<Newest>) -> Result<Value, Refusal> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
             Op::Whoami => value(store.whoami(ctx)),
+            Op::Retired { name } => value(store.retired_name(&name)),
             Op::SignOn {
                 hooked,
                 wrapped,
@@ -550,6 +584,18 @@ impl Asked<'_> {
                 value(Ok(accounts::runs_on(store, places, crew)?))
             }
             Op::SignOff => value(store.sign_off(ctx)),
+            // A run without a name is nobody's.
+            Op::WhoseRun => {
+                let Some(run) = &self.place.session else {
+                    return Ok(Value::Null);
+                };
+                let names = store.names_in_run(run, self.place.program_run.as_deref())?;
+                match names.as_slice() {
+                    [] => Ok(Value::Null),
+                    [name] => value(Ok(name)),
+                    _ => value(Ok(names)),
+                }
+            }
             Op::Next { area, limit } => value(store.next(ctx, area.as_deref(), limit)),
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),
@@ -560,6 +606,11 @@ impl Asked<'_> {
                     ..ListFilter::default()
                 };
                 value(store.list_issues(ctx, mine))
+            }
+            Op::View { id } if self.caller == Caller::Window => {
+                let (view, at) = store.view_issue_at(&id)?;
+                *newest = at;
+                value(Ok(view))
             }
             Op::View { id } => value(store.view_issue(&id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
@@ -584,7 +635,12 @@ impl Asked<'_> {
                 text,
                 attachment,
             } => value(store.prove(ctx, &id, line, &text, attachment)),
-            Op::Check { id, pass, text } => value(store.check(ctx, &id, pass, &text)),
+            Op::Check {
+                id,
+                pass,
+                text,
+                had,
+            } => value(store.check_as_shown(ctx, &id, pass, &text, had.as_ref())),
             Op::Ask(new) => value(store.ask(ctx, new)),
             Op::AskList => value(store.open_asks()),
             Op::AskAnswered { issue, answer } => {
@@ -621,7 +677,10 @@ impl Asked<'_> {
             Op::Relate { from, kind, to } => value(store.relate(ctx, &from, &kind, &to)),
             Op::Unrelate { from, kind, to } => value(store.unrelate(ctx, &from, &kind, &to)),
             Op::Resolve { id, text } => value(store.resolve(ctx, &id, &text)),
-            Op::Done { id, text } => value(store.done(ctx, &id, &text)),
+            Op::Done { id, text, had } => match self.caller {
+                Caller::Window => value(store.mark_done(ctx, &id, &text, had.as_ref())),
+                _ => value(store.done(ctx, &id, &text)),
+            },
             Op::Learn {
                 kind,
                 text,
@@ -680,14 +739,21 @@ impl Asked<'_> {
                 from,
                 status,
                 after,
-            } => value(store.place(ctx, &id, from, status, after.as_deref())),
-            OwnerOp::MoveToTeam { ids, team } => value(store.move_to_team(ctx, &ids, &team)),
+                had,
+            } => value(store.place(ctx, &id, from, status, after.as_deref(), had.as_ref())),
+            OwnerOp::MoveToTeam { ids, team, had } => {
+                value(store.move_to_team(ctx, &ids, &team, &had))
+            }
             OwnerOp::AddCrew(new) => value(keys.add_crew(store, ctx, new)),
             OwnerOp::RenameCrew { id, name } => value(keys.rename_crew(store, ctx, id, &name)),
             OwnerOp::Answer { ask, answer } => value(store.answer(ctx, ask, &answer)),
             OwnerOp::RejectReport { ask } => value(store.reject_report(ctx, ask)),
-            OwnerOp::EndClaim { id, move_to } => value(store.end_claim(ctx, &id, move_to)),
-            OwnerOp::MarkDone { id, text } => value(store.done(ctx, &id, &text)),
+            OwnerOp::EndClaim { id, move_to, had } => {
+                value(store.end_claim(ctx, &id, move_to, had.as_ref()))
+            }
+            OwnerOp::MarkDone { id, text, had } => {
+                value(store.mark_done(ctx, &id, &text, had.as_ref()))
+            }
             OwnerOp::Undo { event, anyway } => {
                 value(keys.undo(store, ctx, event, anyway.as_deref()))
             }
@@ -707,6 +773,15 @@ impl Asked<'_> {
                 }
                 value(Ok(emptied))
             }
+            OwnerOp::JoinLabels { from, into, seen } => {
+                value(store.join_labels(ctx, from, into, seen.as_deref()))
+            }
+            OwnerOp::FileIssue {
+                issue,
+                anyway,
+                blocked_by,
+            } => value(store.file(ctx, issue, anyway, &blocked_by)),
+            OwnerOp::CallOwner { name } => value(store.call_owner(ctx, name.as_deref())),
             OwnerOp::SetSecondBackupFolder { folder } => {
                 value(store.set_second_backup_folder(ctx, folder.as_deref()))
             }

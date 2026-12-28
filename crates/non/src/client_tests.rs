@@ -625,14 +625,23 @@ fn an_error_after_a_lost_answer_says_that_it_was_sent_before() {
     for unsure in [&refused, &unclear, &no_key] {
         assert!(unsure.is_unsure(), "{unsure:?}");
     }
-    // The server looks for its first answer before it makes anybody stand down, so
-    // it is known that nothing was done.
+    // A refusal can come before the server gets to look for the first answer.
     let stand_down = after_a_loss(|_| no(json!("claimed")));
+    assert!(stand_down.is_unsure(), "{stand_down:?}");
+    let unknown =
+        after_a_loss(|_| Answer::Json(401, json!({"message": "Unknown key.", "detail": null})));
+    assert!(unknown.is_unsure(), "{unknown:?}");
+    // Only an explicit answer about earlier tries settles that nothing changed.
+    let nothing_done = after_a_loss(|_| {
+        let body = json!({ "stand_down": null, "message": "No.", "detail": 0, "notice": null,
+            "nothing_done": true });
+        Answer::Json(400, body)
+    });
     assert!(
-        matches!(stand_down, ClientError::Refused(_)),
-        "{stand_down:?}"
+        matches!(nothing_done, ClientError::Refused(_)),
+        "{nothing_done:?}"
     );
-    assert!(!stand_down.is_unsure());
+    assert!(!nothing_done.is_unsure());
 }
 
 #[test]

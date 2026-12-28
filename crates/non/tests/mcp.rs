@@ -347,6 +347,27 @@ fn an_agent_works_from_the_first_look_to_the_end() {
     mcp.does("sign_off", json!({ "folder": here(&a) }));
 }
 
+/// The sentence for an agent that the owner retired says to stand down itself. A tool says
+/// it as a command does, and not a second time above it.
+#[test]
+fn a_retired_agent_that_uses_a_tool_is_told_once_to_stand_down() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    a.does(&["sign-on"]);
+    let mut mcp = Mcp::start(&a);
+    let name = nonlinear_wire::name_key(&team.real("agent-a"));
+    let crew = team.server.store.crew_keys_by_name().unwrap();
+    let (crew, _) = crew.into_iter().find(|(_, key)| *key == name).unwrap();
+    let it = json!({ "kind": "crew", "id": crew.to_string() });
+    team.owner(json!({ "owner": { "trash": [it] } }));
+    let as_typed = a.fails(2, &["next"]);
+    assert!(as_typed.contains("STAND DOWN: stop working."), "{as_typed}");
+    for tool in ["next", "mine"] {
+        let said = mcp.fails(tool, json!({ "folder": here(&a) }));
+        assert_eq!(said, as_typed.trim_end(), "{tool}");
+    }
+}
+
 #[test]
 fn claiming_a_taken_issue_says_to_stand_down() {
     let team = Team::new();
@@ -478,6 +499,26 @@ fn without_a_name_it_reads_and_says_how_to_get_one() {
         "{said}"
     );
     assert!(said.contains(".fleet-agent"), "{said}");
+    // Nobody can type an option or set a variable for a tool. So it names what can be
+    // done from here: the folder, the command instead, or the owner.
+    let asked = mcp.does("whoami", json!({ "folder": here(&nobody) }));
+    for said in [&said, &asked] {
+        assert!(!said.contains("- the option --agent NAME"), "{said}");
+        assert!(!said.contains("environment variable"), "{said}");
+        assert!(
+            said.contains("- `folder`: the whole path of a folder"),
+            "{said}"
+        );
+        assert!(said.contains("with the option --agent NAME"), "{said}");
+        assert!(said.contains("non mcp --agent NAME"), "{said}");
+    }
+    // The command still names all four.
+    let typed = nobody.fails(1, &["comment", &id, "Hello"]);
+    assert!(typed.contains("- the option --agent NAME"), "{typed}");
+    assert!(
+        typed.contains("- the environment variable NONLINEAR_AGENT"),
+        "{typed}"
+    );
 }
 
 #[test]
@@ -947,7 +988,7 @@ fn says_first(mcp: &mut Mcp, agent: &Agent, session: Session, call: &str, tool: 
         (&json!("mcp_tool"), &json!("nonlinear"))
     );
     let event = json!({
-        "session_id": session.name,
+        "session_id": agent.team.run(session.name),
         "cwd": agent.folder,
         "hook_event_name": "PreToolUse",
         "tool_name": format!("mcp__nonlinear__{tool}"),

@@ -176,7 +176,7 @@ fn a_server_that_is_stopping_does_nothing_more_and_says_so() {
     team.issue("Two");
     let b = team.agent("agent-b");
     a.does(&["sign-on"]);
-    server.store.stop_saving();
+    server.store.stop_saving().unwrap();
     const WHY: &str = "Nonlinear is stopping, so nothing was saved. Try again once it runs again.";
     // An error like any other: nobody has to stand down, and nothing is unsure.
     assert_eq!(a.fails(1, &["comment", &id, "Hello"]), format!("{WHY}\n"));
@@ -361,6 +361,121 @@ fn no_later_error_hides_that_a_change_may_have_been_done() {
             "{said:?}"
         );
     }
+}
+
+#[test]
+fn a_forgotten_answer_still_says_that_the_request_was_done() {
+    let dir = data_folder();
+    let mut lost = false;
+    let _fake = Fake::on(&dir.path().join("data"), move |_| {
+        if !std::mem::replace(&mut lost, true) {
+            return Answer::HangUp;
+        }
+        let mut body = refusal("That was done last week. The answer is no longer kept.");
+        body["detail"] = json!({"done": true});
+        Answer::Json(400, body)
+    });
+    let said = says(&dir, &["done", "TST-1", "It works"]);
+    assert_eq!(
+        plain(1, &said),
+        "That was done last week. The answer is no longer kept.\n"
+    );
+}
+
+#[test]
+fn retiring_an_agent_after_done_doesnt_say_its_report_was_lost() {
+    let dir = data_folder();
+    let b = nonlinear_core::testing::Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let mut first = None;
+    let fake = Fake::on(&dir.path().join("data"), move |seen| {
+        let call: nonlinear_wire::Call = serde_json::from_value(seen.json()).unwrap();
+        if first.is_none() {
+            let mut ctx = a.ctx();
+            ctx.request_id = Some(call.request_id);
+            b.store.done(&ctx, &id, "It works").unwrap();
+            first = ctx.request_id;
+            return Answer::HangUp;
+        }
+        assert_eq!(first, Some(call.request_id));
+        // The key was checked before the retry waited its turn.
+        b.store
+            .trash(
+                &nonlinear_core::testing::owner_ctx(),
+                nonlinear_core::TrashKind::Crew,
+                &a.id.to_string(),
+            )
+            .unwrap();
+        assert!(
+            b.store
+                .request_changed_nothing(a.id, call.request_id)
+                .is_err()
+        );
+        let mut body = refusal(&nonlinear_wire::retired("agent-a"));
+        body["stand_down"] = json!("retired");
+        Answer::Json(409, body)
+    });
+    let said = says(&dir, &["done", "TST-1", "It works"]);
+    let why = plain(2, &said);
+    assert_eq!(fake.asked().len(), 2);
+    assert!(why.contains("STAND DOWN"), "{why}");
+    assert!(!why.contains("wasn't saved"), "{why}");
+    assert!(
+        why.contains("isn't known") && !why.contains("non view"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_retry_under_another_agents_key_cant_settle_the_first_try() {
+    let dir = data_folder();
+    let keys = dir.path().join("data/keys.json");
+    let b = nonlinear_core::testing::Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let fake = Fake::on(&dir.path().join("data"), move |seen| {
+        let call: nonlinear_wire::Call = serde_json::from_value(seen.json()).unwrap();
+        if seen.header("authorization") == Some("Bearer key-of-a") {
+            let mut ctx = a.ctx();
+            ctx.request_id = Some(call.request_id);
+            b.store.done(&ctx, &id, "It works").unwrap();
+            b.store
+                .rename_crew(&nonlinear_core::testing::owner_ctx(), a.id, "agent-b")
+                .unwrap();
+            let other = b.agent("agent-a", "two");
+            fs::write(&keys, json!({"AGENT-A": other.key}).to_string()).unwrap();
+            return Answer::HangUp;
+        }
+        let key = seen
+            .header("authorization")
+            .unwrap()
+            .strip_prefix("Bearer ")
+            .unwrap();
+        let other = b.store.crew_for_key(key).unwrap().unwrap();
+        assert!(
+            !b.store
+                .request_changed_nothing(a.id, call.request_id)
+                .unwrap()
+        );
+        assert!(
+            b.store
+                .request_changed_nothing(other, call.request_id)
+                .unwrap()
+        );
+        let mut body = refusal("That request id was already used for a different request.");
+        body["nothing_done"] = json!(true);
+        Answer::Json(400, body)
+    });
+    let said = says(&dir, &["done", "TST-1", "It works"]);
+    let why = plain(1, &said);
+    assert_eq!(fake.asked().len(), 2);
+    assert!(
+        why.contains("isn't known") && !why.contains("wasn't saved"),
+        "{why}"
+    );
 }
 
 #[test]

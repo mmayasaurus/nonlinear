@@ -82,7 +82,8 @@ impl Store {
 }
 
 /// The issues that are ready for somebody, urgent first: started on purpose, not
-/// stuck and with no open question. One that only the human owner owns is theirs to do.
+/// stuck, with no open question, and of no project that the owner has paused. One that
+/// only the human owner owns is theirs to do.
 fn candidates(conn: &Connection) -> Result<Vec<Candidate>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT i.id, i.team_id, t.prefix || '-' || i.number, i.area, s.kind FROM issues i
@@ -91,6 +92,8 @@ fn candidates(conn: &Connection) -> Result<Vec<Candidate>, CoreError> {
          WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL
            AND s.kind IN ('todo', 'progress', 'review', 'needs_check')
            AND i.stuck_reason IS NULL
+           AND NOT EXISTS(SELECT 1 FROM projects p WHERE p.id = i.project_id
+                          AND p.state = 'paused' AND p.trashed_at IS NULL)
            AND NOT EXISTS(SELECT 1 FROM asks a WHERE a.issue_id = i.id AND a.closed_at IS NULL)
            AND ifnull((SELECT max(o.crew_id IS NOT NULL) FROM issue_owners o
                        WHERE o.issue_id = i.id), 1)

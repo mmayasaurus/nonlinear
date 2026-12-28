@@ -12,6 +12,7 @@ use std::os::unix::fs::PermissionsExt;
 use common::events::{Session, claude, codex};
 use common::{Agent, Team};
 use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::{Change, Edit, Field, PullState, RepoFacts, RepoSeen, SeenPull, What};
 use serde_json::{Value, json};
 
 /// What a hook prints for the agent to read, if anything.
@@ -213,8 +214,40 @@ fn an_idle_window_reads_who_has_its_place() {
     assert_eq!(who_has(&a, &one), "agent-a");
 }
 
-/// `non run` around a Claude Code whose hooks aren't set up, which starts a helper whose
-/// hooks are. The helper's start is the first that is heard from inside, so it has the
+#[test]
+fn a_helper_that_starts_after_a_command_named_the_program_gets_nothing() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let a = a.with("TMPDIR", a.folder.to_str().unwrap());
+    let id = team.issue("One");
+    let start = claude("helper").starts(&a.folder, "startup").to_string();
+    fs::write(a.folder.join("start.json"), start).unwrap();
+    let non = env!("CARGO_BIN_EXE_non");
+    let script = team.real(&format!(
+        "set -e; export CLAUDE_CODE_SESSION_ID=run-1; '{non}' claim {id}; \
+         '{non}' hook --program claude < start.json > helper.txt; \
+         '{non}' comment {id} Hello; '{non}' handoff {id} --next Check; \
+         '{non}' done {id} Written"
+    ));
+    let said = a.non(&["run", "--", "/bin/sh", "-c", &script]);
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    assert_eq!(fs::read_to_string(a.folder.join("helper.txt")).unwrap(), "");
+    assert!(
+        said.out.contains(&format!("Your comment is on {id}.")),
+        "{said:?}"
+    );
+    assert!(
+        said.out.contains(&format!("Your handoff is on {id}.")),
+        "{said:?}"
+    );
+    assert!(
+        said.out.contains(&format!("Your part of {id} is done")),
+        "{said:?}"
+    );
+}
+
+/// A script claims before the program names itself. The helper's start is the
+/// first that says which program is at work inside `non run`, so it has the
 /// place, and the agent itself is kept out. Nothing shows which of the two started the
 /// other, so what the agent reads says both before it says what to do.
 #[test]
@@ -227,8 +260,9 @@ fn an_agent_inside_non_run_reads_that_it_can_be_either_way_round() {
     fs::write(a.folder.join("start.json"), start).unwrap();
     let non = env!("CARGO_BIN_EXE_non");
     let script = team.real(&format!(
-        "export CLAUDE_CODE_SESSION_ID=run-1; '{non}' claim {id} > claimed.txt 2>&1; \
+        "unset CLAUDE_CODE_SESSION_ID; '{non}' claim {id} > claimed.txt 2>&1; \
          '{non}' hook --program claude < start.json > helper.txt 2>&1; \
+         export CLAUDE_CODE_SESSION_ID=run-1; \
          '{non}' comment {id} Hello > kept-out.txt 2>&1; echo \"code $?\" >> kept-out.txt; \
          '{non}' sign-on --take-over > over.txt 2>&1; echo \"code $?\" >> over.txt; \
          '{non}' claim {id} > again.txt 2>&1"
@@ -265,6 +299,26 @@ fn an_agent_inside_non_run_reads_that_it_can_be_either_way_round() {
         again,
         format!("{id} is yours. To read it: non brief {id}\n")
     );
+}
+
+#[test]
+fn a_start_after_a_quiet_claim_lists_only_work_still_held() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue_with(json!({"title":"Old report","outside":true}));
+    a.does(&["claim", &id]);
+    later(&a, &["expires_at"], 121);
+    assert_eq!(who_has(&a, &id), Value::Null);
+    let session = codex("run-1");
+    let text = hook(&a, session, &session.starts(&a.folder, "startup")).unwrap();
+    assert!(text.contains("You have no issue."), "{text}");
+    assert!(!text.contains("Old report"), "{text}");
+    let said = a.does(&["comment", "--outside", &id, "More"]);
+    assert!(
+        said.contains(&format!("Your claim on {id} ended")),
+        "{said}"
+    );
+    assert!(said.contains("claim it again"), "{said}");
 }
 
 /// An agent whose commands name no run starts a helper that has hooks and isn't Claude
@@ -349,6 +403,155 @@ fn an_agent_whose_lost_issue_somebody_else_has_reads_who() {
     );
 }
 
+/// A repository of the team's own, and GitHub's number for it. All teams are in one database.
+fn repository(team: &Team) -> (String, i64) {
+    let prefix = team.real("TST");
+    let number = prefix.trim_start_matches(|c: char| c.is_alphabetic());
+    (format!("somebody/{prefix}"), number.parse().unwrap())
+}
+
+/// The team links its repository.
+fn linked(team: &Team) {
+    let link = Edit {
+        what: What::Team(team.real("TST")),
+        changes: vec![Change {
+            field: Field::Repos,
+            from: json!([]),
+            to: json!([repository(team).0]),
+        }],
+    };
+    team.server.store.edit(&owner_ctx(), &[link]).unwrap();
+}
+
+/// A pull request with the branch that Nonlinear names for an issue. All of it happened `at`.
+fn a_pull(team: &Team, id: &str, state: PullState, at: i64) -> SeenPull {
+    let is_over = state == PullState::Merged;
+    SeenPull {
+        number: 7,
+        title: "Say hello".into(),
+        body: String::new(),
+        branch: format!("{}-say-hello", team.real(id).to_lowercase()),
+        base: "main".into(),
+        commit: "1234567".into(),
+        state,
+        from: Some(repository(team).0),
+        by_a_person: true,
+        created_at: at,
+        merged_at: is_over.then_some(at),
+        closed_at: is_over.then_some(at),
+        updated_at: at,
+    }
+}
+
+/// GitHub's clock says the same as the Mac's here.
+fn look(team: &Team, pull: &SeenPull) {
+    let (name, github_id) = repository(team);
+    let repo = RepoSeen {
+        linked_as: name.clone(),
+        answered_at: 1000,
+        ahead: Some(0),
+        last_look: None,
+        whole: true,
+        facts: Some(RepoFacts {
+            github_id,
+            name,
+            private: true,
+            default_branch: "main".into(),
+        }),
+    };
+    let seen = std::slice::from_ref(pull);
+    team.server.store.saw_pulls(&repo, seen).unwrap();
+}
+
+/// The usual end of an agent's work: it opens its pull request, maybe merges it, and is gone
+/// before Nonlinear looks at GitHub again.
+#[test]
+fn an_agent_that_is_gone_before_the_next_look_leaves_its_issue_where_it_belongs() {
+    for (state, wanted) in [
+        (PullState::Open, "review"),
+        (PullState::Merged, "needs_check"),
+    ] {
+        for goes in ["sign-off", "unclaim"] {
+            let team = Team::new();
+            linked(&team);
+            let a = agent(&team, "agent-a");
+            let id = team.issue("One");
+            a.does(&["claim", &id]);
+            let store = &team.server.store;
+            let then = store.now() + 5;
+            until_after(then);
+            let one = a_pull(&team, &id, state, then);
+            match goes {
+                "sign-off" => a.does(&["sign-off"]),
+                _ => a.does(&["unclaim", &id, "It is open"]),
+            };
+            assert_eq!(a.ok(&["view", &id])["status_kind"], "todo", "{goes}");
+            look(&team, &one);
+            let kind = a.ok(&["view", &id])["status_kind"].clone();
+            assert_eq!(kind, wanted, "{goes}, {state:?}");
+        }
+    }
+}
+
+/// Waits until the clock says more than that.
+fn until_after(then: i64) {
+    while nonlinear_core::Clock::now(&nonlinear_core::SystemClock) <= then {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+/// The pull request of its issue was merged while it worked. Whatever it does next on the
+/// issue tells it that this is over, and not to claim it again.
+#[test]
+fn an_agent_whose_pull_request_was_merged_reads_that_it_is_over() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let prove = ["prove", &id, "It works"];
+    assert!(!a.does(&prove).contains("Your claim"));
+    linked(&team);
+    look(
+        &team,
+        &a_pull(
+            &team,
+            &id,
+            PullState::Merged,
+            team.server.store.now() + 1000,
+        ),
+    );
+    let over = format!(
+        "Pull request 7 was merged, so {id} needs a check now. Your claim ended. Stop working on \
+         it. If something is still missing, say so on the issue, or file a new one.\n"
+    );
+    // What it adds to its work goes through.
+    fs::write(a.folder.join("log.txt"), "All is well").unwrap();
+    for more in [
+        &["comment", &id, "One thing is missing"][..],
+        &["attach", &id, "log.txt"],
+        &prove,
+        &["handoff", &id, "--tried", "All of it"],
+        &["resolve", &id, "Like this"],
+    ] {
+        let said = a.does(more);
+        assert!(said.ends_with(&format!("\n\n{over}")), "{more:?}: {said}");
+    }
+    let refused = a.fails(2, &["done", &id, "It works"]);
+    let kept = format!(
+        "Your report wasn't saved. To put it on the issue as a comment: non comment {id} TEXT\n"
+    );
+    assert_eq!(
+        refused,
+        format!("{over}{kept}What else there is: non next\n")
+    );
+    let refused = a.fails(2, &["edit", &id, "--title", "Another one"]);
+    let say = format!("To say what should change: non comment {id} TEXT\n");
+    assert_eq!(
+        refused,
+        format!("{over}{say}What else there is: non next\n")
+    );
+}
+
 /// The owner gave its issue to another agent while it worked, and nothing told it. Its
 /// comment goes through, and tells it who has the issue now.
 #[test]
@@ -359,7 +562,11 @@ fn an_agent_whose_issue_the_owner_gave_to_somebody_else_reads_who() {
     a.does(&["claim", &id]);
     b.does(&["sign-on"]);
     let crew = b.ok(&["whoami"])["crew"].clone();
-    team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": crew } } }));
+    // The owner saw who has it.
+    let shown = team.owner(json!({ "view": { "id": id } }));
+    let had = json!({ "crew": "agent-a", "since": shown["claim"]["since"] });
+    let end = json!({ "id": id, "move_to": crew, "had": had });
+    team.owner(json!({ "owner": { "end_claim": end } }));
     assert_eq!(who_has(&a, &id), "agent-b");
     let on_it = format!("Your comment is on {id}. Everything on it: non comments {id}\n");
     let who = format!(

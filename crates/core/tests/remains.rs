@@ -201,6 +201,8 @@ fn whatever_nonlinear_left_is_something() {
     assert_eq!((there.backups, there.newest_backup), (0, None));
     left("files/ab/something", a_file);
     left("before-start/1/nonlinear.db", a_file);
+    // The folder that the program of a chat runs in. A chat is only ever in a database.
+    left("chats/12", &|path| fs::create_dir(path).unwrap());
     // Nobody can say what is behind a link, or in a folder that can't be read.
     left("backups", &|path| symlink("/nowhere", path).unwrap());
     let folder = TempDir::new().unwrap();

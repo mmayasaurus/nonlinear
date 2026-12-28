@@ -225,3 +225,20 @@ fn codex_says_where_to_approve_it() {
     let text = Program::Claude.shown(NON, |_| false).text;
     assert!(!text.contains("approve"), "{text}");
 }
+
+/// What the hooks do for an agent that no folder names is not the same in the two programs,
+/// and the owner reads here which it is.
+#[test]
+fn it_says_whose_hooks_count_where_no_folder_names_an_agent() {
+    let claude = Program::Claude.shown(NON, |_| false).text;
+    let codex = Program::Codex.shown(NON, |_| false).text;
+    let nobody = "Where nobody has said which agent works in a folder, the hooks do nothing";
+    assert!(
+        claude.contains(&format!(
+            "{nobody} until an agent has signed on from inside its conversation, with this \
+             command: non sign-on --agent NAME\n"
+        )),
+        "{claude}"
+    );
+    assert!(codex.contains(&format!("{nobody}.\n")), "{codex}");
+}
