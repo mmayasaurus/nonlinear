@@ -4,6 +4,7 @@ import { StatusMark } from '../../icons/marks.tsx'
 import { useClock, When, when } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import type { Snapshot } from '../../wire/Snapshot.ts'
 import { PreferencesColumn, PreferencesHead, type PreferencesPages } from '../preferences/head.tsx'
@@ -336,10 +337,12 @@ function Times({ often, snapshots, opening, onLookInside, off }: TimesProps) {
     return days.length <= 2 ? `${count} from ${listed(days)}` : `${count}, back to ${days.at(-1) ?? ''}`
   })
   const shared = sharingADay(snapshots)
+  // The next backup pushes the last one that shows out of the list.
+  const list = useNextLine()
   return (
     <section aria-label={name}>
       <h3 className="backups-often">{name}</h3>
-      <ul>
+      <ul ref={list}>
         {(isOpen ? snapshots : snapshots.slice(0, first)).map((snapshot) => (
           <Time
             key={snapshot.dir}
@@ -390,7 +393,7 @@ function Time({ snapshot, form, withTime, isOpening, onLookInside, off }: TimePr
     return withTime && form !== 'line' ? `${day}, ${when(snapshot.at, now, 'time')}` : day
   })
   return (
-    <li className="backups-time">
+    <li className="backups-time" data-key={snapshot.dir}>
       <Icon name="away" size={17} color="mut" />
       <span>{words}</span>
       <Button

@@ -414,7 +414,19 @@ test('all backups can be seen and told apart, and the one that is pressed is the
   expect(withTime(await namesIn('Every month'))).toHaveLength(2)
   expect((await namesIn('Every day')).filter((name) => /^Look inside, \w+day, \w+ \d+$/.test(name)).length).toBeGreaterThan(27)
 
+  // The next backup is made, and the list shows three: the line with the focus goes. The one
+  // before it has the focus then, and Enter opens nothing.
+  await open(page, 'Backups')
+  await hours.getByRole('button', { name: /^Look inside, / }).nth(2).focus()
+  const above = await hours.getByRole('listitem').nth(1).innerText()
+  await page.evaluate(() => window.dispatchEvent(new Event('backed-up')))
+  await expect(hours.getByRole('listitem').nth(2)).toHaveText(above, { useInnerText: true })
+  await expect(hours.getByRole('listitem').nth(2)).toBeFocused()
+  await page.keyboard.press('Enter')
+  expect(await asked(page)).toEqual([])
+
   // The second one of the list opens, not the first.
+  await open(page, 'BackupsFewHours')
   await hours.getByRole('button', { name: /^Look inside, / }).nth(1).click()
   expect(await asked(page)).toEqual(['look inside -300'])
   await expect(hours.getByRole('listitem').nth(1).getByRole('button')).toHaveText('Opening…')

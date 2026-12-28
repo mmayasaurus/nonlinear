@@ -422,6 +422,12 @@ function Over({ page, children }: { page?: ReactNode; children: (isOpen: boolean
 function Kept(props: Partial<BackupsProps>) {
   const off = useAway()
   const [opening, setOpening] = useState<Snapshot | null>(null)
+  // The next hour has its backup. A test says when.
+  const [isLater, setIsLater] = useState(false)
+  useSaid('backed-up', () => {
+    setIsLater(true)
+  })
+  const kept = props.snapshots ?? snapshots
   const [leftover, setLeftover] = useState(props.leftover ?? null)
   const [isTakingAway, setIsTakingAway] = useState(false)
   const [isRunning, setIsRunning] = useState(false)
@@ -433,7 +439,6 @@ function Kept(props: Partial<BackupsProps>) {
     <Around>
       <Backups
         pages={pages}
-        snapshots={snapshots}
         bytes={2_100_000_000}
         failed={null}
         second={{ kind: 'cloud', name: 'iCloud Drive', lastCopy: minusMinutes(20), state: 'works' }}
@@ -454,6 +459,7 @@ function Kept(props: Partial<BackupsProps>) {
         opening={opening}
         off={off}
         {...props}
+        snapshots={isLater ? [snapshot(now), ...kept] : kept}
         leftover={leftover}
         onTakeAway={() => {
           note('take away')
