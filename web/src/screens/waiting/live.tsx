@@ -49,7 +49,9 @@ export function WaitingOnYou() {
     const on = checks.find(({ done_means }) => done_means.some(({ attachment }) => attachment?.id === id))
     return on && isBuilt('/issue/:issue/file/:file') ? addressOf('/issue/:issue/file/:file', { issue: on.id, file: id }) : undefined
   }
+  const [isChoosing, setChoosing] = useState(false)
   const chooseFolder = () => {
+    setChoosing(true)
     store
       .call({ window: { pick_folder: { why: 'Choose where a second copy of your backups goes' } } })
       .then((folder) => {
@@ -61,6 +63,9 @@ export function WaitingOnYou() {
       .catch((why: unknown) => {
         toast({ text: 'No folder was chosen.', note: why instanceof Error ? why.message : String(why), wrong: true })
       })
+      .finally(() => {
+        setChoosing(false)
+      })
   }
   const helpWith = ({ question }: AskView) => {
     // A notice says in words what it is about, and in no other way.
@@ -68,7 +73,7 @@ export function WaitingOnYou() {
     return {
       actions: (
         <>
-          {/second backup folder/i.test(question) && <Button look="primary" off={off} onPress={chooseFolder}>Choose a folder…</Button>}
+          {/second backup folder/i.test(question) && <Button look="primary" off={off} isPending={isChoosing} onPress={chooseFolder}>Choose a folder…</Button>}
           {isBuilt('/preferences/:page?') && <Button href={addressOf('/preferences/:page?', { page: 'backups' })}>Look at the backups</Button>}
         </>
       ),

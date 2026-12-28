@@ -2,6 +2,7 @@ import { LabelDot } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import type { Joining } from '../../wire/Joining.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
@@ -20,6 +21,7 @@ interface LabelJoinProps {
   before: Joining | undefined
   onJoin: (before: Joining) => void
   onClose: () => void
+  returnTo?: ReturnTo | undefined
   isSaving: boolean
   refused?: string | undefined
   off?: string | undefined
@@ -28,7 +30,7 @@ interface LabelJoinProps {
 const called = ({ group, name }: LabelView) => (group === null ? name : `${group}, ${name}`)
 
 /** Which label another one is joined with, and what becomes of their issues. */
-export function LabelJoin({ label, others, issuesOf, chosen, onChoose, before, onJoin, onClose, isSaving, refused, off }: LabelJoinProps) {
+export function LabelJoin({ label, others, issuesOf, chosen, onChoose, before, onJoin, onClose, returnTo, isSaving, refused, off }: LabelJoinProps) {
   const into = others.find(({ id }) => id === chosen)
   return (
     <Dialog
@@ -37,6 +39,7 @@ export function LabelJoin({ label, others, issuesOf, chosen, onChoose, before, o
       width={480}
       isOpen
       onClose={onClose}
+      {...(returnTo && { returnTo })}
       note="You can undo this."
       actions={
         <>

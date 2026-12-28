@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import { Button } from '../../parts/button.tsx'
+import { useRef, useState } from 'react'
 import { Field } from '../../parts/field.tsx'
+import { NotSavedYet } from './not-saved-yet.tsx'
 import type { Writing } from './store.ts'
+import { offForFields } from './while-away.ts'
 import '../project/project.css'
 
 interface SavedTextProps {
@@ -17,9 +18,12 @@ interface SavedTextProps {
 }
 
 /** A text that is saved when its field is left, or with Enter. Until the server has it, it is
-    a draft. One that was left half written says so, with the way to save it. */
+    a draft. One that was left half written says so, with the way to save it. While Nonlinear
+    doesn't answer it is saved as soon as that is back. */
 export function SavedText({ label, writing, must, placeholder, width, off, isSaving }: SavedTextProps) {
   const [isIn, setIn] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+  const offHere = offForFields(off)
   const isMissing = must !== undefined && writing.value.trim() === ''
   return (
     <div
@@ -27,17 +31,18 @@ export function SavedText({ label, writing, must, placeholder, width, off, isSav
       onKeyDown={(event) => {
         if (event.key !== 'Enter') return
         event.preventDefault()
-        if (!isMissing && off === undefined) writing.saveShown()
+        if (!isMissing && offHere === undefined) writing.saveShown()
       }}
     >
       <Field
         label={label}
         hideLabel
         look="medium"
+        inputRef={field}
         {...(placeholder !== undefined && { placeholder })}
         {...(width !== undefined && { width })}
         value={writing.value}
-        off={off}
+        off={offHere}
         error={isMissing ? must : undefined}
         onChange={writing.onChange}
         onFocus={() => {
@@ -45,15 +50,10 @@ export function SavedText({ label, writing, must, placeholder, width, off, isSav
         }}
         onBlur={() => {
           setIn(false)
-          if (!isMissing && off === undefined) writing.saveTyped()
+          if (!isMissing && offHere === undefined) writing.saveTyped()
         }}
       />
-      {writing.isWritten && !isIn && !isMissing && !isSaving && (
-        <p className="project-set-unsaved">
-          This isn’t saved yet.
-          <Button look="text" size="small" off={off} onPress={writing.saveShown}>Save it</Button>
-        </p>
-      )}
+      {!isMissing && <NotSavedYet {...{ writing, off, isIn, isSaving, field }} />}
     </div>
   )
 }

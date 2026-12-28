@@ -9,13 +9,13 @@ import { useSaidHere } from '../panes/said-here.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
-import { Brain } from './brain.tsx'
+import { Brain, factOf } from './brain.tsx'
 import { lineOf } from './line.ts'
 import { useToday } from './today.ts'
 
 /** The server gives so many at once, and fewer if they are long. */
 const PAGE = 1_000
-const asks = (project: number, before: number | null) => ({ window: { brain: { project, before, limit: PAGE } } }) as const
+const asks = (project: number | null, before: number | null) => ({ window: { brain: { project, before, limit: PAGE } } }) as const
 
 interface Pages {
   /** Where each page begins. */
@@ -27,7 +27,7 @@ interface Pages {
 
 /** The pages as far as they are here. Where the next one begins is always asked of the one before
     it: a new line at the top pushes the others down. */
-function pagesOf(store: Store, project: number): { begins: (number | null)[]; pages: BrainPage[]; problem: string | undefined; isWhole: boolean } {
+function pagesOf(store: Store, project: number | null): { begins: (number | null)[]; pages: BrainPage[]; problem: string | undefined; isWhole: boolean } {
   const begins: (number | null)[] = []
   const pages: BrainPage[] = []
   let before: number | null = null
@@ -43,13 +43,17 @@ function pagesOf(store: Store, project: number): { begins: (number | null)[]; pa
   }
 }
 
-/** Every line of the shared brain that counts in this project. */
-function useFacts(project: number): Pages {
+const NONE: Pages = { begins: [], lines: undefined, problem: undefined }
+
+/** Every line of the shared brain that counts in this project. `null`: those of all projects.
+    Without any, nothing is asked. */
+function useFacts(project: number | null | undefined): Pages {
   const store = useStore()
   const last = useRef<Pages & { pages: readonly BrainPage[] }>({ begins: [], pages: [], lines: undefined, problem: undefined })
   const seen = useSyncExternalStore(
     store.subscribe,
     useCallback(() => {
+      if (project === undefined) return NONE
       const now = pagesOf(store, project)
       const was = last.current
       const isSame = <T,>(some: readonly T[], others: readonly T[]) => some.length === others.length && some.every((one, i) => one === others[i])
@@ -62,6 +66,7 @@ function useFacts(project: number): Pages {
   )
   const begins = JSON.stringify(seen.begins)
   useEffect(() => {
+    if (project === undefined) return
     // The names of the crew and of issues are in it too.
     const ends = (JSON.parse(begins) as (number | null)[]).map((before) => store.watch(asks(project, before), { parts: ['brain', 'asks', 'crew'] }))
     return () => {
@@ -94,11 +99,20 @@ function Inside({ project }: { project: ProjectView }) {
     [hasPage],
   )
   const shown = useMemo(() => lines?.flatMap((fact) => lineOf(fact, hrefOf) ?? []), [lines, hrefOf])
+  // Whoever wrote new words for a line that isn't here may have done that for another project.
+  const drafts = useAllDrafts()
+  const isMissing = lines !== undefined && drafts.some(({ about, name }) => {
+    const id = name === 'text' ? factOf(about) : undefined
+    return id !== undefined && !lines.some((line) => line.id === id)
+  })
+  const { lines: all } = useFacts(isMissing ? null : undefined)
+  const everywhere = useMemo(() => all && new Set(all.map(({ id }) => id)), [all])
   if (!shown) return <Problem>{problem}</Problem>
   return (
     <Brain
       {...{ project, crew, hrefOf, today, off, useSend, useUnsaved, useDrafts, useField, useAllDrafts }}
       lines={shown}
+      everywhere={everywhere}
       write={store.write}
       edit={store.edit}
       onTrash={async (id) => {

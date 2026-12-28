@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
@@ -190,11 +190,23 @@ function Lost({ asks, checks, knowsAll, again, useAllDrafts, useUnsaved, write }
   const all = useAllDrafts()
   const unsaved = useUnsaved()
   const drafts: Record<string, Draft> = Object.fromEntries(all.map(({ about, name, from, text }) => [lostKey(about, name), { from, text }]))
+  /** The words are saved: they are the answer. The page was loaded anew before it could put the
+      draft away. */
+  const isSaid = (name: string, text: string) => {
+    const id = askOfDraft(name)
+    const ask = id === null || id === again ? undefined : asks.find((one) => one.id === id)
+    return ask !== undefined && ask.answered_at !== null && ask.answer?.trim() === text.trim()
+  }
+  const said = JSON.stringify(knowsAll ? all.flatMap(({ about, name, text }) => (isSaid(name, text) ? [[about, name]] : [])) : [])
+  useEffect(() => {
+    for (const [about = '', name = ''] of JSON.parse(said) as string[][]) write(about, name, null)
+  }, [said, write])
   const gone = (key: string, { text }: Draft) => {
     if (!knowsAll) return null
     const [about = '', name = ''] = JSON.parse(key) as string[]
     const id = askOfDraft(name)
     if (id !== null) {
+      if (isSaid(name, text)) return null
       const ask = asks.find((one) => one.id === id)
       // An open one has its field. So has one that an agent answered without saying how, and
       // one that is being answered again.

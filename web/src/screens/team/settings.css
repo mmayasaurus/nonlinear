@@ -94,6 +94,16 @@
   }
   .in-place {
     margin-left: -9px;
+
+    .project-set-unsaved {
+      flex-wrap: wrap;
+      gap: 0 6px;
+      margin: 4px 0 0 9px;
+
+      .button {
+        margin-left: 0;
+      }
+    }
   }
   .team-line-means {
     flex: 1;

@@ -9,15 +9,18 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { letGoOfNo, textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
+import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import type { HowMany } from '../../wire/HowMany.ts'
+import type { Op } from '../../wire/Op.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { useStillSays } from '../panes/still-says.ts'
 import { aboutOf, type FromStore } from '../panes/store.ts'
 import { counted } from '../said/said.ts'
 import { hasToShow, meansOf, newKinds, placeAfterDrop } from './kinds.ts'
-import { NameInPlace } from './name-in-place.tsx'
+import { isBeingSaved, NameInPlace } from './name-in-place.tsx'
 
 export interface StatusesProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useField' | 'edit'> {
   team: TeamView
@@ -25,6 +28,10 @@ export interface StatusesProps extends Pick<FromStore, 'useSend' | 'useUnsaved' 
   counts: readonly HowMany[] | undefined
   off?: string | undefined
 }
+
+/** What is begun of a new status stands under these names among the drafts of its team. */
+const NAME = 'new status name'
+const KIND = 'new status kind'
 
 const quietly = () => {
   // The window says what was refused, and the list shows what is there.
@@ -34,6 +41,7 @@ const quietly = () => {
 export function Statuses(props: StatusesProps) {
   const { team, counts, off, edit } = props
   const [isAdding, setAdding] = useState(false)
+  const isBegun = textOf(props.useDrafts(aboutOf({ team: team.prefix })), NAME).trim() !== ''
   const { statuses } = team
   const list = useRef<HTMLDivElement>(null)
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -82,7 +90,9 @@ export function Statuses(props: StatusesProps) {
             {(status) => <Row key={status.id} {...props} status={status} issues={counts && (counts.find(({ id }) => id === status.id)?.issues ?? 0)} />}
           </GridList>
           <div className="team-list-more">
-            <Button look="quiet" size="medium" icon="plus" off={off} onPress={() => { setAdding(true) }}>Add a status</Button>
+            <Button look="quiet" size="medium" icon="plus" off={off} label={isBegun ? 'Go on writing: add a status' : undefined} onPress={() => { setAdding(true) }}>
+              {isBegun ? 'Go on writing' : 'Add a status'}
+            </Button>
           </div>
         </div>
         <p className="settings-foot">To do, In progress, Needs a check and Done are always shown. Without them an issue would have nowhere to go.</p>
@@ -92,9 +102,10 @@ export function Statuses(props: StatusesProps) {
   )
 }
 
-function Row({ team, status, issues, off, edit, useField }: StatusesProps & { status: StatusView; issues: number | undefined }) {
+function Row({ team, status, issues, off, edit, useField, useUnsaved }: StatusesProps & { status: StatusView; issues: number | undefined }) {
   const { id, name, kind, hidden } = status
   const writing = useField({ status: id }, 'name', name)
+  const isSaving = isBeingSaved(useUnsaved({ status: id }))
   const [isOpen, setOpen] = useState(false)
   return (
     <GridListItem id={id} textValue={name} className="team-line">
@@ -105,7 +116,7 @@ function Row({ team, status, issues, off, edit, useField }: StatusesProps & { st
       </Grip>
       <StatusMark kind={kind} silent />
       <span className="team-line-name" data-muted={hidden || undefined}>
-        <NameInPlace label={`Name of ${name}`} {...{ name, writing, isOpen, off }} onOpen={setOpen} />
+        <NameInPlace label={`Name of ${name}`} {...{ name, writing, isOpen, isSaving, off }} onOpen={setOpen} />
       </span>
       <span className="team-line-means">{meansOf(kind)}</span>
       <span className="team-line-count">{issues !== undefined && issues > 0 && counted(issues, 'issue')}</span>
@@ -127,10 +138,7 @@ function Row({ team, status, issues, off, edit, useField }: StatusesProps & { st
   )
 }
 
-const NAME = 'new status name'
-const KIND = 'new status kind'
-
-function Adding({ team, off, onClose, useSend, useDrafts }: StatusesProps & { onClose: () => void }) {
+function Adding({ team, off, onClose, useSend, useUnsaved, useDrafts }: StatusesProps & { onClose: () => void }) {
   const writing = useDrafts(aboutOf({ team: team.prefix }))
   const sending = useSend()
   const name = textOf(writing, NAME)
@@ -142,12 +150,18 @@ function Adding({ team, off, onClose, useSend, useDrafts }: StatusesProps & { on
     note: meansOf(one),
     icon: <StatusMark kind={one} silent />,
   }))
+  const op: Op | null = kind && { owner: { add_status: { team: team.prefix, name: name.trim(), kind } } }
+  const unsaved = useUnsaved()
+  // Also if it was sent before this window went and came back.
+  const isBusy = sending.isSaving || (op !== null && isOnItsWay(unsaved, op))
+  const isStill = useStillSays(JSON.stringify([name, kind]))
   const add = () => {
-    if (name.trim() === '' || kind === null || off !== undefined) return
-    sending.send({ owner: { add_status: { team: team.prefix, name: name.trim(), kind } } }, () => {
+    if (isBusy || name.trim() === '' || kind === null || op === null || off !== undefined) return
+    sending.send(op, () => {
+      const isSame = isStill()
       writing.putAway(NAME, name)
       writing.putAway(KIND, kind)
-      onClose()
+      if (isSame) onClose()
     })
   }
   return (
@@ -159,8 +173,8 @@ function Adding({ team, off, onClose, useSend, useDrafts }: StatusesProps & { on
       note="It gets the same mark, and stands right after it."
       actions={
         <>
-          <Button onPress={onClose}>{sending.isSaving ? 'Close' : 'Cancel'}</Button>
-          <Button look="primary" isDisabled={name.trim() === '' || kind === null} isPending={sending.isSaving} off={off} onPress={add}>Add it</Button>
+          <Button onPress={onClose}>{isBusy ? 'Close' : 'Cancel'}</Button>
+          <Button look="primary" isDisabled={name.trim() === '' || kind === null} isPending={isBusy} off={off} onPress={add}>Add it</Button>
         </>
       }
     >
@@ -188,6 +202,7 @@ function Adding({ team, off, onClose, useSend, useDrafts }: StatusesProps & { on
           choices={choices}
           value={kind}
           onChange={(to) => {
+            letGoOfNo(sending)
             writing.write(KIND, to)
           }}
         />

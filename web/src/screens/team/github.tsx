@@ -5,6 +5,7 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
+import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { Tick } from '../../parts/tick.tsx'
@@ -25,6 +26,8 @@ export interface TeamGitHubProps {
   isChoosing: boolean
   onChoosing: (isChoosing: boolean) => void
   onSignIn: () => void
+  /** The Mac is being asked to open the sign-in. */
+  isSigningIn?: boolean
   onLookAgain: () => void
   /** The repositories that the team has from now on. */
   onRepos: (repos: string[]) => void
@@ -36,7 +39,8 @@ const isSame = (one: string, other: string) => one.toLowerCase() === other.toLow
 
 /** The repositories that a team's pull requests are in, and what is missing for that. */
 export function TeamGitHub(props: TeamGitHubProps) {
-  const { team, now, isChoosing, onChoosing, onSignIn, onLookAgain, onRepos, off } = props
+  const { team, now, isChoosing, onChoosing, onSignIn, isSigningIn = false, onLookAgain, onRepos, off } = props
+  const list = useNextLine()
   if (!now) return <p className="team-looking" role="status">Looking how GitHub is doing…</p>
   if (now.gh === 'not_there') {
     return (
@@ -63,7 +67,7 @@ export function TeamGitHub(props: TeamGitHubProps) {
         <Empty
           icon="pr"
           title="Sign in to GitHub first"
-          actions={<Button look="primary" off={off} onPress={onSignIn}>Sign in…</Button>}
+          actions={<Button look="primary" off={off} isPending={isSigningIn} onPress={onSignIn}>Sign in…</Button>}
           note="The sign-in is GitHub’s own and opens in Terminal. Nonlinear never sees your password. This page changes by itself when you are done."
         >
           Nonlinear asks GitHub through GitHub’s own program, gh. It is on this Mac, but nobody is signed in to it.
@@ -73,7 +77,7 @@ export function TeamGitHub(props: TeamGitHubProps) {
   }
   const { gh } = now
   return (
-    <>
+    <div ref={list} className="team-repos">
       <Settings
         label={`Repositories of ${team.name}`}
         place="team-github"
@@ -98,7 +102,7 @@ export function TeamGitHub(props: TeamGitHubProps) {
         </li>
       </Settings>
       {isChoosing && <Choosing {...props} />}
-    </>
+    </div>
   )
 }
 
@@ -107,7 +111,8 @@ function Repo({ name, now, off, onChoose, onUnlink }: { name: string; now: RepoN
     return (
       <SettingsLine
         mark={<StatusMark kind="todo" silent />}
-        name={name}
+        id={name}
+      name={name}
         tone="prog"
         state="GitHub doesn’t know it any more"
         action={<Button off={off} onPress={onChoose}>Choose again…</Button>}
@@ -120,6 +125,7 @@ function Repo({ name, now, off, onChoose, onUnlink }: { name: string; now: RepoN
   return (
     <SettingsLine
       mark={<StatusMark kind={now?.looked_at ? 'done' : 'todo'} silent />}
+      id={name}
       name={name}
       state={now?.trouble ?? (now?.looked_at ? <>Looked <Ago at={now.looked_at} /></> : 'Not looked at yet')}
       {...(now?.trouble != null && { tone: 'prog' as const })}

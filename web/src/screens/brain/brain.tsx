@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, Day, When } from '../../parts/ago.tsx'
@@ -30,6 +30,9 @@ export interface BrainProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   /** `agreement` of it is "How to work here". */
   project: ProjectView
   lines: readonly BrainLine[]
+  /** The numbers of all lines that there are, of every project. For new words whose line isn't
+      among `lines`: only by this it is known that it has gone. Nothing as long as nobody knows. */
+  everywhere?: ReadonlySet<number> | undefined
   crew: readonly CrewView[]
   /** The page of an issue. Nothing if these words name none. */
   hrefOf: (issue: string) => string | undefined
@@ -67,12 +70,13 @@ function Inside(props: BrainProps) {
             <div className="brain-head"><h2>How to work here</h2></div>
             <p className="brain-sub">Every agent reads this before it starts.</p>
             <Agreement {...props} />
-            <Adding {...props} kind="rule" head={<h3>Rules</h3>} words="Add a rule" does="Every agent has it in its next brief." />
+            <Adding {...props} there={rules ?? []} kind="rule" head={<h3>Rules</h3>} words="Add a rule" does="Every agent has it in its next brief." />
             <Lines {...props} lines={rules ?? []} nothing="There is no rule yet." />
           </section>
           <section>
             <Adding
               {...props}
+              there={decisions ?? []}
               kind="decision"
               head={<h2>Decisions</h2>}
               words="Add one"
@@ -94,18 +98,29 @@ function Inside(props: BrainProps) {
 
 type All = Omit<BrainProps, 'lines'>
 
+/** The number of the line that a draft is about. */
+export function factOf(about: string): number | undefined {
+  const [, id] = /^fact-(\d+)$/.exec(about) ?? []
+  return id === undefined ? undefined : Number(id)
+}
+
 /** New words for a line that was taken away while they were written: an answer that is taken
-    back takes its decision along. Only for lines that were here during this visit. */
-function Lost({ lines, useAllDrafts, write }: BrainProps) {
+    back takes its decision along. Nobody can say any more which project a line belonged to that
+    has gone, so the brain of every project has those. */
+function Lost({ lines, everywhere, useAllDrafts, write }: BrainProps) {
   const all = useAllDrafts()
   const now = new Set(lines.map(({ id }) => aboutOf({ fact: id })))
   const [had, setHad] = useState<ReadonlySet<string>>(now)
   if ([...now].some((one) => !had.has(one))) setHad(new Set([...had, ...now]))
-  const drafts = Object.fromEntries(all.filter(({ about, name }) => name === 'text' && had.has(about)).map(({ about, from, text }) => [about, { from, text }]))
+  const isLost = (about: string) => {
+    const id = factOf(about)
+    return had.has(about) || (id !== undefined && everywhere !== undefined && !everywhere.has(id))
+  }
+  const drafts = Object.fromEntries(all.filter(({ about, name }) => name === 'text' && isLost(about)).map(({ about, from, text }) => [about, { from, text }]))
   return (
     <YouWereWriting
       drafts={drafts}
-      gone={(about) => (now.has(about) ? null : 'new words for a line that was taken away since')}
+      gone={(about) => (now.has(about) ? null : 'new words for a line that isn’t here any more')}
       write={(about, text) => {
         write(about, 'text', text)
       }}
@@ -237,6 +252,8 @@ function Agreement({ project, off, useField }: All) {
 }
 
 interface AddingProps extends All {
+  /** Those that there are already. */
+  there: readonly BrainLine[]
   kind: 'rule' | 'decision'
   head: ReactNode
   sub?: string
@@ -244,7 +261,7 @@ interface AddingProps extends All {
   does: string
 }
 
-function Adding({ kind, head, sub, words, does, project, off, useSend, useUnsaved, useDrafts }: AddingProps) {
+function Adding({ kind, there, head, sub, words, does, project, off, useSend, useUnsaved, useDrafts }: AddingProps) {
   const name = `new ${kind}`
   const writing = useDrafts(aboutOf({ project: project.id }))
   const sending = useSend()
@@ -259,6 +276,13 @@ function Adding({ kind, head, sub, words, does, project, off, useSend, useUnsave
   })
   const [isOpen, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
+  // It is saved: the page was loaded anew before it could put the draft away.
+  const isThere = !isOpen && !isGoing && text.trim() !== '' && there.some((line) => line.text.trim() === text.trim())
+  const { putAway } = writing
+  useEffect(() => {
+    if (isThere) putAway(name, text)
+  }, [isThere, putAway, name, text])
+  const isBegun = text !== '' && !isThere
   return (
     <>
       <div className="brain-head">
@@ -269,12 +293,12 @@ function Adding({ kind, head, sub, words, does, project, off, useSend, useUnsave
           size="small"
           icon="plus"
           off={off}
-          label={text === '' ? undefined : `Go on writing: ${words.toLowerCase()}`}
+          label={isBegun ? `Go on writing: ${words.toLowerCase()}` : undefined}
           onPress={() => {
             setOpen(true)
           }}
         >
-          {text === '' ? words : 'Go on writing'}
+          {isBegun ? 'Go on writing' : words}
         </Button>
       </div>
       {sub && <p className="brain-sub">{sub}</p>}

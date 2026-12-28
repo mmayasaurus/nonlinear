@@ -3,6 +3,7 @@ import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { SavedText } from '../panes/saved-text.tsx'
 import type { FromStore } from '../panes/store.ts'
+import { isBeingSaved } from './name-in-place.tsx'
 
 export interface GeneralProps extends Pick<FromStore, 'useField' | 'useUnsaved'> {
   team: TeamView
@@ -15,7 +16,7 @@ export interface GeneralProps extends Pick<FromStore, 'useField' | 'useUnsaved'>
 export function General({ team, onTrash, off, useField, useUnsaved }: GeneralProps) {
   const what = { team: team.prefix }
   const name = useField(what, 'name', team.name)
-  const isSaving = useUnsaved(what).some(({ state }) => state === 'saving' || state === 'said')
+  const isSaving = isBeingSaved(useUnsaved(what))
   return (
     <div className="project-settings">
       <Settings label={`Settings of ${team.name}`} place="team-general">
