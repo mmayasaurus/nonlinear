@@ -276,6 +276,31 @@ fn a_name_in_the_folder_goes_before_the_one_where_the_program_was_started() {
 }
 
 #[test]
+fn the_hook_says_whether_it_will_show_the_answer() {
+    let (dir, mut command) = stand_in();
+    command.env("NON_TEST_LONGEST", "60");
+    let home = dir.path().join("home");
+    let fake = Fake::on(&home, |_| {
+        Answer::ok(json!({ "known": true, "issues": [] }))
+    });
+    let session = claude("run-1");
+    let work = dir.path().join("work");
+    for event in [session.starts_a_command(&work), session.used_a_tool(&work)] {
+        unnoticed(
+            again(&command),
+            Some(event.to_string().as_bytes()),
+            "a tool",
+        );
+    }
+    let calls = fake.asked();
+    assert_eq!(calls.len(), 2);
+    for (call, shown) in calls.iter().zip([false, true]) {
+        assert_eq!(call.json()["op"], json!({ "run": "working" }));
+        assert_eq!(call.json()["is_read"], shown);
+    }
+}
+
+#[test]
 fn tool_use_is_a_sign_of_life_at_most_every_20_seconds() {
     let (dir, mut command) = stand_in();
     command.env("NON_TEST_LONGEST", "60");

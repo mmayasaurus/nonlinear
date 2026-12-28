@@ -248,7 +248,7 @@ impl Server {
 
     /// A call with a request id of the test's choice.
     pub async fn repeat(&self, who: &Agent, id: Uuid, op: Value) -> Answer {
-        let call = json!({ "request_id": id, "place": who.place(), "op": op });
+        let call = json!({ "request_id": id, "place": who.place(), "is_read": true, "op": op });
         self.post(&who.key, serde_json::to_vec(&call).unwrap())
             .await
     }

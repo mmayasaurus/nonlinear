@@ -332,7 +332,7 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble>
             }
             // First, because without its account nobody comes on shift. Also not if the answer
             // isn't known: then nothing is started, and a sign-on would keep the next run out.
-            let runs_on = client.call(&place, Op::RunsOn, Duration::ZERO)?;
+            let runs_on = client.call_with_notice(&place, Op::RunsOn, Duration::ZERO, false)?;
             let Some(runs_on) = shaped(&runs_on.ok) else {
                 return Ok(Some(None));
             };
@@ -341,7 +341,7 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble>
                 wrapped: true,
                 take_over: false,
             };
-            client.call(&place, on, Duration::ZERO)?;
+            client.call_with_notice(&place, on, Duration::ZERO, false)?;
             Ok(Some(Some(runs_on)))
         });
         let error = match asked {

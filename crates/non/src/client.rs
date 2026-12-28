@@ -252,7 +252,18 @@ impl Client {
         op: Op,
         wait: Duration,
     ) -> Result<Reply, ClientError> {
-        let call = written(place, op)?;
+        self.call_with_notice(place, op, wait, true)
+    }
+
+    /// A hook or a wrapper may throw the answer away.
+    pub(crate) fn call_with_notice(
+        &mut self,
+        place: &Place,
+        op: Op,
+        wait: Duration,
+        is_read: bool,
+    ) -> Result<Reply, ClientError> {
+        let call = written(place, op, is_read)?;
         self.again(wait, |agent, open, patience| {
             let answer = agent
                 .post(open.at("/v1/call"))
@@ -272,7 +283,7 @@ impl Client {
         let op = Op::Told {
             notice: notice.clone(),
         };
-        let (Some(open), Ok(call)) = (&self.open, written(place, op)) else {
+        let (Some(open), Ok(call)) = (&self.open, written(place, op, false)) else {
             return;
         };
         let _ = self
@@ -475,10 +486,11 @@ fn shortened(patience: Duration, until: Option<Instant>) -> Duration {
 }
 
 /// A new request as it goes out, however often that is.
-fn written(place: &Place, op: Op) -> Result<Vec<u8>, ClientError> {
+fn written(place: &Place, op: Op, is_read: bool) -> Result<Vec<u8>, ClientError> {
     let call = Call {
         request_id: Uuid::new_v4(),
         place: place.clone(),
+        is_read,
         op,
     };
     serde_json::to_vec(&call).map_err(|error| {

@@ -605,8 +605,18 @@ async fn an_agent_that_was_told_of_an_issue_is_told_that_it_lost_it() {
     };
     gives(&second, Some(1)).await;
     // Its wrapper says all the time that it is still there, and shows nobody the answers.
-    for says in [Op::Run(Report::Running), Op::RunsOn, sign_on()] {
-        let _: Value = ask(&s, &a, says).await;
+    for says in [
+        Op::Run(Report::Running),
+        Op::RunsOn,
+        sign_on(),
+        Op::Run(Report::Working),
+    ] {
+        let call = json!({
+            "request_id": Uuid::new_v4(), "place": a.place(), "is_read": false, "op": says,
+        });
+        s.post(&a.key, serde_json::to_vec(&call).unwrap())
+            .await
+            .ok();
     }
     gives(&second, None).await;
     assert_eq!(hears().await, "");
@@ -1786,4 +1796,111 @@ async fn which_account_and_which_hooks() {
     let list: Vec<HookPlace> = ask(&s, &window, Op::Window(WindowOp::Hooks)).await;
     assert!(!list[0].added && list[1].added);
     assert!(!home.join(".claude/settings.json").exists());
+}
+
+#[tokio::test]
+async fn an_explicit_sign_on_counts_even_if_its_confirmation_is_lost() {
+    let s = Server::new();
+    let id = s.issue("One").await;
+    let a = s.agent("agent-a").await;
+    let _: String = ask(&s, &a, sign_on()).await;
+    let give = async |move_to| {
+        let () = owner(
+            &s,
+            OwnerOp::EndClaim {
+                id: id.clone(),
+                move_to,
+            },
+        )
+        .await;
+    };
+    give(Some(1)).await;
+    let answer = s.call(&a, json!(sign_on())).await;
+    assert!(answer.notice().unwrap().contains("The owner gave you"));
+    give(None).await;
+    assert!(s.call(&a, json!("whoami")).await.notice().is_some());
+}
+
+#[tokio::test]
+async fn an_unknown_run_never_counts_as_having_heard_an_assignment() {
+    let s = Server::new();
+    let id = s.issue("One").await;
+    let a = s.agent("agent-a").await.run("one");
+    let _: String = ask(&s, &a, sign_on()).await;
+    let () = owner(
+        &s,
+        OwnerOp::EndClaim {
+            id,
+            move_to: Some(1),
+        },
+    )
+    .await;
+    let answer = s.call(&a.run("two"), json!({"run": "working"})).await;
+    assert_eq!(answer.body["ok"]["known"], false);
+    assert_eq!(s.one::<i64>("SELECT given FROM claims"), 0);
+
+    // The same run reports work before and after a tool. Only the latter
+    // shows the agent the answer.
+    for is_read in [false, true] {
+        let call = json!({
+            "request_id": Uuid::new_v4(), "place": a.place(), "is_read": is_read,
+            "op": { "run": "working" },
+        });
+        let answer = s.post(&a.key, serde_json::to_vec(&call).unwrap()).await;
+        assert_eq!(answer.body["ok"]["known"], true);
+        assert_eq!(
+            s.one::<i64>("SELECT given FROM claims"),
+            if is_read { 2 } else { 0 }
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_comment_carries_only_a_loss_that_is_still_due() {
+    let s = Server::new();
+    let id = s.issue("One").await;
+    let a = s.agent("agent-a").await;
+    let _: String = ask(&s, &a, sign_on()).await;
+    let give = async |move_to| {
+        let () = owner(
+            &s,
+            OwnerOp::EndClaim {
+                id: id.clone(),
+                move_to,
+            },
+        )
+        .await;
+    };
+    let comment = async || {
+        let reply = s
+            .call(&a, json!({"comment": {"id": id, "body": "More."}}))
+            .await;
+        assert_eq!(reply.status, 200);
+        reply.body["notice"].clone()
+    };
+    give(Some(1)).await;
+    give(None).await;
+    assert_eq!(comment().await, Value::Null);
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    give(None).await;
+    let loss = comment().await;
+    assert!(
+        loss["line"]
+            .as_str()
+            .unwrap()
+            .contains("the owner ended it")
+    );
+    assert_eq!(comment().await, loss);
+    s.call(&a, json!({"told": {"notice": loss}})).await.ok();
+    assert_eq!(comment().await, Value::Null);
+    for _ in 0..2 {
+        let refused = s.call(&a, json!({"unclaim": {"id": id}})).await;
+        assert_eq!(refused.stand_down(), Some("claim_ended"));
+        assert!(
+            refused.body["message"]
+                .as_str()
+                .unwrap()
+                .contains("the owner ended it")
+        );
+    }
 }

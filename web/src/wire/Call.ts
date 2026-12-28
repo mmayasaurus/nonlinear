@@ -10,4 +10,4 @@ export type Call<O = Op> = {
  * Repeating a call with the same id gets the first answer again, and does
  * nothing new.
  */
-request_id: string, place: Place, op: O, };
+request_id: string, place: Place, is_read: boolean, op: O, };

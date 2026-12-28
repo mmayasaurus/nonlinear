@@ -40,6 +40,9 @@ pub struct Call<O = Op> {
     /// nothing new.
     pub request_id: Uuid,
     pub place: Place,
+    // Whether the agent will see the notice that comes with the answer.
+    #[serde(default)]
+    pub is_read: bool,
     pub op: O,
 }
 

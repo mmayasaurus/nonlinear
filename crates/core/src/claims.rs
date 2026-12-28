@@ -16,7 +16,7 @@ use crate::asks::waits;
 use crate::clock::ago;
 use crate::crew;
 use crate::inbox::{self, About};
-use crate::issues::{Found, find_issue, is_there, issue_name, optional, shown_id};
+use crate::issues::{Found, is_there, issue_name, optional, shown_id};
 use crate::moved_issues::old_ids;
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
@@ -85,6 +85,7 @@ macro_rules! endings {
         }
 
         impl Ending {
+            #[cfg(test)]
             const ALL: &[Ending] = &[$(Ending::$name,)*];
 
             /// As it is stored.
@@ -136,16 +137,6 @@ endings! {
     Retired: "retired", Lost,
     /// The issue went into the trash.
     Trashed: "trash", Lost,
-}
-
-impl Ending {
-    /// Whether a claim that ended for this reason, as it is stored, was lost. A reason
-    /// that nobody knows counts as lost: an agent is better told once too often than left
-    /// at work on what somebody else has.
-    fn lost(reason: Option<&str>) -> bool {
-        let own = |way: &Ending| way.whose() == Whose::Own && Some(way.reason()) == reason;
-        !Ending::ALL.iter().any(own)
-    }
 }
 
 /// What happened to a claim, for the agent that had it, from the stored reason.
@@ -918,7 +909,7 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         return Err(CoreError::StandDown {
             code: StandDownCode::ClaimEnded,
             message,
-            detail: json!({ "claim": claim.id, "since": claim.since }),
+            detail: json!({ "claim": claim.id, "since": claim.since, "can_claim": false }),
         });
     }
     // Nobody has it, so all of this crew member's claims on it have ended.
@@ -935,8 +926,6 @@ struct Ended {
     message: String,
     /// What to do first to go on with it, if that can be done. It begins with a space.
     to_go_on: &'static str,
-    /// It ended without the agent's doing.
-    lost: bool,
     detail: Value,
 }
 
@@ -1047,39 +1036,16 @@ fn how_it_ended(
     Ok(Some(Ended {
         message,
         to_go_on,
-        lost: Ending::lost(reason.as_deref()),
         detail: json!({
             "claim": claim, "reason": reason, "ended_at": at, "in_the_trash": in_the_trash,
+            "can_claim": !to_go_on.is_empty(),
         }),
     }))
 }
 
-impl Store {
-    /// What an agent has to hear that says something on an issue which it had and lost:
-    /// when its claim ended and why, and who has the issue now if somebody else does.
-    /// Saying something needs no claim, so nothing else would tell it. Nothing if it has
-    /// the issue, never had it, or let go of it itself.
-    pub fn lost_claim(&self, ctx: &Ctx, id: &str) -> Result<Option<String>, CoreError> {
-        let Actor::Crew(crew) = ctx.actor else {
-            return Ok(None);
-        };
-        let when = (self.now(), self.limits());
-        self.read(|conn| {
-            let issue = find_issue(conn, id)?.id;
-            let holder = holder(conn, issue)?;
-            if holder.as_ref().is_some_and(|claim| claim.crew == crew) {
-                return Ok(None);
-            }
-            let ended = how_it_ended(conn, when, issue, crew, holder.as_ref())?;
-            Ok(ended.filter(|ended| ended.lost).map(Ended::into_news))
-        })
-    }
-}
-
 /// What an agent is told about a claim that it lost, whatever it does next: when it ended
 /// and why, who has the issue now, and what to do to go on. No words if `said` has them
-/// already: a refusal of what it asked for, or what it heard after a comment, says the same
-/// in the same answer, and is the telling.
+/// already: a refusal can tell it in the same answer.
 pub(crate) fn how_it_was_lost(
     conn: &Connection,
     when: (Ms, Limits),
@@ -1118,14 +1084,17 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
         params![issue, tx.now, expires, session, kind_name(check), given],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    // It has the issue again, so how it lost it before is no news any more. Looked up by
-    // the issue, which has few claims, whatever else has ended: the plus keeps SQLite from
-    // going by the crew member, as its own pages say to do it.
-    tx.conn.execute(
+    // Taking it back itself settles the loss. If the owner gave it back, carry
+    // the warning along in case this claim too ends before the agent hears of it.
+    let waiting = tx.conn.execute(
         "UPDATE claims SET end_untold = NULL
          WHERE issue_id = ?1 AND +crew_id = ?2 AND end_untold = 1",
         [issue, crew],
     )?;
+    if waiting > 0 && given.is_some() {
+        tx.conn
+            .execute("UPDATE claims SET end_untold = 1 WHERE id = ?1", [claim])?;
+    }
     tx.event(
         "claim.start",
         Some(issue),
@@ -1181,7 +1150,7 @@ fn end_with(
     tx.conn.execute(
         "UPDATE claims SET ended_at = ?1, end_reason = ?2,
              ended_event = (SELECT coalesce(max(id), 0) FROM events),
-             end_untold = iif(given = 0 AND NOT EXISTS(
+             end_untold = iif(given = 0 AND end_untold IS NULL AND NOT EXISTS(
                  SELECT 1 FROM events WHERE events.issue_id = claims.issue_id
                      AND events.id > claims.after_event AND events.actor = ?5), NULL, ?4)
          WHERE id = ?3",

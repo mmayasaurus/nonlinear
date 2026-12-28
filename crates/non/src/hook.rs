@@ -204,25 +204,26 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     if client.sign_in(Some(&name), Duration::ZERO).ok()? != SignedIn::Crew {
         return None;
     }
-    let (text, notice) = match client.call(&place, Op::Run(report), Duration::ZERO) {
-        Ok(reply) => {
-            let Reported { known, issues } = shaped(&reply.ok)?;
-            // The notice is for another run of the same agent then.
-            if !known || !heard {
-                return None;
+    let (text, notice) =
+        match client.call_with_notice(&place, Op::Run(report), Duration::ZERO, heard) {
+            Ok(reply) => {
+                let Reported { known, issues } = shaped(&reply.ok)?;
+                // The notice is for another run of the same agent then.
+                if !known || !heard {
+                    return None;
+                }
+                let text = match report {
+                    Report::Started(_) => Some(started(&name, &issues)),
+                    Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&issues)),
+                    // A notice by itself is no reason to go on, which uses some of the
+                    // owner's plan. It comes with the next thing that is said.
+                    Report::Stopping => return None,
+                    _ => None,
+                };
+                (text, reply.notice)
             }
-            let text = match report {
-                Report::Started(_) => Some(started(&name, &issues)),
-                Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&issues)),
-                // A notice by itself is no reason to go on, which uses some of the
-                // owner's plan. It comes with the next thing that is said.
-                Report::Stopping => return None,
-                _ => None,
-            };
-            (text, reply.notice)
-        }
-        Err(error) => (Some(refused(error, report)?), None),
-    };
+            Err(error) => (Some(refused(error, report)?), None),
+        };
     let line = notice.as_ref().map(|notice| notice.line.clone());
     // One without words is about what the answer has said already.
     let line = line.filter(|line| !line.is_empty());

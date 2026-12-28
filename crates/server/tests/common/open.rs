@@ -249,7 +249,8 @@ impl Open {
 
     pub fn call_as_json(&self, op: &Value) -> Vec<u8> {
         let place = json!({ "program": "window", "folder": "/" });
-        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
+        let call =
+            json!({ "request_id": Uuid::new_v4(), "place": place, "is_read": true, "op": op });
         serde_json::to_vec(&call).unwrap()
     }
 

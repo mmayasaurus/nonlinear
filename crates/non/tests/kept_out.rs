@@ -331,22 +331,11 @@ fn an_agent_whose_lost_issue_somebody_else_has_reads_who() {
          less than a minute ago. Pick something else.\n"
     );
     assert_eq!(a.does(&["comment", &id, "More"]), format!("{on_it}\n{who}"));
-    // Each time, for as long as it is so. Whoever has it reads nothing about a claim.
-    assert_eq!(
-        a.does(&["comment", &id, "Again"]),
-        format!("{on_it}\n{who}")
-    );
+    // Once heard, the loss is no news even if the other agent lets go.
+    until_read(|| a.does(&["comment", &id, "Again"]) != on_it);
     assert_eq!(b.does(&["comment", &id, "Mine"]), on_it);
-    // Once the other one lets go of it, the first can have it again, and is told so.
     b.does(&["unclaim", &id]);
-    let free = format!(
-        "Your claim on {id} ended less than a minute ago: nothing was heard from you for too \
-         long. Nobody has it now. If you're still working on it, claim it again.\n"
-    );
-    assert_eq!(
-        a.does(&["comment", &id, "Still"]),
-        format!("{on_it}\n{free}")
-    );
+    assert_eq!(a.does(&["comment", &id, "Still"]), on_it);
 }
 
 /// The owner gave its issue to another agent while it worked, and nothing told it. Its

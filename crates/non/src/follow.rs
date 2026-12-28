@@ -112,7 +112,9 @@ impl Follow {
         if client.sign_in(Some(&self.name), wait)? != SignedIn::Crew {
             return Err(ClientError::NotRunning);
         }
-        client.call(&self.place, op, wait).map(drop)
+        client
+            .call_with_notice(&self.place, op, wait, false)
+            .map(drop)
     }
 
     /// Goes on until the program has ended.

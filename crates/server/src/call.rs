@@ -193,7 +193,7 @@ pub(crate) struct Arrived {
     /// For the log.
     pub name: &'static str,
     /// The agent itself reads the answer.
-    pub is_read: bool,
+    is_read: bool,
     needs: Needs,
     request_id: Uuid,
     place: Place,
@@ -210,28 +210,22 @@ impl Arrived {
         let (name, needs) = op.as_ref().map_or((UNREADABLE, Needs::Looks), rule);
         Ok(Arrived {
             name,
-            is_read: op.as_ref().is_ok_and(is_read),
+            is_read: call.is_read,
             needs,
             request_id: call.request_id,
             place: call.place,
             op,
         })
     }
-}
 
-/// Whether the agent itself reads the answer to this, with what else it has to hear. Its
-/// wrapper asks for some things too, and shows nobody what comes back. So does the word that
-/// a notice was read. Of the hooks, only those that can say something to the agent count.
-fn is_read(op: &Op) -> bool {
-    match op {
-        Op::Run(report) => matches!(report, Report::Started(_) | Report::Working),
-        Op::RunsOn | Op::SignOn { .. } | Op::Heard { .. } | Op::Told { .. } => false,
-        _ => true,
+    /// A hook can show a refusal, but never the notice beside it.
+    pub(crate) fn reads_refusal(&self) -> bool {
+        self.is_read && !matches!(self.op, Ok(Op::Run(_)))
     }
 }
 
-/// What a call gives back, and what else whoever asked has to hear with it.
-pub(crate) type Answered = (Value, Option<String>);
+/// What a call gives back, and whether the agent sees the notice beside it.
+pub(crate) type Answered = (Value, bool);
 
 /// Answers a call.
 pub(crate) async fn answer(
@@ -257,7 +251,7 @@ pub(crate) async fn answer(
                 request_id: Some(request_id),
             };
             let answer = window::answer(app, window, op, ctx, link).await;
-            return answer.map(|ok| (ok, None));
+            return answer.map(|ok| (ok, false));
         }
         (_, _, call) => call,
     };
@@ -301,6 +295,7 @@ fn work_on(
             caller,
             place: &call.place,
             visitor: None,
+            is_read: call.is_read,
             ctx: Ctx {
                 actor: caller.actor(),
                 session: None,
@@ -330,15 +325,8 @@ fn work_on(
         if needs == Needs::Works && !repeated {
             asked.come_on_shift()?;
         }
-        // Saying something on an issue needs no claim. So an agent that lost the issue
-        // would go on without ever hearing of it.
-        let said_on = match &op {
-            Op::Comment { id, .. } => Some(id.clone()),
-            _ => None,
-        };
         let ok = asked.carry_out(op)?;
-        let lost = said_on.and_then(|id| app.store.lost_claim(&asked.ctx, &id).ok()?);
-        Ok((ok, lost))
+        Ok((ok, asked.is_read))
     };
     answer().map_err(|refusal| {
         let broke = refusal.status == StatusCode::INTERNAL_SERVER_ERROR;
@@ -451,6 +439,7 @@ struct Asked<'a> {
     place: &'a Place,
     /// The agent, if one asks and it is known where it is.
     visitor: Option<Visitor>,
+    is_read: bool,
     ctx: Ctx,
 }
 
@@ -550,7 +539,7 @@ impl Asked<'_> {
         }
     }
 
-    fn carry_out(&self, op: Op) -> Result<Value, Refusal> {
+    fn carry_out(&mut self, op: Op) -> Result<Value, Refusal> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
             Op::Whoami => value(store.whoami(ctx)),
@@ -664,7 +653,12 @@ impl Asked<'_> {
                         log.line(format!("the sign of a hook couldn't be noted: {error}"));
                     }
                 }
-                value(store.report(ctx, &self.place.program, &who.spot, report))
+                let reply = store.report(ctx, &self.place.program, &who.spot, report)?;
+                // The hook ignores other runs. At a stop it only speaks if it asks
+                // for a handoff: a notice alone mustn't keep the program running.
+                self.is_read &=
+                    reply.known && (report != Report::Stopping || !reply.issues.is_empty());
+                value(Ok(reply))
             }
             Op::Told { notice } => value(store.told(self.crew()?, &notice)),
             Op::Owner(op) => self.carry_out_for_owner(op),

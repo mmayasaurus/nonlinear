@@ -877,6 +877,11 @@ fn a_checker_hears_that_the_owner_accepted_the_work() {
          check it now."
     );
     assert_eq!((due(&b, &a), due(&b, &z)), (None, None));
+    let refused = b.store.unclaim(&z.ctx(), "TST-1", None).unwrap_err();
+    let nonlinear_core::CoreError::StandDown { detail, .. } = refused else {
+        panic!("the check was over")
+    };
+    assert_eq!(detail["can_claim"], false);
 }
 
 #[test]
@@ -891,4 +896,57 @@ fn a_checker_hears_that_the_owner_canceled_what_it_checks() {
         "Your claim on TST-1 ended less than a minute ago: the owner ended it. Nobody has to \
          check it now."
     );
+}
+
+#[test]
+fn a_loss_waits_until_the_agent_hears_that_it_has_the_issue_again() {
+    let (b, a, _) = two();
+    claims(&b, &a, "TST-1");
+    let give = |to| b.store.end_claim(&owner_ctx(), "TST-1", to).unwrap();
+    give(None);
+    let first = due(&b, &a).unwrap();
+    give(Some(a.id));
+    let again = due(&b, &a).unwrap();
+    assert_eq!(again.news.len(), 1);
+    assert!(again.news[0].given);
+    give(None);
+    give(Some(a.id));
+    b.store
+        .set_status(&owner_ctx(), "TST-1", "canceled")
+        .unwrap();
+    mark(&b, &a, &first);
+    mark(&b, &a, &again);
+    let last = due(&b, &a).unwrap();
+    assert!(last.line.contains("the issue was canceled"));
+    assert_eq!(last.news.len(), 1);
+    assert_eq!(last.news[0].claim, 3);
+    mark(&b, &a, &last);
+    assert_eq!(due(&b, &a), None);
+}
+
+#[test]
+fn only_the_assignments_noted_as_sent_go_in_the_answer() {
+    let (b, a, _) = two();
+    b.issue("two");
+    for id in ["TST-1", "TST-2"] {
+        b.store.end_claim(&owner_ctx(), id, Some(a.id)).unwrap();
+    }
+    // Let the second assignment become due just as the first is noted.
+    b.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn.execute_batch(
+                "UPDATE claims SET given = 1 WHERE id = 2;
+             CREATE TRIGGER another AFTER UPDATE OF given ON claims WHEN NEW.id = 1
+             BEGIN UPDATE claims SET given = 0 WHERE id = 2; END;",
+            )?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    let first = b.store.notice_to_send(a.id, None).unwrap().unwrap();
+    assert_eq!(first.news.len(), 1);
+    assert!(!first.line.contains("TST-2"));
+    mark(&b, &a, &first);
+    let next = b.store.notice_to_send(a.id, None).unwrap().unwrap();
+    assert_eq!(next.news[0].claim, 2);
+    assert_eq!(one::<i64>(&b, "SELECT given FROM claims WHERE id = 2"), 2);
 }

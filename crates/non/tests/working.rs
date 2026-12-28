@@ -839,3 +839,17 @@ fn a_new_issue_gets_what_was_said_of_it() {
     assert_eq!(issue["created_by"], "agent-a");
     assert_eq!(issue["outside"], false);
 }
+
+#[test]
+fn a_checker_cant_claim_the_work_after_the_owner_accepts_it() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    a.does(&["done", &id, "Built."]);
+    b.does(&["claim", &id]);
+    team.owner(json!({ "check": { "id": id, "pass": true, "text": "Accepted." } }));
+    let why = b.fails(2, &["unclaim", &id]);
+    assert!(why.contains("Nobody has to check it now."), "{why}");
+    assert!(!why.contains("non claim"), "{why}");
+}

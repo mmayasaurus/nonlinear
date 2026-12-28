@@ -15,6 +15,7 @@ fn call(op: Value) -> Value {
     json!({
         "request_id": "6f2b1c1e-0b6c-4a53-9f0e-0a4d3c1b2a19",
         "place": { "program": "non", "folder": "/work", "worktree": null, "session": null },
+        "is_read": true,
         "op": op,
     })
 }

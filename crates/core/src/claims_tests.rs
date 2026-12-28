@@ -122,14 +122,7 @@ fn every_way_a_claim_ends_is_the_agents_own_doing_or_a_loss() {
     for way in Ending::ALL {
         let lost = !own.contains(&way.reason());
         assert_eq!(way.whose() == Whose::Lost, lost, "{way:?}");
-        // The same when it is read back from where it is stored. Two ways can be stored
-        // as one word, and then both are the same in this.
-        assert_eq!(Ending::lost(Some(way.reason())), lost, "{way:?}");
     }
-    // The owner gave the issue to somebody else. Then two could be at work on it.
-    assert!(Ending::lost(Some(Ending::Moved.reason())));
-    // A reason that nobody knows counts as lost.
-    assert!(Ending::lost(None) && Ending::lost(Some("something new")));
 }
 
 /// No call lets one agent end another's claim in a way that counts as the agent's own

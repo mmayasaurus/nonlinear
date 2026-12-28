@@ -41,39 +41,7 @@ impl Store {
     /// once. Such a notice can have an empty line.
     pub fn notice_after(&self, crew: i64, said: Option<&str>) -> Result<Option<Notice>, CoreError> {
         let when = (self.now(), self.limits());
-        let (news, moves, claims) = self.read(|conn| {
-            Ok((
-                news(conn, crew)?,
-                moves(conn, crew)?,
-                of_claims(conn, crew, when, said)?,
-            ))
-        })?;
-        if news.is_empty() && moves.is_empty() && claims.is_empty() {
-            return Ok(None);
-        }
-        let mut lines: Vec<String> = moves.iter().map(Move::line).collect();
-        lines.extend((!news.is_empty()).then(|| line(&news)));
-        lines.extend(commented(&claims));
-        // One that the answer tells of already has no words here.
-        let lost = claims.iter().filter(|one| one.about.ended);
-        lines.extend(
-            lost.map(|one| one.says.clone())
-                .filter(|says| !says.is_empty()),
-        );
-        // A title never stands inside a sentence, so what has one comes last, each on
-        // lines of its own.
-        let mut parts = Vec::new();
-        if !lines.is_empty() {
-            parts.push(lines.join(" "));
-        }
-        let given = claims.iter().filter(|one| one.about.given);
-        parts.extend(given.map(|one| one.says.clone()));
-        Ok(Some(Notice {
-            line: parts.join("\n"),
-            asks: news.into_iter().map(|one| one.about).collect(),
-            moves: moves.into_iter().map(|one| one.about).collect(),
-            news: claims.into_iter().map(|one| one.about).collect(),
-        }))
+        self.read(|conn| notice(conn, crew, when, said))
     }
 
     /// The same for an answer that is sent now. If it says that the owner gave the agent an
@@ -84,44 +52,50 @@ impl Store {
         crew: i64,
         said: Option<&str>,
     ) -> Result<Option<Notice>, CoreError> {
-        let Some(notice) = self.notice_after(crew, said)? else {
-            return Ok(None);
-        };
-        let given: Vec<i64> = notice
-            .news
-            .iter()
-            .filter(|about| about.given)
-            .map(|about| about.claim)
-            .collect();
-        if given.is_empty() {
-            return Ok(Some(notice));
-        }
-        let given = serde_json::to_string(&given)?;
-        // Not each time that it is said again, because this waits for the disk.
-        let noted = self.read(|conn| {
-            let sql = "SELECT NOT EXISTS(SELECT 1 FROM claims
-                 WHERE id IN (SELECT value FROM json_each(?1)) AND given = 0)";
-            Ok(conn.query_row(sql, [&given], |r| r.get(0))?)
-        })?;
-        if noted {
-            return Ok(Some(notice));
-        }
-        // A note of Nonlinear's own, and nothing that anybody did.
-        let note = self.without_history(|tx| {
-            tx.conn.execute(
-                "UPDATE claims SET given = 2 WHERE given = 0 AND ended_at IS NULL
-                     AND id IN (SELECT value FROM json_each(?1))",
-                [&given],
+        // Most replies have nothing new to note. Check in the same snapshot as the
+        // answer, so that an assignment can't slip in between the two.
+        let when = (self.now(), self.limits());
+        let answer = self.read(|conn| {
+            let pending: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM claims
+                 WHERE crew_id = ?1 AND ended_at IS NULL AND given = 0)",
+                [crew],
+                |r| r.get(0),
             )?;
+            if pending {
+                Ok(None)
+            } else {
+                Ok(Some(notice(conn, crew, when, said)?))
+            }
+        })?;
+        if let Some(answer) = answer {
+            return Ok(answer);
+        }
+        // The owner can take an issue away or give another one. Choose and note
+        // the very same list while nobody else can change it.
+        let mut answer = None;
+        let noted = self.without_history(|tx| {
+            answer = notice(tx.conn, crew, (tx.now, tx.limits), said)?;
+            if let Some(notice) = &answer {
+                let given: Vec<_> = notice
+                    .news
+                    .iter()
+                    .filter(|n| n.given)
+                    .map(|n| n.claim)
+                    .collect();
+                tx.conn.execute(
+                    "UPDATE claims SET given = 2, end_untold = NULL
+                     WHERE given = 0 AND id IN (SELECT value FROM json_each(?1))",
+                    [serde_json::to_string(&given)?],
+                )?;
+            }
             Ok(())
         });
-        match note {
-            // The owner can have taken one away before that was noted. So it is looked up
-            // once more, and only what is noted now is said.
-            Ok(()) => self.notice_after(crew, said),
-            // What it was given is worth more than the note.
-            Err(_) => Ok(Some(notice)),
+        // A failure to save the note mustn't cost the agent its answer.
+        if noted.is_err() && answer.is_none() {
+            return self.notice_after(crew, said);
         }
+        Ok(answer)
     }
 
     /// Marks a notice as heard. A question that has changed since the notice was
@@ -202,7 +176,7 @@ impl Store {
                 };
                 tx.conn.execute(
                     "UPDATE claims SET given = iif(?2 AND given <> 1, 1, given),
-                         end_untold = iif(?3, NULL, end_untold),
+                         end_untold = iif(?3 OR (?2 AND ended_at IS NULL), NULL, end_untold),
                          told_comment = max(coalesce(told_comment, 0), coalesce((
                              SELECT max(comments.id) FROM comments
                              WHERE comments.issue_id = claims.issue_id AND comments.id <= ?4), 0))
@@ -219,6 +193,43 @@ impl Store {
             Ok(())
         })
     }
+}
+
+fn notice(
+    conn: &Connection,
+    crew: i64,
+    when: (Ms, Limits),
+    said: Option<&str>,
+) -> Result<Option<Notice>, CoreError> {
+    let news = news(conn, crew)?;
+    let moves = moves(conn, crew)?;
+    let claims = of_claims(conn, crew, when, said)?;
+    if news.is_empty() && moves.is_empty() && claims.is_empty() {
+        return Ok(None);
+    }
+    let mut lines: Vec<String> = moves.iter().map(Move::line).collect();
+    lines.extend((!news.is_empty()).then(|| line(&news)));
+    lines.extend(commented(&claims));
+    // One that the answer tells of already has no words here.
+    let lost = claims.iter().filter(|one| one.about.ended);
+    lines.extend(
+        lost.map(|one| one.says.clone())
+            .filter(|says| !says.is_empty()),
+    );
+    // A title never stands inside a sentence, so what has one comes last, each on
+    // lines of its own.
+    let mut parts = Vec::new();
+    if !lines.is_empty() {
+        parts.push(lines.join(" "));
+    }
+    let given = claims.iter().filter(|one| one.about.given);
+    parts.extend(given.map(|one| one.says.clone()));
+    Ok(Some(Notice {
+        line: parts.join("\n"),
+        asks: news.into_iter().map(|one| one.about).collect(),
+        moves: moves.into_iter().map(|one| one.about).collect(),
+        news: claims.into_iter().map(|one| one.about).collect(),
+    }))
 }
 
 /// Something about a claim that its agent hasn't heard, and the words for it.
@@ -290,7 +301,7 @@ fn of_claims(
     let mut statement = conn.prepare(
         "SELECT claims.id, claims.issue_id, t.prefix || '-' || i.number
          FROM claims JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
-         WHERE claims.crew_id = ?1 AND claims.end_untold = 1
+         WHERE claims.crew_id = ?1 AND claims.end_untold = 1 AND claims.ended_at IS NOT NULL
          ORDER BY claims.id",
     )?;
     let mut rows = statement.query([crew])?;
@@ -337,7 +348,7 @@ fn unheard_of(conn: &Connection, crew: i64, about: &NoticeNews) -> Result<Option
         "SELECT claims.issue_id FROM claims
          WHERE claims.id = ?1 AND claims.crew_id = ?2 AND (
              (?3 AND claims.given <> 1 AND claims.ended_at IS NULL)
-             OR (?4 AND claims.end_untold = 1)
+             OR (?4 AND claims.end_untold = 1 AND claims.ended_at IS NOT NULL)
              OR EXISTS(SELECT 1 FROM comments WHERE {UNHEARD_COMMENT} AND comments.id <= ?5))"
     );
     let values = params![about.claim, crew, about.given, about.ended, about.comment];
