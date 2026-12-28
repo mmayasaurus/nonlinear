@@ -74,7 +74,8 @@ function Plain({ words }: ScreenProps) {
       <div className="made-up">
         <p>Nothing new. {Object.keys(words).length}</p>
         <p>
-          <TextLink href="https://example.com/a-page" look="words">A page elsewhere</TextLink>
+          <TextLink href="https://example.com/a-page" look="words">A page elsewhere</TextLink>{' '}
+          <TextLink href="/team/TST/issues?view=board" look="words">The board</TextLink>
         </p>
       </div>
     </>

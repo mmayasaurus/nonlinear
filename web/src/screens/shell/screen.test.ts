@@ -5,7 +5,7 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { screens } from '../all.ts'
 import { find } from './router.tsx'
-import { addressOf, entryOf, faults, homeOf, isAlways, isBuilt, lookUp, nameOf, samples, teamOf, type Built, type Line } from './screen.ts'
+import { addressOf, entryOf, faults, homeOf, isAlways, lookUp, nameOf, samples, teamOf, type Built, type Line } from './screen.ts'
 
 const Nothing = () => null
 const team = (prefix: string, name: string): TeamView => ({ id: 1, prefix, name, statuses: [], proof_rules: {}, agents_check: true, repos: [] })
@@ -160,10 +160,8 @@ test('the window begins at the first entry of the sidebar that is there', () => 
   expect(entryOf({ address: '/crew/:page?', name: '', pages: { crew: 'Crew' } }, undefined)).toBe('/crew')
 })
 
-test('the list of all screens is in order, and none of them is built here', () => {
+test('the list of all screens is in order', () => {
   expect(faults(screens)).toEqual([])
-  // This branch has the shell and no screen. Whoever puts the first one in takes this line out.
-  expect(screens.filter((line) => !isAlways(line) && isBuilt(line))).toEqual([])
 })
 
 test('the list has a line for all that the window leads to by itself', () => {

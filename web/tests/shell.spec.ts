@@ -128,15 +128,27 @@ test('the sidebar has an entry only for a screen that is built, and no key and n
   await expect(other.getByText('Nonlinear has no screen at /mine.')).toBeVisible()
 })
 
-test('the page that ships has no screen yet, and says so', async ({ openWindow }) => {
+test('a window without any screen says so', async ({ openWindow }) => {
   for (const address of ['/', '/waiting']) {
-    const page = await openWindow({ path: address })
+    const page = await openWindow({ ...shell, path: `${address}?without=all` })
     await expect(heading(page, address === '/' ? 'Nonlinear' : 'Nothing here')).toBeVisible()
     await expect(page.getByRole('heading', { name: address === '/' ? 'There are no screens here yet' : 'Nothing is at this address' })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(0)
     await expect(page.getByRole('main').getByRole('link')).toHaveCount(0)
     await expectWellMade(page)
   }
+})
+
+// Whatever screens the list has by now. A unit test beside the list looks at the list itself.
+test('the page that ships opens with its own list of screens', async ({ openWindow }) => {
+  const page = await openWindow({ path: '/' })
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+  await expect(page).toHaveTitle(/./)
+  // No line of the list has this address, and none will.
+  const nowhere = await openWindow({ path: '/nothing-here' })
+  await expect(nowhere.getByRole('heading', { name: 'Nothing is at this address' })).toBeVisible()
+  await expectWellMade(nowhere)
 })
 
 test('the screens that are made up are in nothing that ships', () => {
@@ -523,9 +535,9 @@ test('the server takes every address that the window has for a screen, and the w
     expect((await fetch(nonlinear.address + not)).status, not).toBe(404)
   }
   // A real load at an address of a screen, from the server itself, and a second one of it.
-  const page = await openWindow({ path: '/issue/TST-1?view=board' })
+  const page = await openWindow({ path: '/nothing-here/TST-1?view=board' })
   await expect(heading(page, 'Nothing here')).toBeVisible()
-  expect(path(page)).toBe('/issue/TST-1?view=board')
+  expect(path(page)).toBe('/nothing-here/TST-1?view=board')
 })
 
 // ---- Keys ----
@@ -776,8 +788,10 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   expect(await focused(page)).toBe('the screen')
 })
 
-test('the sidebar gets wider and narrower by the keyboard and by the pointer, and stays so', async ({ openWindow }) => {
+test('the sidebar gets wider and narrower by the keyboard and by the pointer, and stays so', async ({ nonlinear, openWindow }) => {
   test.slow() // it opens more windows to see what was kept, and on a busy computer each takes long
+  // A width that nobody can choose here counts for nothing, wherever it came from.
+  await nonlinear.call({ window: { set_pref: { key: 'shell.sidebar', value: 9_000 } } })
   const page = await openWindow({ ...shell, path: '/waiting' })
   const side = page.getByRole('navigation', { name: 'Main' })
   const edge = page.getByRole('separator', { name: 'Width of the sidebar' })
@@ -808,6 +822,13 @@ test('the sidebar gets wider and narrower by the keyboard and by the pointer, an
   await page.mouse.down()
   await page.mouse.up()
   expect(await width()).toBe(320)
+
+  // The Mac breaks a press off, for example when another window comes up. Then the edge lets go.
+  await page.mouse.down()
+  await edge.dispatchEvent('pointercancel', { pointerId: 1, clientX: box.x + box.width / 2 + 52 })
+  await page.mouse.move(box.x + box.width / 2 + 90, box.y + 220)
+  expect(await width()).toBe(320)
+  await page.mouse.up()
 
   // It stays so: another window has it too, once the server has it.
   await expect.poll(async () => {
@@ -1013,6 +1034,12 @@ test('a link pressed with ⌘, or with the middle button, opens the same screen 
     // press waits for the answer to this one.
     expect((await request.response())?.ok()).toBe(true)
   }
+  // With what is behind the `?`.
+  await lead(page, '/inbox')
+  const [withChoice] = await Promise.all([asked(), page.getByRole('link', { name: 'The board' }).click({ modifiers: ['Meta'] })])
+  expect((withChoice.postDataJSON() as { op: unknown }).op).toEqual({ window: { new_window: { address: '/team/TST/issues?view=board' } } })
+  expect((await withChoice.response())?.ok()).toBe(true)
+  await lead(page, '/waiting')
   await page.getByRole('main').focus()
   // This window stays where it is.
   await expect(heading(page, 'Waiting on you')).toBeVisible()
@@ -1101,6 +1128,9 @@ test('what a screen gives the window can break too, and takes nothing else down'
   await expect(messages(count)).toContainText('The number beside “Inbox” stopped working.')
   await expect(messages(count)).toContainText('The rest of the window works as before. What went wrong: A made-up fault in count.')
   await expect(entry(count, 'Inbox')).toHaveText('Inbox')
+  // What stays at the bottom of the window lies below the screen, and on nothing of it.
+  const foot = await count.getByRole('main').evaluate((main) => main.getBoundingClientRect().bottom)
+  expect(foot).toBeLessThanOrEqual(await count.locator('.toast').evaluate((one) => one.getBoundingClientRect().top))
   await expect(entry(count, /Waiting on you/)).toHaveText(/Waiting on you\d+/)
   await entry(count, 'Inbox').click()
   await expect(heading(count, 'Inbox')).toBeVisible()

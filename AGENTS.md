@@ -527,25 +527,39 @@ the pull request what changed in it: a rule that was loosened looks the same as 
 
 `web/src/screens/all.ts` lists every screen: its address, name, place in the sidebar and key.
 A line without `screen` isn't built yet, and has no entry, no key and no address. So a screen
-is put in by one line there, and its import. `./shell/screen.ts` says what each word means.
+is put in by its `screen` on that line, and its import. `./shell/screen.ts` says what each word
+means.
 
 ```ts
 { address: '/waiting', name: 'Waiting on you', place: 'news', icon: 'waiting', key: 'waiting', screen: Waiting },
 ```
 
+That is all that has to be written: no test asks for a list without screens. Then:
+
+1. `npx vitest run src/screens/shell`: `faults` says in a sentence what is wrong with a line. An
+   entry needs a name that is no function. The window itself leads to the lines with `is`: the
+   settings of a team, "Add a team" and "Add a project" show as soon as those have a screen.
+2. If an address or `pages` changed: `MAKE_ADDRESSES=1 npx vitest run src/screens/shell/screen.test.ts`,
+   and commit `addresses.txt`. Then the tests of the server that read it:
+   `cargo test -p nonlinear-server --features pages address`.
+3. `npm run e2e -- tests/shell.spec.ts`, and a browser test of the screen's own.
+
+What the window does for a screen, and what the screen does itself:
+
 - The screen gets what its address names, looked up: `function Issues({ team, page }: ScreenProps)`.
   What isn't there never reaches it: the window says so. One that is `over` another gets `close`.
 - It begins with an `<h1>`: `Head` from `./shell/head.tsx`, or its own. `<main>`, the window's
   title, the focus after a change and the frame around an error are the window's.
-- Addresses come from `addressOf('/issue/:issue', { issue: id })`. After a change in `all.ts`, run
-  `MAKE_ADDRESSES=1 npx vitest run src/screens/shell/screen.test.ts` and commit `addresses.txt`.
+- Addresses come from `addressOf('/issue/:issue', { issue: id })`.
 - **A choice that belongs to the address:** `useChoice('view', 'board', ['board', 'list'])` from
   `./shell/router.tsx`. Only that file knows the router: `check` refuses it anywhere else.
 - **Going back to where one was:** give a list that scrolls a `data-place="issues"`. The window
-  keeps how far it was scrolled and which line (`data-key`) had the focus. Anything else:
+  keeps how far it was scrolled and which line (`data-key`) had the focus, also if the lines come
+  later: it goes there once the list is long enough. Anything else:
   `const [folded, setFolded] = useKept('folded', [])` from `./shell/around.ts`.
 - **Keys:** only those of `web/src/keys.ts`, through `useScreenKeys(where, act)`. Backspace, ⌘[,
-  ⌘] and ⌘Z for a message are the window's. **The number beside an entry** is its `useCount`.
+  ⌘] and ⌘Z for a message are the window's, and so is the letter after G. On a screen that
+  stands alone no key leads away. **The number beside an entry** is its `useCount`.
 - Try it with `openWindow({ shows: 'shell' })`: made-up screens, in `./shell/made-up/`.
 
 ## The look of the window
