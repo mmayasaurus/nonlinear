@@ -261,11 +261,12 @@ jobs:
           node-version-file: web/.node-version
           package-manager-cache: false
       - run: npm ci
-      # The server with the built page inside. The browser's tests still take the page from
-      # Vite, so this is what sees to it that the server hands out the same one. Once is enough.
+      # The browser's tests take the gallery from Vite, and the window from a server with the built
+      # page inside. `npm run e2e` builds both, so each half needs Rust.
+      - run: rustup toolchain install
+      # That the server hands out the same page. Once is enough.
       - if: env.HALF == '1'
         run: |
-          rustup toolchain install
           npm run build
           cargo test --package nonlinear-server --features pages --locked --test pages
       - run: npx playwright install webkit

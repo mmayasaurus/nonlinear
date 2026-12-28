@@ -28,8 +28,14 @@ clap = { version = "4.6", default-features = false, features = [
     "suggestions",
     "usage",
 ] }
-# Only ever talks to this Mac, so without TLS.
-ureq = { version = "3.6", default-features = false }
+# Only Linear turns on TLS. Its native-tls-no-default feature needs this exact version.
+ureq = { version = "=3.6.0", default-features = false }
+keyring-core = "1.1"
+apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
+# Already used by ureq. Its trace output includes the bytes on the wire.
+log = "0.4"
+# Already used by the server. Read the HTTP Date when the clocks disagree.
+httpdate = "1"
 notify = "9.0"
 # The official kit for MCP. Only what a server over standard input and output needs: the
 # tools are made from the list of commands, so its macros stay out.
@@ -78,6 +84,7 @@ jiff = "1.1"
 tempfile = "3.27"
 
 # For tests. tower comes with axum too.
+graphql-parser = "0.4"
 tower = { version = "0.5", default-features = false, features = ["util"] }
 proptest = "1.12"
 

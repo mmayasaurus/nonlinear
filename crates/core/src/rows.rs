@@ -17,6 +17,7 @@ use crate::claims::{NEEDS_CHECK, quiet_before};
 use crate::issues::{find_issue, level_of};
 use crate::overlaps::same_files_now;
 use crate::prefs::all_prefs;
+use crate::pulls::pulls_of;
 use crate::sizes::at_once;
 use crate::store::newest_event;
 use crate::teams::{finishes, open_condition, team_id};
@@ -101,13 +102,15 @@ impl Store {
     pub fn basics(&self, copy: CopyKind) -> Result<Basics, CoreError> {
         let now = self.now();
         self.read(|conn| {
+            let (prefs, unread) = all_prefs(conn)?;
             Ok(Basics {
                 teams: teams(conn)?,
                 projects: projects(conn)?,
                 labels: labels(conn)?,
                 crew: crew(conn)?,
                 retired: retired(conn, now - MONTH)?,
-                prefs: all_prefs(conn)?,
+                prefs,
+                unread,
                 copy,
                 at: newest_event(conn)?,
             })
@@ -199,12 +202,14 @@ fn numbered_where(
     let mut labels = labels_of(conn, &these)?;
     let mut owners = owners_of(conn, &these)?;
     let mut blockers = blockers_of(conn, &these)?;
+    let mut pulls = pulls_of(conn, &these)?;
     let mut claims = live_claims(conn, quiet_before)?;
     let mut same_files = same_files_now(conn)?;
     let finished = found.into_iter().map(|mut one| {
         let id = one.id;
         one.row.labels = labels.remove(&id).unwrap_or_default();
         one.row.owners = owners.remove(&id).unwrap_or_default();
+        (one.row.pulls, one.row.pulls_in_all) = pulls.remove(&id).unwrap_or_default();
         one.row.claim = claims.remove(&id);
         let by = blockers.remove(&id).unwrap_or_default();
         let with = same_files.remove(&id).unwrap_or_default();
@@ -243,6 +248,8 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         children: (r.get(25)?, r.get(26)?),
         files: r.get(27)?,
         comments: r.get(28)?,
+        pulls: Vec::new(),
+        pulls_in_all: 0,
         due_on: r.get(11)?,
         order: r.get(12)?,
         outside: r.get(13)?,
@@ -290,7 +297,7 @@ fn flags(one: &Made, by: Vec<String>, with: Vec<String>) -> Vec<Flag> {
 // `these` is a list of such numbers as JSON. It always comes first, so that only
 // what belongs to them is read.
 
-type Hangs<T> = HashMap<i64, Vec<T>>;
+pub(crate) type Hangs<T> = HashMap<i64, Vec<T>>;
 
 /// Puts what a query gives, an issue's number and something of it, with each issue,
 /// in the order it came.
@@ -516,7 +523,7 @@ fn retired(conn: &Connection, since: Ms) -> Result<Vec<RetiredView>, CoreError> 
              (SELECT count(DISTINCT issue_id)
                  FROM issues CROSS JOIN claims ON claims.issue_id = issues.id
                  WHERE finished_at >= ?1 AND issues.trashed_at IS NULL AND crew_id = crew.id
-                     AND claims.kind = 'work' AND end_reason = 'finished')
+                     AND claims.kind = 'work' AND end_reason IN ('finished', 'merged'))
          FROM crew WHERE trashed_at IS NOT NULL ORDER BY trashed_at DESC, name_key",
     )?;
     let retired = statement
