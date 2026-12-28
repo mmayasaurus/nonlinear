@@ -178,7 +178,7 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
   return (
     <li data-key={place} className="issue-line">
       {metAt === null ? (
-        <Show line={line} at={at} writing={writing} onMeans={onMeans} onOpenChange={setTicking} />
+        <Show line={line} at={at} writing={writing} onMeans={onMeans} isOpen={isTicking} onOpenChange={setTicking} />
       ) : (
         <span className="issue-ring">
           <StatusMark kind="done" name="Shown to work" size={20} />
@@ -212,9 +212,18 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
           <Shown line={line} to={to} />
           {issue.outside && <FromOutside />}
         </small>
-        <SavingNote place={place} writing={writing} isWriting={it.isWriting || asks} onSave={it.save} />
+        <SavingNote place={place} writing={writing} isWriting={it.isWriting || asks} onSave={it.save} onGoOn={it.start} />
         {/* Once the line is shown, words about what somebody saw have no place here any more. */}
-        {metAt === null && <SavingNote place={placeOf('tick', id)} writing={writing} isWriting={isTicking} />}
+        {metAt === null && (
+          <SavingNote
+            place={placeOf('tick', id)}
+            writing={writing}
+            isWriting={isTicking}
+            onGoOn={() => {
+              setTicking(true)
+            }}
+          />
+        )}
       </div>
       <Menu
         label={`Line ${String(at + 1)}`}
@@ -278,10 +287,10 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
           <>
             <Button onPress={() => { reword(true) }}>Yes, it still counts</Button>
             <Button onPress={() => { reword(false) }}>No, show it again</Button>
+            {/* It only closes the question. The new words stay, and are not saved yet. */}
             <Button
               look="quiet"
               onPress={() => {
-                writing.throwAway(place)
                 setAsks(false)
               }}
             >
@@ -344,8 +353,9 @@ function Show({
   at,
   writing,
   onMeans,
+  isOpen,
   onOpenChange,
-}: Pick<LineProps, 'line' | 'at' | 'writing' | 'onMeans'> & { onOpenChange: (isOpen: boolean) => void }) {
+}: Pick<LineProps, 'line' | 'at' | 'writing' | 'onMeans'> & { isOpen: boolean; onOpenChange: (isOpen: boolean) => void }) {
   const place = placeOf('tick', id)
   const [file, setFile] = useState<File | null>(null)
   const draft = writing.drafts[place]?.text ?? ''
@@ -354,6 +364,7 @@ function Show({
       label="What shows that it works?"
       side="bottom start"
       width={520}
+      isOpen={isOpen}
       onOpenChange={onOpenChange}
       button={
         <MayBeOff className="issue-ring" aria-label={`Line ${String(at + 1)} isn’t shown yet. Tick it`}>

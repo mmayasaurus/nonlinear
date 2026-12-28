@@ -333,15 +333,25 @@ test.describe('Done means', () => {
     await expectCalls(page, ['means', { do: 'reword', id: 3, from, text: `${from}, each time`, stillMet: null }])
   })
 
-  test('closing that question throws nothing away', async ({ page }) => {
+  test('closing that question throws nothing away, neither by Esc nor by Cancel', async ({ page }) => {
     await open(page)
+    const second = line(page, 'Done means', 1)
     await button(page, 'A claim is saved even if the app closes mid-way').click()
     await page.keyboard.type(' twice')
     await page.keyboard.press('Enter')
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(line(page, 'Done means', 1)).toContainText('twice')
-    await expect(line(page, 'Done means', 1).getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
+    await expect(second).toContainText('twice')
+    await expect(second.getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
+    // The way back into the field, and the question once more.
+    await second.getByRole('button', { name: 'Go on writing' }).click()
+    await expect(field(page, 'A line of Done means')).toBeFocused()
+    await page.keyboard.type(' over')
+    await page.keyboard.press('Enter')
+    await button(page, 'Cancel').click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(second).toContainText('twice over')
+    await expect(second.getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
     await expectCalls(page)
   })
 
@@ -359,11 +369,9 @@ test.describe('Done means', () => {
     await ring.click()
     // What was written there isn't lost if the small window closes, and says that it isn't saved.
     await page.keyboard.type('Half a sentence')
-    await page.keyboard.press('Escape')
+    await button(page, 'Cancel').click()
     await expect(line(page, 'Done means', 2).getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
-    // A press at the same place again, right after something closed there, is held back.
-    await page.mouse.move(5, 5)
-    await ring.click()
+    await line(page, 'Done means', 2).getByRole('button', { name: 'Go on writing' }).click()
     await expect(field(page, 'What you saw')).toHaveValue('Half a sentence')
     await button(page, 'Tick it without proof').click()
     await expect(line(page, 'Done means', 2)).toContainText('Ticked by you, under 1 min ago, without proof')
