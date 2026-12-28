@@ -2148,55 +2148,53 @@ fn only_an_agent_reports() {
     assert_eq!(count(&b, "SELECT count(*) FROM sessions"), 0);
 }
 
-/// A hook that finds no name where it runs asks whose run it is. That is the one agent
-/// with a shift of exactly this run. In every other case it is nobody: another
-/// conversation in the same folder, two names from one conversation, a run that has said
-/// its end, and an agent that isn't in the crew any more. The folder never says it.
+/// A hook gets every name on shift in this conversation, wherever it asks from.
 #[test]
 fn a_run_is_only_the_agents_whose_shift_has_exactly_its_name() {
     let b = Bench::quick();
     let here = folder(&b, "here");
     let [a, other, third] = ["agent-a", "agent-b", "agent-c"].map(|name| agent(&b, name));
-    let whose = |run: &str| b.store.whose_run(run, None).unwrap();
+    let whose = |run: &str| b.store.names_in_run(run, None).unwrap();
     // Nobody has signed on from it yet.
-    assert_eq!(whose("run-1"), None);
+    assert!(whose("run-1").is_empty());
     let first = Run::plain(&b, a, &here, "run-1").of_claude();
     first.signs_on(false, false).unwrap();
-    assert_eq!(whose("run-1").as_deref(), Some("agent-a"));
+    assert_eq!(whose("run-1"), ["agent-a"]);
     // Another conversation in the same folder is nobody's, whoever is at work there.
-    assert_eq!(whose("run-2"), None);
+    assert!(whose("run-2").is_empty());
     // A second agent in that folder has its own run.
     let second = Run::plain(&b, other, &here, "run-2").of_claude();
     second.signs_on(false, false).unwrap();
-    assert_eq!(whose("run-2").as_deref(), Some("agent-b"));
-    assert_eq!(whose("run-1").as_deref(), Some("agent-a"));
+    assert_eq!(whose("run-2"), ["agent-b"]);
+    assert_eq!(whose("run-1"), ["agent-a"]);
     // It has said its end, and its name went with it.
     assert!(second.known(Report::Ended));
-    assert_eq!(whose("run-2"), None);
-    // Two names from one conversation: nobody can tell which of them it is.
+    assert!(whose("run-2").is_empty());
+    // With two shifts the hook gets both names.
     let also = Run::plain(&b, third, &here, "run-1").of_claude();
     also.signs_on(false, false).unwrap();
-    assert_eq!(whose("run-1"), None);
+    assert_eq!(whose("run-1"), ["agent-a", "agent-c"]);
     // A folder that names one of them can't settle it either.
     for report in [START, Report::Working, Report::Stopping] {
         assert!(!first.known(report), "{report:?}");
     }
-    // The conversation was cleared for both. Neither agent spoke.
+    // The conversation was cleared. The start that comes now is the first one's. For the
+    // other one, who holds nothing, it is over.
     assert!(first.known(Report::Cleared));
-    for run in [&first, &also] {
-        let session = run.session().unwrap().unwrap();
-        assert!(row::<bool>(&b, "cleared_at IS NOT NULL", &session));
-    }
+    let session = first.session().unwrap().unwrap();
+    assert!(row::<bool>(&b, "cleared_at IS NOT NULL", &session));
+    assert_eq!(also.session().unwrap(), None);
+    also.signs_on(false, false).unwrap();
     // One of them was retired, which ends its shift.
     let retired = third.to_string();
     b.store
         .trash(&owner_ctx(), TrashKind::Crew, &retired)
         .unwrap();
-    assert_eq!(whose("run-1").as_deref(), Some("agent-a"));
+    assert_eq!(whose("run-1"), ["agent-a"]);
     b.store
         .sign_off(&first.ctx(first.session().unwrap()))
         .unwrap();
-    assert_eq!(whose("run-1"), None);
+    assert!(whose("run-1").is_empty());
 }
 
 #[test]
@@ -2214,13 +2212,55 @@ fn the_end_of_a_shared_run_reaches_every_shift_without_giving_any_claim_more_tim
         });
         b.pass(MINUTE);
         assert!(shifts[0].0.known(end));
+        // No one agent spoke for the others.
+        let ends = "SELECT count(*) FROM events WHERE actor = 'system'
+                    AND kind IN ('session.run_end', 'session.clear')";
+        assert_eq!(count(&b, ends), 3);
+        let reports = shifts[0].0.crew;
         for (run, session, id, until) in shifts {
             assert_eq!(row::<Ms>(&b, "expires_at", &session), until);
             assert_eq!(holder(&b, &id).as_ref(), Some(&session));
             let next = run.named(&format!("next-{}", run.crew));
+            if end == Report::Cleared && run.crew == reports {
+                refusal(next.session());
+                assert_eq!(ids(&next.says(CLEAR_START).unwrap()), [id.as_str()]);
+            }
             assert_eq!(next.session().unwrap(), Some(session));
             refusal(run.session());
         }
+    }
+}
+
+/// The hook may have asked who was there just before the first agent signed off.
+#[test]
+fn the_companions_end_reaches_the_helper_even_if_the_first_agent_just_signed_off() {
+    for left in [true, false] {
+        let b = Bench::quick();
+        let here = folder(&b, "here");
+        let (wrapper, first) = wrapped(&b, agent(&b, "agent-b"), &here);
+        let program = wrapper.of_claude().program("program-1");
+        assert!(program.known(START));
+        let helper = Run {
+            crew: agent(&b, "agent-a"),
+            ..program
+        };
+        let session = helper.signs_on(false, false).unwrap();
+        let id = b.issue("One");
+        helper.claims(&id);
+        let until = row::<Ms>(&b, "expires_at", &session);
+        assert_eq!(
+            b.store.names_in_run("wrapper-1", None).unwrap(),
+            ["agent-b", "agent-a"]
+        );
+        if left {
+            b.store.sign_off(&wrapper.ctx(Some(first))).unwrap();
+        }
+        b.pass(MINUTE);
+        assert_eq!(wrapper.known(Report::Ended), !left);
+        assert_eq!(row::<Ms>(&b, "expires_at", &session), until);
+        let next = Run::plain(&b, helper.crew, &here, "run-2").of_claude();
+        assert_eq!(next.session().unwrap(), Some(session.clone()));
+        assert_eq!(holder(&b, &id), Some(session));
     }
 }
 
@@ -2232,18 +2272,18 @@ fn inside_a_named_run_only_the_program_at_work_is_its_agent() {
     let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
     let wrapper = Run::plain(&b, crew, &here, "run-1");
     wrapper.wraps().unwrap();
-    let whose = |program: &str| b.store.whose_run("run-1", Some(program)).unwrap();
+    let whose = |program: &str| b.store.names_in_run("run-1", Some(program)).unwrap();
     // No hook of a program has been heard yet.
-    assert_eq!(whose("program-1"), None);
+    assert!(whose("program-1").is_empty());
     assert!(wrapper.program("program-1").known(START));
-    assert_eq!(whose("program-1").as_deref(), Some("agent-a"));
-    assert_eq!(whose("program-2"), None);
+    assert_eq!(whose("program-1"), ["agent-a"]);
+    assert!(whose("program-2").is_empty());
     // The program has said its end. What `non run` started is still there, and keeps the
     // program's name for the next one, but nobody is at work in it.
     assert!(wrapper.program("program-1").known(Report::Ended));
     let kept: String = row(&b, "program_run", &wrapper.session_to_look());
     assert_eq!(kept, "program-1");
-    assert_eq!(whose("program-1"), None);
+    assert!(whose("program-1").is_empty());
 }
 
 /// A stop can be the first hook of a run that a command made known. With nothing to ask,
@@ -2335,23 +2375,22 @@ fn says_by_its_run(b: &Bench, run: &Run, report: Report, folders: Option<i64>) -
         .store
         .names_in_run(name, run.program_run.as_deref())
         .unwrap();
-    let name = names.first()?;
     let sql = "SELECT id FROM crew WHERE name = ?1";
-    let crew = b
-        .store
-        .read(|c| Ok(c.query_row(sql, [name], |r| r.get(0))?))
-        .unwrap();
+    let id = |name: &String| -> i64 {
+        b.store
+            .read(|c| Ok(c.query_row(sql, [name], |r| r.get(0))?))
+            .unwrap()
+    };
+    let all: Vec<i64> = names.iter().map(id).collect();
+    let said_here = folders.filter(|crew| all.contains(crew));
+    let crew = said_here.or(all.first().copied())?;
     let its = Run {
         crew,
         ..run.clone()
     };
     // As in non hook: the start after a clear cannot find a name that only
     // the agent gave, so the old run ends.
-    let report = if report == Report::Cleared
-        && run.program_run.is_none()
-        && names.len() == 1
-        && folders != Some(crew)
-    {
+    let report = if report == Report::Cleared && run.program_run.is_none() && said_here.is_none() {
         Report::Ended
     } else {
         report
@@ -2384,7 +2423,10 @@ fn an_agent_whose_run_gets_a_second_name_has_the_time_of_one_without_hooks() {
     let before = newest(&b);
     let helper = Run::plain(&b, other, &here, "run-1").of_claude();
     helper.signs_on(false, false).unwrap();
-    assert_eq!(b.store.whose_run("run-1", None).unwrap(), None);
+    assert_eq!(
+        b.store.names_in_run("run-1", None).unwrap(),
+        ["agent-a", "agent-b"]
+    );
     assert!(!row::<bool>(&b, "hooked", &session));
     assert_eq!(limit(), QUIET_UNSEEN);
     // That changes how long the first one has, so the history says it, once.
@@ -2450,10 +2492,7 @@ fn a_sign_on_by_hand_takes_the_run_from_a_shift_that_only_a_hook_put_into_it() {
     // The start of the next conversation, by the folder's name.
     let as_theirs = Run::plain(&b, other, &here, "run-a").of_claude();
     assert_eq!(as_theirs.says(START).unwrap().issues.len(), 1);
-    assert_eq!(
-        b.store.whose_run("run-a", None).unwrap().unwrap(),
-        "agent-b"
-    );
+    assert_eq!(b.store.names_in_run("run-a", None).unwrap(), ["agent-b"]);
     for _ in 0..3 {
         b.pass(10 * MINUTE);
         assert!(says_by_its_run(&b, &as_theirs, Report::Working, None).is_some());
@@ -2466,10 +2505,7 @@ fn a_sign_on_by_hand_takes_the_run_from_a_shift_that_only_a_hook_put_into_it() {
     let before = newest(&b);
     let mine = Run::plain(&b, a, &here, "run-a").of_claude();
     mine.signs_on(false, false).unwrap();
-    assert_eq!(
-        b.store.whose_run("run-a", None).unwrap().unwrap(),
-        "agent-a"
-    );
+    assert_eq!(b.store.names_in_run("run-a", None).unwrap(), ["agent-a"]);
     let stands = "external_id IS NULL AND NOT hooked AND program_heard IS NULL";
     assert!(row::<bool>(&b, stands, &session));
     assert_eq!(row::<Ms>(&b, "last_heard", &session), last_real);
@@ -2549,7 +2585,10 @@ fn a_run_that_an_agent_got_back_is_not_taken_away_from_it() {
     second.signs_on(false, false).unwrap();
     assert_eq!(row::<String>(&b, "external_id", &session), "run-1");
     assert!(!row::<bool>(&b, "hooked", &session));
-    assert_eq!(b.store.whose_run("run-1", None).unwrap(), None);
+    assert_eq!(
+        b.store.names_in_run("run-1", None).unwrap(),
+        ["agent-a", "agent-b"]
+    );
     assert_eq!(holder(&b, &id), Some(session));
 }
 
@@ -2585,18 +2624,18 @@ fn a_shift_that_only_a_hook_began_ends_when_somebody_else_signs_on_from_its_run(
         }
         let mine = Run::plain(&b, a, &here, "run-a").of_claude();
         mine.signs_on(false, false).unwrap();
-        let whose = b.store.whose_run("run-a", None).unwrap();
+        let whose = b.store.names_in_run("run-a", None).unwrap();
         match own_command {
             "" => {
                 assert!(!live(&b, &session), "{compacts}");
-                assert_eq!(whose.as_deref(), Some("agent-a"), "{compacts}");
+                assert_eq!(whose, ["agent-a"], "{compacts}");
             }
             _ => {
                 assert!(live(&b, &session), "{own_command}");
                 let run: String = row(&b, "external_id", &session);
                 assert_eq!(run, "run-a", "{own_command}");
                 assert!(!row::<bool>(&b, "hooked", &session), "{own_command}");
-                assert_eq!(whose, None, "{own_command}");
+                assert_eq!(whose, ["agent-b", "agent-a"], "{own_command}");
             }
         }
     }
@@ -2639,8 +2678,8 @@ fn a_run_that_a_hook_brought_to_a_shift_some_other_way_is_taken_away_as_well() {
     Run::plain(&b, a, &here, "run-1")
         .signs_on(false, false)
         .unwrap();
-    let whose = b.store.whose_run("run-1", None).unwrap();
-    assert_eq!(whose.as_deref(), Some("agent-a"));
+    let whose = b.store.names_in_run("run-1", None).unwrap();
+    assert_eq!(whose, ["agent-a"]);
     assert!(row::<bool>(
         &b,
         "external_id IS NULL AND NOT hooked",
@@ -2665,13 +2704,13 @@ fn a_run_that_a_hook_brought_to_a_shift_some_other_way_is_taken_away_as_well() {
     let as_theirs = Run::plain(&b, other, &here, "run-2").of_claude();
     assert!(as_theirs.known(START));
     let theirs = as_theirs.session_to_look();
-    let whose = b.store.whose_run("run-2", None).unwrap();
-    assert_eq!(whose.as_deref(), Some("agent-b"));
+    let whose = b.store.names_in_run("run-2", None).unwrap();
+    assert_eq!(whose, ["agent-b"]);
     let from_it = Run::plain(&b, a, &here, "run-2").of_claude();
     assert_eq!(from_it.session().unwrap(), Some(mine));
     assert!(!live(&b, &theirs));
-    let whose = b.store.whose_run("run-2", None).unwrap();
-    assert_eq!(whose.as_deref(), Some("agent-a"));
+    let whose = b.store.names_in_run("run-2", None).unwrap();
+    assert_eq!(whose, ["agent-a"]);
 }
 
 /// An agent goes on with what it left, in a new conversation, and only reads for hours:
@@ -2714,7 +2753,10 @@ fn an_agent_that_only_looks_keeps_its_issue_when_a_helper_signs_on() {
     b.store.tick().unwrap();
     assert_eq!(holder(&b, &id).as_ref(), Some(&session));
     assert_eq!(row::<String>(&b, "external_id", &session), "run-1");
-    assert_eq!(b.store.whose_run("run-1", None).unwrap(), None);
+    assert_eq!(
+        b.store.names_in_run("run-1", None).unwrap(),
+        ["agent-b", "agent-a"]
+    );
     // The folder still names agent-b. Even so, tools from a run with two names
     // count for neither. One minute since the last look has passed.
     for _ in 0..11 {
@@ -2785,6 +2827,78 @@ fn tools_in_a_shared_run_only_say_the_program_is_there() {
         );
         assert!(!row::<bool>(&b, "hooked", &session));
     }
+}
+
+/// The last claim of the other shift runs out in the very change that hears the hook.
+#[test]
+fn a_run_can_stop_being_shared_after_the_hook_asks() {
+    let b = Bench::quick();
+    let here = folder(&b, "here");
+    let run = |name| Run::plain(&b, agent(&b, name), &here, "run-1");
+    let (first, other) = (run("agent-a"), run("agent-b"));
+    let session = first.signs_on(false, false).unwrap();
+    let last = b
+        .store
+        .start_session_at(other.crew, other.by_hand(), &other.spot())
+        .unwrap();
+    other.claims(&b.issue("One"));
+    b.pass(QUIET_UNSEEN);
+    assert!(live(&b, &last));
+    b.clock.advance(1);
+    assert!(!first.known(Report::Working));
+    assert!(!live(&b, &last));
+    assert!(row::<bool>(&b, "program_heard IS NULL", &session));
+}
+
+#[test]
+fn a_shared_hook_does_not_touch_a_shift_that_ended() {
+    let b = Bench::quick();
+    let here = folder(&b, "here");
+    let first = Run::plain(&b, agent(&b, "agent-a"), &here, "run-1");
+    let old = first.signs_on(false, false).unwrap();
+    b.store.sign_off(&first.ctx(Some(old.clone()))).unwrap();
+    first.signs_on(false, false).unwrap();
+    let other = Run::plain(&b, agent(&b, "agent-b"), &here, "run-1");
+    other.signs_on(false, false).unwrap();
+    assert!(!first.known(Report::Working));
+    assert!(row::<bool>(&b, "program_heard IS NULL", &old));
+}
+
+#[test]
+fn a_shared_hook_only_counts_for_the_program_that_is_still_there() {
+    let b = Bench::quick();
+    let here = folder(&b, "here");
+    let (wrapper, old) = wrapped(&b, agent(&b, "agent-a"), &here);
+    let program = wrapper.program("program-1");
+    assert!(program.known(START));
+    assert!(program.known(Report::Ended));
+    // The companion remembers the name even after the program said its end.
+    // Two more shifts hear from that program under their own keys.
+    let starts = |name| {
+        let run = Run {
+            crew: agent(&b, name),
+            ..program.clone()
+        };
+        let session = run.signs_on(false, false).unwrap();
+        assert!(run.known(Report::Working));
+        (run, session)
+    };
+    let (first, a) = starts("agent-b");
+    let (_, second) = starts("agent-c");
+    b.pass(MINUTE);
+    assert!(!first.known(Report::Working));
+    for session in [a, second] {
+        assert_eq!(
+            row::<Ms>(&b, "program_heard - last_heard", &session),
+            MINUTE
+        );
+    }
+    assert!(row::<bool>(&b, "program_heard IS NULL", &old));
+    // A different program has started in the same run.
+    assert!(wrapper.program("program-2").known(START));
+    b.pass(MINUTE);
+    assert!(!first.known(Report::Working));
+    assert!(row::<bool>(&b, "program_heard = last_heard", &old));
 }
 
 /// One thing that can happen in a folder where an agent has left an issue.

@@ -216,18 +216,22 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
         .unwrap_or_default();
     // One key lets the hook report what happened to the whole conversation.
     // Only the server can tell whether that says anything about one agent.
-    let name = names.first().or(named.as_ref())?;
+    // The start after a clear goes by the name that is said here, so that one's comes first.
+    let its = names
+        .iter()
+        .find(|name| name_key(name) == name_key(said_here));
+    let name = its.or(names.first()).or(named.as_ref())?;
     let signed_in = client.sign_in(Some(name), Duration::ZERO).ok()?;
     if signed_in != SignedIn::Crew {
         return None;
     }
-    // After a clear the start has a new name. If the only agent here was
-    // named by a command, that start cannot find it. Leave its shift for the
-    // next command, as at an ordinary end. A wrapper keeps its own name.
+    // After a clear the start has a new name. If only commands named the agents
+    // here, that start cannot find them. Leave their shifts for the next command,
+    // as at an ordinary end. A wrapper keeps its own name.
     let report = if report == Report::Cleared
         && place.program_run.is_none()
-        && names.len() == 1
-        && name_key(said_here) != name_key(name)
+        && !names.is_empty()
+        && its.is_none()
     {
         Report::Ended
     } else {
