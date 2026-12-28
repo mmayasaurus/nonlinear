@@ -117,7 +117,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             after: after.map(|text| given_back(&text)),
             can_undo: verdict
                 .as_ref()
-                .is_some_and(|verdict| verdict.why_not(event).is_none()),
+                .is_some_and(|verdict| verdict.is_offered(event)),
             undone: verdict.is_some_and(|verdict| verdict.undone),
         });
     }
@@ -297,6 +297,11 @@ fn words(
             _ => format!("{replies} replies older than 7 days"),
         }),
         "draft.set" | "pref.set" => text("pref"),
+        "owner.name" => text("name"),
+        // Before it the one that went, and after it the one that everything has instead.
+        "label.join" | "label.unjoin" => {
+            label_names(conn, &json!([number("label").or(number("into"))]))?
+        }
         "tokens.count" => side["on"].as_bool().map(|on| match on {
             true => "Tokens are counted".into(),
             false => "Tokens aren't counted".into(),
@@ -440,7 +445,10 @@ pub(crate) fn relation(side: &Value) -> Option<String> {
 
 /// Labels by their names of today, also those in the trash.
 pub(crate) fn label_names(conn: &Connection, labels: &Value) -> Result<Option<String>, CoreError> {
-    let mut statement = conn.prepare("SELECT grp, name FROM labels WHERE id = ?1")?;
+    let mut statement = conn.prepare(
+        "SELECT grp, iif(emptied_at IS NULL, name, 'a label that was removed for good')
+         FROM labels WHERE id = ?1",
+    )?;
     let mut names = Vec::new();
     for id in labels.as_array().into_iter().flatten() {
         let label = statement

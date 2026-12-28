@@ -8,6 +8,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 pub(crate) use nonlinear_wire::NEEDS_CHECK;
+use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, ToSql, named_params, params};
 use serde_json::{Value, json};
 
@@ -25,8 +26,8 @@ use crate::store::SYSTEM;
 use crate::teams::{Status, Way, finishes, move_issue, move_to};
 use crate::views::{blockers, branch_name, handoffs};
 use crate::{
-    Actor, ClaimReply, CoreError, Ctx, HeldIssue, Limits, Ms, Sign, Spot, StandDownCode, Store,
-    TrashKind, Tx,
+    Actor, ClaimReply, CoreError, Ctx, Field, Had, HeldIssue, Limits, Ms, Sign, Spot,
+    StandDownCode, Store, TrashKind, Tx,
 };
 
 /// The two tables that keep `last_heard`, `last_moved`, `expires_at` and
@@ -292,9 +293,19 @@ impl Store {
         })
     }
 
-    /// Ends whatever claim there is on an issue, or gives the issue to the
-    /// crew member `move_to`. Owner only.
-    pub fn end_claim(&self, ctx: &Ctx, id: &str, move_to: Option<i64>) -> Result<(), CoreError> {
+    /// Ends the claim on an issue, or gives the issue to the crew member `move_to`. Owner
+    /// only.
+    ///
+    /// `had` is who had the issue when it was shown to the owner. If somebody else has it by
+    /// now, or the same agent with a later claim, nothing happens, and the refusal says who
+    /// has it, as for a move by hand.
+    pub fn end_claim(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        move_to: Option<i64>,
+        had: Option<&Had>,
+    ) -> Result<(), CoreError> {
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
                 "Only the owner can end or move a claim. To let go of an issue you have, \
@@ -302,7 +313,7 @@ impl Store {
                     .into(),
             ));
         }
-        self.write(ctx, "end_claim", &(id, move_to), |tx| {
+        self.write(ctx, "end_claim", &(id, move_to, had), |tx| {
             let issue = find_to_change(tx, id)?;
             let claim = holder(tx.conn, issue.id)?;
             let Some(crew) = move_to else {
@@ -312,10 +323,14 @@ impl Store {
                         issue.name
                     ))
                 })?;
+                was_shown(tx.conn, &claim, had)?;
                 return end(tx, &claim, Ending::Owner, None);
             };
             if claim.as_ref().is_some_and(|claim| claim.crew == crew) {
                 return Ok(());
+            }
+            if let Some(claim) = &claim {
+                was_shown(tx.conn, claim, had)?;
             }
             can_be_worked_on(tx, &issue)?;
             let session = ready_to_take(tx, crew, &issue)?;
@@ -870,7 +885,8 @@ pub(crate) fn holding(
         }
     };
     let mut statement = conn.prepare(&format!(
-        "SELECT t.prefix || '-' || i.number, i.title, i.outside, crew.name, claims.kind = 'check'
+        "SELECT t.prefix || '-' || i.number, i.title, i.outside, crew.name, claims.kind = 'check',
+             claims.started_at
          FROM claims JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
          JOIN crew ON crew.id = claims.crew_id
          WHERE claims.ended_at IS NULL AND i.trashed_at IS NULL AND {which}
@@ -884,6 +900,7 @@ pub(crate) fn holding(
                 outside: r.get(2)?,
                 crew: r.get(3)?,
                 check: r.get(4)?,
+                since: r.get(5)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -1343,17 +1360,7 @@ fn quote_of(body: String) -> String {
 /// the status, so one also ends if the issue comes to need a check, or needs none any
 /// more.
 pub(crate) fn end_by_a_move(tx: &Tx, issue: i64, to: &Status) -> Result<(), CoreError> {
-    let Some(claim) = holder(tx.conn, issue)? else {
-        return Ok(());
-    };
-    let from = status_kind(tx.conn, issue)?;
-    let ending = if from != to.kind && (from == NEEDS_CHECK || to.kind == NEEDS_CHECK) {
-        Ending::Overruled
-    } else if finishes(&to.kind) {
-        Ending::Finished
-    } else if matches!(to.kind.as_str(), "triage" | "backlog" | "todo") {
-        Ending::NewStatus
-    } else {
+    let Some((claim, ending)) = ended_by_a_move(tx.conn, issue, to)? else {
         return Ok(());
     };
     let who = match tx.ctx.actor {
@@ -1374,6 +1381,92 @@ pub(crate) fn end_by_a_merge(tx: &Tx, issue: i64, pull: u32, to: &str) -> Result
     end_with(tx, &claim, Ending::Merged, None, Some(&note), Some(pull))
 }
 
+/// The claim that a move to this status would end, and how. Nothing if nobody has the issue,
+/// or if whoever has it keeps it there.
+fn ended_by_a_move(
+    conn: &Connection,
+    issue: i64,
+    to: &Status,
+) -> Result<Option<(Held, Ending)>, CoreError> {
+    let Some(claim) = holder(conn, issue)? else {
+        return Ok(None);
+    };
+    let from = status_kind(conn, issue)?;
+    let ending = if from != to.kind && (from == NEEDS_CHECK || to.kind == NEEDS_CHECK) {
+        Ending::Overruled
+    } else if finishes(&to.kind) {
+        Ending::Finished
+    } else if matches!(to.kind.as_str(), "triage" | "backlog" | "todo") {
+        Ending::NewStatus
+    } else {
+        return Ok(None);
+    };
+    Ok(Some((claim, ending)))
+}
+
+/// Refuses a move by hand that would end a claim which whoever asks hasn't seen. `had` is
+/// who had the issue when it was shown to them. A claim that began since then is another
+/// one, also if it is the same agent's.
+///
+/// Nothing asks here. Whoever is refused asks the owner, and says it again with who has it.
+pub(crate) fn as_it_was_shown(
+    conn: &Connection,
+    issue: i64,
+    to: &Status,
+    had: Option<&Had>,
+) -> Result<(), CoreError> {
+    let sql = "SELECT status_id FROM issues WHERE id = ?1";
+    let status: i64 = conn.query_row(sql, [issue], |r| r.get(0))?;
+    // It is there already, so nothing moves and nothing ends.
+    if status == to.id {
+        return Ok(());
+    }
+    let Some((claim, _)) = ended_by_a_move(conn, issue, to)? else {
+        return Ok(());
+    };
+    was_shown(conn, &claim, had)
+}
+
+/// Refuses to end a claim that whoever asks for it wasn't shown: `had` is who had the issue
+/// then. The rule is the same wherever the owner ends a claim by hand. The refusal says the
+/// status of the issue and who has it.
+pub(crate) fn was_shown(
+    conn: &Connection,
+    claim: &Held,
+    had: Option<&Had>,
+) -> Result<(), CoreError> {
+    let shown =
+        |had: &Had| name_key(&had.crew) == name_key(&claim.name) && had.since == claim.since;
+    if had.is_some_and(shown) {
+        return Ok(());
+    }
+    let sql = "SELECT status_id FROM issues WHERE id = ?1";
+    let status: i64 = conn.query_row(sql, [claim.issue], |r| r.get(0))?;
+    let had = Had {
+        crew: claim.name.clone(),
+        since: claim.since,
+    };
+    Err(CoreError::Changed {
+        what: issue_name(conn, claim.issue)?,
+        field: Field::Status,
+        now: json!({ "status": status, "had": had }),
+        asked: None,
+    })
+}
+
+/// The claim on an issue that would end if it went to another team: its agent may not work
+/// there.
+pub(crate) fn ends_in_another_team(
+    conn: &Connection,
+    issue: i64,
+    team: i64,
+) -> Result<Option<Held>, CoreError> {
+    let Some(claim) = holder(conn, issue)? else {
+        return Ok(None);
+    };
+    Ok((!may_work_in(conn, claim.crew, team)?).then_some(claim))
+}
+
 /// Ends the claim on an issue that is about to go to another team, unless its agent may
 /// work there too. The handoff says where it went. `id` is what it is called there.
 pub(crate) fn end_in_another_team(
@@ -1382,12 +1475,9 @@ pub(crate) fn end_in_another_team(
     team: i64,
     id: &str,
 ) -> Result<(), CoreError> {
-    let Some(claim) = holder(tx.conn, issue.id)? else {
+    let Some(claim) = ends_in_another_team(tx.conn, issue.id, team)? else {
         return Ok(());
     };
-    if may_work_in(tx.conn, claim.crew, team)? {
-        return Ok(());
-    }
     let team = team_prefix(tx.conn, team)?;
     let note = format!("The owner moved it to the team {team}, where it is {id} now.");
     end_with(tx, &claim, Ending::AnotherTeam, None, Some(&note), None)

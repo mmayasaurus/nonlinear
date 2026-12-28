@@ -85,7 +85,18 @@ impl Store {
 /// last one first. One edit for all of them wouldn't do: what an event says was there is
 /// what the one before it left, and one request can change a field twice.
 pub(crate) fn edit_in(tx: &Tx, edits: &[Edit], purpose: Purpose) -> Result<(), CoreError> {
-    let planned = plan(tx, edits)?;
+    edit_these(tx, edits, false, purpose)
+}
+
+/// The same for an issue that is being filed in this very step. Whoever may file it may say
+/// what it has from the start, also in a team where they don't work themselves. Which fields
+/// are the owner's to say is as ever.
+pub(crate) fn edit_new(tx: &Tx, edit: Edit) -> Result<(), CoreError> {
+    edit_these(tx, &[edit], true, Purpose::Change)
+}
+
+fn edit_these(tx: &Tx, edits: &[Edit], is_new: bool, purpose: Purpose) -> Result<(), CoreError> {
+    let planned = plan(tx, edits, is_new)?;
     // One for each edit, in their order: so a refusal can say which of them it was about.
     let each = || planned.iter().zip(edits);
     for (one, edit) in each() {
@@ -103,7 +114,7 @@ pub(crate) fn edit_in(tx: &Tx, edits: &[Edit], purpose: Purpose) -> Result<(), C
 }
 
 /// Says in a refusal which thing somebody else changed first, as the call named it.
-fn asked_as(error: CoreError, what: &What) -> CoreError {
+pub(crate) fn asked_as(error: CoreError, what: &What) -> CoreError {
     match error {
         CoreError::Changed {
             what: name,
@@ -121,7 +132,8 @@ fn asked_as(error: CoreError, what: &What) -> CoreError {
 }
 
 /// Finds what each edit is about, and refuses what can't be asked for or may not be.
-fn plan<'a>(tx: &Tx, edits: &'a [Edit]) -> Result<Vec<Planned<'a>>, CoreError> {
+/// `is_new` is for an issue that this very step has filed.
+fn plan<'a>(tx: &Tx, edits: &'a [Edit], is_new: bool) -> Result<Vec<Planned<'a>>, CoreError> {
     let mut planned = Vec::new();
     let mut named = HashSet::new();
     for edit in edits {
@@ -131,7 +143,7 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit]) -> Result<Vec<Planned<'a>>, CoreError> {
         }
         let thing = Thing::find(tx.conn, &edit.what)?;
         // Before a word about its fields: whoever has to stay away hears that first.
-        if kind == Kind::Issue {
+        if kind == Kind::Issue && !is_new {
             may_change(tx, &thing.as_issue())?;
         }
         let mut changes = Vec::new();

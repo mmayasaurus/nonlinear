@@ -47,6 +47,7 @@ mod home;
 mod hooks;
 mod issues;
 mod keys;
+mod label_join;
 mod label_names;
 mod label_settings;
 mod labels;
@@ -58,6 +59,7 @@ mod moved_issues;
 mod next;
 mod notices;
 mod overlaps;
+mod owner_name;
 mod people;
 mod prefs;
 mod project_lines;
@@ -140,6 +142,8 @@ pub use nonlinear_wire::{
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
 pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
+// What the screens asked for.
+pub use nonlinear_wire::{Filed, Had, Joining, NewFile};
 pub use remains::{FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};

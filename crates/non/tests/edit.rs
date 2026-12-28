@@ -955,7 +955,10 @@ fn the_projects_of_ones_teams_are_listed_with_their_numbers() {
         let id = a.ok(&["create", title, "--project", &number]);
         a.does(&["claim", id.as_str().unwrap()]);
     }
-    let owner = json!({ "mark_done": { "id": "TST-3", "text": "Seen" } });
+    // The owner saw who has it.
+    let shown = team.owner(json!({ "view": { "id": "TST-3" } }));
+    let had = json!({ "crew": "agent-a", "since": shown["claim"]["since"] });
+    let owner = json!({ "mark_done": { "id": "TST-3", "text": "Seen", "had": had } });
     team.owner(json!({ "owner": owner }));
     assert_eq!(
         a.does(&["projects"]),

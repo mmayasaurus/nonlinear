@@ -282,6 +282,10 @@ fn a_backup_of_each_earlier_version_is_put_back() {
             done_means: Vec::new(),
             touches: Vec::new(),
             outside: false,
+            status: None,
+            owners: vec![],
+            due_on: None,
+            files: vec![],
         };
         let issue = old.create_issue(&owner_ctx(), new, true).unwrap();
         let (sha, _) = old.save_blob(&owner_ctx(), &b"kept"[..]).unwrap();
@@ -343,6 +347,10 @@ fn an_upgrade_from_each_earlier_version_keeps_what_was_there() {
             done_means: Vec::new(),
             touches: Vec::new(),
             outside: false,
+            status: None,
+            owners: vec![],
+            due_on: None,
+            files: vec![],
         };
         let stays = old
             .create_issue(&owner_ctx(), issue("Stays"), true)

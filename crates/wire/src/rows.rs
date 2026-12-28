@@ -200,6 +200,9 @@ pub struct Basics {
     /// writes JSON there. They are left out of `prefs`, and the window says so.
     #[serde(default)]
     pub unread: Vec<String>,
+    /// What the agents call the owner, if the owner has said so. It stands in the owner's
+    /// own line of the crew. `owner` still means the owner wherever somebody is named.
+    pub owner_name: Option<String>,
     pub copy: CopyKind,
     /// The last event that is in here.
     pub at: i64,

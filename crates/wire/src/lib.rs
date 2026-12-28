@@ -73,6 +73,9 @@ pub use views::{
     NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot, VersionView,
 };
 pub use window::{AiProgram, MacShows, SignInTo, ToldInPage, WindowOp};
+// What the screens asked for.
+pub use asked::{Filed, NewFile};
+pub use edit::{Had, Joining};
 pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK};
 
 /// UTC milliseconds.

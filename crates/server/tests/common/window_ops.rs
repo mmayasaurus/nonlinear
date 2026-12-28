@@ -95,6 +95,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             there: None,
             value: json!({ "from": word, "text": word }),
         },
+        WindowOp::BeforeJoin { from: 1, into: 2 },
     ]
 }
 
@@ -138,6 +139,7 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::Drafts => 29,
         WindowOp::DraftsNamed { .. } => 30,
         WindowOp::SetDraft { .. } => 31,
+        WindowOp::BeforeJoin { .. } => 32,
     }
 }
 

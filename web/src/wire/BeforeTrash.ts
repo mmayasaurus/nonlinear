@@ -16,7 +16,7 @@ holds: Holds,
 /**
  * Who works there. For a crew member these are the issues that go back to "To do". An
  * issue can go all the same, if the owner says yes to that: the claim ends, and the agent
- * is told at its next step. `ToTrash::held_by` takes the name. In a project or a team they
+ * is told at its next step. `ToTrash::held_by` takes who that is. In a project or a team they
  * stand in the way: it can't go to the trash while there are some.
  *
  * If such an issue is removed for good while the agent is still at work in a folder that

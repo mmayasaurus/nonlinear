@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Op } from '../wire/Op.ts'
-import { fewBasics } from './listed.ts'
+import { fewBasics, filing } from './listed.ts'
 import { nameOfChange, nameOfKey, nameOfValue } from './named.ts'
 import { writtenIn } from './ops.ts'
 
@@ -19,6 +19,12 @@ const issue = (id: string, ...fields: ('title' | 'description' | 'priority' | 'e
   changes: fields.map((field) => ({ field, from: null, to: null })),
 })
 
+test('filing, joining labels and the owner’s name have names of their own', () => {
+  expect(name(filing)).toBe('A new issue')
+  expect(name({ owner: { join_labels: { from: 1, into: 2, seen: null } } })).toBe('Joining two labels')
+  expect(name({ owner: { call_owner: { name: null } } })).toBe('Your name')
+})
+
 test('what a change is about, in words', () => {
   expect(name({ edit: [issue('TST-1', 'priority')] })).toBe('The priority of TST-1')
   expect(name({ edit: [issue('TST-1', 'title', 'description')] })).toBe('The title and the description of TST-1')
@@ -31,9 +37,9 @@ test('what a change is about, in words', () => {
   expect(name({ edit: [{ what: { project: 8 }, changes: [{ field: 'goal', from: '', to: 'x' }] }] })).toBe(
     'The goal of a project',
   )
-  expect(name({ owner: { place: { id: 'TST-3', from: 1, status: 2, after: null } } })).toBe('The status of TST-3')
+  expect(name({ owner: { place: { id: 'TST-3', from: 1, status: 2, after: null, had: null } } })).toBe('The status of TST-3')
   expect(name({ comment: { id: 'TST-1', body: 'x' } })).toBe('A comment on TST-1')
-  expect(name({ owner: { move_to_team: { ids: ['TST-1'], team: 'ABC' } } })).toBe('The move to ABC')
+  expect(name({ owner: { move_to_team: { ids: ['TST-1'], team: 'ABC', had: {} } } })).toBe('The move to ABC')
   expect(name({ window: { set_draft: { key: 'draft.TST-1.comment', there: null, value: { from: '', text: 'x' } } } })).toBe(
     'What you began to write for TST-1',
   )
@@ -69,14 +75,15 @@ test('whatever somebody wrote is found in a call, and nothing else is', () => {
     ['list of what done means', 'It works'],
   ])
   expect(texts({ comment: { id: 'TST-1', body: 'A long thought' } })).toEqual([['text', 'A long thought']])
-  expect(texts({ owner: { end_claim: { id: 'TST-1', move_to: null } } })).toEqual([])
+  expect(texts({ owner: { end_claim: { id: 'TST-1', move_to: null, had: { crew: 'agent-a', since: 1 } } } })).toEqual([])
   // The two issues of a tie are IDs, and nobody wrote them.
   expect(texts({ relate: { from: 'TST-1', kind: 'blocks', to: 'TST-2' } })).toEqual([])
-  expect(texts({ owner: { place: { id: 'TST-3', from: 1, status: 2, after: 'TST-4' } } })).toEqual([])
+  expect(texts({ owner: { place: { id: 'TST-3', from: 1, status: 2, after: 'TST-4', had: null } } })).toEqual([])
   expect(texts({ window: { set_pref: { key: 'look.theme', value: 'indigo' } } })).toEqual([])
   // What says which thing is meant, or that somebody has seen a question, is nobody's words.
   expect(texts({ owner: { undo: { event: 5, anyway: 'a1b2c3' } } })).toEqual([])
-  expect(texts({ owner: { trash: [{ kind: 'issue', id: 'TST-1', held_by: 'agent-a' }] } })).toEqual([])
+  expect(texts({ owner: { trash: [{ kind: 'issue', id: 'TST-1', held_by: { crew: 'agent-a', since: 1 } }] } })).toEqual([])
+  expect(texts({ owner: { join_labels: { from: 1, into: 2, seen: 'a1b2' } } })).toEqual([])
   expect(texts({ owner: { put_back: [{ kind: 'label', id: '7' }] } })).toEqual([])
   expect(texts({ owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', at: 5 }] } })).toEqual([])
   // One issue with what it waits for: its changes are found as those of an edit are.
@@ -85,17 +92,8 @@ test('whatever somebody wrote is found in a call, and nothing else is', () => {
   expect(texts({ window: { set_draft: { key: 'draft.TST-1.comment', there: null, value: { from: 'a', text: 'b' } } } })).toEqual([
     ['text', 'b'],
   ])
-  expect(
-    texts({
-      create: {
-        anyway: false,
-        issue: {
-          team: 'TST', title: 'A title', description: 'More', kind: 'feature', area: null, priority: 1, project: null,
-          parent: 'TST-1', labels: ['Database'], done_means: ['One', 'Two'], touches: [], outside: false,
-        },
-      },
-    }),
-  ).toEqual([
+  expect(texts({ create: filing.owner.file_issue })).toEqual(texts(filing))
+  expect(texts(filing)).toEqual([
     ['title', 'A title'],
     ['description', 'More'],
     ['list of labels', 'Database'],
@@ -112,6 +110,7 @@ test('a value as a person calls it', () => {
     nameOfValue(field, it, basics, '2026-12-26')
   expect(value('priority', 2)).toBe('High')
   expect(value('status', 2)).toBe('Status progress')
+  expect(value('status', { status: 2, had: { crew: 'agent-a', since: 1 } })).toBe('Status progress')
   expect(value('status', 99)).toBeUndefined()
   expect(value('project', 7)).toBe('The window')
   expect(value('project', null)).toBe('none')

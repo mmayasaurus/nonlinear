@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::slice;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -372,7 +373,7 @@ fn an_old_id_after_a_move_still_links() {
     let id = b.issue("One");
     let moved = b
         .store
-        .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH")
+        .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH", &BTreeMap::new())
         .unwrap();
     let new = &moved.issues[0].to;
     // Its team has no repository. The one that the letters name has.
@@ -643,7 +644,7 @@ fn what_goes_back_goes_by_who_has_it_by_then() {
     look(&b, slice::from_ref(&one));
     let moved = b
         .store
-        .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH");
+        .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH", &BTreeMap::new());
     let there = moved.unwrap().issues[0].to.clone();
     assert_eq!(status(&b, &there), "review");
     look(&b, &[now(&one, Closed, later(&b))]);
@@ -988,7 +989,9 @@ fn a_merge_counts_once_also_when_a_move_to_a_team_is_taken_back() {
     let id = b.issue("One");
     set_status(&b, &id, "progress");
     let ctx = owner_ctx();
-    let moved = b.store.move_to_team(&ctx, slice::from_ref(&id), "OTH");
+    let moved = b
+        .store
+        .move_to_team(&ctx, slice::from_ref(&id), "OTH", &BTreeMap::new());
     let there = moved.unwrap().issues[0].to.clone();
     let lines = b.store.history(Some(&there), None, 9).unwrap();
     let step = lines.iter().find(|line| line.what == "issue.team").unwrap();
@@ -1495,7 +1498,9 @@ fn a_claim_that_ends_is_no_move_by_hand() {
         }),
         ("signed off", |b, a, _| b.store.sign_off(&a.ctx()).unwrap()),
         ("ended by the owner", |b, _, id| {
-            b.store.end_claim(&owner_ctx(), id, None).unwrap();
+            b.store
+                .end_claim(&owner_ctx(), id, None, b.shown(id).as_ref())
+                .unwrap();
         }),
         ("retired", |b, a, _| trash(b, TrashKind::Crew, a.id)),
         ("run out", |b, _, _| {
@@ -1559,7 +1564,7 @@ fn a_move_to_another_team_alone_says_nothing_about_the_status() {
     second_at(&b, 20);
     let moved = b
         .store
-        .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH");
+        .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH", &BTreeMap::new());
     let there = moved.unwrap().issues[0].to.clone();
     second_at(&b, 30);
     look(&b, &[now(&pull(1, &id, 5), Merged, 10)]);
@@ -2023,8 +2028,10 @@ fn whoever_had_it_while_new_commits_came_may_not_check_it() {
         let other = b.agent("agent-o", "three");
         assert!(!may_check(&b, &same, &id), "{what}");
         assert!(may_check(&b, &other, &id), "{what}");
-        // The owner always may.
-        b.store.check(&owner_ctx(), &id, true, "Good.").unwrap();
+        // The owner may after seeing who has the check.
+        b.store
+            .check_as_shown(&owner_ctx(), &id, true, "Good.", b.shown(&id).as_ref())
+            .unwrap();
         assert_eq!(status(&b, &id), "done");
     }
 }
@@ -2476,7 +2483,10 @@ fn an_issue_in_a_team_that_never_had_the_repository_still_goes_by_its_pull_reque
     let one = pull(1, &id, 1);
     look(&b, slice::from_ref(&one));
     let ids = slice::from_ref(&id);
-    let moved = b.store.move_to_team(&owner_ctx(), ids, "OTH").unwrap();
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), ids, "OTH", &BTreeMap::new())
+        .unwrap();
     let new = &moved.issues[0].to;
     assert_eq!(status(&b, new), "review");
     let done = [followed(new, 1, "review", "done")];
@@ -2499,7 +2509,10 @@ fn what_is_open_in_a_repository_that_was_taken_off_holds_up_nothing() {
         look(&b, &[pull(1, &id, 2)]);
         if moves {
             let ids = slice::from_ref(&id);
-            let moved = b.store.move_to_team(&owner_ctx(), ids, "OTH").unwrap();
+            let moved = b
+                .store
+                .move_to_team(&owner_ctx(), ids, "OTH", &BTreeMap::new())
+                .unwrap();
             id = moved.issues[0].to.clone();
         } else {
             link(&b, "OTH", &[], &[REPO]);
@@ -2526,7 +2539,10 @@ fn what_is_open_in_a_repository_of_a_team_in_the_trash_holds_up_nothing() {
     let old = pull(1, "tst-1", 1);
     let ids = [1, 2].map(|_| with_lines(&b, "chore", 0, 0));
     look(&b, &[old.clone(), pull(2, &ids[1], 1)]);
-    let moved = b.store.move_to_team(&owner_ctx(), &ids, "OTH").unwrap();
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), &ids, "OTH", &BTreeMap::new())
+        .unwrap();
     let ids = [0, 1].map(|at| moved.issues[at].to.clone());
     let of_the_new = |number: u32, id: &str| SeenPull {
         from: Some("a/b".into()),

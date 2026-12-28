@@ -1,10 +1,11 @@
 //! The trash: what is in it, what goes along, and what stands in the way.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AiProgram, HeldIssue, Ms};
+use crate::{AiProgram, Had, HeldIssue, Ms};
 
 /// What can go into the trash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -60,12 +61,17 @@ pub struct ToTrash {
     pub kind: TrashKind,
     /// As in `TrashId`.
     pub id: String,
-    /// For an issue that somebody works on: the name that the owner was shown, from
-    /// `BeforeTrash::held`. The claim ends, if it is still that one's. Without a name, or if
-    /// somebody else has the issue by now, nothing goes into the trash. It counts for nothing
-    /// else: a project or a team goes only when nobody works there.
+    /// For an issue that somebody works on: who the owner was shown, from
+    /// `BeforeTrash::held`, by the name and when that claim began. The claim ends, if it is
+    /// still that very one. Without it, or if somebody else has the issue by now, or the same
+    /// agent with a later claim, nothing goes into the trash. It counts for nothing else: a
+    /// project or a team goes only when nobody works there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub held_by: Option<String>,
+    pub held_by: Option<Had>,
+    // For retirement, the claims in `BeforeTrash::held`, by issue ID. If another
+    // claim would end, look again before retiring this crew member.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub had: BTreeMap<String, Had>,
 }
 
 impl From<TrashId> for ToTrash {
@@ -74,6 +80,7 @@ impl From<TrashId> for ToTrash {
             kind,
             id,
             held_by: None,
+            had: BTreeMap::new(),
         }
     }
 }
@@ -189,7 +196,7 @@ pub struct BeforeTrash {
     pub holds: Holds,
     /// Who works there. For a crew member these are the issues that go back to "To do". An
     /// issue can go all the same, if the owner says yes to that: the claim ends, and the agent
-    /// is told at its next step. `ToTrash::held_by` takes the name. In a project or a team they
+    /// is told at its next step. `ToTrash::held_by` takes who that is. In a project or a team they
     /// stand in the way: it can't go to the trash while there are some.
     ///
     /// If such an issue is removed for good while the agent is still at work in a folder that
