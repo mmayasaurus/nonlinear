@@ -1,0 +1,298 @@
+import { use, useRef, type ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { FromOutside } from '../../icons/marks.tsx'
+import { When } from '../../parts/ago.tsx'
+import { Button } from '../../parts/button.tsx'
+import { Field } from '../../parts/field.tsx'
+import { useNextLine } from '../../parts/lines.ts'
+import { Leads, TextLink } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Markdown } from '../../parts/markdown.tsx'
+import { AllOff } from '../../parts/off.tsx'
+import type { AskView } from '../../wire/AskView.ts'
+import type { AttachmentView } from '../../wire/AttachmentView.ts'
+import type { CommentView } from '../../wire/CommentView.ts'
+import type { Handoff } from '../../wire/Handoff.ts'
+import { NoFile } from '../files/no-file.tsx'
+import { called, type Happened, type OneDay } from './happened.ts'
+import { TextInPlace } from './in-place.tsx'
+import { Attach, Face, Part, useOwnDoing, type People } from './pieces.tsx'
+import { isOnItsWay, placeOf, sentFrom, type IssuePageProps, type To, type Writing } from './props.ts'
+import { forget, SavingNote } from './saving.tsx'
+
+interface ActivityProps extends Pick<IssuePageProps, 'onComment' | 'onEditComment' | 'onTrashComment' | 'onAttach'> {
+  days: readonly OneDay[]
+  commentIsGoing: boolean
+  isMore: boolean
+  people: People
+  to: To
+  writing: Writing
+}
+
+/** What happened, the newest at the end, and what you have to say about it. */
+export function Activity({ days, isMore, people, to, writing, ...does }: ActivityProps) {
+  // A comment can go while somebody changes it: the next entry gets the focus, and the keys rest.
+  /** Whether a comment was put in the trash from here. */
+  const { did, isMine } = useOwnDoing(writing)
+  const list = useNextLine(isMine)
+  const onTrashComment = (id: number) => {
+    did(placeOf('comment', id), placeOf('comment', id))
+    does.onTrashComment(id)
+  }
+  return (
+    <Part
+      name="Activity"
+      add={
+        <Button look="quiet" size="small" icon="away" href={to.history}>
+          Show the history
+        </Button>
+      }
+    >
+      {isMore && (
+        <p className="issue-quiet">
+          The oldest changes aren’t here. <TextLink href={to.history}>The history has them all</TextLink>
+        </p>
+      )}
+      <ol ref={list} className="issue-happened">
+        {days.map(({ day, at, all }) => (
+          <li key={day}>
+            <h3 className="issue-day">
+              <When at={at} form="day" />
+            </h3>
+            <ol>
+              {all.map((one) => (
+                <One key={one.key} one={one} people={people} to={to} writing={writing} {...does} onTrashComment={onTrashComment} />
+              ))}
+            </ol>
+          </li>
+        ))}
+      </ol>
+      <Say writing={writing} commentIsGoing={does.commentIsGoing} onComment={does.onComment} onAttach={does.onAttach} />
+    </Part>
+  )
+}
+
+type OneProps = Omit<ActivityProps, 'days' | 'isMore'> & { one: Happened }
+
+function One({ one, people, to, writing, onEditComment, onTrashComment }: OneProps) {
+  const { at, by } = one
+  if (one.is === 'change') {
+    return (
+      <li data-key={one.key} className="issue-change">
+        <Face of={by} people={people} />
+        <span className="issue-change-says">
+          <Words>{one.says}</Words>
+          {one.outside && <FromOutside />}
+        </span>
+        <span className="issue-note">
+          <When at={at} form="time" />
+        </span>
+      </li>
+    )
+  }
+  const said = (title: string, inner: ReactNode, outside = false) => (
+    <li data-key={one.key} className="issue-said">
+      <Face of={by} people={people} />
+      <div className="issue-said-all">
+        <div className="issue-said-head">
+          <strong>
+            <Words>{title}</Words>
+          </strong>
+          <span className="issue-note">
+            <When at={at} form="time" />
+          </span>
+          {outside && <FromOutside />}
+        </div>
+        {inner}
+      </div>
+    </li>
+  )
+  if (one.is === 'ask') return said(askTitle(one.ask), <Asked ask={one.ask} people={people} />)
+  if (one.is === 'handoff') return said(one.title, <Left handoff={one.handoff} />)
+  const { comment, title } = one
+  return said(
+    title ?? called(by),
+    <Comment comment={comment} to={to} writing={writing} onEditComment={onEditComment} onTrashComment={onTrashComment} />,
+    comment.outside,
+  )
+}
+
+function askTitle({ crew, reported_by: teller }: AskView): string {
+  if (teller !== null) return `${called(teller)} passed on an answer of yours`
+  return `${called(crew ?? 'system')} asked you`
+}
+
+function Asked({ ask, people }: { ask: AskView; people: People }) {
+  const { question, answer, answered_at: at, reported_by: teller } = ask
+  return (
+    <div className="issue-well">
+      <p>
+        <strong>
+          <Words>{question}</Words>
+        </strong>
+      </p>
+      {answer === null ? (
+        <p className="issue-open">Not answered yet</p>
+      ) : (
+        <div className="issue-answer">
+          <Face of="owner" people={people} size={20} />
+          <span>
+            <Words>{answer}</Words>
+          </span>
+          <span className="issue-note">
+            {teller === null ? 'You' : `As ${called(teller)} tells it`}
+            {at !== null && (
+              <>
+                , <When at={at} form={teller === null ? 'time' : 'near'} />
+              </>
+            )}
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Left({ handoff: { tried, works, next, branch, reason } }: { handoff: Handoff }) {
+  const rows = [
+    ['Why', reason],
+    ['Tried', tried],
+    ['Works', works],
+    ['Next', next],
+  ].filter((row): row is [string, string] => Boolean(row[1]?.trim()))
+  return (
+    <div className="issue-well">
+      <dl className="issue-handoff">
+        {rows.map(([name, text]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>
+              <Markdown text={text} />
+            </dd>
+          </div>
+        ))}
+        {branch && (
+          <div>
+            <dt>Branch</dt>
+            <dd>
+              <code>
+                <Words>{branch}</Words>
+              </code>
+            </dd>
+          </div>
+        )}
+      </dl>
+      {rows.length === 0 && !branch && <p className="issue-quiet">It left no words.</p>}
+    </div>
+  )
+}
+
+type CommentProps = Pick<OneProps, 'to' | 'writing' | 'onEditComment' | 'onTrashComment'> & { comment: CommentView }
+
+function Comment({ comment, to, writing, onEditComment, onTrashComment }: CommentProps) {
+  const { id, author, body, outside, attachment, gone_file: gone } = comment
+  const place = placeOf('comment', id)
+  const isMine = author === 'owner'
+  return (
+    <>
+      <TextInPlace
+        place={place}
+        label={isMine ? 'Your comment' : `Comment by ${called(author)}`}
+        text={body}
+        outside={outside}
+        writing={writing}
+        onSave={(from, now, then) => {
+          onEditComment(id, from, now, then)
+        }}
+        comment={{
+          isMine,
+          whose: isMine ? 'your' : `${called(author)}’s`,
+          onTrash: () => {
+            onTrashComment(id)
+          },
+        }}
+      />
+      {attachment && <OneFile file={attachment} href={to.file(attachment.id, attachment.version)} />}
+      {gone && <p className="issue-note">It came with <NoFile file={gone} /></p>}
+    </>
+  )
+}
+
+const kinds: Record<string, 'table' | 'film' | 'proof' | 'text'> = {
+  csv: 'table', tsv: 'table', xlsx: 'table', mov: 'film', mp4: 'film', m4v: 'film', webm: 'film',
+  png: 'proof', jpg: 'proof', jpeg: 'proof', gif: 'proof', webp: 'proof', heic: 'proof', svg: 'proof', txt: 'text', md: 'text', log: 'text',
+}
+
+/** A file as a small box with its name. */
+export function OneFile({ file: { name, outside }, note, href }: { file: Pick<AttachmentView, 'name' | 'outside'>; note?: ReactNode; href: string }) {
+  const kind = kinds[name.split('.').at(-1)?.toLowerCase() ?? ''] ?? 'file'
+  return (
+    <span className="issue-file">
+      <Leads href={href} className="issue-file-link">
+        <Icon name={kind} color="acc" />
+        <span>
+          <strong>
+            <Words>{name}</Words>
+          </strong>
+          {note && <span className="issue-note">{note}</span>}
+        </span>
+        {outside && <FromOutside />}
+      </Leads>
+    </span>
+  )
+}
+
+/** The line to write a comment in. What is written stays until it is sent. */
+function Say({ writing, commentIsGoing, onComment, onAttach }: Pick<ActivityProps, 'writing' | 'commentIsGoing' | 'onComment' | 'onAttach'>) {
+  const field = useRef<HTMLTextAreaElement>(null)
+  const draft = writing.drafts.comment?.text ?? ''
+  const isSaving = commentIsGoing || isOnItsWay(writing, 'comment')
+  const off = use(AllOff)
+  const send = () => {
+    // A key sends as little as the button does while nothing can be changed. And the same
+    // words are never a second comment: while one is on its way nothing is sent, and after a
+    // no the same words are tried again. Other words are another comment.
+    if (draft.trim() === '' || isSaving || off !== undefined) return
+    if (sentFrom(writing, 'comment') === draft.trim()) writing.onAgain('comment')
+    else {
+      onComment(draft.trim(), () => {
+        writing.takeOut('comment', draft)
+      })
+    }
+    // The button turns itself off when the field is empty again.
+    field.current?.focus()
+  }
+  return (
+    <div
+      className="issue-say"
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || !event.metaKey) return
+        event.preventDefault()
+        send()
+      }}
+    >
+      <Field
+        label="Comment"
+        hideLabel
+        placeholder="Leave a comment"
+        lines={1}
+        inputRef={field}
+        value={draft}
+        onChange={(now) => {
+          if (now === '') forget(writing, 'comment')
+          else writing.write('comment', now)
+        }}
+        end={
+          <>
+            <Attach onAttach={onAttach} />
+            <Button icon="send" isDisabled={draft.trim() === ''} isPending={isSaving} onPress={send}>
+              Send
+            </Button>
+          </>
+        }
+      />
+      <SavingNote place="comment" writing={writing} isWriting onAgain={send} />
+    </div>
+  )
+}
+

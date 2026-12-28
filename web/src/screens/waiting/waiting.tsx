@@ -1,0 +1,655 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { FromOutside, StatusMark } from '../../icons/marks.tsx'
+import { Icon } from '../../icons/icon.tsx'
+import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
+import { Lasting, useClock, When, when } from '../../parts/ago.tsx'
+import { Button } from '../../parts/button.tsx'
+import type { Draft } from '../../parts/drafts.ts'
+import { Empty } from '../../parts/empty.tsx'
+import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
+import { TextLink } from '../../parts/link.tsx'
+import { Title } from '../../parts/title.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Markdown } from '../../parts/markdown.tsx'
+import { answerOnItsWay, checkOnItsWay } from '../../parts/on-its-way.ts'
+import { askKey, askOfDraft, Question, questionOf } from '../../parts/question.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import { checkKey, checkOfDraft, OnlyYou, Verdict } from '../../parts/verdict.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
+import type { AskView } from '../../wire/AskView.ts'
+import type { AttachmentView } from '../../wire/AttachmentView.ts'
+import type { CrewView } from '../../wire/CrewView.ts'
+import type { DoneMeans } from '../../wire/DoneMeans.ts'
+import type { IssueView } from '../../wire/IssueView.ts'
+import type { Op } from '../../wire/Op.ts'
+import type { TeamView } from '../../wire/TeamView.ts'
+import { NoFile } from '../files/no-file.tsx'
+import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
+import type { FromStore } from '../panes/store.ts'
+import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
+import './waiting.css'
+
+/** What the page has to know about an issue that it only has the ID of. */
+export interface AboutIssue {
+  title: string
+  href: string
+  /** Whether it is in a project. An answer is kept with the decisions of that, or else with
+      those of its team. */
+  hasProject: boolean
+}
+
+export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useAllDrafts' | 'write'> {
+  /** Every question and notice that is open, that an agent answered for the owner, or that was
+      over lately. The page sorts them itself. */
+  asks: readonly AskView[]
+  /** The issues that need the owner's check. */
+  checks: readonly IssueView[]
+  /** Whether `asks` and `checks` have everything there is, of all teams. Until then nothing says
+      of a question or a check that it is over: it may only not be here yet. */
+  knowsAll: boolean
+  crew: readonly CrewView[]
+  teams: readonly TeamView[]
+  about: (issue: string) => AboutIssue | undefined
+  /** The key of what is open, such as `ask-12` or `check-TST-6`. `null`: the first one. */
+  open: string | null
+  onOpen: (key: string) => void
+  /** What can be done about a notice, as `Button`s, and when it goes away. */
+  helpWith?: (notice: AskView) => { actions?: ReactNode; note?: string } | undefined
+  fileHref: (file: AttachmentView) => string
+  /** The address of a file that can be shown as a picture. Nothing for any other. */
+  picture?: (file: AttachmentView) => string | undefined
+  /** Behind the issue of a check: "with pull request 27, which is merged". */
+  pull?: (issue: string) => string | undefined
+  /** Where "Go to the board" leads while nothing waits. */
+  boardHref: string
+  /** Why nothing can be changed now. What is being written can still be written. */
+  off?: string | undefined
+}
+
+/** "Waiting on you": what needs an answer or a check from the owner.
+
+    A question and a check are the same boxes as on the page of an issue, each with a sending
+    of its own. What somebody writes is a draft of the issue that it is about, so it is the
+    same text on both pages. Words whose question or check is over stand at the top, under
+    "You were writing". */
+export function Waiting(props: WaitingProps) {
+  const { asks, checks, crew, open, onOpen, useUnsaved } = props
+  const sorted = sortWaiting(asks, checks)
+  const all = order.flatMap((kind) => sorted[kind])
+  // What was open and isn't there any more doesn't make room for another one by itself.
+  const isOpen = useStaysOpen(open, all[0]?.key)
+  const shown = all.find(({ key }) => key === isOpen)
+  const count = countWaiting(asks, checks)
+  const since = waitingSince(asks, checks)
+  /** The answered question that is open for another answer, by its `askKey`. */
+  const [again, setAgain] = useState<string | null>(null)
+  const unsaved = useUnsaved()
+  // Another answer to it is on its way, so it isn't as it was: it is open again by itself, and
+  // stays so if the server says no. An answer that it has already is only still on the list.
+  if (shown?.kind === 'over' && shown.ask.issue !== null && askKey(shown.ask) !== again) {
+    const answer = answerOnItsWay(unsaved, shown.ask.id)?.answer ?? null
+    if (answer !== null && answer !== shown.ask.answer) setAgain(askKey(shown.ask))
+  }
+  const isAgain = shown?.kind === 'over' && askKey(shown.ask) === again
+  const lost = <Lost {...props} again={isAgain ? shown.ask.id : null} />
+  const list = useRef<PaneListRef>(null)
+  /** Where the focus goes when what is open goes away with the focus in it: to the next one
+      that waits. It isn't opened by that. The last way out is the page. */
+  const goOn: ReturnTo = () => {
+    const next = shown && nextWaiting(all, shown.key)
+    if (next === undefined) return null
+    list.current?.focusOn(next)
+    // The line has it by now, unless it is far down and isn't drawn yet. Then the page has
+    // the focus for a moment, and the list hands it on.
+    const has = document.activeElement
+    return has instanceof HTMLElement && has.dataset['key'] === next ? has : null
+  }
+
+  /** Or to the line of what is open itself, if that waits again. */
+  const stay: ReturnTo = () => {
+    if (!shown) return null
+    list.current?.focusOn(shown.key)
+    const has = document.activeElement
+    return has instanceof HTMLElement && has.dataset['key'] === shown.key ? has : null
+  }
+  /** What waits at the moment when somebody asks, which is after this was drawn. */
+  const now = useRef(all)
+  useLayoutEffect(() => {
+    now.current = all
+  })
+  /** For a check: finished anew it still waits, and else the next one comes. */
+  const stayOrGoOn: ReturnTo = () => (now.current.some(({ key }) => key === shown?.key) ? stay() : goOn())
+
+  if (all.length === 0) {
+    return (
+      <Screen title="Waiting on you">
+        {lost}
+        <Quiet>
+          <Empty icon="check" color="done" title="Nothing waits for you" actions={<Button href={props.boardHref}>Go to the board</Button>}>
+            When an agent has a question, or something needs your check, it stands here, and your Mac tells you.
+          </Empty>
+        </Quiet>
+      </Screen>
+    )
+  }
+
+  const groups = order.flatMap((kind): PaneGroup[] => {
+    const things = sorted[kind]
+    if (things.length === 0) return []
+    const waits = kind !== 'said' && kind !== 'over'
+    return [{ key: kind, title: titles[kind], ...(waits && { note: things.length }), items: things.map((one) => lineOf(one, crew)) }]
+  })
+  return (
+    <Screen title="Waiting on you" sub={<HowMany count={count} since={since} />}>
+      {lost}
+      <Panes>
+        <PaneList ref={list} label="What waits for you" groups={groups} open={shown?.key ?? null} onOpen={(key) => {
+          setAgain(null)
+          onOpen(key)
+        }} />
+        {shown ? <Shown {...props} key={shown.key} thing={shown} returnTo={goOn} ownLine={stay} stayOrGoOn={stayOrGoOn} isAgain={isAgain} setAgain={setAgain} /> : <Gone />}
+      </Panes>
+    </Screen>
+  )
+}
+
+const order: readonly WaitingKind[] = ['notice', 'question', 'check', 'said', 'over']
+const titles: Record<WaitingKind, string> = {
+  notice: 'From Nonlinear',
+  question: 'To answer',
+  check: 'To check',
+  said: 'Passed on for you',
+  over: 'Over',
+}
+
+function HowMany({ count, since }: { count: number; since: number | undefined }) {
+  const day = useClock((now) => (since === undefined ? '' : when(since, now, 'on')))
+  if (count === 0) return 'Nothing needs you now'
+  return count === 1 ? `1 thing, since ${day}` : `${String(count)} things, the oldest since ${day}`
+}
+
+/** It was open, and the server doesn't have it here any more. */
+function Gone() {
+  return (
+    <Quiet>
+      <Empty title="This doesn’t wait for you any more.">Choose something else at the left.</Empty>
+    </Quiet>
+  )
+}
+
+/** The one key for a draft of any issue: what it is about, and its name there. */
+const lostKey = (about: string, name: string) => JSON.stringify([about, name])
+
+/** Every answer and every word about a check whose place isn't on the page any more: the
+    question was answered by somebody else or is gone, the check is over. A draft is only ever
+    shown by its own field, so without this nobody could read such words again. */
+function Lost({ asks, checks, knowsAll, again, useAllDrafts, useUnsaved, write }: WaitingProps & { again: number | null }) {
+  const all = useAllDrafts()
+  const unsaved = useUnsaved()
+  const drafts: Record<string, Draft> = Object.fromEntries(all.map(({ about, name, from, text }) => [lostKey(about, name), { from, text }]))
+  const gone = (key: string, { text }: Draft) => {
+    if (!knowsAll) return null
+    const [about = '', name = ''] = JSON.parse(key) as string[]
+    const id = askOfDraft(name)
+    if (id !== null) {
+      const ask = asks.find((one) => one.id === id)
+      // An open one has its field. So has one that an agent answered without saying how, and
+      // one that is being answered again.
+      if (ask && (id === again || ask.answered_at === null || saidNothing(ask))) return null
+      // The very words that are on their way aren't over: they may be the answer in a moment.
+      if (answerOnItsWay(unsaved, id)?.answer === text.trim()) return null
+      return ask ? `as an answer to “${questionOf(ask.question).asked}”, which is over` : `as an answer to a question about ${about} that isn’t here any more`
+    }
+    const check = checkOfDraft(name)
+    if (check === null) return null
+    const issue = checks.find((one) => one.id === about)
+    if (issue && finished(issue).finishedAt === check.finishedAt) return null
+    return `${check.kind === 'check' ? 'what you saw' : 'what is missing'}, at a check of ${about} that is over`
+  }
+  const to = (key: string, text: string | null) => {
+    const [about = '', name = ''] = JSON.parse(key) as string[]
+    write(about, name, text)
+  }
+  return (
+    <div className="pane-lost">
+      <YouWereWriting
+        drafts={drafts}
+        gone={gone}
+        write={to}
+        throwAway={(key) => {
+          to(key, null)
+        }}
+      />
+    </div>
+  )
+}
+
+// ---------- The list at the left ----------
+
+const faceOf = (crew: readonly CrewView[], name: string | null) => crew.find((one) => one.name === name)?.portrait
+
+function lineOf(thing: WaitingThing, crew: readonly CrewView[]) {
+  const isOver = thing.kind === 'over'
+  const [who, issue, what] =
+    thing.kind === 'check'
+      ? [finished(thing.issue).by, thing.issue.id, thing.issue.title]
+      // Of a question its first paragraph: the rest is text, and stands where it is open.
+      : [thing.ask.crew, thing.ask.issue, thing.ask.issue === null ? noticeOf(thing.ask.question).what : questionOf(thing.ask.question).asked]
+  const from = who ?? (issue === null ? 'Nonlinear' : 'Somebody')
+  // Of an answer that was passed on without its words, the line says just that.
+  const isUnsaid = thing.kind === 'said' && saidNothing(thing.ask)
+  const said = isUnsaid ? 'It didn’t say what you answered' : isOver || thing.kind === 'said' ? thing.ask.answer : null
+  // How a notice ended was not the owner's answer, so it doesn't look like one.
+  const ended = said === null ? null : issue === null || isUnsaid ? said : isOver ? `You: “${said}”` : `“${said}”`
+  return {
+    key: thing.key,
+    said: `${from}, ${what}`,
+    content: (
+      <>
+        <span className={isOver ? 'waits-face waits-face-over' : 'waits-face'}>
+          {issue === null ? <OurPortrait size={32} silent /> : <Portrait name={from} face={faceOf(crew, who)} size={32} silent />}
+        </span>
+        <span className="waits-words">
+          <span className="waits-who">
+            <span><Words>{issue === null ? from : `${from}, ${issue}`}</Words></span>
+            <span className="waits-when"><Since thing={thing} /></span>
+          </span>
+          <span className={isOver ? 'waits-what waits-what-over' : 'waits-what'}><Title>{what}</Title></span>
+          {ended !== null && <span className="waits-ended"><Words>{ended}</Words></span>}
+        </span>
+      </>
+    ),
+  }
+}
+
+/** For how long it has been waiting: "8 min". From yesterday on it is the day. */
+function Since({ thing }: { thing: WaitingThing }) {
+  const at = thing.kind === 'check' ? finished(thing.issue).at : (thing.ask.answered_at ?? thing.ask.asked_at)
+  const isToday = useClock((now) => when(at, now, 'on') === 'today')
+  return isToday && thing.kind !== 'over' ? <Lasting since={at} /> : <When at={at} />
+}
+
+// ---------- What is open at the right ----------
+
+/** Where the focus goes when what had it goes away: to the next thing that waits, or to the
+    line of this one, if it waits again. */
+interface Ways {
+  returnTo: ReturnTo
+  ownLine: ReturnTo
+  /** The line of this one if it still waits, and else the next one. */
+  stayOrGoOn: ReturnTo
+  /** It is over, and open for another answer. */
+  isAgain: boolean
+  setAgain: (key: string | null) => void
+}
+
+function Shown(props: WaitingProps & { thing: WaitingThing } & Ways) {
+  const { thing } = props
+  switch (thing.kind) {
+    case 'notice': return <Notice {...props} key={askKey(thing.ask)} ask={thing.ask} />
+    case 'question': return <Opened><Asking {...props} key={askKey(thing.ask)} ask={thing.ask} /></Opened>
+    case 'check': return <Check {...props} issue={thing.issue} />
+    case 'said': return <Said {...props} key={askKey(thing.ask)} ask={thing.ask} />
+    case 'over': return <Over {...props} key={askKey(thing.ask)} ask={thing.ask} />
+  }
+}
+
+function Face({ crew, name }: { crew: readonly CrewView[]; name: string }) {
+  return (
+    <span className="opened-face">
+      <Portrait name={name} face={faceOf(crew, name)} size={52} silent />
+    </span>
+  )
+}
+
+function OurFace() {
+  return <span className="opened-face"><OurPortrait size={52} silent /></span>
+}
+
+function IssueLink({ id, about, more }: { id: string | null; about: WaitingProps['about']; more?: string | undefined }) {
+  if (id === null) return null
+  const issue = about(id)
+  const words = [id, more ?? issue?.title].filter(Boolean).join(', ')
+  return issue ? <TextLink href={issue.href}><Words>{words}</Words></TextLink> : <span className="opened-note"><Words>{words}</Words></span>
+}
+
+interface AskingProps extends WaitingProps {
+  ask: AskView
+  /** The answer that it has, if it is answered again. */
+  was?: string | null
+  hideWho?: boolean
+  returnTo?: ReturnTo
+}
+
+/** One question with its own sending, so that the server's no to it never stands at another
+    one. Where it is used it has `key={askKey(ask)}`. */
+function Asking({ ask, was = null, hideWho = false, returnTo, crew, about, off, useSend, useUnsaved, useDrafts }: AskingProps) {
+  const sending = useSend()
+  const onItsWay = answerOnItsWay(useUnsaved(), ask.id)
+  // One of Nonlinear's own notices is about no issue: its drafts go under the question itself.
+  const writing = useDrafts(ask.issue ?? `ask-${String(ask.id)}`)
+  const who = ask.crew ?? 'An agent'
+  return (
+    <Question
+      ask={ask}
+      was={was}
+      hideWho={hideWho}
+      writing={writing}
+      sending={sending}
+      onItsWay={onItsWay}
+      off={off}
+      face={<Portrait name={who} face={faceOf(crew, who)} size={40} silent />}
+      about={<IssueLink id={ask.issue} about={about} />}
+      kept={ask.issue !== null && about(ask.issue)?.hasProject === false ? 'team' : 'project'}
+      {...(returnTo && { returnTo })}
+      onAnswer={(answer, then) => {
+        sending.send({ owner: { answer: { ask: ask.id, answer } } }, then)
+      }}
+    />
+  )
+}
+
+/** One check with its own sending. Where it is used it has `key={checkKey(issue.id, at)}`. */
+function Checking({ issue, at, teams, off, returnTo, useSend, useUnsaved, useDrafts }: WaitingProps & { issue: IssueView; at: number; returnTo: ReturnTo }) {
+  const sending = useSend()
+  const onItsWay = checkOnItsWay(useUnsaved(), issue.id)
+  const writing = useDrafts(issue.id)
+  const nameOf = (kind: string) => teams.find(({ prefix }) => prefix === issue.team)?.statuses.find((one) => one.kind === kind && !one.hidden)?.name
+  return (
+    <Verdict
+      issue={issue}
+      finishedAt={at}
+      writing={writing}
+      sending={sending}
+      onItsWay={onItsWay}
+      off={off}
+      names={{ todo: nameOf('todo'), done: nameOf('done') }}
+      returnTo={returnTo}
+      onAccept={(text, then) => {
+        sending.send({ check: { id: issue.id, pass: true, text } }, then)
+      }}
+      onSendBack={(text, then) => {
+        sending.send({ check: { id: issue.id, pass: false, text } }, then)
+      }}
+    />
+  )
+}
+
+function Check(props: WaitingProps & { issue: IssueView } & Ways) {
+  const { issue, crew, pull, fileHref, picture } = props
+  const { by, said, finishedAt: at, outside } = finished(issue)
+  const who = by ?? 'Somebody'
+  const more = pull?.(issue.id)
+  const wrote = whoWrote(issue)
+  const files = new Map(issue.done_means.flatMap(({ attachment }) => (attachment ? [[attachment.id, attachment] as const] : [])))
+  return (
+    <Opened
+      face={<Face crew={crew} name={who} />}
+      who={<Words>{`${who} finished this`}</Words>}
+      about={<IssueLink id={issue.id} about={props.about} more={more ?? 'open the whole issue'} />}
+      foot={<Checking {...props} key={checkKey(issue.id, at)} at={at} returnTo={props.stayOrGoOn} />}
+    >
+      <div className="opened-main">
+        <h2><Words>{issue.title}</Words></h2>
+        {issue.outside && <FromOutside />}
+        <OnlyYou issue={issue} />
+        {said && <Quote text={said} outside={outside} />}
+      </div>
+      {issue.done_means.length > 0 && (
+        <section className="means">
+          <h3>Done means</h3>
+          {wrote.all !== undefined && (
+            <p className="means-by"><Words>{`${wrote.all} wrote ${issue.done_means.length === 1 ? 'this line' : 'these lines'}.`}</Words></p>
+          )}
+          <ul>
+            {issue.done_means.map((line) => <MeansLine key={line.id} line={line} writtenBy={wrote.of(line)} fileHref={fileHref} />)}
+          </ul>
+        </section>
+      )}
+      {files.size > 0 && (
+        <ul className="proofs" aria-label="Files that show it">
+          {[...files.values()].map((file) => (
+            <li key={file.id}><Proof file={file} href={fileHref(file)} picture={picture?.(file)} /></li>
+          ))}
+        </ul>
+      )}
+    </Opened>
+  )
+}
+
+function MeansLine({ line, writtenBy, fileHref }: { line: DoneMeans; writtenBy: string | undefined; fileHref: WaitingProps['fileHref'] }) {
+  const { text, met_at: at, by, proof, attachment, gone_file: gone } = line
+  return (
+    <li>
+      <StatusMark kind={at === null ? 'todo' : 'done'} name={at === null ? 'Not shown yet' : 'Shown'} size={20} />
+      <div>
+        <strong><Words>{text}</Words></strong>
+        {writtenBy !== undefined && <p className="means-by"><Words>{`Written by ${writtenBy}`}</Words></p>}
+        <div className="means-shown">
+          {at === null ? 'Nobody has shown this yet' : (
+            <>
+              Shown{by && <> by <Words>{by}</Words></>}, <When at={at} form="on" />
+              {attachment && <>, with <TextLink href={fileHref(attachment)}><Words>{attachment.name}</Words></TextLink></>}
+              {gone && <>, with <NoFile file={gone} /></>}
+              {proof && <>: “<Words>{proof}</Words>”</>}
+            </>
+          )}
+        </div>
+      </div>
+    </li>
+  )
+}
+
+/** What kind of file it is, by its name. */
+function iconOf(name: string) {
+  if (/\.(?:mov|mp4|m4v|webm)$/i.test(name)) return 'film'
+  return /\.(?:png|jpe?g|gif|webp|heic|avif)$/i.test(name) ? 'proof' : 'file'
+}
+
+/** A file that shows that something works, with a small picture of it if it is one. */
+function Proof({ file, href, picture }: { file: AttachmentView; href: string; picture: string | undefined }) {
+  return (
+    <div className="proof">
+      <div className="proof-picture">
+        {picture === undefined ? <Icon name={iconOf(file.name)} size={34} color="mut" /> : <img src={picture} alt="" />}
+      </div>
+      <div className="proof-name">
+        <Icon name={iconOf(file.name)} size={18} color="acc" />
+        <TextLink href={href}><Words>{file.name}</Words></TextLink>
+      </div>
+    </div>
+  )
+}
+
+/** An agent says that the owner answered in chat. It needs no answer. */
+function Said(props: WaitingProps & { ask: AskView } & Ways) {
+  const { ask, crew, about, off, returnTo, ownLine, useSend, useUnsaved } = props
+  const sending = useSend()
+  const onItsWay = answerOnItsWay(useUnsaved(), ask.id)
+  const isGoing = sending.isSaving || onItsWay !== undefined
+  // The server has it, and the page doesn't show so yet. Until then nothing is pressed twice.
+  const [isTaken, setTaken] = useState(false)
+  const isBusy = isGoing || isTaken
+  /** The one of the two buttons that was pressed is at work, and the other one is off. */
+  const isOther = (isNo: boolean) => onItsWay !== undefined && (onItsWay.answer === null) !== isNo
+  const who = ask.reported_by ?? 'An agent'
+  const { asked, more } = questionOf(ask.question)
+  // Its buttons go when the server has the answer. With a yes it is over, and the next thing
+  // that waits has the focus. With a no it waits again, and its own line has it.
+  const sentIt = useSentIt(isGoing)
+  const isNo = useRef(onItsWay?.answer === null)
+  const acts = useGoesAway<HTMLDivElement>(() => (isNo.current ? ownLine() : returnTo()), sentIt.isOwn)
+  const send = (op: Op, no: boolean) => {
+    isNo.current = no
+    sentIt.sent()
+    sending.send(op, () => {
+      sentIt.taken()
+      setTaken(true)
+    })
+  }
+  const reject = (words: string) => (
+    <Button
+      icon="undo"
+      isDisabled={isOther(true)}
+      isPending={isBusy && !isOther(true)}
+      off={off}
+      onPress={() => {
+        send({ owner: { reject_report: { ask: ask.id } } }, true)
+      }}
+    >
+      {words}
+    </Button>
+  )
+  if (saidNothing(ask)) {
+    // Only that there was an answer, and not what it was. The words that the server has for
+    // that are its own, so there is nothing here to say yes to: the owner says it themselves.
+    return (
+      <Opened
+        face={<Face crew={crew} name={who} />}
+        who={<Words>{`${who} says that you answered this in chat, and didn’t say what you answered.`}</Words>}
+        about={<IssueLink id={ask.issue} about={about} />}
+      >
+        <Asking {...props} ask={ask} hideWho />
+        <div ref={acts} className="opened-acts">{reject('I didn’t answer this')}</div>
+        <Refused>{sending.refused}</Refused>
+        <p className="opened-note">
+          <Words>{`If you say what you answered, it is kept as your answer. If you didn’t answer it, the question is open again, and ${who} is told.`}</Words>
+        </p>
+      </Opened>
+    )
+  }
+  return (
+    <Opened
+      face={<Face crew={crew} name={who} />}
+      who={<Words>{`${who} passed on an answer of yours`}</Words>}
+      about={<IssueLink id={ask.issue} about={about} />}
+    >
+      <div className="opened-main">
+        <h2><Words>{asked}</Words></h2>
+        {more && <Markdown text={more} />}
+        {ask.reason && <Quote text={ask.reason} />}
+      </div>
+      <div className="passed-on">
+        <p className="opened-note">
+          <Words>{`What you answered in chat, as ${who} tells it`}</Words>
+          {ask.answered_at !== null && <>, <When at={ask.answered_at} form="at" /></>}
+        </p>
+        <div className="passed-on-words"><Quote text={ask.answer ?? ''} /></div>
+      </div>
+      <div ref={acts} className="opened-acts">
+        <Button
+          icon="check"
+          isDisabled={isOther(false)}
+          isPending={isBusy && !isOther(false)}
+          off={off}
+          onPress={() => {
+            // The same words, now from the owner.
+            send({ owner: { answer: { ask: ask.id, answer: ask.answer ?? '' } } }, false)
+          }}
+        >
+          Yes, I said that
+        </Button>
+        {reject('That’s not what I said')}
+      </div>
+      <Refused>{sending.refused}</Refused>
+      <p className="opened-note">
+        <Words>{`You don’t have to do anything: ${who} goes on with this answer. If it isn’t what you said, the question is open again, and ${who} is told.`}</Words>
+      </p>
+    </Opened>
+  )
+}
+
+function Notice({ ask, helpWith, off, returnTo, useSend, useUnsaved }: WaitingProps & { ask: AskView } & Ways) {
+  const { what, advice } = noticeOf(ask.question)
+  const help = helpWith?.(ask)
+  const sending = useSend()
+  const onItsWay = answerOnItsWay(useUnsaved(), ask.id)
+  const isGoing = sending.isSaving || onItsWay !== undefined
+  const [isTaken, setTaken] = useState(false)
+  // Its buttons go when it is closed. The next thing that waits has the focus then.
+  const sentIt = useSentIt(isGoing)
+  const acts = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
+  return (
+    <Opened face={<OurFace />} who="Nonlinear itself has trouble">
+      <div className="opened-main">
+        <h2><Words>{what}</Words></h2>
+        {advice && <div className="advice"><Markdown text={advice} /></div>}
+      </div>
+      <div ref={acts} className="opened-acts">
+        {help?.actions}
+        <Button
+          look="quiet"
+          isPending={isGoing || isTaken}
+          off={off}
+          onPress={() => {
+            sentIt.sent()
+            // The owner's answer to a notice of Nonlinear's own closes it. The server keeps no
+            // decision for it: a notice is about no issue.
+            sending.send({ owner: { answer: { ask: ask.id, answer: 'You closed it.' } } }, () => {
+              sentIt.taken()
+              setTaken(true)
+            })
+          }}
+        >
+          Close it for now
+        </Button>
+      </div>
+      <Refused>{sending.refused}</Refused>
+      {help?.note && <p className="opened-note"><Words>{help.note}</Words></p>}
+    </Opened>
+  )
+}
+
+/** It doesn't wait any more: how it ended. An answer of the owner's own can be given again:
+    the server takes another one at any time, and tells the agent anew. */
+function Over(props: WaitingProps & { ask: AskView } & Ways) {
+  const { ask, crew, about, isAgain, setAgain, useUnsaved } = props
+  const isGoing = answerOnItsWay(useUnsaved(), ask.id) !== undefined
+  const isNotice = ask.issue === null
+  const who = ask.crew ?? 'An agent'
+  const { what } = noticeOf(ask.question)
+  const { asked, more } = questionOf(ask.question)
+  return (
+    <Opened
+      {...(!isAgain && {
+        face: isNotice ? <OurFace /> : <Face crew={crew} name={who} />,
+        who: isNotice ? 'Nonlinear had trouble' : <Words>{`${who} asked this`}</Words>,
+        about: <IssueLink id={ask.issue} about={about} />,
+      })}
+    >
+      {!isAgain && (
+        <>
+          <div className="opened-main">
+            <h2><Words>{isNotice ? what : asked}</Words></h2>
+            {!isNotice && more && <Markdown text={more} />}
+            {isNotice && ask.answer && <div className="advice"><Words>{ask.answer}</Words></div>}
+          </div>
+          {!isNotice && (
+            <div className="passed-on">
+              <p className="opened-note">You answered{ask.answered_at !== null && <> <When at={ask.answered_at} form="at" /></>}</p>
+              <div className="passed-on-words"><Quote text={ask.answer ?? ''} /></div>
+            </div>
+          )}
+        </>
+      )}
+      {!isNotice && (
+        <div className="opened-acts">
+          {/* One button that changes its words: two that take each other's place would lose the
+              focus. The box opens below it, so that Tab leads into it. */}
+          <Button
+            look="quiet"
+            // It doesn't stay as it is while another answer is on its way.
+            isDisabled={isAgain && isGoing}
+            off={props.off}
+            onPress={() => {
+              setAgain(isAgain ? null : askKey(ask))
+            }}
+          >
+            {isAgain ? 'Leave it as it is' : 'Answer it again'}
+          </Button>
+        </div>
+      )}
+      {isAgain && <Asking {...props} was={ask.answer} />}
+    </Opened>
+  )
+}
