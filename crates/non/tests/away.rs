@@ -264,6 +264,24 @@ fn after_nonlinear_went_back_to_a_backup_each_agent_hears_what_became_of_it() {
         );
         assert!(!said.contains(SPELLING), "{said}");
     }
+    // A program that is to be started for them isn't, and they hear the same.
+    let mark = server.folder("agent-b").join("started");
+    let start = ["run", "--", "/usr/bin/touch", mark.to_str().unwrap()];
+    let (code, said) = says(&server, "agent-b", &start);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.ends_with(
+            "That backup's crew doesn't have you, so you aren't in the crew now. Ask the owner \
+             to add you again.\nNothing was started.\n"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains(SPELLING) && !mark.exists(), "{said}");
+    let (_, said) = says(&server, "agent-z", &start);
+    assert!(
+        said.ends_with(&format!("{SPELLING}\nNothing was started.\n")),
+        "{said}"
+    );
     // Somebody who never was in the crew hears what such a one always heard.
     let (code, said) = says(&server, "agent-z", &["mine"]);
     assert_eq!(code, Some(1));

@@ -2708,6 +2708,98 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
     }
 }
 
+/// Whether a call of the window changes something: in Nonlinear, on the Mac, or in the
+/// settings of another program. A new one doesn't compile here until somebody has said so.
+fn sets_something(op: &WindowOp) -> bool {
+    match op {
+        WindowOp::SetPref { .. }
+        | WindowOp::AddAccount(_)
+        | WindowOp::ChangeHooks { .. }
+        | WindowOp::SignIn { .. }
+        | WindowOp::AtLogin { on: Some(_) }
+        | WindowOp::AskForNotices
+        | WindowOp::LookInside { .. }
+        | WindowOp::TakeAwayLeftover
+        | WindowOp::GoBack { .. } => true,
+        WindowOp::Rows(_)
+        | WindowOp::Basics
+        | WindowOp::History { .. }
+        | WindowOp::ChangesSince { .. }
+        | WindowOp::PickFolder { .. }
+        | WindowOp::SaveAs { .. }
+        | WindowOp::OpenLink { .. }
+        | WindowOp::OpenFile { .. }
+        | WindowOp::ShowInFinder { .. }
+        | WindowOp::NewWindow { .. }
+        | WindowOp::Crew
+        | WindowOp::WorkOf { .. }
+        | WindowOp::Accounts
+        | WindowOp::Hooks
+        | WindowOp::HookChange { .. }
+        | WindowOp::AtLogin { on: None }
+        | WindowOp::Trash
+        | WindowOp::BeforeTrash(_)
+        | WindowOp::MacShows
+        | WindowOp::OpenNoticeSettings
+        | WindowOp::KeptInCopies
+        | WindowOp::CloseCopy
+        | WindowOp::AskToGoBack
+        | WindowOp::Backups
+        | WindowOp::LookAtFolder { .. }
+        | WindowOp::ShowBackups
+        | WindowOp::ShowFromBefore { .. }
+        | WindowOp::BeforeGoingBack { .. } => false,
+    }
+}
+
+/// From the press on "Go back" to the stop nobody changes anything, and everybody can look.
+/// This is every call that there is, from an agent, from the owner and from the window. One
+/// that changes something says that Nonlinear is going back. One that only looks or shows
+/// something is never held up by that.
+#[tokio::test]
+async fn while_nonlinear_goes_back_every_call_that_changes_is_refused_and_no_other() {
+    const WAIT: &str =
+        "Nonlinear is going back to a backup, so nothing was saved. Try again in a minute.";
+    let (s, window, _desk) = with_a_window(CopyKind::Test);
+    with_a_file(&s).await;
+    let (a, owner) = (s.agent("agent-a").await, s.owner());
+    let snapshot = s.store.back_up().unwrap();
+    let ready = s.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    let events = "SELECT count(*) FROM events WHERE actor <> 'system'";
+    let before: i64 = s.one(events);
+
+    let mut calls = Vec::new();
+    for (op, looks) in agent_ops() {
+        calls.push((&a, serde_json::to_value(&op).unwrap(), !looks));
+    }
+    for op in owner_ops() {
+        calls.push((&owner, json!({ "owner": op }), true));
+    }
+    for op in window_ops("word") {
+        let changes = sets_something(&op);
+        calls.push((&window, json!({ "window": op }), changes));
+    }
+    for (who, op, changes) in &calls {
+        let answer = s.call(who, op.clone()).await;
+        match changes {
+            true => assert_eq!(answer.refused(503), WAIT, "{op}"),
+            false => assert_ne!(answer.status, 503, "{op}: {}", answer.body),
+        }
+    }
+    assert_eq!(s.one::<i64>(events), before);
+    // What shows who is at work, on which account and with which hooks is answered in full.
+    for op in ["crew", "accounts", "hooks"] {
+        let answer = s.call(&window, json!({ "window": op })).await;
+        assert_eq!(answer.status, 200, "{op}: {}", answer.body);
+    }
+    assert_eq!(s.call(&a, json!("runs_on")).await.status, 200);
+
+    // Nothing comes of it: changes go on at once.
+    drop(ready);
+    let comment = json!({ "comment": { "id": "TST-1", "body": "more" } });
+    assert_eq!(s.call(&a, comment).await.status, 200);
+}
+
 #[tokio::test]
 async fn no_call_can_put_words_into_a_terminal() {
     let (s, window, desk) = with_a_window(CopyKind::Test);
