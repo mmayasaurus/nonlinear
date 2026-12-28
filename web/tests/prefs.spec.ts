@@ -1,12 +1,19 @@
 import { expect, test, type Page } from '@playwright/test'
 import { usualLook } from '../src/theme/look.ts'
-import { expectNoBarriers, palettes } from './gallery.ts'
+import { expectNoBarriers, heldIn, palettes, sayHeld } from './gallery.ts'
 
 /** Opens one of the screens in `src/gallery/prefs.tsx`, and gives back what the page
-    complains about. */
+    complains about. A press that was held back is printed, so that nobody looks for long why
+    a click did nothing. */
 async function open(page: Page, show: string, more: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  if (!listening.has(page)) await sayHeld(page)
+  listening.add(page)
+  page.on('console', (message) => {
+    const line = `${message.type()}: ${message.text()}`
+    if (heldIn([line]).length > 0) console.log(`    ${message.text()}`)
+    else said.push(line)
+  })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only: 'prefs', mode: 'light', show, ...more })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
@@ -14,6 +21,8 @@ async function open(page: Page, show: string, more: Record<string, string> = {})
   await page.evaluate(() => document.fonts.ready)
   return said
 }
+
+const listening = new WeakSet<Page>()
 
 /** Nothing of this kind was asked for. It looks at once: a toast goes away by itself, so whoever
     waits for that sees nothing wrong. */
@@ -65,10 +74,10 @@ test('a name is saved when its field is left, and an empty one never', async ({ 
   await name.press('Tab')
   await expect(page.getByText('Your agents have to call you something. Write a name.')).toBeVisible()
   await name.press('Escape')
-  await expect(name).toHaveValue('Sam')
-  await name.fill('Robin ')
+  await expect(name).toHaveValue('Fred')
+  await name.fill('Fred B ')
   await name.press('Tab')
-  await expect(name).toHaveValue('Robin')
+  await expect(name).toHaveValue('Fred B')
 })
 
 test('what the Mac tells is chosen by the keyboard, and is off while nothing answers', async ({ page }) => {
@@ -211,9 +220,9 @@ test('the first start goes on by Enter, and only the first step can’t be left 
   await expect(page.getByRole('button', { name: 'Do this later' })).toHaveCount(0)
   await page.keyboard.press('Enter')
   await expectNotSaid(page, /^It would go on with/)
-  await page.keyboard.type(' Sam ')
+  await page.keyboard.type(' Fred ')
   await page.keyboard.press('Enter')
-  await expect(page.getByText('It would go on with "Sam"')).toBeVisible()
+  await expect(page.getByText('It would go on with "Fred"')).toBeVisible()
   for (const show of ['StartTeam', 'StartBackup', 'StartAgent']) {
     await open(page, show)
     await page.getByRole('button', { name: 'Do this later' }).click()
@@ -235,6 +244,11 @@ test('what the issues of a team begin with goes by its name, until somebody writ
   await expect(begins).toHaveValue('TST')
   await page.keyboard.press('Enter')
   await expect(page.getByText('{"name":"Another name","prefix":"TST"}')).toBeVisible()
+
+  // What a team is stands behind the little "i", and not in the open.
+  await expectNotSaid(page, /A team holds projects/)
+  await page.getByRole('button', { name: 'What a team is' }).click()
+  await expect(page.getByRole('dialog', { name: 'What a team is' })).toHaveText('A team holds projects and issues that belong together.')
 })
 
 test('a second folder is chosen before it is used, and one on the same disk is warned about', async ({ page }) => {

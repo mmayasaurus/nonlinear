@@ -1,5 +1,4 @@
 import { Fragment, useState } from 'react'
-import { Link } from 'react-aria-components/Link'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, priorities, PriorityMark, priorityName, StatusMark } from '../../icons/marks.tsx'
 import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
@@ -7,6 +6,7 @@ import { useClock, When, when } from '../../parts/ago.tsx'
 import { differing } from '../../parts/both-values.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
@@ -57,9 +57,9 @@ export function History({
         <nav aria-label="Where you are">
           {above.map(({ name, href }) => (
             <span key={href}>
-              <Link href={href}>
+              <Leads href={href} className="past-above">
                 <Words>{name}</Words>
-              </Link>
+              </Leads>
               <Icon name="chevron" size={14} color="mut" />
             </span>
           ))}
@@ -168,9 +168,9 @@ function Past({ line, issue, ownerName, face, statusKind, onUndo, isUndoing, off
       )}
       <div className="past-what">
         {line.issue !== null && issue && (
-          <Link className="past-issue" href={issue.href}>
+          <Leads className="past-issue" href={issue.href}>
             {line.issue} <Words>{issue.title}</Words>
-          </Link>
+          </Leads>
         )}
         <Words>{words}</Words>
       </div>

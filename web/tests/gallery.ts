@@ -23,7 +23,7 @@ const HELD = 'A press was held back'
     at once is no different from a hand. So each such press is said here, and nobody has to
     look for long why a click did nothing: move the pointer away first, or let 1.5 seconds go
     by with `page.clock.runFor(1500)`. */
-async function sayHeld(page: Page) {
+export async function sayHeld(page: Page) {
   await page.addInitScript((words) => {
     window.addEventListener('nonlinear-press-held', (event) => {
       const { why, on } = (event as CustomEvent<{ why: string; on: string }>).detail

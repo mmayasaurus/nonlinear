@@ -25,7 +25,7 @@
       gap: 8px;
       min-width: 0;
     }
-    a {
+    .past-above {
       min-width: 0;
       overflow: hidden;
       border-radius: 4px;

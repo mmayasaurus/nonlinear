@@ -338,7 +338,7 @@ function Past({ all = false }: { all?: boolean }) {
         }
         lines={lines}
         {...(all && { issueOf: (id: string) => issues[id] })}
-        ownerName="Sam"
+        ownerName="Fred"
         faceOf={nobodysFace}
         statusKind={(name) => ({ 'In progress': 'progress', 'To do': 'todo' })[name]}
         onUndo={(line) => {
@@ -361,7 +361,7 @@ function Changed({ since }: { since: ChangedSince[] }) {
         <UndoChanged
           isOpen={isOpen}
           since={since}
-          ownerName="Sam"
+          ownerName="Fred"
           faceOf={nobodysFace}
           onKeep={close}
           onPutBack={() => {
@@ -442,7 +442,7 @@ function Back(props: Pick<GoBackProps, 'since'> & Partial<GoBackProps>) {
 }
 
 function General({ mac }: { mac: MacNotices }) {
-  const [name, setName] = useState('Sam')
+  const [name, setName] = useState('Fred')
   const [atLogin, setAtLogin] = useState(false)
   const [tells, setTells] = useState<Telling[]>(tellings.filter(({ usual }) => usual).map(({ id }) => id))
   return (

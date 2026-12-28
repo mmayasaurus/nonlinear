@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-aria-components/Link'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
+import { PageHead, type PageTab } from '../../parts/page-head.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import './preferences.css'
 
@@ -22,21 +22,13 @@ interface PreferencesHeadProps {
 
 /** The head of Preferences, with its three pages. */
 export function PreferencesHead({ on, pages, saving }: PreferencesHeadProps) {
+  const tabs: PageTab<PreferencesPage>[] = (Object.keys(names) as PreferencesPage[]).map((id) => ({
+    id,
+    name: names[id],
+    href: pages[id],
+  }))
   return (
-    <header className="prefs-head">
-      <h1>Preferences</h1>
-      <nav aria-label="Pages of Preferences">
-        {(Object.keys(names) as PreferencesPage[]).map((page) => (
-          <Link
-            key={page}
-            className="prefs-page"
-            href={pages[page]}
-            aria-current={page === on ? 'page' : undefined}
-          >
-            {names[page]}
-          </Link>
-        ))}
-      </nav>
+    <PageHead title="Preferences" tabs={tabs} page={on}>
       {saving && (
         <span className="prefs-saved" role="status">
           {saving === 'saved' && (
@@ -54,7 +46,7 @@ export function PreferencesHead({ on, pages, saving }: PreferencesHeadProps) {
           )}
         </span>
       )}
-    </header>
+    </PageHead>
   )
 }
 
@@ -72,13 +64,18 @@ interface SettingProps {
   children: ReactNode
   /** What to know about it, below. */
   hint?: string
+  /** What a word of it means: an `About`. It stands behind the name. */
+  about?: ReactNode
 }
 
 /** One line: what it is at the left, what it is set to at the right. */
-export function Setting({ name, children, hint }: SettingProps) {
+export function Setting({ name, children, hint, about }: SettingProps) {
   return (
     <section className="prefs-line" aria-label={name}>
-      <h2>{name}</h2>
+      <h2>
+        {name}
+        {about}
+      </h2>
       <div className="prefs-value">
         {children}
         {hint && <p className="prefs-hint">{hint}</p>}
