@@ -2,10 +2,17 @@
 import type { AiProgram } from "./AiProgram.ts";
 
 /**
- * An account to add. It gets a folder of its own.
+ * An account to add. It gets a folder of its own, unless the program's usual sign-in comes back:
+ * if `usual` asks for that, or if the list has nothing else for the program.
  */
 export type NewAccount = { label: string, program: AiProgram, 
 /**
  * The plan works with a key that the owner puts into the program's own settings.
  */
-own_key: boolean, };
+own_key: boolean, 
+/**
+ * The program's usual sign-in is meant, which was taken out of the list. Nothing about its
+ * files changes. With an empty `label` it gets the name that it had, or that with a number
+ * if another account is called so by now: see `UsualSignIn::label`.
+ */
+usual: boolean, };

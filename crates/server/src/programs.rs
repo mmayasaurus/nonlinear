@@ -44,6 +44,9 @@ const AT_ONCE: usize = 4;
 pub(crate) const GONE: &str = "The folder of this account isn't there any more. Put it back, or add the account again under \
      another name.";
 
+pub(crate) const LINK: &str = "There is a link in the place of this account's folder. Nonlinear doesn't go through it. \
+     Put the folder itself back.";
+
 /// The page of the maker of GLM that says where the key of its plan goes.
 const GUIDE: &str = "https://docs.z.ai/devpack/tool/claude";
 
@@ -168,6 +171,12 @@ impl Places {
         let name = account.folder.as_ref()?;
         Some(self.accounts.join(name))
     }
+
+    /// The folder of an account that is to go, by its name. Nothing if that isn't one that
+    /// Nonlinear gives: a damaged database mustn't lead anywhere else.
+    pub(crate) fn own_folder(&self, name: &str) -> Option<PathBuf> {
+        Account::is_folder_name(name).then(|| self.accounts.join(name))
+    }
 }
 
 /// An AI program as it says that it is, for one account.
@@ -199,16 +208,6 @@ fn command_of(program: AiProgram) -> (&'static str, &'static [&'static str]) {
     }
 }
 
-/// The model family of whoever runs on an account.
-pub(crate) fn family_of(account: &Account) -> &'static str {
-    match account.program {
-        AiProgram::Claude if account.own_key => "GLM",
-        AiProgram::Claude => "Claude",
-        AiProgram::Codex => "Codex",
-        AiProgram::Antigravity => "Gemini",
-    }
-}
-
 pub(crate) fn guide_of(account: &Account) -> Option<&'static str> {
     account.own_key.then_some(GUIDE)
 }
@@ -224,6 +223,11 @@ pub fn look(places: &Places, account: &Account, stop: &AtomicBool) -> Program {
 const BROKEN: &str = "Asking it failed because of a mistake in Nonlinear.";
 
 impl Program {
+    pub(crate) fn not_asked(places: Option<&Places>, program: AiProgram, why: &str) -> Program {
+        let path = places.and_then(|places| places.find(command_of(program).0));
+        Program::nobody_can_tell(program, path, why.into())
+    }
+
     fn nobody_can_tell(program: AiProgram, path: Option<PathBuf>, why: String) -> Program {
         Program {
             name: name_of(program),
@@ -324,15 +328,17 @@ fn signed_in(places: &Places, account: &Account, path: &Path, stop: &AtomicBool)
     let name = name_of(account.program);
     let folder = places.folder_of(account);
     let unknown = |why: String| SignedIn::Unknown(why);
-    if folder.as_ref().is_some_and(|folder| !folder.is_dir()) {
-        // The program would make a new one, without the sign-in.
-        return unknown(GONE.into());
+    if let Some(folder) = &folder
+        && !is_own_folder(folder)
+    {
+        // The program would make a new one, or follow a link to another sign-in.
+        return unknown(if folder.is_symlink() { LINK } else { GONE }.into());
     }
     if account.own_key {
         return unknown(format!(
             "It works with the key of your {} plan. You put that in yourself, so Nonlinear can't \
              check it.",
-            family_of(account)
+            account.family()
         ));
     }
     let words = command_of(account.program).1;
@@ -351,6 +357,64 @@ fn signed_in(places: &Places, account: &Account, path: &Path, stop: &AtomicBool)
             "{name} didn't answer in time. Ask again. If that doesn't help, start it once in \
              Terminal."
         )),
+    }
+}
+
+/// How many times as long signing out may take: the program may tell its maker.
+const SIGNING_OUT: u32 = 5;
+
+/// Has the program of an account sign out in the account's own folder, and asks it whether it
+/// has. The folder has to be there: without one, the program would sign out of its usual sign-in.
+/// The error is a sentence of Nonlinear's own.
+///
+/// For Claude: code.claude.com/docs/en/cli-reference, `claude auth logout`. That page doesn't say
+/// how it ends if it fails, so what `claude auth status` says afterwards is what counts. For
+/// Codex: learn.chatgpt.com/docs/auth, `codex logout`. Its source (`compute_store_key` in
+/// `codex-rs/login/src/auth/storage.rs`) finds the sign-in in the Keychain by the path of the
+/// folder, and so does Claude Code (`authentication`, "Credential management").
+pub(crate) fn sign_out(
+    places: &Places,
+    program: AiProgram,
+    folder: &Path,
+    stop: &AtomicBool,
+) -> Result<(), String> {
+    let name = name_of(program);
+    let words: &[&str] = match program {
+        AiProgram::Claude => &["auth", "logout"],
+        AiProgram::Codex => &["logout"],
+        AiProgram::Antigravity => {
+            return Err(format!("{name} has one sign-in for the whole Mac."));
+        }
+    };
+    if !is_own_folder(folder) {
+        return Err("The account's folder isn't there.".into());
+    }
+    let path = places.find(command_of(program).0);
+    let path = path.ok_or_else(|| format!("Nonlinear didn't find {name} on this Mac."))?;
+    let start = |words: &[&str]| {
+        let mut command = starts(places, &path, words, program, Some(folder));
+        if program == AiProgram::Claude {
+            // A sign-in at the Console without a key is outside of the account's folder, for all
+            // accounts together, and `claude auth logout` would end that too (`authentication`,
+            // "Sign in without an API key"). So it gets to look for one where there is none.
+            command.env("ANTHROPIC_CONFIG_DIR", folder.join("no-profiles"));
+        }
+        command
+    };
+    let silent = |why| match why {
+        NoAnswer::NotStarted => format!("{name} is there but can't be started."),
+        NoAnswer::Silent => format!("{name} didn't answer in time."),
+    };
+    ask(start(words), places.patience * SIGNING_OUT, stop).map_err(silent)?;
+    // Signing out may have moved or replaced the folder.
+    if !is_own_folder(folder) {
+        return Err("The account's folder changed while signing out.".into());
+    }
+    let said = ask(start(command_of(program).1), places.patience, stop).map_err(silent)?;
+    match understood(program, &said) {
+        Some(SignedIn::No) => Ok(()),
+        Some(_) => Err(format!("{name} says that it is still signed in.")),
+        None => Err(format!("{name} doesn't say whether it is signed out.")),
     }
 }
 
@@ -645,6 +709,12 @@ impl<R: Read + AsFd> Heard<R> {
 pub(crate) fn home_by_account() -> Option<PathBuf> {
     let account = User::from_uid(Uid::current()).ok().flatten();
     account.map(|account| account.dir)
+}
+
+/// Whether the folder of an account is there itself. A link leads to a folder that somebody else
+/// has, such as that of the usual sign-in, and what is changed there isn't this account's.
+pub(crate) fn is_own_folder(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|it| it.is_dir())
 }
 
 /// Whether two paths lead to the same place.

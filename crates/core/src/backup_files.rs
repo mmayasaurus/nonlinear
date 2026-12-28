@@ -69,6 +69,9 @@ pub(crate) struct Lacking {
     second: BTreeSet<String>,
     /// Those of them that the owner was last told of.
     told: BTreeSet<String>,
+    /// The second copy from just before going back, until its result is saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pending: Option<(Ms, u32)>,
 }
 
 impl Lacking {
@@ -127,12 +130,26 @@ impl Lacking {
         Ok(names)
     }
 
-    fn save(&self, tx: &Tx, before: &Lacking) -> Result<(), CoreError> {
+    pub(crate) fn set_pending(tx: &Tx, pending: Option<(Ms, u32)>) -> Result<(), CoreError> {
+        let mut lacking = Self::of(tx.conn)?;
+        if lacking.pending != pending {
+            lacking.pending = pending;
+            lacking.keep(tx)?;
+        }
+        Ok(())
+    }
+
+    fn keep(&self, tx: &Tx) -> Result<(), CoreError> {
         tx.conn.execute(
             "INSERT INTO settings(key, value) VALUES(?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![SETTING, serde_json::to_string(self)?],
         )?;
+        Ok(())
+    }
+
+    fn save(&self, tx: &Tx, before: &Lacking) -> Result<(), CoreError> {
+        self.keep(tx)?;
         // How many is enough here. There can be thousands, and the history keeps
         // everything.
         let many = |it: &Lacking| {
@@ -156,6 +173,7 @@ pub(crate) fn tell_of_files(
 ) -> Result<(), CoreError> {
     let before = Lacking::of(tx.conn)?;
     let now = Lacking {
+        pending: before.pending,
         first: first.clone(),
         second: second.unwrap_or(&before.second).clone(),
         told: first
