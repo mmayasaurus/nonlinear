@@ -49,7 +49,7 @@ jobs:
 
   checks:
     needs: guards
-    if: ${{ !cancelled() && needs.guards.outputs.papers != 'true' }}
+    if: needs.guards.outputs.papers != 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -69,7 +69,7 @@ jobs:
 
   app:
     needs: guards
-    if: ${{ !cancelled() && needs.guards.outputs.papers != 'true' }}
+    if: needs.guards.outputs.papers != 'true'
     # The Mac app as the owner gets it. Whether its windows hold what they should is the next job.
     runs-on: macos-latest
     timeout-minutes: 60
@@ -115,7 +115,7 @@ jobs:
 
   page:
     needs: guards
-    if: ${{ !cancelled() && needs.guards.outputs.papers != 'true' }}
+    if: needs.guards.outputs.papers != 'true'
     # What a page can reach, in real windows. The other tries are only run by hand: see AGENTS.md.
     runs-on: macos-latest
     timeout-minutes: 45
@@ -169,11 +169,15 @@ jobs:
 
   licenses:
     needs: guards
-    if: ${{ !cancelled() && needs.guards.outputs.papers != 'true' }}
+    # This Linux job is required. A skipped job would let a failed guard through,
+    # even when the only changes are to papers.
+    if: ${{ always() && (needs.guards.result != 'success' || needs.guards.outputs.papers != 'true') }}
     # The license action is a Docker action, so it needs Linux.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - if: needs.guards.result != 'success'
+        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -183,7 +187,7 @@ jobs:
 
   holes:
     needs: guards
-    if: ${{ !cancelled() && needs.guards.outputs.papers != 'true' }}
+    if: needs.guards.outputs.papers != 'true'
     # Known holes in packages, and packages from elsewhere. Apart from everything else, because
     # one can become known on any day, whatever is being worked on. deny.toml and
     # web/known-holes.json say how one is let through until it is mended. It needs no key: the
@@ -208,7 +212,7 @@ jobs:
 
   web:
     needs: guards
-    if: ${{ !cancelled() && needs.guards.outputs.papers != 'true' }}
+    if: needs.guards.outputs.papers != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -238,7 +242,7 @@ jobs:
   e2e:
     name: e2e (1)
     needs: guards
-    if: ${{ !cancelled() && needs.guards.outputs.papers != 'true' }}
+    if: needs.guards.outputs.papers != 'true'
     # The window is a WebKit view on a Mac, so its tests run in WebKit on a Mac. One half of them on
     # each of two. No more than that: only five Macs run for us at once, and three have other jobs.
     runs-on: macos-latest
@@ -275,7 +279,7 @@ jobs:
   e2e_other:
     name: e2e (2)
     needs: guards
-    if: ${{ !cancelled() && needs.guards.outputs.papers != 'true' }}
+    if: needs.guards.outputs.papers != 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     env:
