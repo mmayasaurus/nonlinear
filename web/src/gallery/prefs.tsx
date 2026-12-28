@@ -11,7 +11,7 @@ import type { PastLine } from '../screens/history/past.ts'
 import { UndoChanged } from '../screens/history/undo-changed.tsx'
 import { Preferences, type MacNotices } from '../screens/preferences/general.tsx'
 import type { PreferencesPages } from '../screens/preferences/head.tsx'
-import { PreferencesLook, type RowHeight } from '../screens/preferences/look.tsx'
+import { PreferencesLook } from '../screens/preferences/look.tsx'
 import { TellMe, TellMeOff } from '../screens/preferences/tell-me.tsx'
 import { tellings, type Telling } from '../screens/preferences/telling.ts'
 import type { ChangedSince } from '../wire/ChangedSince.ts'
@@ -26,8 +26,11 @@ import {
   StartYou,
   type ChosenFolder,
   type FoundProgram,
+  type StartAgentProps,
+  type StartTeamProps,
+  type StartYouProps,
 } from '../screens/welcome/welcome.tsx'
-import { usualLook, useLook, type Look } from '../theme/look.ts'
+import { usualLook, useLook, type Look, type RowHeight } from '../theme/look.ts'
 import type { CopyKind } from '../wire/CopyKind.ts'
 import type { Snapshot } from '../wire/Snapshot.ts'
 import { NamesPage } from './part.tsx'
@@ -367,10 +370,10 @@ const screens: Record<string, () => ReactElement> = {
   TrashNothing: () => <Bin nothing />,
   TrashEmpty: () => <Bin emptying />,
   Start: () => <Start />,
-  StartYou: () => <StartYou {...quiet} onGo={goesOn} />,
-  StartTeam: () => <StartTeam {...quiet} onGo={goesOn} onLater={leaves} />,
+  StartYou: () => <You {...quiet} onGo={goesOn} />,
+  StartTeam: () => <Team {...quiet} onGo={goesOn} onLater={leaves} />,
   StartTeamRefused: () => (
-    <StartTeam
+    <Team
       isGoing={false}
       error="There is a team called that already. Take another name."
       onGo={goesOn}
@@ -379,9 +382,9 @@ const screens: Record<string, () => ReactElement> = {
   ),
   StartBackup: () => <Second cloud="on" />,
   StartBackupFolder: () => <Second cloud="unknown" />,
-  StartAgent: () => <StartAgent {...quiet} programs={programs} nonAt={null} onGo={goesOn} onLater={leaves} />,
+  StartAgent: () => <FirstAgent {...quiet} programs={programs} nonAt={null} onGo={goesOn} onLater={leaves} />,
   StartAgentLate: () => <Late />,
-  StartNon: () => <StartAgent {...quiet} programs={programs} nonAt="~/.local/bin/non" onGo={goesOn} onLater={leaves} />,
+  StartNon: () => <FirstAgent {...quiet} programs={programs} nonAt="~/.local/bin/non" onGo={goesOn} onLater={leaves} />,
   BarTest: () => <Copy copy="test" />,
   BarPractice: () => <Copy copy={{ practice: { since: now - 5 * HOUR } }} />,
 }
@@ -531,20 +534,42 @@ function Second({ cloud: first }: { cloud: 'on' | 'unknown' }) {
     setCloud('on')
   })
   return (
-    <StartBackup
-      {...quiet}
-      cloud={cloud}
-      folder={folder}
-      onChooseFolder={() => {
-        // The Mac's window is open for so long.
-        server(() => {
-          setFolder({ path: '/Volumes/Copies/Nonlinear', isSameDisk: true })
-        })
-      }}
-      onGo={goesOn}
-      onLater={leaves}
-    />
+    <Alone>
+      <StartBackup
+        {...quiet}
+        cloud={cloud}
+        folder={folder}
+        onChooseFolder={() => {
+          // The Mac's window is open for so long.
+          server(() => {
+            setFolder({ path: '/Volumes/Copies/Nonlinear', isSameDisk: true })
+          })
+        }}
+        onGo={goesOn}
+        onLater={leaves}
+      />
+    </Alone>
   )
+}
+
+/** The window around a screen that stands alone in it. */
+function Alone({ children }: { children: ReactNode }) {
+  return <main className="around-alone">{children}</main>
+}
+
+/** What is written in a step is kept outside of it. */
+function You(props: Omit<StartYouProps, 'name' | 'onName'>) {
+  const [name, setName] = useState('')
+  return <Alone><StartYou {...props} name={name} onName={setName} /></Alone>
+}
+function Team(props: Omit<StartTeamProps, 'name' | 'onName' | 'prefix' | 'onPrefix'>) {
+  const [name, setName] = useState('')
+  const [prefix, setPrefix] = useState<string | null>(null)
+  return <Alone><StartTeam {...props} name={name} onName={setName} prefix={prefix} onPrefix={setPrefix} /></Alone>
+}
+function FirstAgent(props: Omit<StartAgentProps, 'name' | 'onName'>) {
+  const [name, setName] = useState('')
+  return <Alone><StartAgent {...props} name={name} onName={setName} /></Alone>
 }
 
 /** The last step, before it is known which AI programs are on this Mac. */
@@ -553,7 +578,7 @@ function Late() {
   useSaid('programs-found', () => {
     setFound(programs)
   })
-  return <StartAgent {...quiet} programs={found} nonAt={null} onGo={goesOn} onLater={leaves} />
+  return <FirstAgent {...quiet} programs={found} nonAt={null} onGo={goesOn} onLater={leaves} />
 }
 
 /** All four steps, one after the other, as the window shows them. `&step=2` begins with the
@@ -578,25 +603,27 @@ function Start() {
     go(what)()
   }
   const all = { isGoing, error }
-  if (step === 0) return <StartYou {...all} onGo={go('you')} />
-  if (step === 1) return <StartTeam {...all} onGo={go('team')} onLater={later('no team')} />
+  if (step === 0) return <You {...all} onGo={go('you')} />
+  if (step === 1) return <Team {...all} onGo={go('team')} onLater={later('no team')} />
   if (step === 2) {
     return (
-      <StartBackup
-        {...all}
-        cloud="on"
-        folder={folder}
-        onChooseFolder={() => {
-          note('choose folder')
-          setFolder({ path: '/Volumes/Copies/Nonlinear', isSameDisk: false })
-        }}
-        onGo={go('backup')}
-        onLater={later('no backup')}
-      />
+      <Alone>
+        <StartBackup
+          {...all}
+          cloud="on"
+          folder={folder}
+          onChooseFolder={() => {
+            note('choose folder')
+            setFolder({ path: '/Volumes/Copies/Nonlinear', isSameDisk: false })
+          }}
+          onGo={go('backup')}
+          onLater={later('no backup')}
+        />
+      </Alone>
     )
   }
   const nonAt = asked.has('non') ? '~/.local/bin/non' : null
-  if (step === 3) return <StartAgent {...all} programs={programs} nonAt={nonAt} onGo={go('agent')} onLater={later('no agent')} />
+  if (step === 3) return <FirstAgent {...all} programs={programs} nonAt={nonAt} onGo={go('agent')} onLater={later('no agent')} />
   return <Around />
 }
 

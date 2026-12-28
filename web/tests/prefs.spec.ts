@@ -1009,7 +1009,7 @@ test('the first start goes on by Enter once, loses no letter, and only the first
   await page.keyboard.press('Enter')
   await page.clock.runFor(210)
   await expect(heading(page, 'A second backup folder')).toBeVisible()
-  await expect(page.getByRole('main')).toBeFocused()
+  await expect(page.locator('.start-page')).toBeFocused()
 
   // "Do this later" keeps the focus while it is saved, and after a no.
   await openStill(page, 'Start', { step: '2', wait: '200', refuses: '' })

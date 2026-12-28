@@ -17,6 +17,9 @@ export interface StepProps {
   isGoing: boolean
   /** Why it couldn't be saved and what to do, in the server's words. */
   error: string | null
+  /** Why nothing can be changed at the moment, such as while Nonlinear doesn't answer. What is
+      written stays, and can be written on. */
+  off?: string | undefined
 }
 
 interface AroundProps extends StepProps {
@@ -38,12 +41,12 @@ interface AroundProps extends StepProps {
 
 /** One step of the first start, alone in the window. The four of them stand at the left, with
     the marks that issues have too. */
-export function Step({ at, title: head, text, about, children, go, isWaiting = false, isGoing, error, onGo, onLater }: AroundProps) {
-  const main = useRef<HTMLElement>(null)
+export function Step({ at, title: head, text, about, children, go, isWaiting = false, isGoing, error, off, onGo, onLater }: AroundProps) {
+  const page = useRef<HTMLDivElement>(null)
   // A step without a field has nothing that takes the focus by itself. Then the page has it,
   // so that the keys are somewhere, and Enter does nothing yet.
   useEffect(() => {
-    if (!main.current?.contains(document.activeElement)) main.current?.focus()
+    if (!page.current?.contains(document.activeElement)) page.current?.focus()
   }, [at])
   return (
     <div className="start">
@@ -62,7 +65,8 @@ export function Step({ at, title: head, text, about, children, go, isWaiting = f
         </ol>
         <p>You can change all of this later.</p>
       </nav>
-      <main tabIndex={-1} ref={main}>
+      {/* The window has the `<main>` around all of this. */}
+      <div className="start-page" tabIndex={-1} ref={page}>
         <Scroller label={head} className="start-scroll">
           <form
             // Each step is new on the page, whoever draws it: its buttons say the same as
@@ -71,7 +75,7 @@ export function Step({ at, title: head, text, about, children, go, isWaiting = f
             className="start-step"
             onSubmit={(event) => {
               event.preventDefault()
-              if (!isWaiting && !isGoing) onGo()
+              if (!isWaiting && !isGoing && off === undefined) onGo()
             }}
           >
             <h1>{head}</h1>
@@ -82,18 +86,18 @@ export function Step({ at, title: head, text, about, children, go, isWaiting = f
             {children}
             {error !== null && <Refused>{error}</Refused>}
             <div className="start-go">
-              <Button type="submit" look="primary" size="large" isDisabled={isWaiting} isPending={isGoing}>
+              <Button type="submit" look="primary" size="large" isDisabled={isWaiting} isPending={isGoing} off={off}>
                 {go}
               </Button>
               {onLater && (
-                <Button look="quiet" onPress={onLater} off={isGoing ? SAVING : undefined}>
+                <Button look="quiet" onPress={onLater} off={isGoing ? SAVING : off}>
                   Do this later
                 </Button>
               )}
             </div>
           </form>
         </Scroller>
-      </main>
+      </div>
     </div>
   )
 }

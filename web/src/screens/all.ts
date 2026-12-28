@@ -1,4 +1,8 @@
+import { AllHistory, IssueHistory } from './history/live.tsx'
+import { PreferencesScreen } from './preferences/live.tsx'
 import type { Line } from './shell/screen.ts'
+import { TrashScreen } from './trash/live.tsx'
+import { Welcome } from './welcome/live.tsx'
 
 // Every screen of the window, in one list: its address, its name, where its entry stands in the
 // sidebar, the key that leads to it, and the screen itself.
@@ -38,7 +42,7 @@ export const screens: readonly Line[] = [
 
   // One issue.
   { address: '/issue/:issue', name: ({ issue, row }) => (row ? `${row.id}, ${row.title}` : (issue ?? 'An issue')) },
-  { address: '/issue/:issue/history', name: ({ issue }) => `History of ${issue ?? 'an issue'}` },
+  { address: '/issue/:issue/history', name: ({ issue }) => `History of ${issue ?? 'an issue'}`, screen: IssueHistory },
   { address: '/issue/:issue/file/:file', name: ({ issue }) => `A file of ${issue ?? 'an issue'}` },
 
   // At the bottom.
@@ -56,12 +60,14 @@ export const screens: readonly Line[] = [
     name: 'Preferences',
     place: 'foot',
     icon: 'display',
-    pages: { general: 'General', look: 'Appearance', backups: 'Backups' },
+    // The backups are a third page here, `backups: 'Backups'`, once the server says what there is.
+    pages: { general: 'General', look: 'Appearance' },
+    screen: PreferencesScreen,
   },
 
   // Reached from a menu or from another screen. The trash has no entry in the sidebar.
-  { address: '/history', name: 'History' },
-  { address: '/trash', name: 'Trash' },
+  { address: '/history', name: 'History', screen: AllHistory },
+  { address: '/trash', name: 'Trash', screen: TrashScreen },
   { address: '/drafts', name: 'Drafts' },
-  { address: '/welcome', name: 'Welcome to Nonlinear', alone: true },
+  { address: '/welcome', is: 'first-start', name: 'Welcome to Nonlinear', alone: true, screen: Welcome },
 ]
