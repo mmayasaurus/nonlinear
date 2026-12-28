@@ -174,7 +174,14 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
       ref={box}
       className="command"
       {...around}
-      onKeyDownCapture={({ key }) => {
+      onKeyDownCapture={(event) => {
+        const { key, target } = event
+        // Where one types they are for the words. React Aria would go to the first or the last
+        // line. If the keys are in the list itself, they lead there.
+        if ((key === 'Home' || key === 'End') && target instanceof HTMLInputElement) {
+          event.stopPropagation()
+          return
+        }
         if (!MOVES.includes(key)) return
         isLed.current = true
         // It leads away from the line under the pointer. A hand that only shakes stays there.

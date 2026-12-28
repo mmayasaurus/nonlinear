@@ -667,6 +667,12 @@ for (const [size, mode, name] of [[BIG, 'light', 'Command'], [SMALL, 'light', 'C
     await expectNoBarriers(page, '.dialog-frame')
     expect(said).toEqual([])
     await picture(page, name)
+    if (size !== SMALL) return
+    // The list scrolls, so Tab leads to it. There End goes to the last line.
+    await page.keyboard.press('Tab')
+    await expect(menu(page).getByRole('searchbox')).not.toBeFocused()
+    await page.keyboard.press('End')
+    await expect(marked(page)).toHaveText('Trash')
   })
 }
 
@@ -729,6 +735,13 @@ test('the command menu never does what nobody chose', async ({ page }) => {
     await expect(marked(page)).toHaveCount(0)
     await page.keyboard.press('Enter')
     await expect(menu(page)).toBeVisible()
+    // Home and End are for the words that are typed.
+    for (const key of ['Home', 'End']) {
+      await page.keyboard.press(key)
+      await expect(marked(page)).toHaveCount(0)
+      await page.keyboard.press('Enter')
+      await expect(menu(page)).toBeVisible()
+    }
     await expect(page.getByText(done)).toHaveCount(0)
     await page.keyboard.press('ArrowDown')
     await expect(marked(page)).toHaveText(words)
