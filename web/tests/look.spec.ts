@@ -1,5 +1,5 @@
-import { readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { readdirSync, statSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { contrast } from '../src/theme/contrast.ts'
 import { enter, expectNoBarriers, openGallery, palettes } from './gallery.ts'
@@ -39,6 +39,25 @@ for (const { theme, mode } of palettes) {
     await expectNoBarriers(page, '.pop')
     await page.keyboard.press('Escape')
 
+    // What the server found, and why something is off.
+    await page.getByRole('button', { name: 'Add another' }).click()
+    await page.keyboard.type('claim')
+    await expect(page.locator('.pop mark')).toHaveCount(4)
+    await expectNoBarriers(page, '.pop')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'End claim', exact: true }).hover()
+    await expect(page.getByRole('tooltip')).toBeVisible()
+    // It goes as soon as what the pointer is at can't be seen. So that stays in sight too.
+    await expectNoBarriers(page, '.off-why, [data-off]:hover')
+    await expect(page.getByRole('tooltip')).toBeVisible()
+    expect(said).toEqual([])
+  })
+
+  test(`${theme}, ${mode}: the pickers of a day can be read`, async ({ page }) => {
+    test.slow()
+    const said = await openGallery(page, { theme, mode })
+
     // A day: one is looked at in the month, then something is typed that is none.
     await enter(page, '2026-12-28')
     await page.keyboard.press('Tab')
@@ -55,19 +74,6 @@ for (const { theme, mode } of palettes) {
     await expect(page.locator('.month-day[data-band]')).toHaveCount(39)
     await expectNoBarriers(page, '.pop')
     await page.keyboard.press('Escape')
-
-    // What the server found, and why something is off.
-    await page.getByRole('button', { name: 'Add another' }).click()
-    await page.keyboard.type('claim')
-    await expect(page.locator('.pop mark')).toHaveCount(4)
-    await expectNoBarriers(page, '.pop')
-    await page.keyboard.press('Escape')
-    await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: 'End claim', exact: true }).hover()
-    await expect(page.getByRole('tooltip')).toBeVisible()
-    // It goes as soon as what the pointer is at can't be seen. So that stays in sight too.
-    await expectNoBarriers(page, '.off-why, [data-off]:hover')
-    await expect(page.getByRole('tooltip')).toBeVisible()
     expect(said).toEqual([])
   })
 
@@ -230,7 +236,13 @@ for (const font of ['atkinson', 'lexend', 'shantell-sans']) {
 }
 
 test('the gallery and the page for development are in nothing that ships', () => {
-  const dist = readdirSync(join(import.meta.dirname, '../dist'), { recursive: true, encoding: 'utf8' })
+  const folder = join(import.meta.dirname, '../dist')
+  const dist = readdirSync(folder, { recursive: true, encoding: 'utf8' })
   expect(dist).toContain('index.html')
-  expect(dist.filter((name) => /gallery|dev\.html/i.test(name))).toEqual([])
+  // A tool can leave a hidden folder. Its contents still count, apart from Finder files.
+  const found = dist.filter((name) => {
+    if (!/gallery|dev\.html/i.test(name) || basename(name) === '.DS_Store') return false
+    return !basename(name).startsWith('.') || !statSync(join(folder, name)).isDirectory()
+  })
+  expect(found).toEqual([])
 })

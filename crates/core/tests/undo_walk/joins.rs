@@ -245,8 +245,8 @@ fn walk(start: [u8; 6], acts: &[Act]) {
                 };
                 // Even when a loss was agreed, bringing an extra label back
                 // later would be wrong. The join that took it off goes first.
-                for later in &joins[index + 1..] {
-                    if later.holds {
+                for later in &joins {
+                    if later.holds && later.last > j.last {
                         assert!(
                             !later.removed.contains(&j.from) && !later.removed.contains(&j.into),
                             "out of order: {joins:?}"
@@ -382,6 +382,23 @@ fn a_label_taken_off_by_a_group() {
     walk(
         [5, 0, 0, 0, 0, 0],
         &[Join(0, 5), Join(2, 6), Undo(1, 0, false)],
+    );
+}
+
+#[test]
+fn an_older_join_repeated_after_a_newer_one() {
+    use Act::*;
+    walk(
+        [5, 0, 0, 0, 5, 0],
+        &[
+            Join(0, 5),
+            Undo(0, 0, true),
+            Join(2, 6),
+            Undo(1, 1, true),
+            Undo(0, 0, true),
+            Undo(1, 0, true),
+            Undo(0, 0, true),
+        ],
     );
 }
 

@@ -44,6 +44,28 @@ async function changedBy(nonlinear: Asks & { asAgent: (name: string) => Promise<
   await endClaim(nonlinear)
 }
 
+test('Change it anyway joins labels after the preview changed', async ({ nonlinear, openWindow }) => {
+  const label = (name: string, group: string | null) =>
+    nonlinear.call({ owner: { add_label_to_team: { team: 'TST', name, group, color: null } } })
+  const from = await label('Old size', null)
+  const into = await label('Large', 'Size for joining')
+  const small = await label('Small', 'Size for joining')
+  const preview = await nonlinear.call({ window: { before_join: { from, into } } })
+  await nonlinear.call({ edit: change('labels', null, { add: [from, small], remove: [] }) })
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  await page.evaluate((join) => {
+    const { store } = window as unknown as { store: Store }
+    store.call({ owner: { join_labels: join } }).catch(() => undefined)
+  }, { from, into, seen: preview.mark })
+  const question = page.getByRole('alertdialog')
+  await expect(question).toContainText('1 issue has several labels')
+  await question.getByRole('button', { name: 'Change it anyway' }).click()
+  await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).labels.some(({ id }) => id === from)).toBe(false)
+  await expect(question).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+})
+
 test('a claim that came after the press is named and ends only after a yes', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)

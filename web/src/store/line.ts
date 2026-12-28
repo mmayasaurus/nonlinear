@@ -6,7 +6,7 @@ import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesBlockers, changesOf, choiceOf, claimIn, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withClaim, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesBlockers, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -469,14 +469,16 @@ export class Line {
     one.unsure = false
     one.says = why.message
     this.#noes += 1
+    one.state = 'refused'
     if (why.status === 409 && field !== undefined && now !== undefined) {
-      one.state = 'changed'
       const mine = changedIn(one.op, field, changed, what)
       const issue = field === 'status' && claimIn(now) ? (changed as { issue?: string } | null)?.issue ?? what : undefined
       const asked = mine?.what ?? (issue ? { issue } : undefined)
-      one.clash = { about: what ?? '', ...(asked && { what: asked }), field, now: field === 'labels' || field === 'owners' ? now : asFrom(field, now) }
-    } else {
-      one.state = 'refused'
+      const canAnswer = mine ? field !== 'done_means' || !conflictsWithProof(mine.change.to, now) : confirmed(one.op, field, asked, now) !== undefined
+      if (canAnswer) {
+        one.state = 'changed'
+        one.clash = { about: what ?? '', ...(asked && { what: asked }), field, now: field === 'labels' || field === 'owners' ? now : asFrom(field, now) }
+      }
     }
     // Whoever changed it once more meanwhile wants that, and not this one.
     one.untilLoad = this.#around.askFor(one.op)
@@ -702,12 +704,13 @@ export class Line {
       else this.#drop(one)
       return
     }
-    if (!mine && field === 'status' && clash.what && 'issue' in clash.what) {
-      this.#again(one, withClaim(one.op, clash.what.issue, claimIn(now)))
+    if (!mine) {
+      const op = confirmed(one.op, field, clash.what, now)
+      if (op) this.#again(one, op)
       return
     }
     // The combined text can still be refused. Only a yes to the edit retires its draft.
-    if (which === 'both' && texts && mine) {
+    if (which === 'both' && texts) {
       one.then.push((_, saved) => {
         // A later edit can leave only the blockers or other fields to retry.
         if (changedIn(saved, field, mine.what)) this.#around.putAway(draftAbout(mine.what), field, texts.mine)
@@ -716,7 +719,7 @@ export class Line {
     this.#again(
       one,
       eachChange(one.op, (change, what) => {
-        if (change.field !== field || !same(what, mine?.what)) return change
+        if (change.field !== field || !same(what, mine.what)) return change
         const to = which === 'both' && texts ? bothTexts(texts.now, texts.mine, field) : change.to
         return { ...change, from: asFrom(field, now), to }
       }),
@@ -852,7 +855,9 @@ export class Line {
     const mine = this.#mineIn(one)
     // What somebody has changed again since, once the window has loaded it after the refusal. Of
     // an issue the question loads that by itself, together with who it was.
-    const now = clash?.what && !('issue' in clash.what) && one.untilLoad === 0 ? this.#around.valueNow(clash.what, clash.field) : undefined
+    // Basics has the group setting, but only the refusal says how many would lose a label.
+    const losses = clash && (clash.field === 'group' || clash.field === 'pick_one') && typeof clash.now === 'object' && clash.now !== null
+    const now = clash?.what && !('issue' in clash.what) && !losses && one.untilLoad === 0 ? this.#around.valueNow(clash.what, clash.field) : undefined
     return {
       key,
       op,

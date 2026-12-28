@@ -1323,6 +1323,74 @@ test('a plain retry never agrees to a claim learned in the background', async ()
   expect(held(server).call.op).toEqual({ owner: { place: move(2, 4) } })
 })
 
+for (const [field, from, to] of [['pick_one', false, true], ['group', 'Size', 'Other']] as const) {
+  test('a yes to changing ' + field + ' keeps the counts of issues and projects that would lose a label', async () => {
+    const label = { id: 1, team: 'TST', name: 'Small', color: null, group: 'Size', pick_one: false }
+    const server = new Listed([], { labels: [label] })
+    const store = await open(server)
+    server.byHand.add('edit')
+    const what = { label: label.id }
+    const saved = outcome(store.edit([{ what, changes: [{ field, from, to }] }]))
+    const now = { [field]: from, issues: 2, projects: 1 }
+    held(server).refuse(409, 'Three would lose a label.', { field, now, changed: what })
+    await saved
+    server.changePart('labels', { labels: [{ ...label, name: 'Tiny' }] })
+    await until('the labels have loaded again', () => store.basics()?.labels[0]?.name === 'Tiny')
+    const [asked] = store.unsaved()
+    asked?.answer('mine', asked.both?.now)
+    expect(held(server).call.op).toEqual({ edit: [{ what, changes: [{ field, from: now, to }] }] })
+  })
+}
+
+test('a join without a mark to confirm stays refused', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('join_labels')
+  const saved = outcome(store.call({ owner: { join_labels: { from: 1, into: 2, seen: null } } }))
+  held(server).refuse(409, 'Look again.', { field: 'labels', now: { issues: 1, projects: 0 } })
+  await saved
+  expect(store.unsaved()[0]?.state).toBe('refused')
+})
+
+test('a yes to joining labels goes with the losses the owner saw', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('join_labels')
+  const join = { from: 1, into: 2, seen: 'first' }
+  const saved = outcome(store.call({ owner: { join_labels: join } }))
+  const now = { issues: 1, projects: 1, mark: 'second' }
+  held(server).refuse(409, 'Two would lose a label.', { field: 'labels', what: 'Size', now })
+  await saved
+  store.unsaved()[0]?.answer('mine')
+  expect(held(server).call.op).toEqual({ owner: { join_labels: { ...join, seen: now.mark } } })
+  // The same counts can be for different issues and projects.
+  const latest = { ...now, mark: 'third' }
+  held(server).refuse(409, 'Two would lose a label.', { field: 'labels', what: 'Size', now: latest })
+  await until('asked again', () => store.unsaved()[0]?.state === 'changed')
+  const [asked] = store.unsaved()
+  asked?.answer('mine', asked.both?.now)
+  expect(held(server).call.op).toEqual({ owner: { join_labels: { ...join, seen: latest.mark } } })
+  held(server).answer([8])
+  await until('joined', () => !store.hasUnsaved())
+})
+
+for (const [wanted, met] of [
+  [{ still_met: true }, null],
+  [{ met: { proof: 'Mine' } }, { proof: 'Theirs', by: 'owner', at: 12, attachment: null, version: null }],
+] as const) {
+  test('a yes cannot ' + (met ? 'replace another proof' : 'keep a missing proof'), async () => {
+    const server = one()
+    const store = await open(server)
+    server.byHand.add('edit')
+    const line = { id: 7, text: 'It works' }
+    const now = [{ ...line, met }]
+    const saved = outcome(store.edit(edit('TST-1', 'done_means', now, [{ ...line, ...wanted }])))
+    held(server).refuse(409, 'The proof changed.', { field: 'done_means', what: 'TST-1', now })
+    await saved
+    expect(store.unsaved()[0]?.state).toBe('refused')
+  })
+}
+
 test('a yes to ending a claim by hand goes with that claim', async () => {
   const server = one()
   const store = await open(server)
@@ -4876,6 +4944,31 @@ test('separate queue restores an earlier draft with Undo beside a saved one', as
   expect(undo?.()).toBeUndefined()
   expect(JSON.stringify(opsOf(store))).toContain('Earlier')
   expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Newer')
+})
+
+test('a conflicting proof settles the warning and keeps the words through Undo and a backup', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit')
+  const line = { id: 7, text: 'It works' }
+  const op = change('done_means', [{ ...line, met: null }], [{ ...line, met: { proof: 'Mine' } }])
+  server.answers['view'] = () => ({ id: 'TST-1', done_means: [{ ...line, met_at: 12, proof: 'Theirs' }] })
+  const first = outcome(store.call(op))
+  held(server).refuse(500, 'Check first.')
+  await first
+  expect(store.unsaved()[0]?.mayBeDone).toBe(true)
+  store.unsaved()[0]?.again()
+  await until('the retry', () => server.held.length === 1)
+  held(server).refuse(409, 'The proof changed.', { field: 'done_means', what: 'TST-1', now: [{ ...line, met: { proof: 'Theirs' } }] })
+  await until('the conflict', () => store.unsaved()[0]?.says === 'The proof changed.')
+  expect(store.unshown()).toMatchObject([{ op, state: 'refused', mayBeDone: false }])
+  const undo = store.unsaved()[0]?.drop()
+  await loadBackup(server, store)
+  expect(undo?.()).toBeUndefined()
+  expect(store.unshown()).toMatchObject([{ op, says: words.otherData, mayBeDone: false }])
+  expect(server.held).toHaveLength(0)
+  store.unsaved()[0]?.again()
+  expect(held(server).call.op).toEqual(op)
 })
 
 test('after a fault a clash can be answered for what was shown', async () => {

@@ -959,6 +959,30 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
         return win.store.send(op).answer.then(() => true, () => false)
       }
       const flight = (win: Win) => world.flights.find((one) => one.net === win.net && isWrite(one))
+      // Only a question the owner can settle should offer a yes.
+      const join = { from: 1, into: 2, seen: null }
+      const line = { id: 1, text: 'It works' }
+      const labels = a < 0.5
+      const mark = b < 0.5 ? 'shown' : null
+      const change: Change = { field: 'done_means', from: [{ ...line, met: null }], to: [{ ...line, met: { proof: 'Mine' } }] }
+      const op = labels ? { owner: { join_labels: join } } : { edit: [{ what: { issue: id }, changes: [change] }] }
+      const detail = labels ? { field: 'labels', what: 'Size', now: { issues: 1, projects: 0, mark } }
+        : { field: 'done_means', what: id, now: [{ ...line, met: { proof: 'Theirs' } }] }
+      const result = first.store.call(op).catch(() => undefined)
+      const pending = flight(first)
+      if (!pending) throw new Error('The change never went.')
+      pending.said = new Refused(409, { message: 'Look again.', detail })
+      world.deliver(pending)
+      await result
+      const conflict = first.store.unsaved().find((one) => same(one.op, op))
+      if (labels && mark) {
+        conflict?.answer('mine')
+        if (!same(flight(first)?.call.op, { owner: { join_labels: { ...join, seen: mark } } })) breaks('wrong answer', 'The join lost the mark of the losses shown.')
+      } else {
+        if (conflict?.state !== 'refused' || conflict.both) breaks('wrong answer', 'A yes cannot settle this conflict: ' + detail.field)
+        conflict?.drop()
+      }
+      await calm(5, 250)
       for (const checking of [false, true]) {
         const old = checking ? check(!pass) : answer('First')
         const last = checking ? check(pass) : answer('Last')
