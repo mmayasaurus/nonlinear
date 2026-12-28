@@ -63,3 +63,17 @@ fn only_a_second_quit_right_after_goes_through_and_only_once() {
     // That one went through. The next one asks again.
     assert!(!held_up.was_right_before(now + RIGHT_AFTER));
 }
+
+#[test]
+fn an_old_silence_does_not_close_a_window() {
+    let now = Instant::now();
+    let later = now + RIGHT_AFTER + Duration::from_secs(1);
+    let mut silent = Default::default();
+    let mut twice = |id, quiet, at| super::silent_twice(&mut silent, id, quiet, at);
+    assert!(!twice("second", true, now));
+    assert!(!twice("second", true, later));
+    assert!(!twice("third", true, later));
+    assert!(!twice("third", false, later));
+    assert!(!twice("third", true, later));
+    assert!(twice("second", true, later + RIGHT_AFTER));
+}

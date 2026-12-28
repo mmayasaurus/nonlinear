@@ -28,7 +28,7 @@ pub const LONGEST: Duration = Duration::from_secs(2);
 pub const AGAIN: Duration = Duration::from_millis(50);
 /// How long the drafts have to get there when the app ends all the same.
 pub const LAST: Duration = Duration::from_secs(1);
-/// A second Quit within this time of one that the windows held up goes through.
+/// How soon a second Quit, or a second close of a silent page, goes through.
 pub const RIGHT_AFTER: Duration = Duration::from_secs(60);
 
 /// What a page is told.
@@ -97,7 +97,26 @@ pub fn all(answers: impl IntoIterator<Item = Option<Said>>) -> All {
     together
 }
 
-/// When the windows last held up a Quit.
+/// A reply from the page ends a run of silences.
+pub fn silent_twice(
+    silent: &mut std::collections::BTreeMap<String, HeldUp>,
+    label: &str,
+    quiet: bool,
+    now: Instant,
+) -> bool {
+    let mut before = silent.remove(label).unwrap_or_default();
+    if !quiet {
+        return false;
+    }
+    if before.was_right_before(now) {
+        return true;
+    }
+    before.note(now);
+    silent.insert(label.to_owned(), before);
+    false
+}
+
+/// When a Quit or a close was last held up.
 #[derive(Debug, Default)]
 pub struct HeldUp(Option<Instant>);
 
