@@ -239,6 +239,9 @@ impl Ready {
             .map_err(|error| failed(error, command))?;
         let mut only_reads = None;
         if let (SignedIn::Unknown, Some(named)) = (signed_in, &named) {
+            if client.crew.is_some() {
+                return Err(Failed::new(crate::client::LOST_NUMBER));
+            }
             let who = unknown(named);
             if needs_somebody(command) {
                 return Err(Failed::new(format!("{WHO}\n{who}\n{SPELLING}")));

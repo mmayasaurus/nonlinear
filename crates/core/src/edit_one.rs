@@ -1,21 +1,23 @@
-//! Changing one issue together with the issues that it waits for. Whoever asks for both
-//! gets both or neither.
+//! Changing one issue and its relations together.
 
 use nonlinear_wire::{Change, Edit, Field, What};
 use serde_json::json;
 
 use crate::edit::{Purpose, edit_in};
-use crate::issues::find_issue;
-use crate::relations::set_blockers;
+use crate::issues::{clean_area, find_issue, outside_area, outside_label, touch};
+use crate::label_names::parse_label;
+use crate::labels::Labels;
+use crate::relations::{RELATIONS, set_relations};
 use crate::sizes::changed_at_once;
 use crate::store::newest_event;
-use crate::{CoreError, Ctx, Store};
+use crate::{CoreError, Ctx, Store, Tx};
 
 impl Store {
-    /// Changes fields of an issue, and which issues block it, as one step. Gives back the
+    /// Changes fields and relations of an issue as one step. Gives back the
     /// numbers of the events that this left in the issue's own history, none if all of it
     /// was so already.
     ///
+    /// Each pair gives the IDs to add and remove, for blockers, related issues and duplicates in that order.
     /// Whoever asks has to be allowed to change this issue. For the ones that block it,
     /// nothing is needed: it is this one that is held up.
     pub fn edit_issue(
@@ -23,58 +25,100 @@ impl Store {
         ctx: &Ctx,
         id: &str,
         changes: &[Change],
-        blocked_by: &[String],
-        not_blocked_by: &[String],
+        links: [(&[String], &[String]); 3],
         outside: bool,
     ) -> Result<Vec<i64>, CoreError> {
-        let edits = [Edit {
+        let mut edits = [Edit {
             what: What::Issue(id.into()),
             changes: changes.to_vec(),
         }];
-        self.write(
-            ctx,
-            "edit",
-            &(&edits, blocked_by, not_blocked_by, outside),
-            |tx| {
-                // All of it together, as for other edits.
-                changed_at_once(changes.len() + blocked_by.len() + not_blocked_by.len())?;
-                let since = newest_event(tx.conn)?;
-                // Also without any change to a field, because it refuses whoever may not.
-                edit_in(tx, &edits, Purpose::Change)?;
-                let issue = find_issue(tx.conn, id)?;
-                if outside {
-                    if !changes
+        self.write(ctx, "edit", &(id, changes, links, outside), |tx| {
+            // All of it together, as for other edits.
+            changed_at_once(
+                changes.len()
+                    + links
                         .iter()
-                        .any(|change| matches!(change.field, Field::Title | Field::Description))
-                    {
-                        return Err(CoreError::Invalid(
-                            "Say which title or description came from outside.".into(),
-                        ));
-                    }
-                    // The history keeps the old words too. Later edits mustn't clear their warning.
-                    if tx.conn.execute(
-                        "UPDATE issues SET outside = 1 WHERE id = ?1 AND NOT outside",
-                        [issue.id],
-                    )? > 0
-                    {
-                        crate::issues::touch(tx, issue.id)?;
-                        tx.event(
-                            "issue.outside",
-                            Some(issue.id),
-                            json!(null),
-                            json!({"outside":true}),
-                        )?;
+                        .map(|(on, off)| on.len() + off.len())
+                        .sum::<usize>(),
+            )?;
+            let since = newest_event(tx.conn)?;
+            let issue = find_issue(tx.conn, id)?;
+            if outside {
+                if !changes
+                    .iter()
+                    .any(|change| matches!(change.field, Field::Title | Field::Description))
+                {
+                    return Err(CoreError::Invalid(
+                        "Say which title or description came from outside.".into(),
+                    ));
+                }
+                for change in &mut edits[0].changes {
+                    match change.field {
+                        Field::Area => {
+                            if let Some(area) = clean_area(change.to.as_str())? {
+                                change.to = json!(outside_area(tx.conn, issue.team, area)?);
+                            }
+                        }
+                        Field::Labels => {
+                            if let Some(add) = change.to["add"].as_array() {
+                                let labels = Labels::of_team(tx.conn, issue.team)?;
+                                for name in add.iter().filter_map(|v| v.as_str()) {
+                                    outside_label(&labels, &parse_label(name)?)?;
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                 }
-                set_blockers(tx, &issue, blocked_by, not_blocked_by)?;
-                let mut statement = tx
-                    .conn
-                    .prepare("SELECT id FROM events WHERE id > ?1 AND issue_id = ?2 ORDER BY id")?;
-                let events = statement
-                    .query_map([since, issue.id], |r| r.get(0))?
-                    .collect::<Result<_, _>>()?;
-                Ok(events)
-            },
-        )
+            }
+            edit_in(tx, &edits, Purpose::Change)?;
+            let marked = outside && set_outside(tx, issue.id, true)?;
+            for (kind, (on, off)) in RELATIONS.into_iter().zip(links) {
+                set_relations(tx, &issue, kind, on, off)?;
+            }
+            let mut statement = tx
+                .conn
+                .prepare("SELECT id FROM events WHERE id > ?1 AND issue_id = ?2 ORDER BY id")?;
+            let events: Vec<i64> = statement
+                .query_map([since, issue.id], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            // Even an unchanged text can confirm an earlier mark. Keep that first
+            // confirmation for undo, without repeating the line in the history.
+            if outside
+                && !marked
+                && tx.conn.query_row(
+                    "SELECT coalesce((SELECT before<>after FROM events
+                             WHERE issue_id=?1 AND kind='issue.outside'
+                             ORDER BY id DESC LIMIT 1), 0)",
+                    [issue.id],
+                    |row| row.get::<_, bool>(0),
+                )?
+            {
+                let same = json!({"with":true,"outside":true});
+                tx.event("issue.outside", Some(issue.id), same.clone(), same)?;
+            }
+            Ok(events)
+        })
     }
+}
+
+/// Only a change of the mark itself gets a line of its own.
+pub(crate) fn set_outside(tx: &Tx, issue: i64, outside: bool) -> Result<bool, CoreError> {
+    if tx.conn.execute(
+        "UPDATE issues SET outside = ?2 WHERE id = ?1 AND outside <> ?2",
+        (issue, outside),
+    )? == 0
+    {
+        return Ok(false);
+    }
+    touch(tx, issue)?;
+    let side = |marked| {
+        if marked {
+            json!({"outside":true})
+        } else {
+            json!(null)
+        }
+    };
+    tx.event("issue.outside", Some(issue), side(!outside), side(outside))?;
+    Ok(true)
 }

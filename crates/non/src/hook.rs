@@ -212,7 +212,7 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
                 return None;
             }
             let text = match report {
-                Report::Started(_) => Some(started(&name, &issues)),
+                Report::Started(_) => Some(started(&client.current_name(name), &issues)),
                 Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&issues)),
                 // A notice by itself is no reason to go on, which uses some of the
                 // owner's plan. It comes with the next thing that is said.

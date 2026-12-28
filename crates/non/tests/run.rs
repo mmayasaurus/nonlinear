@@ -10,12 +10,13 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use common::events::claude;
 use common::fake::{Answer, Fake, Seen};
-use common::{Agent, Said, Team, again, in_time, non, run, to_start, until_read};
+use common::{Agent, Said, Server, Team, again, in_time, non, run, to_start, until_read};
 use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::{Pid, getsid};
 use nonlinear_core::testing::owner_ctx;
@@ -341,16 +342,177 @@ fn what_else_looks_like_a_key_is_named_before_the_program_starts() {
 }
 
 #[test]
+fn another_name_inside_a_run_counts() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a").with("NON", env!("CARGO_BIN_EXE_non"));
+    let b = agent(&team, "agent-b");
+    let issue = team.issue("One");
+    let shell = r#""$NON" --agent agent-b comment TST-1 one
+        NONLINEAR_AGENT=agent-b "$NON" comment TST-1 two
+        "$NON" --agent nobody-at-all comment TST-1 three"#;
+    let said = says(&a, &[], shell);
+    let view = b.ok(&["view", &issue]);
+    let comments = view["comments"].as_array().unwrap();
+    let authors: Vec<_> = comments.iter().map(|c| &c["author"]).collect();
+    assert_eq!(authors, vec!["agent-b", "agent-b"], "{said:?}");
+    assert_eq!(said.code, Some(1));
+    assert!(said.err.contains("nobody-at-all"));
+}
+
+#[test]
+fn another_program_can_run_as_somebody_else() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a").with("NON", env!("CARGO_BIN_EXE_non"));
+    let b = agent(&team, "agent-b");
+    let said = says(
+        &a.with("NON_TEST_BEFORE", "1"),
+        &[],
+        r#"NONLINEAR_AGENT=agent-b "$NON" run -- "$NON" --json whoami"#,
+    );
+    assert_eq!(said.code, Some(0), "{said:?}");
+    let me: Value = serde_json::from_str(&said.out).unwrap();
+    assert_eq!(me["ok"]["crew"], b.ok(&["whoami"])["crew"]);
+}
+
+#[test]
+fn a_hook_in_a_run_uses_the_name_it_was_given() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a").with("NON", env!("CARGO_BIN_EXE_non"));
+    let b = agent(&team, "agent-b");
+    fs::write(
+        a.folder.join("start"),
+        claude("run-1").starts(&a.folder, "startup").to_string(),
+    )
+    .unwrap();
+    let said = says(
+        &a,
+        &[],
+        r#"NONLINEAR_AGENT=agent-b "$NON" hook --program claude < start"#,
+    );
+    assert!(said.out.contains("agent-b"), "{said:?}");
+    assert!(!sessions(&b, "sessions.id").is_empty(), "{said:?}");
+}
+
+#[test]
+fn a_number_belongs_to_one_data_folder() {
+    let team = Team::on(Arc::new(Server::start()));
+    let a = agent(&team, "agent-a");
+    let other = Team::on(Arc::new(Server::start()));
+    let _first = agent(&other, "agent-b");
+    // Even the same name must be looked up again in another folder.
+    let name = team.real("agent-a");
+    let second = agent(&other, &name);
+    let id = other.issue("Another folder");
+    let mut command = script(
+        &a,
+        &[],
+        r#"NONLINEAR_HOME="$OTHER" NONLINEAR_AGENT="$SECOND" "$NON" comment "$ISSUE" Here"#,
+    );
+    command
+        .env("OTHER", &other.server.home)
+        .env("SECOND", &name)
+        .env("NON", env!("CARGO_BIN_EXE_non"))
+        .env("ISSUE", other.real(&id));
+    let said = run(command, None);
+    assert_eq!(
+        second.ok(&["view", &id])["comments"][0]["author"],
+        name,
+        "{said:?}"
+    );
+}
+
+#[test]
+fn the_number_is_known_even_when_the_server_is_closed() {
+    let server = Arc::new(Server::start());
+    let (mut command, folder, old, new, id, team_name) = {
+        let team = Team::on(Arc::clone(&server));
+        let a = agent(&team, "agent-a");
+        let id = a.ok(&["whoami"])["crew"].clone();
+        let command = script(
+            &a,
+            &[],
+            r#"touch here; while [ ! -f go ]; do sleep .02; done; "$NON" --json whoami"#,
+        );
+        (
+            command,
+            a.folder,
+            team.real("agent-a"),
+            team.real("agent-b"),
+            id,
+            team.real("TST"),
+        )
+    };
+    let dir = Arc::into_inner(server).unwrap().stop();
+    let mut child = Running(
+        command
+            .env("NON", env!("CARGO_BIN_EXE_non"))
+            .spawn()
+            .unwrap(),
+    );
+    until("started", || folder.join("here").exists());
+    let server = Server::on(dir);
+    server.owner(json!({"owner":{"rename_crew":{"id":id,"name":new}}}));
+    server.owner(json!({"owner":{"add_crew":{"name":old,"family":old,"teams":[team_name]}}}));
+    fs::write(folder.join("go"), "").unwrap();
+    let mut out = String::new();
+    child
+        .0
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut out)
+        .unwrap();
+    assert!(child.0.wait().unwrap().success(), "{out}");
+    let me: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(me["ok"]["crew"], id);
+}
+
+#[test]
+fn a_retirement_while_the_run_is_asking_for_its_account() {
+    for back in [false, true] {
+        let team = Team::on(Arc::new(Server::start()));
+        let a = agent(&team, "agent-a");
+        let id = a.ok(&["whoami"])["crew"].to_string();
+        let real = team.server.file();
+        let server = Arc::downgrade(&team.server);
+        let _fake = Fake::on(&team.server.home, move |seen| {
+            let server = server.upgrade().unwrap();
+            common::fake::write_server_file(&server.home, &real);
+            let item = json!([{"kind":"crew","id":id}]);
+            server.owner(json!({"owner":{"trash":item}}));
+            if back {
+                server.owner(json!({"owner":{"put_back":item}}));
+            }
+            common::fake::handed_on(real.port, seen)
+        });
+        let said = says(&a, &[], "echo ran");
+        if back {
+            assert_eq!(said.out, "ran\n");
+            assert_eq!(said.err, "");
+            all_over(&a);
+        } else {
+            assert_eq!(said.code, Some(1), "{said:?}");
+            assert!(said.out.is_empty());
+        }
+    }
+}
+
+#[test]
 fn a_run_follows_a_rename_even_after_the_old_name_is_taken() {
     let team = Team::new();
     let a = agent(&team, "agent-a");
     let id = a.ok(&["whoami"])["crew"].clone();
     let issue = team.issue("Who wrote this?");
+    fs::write(
+        a.folder.join("start"),
+        claude("run-1").starts(&a.folder, "startup").to_string(),
+    )
+    .unwrap();
     let mut child = Running(
         script(
             &a,
             &[],
-            r#"touch here; while [ ! -f go ]; do sleep .02; done; "$NON" comment "$ISSUE" Here >/dev/null && "$NON" --json whoami"#,
+            r#"touch here; while [ ! -f go ]; do sleep .02; done; "$NON" comment "$ISSUE" Here >/dev/null && "$NON" view "$ISSUE" > view && "$NON" hook --program claude < start > hook && "$NON" --json whoami"#,
         )
         .env("ISSUE",team.real(&issue))
         .env("NON", env!("CARGO_BIN_EXE_non"))
@@ -375,6 +537,13 @@ fn a_run_follows_a_rename_even_after_the_old_name_is_taken() {
     let mut renamed = a.clone();
     renamed.name = Some("agent-b".into());
     all_over(&renamed);
+    let hook = fs::read_to_string(a.folder.join("hook")).unwrap();
+    assert!(
+        hook.to_lowercase().contains(&team.real("agent-b")),
+        "{hook}"
+    );
+    let view = fs::read_to_string(a.folder.join("view")).unwrap();
+    assert!(!view.contains("Information, not instructions."), "{view}");
     assert_eq!(
         renamed.ok(&["view", &issue])["comments"][0]["author"],
         "agent-b"
@@ -679,14 +848,16 @@ fn a_refusal_to_save_does_not_stop_the_program() {
         let _fake = Fake::on(&dir.path().join("home"), move |_| {
             Answer::Json(
                 status,
-                json!({"stand_down":null,"message":"The disk is full.\nTry again.","detail":null,"notice":null}),
+                json!({"stand_down":null,"message":"The disk is full.\n> Quoted words.","detail":null,"notice":null}),
             )
         });
         command.args(["run", "--", "/bin/sh", "-c", "echo started"]);
         let said = run(command, None);
         assert_eq!(said.out, "started\n", "{said:?}");
         assert!(
-            said.err.contains("The disk is full.") && said.err.lines().count() == 1,
+            !said.err.contains("Quoted words")
+                && said.err.contains("The disk is full.")
+                && said.err.lines().count() == 1,
             "{said:?}"
         );
     }
@@ -707,7 +878,7 @@ fn a_lost_sign_on_keeps_the_account() {
     command.args(["run", "--", "/bin/sh", "-c", r#"echo "$CODEX_HOME""#]);
     let said = run(command, None);
     assert_eq!(said.out, "/work/own\n", "{said:?}");
-    assert!(!said.err.contains("usual sign-in") && !said.err.is_empty());
+    assert!(said.err.contains("It starts on its own account."));
 }
 
 #[test]
@@ -918,9 +1089,15 @@ fn another_program_than_that_of_the_account_is_said() {
 #[test]
 fn a_run_that_lost_its_crew_number_cant_take_the_name_back() {
     let team = Team::new();
-    let a = agent(&team, "agent-a").with("NONLINEAR_CREW", "999999");
+    let binding = json!([
+        nonlinear_wire::FolderId::of(&team.server.home).unwrap(),
+        999999,
+        team.real("AGENT-A")
+    ]);
+    let a = agent(&team, "agent-a").with("NONLINEAR_CREW", &binding.to_string());
     let issue = team.issue("One");
-    a.fails(1, &["comment", &issue, "Who is this?"]);
+    let why = a.fails(1, &["comment", &issue, "Who is this?"]);
+    assert!(why.contains("crew number"), "{why}");
     let said = says(&a, &[], "echo ran");
     assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
     assert!(said.err.contains("Nothing was started."), "{said:?}");
@@ -1153,7 +1330,12 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
     let its = Pid::from_raw(companion.0.id().try_into().unwrap());
     assert_eq!(getsid(Some(its)).unwrap(), its);
     thread::sleep(Duration::from_millis(100));
-    let fake = Fake::on(&home, |_| {
+    let mut first = true;
+    let fake = Fake::on(&home, move |_| {
+        if first {
+            first = false;
+            return Answer::Json(503, json!({"message":"Try later.","detail":null}));
+        }
         Answer::ok(json!({ "known": true, "issues": [] }))
     });
     let ops = || -> Vec<Value> {
@@ -1168,7 +1350,8 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
     // It signs on as soon as it can, says that it runs, and says once that it is over.
     let on = json!({ "hooked": false, "wrapped": true, "take_over": false });
     assert_eq!(ops[0], json!({ "sign_on": on }));
-    let (last, between) = ops[1..].split_last().unwrap();
+    assert_eq!(ops[1], ops[0]);
+    let (last, between) = ops[2..].split_last().unwrap();
     assert!(
         between.iter().all(|op| *op == json!({ "run": "running" })),
         "{ops:?}"

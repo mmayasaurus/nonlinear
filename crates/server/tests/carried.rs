@@ -1003,6 +1003,10 @@ async fn an_issue_and_what_it_waits_for() {
             to: json!(2),
         }],
         blocked_by: vec![on.into()],
+        related: Vec::new(),
+        not_related: Vec::new(),
+        duplicate: Vec::new(),
+        not_duplicate: Vec::new(),
         not_blocked_by: vec![off.into()],
     };
     assert_eq!(refused(&s, &a, edit(&one, &two, &mine)).await, "403");

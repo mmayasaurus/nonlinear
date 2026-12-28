@@ -1093,7 +1093,13 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| {
             done(
                 b.store
-                    .edit_issue(&owner(), two, slice::from_ref(&same), &[], &[], true)
+                    .edit_issue(
+                        &owner(),
+                        two,
+                        slice::from_ref(&same),
+                        Default::default(),
+                        true,
+                    )
                     .unwrap(),
             )
         },

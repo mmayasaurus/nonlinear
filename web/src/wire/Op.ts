@@ -28,4 +28,4 @@ blocked_by: Array<string>,
 /**
  * The IDs of issues that don't block it any more.
  */
-not_blocked_by: Array<string>, } } | { "relate": { from: string, kind: string, to: string, } } | { "unrelate": { from: string, kind: string, to: string, } } | { "resolve": { id: string, text: string, } } | { "done": { id: string, text: string, } } | { "learn": { kind: string, text: string, source: string | null, project: number | null, } } | { "heard": { sign: Sign, } } | { "run": Report } | { "told": { notice: Notice, } } | { "owner": OwnerOp } | { "window": WindowOp };
+not_blocked_by: Array<string>, related?: Array<string>, not_related?: Array<string>, duplicate?: Array<string>, not_duplicate?: Array<string>, } } | { "relate": { from: string, kind: string, to: string, } } | { "unrelate": { from: string, kind: string, to: string, } } | { "resolve": { id: string, text: string, } } | { "done": { id: string, text: string, } } | { "learn": { kind: string, text: string, source: string | null, project: number | null, } } | { "heard": { sign: Sign, } } | { "run": Report } | { "told": { notice: Notice, } } | { "owner": OwnerOp } | { "window": WindowOp };

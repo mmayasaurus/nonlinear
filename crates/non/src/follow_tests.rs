@@ -34,7 +34,7 @@ fn the_end_of_a_program_is_noticed_at_once() {
 fn a_companion_speaks_at_least_once_a_minute() {
     // What `non run` hands over. After 30 minutes without a word a claim ends.
     let place = place::of_a_hook(&env::temp_dir(), "a program", "run-1").unwrap();
-    let follow = Follow::new("agent-a", Some(1), &place, true);
+    let follow = Follow::new("agent-a", None, &place, true);
     assert!((1000..=60_000).contains(&follow.every), "{follow:?}");
 }
 

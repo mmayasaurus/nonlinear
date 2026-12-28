@@ -26,8 +26,13 @@ fn waits(
     [on, off]: [&[&str]; 2],
 ) -> Result<Vec<i64>, CoreError> {
     let ids = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
-    b.store
-        .edit_issue(ctx, id, changes, &ids(on), &ids(off), false)
+    b.store.edit_issue(
+        ctx,
+        id,
+        changes,
+        [(&ids(on), &ids(off)), (&[], &[]), (&[], &[])],
+        false,
+    )
 }
 
 fn urgent() -> [Change; 1] {
@@ -433,4 +438,106 @@ fn a_list_of_projects_leaves_out_the_trash() {
     let there = b.store.projects(&owner_ctx()).unwrap();
     let lines: Vec<(i64, u32)> = there.iter().map(|line| (line.id, line.open)).collect();
     assert_eq!(lines, [(here, 1)]);
+}
+
+#[test]
+fn only_undoing_the_first_outside_edit_can_clear_the_mark() {
+    for later in [false, true] {
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let title = change(Field::Title, json!("One"), json!("Another"));
+        let events = b
+            .store
+            .edit_issue(&owner_ctx(), &id, &[title], Default::default(), true)
+            .unwrap();
+        let desc = change(Field::Description, json!(""), json!("Later"));
+        let more = b
+            .store
+            .edit_issue(&owner_ctx(), &id, &[desc], Default::default(), later)
+            .unwrap();
+        assert_eq!(more.len(), 1);
+        let undo = b.store.undo(&owner_ctx(), events[0], None).unwrap();
+        assert_eq!(view(&b, &id).outside, later);
+        for line in b.store.history(Some(&id), None, 20).unwrap() {
+            if line.before.as_deref() == Some("Another") || line.after.as_deref() == Some("Another")
+            {
+                assert!(line.outside, "{line:?}");
+            }
+        }
+        b.store.undo(&owner_ctx(), undo.events[0], None).unwrap();
+        assert!(view(&b, &id).outside);
+    }
+}
+
+#[test]
+fn linking_to_an_issue_does_not_confirm_its_outside_mark() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let other = b.issue("Two");
+    let title = change(Field::Title, json!("One"), json!("Another"));
+    let first = b
+        .store
+        .edit_issue(&owner_ctx(), &id, &[title], Default::default(), true)
+        .unwrap();
+    let desc = change(Field::Description, json!(""), json!("Later"));
+    b.store
+        .edit_issue(
+            &owner_ctx(),
+            &other,
+            &[desc],
+            [(&[], &[]), (std::slice::from_ref(&id), &[]), (&[], &[])],
+            true,
+        )
+        .unwrap();
+    b.store.undo(&owner_ctx(), first[0], None).unwrap();
+    assert!(!view(&b, &id).outside);
+    assert!(view(&b, &other).outside);
+}
+
+#[test]
+fn marking_alone_changes_the_time_and_can_be_undone() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let before = view(&b, &id).updated_at;
+    b.clock.advance(100);
+    let same = change(Field::Title, json!("One"), json!("One"));
+    assert!(
+        b.store
+            .edit_issue(&owner_ctx(), &id, &urgent(), Default::default(), true)
+            .is_err()
+    );
+    let mark = b
+        .store
+        .edit_issue(
+            &owner_ctx(),
+            &id,
+            std::slice::from_ref(&same),
+            Default::default(),
+            true,
+        )
+        .unwrap();
+    assert!(view(&b, &id).updated_at > before);
+    assert_eq!(mark.len(), 1);
+    b.store.undo(&owner_ctx(), mark[0], None).unwrap();
+    assert!(!view(&b, &id).outside);
+    let again = b
+        .store
+        .edit_issue(
+            &owner_ctx(),
+            &id,
+            std::slice::from_ref(&same),
+            Default::default(),
+            true,
+        )
+        .unwrap();
+    let count = b.store.history(Some(&id), None, 20).unwrap().len();
+    assert!(
+        b.store
+            .edit_issue(&owner_ctx(), &id, &[same], Default::default(), true)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(b.store.history(Some(&id), None, 20).unwrap().len(), count);
+    b.store.undo(&owner_ctx(), again[0], None).unwrap();
+    assert!(view(&b, &id).outside);
 }

@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_wire::{
-    CHALLENGE_HEADER, Call, ErrorBody, NoServer, Notice, Op, PLACE_HEADER, Place, Reply,
+    CHALLENGE_HEADER, Call, ErrorBody, FolderId, NoServer, Notice, Op, PLACE_HEADER, Place, Reply,
     ServerFile, name_key, quoted,
 };
 use serde::de::DeserializeOwned;
@@ -129,6 +129,12 @@ fn address(port: u16, path: &str) -> String {
     format!("http://127.0.0.1:{port}{path}")
 }
 
+/// The folder, crew number and original name travel together. The same number
+/// can mean somebody else in a second data folder.
+pub(crate) type RunCrew = (FolderId, i64, String);
+
+pub(crate) const LOST_NUMBER: &str = "This run's crew number is missing. Ask the owner to check the crew before starting another run.";
+
 pub(crate) struct Client {
     home: PathBuf,
     agent: Agent,
@@ -139,8 +145,9 @@ pub(crate) struct Client {
     until: Option<Instant>,
     /// The name in the form that names are compared in.
     name: Option<String>,
-    /// Once a run knows this number it never chooses a key by the old name.
-    pub(crate) crew: Option<i64>,
+    current: Option<String>,
+    /// Only the original name and data folder may use the number of this run.
+    pub(crate) crew: Option<RunCrew>,
     open: Option<Open>,
 }
 
@@ -201,9 +208,10 @@ impl Client {
             last_look: PAUSE,
             until: None,
             name: None,
+            current: None,
             crew: env::var(crate::place::RUN_CREW)
                 .ok()
-                .and_then(|number| number.parse().ok()),
+                .and_then(|binding| serde_json::from_str(&binding).ok()),
             open: None,
         }
     }
@@ -237,6 +245,12 @@ impl Client {
         self.until.map_or(until, |all| all.min(until))
     }
 
+    /// Remember the number even when the server is closed or slow to answer.
+    pub(crate) fn for_run(&mut self, name: &str) {
+        self.name = Some(name_key(name));
+        let _ = self.key();
+    }
+
     /// Finds the server and the key of whoever this is. `wait` is how long to wait
     /// for a server that isn't there.
     pub(crate) fn sign_in(
@@ -251,7 +265,7 @@ impl Client {
 
     /// The name under which this run found its key after a rename.
     pub(crate) fn current_name(&self, given: String) -> String {
-        self.name
+        self.current
             .as_ref()
             .filter(|name| **name != name_key(&given))
             .cloned()
@@ -266,18 +280,44 @@ impl Client {
         op: Op,
         wait: Duration,
     ) -> Result<Reply, ClientError> {
+        let mut can_retry = matches!(op, Op::RunsOn | Op::SignOn { wrapped: true, .. });
         let call = written(place, op)?;
-        self.again(wait, |agent, open, patience| {
-            let answer = agent
-                .post(open.at("/v1/call"))
-                .config()
-                .timeout_global(Some(patience))
-                .build()
-                .header("Authorization", open.bearer())
-                .header("Content-Type", "application/json")
-                .send(&call[..]);
-            reply(answer, patience)
-        })
+        loop {
+            let mut rejected = false;
+            let result = self.again(wait, |agent, open, patience| {
+                let answer = agent
+                    .post(open.at("/v1/call"))
+                    .config()
+                    .timeout_global(Some(patience))
+                    .build()
+                    .header("Authorization", open.bearer())
+                    .header("Content-Type", "application/json")
+                    .send(&call[..]);
+                rejected = answer
+                    .as_ref()
+                    .is_ok_and(|response| response.status() == 401);
+                reply(answer, patience)
+            });
+            if !can_retry || !rejected {
+                return result;
+            }
+            // The owner could have retired this member or given it a new key
+            // between our look at the file and the call. Try only a different key.
+            can_retry = false;
+            let (key, who) = self.key()?;
+            if who != SignedIn::Crew {
+                if let Err(ClientError::Refused(mut body)) = result {
+                    body.message = LOST_NUMBER.into();
+                    body.detail = serde_json::json!({"crew_gone":true});
+                    return Err(ClientError::Refused(body));
+                }
+                return result;
+            }
+            if self.open.as_ref().is_some_and(|open| open.key == key) {
+                return result;
+            }
+            self.open = None;
+        }
     }
 
     /// Says that a notice was read. It is tried once and briefly, and whatever comes
@@ -420,40 +460,51 @@ impl Client {
     /// The server, if one can be found right now. One that has shown who it is stays
     /// known until a connection to it breaks.
     fn open(&mut self, until: Instant) -> Result<Option<&Open>, ClientError> {
-        if self.open.is_none() {
-            let mut blocked = false;
-            let ask = |port, challenge: &str| {
-                let left = until.saturating_duration_since(Instant::now());
-                self.agent
-                    .get(address(port, "/v1/health"))
-                    .config()
-                    // The last try comes when the time is up.
-                    .timeout_global(Some(left.max(self.last_look)))
-                    .build()
-                    .header(CHALLENGE_HEADER, challenge)
-                    .call()
-                    .inspect_err(|error| blocked = denied(error))
-                    .ok()?
-                    .body_mut()
-                    .read_to_string()
-                    .ok()
-            };
-            let there = match ServerFile::find(&self.home, ask) {
-                Ok(there) => there,
-                Err(NoServer::NotRunning) if blocked => {
-                    return Err(ClientError::Words(SANDBOX.into()));
-                }
-                Err(NoServer::NotRunning) => return Ok(None),
-                Err(NoServer::Unclear(why)) => return Err(ClientError::Words(why)),
-            };
-            // Only now, and each time: another server may have made new ones.
-            let (key, signed_in) = self.key()?;
-            self.open = Some(Open {
-                port: there.port,
-                key,
-                signed_in,
-            });
+        if self.open.is_some() {
+            return Ok(self.open.as_ref());
         }
+        let agent = self.agent.clone();
+        let last = self.last_look;
+        self.open_with(|port, challenge| {
+            let left = until.saturating_duration_since(Instant::now());
+            agent
+                .get(address(port, "/v1/health"))
+                .config()
+                .timeout_global(Some(left.max(last)))
+                .build()
+                .header(CHALLENGE_HEADER, challenge)
+                .call()
+        })
+    }
+
+    fn open_with(
+        &mut self,
+        health: impl FnOnce(u16, &str) -> Result<Response<Body>, Error>,
+    ) -> Result<Option<&Open>, ClientError> {
+        let mut blocked = false;
+        let ask = |port, challenge: &str| {
+            health(port, challenge)
+                .inspect_err(|error| blocked = denied(error))
+                .ok()?
+                .body_mut()
+                .read_to_string()
+                .ok()
+        };
+        let there = match ServerFile::find(&self.home, ask) {
+            Ok(there) => there,
+            Err(NoServer::NotRunning) if blocked => {
+                return Err(ClientError::Words(SANDBOX.into()));
+            }
+            Err(NoServer::NotRunning) => return Ok(None),
+            Err(NoServer::Unclear(why)) => return Err(ClientError::Words(why)),
+        };
+        // Only now, and each time: another server may have made new ones.
+        let (key, signed_in) = self.key()?;
+        self.open = Some(Open {
+            port: there.port,
+            key,
+            signed_in,
+        });
         Ok(self.open.as_ref())
     }
 
@@ -472,24 +523,39 @@ impl Client {
             ))
         };
         let mut signed_in = SignedIn::Nobody;
+        self.current = None;
         if let Some(name) = &self.name {
+            let folder = FolderId::of(&self.home).ok();
+            if let Some((original, _, started)) = &self.crew
+                && (Some(*original) != folder || started != name)
+            {
+                self.crew = None;
+            }
             let keys: Option<BTreeMap<String, String>> =
                 read(CREW).and_then(|text| serde_json::from_str(&text).ok());
             let mut keys = keys.ok_or_else(|| unreadable(CREW))?;
             let prefix = nonlinear_wire::CREW_NUMBER;
-            if let Some(crew) = self.crew {
+            // A server from before runs had numbers wrote names alone.
+            if !keys.keys().any(|key| key.starts_with(prefix)) {
+                if let Some(key) = keys.remove(name) {
+                    return Ok((key, SignedIn::Crew));
+                }
+            } else if let Some((_, crew, _)) = &self.crew {
                 // Never fall back to the old name. It may be somebody else's now.
                 if let Some(current) = keys.remove(&format!("{prefix}{crew}")) {
-                    self.name = Some(current.clone());
+                    self.current = Some(current.clone());
                     return keys
-                        .remove(current.as_str())
+                        .remove(&name_key(&current))
                         .map(|key| (key, SignedIn::Crew))
                         .ok_or_else(|| unreadable(CREW));
                 }
             } else if let Some(key) = keys.remove(name) {
                 self.crew = keys.iter().find_map(|(number, current)| {
                     let id = number.strip_prefix(prefix)?;
-                    (current == name).then(|| id.parse().ok()).flatten()
+                    if name_key(current) != *name {
+                        return None;
+                    }
+                    Some((folder?, id.parse().ok()?, name.clone()))
                 });
                 return Ok((key, SignedIn::Crew));
             }
@@ -529,8 +595,8 @@ fn header(place: &Place) -> Result<String, ClientError> {
     })
 }
 
-const SANDBOX: &str = "Nonlinear is there, but this sandbox blocks connections to it. \
-    Use the tools of `non mcp` or ask the owner about network access.";
+const SANDBOX: &str = "Nonlinear seems to be running, but this sandbox lets nothing through to it. \
+    Carry on with your work. The tools of `non mcp` may get through, or the owner can allow the network.";
 
 fn denied(error: &Error) -> bool {
     matches!(error, Error::Io(why) if why.kind() == io::ErrorKind::PermissionDenied)

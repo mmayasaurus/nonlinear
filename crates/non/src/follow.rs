@@ -58,7 +58,7 @@ const OVER: Duration = Duration::from_secs(1);
 pub(crate) struct Follow {
     /// The agent's name.
     name: String,
-    crew: Option<i64>,
+    crew: Option<crate::client::RunCrew>,
     /// Where the run is, and what it is called.
     place: Place,
     /// Whether `non run` could sign on. If not, this does once it can.
@@ -68,7 +68,12 @@ pub(crate) struct Follow {
 }
 
 impl Follow {
-    pub(crate) fn new(name: &str, crew: Option<i64>, place: &Place, signed_on: bool) -> Follow {
+    pub(crate) fn new(
+        name: &str,
+        crew: Option<crate::client::RunCrew>,
+        place: &Place,
+        signed_on: bool,
+    ) -> Follow {
         Follow {
             name: name.into(),
             crew,
@@ -111,11 +116,11 @@ impl Follow {
     }
 
     fn say_to(&mut self, mut client: Client, op: Op, wait: Duration) -> Result<(), ClientError> {
-        client.crew = self.crew;
+        client.crew = self.crew.clone();
         if client.sign_in(Some(&self.name), wait)? != SignedIn::Crew {
             return Err(ClientError::NotRunning);
         }
-        self.crew = client.crew;
+        self.crew = client.crew.clone();
         client.call(&self.place, op, wait).map(drop)
     }
 

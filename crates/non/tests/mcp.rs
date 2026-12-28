@@ -198,6 +198,26 @@ fn in_a_terminal_it_says_what_it_is_for() {
 }
 
 #[test]
+fn the_edit_tool_changes_relations() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let (id, one, two) = (team.issue("One"), team.issue("Two"), team.issue("Three"));
+    let mut mcp = Mcp::start(&a);
+    let folder = here(&a);
+    mcp.does("claim", json!({"folder":folder,"ids":[id]}));
+    mcp.does(
+        "edit",
+        json!({"folder":folder,"id":id,"related":[one],"duplicate":[two]}),
+    );
+    assert_eq!(a.ok(&["view", &id])["links"].as_array().unwrap().len(), 2);
+    mcp.does(
+        "edit",
+        json!({"folder":folder,"id":id,"no_related":[one],"no_duplicate":[two]}),
+    );
+    assert_eq!(a.ok(&["view", &id])["links"], json!([]));
+}
+
+#[test]
 fn the_tools_keep_the_origin_of_text() {
     let team = Team::new();
     let a = team.agent("agent-a");

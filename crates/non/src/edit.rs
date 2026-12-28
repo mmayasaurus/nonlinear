@@ -47,6 +47,10 @@ impl Ready {
                     id: issue.id.clone(),
                     changes: Vec::new(),
                     blocked_by: Vec::new(),
+                    related: Vec::new(),
+                    not_related: Vec::new(),
+                    duplicate: Vec::new(),
+                    not_duplicate: Vec::new(),
                     not_blocked_by: Vec::new(),
                 };
                 // No answer is no reason to say anything else.
@@ -61,6 +65,10 @@ impl Ready {
             changes,
             blocked_by: edits.blocked_by.clone(),
             not_blocked_by: edits.no_blocked_by.clone(),
+            related: edits.related.clone(),
+            not_related: edits.no_related.clone(),
+            duplicate: edits.duplicate.clone(),
+            not_duplicate: edits.no_duplicate.clone(),
         };
         let done = self.change(command, op, |_, events: Vec<i64>| {
             let id = &issue.id;
@@ -120,6 +128,10 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
         parent,
         blocked_by,
         no_blocked_by,
+        related,
+        no_related,
+        duplicate,
+        no_duplicate,
         touches,
         no_touches,
         clear,
@@ -132,7 +144,17 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
             "Use --outside with --title, --desc or --description-file. Nothing was changed.",
         ));
     }
-    let lists = [labels, no_labels, blocked_by, no_blocked_by, touches];
+    let lists = [
+        labels,
+        no_labels,
+        blocked_by,
+        no_blocked_by,
+        related,
+        no_related,
+        duplicate,
+        no_duplicate,
+        touches,
+    ];
     let says_something = has_text
         || priority.is_some()
         || due.is_some()
@@ -166,9 +188,11 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
             return Err(twice(&format!("--{name}"), &format!("--clear {name}"), "."));
         }
     }
-    let pairs: [(_, _, _, Same); 3] = [
+    let pairs: [(_, _, _, Same); 5] = [
         ("label", labels, no_labels, same_name),
         ("blocked-by", blocked_by, no_blocked_by, same_name),
+        ("related", related, no_related, same_name),
+        ("duplicate", duplicate, no_duplicate, same_name),
         ("touches", touches, no_touches, same_path),
     ];
     for (name, on, off, same) in pairs {

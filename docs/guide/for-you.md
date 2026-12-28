@@ -60,9 +60,9 @@ Two things that help, once it runs:
   it does nothing if the agent knows its name only from the text that you pasted. Codex also wants
   you to approve its hooks, and doesn't tell you that it waits.
 
-For Codex, use the tools of `non mcp` when the sandbox blocks `non`, since Codex starts the
-tools itself and they should run outside the sandbox. The owner can also allow network access,
-which opens the whole internet to that agent.
+If the Codex sandbox blocks `non`, give the agent the tools of `non mcp`. Codex starts them
+itself, so they should run outside the sandbox. You can also allow network access, which opens
+the whole internet to that agent.
 
 ## Who does what
 

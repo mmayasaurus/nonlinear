@@ -1049,7 +1049,7 @@ fn a_server_that_comes_back_hears_from_the_agent_again() {
 
 /// Somebody has opened a backup to look into it, and an agent's program finds that one.
 #[test]
-fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
+fn in_a_backup_a_hook_does_nothing_and_a_run_starts_the_program() {
     let server = Arc::new(Server::start());
     let (hook, start, events, mark) = {
         let team = Team::on(Arc::clone(&server));
@@ -1091,10 +1091,10 @@ fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
     }
     let said = run(again(&start), None);
     let only = "This is a backup that was opened to look into";
-    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+    assert_eq!((said.code, said.out.as_str()), (Some(0), ""), "{said:?}");
     assert!(said.err.starts_with(only), "{said:?}");
-    assert!(said.err.ends_with("\nNothing was started.\n"), "{said:?}");
-    assert!(!mark.exists());
+    assert!(!said.err.contains("try to record"), "{said:?}");
+    assert!(mark.exists());
     assert_eq!(about(), before);
 }
 

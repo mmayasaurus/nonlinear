@@ -116,7 +116,11 @@ impl Show {
             let issue = &item.issue;
             let why = match item.why {
                 NextKind::Answered => format!(
-                    " A question on it was answered since. To read the answer: non view {}",
+                    " A question{} on it was answered since. To read the answer: non view {}",
+                    item.asked_by
+                        .as_ref()
+                        .map(|name| format!(" {} asked", self.who(name)))
+                        .unwrap_or_default(),
                     issue.id
                 ),
                 NextKind::Check => " Somebody finished it. Claiming it means checking it.".into(),
@@ -595,7 +599,7 @@ impl Show {
             let by = another
                 .filter(|_| is_title || hit.kind == "decision")
                 .unwrap_or("owner");
-            let label = if question {
+            let label = if question && hit.authors.len() == 1 {
                 "Found in the question"
             } else {
                 "Found in"

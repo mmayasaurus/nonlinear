@@ -6,7 +6,7 @@ mod common;
 use std::fs;
 use std::sync::Arc;
 
-use common::fake::{Answer, Seen, listen, write_server_file};
+use common::fake::{Answer, handed_on, listen, write_server_file};
 use common::{Agent, Server, Team};
 use nonlinear_core::testing::owner_ctx;
 use serde_json::{Value, json};
@@ -399,36 +399,6 @@ fn stand_between(
         instead.unwrap_or_else(|| handed_on(real, seen))
     });
     write_server_file(&server.home, &file);
-}
-
-/// Asks the server at a port the same, and gives back what it says.
-fn handed_on(port: u16, seen: &Seen) -> Answer {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .proxy(None)
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let (method, path) = seen.line.split_once(' ').unwrap();
-    let at = format!("http://127.0.0.1:{port}{path}");
-    let headers = seen.headers.iter();
-    let headers = headers.filter(|(name, _)| !matches!(name.as_str(), "host" | "content-length"));
-    let answer = if method == "GET" {
-        let request = agent.get(at);
-        headers
-            .fold(request, |r, (name, value)| r.header(name, value))
-            .call()
-    } else {
-        let request = agent.post(at);
-        headers
-            .fold(request, |r, (name, value)| r.header(name, value))
-            .send(&seen.body)
-    };
-    let mut answer = answer.unwrap();
-    let body = answer.body_mut().read_to_vec().unwrap();
-    Answer::Json(
-        answer.status().as_u16(),
-        serde_json::from_slice(&body).unwrap(),
-    )
 }
 
 #[test]
@@ -1153,4 +1123,86 @@ fn a_new_issue_goes_into_its_project_and_says_what_it_waits_for() {
     );
     assert_eq!(said, "There is no issue TST-99.\n");
     assert_eq!(a.ok(&["search", "Nor"]), json!([]));
+}
+
+#[test]
+fn outside_edits_use_the_teams_labels_and_areas() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let why = a.fails(1, &["edit", &id, "--outside", "--priority", "1"]);
+    assert!(why.contains("Use --outside with"), "{why}");
+    for option in ["--area", "--label"] {
+        let why = a.fails(
+            1,
+            &[
+                "edit",
+                &id,
+                "--outside",
+                "--title",
+                "Another",
+                "--seen",
+                &seen(&a, &id),
+                option,
+                "neverused",
+            ],
+        );
+        assert!(why.contains("already"), "{why}");
+        assert_eq!(a.ok(&["view", &id])["outside"], false);
+    }
+    team.issue_with(json!({"title":"Two","area":"Inside","labels":["Known"]}));
+    a.does(&[
+        "edit",
+        &id,
+        "--outside",
+        "--title",
+        "Another",
+        "--seen",
+        &seen(&a, &id),
+        "--area",
+        "inside",
+        "--label",
+        "known",
+    ]);
+    assert_eq!(a.ok(&["view", &id])["area"], "Inside");
+}
+
+#[test]
+fn an_edit_changes_relations_together_or_not_at_all() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let (id, one, two) = (team.issue("One"), team.issue("Two"), team.issue("Three"));
+    a.does(&["claim", &id]);
+    a.does(&["edit", &id, "--related", &one, "--duplicate", &two]);
+    let before = a.ok(&["view", &id]);
+    for kind in ["related", "duplicate_of"] {
+        assert!(
+            before["links"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|link| link["kind"] == kind),
+            "{before}"
+        );
+    }
+    a.fails(
+        1,
+        &[
+            "edit",
+            &id,
+            "--priority",
+            "1",
+            "--no-related",
+            &one,
+            "--duplicate",
+            &id,
+        ],
+    );
+    a.fails(1, &["edit", &id, "--related", &one, "--no-related", &one]);
+    let now = a.ok(&["view", &id]);
+    assert_eq!(now["links"], before["links"]);
+    assert_eq!(now["priority"], before["priority"]);
+    a.does(&["edit", &id, "--no-related", &one, "--no-duplicate", &two]);
+    assert_eq!(a.ok(&["view", &id])["links"], json!([]));
 }

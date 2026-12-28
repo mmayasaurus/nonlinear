@@ -340,6 +340,19 @@ fn commands(text: &str, group: &Node, event: &str, program: AiProgram) -> Result
         .enumerate()
         .filter(|(_, handler)| is_ours(handler))
     {
+        // Only a name we supplied may leave the settings file.
+        let shapes = hook_groups(program, "non", None);
+        let known_event = shapes.iter().any(|(at, _)| *at == event);
+        let changed = || {
+            let which = if known_event {
+                event
+            } else {
+                "an unknown event"
+            };
+            Odd(format!(
+                "The Nonlinear hook for {which} has changed. Put it back as `non hooks show` prints it, or take it out."
+            ))
+        };
         // Compare one at a time. Another command in the list can stay, but there
         // is nowhere to leave a field beside ours when the command goes.
         // A second field with the same name disappears when read as a Value.
@@ -347,22 +360,18 @@ fn commands(text: &str, group: &Node, event: &str, program: AiProgram) -> Result
             || members(&handlers(group)?[nth])?.len()
                 != handler.as_object().map_or(0, |fields| fields.len())
         {
-            return odd("A field in a Nonlinear hook appears twice. Check it by hand.");
+            return Err(changed());
         }
         one["hooks"] = json!([handler]);
         let command = &handler["command"];
         let old = json!({"hooks":[{"command": command}]});
-        let shapes = hook_groups(program, "non", None);
         // An event that has gone away can still have an old hook.
-        let gone = !shapes.iter().any(|(at, _)| *at == event);
         let known = shapes.into_iter().any(|(at, mut shape)| {
             shape["hooks"][0]["command"] = command.clone();
-            (gone || at == event) && shape == one
+            (!known_event || at == event) && shape == one
         });
         if !known && one != old {
-            return odd(
-                "A Nonlinear hook has been changed. Check it by hand before adding or removing hooks.",
-            );
+            return Err(changed());
         }
         ours.push(nth);
     }

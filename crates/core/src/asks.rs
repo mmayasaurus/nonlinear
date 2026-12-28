@@ -655,9 +655,16 @@ fn save_decision(tx: &Tx, question: &Question, answer: &str) -> Result<Option<i6
 /// The answer first, then what was asked with every line marked, so that
 /// nothing an agent wrote can read as the answer.
 fn decision_text(question: &Question, answer: &str) -> String {
-    let mut text = format!("{answer}\n\nThe question was:");
-    let choices = question.choices.iter().map(|choice| ("- ", choice));
-    for (first, line) in [("", &question.question)].into_iter().chain(choices) {
+    format!(
+        "{answer}{}",
+        question_end(&question.question, &question.choices)
+    )
+}
+
+pub(crate) fn question_end(question: &str, choices: &[String]) -> String {
+    let mut text = String::from("\n\nThe question was:");
+    let choices = choices.iter().map(|choice| ("- ", choice.as_str()));
+    for (first, line) in [("", question)].into_iter().chain(choices) {
         text.push('\n');
         text.push_str(&quoted(first, line));
     }

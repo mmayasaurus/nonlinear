@@ -16,6 +16,8 @@ use crate::edit_rules::{Kind, changed_by};
 pub(crate) enum Way {
     /// An edit that goes from what is after to what is before.
     Edit(Kind),
+    /// Undo the warning with the edit that first marked the issue.
+    Outside,
     /// Two issues are no longer tied to each other.
     Untie,
     /// They are again.
@@ -206,11 +208,10 @@ fn way(kind: &str) -> Way {
         | "label.put_back"
         | "project.put_back"
         | "team.put_back" => Way::Trash,
+        "issue.outside" => Way::Outside,
         // The claim that a drag ended, and what its session did then. A label that was made
         // on the way stays, and a column that was numbered anew has the same order.
-        "issue.outside" | "board.renumber" | "claim.end" | "label.create" | "session.end" => {
-            Way::None
-        }
+        "board.renumber" | "claim.end" | "label.create" | "session.end" => Way::None,
         _ => Way::Never,
     }
 }

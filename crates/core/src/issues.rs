@@ -15,7 +15,7 @@ use crate::label_names::{Label, parse_label, parse_labels};
 use crate::labels::{Labels, On};
 use crate::moved_issues::once_called;
 use crate::projects::in_this_team;
-use crate::relations::set_blockers;
+use crate::relations::set_relations;
 use crate::search;
 use crate::sizes::{ATTACH, DONE_MEANS, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any};
 use crate::teams::{Way, first_status, only_team, shows, starting_status, team_id};
@@ -56,7 +56,7 @@ impl Store {
         let given = Given::read(&new);
         self.write(ctx, "create_issue", &(&new, anyway, blocked_by), |tx| {
             let issue = insert_issue(tx, &new, given?, anyway)?;
-            set_blockers(tx, &issue, blocked_by, &[])?;
+            set_relations(tx, &issue, "blocks", blocked_by, &[])?;
             Ok(issue.name)
         })
     }
@@ -364,23 +364,10 @@ fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<F
     };
     if new.outside {
         for label in &labels {
-            if !team_labels.known.contains_key(&label.key) {
-                return Err(CoreError::Invalid(format!(
-                    "This issue holds text from outside, so it can only have labels the team \
-                     already has. The team has no label \"{}\".",
-                    label.written
-                )));
-            }
+            outside_label(&team_labels, label)?;
         }
         if let Some(written) = area {
-            // The team's spelling is kept, not the outside text's.
-            area = Some(inside_spelling(tx.conn, team, &written)?.ok_or_else(|| {
-                CoreError::Invalid(format!(
-                    "This issue holds text from outside, so it can only be in an area the team \
-                     already uses. The area \"{written}\" isn't on any of the team's issues, \
-                     leaving out those from outside or in the trash."
-                ))
-            })?);
+            area = Some(outside_area(tx.conn, team, &written)?);
         }
     }
     if let Some(project) = new.project {
@@ -530,6 +517,32 @@ pub(crate) fn one_line(text: &str, what: &'static str) -> Result<(), CoreError> 
         return no_hidden_words(text, what);
     };
     Err(CoreError::Invalid(format!("{what} {why}.")))
+}
+
+/// Outside text can use the team's own labels and spelling, never add its own.
+pub(crate) fn outside_label(team_labels: &Labels, label: &Label<'_>) -> Result<(), CoreError> {
+    if !team_labels.known.contains_key(&label.key) {
+        return Err(CoreError::Invalid(format!(
+            "This issue holds text from outside, so it can only have labels the team \
+             already has. The team has no label \"{}\".",
+            label.written
+        )));
+    }
+    Ok(())
+}
+
+pub(crate) fn outside_area(
+    conn: &Connection,
+    team: i64,
+    written: &str,
+) -> Result<String, CoreError> {
+    inside_spelling(conn, team, written)?.ok_or_else(|| {
+        CoreError::Invalid(format!(
+            "This issue holds text from outside, so it can only be in an area the team \
+             already uses. The area \"{written}\" isn't on any of the team's issues, \
+             leaving out those from outside or in the trash."
+        ))
+    })
 }
 
 /// How the team spells this area: as the oldest of its issues that is in it

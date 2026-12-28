@@ -15,6 +15,7 @@ struct Candidate {
     issue: Found,
     area: Option<String>,
     status_kind: String,
+    asked_by: Option<String>,
 }
 
 impl Store {
@@ -46,11 +47,11 @@ impl Store {
             // Time the computer slept doesn't count, as for a claim.
             let now = awake_until(conn, self.now(), self.limits())?;
             let mut offered = Vec::new();
-            for candidate in candidates(conn)? {
+            for mut candidate in candidates(conn)? {
                 if area.is_some() && candidate.area.as_deref().map(name_key) != area {
                     continue;
                 }
-                if let Some(rank) = rank(conn, now, crew, &candidate)? {
+                if let Some(rank) = rank(conn, now, crew, &mut candidate)? {
                     offered.push((rank, candidate));
                 }
             }
@@ -64,6 +65,7 @@ impl Store {
                 .take(wanted)
                 .map(|((why, _), candidate)| {
                     Ok(NextItem {
+                        asked_by: candidate.asked_by,
                         why,
                         issue: issue_view(conn, candidate.issue.id, quiet_before)?,
                         // An answered one may be a check too.
@@ -97,6 +99,7 @@ fn candidates(conn: &Connection) -> Result<Vec<Candidate>, CoreError> {
     let candidates = statement
         .query_map([], |r| {
             Ok(Candidate {
+                asked_by: None,
                 issue: Found {
                     id: r.get(0)?,
                     team: r.get(1)?,
@@ -116,7 +119,7 @@ fn rank(
     conn: &Connection,
     now: Ms,
     crew: i64,
-    candidate: &Candidate,
+    candidate: &mut Candidate,
 ) -> Result<Option<(NextKind, bool)>, CoreError> {
     let issue = &candidate.issue;
     if !may_work_in(conn, crew, issue.team)? || holder(conn, issue.id)?.is_some() {
@@ -137,28 +140,36 @@ fn rank(
         return Ok(None);
     };
     Ok(Some(match news(conn, issue.id, crew)? {
-        Some(asked_it) => (NextKind::Answered, !asked_it),
+        Some((asked_it, name)) => {
+            candidate.asked_by = name;
+            (NextKind::Answered, !asked_it)
+        }
         None => (otherwise, false),
     }))
 }
 
 /// Whether an answer on the issue is news: no claim on it has started or ended
 /// since the newest one. If so, says whether this agent asked the question that
-/// got it. Goes by the order of the history, never by the clock.
-fn news(conn: &Connection, issue: i64, crew: i64) -> Result<Option<bool>, CoreError> {
-    let newest: Option<(i64, bool)> = conn
+/// got it, and names whoever asked. Goes by the order of the history, never by the clock.
+fn news(
+    conn: &Connection,
+    issue: i64,
+    crew: i64,
+) -> Result<Option<(bool, Option<String>)>, CoreError> {
+    let newest: Option<(i64, bool, Option<String>)> = conn
         .query_row(
             "WITH newest AS (SELECT e.id, a.crew_id FROM events e
                  JOIN asks a ON a.id = e.after ->> 'ask'
                  WHERE e.issue_id = ?1 AND e.kind IN ('ask.answer', 'ask.report')
                    AND a.answer IS NOT NULL
                  ORDER BY e.id DESC LIMIT 1)
-             SELECT id, ifnull(crew_id = ?2, 0) FROM newest",
+             SELECT newest.id, ifnull(crew_id = ?2, 0), c.name
+             FROM newest LEFT JOIN crew c ON c.id = newest.crew_id",
             [issue, crew],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    let Some((answered, asked_it)) = newest else {
+    let Some((answered, asked_it, name)) = newest else {
         return Ok(None);
     };
     let since: bool = conn.query_row(
@@ -167,5 +178,5 @@ fn news(conn: &Connection, issue: i64, crew: i64) -> Result<Option<bool>, CoreEr
         [issue, answered],
         |r| r.get(0),
     )?;
-    Ok((!since).then_some(asked_it))
+    Ok((!since).then_some((asked_it, name)))
 }

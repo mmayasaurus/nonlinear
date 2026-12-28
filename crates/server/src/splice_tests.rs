@@ -161,6 +161,20 @@ fn what_somebody_put_into_the_same_group_stays() {
 }
 
 #[test]
+fn a_hook_with_two_timeouts_stays_private() {
+    let text = add(None, CLAUDE, &groups())
+        .unwrap()
+        .text
+        .replace(r#""timeout":5"#, r#""timeout":999,"timeout":5"#);
+    assert!(text.contains("999"));
+    let why = take_away(&text, CLAUDE).unwrap_err().0;
+    assert!(
+        !why.contains("999") && why.contains("non hooks show"),
+        "{why}"
+    );
+}
+
+#[test]
 fn a_custom_hook_stays_private() {
     let old = hook_groups(CLAUDE, "/old/non", None);
     let text = add(None, CLAUDE, &old).unwrap().text;
@@ -182,7 +196,17 @@ fn a_custom_hook_stays_private() {
         ] {
             let why = result.unwrap_err().0;
             assert!(!why.contains("private"));
-            assert!(why.contains("by hand"), "{why}");
+            let event = if field == "timeout" {
+                "Stop"
+            } else {
+                "PreToolUse"
+            };
+            assert!(
+                why.contains(event)
+                    && why.contains("non hooks show")
+                    && why.contains("take it out"),
+                "{why}"
+            );
         }
     }
 }

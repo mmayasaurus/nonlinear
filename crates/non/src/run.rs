@@ -210,20 +210,16 @@ impl Run<'_> {
             ..here
         };
         let most = longest(LONGEST, "NON_TEST_LONGEST");
-        let mut client = Client::hurried(home.clone(), most);
-        // An explicitly named nested run can be for another crew member.
-        if self.agent.is_some() {
-            client.crew = None;
-        }
-        let mut crew = client.crew;
+        let client = Client::hurried(home.clone(), most);
+        let mut crew = None;
         let mut runs_on = None;
         let signed_on = match sign_on(client, &named, &place, most, &mut crew, &mut runs_on) {
             Ok(()) => true,
             Err(Trouble::Stop(stopped)) => return Err(stopped),
             Err(Trouble::Later(why)) => {
-                let why = why.split_whitespace().collect::<Vec<_>>().join(" ");
+                let why = why.lines().next().unwrap_or_default();
                 let how = if runs_on.is_some() {
-                    "The program keeps its sign-in. Nonlinear will try to record the run again."
+                    "It starts on its own account."
                 } else {
                     "The program starts on its usual sign-in. If this agent has a separate account, this run isn't on it."
                 };
@@ -231,7 +227,7 @@ impl Run<'_> {
                 false
             }
         };
-        let follow = Follow::new(&named.name, crew, &place, signed_on);
+        let follow = Follow::new(&named.name, crew.clone(), &place, signed_on);
         if !follow.start(process::id(), &home) {
             // Then nothing will be heard of this run by itself, and it mustn't look as if.
             follow.say_that_it_is_over(&home);
@@ -244,7 +240,11 @@ impl Run<'_> {
         let mut command = Command::new(program);
         command.env_remove(place::RUN_CREW);
         if let Some(crew) = crew {
-            command.env(place::RUN_CREW, crew.to_string());
+            command.env(
+                place::RUN_CREW,
+                serde_json::to_string(&crew)
+                    .map_err(|_| "This run could not pass on its crew number.".to_owned())?,
+            );
         }
         command
             .args(words)
@@ -331,29 +331,36 @@ enum Trouble {
 }
 
 /// Keep the account even if the following sign-on never answers. Both calls
-/// share the same time limit and the same key.
+/// share the same time limit.
 fn sign_on(
     mut client: Client,
     named: &Named,
     place: &Place,
     most: Duration,
-    crew: &mut Option<i64>,
+    crew: &mut Option<crate::client::RunCrew>,
     runs_on: &mut Option<RunsOn>,
 ) -> Result<(), Trouble> {
     let until = Instant::now() + longest(BEFORE, "NON_TEST_BEFORE");
     let name = named.name.clone();
     let started = Instant::now();
     let late = || Trouble::Later("Nonlinear didn't answer in time.".into());
-    let (client, who) = within(most, move || {
+    let mut client = within(most, move || {
+        client.for_run(&name);
+        client
+    })
+    .ok_or_else(late)?;
+    *crew = client.crew.clone();
+    let name = named.name.clone();
+    let (client, who) = within(most.saturating_sub(started.elapsed()), move || {
         let who = client.sign_in(Some(&name), Duration::ZERO);
         (client, who)
     })
     .ok_or_else(late)?;
-    *crew = client.crew;
+    *crew = client.crew.clone();
     if who.map_err(trouble)? != SignedIn::Crew {
         if crew.is_some() {
             return Err(Trouble::Stop(
-                "This run's crew member is no longer there. Ask the owner to check the crew.\nNothing was started.".to_owned().into(),
+                format!("{}\nNothing was started.", crate::client::LOST_NUMBER).into(),
             ));
         }
         let who = unknown(named);

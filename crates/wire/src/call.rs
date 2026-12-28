@@ -247,6 +247,14 @@ pub enum Op {
         /// The IDs of issues that don't block it any more.
         #[serde(default)]
         not_blocked_by: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        related: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        not_related: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        duplicate: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        not_duplicate: Vec<String>,
     },
     /// `from` blocks `to`, is `related` to it or is a `duplicate` of it. An agent may say
     /// so if it may change one of the two. What is blocked, or is the duplicate, has to be

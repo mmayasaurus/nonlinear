@@ -64,11 +64,23 @@ fn calls(seen: &[Seen]) -> Vec<Value> {
 }
 
 #[test]
+fn the_sandbox_can_refuse_the_first_look() {
+    let home = home();
+    let _fake = Fake::on(home.path(), |_| Answer::ok(json!(null)));
+    let mut client = Client::new(home.path().into());
+    let why =
+        client.open_with(|_, _| Err(ureq::Error::Io(std::io::ErrorKind::PermissionDenied.into())));
+    assert!(
+        matches!(why,Err(ClientError::Words(message)) if message.contains("Carry on") && message.contains("sandbox"))
+    );
+}
+
+#[test]
 fn a_sandbox_isnt_a_missing_server() {
     let denied = ureq::Error::Io(std::io::ErrorKind::PermissionDenied.into());
     let said = super::reply(Err(denied), SHORT);
     assert!(
-        matches!(said, Err(ClientError::Words(ref why)) if why.contains("sandbox") && why.contains("non mcp")),
+        matches!(said, Err(ClientError::Words(ref why)) if why.contains("seems to be running") && why.contains("Carry on") && why.contains("non mcp")),
         "{said:?}"
     );
 }
@@ -95,6 +107,23 @@ fn a_call_has_a_key_a_place_and_an_id_of_its_own() {
     let health: Vec<Seen> = fake.seen().into_iter().filter(Seen::is_health).collect();
     assert_eq!(health.len(), 1);
     assert_eq!(health[0].header("authorization"), None);
+}
+
+#[test]
+fn a_key_file_without_numbers_still_goes_by_name() {
+    let home = home();
+    let _server = Fake::on(home.path(), |_| Answer::ok(json!(1)));
+    let mut client = Client::new(home.path().into());
+    client.crew = Some((
+        nonlinear_wire::FolderId::of(home.path()).unwrap(),
+        2,
+        "AGENT-A".into(),
+    ));
+    assert_eq!(
+        client.sign_in(Some("agent-a"), LONG).unwrap(),
+        SignedIn::Crew
+    );
+    assert_eq!(client.key().unwrap().0, "key-of-a");
 }
 
 #[test]

@@ -79,8 +79,34 @@ fn what_the_help_hides_is_taken_and_not_shown() {
 }
 
 #[test]
+fn the_tools_say_what_they_need() {
+    for name in ["comment", "resolve", "done"] {
+        assert_eq!(
+            tool(name).takes()["required"],
+            json!(["id", "text"]),
+            "{name}"
+        );
+    }
+    for (name, one, other) in [("check", "pass", "fail"), ("stuck", "why", "clear")] {
+        let says = tool(name).says;
+        assert!(
+            says.contains(one) && says.contains(other) && says.contains(" or "),
+            "{says}"
+        );
+    }
+}
+
+#[test]
 fn the_tools_can_mark_outside_words() {
     for name in ["create", "edit", "comment"] {
+        let words = tool(name).takes()["properties"]["outside"]["description"].to_string();
+        assert!(
+            words.contains("text") && words.contains("outside the crew"),
+            "{words}"
+        );
+        if name == "edit" {
+            assert!(words.contains("whole issue"));
+        }
         assert_eq!(
             tool(name).takes()["properties"]["outside"]["type"],
             "boolean",

@@ -1,5 +1,5 @@
 //! The few things that Tauri doesn't offer, and that the app asks of the Mac itself. Together
-//! with `trial.rs` this is the only file here that may use `unsafe`.
+//! with `notice_center.rs` and `trial.rs`, these are the only files here that may use `unsafe`.
 //!
 //! **Quitting.** AppKit asks an app whether it may end, with `applicationShouldTerminate:`. It
 //! does so at ⌘Q, at "Quit" in the Dock and when the owner logs out. tao, which runs the app

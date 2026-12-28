@@ -211,26 +211,63 @@ fn the_answer_that_a_notice_speaks_of_is_there() {
 }
 
 #[test]
+fn next_names_who_asked_the_answered_question() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue("Choose");
+    let ask = a.ok(&["ask", &id, "Which one?"]);
+    team.owner(json!({"owner":{"answer":{"ask":ask,"answer":"One"}}}));
+    b.does(&["sign-on"]);
+    assert_eq!(b.ok(&["next"])[0]["asked_by"], "agent-a");
+    assert!(b.does(&["next"]).contains("\"agent-a\" asked"));
+    assert!(a.does(&["next"]).contains("you asked"));
+}
+
+#[test]
 fn a_question_in_search_isnt_the_owners_answer() {
     let team = Team::new();
     let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
     let id = team.issue("Which one?");
-    let question = format!("{}zebra?", "striped ".repeat(300));
+    let question = format!("{}quokka?", "flecked ".repeat(300));
     let ask = a.ok(&["ask", &id, &question]);
-    team.owner(json!({"owner":{"answer":{"ask":ask,"answer":"Giraffe."}}}));
-    let hits = b.ok(&["search", "zebra"]);
+    team.owner(json!({"owner":{"answer":{"ask":ask,"answer":"Wombat."}}}));
+    let hits = b.ok(&["search", "quokka"]);
     assert_eq!(hits[0]["authors"], json!(["agent-a"]), "{hits}");
-    assert_eq!(hits[0]["title"], "Giraffe.");
-    let said = b.does(&["search", "zebra"]);
+    assert_eq!(hits[0]["title"], "Wombat.");
+    let said = b.does(&["search", "quokka"]);
     assert!(
         said.contains(&nonlinear_wire::by_an_agent("agent-a")),
         "{said}"
     );
     assert!(
-        !a.does(&["search", "zebra"])
+        !a.does(&["search", "quokka"])
             .contains(&nonlinear_wire::by_an_agent("agent-a"))
     );
-    assert_eq!(b.ok(&["search", "giraffe"])[0]["authors"], json!(["owner"]));
+    assert_eq!(b.ok(&["search", "wombat"])[0]["authors"], json!(["owner"]));
+    let fact: i64 = hits[0]["id"].as_str().unwrap().parse().unwrap();
+    let old = format!("Wombat.\n\nThe question was:\n> {question}");
+    let corrected = old.replacen("Wombat.", "A woodchuck.", 1);
+    let change = |from: &str, to: &str| {
+        team.owner(json!({"edit":[{"what":{"fact":fact},"changes":[{"field":"text","from":from,"to":to}]}]}))
+    };
+    change(&old, &corrected);
+    assert_eq!(
+        b.ok(&["search", "quokka"])[0]["authors"],
+        json!(["agent-a"])
+    );
+    assert_eq!(
+        b.ok(&["search", "woodchuck"])[0]["authors"],
+        json!(["owner"])
+    );
+    change(&corrected, &corrected.replace("quokka?", "quokka!"));
+    assert_eq!(
+        b.ok(&["search", "quokka"])[0]["authors"],
+        json!(["owner", "agent-a"])
+    );
+    assert!(
+        b.does(&["search", "quokka"])
+            .contains(&nonlinear_wire::by_an_agent("agent-a"))
+    );
 }
 
 #[test]

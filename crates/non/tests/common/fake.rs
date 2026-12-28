@@ -215,3 +215,34 @@ fn give(to: &mut TcpStream, answer: Answer) -> bool {
     );
     to.write_all(head.as_bytes()).is_ok() && to.write_all(&body).is_ok()
 }
+
+/// Asks the server at a port the same, and gives back what it says.
+#[allow(dead_code)] // Also compiled by client tests that have no real server.
+pub fn handed_on(port: u16, seen: &Seen) -> Answer {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let (method, path) = seen.line.split_once(' ').unwrap();
+    let at = format!("http://127.0.0.1:{port}{path}");
+    let headers = seen.headers.iter();
+    let headers = headers.filter(|(name, _)| !matches!(name.as_str(), "host" | "content-length"));
+    let answer = if method == "GET" {
+        let request = agent.get(at);
+        headers
+            .fold(request, |r, (name, value)| r.header(name, value))
+            .call()
+    } else {
+        let request = agent.post(at);
+        headers
+            .fold(request, |r, (name, value)| r.header(name, value))
+            .send(&seen.body)
+    };
+    let mut answer = answer.unwrap();
+    let body = answer.body_mut().read_to_vec().unwrap();
+    Answer::Json(
+        answer.status().as_u16(),
+        serde_json::from_slice(&body).unwrap(),
+    )
+}

@@ -125,6 +125,24 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                     said.edited(&back, &event);
                 }
             }
+            Way::Outside => {
+                let issue = event.issue.unwrap_or_default();
+                let mark = event.before["outside"] == true;
+                let later: bool = tx.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND step>?2
+                     AND kind='issue.outside')",
+                    (issue, event.id),
+                    |r| r.get(0),
+                )?;
+                if !later && crate::edit_one::set_outside(tx, issue, mark)? {
+                    let name = issue_name(tx.conn, issue)?;
+                    let what = if mark { "Restored" } else { "Removed" };
+                    said.also.push((
+                        None,
+                        format!("{what} the warning about outside text on {name}."),
+                    ));
+                }
+            }
             Way::Untie => tie_again(tx, &event.after, false)?,
             Way::Tie => tie_again(tx, &event.before, true)?,
             Way::Team => said.moving(move_back(tx, &event)?),
