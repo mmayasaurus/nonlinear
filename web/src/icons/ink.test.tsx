@@ -42,7 +42,7 @@ test('Stamp fills the body, cuts the marks out of it, and has thick lines with s
   expect(inside('waiting', 'stamp')).toBe(
     '<g fill="currentColor" stroke="currentColor" stroke-width="1.3">' +
       '<path d="M4.2 5.2C8.5 4 16 4.1 19.9 5c.8 3 .7 7.2 0 10.3-3.2.9-6.3.9-9.2.9l-4.1 3.7.3-3.9c-1-.1-2-.3-2.8-.6-.7-3.4-.6-7.2.1-10.2z"></path></g>' +
-      '<g stroke="var(--ko)" stroke-width="2">' +
+      '<g fill="none" stroke="var(--ko)" stroke-width="2">' +
       '<path d="M9.8 8.5c.4-1.9 4.3-1.9 4.3.3 0 1.5-2.1 1.5-2.1 2.9"></path><path d="M12 13.7v.1"></path></g>',
   )
   for (const name of names) {
@@ -50,9 +50,9 @@ test('Stamp fills the body, cuts the marks out of it, and has thick lines with s
     const width = name === 'more' || name === 'pause' ? '3.8' : '2.9'
     expect(inside(name, 'stamp'), name).toBe(
       (body ? `<g fill="currentColor" stroke="currentColor" stroke-width="1.3">${paths(body)}</g>` : '') +
-        (det ? `<g stroke="var(--ko)" stroke-width="2">${paths(det)}</g>` : '') +
+        (det ? `<g fill="none" stroke="var(--ko)" stroke-width="2">${paths(det)}</g>` : '') +
         (line
-          ? `<g stroke-width="${width}" stroke-linecap="square" stroke-linejoin="miter">${paths(line)}</g>`
+          ? `<g fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="square" stroke-linejoin="miter">${paths(line)}</g>`
           : ''),
     )
   }

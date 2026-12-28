@@ -2,13 +2,16 @@
 // on a square of 24 by 24. Each is drawn once. How each set inks it stands in ink.tsx, and for
 // that the shapes of a drawing stand apart, in three layers:
 
+/** At least one. A layer without any is left out, or Stamp would draw an empty one. */
+type Shapes = readonly [string, ...string[]]
+
 export interface Layers {
   /** Closed shapes. */
-  body?: readonly string[]
+  body?: Shapes
   /** Marks inside a body. Stamp cuts them out of it. */
-  det?: readonly string[]
+  det?: Shapes
   /** Open lines. */
-  line?: readonly string[]
+  line?: Shapes
 }
 
 /** One text is an icon that nobody has taken apart yet: all of it counts as open lines. */

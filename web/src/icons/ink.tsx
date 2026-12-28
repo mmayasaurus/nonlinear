@@ -41,12 +41,18 @@ function Stamp({ name }: { name: IconName }) {
         </g>
       )}
       {det && (
-        <g stroke="var(--ko)" strokeWidth="2">
+        <g fill="none" stroke="var(--ko)" strokeWidth="2">
           {each(det)}
         </g>
       )}
       {line && (
-        <g strokeWidth={heavy.has(name) ? 3.8 : 2.9} strokeLinecap="square" strokeLinejoin="miter">
+        <g
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={heavy.has(name) ? 3.8 : 2.9}
+          strokeLinecap="square"
+          strokeLinejoin="miter"
+        >
           {each(line)}
         </g>
       )}
