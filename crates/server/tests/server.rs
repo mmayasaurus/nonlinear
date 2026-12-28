@@ -3102,7 +3102,12 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::LookAtFolder { .. }
         | WindowOp::ShowBackups
         | WindowOp::ShowFromBefore { .. }
-        | WindowOp::BeforeGoingBack { .. } => false,
+        | WindowOp::BeforeGoingBack { .. }
+        | WindowOp::Alike { .. }
+        | WindowOp::TimeSpent { .. }
+        | WindowOp::AsText { .. }
+        | WindowOp::Brain { .. }
+        | WindowOp::HasEvent(_) => false,
     }
 }
 
