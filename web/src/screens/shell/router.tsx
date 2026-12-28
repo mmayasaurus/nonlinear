@@ -115,6 +115,31 @@ export function find(screens: readonly Built[], path: string): { screen: Built; 
     is the other one's then, and the screen below stays as it was. */
 export const ChoicesBelow = createContext<string | undefined>(undefined)
 
+/** Words that belong to the address of a screen, such as what is searched for. As a choice they
+    are no step of their own. Give them once nobody types for a moment, and not with each letter:
+    WebKit takes only so many addresses in a while. */
+export function useWords(name: string): [string, (to: string) => void] {
+  const below = use(ChoicesBelow)
+  const [inAddress, setAll] = useSearchParams()
+  const words = (below === undefined ? inAddress : new URLSearchParams(below)).get(name) ?? ''
+  const set = useCallback(
+    (to: string) => {
+      if (below !== undefined) return
+      setAll(
+        (before) => {
+          const next = new URLSearchParams(before)
+          if (to === '') next.delete(name)
+          else next.set(name, to)
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setAll, name, below],
+  )
+  return [words, set]
+}
+
 /** A choice of a view that belongs to its address: which tab, how it is grouped. Whoever opens
     the same address sees the same. It stands behind the `?`, and the usual one isn't written.
     `among` says what it can be. Anything else counts as the usual one.
