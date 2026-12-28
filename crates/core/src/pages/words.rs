@@ -44,8 +44,9 @@ pub(super) fn runs_of(text: &str) -> impl Iterator<Item = u64> {
     })
 }
 
-/// Whether at least half of these words are in the whole and no longer in what became of it. All
-/// three are sorted.
+/// Whether at least half of these words are in the whole and no longer in what became of it. Of one
+/// or two it takes all: "to" is in many sentences, and "to do" is no half of them. All three are
+/// sorted.
 pub(super) fn is_half(half: &[u64], whole: &[u64], rest: &[u64]) -> bool {
     let (mut found, mut in_whole, mut in_rest) = (0, 0, 0);
     let count = |all: &[u64], at: &mut usize, word: u64| {
@@ -63,7 +64,7 @@ pub(super) fn is_half(half: &[u64], whole: &[u64], rest: &[u64]) -> bool {
             count(whole, &mut in_whole, word).saturating_sub(count(rest, &mut in_rest, word));
         found += left.min(words.len());
     }
-    found > 0 && found * 2 >= half.len()
+    found > 0 && (found == half.len() || half.len() >= RUN.0 && found * 2 >= half.len())
 }
 
 /// Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer.

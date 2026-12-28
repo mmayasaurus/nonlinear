@@ -868,6 +868,29 @@ fn a_short_line_that_was_moved_stays_where_it_was_put() {
     }
 }
 
+/// "to do" has a word of the sentence that went, and "yes" is all that "- yes" said. Neither is
+/// half of it. Both are something new, and stand where they were written.
+#[test]
+fn a_new_short_word_is_no_half_of_a_sentence() {
+    let page = |lines: &str, end: &str| format!("{lines}\n## The end\n\n{end}\n");
+    let (end, other) = ("The end of it all.", "The end of it all, for now.");
+    for [was, now] in [
+        [
+            "- to do\n- Bring the bags to the car\n- Call Anna about it\n",
+            "- to do\n- dropped\n- Call Anna about it\n- to do\n",
+        ],
+        [
+            "## Did it rain?\n\n- yes\n",
+            "yes\n\nyes\n\n## Did it rain?\n\n- it rained all day long\n",
+        ],
+    ] {
+        let (base, first) = (page(was, end), page(was, other));
+        let (second, both) = (page(now, end), page(now, other));
+        joins(&base, &first, &second, &both);
+        joins(&base, &second, &first, &both);
+    }
+}
+
 /// One sorts the list and the other ticks it. A place or two at the list are fine. But what was
 /// changed elsewhere has nothing to do with it.
 #[test]
