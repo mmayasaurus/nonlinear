@@ -14,7 +14,7 @@ const teams = [team(1, 'TST', [status(10, 'backlog'), status(11, 'todo')]), team
 const labels = [label(1, null), label(2, 'TST'), label(3, 'TST', 'Size')]
 const crew = [{ name: 'agent-a', teams: ['TST'], teams_in_trash: [] }, { name: 'agent-b', teams: [], teams_in_trash: [] }, { name: 'agent-c', teams: ['WEB'], teams_in_trash: [] }]
 const full: IssueDraft = {
-  id: 'a', team: 'TST', title: ' Say who has it ', description: 'More\n\nwords', project: 7, status: 10, priority: 2,
+  id: 'a', team: 'TST', title: ' Say who has it ', description: 'More\n\nwords', project: 7, parent: 'TST-1', status: 10, priority: 2,
   doneMeans: [{ id: '1', text: ' It is said ' }, { id: '2', text: '  ' }],
   labels: [1, 2], owners: ['agent-a'], dueOn: '2026-12-31', files: [{ sha: 'abc', name: 'a.csv' }],
 }
@@ -42,7 +42,7 @@ test('a draft is empty only if nobody wrote or attached anything', () => {
 test('the server gets the words without the spaces around them, and labels by their names', () => {
   expect(toNewIssue({ ...full, labels: [1, 3] }, labels)).toEqual({
     team: 'TST', title: 'Say who has it', description: 'More\n\nwords', kind: null, area: null, priority: 2, project: 7,
-    parent: null, labels: ['label 1', 'Size › label 3'], done_means: ['It is said'], touches: [], outside: false,
+    parent: 'TST-1', labels: ['label 1', 'Size › label 3'], done_means: ['It is said'], touches: [], outside: false,
     status: full.status, owners: full.owners, due_on: full.dueOn, files: full.files,
   })
 })
@@ -62,11 +62,11 @@ test('a title is one line, whatever is pasted', () => {
 })
 
 
-test('the next draft is in the same team and project, and as urgent', () => {
+test('the next draft is in the same team and project, as urgent, and a part of the same issue', () => {
   expect(emptyDraft('b', { team: 'WEB', project: 3, priority: 2 })).toMatchObject({ id: 'b', team: 'WEB', project: 3, priority: 2, title: '', owners: [] })
   expect(emptyDraft('b', { team: 'WEB', project: null }).priority).toBe(0)
   // The draft that was sent can be handed in as it is. Nothing else of it is taken along.
-  expect(emptyDraft('b', full)).toEqual(emptyDraft('b', { team: 'TST', project: 7, priority: 2 }))
+  expect(emptyDraft('b', full)).toEqual(emptyDraft('b', { team: 'TST', project: 7, priority: 2, parent: 'TST-1' }))
 })
 
 test('an owner who doesn’t work in the new team is taken off, and whoever sits here stays', () => {

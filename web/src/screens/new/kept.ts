@@ -17,16 +17,17 @@ export const aboutNew = (id: string) => NEW + id
 /** The `id` of the new issue that a draft belongs to. Nothing if it is about something else. */
 export const idOfNew = (about: string) => (about.startsWith(NEW) ? about.slice(NEW.length) : undefined)
 
-/** What an issue has before anybody writes: where the last one was filed. */
-export type Begins = Pick<IssueDraft, 'team' | 'project' | 'priority'>
+/** What an issue has before anybody writes: where the last one was filed, or what it is a part of. */
+export type Begins = Pick<IssueDraft, 'team' | 'project' | 'priority' | 'parent'>
 
 const LINE = '- '
 
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
-function picksOf({ team, project, status, priority, labels, owners, dueOn, files }: IssueDraft): string {
+function picksOf({ team, project, parent, status, priority, labels, owners, dueOn, files }: IssueDraft): string {
   return [
     `team ${team}`,
     project !== null && `project ${String(project)}`,
+    parent !== null && `parent ${parent}`,
     status !== null && `status ${String(status)}`,
     priority !== 0 && `priority ${String(priority)}`,
     dueOn !== null && `due ${dueOn}`,
@@ -99,6 +100,7 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     team: team ?? begins.team,
     project: team === undefined ? begins.project : (number(one('project') ?? '') ?? null),
     priority: team === undefined ? begins.priority : (priority ?? (0 satisfies Priority)),
+    parent: team === undefined ? begins.parent : (one('parent') ?? null),
     status: number(one('status') ?? '') ?? null,
     dueOn: one('due') ?? null,
     labels: several('label').flatMap((value) => number(value) ?? []),

@@ -5,6 +5,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Screen } from '../panes/panes.tsx'
+import { UNCLEAR } from './draft.ts'
 import { useThrownDrafts } from './thrown-drafts.ts'
 import './drafts-page.css'
 
@@ -19,6 +20,8 @@ export interface DraftOnPage {
   savedAt: number | null
   /** Why it wasn't taken, in the server's words. */
   refused?: string | undefined
+  /** It was sent, and nobody knows whether the server took it. */
+  isUnclear?: boolean | undefined
   /** What it belongs to is gone, in one sentence. */
   gone?: string | undefined
   /** Goes to where it is written on. Without it no screen that is there has a place for it. */
@@ -41,7 +44,7 @@ export function DraftsPage({ drafts, onCopy, ...throwing }: DraftsPageProps) {
     <Screen title="Drafts" sub={drafts.length > 0 && 'What you wrote and didn’t send'}>
       <div className="drafts-page" data-place="drafts">
         <ul ref={list} tabIndex={-1} aria-label="Drafts">
-          {drafts.map(({ id, title, words, savedAt, refused, gone, onOpen }) => (
+          {drafts.map(({ id, title, words, savedAt, refused, isUnclear, gone, onOpen }) => (
             <li key={id} data-key={id} tabIndex={-1} aria-label={title}>
               <div className="drafts-page-words">
                 <strong>
@@ -59,6 +62,7 @@ export function DraftsPage({ drafts, onCopy, ...throwing }: DraftsPageProps) {
                       . It wasn’t taken: <Words>{refused}</Words>
                     </>
                   )}
+                  {isUnclear === true && `. ${UNCLEAR}`}
                   {gone !== undefined && (
                     <>
                       . <Words>{gone}</Words>

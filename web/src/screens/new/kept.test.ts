@@ -3,10 +3,10 @@ import { bothTexts } from '../../store/ops.ts'
 import { emptyDraft, type IssueDraft } from './draft.ts'
 import { aboutNew, draftIn, idOfNew, isNothing, linesIn, parts, textsIn, textsOf, type Texts } from './kept.ts'
 
-const begins = { team: 'TST', project: 7, priority: 2 } as const
+const begins = { team: 'TST', project: 7, priority: 2, parent: null } as const
 const sha = (letter: string) => letter.repeat(64)
 const full: IssueDraft = {
-  id: 'a', team: 'WEB', title: ' Say who has it ', description: '\nMore\n\nteam TST', project: 3, status: 10, priority: 4,
+  id: 'a', team: 'WEB', title: ' Say who has it ', description: '\nMore\n\nteam TST', project: 3, parent: 'TST-1', status: 10, priority: 4,
   doneMeans: [{ id: '1', text: ' It is said ' }, { id: '2', text: '' }, { id: '3', text: '- with a dash' }],
   labels: [1, 2], owners: ['agent-a', 'owner'], dueOn: '2026-12-31', files: [{ sha: sha('a'), name: 'two words.csv' }],
 }

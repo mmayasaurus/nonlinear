@@ -26,7 +26,7 @@ import type { Basics } from '../../wire/Basics.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { pickedLabels } from '../issues/edits.ts'
 import { Refused } from '../said/refused.tsx'
-import { crewOf, intoTeam, isEmpty, oneLine, pastedLines, YOU, type DraftLine, type IssueDraft } from './draft.ts'
+import { crewOf, intoTeam, isEmpty, oneLine, pastedLines, UNCLEAR, YOU, type DraftLine, type IssueDraft } from './draft.ts'
 import { Drafts } from './drafts.tsx'
 import './new-issue.css'
 
@@ -83,8 +83,8 @@ export interface NewIssueProps {
   creating?: string | undefined
   /** Why the open draft wasn't filed, in the server's words, until somebody writes on. */
   refused?: string | undefined
-  /** It was sent, and there is no answer for so long that the fields were woken up again: what
-      is known about it. */
+  /** It was sent, and nobody knows whether it was filed: there is no answer for so long that the
+      fields were woken up again, or the server ran into a fault. What is known, and what to do. */
   unsure?: string | undefined
   /** Somebody chose these. Put each into the draft once the server has it. */
   onAttach: (files: File[]) => void
@@ -217,7 +217,7 @@ function Writing({
   return (
     <div ref={box} className="new-issue" onKeyDownCapture={onKey}>
       <header className="new-issue-head">
-        <Heading slot="title">New issue in</Heading>
+        <Heading slot="title">{draft.parent === null ? 'New issue in' : <><Words>{`Sub-issue of ${draft.parent}`}</Words> in</>}</Heading>
         <Picker
           label="Team"
           look="beside"
@@ -370,7 +370,7 @@ function Writing({
             <p className="new-issue-filed">
               <Icon name="away" size={16} />
               <span>
-                <strong>Nobody knows yet whether it is filed.</strong> <Words>{unsure}</Words> You can write on, and nothing is filed twice.
+                <strong>{UNCLEAR}</strong> <Words>{unsure}</Words>
               </span>
             </p>
           )}

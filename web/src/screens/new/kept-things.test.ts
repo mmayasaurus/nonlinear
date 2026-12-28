@@ -9,7 +9,7 @@ const known = {
   projects: [{ id: 7, team: 'TST', name: 'Wool' }] as never,
   crew: [{ id: 3, name: 'agent-a' }] as never,
 }
-const begins = { team: 'TST', project: null, priority: 0 } as const
+const begins = { team: 'TST', project: null, priority: 0, parent: null } as const
 const said = (...drafts: DraftLine[]) => keptThings(drafts).map((thing) => saidOf(thing, known, begins))
 
 test('what was written in one form is one thing, and anything else stands for itself', () => {

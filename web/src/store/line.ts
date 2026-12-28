@@ -199,7 +199,7 @@ export class Line {
 
   /** Puts a change in line. `answer` comes once the server has it, or with the first no.
       `then` happens once the server has it, also if that is after a no and "Save it again". */
-  add(op: Op, then: readonly Then[] = [], { first, repeat }: { first?: number; repeat?: string } = {}): { key: number; answer: Promise<JsonValue> } {
+  add(op: Op, then: readonly Then[] = [], { first, repeat, id = repeat }: { first?: number; repeat?: string; id?: string } = {}): { key: number; answer: Promise<JsonValue> } {
     const key = this.#around.nextKey()
     const at = Date.now()
     if (this.#before) {
@@ -217,7 +217,7 @@ export class Line {
       const one: Waiting = {
         key, at,
         first: first ?? key,
-        id: repeat ?? crypto.randomUUID(),
+        id: id ?? crypto.randomUUID(),
         ...(repeat && { mayBeDone: true }),
         op,
         choice,

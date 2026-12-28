@@ -1,11 +1,11 @@
 import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
-import { bothTexts } from '../../store/ops.ts'
+import { bothTexts, draftPlace, isDraftKey, isKeptIn, prefOf } from '../../store/ops.ts'
 import { same } from '../../store/shown.ts'
-import type { DraftLine as Kept, Store } from '../../store/store.ts'
+import type { DraftLine as Kept, Store, Unsaved } from '../../store/store.ts'
 import type { Filed } from '../../wire/Filed.ts'
-import type { Op } from '../../wire/Op.ts'
-import { isEmpty, toNewIssue, type IssueDraft } from './draft.ts'
+import { isEmpty, toNewIssue, UNCLEAR, type IssueDraft } from './draft.ts'
+import { notesOfThisWindow, type Note, type Notes } from './notes.ts'
 import { aboutNew, draftIn, isNothing, isSameText, parts, textsIn, textsOf, type Begins, type Texts } from './kept.ts'
 
 // What the window knows about new issues, beside their drafts, which are the store's: which one
@@ -29,53 +29,65 @@ export interface NewIssuesNow {
   unsure: Readonly<Record<string, string>>
   /** Why the server didn't file a draft, in its words. By its `id`. */
   refused: Readonly<Record<string, string>>
+  /** It was sent, and it can be filed or not: the server ran into a fault, or this page was loaded
+      anew before the answer. What to do about it, by the `id` of the draft. */
+  unclear: Readonly<Record<string, string>>
   /** How many files are on their way for a draft. By its `id`. */
   coming: Readonly<Record<string, number>>
 }
 
-interface Sent {
-  draft: IssueDraft
-  texts: Texts
-  op: Op
+interface Sent extends Note {
+  id: string
   another: boolean
-  /** By this the store knows it. Nothing for the moment in which it goes out. */
+  /** By this the store knows it. Nothing for the moment in which it goes out, and after the page
+      was loaded anew. */
   key?: number | undefined
-  /** What to say of a no, if the server's words are meant for somebody else. */
-  says?: string
+  /** The server said that it looks like these. */
+  likely?: readonly { id: string; title?: string }[]
 }
 
 /** What somebody hears when an issue is filed and New issue isn't there to show it. */
 type Tells = (text: string, events: readonly number[], issues: readonly string[], note?: string) => void
 
-/** Without a way back: for a filing that can't be taken back, or if nobody else says it. */
-const tell = (text: string, note?: string) => { toast({ text, ...(note !== undefined && { note }) }) }
-
 const without = <T>(all: Readonly<Record<string, T>>, id: string) => Object.fromEntries(Object.entries(all).filter(([one]) => one !== id))
 
 const LOOKS_FILED = 'It looks like it is filed already. Look at the issues above. If yours is different work, press “Create issue” again.'
+/** The same request never files anything twice, so pressing once more is always right. */
+const AGAIN = 'Press “Create issue” again to find out. It is never filed twice.'
+const LOADED_ANEW = 'It was on its way when this page was loaded anew.'
 /** The server names the likely ones, and says how a program files it all the same. */
-const isLikely = (why: unknown) => why instanceof Refused && typeof why.detail === 'object' && why.detail !== null && 'issues' in why.detail
+const likelyIn = (why: unknown) => (why instanceof Refused && typeof why.detail === 'object' && why.detail !== null && 'issues' in why.detail ? (why.detail as unknown as { issues: Sent['likely'] }).issues : undefined)
 
 export class NewIssues {
   readonly #store: Store
   readonly #listeners = new Set<() => void>()
   #now: NewIssuesNow
   #sent: Sent[] = []
-  /** Refused, but the server may have filed it all the same. Only the same call can find out. If
-      the draft says something else by the next press, the older call is let go then: else it could
-      be saved again from the list of what isn't saved, as a second issue. */
+  /** Nobody knows whether the server filed these. Only the same request finds out. If the draft
+      says something else by the next press, the older request is let go then: else it could be
+      sent again from the list of what isn't saved, as a second issue. */
   readonly #mayBeFiled = new Map<string, Sent>()
+  /** Those that got a plain no, until somebody writes on. */
+  readonly #no = new Map<string, Sent>()
+  readonly #notes: Notes
+  readonly #say: typeof toast
   /** Of what was thrown away, until the word about it is gone. */
   readonly #thrown = new Map<string, readonly Kept[]>()
   /** What closes New issue, while it is on the screen. */
   #screen: (() => void) | undefined
-  #tells: Tells = (text, _events, _issues, note) => { tell(text, note) }
+  #tells: Tells = (text, _events, _issues, note) => { this.#tell(text, note) }
 
-  constructor(store: Store) {
+  constructor(store: Store, notes = notesOfThisWindow(), say = toast) {
     this.#store = store
+    this.#notes = notes
+    this.#say = say
+    for (const [id, note] of Object.entries(notes.all())) this.#mayBeFiled.set(id, { ...note, id, another: false })
     const kept = store.pref(prefs.open)
     const isKept = typeof kept === 'string' && !isNothing(this.#textsOf(kept))
-    this.#now = { open: isKept ? kept : crypto.randomUUID(), begins: this.#last(), another: false, unsure: {}, refused: {}, coming: {} }
+    this.#now = { open: isKept ? kept : crypto.randomUUID(), begins: this.#last(), another: false, unsure: {}, refused: {}, coming: {}, unclear: {} }
+    for (const { id, texts } of this.#mayBeFiled.values()) {
+      if (isSameText(this.#textsOf(id), texts)) this.#isUnclear(id, LOADED_ANEW)
+    }
     store.subscribe(this.#look)
   }
 
@@ -92,6 +104,11 @@ export class NewIssues {
     if (same(next, this.#now)) return
     this.#now = next
     for (const tell of [...this.#listeners]) tell()
+  }
+
+  /** Without a way back: for a filing that can't be taken back, or if nobody else says it. */
+  #tell(text: string, note?: string) {
+    this.#say({ text, ...(note !== undefined && { note }) })
   }
 
   /** New issue is on the screen. `close`: once the one that is open is filed. */
@@ -129,7 +146,7 @@ export class NewIssues {
     const { team, project } = (typeof kept === 'object' && kept !== null && !Array.isArray(kept) ? kept : {}) as { team?: unknown; project?: unknown }
     const its = teams.find(({ prefix }) => prefix === team)
     const found = its && projects.find((one) => one.id === project && one.team === its.prefix)
-    return { team: (its ?? teams[0])?.prefix ?? '', project: found?.id ?? null, priority: 0 }
+    return { team: (its ?? teams[0])?.prefix ?? '', project: found?.id ?? null, priority: 0, parent: null }
   }
 
   /** Keeps what somebody writes or picks, each part of it by itself: another window can be
@@ -138,7 +155,7 @@ export class NewIssues {
     const { id } = draft
     const [before, next] = [this.#textsOf(id), textsOf(draft)]
     this.#write(id, before, next)
-    this.#set({ filed: undefined, refused: without(this.#now.refused, id) })
+    this.#set({ filed: undefined, refused: without(this.#now.refused, id), unclear: without(this.#now.unclear, id) })
     if (!isNothing(next) && this.#store.pref(prefs.open) !== id && id === this.#now.open) this.#store.setPref(prefs.open, id)
   }
 
@@ -149,12 +166,12 @@ export class NewIssues {
   }
 
   /** Another draft is open from now on. One in which nothing was written is let go: it only had
-      a team, say, and nobody would find it among the drafts. */
+      a team, say, and nobody would find it among the drafts. Not if a file is about to come. */
   #goTo(id: string, begins: Begins) {
     const { open } = this.#now
     if (open === id) return
     const old = this.#textsOf(open)
-    if (!isNothing(old) && isEmpty(this.draft(open)) && !this.#sent.some(({ draft }) => draft.id === open)) {
+    if (!isNothing(old) && isEmpty(this.draft(open)) && this.#now.coming[open] === undefined && !this.#sent.some(({ id: one }) => one === open)) {
       for (const part of parts) this.#store.putAway(aboutNew(open), part, old[part])
     }
     this.#set({ open: id, begins })
@@ -163,13 +180,17 @@ export class NewIssues {
   /** The next one is open: an empty one, or one with this title. `after`: another of its kind. */
   readonly begin = (title = '', after?: Begins) => {
     const id = crypto.randomUUID()
-    this.#goTo(id, after ? { team: after.team, project: after.project, priority: after.priority } : this.#last())
+    this.#goTo(id, after ? { team: after.team, project: after.project, priority: after.priority, parent: after.parent } : this.#last())
     if (title.trim() !== '') this.change({ ...this.draft(id), title })
   }
 
-  /** "New issue" was asked for. What is on its way isn't what somebody goes on writing. */
-  readonly opens = () => {
-    if (this.#sent.some(({ draft }) => draft.id === this.#now.open)) this.begin()
+  /** "New issue" was asked for, or a sub-issue of `parent`. What is on its way isn't what somebody
+      goes on writing, and neither is a draft that belongs somewhere else. */
+  readonly opens = (parent: string | null = null) => {
+    if (parent !== null && this.draft(this.#now.open).parent !== parent) {
+      const row = this.#store.row(parent)
+      this.begin('', { ...this.#last(), ...(row && { team: row.team, project: row.project }), parent })
+    } else if (this.#sent.some(({ id }) => id === this.#now.open)) this.begin()
   }
 
   readonly openDraft = (id: string) => {
@@ -183,15 +204,16 @@ export class NewIssues {
     this.#thrown.set(name, all)
     if (name === this.#now.open) this.begin()
     for (const one of all) this.#store.write(one.about, one.name, null)
-    this.#set({ refused: without(this.#now.refused, name) })
+    this.#set({ refused: without(this.#now.refused, name), unclear: without(this.#now.unclear, name) })
   }
 
   readonly putBack = (name: string) => {
     for (const { about, name: part, from, text } of this.#thrown.get(name) ?? []) {
       // Another window can have written there since. Both stay.
       const there = this.#store.drafts(about).drafts[part]
-      const isNewer = there !== undefined && there.text.trim() !== '' && there.text !== text
-      this.#store.write(about, part, isNewer ? bothTexts(text, there.text, part) : text, from)
+      const now = there?.text ?? ''
+      if (isKeptIn(now, text, part)) continue
+      this.#store.write(about, part, isKeptIn(text, now, part) ? text : bothTexts(text, now, part), from)
     }
     this.#thrown.delete(name)
   }
@@ -215,18 +237,36 @@ export class NewIssues {
     }
     for (const file of files) {
       count(1)
+      const began = Date.now()
+      // What stood there last. The draft can go before the file is here.
+      let known = this.#textsOf(id)
+      const end = this.#store.subscribe(() => {
+        const now = this.#textsOf(id)
+        if (!isNothing(now)) known = now
+      })
+      const wasnt = (note: string) => { this.#say({ text: `${file.name} wasn’t attached.`, note, wrong: true, stays: true }) }
       this.#store.sendFile(file).then(
         ({ sha }) => {
           const draft = this.draft(id)
-          if (!draft.files.some((one) => one.sha === sha)) this.change({ ...draft, files: [...draft.files, { sha, name: file.name }] })
-          count(-1)
+          // Whoever wrote there threw it away since, or another window has filed it. With the file
+          // alone it would be a draft that nobody wrote.
+          if (!isNothing(known) && isNothing(this.#textsOf(id))) {
+            const its = this.#filedAs(known, began)
+            wasnt(its === undefined ? 'The draft that it was for isn’t there any more.' : `${its} was filed meanwhile. Attach it there.`)
+          } else if (!draft.files.some((one) => one.sha === sha)) this.change({ ...draft, files: [...draft.files, { sha, name: file.name }] })
         },
-        (why: unknown) => {
-          toast({ text: `${file.name} wasn’t attached.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
-          count(-1)
-        },
-      )
+        (why: unknown) => { wasnt(why instanceof Error ? why.message : String(why)) },
+      ).finally(() => {
+        end()
+        count(-1)
+      })
     }
+  }
+
+  /** The issue that became of a draft since then, as far as the window can tell: by its title. */
+  #filedAs({ title }: Texts, since: number): string | undefined {
+    const its = this.#store.rows().filter((row) => row.title === title.trim() && row.created_at >= since)
+    return its.length === 1 ? its[0]?.id : undefined
   }
 
   // ---- Filing ----
@@ -235,37 +275,45 @@ export class NewIssues {
       answered the first. `anyway`: likely copies of it were on the screen. */
   readonly create = (anyway: boolean) => {
     if (this.#sent.length > 0) return
-    const { open, another } = this.#now
-    const draft = this.draft(open)
-    const op: Op = { owner: { file_issue: { issue: toNewIssue(draft, this.#store.basics()?.labels ?? []), anyway } } }
-    const earlier = this.#mayBeFiled.get(open)
-    if (earlier) {
-      const one = this.#store.unsaved().find(({ key }) => key === earlier.key)
-      this.#mayBeFiled.delete(open)
-      if (one && same(earlier.op, op)) {
-        this.#sent = [{ ...earlier, another }]
-        this.#set({ creating: open, refused: without(this.#now.refused, open) })
-        one.again()
-        return
-      }
-      one?.drop()
+    const { open: id, another } = this.#now
+    const draft = this.draft(id)
+    const texts = textsOf(draft)
+    const earlier = this.#mayBeFiled.get(id)
+    this.#mayBeFiled.delete(id)
+    const isSame = earlier !== undefined && isSameText(earlier.texts, texts)
+    const waits = earlier && this.#store.unsaved().find(({ key }) => key === earlier.key)
+    if (earlier && !isSame) {
+      waits?.drop()
+      this.#notes.drop(id)
     }
-    const sent: Sent = { draft, texts: textsOf(draft), op, another }
+    const sent: Sent = isSame ? earlier : {
+      id, texts, another, request: crypto.randomUUID(),
+      op: { owner: { file_issue: { issue: toNewIssue(draft, this.#store.basics()?.labels ?? []), anyway } } },
+    }
+    sent.another = another
     // Before it goes: a second press can come in this very turn.
     this.#sent = [sent]
-    this.#set({ creating: open, filed: undefined, refused: without(this.#now.refused, open) })
+    this.#set({ creating: id, filed: undefined, refused: without(this.#now.refused, id), unclear: without(this.#now.unclear, id) })
     // The next one begins at the press, so that nothing typed meanwhile is lost.
     if (another) this.begin('', draft)
-    const { key, answer } = this.#store.send(op as { owner: { file_issue: never } }, (filed) => { this.#isFiled(sent, filed) })
+    if (waits && isSame) {
+      waits.again()
+      return
+    }
+    // Also before it goes: the page can be loaded anew at any moment.
+    this.#notes.put(id, { request: sent.request, op: sent.op, texts })
+    const { key, answer } = this.#store.send(sent.op as { owner: { file_issue: never } }, (filed) => { this.#isFiled(sent, filed) }, { request: sent.request, isRepeat: isSame })
     sent.key = key
     answer.catch((why: unknown) => {
-      if (isLikely(why)) sent.says = LOOKS_FILED
+      const likely = likelyIn(why)
+      if (likely) sent.likely = likely
     })
     this.#look()
   }
 
   /** What has become of those that were sent, by what the store says of them. */
   readonly #look = () => {
+    this.#lookForGone()
     const unsaved = this.#store.unsaved()
     const unsure: Record<string, string> = {}
     let creating: string | undefined
@@ -274,8 +322,8 @@ export class NewIssues {
       const one = unsaved.find(({ key }) => key === sent.key)
       // Whoever waits for the answer hears of it a moment later.
       if (!one || one.needsYou) setTimeout(() => { this.#settle(sent) })
-      if (one?.state === 'only_here') unsure[sent.draft.id] = one.says
-      else creating = sent.draft.id
+      if (one?.state === 'only_here') unsure[sent.id] = one.says
+      else creating = sent.id
     }
     this.#set({ creating, unsure })
   }
@@ -286,27 +334,61 @@ export class NewIssues {
     const one = this.#store.unsaved().find(({ key }) => key === sent.key)
     if (one && !one.needsYou) return
     this.#sent = this.#sent.filter((other) => other !== sent)
-    const { id } = sent.draft
+    const { id, likely } = sent
+    const isShown = this.#screen !== undefined && this.#now.open === id
     // Other data is loaded, or this window can’t save any more: the window says so of all of it.
     if (one && one.before === undefined && one.state === 'refused') {
-      const says = sent.says ?? one.says
-      this.#set({ refused: { ...this.#now.refused, [id]: says } })
-      // The words are in the draft. So nothing is lost, unless nobody knows whether it was filed.
-      if (one.mayBeDone) this.#mayBeFiled.set(id, sent)
-      else one.drop()
-      if (!this.#screen || this.#now.open !== id) toast({ text: 'It wasn’t filed.', note: says, wrong: true, stays: true })
-    }
+      if (one.mayBeDone) {
+        this.#mayBeFiled.set(id, sent)
+        this.#isUnclear(id, one.says)
+        if (!isShown) this.#say({ text: UNCLEAR, note: `${this.draft(id).title.trim()}: ${one.says} Open it among your drafts, and press “Create issue” again to find out.`, wrong: true, stays: true })
+      } else {
+        const says = likely ? LOOKS_FILED : one.says
+        this.#notes.drop(id)
+        this.#no.set(id, sent)
+        this.#set({ refused: { ...this.#now.refused, [id]: says } })
+        // The words are in the draft. So nothing is lost.
+        one.drop()
+        const isGone = isNothing(this.#textsOf(id))
+        if (!isShown && !(likely && isGone)) this.#say({ text: 'It wasn’t filed.', note: says, wrong: true, stays: true })
+      }
+    } else if (!one) this.#mayBeFiled.set(id, sent)
     this.#look()
+  }
+
+  #isUnclear(id: string, why: string) {
+    this.#set({ unclear: { ...this.#now.unclear, [id]: `${why} ${AGAIN}` } })
+  }
+
+  /** A draft with a no is gone: thrown away in another window, or filed there a moment before. Then
+      nothing stands here any more that the no is about. */
+  #lookForGone() {
+    for (const [id, { likely, texts }] of this.#no) {
+      if (!(id in this.#now.refused)) this.#no.delete(id)
+      else if (isNothing(this.#textsOf(id))) {
+        this.#no.delete(id)
+        this.#set({ refused: without(this.#now.refused, id) })
+        const its = likely?.find(({ title }) => title === texts.title.trim()) ?? likely?.[0]
+        if (its) this.#tell(`${its.id} was filed already, from another window.`)
+      }
+    }
+    for (const id of Object.keys(this.#now.unclear)) {
+      if (isNothing(this.#textsOf(id))) this.#set({ unclear: without(this.#now.unclear, id) })
+    }
   }
 
   #isFiled(sent: Sent, filed: Filed | undefined) {
     this.#sent = this.#sent.filter((other) => other !== sent)
-    const { id, team, project, owners } = sent.draft
+    const { id, texts } = sent
+    // It can be filed long after, from the list of what isn't saved.
+    this.#mayBeFiled.delete(id)
+    this.#notes.drop(id)
+    const { team, project, owners } = draftIn(id, texts, this.#last())
     // All of it goes, or all of it stays: half a draft would say something that nobody wrote.
-    const isAsSent = isSameText(this.#textsOf(id), sent.texts)
-    if (isAsSent) for (const part of parts) this.#store.putAway(aboutNew(id), part, sent.texts[part])
+    const isAsSent = isSameText(this.#textsOf(id), texts)
+    if (isAsSent) for (const part of parts) this.#store.putAway(aboutNew(id), part, texts[part])
     if (!same(this.#store.pref(prefs.last), { team, project })) this.#store.setPref(prefs.last, { team, project })
-    this.#set({ refused: without(this.#now.refused, id) })
+    this.#set({ refused: without(this.#now.refused, id), unclear: without(this.#now.unclear, id) })
     this.#look()
     const wasOpen = this.#now.open === id
     if (wasOpen && isAsSent) {
@@ -320,12 +402,18 @@ export class NewIssues {
     else {
       const [text, note] = [`${filed.id} is filed.`, isAsSent ? undefined : 'What you wrote since then is still a draft.']
       if (filed.events.length > 0) this.#tells(text, filed.events, [filed.id], note)
-      else tell(text, note)
+      else this.#tell(text, note)
     }
   }
 
-  /** Whether New issue shows by itself what the store says of this change. */
-  readonly isShownHere = (key: number) => this.#sent.some((one) => one.key === key && one.draft.id === this.#now.open)
+  /** Whether New issue shows by itself what the store says of this change: of the draft that is
+      open, of its filing, and of what the window notes about them without anybody asking for it. */
+  readonly isShownHere = ({ key, op }: Pick<Unsaved, 'key' | 'op'>) => {
+    const { open } = this.#now
+    if (this.#sent.some((one) => one.key === key && one.id === open) || this.#mayBeFiled.get(open)?.key === key) return true
+    const pref = prefOf(op)?.key
+    return pref !== undefined && (pref === prefs.open || pref === prefs.last || (isDraftKey(pref) && draftPlace(pref).about === aboutNew(open)))
+  }
 }
 
 const all = new WeakMap<Store, NewIssues>()

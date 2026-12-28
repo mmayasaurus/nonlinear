@@ -42,6 +42,7 @@ export function LiveDrafts() {
     return {
       id, title: said.title, words: said.words, savedAt: at,
       refused: now.refused[id],
+      isUnclear: id in now.unclear,
       gone: isGone ? (isIssue(about) ? `${about} is in the trash, or was removed. Your words are still here.` : 'What it belongs to isn’t there any more. Your words are still here.') : undefined,
       onOpen: to === undefined ? undefined : () => {
         if (isNew) its.openDraft(id)
@@ -68,7 +69,7 @@ export function LiveDrafts() {
 function isLeftOut({ id, about, drafts }: KeptThing, creating: string | undefined, unsure: Readonly<Record<string, string>>): boolean {
   if (idOfNew(about) === undefined) return drafts.every(({ text, from }) => text.trim() === '' && from.trim() === '')
   if (id === creating || id in unsure) return true
-  return isEmpty(draftIn(id, textsIn(Object.fromEntries(drafts.map((one) => [one.name, one]))), { team: '', project: null, priority: 0 }))
+  return isEmpty(draftIn(id, textsIn(Object.fromEntries(drafts.map((one) => [one.name, one]))), { team: '', project: null, priority: 0, parent: null }))
 }
 
 /** Which of these issues are gone. The window has the open ones by itself, and asks about the

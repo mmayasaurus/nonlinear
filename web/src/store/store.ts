@@ -939,10 +939,13 @@ export class Store {
       `then` is what is to happen once the server has it: a comment that was posted is no draft
       any more. `answer` ends with the first no, and somebody can still say "Save it again" in
       the list long after. `then` happens then too, and never after "Let it go". So it has to be
-      right also when whoever sent it is gone. */
-  readonly send = <O extends Op>(op: O, then?: (said: AnswerTo<O> | undefined) => void): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
+      right also when whoever sent it is gone.
+
+      `as`: the number of the request, for whoever has to know it when this page is gone.
+      `isRepeat`: it went out before under this number, from a page that was loaded anew since. */
+  readonly send = <O extends Op>(op: O, then?: (said: AnswerTo<O> | undefined) => void, as?: { request: string; isRepeat: boolean }): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
     const after = then as ((said: JsonValue | undefined) => void) | undefined
-    if (kindOf(op) === 'changes') return (this.#previous ?? this.#line).add(op, after ? [(value) => { after(value) }] : []) as { key: number; answer: Promise<AnswerTo<O>> }
+    if (kindOf(op) === 'changes') return (this.#previous ?? this.#line).add(op, after ? [(value) => { after(value) }] : [], as && (as.isRepeat ? { repeat: as.request } : { id: as.request })) as { key: number; answer: Promise<AnswerTo<O>> }
     // Nothing keeps this one: it is answered once, or not at all.
     const answer = this.#askOnce(op)
     if (after) answer.then(after, () => undefined)

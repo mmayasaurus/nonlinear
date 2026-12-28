@@ -7,7 +7,7 @@ import type { ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Popup } from '../../parts/popup.tsx'
-import type { DraftLine } from './draft.ts'
+import { UNCLEAR, type DraftLine } from './draft.ts'
 import { useThrownDrafts } from './thrown-drafts.ts'
 
 export interface DraftsProps {
@@ -129,7 +129,7 @@ function nameOf({ title, lost }: DraftLine): string {
   return title.trim() || 'No title yet'
 }
 
-function Note({ draft: { savedAt, lost, refused, project, title, begins }, isNow }: { draft: DraftLine; isNow: boolean }) {
+function Note({ draft: { savedAt, lost, refused, isUnclear, project, title, begins }, isNow }: { draft: DraftLine; isNow: boolean }) {
   const isFresh = useClock((at) => savedAt === null || at - savedAt < 60_000)
   if (refused !== undefined) {
     return (
@@ -138,6 +138,7 @@ function Note({ draft: { savedAt, lost, refused, project, title, begins }, isNow
       </>
     )
   }
+  if (isUnclear === true) return UNCLEAR
   if (savedAt === null) return isNow ? 'This one, saved just now' : 'Just now'
   if (isNow) return <>This one, saved {isFresh ? 'just now' : <Ago at={savedAt} short />}</>
   if (lost) {

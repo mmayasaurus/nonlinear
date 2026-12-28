@@ -4,7 +4,7 @@ import type { DraftLine as Kept, DraftState } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { useLook, useSettled } from '../find/look.ts'
 import { useIsBuilt } from '../shell/around.ts'
-import { useGo } from '../shell/router.tsx'
+import { useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { isEmpty, type DraftLine } from './draft.ts'
@@ -29,6 +29,9 @@ export function LiveNewIssue({ close }: ScreenProps) {
   const go = useGo()
   const isBuilt = useIsBuilt()
 
+  /** From the page of an issue: what is written belongs to it. */
+  const [parent] = useWords('parent')
+
   // It closes once: whoever presses Esc just when the answer comes isn't led back two steps.
   const [isOpen, setIsOpen] = useState(true)
   const shut = () => {
@@ -38,24 +41,24 @@ export function LiveNewIssue({ close }: ScreenProps) {
   }
   const onFiled = useEffectEvent(shut)
   useLayoutEffect(() => {
-    its.opens()
+    its.opens(parent === '' ? null : parent)
     const end = its.shows(() => { onFiled() })
     // Until it is saved it stands here, and in no list of what isn't saved.
-    const show = store.showsItself(({ key }) => its.isShownHere(key))
+    const show = store.showsItself(its.isShownHere)
     return () => {
       end()
       show()
     }
-  }, [its, store])
+  }, [its, store, parent])
 
-  const { open: id, creating, coming, unsure } = now
+  const { open: id, creating, coming, unsure, unclear } = now
   const { drafts, states } = useDrafts(aboutNew(id))
   const [lines, setLines] = useState<{ id: string; its: ReturnType<typeof draftIn>['doneMeans'] }>({ id, its: [] })
   const draft = draftIn(id, textsIn(drafts), now.begins, lines.id === id ? lines.its : [])
   // By these names the keyboard stays in its line while the texts come and go.
   if (lines.id !== id || lines.its !== draft.doneMeans) setLines({ id, its: draft.doneMeans })
 
-  const { found, isFor } = useAlike(draft.team, draft.title.trim())
+  const { found, isFor } = useAlike(draft.team, draft.title.trim(), draft.parent)
   const all = useAllDrafts()
   const canOpen = isBuilt('/issue/:issue')
   const kept = keptThings(all).flatMap(({ id: one, about, drafts: its, at }): DraftLine[] => {
@@ -70,7 +73,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
     const of = draftIn(one, textsIn(Object.fromEntries(its.map((part) => [part.name, part]))), now.begins)
     if (isEmpty(of)) return []
     return [{
-      id: one, savedAt: at, title: of.title, begins: of.description.trim().slice(0, 60), refused: now.refused[one],
+      id: one, savedAt: at, title: of.title, begins: of.description.trim().slice(0, 60), refused: now.refused[one], isUnclear: one in unclear,
       project: basics.projects.find((project) => project.id === of.project)?.name,
     }]
   })
@@ -107,7 +110,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
       onCreate={() => { its.create(isFor && found.length > 0) }}
       creating={creating}
       refused={now.refused[id]}
-      unsure={unsure[id]}
+      unsure={unsure[id] === undefined ? unclear[id] : `${unsure[id]} You can write on, and nothing is filed twice.`}
       onAttach={(files) => { its.attach(id, files) }}
       off={off}
     />
@@ -116,11 +119,11 @@ export function LiveNewIssue({ close }: ScreenProps) {
 
 /** The issues that may be the same one. While somebody types, the last answer stays. `isFor`: it
     is the answer for this very title, so whoever sits here has seen them before they press. */
-function useAlike(team: string, title: string): { found: readonly IssueRow[]; isFor: boolean } {
+function useAlike(team: string, title: string, parent: string | null): { found: readonly IssueRow[]; isFor: boolean } {
   const settled = useSettled(title)
   // A longer one is refused, and says so when it is sent.
   const isAsked = settled !== '' && settled.length <= 500 && team !== ''
-  const answer = useLook(isAsked ? { window: { alike: { team, title: settled, parent: null } } } : undefined, { anyIssue: true })?.answer
+  const answer = useLook(isAsked ? { window: { alike: { team, title: settled, parent } } } : undefined, { anyIssue: true })?.answer
   const [last, setLast] = useState(none)
   const next = isAsked ? (answer ?? last) : none
   if (next !== last) setLast(next)
