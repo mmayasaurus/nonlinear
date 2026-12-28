@@ -618,7 +618,8 @@
   }
 
   /* Only there to know when what is in it goes away. */
-  .issue-goes {
+  .issue-goes,
+  .issue-saving > .issue-goes {
     display: contents;
   }
 

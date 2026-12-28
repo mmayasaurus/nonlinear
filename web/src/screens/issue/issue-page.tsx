@@ -25,7 +25,7 @@ import { Means } from './means.tsx'
 import { IssueMenu } from './menu.tsx'
 import { Attach, Face, Part, quotedText, type People } from './pieces.tsx'
 import { newest, sendingOf, type IssuePageProps, type To, type TwoTexts, type Writing } from './props.ts'
-import { SavingNote } from './saving.tsx'
+import { forgetThrown, SavingNote } from './saving.tsx'
 import { BelongsTo, FirstTies, Ties } from './ties.tsx'
 import { Why } from './why.tsx'
 import './issue.css'
@@ -47,6 +47,8 @@ function OneIssue(props: IssuePageProps) {
   const { page, top, isDown } = useScrolled()
   // If it goes while somebody types in it, the rest of the word isn't for what comes instead.
   const all = useGoesAway<HTMLDivElement>()
+  // The Undo of words that were thrown away goes with the page.
+  useEffect(() => forgetThrown, [])
   const aside = useRef<HTMLElement>(null)
   const { rows, known } = useMemo(() => {
     const { row, known } = asRow(issue, flags, choices, crew)

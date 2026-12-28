@@ -246,8 +246,12 @@ test.describe('its texts', () => {
       expect((await calls(page)).at(-1)).toEqual(['again', 'comment'])
       await page.locator('.issue-title-place').getByRole('button', { name: 'Try again' }).click()
       expect((await calls(page)).at(-1)).toEqual(['again', 'title'])
-      await page.locator('.issue-title-place').getByRole('button', { name: 'Throw mine away' }).click()
-      await expect(button(page, old)).toBeVisible()
+      // One press throws the words away. The message has the way back, and the focus stays near.
+      await page.locator('.issue-title-place').getByRole('button', { name: 'Throw mine away' }).press('Enter')
+      await expect(button(page, old)).toBeFocused()
+      await button(page, 'Undo that').click()
+      await expect(button(page, `${old} at once`)).toBeVisible()
+      expect(await drafts(page)).toMatchObject({ title: { from: old, text: `${old} at once` } })
     })
   }
 
@@ -337,6 +341,67 @@ test.describe('its texts', () => {
     // The same key from the keyboard is heard.
     await taken('Title', 'Enter', { keyCode: 13 })
     await expectCalls(page, ['edit', { field: 'title', from: old, to: `${old} にほん` }])
+  })
+
+  test('a no from the server keeps the words in every place, and they are there when the page comes back', async ({ page }) => {
+    await open(page, 'stuck', { save: 'refused' })
+    const no = 'agent-a changed the priority just before you.'
+    // An answer in words of one's own.
+    await field(page, 'Or say it your way').fill('Ask by date')
+    await page.keyboard.press('Meta+Enter')
+    await expect(part(page, 'agent-c is asking')).toContainText(`Not sent. ${no}`)
+    // The words of a line.
+    await button(page, 'Running it twice adds nothing twice').click()
+    await page.keyboard.type(', ever')
+    await page.keyboard.press('Enter')
+    await expect(line(page, 'Done means', 1).getByRole('status').filter({ hasText: `Not saved. ${no}` })).toBeVisible()
+    // What was seen, for a tick.
+    await button(page, 'Line 1 isn’t shown yet. Tick it').click()
+    await page.keyboard.type('All 412 are here')
+    await button(page, 'Tick it').click()
+    await expect(line(page, 'Done means', 0).getByRole('status').filter({ hasText: `Not saved. ${no}` })).toBeVisible()
+    // The description.
+    await button(page, 'Change the description').click()
+    await page.keyboard.type(' Soon.')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.issue-page > .issue-text').getByRole('status')).toContainText(`Not saved. ${no}`)
+
+    await shows(page, null)
+    await shows(page, 'stuck')
+    await expect(field(page, 'Or say it your way')).toHaveValue('Ask by date')
+    await expect(line(page, 'Done means', 1)).toContainText('Running it twice adds nothing twice, ever')
+    await expect(page.locator('.issue-page > .issue-text')).toContainText('Nothing over there is changed. Soon.')
+    await button(page, 'Line 1 isn’t shown yet. Tick it').click()
+    await expect(field(page, 'What you saw')).toHaveValue('All 412 are here')
+    await page.keyboard.press('Escape')
+
+    // What is said about finished work: what was seen, and what is missing.
+    await shows(page, 'check')
+    await field(page, 'What you saw').fill('Looks right')
+    await button(page, 'Accept').click()
+    await expect(page.locator('.verdict')).toContainText(`Not sent. ${no}`)
+    await button(page, 'Send back…').click()
+    await page.keyboard.type('The card still shows it')
+    await button(page, 'Send it back').click()
+    await expect(page.locator('.verdict')).toContainText('What you wrote is still here.')
+    await shows(page, null)
+    await shows(page, 'check')
+    await expect(field(page, 'What you saw')).toHaveValue('Looks right')
+    await button(page, 'Go on writing what is missing').click()
+    await expect(field(page, 'What is missing?')).toHaveValue('The card still shows it')
+
+    // A comment that is changed.
+    await shows(page, 'page')
+    await button(page, 'More about your comment').click()
+    await page.getByRole('menuitem', { name: 'Edit it' }).click()
+    await page.keyboard.type(' Thanks.')
+    await page.keyboard.press('Escape')
+    const mine = page.locator('.issue-said').filter({ hasText: 'before you finish' })
+    await expect(mine.getByRole('status')).toContainText(`Not saved. ${no}`)
+    await shows(page, null)
+    await shows(page, 'page')
+    await expect(mine).toContainText('before you finish. Thanks.')
+    expect((await calls(page)).map(([what]) => what)).toEqual(['answer', 'means', 'means', 'edit', 'accept', 'send back', 'edit comment'])
   })
 
   test('two people changed the description: both are shown, and Enter alone picks none', async ({ page }) => {
@@ -605,6 +670,13 @@ test.describe('what it needs from you', () => {
   test('finished work is accepted, also without words', async ({ page }) => {
     await open(page, 'check')
     await expect(part(page, 'agent-a did this')).toContainText('It waits for you')
+    // Accept counts every line as shown, so the page says it where some were not.
+    await expect(page.locator('.verdict')).toContainText('Accept puts it in Done, with or without words from you.')
+    await expect(page.locator('.verdict')).not.toContainText('Accepting counts')
+    await page.evaluate(() => {
+      window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.map((line) => (line.id === 3 ? { ...line, met_at: null, by: null, attachment: null } : line)) }))
+    })
+    await expect(page.locator('.verdict')).toContainText('2 of 3 lines were shown. Accepting counts the other one too.')
     await button(page, 'Accept').click()
     await expectCalls(page, ['accept', 'Accepted.'])
     await expect(button(page, 'Accept')).toHaveCount(0)
