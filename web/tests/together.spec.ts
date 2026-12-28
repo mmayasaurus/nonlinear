@@ -50,30 +50,29 @@ const hears = (page: Page) =>
   })
 const heard = (page: Page) => page.evaluate(() => (window as unknown as { heard: string[] }).heard)
 
-test('at a value of an issue a letter is a shortcut or nothing, and changes nothing', async ({ openWindow }) => {
+test('at a value of an issue a letter opens its list, and is no shortcut and no change', async ({ openWindow }) => {
   const page = await openWindow({ shows: 'shell', path: '/real/issue' })
-  const status = fact(page, 'status')
+  const [status, priority] = [fact(page, 'status'), fact(page, 'priority')]
   await expect(status).toHaveText('In progress')
-  await status.focus()
-  // Not "Canceled", which begins with it.
-  await page.keyboard.press('c')
-  await closesNew(page)
-  await expect(status).toHaveText('In progress')
-  // With Shift it is none, and an agent has this issue: nobody is asked whether to end its claim.
-  await status.focus()
-  await rested(page)
-  await page.keyboard.press('Shift+C')
-  await rested(page)
-  await expect(page.locator('.pop, .veil')).toHaveCount(0)
-  await expect(status).toHaveText('In progress')
-  // Not "High" and "Low", which begin with these.
-  const priority = fact(page, 'priority')
-  for (const key of ['h', 'Shift+H', 'l', 'Shift+L']) {
-    await priority.focus()
+  // "Canceled", "High" and "Low" begin with these. An agent has this issue, and nobody is asked
+  // whether to end its claim. C alone would be a new issue.
+  for (const [value, stands, key, choice] of [
+    [status, 'In progress', 'c', 'Canceled'], [status, 'In progress', 'Shift+C', 'Canceled'],
+    [priority, 'Urgent', 'h', 'High'], [priority, 'Urgent', 'Shift+L', 'Low'],
+  ] as const) {
+    await value.focus()
     await page.keyboard.press(key)
-    await expect(priority, key).toHaveText('Urgent')
+    await expect(page.getByRole('option', { name: choice }), key).toBeFocused()
+    await expect(page.locator('.veil'), key).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.pop'), key).toHaveCount(0)
+    await expect(value, key).toBeFocused()
+    await expect(value, key).toHaveText(stands)
+    await rested(page)
   }
-  await status.focus()
+  expect(path(page)).toBe('/real/issue')
+  // Beside it G and I are the window's again.
+  await page.locator('main').focus()
   await page.keyboard.press('g')
   await page.keyboard.press('i')
   await expect.poll(() => path(page)).toBe('/inbox')
