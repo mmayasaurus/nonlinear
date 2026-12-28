@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { hasValues, isLong, isOf, pastInWords, whyNotUndone, type PastLine } from './past.ts'
+import { hasValues, inDays, isLong, isOf, pastInWords, takenBackBy, whyNotUndone, type PastLine } from './past.ts'
 
 const line = (what: string, more: Partial<PastLine> = {}): PastLine => ({
   event: 1, at: 0, by: 'agent-a', issue: 'TST-14', what, before: null, after: null, can_undo: false, outside: false, ...more,
@@ -72,6 +72,25 @@ test('what went into the trash shows no value that it has since, and a new prior
   expect(hasValues(line('label.put_back', { after: 'Maybe later' }))).toBe(false)
   expect(hasValues(line('issue.priority', { before: 'High', after: 'Medium' }))).toBe(true)
   expect(hasValues(line('claim.start'))).toBe(false)
+})
+
+test('a day that comes twice has two keys, and what is new on top changes none of them', () => {
+  const noon = new Date(2026, 11, 28, 12).getTime()
+  const day = 24 * 60 * 60_000
+  // The newest first: today, yesterday, today, yesterday, and the day before.
+  const lines = [0, 0, -day, 0, -day, -2 * day].map((from, i) => ({ at: noon + from, event: 9 - i }))
+  const days = inDays(lines)
+  expect(days.map((one) => one.lines.map(({ event }) => event))).toEqual([[9, 8], [7], [6], [5], [4]])
+  const keys = days.map(({ key }) => key)
+  expect(new Set(keys).size).toBe(5)
+  expect(inDays([{ at: noon + day, event: 10 }, ...lines]).slice(1).map(({ key }) => key)).toEqual(keys)
+  expect(inDays(lines.slice(1)).map(({ key }) => key)).toEqual(keys)
+})
+
+test('who took back several changes meanwhile is said, or only that somebody did', () => {
+  expect(takenBackBy({ undone_by: 'agent-a', together: 20 })).toBe('agent-a took these 20 changes back already.')
+  expect(takenBackBy({ undone_by: 'owner', together: 2 })).toBe('You took these 2 changes back already.')
+  expect(takenBackBy({ together: 20 })).toBe('These 20 changes were taken back already.')
 })
 
 test('why something can’t be undone is said once for all that have it, and not for what can be', () => {

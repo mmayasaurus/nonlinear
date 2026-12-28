@@ -56,6 +56,11 @@
     }
   }
 
+  .past-error {
+    flex: none;
+    max-width: 1010px;
+    padding: 4px 34px 12px;
+  }
   .past-scroll {
     flex: 1;
     min-height: 0;

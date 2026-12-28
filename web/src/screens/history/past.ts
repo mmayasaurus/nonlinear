@@ -1,13 +1,17 @@
+import { dayAt } from '../../parts/days.ts'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
 
 /** A line of the history, with what the core's `HistoryLine` has by now and `web/src/wire/`
-    doesn't yet: `step` and `undone`. And with what the core doesn't say yet: `together`. */
+    doesn't yet: `step` and `undone`. And with what the core doesn't say yet: `together` and
+    `undone_by`. */
 export type PastLine = HistoryLine & {
   /** The number of the first event of the same call. All that one call did has the same, and
       goes back as a whole. `null` if nobody asked for it. */
   step?: number | null
   /** It was taken back, and that still holds. */
   undone?: boolean
+  /** Who took it back, as in `by`. */
+  undone_by?: string
   /** How many changes the same call made, this one among them. An undo takes back all of
       them, also those that aren't on this page. */
   together?: number
@@ -16,6 +20,30 @@ export type PastLine = HistoryLine & {
 /** How many other changes go back with this one. */
 export function othersOf({ together = 1 }: Pick<PastLine, 'together'>): number {
   return Math.max(together - 1, 0)
+}
+
+/** What to say when somebody else has taken it back while the owner was asked about it. */
+export function takenBackBy({ undone_by: by, together = 1 }: Pick<PastLine, 'undone_by' | 'together'>): string {
+  const these = `these ${String(together)} changes`
+  return by === undefined ? `T${these.slice(1)} were taken back already.` : `${whoDid(by)} took ${these} back already.`
+}
+
+/** The lines of each day together, in their order. A clock that goes back over midnight and on
+    again brings a day twice, so the `key` says how often it came before, counted from the
+    oldest line: what is new on top changes no other key. */
+export function inDays<L extends { at: number }>(lines: readonly L[]): { key: string; lines: L[] }[] {
+  const days: { day: string; lines: L[] }[] = []
+  for (const line of lines) {
+    // The day itself, which stays the same one when "Today" becomes "Yesterday".
+    const day = dayAt(line.at)
+    const last = days.at(-1)
+    if (last?.day === day) last.lines.push(line)
+    else days.push({ day, lines: [line] })
+  }
+  return days.map(({ day, lines: its }, i) => {
+    const before = days.slice(i + 1).filter((one) => one.day === day).length
+    return { key: before === 0 ? day : `${day} ${String(before)}`, lines: its }
+  })
 }
 
 /** Whose lines are shown. */

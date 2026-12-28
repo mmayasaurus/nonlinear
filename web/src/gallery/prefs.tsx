@@ -129,6 +129,17 @@ const history: PastLine[] = [
   past(24 * 60 + 5, 'agent-b', 'comment.add', null, 'The same as in the old tracker, see there.', false, { outside: true }),
   past(24 * 60 + 20, 'owner', 'issue.create', null, null, false),
 ]
+/** With `&many`, more than fits into a window. */
+const long = Array.from({ length: 40 }, (_, i) => past(i + 1, 'agent-a', 'issue.priority', 'High', 'Medium', true))
+/** With `&jump`, the clock of the Mac went back over midnight and on again: today comes twice,
+    and so does yesterday. */
+const jumped = [
+  past(5, 'agent-a', 'issue.priority', 'High', 'Medium', true),
+  past(24 * 60 + 5, 'owner', 'issue.priority', 'Low', 'High', true),
+  past(9, 'agent-a', 'issue.estimate', null, '3', true),
+  past(24 * 60 + 9, 'owner', 'issue.estimate', '3', '2', true),
+  past(3 * 24 * 60, 'agent-b', 'issue.title', 'Claims', 'Two agents can’t claim the same issue', true),
+]
 const everything = history.map((line, i) => (i % 3 === 1 ? { ...line, issue: 'TST-21' } : line))
 /** With `&long`, names and titles are as long as somebody can make them. */
 const isLong = asked.has('long')
@@ -583,14 +594,18 @@ const twenty = Array.from({ length: 20 }, (_, i) => ({
 
 function Past({ all = false, loading = false, agents = false }: { all?: boolean; loading?: boolean; agents?: boolean }) {
   const off = useAway()
-  const first = loading ? [] : agents ? everything.filter(({ by }) => by !== 'owner') : all ? everything : history
+  const first = loading ? [] : asked.has('many') ? long : asked.has('jump') ? jumped : agents ? everything.filter(({ by }) => by !== 'owner') : all ? everything : history
   const [lines, setLines] = useState(first)
-  const [undoing, setUndoing] = useState<number | null>(null)
+  const [undoing, setUndoing] = useState<readonly number[]>([])
   const [hasMore, setHasMore] = useState(all)
   const [isLoading, setIsLoading] = useState(loading)
   const [error, setError] = useState<string | null>(null)
   // Which issues a call was about is known a moment after somebody asks.
   const [known, setKnown] = useState(wait === 0)
+  // An agent takes back what one call did to twenty issues. A test says when.
+  useSaid('undone-elsewhere', () => {
+    setLines((now) => now.map((one) => (one.together === undefined ? one : { ...one, can_undo: false, undone: true, undone_by: 'agent-a' })))
+  })
   return (
     <Around>
       <History
@@ -610,10 +625,10 @@ function Past({ all = false, loading = false, agents = false }: { all?: boolean;
         }}
         onUndo={(line) => {
           note(`undo ${String(line.event)}`)
-          setUndoing(line.event)
+          setUndoing((those) => [...those, line.event])
           setError(null)
           server(() => {
-            setUndoing(null)
+            setUndoing((those) => those.filter((one) => one !== line.event))
             if (asked.has('refuses')) {
               setError('TST-14 is in the trash by now. Put it back first.')
               return
@@ -621,7 +636,7 @@ function Past({ all = false, loading = false, agents = false }: { all?: boolean;
             // As the core does it: taking something back is a change of its own, and comes on top.
             setLines((now) => [
               { ...line, event: Math.max(...now.map(({ event }) => event)) + 1, by: 'owner', before: line.after, after: line.before },
-              ...now.map((one) => (one.event === line.event ? { ...one, can_undo: false, undone: true } : one)),
+              ...now.map((one) => (one.event === line.event ? { ...one, can_undo: false, undone: true, undone_by: 'owner' } : one)),
             ])
             toast({ text: 'That is as it was before.', action: { name: 'Undo that', icon: 'undo', onPress: () => undefined } })
           })

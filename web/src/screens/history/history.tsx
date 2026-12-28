@@ -1,22 +1,24 @@
-import { Fragment, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, priorities, PriorityMark, priorityName, StatusMark } from '../../icons/marks.tsx'
 import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
 import { useClock, When, when } from '../../parts/ago.tsx'
 import { differing } from '../../parts/both-values.tsx'
 import { Button } from '../../parts/button.tsx'
-import { dayAt } from '../../parts/days.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
-import { useGoesAway } from '../../parts/hanging.ts'
+import { restKeys, useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Title } from '../../parts/title.tsx'
+import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
-import { hasValues, isLong, isOf, othersOf, pastInWords, whoDid, whyNotUndone, type PastLine, type Whose } from './past.ts'
+import {
+  hasValues, inDays, isLong, isOf, othersOf, pastInWords, takenBackBy, whoDid, whyNotUndone, type PastLine, type Whose,
+} from './past.ts'
 import './history.css'
 
 /** Something the history belongs to, and where it is. */
@@ -48,8 +50,9 @@ export interface HistoryProps {
   /** Takes it back. If it has changed since, the answer opens `UndoChanged`. A line that one
       call made together with others asks first, here, and only a yes gets this far. */
   onUndo: (line: PastLine) => void
-  /** The event that is being taken back now. */
-  undoing: number | null
+  /** The events that are being taken back now: a second one can be pressed while the first
+      one goes. */
+  undoing: readonly number[]
   /** For a line with `together`: the issues that all changes of its call are about. It is
       asked when the question opens, and again whenever the page is drawn. `undefined` while
       that isn't known: until then nobody can say yes. */
@@ -64,7 +67,7 @@ export interface HistoryProps {
 }
 
 /** The line of the page that has this event. */
-const lineOf = (event: number) => document.querySelector<HTMLElement>(`.past-line[data-key="${String(event)}"]`)
+const pastLine = (event: number) => document.querySelector<HTMLElement>(`.past-line[data-key="${String(event)}"]`)
 
 /** The history of an issue, or of everything, with an Undo for what can be taken back. */
 export function History({
@@ -81,6 +84,18 @@ export function History({
   const close = () => {
     setAsking((now) => now && { ...now, isOpen: false })
   }
+  // Somebody else has taken it back meanwhile, so there is nothing left to say yes to.
+  const [over, setOver] = useState<{ says: string } | null>(null)
+  if (asking?.isOpen && asked?.undone === true) {
+    setAsking({ ...asking, isOpen: false })
+    setOver({ says: takenBackBy(asked) })
+  }
+  useLayoutEffect(() => {
+    if (!over) return
+    // Somebody may be pressing a key for what was asked.
+    restKeys()
+    toast({ text: over.says })
+  }, [over])
   return (
     <div className="past">
       <header className="past-head">
@@ -106,9 +121,14 @@ export function History({
           ]}
         />
       </header>
+      {/* Not in the list: whoever pressed far down in it would never see it. */}
+      {error !== null && (
+        <div className="past-error">
+          <Refused what="It wasn’t taken back.">{error}</Refused>
+        </div>
+      )}
       <Scroller label="History" className="past-scroll">
         <div className="past-all" data-wide={shown.some((line) => othersOf(line) > 0) || undefined}>
-          {error !== null && <Refused what="It wasn’t taken back.">{error}</Refused>}
           {/* A day keeps its place in the page when its name changes at midnight, so its lines
               stay the same ones, and whoever is on one of them stays there. */}
           {days.map(({ key, day, lines: its }) => (
@@ -124,7 +144,7 @@ export function History({
                     face={faceOf(line.by)}
                     statusKind={statusKind}
                     onUndo={othersOf(line) > 0 ? ({ event }) => { setAsking({ event, isOpen: true }) } : onUndo}
-                    isUndoing={undoing === line.event}
+                    isUndoing={undoing.includes(line.event)}
                     off={off}
                   />
                 ))}
@@ -212,7 +232,7 @@ function UndoAll({ isOpen, line, issues, onClose, onUndo, off }: UndoAllProps) {
       width={480}
       isOpen={isOpen}
       onClose={onClose}
-      returnTo={() => lineOf(line.event)}
+      returnTo={() => pastLine(line.event)}
       role="alertdialog"
       stays
       actions={
@@ -262,16 +282,9 @@ const notYet: Record<Whose, string> = {
 /** The lines of each day together. */
 function useDays(lines: readonly PastLine[]): { key: string; day: string; lines: PastLine[] }[] {
   // One text for all of them, because that is what the clock takes. It changes at midnight.
-  const names = useClock((now) => lines.map(({ at }) => when(at, now, 'day')).join('\n')).split('\n')
-  const days: { key: string; day: string; lines: PastLine[] }[] = []
-  lines.forEach((line, i) => {
-    // The day itself, which stays the same one when "Today" becomes "Yesterday".
-    const key = dayAt(line.at)
-    const last = days.at(-1)
-    if (last?.key === key) last.lines.push(line)
-    else days.push({ key, day: names[i] ?? '', lines: [line] })
-  })
-  return days
+  const days = inDays(lines)
+  const names = useClock((now) => days.map(({ lines: [first] }) => (first ? when(first.at, now, 'day') : '')).join('\n')).split('\n')
+  return days.map((one, i) => ({ ...one, day: names[i] ?? '' }))
 }
 
 type KindOf = (name: string) => string | undefined
@@ -365,7 +378,7 @@ interface UndoProps {
 /** The button of a line. Once the line is taken back the button goes, and its line has the
     focus then: never the button of another line, which Enter would press as well. */
 function Undo({ line, says, label, onUndo, isUndoing, off }: UndoProps) {
-  const box = useGoesAway<HTMLSpanElement>(() => lineOf(line.event))
+  const box = useGoesAway<HTMLSpanElement>(() => pastLine(line.event))
   return (
     <span ref={box}>
       <Button
