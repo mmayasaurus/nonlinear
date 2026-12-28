@@ -2441,6 +2441,7 @@ fn emptied_the_words_are_gone() {
             &draft_of_another,
             None,
             json!({"from": "", "text": "Mine."}),
+            None,
         )
         .unwrap();
     assert!(has_the_word(b.dir.path()));

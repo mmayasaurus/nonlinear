@@ -3259,16 +3259,16 @@ fn going_back_refuses_a_draft_based_on_a_later_text() {
     let key = "draft.TST-1.comment";
     let draft = |text: &str| json!({"from":"", "text":text});
     p.store
-        .set_draft(&owner_ctx(), key, None, draft("before"))
+        .set_draft(&owner_ctx(), key, None, draft("before"), None)
         .unwrap();
     let old = p.store.back_up().unwrap();
     p.store
-        .set_draft(&owner_ctx(), key, Some("before"), draft("later"))
+        .set_draft(&owner_ctx(), key, Some("before"), draft("later"), None)
         .unwrap();
     goes_back(&mut p, &old);
     let result = p
         .store
-        .set_draft(&owner_ctx(), key, Some("later"), draft("next"));
+        .set_draft(&owner_ctx(), key, Some("later"), draft("next"), None);
     assert!(
         matches!(result, Err(CoreError::OtherDraft { .. })),
         "{result:?}"
