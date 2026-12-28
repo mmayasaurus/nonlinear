@@ -18,9 +18,9 @@ use crate::issues::{OUTSIDE, breaks_line, find_issue};
 use crate::label_names::in_group;
 use crate::pulls::about_a_pull;
 use crate::sizes::at_once;
-use crate::undo_rules::Verdict;
+use crate::undo_rules::{Verdict, why_not_in_history};
 use crate::views::{Text, file_is_outside, shown};
-use crate::{CoreError, Field, HistoryLine, Ms, Store};
+use crate::{CoreError, Field, HistoryBy, HistoryLine, Ms, Store};
 
 /// What can be read, and whether somebody outside wrote any of it.
 type Said = (Option<String>, bool);
@@ -32,16 +32,26 @@ type Label = (Option<String>, String);
 const TRASHED_FILE: &str = "a file that is in the trash";
 
 impl Store {
-    /// What happened to an issue, or without one everything that did, the newest
-    /// first. `before` is the number of an event: only what came before that one is
-    /// given.
+    /// The history of one issue or all of it, newest first, leaving out draft saves.
+    /// `before` is the number of an event. Only earlier lines are given.
     pub fn history(
         &self,
         issue: Option<&str>,
         before: Option<i64>,
         limit: u32,
     ) -> Result<Vec<HistoryLine>, CoreError> {
-        self.history_at(issue, before, limit)
+        self.history_by(issue, before, limit, HistoryBy::Everyone)
+    }
+
+    /// The same, of the lines that these wrote. `limit` counts those only.
+    pub fn history_by(
+        &self,
+        issue: Option<&str>,
+        before: Option<i64>,
+        limit: u32,
+        by: HistoryBy,
+    ) -> Result<Vec<HistoryLine>, CoreError> {
+        self.history_at(issue, before, limit, by)
             .map(|(lines, _)| lines)
     }
 
@@ -51,8 +61,17 @@ impl Store {
         issue: Option<&str>,
         before: Option<i64>,
         limit: u32,
+        by: HistoryBy,
     ) -> Result<(Vec<HistoryLine>, crate::Newest), CoreError> {
         at_once(limit as usize, "lines of the history")?;
+        // One issue has its own index. For all issues, use the two groups in history_by.
+        let theirs = match (issue, by) {
+            (_, HistoryBy::Everyone) => "",
+            (Some(_), HistoryBy::Agents) => "AND actor LIKE 'crew:%'",
+            (Some(_), HistoryBy::Owner) => "AND actor = 'owner'",
+            (None, HistoryBy::Agents) => "AND actor <> 'system' AND (actor = 'owner') = 0",
+            (None, HistoryBy::Owner) => "AND actor <> 'system' AND (actor = 'owner') = 1",
+        };
         self.read(|conn| {
             let before = before.unwrap_or(i64::MAX);
             let columns = "SELECT events.id, at, actor, kind, before, after,
@@ -60,7 +79,9 @@ impl Store {
                            FROM events
                            LEFT JOIN issues ON issues.id = issue_id
                            LEFT JOIN teams ON teams.id = team_id";
-            let last = "ORDER BY events.id DESC LIMIT";
+            // Other windows need draft events, but they must never crowd out a page of history.
+            let last =
+                format!("AND events.kind <> 'draft.set' {theirs} ORDER BY events.id DESC LIMIT");
             let history = match issue {
                 Some(issue) => {
                     let issue = find_issue(conn, issue)?.id;
@@ -78,11 +99,21 @@ impl Store {
 }
 
 fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<HistoryLine>, CoreError> {
-    let mut statement = conn.prepare(sql)?;
+    let mut statement = conn.prepare_cached(sql)?;
     let mut rows = statement.query(values)?;
     let mut lines = Vec::new();
     // What one call did stands together, and is judged once.
     let mut verdicts: HashMap<i64, Verdict> = HashMap::new();
+    // An agent can have many lines on one page, all under the same current name.
+    let mut authors = HashMap::<String, String>::new();
+    let mut author = |actor: String| -> Result<String, CoreError> {
+        if let Some(name) = authors.get(&actor) {
+            return Ok(name.clone());
+        }
+        let name = shown(conn, actor.clone())?;
+        authors.insert(actor, name.clone());
+        Ok(name)
+    };
     while let Some(row) = rows.next()? {
         let what: String = row.get(3)?;
         let (event, step): (i64, Option<i64>) = (row.get(0)?, row.get(8)?);
@@ -97,7 +128,14 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         let side = |stored: String| serde_json::from_str(&stored).unwrap_or(Value::Null);
         let (before, after) = (side(row.get(4)?), side(row.get(5)?));
         let issue_is_outside: bool = row.get(6)?;
-        let of_the_trash = trashed_words(conn, &what, &before, row.get(9)?, issue_is_outside)?;
+        let issue = row.get(9)?;
+        let of_the_trash = trashed_words(conn, &what, &before, issue, issue_is_outside)?;
+        let undone_by = verdict
+            .as_ref()
+            .and_then(|v| v.undone_by.clone())
+            .map(&mut author)
+            .transpose()?;
+        let why_not = why_not_in_history(verdict.as_deref(), event);
         let [(before, was_outside), (after, is_outside)] = match of_the_trash {
             Some(sides) => sides,
             None => [
@@ -109,16 +147,17 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             event,
             step,
             at: row.get(1)?,
-            by: shown(conn, row.get(2)?)?,
+            by: author(row.get(2)?)?,
             issue: row.get(7)?,
             outside: was_outside || is_outside,
             what,
             before: before.map(|text| given_back(&text)),
             after: after.map(|text| given_back(&text)),
-            can_undo: verdict
-                .as_ref()
-                .is_some_and(|verdict| verdict.is_offered(event)),
-            undone: verdict.is_some_and(|verdict| verdict.undone),
+            can_undo: why_not.is_none(),
+            together: verdict.map_or(0, |v| v.issues.saturating_sub(usize::from(issue.is_some()))),
+            undone: undone_by.is_some(),
+            undone_by,
+            why_not: why_not.map(str::to_owned),
         });
     }
     Ok(lines)
@@ -161,6 +200,8 @@ fn trashed_words(
             false,
         ),
         "crew" => (id.map(|id| name_of(conn, id)).transpose()?, false),
+        // By its number alone. Its name is made of the owner's words.
+        "chat" => (id.map(chat_number), false),
         _ => return Ok(None),
     };
     let nothing = (None, false);
@@ -294,7 +335,7 @@ fn words(
             1 => "1 reply older than 7 days".into(),
             _ => format!("{replies} replies older than 7 days"),
         }),
-        "draft.set" | "pref.set" => text("pref"),
+        "pref.set" => text("pref"),
         "owner.name" => text("name"),
         // Before it the one that went, and after it the one that everything has instead.
         "label.join" | "label.unjoin" => {
@@ -315,11 +356,32 @@ fn words(
             };
             format!("Nothing of it is left{but}")
         }),
+        // ---- Chats with AI models: which one, and never a word of it. ----
+        "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune" => {
+            number("chat").map(chat_number)
+        }
+        "chat.answer" => number("chat").map(|chat| {
+            let how = match side["state"].as_str() {
+                Some("whole") => "the answer is there",
+                Some("failed") => "the answer ended with a fault",
+                _ => "the answer stopped before its end",
+            };
+            format!("{}: {how}", chat_number(chat))
+        }),
+        // Which model stays out: its name can be anything.
+        "tuning.usual" => side
+            .as_object()
+            .map(|_| "How new chats with a model are set".into()),
         // A column that was numbered again has only numbers in it. Anything else is
         // newer than this program.
         _ => None,
     };
     Ok((ours, false))
+}
+
+/// What the history calls a chat.
+fn chat_number(chat: i64) -> String {
+    format!("Chat number {chat}")
 }
 
 /// What was asked. Nonlinear's own notices can name files of several issues, and their

@@ -21,8 +21,6 @@ mod output;
 mod place;
 mod run;
 mod save;
-mod show;
-mod time;
 mod tools;
 mod word;
 mod words;

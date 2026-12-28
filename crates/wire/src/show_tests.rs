@@ -1,5 +1,5 @@
+use crate::{AskView, Hit, IssueView, NextItem};
 use jiff::tz::TimeZone;
-use nonlinear_wire::{AskView, Hit, IssueView, NextItem};
 use serde_json::{Value, json};
 
 use super::{Show, size};
@@ -13,7 +13,9 @@ const DAY: i64 = 24 * 60 * MINUTE;
 fn show() -> Show {
     Show {
         times: Times::new(NOW, TimeZone::UTC),
-        me: Some(nonlinear_wire::name_key("agent-a")),
+        me: Some(crate::name_key("agent-a")),
+        pasted: false,
+        by_a_tool: false,
     }
 }
 
@@ -434,7 +436,7 @@ fn nobodys_text_passes_for_ours() {
 
 #[test]
 fn text_from_outside_is_announced() {
-    let outside = nonlinear_wire::OUTSIDE;
+    let outside = crate::OUTSIDE;
     let mut issue = full();
     assert!(!view_of(issue.clone()).contains(outside));
     issue["outside"] = json!(true);
@@ -554,7 +556,7 @@ fn what_could_be_done_next_says_why() {
     let marked = format!(
         "\nTST-9 is being worked on at the moment, and it changes the same files:\n{}\n> src/a.rs\n\
          > src/b.rs",
-        nonlinear_wire::OUTSIDE
+        crate::OUTSIDE
     );
     let shown = show().next(&[work]);
     assert!(shown.ends_with(&marked), "{shown}");
@@ -619,6 +621,85 @@ fn many_answers_are_cut_short_with_a_way_to_the_rest() {
     assert!(five.contains("\nThere are 2 more: non brief TST-1 --part decided"));
 }
 
+/// The same issue for a reader who is nobody of the crew: as `non view` prints it, or as
+/// somebody copies it to paste it somewhere.
+fn for_nobody(issue: &Value, pasted: bool) -> String {
+    let show = Show {
+        times: Times::new(NOW, TimeZone::UTC),
+        me: None,
+        pasted,
+        by_a_tool: false,
+    };
+    show.view(&serde_json::from_value::<IssueView>(issue.clone()).unwrap())
+}
+
+#[test]
+fn a_copy_to_paste_has_every_comment_and_no_command() {
+    let comment = |number: i64| {
+        json!({
+            "id": number, "author": "agent-b", "kind": "comment", "body": format!("C{number}"),
+            "outside": true, "at": NOW + number, "attachment": null,
+        })
+    };
+    let answered = |number: i64| {
+        ask(json!({ "id": number, "answer": format!("A{number}"), "answered_at": NOW }))
+    };
+    let mut full = full();
+    full["comments"] = (1..=5).map(comment).collect();
+    full["asks"] = (1..=5).map(answered).collect();
+    let (printed, copied) = (for_nobody(&full, false), for_nobody(&full, true));
+
+    // What `non view` prints names four commands. A copy names none, wherever it is pasted:
+    // no line that Nonlinear says itself has one.
+    let commands = |text: &str| -> usize {
+        let ours = text.lines().filter(|line| !line.starts_with('>'));
+        ours.filter(|line| line.contains("non ")).count()
+    };
+    assert_eq!((commands(&printed), commands(&copied)), (4, 0), "{copied}");
+
+    // Every comment, in the order in which they were written, each marked as before.
+    let (before, comments) = copied.split_once("\n## Comments\n").unwrap();
+    let written = comments.lines().filter(|line| line.starts_with("> C"));
+    let written: Vec<&str> = written.collect();
+    assert_eq!(written, ["> C1", "> C2", "> C3", "> C4", "> C5"]);
+    assert_eq!(comments.matches(crate::OUTSIDE).count(), 5, "{comments}");
+    assert!(
+        comments.starts_with("Comment by \"agent-b\", "),
+        "{comments}"
+    );
+    assert!(!printed.contains("> C2") && printed.contains("> C3"));
+
+    // Nor the number that only `non edit` asks for. It is in no line that somebody wrote.
+    let number = "\nThe number of its title and description: 1151132069";
+    assert!(printed.contains(number), "{printed}");
+    assert!(!copied.contains("The number of"), "{copied}");
+
+    // Everything above the comments is the text of `non view` without that and its commands.
+    let expected = printed.split_once("\n## Comments\n").unwrap().0;
+    let expected = expected
+        .replace(number, "")
+        .replace(
+            "\nTo look at one, copy it first: non save FILE-NUMBER --to PATH",
+            "",
+        )
+        .replace(": non brief TST-1 --part handoff", ".")
+        .replace(": non brief TST-1 --part decided", ".");
+    assert_eq!(before, expected);
+    assert!(before.contains("\nThere are older ones too.\n"), "{before}");
+    assert!(before.contains("\nThere are 2 more.\n"), "{before}");
+
+    // An issue that has none of that is the same in both, to the letter, but for the number.
+    let plain = issue(json!({
+        "description": "Words.", "comments": [comment(1), comment(2), comment(3)],
+        "asks": [ask(json!({})), answered(2)], "owners": ["agent-b"],
+    }));
+    let printed = for_nobody(&plain, false);
+    let is_number = |line: &&str| line.starts_with("The number of its title and description: ");
+    assert_eq!(printed.lines().filter(is_number).count(), 1, "{printed}");
+    let rest: Vec<&str> = printed.lines().filter(|line| !is_number(line)).collect();
+    assert_eq!(for_nobody(&plain, true), rest.join("\n"));
+}
+
 #[test]
 fn what_was_found_says_what_it_is() {
     let hit = |with: Value| -> String {
@@ -680,6 +761,17 @@ fn what_was_found_says_what_it_is() {
             json!({ "kind": "learned", "id": "5", "snippet": "" }),
             "Fact 5, learned by \"agent-b\". It begins:\n{BY}\n> A title",
         ),
+        // A file is found by its name. An older server doesn't say which number it has.
+        (
+            json!({ "kind": "file", "file": 7, "snippet": "notes.txt" }),
+            "File number 7 on TST-1, added by \"agent-b\". The issue is called:\n> A title\n\
+             The file is called:\n> notes.txt",
+        ),
+        (
+            json!({ "kind": "file", "snippet": "notes.txt" }),
+            "File on TST-1, added by \"agent-b\". The issue is called:\n> A title\n\
+             The file is called:\n> notes.txt",
+        ),
     ] {
         assert_eq!(hit(with.clone()), expected.replace("{BY}", BY_B), "{with}");
     }
@@ -687,7 +779,7 @@ fn what_was_found_says_what_it_is() {
         stays_marked(&hit(json!({ field: FAKE })), field);
     }
     let outside = hit(json!({ "outside": true }));
-    assert_eq!(outside.matches(nonlinear_wire::OUTSIDE).count(), 2);
+    assert_eq!(outside.matches(crate::OUTSIDE).count(), 2);
 }
 
 #[test]

@@ -5,6 +5,7 @@ import type { AttachedFile } from '../wire/AttachedFile.ts'
 import type { BackedUp } from '../wire/BackedUp.ts'
 import type { Basics } from '../wire/Basics.ts'
 import type { BeforeTrash } from '../wire/BeforeTrash.ts'
+import type { BrainPage } from '../wire/BrainPage.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
 import type { CommentView } from '../wire/CommentView.ts'
@@ -16,6 +17,7 @@ import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
 import type { HookChange } from '../wire/HookChange.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
+import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
 import type { Me } from '../wire/Me.ts'
@@ -29,6 +31,7 @@ import type { ProjectLine } from '../wire/ProjectLine.ts'
 import type { Reported } from '../wire/Reported.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { RunsOn } from '../wire/RunsOn.ts'
+import type { Spent } from '../wire/Spent.ts'
 import type { Trash } from '../wire/Trash.ts'
 import type { Undone } from '../wire/Undone.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
@@ -43,6 +46,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   whoami: Me
   /** Only an agent's program asks this. */
   runs_on: RunsOn
+  whose_run: string | string[] | null
+  retired: string | null
   sign_on: string
   sign_off: null
   next: NextItem[]
@@ -109,7 +114,12 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   rows: RowsPage
   basics: Basics
   history: HistoryLine[]
+  has_event: boolean
   changes_since: Changes
+  brain: BrainPage
+  alike: IssueRow[]
+  time_spent: Spent
+  as_text: string
   trash: Trash
   before_trash: BeforeTrash
   before_join: Joining
@@ -155,6 +165,8 @@ export type Kind = 'looks' | 'changes' | 'once'
 const kinds = {
   whoami: 'looks',
   runs_on: 'looks',
+  whose_run: 'looks',
+  retired: 'looks',
   sign_on: 'changes',
   sign_off: 'changes',
   next: 'looks',
@@ -219,7 +231,12 @@ const windowKinds = {
   rows: 'looks',
   basics: 'looks',
   history: 'looks',
+  has_event: 'looks',
   changes_since: 'looks',
+  brain: 'looks',
+  alike: 'looks',
+  time_spent: 'looks',
+  as_text: 'looks',
   trash: 'looks',
   before_trash: 'looks',
   before_join: 'looks',

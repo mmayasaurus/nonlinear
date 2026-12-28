@@ -332,9 +332,12 @@ fn changes_name_each_issue_once() {
         only(&[&one, &two])
     );
     // A claim that ends by itself.
+    // Whoever came on shift by itself is there only while it has something, so the crew is
+    // named with it.
+    let with_the_crew = |ids: &[&str]| (only(ids).0, vec![Part::Crew]);
     let claimed = after(&b, || claim(&b, &a, &one));
-    assert_eq!(claimed, only(&[&one]));
-    assert_eq!(after(&b, || b.pass(QUIET + 60_000)), only(&[&one]));
+    assert_eq!(claimed, with_the_crew(&[&one]));
+    assert_eq!(after(&b, || b.pass(QUIET + 60_000)), with_the_crew(&[&one]));
 
     // The row of a parent counts its children, and which of them are finished.
     let mut below = new_issue("Below the first");
@@ -354,13 +357,13 @@ fn changes_name_each_issue_once() {
 
     // Whoever works on the same files is warned, and no longer once that is over.
     let [mine, theirs, nobodys] = ["src/a.rs", "src", "src/a.rs"].map(|path| touching(&b, path));
-    assert_eq!(after(&b, || claim(&b, &a, &mine)), only(&[&mine]));
+    assert_eq!(after(&b, || claim(&b, &a, &mine)), with_the_crew(&[&mine]));
     assert_eq!(
         after(&b, || claim(&b, &z, &theirs)),
-        only(&[&mine, &theirs])
+        with_the_crew(&[&mine, &theirs])
     );
     let let_go = after(&b, || b.store.unclaim(&a.ctx(), &mine, None).unwrap());
-    assert_eq!(let_go, only(&[&mine, &theirs]));
+    assert_eq!(let_go, with_the_crew(&[&mine, &theirs]));
     assert_eq!(after(&b, || say(&nobodys)), only(&[&nobodys]));
 
     // A name stands in the rows of what its bearer has and owns.
@@ -393,6 +396,26 @@ fn changes_name_each_issue_once() {
         seed(&b, "status.rename", &trash);
     });
     assert_eq!(gone.0, [two]);
+}
+
+#[test]
+fn the_usual_settings_of_a_mac_model_show_in_chats() {
+    let b = Bench::quick();
+    seed(
+        &b,
+        "seed",
+        "INSERT INTO mac_models(name, added_at) VALUES('model-a', 1)",
+    );
+    let before = parts(&b);
+    let here = nonlinear_core::ChatPlace::Mac { model: 1 };
+    let warm = serde_json::from_value(json!({ "temperature": 0.5 })).unwrap();
+    let (_, told) = after(&b, || {
+        b.store
+            .set_tuning_usual(&owner_ctx(), &here, "model-a", &warm)
+            .unwrap();
+    });
+    assert!(told.contains(&Part::Chats));
+    assert_ne!(before[&Part::Chats], parts(&b)[&Part::Chats]);
 }
 
 #[test]
@@ -1146,15 +1169,16 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.count_tokens(&owner(), true).unwrap(),
         &[("owner", "tokens.count", off, on)],
     );
-    // Which one, and never what is in it.
+    // Other windows need to hear about drafts, but they leave no line in the history.
     for value in [json!({ "from": "", "text": "A secret plan" }), json!(null)] {
         says(
             &|| {
                 let key = "draft.TST-1.comment";
                 common::keep(b, key, value.clone()).unwrap();
             },
-            &[("owner", "draft.set", "", "draft.TST-1.comment")],
+            &[],
         );
+        assert_eq!(b.store.newest().unwrap().what, "draft.set");
     }
     let account = NewAccount {
         label: "Second".into(),
@@ -1217,6 +1241,91 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("system", "requests.forget", "", &replies),
         ],
     );
+    // Chats with AI models. Each line has the number of the chat, and no word of it.
+    let new = nonlinear_core::NewChat {
+        place: nonlinear_core::ChatPlace::Account {
+            program: nonlinear_core::AiProgram::Codex,
+            account: None,
+        },
+        model: "model-a".into(),
+    };
+    let it = "Chat number 1";
+    says(
+        &|| done(b.store.chat_new(&owner(), &new).unwrap()),
+        &[("owner", "chat.new", "", it)],
+    );
+    says(
+        &|| done(b.store.chat_say(&owner(), 1, "Hello?", &[]).unwrap()),
+        &[("owner", "chat.say", "", it)],
+    );
+    // The server takes the message and saves the words as they come, without a line.
+    let coming = b.store.chat_take(1).unwrap().unwrap();
+    b.store.chat_add(&[(coming, "Hello.".into())]).unwrap();
+    let whole = nonlinear_core::SaidState::Whole;
+    says(
+        &|| done(b.store.chat_said(coming, whole.clone()).unwrap()),
+        &[(
+            "system",
+            "chat.answer",
+            "",
+            "Chat number 1: the answer is there",
+        )],
+    );
+    // The owner asks again, and that answer ends too.
+    let again = std::cell::Cell::new(0);
+    says(
+        &|| again.set(b.store.chat_again(&owner(), 1).unwrap().unwrap()),
+        &[("owner", "chat.again", "", it)],
+    );
+    let stopped = nonlinear_core::SaidState::Stopped;
+    says(
+        &|| done(b.store.chat_said(again.get(), stopped.clone()).unwrap()),
+        &[(
+            "system",
+            "chat.answer",
+            "",
+            "Chat number 1: the answer stopped before its end",
+        )],
+    );
+    says(
+        &|| b.store.chat_rename(&owner(), 1, "Greetings").unwrap(),
+        &[("owner", "chat.name", "", it)],
+    );
+    let high: nonlinear_core::Tuning = serde_json::from_value(json!({ "effort": "high" })).unwrap();
+    says(
+        &|| b.store.chat_tune(&owner(), 1, &high, "Be short.").unwrap(),
+        &[("owner", "chat.tune", "", it)],
+    );
+    says(
+        &|| {
+            b.store
+                .set_tuning_usual(&owner(), &new.place, "model-b", &high)
+                .unwrap();
+        },
+        &[(
+            "owner",
+            "tuning.usual",
+            "",
+            "How new chats with a model are set",
+        )],
+    );
+    says(
+        &|| {
+            b.store
+                .chat_set_model(&owner(), 1, &new.place, "model-b")
+                .unwrap();
+        },
+        &[("owner", "chat.model", "", it)],
+    );
+    says(
+        &|| b.store.trash(&owner(), TrashKind::Chat, "1").unwrap(),
+        &[("owner", "chat.trash", it, "")],
+    );
+    says(
+        &|| b.store.put_back(&owner(), TrashKind::Chat, "1").unwrap(),
+        &[("owner", "chat.put_back", "", it)],
+    );
+
     let sha = b.store.view_issue(two).unwrap().attachments[0].versions[0]
         .sha
         .clone();
@@ -1234,7 +1343,9 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     seen.insert("backup.not_copied".into());
     seen.insert("backup.second_folder".into());
 
-    assert_eq!(seen, all_kinds(), "each kind was seen");
+    let mut visible = all_kinds();
+    assert!(visible.remove("draft.set"));
+    assert_eq!(seen, visible, "each visible kind was seen");
 }
 
 /// What is only counted is said in words too.
@@ -1483,7 +1594,30 @@ fn a_file_from_outside_is_marked_wherever_its_name_stands() {
                 .unwrap();
         }
         let view = b.store.view_issue(&id).unwrap();
+        let show = nonlinear_wire::Show::new(Some("agent-a"));
+        let hits = b.store.search("Obey", 10).unwrap();
+        let hit = hits.iter().find(|hit| hit.file == Some(file)).unwrap();
+        let found = show.hits(slice::from_ref(hit));
+        let saved = b.store.attached_file(file, None).unwrap();
+        let again = b.store.attach(&a.ctx(), &id, "OBEY ME.txt", &sha).unwrap();
+        let name = nonlinear_wire::quoted_from("Obey me.txt", true);
+        for (text, count) in [
+            (found, 1),
+            (show.view(&view), 3),
+            (show.comments(&view.comments), 1),
+            (b.store.as_text(&id).unwrap(), 3),
+        ] {
+            assert_eq!(text.matches("> Obey me.txt").count(), count, "{text}");
+            assert_eq!(
+                text.matches(&name).count(),
+                if outside || file_is_outside { count } else { 0 },
+                "{text}"
+            );
+        }
         let marks = [
+            hit.outside,
+            saved.outside,
+            again.outside,
             view.attachments[0].outside,
             view.done_means[0].attachment.as_ref().unwrap().outside,
             view.comments[0].attachment.as_ref().unwrap().outside,
@@ -1500,16 +1634,28 @@ fn a_file_from_outside_is_marked_wherever_its_name_stands() {
             .map(|line| line.outside)
             .collect();
         b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        let (next, _) = b.store.save_blob(&owner_ctx(), &b"y"[..]).unwrap();
+        let version = b
+            .store
+            .attach(&owner_ctx(), &id, "OBEY ME.txt", &next)
+            .unwrap();
+        assert_eq!(version.outside, outside || file_is_outside);
+        trash(&b, TrashKind::File, file);
+        let item = common::bin::trashed(&b)
+            .into_iter()
+            .find(|item| item.id == file.to_string())
+            .unwrap();
+        assert_eq!(item.outside, outside || file_is_outside);
         (marks, in_brief, lines)
     };
     for (issue, file) in [(false, true), (true, false), (true, true)] {
         assert_eq!(
             work(issue, file),
-            ([true; 3], 2, vec![true; 4]),
+            ([true; 6], 2, vec![true; 4]),
             "{issue} {file}"
         );
     }
-    assert_eq!(work(false, false), ([false; 3], 0, vec![false; 4]));
+    assert_eq!(work(false, false), ([false; 6], 0, vec![false; 4]));
 }
 
 #[test]
@@ -1694,6 +1840,7 @@ fn held(rows: Vec<IssueRow>) -> Held {
     let still = rows.into_iter().map(|mut row| {
         if let Some(claim) = &mut row.claim {
             claim.last_heard = 0;
+            claim.ends_at = 0;
         }
         (row.id.clone(), row)
     });

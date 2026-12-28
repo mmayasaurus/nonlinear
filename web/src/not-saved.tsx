@@ -219,7 +219,7 @@ function ClashOnIssue({ one, id, onClose, until, byItself }: { one: Clashing; id
   // As the server has it. What the owner has changed besides and what still waits would stand
   // there under somebody else's name.
   const view = useSyncExternalStore(store.subscribe, () => store.said({ view: { id } })) as typeof seen
-  const lines = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
+  const lines = useAnswer({ window: { history: { by: 'everyone', issue: id, before: null, limit: 50 } } }, { issues: [id] })
   // The first one that was shown, and the one that is shown now.
   const [shown, setShown] = useState<{ first: Moment; now: Moment }>()
   const cantLoad = view.isGone || view.problem !== undefined || lines.isGone || lines.problem !== undefined

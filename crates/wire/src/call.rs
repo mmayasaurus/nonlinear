@@ -119,6 +119,16 @@ pub enum Op {
     /// Also fine for an agent that is off shift already. Refused for one that is
     /// still on shift somewhere else.
     SignOff,
+    /// Whose run the one in the call's place is, for a hook that finds no name where it
+    /// runs. Answers the name of the crew member on shift in exactly this run, a list
+    /// of their names if several share it, or `null`. The folder says nothing here.
+    WhoseRun,
+    /// Whether the owner has retired somebody of this name. Answers their name as it is
+    /// kept, or `null`. An agent that was retired has no key to ask with, and its name is
+    /// in no file any more, so `non` asks this before it calls a name unknown.
+    Retired {
+        name: String,
+    },
     /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
     Next {
         area: Option<String>,
@@ -352,6 +362,9 @@ pub enum OwnerOp {
         id: i64,
         name: String,
     },
+    /// The owner's own answer to a question. It also closes one of Nonlinear's own notices,
+    /// in any words that aren't empty, and no other call does. Such a closing decides
+    /// nothing, so it adds nothing to the shared brain.
     Answer {
         ask: i64,
         answer: String,
@@ -479,14 +492,13 @@ pub struct Reply {
     pub life: Option<String>,
     /// Only for the window: the newest event that the data had when this was answered. A
     /// window keeps the newest one that it was ever told. When the server was started
-    /// anew, it asks for the history up to that number: if the event there is another
-    /// one, or none, this is other data than the window has shown.
+    /// anew, it checks with `HasEvent` that the same event is still there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newest: Option<Newest>,
 }
 
-/// The newest event of the data, with what its line of the history says too: an event of
-/// the same number in other data was at another time, or is of another kind.
+/// The newest event, including draft saves. In other data the same number can have
+/// another time or another kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Newest {
@@ -514,6 +526,10 @@ pub struct ErrorBody {
     /// As in `Reply`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub life: Option<String>,
+    /// No earlier try of this agent's request changed anything. The server checks
+    /// the history too, because saved replies go after seven days.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nothing_done: bool,
 }
 
 /// A yes that doesn't say what it is a yes to counts for nothing, so whoever sends one is asked.

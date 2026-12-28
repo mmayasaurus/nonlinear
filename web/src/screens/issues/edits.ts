@@ -82,7 +82,7 @@ export function isAllAsSent(row: IssueRow, edits: readonly Edit[]): boolean {
 // height. Any edit can change updated_at. A move, a claim and the flags have rules below.
 const named = [
   'id', 'team', 'title', 'type', 'area', 'status', 'priority', 'due_on', 'project', 'parent', 'owners', 'labels',
-  'done_means', 'children', 'files', 'pulls', 'pulls_in_all', 'comments', 'outside', 'created_at',
+  'done_means', 'children', 'files', 'pulls', 'pulls_in_all', 'comments', 'outside', 'created_by', 'created_at',
 ] as const
 
 /** Whether an issue is by now as it was sent from here, and nobody else changed it in the same

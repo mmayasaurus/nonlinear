@@ -11,7 +11,7 @@ use crate::CoreError;
 use crate::search::{SNIPPET_SHOWN, cut, one_line, query_of};
 
 /// How long a text that is left to SQLite can be, in characters.
-const PIECE: usize = 2_000;
+pub(crate) const PIECE: usize = 2_000;
 /// How much of a long text is looked at to find its best piece. Only if nothing
 /// is found in it, as much again is looked at after that.
 const LOOKED_AT: usize = 100_000;
@@ -19,8 +19,12 @@ const LOOKED_AT: usize = 100_000;
 /// The words around the best match in one row of `search`, on one line. `typed`
 /// is what was looked for, each piece quoted for the search engine.
 pub(crate) fn snippet(conn: &Connection, row: i64, typed: &[String]) -> Result<String, CoreError> {
+    // What "done" means for an issue stands behind its description, as one text.
     let (title, body): (String, String) = conn
-        .prepare_cached("SELECT title, body FROM search WHERE rowid = ?1")?
+        .prepare_cached(
+            "SELECT title, iif(ifnull(lines, '') = '', body, body || char(10) || lines) FROM search
+             WHERE rowid = ?1",
+        )?
         .query_row([row], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let short = title.len() + body.len() <= PIECE
         || title.chars().count() + body.chars().take(PIECE + 1).count() <= PIECE;
@@ -38,7 +42,7 @@ pub(crate) fn snippet(conn: &Connection, row: i64, typed: &[String]) -> Result<S
 
 /// The same for a long text. The best piece has the most of the words, and is the
 /// first of several that do. The title counts if it has more of them than any.
-fn of_pieces(title: &str, body: &str, typed: &[String]) -> Result<String, CoreError> {
+pub(crate) fn of_pieces(title: &str, body: &str, typed: &[String]) -> Result<String, CoreError> {
     let mut left = body;
     loop {
         let begins = left.len() == body.len();

@@ -77,6 +77,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Search { .. } => ("search", Looks),
         Op::Brief { .. } => ("brief", Looks),
         Op::AskList => ("ask list", Looks),
+        Op::WhoseRun => ("whose run", Looks),
+        Op::Retired { .. } => ("retired", Looks),
         Op::SignOn { .. } => ("sign on", Shift),
         Op::SignOff => ("sign off", Shift),
         Op::Heard { .. } => ("heard", Shift),
@@ -124,7 +126,13 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
+        Op::Window(WindowOp::HasEvent(_)) => ("has event", Shows),
         Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
+        // ---- What the screens read beside the rows ----
+        Op::Window(WindowOp::Brain { .. }) => ("brain", Shows),
+        Op::Window(WindowOp::Alike { .. }) => ("alike", Shows),
+        Op::Window(WindowOp::TimeSpent { .. }) => ("time spent", Shows),
+        Op::Window(WindowOp::AsText { .. }) => ("as text", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
@@ -338,6 +346,19 @@ fn work_on(
         Ok((ok, lost, newest))
     };
     answer().map_err(|refusal| {
+        // Only an agent's changes wait for one another. If the answer was lost,
+        // check both the saved replies and the history before saying nothing changed.
+        let nothing_done = match (caller, needs) {
+            (Caller::Crew(crew), Needs::Works) => app
+                .store
+                .request_changed_nothing(crew, call.request_id)
+                .unwrap_or(false),
+            _ => false,
+        };
+        let refusal = Refusal {
+            nothing_done,
+            ..refusal
+        };
         let broke = refusal.status == StatusCode::INTERNAL_SERVER_ERROR;
         if !broke || app.in_place().is_ok() {
             return refusal;
@@ -478,9 +499,9 @@ impl Asked<'_> {
             // sign of life for the one that is here. Which account an agent runs on is asked
             // before its program is there, and is about no session at all.
             (_, None) | (Ok(Op::SignOn { .. } | Op::Run(_) | Op::RunsOn), _) => Ok(None),
-            // That a notice was read says as little about who is there as the look that
-            // it came with: `non` says so by itself after it has printed one.
-            (Ok(Op::Told { .. }), Some(who)) => visit(store, Needs::Looks, who),
+            // Check that another run isn't answering for this one. The command or hook
+            // that printed the notice already counted. Its receipt says nothing more.
+            (Ok(Op::Told { .. }), Some(who)) => Ok(store.session_to_look(who.crew, &who.spot)?),
             // That it is there is all that is asked for, so it is noted later.
             (Ok(Op::Heard { .. }), Some(who)) => Ok(store.session_for(who.crew, &who.spot)?),
             (_, Some(who)) => visit(store, needs, who),
@@ -551,6 +572,7 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
             Op::Whoami => value(store.whoami(ctx)),
+            Op::Retired { name } => value(store.retired_name(&name)),
             Op::SignOn {
                 hooked,
                 wrapped,
@@ -568,6 +590,18 @@ impl Asked<'_> {
                 value(Ok(accounts::runs_on(store, places, crew)?))
             }
             Op::SignOff => value(store.sign_off(ctx)),
+            // A run without a name is nobody's.
+            Op::WhoseRun => {
+                let Some(run) = &self.place.session else {
+                    return Ok(Value::Null);
+                };
+                let names = store.names_in_run(run, self.place.program_run.as_deref())?;
+                match names.as_slice() {
+                    [] => Ok(Value::Null),
+                    [name] => value(Ok(name)),
+                    _ => value(Ok(names)),
+                }
+            }
             Op::Next { area, limit } => value(store.next(ctx, area.as_deref(), limit)),
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),

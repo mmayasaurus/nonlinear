@@ -13,8 +13,8 @@ Then do the work, and say what you find with non comment. When you stop:
      and then non unclaim ABC-12
   6. non sign-off
 
-Exit codes: 0 it worked. 1 an error, and the message says what to do.
-2 stand down: it isn't yours to do now. Don't repeat it, pick something else.
+Exit codes: 0 it worked. 1 an error, and the message says what to do. 2 stand down:
+not yours to do now. Don't repeat it, pick something else. Stop if you were retired.
 
 Who you are: --agent NAME, else the variable NONLINEAR_AGENT, else FLEET_AGENT, else
 a file .fleet-agent in this folder or one above it. Without a name you only read.
@@ -35,7 +35,7 @@ Find work:
   areas        The areas that open issues are in
   projects     The projects of your teams, each with its number
   mine         What you have claimed or own
-  search       Look through issues, comments, decisions and what was learned
+  search       Look through issues, comments, names of files, decisions and facts
 Read an issue:
   brief        Everything needed to start on it, in about a page
   view         Its state, files, questions and newest comments

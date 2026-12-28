@@ -5,7 +5,8 @@ use std::path::Path;
 
 use nonlinear_server::Places;
 use nonlinear_wire::{
-    AiProgram, HookDoes, NewAccount, Rows, SignInTo, TrashId, TrashKind, WindowOp,
+    AiProgram, HistoryBy, HookDoes, NewAccount, Newest, Rows, SignInTo, TrashId, TrashKind,
+    WindowOp,
 };
 use serde_json::json;
 
@@ -20,6 +21,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             issue: None,
             before: None,
             limit: 10,
+            by: HistoryBy::Agents,
         },
         WindowOp::ChangesSince { at: 0 },
         WindowOp::SetPref {
@@ -97,6 +99,24 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             value: json!({ "from": word, "text": word }),
         },
         WindowOp::BeforeJoin { from: 1, into: 2 },
+        // ---- What the screens read beside the rows ----
+        WindowOp::Alike {
+            team: "TST".into(),
+            title: word.into(),
+            parent: Some("TST-1".into()),
+        },
+        WindowOp::TimeSpent { id: "TST-1".into() },
+        WindowOp::AsText { id: "TST-1".into() },
+        WindowOp::Brain {
+            project: None,
+            before: None,
+            limit: 10,
+        },
+        WindowOp::HasEvent(Newest {
+            event: 1,
+            at: 2,
+            what: word.into(),
+        }),
     ]
 }
 
@@ -141,6 +161,11 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::DraftsNamed { .. } => 30,
         WindowOp::SetDraft { .. } => 31,
         WindowOp::BeforeJoin { .. } => 32,
+        WindowOp::Alike { .. } => 33,
+        WindowOp::TimeSpent { .. } => 34,
+        WindowOp::AsText { .. } => 35,
+        WindowOp::Brain { .. } => 36,
+        WindowOp::HasEvent(_) => 37,
     }
 }
 

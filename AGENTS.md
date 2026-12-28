@@ -28,13 +28,17 @@ Read these before you change anything. The project owner is "the owner".
   `backup_notices.rs`, and the text.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. Three exceptions, because they would bury the real history:
+  an `events` row. Four exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
-  and tokens by day), and what the program notes for itself: which files were
+  and tokens by day), what the program notes for itself (which files were
   sent, how far the emptying of the trash has come, that the name of a folder
   goes with that once its agent has left, what it knows of a repository on
-  GitHub that nobody is shown, such as the newest commit of a pull request, and the
-  word for names in the Keychain if a database has none. They are saved in such a
+  GitHub that nobody is shown, such as the newest commit of a pull request, the
+  word for names in the Keychain if a database has none, that it took a message
+  of a chat to send it, and what an AI program calls its own copy of a chat), and
+  the words of an answer in a chat as they come, at most twice a second for all
+  chats together, with a line of Nonlinear's own in a chat. The owner's message
+  has an `events` row, and so has the end of each answer. They are saved in such a
   transaction too. Nobody decides them, so there is nothing to undo.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
@@ -97,6 +101,13 @@ tests a folder there with `TMPDIR`:
 
 ```sh
 PROPTEST_CASES=500 cargo test --release -p nonlinear-core --test undo_walk
+```
+
+After a change to chats, do the same with the walk through chats. It takes three to six
+minutes for each hundred, by how busy the Mac is:
+
+```sh
+PROPTEST_CASES=500 cargo test -p nonlinear-core --test walk nothing_said
 ```
 
 If you changed something under `web/`, also run these there. `npm ci` comes first.
@@ -378,7 +389,7 @@ stay the same, so they can go into a list of dependencies.
   a sentence. After a temporary fault the last answer stays beside it while the store tries again.
   ```tsx
   const { answer: asks, problem } = useAnswer('ask_list', { parts: ['asks'] })
-  const { answer: lines } = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
+  const { answer: lines } = useAnswer({ window: { history: { by: 'everyone', issue: id, before: null, limit: 50 } } }, { issues: [id] })
   ```
 - `useBasics`: teams with their statuses, projects, labels, crew, and which copy this is.
   ```tsx

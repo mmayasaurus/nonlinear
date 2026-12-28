@@ -18,6 +18,7 @@ testing = []
 [dependencies]
 nonlinear-wire = { path = "../wire" }
 base64 = { workspace = true }
+heck = { workspace = true }
 jiff = { workspace = true }
 rand = { workspace = true }
 sha2 = { workspace = true }
@@ -35,5 +36,6 @@ tempfile = { workspace = true }
 # Turns the bench on for this crate's own tests, so plain `cargo test` runs them.
 nonlinear-core = { path = ".", features = ["testing"] }
 proptest = { workspace = true }
-# Lets a test see every statement the store runs.
-rusqlite = { workspace = true, features = ["trace"] }
+# Lets a test see every statement the store runs, and make a row too long for the database,
+# so that a change fails in the middle.
+rusqlite = { workspace = true, features = ["limits", "trace"] }

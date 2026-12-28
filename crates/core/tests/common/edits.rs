@@ -387,7 +387,13 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("attachments", &[], "id"),
         ("attachment_versions", &[], "id"),
         ("brain", &[], "id"),
+        ("chats", &[], "id"),
+        ("chat_said", &[], "id"),
+        ("chat_files", &[], "id"),
+        ("tuning_usual", &[], "program, model"),
+        ("mac_models", &[], "id"),
         ("search", &[], "rowid"),
+        ("search_chats", &[], "rowid"),
     ] {
         all[name] = table(name, &columns(name, without), order);
     }

@@ -10,7 +10,7 @@ use crate::client::ClientError;
 use crate::commands::changes;
 use crate::ending::Failed;
 use crate::identity::{Named, Source};
-use crate::show::Show;
+use nonlinear_wire::Show;
 
 /// Exactly this is what agents know.
 pub(crate) const NOT_RUNNING: &str =
@@ -25,6 +25,21 @@ pub(crate) fn nobody() -> Failed {
          - the environment variable NONLINEAR_AGENT\n\
          - the environment variable FLEET_AGENT\n\
          - a file called .fleet-agent, with your name in it, in this folder or one above it\n\
+         Your name is the one that the owner gave you. Never use somebody else's."
+    ))
+}
+
+/// The same for somebody who used a tool of `non mcp`. Nobody can type an option there or
+/// set a variable, so it names what can be done from there.
+pub(crate) fn nobody_by_a_tool() -> Failed {
+    Failed::new(format!(
+        "{WHO}\nA tool takes no name. One of these says it:\n\
+         - `folder`: the whole path of a folder that has a file called .fleet-agent, with your \
+         name in it, in it or above it\n\
+         - the command instead of the tool, typed in the folder you work in, with the option \
+         --agent NAME\n\
+         - the owner, who can start the tools with your name in the settings of your program: \
+         non mcp --agent NAME\n\
          Your name is the one that the owner gave you. Never use somebody else's."
     ))
 }
@@ -46,6 +61,15 @@ pub(crate) fn unknown(named: &Named) -> String {
     }
 }
 
+/// What an agent reads that the owner has retired. It has to stop, whatever it asked for.
+pub(crate) fn retired(name: &str) -> Failed {
+    Failed {
+        stand_down: Some(nonlinear_wire::RETIRED.into()),
+        message: nonlinear_wire::retired(name),
+        ..Failed::default()
+    }
+}
+
 pub(crate) const SPELLING: &str =
     "Check how it is spelled, or ask the owner to add it to the crew.";
 
@@ -61,11 +85,16 @@ pub(crate) fn whoami(show: &Show, me: Me) -> String {
         .owner_name
         .map(|name| format!("The owner is called:\n{}", quoted("", &name)));
     let Some(name) = me.name.filter(|_| me.role == Role::Crew) else {
+        let ways = if show.by_a_tool {
+            nobody_by_a_tool()
+        } else {
+            nobody()
+        };
         let mut lines = vec![
             "You didn't say who you are, or nobody in the crew is called that, so you can only \
              read."
                 .into(),
-            nobody().message,
+            ways.message,
         ];
         lines.extend(owner);
         return lines.join("\n");
@@ -161,8 +190,9 @@ pub(crate) fn nothing_next(in_an_area: bool) -> String {
         "There is nothing that you could claim now."
     };
     format!(
-        "{first}\nIssues that others have, that are blocked, stuck or in the backlog, or that wait \
-         for an answer aren't offered. To see every open one: non list"
+        "{first}\nIssues that others have, that are blocked, stuck or in the backlog, that wait for \
+         an answer, or that belong to a project that the owner has paused aren't offered. To see \
+         every open one: non list"
     )
 }
 
@@ -192,6 +222,17 @@ pub(crate) fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
         lines.push(format!(
             "There is a handoff on it from {}: non brief {id} --part handoff",
             show.at(handoff.at)
+        ));
+    }
+    if let Some(project) = &reply.paused_project {
+        let project = quoted("", project);
+        let advice = if reply.already_yours {
+            "Ask the owner whether to go on."
+        } else {
+            "Go on only if you were told to take this issue."
+        };
+        lines.push(format!(
+            "The owner has paused this project.\n{project}\n{advice}"
         ));
     }
     if !reply.let_go.is_empty() {
@@ -325,6 +366,8 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
     let others = "What else there is: non next";
     let hint = match (failed.stand_down.as_deref()?, command) {
         ("name_in_use", _) if failed.message.contains("--take-over") => return None,
+        // There is nothing else for it to do.
+        (nonlinear_wire::RETIRED, _) => return None,
         // What costs nothing first. An agent that is only in another folder shouldn't
         // take over from anybody.
         ("name_in_use", _) if failed.detail["started_this"] == true => {
@@ -367,6 +410,8 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
         {
             format!("To say what should change: non comment {id} TEXT\n{others}")
         }
+        // The owner took it away, and the message says to ask them first.
+        ("claim_ended", _) if failed.detail["by_owner"] == true => others.into(),
         // A pull request was merged, and there is nothing left to do on it.
         ("claim_ended", _) if failed.detail["is_over"] == true => others.into(),
         ("claim_ended", _) => match id_of(command) {
@@ -402,7 +447,10 @@ pub(crate) fn not_saved(error: &ClientError, command: &Command) -> Option<String
     let (ClientError::Refused(body), Command::Done { id, text }) = (error, command) else {
         return None;
     };
-    if body.message == CRASHED || text.iter().all(|word| word.trim().is_empty()) {
+    if !body.nothing_done
+        || body.message == CRASHED
+        || text.iter().all(|word| word.trim().is_empty())
+    {
         return None;
     }
     // Whoever lost the issue can still comment on it, but not in the trash.
@@ -454,8 +502,18 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
         ClientError::Unclear(why) if changes => Failed::new(format!("{why}\n{}", unsure())),
         ClientError::Unclear(why) => Failed::new(why),
         ClientError::Later(error) => {
+            let answered = matches!(*error, ClientError::Refused(_));
             let mut failed = failed(*error, command);
-            if changes {
+            if changes && failed.stand_down.as_deref() == Some(nonlinear_wire::RETIRED) {
+                failed.message.push_str(
+                    "\nIt isn't known whether the earlier request went through. Ask the owner to check.",
+                );
+            } else if changes {
+                if answered {
+                    failed
+                        .message
+                        .insert_str(0, "This answer is only about the last try.\n");
+                }
                 failed.message.push_str(&format!(
                     "\nIt was sent before that, though, and no answer came. {}",
                     unsure()
@@ -469,7 +527,8 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
                 hint = Some("To sign on: non sign-on".into());
             }
             Failed {
-                stand_down: body.stand_down,
+                stand_down: body.stand_down.map(Into::into),
+                nothing_done: body.nothing_done,
                 message: body.message,
                 detail: body.detail,
                 notice: body.notice.map(Box::new),

@@ -30,6 +30,8 @@ struct Twin {
     comments: Vec<i64>,
     /// Two on the issue, with the same name and what is in them.
     files: Vec<i64>,
+    /// A chat with a model, in which the same was asked and answered.
+    chat: i64,
 }
 
 /// Two teams with the same in each, made side by side.
@@ -57,7 +59,21 @@ fn twins() -> (Bench, [Twin; 2]) {
                 .unwrap()
         };
         learn(None);
+        let new = nonlinear_core::NewChat {
+            place: nonlinear_core::ChatPlace::Account {
+                program: nonlinear_core::AiProgram::Codex,
+                account: None,
+            },
+            model: "model-a".into(),
+        };
+        let chat = b.store.chat_new(&owner(), &new).unwrap();
+        let asked = b.store.chat_say(&owner(), chat, SAID, &[]).unwrap();
+        let coming = b.store.chat_take(asked).unwrap().unwrap();
+        b.store.chat_add(&[(coming, SAID.into())]).unwrap();
+        let whole = nonlinear_core::SaidState::Whole;
+        assert!(b.store.chat_said(coming, whole).unwrap());
         Twin {
+            chat,
             team,
             project,
             label,
@@ -303,6 +319,7 @@ fn only_what_was_chosen_goes() {
             TrashKind::Fact => one.fact.to_string(),
             TrashKind::Team => one.team.into(),
             TrashKind::Crew => panic!("nobody of the crew is ever removed"),
+            TrashKind::Chat => one.chat.to_string(),
         };
         let before = all(&b);
         trash(&b, *kind, &id);
@@ -376,7 +393,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "issues 2: area description emptied_at parent_id project_id title touches trashed_at type",
             "issues 3: parent_id",
             "relations 1 2 blocks, 2 4 blocks: gone",
-            "search comment 10, comment 6, comment 7, comment 8, comment 9, issue 2: gone",
+            "search comment 10, comment 6, comment 7, comment 8, comment 9, file 2, file 4, issue 2: gone",
         ],
     ),
     (
@@ -392,6 +409,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
         &[
             "attachment_versions 2: sha size",
             "attachments 2: emptied_at name trashed_at",
+            "search file 2: gone",
         ],
     ),
     (
@@ -415,7 +433,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "project_labels 1: gone",
             "projects 1: emptied_at goal name trashed_at",
             "relations 1 2 blocks, 1 4 blocks, 2 4 blocks: gone",
-            "search comment 1, comment 10, comment 2, comment 3, comment 4, comment 5, comment 6, comment 7, comment 8, comment 9, decision 4, decision 5, issue 2, issue 4, rule 2: gone",
+            "search comment 1, comment 10, comment 2, comment 3, comment 4, comment 5, comment 6, comment 7, comment 8, comment 9, decision 4, decision 5, file 1, file 2, file 3, file 4, issue 2, issue 4, rule 2: gone",
         ],
     ),
     (
@@ -453,9 +471,19 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "project_labels 1: gone",
             "projects 1: emptied_at goal name trashed_at",
             "relations 1 2 blocks, 1 4 blocks, 2 4 blocks: gone",
-            "search comment 1, comment 10, comment 2, comment 3, comment 4, comment 5, comment 6, comment 7, comment 8, comment 9, decision 4, decision 5, issue 1, issue 2, issue 3, issue 4, rule 2: gone",
+            "search comment 1, comment 10, comment 2, comment 3, comment 4, comment 5, comment 6, comment 7, comment 8, comment 9, decision 4, decision 5, file 1, file 2, file 3, file 4, issue 1, issue 2, issue 3, issue 4, rule 2: gone",
             "statuses 10, 11, 12, 13, 14, 15, 16, 17, 18: name",
             "teams 2: emptied_at name proof_rules trashed_at",
+        ],
+    ),
+    (
+        // What was asked and what was answered, and what the chat was found by: each message,
+        // and its name.
+        TrashKind::Chat,
+        &[
+            "chat_said 1, 2: gone",
+            "chats 1: emptied_at model name trashed_at",
+            "search_chats 2, 3, 4: gone",
         ],
     ),
 ];

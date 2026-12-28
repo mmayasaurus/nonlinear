@@ -1,4 +1,6 @@
-//! What was found, in words. Every piece of text that somebody wrote stands on
+//! What was found, in words, as `non` prints it and as the window copies an issue. It is
+//! here so that both say the same: a copy differs only in that it has every comment, and
+//! neither names a command nor has the number that only a command asks for. Every piece of text that somebody wrote stands on
 //! lines of its own that start with `> `, titles and names of files too, so that
 //! none of it can pass for something that Nonlinear says. Only the names of crew
 //! members stand in sentences, in quotation marks: the owner gave them, and they
@@ -6,23 +8,29 @@
 
 use std::cmp::Reverse;
 
-use nonlinear_wire::{
-    AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, GoneFile,
-    Handoff, Hit, IssueView, LET_GO, NextItem, NextKind, ProjectLine, by_an_agent, lines_by_agents,
-    name_key, quoted, quoted_by, quoted_from,
-};
+use jiff::tz::TimeZone;
 
-use crate::edit::number_of;
 use crate::time::Times;
+use crate::{
+    AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, GoneFile,
+    Handoff, Hit, IssueView, LET_GO, Ms, NextItem, NextKind, ProjectLine, by_an_agent,
+    lines_by_agents, name_key, number_of, quoted, quoted_by, quoted_from,
+};
 
 /// How many comments and answers `view` shows.
 const NEWEST: usize = 3;
 
 /// Knows what time it is, and who is reading.
-pub(crate) struct Show {
+pub struct Show {
     times: Times,
     /// The reader's name in the form that names are compared in.
     me: Option<String>,
+    /// It is copied to be pasted somewhere. No command of `non` helps there, so none is
+    /// named, what a command would give is all there, and what only a command asks for
+    /// isn't.
+    pasted: bool,
+    /// The reader used a tool of `non mcp`, and typed nothing.
+    pub by_a_tool: bool,
 }
 
 /// Several blocks with an empty line between them.
@@ -35,13 +43,13 @@ fn field(label: &str, text: &str, outside: bool) -> String {
     format!("{label}:\n{}", quoted_from(text, outside))
 }
 
-pub(crate) fn counted(count: usize, what: &str) -> String {
+pub fn counted(count: usize, what: &str) -> String {
     let s = if count == 1 { "" } else { "s" };
     format!("{count} {what}{s}")
 }
 
 /// A size as a person reads it.
-pub(crate) fn size(bytes: u64) -> String {
+pub fn size(bytes: u64) -> String {
     const UNITS: [&str; 3] = ["KB", "MB", "GB"];
     if bytes < 1024 {
         return counted(usize::try_from(bytes).unwrap_or(usize::MAX), "byte");
@@ -55,14 +63,37 @@ pub(crate) fn size(bytes: u64) -> String {
 }
 
 impl Show {
-    pub(crate) fn new(me: Option<&str>) -> Show {
+    pub fn new(me: Option<&str>) -> Show {
         Show {
             times: Times::here(),
             me: me.map(name_key),
+            pasted: false,
+            by_a_tool: false,
         }
     }
 
-    pub(crate) fn at(&self, ms: i64) -> String {
+    /// For somebody who copies an issue at this time, in this Mac's time zone, to paste it
+    /// somewhere.
+    pub fn to_paste_at(now: Ms) -> Show {
+        Show {
+            times: Times::new(now, TimeZone::system()),
+            me: None,
+            pasted: true,
+            by_a_tool: false,
+        }
+    }
+
+    /// A sentence of ours, and behind it the command that gives more. Whoever pastes the
+    /// text has no use for the command.
+    fn with_more(&self, sentence: &str, command: &str) -> String {
+        if self.pasted {
+            format!("{sentence}.")
+        } else {
+            format!("{sentence}: {command}")
+        }
+    }
+
+    pub fn at(&self, ms: i64) -> String {
         self.times.at(ms)
     }
 
@@ -100,7 +131,7 @@ impl Show {
 
     // ---- Several issues ----
 
-    pub(crate) fn list(&self, issues: &[IssueView]) -> String {
+    pub fn list(&self, issues: &[IssueView]) -> String {
         let one = |issue: &IssueView| {
             format!(
                 "{}\n{}",
@@ -111,7 +142,7 @@ impl Show {
         apart(issues.iter().map(one).collect())
     }
 
-    pub(crate) fn next(&self, items: &[NextItem]) -> String {
+    pub fn next(&self, items: &[NextItem]) -> String {
         let one = |(number, item): (usize, &NextItem)| {
             let issue = &item.issue;
             let why = match item.why {
@@ -141,7 +172,7 @@ impl Show {
         apart((1..).zip(items).map(one).collect())
     }
 
-    pub(crate) fn areas(&self, areas: &[(String, u32)]) -> String {
+    pub fn areas(&self, areas: &[(String, u32)]) -> String {
         let one = |(area, count): &(String, u32)| {
             let count = counted(usize::try_from(*count).unwrap_or(usize::MAX), "open issue");
             field(&format!("{count} in the area"), area, false)
@@ -149,7 +180,7 @@ impl Show {
         apart(areas.iter().map(one).collect())
     }
 
-    pub(crate) fn projects(&self, projects: &[ProjectLine]) -> String {
+    pub fn projects(&self, projects: &[ProjectLine]) -> String {
         let one = |project: &ProjectLine| {
             let open = usize::try_from(project.open).unwrap_or(usize::MAX);
             let label = format!(
@@ -220,7 +251,7 @@ impl Show {
 
     // ---- One issue ----
 
-    pub(crate) fn view(&self, issue: &IssueView) -> String {
+    pub fn view(&self, issue: &IssueView) -> String {
         let id = &issue.id;
         let mut parts = vec![self.top(issue)];
         if !issue.description.trim().is_empty() {
@@ -234,18 +265,21 @@ impl Show {
         if !issue.attachments.is_empty() {
             let files = issue.attachments.iter().map(|file| self.file(file));
             let files: Vec<String> = files.collect();
-            parts.push(format!(
-                "## Files\n{}\nTo look at one, copy it first: non save FILE-NUMBER --to PATH",
-                files.join("\n")
-            ));
+            let mut part = format!("## Files\n{}", files.join("\n"));
+            if !self.pasted {
+                part.push_str("\nTo look at one, copy it first: non save FILE-NUMBER --to PATH");
+            }
+            parts.push(part);
         }
         parts.extend(self.questions(issue));
         let mut handoffs = issue.handoffs.iter().filter(|one| one.says_something());
         if let Some(handoff) = handoffs.next() {
             let mut part = format!("## Last handoff\n{}", self.handoff(handoff, issue.outside));
             if handoffs.next().is_some() {
+                let command = format!("non brief {id} --part handoff");
                 part.push_str(&format!(
-                    "\nThere are older ones too: non brief {id} --part handoff"
+                    "\n{}",
+                    self.with_more("There are older ones too", &command)
                 ));
             }
             parts.push(part);
@@ -297,11 +331,13 @@ impl Show {
                 self.at(issue.updated_at)
             ),
         ];
-        // An edit of the two has to say it.
-        lines.push(format!(
-            "The number of its title and description: {}",
-            number_of(&issue.title, &issue.description)
-        ));
+        // An edit of the two has to say it. Whoever pastes a copy somewhere edits nothing.
+        if !self.pasted {
+            lines.push(format!(
+                "The number of its title and description: {}",
+                number_of(&issue.title, &issue.description)
+            ));
+        }
         if let Some(at) = issue.finished_at {
             lines.push(format!("Finished {}.", self.at(at)));
         }
@@ -447,7 +483,8 @@ impl Show {
                 more => Some(format!("There are {more} more")),
             };
             if let Some(more) = more {
-                part.push_str(&format!("\n{more}: non brief {} --part decided", issue.id));
+                let command = format!("non brief {} --part decided", issue.id);
+                part.push_str(&format!("\n{}", self.with_more(&more, &command)));
             }
             parts.push(part);
         }
@@ -455,7 +492,7 @@ impl Show {
     }
 
     /// A question with everything that belongs to it, and its answer if it has one.
-    pub(crate) fn question(&self, ask: &AskView) -> String {
+    pub fn question(&self, ask: &AskView) -> String {
         let on = match &ask.issue {
             Some(issue) => format!(" on {issue}"),
             None => String::new(),
@@ -538,7 +575,12 @@ impl Show {
         if count == 0 {
             return "## Comments\nThere are none.".into();
         }
-        let hidden = count.saturating_sub(NEWEST);
+        // A copy has them all: nothing there leads to the rest.
+        let hidden = if self.pasted {
+            0
+        } else {
+            count.saturating_sub(NEWEST)
+        };
         let mut part = String::from("## Comments");
         if hidden > 0 {
             part.push_str(&format!(
@@ -552,7 +594,7 @@ impl Show {
         part
     }
 
-    pub(crate) fn comments(&self, comments: &[CommentView]) -> String {
+    pub fn comments(&self, comments: &[CommentView]) -> String {
         apart(comments.iter().map(|c| self.comment(c)).collect())
     }
 
@@ -580,7 +622,7 @@ impl Show {
 
     // ---- Search ----
 
-    pub(crate) fn hits(&self, hits: &[Hit]) -> String {
+    pub fn hits(&self, hits: &[Hit]) -> String {
         apart(hits.iter().map(|hit| self.hit(hit)).collect())
     }
 
@@ -589,6 +631,11 @@ impl Show {
         let label = match hit.kind.as_str() {
             "issue" => format!("{id}, filed by {by}"),
             "comment" => format!("A comment on {id}, by {by}. The issue is called"),
+            "file" => {
+                let number = hit.file.map(|number| format!(" number {number}"));
+                let number = number.unwrap_or_default();
+                format!("File{number} on {id}, added by {by}. The issue is called")
+            }
             "decision" if hit.reported => format!(
                 "Decision {id}, as {by} reported it. The owner hasn't confirmed it. It begins"
             ),
@@ -596,14 +643,23 @@ impl Show {
             "rule" => format!("Rule {id}, by {by}. It begins"),
             _ => format!("Fact {id}, learned by {by}. It begins"),
         };
-        // Of an issue and a comment that is only the title. A fact begins there.
-        let is_title = matches!(hit.kind.as_str(), "issue" | "comment");
+        // Of an issue, a comment and a file that is only the issue's title. A fact begins
+        // there.
+        let is_file = hit.kind == "file";
+        let is_title = is_file || matches!(hit.kind.as_str(), "issue" | "comment");
         let by = if is_title { "owner" } else { &hit.by };
         let mut lines = self.said(&label, &hit.title, hit.outside, by);
         if !hit.snippet.trim().is_empty() && hit.snippet != hit.title {
+            // Of a file that is its name, which has no author's mark anywhere.
+            let label = if is_file {
+                "The file is called"
+            } else {
+                "Found in"
+            };
             let another = hit.authors.iter().find_map(|by| self.another(by));
-            let by = another.filter(|_| is_title).unwrap_or("owner");
-            let found = self.said("Found in", &hit.snippet, hit.outside, by);
+            let by = another.filter(|_| is_title && !is_file);
+            let by = by.unwrap_or("owner");
+            let found = self.said(label, &hit.snippet, hit.outside, by);
             lines = format!("{lines}\n{found}");
         }
         lines

@@ -71,6 +71,7 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
   watched INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL, last_moved INTEGER NOT NULL,
   expires_at INTEGER NOT NULL, ended_at INTEGER,
   by_itself INTEGER NOT NULL DEFAULT 0, program_run TEXT, program_heard INTEGER, cleared_at INTEGER, cleared_in TEXT,
+  run_by_hook INTEGER,
   run_ended_at INTEGER, run_before TEXT, took_over INTEGER NOT NULL DEFAULT 0) STRICT;
 -- by_itself: nobody signed on, so it ends with its last claim.
 -- program_run: in a wrapper, whose name for the run is external_id, the program's own.
@@ -78,6 +79,9 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
 -- said that it ended.
 -- cleared_at: its conversation was cleared then, and goes on under another name.
 -- cleared_in: the worktree or folder that this was said from. The agent may have gone there since the session began.
+-- run_by_hook: empty unless only a hook has said that this run is this agent's, and no command of its own has come
+-- since. Then: when it was last heard from before that, or 0 if that hook began it. A sign-on by hand of somebody
+-- else from the same run takes the run away from it.
 -- run_ended_at: nobody works in it since then. It is open for its claims, until the next run.
 -- run_before: the run that was at work here until the start of another one took its place, by the name that its own
 -- hooks give. It gets the place back once nobody else is at work here any more.
@@ -87,6 +91,7 @@ CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT N
   kind TEXT NOT NULL CHECK(kind IN ('work','check')), crew_id INTEGER NOT NULL REFERENCES crew,
   session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,
   last_moved INTEGER NOT NULL, expires_at INTEGER NOT NULL, handoff_asked_at INTEGER, ended_at INTEGER, end_reason TEXT,
+  ended_by TEXT,                                              -- who ended it, written as the actor of an event is
   -- Where the history and the comments stood when it started and ended, for what goes by order and not by the clock.
   after_event INTEGER NOT NULL DEFAULT 0, after_comment INTEGER NOT NULL DEFAULT 0, ended_event INTEGER,
   told_event INTEGER) STRICT;                                 -- the last move to another team that its agent has heard of
@@ -124,8 +129,9 @@ CREATE INDEX asks_open ON asks(closed_at) WHERE closed_at IS NULL;  -- what list
 CREATE INDEX asks_untold ON asks(crew_id) WHERE told_at IS NULL;  -- what every reply looks up
 CREATE TABLE brain(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER REFERENCES teams, project_id INTEGER REFERENCES projects,
   kind TEXT NOT NULL CHECK(kind IN ('decision','learned','rule')), text TEXT NOT NULL, source TEXT, author TEXT NOT NULL,
-  at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT, last_used_at INTEGER, trashed_at INTEGER,
-  emptied_at INTEGER) STRICT;
+  at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT,
+  last_used_at INTEGER, last_used_by TEXT,                    -- when a brief last held it, and whose brief that was
+  trashed_at INTEGER, emptied_at INTEGER) STRICT;
 CREATE TABLE attachments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFERENCES issues, name TEXT NOT NULL,
   outside INTEGER NOT NULL DEFAULT 0, trashed_at INTEGER, emptied_at INTEGER) STRICT;  -- outside: somebody outside added it
 CREATE TABLE attachment_versions(id INTEGER PRIMARY KEY,      -- the order they were saved in, whatever the clock said
@@ -133,6 +139,11 @@ CREATE TABLE attachment_versions(id INTEGER PRIMARY KEY,      -- the order they 
   sha TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE(attachment_id, version)) STRICT;
 CREATE INDEX attachments_by_issue ON attachments(issue_id);   -- also looked up for every issue in a list
 CREATE INDEX versions_by_sha ON attachment_versions(sha);      -- every attach asks what size a hash has
+-- For what the screens read. These lines stand apart from the tables that they are about, because several branches
+-- change those at the same time. Fold them into the tables before the first release.
+CREATE INDEX issues_by_filer ON issues(created_by);            -- whose rows say another name after a rename
+ALTER TABLE brain ADD COLUMN checked_at INTEGER;               -- when checked_by said that it still holds
+CREATE INDEX asks_by_decision ON asks(decision_id) WHERE decision_id IS NOT NULL;  -- the question behind a decision
 CREATE TABLE sent_files(sha TEXT PRIMARY KEY,                  -- sent, and not attached yet
   at INTEGER NOT NULL, written INTEGER NOT NULL) STRICT;       -- written: when the file was, in nanoseconds
 CREATE TABLE events(id INTEGER PRIMARY KEY CHECK(id > 0), at INTEGER NOT NULL, actor TEXT NOT NULL, session_id TEXT, request_id TEXT,
@@ -152,7 +163,10 @@ CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT
 -- With no id given, NEW.id is undefined here (-1 in practice), which the CHECK keeps out of the table.
 CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FROM events WHERE id = NEW.id)
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
+CREATE INDEX events_by_request ON events(request_id) WHERE request_id IS NOT NULL;  -- after a reply was forgotten
 CREATE INDEX events_by_issue ON events(issue_id) WHERE issue_id IS NOT NULL;  -- the history of one issue
+-- Each group, owner or crew, is already in event order by rowid.
+CREATE INDEX history_by ON events(actor = 'owner') WHERE actor <> 'system' AND kind <> 'draft.set';
 -- When a question on an issue was last answered, which `next` looks up.
 CREATE INDEX answers_by_issue ON events(issue_id) WHERE kind IN ('ask.answer', 'ask.report');
 CREATE INDEX moves_by_issue ON events(issue_id) WHERE kind = 'issue.team';  -- what every reply looks up for an agent's issues
@@ -168,7 +182,8 @@ CREATE INDEX renumberings ON events(kind) WHERE kind = 'board.renumber';  -- fro
 CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT, actor TEXT NOT NULL, input_hash BLOB,
   reply TEXT, at INTEGER NOT NULL) STRICT;
 CREATE INDEX replies_by_age ON requests(at) WHERE reply IS NOT NULL;
-CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, tokenize = 'porter unicode61');
+-- lines: what "done" means for an issue, apart from its description, so that a hit can say in which of them it is.
+CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, lines, tokenize = 'porter unicode61');
 
 -- ---- GitHub: pull requests, and the issues that they are about ----
 CREATE TABLE repos(id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -211,7 +226,8 @@ CREATE TABLE limit_readings(account TEXT NOT NULL,             -- the program, a
 -- Who checked something, and which issues were stuck. Whoever asks for it has to name the same three kinds.
 CREATE INDEX work_events ON events(kind) WHERE kind IN ('check.fail', 'check.pass', 'issue.stuck');
 -- Whose an answer was is asked for each one, also long after the claim has ended.
-CREATE INDEX claims_by_session ON claims(session_id);
+-- Usage looks back to when it was sent. For a sign of life SQLite prefers the smaller live index.
+CREATE INDEX claims_by_session ON claims(session_id, started_at);
 -- Which runs a session ever was. It forgets the name of a run once that has ended, and only then is it counted.
 CREATE TABLE session_runs(run TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES sessions,
   PRIMARY KEY(run, session_id)) STRICT, WITHOUT ROWID;

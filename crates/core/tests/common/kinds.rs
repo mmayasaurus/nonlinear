@@ -52,8 +52,7 @@ pub fn all_kinds() -> BTreeSet<String> {
     kinds
 }
 
-/// The name of every call that changes something: what stands between quotes first after
-/// a `.write(`.
+/// The name of every call that changes something, given directly or chosen in a local variable.
 pub fn all_calls() -> BTreeSet<String> {
     let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut calls = BTreeSet::new();
@@ -69,19 +68,29 @@ pub fn all_calls() -> BTreeSet<String> {
             continue;
         }
         let source = fs::read_to_string(&path).unwrap();
-        let calls_of = |how: &str| source.split(how).skip(1).collect::<Vec<_>>();
-        for call in [calls_of("self.write("), calls_of("self.on_known(")].concat() {
-            // It gets the name from whoever calls it, and those are here too.
-            if call.starts_with("ctx, op, ") {
-                continue;
+        for how in ["self.write(", "self.write_untold(", "self.on_known("] {
+            for (at, _) in source.match_indices(how) {
+                let call = &source[at + how.len()..];
+                let op = call.split(',').nth(1).unwrap().trim();
+                if op.starts_with('"') {
+                    calls.insert(op.trim_matches('"').to_owned());
+                    continue;
+                }
+                let function = source[..at].rsplit("fn ").next().unwrap();
+                // A parameter gets its name from the caller, which is checked too.
+                if function.contains(&format!("{op}: &str")) {
+                    continue;
+                }
+                let (_, choice) = function
+                    .rsplit_once(&format!("let {op} = "))
+                    .unwrap_or_else(|| panic!("{name} hides the name of a call in {op}"));
+                let (choice, _) = choice.split_once(';').unwrap();
+                assert!(
+                    choice.contains('"'),
+                    "{name} hides the name of a call in {op}"
+                );
+                calls.extend(choice.split('"').skip(1).step_by(2).map(str::to_owned));
             }
-            let mut parts = call.split('"');
-            let before = parts.next().unwrap();
-            assert!(
-                before.len() < 60,
-                "{name} hides the name of a call: {before}"
-            );
-            calls.insert(parts.next().unwrap().to_owned());
         }
     }
     // As many as there were when this was written.

@@ -19,6 +19,10 @@ mod brief_parts;
 mod brief_warnings;
 mod cant_use;
 mod changes;
+mod chat_says;
+mod chat_search;
+mod chat_tuning;
+mod chats;
 mod claims;
 mod clock;
 mod crew;
@@ -66,6 +70,7 @@ mod pull_ids;
 mod pull_moves;
 mod pull_text;
 mod pulls;
+mod reads;
 mod relations;
 mod remains;
 mod replies;
@@ -102,6 +107,7 @@ mod views;
 pub use accounts::Account;
 pub use backup_keep::{OF_THE_MAC, no_longer_needed};
 pub use cant_use::{CantUse, Lacking, Odd};
+pub use chats::ChatToRun;
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};
 pub use cut_off::{Found, LastLog, from_when};
@@ -131,8 +137,15 @@ pub use nonlinear_wire::{
     Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind,
     Undone, VersionView, What,
 };
+// Chats with AI models.
+pub use nonlinear_wire::{
+    BY_ITSELF, ChatFile, ChatFind, ChatList, ChatPage, ChatPlace, ChatRow, ChatSaid, ChatState,
+    ChatWait, NewChat, NewChatFile, SaidBy, SaidState, Tuning,
+};
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
+// What the screens read beside the rows.
+pub use nonlinear_wire::{BrainPage, FactAsk, FactView, HistoryBy, Spent};
 pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
 // What the screens asked for.
 pub use nonlinear_wire::{Filed, Had, Joining, NewFile};

@@ -7,7 +7,7 @@ use std::path::Path;
 use nonlinear_wire::{
     AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, Me, NewAsk,
     NewHandoff, NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile, Reply, Saved,
-    for_a_shell, quoted,
+    for_a_shell, quoted, quoted_from,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -20,12 +20,12 @@ use crate::identity::{self, Named, Source};
 use crate::output::{To, What, print};
 use crate::place;
 use crate::run::Run;
-use crate::show::{Show, size};
 use crate::words::{
     SPELLING, WHO, checked, claimed, failed, finished, hint, nobody, not_saved, nothing_next,
-    open_questions, summed_up, unknown, whoami, with_option,
+    open_questions, retired, summed_up, unknown, whoami, with_option,
 };
 use crate::{from_where, input, mcp, save};
+use nonlinear_wire::{Show, size};
 
 /// Runs a command line and gives back the exit code.
 pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
@@ -157,11 +157,13 @@ fn is_about_me(command: &Command) -> bool {
 }
 
 /// Who `--agent`, the environment or a file near the place says it is. A command that is
-/// somebody's own needs one.
+/// somebody's own needs one. `nobody` says how to give one, for whoever typed a command or
+/// for whoever used a tool.
 pub(crate) fn who(
     command: &Command,
     agent: Option<&str>,
     place: &Place,
+    nobody: fn() -> Failed,
 ) -> Result<Option<Named>, Failed> {
     let named = identity::find(agent, &place.folder).map_err(|why| why.to_string())?;
     if needs_somebody(command) && named.is_none() {
@@ -210,7 +212,7 @@ impl Ready {
     ) -> Result<Ready, Failed> {
         let home = home()?;
         let place = place::here()?;
-        let named = who(command, agent, &place)?;
+        let named = who(command, agent, &place, nobody)?;
         // Before anything goes out.
         if let Command::Save { to, .. } = command {
             save::must_be_free(to)?;
@@ -239,6 +241,11 @@ impl Ready {
             .map_err(|error| failed(error, command))?;
         let mut only_reads = None;
         if let (SignedIn::Unknown, Some(named)) = (signed_in, &named) {
+            // The name of somebody who was retired is in no file any more either. That one
+            // has to stop, whatever it asks for.
+            if let Some(name) = client.retired(&place, &named.name) {
+                return Err(retired(&name));
+            }
             let who = unknown(named);
             if needs_somebody(command) {
                 return Err(Failed::new(format!("{WHO}\n{who}\n{SPELLING}")));
@@ -259,6 +266,12 @@ impl Ready {
             name,
         };
         Ok((ready, only_reads))
+    }
+
+    /// For somebody who used a tool of `non mcp`: what is said names no option to type.
+    pub(crate) fn by_a_tool(mut self) -> Ready {
+        self.show.by_a_tool = true;
+        self
     }
 
     // ---- Each command ----
@@ -873,7 +886,7 @@ impl Ready {
             format!(
                 "{what} It is called:\n{}\nTo show with it that the work does what it should: \
                  non prove {id} TEXT --file {number}",
-                quoted("", &attached.name)
+                quoted_from(&attached.name, attached.outside)
             )
         })
     }

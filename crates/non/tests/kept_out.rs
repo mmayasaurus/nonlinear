@@ -214,8 +214,40 @@ fn an_idle_window_reads_who_has_its_place() {
     assert_eq!(who_has(&a, &one), "agent-a");
 }
 
-/// `non run` around a Claude Code whose hooks aren't set up, which starts a helper whose
-/// hooks are. The helper's start is the first that is heard from inside, so it has the
+#[test]
+fn a_helper_that_starts_after_a_command_named_the_program_gets_nothing() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let a = a.with("TMPDIR", a.folder.to_str().unwrap());
+    let id = team.issue("One");
+    let start = claude("helper").starts(&a.folder, "startup").to_string();
+    fs::write(a.folder.join("start.json"), start).unwrap();
+    let non = env!("CARGO_BIN_EXE_non");
+    let script = team.real(&format!(
+        "set -e; export CLAUDE_CODE_SESSION_ID=run-1; '{non}' claim {id}; \
+         '{non}' hook --program claude < start.json > helper.txt; \
+         '{non}' comment {id} Hello; '{non}' handoff {id} --next Check; \
+         '{non}' done {id} Written"
+    ));
+    let said = a.non(&["run", "--", "/bin/sh", "-c", &script]);
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    assert_eq!(fs::read_to_string(a.folder.join("helper.txt")).unwrap(), "");
+    assert!(
+        said.out.contains(&format!("Your comment is on {id}.")),
+        "{said:?}"
+    );
+    assert!(
+        said.out.contains(&format!("Your handoff is on {id}.")),
+        "{said:?}"
+    );
+    assert!(
+        said.out.contains(&format!("Your part of {id} is done")),
+        "{said:?}"
+    );
+}
+
+/// A script claims before the program names itself. The helper's start is the
+/// first that says which program is at work inside `non run`, so it has the
 /// place, and the agent itself is kept out. Nothing shows which of the two started the
 /// other, so what the agent reads says both before it says what to do.
 #[test]
@@ -228,8 +260,9 @@ fn an_agent_inside_non_run_reads_that_it_can_be_either_way_round() {
     fs::write(a.folder.join("start.json"), start).unwrap();
     let non = program();
     let script = team.real(&format!(
-        "export CLAUDE_CODE_SESSION_ID=run-1; '{non}' claim {id} > claimed.txt 2>&1; \
+        "unset CLAUDE_CODE_SESSION_ID; '{non}' claim {id} > claimed.txt 2>&1; \
          '{non}' hook --program claude < start.json > helper.txt 2>&1; \
+         export CLAUDE_CODE_SESSION_ID=run-1; \
          '{non}' comment {id} Hello > kept-out.txt 2>&1; echo \"code $?\" >> kept-out.txt; \
          '{non}' sign-on --take-over > over.txt 2>&1; echo \"code $?\" >> over.txt; \
          '{non}' claim {id} > again.txt 2>&1"
