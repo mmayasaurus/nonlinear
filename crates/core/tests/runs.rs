@@ -2177,6 +2177,16 @@ fn a_run_is_only_the_agents_whose_shift_has_exactly_its_name() {
     let also = Run::plain(&b, third, &here, "run-1").of_claude();
     also.signs_on(false, false).unwrap();
     assert_eq!(whose("run-1"), None);
+    // A folder that names one of them can't settle it either.
+    for report in [
+        START,
+        Report::Working,
+        Report::Stopping,
+        Report::Cleared,
+        Report::Ended,
+    ] {
+        assert!(!first.known(report), "{report:?}");
+    }
     // One of them was retired, which ends its shift.
     let retired = third.to_string();
     b.store
@@ -2657,15 +2667,17 @@ fn an_agent_that_only_looks_keeps_its_issue_when_a_helper_signs_on() {
     assert_eq!(holder(&b, &id).as_ref(), Some(&session));
     assert_eq!(row::<String>(&b, "external_id", &session), "run-1");
     assert_eq!(b.store.whose_run("run-1", None).unwrap(), None);
-    // Its tools go on, and count for nobody. 1 minute after the last look has passed.
-    let mut held = Vec::new();
-    for _ in 0..13 {
+    // The folder still names agent-b. Even so, tools from a run with two names
+    // count for neither. One minute since the last look has passed.
+    for _ in 0..11 {
         b.pass(10 * MINUTE);
-        assert_eq!(says_by_its_run(&b, &works, Report::Working), None);
-        b.store.tick().unwrap();
-        held.push(holder(&b, &id).is_some());
+        a_hook(&b, &works, Report::Working, Some(other));
+        assert_eq!(holder(&b, &id).as_ref(), Some(&session));
     }
-    assert_eq!(held, [[true; 11].as_slice(), &[false; 2]].concat());
+    b.pass(9 * MINUTE);
+    assert_eq!(holder(&b, &id).as_ref(), Some(&session));
+    b.pass(1);
+    assert_eq!(holder(&b, &id), None);
 }
 
 /// One thing that can happen in a folder where an agent has left an issue.

@@ -478,9 +478,9 @@ impl Asked<'_> {
             // sign of life for the one that is here. Which account an agent runs on is asked
             // before its program is there, and is about no session at all.
             (_, None) | (Ok(Op::SignOn { .. } | Op::Run(_) | Op::RunsOn), _) => Ok(None),
-            // That a notice was read says as little about who is there as the look that
-            // it came with: `non` says so by itself after it has printed one.
-            (Ok(Op::Told { .. }), Some(who)) => visit(store, Needs::Looks, who),
+            // Check that another run isn't answering for this one. The command or hook
+            // that printed the notice already counted. Its receipt says nothing more.
+            (Ok(Op::Told { .. }), Some(who)) => Ok(store.session_to_look(who.crew, &who.spot)?),
             // That it is there is all that is asked for, so it is noted later.
             (Ok(Op::Heard { .. }), Some(who)) => Ok(store.session_for(who.crew, &who.spot)?),
             (_, Some(who)) => visit(store, needs, who),

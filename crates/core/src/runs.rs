@@ -73,6 +73,9 @@ impl Store {
             take_over: false,
         };
         let session = self.write(ctx, "run_started", &(&on, &at.program_run, start), |tx| {
+            if shared(tx.conn, at)? {
+                return Ok(None);
+            }
             let sessions = live_sessions(tx.conn, crew)?;
             let same_run = sessions
                 .iter()
@@ -151,17 +154,7 @@ impl Store {
         program_run: Option<&str>,
     ) -> Result<Option<String>, CoreError> {
         self.read(|conn| {
-            let mut statement = conn.prepare(
-                "SELECT crew.name FROM sessions JOIN crew ON crew.id = sessions.crew_id
-                 WHERE sessions.ended_at IS NULL AND crew.trashed_at IS NULL
-                   AND sessions.external_id = ?1
-                   AND (?2 IS NULL OR
-                        (sessions.program_heard IS NOT NULL AND sessions.program_run = ?2))
-                 LIMIT 2",
-            )?;
-            let names = statement
-                .query_map(params![run, program_run], |r| r.get(0))?
-                .collect::<Result<Vec<String>, _>>()?;
+            let names = names_in_run(conn, run, program_run)?;
             Ok(match names.as_slice() {
                 [name] => Some(name.clone()),
                 _ => None,
@@ -353,6 +346,10 @@ impl Store {
                 }
                 return Ok(false);
             };
+            // The companion speaks for the whole run, even with several programs in it.
+            if !(session.wrapped && at.program_run.is_none()) && shared(tx.conn, at)? {
+                return Ok(false);
+            }
             refresh(tx, &session.id, Sign::Hook)?;
             change(tx, &session)?;
             Ok(true)
@@ -362,6 +359,35 @@ impl Store {
             issues: Vec::new(),
         })
     }
+}
+
+/// Two names are enough to know that a hook can't tell whose work it is.
+fn names_in_run(
+    conn: &Connection,
+    run: &str,
+    program_run: Option<&str>,
+) -> Result<Vec<String>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT crew.name FROM sessions JOIN crew ON crew.id = sessions.crew_id
+         WHERE sessions.ended_at IS NULL AND crew.trashed_at IS NULL
+           AND sessions.external_id = ?1
+           AND (?2 IS NULL OR
+                (sessions.program_heard IS NOT NULL AND sessions.program_run = ?2))
+         LIMIT 2",
+    )?;
+    let names = statement
+        .query_map(params![run, program_run], |r| r.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    Ok(names)
+}
+
+/// A hook that found no single name may have gone by the folder. Check again
+/// inside the transaction, since a helper can sign on between the two calls.
+fn shared(conn: &Connection, at: &Spot) -> Result<bool, CoreError> {
+    let Some(run) = &at.run else {
+        return Ok(false);
+    };
+    Ok(names_in_run(conn, run, at.program_run.as_deref())?.len() > 1)
 }
 
 /// The session of exactly this run, and in a run that `non run` named, of exactly
@@ -401,6 +427,9 @@ fn at_work(
     at: &Spot,
     (now, limits): (Ms, Limits),
 ) -> Result<Option<(Session, Shows)>, CoreError> {
+    if shared(conn, at)? {
+        return Ok(None);
+    }
     if let Some(session) = known_run(conn, crew, at)? {
         return Ok(Some((session, Shows::Known)));
     }
