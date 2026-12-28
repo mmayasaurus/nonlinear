@@ -255,7 +255,12 @@ test('adding an agent with the keys alone, and nothing that was written is lost 
 
   await name.press('Tab')
   await expect(dialog(page)).toContainText('Signed in with a plan')
+  // No letter changes what it runs on while the list is closed.
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('option', { name: 'Claude, account 1' })).toBeFocused()
   await page.keyboard.type('Codex')
+  await expect(page.getByRole('option', { name: /^Codex/ })).toBeFocused()
+  await page.keyboard.press('Enter')
   await expect(dialog(page)).toContainText('Runs on a paid key')
   await expect(dialog(page)).toContainText('Each request costs money.')
   // The form offers this link when the account can't be used as it is. It leads away, and loses nothing.

@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
+import type { Had } from '../src/wire/Had.ts'
+import type { IssueRow } from '../src/wire/IssueRow.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
 
 // The window around every screen, tried with screens that are made up:
@@ -129,8 +131,10 @@ test('the sidebar has an entry only for a screen that is built, and no key and n
   expect(path(page)).toBe('/waiting')
 
   const other = await openWindow({ ...shell, path: '/mine?without=/crew/:page?' })
-  // The letter after G is used up, also if it leads nowhere: C alone would open "New issue".
+  // Before the window is there, nothing is in it either, and nobody hears a key.
+  await expect(entry(other, 'Inbox')).toBeVisible()
   await expect(entry(other, 'Crew and accounts')).toHaveCount(0)
+  // The letter after G is used up, also if it leads nowhere: C alone would open "New issue".
   await other.getByRole('main').focus()
   await keys(other, 'g', 'c')
   await pictures(other, 5)
@@ -360,13 +364,19 @@ test('a list whose lines come late is where it was once they are there, unless s
   }
 })
 
+/** Who has an issue, as somebody saw it who puts it into the trash. */
+function hadBy(rows: readonly IssueRow[], id: string): Had | null {
+  const claim = rows.find((one) => one.id === id)?.claim
+  return claim ? { crew: claim.crew, since: claim.since } : null
+}
+
 /** Others put these into the trash while the page of an issue is open. Goes on once the window has
     heard of it. */
 async function trashMeanwhile(page: Page, nonlinear: Nonlinear, ids: readonly string[]) {
   const there = page.getByRole('status', { name: 'How many issues there are' })
   const before = Number(await there.textContent())
   const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
-  await nonlinear.call({ owner: { trash: ids.map((id) => ({ kind: 'issue' as const, id, held_by: rows.find((one) => one.id === id)?.claim?.crew ?? null })) } })
+  await nonlinear.call({ owner: { trash: ids.map((id) => ({ kind: 'issue' as const, id, held_by: hadBy(rows, id) })) } })
   const isOpen = ids.some((id) => path(page) === `/issue/${id}`)
   if (isOpen) await expect(page.getByRole('heading', { name: /^There is no issue / })).toBeVisible()
   else await expect(there).toHaveText(String(before - ids.length))
@@ -528,7 +538,7 @@ test('whoever comes back to a list that others made shorter has the focus on the
   await expect(heading(page, 'TST-36')).toBeVisible()
   const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
   const trash = (ids: readonly string[]) =>
-    nonlinear.call({ owner: { trash: ids.map((id) => ({ kind: 'issue' as const, id, held_by: rows.find((one) => one.id === id)?.claim?.crew ?? null })) } })
+    nonlinear.call({ owner: { trash: ids.map((id) => ({ kind: 'issue' as const, id, held_by: hadBy(rows, id) })) } })
   // So many of those above it that the list can't stand where it stood, and its line is
   // further up than what is in sight.
   const above = rows.map(({ id }) => id).filter((id) => Number(id.slice(4)) < 29)
@@ -673,7 +683,7 @@ test('the same thing written in another way leads to the one address that it has
 
 test('the old ID of an issue that went to another team leads to the new one', async ({ nonlinear, openWindow }) => {
   await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
-  const { issues: [moved] } = await nonlinear.call({ owner: { move_to_team: { ids: ['TST-4'], team: 'WEB' } } })
+  const { issues: [moved] } = await nonlinear.call({ owner: { move_to_team: { ids: ['TST-4'], team: 'WEB', had: {} } } })
   expect(moved?.to).toBe('WEB-1')
   const page = await openWindow({ ...shell, path: '/issue/TST-4' })
   await expect(heading(page, 'WEB-1')).toBeVisible()
@@ -692,7 +702,7 @@ test('an issue that comes back from the trash has its name again', async ({ nonl
   const page = await openWindow({ ...shell, path: '/issue/TST-7', mayComplain: true })
   await expect(page).toHaveTitle(/^TST-7, /)
   const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
-  const held_by = rows.find(({ id }) => id === 'TST-7')?.claim?.crew ?? null
+  const held_by = hadBy(rows, 'TST-7')
   await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: 'TST-7', held_by }] } })
   await expect(page.getByRole('heading', { name: 'There is no issue TST-7' })).toBeVisible()
   await expect(page).toHaveTitle('Nothing here')
@@ -1151,7 +1161,7 @@ test('the sidebar is as it is drawn, also with names that are too long for it', 
 test('the team’s menu leads to another team, and the sidebar shows what that one has', async ({ nonlinear, openWindow }) => {
   test.slow() // it opens more windows to see what was kept, and on a busy computer each takes long
   await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
-  await nonlinear.call({ create: { issue: { team: 'WEB', title: 'A page about us', description: '', kind: 'feature', area: null, priority: 0, project: null, parent: null, labels: [], done_means: [], touches: [], outside: false }, anyway: true } })
+  await nonlinear.call({ create: { issue: { team: 'WEB', title: 'A page about us', description: '', kind: 'feature', area: null, priority: 0, project: null, parent: null, labels: [], done_means: [], touches: [], outside: false, status: null, owners: [], due_on: null, files: [] }, anyway: true } })
   const page = await openWindow({ ...shell, path: '/team/TST/issues' })
   await expect(heading(page, 'All issues of Test')).toBeVisible()
   await page.getByRole('button', { name: 'Test, go to another team' }).click()
