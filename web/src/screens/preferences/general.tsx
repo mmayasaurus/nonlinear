@@ -3,6 +3,7 @@ import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Switch } from '../../parts/tick.tsx'
+import { About } from '../said/about.tsx'
 import { PreferencesColumn, PreferencesHead, Setting, type PreferencesPages, type Saving } from './head.tsx'
 import { tellings, type Telling } from './telling.ts'
 
@@ -54,7 +55,10 @@ export function Preferences({
             />
           </div>
         </Setting>
-        <Setting name="The command non" hint="Your agents talk to Nonlinear with it.">
+        <Setting
+          name="The command non"
+          about={<About what="What the command non is">Your agents talk to Nonlinear with it.</About>}
+        >
           <div className="prefs-non">
             {non && <code>{non.path}</code>}
             <span className={non?.works ? 'prefs-works' : 'prefs-works prefs-works-not'}>

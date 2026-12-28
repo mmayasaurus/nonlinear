@@ -20,6 +20,8 @@ interface AroundProps extends StepProps {
   at: 0 | 1 | 2 | 3
   title: string
   text: string
+  /** What a word of this step means: an `About`. It stands behind the text. */
+  about?: ReactNode
   children: ReactNode
   /** What the main button says. */
   go: string
@@ -32,7 +34,7 @@ interface AroundProps extends StepProps {
 
 /** One step of the first start, alone in the window. The four of them stand at the left, with
     the marks that issues have too. */
-export function Step({ at, title: head, text, children, go, isWaiting = false, isGoing, error, onGo, onLater }: AroundProps) {
+export function Step({ at, title: head, text, about, children, go, isWaiting = false, isGoing, error, onGo, onLater }: AroundProps) {
   return (
     <div className="start">
       <nav aria-label="Setting up">
@@ -60,7 +62,10 @@ export function Step({ at, title: head, text, children, go, isWaiting = false, i
             }}
           >
             <h1>{head}</h1>
-            <p className="start-text">{text}</p>
+            <p className="start-text">
+              {text}
+              {about}
+            </p>
             {children}
             {error !== null && (
               <p className="start-error" role="alert">

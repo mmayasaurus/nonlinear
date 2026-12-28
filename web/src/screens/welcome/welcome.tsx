@@ -8,6 +8,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { TickBox } from '../../parts/tick.tsx'
 import type { AiProgram } from '../../wire/AiProgram.ts'
+import { About } from '../said/about.tsx'
 import { isPrefix, prefixFrom } from './prefix.ts'
 import { Step, type StepProps } from './step.tsx'
 
@@ -54,7 +55,8 @@ export function StartTeam({ onGo, ...rest }: StartTeamProps) {
       {...rest}
       at={1}
       title="Your first team"
-      text="A team holds projects and issues that belong together. One is enough to start with."
+      text="One is enough to start with."
+      about={<About what="What a team is">A team holds projects and issues that belong together.</About>}
       go="Continue"
       isWaiting={name.trim() === '' || !isPrefix(prefix)}
       onGo={() => {
@@ -201,7 +203,8 @@ export function StartAgent({ programs, nonAt, onGo, ...rest }: StartAgentProps) 
       {...rest}
       at={3}
       title="Your first agent"
-      text="An agent is an AI that works for you, such as Claude or Codex. Give it a name, and you always see who did what."
+      text="Give it a name, and you always see who did what."
+      about={<About what="What an agent is">An agent is an AI that works for you, such as Claude or Codex.</About>}
       go={called === '' || called.length > 24 ? 'Add this agent' : `Add ${called}`}
       isWaiting={called === '' || program === null}
       onGo={() => {
@@ -250,8 +253,7 @@ export function StartAgent({ programs, nonAt, onGo, ...rest }: StartAgentProps) 
                 <span>
                   <strong>Let your agents find Nonlinear</strong>
                   <span>
-                    They talk to it with the command <b>non</b>. This puts a link to it at <code>{nonAt}</code>, and
-                    changes nothing else.
+                    This puts a link to the command <b>non</b> at <code>{nonAt}</code>, and changes nothing else.
                   </span>
                 </span>
               </>
