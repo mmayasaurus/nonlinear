@@ -5,7 +5,7 @@ import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
-import { changesOf, draftPlace, insideOf, isDraftKey, prefOf } from './ops.ts'
+import { changesOf, draftPlace, insideOf, isDraftKey, prefOf, statusNumber } from './ops.ts'
 import type { SharedBasics } from './seen.ts'
 
 // A change in words, for whoever has to decide about one that isn't saved.
@@ -80,6 +80,9 @@ const nameOfStatus = (status: number, teams: Named['teams']) =>
 const calls: Record<string, (id: string) => string> = {
   comment: (id) => `A comment on ${id}`,
   create: () => 'A new issue',
+  file_issue: () => 'A new issue',
+  join_labels: () => 'Joining two labels',
+  call_owner: () => 'Your name',
   handoff: (id) => `A handoff for ${id}`,
   attach: (id) => `A file for ${id}`,
   prove: (id) => `The proof for ${id}`,
@@ -130,11 +133,14 @@ const begin = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** A short value as a person calls it. Nothing if that takes more than a word. */
 export function nameOfValue(field: Field, value: JsonValue, { teams, projects }: Named, today: string): string | undefined {
+  if (field === 'status') {
+    const status = statusNumber(value)
+    if (typeof status === 'number') return nameOfStatus(status, teams)
+  }
   if (value === null || value === '') return field === 'priority' ? priorityName(0) : 'none'
   if (typeof value === 'boolean') return value ? 'yes' : 'no'
   if (typeof value === 'number') {
     if (field === 'priority') return priorityName(value)
-    if (field === 'status') return nameOfStatus(value, teams)
     if (field === 'project') return projects.find(({ id }) => id === value)?.name
     return String(value)
   }

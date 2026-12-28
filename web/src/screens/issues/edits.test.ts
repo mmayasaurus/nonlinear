@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { known, madeUp } from '../../gallery/made-up.ts'
 import { flagKind, flagKinds, type FlagKind } from '../../icons/marks.tsx'
 import type { Flag } from '../../wire/Flag.ts'
-import { endings, endsClaim } from './ends.ts'
+import { confirmed, endings, endsClaim } from './ends.ts'
 import { isAsSent, isOnlyAsSent, toFlagged, toLabel, toOwner, toPriority, toProject, toStatus } from './edits.ts'
 
 function row(id: string) {
@@ -21,6 +21,19 @@ test('each edit says what was there, and what is so already is left out', () => 
     { what: { issue: 'TST-14' }, changes: [{ field: 'flagged', from: false, to: true }] },
   ])
   expect(toFlagged([stuck], false)[0]?.changes).toEqual([{ field: 'flagged', from: true, to: false }])
+})
+
+test('the status says who had the issue when it was picked', () => {
+  const claim = { crew: 'agent-a', since: 7, kind: 'work', last_heard: 8, running_quiet: false }
+  const [edit] = toStatus([{ ...busy, claim }], [7], known)
+  expect(edit?.changes).toEqual([{ field: 'status', from: { status: busy.status, had: { crew: 'agent-a', since: 7 } }, to: 7 }])
+})
+
+test('a question asked again sends the claim the owner said yes to', () => {
+  const edits = toStatus([busy, free], [7], known)
+  const claim = { crew: 'agent-a', since: 9, kind: 'work', last_heard: 10, running_quiet: false }
+  const now = [{ ...busy, claim }, free]
+  expect(confirmed(edits, endings(now, edits, known))).toEqual(toStatus(now, [7], known))
 })
 
 test('a status is that of its own team', () => {

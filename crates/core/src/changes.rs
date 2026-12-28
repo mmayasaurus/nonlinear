@@ -145,6 +145,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "label.color" | "label.create" | "label.group" | "label.name" | "label.pick_one" => {
             (&[Part::Labels], Others::None)
         }
+        // Each issue and project that it changed has a line of its own.
+        "label.join" | "label.unjoin" => (&[Part::Labels], Others::None),
         "project.add"
         | "project.agreement"
         | "project.color"
@@ -176,6 +178,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             ],
             Others::Named,
         ),
+        // The owner's own line there.
+        "owner.name" => (&[Part::Crew], Others::None),
         "brain.add" | "brain.check_again_on" | "brain.checked_by" | "brain.text" => {
             (&[Part::Brain], Others::None)
         }
@@ -208,6 +212,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // Whoever is limited to it can work nowhere.
         "team.put_back" | "team.trash" => (&Part::ALL, Others::OfTeam),
         "crew.bring_back" | "crew.retire" => (&[Part::Crew], Others::None),
+        // ---- Chats with AI models. The words of an answer come another way as they are
+        // written: only its end is an event. ----
+        "chat.again" | "chat.answer" | "chat.model" | "chat.name" | "chat.new" | "chat.say"
+        | "chat.tune" | "tuning.usual" => (&[Part::Chats], Others::None),
+        "chat.put_back" | "chat.trash" => (&[Part::Trash, Part::Chats], Others::None),
         _ => return None,
     })
 }

@@ -3,8 +3,8 @@
 
 use nonlinear_core::testing::{self, Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, Basics, Change, CopyKind, CoreError, Ctx, Edit, Field, IssueRow, NewCrew, NewProject,
-    ProjectView, Rows, SignOn, What,
+    Actor, Basics, Change, CopyKind, CoreError, Ctx, Edit, Field, Had, IssueRow, NewCrew,
+    NewProject, ProjectView, Rows, SignOn, What,
 };
 use serde_json::{Value, json};
 
@@ -19,7 +19,7 @@ pub fn edit(what: What, field: Field, from: Value, to: Value) -> Edit {
     Edit { what, changes }
 }
 
-/// One change to an issue, by the owner.
+/// One change to an issue, by the owner. Whoever gives it another status sees who has it.
 pub fn set(
     b: &Bench,
     id: &str,
@@ -27,13 +27,27 @@ pub fn set(
     from: Value,
     to: Value,
 ) -> Result<Vec<i64>, CoreError> {
+    let from = match field {
+        Field::Status if from.is_number() => json!({ "status": from, "had": had(b, id) }),
+        _ => from,
+    };
     change_it(b, What::Issue(id.into()), field, from, to)
 }
 
-/// Drags a card, as somebody does who sees where it is.
+/// Drags a card, as somebody does who sees where it is and who has it.
 pub fn drag(b: &Bench, id: &str, to: i64, after: Option<&str>) -> Result<Vec<i64>, CoreError> {
-    let from = row(b, id).status;
-    b.store.place(&owner_ctx(), id, from, to, after)
+    let (from, had) = (row(b, id).status, had(b, id));
+    b.store
+        .place(&owner_ctx(), id, from, to, after, had.as_ref())
+}
+
+/// Who has an issue, as its card says it.
+pub fn had(b: &Bench, id: &str) -> Option<Had> {
+    let claim = row(b, id).claim?;
+    Some(Had {
+        crew: claim.crew,
+        since: claim.since,
+    })
 }
 
 /// One change to anything, by the owner.
@@ -366,7 +380,13 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("attachments", &[], "id"),
         ("attachment_versions", &[], "id"),
         ("brain", &[], "id"),
+        ("chats", &[], "id"),
+        ("chat_said", &[], "id"),
+        ("chat_files", &[], "id"),
+        ("tuning_usual", &[], "program, model"),
+        ("mac_models", &[], "id"),
         ("search", &[], "rowid"),
+        ("search_chats", &[], "rowid"),
     ] {
         all[name] = table(name, &columns(name, without), order);
     }

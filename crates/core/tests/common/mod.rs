@@ -14,8 +14,8 @@ use std::sync::{Arc, Mutex};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    CopyKind, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, PullState, RepoFacts, RepoSeen,
-    SeenPull, What,
+    ChatFind, CopyKind, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, PullState, RepoFacts,
+    RepoSeen, SeenPull, What,
 };
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -67,6 +67,10 @@ pub fn new_issue(title: &str) -> NewIssue {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     }
 }
 
@@ -137,7 +141,10 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Teams => format!("{:?}", basics.teams),
             Part::Projects => format!("{:?}", basics.projects),
             Part::Labels => format!("{:?}", basics.labels),
-            Part::Crew => format!("{:?} {:?}", basics.crew, basics.retired),
+            Part::Crew => format!(
+                "{:?} {:?} {:?}",
+                basics.crew, basics.retired, basics.owner_name
+            ),
             Part::Prefs => format!("{:?}", basics.prefs),
             Part::Drafts => format!("{:?}", b.store.drafts().unwrap()),
             Part::Asks => format!("{:?}", b.store.open_asks().unwrap()),
@@ -158,6 +165,16 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Trash => {
                 let trash = b.store.trashed().unwrap();
                 format!("{:?} {}", trash.items, trash.unfinished)
+            }
+            // Which there are and how they are set. The words of an answer come another way.
+            Part::Chats => {
+                let list = b.store.chats(&ChatFind::default()).unwrap();
+                let pages = list.chats.iter().map(|chat| b.store.chat(chat.id, None));
+                let pages: Vec<_> = pages.map(Result::unwrap).collect();
+                let usual = rows("SELECT * FROM tuning_usual ORDER BY program, model");
+                let mac =
+                    rows("SELECT id, usual FROM mac_models WHERE trashed_at IS NULL ORDER BY id");
+                format!("{list:?} {pages:?} {usual} {mac}")
             }
         }
     };
@@ -475,8 +492,9 @@ impl World {
                 let _ = store.unclaim(&ctx, &self.issue(*at), Some("No time."));
             }
             Step::EndClaim(at, to) => {
-                let to = to.map(|to| self.agents[to].id);
-                let _ = store.end_claim(&owner, &self.issue(*at), to);
+                // The owner sees who has it.
+                let (to, id) = (to.map(|to| self.agents[to].id), self.issue(*at));
+                let _ = store.end_claim(&owner, &id, to, self.b.shown(&id).as_ref());
             }
             Step::Done(who, at) => {
                 let _ = store.done(&self.who(*who), &self.issue(*at), "Did it.");
@@ -534,8 +552,10 @@ impl World {
             }
             Step::MoveToTeam(at, team) => {
                 let team = if *team { "TST" } else { "OTH" };
+                // The owner sees who has it.
+                let ids = [self.issue(*at)];
                 for moved in store
-                    .move_to_team(&owner, &[self.issue(*at)], team)
+                    .move_to_team(&owner, &ids, team, &self.b.shown_all(&ids))
                     .into_iter()
                     .flat_map(|moved| moved.issues)
                 {

@@ -6,7 +6,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
-import { fewBasics, Listed, row, type Held } from './listed.ts'
+import { fewBasics, filing, Listed, row, type Held } from './listed.ts'
 import { asKept, isKeptIn } from './ops.ts'
 import { same } from './shown.ts'
 import { Store, type Patience, type PutAway } from './store.ts'
@@ -367,6 +367,22 @@ test('of two edits to one field the last one counts, also if the first is slow o
   }
 })
 
+test.each(['blocked_by', 'not_blocked_by'] as const)('a later title leaves a refused change to %s in the list', async (which) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit_issue')
+  const ties = { id: 'TST-1', blocked_by: [], not_blocked_by: [], [which]: ['TST-2'] }
+  const first = outcome(store.call({ edit_issue: { ...ties, changes: [{ field: 'title', from: 'The issue TST-1', to: 'First' }] } }))
+  const second = store.edit(edit('TST-1', 'title', 'First', 'Second'))
+  held(server).refuse(400, 'Try again.')
+  expect(await first).toBeInstanceOf(Refused)
+  await second
+  expect(server.rows.get('TST-1')?.title).toBe('Second')
+  expect(store.unsaved()).toMatchObject([{ state: 'refused', op: { edit_issue: ties } }])
+  store.unsaved()[0]?.again()
+  expect(held(server).call.op).toMatchObject({ edit_issue: ties })
+})
+
 test('nothing jumps while somebody else changes the same row', async () => {
   const server = one()
   const store = await open(server)
@@ -406,6 +422,50 @@ test('an answer that got lost: it is sent again as the same request, and done on
     expect(new Set(ids).size).toBe(1)
     expect(store.unsaved()).toEqual([])
   }
+})
+
+for (const [name, op, reply] of [
+  ['file_issue', filing, { id: 'TST-3', events: [7] }],
+  ['join_labels', { owner: { join_labels: { from: 1, into: 2, seen: null } } }, [8]],
+  ['call_owner', { owner: { call_owner: { name: null } } }, [9]],
+] satisfies [string, Op, JsonValue][]) {
+  test(name + ' gets the first answer back when it was lost', async () => {
+    const server = one()
+    const store = await open(server)
+    let count = 0
+    server.answers[name] = () => {
+      count += 1
+      return reply
+    }
+    server.byHand.add(name)
+    const saved = store.call(op)
+    const first = held(server)
+    first.lose({ done: true })
+    await until('the same request', () => server.held.length > 0)
+    expect(held(server).call).toEqual(first.call)
+    held(server).answer()
+    expect(await saved).toEqual(reply)
+    expect(count).toBe(1)
+  })
+}
+
+test('the owner’s name shows at once, stays through the answer and goes back on refusal', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('call_owner')
+  const name = () => store.basics()?.owner_name
+  const first = store.call({ owner: { call_owner: { name: 'A' } } })
+  expect(name()).toBe('A')
+  const second = outcome(store.call({ owner: { call_owner: { name: null } } }))
+  expect(name()).toBeNull()
+  expect(server.held).toHaveLength(1)
+  server.changePart('crew', { owner_name: 'A' })
+  held(server).answer([1])
+  await first
+  expect(name()).toBeNull()
+  held(server).refuse(400, 'No.')
+  await second
+  await until('the saved name', () => name() === 'A')
 })
 
 test('what opens something on the Mac is never asked for twice', async () => {
@@ -1145,7 +1205,100 @@ test('a change that is held back doesn’t hold up the next one', async () => {
   expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.otherData }])
 })
 
-const move = (from: number, status: number) => ({ id: 'TST-1', from, status, after: null })
+const move = (from: number, status: number) => ({ id: 'TST-1', from, status, after: null, had: null })
+
+const taken = { crew: 'agent-a', since: 7 }
+const takenAgain = { ...taken, since: 8 }
+const claimed = { ...taken, kind: 'work', last_heard: 9, running_quiet: false }
+
+for (const drag of [true, false]) {
+  const id = 'TST-1'
+  const name = drag ? 'place' : 'edit'
+  const sent = (from: number, had: typeof taken | null): Op => drag
+    ? { owner: { place: { ...move(from, 4), had } } }
+    : { edit: edit(id, 'status', { status: from, had }, 4) }
+
+  test(name + ' waits for a yes to the claim shown after reconnecting', async () => {
+    const server = new Listed([row(id, { status: 2 })])
+    const way = wayOf(server)
+    const store = await open(way.carrier)
+    way.away()
+    await until('away', () => store.standing().is === 'away')
+    const saved = outcome(store.call(sent(2, null)))
+    server.change(id, { claim: claimed })
+    server.byHand.add(name)
+    way.back()
+    await until('the original press', () => server.held.length > 0)
+    expect(held(server).call.op).toEqual(sent(2, null))
+    const now = { status: 2, had: taken }
+    held(server).refuse(409, 'agent-a has TST-1 by now.', { field: 'status', what: id, now })
+    await saved
+    const [one] = store.unsaved()
+    expect(one).toMatchObject({ state: 'changed', both: { now, mine: 4 } })
+    expect(store.valueNow({ issue: id }, 'status')).toEqual(now)
+    const view = { id, team: 'TST', status: 'Status progress', claim: { ...claimed, ...takenAgain } } as IssueView
+    const shown = store.issueValue('status', view)
+    expect(shown).toEqual({ status: 2, had: takenAgain })
+    one?.answer('mine', shown)
+    expect(held(server).call.op).toEqual(sent(2, takenAgain))
+    held(server).answer([9])
+    await until('saved', () => !store.hasUnsaved())
+  })
+
+  test(name + ' follows a refused edit with the claim of the second press', async () => {
+    const server = one()
+    const store = await open(server)
+    server.byHand.add('edit').add(name)
+    const first = outcome(store.edit(edit(id, 'status', { status: 1, had: taken }, 2)))
+    const next = store.call(sent(2, takenAgain))
+    held(server).refuse(400, 'No.')
+    await first
+    expect(held(server).call.op).toEqual(sent(1, takenAgain))
+    held(server).answer([9])
+    await next
+    expect(store.unsaved()).toEqual([])
+  })
+}
+
+test('a plain retry never agrees to a claim learned in the background', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('place')
+  const sent = outcome(store.place(move(1, 4)))
+  held(server).refuse(400, 'No.')
+  await sent
+  server.change('TST-1', { status: 2, claim: claimed })
+  await until('the changed row', () => store.row('TST-1')?.claim !== null && store.row('TST-1')?.status === 2)
+  store.unsaved()[0]?.again()
+  expect(held(server).call.op).toEqual({ owner: { place: move(2, 4) } })
+})
+
+test('a yes to ending a claim by hand goes with that claim', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('end_claim')
+  const end = { id: 'TST-1', move_to: null, had: taken }
+  const saved = outcome(store.call({ owner: { end_claim: end } }))
+  const now = { status: 2, had: takenAgain }
+  held(server).refuse(409, 'Claimed.', { field: 'status', what: end.id, now })
+  await saved
+  store.unsaved()[0]?.answer('mine')
+  expect(held(server).call.op).toEqual({ owner: { end_claim: { ...end, had: takenAgain } } })
+})
+
+test.each([takenAgain, null])('a yes to a team move uses the requested ID and only the claim shown: %j', async (shown) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('move_to_team')
+  const move = { ids: ['TST-1', 'TST-2'], team: 'OTH', had: { 'TST-1': taken, 'TST-2': taken } }
+  const saved = outcome(store.call({ owner: { move_to_team: move } }))
+  const now = { status: 2, had: takenAgain }
+  held(server).refuse(409, 'Claimed.', { field: 'status', what: 'NEW-1', changed: { issue: 'TST-2' }, now })
+  await saved
+  store.unsaved()[0]?.answer('mine', shown ? now : 2)
+  const had = { 'TST-1': taken, ...(shown && { 'TST-2': shown }) }
+  expect(held(server).call.op).toEqual({ owner: { move_to_team: { ...move, had } } })
+})
 
 test('a dragged card: the second drag expects what the first one found, and either can win', async () => {
   // The first is refused, and the second goes on from where the card really is.
@@ -1273,7 +1426,7 @@ async function learnsTheNewId(server: Listed, store: Store): Promise<() => void>
 }
 
 const movedAway = { events: [9], issues: [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }] }
-const moveAway: Op = { owner: { move_to_team: { ids: ['TST-1'], team: 'OTH' } } }
+const moveAway: Op = { owner: { move_to_team: { ids: ['TST-1'], team: 'OTH', had: {} } } }
 const heldViews = (server: Listed): Held[] => server.held.filter(({ name }) => name === 'view')
 const pageOf = (id: string): JsonValue => ({ id, title: `The page of ${id}`, comments: [] })
 
@@ -1494,7 +1647,7 @@ test('the draft of a field is put away also when the news of the save comes befo
   const store = await open(server)
   server.answers['move_to_team'] = () => ({ events: [9], issues: [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }] })
   server.answers['view'] = () => ({ id: 'OTH-1', title: server.rows.get('TST-1')?.title ?? '', comments: [] })
-  await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH' } } })
+  await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH', had: {} } } })
   store.write('TST-1', 'title', 'Mine', 'As it was')
   await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.title'))
   server.byHand.add('edit').add('view')
@@ -1521,7 +1674,7 @@ test('a field that is saved from a screen with the old ID lets go of its draft',
   const store = await open(server)
   server.answers['move_to_team'] = () => ({ events: [9], issues: [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }] })
   server.answers['view'] = () => ({ id: 'OTH-1', title: server.rows.get('TST-1')?.title ?? '', comments: [] })
-  await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH' } } })
+  await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH', had: {} } } })
   // The page of the issue still says TST-1, and the owner changes the title there.
   store.write('TST-1', 'title', 'Mine', 'As it was')
   await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.title'))
@@ -1541,7 +1694,7 @@ test('the window that moves an issue knows its new ID from the answer', async ()
   const server = one()
   const store = await open(server)
   server.answers['move_to_team'] = () => ({ events: [9], issues: [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }] })
-  await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH' } } })
+  await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH', had: {} } } })
   store.write('TST-1', 'comment', 'Hello')
   await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.comment'))
   expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
@@ -3033,7 +3186,7 @@ test('a draft with a dot in its name goes with the issue', async () => {
   const store = await open(server)
   store.write('TST-1', 'handoff.tried', 'The last words')
   server.answers['move_to_team'] = () => movedAway
-  await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH' } } })
+  await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH', had: {} } } })
   expect(store.allDrafts()).toMatchObject([{ about: 'OTH-1', name: 'handoff.tried', text: 'The last words' }])
 })
 
@@ -3060,6 +3213,25 @@ test('undo of letting go leaves a newer priority alone', async () => {
   server.comeBack()
   await latest
   expect(server.rows.get('TST-1')?.priority).toBe(3)
+})
+
+test('undo of letting go leaves a newer draft alone after it has been saved and loaded', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  store.write('TST-1', 'comment', 'First')
+  store.saveDrafts()
+  const undo = store.unsaved()[0]?.drop()
+  store.write('TST-1', 'comment', 'Second')
+  store.saveDrafts()
+  server.comeBack()
+  await until('the replacement to be loaded', () => typeof store.allDrafts()[0]?.at === 'number' && !store.hasUnsaved())
+  const why = undo?.()
+  await until('nothing left to save', () => !store.hasUnsaved())
+  expect(draftOn(server, 'draft.TST-1.comment')).toBe('Second')
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Second')
+  expect(why).toBe(words.newerChoice)
 })
 
 test('watch refuses writes and Mac actions', async () => {

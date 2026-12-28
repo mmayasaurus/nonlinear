@@ -117,7 +117,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             after: after.map(|text| given_back(&text)),
             can_undo: verdict
                 .as_ref()
-                .is_some_and(|verdict| verdict.why_not(event).is_none()),
+                .is_some_and(|verdict| verdict.is_offered(event)),
             undone: verdict.is_some_and(|verdict| verdict.undone),
         });
     }
@@ -161,6 +161,8 @@ fn trashed_words(
             false,
         ),
         "crew" => (id.map(|id| name_of(conn, id)).transpose()?, false),
+        // By its number alone. Its name is made of the owner's words.
+        "chat" => (id.map(chat_number), false),
         _ => return Ok(None),
     };
     let nothing = (None, false);
@@ -295,6 +297,11 @@ fn words(
             _ => format!("{replies} replies older than 7 days"),
         }),
         "draft.set" | "pref.set" => text("pref"),
+        "owner.name" => text("name"),
+        // Before it the one that went, and after it the one that everything has instead.
+        "label.join" | "label.unjoin" => {
+            label_names(conn, &json!([number("label").or(number("into"))]))?
+        }
         "tokens.count" => side["on"].as_bool().map(|on| match on {
             true => "Tokens are counted".into(),
             false => "Tokens aren't counted".into(),
@@ -310,11 +317,32 @@ fn words(
             };
             format!("Nothing of it is left{but}")
         }),
+        // ---- Chats with AI models: which one, and never a word of it. ----
+        "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune" => {
+            number("chat").map(chat_number)
+        }
+        "chat.answer" => number("chat").map(|chat| {
+            let how = match side["state"].as_str() {
+                Some("whole") => "the answer is there",
+                Some("failed") => "the answer ended with a fault",
+                _ => "the answer stopped before its end",
+            };
+            format!("{}: {how}", chat_number(chat))
+        }),
+        // Which model stays out: its name can be anything.
+        "tuning.usual" => side
+            .as_object()
+            .map(|_| "How new chats with a model are set".into()),
         // A column that was numbered again has only numbers in it. Anything else is
         // newer than this program.
         _ => None,
     };
     Ok((ours, false))
+}
+
+/// What the history calls a chat.
+fn chat_number(chat: i64) -> String {
+    format!("Chat number {chat}")
 }
 
 /// What was asked. Nonlinear's own notices can name files of several issues, and their
@@ -417,7 +445,10 @@ pub(crate) fn relation(side: &Value) -> Option<String> {
 
 /// Labels by their names of today, also those in the trash.
 pub(crate) fn label_names(conn: &Connection, labels: &Value) -> Result<Option<String>, CoreError> {
-    let mut statement = conn.prepare("SELECT grp, name FROM labels WHERE id = ?1")?;
+    let mut statement = conn.prepare(
+        "SELECT grp, iif(emptied_at IS NULL, name, 'a label that was removed for good')
+         FROM labels WHERE id = ?1",
+    )?;
     let mut names = Vec::new();
     for id in labels.as_array().into_iter().flatten() {
         let label = statement

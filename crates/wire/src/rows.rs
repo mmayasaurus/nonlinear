@@ -138,10 +138,13 @@ pub enum Part {
     Drafts,
     /// What is in it. On how many issues a label in it is can change without this.
     Trash,
+    /// Which chats there are, how each is set, and that something was said in one. The words
+    /// of an answer come another way while it is written.
+    Chats,
 }
 
 impl Part {
-    pub const ALL: [Part; 11] = [
+    pub const ALL: [Part; 12] = [
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -153,6 +156,7 @@ impl Part {
         Part::Prefs,
         Part::Drafts,
         Part::Trash,
+        Part::Chats,
     ];
 }
 
@@ -196,6 +200,9 @@ pub struct Basics {
     /// writes JSON there. They are left out of `prefs`, and the window says so.
     #[serde(default)]
     pub unread: Vec<String>,
+    /// What the agents call the owner, if the owner has said so. It stands in the owner's
+    /// own line of the crew. `owner` still means the owner wherever somebody is named.
+    pub owner_name: Option<String>,
     pub copy: CopyKind,
     /// The last event that is in here.
     pub at: i64,

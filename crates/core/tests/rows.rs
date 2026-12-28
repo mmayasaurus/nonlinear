@@ -170,7 +170,9 @@ fn what_the_window_asks_reads_no_long_table_through() {
         .rename_crew(&owner_ctx(), agents[0].id, "agent-z")
         .unwrap();
     set_status(&b, "TST-4", "done");
-    b.store.end_claim(&owner_ctx(), "TST-6", None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), "TST-6", None, b.shown("TST-6").as_ref())
+        .unwrap();
     let changes = b.store.changes_since(newest_event(&b) - 6).unwrap();
     assert!(changes.issues.len() > 3, "{changes:?}");
     let history = |issue| b.store.history(issue, None, 5).unwrap().len();

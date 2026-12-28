@@ -94,6 +94,9 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::BeforeJoin { from, into } => {
+            at_the_store(app, move |app| value(app.store.before_join(from, into))).await
+        }
         WindowOp::SetPref { key, value: to } => {
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }

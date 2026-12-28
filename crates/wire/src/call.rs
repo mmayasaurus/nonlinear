@@ -4,6 +4,7 @@
 //! `Authorization: Bearer …`. What is in a call is refused if the server doesn't
 //! know it. What is in a reply is not, so that a newer server can say more.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::de::Error;
@@ -12,7 +13,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    Change, Edit, ListFilter, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
+    Change, Edit, Had, ListFilter, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
     Notice, ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
 };
 
@@ -207,6 +208,9 @@ pub enum Op {
     /// Answers an `Outcome`.
     Check {
         id: String,
+        // Who had the issue when the owner saw it in the window.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        had: Option<Had>,
         pass: bool,
         text: String,
     },
@@ -227,7 +231,8 @@ pub enum Op {
         #[serde(deserialize_with = "Option::deserialize")]
         why: Option<String>,
     },
-    /// Answers the issue's ID.
+    /// Answers the issue's ID. All of it is there then, or nothing: its status, its owners,
+    /// its day and its files too. An agent that says a status or owners hears who can.
     Create {
         issue: NewIssue,
         #[serde(default)]
@@ -275,6 +280,9 @@ pub enum Op {
     /// Answers an `Outcome`.
     Done {
         id: String,
+        // Who had the issue when the owner saw it in the window.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        had: Option<Had>,
         text: String,
     },
     /// Answers the fact's number.
@@ -322,20 +330,30 @@ pub enum OwnerOp {
     AddLabelToTeam(NewLabel),
     /// Puts an issue into the column of a status, right below the issue `after`, or at
     /// the top if that is `null`. `from` is the status in which the window showed it. In
-    /// another one it stays where it is, and the refusal says where. Answers what
-    /// `Op::Edit` does.
+    /// another one it stays where it is, and the refusal says where. `had` is who had it
+    /// on its card, and `null` or nothing is nobody: if the move would end the claim of
+    /// somebody else, it stays where it is too, and the refusal says who has it. Answers
+    /// what `Op::Edit` does.
     Place {
         id: String,
         from: i64,
         status: i64,
         #[serde(deserialize_with = "Option::deserialize")]
         after: Option<String>,
+        #[serde(default)]
+        had: Option<Had>,
     },
     /// Moves issues to the team with this prefix. Each gets a new number there, and its
     /// old ID still finds it. Answers `MovedToTeam`.
+    ///
+    /// The claim on an issue ends if its agent may not work in that team. `had` says who had
+    /// each issue when it was shown, by its ID as in `ids`, and leaves out those that nobody
+    /// had. It is as in `Place`: if a claim would end that wasn't shown, nothing is moved.
     MoveToTeam {
         ids: Vec<String>,
         team: String,
+        #[serde(default)]
+        had: BTreeMap<String, Had>,
     },
     /// Answers the crew member's number. Its key is only ever in the file.
     AddCrew(NewCrew),
@@ -352,16 +370,22 @@ pub enum OwnerOp {
         ask: i64,
     },
     /// Moves the claim on an issue to the crew member `move_to`, or ends it if
-    /// that is `null`.
+    /// that is `null`. `had` is as in `Place`: who had the issue when it was shown. If that
+    /// isn't who has it now, nothing happens.
     EndClaim {
         id: String,
         #[serde(deserialize_with = "Option::deserialize")]
         move_to: Option<i64>,
+        #[serde(default)]
+        had: Option<Had>,
     },
-    /// Answers an `Outcome`.
+    /// Answers an `Outcome`. `had` is as in `Place`: this ends the claim of whoever has
+    /// the issue.
     MarkDone {
         id: String,
         text: String,
+        #[serde(default)]
+        had: Option<Had>,
     },
     /// Takes back all that was changed in one call, by the number of any of its events.
     /// Answers `Undone`. If something was changed again since then, it is refused with a
@@ -380,7 +404,7 @@ pub enum OwnerOp {
         anyway: Option<String>,
     },
     /// Puts all of these into the trash, or none. A crew member is retired. The claim on an
-    /// issue ends, if its `held_by` says whose it is. Refused if somebody else works on
+    /// issue ends, if its `held_by` says which claim it is. Refused if somebody else works on
     /// something there, and `detail` has a list of `HeldIssue` in `held`. Answers the numbers
     /// of the events that can be taken back.
     Trash(Vec<ToTrash>),
@@ -390,6 +414,36 @@ pub enum OwnerOp {
     /// Removes exactly these from the trash for good, or none if one of them went there again
     /// since it was shown. Answers `Emptied`.
     EmptyTrash(Vec<ShownInTrash>),
+    /// Joins the label `from` into the label `into`, by their numbers: every issue and
+    /// project that has the first has the second afterwards, and the first goes into the
+    /// trash. `seen` is the `mark` that `WindowOp::BeforeJoin` answered, and it is needed
+    /// only if something would lose a label of a group. If what would lose which label is
+    /// another list by now than the one that was shown, nothing happens, and `detail` has in
+    /// `now` how many `issues` and `projects` it is and the `mark` of that. Answers what
+    /// `Op::Edit` does: whoever takes back one of those events takes back all of it.
+    JoinLabels {
+        from: i64,
+        into: i64,
+        #[serde(default)]
+        seen: Option<String>,
+    },
+    /// Files an issue as `Op::Create` does, and answers a `Filed`: the ID, and the number
+    /// of the event to take back. That is for "TST-12 is filed. Undo". It can be taken back
+    /// only as long as nothing has happened to the issue since.
+    FileIssue {
+        issue: NewIssue,
+        #[serde(default)]
+        anyway: bool,
+        /// As in `Op::Create`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        blocked_by: Vec<String>,
+    },
+    /// Says what the agents call the owner, by the rules for a crew member's name. With
+    /// `null` they have no name for them. Answers what `Op::Edit` does.
+    CallOwner {
+        #[serde(deserialize_with = "Option::deserialize")]
+        name: Option<String>,
+    },
     /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
         #[serde(deserialize_with = "Option::deserialize")]

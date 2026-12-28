@@ -1,4 +1,5 @@
 import { flagKind } from '../../icons/marks.tsx'
+import { statusSeen } from '../../store/ops.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -20,7 +21,7 @@ const edit = (row: IssueRow, field: Field, from: JsonValue, to: JsonValue): Edit
 export function toStatus(rows: readonly IssueRow[], ids: readonly number[], { teams }: Known): Edit[] {
   return rows.flatMap((row) => {
     const own = teams.find(({ prefix }) => prefix === row.team)?.statuses.find(({ id }) => ids.includes(id))
-    return own && !ids.includes(row.status) ? [edit(row, 'status', row.status, own.id)] : []
+    return own && !ids.includes(row.status) ? [edit(row, 'status', statusSeen(row.status, row.claim), own.id)] : []
   })
 }
 

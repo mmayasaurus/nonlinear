@@ -24,6 +24,7 @@ nix = { workspace = true, features = ["user"] }
 notify = { workspace = true }
 rust-embed = { workspace = true, optional = true }
 rustix = { workspace = true }
+security-framework = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
@@ -32,6 +33,7 @@ tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sig
 unicode-normalization = { workspace = true }
 ureq = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
+zeroize = { workspace = true }
 
 [dev-dependencies]
 # For the test bench.

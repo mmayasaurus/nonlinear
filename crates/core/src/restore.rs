@@ -223,9 +223,10 @@ fn copy_files(files: &[StoredFile], top: &Path, build: &Path) -> Result<Vec<Stri
         }
         if copy_kept(top, build, &file.sha)? {
             whole.insert(&file.sha);
-        } else if last != Some(file.attachment) {
-            // The versions of one attachment come one after another.
-            last = Some(file.attachment);
+        } else if last != Some(file.of) {
+            // The versions of one attachment come one after another, and so do the files
+            // of one chat.
+            last = Some(file.of);
             missing.push(file.name.clone());
         }
     }

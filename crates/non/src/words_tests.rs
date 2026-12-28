@@ -80,6 +80,53 @@ fn an_answer_that_never_comes_says_how_to_find_out() {
     );
 }
 
+/// Whoever asks who they are hears what to call the owner, if the owner has said so.
+#[test]
+fn an_agent_hears_what_the_owner_is_called() {
+    let said = |owner_name: Option<&str>| {
+        let me = Me {
+            role: Role::Crew,
+            crew: Some(1),
+            name: Some("agent-a".into()),
+            family: None,
+            teams: Vec::new(),
+            teams_in_trash: Vec::new(),
+            session: None,
+            owner_name: owner_name.map(str::to_owned),
+        };
+        whoami(&Show::new(None), me)
+    };
+    assert_eq!(
+        said(Some("Skipper")),
+        "You are \"agent-a\".\nYou can work in every team.\nThe owner is called:\n> Skipper\nYou \
+         aren't on shift. To start: non sign-on"
+    );
+    assert!(!said(None).contains("The owner is called"));
+}
+
+#[test]
+fn whoever_can_only_read_hears_what_the_owner_is_called_too() {
+    let mut me = Me {
+        role: Role::ReadOnly,
+        crew: None,
+        name: None,
+        family: None,
+        teams: Vec::new(),
+        teams_in_trash: Vec::new(),
+        session: None,
+        owner_name: None,
+    };
+    let show = Show::new(None);
+    let without = whoami(&show, me.clone());
+    assert!(without.contains("so you can only read"));
+    assert!(!without.contains("The owner is called"));
+    me.owner_name = Some("Skipper".into());
+    assert_eq!(
+        whoami(&show, me),
+        format!("{without}\nThe owner is called:\n> Skipper")
+    );
+}
+
 #[test]
 fn a_report_is_only_said_to_be_lost_if_that_is_known() {
     let done = Command::Done {
@@ -125,6 +172,7 @@ fn somebody_whose_teams_are_all_in_the_trash_hears_that() {
             teams: teams.iter().map(ToString::to_string).collect(),
             teams_in_trash: gone.iter().map(ToString::to_string).collect(),
             session: None,
+            owner_name: None,
         };
         let all = whoami(&Show::new(None), me);
         all.lines().nth(1).unwrap().to_owned()

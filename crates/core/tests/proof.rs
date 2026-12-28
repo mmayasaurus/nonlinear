@@ -91,6 +91,10 @@ fn issue_of(b: &Bench, kind: &str, done_means: &[&str]) -> String {
         done_means: done_means.iter().map(|line| (*line).into()).collect(),
         touches: vec!["src".into()],
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     b.store.create_issue(&owner_ctx(), new, true).unwrap()
 }
@@ -1030,7 +1034,9 @@ fn the_owner_fails_anyones_check() {
     let (b, id, a, z) = two();
     work(&b, &id, &a);
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
-    b.store.check(&owner_ctx(), &id, false, "Not yet.").unwrap();
+    b.store
+        .check_as_shown(&owner_ctx(), &id, false, "Not yet.", b.shown(&id).as_ref())
+        .unwrap();
     let v = view(&b, &id);
     assert_eq!(v.status_kind, "todo");
     assert_eq!(v.claim, None);

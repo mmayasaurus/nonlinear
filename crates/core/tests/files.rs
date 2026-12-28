@@ -73,6 +73,10 @@ fn with_lines(b: &Bench) -> String {
         done_means: vec!["It works.".into(), "It looks right.".into()],
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     b.store.create_issue(&owner_ctx(), new, true).unwrap()
 }
@@ -180,6 +184,10 @@ fn outside_issue(b: &Bench) -> String {
         done_means: vec!["It works.".into()],
         touches: Vec::new(),
         outside: true,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     b.store.create_issue(&owner_ctx(), new, true).unwrap()
 }
@@ -1538,6 +1546,10 @@ fn hidden_words_are_refused_in_names_and_titles() {
             done_means: Vec::new(),
             touches: Vec::new(),
             outside: false,
+            status: None,
+            owners: Vec::new(),
+            due_on: None,
+            files: Vec::new(),
         };
         b.store.create_issue(&owner_ctx(), new, true)
     };
@@ -1741,6 +1753,10 @@ fn words_spelled_in_selectors_and_joiners_are_refused() {
             done_means: Vec::new(),
             touches: Vec::new(),
             outside: false,
+            status: None,
+            owners: Vec::new(),
+            due_on: None,
+            files: Vec::new(),
         };
         b.store.create_issue(&owner_ctx(), new, true)
     };
@@ -1862,6 +1878,10 @@ fn a_joiner_before_a_letter_that_isnt_ascii_stays() {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     let made = b.store.create_issue(&owner_ctx(), new, true).unwrap();
     assert_eq!(view(&b, &made).title, joined);

@@ -11,11 +11,13 @@ import type { CommentView } from '../wire/CommentView.ts'
 import type { CrewMember } from '../wire/CrewMember.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Emptied } from '../wire/Emptied.ts'
+import type { Filed } from '../wire/Filed.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
 import type { HookChange } from '../wire/HookChange.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
 import type { IssueView } from '../wire/IssueView.ts'
+import type { Joining } from '../wire/Joining.ts'
 import type { Me } from '../wire/Me.ts'
 import type { MacShows } from '../wire/MacShows.ts'
 import type { MovedToTeam } from '../wire/MovedToTeam.ts'
@@ -96,6 +98,9 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   trash: number[]
   put_back: number[]
   empty_trash: Emptied
+  file_issue: Filed
+  join_labels: number[]
+  call_owner: number[]
   set_second_backup_folder: null
   back_up_now: BackedUp
 }
@@ -107,6 +112,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   changes_since: Changes
   trash: Trash
   before_trash: BeforeTrash
+  before_join: Joining
   set_pref: null
   set_draft: null
   drafts: DraftView[]
@@ -202,6 +208,9 @@ const ownerKinds = {
   trash: 'changes',
   put_back: 'changes',
   empty_trash: 'changes',
+  join_labels: 'changes',
+  file_issue: 'changes',
+  call_owner: 'changes',
   set_second_backup_folder: 'changes',
   back_up_now: 'once',
 } as const satisfies Record<Name<OwnerOp>, Kind>
@@ -213,6 +222,7 @@ const windowKinds = {
   changes_since: 'looks',
   trash: 'looks',
   before_trash: 'looks',
+  before_join: 'looks',
   set_pref: 'changes',
   set_draft: 'changes',
   drafts: 'looks',

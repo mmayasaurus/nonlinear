@@ -11,7 +11,7 @@ const kinds: [name: string, how: Partial<How>, steps: number, seeds: number[]][]
   ['no window closes', { closes: false }, 200, [1, 2, 3, 460, 525, 581, 635, 1304, 3156]],
   ['a draft is put away as AGENTS.md says', { plainThen: true, closes: false, backups: false, newKeys: false }, 120, [5000, 5012, 5022, 5033]],
   ['dragging a moved card', { places: true, backups: false, newKeys: false }, 150, [850106]],
-  ['with cards that are dragged', { places: true }, 150, [10004, 10005, 10010, 10028, 10263, 10625, 11563]],
+  ['with cards that are dragged', { places: true }, 150, [140, 10004, 10005, 10010, 10028, 10263, 10625, 11563]],
 ]
 
 test.skip('810215: a move can bring back a draft put away under the old ID (R4)', async () => {

@@ -665,10 +665,13 @@ fn held_issue(
     issue: i64,
     check: bool,
 ) -> Result<HeldIssue, CoreError> {
-    let (title, outside, crew) = conn.query_row(
-        "SELECT title, outside, crew.name FROM issues, crew WHERE issues.id = ?1 AND crew.id = ?2",
+    let (title, outside, crew, since) = conn.query_row(
+        "SELECT title, outside, crew.name,
+             coalesce((SELECT started_at FROM claims
+                       WHERE issue_id = issues.id AND ended_at IS NULL), 0)
+         FROM issues, crew WHERE issues.id = ?1 AND crew.id = ?2",
         [issue, crew],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
     )?;
     Ok(HeldIssue {
         id: issue_name(conn, issue)?,
@@ -676,5 +679,6 @@ fn held_issue(
         outside,
         crew,
         check,
+        since,
     })
 }
