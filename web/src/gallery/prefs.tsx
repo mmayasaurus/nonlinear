@@ -288,7 +288,7 @@ const screens: Record<string, () => ReactElement> = {
     <Changed
       since={[{
         what: 'TST-14', field: 'priority', called: 'priority', now: 'Medium', back: 'Urgent', by: 'owner',
-        at: minusMinutes(5), also: null,
+        at: minusMinutes(5), also: 'agent-b owns TST-14 by now, and would lose it.',
       }]}
     />
   ),

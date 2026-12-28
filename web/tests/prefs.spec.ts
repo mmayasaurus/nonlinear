@@ -548,6 +548,9 @@ test('what has changed since is shown beside the old value, each answer does wha
     await expect(ask, show).toHaveCount(0)
     expect(await asked(page), show).toEqual(['put back mark-1'])
   }
+  // Who would lose something by it is said in the form with two answers too.
+  await open(page, 'HistoryChanged')
+  await expect(page.getByRole('alertdialog')).toContainText('You set it to Medium today at 2:25 PM. agent-b owns TST-14 by now, and would lose it.')
   // Several: each line names its issue, and who would lose something is said.
   await open(page, 'HistoryChangedMany')
   const many = page.getByRole('alertdialog', { name: '2 things have changed since then' })
@@ -753,6 +756,10 @@ test('the first start goes on by Enter once, loses no letter, and only the first
   await page.keyboard.press('Enter')
   await page.keyboard.type('d')
   await expect(name).toHaveValue('Fre')
+  // Whatever else sends the form meanwhile sends nothing either.
+  await page.locator('form').evaluate((form: HTMLFormElement) => {
+    form.requestSubmit()
+  })
   await expect(name).toHaveAttribute('aria-describedby', /.+/)
   await page.clock.runFor(210)
   expect(await asked(page)).toEqual(['you "Fre"'])
