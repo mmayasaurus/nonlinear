@@ -9,8 +9,8 @@ cargo run -p nonlinear-carry-kit -- key          # a key for the home, and its f
 CARRY_KIT_KEEPER=<that key> cargo run -p nonlinear-carry-kit -- http://127.0.0.1:8080
 ```
 
-It passes when each line says "ok" or "not looked at". What it doesn't look at isn't promised. It looks
-at more if you tell it more: `--again <command>` stops your carrier hard and starts it again,
+It passes when each line says "ok" or "not looked at". What it doesn't look at isn't promised. It
+looks at more if you tell it more: `--again <command>` stops your carrier hard and starts it again,
 `--app <folder>` has the files that you hand out, and `--use-up-the-day` lets it use up what is
 left of a day. It opens places of its own and closes them again.
 
@@ -29,12 +29,13 @@ left of a day. It opens places of its own and closes them again.
 
 A name of a place looks like a key: 64 random letters from `0-9a-f`. Every moment is a number of
 milliseconds since 1970, UTC. `null` for a limit or an end means that there is none, or none that
-you know of. Never write 0 for that. Every number is at most 2^53 - 1. **Pass over any field that you
-don't know.**
+you know of. Never write 0 for that. Every number is at most 2^53 - 1. **Pass over any field that
+you don't know.**
 
-**The home's own key.** It is for the calls marked "home", and opens no door of a place. Whoever sets up the carrier gives it the fingerprint of the home's key,
-before it starts. There must be no moment in which the first caller becomes the home. If the
-carrier serves several homes, each sees and changes only its own places.
+**The home's own key.** It is for the calls marked "home", and opens no door of a place. Whoever
+sets up the carrier gives it the fingerprint of the home's key, before it starts. There must be no
+moment in which the first caller becomes the home. If the carrier serves several homes, each sees
+and changes only its own places.
 
 ## What every answer has
 
@@ -49,9 +50,10 @@ carrier serves several homes, each sees and changes only its own places.
 **The 404 that everybody gets.** Its body is empty. It is the answer to: no key, a wrong key, the
 key of another place, a key that may not do this, a place that isn't there, an address that isn't on
 this page, a name or a number of the wrong shape. All of them are the same, byte for byte, headers
-too. (Only `date` may differ, and what a program in front of yours adds to every answer.) Look at the shape first, then at the key, and only then at anything
-else, so that a stranger costs little and stores nothing. Read and throw away a body of up to four
-times `piece` before you send this answer. Otherwise the connection may break before it arrives.
+too. (Only `date` may differ, and what a program in front of yours adds to every answer.) Look at
+the shape first, then at the key, and only then at anything else, so that a stranger costs little
+and stores nothing. Read and throw away a body of up to four times `piece` before you send this
+answer. Otherwise the connection may break before it arrives.
 
 **Other refusals** go only to somebody whose key fits. They have a small JSON body:
 
