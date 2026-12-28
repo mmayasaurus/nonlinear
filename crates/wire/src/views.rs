@@ -71,6 +71,19 @@ pub struct IssueView {
     pub finished_at: Option<Ms>,
 }
 
+/// A web address on an issue, separate from ties between issues.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct WebLink {
+    pub id: i64,
+    pub url: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub author: String,
+    pub at: Ms,
+    pub outside: bool,
+}
+
 /// Another issue that this one is tied to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]

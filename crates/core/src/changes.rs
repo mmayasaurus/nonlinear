@@ -123,12 +123,12 @@ enum Others {
 /// one, always counts as changed. Nothing if the kind isn't known.
 fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     Some(match kind {
-        "attachment.add" | "check.fail" | "check.pass" | "claim.override" | "comment.add"
-        | "comment.body" | "handoff.add" | "issue.area" | "issue.description"
-        | "issue.done_means" | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.label"
-        | "issue.order" | "issue.owners" | "issue.priority" | "issue.project"
-        | "issue.proof_level" | "issue.relate" | "issue.stuck" | "issue.title" | "issue.type"
-        | "issue.unrelate" | "proof.add" => (&[], Others::None),
+        "link.add" | "import.page" | "attachment.add" | "check.fail" | "check.pass"
+        | "claim.override" | "comment.add" | "comment.body" | "handoff.add" | "issue.area"
+        | "issue.description" | "issue.done_means" | "issue.due_on" | "issue.estimate"
+        | "issue.flag" | "issue.label" | "issue.order" | "issue.owners" | "issue.priority"
+        | "issue.project" | "issue.proof_level" | "issue.relate" | "issue.stuck"
+        | "issue.title" | "issue.type" | "issue.unrelate" | "proof.add" => (&[], Others::None),
         "issue.create" | "issue.status" => (&[], Others::Tied),
         "issue.parent" => (&[], Others::Parents),
         "claim.end" | "claim.start" => (&[], Others::SameFiles),
@@ -195,10 +195,12 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "issue.put_back" | "issue.trash" => (&[Part::Trash, Part::Asks], Others::Around),
         "attachment.put_back"
         | "attachment.trash"
+        | "link.put_back"
+        | "link.trash"
         | "comment.put_back"
         | "comment.trash"
         | "trash.finished" => (&[Part::Trash], Others::None),
-        "trash.empty" => (&Part::ALL, Others::Unknown),
+        "import.batch" | "trash.empty" => (&Part::ALL, Others::Unknown),
         "label.put_back" | "label.trash" => (
             &[Part::Trash, Part::Labels, Part::Projects],
             Others::Wearing,

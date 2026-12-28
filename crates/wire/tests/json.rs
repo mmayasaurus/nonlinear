@@ -265,7 +265,7 @@ fn rows_and_what_they_come_with_look_like_this() {
 
     let line = json!({
         "event": 9, "step": 8, "at": 1, "by": "agent-a", "issue": "TST-1", "what": "issue.status",
-        "before": "To do", "after": null, "can_undo": false, "undone": true, "outside": true,
+        "before": "To do", "after": null, "imported": false, "can_undo": false, "undone": true, "outside": true,
         "why_not": "This was taken back already, so nothing changed.",
     });
     let read: HistoryLine = from_value(line.clone()).unwrap();
@@ -415,7 +415,7 @@ fn the_trash_and_an_undo_look_like_this() {
     assert_eq!(
         to_value(TrashKind::ALL).unwrap(),
         json!([
-            "issue", "comment", "file", "project", "label", "fact", "crew", "team"
+            "issue", "comment", "file", "link", "project", "label", "fact", "crew", "team"
         ])
     );
     let holds = json!({

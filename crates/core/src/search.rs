@@ -71,10 +71,10 @@ pub(crate) fn add_row(
     body: &str,
 ) -> Result<(), CoreError> {
     let row = Of::kind(kind).row(ref_id);
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO search(rowid, kind, ref, title, body, lines) VALUES(?1, ?2, ?3, ?4, ?5, '')",
-        params![row, kind, ref_id, visible(title), visible(body)],
-    )?;
+    )?
+    .execute(params![row, kind, ref_id, visible(title), visible(body)])?;
     Ok(())
 }
 

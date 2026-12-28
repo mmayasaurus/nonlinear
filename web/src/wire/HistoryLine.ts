@@ -5,7 +5,11 @@
  */
 export type HistoryLine = { 
 /**
- * The event's number.
+ * A line from before the import. Its negative number is only for paging.
+ */
+imported: boolean, 
+/**
+ * A local event has a positive number.
  */
 event: number, 
 /**

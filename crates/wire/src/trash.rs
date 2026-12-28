@@ -14,6 +14,7 @@ pub enum TrashKind {
     Issue,
     Comment,
     File,
+    Link,
     /// Its issues go along.
     Project,
     Label,
@@ -27,10 +28,11 @@ pub enum TrashKind {
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 8] = [
+    pub const ALL: [TrashKind; 9] = [
         TrashKind::Issue,
         TrashKind::Comment,
         TrashKind::File,
+        TrashKind::Link,
         TrashKind::Project,
         TrashKind::Label,
         TrashKind::Fact,

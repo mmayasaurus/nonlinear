@@ -459,6 +459,15 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
     let comment = store.comment(&owner(), &id, "Hm.").unwrap();
     let (sha, _) = store.save_blob(&owner(), &b"1"[..]).unwrap();
     let file = store.attach(&owner(), &id, "a.csv", &sha).unwrap().id;
+    says(
+        &|| {
+            store
+                .add_link(&owner(), &id, "https://example.org", "More")
+                .unwrap();
+        },
+        &[("owner", "link.add", "", "More")],
+    );
+    let link = store.links(&id).unwrap()[0].id;
     let fact = store.learn(&owner(), "rule", "Be quick.", None, None);
     let labels = basics(b).labels;
     let label = labels.iter().find(|one| one.name == "For the trash");
@@ -495,6 +504,13 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
             comment.to_string(),
             "Hm.",
             ["comment.trash", "comment.put_back"],
+            None,
+        ),
+        (
+            TrashKind::Link,
+            link.to_string(),
+            "More",
+            ["link.trash", "link.put_back"],
             None,
         ),
         (

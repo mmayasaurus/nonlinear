@@ -104,7 +104,7 @@ pub(crate) fn parts(
             "related",
             "Related",
             "No other issue is tied to this one.",
-            about.related(),
+            about.related()?,
         ),
         part(
             "nearby",
@@ -134,7 +134,9 @@ pub(crate) fn field_by(label: &str, text: &str, outside: bool, agent: Option<&st
 
 /// An agent's name in quotation marks, or the owner.
 pub(crate) fn who(name: &str) -> String {
-    if name == "owner" {
+    if name.ends_with(" (from outside)") {
+        name.into()
+    } else if name == "owner" {
         "the owner".into()
     } else {
         format!("\"{name}\"")
@@ -145,7 +147,7 @@ impl About<'_> {
     /// An author, if that is another agent than the one that reads. What the owner says
     /// counts, and nobody has to be told of their own words.
     pub(crate) fn another<'n>(&self, name: &'n str) -> Option<&'n str> {
-        let is_agent = name != "owner" && name != "system";
+        let is_agent = name != "owner" && name != "system" && !name.ends_with(" (from outside)");
         (is_agent && self.me.as_ref() != Some(&name_key(name))).then_some(name)
     }
 
@@ -168,7 +170,21 @@ impl About<'_> {
             lines.push(OUTSIDE.into());
         }
         lines.push(field("Title", &view.title, outside));
-        lines.push(format!("Status: {}", view.status));
+        // A local issue can use names that came with an imported team.
+        let (status, labels, project): (bool, bool, bool) = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=i.status_id),
+                    EXISTS(SELECT 1 FROM issue_labels l JOIN imported_ids m ON m.ours=l.label_id
+                           WHERE l.issue_id=i.id AND m.kind='label'),
+                    EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=i.project_id)
+             FROM issues i WHERE i.id=?1",
+            [self.issue.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        lines.push(if status {
+            field("Status", &view.status, true)
+        } else {
+            format!("Status: {}", view.status)
+        });
         if let Some(kind) = &view.kind {
             lines.push(field("Type", kind, outside));
         }
@@ -186,13 +202,12 @@ impl About<'_> {
             lines.push(format!("Priority: {priority}"));
         }
         if !view.labels.is_empty() {
-            // Never from outside: such an issue only gets labels that its team has.
-            lines.push(field("Labels", &view.labels.join("\n"), false));
+            lines.push(field("Labels", &view.labels.join("\n"), labels));
         }
         if let Some((name, goal, _)) = self.project()? {
-            lines.push(field("Project", &name, false));
+            lines.push(field("Project", &name, project));
             if !goal.trim().is_empty() {
-                lines.push(field("Project goal", &goal, false));
+                lines.push(field("Project goal", &goal, project));
             }
         }
         if let Some(due) = &view.due_on {
@@ -419,8 +434,22 @@ impl About<'_> {
         Ok(entries)
     }
 
-    fn related(&self) -> Vec<Entry> {
-        self.view
+    fn related(&self) -> Result<Vec<Entry>, CoreError> {
+        if self.view.links.is_empty() {
+            return Ok(Vec::new());
+        }
+        // A status name belongs to one team. Look them up once for the whole list.
+        let imported = self
+            .conn
+            .prepare(
+                "SELECT t.prefix || '-' || s.name FROM imported_ids m
+             JOIN statuses s ON s.id=m.ours JOIN teams t ON t.id=s.team_id
+             WHERE m.kind='status'",
+            )?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+        Ok(self
+            .view
             .links
             .iter()
             .map(|link| {
@@ -433,15 +462,22 @@ impl About<'_> {
                     "duplicated_by" => "Duplicated by",
                     _ => "Related to",
                 };
-                let entry = format!(
-                    "- {tie} {}, whose status is {}:\n{}",
-                    link.issue,
-                    link.status,
-                    quoted_from(&link.title, link.outside)
-                );
+                let title = quoted_from(&link.title, link.outside);
+                let entry =
+                    if link.issue.rsplit_once('-').is_some_and(|(team, _)| {
+                        imported.contains(&format!("{team}-{}", link.status))
+                    }) {
+                        let status = field("Status", &link.status, true);
+                        format!("- {tie} {}:\n{title}\n{status}", link.issue)
+                    } else {
+                        format!(
+                            "- {tie} {}, whose status is {}:\n{title}",
+                            link.issue, link.status
+                        )
+                    };
                 Entry::shared(Share::Related, entry)
             })
-            .collect()
+            .collect())
     }
 
     /// Other agents' work in the same team: first what touches the same files,

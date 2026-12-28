@@ -35,6 +35,10 @@ fn one_of_each() -> (Bench, Vec<TrashId>) {
     let issue = create(&b, new);
     let comment = b.store.comment(&owner(), &issue, "The comment").unwrap();
     let file = attach(&b, &owner(), &issue, "file.csv", b"1");
+    let link = b
+        .store
+        .add_link(&owner(), &issue, "https://example.org", "More")
+        .unwrap();
     let fact = b
         .store
         .learn(&owner(), "rule", "The fact", None, Some(project))
@@ -53,6 +57,7 @@ fn one_of_each() -> (Bench, Vec<TrashId>) {
         (TrashKind::Issue, &issue),
         (TrashKind::Comment, &comment),
         (TrashKind::File, &file),
+        (TrashKind::Link, &link),
         (TrashKind::Fact, &fact),
         (TrashKind::Label, &label),
         (TrashKind::Crew, &crew),
@@ -136,17 +141,17 @@ fn an_issue_comes_back_with_its_project_also_if_it_is_named() {
 #[test]
 fn nothing_comes_back_alone_into_something_that_is_in_the_trash() {
     let (b, all) = one_of_each();
-    let [team, project, issue, comment, file, fact, label, _] = &all[..] else {
+    let [team, project, issue, comment, file, link, fact, label, _] = &all[..] else {
         panic!("one of each")
     };
     for (one, called, others) in [
         (
             team,
             "The team OTH",
-            &[project, issue, comment, file, fact, label][..],
+            &[project, issue, comment, file, link, fact, label][..],
         ),
         (project, "The project \"The project\"", &[fact]),
-        (issue, "OTH-1", &[comment, file]),
+        (issue, "OTH-1", &[comment, file, link]),
     ] {
         for other in others {
             trash(&b, other.kind, &other.id);
@@ -176,7 +181,10 @@ fn what_is_in_something_that_is_in_the_trash_is_there_already() {
     let holds = |one: &TrashId, other: &TrashId| match one.kind {
         TrashKind::Team => !matches!(other.kind, TrashKind::Team | TrashKind::Crew),
         TrashKind::Project => matches!(other.kind, TrashKind::Issue | TrashKind::Fact),
-        _ => matches!(other.kind, TrashKind::Comment | TrashKind::File),
+        _ => matches!(
+            other.kind,
+            TrashKind::Comment | TrashKind::File | TrashKind::Link
+        ),
     };
     for (one, called) in [
         (team, "The team OTH is in the trash, and "),

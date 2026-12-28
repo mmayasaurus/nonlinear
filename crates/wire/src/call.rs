@@ -142,6 +142,10 @@ pub enum Op {
     Comments {
         id: String,
     },
+    /// The web links on one issue, oldest first.
+    Links {
+        id: String,
+    },
     /// Which file an attachment is, by its number. Without a version it is the
     /// newest one. Answers an `AttachedFile`.
     File {

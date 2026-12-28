@@ -190,7 +190,7 @@ pub(crate) const DISK_FULL: &str =
     "The disk is full, so nothing was saved. Free up some space and try again.";
 
 /// `CoreError::at_the_start` replaces it.
-const AGAINST_A_RULE: &str =
+pub(crate) const AGAINST_A_RULE: &str =
     "That change breaks one of the database's rules, so nothing was saved.";
 
 /// Used where the folder isn't known. `name_folder` replaces it.

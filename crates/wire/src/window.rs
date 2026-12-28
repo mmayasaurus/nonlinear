@@ -19,6 +19,12 @@ use crate::{HookDoes, NewAccount, Rows, TrashId};
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum WindowOp {
+    /// Put a web link on an issue. Answers its number.
+    AddLink {
+        id: String,
+        url: String,
+        title: String,
+    },
     /// Answers a `RowsPage`.
     Rows(Rows),
     /// Answers `Basics`.

@@ -176,6 +176,7 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
     match kind {
         TrashKind::Issue => ["issue", "issues", "issue"],
         TrashKind::Comment => ["comment", "comments", "comment"],
+        TrashKind::Link => ["link", "links", "link"],
         TrashKind::File => ["attachment", "attachments", "file"],
         TrashKind::Project => ["project", "projects", "project"],
         TrashKind::Label => ["label", "labels", "label"],
@@ -236,6 +237,7 @@ impl Binned {
                  project_id, team_id, trashed_with, emptied_at"
             }
             TrashKind::Comment => "'', issue_id, NULL, NULL, NULL, emptied_at",
+            TrashKind::Link => "title, issue_id, NULL, NULL, NULL, emptied_at",
             TrashKind::File => "name, issue_id, NULL, NULL, NULL, emptied_at",
             TrashKind::Project => "name, NULL, NULL, team_id, NULL, emptied_at",
             TrashKind::Label => "name, NULL, NULL, team_id, NULL, emptied_at",
@@ -263,6 +265,7 @@ impl Binned {
                     TrashKind::Issue => name,
                     TrashKind::Comment => format!("comment number {id}"),
                     TrashKind::Fact => format!("fact number {id}"),
+                    TrashKind::Link => format!("link number {id}"),
                     TrashKind::File => format!("the file \"{name}\""),
                     TrashKind::Project => format!("the project \"{name}\""),
                     TrashKind::Label => format!("the label \"{name}\""),
@@ -461,6 +464,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         }
         TrashKind::Issue
         | TrashKind::Comment
+        | TrashKind::Link
         | TrashKind::File
         | TrashKind::Label
         | TrashKind::Team => {}
@@ -475,6 +479,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
     let kind = match one.kind {
         TrashKind::Issue => "issue.trash",
         TrashKind::Comment => "comment.trash",
+        TrashKind::Link => "link.trash",
         TrashKind::File => "attachment.trash",
         TrashKind::Label => "label.trash",
         _ => "team.trash",
@@ -538,6 +543,7 @@ pub(crate) fn take_out(tx: &Tx, one: &Binned) -> Result<(), CoreError> {
         }
         TrashKind::Issue => "issue.put_back",
         TrashKind::Comment => "comment.put_back",
+        TrashKind::Link => "link.put_back",
         TrashKind::File => "attachment.put_back",
         TrashKind::Project => "project.put_back",
         TrashKind::Fact => "brain.put_back",

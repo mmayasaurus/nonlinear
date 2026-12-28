@@ -40,6 +40,12 @@ impl Way {
 
 /// The calls whose changes can be taken back, and for all others why they can't.
 const CALLS: &[(&str, Result<(), &str>)] = &[
+    ("import", Err(IMPORTED)),
+    ("keep_raw", Err(IMPORTED)),
+    (
+        "add_link",
+        Err("A new link can't be taken back. Put it in the trash instead."),
+    ),
     ("add_label", Ok(())),
     ("edit", Ok(())),
     ("move_to_team", Ok(())),
@@ -177,6 +183,8 @@ const ACCOUNT: &str = "A new account can't be taken back. It stays in the list, 
      another one for each agent that is on it.";
 const HOOKS: &str = "This can't be taken back here, because it is in the settings of another program. Add or take \
      away the hooks on the page about the crew instead.";
+pub(crate) const IMPORTED: &str =
+    "An import can't be taken back. Check the original and make another copy.";
 const SETTING: &str = "A setting can't be taken back. Set it to what it was instead.";
 const OWN: &str = "This can't be taken back, because it wasn't a change to anything of yours.";
 const UNKNOWN: &str = "This can't be taken back.";
@@ -197,9 +205,10 @@ fn way(kind: &str) -> Way {
         "issue.relate" => Way::Untie,
         "issue.unrelate" => Way::Tie,
         "issue.team" => Way::Team,
-        "attachment.trash" | "brain.trash" | "comment.trash" | "crew.retire" | "issue.trash"
-        | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
-        "attachment.put_back"
+        "link.trash" | "attachment.trash" | "brain.trash" | "comment.trash" | "crew.retire"
+        | "issue.trash" | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
+        "link.put_back"
+        | "attachment.put_back"
         | "brain.put_back"
         | "comment.put_back"
         | "crew.bring_back"
@@ -347,6 +356,15 @@ pub(crate) fn verdict_on(
     conn: &Connection,
     event: i64,
 ) -> Result<Result<Verdict, &'static str>, CoreError> {
+    if event < 0
+        && conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM imported_history WHERE id = -?1)",
+            [event],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Ok(Err(IMPORTED));
+    }
     let step = step_of(conn, event)?.ok_or_else(|| {
         CoreError::NotFound(format!("There is no line number {event} in the history."))
     })?;

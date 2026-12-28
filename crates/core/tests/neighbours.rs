@@ -166,6 +166,7 @@ fn all(b: &Bench) -> All {
         let mut all = All::new();
         for (table, key) in tables {
             let key = match table.as_str() {
+                "relations" => "from_id || ' ' || to_id || ' ' || kind",
                 "search" => "kind || ' ' || ref",
                 _ => key.as_deref().unwrap_or("rowid"),
             };
@@ -297,6 +298,11 @@ fn only_what_was_chosen_goes() {
         let id = match kind {
             TrashKind::Issue => one.issue,
             TrashKind::Comment => one.comments[0].to_string(),
+            TrashKind::Link => b
+                .store
+                .add_link(&owner_ctx(), &one.issue, "https://example.org", SAID)
+                .unwrap()
+                .to_string(),
             TrashKind::File => one.files[0].to_string(),
             TrashKind::Project => one.project.to_string(),
             TrashKind::Label => one.label.to_string(),
@@ -388,6 +394,10 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "attachments 2: emptied_at name trashed_at",
             "search file 2: gone",
         ],
+    ),
+    (
+        TrashKind::Link,
+        &["links 1: emptied_at title trashed_at url"],
     ),
     (
         TrashKind::Project,

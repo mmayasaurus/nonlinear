@@ -432,6 +432,10 @@ impl Going {
                  WHERE issue_id IN (SELECT value FROM json_each(:issues))",
             ),
             (
+                TrashKind::Link,
+                "SELECT id FROM links WHERE issue_id IN (SELECT value FROM json_each(:issues))",
+            ),
+            (
                 TrashKind::Comment,
                 "SELECT id FROM comments WHERE issue_id IN (SELECT value FROM json_each(:issues))",
             ),
@@ -518,6 +522,7 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     names_in_notices(tx, &going)?;
     todo.files.extend(its_files(tx.conn, dir, &going)?);
     stay_without_their_project(tx, &going)?;
+    imported_words(tx.conn, &going)?;
     for (kind, sql) in BLANK {
         let list = going.list(*kind);
         let values: &[(&str, &dyn rusqlite::ToSql)] = &[(":these", &list), (":now", &tx.now)];
@@ -560,6 +565,15 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
 /// The row stays, with its number, who made it and when. A test goes through every column of
 /// the database that has text in it, so nobody can add one and forget it here.
 const BLANK: &[(TrashKind, &str)] = &[
+    (
+        TrashKind::Issue,
+        "DELETE FROM imported_history WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Link,
+        "UPDATE links SET url='',title='',subtitle=NULL,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
     (
         TrashKind::Issue,
         "UPDATE issues SET parent_id = NULL
@@ -1014,6 +1028,97 @@ fn blank(conn: &Connection, condition: &str, of: impl rusqlite::ToSql) -> Result
     Ok(())
 }
 
+// The same link or relation can be on a page of its own and inside another
+// issue's first page. Keep the other issue, without that copy of the words.
+fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
+    let mut gone = BTreeMap::new();
+    // A separate history record can identify the issue only through its translation.
+    let history = conn.prepare(
+        "SELECT theirs FROM imported_history WHERE issue_id IN (SELECT value FROM json_each(?1))",
+    )?.query_map([going.list(TrashKind::Issue)], |r| r.get::<_, String>(0))?
+        .collect::<Result<HashSet<_>, _>>()?;
+    if !history.is_empty() {
+        gone.insert("history", history);
+    }
+    for (kind, of) in [
+        (TrashKind::Issue, "issue"),
+        (TrashKind::Comment, "comment"),
+        (TrashKind::Link, "link"),
+        (TrashKind::File, "file"),
+        (TrashKind::Team, "team"),
+        (TrashKind::Project, "project"),
+        (TrashKind::Label, "label"),
+    ] {
+        let mut statement = conn.prepare_cached(
+            "SELECT theirs FROM imported_ids WHERE kind=?1
+            AND ours IN (SELECT value FROM json_each(?2))",
+        )?;
+        let ids = statement
+            .query_map((of, going.list(kind)), |r| r.get::<_, String>(0))?
+            .collect::<Result<HashSet<_>, _>>()?;
+        if !ids.is_empty() {
+            gone.insert(of, ids);
+        }
+    }
+    if gone.is_empty() {
+        return Ok(());
+    }
+    let has = |kind: &str, id: &str| gone.get(kind).is_some_and(|ids| ids.contains(id));
+    let about = |v: &Value| {
+        [&v["issueId"], &v["issue"]["id"], &v["relatedIssue"]["id"]]
+            .iter()
+            .any(|id| id.as_str().is_some_and(|id| has("issue", id)))
+    };
+    let mut statement = conn.prepare("SELECT kind,id,json FROM linear_raw")?;
+    let mut rows = statement.query([])?;
+    let mut changed = Vec::new();
+    while let Some(row) = rows.next()? {
+        let kind: String = row.get(0)?;
+        let id: String = row.get(1)?;
+        let mut v: Value = serde_json::from_str(&row.get::<_, String>(2)?)?;
+        if has(kind.trim_end_matches('s'), &id)
+            || about(&v)
+                && matches!(
+                    kind.as_str(),
+                    "history" | "comments" | "links" | "relations" | "customer needs"
+                )
+        {
+            changed.push((kind, id, None));
+            continue;
+        }
+        let mut edited = false;
+        for key in ["relations", "inverseRelations", "attachments", "history"] {
+            if let Some(nodes) = v
+                .get_mut(key)
+                .and_then(|list| list.get_mut("nodes"))
+                .and_then(Value::as_array_mut)
+            {
+                let n = nodes.len();
+                nodes.retain(|child| {
+                    !about(child)
+                        && !(key == "attachments"
+                            && child["id"].as_str().is_some_and(|id| has("link", id)))
+                });
+                edited |= n != nodes.len();
+            }
+        }
+        if edited {
+            changed.push((kind, id, Some(serde_json::to_string(&v)?)));
+        }
+    }
+    for (kind, id, text) in changed {
+        if let Some(text) = text {
+            conn.execute(
+                "UPDATE linear_raw SET json=?1 WHERE kind=?2 AND id=?3",
+                (text, kind, id),
+            )?;
+        } else {
+            conn.execute("DELETE FROM linear_raw WHERE kind=?1 AND id=?2", (kind, id))?;
+        }
+    }
+    Ok(())
+}
+
 fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     let conn = tx.conn;
     // What says who made a fact and who put it in the trash has only its number, and the fact
@@ -1032,7 +1137,9 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
             TrashKind::Comment,
             "(kind LIKE 'comment.%' OR kind LIKE 'check.%' OR kind = 'proof.add')",
         ),
+        (TrashKind::Link, "kind LIKE 'link.%'"),
         (TrashKind::File, "kind LIKE 'attachment.%'"),
+        (TrashKind::Link, "kind LIKE 'link.%'"),
     ] {
         let condition = format!(
             "{} AND {kinds} AND {}",

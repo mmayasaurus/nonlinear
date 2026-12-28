@@ -233,7 +233,11 @@ pub(crate) fn set_blockers(
 
 /// The shortest way from `start` to `end` along "blocks", both included, if
 /// there is one. Finished and trashed issues count: either can come back.
-fn blocking_chain(conn: &Connection, start: i64, end: i64) -> Result<Option<Vec<i64>>, CoreError> {
+pub(crate) fn blocking_chain(
+    conn: &Connection,
+    start: i64,
+    end: i64,
+) -> Result<Option<Vec<i64>>, CoreError> {
     let mut statement =
         conn.prepare("SELECT to_id FROM relations WHERE from_id = ?1 AND kind = 'blocks'")?;
     let mut came_from = HashMap::from([(start, None::<i64>)]);

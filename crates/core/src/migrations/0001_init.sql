@@ -62,8 +62,8 @@ CREATE TABLE issue_labels(id INTEGER PRIMARY KEY,              -- the order they
 CREATE TABLE project_labels(id INTEGER PRIMARY KEY,            -- as in issue_labels
   project_id INTEGER NOT NULL REFERENCES projects, label_id INTEGER NOT NULL REFERENCES labels,
   UNIQUE(project_id, label_id)) STRICT;
-CREATE TABLE relations(from_id INTEGER NOT NULL REFERENCES issues, to_id INTEGER NOT NULL REFERENCES issues,
-  kind TEXT NOT NULL CHECK(kind IN ('blocks','related','duplicate')), PRIMARY KEY(from_id, to_id, kind)) STRICT;
+CREATE TABLE relations(id INTEGER PRIMARY KEY AUTOINCREMENT, from_id INTEGER NOT NULL REFERENCES issues, to_id INTEGER NOT NULL REFERENCES issues,
+  kind TEXT NOT NULL CHECK(kind IN ('blocks','related','duplicate')), UNIQUE(from_id, to_id, kind)) STRICT;
 CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES crew, program TEXT NOT NULL,
   folder TEXT NOT NULL, worktree TEXT, external_id TEXT, hooked INTEGER NOT NULL DEFAULT 0, wrapped INTEGER NOT NULL DEFAULT 0,
   watched INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL, last_moved INTEGER NOT NULL,
@@ -163,7 +163,7 @@ CREATE INDEX moves_by_issue ON events(issue_id) WHERE kind = 'issue.team';  -- w
 CREATE INDEX taken_back ON events(undoes) WHERE undoes IS NOT NULL;  -- whether a step was taken back
 CREATE INDEX clock_gaps ON events(kind) WHERE kind = 'clock.gap';  -- what time spent leaves out
 CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'comment.trash', 'issue.trash',
-  'label.trash', 'project.trash', 'team.trash');              -- who put each thing in the trash
+  'label.trash', 'link.trash', 'project.trash', 'team.trash');              -- who put each thing in the trash
 CREATE INDEX trashed_issues ON issues(trashed_at) WHERE trashed_at IS NOT NULL;            -- these three: what is in it,
 CREATE INDEX trashed_comments ON comments(trashed_at) WHERE trashed_at IS NOT NULL;        -- without reading every text
 CREATE INDEX trashed_attachments ON attachments(trashed_at) WHERE trashed_at IS NOT NULL;
@@ -173,3 +173,31 @@ CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT NOT NULL, actor TEXT NOT NULL
   reply TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
 -- lines: what "done" means for an issue, apart from its description, so that a hit can say in which of them it is.
 CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, lines, tokenize = 'porter unicode61');
+
+-- A page and the place to go on from are saved together, before translation.
+CREATE TABLE linear_raw(kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, fetched_at INTEGER NOT NULL,
+  PRIMARY KEY(kind, id)) STRICT;
+CREATE TABLE linear_marks(kind TEXT NOT NULL, of TEXT NOT NULL DEFAULT '', cursor TEXT, done INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(kind, of)) STRICT;
+CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, theirs TEXT NOT NULL, name TEXT NOT NULL,
+  UNIQUE(source, theirs)) STRICT;
+-- The hash is of the translated record. Replaying a page must not overwrite later local edits.
+-- A label shared by the whole workspace has no team.
+CREATE TABLE imported_ids(source TEXT NOT NULL, kind TEXT NOT NULL, theirs TEXT NOT NULL,
+  team_id INTEGER REFERENCES teams, ours INTEGER NOT NULL, hash BLOB NOT NULL) STRICT;
+CREATE UNIQUE INDEX imported_once ON imported_ids(source, kind, theirs, ifnull(team_id, 0));
+CREATE INDEX imported_from ON imported_ids(kind, ours);
+CREATE TABLE imported_history(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
+  at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, before TEXT, after TEXT,
+  outside INTEGER NOT NULL DEFAULT 1, theirs TEXT NOT NULL, UNIQUE(issue_id, theirs, what)) STRICT;
+CREATE INDEX imported_history_by_issue ON imported_history(issue_id, at);
+CREATE INDEX imported_history_by_time ON imported_history(at);
+CREATE TABLE links(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
+  url TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT, author TEXT NOT NULL,
+  outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER, emptied_at INTEGER) STRICT;
+CREATE UNIQUE INDEX one_link ON links(issue_id, url) WHERE emptied_at IS NULL;
+CREATE INDEX links_by_issue ON links(issue_id);
+CREATE INDEX trashed_links ON links(trashed_at) WHERE trashed_at IS NOT NULL;
+-- The first team is on the project itself.
+CREATE TABLE project_teams(project_id INTEGER NOT NULL REFERENCES projects, team_id INTEGER NOT NULL REFERENCES teams,
+  PRIMARY KEY(project_id, team_id)) STRICT;

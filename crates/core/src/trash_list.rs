@@ -127,6 +127,7 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
             "SELECT NULL, iif(trim(body) = '', coalesce((SELECT name FROM attachments
                  WHERE id = attachment_id), ''), body) FROM comments WHERE id = ?1"
         }
+        TrashKind::Link => "SELECT NULL, title FROM links WHERE id = ?1",
         TrashKind::File => "SELECT NULL, name FROM attachments WHERE id = ?1",
         TrashKind::Project => "SELECT NULL, name FROM projects WHERE id = ?1",
         TrashKind::Label => "SELECT grp, name FROM labels WHERE id = ?1",
@@ -151,7 +152,7 @@ fn who_put_it_there(conn: &Connection) -> Result<ByWhom, CoreError> {
     let mut statement = conn.prepare(
         "SELECT kind, issue_id, before, actor FROM events
          WHERE kind IN ('attachment.trash', 'brain.trash', 'comment.trash', 'issue.trash',
-             'label.trash', 'project.trash', 'team.trash')
+             'label.trash', 'link.trash', 'project.trash', 'team.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
@@ -208,16 +209,16 @@ impl Found {
 fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashItem>, CoreError> {
     let (columns, more) = match kind {
         TrashKind::Issue => (
-            "NULL, NULL, NULL, NULL, it.outside",
+            "NULL, it.created_by, NULL, NULL, it.outside",
             "AND trashed_with IS NULL",
         ),
-        TrashKind::Comment => (
+        TrashKind::Link | TrashKind::Comment => (
             "it.issue_id, it.author, NULL, NULL, it.outside OR
                  (SELECT outside FROM issues WHERE issues.id = it.issue_id)",
             "",
         ),
         TrashKind::File => (
-            "it.issue_id, NULL, NULL, NULL, it.outside OR
+            "it.issue_id, (SELECT author FROM attachment_versions WHERE attachment_id=it.id AND version=1), NULL, NULL, it.outside OR
                  (SELECT outside FROM issues WHERE issues.id = it.issue_id)",
             "",
         ),

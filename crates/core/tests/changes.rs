@@ -528,7 +528,7 @@ fn every_kind_of_event_that_the_core_writes_is_known() {
     for kind in &all_kinds() {
         let at = newest_event(&b);
         seed(&b, kind, "");
-        let everything = kind == "trash.empty";
+        let everything = matches!(kind.as_str(), "trash.empty" | "import.batch");
         assert_eq!(since(&b, at).too_many, everything, "{kind}");
     }
 }
@@ -628,6 +628,41 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             .map(|(by, what, before, after)| told(by, what, before, after));
         assert_eq!(lines, wanted.collect::<Vec<_>>());
     };
+    let raw = nonlinear_core::RawPage {
+        kind: "cycles".into(),
+        of: None,
+        records: vec![],
+        cursor: None,
+        done: true,
+    };
+    says(
+        &|| b.store.keep_raw(&owner(), &raw).unwrap(),
+        &[("owner", "import.page", "", "Kept 0 records of cycles")],
+    );
+    says(
+        &|| {
+            b.store
+                .import(
+                    &owner(),
+                    nonlinear_core::Batch {
+                        source: "test".into(),
+                        people: vec![
+                            nonlinear_core::PersonIn {
+                                theirs: "1".into(),
+                                name: "agent-a".into(),
+                            },
+                            nonlinear_core::PersonIn {
+                                theirs: "2".into(),
+                                name: "agent-b".into(),
+                            },
+                        ],
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+        },
+        &[("owner", "import.batch", "", "Imported 2 records")],
+    );
     let folder = |name: &str| {
         let folder = b.dir.path().canonicalize().unwrap().join(name);
         fs::create_dir_all(&folder).unwrap();

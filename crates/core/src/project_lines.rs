@@ -19,7 +19,8 @@ impl Store {
                 "SELECT projects.id, teams.prefix, projects.name, state,
                      (SELECT count(*) FROM issues JOIN statuses s ON s.id = status_id
                       WHERE project_id = projects.id AND issues.trashed_at IS NULL AND {open})
-                 FROM projects JOIN teams ON teams.id = projects.team_id
+                 FROM projects JOIN teams ON teams.id = projects.team_id OR teams.id IN
+                     (SELECT team_id FROM project_teams WHERE project_id = projects.id)
                  WHERE projects.trashed_at IS NULL AND teams.trashed_at IS NULL
                    -- As `may_work_in` says it.
                    AND (NOT EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1)

@@ -303,7 +303,10 @@ pub struct CrewView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct HistoryLine {
-    /// The event's number.
+    /// A line from before the import. Its negative number is only for paging.
+    #[serde(default)]
+    pub imported: bool,
+    /// A local event has a positive number.
     pub event: i64,
     /// The number of the first event of the same call. All that one call did has the same, and
     /// goes back as a whole. `null` if nobody asked for it.

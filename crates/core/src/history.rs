@@ -59,6 +59,25 @@ impl Store {
             HistoryBy::Owner => "AND actor = 'owner'",
         };
         self.read(|conn| {
+            // Never put the old lines in events. Claims and Undo go by local
+            // event numbers, even when a clock elsewhere was ahead of ours.
+            if conn.query_row("SELECT EXISTS(SELECT 1 FROM imported_history)", [], |r| {
+                r.get::<_, bool>(0)
+            })? {
+                let issue = issue
+                    .map(|id| find_issue(conn, id).map(|i| i.id))
+                    .transpose()?;
+                let sql = format!("WITH timeline(id,at,actor,kind,before,after,step,issue_id,foreign_text) AS (
+                    SELECT id,at,actor,kind,before,after,step,issue_id,NULL FROM events
+                    UNION ALL SELECT -id,at,who,what,before,after,NULL,issue_id,outside FROM imported_history)
+                    SELECT e.id,e.at,actor,kind,before,after,coalesce(foreign_text,i.outside,0),
+                        prefix || '-' || number,step,issue_id
+                    FROM timeline e LEFT JOIN issues i ON i.id=issue_id LEFT JOIN teams t ON t.id=i.team_id
+                    WHERE (?1 IS NULL OR issue_id=?1) {theirs}
+                    AND (?2 IS NULL OR (e.at,e.id)<((SELECT at FROM timeline WHERE id=?2),?2))
+                    ORDER BY e.at DESC,e.id DESC LIMIT ?3");
+                return lines(conn, &sql, params![issue, before, limit]);
+            }
             let before = before.unwrap_or(i64::MAX);
             let columns = "SELECT events.id, at, actor, kind, before, after,
                                coalesce(outside, 0), prefix || '-' || number, step, issue_id
@@ -90,6 +109,25 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
     while let Some(row) = rows.next()? {
         let what: String = row.get(3)?;
         let (event, step): (i64, Option<i64>) = (row.get(0)?, row.get(8)?);
+        if event < 0 {
+            let side = |value: Option<String>| value.map(|v| given_back(&v));
+            lines.push(HistoryLine {
+                imported: true,
+                event,
+                step: None,
+                at: row.get(1)?,
+                by: shown(conn, row.get(2)?)?,
+                issue: row.get(7)?,
+                what,
+                before: side(row.get(4)?),
+                after: side(row.get(5)?),
+                outside: row.get(6)?,
+                can_undo: false,
+                undone: false,
+                why_not: Some(crate::undo_rules::IMPORTED.into()),
+            });
+            continue;
+        }
         let verdict = match step {
             Some(step) => Some(match verdicts.entry(step) {
                 Entry::Occupied(known) => known.into_mut(),
@@ -111,6 +149,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             ],
         };
         lines.push(HistoryLine {
+            imported: false,
             event,
             step,
             at: row.get(1)?,
@@ -157,6 +196,7 @@ fn trashed_words(
             Some(file) => (Some(file.name), file.outside),
             None => (None, false),
         },
+        "link" => link(conn, id)?,
         "label" => (label_names(conn, &json!([id]))?, false),
         "brain" => (named("SELECT text FROM brain WHERE id = ?1")?, false),
         "project" => (named("SELECT name FROM projects WHERE id = ?1")?, false),
@@ -207,6 +247,11 @@ fn words(
         };
     }
     let ours = match kind {
+        "import.batch" => number("count").map(|n| format!("Imported {n} records")),
+        "import.page" => number("count")
+            .zip(text("kind"))
+            .map(|(n, k)| format!("Kept {n} records of {k}")),
+        "link.add" => return link(conn, number("link")),
         "issue.create" => return its(text("title"), Text::Own),
         "attachment.add" => {
             let file = number("attachment").map(|id| file(conn, id)).transpose()?;
@@ -451,13 +496,20 @@ fn ending(reason: &str, said: Option<String>) -> String {
 
 /// What a comment says. Nothing while it is in the trash. One that only came with a
 /// file has the file's name.
+fn link(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT title,outside FROM links WHERE id=?1 AND emptied_at IS NULL",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or_default())
+}
+
 fn comment(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
     let found = conn
-        .query_row(
-            "SELECT body, attachment_id, outside FROM comments WHERE id = ?1 AND trashed_at IS NULL",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
+        .query_row("SELECT body, attachment_id, outside FROM comments WHERE id = ?1 AND trashed_at IS NULL", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .optional()?;
     let Some((body, file, outside)) = found else {
         return Ok((None, false));

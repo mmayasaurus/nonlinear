@@ -40,12 +40,14 @@ mod history;
 mod history_fields;
 mod home;
 mod hooks;
+mod imported;
 mod issues;
 mod keys;
 mod label_names;
 mod label_settings;
 mod labels;
 mod lines;
+mod links;
 mod made_here;
 mod moved;
 mod moved_issues;
@@ -96,6 +98,7 @@ pub use cut_off::{Found, LastLog, from_when};
 pub use error::{CoreError, StandDownCode, UNKNOWN_KEY, given_back, without_path};
 pub use events::{Actor, Ctx};
 pub use home::Home;
+pub use imported::*;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
 // read them without this library.
@@ -109,7 +112,7 @@ pub use nonlinear_wire::{
     NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, NoticeAsk, NoticeMove,
     Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile, Report, Reported, RetiredView,
     Role, Rows, RowsPage, Shift, ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView,
-    ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, VersionView, What,
+    ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, VersionView, WebLink, What,
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};

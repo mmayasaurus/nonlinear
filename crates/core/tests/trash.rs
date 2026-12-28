@@ -170,11 +170,13 @@ fn the_trash_says_what_a_person_wants_to_know() {
         wanted.insert(0, item);
     };
     put(TrashKind::Issue, id.clone(), "A second layout", &|item| {
+        item.author = Some("owner".into());
         item.holds.files = 2;
         item.holds.comments = 3;
         item.outside = true;
     });
     put(TrashKind::File, file.to_string(), "old.csv", &|item| {
+        item.author = Some("owner".into());
         item.holds.versions = 2;
         item.on = Some(other.clone());
     });
@@ -1758,6 +1760,14 @@ fn every_column_with_a_text_is_thought_of() {
     ];
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
+        // The imported issue test checks the raw records, history and links together
+        // on disk. People and source IDs are shared, as crew and issue IDs are.
+        ("people", "name source theirs"),
+        ("imported_ids", "kind source theirs"),
+        ("imported_history", "who what before after theirs"),
+        ("links", "title subtitle url author"),
+        ("linear_raw", "kind id json"),
+        ("linear_marks", "kind of cursor"),
         // The words of a fact are gone. Who looked at them isn't.
         // Nor who had them in a brief last.
         ("brain", "author checked_by kind last_used_by"),

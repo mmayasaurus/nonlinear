@@ -314,7 +314,7 @@ fn hidden_parent(conn: &Connection, event: i64) -> Result<Option<i64>, CoreError
 }
 
 /// Refuses a parent that is the issue itself or somewhere below it.
-fn not_below(tx: &Tx, issue: &Thing, parent: i64) -> Result<(), CoreError> {
+pub(crate) fn not_below(tx: &Tx, issue: &Thing, parent: i64) -> Result<(), CoreError> {
     if parent == issue.id {
         return Err(CoreError::Invalid(format!(
             "{} can't be its own parent.",

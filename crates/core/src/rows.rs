@@ -186,12 +186,13 @@ fn numbered_where(
              (SELECT count(*) {child}),
              (SELECT count(*) FROM attachments WHERE issue_id = i.id AND trashed_at IS NULL),
              (SELECT count(*) FROM comments WHERE issue_id = i.id AND trashed_at IS NULL),
-             coalesce(filer.name, i.created_by)
+             coalesce(filer.name, i.created_by), person.name
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
          LEFT JOIN issues p ON p.id = i.parent_id AND p.trashed_at IS NULL
          LEFT JOIN teams pt ON pt.id = p.team_id AND pt.trashed_at IS NULL
+         LEFT JOIN people person ON substr(i.created_by,1,7)='person:' AND person.id=substr(i.created_by,8)
          LEFT JOIN crew filer ON filer.id = {FILER}
          WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND {condition}
          ORDER BY t.prefix, i.number"
@@ -253,7 +254,10 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         due_on: r.get(11)?,
         order: r.get(12)?,
         outside: r.get(13)?,
-        created_by: r.get(29)?,
+        created_by: match r.get::<_, Option<String>>(30)? {
+            Some(name) => crate::views::outside_name(&name),
+            None => r.get(29)?,
+        },
         created_at: r.get(14)?,
         updated_at: r.get(15)?,
         finished_at: r.get(16)?,

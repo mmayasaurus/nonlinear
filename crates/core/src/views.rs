@@ -217,8 +217,20 @@ pub(crate) fn needs_owner(status_kind: &str, claim: Option<&ClaimView>) -> bool 
     status_kind == "review" && claim.is_none()
 }
 
+/// Even a name like "owner" is a quote from outside, everywhere it is read.
+pub(crate) fn outside_name(name: &str) -> String {
+    let line = crate::search::one_line(&crate::brief::shown_safely(name));
+    format!("{line:?} (from outside)")
+}
+
 /// An author as a person reads it: the crew member's name of today.
 pub(crate) fn shown(conn: &Connection, author: String) -> Result<String, CoreError> {
+    if let Some(id) = author.strip_prefix("person:") {
+        let name: String = conn
+            .prepare_cached("SELECT name FROM people WHERE id=?1")?
+            .query_row([id], |r| r.get(0))?;
+        return Ok(outside_name(&name));
+    }
     let Some(id) = author.strip_prefix("crew:") else {
         return Ok(author);
     };
@@ -449,9 +461,10 @@ fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError
     // The authors' names come along, matched as `shown` does it, so that a
     // long history isn't a query for each version.
     let mut statement = conn.prepare(&format!(
-        "SELECT a.id, a.name, v.version, v.sha, v.size, coalesce(c.name, v.author), v.at, {}
+        "SELECT a.id, a.name, v.version, v.sha, v.size, coalesce(c.name, v.author), v.at, {}, p.name
          FROM attachments a
          JOIN attachment_versions v ON v.attachment_id = a.id
+         LEFT JOIN people p ON substr(v.author,1,7)='person:' AND p.id=substr(v.author,8)
          LEFT JOIN crew c ON substr(v.author, 1, 5) = 'crew:' AND c.id = substr(v.author, 6)
          WHERE a.issue_id = ?1 AND a.trashed_at IS NULL
          ORDER BY a.id, v.version DESC",
@@ -465,7 +478,10 @@ fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError
             version: row.get(2)?,
             sha: row.get(3)?,
             size: row.get::<_, i64>(4)?.unsigned_abs(),
-            author: row.get(5)?,
+            author: match row.get::<_, Option<String>>(8)? {
+                Some(name) => outside_name(&name),
+                None => row.get(5)?,
+            },
             at: row.get(6)?,
         };
         match files.last_mut().filter(|file| file.id == id) {

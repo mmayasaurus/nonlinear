@@ -857,7 +857,11 @@ pub(crate) fn holding(
         TrashKind::Team => "i.team_id = ?1",
         TrashKind::Crew => "claims.crew_id = ?1",
         // Nobody works on these.
-        TrashKind::Comment | TrashKind::File | TrashKind::Label | TrashKind::Fact => {
+        TrashKind::Link
+        | TrashKind::Comment
+        | TrashKind::File
+        | TrashKind::Label
+        | TrashKind::Fact => {
             return Ok(Vec::new());
         }
     };
@@ -1186,6 +1190,7 @@ fn said_last(tx: &Tx, claim: &Held) -> Result<Vec<(i64, String)>, CoreError> {
     let mut statement = tx.conn.prepare(
         "SELECT id, body FROM comments
          WHERE issue_id = ?1 AND author = ?2 AND trashed_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM imported_ids WHERE kind='comment' AND ours=comments.id)
            AND id > (SELECT after_comment FROM claims WHERE claims.id = ?3)
          ORDER BY id DESC",
     )?;

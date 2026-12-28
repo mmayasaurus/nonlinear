@@ -3,4 +3,4 @@
 /**
  * What can go into the trash.
  */
-export type TrashKind = "issue" | "comment" | "file" | "project" | "label" | "fact" | "crew" | "team";
+export type TrashKind = "issue" | "comment" | "file" | "link" | "project" | "label" | "fact" | "crew" | "team";

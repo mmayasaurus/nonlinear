@@ -54,6 +54,7 @@ fn call() -> impl Strategy<Value = Call> {
             3 => Just(TrashKind::Label),
             2 => Just(TrashKind::Comment),
             1 => Just(TrashKind::File),
+            1 => Just(TrashKind::Link),
             2 => Just(TrashKind::Fact),
             1 => Just(TrashKind::Team),
             1 => Just(TrashKind::Crew),
@@ -151,6 +152,7 @@ fn ids(b: &Bench, kind: TrashKind, in_the_trash: bool) -> Vec<String> {
         }
         TrashKind::Comment => "comments",
         TrashKind::File => "attachments",
+        TrashKind::Link => "links",
         TrashKind::Project => "projects",
         TrashKind::Label => "labels",
         TrashKind::Fact => "brain",
@@ -211,6 +213,11 @@ impl Walk {
             new.project = Some(project);
             new.labels = vec![LABELS[2].into()];
             let id = create(&walk.world.b, new);
+            walk.world
+                .b
+                .store
+                .add_link(&owner_ctx(), &id, "https://example.org", "More")
+                .unwrap();
             walk.world.issues.push(id);
         }
         walk

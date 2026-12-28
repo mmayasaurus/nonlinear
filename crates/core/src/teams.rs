@@ -17,11 +17,11 @@ use crate::{Actor, CoreError, Ctx, Field, Ms, Store, Tx, What};
 const PREFIX_LIMIT: usize = 7;
 
 /// How much proof an issue needs, by its type. `*` is every other type.
-const PROOF_RULES: &str = r#"{"*":"agent","chore":"checks","docs":"checks"}"#;
+pub(crate) const PROOF_RULES: &str = r#"{"*":"agent","chore":"checks","docs":"checks"}"#;
 
 /// A new team's statuses, in order: name, kind, hidden. Rules go by the kind,
 /// never the name.
-const STATUSES: [(&str, &str, bool); 9] = [
+pub(crate) const STATUSES: [(&str, &str, bool); 9] = [
     ("Triage", "triage", true),
     ("Backlog", "backlog", false),
     ("To do", "todo", false),
@@ -354,7 +354,7 @@ pub(crate) fn status_value(status: i64, finished_at: Option<Ms>) -> Value {
     }
 }
 
-fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
+pub(crate) fn clean_prefix(prefix: &str) -> Result<String, CoreError> {
     let starts_with_letter = prefix.starts_with(|c: char| c.is_ascii_alphabetic());
     if !starts_with_letter
         || prefix.len() > PREFIX_LIMIT
@@ -364,7 +364,11 @@ fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
             "A team's prefix is 1 to 7 letters or digits, and starts with a letter.".into(),
         ));
     }
-    let prefix = prefix.to_ascii_uppercase();
+    Ok(prefix.to_ascii_uppercase())
+}
+
+fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
+    let prefix = clean_prefix(prefix)?;
     let name = readable_name(name)?;
     let holder: Option<(bool, bool)> = tx
         .conn
