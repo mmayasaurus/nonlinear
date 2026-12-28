@@ -3,7 +3,7 @@ import { known as usuallyKnown } from '../src/gallery/made-up.ts'
 import type { Known, View } from '../src/screens/issues/view.ts'
 import type { Edit } from '../src/wire/Edit.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
-import { enter, expectNoBarriers, openGallery, openStill, palettes, until } from './gallery.ts'
+import { enter, expectNoBarriers, heldIn, openGallery, openStill, palettes, pointAt, press as pressAt, until } from './gallery.ts'
 
 /** What the gallery page of the issues keeps for the tests, see `src/gallery/issues.tsx`. */
 declare global {
@@ -1257,6 +1257,31 @@ test('Tab from a row to the bar for several, and Esc there: the focus is back on
   // And a key is for that row.
   await page.keyboard.press('s')
   await expect(page.getByRole('menu', { name: 'Status of TST-14' })).toBeVisible()
+})
+
+test('a press where an agent has just finished a card, with ⌘ or without: the card that came up there is neither chosen nor opened', async ({ page }) => {
+  const said = await still(page, { layout: 'board' })
+  await pointAt(page, row(page, 'TST-17'))
+  await others(page, 'TST-17', 'status', 7)
+  await until(page, () => expect(row(page, 'TST-17')).toHaveCount(0, { timeout: 100 }))
+  // The pointer hasn't moved, and TST-23 lies under it now.
+  await page.clock.runFor(200)
+  await page.keyboard.down('Meta')
+  await pressAt(page)
+  await page.keyboard.up('Meta')
+  await page.clock.runFor(200)
+  await pressAt(page)
+  await page.clock.runFor(100)
+  await expect(bar(page)).toHaveCount(0)
+  expect(await page.evaluate(() => window.gallery.opened)).toEqual([])
+  expect(heldIn(said)).toHaveLength(2)
+  // Whoever has looked for a moment presses what is there.
+  await page.clock.runFor(1500)
+  await page.keyboard.down('Meta')
+  await pressAt(page)
+  await page.keyboard.up('Meta')
+  await expect(bar(page)).toHaveAccessibleName('1 issue selected')
+  await expect(row(page, 'TST-23')).toHaveAttribute('aria-selected', 'true')
 })
 
 test('Shift on a board goes over one column', async ({ page }) => {
