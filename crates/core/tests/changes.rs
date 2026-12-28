@@ -20,7 +20,7 @@ use common::{
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow, NewCrew, NewHandoff, Part,
-    ProofFile, QUIET, Rows, Sign, SignOn, Spot, Store, Trouble,
+    ProofFile, QUIET, Report, Rows, Sign, SignOn, Spot, Start, Store, Trouble,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -600,6 +600,13 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     let mut seen = BTreeSet::new();
     let mut says = |change: &dyn Fn(), wanted: &[(&str, &str, &str, &str)]| {
         let lines = each(change);
+        // Whoever reads all of it should find no line that says nothing. A place in a
+        // column is all that has no words: the line says that it changed, and a number of
+        // the database is nothing to read.
+        let only_a_place = |line: &&Line| ["board.renumber", "issue.order"].contains(&&*line.1);
+        for line in lines.iter().filter(|line| !only_a_place(line)) {
+            assert!(line.2.is_some() || line.3.is_some(), "no words: {line:?}");
+        }
         seen.extend(lines.iter().map(|line| line.1.clone()));
         let wanted = wanted
             .iter()
@@ -676,18 +683,19 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         folder: folder("here").into(),
         worktree: None,
         session: Some("a run".into()),
+        program_run: None,
     };
     says(
         &|| {
             let spot = Spot::look_up(&place).unwrap();
             done(b.store.session_for(id(0), &spot).unwrap());
         },
-        &[("agent-a", "session.run", "", "")],
+        &[("agent-a", "session.run", "", &here)],
     );
     says(
         &|| sign_on(0, on("there", Some("another"), true)),
         &[
-            ("agent-a", "session.take_over", "", ""),
+            ("agent-a", "session.take_over", &here, ""),
             ("agent-a", "session.start", "", &there),
         ],
     );
@@ -698,7 +706,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             sign_on(0, on("here", Some("a third"), false));
         },
         &[
-            ("agent-a", "session.lapse", "", ""),
+            ("agent-a", "session.lapse", &there, ""),
             ("agent-a", "session.start", "", &here),
         ],
     );
@@ -798,12 +806,16 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         ],
     );
     // Its files are watched, and then no longer.
-    for watched in [slice::from_ref(&tree), &[]] {
-        says(
-            &|| b.store.note_watched(watched).unwrap(),
-            &[("system", "session.watch", "", "")],
-        );
-    }
+    let not = format!("agent-b in {}, not watched", tree.display());
+    let is = format!("agent-b in {}, watched", tree.display());
+    says(
+        &|| b.store.note_watched(slice::from_ref(&tree)).unwrap(),
+        &[("system", "session.watch", &not, &is)],
+    );
+    says(
+        &|| b.store.note_watched(&[]).unwrap(),
+        &[("system", "session.watch", &is, &not)],
+    );
     says(
         &|| b.store.unclaim(&ctx(1), below, None).unwrap(),
         &[
@@ -917,6 +929,36 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.handoff(&ctx(0), two, notes.clone()).unwrap(),
         &[("agent-a", "handoff.add", "", "Tried: This.\nNext: That.")],
     );
+    // What the hooks of its program say. It is asked for a handoff of what it has
+    // claimed since then, its conversation is cleared, and it ends.
+    let third = b.issue("The third");
+    b.store.claim(&ctx(0), &third, false, &[]).unwrap();
+    let hook = |report: Report| {
+        let spot = Spot::look_up(&Place {
+            session: Some("a third".into()),
+            ..place.clone()
+        });
+        let who = Ctx {
+            session: None,
+            ..ctx(0)
+        };
+        let said = b.store.report(&who, "test", &spot.unwrap(), report);
+        assert!(said.unwrap().known, "{report:?}");
+    };
+    says(
+        &|| hook(Report::Stopping),
+        &[("agent-a", "claim.ask_handoff", "", "agent-a")],
+    );
+    says(
+        &|| hook(Report::Cleared),
+        &[("agent-a", "session.clear", "", &here)],
+    );
+    says(
+        &|| hook(Report::Ended),
+        &[("agent-a", "session.run_end", &here, "")],
+    );
+    hook(Report::Started(Start::New));
+    b.store.unclaim(&ctx(0), &third, None).unwrap();
     says(
         &|| b.store.unclaim(&ctx(0), two, Some("Too big.")).unwrap(),
         &[
@@ -989,21 +1031,31 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     b.store.answer(&owner(), notice, "I know.").unwrap();
     says(
         &|| b.store.tell_trouble(Trouble::OldReplies, false).unwrap(),
-        &[("system", "ask.over", "", "")],
+        &[("system", "ask.over", "", &notice_text(b))],
     );
     b.store.sign_off(&ctx(0)).unwrap();
     says(
         &|| b.store.sign_off(&ctx(1)).unwrap(),
-        &[("agent-b", "session.end", "", "")],
+        &[("agent-b", "session.end", &there, "")],
     );
+    let replies = "SELECT count(*) || ' replies older than 7 days' FROM requests";
+    let replies: String = b
+        .store
+        .read(|c| Ok(c.query_row(replies, [], |r| r.get(0))?))
+        .unwrap();
     says(
         &|| {
             b.sleep(8 * DAY);
             b.store.forget_old_replies().unwrap();
         },
         &[
-            ("system", "clock.gap", "", ""),
-            ("system", "requests.forget", "", ""),
+            (
+                "system",
+                "clock.gap",
+                "",
+                "The clock is 8 days further on. That time doesn't count.",
+            ),
+            ("system", "requests.forget", "", &replies),
         ],
     );
     let sha = b.store.view_issue(two).unwrap().attachments[0].versions[0]
@@ -1012,13 +1064,76 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     fs::remove_file(b.dir.path().join("files").join(&sha[..2]).join(&sha)).unwrap();
     let lost = each(&|| done(b.store.back_up().unwrap()));
     assert!(
-        lost.contains(&told("system", "backup.not_copied", "", "")),
+        lost.contains(&told(
+            "system",
+            "backup.not_copied",
+            "Every file was copied",
+            "1 file wasn't copied"
+        )),
         "{lost:?}"
     );
     seen.insert("backup.not_copied".into());
     seen.insert("backup.second_folder".into());
 
     assert_eq!(seen, all_kinds(), "each kind was seen");
+}
+
+/// What is only counted is said in words too.
+#[test]
+fn the_history_says_how_many_and_how_long() {
+    let b = Bench::quick();
+    let files = |first: i64, second: i64| json!({ "first": first, "second": second, "told": 1 });
+    let time = |from: i64, to: i64| json!({ "from": from, "to": to });
+    let (hour, forth, back) = (60 * 60_000, "The clock is", "The clock went back by");
+    let not_counted = "That time doesn't count.";
+    for (kind, after, says) in [
+        (
+            "backup.not_copied",
+            files(0, 0),
+            "Every file was copied".into(),
+        ),
+        (
+            "backup.not_copied",
+            files(1, 0),
+            "1 file wasn't copied".into(),
+        ),
+        (
+            "backup.not_copied",
+            files(2, 0),
+            "2 files weren't copied".into(),
+        ),
+        (
+            "backup.not_copied",
+            files(0, 1),
+            "1 file wasn't copied to the second folder".into(),
+        ),
+        (
+            "backup.not_copied",
+            files(1, 2),
+            "1 file wasn't copied, and 2 files weren't copied to the second folder".into(),
+        ),
+        (
+            "requests.forget",
+            json!({ "replies": 1 }),
+            "1 reply older than 7 days".into(),
+        ),
+        (
+            "clock.gap",
+            time(0, hour),
+            format!("{forth} 1 hour further on. {not_counted}"),
+        ),
+        ("clock.gap", time(3 * hour, 0), format!("{back} 3 hours.")),
+        ("clock.gap", time(180_000, 0), format!("{back} 3 minutes.")),
+    ] {
+        let words: String = says;
+        b.store
+            .write(&owner_ctx(), "seed", &words, |tx| {
+                tx.event(kind, None, json!(null), after)
+            })
+            .unwrap();
+        let line = b.store.history(None, None, 1).unwrap().remove(0);
+        assert_eq!((line.before, line.after), (None, Some(words)));
+    }
 }
 
 /// The words of the notice about old replies, which only the core knows.

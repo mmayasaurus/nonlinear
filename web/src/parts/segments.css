@@ -48,12 +48,11 @@
   .segment-name {
     display: inline-grid;
 
-    &::after {
-      content: attr(data-name) / '';
-      height: 0;
-      overflow: hidden;
-      font-weight: 600;
-      visibility: hidden;
-    }
+  }
+  .segment-widest {
+    height: 0;
+    overflow: hidden;
+    font-weight: 600;
+    visibility: hidden;
   }
 }

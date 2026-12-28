@@ -26,10 +26,24 @@ const plain = {
 }
 
 // WebKit takes seconds for a few hundred titles of odd letters, and anybody can write a title.
-const inWords = String.raw`:not([openingElement.name.name=/^(Words|Found)$/])`
+const inWords = String.raw`:not([openingElement.name.name=/^(Words|Found|Title)$/])`
 const bareTitle = {
   selector: `:matches(JSXElement${inWords}, JSXFragment) > JSXExpressionContainer > :matches(Identifier[name=title], MemberExpression[property.name=title], ChainExpression[expression.property.name=title])`,
-  message: 'Show a title in <Words>, from src/parts/long-words.tsx, or in <Found>.',
+  message: 'Show a title in <Title>, from src/parts/title.tsx, or in <Words> or <Found>.',
+}
+
+// A text shows what it asked the window about: the title of an issue, for one. All of that is
+// asked in one place and counted there, so that no text can show much more than was written.
+const askedWhileDrawn = {
+  selector: 'CallExpression[callee.name=useLinks]:not(FunctionDeclaration[id.name=useKnown] CallExpression)',
+  message: 'A part of a text asks the window nothing while it is drawn. Ask in useKnown, where it is counted, or take useOpenLink.',
+}
+
+// So a part shows nothing that it is given without it, not even a label: a field can have a
+// name that somebody gave it. `MenuItem` puts its own words into it.
+const bareText = {
+  selector: String.raw`JSXElement:not([openingElement.name.name=/^(Words|AnyWords|Found|MenuItem)$/]) > JSXExpressionContainer > Identifier[name=/^(about|actions|answers|below|end|error|foot|head|hint|key|keys|label|lead|name|note|off|pick|right|sub|text)$/]`,
+  message: 'Show it in <AnyWords>, from src/parts/any-words.tsx, and put the place into src/gallery/any-parts.tsx.',
 }
 
 export default defineConfig(
@@ -53,6 +67,16 @@ export default defineConfig(
     files: ['src/**'],
     extends: [reactHooks.configs.flat.recommended],
     rules: { 'no-console': 'error', 'no-restricted-syntax': ['error', ...noColorOrFont, plain, bareTitle] },
+  },
+  {
+    files: ['src/parts/**', 'src/icons/**'],
+    // One says only words of ours, and the other sees to its texts by itself.
+    ignores: ['src/parts/day-pick.tsx', 'src/parts/markdown.tsx'],
+    rules: { 'no-restricted-syntax': ['error', ...noColorOrFont, plain, bareTitle, bareText] },
+  },
+  {
+    files: ['src/parts/markdown.tsx'],
+    rules: { 'no-restricted-syntax': ['error', ...noColorOrFont, plain, bareTitle, askedWhileDrawn] },
   },
   {
     files: ['src/gallery/**'],

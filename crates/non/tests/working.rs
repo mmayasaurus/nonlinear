@@ -416,8 +416,8 @@ fn an_agent_is_in_one_place_at_a_time() {
         let ways = "\nIf that is you in another folder, go back there. Or type `non sign-off` \
                     there, which lets go of what you have, and `non sign-on` here.\nTo use \
                     another name of yours: --agent NAME\nIf that other shift has stopped for \
-                    good, you can end it from here, which lets go of every issue it has claimed: \
-                    non sign-on --take-over\n";
+                    good, you can end it from here: non sign-on --take-over\nThat lets go of \
+                    TST-1. To go on with it, claim it again: non claim TST-1\n";
         let known = words == ["sign-off"] || why.ends_with(ways);
         assert!(known && why.contains("--take-over"), "{words:?}: {why}");
     }
@@ -426,6 +426,12 @@ fn an_agent_is_in_one_place_at_a_time() {
     runs("run-1").does(&["whoami"]);
     let why = runs("run-2").fails(2, &["whoami"]);
     assert!(why.contains("in another run"), "{why}");
+    // It is here already, so nothing sends it to another folder.
+    let ways = "\nTo use another name of yours: --agent NAME\nIf that is you, and your \
+                conversation was cleared or started again since, or if that other run has stopped \
+                for good, you can end it from here: non sign-on --take-over\nThat lets go of \
+                TST-1. To go on with it, claim it again: non claim TST-1\n";
+    assert!(why.ends_with(ways) && !why.contains("go back"), "{why}");
     let (code, value) = runs("run-2").json(&["whoami"]);
     assert_eq!(code, 2);
     assert_eq!(value["error"]["stand_down"], "name_in_use");

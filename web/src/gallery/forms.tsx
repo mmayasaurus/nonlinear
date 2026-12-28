@@ -20,7 +20,7 @@ export function Forms() {
     <>
       <Part name="Fields">
         <div className="gallery-row" style={{ alignItems: 'flex-start', gap: 28 }}>
-          <Field label="What should your agents call you?" defaultValue="Sam" width={300} />
+          <Field label="What should your agents call you?" defaultValue="The owner" width={300} />
           <Field
             label="What do its issues begin with?"
             defaultValue="TST"

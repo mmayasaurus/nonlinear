@@ -1,0 +1,88 @@
+import type { Edit } from '../../wire/Edit.ts'
+import type { Field } from '../../wire/Field.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import type { Known } from './view.ts'
+
+// What is sent when somebody changes one or more issues. Each edit says what the owner saw
+// there, so nothing that an agent wrote meanwhile is lost. An issue that is so already isn't
+// in it. All of them go in one call, so one undo takes them back.
+
+const edit = (row: IssueRow, field: Field, from: JsonValue, to: JsonValue): Edit => ({
+  what: { issue: row.id }, changes: [{ field, from, to }],
+})
+
+/** Each issue gets the status of its own team that has this kind and name. One whose team has
+    no such status stays as it is. */
+export function toStatus(rows: readonly IssueRow[], ids: readonly number[], { teams }: Known): Edit[] {
+  return rows.flatMap((row) => {
+    const own = teams.find(({ prefix }) => prefix === row.team)?.statuses.find(({ id }) => ids.includes(id))
+    return own && !ids.includes(row.status) ? [edit(row, 'status', row.status, own.id)] : []
+  })
+}
+
+export function toPriority(rows: readonly IssueRow[], priority: number): Edit[] {
+  return rows.filter((row) => row.priority !== priority).map((row) => edit(row, 'priority', row.priority, priority))
+}
+
+export function toProject(rows: readonly IssueRow[], project: number | null): Edit[] {
+  return rows.filter((row) => row.project !== project).map((row) => edit(row, 'project', row.project, project))
+}
+
+/** Adds an owner to the others, or takes one off. */
+export function toOwner(rows: readonly IssueRow[], owner: string, isOn: boolean): Edit[] {
+  return rows
+    .filter(({ owners }) => owners.includes(owner) !== isOn)
+    // Of owners and labels only what changes is sent. So two people can add one at once.
+    .map((row) => edit(row, 'owners', null, { add: isOn ? [owner] : [], remove: isOn ? [] : [owner] }))
+}
+
+/** Puts a label on, or takes it off. Of a group that has only one, the other one goes. */
+export function toLabel(rows: readonly IssueRow[], label: number, isOn: boolean, { labels }: Known): Edit[] {
+  const { group = null, pick_one = false } = labels.find(({ id }) => id === label) ?? {}
+  const others = pick_one && group !== null ? labels.filter((one) => one.group === group && one.id !== label).map(({ id }) => id) : []
+  return rows.flatMap((row) => {
+    if (row.labels.includes(label) === isOn) return []
+    const remove = isOn ? row.labels.filter((id) => others.includes(id)) : [label]
+    return [edit(row, 'labels', null, { add: isOn ? [label] : [], remove })]
+  })
+}
+
+export function toFlagged(rows: readonly IssueRow[], isOn: boolean): Edit[] {
+  return rows.filter(({ flags }) => flags.includes('flagged') !== isOn).map((row) => edit(row, 'flagged', !isOn, isOn))
+}
+
+/** Whether an issue is by now as it was sent. */
+export function isAsSent(row: IssueRow, { changes }: Edit): boolean {
+  return changes.every(({ field, to }) => {
+    if (field === 'flagged') return row.flags.includes('flagged') === to
+    if (field !== 'owners' && field !== 'labels') return (row as unknown as Record<string, JsonValue>)[field] === to
+    const [has, { add, remove }] = [row[field] as readonly JsonValue[], to as { add: JsonValue[]; remove: JsonValue[] }]
+    return add.every((one) => has.includes(one)) && !remove.some((one) => has.includes(one))
+  })
+}
+
+/** Whether an issue is by now as several edits sent it, one after the other. Of what was sent
+    twice, the last one counts. Owners and labels are added and taken off one by one, so each
+    of those has to hold. */
+export function isAllAsSent(row: IssueRow, edits: readonly Edit[]): boolean {
+  const all = edits.flatMap(({ changes }) => changes)
+  const last = all.filter(({ field }, i) => field === 'owners' || field === 'labels' || !all.slice(i + 1).some((later) => later.field === field))
+  return isAsSent(row, { what: { issue: row.id }, changes: last })
+}
+
+/** What whoever changes an issue names. All else that a row has follows from these, or only
+    counts something. */
+const named = ['title', 'type', 'area', 'status', 'priority', 'due_on', 'project', 'parent', 'owners', 'labels'] as const
+
+/** Whether an issue is by now as it was sent from here, and nobody else changed it in the same
+    step. Only then it was the one who sits here who took it away, if it is gone. `edits` is
+    all that was sent for it, in that order, and `before` what it was like before the first. */
+export function isOnlyAsSent(before: IssueRow, row: IssueRow, edits: readonly Edit[]): boolean {
+  const sent = new Set<string>(edits.flatMap(({ changes }) => changes.map(({ field }) => field)))
+  if (sent.size === 0 || !isAllAsSent(row, edits)) return false
+  const isSame = (field: (typeof named)[number]) => JSON.stringify(before[field]) === JSON.stringify(row[field])
+  // A move can end a claim. Nothing else that is sent from here gives one or takes one away.
+  const isClaimLeft = sent.has('status') || before.claim?.crew === row.claim?.crew
+  return isClaimLeft && named.every((field) => sent.has(field) || isSame(field))
+}
