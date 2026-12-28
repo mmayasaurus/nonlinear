@@ -110,22 +110,24 @@ describe('any colors at all', () => {
     for (const { base, own } of fixed) expect(fix(base, own)).toEqual({ own, moved: [], surfaces: false })
   })
 
-  test('a readable color that was chosen by hand stays exactly as it was', () => {
+  test('a readable color that was chosen by hand moves only if nobody could read it any more', () => {
     let looked = 0
-    for (const { name, was, before, own, surfaces: isBackground } of fixed) {
+    for (const { name, was, before, after, own, surfaces: isBackground } of fixed) {
       // If a background had to move, what was on it can have become unreadable.
       if (isBackground) continue
       const bad = faint(before)
       for (const color of chosen) {
         if (was[color] === undefined || bad.has(color)) continue
         looked++
-        expect(own[color], `${color} in ${said({ name, own: was })}`).toBe(was[color])
+        if (own[color] === was[color]) continue
+        // Exactly as it was, it would break a rule beside what the others have become.
+        expect(under({ ...after, [color]: before[color] }), `${color} in ${said({ name, own: was })}`).not.toEqual([])
       }
     }
     expect(looked).toBeGreaterThan(1000)
   })
 
-  test('the accent and "waiting on you" stay one color if they were one', () => {
+  test('if the accent moves, "waiting on you" goes along if they were one color', () => {
     let looked = 0
     for (const { name, was, before, after, moved } of fixed) {
       if (before.ask !== before.acc || !moved.includes('acc')) continue
@@ -180,6 +182,18 @@ test('three pale colors get as dark as they have to be, and no darker', () => {
     expect(least, color).toBeLessThan(4.65)
   }
   expect(after.onacc).toBe('#ffffff')
+})
+
+test('a readable text can have to move after a mark, but hardly', () => {
+  // "Done" can't be read on this green, and gets darker. So its bar in the calendar gets darker too,
+  // and the brown words on that would have 4.42 where they had 4.84.
+  const base = block('marigold-light')
+  const own = { panel: '#66ee92', ink: '#6b3e1c', prog: '#0c38e5', done: '#db3a3e' }
+  expect([...faint(derive(base, own))]).not.toContain('ink')
+  const got = fix(base, own)
+  expect(got.moved).toContain('done')
+  expect(got.own.ink).toBe('#683b19')
+  expect(under({ ...derive(base, got.own), ink: own.ink }).map(({ rule }) => rule.what)).toEqual(['ink on a bar of done'])
 })
 
 test('4.499 is not enough', () => {
