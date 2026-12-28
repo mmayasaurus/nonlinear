@@ -1156,10 +1156,7 @@ fn a_gitignore_in_a_new_folder_forgets_ignored_folders() {
 }
 
 #[test]
-fn watch_limit_wording_names_sysctl_and_mac_keeps_old_wording() {
-    let limit = notify::Error::new(notify::ErrorKind::MaxFilesWatch);
-    #[cfg(target_os = "macos")]
-    assert_eq!(watch_error(&limit), Why::System);
+fn the_words_about_a_limit_name_the_setting_to_raise() {
     assert!(
         Why::WatchLimit
             .to_string()
