@@ -94,6 +94,22 @@ test('“Yes, I said that” sends the same words as the owner’s own answer', 
   await expect(page.getByText('You answered')).toBeVisible()
 })
 
+test('an agent that didn’t say what the answer was can’t have a sentence of the program’s confirmed as the owner’s', async ({ page }) => {
+  await open(page, 'WaitingAsk')
+  await field(page, own).fill('Only for an hour')
+  await meanwhile(page, 'passed-on-no-words')
+  await expect(page.getByText('agent-b says that you answered this in chat, and didn’t say what you answered.')).toBeVisible()
+  await expect(button(page, 'Yes, I said that')).toHaveCount(0)
+  await expect(page.locator('.opened')).not.toContainText('Answered in chat')
+  // The owner says it themselves, with what they had begun to write.
+  await expect(field(page, own)).toHaveValue('Only for an hour')
+  await expect(lost(page)).toHaveCount(0)
+  await button(page, 'Answer').click()
+  await expect(sent(page)).toHaveText([answer(15, 'Only for an hour')])
+  await expect(page.locator('.passed-on')).toContainText('You answered')
+  await expect(page.locator('.passed-on')).toContainText('Only for an hour')
+})
+
 test('with the keyboard alone: to the list, along it, and an answer in own words that is sent once', async ({ page }) => {
   await open(page, 'WaitingAsk', { slow: '300' })
   for (let i = 0; i < 6 && !(await option(page, /agent-b/).evaluate((one) => one === document.activeElement)); i++) await page.keyboard.press('Tab')

@@ -21,7 +21,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
-import { countWaiting, finished, noticeOf, sortWaiting, waitingSince, type WaitingKind, type WaitingThing } from './sort.ts'
+import { countWaiting, finished, noticeOf, saidNothing, sortWaiting, waitingSince, type WaitingKind, type WaitingThing } from './sort.ts'
 import './waiting.css'
 
 /** What the page has to know about an issue that it only has the ID of. */
@@ -143,8 +143,8 @@ function Lost({ asks, checks, useAllDrafts, write }: WaitingProps) {
     const id = askOfDraft(name)
     if (id !== null) {
       const ask = asks.find((one) => one.id === id)
-      // An open one has its field.
-      if (ask && ask.answered_at === null) return null
+      // An open one has its field. So has one that an agent answered without saying how.
+      if (ask && (ask.answered_at === null || saidNothing(ask))) return null
       return ask ? `as an answer to “${questionOf(ask.question).asked}”, which is over` : `as an answer to a question about ${about} that isn’t here any more`
     }
     const check = checkOfDraft(name)
@@ -182,9 +182,11 @@ function lineOf(thing: WaitingThing, crew: readonly CrewView[]) {
       ? [finished(thing.issue).by, thing.issue.id, thing.issue.title]
       : [thing.ask.crew, thing.ask.issue, thing.ask.issue === null ? noticeOf(thing.ask.question).what : thing.ask.question]
   const from = who ?? (issue === null ? 'Nonlinear' : 'Somebody')
-  const said = isOver || thing.kind === 'said' ? thing.ask.answer : null
+  // Of an answer that was passed on without its words, the line says just that.
+  const isUnsaid = thing.kind === 'said' && saidNothing(thing.ask)
+  const said = isUnsaid ? 'It didn’t say what you answered' : isOver || thing.kind === 'said' ? thing.ask.answer : null
   // How a notice ended was not the owner's answer, so it doesn't look like one.
-  const ended = said === null ? null : issue === null ? said : isOver ? `You: “${said}”` : `“${said}”`
+  const ended = said === null ? null : issue === null || isUnsaid ? said : isOver ? `You: “${said}”` : `“${said}”`
   return {
     key: thing.key,
     said: `${from}, ${what}`,
@@ -393,6 +395,36 @@ function Said(props: WaitingProps & { ask: AskView }) {
   const taken = () => {
     setTaken(true)
   }
+  const reject = (words: string) => (
+    <Button
+      icon="undo"
+      isPending={isBusy}
+      off={off}
+      onPress={() => {
+        sending.send({ owner: { reject_report: { ask: ask.id } } }, taken)
+      }}
+    >
+      {words}
+    </Button>
+  )
+  if (saidNothing(ask)) {
+    // Only that there was an answer, and not what it was. The words that the server has for
+    // that are its own, so there is nothing here to say yes to: the owner says it themselves.
+    return (
+      <Opened
+        face={<Face crew={crew} name={who} />}
+        who={<Words>{`${who} says that you answered this in chat, and didn’t say what you answered.`}</Words>}
+        about={<IssueLink id={ask.issue} about={about} />}
+      >
+        <Asking {...props} ask={ask} hideWho />
+        <div className="opened-acts">{reject('I didn’t answer this')}</div>
+        <NotSent>{sending.refused}</NotSent>
+        <p className="opened-note">
+          <Words>{`If you say what you answered, it is kept as your answer. If you didn’t answer it, the question is open again, and ${who} is told.`}</Words>
+        </p>
+      </Opened>
+    )
+  }
   return (
     <Opened
       face={<Face crew={crew} name={who} />}
@@ -423,16 +455,7 @@ function Said(props: WaitingProps & { ask: AskView }) {
         >
           Yes, I said that
         </Button>
-        <Button
-          icon="undo"
-          isPending={isBusy}
-          off={off}
-          onPress={() => {
-            sending.send({ owner: { reject_report: { ask: ask.id } } }, taken)
-          }}
-        >
-          That’s not what I said
-        </Button>
+{reject('That’s not what I said')}
       </div>
       <NotSent>{sending.refused}</NotSent>
       <p className="opened-note">

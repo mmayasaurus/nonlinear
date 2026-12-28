@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { AskView } from '../../wire/AskView.ts'
 import type { CommentView } from '../../wire/CommentView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
-import { countWaiting, finished, noticeOf, sortWaiting, waitingSince } from './sort.ts'
+import { countWaiting, finished, noticeOf, saidNothing, sortWaiting, waitingSince } from './sort.ts'
 
 const ask = (id: number, more: Partial<AskView> = {}): AskView => ({
   id, issue: 'TST-1', crew: 'agent-a', question: 'Which one?', choices: [], pick: null, reason: null, meanwhile: null,
@@ -51,4 +51,12 @@ test('who finished an issue is whoever said so last, and what a check or a proof
 test('a notice is what happened, and then what to do', () => {
   expect(noticeOf('It failed. Free up some space. Then wait.')).toEqual({ what: 'It failed', advice: 'Free up some space. Then wait.' })
   expect(noticeOf('Version 1.2 is broken.')).toEqual({ what: 'Version 1.2 is broken', advice: '' })
+})
+
+test('an agent that passes on an answer without saying it has passed on nothing', () => {
+  // What the core writes down when `non ask answered` has no words.
+  expect(saidNothing(ask(7, { answer: 'Answered in chat', answered_at: 9, reported_by: 'agent-a' }))).toBe(true)
+  expect(saidNothing(passedOn)).toBe(false)
+  // The owner may say the same words themselves.
+  expect(saidNothing(ask(7, { answer: 'Answered in chat', answered_at: 9 }))).toBe(false)
 })

@@ -65,6 +65,15 @@ export function finished(issue: Pick<IssueView, 'comments' | 'updated_at'>): { b
     : { by: null, said: '', at: issue.updated_at, outside: false }
 }
 
+/** The answer that the core writes down when an agent passes one on without saying it. */
+const NO_WORDS = 'Answered in chat'
+
+/** Whether an agent passed on that there was an answer, and not what it was. Then the words
+    that stand there are the program's, and nobody may confirm them as the owner's. */
+export function saidNothing(ask: Pick<AskView, 'answer' | 'reported_by'>): boolean {
+  return ask.reported_by !== null && (ask.answer ?? '').trim() === NO_WORDS
+}
+
 /** A notice in two parts: what happened, which is its first sentence, and what to do. */
 export function noticeOf(text: string): { what: string; advice: string } {
   const end = /[.!?](?=\s)/.exec(text)
