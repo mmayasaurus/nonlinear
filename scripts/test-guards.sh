@@ -1158,11 +1158,271 @@ printf '\x00HTTPS://ALLOWED.EXAMPLE/ok\x00' >>"$repo/bin/server"
 check_addr "${all_targets[@]}"
 expect "listed address in uppercase host passes" 0
 
-# Unused lines in the list produce a hint, not a failure.
+# Unused lines in the list stay quiet by default, and print a hint with --all.
 addr_repo
 printf 'https://stale.example/old | only text, never called\n' >>"$repo/docs/addresses.txt"
 check_addr "${all_targets[@]}"
-expect "unused list entry is a hint, not a failure" 0 "  https://stale.example/old"
+expect "unused list entry stays quiet without --all" 0
+check_addr --all "${all_targets[@]}"
+expect "unused list entry is a hint with --all" 0 "  https://stale.example/old"
+
+# C1: http://dummy.test* matches glued .rodata suffixes without letting another host through,
+# and a tampered 122,784-byte dictionary prefix is not skipped.
+addr_repo
+printf 'http://dummy.test* | only text, never called\n' >>"$repo/docs/addresses.txt"
+printf '\x00http://dummy.testcalled\x00http://dummy.testdummyhttpswswssftp/-assertion\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "trailing star after concrete TLD matches glued library bytes" 0
+printf '\x00http://dummy.test.evil.com/x\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "trailing star after concrete TLD rejects another host" 1 "bin/server: http://dummy.test.evil.com/x"
+
+addr_repo
+python3 -c '
+import sys
+blob = bytearray(b"timedownlifeleftback" + b"a" * (122784 - 20))
+payload = b"\x00https://tampered-dict.example/ping\x00"
+blob[100:100+len(payload)] = payload
+with open(sys.argv[1], "ab") as f:
+    f.write(b"\x00" + bytes(blob) + b"\x00")
+' "$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "tampered brotli dictionary bytes are not skipped" 1 "bin/server: https://tampered-dict.example/ping"
+
+# I1: binary noise from adjacent literals and 2-letter bare hosts is ignored,
+# while real TLDs, reserved names, localhost, IPs, and unknown TLDs in source still count.
+addr_repo
+printf '\x00http://keys.json\x00http://keys.json/pullsrepositories/repos/bearerat=This\x00http://bearer.DS_Store._.non-save-a\x00http://bearersrc.len()\x00http://git.//usr/bin/git\x00JT.ai\x00first.api-iGET--hostnamegithub.com\x00' \
+  >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "binary non-TLD scheme noise and short bare names are ignored" 0
+
+addr_repo
+printf '\x00https://unlisted.dev/x\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "real TLD in binary is caught" 1 "bin/server: https://unlisted.dev/x"
+grep -qF "next string" <<<"$out" || fail "missing neighboring-string guidance on unlisted address"
+
+addr_repo
+printf '\x00http://unlisted.local/x\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "reserved TLD in binary is caught" 1 "bin/server: http://unlisted.local/x"
+
+addr_repo
+printf '\x00http://203.0.113.9/x\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "IPv4 URL in binary is caught" 1 "bin/server: http://203.0.113.9/x"
+
+addr_repo
+printf '\x00http://[2001:db8::7]/x\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "IPv6 URL in binary is caught" 1 "bin/server: http://[2001:db8::7]/x"
+
+addr_repo
+printf '\x00http://localhost:9999/x\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "localhost URL in binary is caught" 1 "bin/server: http://localhost:9999/x"
+
+# I2.1: what a * captures is re-scanned for another host, IP:port, or non-linked api.github.com paths.
+addr_repo
+printf 'https://api.github.com/* | github api prefix\n' >>"$repo/docs/addresses.txt"
+printf '\x00https://api.github.com/HTTP/GITHUB_TOKENrate_limituser/reposcrash\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "glued gh.rs bytes after api.github.com/ still pass" 0
+
+addr_repo
+printf 'https://api.github.com/* | github api prefix\n' >>"$repo/docs/addresses.txt"
+printf '\x00https://api.github.com/repos/someone/nonlinear/releases/latest\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "api.github.com releases path is caught despite star" 1 \
+  "bin/server: https://api.github.com/repos/someone/nonlinear/releases/latest"
+
+addr_repo
+printf 'https://api.github.com/* | github api prefix\n' >>"$repo/docs/addresses.txt"
+printf '\x00https://api.github.com/repos/someone/nonlinear/issues\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "api.github.com repos path is caught despite star" 1 \
+  "bin/server: https://api.github.com/repos/someone/nonlinear/issues"
+
+addr_repo
+printf 'https://api.github.com/* | github api prefix\n' >>"$repo/docs/addresses.txt"
+printf '\x00https://api.github.com/HTTP/latesttelemetry.makers.com\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "another host hidden inside api.github.com star tail is caught" 1 \
+  "bin/server: https://api.github.com/HTTP/latesttelemetry.makers.com"
+
+addr_repo
+printf '\x00https://docs.example/pagetelemetry.makers.com\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "another host hidden inside any star tail is caught" 1 \
+  "bin/server: https://docs.example/pagetelemetry.makers.com"
+
+addr_repo
+printf '\x00https://docs.example/page203.0.113.9:443\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "IP with port hidden inside a star tail is caught" 1 \
+  "bin/server: https://docs.example/page203.0.113.9:443"
+
+# I2.2: a host starting with a dot or placeholder behind :// counts.
+addr_repo
+printf '\x00https://.ingest.makers.com/v1\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "leading-dot host behind scheme is caught" 1 "bin/server: https://*.ingest.makers.com/v1"
+
+addr_repo
+printf '\x00\x08https://\xc0\x15.ingest.makers.com/v1\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "Rust format placeholder host behind scheme is caught" 1 "bin/server: https://*.ingest.makers.com/v1"
+
+addr_repo
+printf '\x00\x15.ingest.makers.com/v1\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "split leading-dot bare host in binary is caught" 1 "bin/server: ingest.makers.com"
+
+# I2.3: bare IPv4 with port counts, except 127.0.0.1 and 0.0.0.0.
+addr_repo
+printf '\x00127.0.0.1:47321\x000.0.0.0:8080\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "loopback and zero IP with port are ignored" 0
+printf '\x00203.0.113.9:443\x00' >>"$repo/bin/server"
+check_addr "${all_targets[@]}"
+expect "non-local IPv4 with port is caught" 1 "bin/server: 203.0.113.9:443"
+printf '203.0.113.9:443 | only text, never called\n' >>"$repo/docs/addresses.txt"
+check_addr "${all_targets[@]}"
+expect "listed IPv4 with port passes" 0
+
+# I2.4: --source scans quoted strings in our own source, skips comments/tests/gallery/wire,
+# and catches unknown domain-like TLDs; crates/app/pages skips licenses.html.
+addr_repo
+mkdir -p "$repo/crates/server/src/tests" "$repo/crates/app/pages" \
+  "$repo/web/src/gallery" "$repo/web/src/wire"
+cat >"$repo/crates/server/src/lib.rs" <<'RS'
+// https://comment-only.example and comment-host.com
+/* block https://block-comment.example */
+fn ok() {
+    let _ = self.ai;
+    let _ = "Nonlinear.app/Contents/MacOS/non";
+    let _ = "https://allowed.example/ok";
+}
+#[cfg(test)]
+mod tests {
+    const IGNORED: &str = "https://in-unit-test.example";
+    const IGNORED_HOST: &str = "unit-test.makers.com";
+}
+RS
+printf 'const S: &str = "https://in-tests-file.example";\n' >"$repo/crates/server/src/a_tests.rs"
+printf 'const S: &str = "https://in-testing.example";\n' >"$repo/crates/server/src/testing.rs"
+printf 'const S: &str = "https://in-tests-dir.example";\n' >"$repo/crates/server/src/tests/a.rs"
+printf 'export const a = "https://in-gallery.example";\n' >"$repo/web/src/gallery/a.tsx"
+printf '// This file was generated by [ts-rs](https://github.com/Aleph-Alpha/ts-rs).\n' >"$repo/web/src/wire/A.ts"
+printf 'const r = /don'\''t/; export const ok = r.test("x");\n' >"$repo/web/src/main.ts"
+printf 'export const t = "https://in-vitest.example";\n' >"$repo/web/src/main.test.ts"
+printf '<html><a href="https://unlisted-license.example">MIT</a></html>\n' >"$repo/crates/app/pages/licenses.html"
+printf '<html><p>Clean page</p></html>\n' >"$repo/crates/app/pages/problem.html"
+check_addr crates/app/pages --source crates/server/src web/src
+expect "clean source and app pages pass (ignoring comments, tests, gallery, wire, licenses)" 0
+
+printf 'fn leak() { let _ = "telemetry.makers.com"; }\n' >>"$repo/crates/server/src/lib.rs"
+check_addr --source crates/server/src
+expect "quoted bare host in Rust source is caught" 1 "crates/server/src/lib.rs: telemetry.makers.com"
+
+addr_repo
+mkdir -p "$repo/crates/server/src"
+printf 'fn leak() { let _ = r#"https://ping.customtld/v1"#; }\n' >"$repo/crates/server/src/lib.rs"
+check_addr --source crates/server/src
+expect "unknown domain-like TLD in Rust source is caught" 1 "crates/server/src/lib.rs: https://ping.customtld/v1"
+
+addr_repo
+mkdir -p "$repo/crates/server/src"
+printf 'fn leak(r: &str) { let _ = format!("https://{r}.ingest.makers.com/v1"); }\n' >"$repo/crates/server/src/lib.rs"
+check_addr --source crates/server/src
+expect "format template host in Rust source is caught" 1 "crates/server/src/lib.rs: https://{r}.ingest.makers.com/v1"
+
+addr_repo
+mkdir -p "$repo/crates/app/pages"
+printf '<html><a href="https://unlisted-license.example">MIT</a></html>\n' >"$repo/crates/app/pages/licenses.html"
+printf '<html><a href="https://sneaky-page.example/x">x</a></html>\n' >"$repo/crates/app/pages/problem.html"
+check_addr crates/app/pages
+expect "unlisted address in crates/app/pages/problem.html is caught" 1 \
+  "crates/app/pages/problem.html: https://sneaky-page.example/x"
+if grep -qF "licenses.html" <<<"$out"; then
+  fail "crates/app/pages/licenses.html should have been skipped"
+fi
+
+# Minor 3: host * blocks ? and # spoofs, and *.co.uk is refused as too broad.
+addr_repo
+printf 'https://*.example.com/* | only text, never called\n' >>"$repo/docs/addresses.txt"
+printf 'const ok = "https://sub.example.com/a";\n' >>"$repo/web/dist/assets/app.js"
+check_addr "${all_targets[@]}"
+expect "narrow subdomain wildcard passes" 0
+printf 'const bad = "https://evil.dev?.example.com/a";\n' >>"$repo/web/dist/assets/app.js"
+check_addr "${all_targets[@]}"
+expect "host star does not match query spoof" 1 "web/dist/assets/app.js: https://evil.dev?.example.com/a"
+
+addr_repo
+printf 'https://*.example.com/* | only text, never called\n' >>"$repo/docs/addresses.txt"
+printf 'const bad = "https://evil.dev#.example.com/a";\n' >>"$repo/web/dist/assets/app.js"
+check_addr "${all_targets[@]}"
+expect "host star does not match fragment spoof" 1 "web/dist/assets/app.js: https://evil.dev#.example.com/a"
+
+addr_repo
+printf 'https://*.co.uk | too broad\n' >>"$repo/docs/addresses.txt"
+check_addr "${all_targets[@]}"
+expect "two-label public suffix wildcard is refused" 2 "docs/addresses.txt:7: pattern is too broad: https://*.co.uk"
+
+# Minor 4: web pages catch //cdn.host.com/x, `https://${r}.host.com`, and quoted .dev/.app/.io/.co.
+addr_repo
+printf 'const x = "//cdn.host.com/x";\n' >>"$repo/web/dist/assets/app.js"
+check_addr "${all_targets[@]}"
+expect "scheme-relative URL in JS is caught" 1 "web/dist/assets/app.js: //cdn.host.com/x"
+
+addr_repo
+printf '<script src="//cdn.host.com/y"></script>\n' >>"$repo/web/dist/index.html"
+check_addr "${all_targets[@]}"
+expect "scheme-relative URL in HTML is caught" 1 "web/dist/index.html: //cdn.host.com/y"
+
+addr_repo
+printf 'body { background: url(//cdn.host.com/bg.png); }\n' >"$repo/web/dist/assets/style.css"
+check_addr "${all_targets[@]}"
+expect "scheme-relative URL in CSS is caught" 1 "web/dist/assets/style.css: //cdn.host.com/bg.png"
+
+addr_repo
+printf '<svg><image href="//cdn.host.com/i.png"/></svg>\n' >"$repo/web/dist/assets/icon.svg"
+check_addr "${all_targets[@]}"
+expect "scheme-relative URL in SVG is caught" 1 "web/dist/assets/icon.svg: //cdn.host.com/i.png"
+
+addr_repo
+printf 'const f = (r) => `https://${r}.host.com/v1`;\n' >>"$repo/web/dist/assets/app.js"
+check_addr "${all_targets[@]}"
+expect "JS template host URL is caught" 1 'web/dist/assets/app.js: https://${r}.host.com/v1'
+
+for host in api.makers.dev ping.makers.app data.makers.io hit.makers.co; do
+  addr_repo
+  printf 'const h = "%s";\n' "$host" >>"$repo/web/dist/assets/app.js"
+  check_addr "${all_targets[@]}"
+  expect "quoted $host in web page is caught" 1 "web/dist/assets/app.js: $host"
+done
+
+addr_repo
+printf '// see //ignored-comment.com/x\nconst o = e.dev + t.app + n.io + r.co;\n' >>"$repo/web/dist/assets/app.js"
+check_addr "${all_targets[@]}"
+expect "JS comments and short property accesses do not false-positive" 0
+
+# Minor 2: empty file and unreadable subfolder inside a target are refused (exit 2).
+addr_repo
+: >"$repo/bin/empty-file"
+check_addr bin/empty-file
+expect "empty target file is an error" 2 "Target file is empty: bin/empty-file"
+
+addr_repo
+mkdir -p "$repo/web/dist/secret"
+printf 'const s = "https://hidden-in-dir.example/x";\n' >"$repo/web/dist/secret/a.js"
+chmod 000 "$repo/web/dist/secret"
+if [ ! -r "$repo/web/dist/secret" ]; then
+  check_addr web/dist
+  expect "unreadable subfolder inside target is an error" 2 "Cannot read target: web/dist/secret"
+fi
+chmod 755 "$repo/web/dist/secret"
 
 # Malformed list lines are refused (exit 2).
 addr_repo
@@ -1198,7 +1458,7 @@ expect "missing address list is an error" 2 "Cannot read the address list: docs/
 # Missing, empty, or unreadable targets are errors, never a silent yes.
 addr_repo
 check_addr
-expect "no targets given is an error" 2 "Usage: check-addresses.sh [--list FILE] PROGRAM_OR_FOLDER..."
+expect "no targets given is an error" 2 "Usage: check-addresses.sh [--list FILE] [--all] [PROGRAM_OR_FOLDER...] [--source SOURCE_FILE_OR_FOLDER...]"
 
 addr_repo
 check_addr no-such-program

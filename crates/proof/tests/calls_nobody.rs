@@ -1,18 +1,23 @@
-//! The real server and `non`, started fresh in an empty folder with a proxy in their environment
-//! and trap commands on `PATH`, call nobody.
+//! The real server and `non`, started fresh in an empty folder under macOS's `sandbox-exec`
+//! (denying every outbound socket outside `localhost:*`), with a proxy in their environment and
+//! trap commands on `PATH`, call nobody.
 //!
-//! What this checks and what it cannot:
-//! - Every child process gets `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` (both cases) pointing at a
-//!   local listener that records any connection, plus a `PATH` whose first folder holds trap
-//!   scripts for `gh` and `curl`.
-//! - `nonlinear-server` always uses `SystemClock` and has no external clock-moving setting (and no
-//!   hidden door was added for tests). On startup, `Jobs::round` immediately runs every regular
-//!   job including the hourly backup and the daily cleanups (because no earlier run is recorded).
-//!   Later hourly or multi-day ticks are not fast-forwarded here.
-//! - On macOS, name lookups go through the system resolver (`mDNSResponder`) without a simple
-//!   per-process redirect, so direct sockets or raw DNS calls that ignore proxy variables are not
-//!   intercepted here. `scripts/check-addresses.sh` checks the built binaries statically alongside
-//!   this test.
+//! What this checks and what it leaves to sibling tests:
+//! - Every child (`proof-server`, `proof-server owner`, and `proof-non`) runs under
+//!   `/usr/bin/sandbox-exec` with a profile that kills the process (or any child it starts) on
+//!   any outbound network call outside `localhost:*`, including `.proxy(None)` HTTP clients,
+//!   plain TCP/UDP sockets, and name lookups.
+//! - Before starting a test, the profile is probed with `/usr/bin/true`. Inside an outer command
+//!   sandbox macOS refuses a nested sandbox; outside CI the test prints a notice and continues
+//!   with the proxy and traps alone, while with `CI` set a refusal fails the test.
+//! - Every child also gets `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` (both cases) pointing at a
+//!   local listener that records who was called, `TMPDIR` inside the test folder, and a `PATH`
+//!   whose first folder holds trap scripts for `gh`, `curl`, `claude`, `codex`, `agy`, `git`,
+//!   and `open`.
+//! - `nonlinear-server` always uses `SystemClock` and has no external clock-moving setting, and
+//!   does not pass the app's `Places` by default. `crates/server/tests/calls_nobody.rs` tests
+//!   the in-process server with the app's `Places` and `Asking` setup while advancing `TestClock`
+//!   by hours and days. `scripts/check-addresses.sh` checks built programs and source statically.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -23,7 +28,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -35,6 +40,12 @@ use uuid::Uuid;
 use common::running::{LONG, Place, has_a_backup, send};
 use common::{Agent, non_program, server_program};
 
+const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
+const SANDBOX_PROFILE: &str = "(version 1)\n\
+(allow default)\n\
+(deny network-outbound (with send-signal SIGKILL))\n\
+(allow network-outbound (remote ip \"localhost:*\"))\n";
+
 const PROXY_VARS: [&str; 6] = [
     "HTTP_PROXY",
     "HTTPS_PROXY",
@@ -43,6 +54,53 @@ const PROXY_VARS: [&str; 6] = [
     "https_proxy",
     "all_proxy",
 ];
+
+const TRAP_COMMANDS: [&str; 7] = ["gh", "curl", "claude", "codex", "agy", "git", "open"];
+
+/// Probe `/usr/bin/sandbox-exec` once. Fails in CI if refused; otherwise logs a notice and
+/// falls back to the proxy and traps alone so the test still runs inside an outer sandbox.
+fn use_sandbox() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        let result = Command::new(SANDBOX_EXEC)
+            .args(["-p", SANDBOX_PROFILE, "/usr/bin/true"])
+            .stdin(Stdio::null())
+            .output();
+        if matches!(&result, Ok(out) if out.status.success()) {
+            return true;
+        }
+        let detail = match result {
+            Ok(out) => {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+                if err.is_empty() {
+                    format!("exit {:?}", out.status.code())
+                } else {
+                    err
+                }
+            }
+            Err(err) => err.to_string(),
+        };
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "sandbox-exec was refused in CI so sockets cannot be watched: {detail}"
+        );
+        eprintln!(
+            "calls_nobody: /usr/bin/sandbox-exec was refused ({detail}); continuing with proxy \
+             alone, sockets were not watched"
+        );
+        false
+    })
+}
+
+fn watched_command(program: &str) -> Command {
+    if use_sandbox() {
+        let mut cmd = Command::new(SANDBOX_EXEC);
+        cmd.args(["-p", SANDBOX_PROFILE, program]);
+        cmd
+    } else {
+        Command::new(program)
+    }
+}
 
 /// A local proxy that writes down every connection it receives and answers 502.
 struct Proxy {
@@ -111,7 +169,7 @@ fn record_connection(mut stream: TcpStream, seen: &Mutex<Vec<String>>) {
         .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
 }
 
-/// Trap scripts for external network commands on `PATH`.
+/// Trap scripts for external commands on `PATH`.
 struct Traps {
     _dir: TempDir,
     bin: PathBuf,
@@ -124,7 +182,7 @@ impl Traps {
         let bin = dir.path().join("bin");
         let log = dir.path().join("calls.log");
         fs::create_dir(&bin).unwrap();
-        for name in ["gh", "curl"] {
+        for name in TRAP_COMMANDS {
             let script = format!(
                 "printf '%s %s\\n' '{name}' \"$*\" >> '{}'\nexit 1",
                 log.display()
@@ -150,7 +208,7 @@ impl Traps {
     }
 }
 
-/// A real `proof-server` child started with proxy and trap environment variables.
+/// A real `proof-server` child started under `sandbox-exec` (when allowed), with proxy and traps.
 struct WatchedServer {
     child: Child,
     stderr: BufReader<std::process::ChildStderr>,
@@ -166,9 +224,10 @@ impl WatchedServer {
         extra_args: &[&str],
         extra_env: &[(&str, &str)],
     ) -> (WatchedServer, Option<String>) {
-        let mut cmd = Command::new(server_program());
+        let mut cmd = watched_command(server_program());
         cmd.env_clear()
             .env("HOME", &place.top)
+            .env("TMPDIR", &place.top)
             .env("NONLINEAR_HOME", &place.data)
             .env("NONLINEAR_PORT", "0")
             .env("PATH", traps.path_env())
@@ -289,9 +348,15 @@ impl Drop for WatchedServer {
     }
 }
 
-fn run_non(agent: &Agent, proxy: &Proxy, traps: &Traps, words: &[&str]) -> Value {
-    let mut cmd = agent.command(&[&["--json"], words].concat());
-    cmd.env("PATH", traps.path_env());
+fn run_non(place: &Place, agent: &Agent, proxy: &Proxy, traps: &Traps, words: &[&str]) -> Value {
+    let mut cmd = if use_sandbox() {
+        let mut args = vec!["-p", SANDBOX_PROFILE, non_program(), "--json"];
+        args.extend_from_slice(words);
+        agent.command_of(SANDBOX_EXEC, &args)
+    } else {
+        agent.command(&[&["--json"], words].concat())
+    };
+    cmd.env("PATH", traps.path_env()).env("TMPDIR", &place.top);
     proxy.apply(&mut cmd);
     let out = cmd.output().unwrap();
     let stdout = String::from_utf8(out.stdout).unwrap();
@@ -307,9 +372,10 @@ fn run_non(agent: &Agent, proxy: &Proxy, traps: &Traps, words: &[&str]) -> Value
 }
 
 fn run_owner(place: &Place, proxy: &Proxy, traps: &Traps, op: &Value) {
-    let mut cmd = Command::new(server_program());
+    let mut cmd = watched_command(server_program());
     cmd.env_clear()
         .env("HOME", &place.top)
+        .env("TMPDIR", &place.top)
         .env("NONLINEAR_HOME", &place.data)
         .env("PATH", traps.path_env())
         .args(["owner", &op.to_string()])
@@ -339,9 +405,10 @@ fn a_fresh_server_startup_and_offline_non_call_nobody() {
         &["--version"][..],
         &["hooks", "show", "--program", "claude"][..],
     ] {
-        let mut cmd = Command::new(non_program());
+        let mut cmd = watched_command(non_program());
         cmd.env_clear()
             .env("HOME", &place.top)
+            .env("TMPDIR", &place.top)
             .env("NONLINEAR_HOME", &place.data)
             .env("PATH", traps.path_env())
             .args(words)
@@ -363,7 +430,7 @@ fn a_fresh_server_startup_and_offline_non_call_nobody() {
     assert_eq!(
         traps.seen(),
         Vec::<String>::new(),
-        "unexpected network command"
+        "unexpected external command"
     );
 }
 
@@ -390,22 +457,23 @@ fn a_fresh_server_and_non_call_nobody() {
         &json!({ "add_crew": { "name": "agent-a", "family": "agent-a" } }),
     );
 
-    // Ordinary `non` commands with proxy and traps in the environment.
+    // Ordinary `non` commands with sandbox, proxy, and traps in the environment.
     let agent = Agent::at(&place, Some("agent-a"));
-    run_non(&agent, &proxy, &traps, &["whoami"]);
-    run_non(&agent, &proxy, &traps, &["sign-on"]);
-    let id = run_non(&agent, &proxy, &traps, &["create", "A local task"])
+    run_non(&place, &agent, &proxy, &traps, &["whoami"]);
+    run_non(&place, &agent, &proxy, &traps, &["sign-on"]);
+    let id = run_non(&place, &agent, &proxy, &traps, &["create", "A local task"])
         .as_str()
         .unwrap()
         .to_owned();
-    run_non(&agent, &proxy, &traps, &["list"]);
-    run_non(&agent, &proxy, &traps, &["areas"]);
-    run_non(&agent, &proxy, &traps, &["projects"]);
-    run_non(&agent, &proxy, &traps, &["next"]);
-    run_non(&agent, &proxy, &traps, &["view", &id]);
-    run_non(&agent, &proxy, &traps, &["claim", &id]);
-    run_non(&agent, &proxy, &traps, &["mine"]);
+    run_non(&place, &agent, &proxy, &traps, &["list"]);
+    run_non(&place, &agent, &proxy, &traps, &["areas"]);
+    run_non(&place, &agent, &proxy, &traps, &["projects"]);
+    run_non(&place, &agent, &proxy, &traps, &["next"]);
+    run_non(&place, &agent, &proxy, &traps, &["view", &id]);
+    run_non(&place, &agent, &proxy, &traps, &["claim", &id]);
+    run_non(&place, &agent, &proxy, &traps, &["mine"]);
     run_non(
+        &place,
         &agent,
         &proxy,
         &traps,
@@ -413,17 +481,18 @@ fn a_fresh_server_and_non_call_nobody() {
     );
     let note = agent.folder.join("note.txt");
     fs::write(&note, "local attachment").unwrap();
-    run_non(&agent, &proxy, &traps, &["attach", &id, "note.txt"]);
-    run_non(&agent, &proxy, &traps, &["search", "local"]);
-    run_non(&agent, &proxy, &traps, &["brief", &id]);
-    run_non(&agent, &proxy, &traps, &["unclaim", &id]);
-    run_non(&agent, &proxy, &traps, &["sign-off"]);
+    run_non(&place, &agent, &proxy, &traps, &["attach", &id, "note.txt"]);
+    run_non(&place, &agent, &proxy, &traps, &["search", "local"]);
+    run_non(&place, &agent, &proxy, &traps, &["brief", &id]);
+    run_non(&place, &agent, &proxy, &traps, &["unclaim", &id]);
+    run_non(&place, &agent, &proxy, &traps, &["sign-off"]);
 
     // Plain-text command that does not even talk to the server.
-    let mut hooks = Command::new(non_program());
+    let mut hooks = watched_command(non_program());
     hooks
         .env_clear()
         .env("HOME", &agent.folder)
+        .env("TMPDIR", &place.top)
         .env("NONLINEAR_HOME", &place.data)
         .env("PATH", traps.path_env())
         .args(["hooks", "show", "--program", "claude"])
@@ -435,7 +504,7 @@ fn a_fresh_server_and_non_call_nobody() {
 
     // A second start on the same populated data folder also calls nobody.
     let (server, _) = WatchedServer::start(&place, &proxy, &traps, &[], &[]);
-    run_non(&agent, &proxy, &traps, &["list"]);
+    run_non(&place, &agent, &proxy, &traps, &["list"]);
     server.stop();
 
     assert_eq!(
@@ -446,7 +515,7 @@ fn a_fresh_server_and_non_call_nobody() {
     assert_eq!(
         traps.seen(),
         Vec::<String>::new(),
-        "unexpected network command"
+        "unexpected external command"
     );
 }
 
@@ -486,7 +555,7 @@ fn the_window_server_with_nothing_set_up_calls_nobody() {
     assert_eq!(
         traps.seen(),
         Vec::<String>::new(),
-        "unexpected network command"
+        "unexpected external command"
     );
 }
 

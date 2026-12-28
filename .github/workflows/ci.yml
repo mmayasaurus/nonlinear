@@ -46,6 +46,7 @@ jobs:
       # The real list stays off GitHub. The pre-push hook checks it locally.
       - run: scripts/check-private.sh
       - run: scripts/test-guards.sh
+      - run: scripts/check-addresses.sh crates/app/pages --source crates/core/src crates/wire/src crates/server/src crates/non/src crates/carrier/src crates/app/src web/src
 
   checks:
     needs: guards
@@ -110,8 +111,8 @@ jobs:
       # Fails if anything inside has no text of its license.
       - run: scripts/build-app.sh
       # Checks the finished release Mac app (including release non, the embedded server, and
-      # web/dist). Tauri compresses crates/app/pages/ with Brotli, which check-addresses.sh skips.
-      - run: scripts/check-addresses.sh target/aarch64-apple-darwin/release/bundle/macos/Nonlinear.app web/dist
+      # web/dist) plus crates/app/pages (Tauri compresses those into the app; licenses.html is skipped).
+      - run: scripts/check-addresses.sh target/aarch64-apple-darwin/release/bundle/macos/Nonlinear.app web/dist crates/app/pages
       - run: scripts/test-app-builds.sh
       # What only a release build can do. HOME is a folder for tests in all of them.
       - run: cargo test --package nonlinear-core --test home --release --features everyday --locked

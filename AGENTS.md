@@ -74,7 +74,12 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 scripts/check-names.sh
 scripts/check-private.sh
+scripts/check-addresses.sh PROGRAM…
 ```
+
+`check-addresses.sh` checks built programs, `web/dist`, `crates/app/pages`, and (with
+`--source`) our source folders against `docs/addresses.txt`. A host name without `http` in
+front may not be found in a compiled program, so write its line anyway.
 
 A script that a test or the server starts, such as one in the place of git, is written with
 `stand_in`, and the path of a program that was just built comes from `built`. Both are in
