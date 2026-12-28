@@ -472,10 +472,17 @@ fn nothing_is_ever_lost_or_doubled() {
             && joined.places[0].second.as_deref() == Some(second.as_str())
             && joined.places[0].first.as_deref() == Some(first.as_str());
         given_up += u64::from(is_whole && !page.is_empty());
+        if is_whole && !page.is_empty() {
+            println!("given up:\n{page:?}\n{first:?}\n{second:?}\n");
+        }
         // One took all properties away, and the other wrote one more: there is no top to put it.
         let has_top = |text: &str| text.starts_with("---");
         let is_topless = has_top(&page) && has_top(&first) != has_top(&second);
-        if touched.is_disjoint(&also) && !is_topless && !joined.places.is_empty() {
+        // Something new under a heading that the other one took out has nowhere to stand.
+        let headings = |text: &str| text.lines().filter(|line| line.starts_with("## ")).count();
+        let is_headless = joined.places.iter().all(|place| place.was.is_none())
+            && headings(&first) < headings(&page);
+        if touched.is_disjoint(&also) && !is_headless && !is_topless && !joined.places.is_empty() {
             needless += 1;
             println!(
                 "without need:\n{page:?}\n{first:?}\n{second:?}\n{:?}\n",
@@ -489,6 +496,302 @@ fn nothing_is_ever_lost_or_doubled() {
         needless * 1_000 <= all,
         "{needless} of {all} asked without need"
     );
+}
+
+const SHORT: [&str; 6] = ["done", "yes", "no", "to do", "open", "dropped"];
+
+/// The words of a line and its tick.
+type Short = (String, bool);
+
+/// Which line of the side each line of the base became, if it is still there.
+type Story = Vec<Option<usize>>;
+
+/// Another story counts too if it needs hardly more: less than one line that goes and one that
+/// comes.
+const SLACK: usize = 14;
+
+/// All ways in which a side can have come from the base with hardly more changes than needed,
+/// the shortest first. Nobody can tell from the texts which of them it was.
+fn stories(base: &[Short], side: &[Short]) -> Vec<Story> {
+    fn go(
+        (base, side): (&[Short], &[Short]),
+        (at, to): (usize, usize),
+        cost: usize,
+        most: usize,
+        story: &mut Story,
+        found: &mut Vec<(usize, Story)>,
+    ) {
+        // At least so many still have to come or go.
+        let rest = (base.len() - at).abs_diff(side.len() - to) * 11;
+        if cost + rest > most {
+            return;
+        }
+        if at == base.len() {
+            found.push((cost + rest, story.clone()));
+            return;
+        }
+        for now in to..side.len() {
+            let is_same = usize::from(base[at].0 != side[now].0) * 10
+                + usize::from(base[at].1 != side[now].1) * 3;
+            story.push(Some(now));
+            let cost = cost + (now - to) * 11 + is_same;
+            go((base, side), (at + 1, now + 1), cost, most, story, found);
+            story.pop();
+        }
+        story.push(None);
+        go((base, side), (at + 1, to), cost + 11, most, story, found);
+        story.pop();
+    }
+    let mut most = base.len().abs_diff(side.len()) * 11;
+    loop {
+        let mut found = Vec::new();
+        go((base, side), (0, 0), 0, most, &mut Vec::new(), &mut found);
+        if let Some(least) = found.iter().map(|(cost, _)| *cost).min() {
+            found.retain(|(cost, _)| *cost <= least + SLACK);
+            if most >= least + SLACK {
+                found.sort();
+                return found.into_iter().map(|(_, story)| story).collect();
+            }
+            most = least + SLACK;
+        } else {
+            most += 10;
+        }
+    }
+}
+
+/// The same story, but lines that are gone here and there with the same words, once in both
+/// texts, were moved.
+fn with_moves(base: &[Short], side: &[Short], story: &Story) -> Story {
+    let once = |lines: &[Short], words: &str| {
+        let mut all = (0..lines.len()).filter(|&at| lines[at].0 == words);
+        all.next().filter(|_| all.next().is_none())
+    };
+    let mut story = story.clone();
+    for (at, was) in base.iter().enumerate() {
+        if story[at].is_none()
+            && once(base, &was.0).is_some()
+            && let Some(now) = once(side, &was.0)
+            && !story.contains(&Some(now))
+        {
+            story[at] = Some(now);
+        }
+    }
+    story
+}
+
+/// What the page has to have by these two stories, in any order. `None` if both changed the same
+/// line. Then there has to be a place.
+fn told(base: &[Short], sides: [(&[Short], &Story); 2], is_once: bool) -> Option<Vec<Short>> {
+    let [(first, a), (second, b)] = sides;
+    let mut page = Vec::new();
+    for (at, was) in base.iter().enumerate() {
+        let (a, b) = (a[at].map(|now| &first[now]), b[at].map(|now| &second[now]));
+        page.extend(match (a, b) {
+            (None, None) => None,
+            (Some(one), None) | (None, Some(one)) if one == was => None,
+            (Some(a), Some(b)) => {
+                let words = match (a.0 == was.0, b.0 == was.0) {
+                    (true, _) => &b.0,
+                    (_, true) => &a.0,
+                    _ if a.0 == b.0 => &a.0,
+                    _ => return None,
+                };
+                Some((words.clone(), if a.1 == was.1 { b.1 } else { a.1 }))
+            }
+            _ => return None,
+        });
+    }
+    let new = |side: &[Short], story: &Story| -> Vec<Short> {
+        let is_new = |now: &usize| !story.contains(&Some(*now));
+        let all = (0..side.len()).filter(is_new);
+        all.map(|now| side[now].clone()).collect()
+    };
+    let ours = new(first, a);
+    let mut theirs = new(second, b);
+    if is_once {
+        for one in &ours {
+            if let Some(at) = theirs.iter().position(|other| other == one) {
+                theirs.remove(at);
+            }
+        }
+    }
+    page.extend(ours.into_iter().chain(theirs));
+    page.sort();
+    Some(page)
+}
+
+/// Lines with few words, many of them equal, and both write into them, tick them, take some out
+/// and put new ones between them. If the join names no place, there has to be a story of who
+/// did what from which its page follows. Otherwise something was lost, doubled or mixed.
+#[test]
+fn every_page_without_a_place_has_a_story() {
+    let mut dice = Dice::new("every_page_without_a_place_has_a_story");
+    let all = rounds(3_000);
+    // How often there was a place, and how often the shortest story knows of none.
+    let (mut with_places, mut needless) = (0, 0);
+    for _ in 0..all {
+        let shape = dice.below(4);
+        let mut next = 0;
+        let mut line = |dice: &mut Dice| {
+            next += 1;
+            // Nothing in it is in another line.
+            let own = format!("w{next}a w{next}b w{next}c w{next}d");
+            let is_own = dice.one_in(3);
+            let words = if is_own {
+                own
+            } else {
+                SHORT[dice.below(6)].to_owned()
+            };
+            (words, shape == 3 && dice.one_in(4))
+        };
+        let base: Vec<Short> = (0..1 + dice.below(6)).map(|_| line(&mut dice)).collect();
+        let mut sides = [base.clone(), base.clone()];
+        for side in &mut sides {
+            for _ in 0..=dice.below(3) {
+                let at = dice.below(side.len());
+                match dice.below(6) {
+                    0..=1 => side.insert(at, line(&mut dice)),
+                    _ if side.is_empty() => {}
+                    2 => {
+                        side.remove(at);
+                    }
+                    3 if shape == 3 => side[at].1 = !side[at].1,
+                    _ => SHORT[dice.below(6)].clone_into(&mut side[at].0),
+                }
+            }
+        }
+        let show = |(words, is_ticked): &Short| match shape {
+            0 => format!("| {words} | - |"),
+            1 => format!("- {words}"),
+            2 => words.clone(),
+            _ => format!("- [{}] {words}", if *is_ticked { "x" } else { " " }),
+        };
+        let write = |lines: &[Short]| {
+            let head = if shape == 0 {
+                "| a | b |\n|---|---|\n"
+            } else {
+                ""
+            };
+            let end = if shape == 2 { "\n\n" } else { "\n" };
+            let lines: String = lines.iter().map(|line| show(line) + end).collect();
+            format!("# Page\n\n{head}{lines}\nThe last words of the page.\n")
+        };
+        let [first, second] = &sides;
+        let texts = [write(&base), write(first), write(second)];
+        let joined = join(&texts[0], &texts[1], &texts[2]);
+        let all_stories = |side: &[Short]| -> Vec<Story> {
+            let told = stories(&base, side).into_iter();
+            told.flat_map(|story| [with_moves(&base, side, &story), story])
+                .collect()
+        };
+        let (by_first, by_second) = (all_stories(first), all_stories(second));
+        if !joined.places.is_empty() {
+            with_places += 1;
+            let shortest = [(first.as_slice(), &by_first[0]), (second, &by_second[0])];
+            needless += u64::from(told(&base, shortest, true).is_some());
+            continue;
+        }
+        let lines = |text: &str| -> Vec<String> {
+            let mut lines: Vec<String> = text
+                .lines()
+                .filter(|line| !line.is_empty())
+                .map(str::to_owned)
+                .collect();
+            lines.sort();
+            lines
+        };
+        let there = lines(&joined.text);
+        let is_told = by_first.iter().any(|a| {
+            by_second.iter().any(|b| {
+                [true, false].into_iter().any(|is_once| {
+                    let sides = [(first.as_slice(), a), (second.as_slice(), b)];
+                    told(&base, sides, is_once).is_some_and(|page| lines(&write(&page)) == there)
+                })
+            })
+        });
+        assert!(
+            is_told,
+            "nobody can have meant this\nbase {:?}\nfirst {:?}\nsecond {:?}\n{joined:?}",
+            texts[0], texts[1], texts[2]
+        );
+    }
+    println!("{all} rounds, {with_places} with places, {needless} of them perhaps without need");
+}
+
+/// What each of both made of lines that stay where they are, so that the right page is known line
+/// by line: whoever changed one is right, and where both did, there has to be a place.
+///
+/// The words are few and short, on purpose. Two lines often say the same, before or after.
+#[test]
+fn short_lines_that_say_the_same_stay_apart() {
+    let mut dice = Dice::new("short_lines_that_say_the_same_stay_apart");
+    let all = rounds(5_000);
+    let mut needless = 0;
+    for _ in 0..all {
+        let (shape, has_own_words) = (dice.below(4), dice.one_in(2));
+        let count = 3 + dice.below(6);
+        let base: Vec<(String, bool)> = (0..count)
+            .map(|k| {
+                let own = format!("step {k} of w{k}w here");
+                let short = SHORT[dice.below(6)].to_owned();
+                (if has_own_words { own } else { short }, false)
+            })
+            .collect();
+        let mut sides = [base.clone(), base.clone()];
+        for side in &mut sides {
+            for _ in 0..=dice.below(2) {
+                let line = &mut side[dice.below(count)];
+                if shape == 3 {
+                    line.1 = true;
+                } else {
+                    SHORT[dice.below(6)].clone_into(&mut line.0);
+                }
+            }
+        }
+        let write = |lines: &[(String, bool)]| {
+            let lines = lines.iter().map(|(words, is_ticked)| match shape {
+                0 => format!("| {words} | - |\n"),
+                1 => format!("- {words}\n"),
+                2 => format!("{words}\n\n"),
+                _ => format!("- [{}] {words}\n", if *is_ticked { "x" } else { " " }),
+            });
+            let head = if shape == 0 {
+                "| a | b |\n|---|---|\n"
+            } else {
+                ""
+            };
+            let lines: String = lines.collect();
+            format!("# Page\n\n{head}{lines}\nThe last words of the page.\n")
+        };
+        let [first, second] = &sides;
+        let both = |k: &usize| first[*k] != base[*k] && second[*k] != base[*k];
+        let is_clash = (0..count).any(|k| both(&k) && first[k] != second[k]);
+        let right: Vec<(String, bool)> = (0..count)
+            .map(|k| {
+                if first[k] == base[k] {
+                    &second[k]
+                } else {
+                    &first[k]
+                }
+            })
+            .cloned()
+            .collect();
+        let (base, first, second) = (write(&base), write(first), write(second));
+        let joined = join(&base, &first, &second);
+        let plain = |text: &str| text.replace("\n\n", "\n");
+        let is_right = plain(&joined.text) == plain(&write(&right));
+        let has_place = !joined.places.is_empty();
+        assert!(
+            has_place || is_right && !is_clash,
+            "clash {is_clash}\nbase {base:?}\nfirst {first:?}\nsecond {second:?}\n{joined:?}"
+        );
+        needless += u64::from(has_place && !is_clash);
+        if has_place && !is_clash {
+            println!("in place:\n{base:?}\n{first:?}\n{second:?}\n");
+        }
+    }
+    println!("{all} rounds, {needless} asked without need");
+    assert!(needless * 100 <= all, "{needless} of {all} without need");
 }
 
 /// Texts that make no sense, where a piece of one can swallow what the other wrote.

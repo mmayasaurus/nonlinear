@@ -18,7 +18,7 @@ use super::pieces::{PieceKind, cut, options};
 /// `new` with the old spelling wherever it says the same as `old`. The whole always means what
 /// `new` means. If that can't be had, a piece stays as it is in `new`.
 pub fn keep_spelling(old: &str, new: &str) -> String {
-    if old == new {
+    if old == new || [old, new].into_iter().any(is_too_deep) {
         return new.to_owned();
     }
     let (arena_old, arena_new) = (Arena::new(), Arena::new());
@@ -34,6 +34,17 @@ pub fn keep_spelling(old: &str, new: &str) -> String {
     let (old_keys, new_keys) = (keys(&old), keys(&new));
     let compared = compare(&old.side, &old_keys, &new.side, &new_keys);
     Respelled::new(&old, &new, &compared).best()
+}
+
+/// Nobody writes a hundred quotes in quotes. A file from outside can have thousands, and then
+/// comrak's XML of it takes gigabytes: it names all of them again for each line.
+const DEEP: usize = 100;
+
+fn is_too_deep(text: &str) -> bool {
+    text.lines().any(|line| {
+        let marks = line.len() - line.trim_start_matches([' ', '\t', '>']).len();
+        line[..marks].matches('>').count() > DEEP
+    })
 }
 
 /// What a whole text means: what comrak makes of it, but where it stands.

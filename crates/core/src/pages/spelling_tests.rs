@@ -114,3 +114,13 @@ fn one_word_in_a_long_note_changes_one_piece() {
         &old.replace("- a 321\n", "- a 321 changed\n"),
     );
 }
+
+#[test]
+fn a_text_with_thousands_of_quotes_in_quotes_stays_as_it_is() {
+    let quotes = |mark: &str| {
+        let lines = (1..700).map(|i| format!("{} {mark} w{i}\n", ">".repeat(i)));
+        lines.collect::<String>()
+    };
+    let (old, new) = (quotes("-"), quotes("*"));
+    assert_eq!(keep_spelling(&old, &new), new);
+}

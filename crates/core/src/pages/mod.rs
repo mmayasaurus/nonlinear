@@ -1,7 +1,9 @@
 //! The text of a page: cut into pieces, and two versions of it joined. No database, no clock.
 #![cfg_attr(not(test), expect(dead_code, reason = "nothing writes pages yet"))]
 
+mod check;
 mod compare;
+mod draft;
 mod join;
 mod pieces;
 mod spelling;
@@ -14,6 +16,8 @@ pub use self::{
     spelling::keep_spelling,
 };
 
+#[cfg(test)]
+mod check_tests;
 #[cfg(test)]
 mod join_tests;
 #[cfg(test)]

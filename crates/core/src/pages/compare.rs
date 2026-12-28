@@ -201,6 +201,12 @@ pub(super) struct Change {
     pub is_moved: bool,
 }
 
+impl Change {
+    pub fn is_one_for_one(&self) -> bool {
+        (self.was.len(), self.now.len()) == (1, 1)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Step {
     /// A part of the newer text.
@@ -216,12 +222,16 @@ pub(super) struct Compared {
     pub changes: Vec<Change>,
     /// The newer text in its order, and where in it something is missing.
     pub steps: Vec<Step>,
+    /// Which parts of the older text are properties.
+    is_property: Vec<bool>,
 }
 
 /// What went and what came between two parts that stayed.
 struct Stretch {
     went: Range<usize>,
     came: Range<usize>,
+    /// Whether it was looked at as a whole, so that what is alike in it and in order is found.
+    is_aligned: bool,
 }
 
 /// `old_keys` and `new_keys` say which parts are the same.
@@ -232,32 +242,32 @@ pub(super) fn compare(old: &Side, old_keys: &[u32], new: &Side, new_keys: &[u32]
         origins: vec![Origin::New; new_keys.len()],
         changes: Vec::new(),
         steps: Vec::with_capacity(new_keys.len()),
+        is_property: old
+            .parts
+            .iter()
+            .map(|part| part.kind == PieceKind::Property)
+            .collect(),
     };
-    let mut stretches = Vec::new();
-    let (mut old_at, mut new_at) = (0, 0);
-    let ops = capture_diff_slices(Algorithm::Patience, old_keys, new_keys);
-    for op in ops {
-        if let DiffOp::Equal {
-            old_index,
-            new_index,
-            len,
-        } = op
-        {
-            stretches.push(Stretch {
-                went: old_at..old_index,
-                came: new_at..new_index,
-            });
-            for i in 0..len {
-                all.fates[old_index + i] = Fate::Same(new_index + i);
-                all.origins[new_index + i] = Origin::Same(old_index + i);
-            }
-            (old_at, new_at) = (old_index + len, new_index + len);
+    let firm = Firm::of(old, old_keys, new, new_keys);
+    let mut stretches = stretches(old_keys, new_keys, &firm);
+    let (mut was, mut now) = (0, 0);
+    let end = Stretch {
+        went: old_keys.len()..old_keys.len(),
+        came: new_keys.len()..new_keys.len(),
+        is_aligned: true,
+    };
+    for stretch in stretches.iter().chain([&end]) {
+        // What stands between two stretches stayed.
+        for (was, now) in (was..stretch.went.start).zip(now..stretch.came.start) {
+            all.fates[was] = Fate::Same(now);
+            all.origins[now] = Origin::Same(was);
         }
+        (was, now) = (stretch.went.end, stretch.came.end);
     }
-    stretches.push(Stretch {
-        went: old_at..old_keys.len(),
-        came: new_at..new_keys.len(),
-    });
+    for stretch in &mut stretches {
+        stretch.is_aligned = all.align(old, new, [old_keys, new_keys], &firm, stretch);
+    }
+    stretches.push(end);
     all.find_moved(old, old_keys, new_keys);
     all.find_alike(old, new, &stretches);
     all.find_halves(old, new);
@@ -271,7 +281,217 @@ pub(super) fn compare(old: &Side, old_keys: &[u32], new: &Side, new_keys: &[u32]
     all
 }
 
+/// The stretches in which the two texts differ.
+///
+/// "- yes" that stands between two differences says little about who is who: perhaps the one
+/// before it became "- yes", and it became the one behind it. So such stretches are one.
+fn stretches(old_keys: &[u32], new_keys: &[u32], firm: &Firm) -> Vec<Stretch> {
+    let mut all: Vec<Stretch> = Vec::new();
+    for op in capture_diff_slices(Algorithm::Patience, old_keys, new_keys) {
+        if matches!(op, DiffOp::Equal { .. }) {
+            continue;
+        }
+        let (went, came) = (op.old_range(), op.new_range());
+        if let Some(last) = all.last_mut() {
+            let between = last.went.end..went.start;
+            let cells = (went.end - last.went.start) * (came.end - last.came.start);
+            if between.len() <= BRIDGE
+                && cells <= CELLS
+                && between.into_iter().all(|was| firm.old(was) == 0.0)
+            {
+                last.went.end = went.end;
+                last.came.end = came.end;
+                continue;
+            }
+        }
+        all.push(Stretch {
+            went,
+            came,
+            is_aligned: false,
+        });
+    }
+    all
+}
+
+/// So many parts that say little can stand between two differences that are looked at as one.
+const BRIDGE: usize = 64;
+/// A stretch is looked at as a whole up to this many parts of one text times those of the other.
+const CELLS: usize = 1 << 16;
+
+/// How sure it is that equal words are the same part: from 0 for words that are short, or in a
+/// text twice, to 1 for a sentence.
+struct Firm {
+    old: Vec<f32>,
+    new: Vec<f32>,
+    /// By their keys: whether the words are once in each text and say enough. Then they are the
+    /// same part, wherever they stand, and it is taken for no other.
+    is_in_both: Vec<bool>,
+}
+
+impl Firm {
+    fn of(old: &Side, old_keys: &[u32], new: &Side, new_keys: &[u32]) -> Self {
+        let keys = old_keys.iter().chain(new_keys);
+        let len = keys.max().map_or(0, |&last| last as usize + 1);
+        let mut counts = vec![[0_u32; 2]; len];
+        for (side, keys) in [old_keys, new_keys].into_iter().enumerate() {
+            for &key in keys {
+                counts[key as usize][side] += 1;
+            }
+        }
+        let firm = |side: &Side, keys: &[u32]| {
+            let parts = side.parts.iter().zip(keys);
+            parts
+                .map(|(part, &key)| {
+                    let is_twice = counts[key as usize].iter().any(|&count| count > 1);
+                    match count_words(part, 6) {
+                        _ if is_twice => 0.0,
+                        0..=2 => 0.0,
+                        3 => 0.25,
+                        4 => 0.5,
+                        5 => 0.75,
+                        _ => 1.0,
+                    }
+                })
+                .collect()
+        };
+        let old: Vec<f32> = firm(old, old_keys);
+        let mut is_in_both = vec![false; len];
+        for (&key, &firm) in old_keys.iter().zip(&old) {
+            is_in_both[key as usize] = firm > 0.0 && counts[key as usize] == [1, 1];
+        }
+        Firm {
+            old,
+            new: firm(new, new_keys),
+            is_in_both,
+        }
+    }
+
+    fn old(&self, was: usize) -> f32 {
+        self.old[was]
+    }
+}
+
+/// What it costs that a part went or came. Two that have nothing in common cost a little less
+/// than one that went and one that came, if neither says much.
+const ALONE: f32 = 1.1;
+
+/// What it costs to take one part for the other. `None` if that can't be.
+fn cost(a: &Look, b: &Look, kinds: [PieceKind; 2], firm: f32) -> Option<f32> {
+    let is_same_kind = discriminant(&kinds[0]) == discriminant(&kinds[1]);
+    if a.says == b.says {
+        return Some(0.3);
+    }
+    if a.is_row != b.is_row || a.name.is_some() != b.name.is_some() {
+        return None;
+    }
+    let alike = a.alike(b);
+    if alike >= 0.5 {
+        return Some(0.3 + (1.0 - alike) * 0.5);
+    }
+    if a.name.is_some() {
+        return None;
+    }
+    Some(1.04 + firm * 0.9 + if is_same_kind { 0.0 } else { 0.5 })
+}
+
+fn looks<'t>(side: &Side<'t>, parts: &Range<usize>) -> Vec<Look<'t>> {
+    let all = side.parts.iter().enumerate();
+    let some = all.skip(parts.start).take(parts.len());
+    some.map(|(at, part)| Look::of(part, at, 0)).collect()
+}
+
+/// How many words a part has, counted up to `most`. The number of a point and the tick in its
+/// box are none.
+fn count_words(part: &Part, most: usize) -> usize {
+    let says = says(part);
+    let words = match part.kind {
+        PieceKind::Item { .. } => &says[number_at(&says).map_or(0, |at| at.end)..],
+        _ => &says,
+    };
+    words_of(words).take(most).count()
+}
+
+/// Whether a part says enough to be known by its words alone.
+pub(super) fn says_enough(part: &Part) -> bool {
+    count_words(part, ENOUGH) == ENOUGH
+}
+
 impl Compared {
+    /// Finds who is who in one stretch, so that all of it together costs the least. If as many
+    /// came as went, those that have nothing in common belong together too, by their order.
+    fn align(
+        &mut self,
+        old: &Side,
+        new: &Side,
+        keys: [&[u32]; 2],
+        firm: &Firm,
+        stretch: &Stretch,
+    ) -> bool {
+        let (rows, cols) = (stretch.went.len(), stretch.came.len());
+        if rows == 0 || cols == 0 {
+            return true;
+        }
+        if rows * cols > CELLS {
+            return false;
+        }
+        let went = looks(old, &stretch.went);
+        let came = looks(new, &stretch.came);
+        let pair = |row: usize, col: usize| {
+            let (was, now) = (went[row].part, came[col].part);
+            if keys[0][was] == keys[1][now] {
+                return Some(0.0);
+            }
+            if [keys[0][was], keys[1][now]]
+                .iter()
+                .any(|&key| firm.is_in_both[key as usize])
+            {
+                return None;
+            }
+            let kinds = [old.parts[was].kind, new.parts[now].kind];
+            let firm = firm.old[was] + firm.new[now];
+            cost(&went[row], &came[col], kinds, firm)
+        };
+        // `least[row][col]`: what the first `row` and the first `col` cost at least.
+        #[expect(clippy::cast_precision_loss, reason = "there are few")]
+        let mut least: Vec<Vec<f32>> = vec![(0..=cols).map(|col| col as f32 * ALONE).collect()];
+        let mut are_pairs = vec![vec![None; cols + 1]];
+        for row in 1..=rows {
+            let mut line = Vec::with_capacity(cols + 1);
+            let mut pairs = Vec::with_capacity(cols + 1);
+            line.push(least[row - 1][0] + ALONE);
+            pairs.push(None);
+            for col in 1..=cols {
+                let alone = least[row - 1][col].min(line[col - 1]) + ALONE;
+                let cost = pair(row - 1, col - 1);
+                let both = cost.map(|cost| least[row - 1][col - 1] + cost);
+                // A hair's breadth isn't a reason. If both cost the same, they belong together.
+                let is_pair = both.is_some_and(|both| both <= alone + 0.001);
+                line.push(both.filter(|_| is_pair).unwrap_or(alone));
+                pairs.push(cost.filter(|_| is_pair));
+            }
+            least.push(line);
+            are_pairs.push(pairs);
+        }
+        let (mut row, mut col) = (rows, cols);
+        while row > 0 && col > 0 {
+            if let Some(cost) = are_pairs[row][col] {
+                let (was, now) = (went[row - 1].part, came[col - 1].part);
+                if keys[0][was] == keys[1][now] {
+                    self.fates[was] = Fate::Same(now);
+                    self.origins[now] = Origin::Same(was);
+                } else if cost < 1.0 || rows == cols || firm.old[was] + firm.new[now] == 0.0 {
+                    self.pair(was, now, false);
+                }
+                (row, col) = (row - 1, col - 1);
+            } else if least[row - 1][col] <= least[row][col - 1] {
+                row -= 1;
+            } else {
+                col -= 1;
+            }
+        }
+        true
+    }
+
     fn is_open(&self, was: usize) -> bool {
         self.fates[was] == Fate::Changed(usize::MAX)
     }
@@ -331,8 +551,8 @@ impl Compared {
             if !self.is_open(a.part) || self.origins[b.part] != Origin::New {
                 continue;
             }
-            self.pair(a.part, b.part);
-            if a.stretch == b.stretch {
+            self.pair(a.part, b.part, true);
+            if a.stretch == b.stretch && !stretches[a.stretch].is_aligned {
                 in_place
                     .entry(a.stretch)
                     .or_default()
@@ -356,12 +576,17 @@ impl Compared {
         for i in 0..self.changes.len() {
             let Change { was, now, .. } = &self.changes[i];
             let (was, now) = (was[0], now[0]);
+            if !says_enough(&old.parts[was]) && !says_enough(&new.parts[now]) {
+                continue;
+            }
             let near = |at: usize| (at.saturating_sub(NEAR)..=at + NEAR).filter(move |&i| i != at);
             let new_ones: Vec<usize> = near(now)
                 .filter(|&at| self.origins.get(at) == Some(&Origin::New))
+                .filter(|&at| says_enough(&new.parts[at]))
                 .collect();
             let open_ones: Vec<usize> = near(was)
                 .filter(|&at| at < self.fates.len() && self.is_open(at))
+                .filter(|&at| says_enough(&old.parts[at]))
                 .collect();
             if new_ones.is_empty() && open_ones.is_empty() {
                 continue;
@@ -387,13 +612,13 @@ impl Compared {
         }
     }
 
-    fn pair(&mut self, was: usize, now: usize) {
+    fn pair(&mut self, was: usize, now: usize, is_moved: bool) {
         self.fates[was] = Fate::Changed(self.changes.len());
         self.origins[now] = Origin::Changed(self.changes.len());
         self.changes.push(Change {
             was: vec![was],
             now: vec![now],
-            is_moved: true,
+            is_moved,
         });
     }
 
@@ -404,18 +629,23 @@ impl Compared {
         for now in stretch.came {
             match self.origins[now] {
                 Origin::New => came.push(now),
-                Origin::Changed(change) if !self.changes[change].is_moved => {
-                    let own = self.changes[change].was[0];
+                Origin::Same(own) => {
                     went.extend(olds.by_ref().take_while(|&was| was != own));
                     self.groups(old, new, &mut went, &mut came);
-                    self.changed(change, now);
+                    self.steps.push(Step::Now(now));
                 }
                 Origin::Changed(change) => {
+                    let Change { was, is_moved, .. } = &self.changes[change];
+                    let own = was[0];
+                    // The second half of a paragraph finds it already behind itself.
+                    if !is_moved && olds.contains(&own) {
+                        went.extend(olds.by_ref().take_while(|&was| was != own));
+                    }
                     self.groups(old, new, &mut went, &mut came);
                     self.changed(change, now);
                 }
                 // It came from somewhere else and belongs to nobody here.
-                _ => {
+                Origin::Moved(_) => {
                     self.groups(old, new, &mut went, &mut came);
                     self.steps.push(Step::Now(now));
                 }
@@ -470,6 +700,15 @@ impl Compared {
             }
             return;
         }
+        // As many as went: each came in the stead of one, in their order.
+        let is_top = |&was: &usize| self.is_property[was];
+        if went.len() == came.len() && !went.iter().any(is_top) {
+            for (was, now) in went.into_iter().zip(came) {
+                self.pair(was, now, false);
+                self.steps.push(Step::Now(now));
+            }
+            return;
+        }
         for &was in &went {
             self.fates[was] = Fate::Changed(self.changes.len());
         }
@@ -478,9 +717,7 @@ impl Compared {
         }
         // Each that went stands where it would stand if all were spread evenly. What the other
         // side wrote behind it then has a place.
-        if let ([_], [now]) = (went.as_slice(), came.as_slice()) {
-            self.steps.push(Step::Now(*now));
-        } else {
+        {
             let mut gone = 0;
             for (j, &now) in came.iter().enumerate() {
                 self.steps.push(Step::Now(now));
@@ -499,7 +736,7 @@ impl Compared {
 }
 
 /// The longest run of pairs, sorted by their first, that is in order by their second too.
-fn in_order(pairs: &[(usize, usize)]) -> Vec<(usize, usize)> {
+pub(super) fn in_order(pairs: &[(usize, usize)]) -> Vec<(usize, usize)> {
     // `ends[n]`: the pair with the smallest second that a run of n + 1 can end with.
     let mut ends: Vec<usize> = Vec::new();
     let mut before = vec![None; pairs.len()];
@@ -535,8 +772,8 @@ const AROUND: usize = 8;
 const RARE: usize = 16;
 /// This many of the rarest words of a part are looked for in the whole text.
 const CLUES: usize = 6;
-/// Parts at different spots are compared from this many words on, or if they have a word in
-/// common that no other part has. "- yes" here and "- yes" there is no clue.
+/// Parts at different spots are compared from this many words on. "- yes" here and "- yes" there
+/// is no clue.
 const ENOUGH: usize = 3;
 
 /// How far from each other the two halves of a part are looked for.
@@ -581,11 +818,6 @@ fn candidates(went: &[Look], came: &[Look]) -> Vec<Pair> {
             .filter(|parts| parts.len() <= RARE)
             .collect();
         clues.sort_by_key(|parts| parts.len());
-        let only: Vec<usize> = clues
-            .iter()
-            .take_while(|parts| parts.len() == 1)
-            .map(|parts| parts[0])
-            .collect();
         for parts in clues.into_iter().take(CLUES) {
             seen.extend(parts);
         }
@@ -595,7 +827,7 @@ fn candidates(went: &[Look], came: &[Look]) -> Vec<Pair> {
             let other = &came[now];
             let is_here = other.stretch == look.stretch;
             let few = look.words.len().min(other.words.len());
-            if !is_here && look.name.is_none() && few < ENOUGH && !only.contains(&now) {
+            if !is_here && look.name.is_none() && few < ENOUGH {
                 continue;
             }
             let alike = look.alike(other);
@@ -614,6 +846,7 @@ struct Look<'t> {
     part: usize,
     stretch: usize,
     is_row: bool,
+    says: Cow<'t, str>,
     /// The name of a property.
     name: Option<&'t str>,
     /// Each word as a number, sorted.
@@ -622,12 +855,14 @@ struct Look<'t> {
 
 impl<'t> Look<'t> {
     fn of(of: &Part<'t>, part: usize, stretch: usize) -> Self {
-        let mut words: Vec<u64> = words_of(&says(of)).map(number_of).collect();
+        let says = says(of);
+        let mut words: Vec<u64> = words_of(&says).map(number_of).collect();
         words.sort_unstable();
         Look {
             part,
             stretch,
             is_row: of.kind == PieceKind::Row,
+            says,
             name: (of.kind == PieceKind::Property).then(|| property_name(of.words)),
             words,
         }

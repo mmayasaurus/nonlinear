@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use super::check::Wrong;
 use super::join::{Joined, Place, join, join_if};
 use super::pieces::{PieceKind, pieces};
 use super::samples::SAMPLES;
@@ -294,10 +295,126 @@ fn the_same_change_is_in_once() {
         "a\n\np\n\nq\n\nr\n",
     );
     // One just wrote it, the other wrote it instead of the next.
-    joins("a\n\nc\n", "a\n\nx\n\nc\n", "a\n\nx\n", "a\n\nx\n");
-    joins("a\n\nc\n", "a\n\nx\n", "a\n\nx\n\nc\n", "a\n\nx\n");
+    let (wrote, instead) = ("a\n\nThis is new.\n\nc\n", "a\n\nThis is new.\n");
+    joins("a\n\nc\n", wrote, instead, instead);
+    joins("a\n\nc\n", instead, wrote, instead);
+    // A short word doesn't tell. So one of them was new, and the other one came from "c".
+    joins(
+        "- a\n- c\n",
+        "- a\n- x\n- c\n",
+        "- a\n- x\n",
+        "- a\n- x\n- x\n",
+    );
     // Both took the same out.
     joins(base, "a a\n\nc\n", "b b\n\nc\n", "c\n");
+}
+
+/// Each of them set another one to the same words. That is no change that both made.
+#[test]
+fn two_pieces_that_come_to_say_the_same_stay_two() {
+    let table = |a: &str, c: &str| {
+        format!("| step | who |\n|---|---|\n| {a} |\n| read it | Bert |\n| {c} |\n")
+    };
+    let (write_it, send_it, dropped) = ("write it | Anna", "send it | Cleo", "dropped | -");
+    joins(
+        &table(write_it, send_it),
+        &table(dropped, send_it),
+        &table(write_it, dropped),
+        &table(dropped, dropped),
+    );
+    joins(
+        "- write the plan\n- ask the owner\n- ship it\n",
+        "- done\n- ask the owner\n- ship it\n",
+        "- write the plan\n- done\n- ship it\n",
+        "- done\n- done\n- ship it\n",
+    );
+    joins(
+        "Write the plan.\n\nAsk the owner.\n\nz\n",
+        "To do.\n\nAsk the owner.\n\nz\n",
+        "Write the plan.\n\nTo do.\n\nz\n",
+        "To do.\n\nTo do.\n\nz\n",
+    );
+    // To words that another one had before.
+    joins(
+        "- yes\n- open\n- no\n- open\n",
+        "- no\n- open\n- no\n- open\n",
+        "- yes\n- open\n- no\n- yes\n",
+        "- no\n- open\n- no\n- yes\n",
+    );
+}
+
+#[test]
+fn two_equal_boxes_ticked_by_each() {
+    let page = |a: &str, b: &str| format!("Intro.\n\n- [{a}] Test\n- [{b}] Test\n\nEnd.\n");
+    joins(
+        &page(" ", " "),
+        &page("x", " "),
+        &page(" ", "x"),
+        &page("x", "x"),
+    );
+    joins(
+        &page(" ", " "),
+        &page(" ", "x"),
+        &page("x", " "),
+        &page("x", "x"),
+    );
+    // Also if the second one does more than that.
+    joins(
+        &page(" ", " "),
+        &page("x", " "),
+        &format!(
+            "{}\nmore\n",
+            page(" ", "x").replace("- [x]", "- new\n- [x]")
+        ),
+        &format!(
+            "{}\nmore\n",
+            page("x", "x").replacen("Test\n", "Test\n- new\n", 1)
+        ),
+    );
+}
+
+#[test]
+fn the_same_row_at_two_spots_is_two_rows() {
+    let table = |top: &str, end: &str| format!("| who |\n|---|\n{top}| Anna |\n| Bert |\n{end}");
+    let row = "| nobody |\n";
+    joins(
+        &table("", ""),
+        &table(row, ""),
+        &table("", row),
+        &table(row, row),
+    );
+    joins(
+        &table("", ""),
+        &table("", row),
+        &table("", row),
+        &table("", row),
+    );
+}
+
+#[test]
+fn a_sentence_written_anew_behind_a_paragraph_cut_in_two() {
+    let long = "We count the time from the last word, and we ask nobody about it.";
+    let halves = "We count the time from the last word.\n\nWe ask nobody about it, ever.";
+    let (limit, other) = ("The limit is 30 minutes.", "The limit is 45 minutes.");
+    let anew = "Claims end when an agent went silent.";
+    asks(
+        [
+            &format!("{long}\n\n{limit}\n"),
+            &format!("{long}\n\n{other}\n"),
+            &format!("{halves}\n\n{anew}\n"),
+        ],
+        &format!("{halves}\n\n{other}\n"),
+        [Some(limit), Some(other), Some(anew)],
+    );
+    asks(
+        [
+            &format!("{long}\n\n{limit}\n"),
+            &format!("{long}\n"),
+            &format!("{halves}\n\n{anew}\n"),
+        ],
+        &format!("{halves}\n"),
+        [Some(limit), None, Some(anew)],
+    );
 }
 
 #[test]
@@ -483,9 +600,9 @@ fn a_half_is_never_there_twice() {
 fn a_table_and_the_properties_stay_whole() {
     // The first one wrote everything anew, and the middle of that is in its table.
     joins(
-        "one\n\ntwo\n",
+        "This was the first of it.\n\nAnd that was the rest.\n",
         "eins\n\n| h |\n|---|\n| 1 |\n| 2 |\n",
-        "one\n\nnew\n\ntwo\n",
+        "This was the first of it.\n\nnew\n\nAnd that was the rest.\n",
         "eins\n\n| h |\n|---|\n| 1 |\n| 2 |\n\nnew\n",
     );
     // Properties didn't come in the stead of the heading that went.
@@ -522,13 +639,34 @@ fn the_same_words_as_something_else_are_a_change() {
 
 #[test]
 fn a_moved_piece_takes_the_others_words_along() {
-    let base = "one one\n\ntwo two\n\nthree three\n\nfour four\n";
-    let moved = "two two\n\nthree three\n\nfour four\n\none one\n";
-    let changed = "one 1\n\ntwo two\n\nthree 3\n\nfour four\n";
-    let text = "two two\n\nthree 3\n\nfour four\n\none 1\n";
-    joins(base, moved, changed, text);
-    let joined = joins(base, changed, moved, text);
-    assert_eq!(from_second(&joined), ["one 1"]);
+    let [one, two, three] = ["One of us asks.", "Nobody waits long.", "That is all here."];
+    let page = |parts: [&str; 3]| parts.join("\n\n") + "\n";
+    let base = page([one, two, three]);
+    let moved = page([two, three, one]);
+    let changed = page(["One of us always asks.", two, "That is all here now."]);
+    let text = page([two, "That is all here now.", "One of us always asks."]);
+    joins(&base, &moved, &changed, &text);
+    let joined = joins(&base, &changed, &moved, &text);
+    assert_eq!(from_second(&joined), ["One of us always asks."]);
+    // A tick goes along too, however short the words are.
+    let list = "- [ ] milk\n- [ ] bread\n- [ ] eggs\n";
+    let moved = "- [ ] bread\n- [ ] eggs\n- [ ] milk\n";
+    let ticked = "- [x] milk\n- [ ] bread\n- [ ] eggs\n";
+    let text = "- [ ] bread\n- [ ] eggs\n- [x] milk\n";
+    joins(list, moved, ticked, text);
+    joins(list, ticked, moved, text);
+    joins(list, moved, moved, moved);
+}
+
+/// "milk" that is gone here and there can be the same one, or the one and a new one.
+#[test]
+fn short_words_at_another_spot_are_asked_about() {
+    let list = "- milk\n- bread\n- eggs\n";
+    let moved = "- bread\n- eggs\n- milk\n";
+    let other = "- oil\n- bread\n- eggs\n";
+    let [was, oil] = ["- milk", "- oil"].map(Some);
+    asks([list, moved, other], moved, [was, was, oil]);
+    asks([list, other, moved], other, [was, oil, was]);
 }
 
 #[test]
@@ -568,10 +706,12 @@ fn a_piece_that_both_moved_is_in_once() {
         "two\n\nthree\n\none\n\nfour\n\nfive\n",
     );
     // Moved here, taken out there: the same words, so nobody has to be asked.
-    let moved = "two\n\nthree\n\nfour\n\nfive\n\none\n";
-    let without = "two\n\nthree\n\nfour\n\nfive\n";
-    joins(base, moved, without, without);
-    joins(base, without, moved, without);
+    let [one, two, three] = ["One of us asks.", "Nobody waits long.", "That is all here."];
+    let page = |parts: &[&str]| parts.join("\n\n") + "\n";
+    let base = page(&[one, two, three]);
+    let (moved, without) = (page(&[two, three, one]), page(&[two, three]));
+    joins(&base, &moved, &without, &without);
+    joins(&base, &without, &moved, &without);
 }
 
 #[test]
@@ -664,10 +804,56 @@ fn a_rewrite_of_everything_keeps_what_was_added() {
     assert!(of_owner.unwrap().contains("after forty minutes"));
 }
 
+/// Both did the same to one piece. There is nothing to ask about it.
+#[test]
+fn a_place_never_has_the_same_words_twice() {
+    let base = "- one two three four five six\n- b\n";
+    let cut = "- one two three\n- four five six\n- b\n";
+    let more = format!("{cut}\nmore\n");
+    joins(base, cut, &more, &more);
+    joins(base, &more, cut, &more);
+}
+
+/// The words are the same, so it is what the first one took out, and not something new.
+#[test]
+fn what_became_another_kind_of_piece_is_still_the_same() {
+    let base = "| a |\n|---|\n| 1 |\n| 2 |\n";
+    let without = "| a |\n|---|\n| 1 |\n";
+    let apart = "| a |\n|---|\n| 1 |\n\n| 2 |\n";
+    asks(
+        [base, without, apart],
+        without,
+        [Some("| 2 |"), None, Some("| 2 |")],
+    );
+    // Without the lines around them, properties are words.
+    let base = "---\na: 1\n---\n\nz\n";
+    joins(base, "a: 1\n\nz\n", "a: 1\n\nn\n\nz\n", "a: 1\n\nn\n\nz\n");
+}
+
+#[test]
+fn new_words_dont_land_under_another_heading() {
+    let base = "# A\n\na\n\n# Costs\n\nIt is cheap.\n\n# Z\n\nz\n";
+    let without = "# A\n\na\n\n# Z\n\nz\n";
+    let more = base.replace("cheap.\n", "cheap.\n\nIt costs nothing.\n");
+    asks(
+        [base, without, &more],
+        without,
+        [None, None, Some("It costs nothing.")],
+    );
+    // If only the heading went, the words below it are still there.
+    let no_heading = base.replace("# Costs\n\n", "");
+    joins(
+        base,
+        &no_heading,
+        &more,
+        &no_heading.replace("cheap.\n", "cheap.\n\nIt costs nothing.\n"),
+    );
+}
+
 #[test]
 fn a_failed_check_keeps_the_second_text_whole() {
     let (base, first, second) = ("a\n\nb\n", "a 1\n\nb\n", "a\n\nb 2\n");
-    let joined = join_if(base, first, second, |_, _, _| false);
+    let joined = join_if(base, first, second, |_, _, _| vec![Wrong::There(0)]);
     assert_eq!(joined.text, first);
     assert!(joined.second.is_empty());
     assert_eq!(

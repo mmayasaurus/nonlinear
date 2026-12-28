@@ -1,0 +1,440 @@
+//! The last look at a joined text.
+//!
+//! It gets the three texts and the result, and nothing of what the join thinks it did. It counts
+//! how often each piece has to be there, and looks at where the pieces stand. Rather one place
+//! too many than something lost without a word.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+use super::compare::{Part, Side, plain_ends, says, says_enough, tick};
+use super::join::{Joined, LONG};
+use super::pieces::PieceKind;
+
+/// Where something is wrong: a part of the joined text, or one of a side that isn't in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Wrong {
+    There(usize),
+    OfFirst(usize),
+    OfSecond(usize),
+}
+
+/// The words of a part and its tick. What kind of piece it is doesn't count: a row that became a
+/// paragraph is still what somebody took out.
+type Key<'t> = (Cow<'t, str>, Option<bool>);
+
+fn key<'t>(part: &Part<'t>) -> Key<'t> {
+    (says(part), tick(part.kind))
+}
+
+/// The base, the first, the second and the joined text.
+const TEXTS: usize = 4;
+const BASE: usize = 0;
+const FIRST: usize = 1;
+const SECOND: usize = 2;
+const NOW: usize = 3;
+
+/// The four texts, each part as the number of its key.
+struct Four<'s, 't> {
+    sides: [&'s Side<'t>; TEXTS],
+    parts: [Vec<usize>; TEXTS],
+    /// Where each key stands in each text.
+    places: Vec<[Vec<usize>; TEXTS]>,
+}
+
+/// All that is wrong with a joined text. Nothing, if it is right.
+pub(super) fn look<'t>(sides: [&Side<'t>; 3], joined: &Joined, now: &Side<'t>) -> Vec<Wrong> {
+    let [base, first, second] = sides;
+    let four = Four::of([base, first, second, now]);
+    let still = Still::of(&four);
+    let named = Named::of(&four, joined);
+    let known = four.known_by_place(&still, &named);
+    let mut wrong = four.miscounted(&still, &named, &known);
+    wrong.extend(four.out_of_order(&still));
+    wrong.extend(four.out_of_place(&still, &named));
+    wrong
+}
+
+impl<'s, 't> Four<'s, 't> {
+    fn of(sides: [&'s Side<'t>; TEXTS]) -> Self {
+        let mut numbers: HashMap<Key<'t>, usize> = HashMap::new();
+        let mut places: Vec<[Vec<usize>; TEXTS]> = Vec::new();
+        let mut text = 0;
+        let parts = sides.map(|side| {
+            let all = side.parts.iter().enumerate();
+            let numbered = all.map(|(at, part)| {
+                let number = *numbers.entry(key(part)).or_insert(places.len());
+                if number == places.len() {
+                    places.push(Default::default());
+                }
+                places[number][text].push(at);
+                number
+            });
+            let numbered = numbered.collect();
+            text += 1;
+            numbered
+        });
+        Four {
+            sides,
+            parts,
+            places,
+        }
+    }
+
+    /// Some part with this key.
+    fn part(&self, key: usize) -> &Part<'t> {
+        let at = |text: usize| self.places[key][text].first();
+        let (text, at) = (0..TEXTS)
+            .find_map(|text| at(text).map(|&at| (text, at)))
+            .unwrap_or((BASE, 0));
+        &self.sides[text].parts[at]
+    }
+
+    /// Nothing is gone, nothing is there too often, nothing is back.
+    fn miscounted(&self, still: &Still, named: &Named, known: &[bool]) -> Vec<Wrong> {
+        let mut wrong = Vec::new();
+        // If one only ticked a box and the other wrote other words into it, the box has both. So
+        // the words of the one are there with another tick, and the tick with other words.
+        let mut mixed: HashMap<(Cow<str>, bool), usize> = HashMap::new();
+        let mut new_ticks = [0_usize; 2];
+        for (key, at) in self.places.iter().enumerate() {
+            let part = self.part(key);
+            if let Some(ticked) = tick(part.kind)
+                && at[BASE].is_empty()
+            {
+                new_ticks[usize::from(ticked)] += at[NOW].len();
+            }
+            let is_nobodys = at[BASE].len() + at[FIRST].len() + at[SECOND].len() == 0;
+            if !is_nobodys {
+                continue;
+            }
+            match tick(part.kind) {
+                Some(ticked) if self.is_known(part, ticked) => {
+                    *mixed.entry((says(part), !ticked)).or_default() += at[NOW].len();
+                }
+                _ => wrong.extend(at[NOW].iter().map(|&at| Wrong::There(at))),
+            }
+        }
+        for (key, at) in self.places.iter().enumerate() {
+            // Those that are known to stand where they have to don't count.
+            let [base, first, second, now] = [BASE, FIRST, SECOND, NOW].map(|text| {
+                let open = at[text].iter().filter(|&&at| !known[still.gap(text, at)]);
+                open.count()
+            });
+            let both = (first + second).saturating_sub(base);
+            // Both can have written the same at the same spot. Then it is there once.
+            let shared = if first > base && second > base && now < both {
+                self.shared(key, still).min(first.min(second) - base)
+            } else {
+                0
+            };
+            let mut missing = (both - shared).saturating_sub(now);
+            missing = missing.saturating_sub(named.first[key] + named.second[key]);
+            if missing > 0
+                && let Some(ticked) = tick(self.part(key).kind)
+            {
+                if let Some(count) = mixed.get_mut(&(says(self.part(key)), ticked)) {
+                    let used = missing.min(*count);
+                    *count -= used;
+                    missing -= used;
+                }
+                if self.other_ticks(key) > 0 {
+                    // A box with the same words is another one, and not this one's tick.
+                    let others = new_ticks[usize::from(ticked)].saturating_sub(now);
+                    missing = missing.saturating_sub(others);
+                }
+            }
+            if missing > 0 {
+                wrong.extend(at[SECOND].iter().map(|&at| Wrong::OfSecond(at)));
+                wrong.extend(at[FIRST].iter().map(|&at| Wrong::OfFirst(at)));
+            }
+            // What one of them took out or wrote anew is gone. At a place it can still be there.
+            let most = if first <= base && second <= base {
+                first.min(second)
+            } else {
+                both
+            };
+            if base + first + second > 0 && now > most + named.first[key] {
+                wrong.extend(at[NOW].iter().map(|&at| Wrong::There(at)));
+            }
+        }
+        wrong
+    }
+
+    /// How many boxes with the same words and the other tick the base has.
+    fn other_ticks(&self, key: usize) -> usize {
+        let part = self.part(key);
+        let Some(ticked) = tick(part.kind) else {
+            return 0;
+        };
+        let words = says(part);
+        let boxes = self.sides[BASE].parts.iter();
+        boxes
+            .filter(|other| tick(other.kind) == Some(!ticked) && says(other) == words)
+            .count()
+    }
+
+    /// Whether somebody wrote a box with these words and another tick.
+    fn is_known(&self, part: &Part<'t>, ticked: bool) -> bool {
+        let words = says(part);
+        [BASE, FIRST, SECOND].into_iter().any(|text| {
+            self.sides[text]
+                .parts
+                .iter()
+                .any(|other| tick(other.kind) == Some(!ticked) && says(other) == words)
+        })
+    }
+
+    /// How many of the same words both wrote at the same spot.
+    fn shared(&self, key: usize, still: &Still) -> usize {
+        let part = self.part(key);
+        // Both ticked the same box, if there is only one with these words.
+        let is_same_box = self.other_ticks(key) == 1;
+        if is_same_box || part.kind == PieceKind::Property || part.words.len() >= LONG {
+            return usize::MAX;
+        }
+        let at = &self.places[key];
+        let mut open: Vec<usize> = at[SECOND].clone();
+        let mut count = 0;
+        for &first in &at[FIRST] {
+            let found = open.iter().position(|&second| {
+                let ([before, behind], [other_before, other_behind]) =
+                    (still.around(FIRST, first), still.around(SECOND, second));
+                let gap = still.gap(FIRST, first);
+                let stood = still.range(BASE, gap).len();
+                gap == still.gap(SECOND, second)
+                    && (stood == 0
+                        || before == other_before
+                        || behind == other_behind
+                        || says_enough(part))
+            });
+            if let Some(found) = found {
+                open.swap_remove(found);
+                count += 1;
+            }
+        }
+        count
+    }
+
+    /// No two stand in an order that neither side had.
+    fn out_of_order(&self, still: &Still) -> Vec<Wrong> {
+        let mut wrong = Vec::new();
+        for two in still.of[NOW].windows(2) {
+            if two[0] > two[1] {
+                wrong.push(Wrong::There(two[1]));
+            }
+        }
+        if !wrong.is_empty() {
+            return wrong;
+        }
+        for at in &self.places {
+            // Something new that is there once stands between the same two as where it was
+            // written.
+            let writer = match [BASE, FIRST, SECOND, NOW].map(|text| at[text].len()) {
+                [0, 1, 0, 1] => FIRST,
+                [0, 0, 1, 1] => SECOND,
+                _ => continue,
+            };
+            let (was, now) = (at[writer][0], at[NOW][0]);
+            let gap = still.gap(writer, was);
+            if gap != still.gap(NOW, now) && self.hangs_on_still(still, writer, was, gap) {
+                wrong.push(Wrong::There(now));
+            }
+        }
+        wrong
+    }
+
+    /// Whether nothing but new parts stands between this one and the still one before it. If it
+    /// hangs on something that the other side moved, it goes along. The same if something that
+    /// the other side moved stood where it is now.
+    fn hangs_on_still(&self, still: &Still, writer: usize, at: usize, gap: usize) -> bool {
+        let other = FIRST + SECOND - writer;
+        let from = still.range(writer, gap).start;
+        let are_new = self.parts[writer][from..at]
+            .iter()
+            .all(|&key| self.places[key][BASE].is_empty());
+        let stayed = self.parts[BASE][still.range(BASE, gap)].iter().all(|&key| {
+            let there = &self.places[key][other];
+            !there.is_empty() && there.iter().all(|&at| still.gap(other, at) == gap)
+        });
+        are_new && stayed
+    }
+
+    /// Between which still ones everything is right, part by part: all four texts have as many
+    /// there, and each is the one of whoever changed it. Counting could be wrong about them,
+    /// since one can take a "yes" out here and write one there.
+    fn known_by_place(&self, still: &Still, named: &Named) -> Vec<bool> {
+        let is_right = |gap: usize| {
+            let ranges = [BASE, FIRST, SECOND, NOW].map(|text| still.range(text, gap));
+            let count = ranges[BASE].len();
+            let part = |text: usize, i: usize| self.parts[text][ranges[text].start + i];
+            ranges.iter().all(|range| range.len() == count)
+                && (0..count).all(|i| {
+                    let [base, first, second, now] =
+                        [BASE, FIRST, SECOND, NOW].map(|text| part(text, i));
+                    if first == base {
+                        now == second
+                    } else if second == base || first == second {
+                        now == first
+                    } else {
+                        now == first && named.second[second] > 0
+                    }
+                })
+        };
+        (0..=still.of[BASE].len()).map(is_right).collect()
+    }
+
+    /// Where all three have as many parts between two still ones, each stands where it stood. So
+    /// two different ones that came in the stead of the same part are a clash.
+    fn out_of_place(&self, still: &Still, named: &Named) -> Vec<Wrong> {
+        let mut wrong = Vec::new();
+        for gap in 0..=still.of[BASE].len() {
+            let ranges = [BASE, FIRST, SECOND].map(|text| still.range(text, gap));
+            let count = ranges[BASE].len();
+            if count == 0 || ranges.iter().any(|range| range.len() != count) {
+                continue;
+            }
+            let at = |text: usize, i: usize| self.parts[text][ranges[text].start + i];
+            for i in 0..count {
+                let [base, first, second] = [BASE, FIRST, SECOND].map(|text| at(text, i));
+                let is_clash = first != base && second != base && first != second;
+                // If one of them has it somewhere else, it was moved, and this is something new.
+                let is_gone = [FIRST, SECOND]
+                    .into_iter()
+                    .all(|side| self.places[base][side].len() < self.places[base][BASE].len());
+                let are_new = [(FIRST, first), (SECOND, second)]
+                    .iter()
+                    .all(|&(side, key)| {
+                        let at = &self.places[key];
+                        at[side].len() > at[BASE].len() && self.other_ticks(key) == 0
+                    });
+                if is_clash
+                    && is_gone
+                    && are_new
+                    && named.first[second] + named.second[second] == 0
+                    && !self.is_mixture([base, first, second])
+                {
+                    wrong.push(Wrong::OfSecond(ranges[SECOND].start + i));
+                }
+            }
+        }
+        wrong
+    }
+
+    /// Whether one only ticked what the other wrote anew. Then both are in.
+    fn is_mixture(&self, keys: [usize; 3]) -> bool {
+        let [base, first, second] = keys.map(|key| self.part(key));
+        let are_boxes = [base, first, second]
+            .iter()
+            .all(|part| tick(part.kind).is_some());
+        let base = says(base);
+        are_boxes && (says(first) == base || says(second) == base || says(first) == says(second))
+    }
+}
+
+/// The parts that are once in each of the four texts, and in the same order in the first three.
+/// Between them, everything else has its place.
+struct Still {
+    of: [Vec<usize>; TEXTS],
+    lens: [usize; TEXTS],
+}
+
+impl Still {
+    fn of(four: &Four) -> Self {
+        let mut all: Vec<[usize; TEXTS]> = four
+            .places
+            .iter()
+            .filter(|at| at.iter().all(|at| at.len() == 1))
+            .map(|at| [at[BASE][0], at[FIRST][0], at[SECOND][0], at[NOW][0]])
+            .collect();
+        all.sort_unstable();
+        for side in [FIRST, SECOND] {
+            let pairs: Vec<(usize, usize)> = all.iter().map(|at| at[side]).enumerate().collect();
+            let kept = super::compare::in_order(&pairs);
+            all = kept.into_iter().map(|(i, _)| all[i]).collect();
+        }
+        Still {
+            of: [BASE, FIRST, SECOND, NOW].map(|text| all.iter().map(|at| at[text]).collect()),
+            lens: [BASE, FIRST, SECOND, NOW].map(|text| four.parts[text].len()),
+        }
+    }
+
+    /// How many still ones stand before a part.
+    fn gap(&self, text: usize, at: usize) -> usize {
+        self.of[text].partition_point(|&still| still < at)
+    }
+
+    /// The parts between two still ones.
+    fn range(&self, text: usize, gap: usize) -> std::ops::Range<usize> {
+        let from = gap.checked_sub(1).map_or(0, |gap| self.of[text][gap] + 1);
+        let to = self.of[text].get(gap).copied().unwrap_or(self.lens[text]);
+        from..to.max(from)
+    }
+
+    /// How far a part is from the still ones before and behind it.
+    fn around(&self, text: usize, at: usize) -> [usize; 2] {
+        let range = self.range(text, self.gap(text, at));
+        [at - range.start, range.end.saturating_sub(at)]
+    }
+}
+
+/// How often each key is named in the places, as the first one's and as the second one's.
+struct Named {
+    first: Vec<usize>,
+    second: Vec<usize>,
+}
+
+impl Named {
+    fn of(four: &Four, joined: &Joined) -> Self {
+        let mut named = Named {
+            first: vec![0; four.places.len()],
+            second: vec![0; four.places.len()],
+        };
+        if joined.places.is_empty() {
+            return named;
+        }
+        // What a place says is made of whole parts, so each is found by its first line.
+        let mut by_line: HashMap<String, Vec<(Cow<str>, usize)>> = HashMap::new();
+        for (key, at) in four.places.iter().enumerate() {
+            for text in [FIRST, SECOND] {
+                for &at in &at[text] {
+                    let words = plain_ends(four.sides[text].parts[at].words);
+                    let line = words.lines().next().unwrap_or_default().to_owned();
+                    let known = by_line.entry(line).or_default();
+                    if known.iter().all(|(other, _)| *other != words) {
+                        known.push((words, key));
+                    }
+                }
+            }
+        }
+        for known in by_line.values_mut() {
+            known.sort_by_key(|(words, _)| std::cmp::Reverse(words.len()));
+        }
+        for place in &joined.places {
+            for (text, counts) in [
+                (&place.first, &mut named.first),
+                (&place.second, &mut named.second),
+            ] {
+                let text = text.as_deref().map(plain_ends).unwrap_or_default();
+                let mut rest = text.as_ref();
+                while !rest.is_empty() {
+                    let line = rest.lines().next().unwrap_or_default();
+                    let known = by_line.get(line).into_iter().flatten();
+                    let found = known.into_iter().find(|(words, _)| {
+                        rest.strip_prefix(words.as_ref())
+                            .is_some_and(|behind| behind.is_empty() || behind.starts_with('\n'))
+                    });
+                    let len = match found {
+                        Some((words, key)) => {
+                            counts[*key] += 1;
+                            words.len()
+                        }
+                        None => line.len(),
+                    };
+                    rest = rest[len..].strip_prefix('\n').unwrap_or_default();
+                }
+            }
+        }
+        named
+    }
+}
