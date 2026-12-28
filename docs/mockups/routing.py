@@ -229,10 +229,11 @@ def wayrow(p, way, first):
     then = f'<span style="flex: none; display: flex; {MUT}; opacity: .8">{p.ic("chevron", 11)}</span>'
     words = then.join(f'<span style="white-space: nowrap; {MUT if "more steps" in s else ""}">{s}</span>' for s in steps)
     return f'<li style="{"" if first else "border-top: 1px solid var(--line)"}"><a {"href=\"Way.dc.html\"" if name == "Careful" else "role=\"link\" tabindex=\"0\""} style="display: flex; align-items: center; gap: 14px; padding: 12px 16px 13px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="display: flex; align-items: baseline; gap: 10px"><span style="font-size: 15px; font-weight: 700">{name}</span><span style="{MUT}">{which}</span></span><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; margin-top: 3px">{words}</span></span><span style="flex: none; {SMALL}; {MUT}">{more}</span>{far(p)}</a></li>'
-def waysbody(p, rules_=RULES, offers={}, first="", more=False, up=0):
+def waysbody(p, rules_=RULES, offers=None, first="", more=False, up=0):
     """`offers`: what is offered below a rule. `first`: the box on top, with its answers. `more`: the rules that are set at first are open."""
     ways = card([wayrow(p, w, i == 0) for i, w in enumerate(WAYS)] + [adding(p, "Add a way")], "Ways of working")
     dots = lambda t: f'<button aria-label="More about “{t}”" style="flex: none; width: 28px; height: 28px; margin-right: -6px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("more", 17)}</button>'
+    offers = offers or {}
     rules = card([f'<li style="{"" if i == 0 else "border-top: 1px solid var(--line)"}"><div style="display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 14px 0 16px"><span style="flex: 1; min-width: 0; font-weight: 500">{t}</span>{sure(p, yes)}{dots(t)}</div>{offers.get(t, "")}</li>' for i, (t, yes) in enumerate(rules_)] + [adding(p, "Add a rule")], "Rules for everybody")
     honest = f'<p style="margin: 9px 0 0; {SMALL}; line-height: 1.5; {MUT}">What Nonlinear makes sure of is checked before the work goes on. What agents are told, they mostly follow, but nobody can promise it.</p>'
     fixed = f'<section style="margin-top: 8px"><h2 style="margin: 0; font-size: inherit; font-weight: inherit">{fold(p, "More options", len(ATFIRST), "Rules that are set at first. You don’t need these.", open_=more, pad=2)}</h2>'
