@@ -149,7 +149,8 @@ fn the_companion_of_non_run_looks_where_non_run_did() {
     until("the program runs", || user.join("runs").exists());
     // Until here only `non run` has said something.
     let on = json!({ "hooked": false, "wrapped": true, "take_over": false });
-    assert_eq!(ops(), [json!({ "sign_on": on })]);
+    let before = [json!("runs_on"), json!({ "sign_on": on })];
+    assert_eq!(ops(), before);
     fs::write(user.join("go"), "").unwrap();
     let output = program.0.take().unwrap().wait_with_output().unwrap();
     // It had nothing to say: its companion was started, and that one says the end.
@@ -159,5 +160,5 @@ fn the_companion_of_non_run_looks_where_non_run_did() {
     until("the companion says that the program is over", || {
         ops().last() == Some(&over)
     });
-    assert_eq!(ops().len(), 2, "{:?}", ops());
+    assert_eq!(ops(), [&before[..], &[over]].concat());
 }

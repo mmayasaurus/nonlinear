@@ -19,6 +19,7 @@ use crate::access::find_to_change;
 use crate::error::{about_path, disk_words};
 use crate::issues::{find_issue, issue_name, one_line, touch};
 use crate::sent::is_attached;
+use crate::sizes::{PATH, at_most_if_any};
 use crate::store::sync_folder;
 use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, Store, Tx};
 
@@ -49,15 +50,30 @@ impl Store {
         name: &str,
         sha: &str,
     ) -> Result<Attached, CoreError> {
+        self.attach_from(ctx, issue, name, sha, None)
+    }
+
+    /// The same for one that was somewhere else than where the agent works. The history keeps
+    /// that path, or the owner would only see the name, which can say anything.
+    pub fn attach_from(
+        &self,
+        ctx: &Ctx,
+        issue: &str,
+        name: &str,
+        sha: &str,
+        from: Option<&str>,
+    ) -> Result<Attached, CoreError> {
         may_attach(ctx)?;
+        let fits = at_most_if_any(PATH, from, "The path of a file", "Move it somewhere else.");
         // Before the change, which makes everyone else wait.
         let checked = self.checked(sha);
         let named = file_name(name);
-        let attached = self.write(ctx, "attach", &(issue, name, sha), |tx| {
+        let attached = self.write(ctx, "attach", &(issue, name, sha, from), |tx| {
+            fits?;
             let issue = find_to_change(tx, issue)?;
             let name = named?;
             let saved = whole(tx.conn, self.dir(), sha, checked)?;
-            add_version(tx, issue.id, &name, &saved)
+            add_version(tx, issue.id, &name, &saved, from)
         })?;
         // Whoever attaches the newest version once more changes nothing, but has sent it again.
         self.without_history(|tx| is_attached(tx, sha))?;
@@ -719,7 +735,13 @@ fn size_column(size: u64) -> i64 {
 
 /// Adds the file as the newest version under this name. If the newest version
 /// holds this already, nothing changes.
-fn add_version(tx: &Tx, issue: i64, name: &str, saved: &Saved) -> Result<Attached, CoreError> {
+fn add_version(
+    tx: &Tx,
+    issue: i64,
+    name: &str,
+    saved: &Saved,
+    from: Option<&str>,
+) -> Result<Attached, CoreError> {
     let (id, name, version) = match attachment_named(tx, issue, name)? {
         Some((id, first)) => {
             let newest: Option<(u32, String)> = tx
@@ -754,12 +776,11 @@ fn add_version(tx: &Tx, issue: i64, name: &str, saved: &Saved) -> Result<Attache
         params![id, version, saved.sha, size, tx.ctx.actor.author()?, tx.now],
     )?;
     touch(tx, issue)?;
-    tx.event(
-        "attachment.add",
-        Some(issue),
-        Value::Null,
-        json!({ "attachment": id, "name": name, "version": version, "sha": saved.sha }),
-    )?;
+    let mut after = json!({ "attachment": id, "name": name, "version": version, "sha": saved.sha });
+    if let Some(from) = from {
+        after["from"] = json!(from);
+    }
+    tx.event("attachment.add", Some(issue), Value::Null, after)?;
     is_attached(tx, &saved.sha)?;
     Ok(Attached { id, version, name })
 }
