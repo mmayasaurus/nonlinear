@@ -8,11 +8,9 @@ use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 
 use super::check::Wrong;
-use super::compare::{
-    Part, Side, in_order, only_line_end, plain_ends, says, says_enough, with_ends,
-};
+use super::compare::{Compared, Part, Side, in_order, only_line_end, plain_ends, says, with_ends};
 use super::draft::spoken;
-use super::join::{Joined, Place, Sides, numbers_of};
+use super::join::{Joined, Place, Sides, numbers_of, version};
 use super::pieces::{PieceKind, pieces};
 use super::words::words_of;
 
@@ -21,8 +19,6 @@ use super::words::words_of;
 pub(super) enum Posts {
     /// All that have a word.
     Any,
-    /// Those that say enough to be sure that it is the same piece, and headings.
-    Sure,
     Headings,
 }
 
@@ -59,7 +55,6 @@ impl<'s, 't> Stretches<'s, 't> {
             words_of(part.words).next().is_some()
                 && match which {
                     Posts::Any => true,
-                    Posts::Sure => is_heading || says_enough(part),
                     Posts::Headings => is_heading,
                 }
         };
@@ -100,14 +95,13 @@ impl<'s, 't> Stretches<'s, 't> {
 
     /// The stretches where these are, as far as the second one changed something there.
     pub fn around(&self, wrong: &[Wrong], now: &Side) -> BTreeSet<usize> {
-        let in_text = |text: usize, at: usize| self.posts.partition_point(|post| post[text] <= at);
         let mut names: HashMap<&str, usize> = HashMap::new();
         for (i, post) in self.posts.iter().enumerate() {
             names.insert(self.sides.first.parts[post[FIRST]].words, i + 1);
         }
         let of = |wrong: &Wrong| match *wrong {
-            Wrong::OfFirst(at) => in_text(FIRST, at),
-            Wrong::OfSecond(at) => in_text(SECOND, at),
+            Wrong::OfFirst(at) => self.stretch_of(FIRST, at),
+            Wrong::OfSecond(at) => self.stretch_of(SECOND, at),
             Wrong::There(at) => {
                 let before = now.parts.iter().take(at + 1).rev();
                 let mut posts = before.filter_map(|part| names.get(part.words));
@@ -118,8 +112,15 @@ impl<'s, 't> Stretches<'s, 't> {
         all.filter(|&stretch| self.is_changed(stretch)).collect()
     }
 
-    /// Between which stretches something was moved, by one of both.
-    fn moves(&self) -> Vec<BTreeSet<usize>> {
+    /// The stretch in which a part stands. A post counts to the one behind it.
+    fn stretch_of(&self, text: usize, at: usize) -> usize {
+        self.posts.partition_point(|post| post[text] <= at)
+    }
+
+    /// Between which stretches something was moved, by one of both. A sentence can have other words
+    /// now, and only the comparison knows it. Of a short word that only knows that it went here and
+    /// came there.
+    fn moves(&self, compared: [&Compared; 2]) -> Vec<BTreeSet<usize>> {
         let mut homes: HashMap<Cow<str>, [Vec<usize>; 3]> = HashMap::new();
         for text in [BASE, FIRST, SECOND] {
             for stretch in 0..=self.posts.len() {
@@ -129,6 +130,18 @@ impl<'s, 't> Stretches<'s, 't> {
             }
         }
         let mut moves = Vec::new();
+        for (text, compared) in [FIRST, SECOND].into_iter().zip(compared) {
+            for was in 0..compared.fates.len() {
+                let home = self.stretch_of(BASE, was);
+                let now = version(compared, &[was]);
+                let all = now.into_iter().map(|now| self.stretch_of(text, now));
+                let mut all: BTreeSet<usize> = all.collect();
+                if all.iter().any(|&other| other != home) {
+                    all.insert(home);
+                    moves.push(all);
+                }
+            }
+        }
         for [base, first, second] in homes.into_values() {
             for side in [first, second] {
                 // Both are in order.
@@ -154,8 +167,12 @@ impl<'s, 't> Stretches<'s, 't> {
 
     /// These stretches, and those that something was moved to from there, or from there to here.
     /// With only one of them set aside, it would be there twice, or not at all.
-    fn with_moved(&self, mut stretches: BTreeSet<usize>) -> BTreeSet<usize> {
-        let mut moves = self.moves();
+    fn with_moved(
+        &self,
+        mut stretches: BTreeSet<usize>,
+        compared: [&Compared; 2],
+    ) -> BTreeSet<usize> {
+        let mut moves = self.moves(compared);
         loop {
             let (near, others): (Vec<_>, Vec<_>) = moves
                 .into_iter()
@@ -170,8 +187,12 @@ impl<'s, 't> Stretches<'s, 't> {
     }
 
     /// The second text with these stretches as the base has them, and what isn't joined by that.
-    pub fn set_aside(&self, stretches: BTreeSet<usize>) -> (String, Vec<Aside>) {
-        let stretches = self.with_moved(stretches);
+    pub fn set_aside(
+        &self,
+        stretches: BTreeSet<usize>,
+        compared: [&Compared; 2],
+    ) -> (String, Vec<Aside>) {
+        let stretches = self.with_moved(stretches, compared);
         let mut text = String::new();
         let mut all = Vec::new();
         for stretch in 0..=self.posts.len() {
@@ -193,16 +214,21 @@ impl<'s, 't> Stretches<'s, 't> {
                     let parts: Vec<usize> = self.range(text, stretch).collect();
                     spoken(self.side(text), &parts)
                 };
+                let (first, second) = (said(FIRST), said(SECOND));
+                // Both made the same of it.
+                if first.as_deref().map(plain_ends) == second.as_deref().map(plain_ends) {
+                    continue;
+                }
                 let before = stretch.checked_sub(1).map(|i| self.posts[i][FIRST]);
                 all.push(Aside {
                     behind: before
                         .map(|at| plain_ends(self.sides.first.parts[at].words).into_owned()),
-                    is_in_first: !self.range(FIRST, stretch).is_empty(),
+                    is_in_first: first.is_some(),
                     place: Place {
                         piece: None,
                         was: said(BASE),
-                        first: said(FIRST),
-                        second: said(SECOND),
+                        first,
+                        second,
                     },
                 });
             }

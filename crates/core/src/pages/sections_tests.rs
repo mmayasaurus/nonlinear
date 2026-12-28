@@ -146,11 +146,16 @@ fn a_list_that_both_work_on_doesnt_give_up_the_page() {
         for _ in 0..=dice.below(2) {
             change(&mut sorted, &mut pen, &mut dice);
         }
+        let [above, below] = if dice.one_in(2) {
+            ["## List", "## Costs"]
+        } else {
+            ["This is what we need.", "It is all that we need."]
+        };
         let write = |day: &str, lines: &[Line], costs: &str| {
             let lines: String = lines.iter().map(|line| show(3, line)).collect();
             format!(
-                "# Week\n\nWe go on {day}, all of us.\n\n## List\n\n{lines}\n\
-                 ## Costs\n\nAbout {costs} for the week.\n"
+                "# Week\n\nWe go on {day}, all of us.\n\n{above}\n\n{lines}\n\
+                 {below}\n\nAbout {costs} for the week.\n"
             )
         };
         let base = write("Saturday", &base, "80");

@@ -6,12 +6,13 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
+use super::aside::Posts;
 use super::compare::{
     Compared, Fate, Origin, Side, Step, plain_ends, property_name, says_enough, with_ends,
 };
 use super::join::{Deed, Joined, LONG, Place, Verdict, Work, numbers_of, version};
 use super::pieces::{Piece, PieceKind};
-use super::words::runs_of;
+use super::words::{runs_of, words_of};
 
 /// A part of the text to come, or where one stood.
 #[derive(Debug, Clone)]
@@ -840,20 +841,22 @@ impl Draft<'_> {
         wrong.or_else(|| too_many.then_some(self.there.len()))
     }
 
-    /// What the second one did closest to a part, first of all before it. Under another heading, it
-    /// has nothing to do with it.
-    pub fn nearest_deed(&self, wrong: usize) -> Option<Deed> {
+    /// What the second one did closest to a part, first of all before it. What stands behind
+    /// a heading or a sentence that nobody touched has nothing to do with it.
+    pub fn nearest_deed(&self, wrong: usize, posts: Posts) -> Option<Deed> {
         let wrong = self.there.get(wrong).copied();
         let mut before = None;
         let mut is_behind = false;
         for at in self.chain.in_order() {
             let node = &self.chain.nodes[at];
             let deed = node.deed;
-            let is_heading = matches!(node.kind, PieceKind::Heading(_)) && deed.is_none();
-            if is_behind && (before.is_some() || is_heading) {
+            let says_enough = posts == Posts::Any && words_of(&node.words).nth(2).is_some();
+            let is_heading = matches!(node.kind, PieceKind::Heading(_));
+            let is_post = deed.is_none() && node.is_there && (says_enough || is_heading);
+            if is_behind && (before.is_some() || is_post) {
                 break;
             }
-            if is_heading {
+            if is_post && Some(at) != wrong {
                 before = None;
             }
             before = deed.or(before);

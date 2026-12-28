@@ -1079,6 +1079,46 @@ fn only_the_stretch_that_cant_be_joined_is_set_aside() {
     assert_eq!(moved.second.as_deref(), Some(bert));
 }
 
+/// If the text is still wrong with one stretch beside it, nothing is joined.
+#[test]
+fn a_stretch_set_aside_is_looked_at_too() {
+    let page = |bus: &str, end: &str| format!("# Costs\n\n{bus}\n\n# Day\n\n{end}\n");
+    let base = page("Anna pays.", "The end.");
+    let first = page("Anna pays.", "The end.\n\nMore.");
+    let second = page("Bert does it.", "The very end.");
+    let joined = join_if(&base, &first, &second, |_, joined, _| {
+        let is_wrong = joined.text.contains("Bert") || !joined.places.is_empty();
+        is_wrong.then_some(Wrong::OfSecond(1)).into_iter().collect()
+    });
+    assert_eq!(joined.text, first);
+    assert_eq!(joined.places[0].second.as_ref(), Some(&second));
+}
+
+/// What the second one moved out of the stretch also has other words now.
+#[test]
+fn a_moved_and_changed_sentence_keeps_two_stretches_together() {
+    let page =
+        |bus: &str, way: &str| format!("# Costs\n\n{bus}\n\n# Way\n\n{way}\n\n# Day\n\nThe end.\n");
+    let (bert, way) = (
+        "Bert brings the bread for all of us.",
+        "Cleo knows the way.",
+    );
+    let base = page(&format!("Anna pays.\n\n{bert}"), way);
+    let first = base.replace("The end.", "The very end.");
+    let second = page(
+        "Dora does.",
+        &format!("{way}\n\n{}", bert.replace("bread", "cheese")),
+    );
+    let joined = join_if(&base, &first, &second, |_, joined, _| {
+        let is_wrong = joined.text.contains("Dora") || joined.text.contains("Anna pays.\n\n#");
+        let alone = |place: &Place| place.was.as_deref() == Some("Anna pays.");
+        let is_wrong = is_wrong || joined.places.iter().any(alone);
+        is_wrong.then_some(Wrong::OfSecond(1)).into_iter().collect()
+    });
+    assert_eq!(joined.text, first);
+    assert_eq!(joined.places.len(), 2, "{joined:?}");
+}
+
 /// The same at the top of a page with Windows line ends.
 #[test]
 fn a_stretch_at_the_top_is_set_aside_too() {

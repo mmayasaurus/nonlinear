@@ -57,34 +57,23 @@ pub(super) fn join_if(
     check: impl Fn([&Side; 3], &Joined, &Side) -> Vec<Wrong>,
 ) -> Joined {
     // If a stretch can't be joined, only that one isn't. The longer they are, the surer it is.
-    for posts in [Posts::Any, Posts::Sure, Posts::Headings] {
-        let mut all_aside = Vec::new();
-        let mut rest = Cow::Borrowed(second);
-        for _ in 0..STRETCHES {
-            match try_to_join([base, first, &rest], posts, &check) {
-                Ok(joined) if all_aside.is_empty() => return joined,
-                Ok(mut joined) => {
-                    aside::name(&mut joined, all_aside);
-                    let [base, first, second] = &cut_all([base, first, second]);
-                    let now = Side::of(&joined.text);
-                    if check([base, first, second], &joined, &now).is_empty() {
-                        return joined;
-                    }
-                    break;
-                }
-                Err(Some((other, aside))) => {
-                    rest = Cow::Owned(other);
-                    all_aside.extend(aside);
-                }
-                Err(None) => break,
+    for posts in [Posts::Any, Posts::Headings] {
+        let (rest, all_aside) = match try_to_join([base, first, second], posts, &check) {
+            Ok(joined) => return joined,
+            Err(Some(without)) => without,
+            Err(None) => continue,
+        };
+        if let Ok(mut joined) = try_to_join([base, first, &rest], posts, &check) {
+            aside::name(&mut joined, all_aside);
+            let [base, first, second] = &cut_all([base, first, second]);
+            let now = Side::of(&joined.text);
+            if check([base, first, second], &joined, &now).is_empty() {
+                return joined;
             }
         }
     }
     whole(base, first, second)
 }
-
-/// How often it looks for another stretch that can't be joined.
-const STRETCHES: usize = 3;
 
 /// The second text without what can't be joined, and that.
 type Without = (String, Vec<Aside>);
@@ -112,9 +101,8 @@ fn try_to_join(
     }
     let work = Work::new(&sides, [first, base, second]);
     let mut left_out = BTreeSet::new();
-    let mut stretches = None;
-    // Where something was wrong at first, and where it was at last.
-    let mut where_wrong: Option<[BTreeSet<usize>; 2]> = None;
+    // Where something was wrong at first. What comes later comes from leaving things out.
+    let mut without = None;
     for _ in 0..TRIES {
         let draft = work.draft(&left_out);
         let cut = pieces(&draft.text);
@@ -122,7 +110,7 @@ fn try_to_join(
         let first_wrong = draft.first_wrong(&again);
         let mut found: Vec<Wrong> = first_wrong.map(Wrong::There).into_iter().collect();
         let mut wrong: Vec<Deed> = match first_wrong {
-            Some(wrong) => draft.nearest_deed(wrong).into_iter().collect(),
+            Some(wrong) => draft.nearest_deed(wrong, posts).into_iter().collect(),
             None => work.said_twice(&draft, &left_out, texts),
         };
         if wrong.is_empty() && first_wrong.is_none() {
@@ -132,19 +120,17 @@ fn try_to_join(
                 return Ok(made);
             }
             let deeds = found.iter().filter_map(|wrong| match *wrong {
-                Wrong::There(at) => draft.nearest_deed(at),
+                Wrong::There(at) => draft.nearest_deed(at, posts),
                 Wrong::OfFirst(part) => draft.deed_at(part),
                 Wrong::OfSecond(part) => work.deed_of(part),
             });
             wrong = deeds.collect();
         }
-        if !found.is_empty() {
-            let stretches = stretches.get_or_insert_with(|| Stretches::of(&sides, posts));
+        if without.is_none() && !found.is_empty() {
+            let stretches = Stretches::of(&sides, posts);
             let here = stretches.around(&found, &again);
-            where_wrong = Some(match where_wrong {
-                None => [here.clone(), here],
-                Some([at_first, _]) => [at_first, here],
-            });
+            let compared = [&work.by_first, &work.by_second];
+            without = Some((!here.is_empty()).then(|| stretches.set_aside(here, compared)));
         }
         let before = left_out.len();
         left_out.extend(wrong);
@@ -152,15 +138,7 @@ fn try_to_join(
             break;
         }
     }
-    let (Some(stretches), Some([at_first, at_last])) = (stretches, where_wrong) else {
-        return Err(None);
-    };
-    // What was wrong all the time. What came later came from leaving things out.
-    let mut all: BTreeSet<usize> = at_first.intersection(&at_last).copied().collect();
-    if all.is_empty() {
-        all = at_first;
-    }
-    Err((!all.is_empty()).then(|| stretches.set_aside(all)))
+    Err(without.flatten())
 }
 
 /// Nothing is joined: the first text stays, and the second one lies beside it, all of it.
