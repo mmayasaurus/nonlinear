@@ -3,7 +3,7 @@ use std::time::Duration;
 use nonlinear_wire::{CRASHED, ErrorBody, Me, Role, for_a_shell};
 use serde_json::Value;
 
-use super::{failed, not_saved, summed_up, whoami};
+use super::{failed, hint, not_saved, retired, summed_up, whoami};
 use crate::args::Command;
 use crate::client::{ClientError, PATIENCE};
 use crate::show::Show;
@@ -133,30 +133,35 @@ fn a_report_is_only_said_to_be_lost_if_that_is_known() {
         id: "TST-1".into(),
         text: vec!["It works".into()],
     };
-    let refused = |message: &str| {
+    let refused = |message: &str, nothing_done| {
         ClientError::Refused(Box::new(ErrorBody {
             stand_down: None,
             message: message.into(),
             detail: Value::Null,
             notice: None,
             life: None,
+            nothing_done,
         }))
     };
     let keep = "Your report wasn't saved, so keep it.";
-    assert_eq!(not_saved(&refused("No."), &done).as_deref(), Some(keep));
+    assert_eq!(
+        not_saved(&refused("No.", true), &done).as_deref(),
+        Some(keep)
+    );
+    assert_eq!(not_saved(&refused("No.", false), &done), None);
     // It may have been saved before the crash, or by the try whose answer was lost.
-    assert_eq!(not_saved(&refused(CRASHED), &done), None);
-    let later = ClientError::Later(Box::new(refused("No.")));
+    assert_eq!(not_saved(&refused(CRASHED, false), &done), None);
+    let later = ClientError::Later(Box::new(refused("No.", false)));
     assert_eq!(not_saved(&later, &done), None);
     assert_eq!(not_saved(&ClientError::Late(PATIENCE), &done), None);
     let view = Command::View { id: "TST-1".into() };
-    assert_eq!(not_saved(&refused("No."), &view), None);
+    assert_eq!(not_saved(&refused("No.", true), &view), None);
     // Without a word there is nothing to keep.
     let bare = Command::Done {
         id: "TST-1".into(),
         text: vec![" ".into()],
     };
-    assert_eq!(not_saved(&refused("Say what you did."), &bare), None);
+    assert_eq!(not_saved(&refused("Say what you did.", true), &bare), None);
 }
 
 /// No team at all means every team, so this has to be told apart from it.
@@ -182,5 +187,19 @@ fn somebody_whose_teams_are_all_in_the_trash_hears_that() {
         said(&[], &["OTH"]),
         "You can't work anywhere now: OTH is in the trash, and you are in no other team. Ask the \
          owner for one."
+    );
+}
+
+/// The server says the same to a call that was on its way when the owner retired its agent.
+/// Nothing is added to that: there is nothing else for it to take.
+#[test]
+fn somebody_who_was_retired_is_offered_nothing_else() {
+    let stand_down = retired("agent-a");
+    assert_eq!(stand_down.code(), 2);
+    assert_eq!(hint(&stand_down, &Command::Mine), None);
+    assert_eq!(
+        stand_down.text(),
+        "\"agent-a\" was retired by the owner. STAND DOWN: stop working. If that is a mistake, \
+         tell the owner; they can bring \"agent-a\" back."
     );
 }

@@ -10,6 +10,7 @@ use crate::backup_keep::{BACKUPS, snapshots_in};
 use crate::before_start::{has_a_copy, is_explained};
 use crate::issues::quoted;
 use crate::things::begin;
+use crate::undo_ends::CLAIM;
 use crate::{CantUse, ChangedSince, Field, HeldIssue, What};
 
 /// Why an agent has to stand down.
@@ -22,6 +23,8 @@ pub enum StandDownCode {
     NameInUse,
     LikelyDuplicate,
     CantCheckOwnWork,
+    /// The owner has retired whoever asks.
+    Retired,
 }
 
 impl StandDownCode {
@@ -35,6 +38,7 @@ impl StandDownCode {
             StandDownCode::NameInUse => "name_in_use",
             StandDownCode::LikelyDuplicate => "likely_duplicate",
             StandDownCode::CantCheckOwnWork => "cant_check_own_work",
+            StandDownCode::Retired => nonlinear_wire::RETIRED,
         }
     }
 }
@@ -195,8 +199,17 @@ pub(crate) fn nobody_changed(one: &ChangedSince) -> bool {
     one.by.is_none() && one.also.is_some()
 }
 
+/// Whether something wasn't there before and is by now: a claim that began since, or that an
+/// issue is stuck. Nothing of it "has changed" then. It would end, and its own sentence says
+/// that. A list that was empty is still a list, and has changed.
+fn came_since(one: &ChangedSince) -> bool {
+    let can_be_new = one.called == CLAIM || one.field == Some(Field::NotStuck);
+    can_be_new && one.back.is_none() && one.also.is_some()
+}
+
 fn since_words(over: &[ChangedSince]) -> String {
-    let changed: Vec<_> = over.iter().filter(|one| !nobody_changed(one)).collect();
+    let is_changed = |one: &&ChangedSince| !nobody_changed(one) && !came_since(one);
+    let changed: Vec<_> = over.iter().filter(is_changed).collect();
     let what = match changed.as_slice() {
         [] => "Taking this back would change more than that".into(),
         [one] => format!("The {} of {} has changed since then", one.called, one.what),
