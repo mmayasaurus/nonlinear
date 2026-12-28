@@ -97,6 +97,14 @@ pub struct ShownInTrash {
     pub at: Ms,
 }
 
+/// Files in a chat's own folder that go with it when the trash is emptied.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChatFolder {
+    pub files: u32,
+    pub bytes: u64,
+}
+
 /// How many things of each kind go along with something, or have a label.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -113,6 +121,9 @@ pub struct Holds {
     pub facts: u32,
     /// Of one chat: what was said in it. For everything else it is 0.
     pub messages: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub folder: Option<ChatFolder>,
 }
 
 /// Something in the trash. What only went along with it isn't a row of its own.

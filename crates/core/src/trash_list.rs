@@ -378,6 +378,7 @@ fn holds(
             comments: r.get(5)?,
             facts: r.get(6)?,
             messages: 0,
+            folder: None,
         })
     })?;
     if kind == TrashKind::Issue {

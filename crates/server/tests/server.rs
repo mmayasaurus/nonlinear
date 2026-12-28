@@ -18,9 +18,9 @@ use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_path};
 use nonlinear_server::{AskedOfMac, Jobs, StandIn, Window, listen};
 use nonlinear_wire::{
-    AiProgram, Change, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue,
-    NewLabel, NewProject, Notice, Op, OwnerOp, Report, ShownInTrash, Sign, SignInTo, Start,
-    TrashId, TrashKind, What, WindowOp, name_key,
+    AiProgram, Change, ChatOp, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff,
+    NewIssue, NewLabel, NewProject, Notice, Op, OwnerOp, Report, ShownInTrash, Sign, SignInTo,
+    Start, TrashId, TrashKind, What, WindowOp, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -2899,6 +2899,9 @@ fn with_a_window(copy: CopyKind) -> (Server, Agent, Arc<StandIn>) {
     let s = Server::on(dir, clock.clone(), clock, |settings| {
         settings.window = Some(window);
         settings.places = Some(places);
+        let chats = nonlinear_server::talk::Prepared::default();
+        chats.signed_in(nonlinear_wire::SignedIn::Unknown("For tests.".into()));
+        settings.talk_with = Some(Arc::new(chats));
     });
     let window = Agent {
         key,
@@ -2945,7 +2948,7 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
     for op in window_ops("word") {
         let expected = match op {
             // There are no two labels to join, and the window hears that as the owner would.
-            WindowOp::BeforeJoin { .. } => 404,
+            WindowOp::BeforeJoin { .. } | WindowOp::Chats(ChatOp::Open { .. }) => 404,
             // Nobody has seen the file that this one is about.
             WindowOp::ChangeHooks { .. } => 409,
             _ => 200,
@@ -3117,10 +3120,21 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
                 | WindowOp::SignIn { .. }
                 | WindowOp::AtLogin { on: Some(_) }
                 | WindowOp::AskForNotices
+                | WindowOp::Chats(
+                    ChatOp::New { .. }
+                        | ChatOp::Say { .. }
+                        | ChatOp::GoOn { .. }
+                        | ChatOp::AskAgain { .. }
+                        | ChatOp::Stop { .. }
+                        | ChatOp::Tune { .. }
+                        | ChatOp::Model { .. }
+                        | ChatOp::Rename { .. }
+                        | ChatOp::Usual { .. }
+                )
         );
         // Looking at what a join would do is looking, also where there are no labels.
         let expected = match op {
-            WindowOp::BeforeJoin { .. } => 404,
+            WindowOp::BeforeJoin { .. } | WindowOp::Chats(ChatOp::Open { .. }) => 404,
             _ => 200,
         };
         let answer = s.call(&window, json!({ "window": op })).await;

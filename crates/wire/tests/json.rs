@@ -540,7 +540,9 @@ fn chats_look_like_this() {
         { "waits": "no_program" },
         { "waits": { "problem": "Not enough memory is free." } },
     ]));
+    same::<nonlinear_wire::ChatSent>(json!([{"said":5,"waiting":[2,4]}]));
     same::<ChatPage>(json!([{
+        "limit": null,
         "chat": row, "tuning": { "effort": "high", "fast": false, "stop": ["a"] },
         "instructions": "Be short.",
         "said": [

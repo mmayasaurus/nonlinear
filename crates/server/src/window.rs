@@ -67,6 +67,9 @@ pub(crate) async fn answer(
 ) -> Result<Value, Refusal> {
     let app = Arc::clone(app);
     match op {
+        WindowOp::Chats(op) => {
+            at_the_store(app, move |app| crate::chats::answer(app, &ctx, op)).await
+        }
         WindowOp::Rows(which) => at_the_store(app, move |app| value(app.store.rows(which))).await,
         WindowOp::Basics => {
             let copy = window.copy;
@@ -87,7 +90,14 @@ pub(crate) async fn answer(
         WindowOp::ChangesSince { at } => {
             at_the_store(app, move |app| value(app.live.since(&app.store, at))).await
         }
-        WindowOp::Trash => at_the_store(app, move |app| value(app.store.trashed())).await,
+        WindowOp::Trash => {
+            at_the_store(app, move |app| {
+                let mut trash = app.store.trashed()?;
+                crate::chat_folders::count(app, &mut trash);
+                value(Ok(trash))
+            })
+            .await
+        }
         WindowOp::BeforeTrash(one) => {
             at_the_store(app, move |app| {
                 value(app.store.before_trash(one.kind, &one.id))
@@ -331,7 +341,7 @@ fn data(app: &App) -> Result<Option<String>, Refusal> {
 /// Does something with the store, as one of the calls that are worked on.
 async fn at_the_store<T: Send + 'static>(
     app: Arc<App>,
-    work: impl FnOnce(&App) -> Result<T, Refusal> + Send + 'static,
+    work: impl FnOnce(&Arc<App>) -> Result<T, Refusal> + Send + 'static,
 ) -> Result<T, Refusal> {
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     blocking(move || {

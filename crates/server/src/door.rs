@@ -87,6 +87,11 @@ pub struct Settings {
     /// Where the AI programs and their settings are. Without it, no program is started and no
     /// settings are opened: only the finished app gets the real ones.
     pub places: Option<Places>,
+    /// Without a provider the window can still read its chats.
+    pub talk_with: Option<Arc<dyn crate::talk::TalkWith>>,
+    pub chats_at_once: usize,
+    /// None keeps a quiet program until the server ends.
+    pub keep_chat: Option<Duration>,
 }
 
 impl Default for Settings {
@@ -106,6 +111,9 @@ impl Default for Settings {
             window: None,
             github: Asking::default(),
             places: None,
+            talk_with: None,
+            chats_at_once: 6,
+            keep_chat: Some(Duration::from_secs(600)),
         }
     }
 }
@@ -141,6 +149,7 @@ pub struct App {
     pub(crate) github: GitHub,
     /// What the AI programs said last.
     pub(crate) asked: Asked,
+    pub(crate) talks: crate::chats::Talks,
 }
 
 /// What the line in the log says about a request.
@@ -172,6 +181,13 @@ impl App {
         };
         let keys = KeyRing::open(&store, &settings.log, settings.window.as_ref())?;
         let live = Arc::new(Live::new()?);
+        if !matches!(
+            settings.window.as_ref().map(|w| w.copy),
+            Some(nonlinear_wire::CopyKind::Backup { .. })
+        ) {
+            store.chats_were_cut_off()?;
+            crate::chat_folders::clear_folders(&store, &settings.log);
+        }
         live.hear(&store);
         Ok(App {
             github: GitHub::new(settings.github.clone(), settings.window.as_ref()),
@@ -190,6 +206,7 @@ impl App {
             busy: Busy::default(),
             copies: Copies::default(),
             asked: Asked::default(),
+            talks: crate::chats::Talks::default(),
         })
     }
 
@@ -340,6 +357,9 @@ impl App {
             (Address::SaveFile, Some(caller)) => blobs::save(self, caller, headers, body).await,
             (Address::FetchFile(sha), Some(caller)) => {
                 blobs::fetch(self, caller, headers, sha).await
+            }
+            (Address::Words, Some(_)) => {
+                crate::words::follow(self, request.uri.query(), link).map(Good::Whole)
             }
             (Address::Changes, Some(_)) => {
                 live::follow(self, request.uri.query(), link).map(Good::Whole)

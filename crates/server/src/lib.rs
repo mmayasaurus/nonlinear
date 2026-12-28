@@ -6,6 +6,8 @@ mod auth;
 mod blobs;
 mod call;
 pub mod carry;
+mod chat_folders;
+mod chats;
 mod copies;
 mod desk;
 mod door;
@@ -30,10 +32,12 @@ mod removed;
 mod safe;
 mod settings_file;
 mod splice;
+pub mod talk;
 mod turns;
 mod usage;
 mod watch;
 mod window;
+mod words;
 mod work;
 
 use std::fs;
@@ -185,6 +189,10 @@ pub async fn serve_until(
     // The streams never end by themselves, and neither does a dialog that is still open.
     live.end();
     app.asked.stop();
+    // Give the programs the same time as open calls. In particular don't
+    // leave them running while we wait for the last connection.
+    let chats = Arc::clone(&app);
+    let ending_chats = task::spawn_blocking(move || chats.stop_chats());
     app.copies.give_way();
     working.abort();
     watching.abort();
@@ -200,6 +208,9 @@ pub async fn serve_until(
     }
     let _ = finish.send(());
     let finished = async {
+        if !matches!(ending_chats.await, Ok(Ok(()))) {
+            log.line("A chat couldn't be closed. Check its last words when you open it again.");
+        }
         if !serving.is_finished() {
             let _ = serving.await;
         }
