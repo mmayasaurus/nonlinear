@@ -1029,6 +1029,66 @@ fn whoever_comes_back_can_own_an_issue_already() {
     assert_eq!(row(&b, &id).owners, ["agent-a"]);
 }
 
+/// Two own an issue together, alone or with the owner, and both are retired again. When both of
+/// that is taken back, both own it again. That the other one went and came back is nothing that
+/// somebody decided about the issue since.
+#[test]
+fn two_who_owned_an_issue_together_both_get_it_back() {
+    for with_the_owner in [false, true] {
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let came = [b.agent("agent-a", "one"), b.agent("agent-b", "two")].map(|agent| {
+            trash(&b, TrashKind::Crew, agent.id);
+            put_back(&b, TrashKind::Crew, agent.id);
+            newest_event(&b)
+        });
+        let mut all = vec!["agent-a", "agent-b"];
+        all.extend(with_the_owner.then_some("owner"));
+        set(&b, &id, Field::Owners, json!(null), add(json!(all))).unwrap();
+        let before = row(&b, &id).owners;
+        assert_eq!(before.len(), all.len());
+        let retired = came.map(|event| undo_anyway(&b, event).unwrap().events[0]);
+        assert_eq!(row(&b, &id).owners.len(), all.len() - 2);
+        for (event, name) in retired.into_iter().zip(["agent-a", "agent-b"]).rev() {
+            assert_eq!(
+                undo(&b, event).unwrap().message,
+                format!(
+                    "\"{name}\" is back in the crew. Its key is a new one, and what it had stays \
+                     where it went. Only this is its own again: TST-1."
+                )
+            );
+        }
+        assert_eq!(row(&b, &id).owners, before);
+    }
+}
+
+/// An issue went from one to the other, and that was taken back. Once it is done again, the issue
+/// is the other one's, also if the first one comes back later.
+#[test]
+fn whoever_lost_an_issue_by_a_change_that_was_done_again_doesnt_get_it_back() {
+    let b = Bench::quick();
+    let (a, id) = (b.agent("agent-a", "one"), b.issue("One"));
+    b.agent("agent-b", "two");
+    trash(&b, TrashKind::Crew, a.id);
+    put_back(&b, TrashKind::Crew, a.id);
+    let came = newest_event(&b);
+    set(&b, &id, Field::Owners, json!(null), add(json!(["agent-a"]))).unwrap();
+    let other = json!({ "add": ["agent-b"], "remove": ["agent-a"] });
+    let given = set(&b, &id, Field::Owners, json!(null), other).unwrap()[0];
+    let given_back = undo(&b, given).unwrap().events[0];
+    assert_eq!(row(&b, &id).owners, ["agent-a"]);
+    let retired = undo_anyway(&b, came).unwrap().events[0];
+    undo(&b, given_back).unwrap();
+    assert_eq!(row(&b, &id).owners, ["agent-b"]);
+    let back = undo(&b, retired).unwrap();
+    assert!(
+        back.message.ends_with(" By now somebody else owns TST-1."),
+        "{}",
+        back.message
+    );
+    assert_eq!(row(&b, &id).owners, ["agent-b"]);
+}
+
 // ---- What came in since it is back ----
 
 /// Whoever puts a project into the trash by hand sees what goes along. Whoever takes back that
