@@ -2656,10 +2656,11 @@ fn a_time_is_shown_as_the_mac_shows_it() {
         let problem = app.window("problem-");
         app.loaded(&problem);
         let shown = app.text(&problem);
-        let (_, time) = shown
-            .split_once("The newest backup is from today at ")
-            .unwrap();
+        // From today, or from a day with its name if midnight came since then.
+        let (_, time) = shown.split_once("The newest backup is from ").unwrap();
         let (time, _) = time.split_once(". ").unwrap();
+        let (day, time) = time.split_once(" at ").unwrap();
+        assert!(day == "today" || day.contains(' '), "{locale}: {day}");
         let (_, minutes) = time.split_once(':').unwrap();
         let after = minutes
             .trim_start_matches(|c: char| c.is_ascii_digit())

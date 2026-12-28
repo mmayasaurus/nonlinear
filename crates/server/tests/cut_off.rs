@@ -882,12 +882,23 @@ fn the_notice_about_missing_work(server: &Running) -> (String, i64) {
     asks.remove(0)
 }
 
-/// How a notice says when an earlier one was. Both were this year, or this runs at midnight
-/// on New Year's Eve.
-fn on(at: i64) -> String {
-    let at = Timestamp::from_millisecond(at).unwrap();
-    let here = at.to_zoned_datetime(TimeZone::system());
-    here.strftime("on %-d %B at %H:%M").to_string()
+/// Whether a notice names an earlier one from this time, with these words behind it. It names
+/// the year too, if another one has begun since. The notice was written between the moment that
+/// it says it is from and now.
+fn names_an_earlier_one(notice: &(String, i64), at: i64, then: &str) -> bool {
+    let here = |at| {
+        let at = Timestamp::from_millisecond(at).unwrap();
+        at.to_zoned_datetime(TimeZone::system())
+    };
+    let (said, is) = notice;
+    let at = here(at);
+    [*is, SystemClock.now()].into_iter().any(|written| {
+        let form = match here(written).year() == at.year() {
+            true => "on %-d %B at %H:%M",
+            false => "on %-d %B %Y at %H:%M",
+        };
+        said.contains(&format!("It also happened {}{then}", at.strftime(form)))
+    })
 }
 
 /// The notice says to look whether what was done last is there, and that is something else
@@ -909,14 +920,14 @@ fn a_second_loss_is_told_while_the_first_one_is_still_open() {
     place.takes_away(INDEX);
     let server = Running::start(&place.top);
     assert_eq!(server.said_on(&id), ["early"]);
-    let (second, is) = the_notice_about_missing_work(&server);
-    assert!(is > was, "{first}, {second}");
+    let notice = the_notice_about_missing_work(&server);
+    let (second, is) = &notice;
+    assert!(*is > was, "{first}, {second}");
     let words = "This is the second time since you last closed this notice.";
     assert!(!first.contains(words), "{first}");
     assert!(!first.contains("It also happened"), "{first}");
     assert!(second.contains(words), "{second}");
-    let words = format!("It also happened {}.", on(was));
-    assert!(second.contains(&words), "{words} {second}");
+    assert!(names_an_earlier_one(&notice, was, "."), "{was} {second}");
 }
 
 /// Whoever looks in with a database program after a hard stop makes the log go away, and
@@ -942,12 +953,10 @@ fn a_false_alarm_doesnt_hide_a_real_loss() {
     assert!(!place.data.join(LOG).exists());
     let server = Running::start(&place.top);
     assert_eq!(server.said_on(&id).last().unwrap(), since);
-    let (notice, _) = the_notice_about_missing_work(&server);
-    let words = format!(
-        "It also happened {}. Look for what was done last before each of them.",
-        on(was)
-    );
-    assert!(notice.contains(&words), "{words} {notice}");
+    let told = the_notice_about_missing_work(&server);
+    let then = ". Look for what was done last before each of them.";
+    assert!(names_an_earlier_one(&told, was, then), "{was} {told:?}");
+    let (notice, _) = told;
     assert!(!notice.contains("before that is there"), "{notice}");
 
     // With that time, the first one can still be put right.
