@@ -682,7 +682,6 @@ fn after_a_long_pause_old_backups_go_again() {
 
 /// Every door says of a project in the trash that it is there.
 #[test]
-#[ignore = "not mended yet"]
 fn a_fact_for_a_project_in_the_trash_is_refused_in_the_same_words() {
     let b = Bench::quick();
     let project = b
