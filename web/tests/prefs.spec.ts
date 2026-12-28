@@ -187,13 +187,15 @@ test('a name is a draft until the server has it: a no, an empty name and a serve
 
   // The server says no: the name that was typed is still there, with the server's words.
   await open(page, 'Preferences', { refuses: '' })
-  await name.fill('agent-a')
+  // It is the same name with a space behind it, which is cut off before it is sent.
+  await name.fill('agent-a ')
   await name.press('Enter')
-  await expect(name).toHaveValue('agent-a')
+  await expect(name).toHaveValue('agent-a ')
   const no = page.getByText('It wasn’t saved. An agent is called that already. Take another name.')
   await expect(no).toBeVisible()
   await expect(saved).toHaveText('Your name wasn’t saved')
   // That was said of this name, and not of the next one that somebody types.
+  await page.keyboard.press('Backspace')
   await page.keyboard.type('b')
   await expect(saved).toHaveText('Your name isn’t saved yet')
   await expect(no).toHaveCount(0)

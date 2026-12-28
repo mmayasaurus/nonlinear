@@ -40,8 +40,8 @@ export interface PreferencesProps {
   /** What the agents call the owner: `useField` of the store for it. An empty name is never
       sent from here. */
   name: Writing
-  /** The name that the server didn't take, as it was sent, and why, in its words. It is said
-      only as long as that name stands in the field. */
+  /** The name that the server didn't take, and why, in its words. It is said only as long as
+      that name stands in the field, with or without spaces at its ends. */
   nameRefused?: { name: string; why: string } | null
   /** `null`: the Mac hasn't said yet. */
   atLogin: boolean | null
@@ -64,7 +64,7 @@ export function Preferences({
   pages, saving, name, nameRefused = null, atLogin, onAtLogin, non, onMoveNon, tells, onTell, mac, onMac, off,
 }: PreferencesProps) {
   const switches = useRef<HTMLDivElement>(null)
-  const refused = name.isWritten && nameRefused?.name === name.value ? nameRefused.why : null
+  const refused = name.isWritten && nameRefused?.name.trim() === name.value.trim() ? nameRefused.why : null
   return (
     <div className="prefs">
       <PreferencesHead

@@ -884,7 +884,7 @@ function General({ mac: first }: { mac: MacNotices }) {
     setRefused(null)
     server(() => {
       if (asked.has('refuses')) {
-        setRefused({ name: draft, why: 'An agent is called that already. Take another name.' })
+        setRefused({ name: draft.trim(), why: 'An agent is called that already. Take another name.' })
         return
       }
       setName(draft.trim())
