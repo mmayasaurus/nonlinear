@@ -879,6 +879,11 @@ fn a_new_short_word_is_no_half_of_a_sentence() {
             "- to do\n- Bring the bags to the car\n- Call Anna about it\n",
             "- to do\n- dropped\n- Call Anna about it\n- to do\n",
         ],
+        // Two of four words are in the sentence that went. But "yes" came for all of it.
+        [
+            "- Ask Anna to the party\n- Buy bread and milk\n- yes\n",
+            "- yes\n- Buy bread and milk\n- yes\n- going to the beach\n",
+        ],
         [
             "## Did it rain?\n\n- yes\n",
             "yes\n\nyes\n\n## Did it rain?\n\n- it rained all day long\n",

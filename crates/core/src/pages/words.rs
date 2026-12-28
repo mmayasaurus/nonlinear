@@ -44,10 +44,13 @@ pub(super) fn runs_of(text: &str) -> impl Iterator<Item = u64> {
     })
 }
 
-/// Whether at least half of these words are in the whole and no longer in what became of it. Of one
-/// or two it takes all: "to" is in many sentences, and "to do" is no half of them. All three are
-/// sorted.
+/// Whether at least half of these words are in the whole and no longer in what became of it. All
+/// three are sorted.
+///
+/// Of one or two words it takes all: "to" is in many sentences, and "to do" is no half of them. And
+/// if what it became has nothing of the whole, perhaps nobody cut it. Then it takes more than half.
 pub(super) fn is_half(half: &[u64], whole: &[u64], rest: &[u64]) -> bool {
+    let is_kin = rest.iter().any(|word| whole.binary_search(word).is_ok());
     let (mut found, mut in_whole, mut in_rest) = (0, 0, 0);
     let count = |all: &[u64], at: &mut usize, word: u64| {
         while all.get(*at).is_some_and(|&other| other < word) {
@@ -64,7 +67,12 @@ pub(super) fn is_half(half: &[u64], whole: &[u64], rest: &[u64]) -> bool {
             count(whole, &mut in_whole, word).saturating_sub(count(rest, &mut in_rest, word));
         found += left.min(words.len());
     }
-    found > 0 && (found == half.len() || half.len() >= RUN.0 && found * 2 >= half.len())
+    let least = match half.len() {
+        words if words < RUN.0 => words,
+        words if is_kin => words.div_ceil(2),
+        words => words / 2 + 1,
+    };
+    found > 0 && found >= least
 }
 
 /// Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer.
