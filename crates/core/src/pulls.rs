@@ -782,7 +782,12 @@ impl Pull<'_> {
         for issue in &self.ties.gone {
             say("pull.change", Some(*issue), "untied")?;
         }
-        for (issue, _) in &self.ties.stay {
+        // If only another issue came or went, there is nothing to say on this one.
+        let is_news = self.was.as_ref().is_none_or(|was| {
+            let (was, is) = (&was.now, &self.now);
+            (was.state, &was.title, &was.branch) != (is.state, &is.title, &is.branch)
+        });
+        for (issue, _) in self.ties.stay.iter().filter(|_| is_news) {
             say("pull.change", Some(*issue), self.what_changed())?;
         }
         let Ties { new, stay, gone } = &self.ties;

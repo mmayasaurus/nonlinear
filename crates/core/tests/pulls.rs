@@ -2496,6 +2496,37 @@ fn another_spelling_in_the_list_is_the_same_repository() {
     assert_eq!((ask.len(), ask[0].whole), (1, false));
 }
 
+/// Its history says nothing of what became of others.
+#[test]
+fn an_issue_hears_nothing_if_only_another_one_came_or_went() {
+    let b = bench();
+    let (stays, other) = (b.issue("Stays"), b.issue("Other"));
+    let mut one = pull(1, &stays, 1);
+    look(&b, slice::from_ref(&one));
+    let since = newest_event(&b);
+    one.body = format!("Fixes {other}");
+    look(&b, &[now(&one, Open, 2)]);
+    assert_eq!(shown(&b, &other), [(1, Open)]);
+    one.body = String::new();
+    look(&b, &[now(&one, Open, 3)]);
+    assert_eq!(shown(&b, &other), []);
+    assert_eq!(history(&b, Some(&stays), since), [[""; 3]; 0]);
+    let of_the_other = history(&b, Some(&other), since);
+    let kinds: Vec<&str> = of_the_other.iter().map(|line| line[1].as_str()).collect();
+    assert!(
+        kinds.contains(&"pull.new") && kinds.contains(&"pull.change"),
+        "{kinds:?}"
+    );
+    // Nor if it comes from somewhere else by now, such as from a copy that is gone.
+    one.from = None;
+    assert_eq!(look(&b, &[now(&one, Open, 3)]), []);
+    assert_eq!(history(&b, Some(&stays), since).len(), 0);
+    // A new title is one.
+    one.title = "Other words".into();
+    look(&b, &[now(&one, Open, 4)]);
+    assert_eq!(history(&b, Some(&stays), since).len(), 1);
+}
+
 #[test]
 fn a_repository_that_nobody_has_any_more_holds_up_nothing() {
     let b = bench();
