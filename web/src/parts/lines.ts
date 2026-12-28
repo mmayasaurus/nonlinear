@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefCallback, type RefObject } from 'react'
+import type { FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { keepBack, lineOf, MOVES, PAUSE, restKeys, type Anchor } from './hanging.ts'
 import { wasPressedOn } from './press.ts'
 import { changedByOthers, isUnseen, type Came, type Change, type ShownLines } from './seen.ts'
@@ -28,6 +29,64 @@ const HANGS = '.pop, [role=dialog], [role=alertdialog]'
 function isNowhere(): boolean {
   const has = document.activeElement
   return !has || has === document.body || has.tagName === 'MAIN'
+}
+
+/** For every list of React Aria that stands on a page: `<GridList {...lettersAreShortcuts}>`. A
+    letter without ⌘ is a shortcut of the window, such as C for a new issue. By itself such a list
+    goes to the next line that begins with that letter, and nobody else hears the key. A `ListBox`
+    takes this too, but its types and its documentation don't say so: `tests/letters.spec.ts`
+    finds out if it stops. In what hangs on the page, a menu for example, letters are the list's
+    own, because no shortcut counts there. */
+export const lettersAreShortcuts = { disallowTypeAhead: true } as const
+
+/** In an autocomplete the field keeps the focus. React Aria sends a focus event to the
+    marked line too. `list` names the search by its words and filters, and `keys` are the lines
+    that it shows now. `isAnswered`: they are what was found for these words, and not only what
+    is left of the search before.
+
+    The rule is that of `useLines`: Enter waits if the mark came to a line right after somebody
+    else changed the lines, whether by an arrow or by itself. What changes later doesn't
+    matter here, because the mark stays on its line. If that goes, the mark comes anew. And the
+    first answer to one's own words is no change by somebody else. */
+export function useVirtualLines(list: string, keys: readonly string[], isAnswered: boolean) {
+  const marked = useRef<Came | null>(null)
+  const shown = useRef({ list, keys, isAnswered })
+  /** When the lines of this search changed, wherever the mark was then. */
+  const changes = useRef<Change[]>([])
+  const look = () => {
+    const before = shown.current
+    if (before.keys === keys && before.list === list) return
+    shown.current = { list, keys, isAnswered }
+    // Other words are another search, and whoever typed them knows that.
+    if (before.list !== list) changes.current = []
+    else if (before.isAnswered && changedByOthers([{ id: list, keys: before.keys }], [{ id: list, keys }], () => false).length > 0) {
+      const at = performance.now()
+      changes.current = [...changes.current.filter((one) => at - one.at < 2 * PAUSE), { at, lists: [list] }]
+    }
+  }
+  useLayoutEffect(look)
+  return {
+    onFocusCapture: ({ target }: ReactFocusEvent) => {
+      // React Aria can move the mark before the effect above has run.
+      look()
+      const key = lineOf(target)
+      if (key === null || !keys.includes(key)) return
+      const before = marked.current
+      if (before?.key === key && before.to === list) return
+      const at = performance.now()
+      // The old line went away, so the mark passed to its neighbor by itself.
+      if (before?.to === list && !keys.includes(before.key)) changes.current.push({ at, lists: [list] })
+      marked.current = { key, at, from: before?.to ?? null, to: list }
+    },
+    onKeyDownCapture: ({ target, nativeEvent }: ReactKeyboardEvent) => {
+      const line = marked.current
+      if (nativeEvent.key !== 'Enter' || line?.to !== list) return
+      const inField = target instanceof HTMLInputElement && target.type === 'search'
+      if (!inField && !(target instanceof Element && lineOf(target) === line.key)) return
+      const before = changes.current.filter(({ at }) => at <= line.at)
+      if (isUnseen(performance.now(), line, before, [list])) keepBack(nativeEvent)
+    },
+  }
 }
 
 /** For the lists of a screen, one or several beside each other, whose lines agents move while

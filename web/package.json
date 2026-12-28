@@ -17,7 +17,7 @@
     "holes": "node scripts/check-holes.ts",
     "gallery": "vite --host 127.0.0.1 --open /gallery.html",
     "test-copy": "cargo build --package nonlinear-server --features pages --example test_copy",
-    "e2e": "vite build && vite build --mode gallery && vite build --mode dev && npm run test-copy && playwright test"
+    "e2e": "vite build && vite build --mode gallery && vite build --mode dev && vite build --mode shell && npm run test-copy && playwright test"
   },
   "dependencies": {
     "@hpke/core": "1.10.1",
@@ -26,9 +26,11 @@
     "diff": "10.0.1",
     "mdast-util-find-and-replace": "3.0.5",
     "react": "19.3.1",
+    "react-aria": "3.54.0",
     "react-aria-components": "1.23.0",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
+    "react-router": "8.5.5",
     "remark-gfm": "4.0.1"
   },
   "devDependencies": {

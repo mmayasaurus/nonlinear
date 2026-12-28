@@ -180,9 +180,14 @@ test('the rest of a name picks nobody else', async ({ page }) => {
   await soon(page)
   await expect(pop(page)).toHaveCount(0)
   await expect(picker).toBeVisible()
+  // After a pause the keys are heard again. Only in the open list a letter leads to a choice.
   await page.clock.runFor(500)
   await keys(page, 'u')
-  await expect(off(page).getByRole('button', { name: 'Urgent Priority', exact: true })).toBeFocused()
+  await expect(picker).toBeFocused()
+  await keys(page, 'Enter')
+  await until(page, page.getByRole('option', { name: 'High' }))
+  await keys(page, 'u', 'Enter')
+  await until(page, off(page).getByRole('button', { name: 'Urgent Priority', exact: true }))
 })
 
 test('a small window with a field in it stays, with what was written', async ({ page }) => {
