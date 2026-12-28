@@ -346,7 +346,7 @@ test('the same thing written in another way leads to the one address that it has
 
 test('the old ID of an issue that went to another team leads to the new one', async ({ nonlinear, openWindow }) => {
   await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
-  const [moved] = await nonlinear.call({ owner: { move_to_team: { ids: ['TST-4'], team: 'WEB' } } })
+  const { issues: [moved] } = await nonlinear.call({ owner: { move_to_team: { ids: ['TST-4'], team: 'WEB' } } })
   expect(moved?.to).toBe('WEB-1')
   const page = await openWindow({ ...shell, path: '/issue/TST-4' })
   await expect(heading(page, 'WEB-1')).toBeVisible()
