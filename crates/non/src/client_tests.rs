@@ -313,6 +313,66 @@ fn a_lost_reply_is_still_lost_when_the_key_lookup_fails_after_a_401() {
 }
 
 #[test]
+fn a_broken_or_unreadable_401_doesnt_settle_a_lost_request() {
+    let errors = [true, false].map(|broken| {
+        let dir = TempDir::new().unwrap();
+        let home = numbered_home(&dir);
+        let here = home.clone();
+        let mut first = true;
+        let fake = Fake::on(&home, move |_| {
+            if std::mem::take(&mut first) {
+                return Answer::HangUp;
+            }
+            fs::write(here.join("keys.json"), "?").unwrap();
+            if broken {
+                fs::write(here.join("server.json"), "?").unwrap();
+                Answer::Bytes(b"HTTP/1.1 401 No\r\nContent-Length: 20\r\n\r\n{".to_vec())
+            } else {
+                Answer::Json(401, Value::Null)
+            }
+        });
+        let error = client(&home)
+            .call(&place(), Op::SignOff, SHORT)
+            .unwrap_err();
+        assert_eq!(fake.asked().len(), 2);
+        error
+    });
+    assert!(
+        matches!(
+            errors,
+            [
+                ClientError::Lost { running: false },
+                ClientError::Unclear {
+                    status: Some(401),
+                    ..
+                }
+            ]
+        ),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn a_folder_change_after_an_unreadable_401_keeps_the_loss() {
+    let dir = TempDir::new().unwrap();
+    let home = numbered_home(&dir);
+    let here = home.clone();
+    let mut first = true;
+    let _fake = Fake::on(&home, move |_| {
+        if std::mem::take(&mut first) {
+            return Answer::HangUp;
+        }
+        fake::go_back(&here);
+        Answer::Json(401, Value::Null)
+    });
+    let error = client(&home).call(&place(), Op::RunsOn, LONG).unwrap_err();
+    assert!(
+        matches!(error, ClientError::Later(ref why) if matches!(**why, ClientError::FolderChanged)),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn looking_up_a_new_key_after_a_401_keeps_the_loss_too() {
     let dir = TempDir::new().unwrap();
     let home = numbered_home(&dir);

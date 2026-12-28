@@ -228,7 +228,7 @@ impl Run<'_> {
             let mut runs_on = None;
             let mut follow = Follow::new(&place);
             let mut signed = sign_on(client, &named, &mut follow, most, &mut crew, &mut runs_on);
-            if runs_on.is_some() && matches!(signed, Err(Trouble::Later(_))) {
+            if follow.folder.is_some() && matches!(signed, Err(Trouble::Later(_))) {
                 // Our wait can end before the client gets to check the folder again.
                 let home = home.clone();
                 let was = follow.folder;

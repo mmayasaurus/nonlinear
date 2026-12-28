@@ -331,16 +331,18 @@ impl Client {
                     .header("Authorization", open.bearer())
                     .header("Content-Type", "application/json")
                     .send(&call[..]);
-                rejected = answer
+                let unauthorized = answer
                     .as_ref()
                     .is_ok_and(|response| response.status() == 401);
-                reply(answer, patience)
+                let result = reply(answer, patience);
+                rejected = unauthorized && matches!(result, Err(ClientError::Refused(_)));
+                result
             });
             // Reopening with a new key can't settle a request sent with the old one.
             if lost {
                 result = result.map_err(ClientError::after_a_loss);
             }
-            lost = matches!(result, Err(ClientError::Later(_)));
+            lost = result.as_ref().is_err_and(ClientError::is_unsure);
             let after = |error: ClientError| if lost { error.after_a_loss() } else { error };
             if !rejected || (!can_retry && self.crew.is_none()) {
                 // Even a reply from the old server can arrive after a restore.

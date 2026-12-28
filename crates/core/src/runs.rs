@@ -390,11 +390,12 @@ impl Store {
                 }
                 // A hook can be on its way when its agent signs off. A companion
                 // can outlive that shift and still report the end of its own run.
+                // The plus sign keeps SQLite on the few shifts of this run.
                 let companion = op == "run_ended" && at.program_run.is_none();
                 let belonged: bool = tx.conn.query_row(
                     "SELECT EXISTS(SELECT 1 FROM session_runs
                      JOIN sessions ON sessions.id = session_runs.session_id
-                     WHERE run = ?2 AND crew_id = ?1 AND external_id = ?2 AND ended_at IS NOT NULL
+                     WHERE run = ?2 AND crew_id = ?1 AND +external_id = ?2 AND ended_at IS NOT NULL
                        AND (?3 IS NULL OR (program_run = ?3 AND program_heard IS NOT NULL))
                        AND (ended_at BETWEEN ?4 AND ?5 OR (?6 AND wrapped)))",
                     params![

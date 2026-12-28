@@ -1191,6 +1191,35 @@ fn a_failed_sign_on_still_uses_the_account_folder() {
 
 #[test]
 fn a_run_asks_again_for_the_account_after_going_back_but_only_once() {
+    let accounts = [true, false].map(|during_sign_in| {
+        let (dir, mut command) = stand_in();
+        let home = dir.path().join("home");
+        let here = home.clone();
+        let mut before = true;
+        let _fake = Fake::without_proof(&home, move |seen| {
+            if before && seen.is_health() == during_sign_in {
+                before = false;
+                common::fake::go_back(&here);
+                return Answer::Silence;
+            }
+            if seen.is_health() {
+                if before {
+                    // Let the launcher's wait end before the account request times out.
+                    thread::sleep(Duration::from_millis(500));
+                }
+                return nonlinear_wire::ServerFile::read(&here)
+                    .map_or(Answer::HangUp, |file| common::fake::health(&file, seen));
+            }
+            if seen.json()["op"] == "runs_on" {
+                return own_account("/work/new");
+            }
+            Answer::ok(json!("session-1"))
+        });
+        command.args(["run", "--", "/bin/sh", "-c", r#"echo "$CODEX_HOME""#]);
+        run(command, None).out
+    });
+    assert_eq!(accounts, ["/work/new\n"; 2]);
+
     let stopping = Answer::Json(
         503,
         json!({"message":"Nonlinear is stopping.", "detail":null}),
