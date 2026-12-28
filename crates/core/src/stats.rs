@@ -9,7 +9,7 @@
 //! - Days are those of a time zone. A span goes from a moment up to another one, without it.
 //! - Nobody is ranked: the agents stand in the crew's order.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
@@ -223,6 +223,22 @@ struct All {
     claims: Vec<Claim>,
 }
 
+/// An event that gave an issue another kind of status: a move to another team can do that too, and
+/// above all taking one back. What pull requests do to issues needs the same. Once that is here,
+/// there are two of these, and one of them can go.
+const MOVED: &str = "(events.kind = 'issue.status' OR events.kind = 'issue.team'
+    AND (SELECT kind FROM statuses WHERE statuses.id = before ->> 'status')
+        IS NOT (SELECT kind FROM statuses WHERE statuses.id = after ->> 'status'))";
+
+/// The kind of the status on one side of such an event, which is `before` or `after`. A move says
+/// only which status it was.
+fn kind_in(side: &str) -> String {
+    format!(
+        "iif(events.kind = 'issue.status', {side} ->> 'kind',
+             (SELECT kind FROM statuses WHERE statuses.id = {side} ->> 'status'))"
+    )
+}
+
 impl All {
     fn load(conn: &Connection, team: Option<i64>) -> Result<All, CoreError> {
         let mut statement = conn.prepare(
@@ -332,10 +348,11 @@ impl All {
     /// How many were open just before this moment. The first change of its status since then
     /// says what an issue was until that, whatever became of it later.
     fn open_at(&self, conn: &Connection, at: Ms) -> Result<i64, CoreError> {
-        let mut next = conn.prepare(
-            "SELECT before ->> 'kind' FROM events
-             WHERE issue_id = ?1 AND kind = 'issue.status' AND at >= ?2 ORDER BY id LIMIT 1",
-        )?;
+        let mut next = conn.prepare(&format!(
+            "SELECT {} FROM events WHERE issue_id = ?1 AND {MOVED} AND at >= ?2
+             ORDER BY id LIMIT 1",
+            kind_in("before")
+        ))?;
         let mut open = 0;
         for issue in self.issues.iter().filter(|issue| issue.made < at) {
             let was: Option<String> = match issue.changed < at {
@@ -439,18 +456,39 @@ impl All {
     }
 
     /// Whether an issue that was over was opened again since this claim on it ended, and that
-    /// wasn't taken back.
+    /// still holds. Whatever was done since then and taken back is as if it had never been, and
+    /// taking that back in turn brings it back.
     fn opened_again(&self, conn: &Connection, claim: &Claim) -> Result<bool, CoreError> {
-        let mut changes = conn.prepare_cached(
-            "SELECT before ->> 'kind', after ->> 'kind' FROM events one
-             WHERE issue_id = ?1 AND kind = 'issue.status' AND id > ?2
-               AND NOT EXISTS(SELECT 1 FROM events WHERE undoes = one.step)",
-        )?;
+        let mut events = conn.prepare_cached(&format!(
+            "SELECT step, undoes, iif({MOVED}, {}, NULL), iif({MOVED}, {}, NULL) FROM events
+             WHERE issue_id = ?1 AND id > ?2 ORDER BY id DESC",
+            kind_in("before"),
+            kind_in("after")
+        ))?;
+        type Row = (Option<i64>, Option<i64>, Option<String>, Option<String>);
         let since = claim.ended_event.unwrap_or(i64::MAX);
-        let mut changes = changes.query([self.issues[claim.issue].id, since])?;
-        while let Some(r) = changes.next()? {
-            let (from, to): (String, String) = (r.get(0)?, r.get(1)?);
-            if finishes(&from) && !finishes(&to) {
+        let events = events
+            .query_map([self.issues[claim.issue].id, since], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<Result<Vec<Row>, _>>()?;
+        let steps: HashSet<i64> = events.iter().filter_map(|event| event.0).collect();
+        // The newest first, so of each it is known whether it was taken back for good.
+        let mut taken_back = HashSet::new();
+        for (step, undoes, from, to) in events {
+            if step.is_some_and(|step| taken_back.contains(&step)) {
+                continue;
+            }
+            if let Some(undone) = undoes {
+                taken_back.insert(undone);
+                if steps.contains(&undone) {
+                    continue;
+                }
+            }
+            if let (Some(from), Some(to)) = (from, to)
+                && finishes(&from)
+                && !finishes(&to)
+            {
                 return Ok(true);
             }
         }

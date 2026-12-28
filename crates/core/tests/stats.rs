@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::asked::{lines_after, undo};
+use common::asked::{lines_after, undo, undo_anyway};
 use common::bin::{put_back, trash};
 use common::edits::{new_project, set};
 use common::{DAY, MINUTE, create, new_issue, newest_event, question};
@@ -480,8 +480,59 @@ fn nobody_gets_what_the_owner_finished_after_opening_it_again() {
 
     // Opened by mistake, and that was taken back: it is as it was.
     let again = status(&b, &id, "todo");
+    let back = undo(&b, again).unwrap();
+    its(&[&id]);
+    // No mistake after all, and the owner finishes it.
+    undo(&b, back.events[0]).unwrap();
+    let by_hand = status(&b, &id, "done");
+    its(&[]);
+    // Both are taken back: neither the one nor the other ever was.
+    undo(&b, by_hand).unwrap();
     undo(&b, again).unwrap();
     its(&[&id]);
+}
+
+#[test]
+fn a_move_to_another_team_that_is_taken_back_opens_an_issue_again() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let mut fix = new_issue("one");
+    fix.kind = Some("chore".into());
+    let id = create(&b, fix);
+    go_to(&b, "2024-01-15T10:00");
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), std::slice::from_ref(&id), "OTH");
+    let moved = moved.unwrap();
+    let there = &moved.issues[0].to;
+    claim(&b, &a, there);
+    done(&b, &a, there);
+    just(&of(&stats(&b), "agent-a").finished, &[there]);
+
+    // Taken back, so it is as open as it was before.
+    go_to(&b, "2024-01-17T10:00");
+    let back = undo_anyway(&b, moved.events[0]).unwrap();
+    just(&stats(&b).finished, &[]);
+    let open = |from: &str, to: &str| {
+        let (from, to) = (wall(from), wall(to));
+        let span = b.store.work_stats_in(&zone(NEW_YORK), from, to, None);
+        let span = span.unwrap();
+        (span.open_before, span.open_after)
+    };
+    // Between the two it was finished, whatever it is now.
+    assert_eq!(open("2024-01-15T00:00", "2024-01-16T00:00"), (1, 0));
+    assert_eq!(open("2024-01-16T00:00", "2024-01-18T00:00"), (0, 1));
+    // The owner finishes it, so nobody else did.
+    let done_by_hand = status(&b, &id, "done");
+    just(&stats(&b).finished, &[&id]);
+    just(&of(&stats(&b), "agent-a").finished, &[]);
+
+    // All of that is taken back too. It was never opened.
+    undo(&b, done_by_hand).unwrap();
+    undo(&b, back.events[0]).unwrap();
+    just(&of(&stats(&b), "agent-a").finished, &[there]);
+    assert_eq!(open("2024-01-16T00:00", "2024-01-18T00:00").0, 0);
 }
 
 #[test]
