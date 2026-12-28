@@ -48,7 +48,6 @@ const TEMPORARY: &str = "MEMORY";
 const MIGRATIONS: &[M] = &[
     M::up(include_str!("migrations/0001_init.sql")),
     M::up(include_str!("migrations/0002_chats.sql")),
-    M::up(include_str!("migrations/0003_pull_times.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
