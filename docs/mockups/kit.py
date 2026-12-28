@@ -340,9 +340,10 @@ def pagehead(title, on, tabs, right=""):
         here = k == on
         return f'<a href="{href}" {"aria-current=\"page\"" if here else ""} style="display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if here else "color: var(--mut); font-weight: 500"}">{label}</a>'
     return f'<header style="display: flex; align-items: center; gap: 18px; min-height: 56px; box-sizing: border-box; padding: 12px 18px; border-bottom: 1px solid var(--line)"><h1 style="margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap">{title}</h1><div style="display: flex; gap: 2px">{"".join(tb(*t) for t in tabs)}</div><div style="margin-left: auto">{right}</div></header>'
-def crewhead(tab, right="", all_=False, small=False):
-    """`all_`: with the three pages that come later: who does what, how, and what agents are told. The older drawings don't have them. `small`: closer together, so that all of them fit the smallest window."""
+def crewhead(tab, right="", all_=False, small=False, tools=False):
+    """`all_`: with the three pages that come later: who does what, how, and what agents are told. The older drawings don't have them. `small`: closer together, so that all of them fit the smallest window. `tools`: with the page Tools and skills, which comes later still."""
     later = [("jobs", "Who does what", "Jobs.dc.html"), ("ways", "Ways of working", "Ways.dc.html"), ("instructions", "Instructions", "Instructions.dc.html")] if all_ else []
+    if tools: later.append(("tools", "Tools and skills", "Tools.dc.html"))
     html = pagehead("Crew and accounts", tab, [("crew", "Crew", "CrewWork.dc.html"), ("accounts", "AI accounts", "Accounts.dc.html"), *later, ("hooks", "Hooks", "Hooks.dc.html")], right)
     return html.replace("gap: 18px; min-height", "gap: 12px; min-height").replace("height: 30px; padding: 0 11px", "height: 30px; white-space: nowrap; padding: 0 6px") if small else html
 

@@ -106,8 +106,8 @@ def form(name, inner, small, hint="", first=False, top_=False):
     return f'<div style="display: flex; align-items: {"flex-start" if hint or top_ else "center"}; gap: 20px; padding: {9 if small else 13}px 0{"" if first else "; border-top: 1px solid var(--line)"}"><span style="flex: none; width: 150px; {"padding-top: 6px; " if hint or top_ else ""}font-weight: 600">{name}</span><div style="flex: 1; min-width: 0">{inner}{h}</div></div>'
 def write(value, wide="100%", gone=False):
     return f'<span style="box-sizing: border-box; display: block; width: {wide}; max-width: 100%; padding: 6px 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); line-height: 20px{"; " + MUT if gone else ""}">{value}</span>'
-def projectpage(p, small=False, over="", end=""):
-    """`over`: what is open at the end of "From, to". `end`: the day it ends, once there is one."""
+def projectpage(p, small=False, over="", end="", saves="", start=0):
+    """`over`: what is open at the end of "From, to". `end`: the day it ends, once there is one. `saves`: the line that says where its work is saved. `start`: how many lines are out of sight above."""
     def until():
         button = pick(p.ic("calendar", 15), end or "No end yet", bool(end))
         return button if not over else f'<span style="position: relative">{button.replace("<button ", "<button aria-expanded=" + chr(34) + "true" + chr(34) + " ", 1).replace("background: none", "background: var(--sel); --ko: var(--sel)", 1)}{over}</span>'
@@ -119,6 +119,8 @@ def projectpage(p, small=False, over="", end=""):
              form("From, to", f'<div style="display: flex; align-items: center; gap: 7px">{pick(p.ic("calendar", 15), "December 1")}{until()}</div>', small),
              form("Who leads it", f'<div style="display: flex; align-items: center; gap: 10px"><span style="flex: none">{lead}</span><span style="{MUT}; white-space: nowrap">called here</span>{write("Romney", "190px", True)}</div>', small, "It can have a name that is used only in this project. If this is empty, it keeps its own."),
              form("Trash", f'<button style="{SEC}">{p.ic("trash", 16)}Put this project in the trash…</button>', small)]
+    if saves: lines.insert(-1, saves)
+    lines = lines[start:]
     head = pagehead("Settings of Look and feel", "", [], f'<span role="status" style="display: flex; align-items: center; gap: 7px; font-size: 13px; {MUT}">{p.ic("check", 15)}Everything is saved</span>')
     return sidebar(p, "Look and feel", small) + main(head + f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; justify-content: center; padding: {"8px 24px 0" if small else "26px 40px 0"}"><div style="width: 780px; max-width: 100%">{"".join(lines)}</div></div>')
 def ProjectSettings(small=False):

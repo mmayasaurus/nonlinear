@@ -10,6 +10,7 @@ import {
 } from 'react-aria-components/TextField'
 import type { IconName } from '../icons/icons.ts'
 import { AnyWords } from './any-words.tsx'
+import './composing.ts'
 import { Lead } from './button.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
 import './field.css'
