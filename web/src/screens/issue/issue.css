@@ -448,10 +448,18 @@
   }
   .issue-tie-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
     margin-left: -7px;
     font-weight: 600;
+
+    /* What is so now, on a line of its own below what is asked. */
+    > .issue-note {
+      flex: 0 0 100%;
+      padding: 0 0 2px 30px;
+      font-weight: 400;
+    }
   }
   .issue-tie-back {
     display: flex;
