@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { draftAfter, type Draft, type Drafting, type Sending } from '../parts/drafts.ts'
 import type { ReturnTo } from '../parts/hanging.ts'
 import { LinksProvider } from '../parts/link.tsx'
@@ -507,8 +507,17 @@ function Accounts({ accounts, setAccounts, crew, writing, off }: AccountsProps) 
 
 const DAYS = 24 * 3_600_000
 
-/** `gallery-lines` is the server's answer about a place, by its `id`, and with `@` the file that it means. With `&looking=1` none
-    comes by itself. */
+/** The server's answer about a place, and what it was asked for. It says itself which file it
+    means: `codex@~/x.json`. */
+function linesFor(about: string, does: 'add' | 'take_away'): HookChange | null {
+  const [id = '', file] = about.split('@')
+  const place = hookPlaces.find((one) => one.id === id)
+  return place ? { place: id, does, file: file ?? place.file, lines: linesOf(place), ...(asked.has('moves') && { moves: 2 }) } : null
+}
+
+/** `gallery-lines` is the server's answer about a place, by its `id`, and with `@` the file that
+    it means. It answers what was asked last, or with `add` or `take_away` before it that. With
+    `&looking=1` none comes by itself. */
 function Hooks({ off }: { off: string | undefined }) {
   const [places, setPlaces] = useState<HookPlace[]>(() => hookPlaces.map((one) => {
     if (asked.has('trouble') && one.id === 'glm') return { ...one, trouble: 'It isn’t valid JSON: a comma is missing in line 12.' }
@@ -517,21 +526,21 @@ function Hooks({ off }: { off: string | undefined }) {
   }))
   const [open, setOpen] = useState<{ does: 'add' | 'take_away'; place: HookPlace } | null>(null)
   const [change, setChange] = useState<HookChange | null>(null)
-  /** The server's answer about a place. It says itself which file it means: `codex@~/x.json`. */
-  const linesFor = (about: string): HookChange | null => {
-    const [id = '', file] = about.split('@')
-    const place = hookPlaces.find((one) => one.id === id)
-    return place ? { place: id, file: file ?? place.file, lines: linesOf(place), ...(asked.has('moves') && { moves: 2 }) } : null
-  }
+  const lastAsked = useRef<'add' | 'take_away'>('add')
   useEffect(() => {
-    const onLines = (event: Event) => { setChange(linesFor((event as CustomEvent<string>).detail)) }
+    const onLines = (event: Event) => {
+      const [, does = lastAsked.current, about = ''] = /^(?:(add|take_away) )?(.*)$/.exec((event as CustomEvent<string>).detail) ?? []
+      setChange(linesFor(about, does === 'add' ? 'add' : 'take_away'))
+    }
     window.addEventListener('gallery-lines', onLines)
     return () => { window.removeEventListener('gallery-lines', onLines) }
   }, [])
   const ask = (does: 'add' | 'take_away', place: HookPlace) => {
     setOpen({ does, place })
-    // What was asked about before may still be on its way. Only a new answer takes its place.
-    if (!asked.has('looking')) setChange(linesFor(place.id))
+    lastAsked.current = does
+    // What was asked before may still be there, or on its way. Each answer says what it is
+    // for, so the question doesn't take one for another.
+    if (!asked.has('looking')) setChange(linesFor(place.id, does))
   }
   const close = () => { setOpen(null) }
   return (
@@ -569,7 +578,7 @@ function Hooks({ off }: { off: string | undefined }) {
                 did('look at the settings again', open.place.id)
                 // The last no was about the lines as they were.
                 drop()
-                setChange(linesFor(open.place.id))
+                setChange(linesFor(open.place.id, open.does))
               }}
               onClose={close}
             />

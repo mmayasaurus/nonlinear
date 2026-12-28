@@ -806,6 +806,7 @@ test('hooks: the file and the exact lines first, and nothing before a yes', asyn
 })
 
 test('the question about hooks shows only the lines of the place that it asks about, and has a way on after a no', async ({ page }) => {
+  await page.clock.install()
   await open(page, 'hooks', { looking: '1', wait: '1' })
   await press(page, 'Add hooks… Codex, in Terminal')
   await expect(button(page, 'One moment')).toBeDisabled()
@@ -819,9 +820,19 @@ test('the question about hooks shows only the lines of the place that it asks ab
   await expect(dialog(page)).toContainText('~/.codex/hooks.json')
   await expect(button(page, 'Look again')).toHaveCount(0)
 
-  // What is shown and agreed to is the file that the answer names, wherever the page thought it was.
-  await tell(page, 'gallery-lines', 'codex@~/elsewhere/hooks.json')
-  await expect(dialog(page).locator('.hooks-file')).toContainText('~/elsewhere/hooks.json')
+  // What is shown and agreed to is the file that the answer names, wherever the page thought it
+  // was. A yes that was on its way when other lines came doesn't count: nobody has read those.
+  const yes = button(page, 'Add the four lines')
+  await pointAt(page, yes)
+  await yes.focus()
+  await meanwhile(page, async () => {
+    await tell(page, 'gallery-lines', 'codex@~/elsewhere/hooks.json')
+    await expect(dialog(page).locator('.hooks-file')).toContainText('~/elsewhere/hooks.json')
+    await page.keyboard.press('Enter')
+    await page.mouse.down()
+    await page.mouse.up()
+    expect(await didOnly(page, 'add')).toEqual([])
+  })
   // The file changed since. The no stands at the foot, with a way to look again. Esc waits for the answer.
   await press(page, 'Add the four lines')
   expect((await did(page)).at(-1)).toMatchObject(['add', { place: 'codex', file: '~/elsewhere/hooks.json' }])
@@ -834,9 +845,27 @@ test('the question about hooks shows only the lines of the place that it asks ab
   await tell(page, 'gallery-lines', 'nothing')
   await expect(dialog(page)).toContainText('Its settings couldn’t be looked at. Nothing in them was changed.')
   await expect(dialog(page).getByRole('button')).toHaveText(['Not now', 'Look again'])
+  await rested(page)
   await press(page, 'Look again')
   expect((await did(page)).at(-1)).toEqual(['look at the settings again', 'codex'])
   await expect(line(page, 'Codex, in Terminal')).toContainText('No hooks yet')
+  // The old no doesn't stand beside the new lines.
+  await expect(dialog(page).locator('.hooks-line')).toHaveCount(4)
+  await expect(dialog(page).getByRole('alert')).toHaveCount(0)
+
+  // Taking them away again: the answer to "add" says nothing about that.
+  await rested(page)
+  await press(page, 'Add the four lines')
+  await answer(page)
+  await expect(line(page, 'Codex, in Terminal')).toContainText('No sign from Codex yet')
+  await rested(page)
+  await press(page, 'Take away Codex, in Terminal')
+  await expect(dialog(page)).toContainText('Looking at its settings…')
+  await tell(page, 'gallery-lines', 'add codex')
+  await expect(button(page, 'One moment')).toBeDisabled()
+  await expect(dialog(page).locator('.hooks-line')).toHaveCount(0)
+  await tell(page, 'gallery-lines', 'take_away codex')
+  await expect(button(page, 'Take away the four lines')).toBeVisible()
 })
 
 test('in the smallest window nothing is cut off, also with the longest names', async ({ page }) => {

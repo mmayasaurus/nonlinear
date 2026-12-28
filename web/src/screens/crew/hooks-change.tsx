@@ -5,6 +5,7 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { No } from './no.tsx'
+import { useRestsForNewWords } from './rests.ts'
 import type { HookChange, HookPlace } from './types.ts'
 import { inWords, programs } from './words.ts'
 import './settings.css'
@@ -14,8 +15,8 @@ export interface HooksChangeProps {
   does: 'add' | 'take_away'
   place: HookPlace
   /** What the server says would change. Nothing while it is still looking. One that is about
-      another place counts as still looking: an answer that was on its way for the place that
-      was asked about before. */
+      another place, or was asked for the other thing, counts as still looking: an answer that
+      was on its way for what was asked before. */
   change: HookChange | null
   /** Why it didn't work, in the server's own words: the file can't be read, or it changed
       since the lines were shown. It belongs to those lines: drop it when this closes, when it
@@ -36,7 +37,8 @@ export interface HooksChangeProps {
 /** The question before the settings of a program are changed: the file, the exact lines, and
     what they do. */
 export function HooksChange({ does, place, change: given, refused, isSaving = false, off, onYes, onLookAgain, onClose }: HooksChangeProps) {
-  const change = given?.place === place.id ? given : null
+  const change = given?.place === place.id && given.does === does ? given : null
+  useRestsForNewWords(JSON.stringify(change))
   const hasNo = refused !== undefined && !isSaving
   // While it is being saved nobody would hear whether it worked.
   const close = () => {

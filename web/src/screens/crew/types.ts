@@ -94,6 +94,9 @@ export interface HookChange {
   /** The `id` of the `HookPlace` that this is about. The question shows the lines only for the
       place that it asks about. */
   place: string
+  /** What it was asked for: adding, or taking away. An answer to the one says nothing about the
+      other, so the question shows only what was asked for the same. */
+  does: 'add' | 'take_away'
   file: string
   /** The exact lines, as `non hooks show` prints them. Only Nonlinear's own. */
   lines: string[]
