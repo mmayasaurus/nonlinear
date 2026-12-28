@@ -13,12 +13,12 @@
 **In plain words, for the owner:** you get the Appearance page you were shown. You can change any color, and Nonlinear tells you if something gets hard to read and can fix it for you. Each part of the app can have its own font, also one you add yourself. You can see your issues on a calendar, in a table, on a timeline, and on a map that shows what waits for what. You can keep views you like, add fields of your own, and put an issue away until a date. From any app on your Mac, one key combination opens a small window where you write down a new issue or find an old one.
 
 ## Held against the code on 2026-12-26
-Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on the branch of 1b's Task 8a, the pages of Preferences, the list and board, the core with undo and trash, and the app. None of that was merged when this was written, so look again before starting.
+Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on the branch of 1b's Task 8a, the pages of Preferences, the list and board, the core with undo and trash, and the app. None of that was merged when this was written, so look again before starting. For Tasks 7a and 7b that was done on 2026-12-28, and the two rows about a theme and about contrast, and the tasks themselves, say how it is now.
 
 | What | How it is now | What this stage has to open up |
 |---|---|---|
-| **A theme** | Two blocks in `theme/themes.css`, `[data-theme='<id>-light']` and `-dark`, each with all 17 colors and `color-scheme`; one line in `themes` in `palettes.ts`. `<html data-theme>` wears it. Nothing counts on there being eight blocks | A new built-in theme needs only that. Own colors have no block: they go onto `<html>` as style properties (Task 8b) |
-| **Contrast** | `contrast` and `mixed` in `theme/contrast.ts`. The rules stand inside of `themes.test.ts`: 42 pairs at 4.5 to 1, 24 at 3 to 1, and 4 for mixed colors (bars in charts, grips) | The rules come out of the test into `theme/rules.ts`, so that the test, the page and "Fix it for me" go by one list (Task 7a). The 38 pairs of this plan's first version are out of date |
+| **A theme** | Two blocks in `theme/themes.css`, `[data-theme='<id>-light']` and `-dark`, each with all 17 colors and `color-scheme`; one line in `themes` in `palettes.ts`. `<html data-theme>` wears it. Nothing in the page counts on there being eight blocks. The server writes `data-theme` into the page before anything runs, and only names that it knows: `THEMES` in `crates/server/src/look.rs` | A new built-in theme needs all three: two blocks, one line, and its id in `look.rs` at the same place in the list. `web/scripts/look.test.ts` fails if one is forgotten. Own colors have no block: they go onto `<html>` as style properties (Task 8b) |
+| **Contrast** | `contrast` and `mixed` in `theme/contrast.ts`. The rules stand inside of `themes.test.ts`: 42 pairs at 4.5 to 1, 24 at 3 to 1, and 4 for mixed colors (bars in charts, grips), 70 in all. Counted again on 2026-12-28: the same | The rules come out of the test into `theme/rules.ts`, so that the test, the page and "Fix it for me" go by one list (Task 7a). The 38 pairs of this plan's first version are out of date |
 | **A font** | The seven jobs are there as `--font-app`, `-head`, `-side`, `-list`, `-docs`, `-button`, `-code` in `theme/fonts.css`. Only the font of the whole app can be chosen (`fonts` in `fonts.ts`, `data-font`). A file is only fetched once a letter is drawn with it | Choosing for each job. **No screen uses `--font-list` yet**, so "Issue lists and cards" would change nothing. Atkinson Hyperlegible Mono ships and can't be chosen anywhere (Task 8b) |
 | **An icon** | One path for each of 56 icons in `icons/icons.ts`, drawn by `Icon`. The three layers of the drawing (`body`, `det`, `line` in `kit.py`) were joined into one | Stamp and Yarn need the layers apart (Task 8a). `--ko` is set by all parts with a ground of their own |
 | **The look** | `Look { theme, mode, font }`, `worn` and `useLook` in `theme/look.ts`. It comes from the preferences and is given back whole by `PreferencesLook`, where the row height is beside it | It grows by icons, fonts and own colors. `look.ts` is changed, not created |
@@ -96,7 +96,7 @@ Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on 
 Each has a recommendation, and what happens if nothing is said.
 
 1. **The drawings,** in five groups: Appearance (colors, fonts, icons); calendar and table; timeline and map; saved views and tabs; the menu bar and the small window. Each is built only after your yes.
-2. **How many themes?** There are four. Two more are drawn: Marigold (warm paper, plum and brass) and Sea Glass (green water and coral). Recommended: take both, and say a word or two for two more, such as "autumn forest" or "night sky", so that there are eight. Later ones are cheap: a theme is one small list of colors for each side. *If you say nothing: the two that are drawn.*
+2. **How many themes?** Answered: six. To the four come the two that are drawn, Marigold (warm paper, plum and brass) and Sea Glass (green water and coral), and no more for now. A later one is cheap: a theme is one small list of colors for each side.
 3. **One thing to save, or two?** "Save as a look" keeps colors, fonts, icons and row height together. "From these colors" would keep only the colors, as a theme of your own. Recommended: only looks. One thing to understand instead of two. *If you say nothing: only looks.*
 4. **Should what you color get its dark side by itself?** Recommended: yes. You color one side, Nonlinear works out the other one in the same colors, and you can change it. *If you say nothing: yes.*
 5. **May a color stay hard to read if you want it so?** Recommended: yes. Nonlinear warns you and offers to mend it, and never forbids it. The warning itself can always be read, and the Mac's menu has "Use the built-in look". *If you say nothing: yes.*
@@ -135,7 +135,7 @@ crates/core/src/      snooze.rs own_fields.rs views_saved.rs view_filter.rs favo
 crates/core/src/migrations/  NNNN_plans.sql NNNN_looks.sql NNNN_own_fields.sql NNNN_views.sql
 crates/server/src/    tabs.rs   (pages.rs: the look comes with the page)
 crates/app/src/       hotkey.rs quick.rs waiting_menu.rs        crates/non/src/  own_fields.rs
-web/src/theme/        rules.ts derive.ts fix.ts own-fonts.ts    changed: look.ts fonts.ts palettes.ts themes.css
+web/src/theme/        rules.ts blocks.ts derive.ts fix.ts own-fonts.ts    changed: look.ts fonts.ts palettes.ts themes.css
 web/src/icons/        ink.tsx (one drawing, three inks)         changed: icons.ts icon.tsx
 web/src/screens/      appearance/ table/ calendar/ timeline/ map/ views/ fields/ tabs/ quick/
 web/src/screens/issues/cases.json   one list of filter cases, read by Rust and by TypeScript
@@ -298,22 +298,25 @@ The look that is on stays a preference: `SetLook` checks it and keeps it under t
 - [ ] **Step 5: Commit.** `git commit -m "core, server: keep looks and the owner's fonts"`
 
 ### Task 7a: Web: one list of rules, and more themes
-**Files:** Create: `web/src/theme/rules.ts`. Modify: `web/src/theme/{themes.test,palettes,themes}.{ts,css}`, and for each new theme `docs/mockups/kit.py`.
+**Files:** Create: `web/src/theme/{rules,blocks}.ts`. Modify: `web/src/theme/{themes.test.ts,palettes.ts,themes.css}`, and for each new theme `THEMES` in `crates/server/src/look.rs` and `docs/mockups/kit.py`.
 **Interfaces — Produces:**
 ```ts
-type Rule = { what: string, needs: 4.5 | 3, text: Color, on: Color, share?: number, over?: Color }   // share: only this much of `text` over the color `over`
+type Colors = Record<Color, string>                                 // all 17, in palettes.ts
+type Rule = { what: string, needs: 4.5 | 3, text: Color, on: Color, share?: number, onShare?: number, over?: Color }
+// share: only this much of `text` over the color `over`. onShare: only this much of `on` over it
 const rules: readonly Rule[]
 const under: (colors: Colors) => { rule: Rule, has: number }[]      // never rounded
+const blocksIn: (sheet: string) => Map<string, Colors>              // the blocks of themes.css by their names, "fleece-light"
 ```
-What `themes.test.ts` asks for today, moved and not changed: 42 rules at 4.5, 24 at 3, and the four with mixed colors. The strength of the grip is read from `icons.css` in the test, so the test holds that `rules.ts` has the same number.
+What `themes.test.ts` asks for today, moved and not changed: 42 rules at 4.5, 24 at 3, and the four with mixed colors. The strength of the grip is read from `icons.css` in the test, so the test holds that `rules.ts` has the same number. **`onShare` is new here (2026-12-28):** in three of five kinds of mixed rules the ground is what is mixed (a bar on its own track, words on a bar, the edge of a bar), and `share` can only say it of the text. Turned around, a rule would name the ground as the text, and `fix` goes by `text` when it looks for what to move.
 - [ ] **Step 1:** The test goes by `rules.ts`, and says exactly what it said before: change one color in each of the eight blocks by hand, and the same names come out as before the move.
-- [ ] **Step 2: Rules for what this stage draws:** words on a bar that is 16% of a mark's color over the page (calendar), and the bar's own color on the page (timeline, 12%, with a mark or an edge that has 3 to 1). They are drawn in `yours.py`.
-- [ ] **Step 3: Marigold and Sea Glass,** after the owner's yes: two blocks each in `themes.css`, one line in `palettes.ts`, from `MORE` in `docs/mockups/yours.py` (its color `merg` is `--check` here). The tests for all themes and the pages of Preferences take them up by themselves. Then the two that the owner names.
+- [ ] **Step 2: Rules for what this stage draws:** words on a bar that is 16% of a mark's color over the page, and the mark in front of them (calendar), and the edge of a bar whose inside is 12% of the same color (timeline), at 3 to 1. They are drawn in `yours.py`. Which colors a bar can have is `pickedColors` in `icons/marks.tsx`: seven, with `acc` and `mut` and without `ask`. The test holds that `rules.ts` has the same seven.
+- [ ] **Step 3: Marigold and Sea Glass.** The owner has said yes to these two, and to no more. Two blocks each in `themes.css`, one line in `palettes.ts`, one name in `look.rs`, from `MORE` in `docs/mockups/yours.py` (its color `merg` is `--check` here). The tests for all themes and the gallery take them up by themselves: 5 browser tests more for each side.
 - [ ] **Step 4: Commit.** `git commit -m "web: one list of what has to be readable, and two more themes"`
 
 ### Task 7b: Web: own colors that can be read
 **Files:** Create: `web/src/theme/{derive,fix}.ts`. Modify: `web/package.json` (colorjs.io `0.7.1`). Test: `web/src/theme/{derive,fix}.test.ts`
-**Interfaces — Produces:** `derive(base: Colors, own: Own): Colors` (all 17); `otherSide(base: Colors, own: Own): Own` (a dark side from a light one, or the other way round); `fix(base: Colors, own: Own): { own: Own, moved: Color[], surfaces: boolean }`. Pure functions. `base` is the block of a built-in theme for that side. It is read from `themes.css` once, so that no color stands in two places.
+**Interfaces — Produces:** `type Own = Partial<Colors>` (what was changed on one side, the `Colors` of Task 6); `derive(base: Colors, own: Own): Colors` (all 17); `otherSide(base: Colors, own: Own): Own` (a dark side from a light one, or the other way round); `fix(base: Colors, own: Own): { own: Own, moved: Color[], surfaces: boolean }`; `changed(own: Own, color: Color, to: string): Own` (somebody picks a color: what was worked out from the old one goes away, see below); `isDark(page: string): boolean`. Pure functions. `base` is the block of a built-in theme for the side that comes out. So `otherSide` gets the block of the *other* side: the hues come from `own`, and how light each color is from there. The blocks are read with `blocksIn` of Task 7a, so that no color stands in two places. In the page the sheet comes from `import sheet from './themes.css?raw'` (Task 8b); a test holds that this gives the same as the file.
 
 **The colors that nobody chooses are worked out** by the rules of `vals()` in `more.py`, but only those that hang on a changed one, so that a small change of the accent doesn't move the cards:
 
