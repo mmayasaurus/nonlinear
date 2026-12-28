@@ -808,6 +808,48 @@ fn trouble_with_git_in_the_middle_of_a_shift_changes_nothing() {
 }
 
 #[test]
+fn news_can_be_read_even_if_the_rest_of_the_answer_is_newer() {
+    let team = Team::on(std::sync::Arc::new(common::Server::start()));
+    let a = team.agent("agent-a");
+    let _fake = common::fake::Fake::on(&team.server.home, |_| {
+        common::fake::Answer::Json(
+            200,
+            json!({
+                "ok": {}, "notice": { "line": "The owner gave you TST-1.", "asks": [] }
+            }),
+        )
+    });
+    for words in [
+        &["list"][..],
+        &["view", "TST-1"],
+        &["save", "1", "--to", "copy"],
+    ] {
+        let why = a.fails(1, words);
+        assert!(why.contains("The owner gave you TST-1."), "{why}");
+    }
+}
+
+#[test]
+fn a_refused_attachment_doesnt_tell_the_agent_about_an_assignment() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let (given, other) = (team.issue("One"), team.issue("Two"));
+    a.does(&["sign-on"]);
+    let crew = a.ok(&["whoami"])["crew"].clone();
+    let give = |to: Value| {
+        team.owner(json!({ "owner": { "end_claim": { "id": given, "move_to": to } } }));
+    };
+    give(crew);
+    let outside = team.server.folder(&team.real("outside TST")).join("file");
+    fs::write(&outside, "Some words").unwrap();
+    let why = a.fails(1, &["attach", &other, outside.to_str().unwrap()]);
+    assert!(why.contains("isn't in the folder"), "{why}");
+    give(Value::Null);
+    let said = a.does(&["whoami"]);
+    assert!(!said.contains("Your claim"), "{said}");
+}
+
+#[test]
 fn a_file_goes_there_and_back() {
     let team = Team::new();
     let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
@@ -827,6 +869,13 @@ fn a_file_goes_there_and_back() {
     let said = a.does(&["attach", &id, "other.png", "--name", "a photo.png"]);
     let expected = format!("as version 2 of file number {number}, which had this name before.");
     assert!(said.contains(&expected), "{said}");
+    // Even if the copy fails, the answer about the file can have news.
+    b.does(&["sign-on"]);
+    let crew = b.ok(&["whoami"])["crew"].clone();
+    let given = team.issue("Another");
+    team.owner(json!({ "owner": { "end_claim": { "id": given, "move_to": crew } } }));
+    let why = b.fails(1, &["save", &number, "--to", "missing/copy.png"]);
+    assert!(why.contains("The owner gave you TST-2."), "{why}");
     a.does(&[
         "prove",
         &id,

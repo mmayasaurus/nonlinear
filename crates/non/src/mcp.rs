@@ -390,7 +390,9 @@ fn asked(
             (place, run)
         }
     };
-    let client = Client::new(home()?).until(until);
+    let mut client = Client::new(home()?).until(until);
+    // We only know after the call whether we can show it. If we do, Told still follows.
+    client.may_discard = run == Run::MayBeOld;
     // Under a name it would count for whoever is at work here under that name, and use up what
     // there is to tell them.
     let named = match run {

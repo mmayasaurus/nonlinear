@@ -6,7 +6,7 @@ mod common;
 use std::fs;
 use std::sync::Arc;
 
-use common::fake::{Answer, Seen, listen, write_server_file};
+use common::fake::{Answer, Fake, Seen, listen, write_server_file};
 use common::{Agent, Server, Team};
 use nonlinear_core::testing::owner_ctx;
 use serde_json::{Value, json};
@@ -294,6 +294,33 @@ fn a_text_that_somebody_changed_since_is_never_written_over() {
     assert_eq!(a.ok(&["view", &id])["description"], "Theirs and mine");
 }
 
+#[test]
+fn only_the_edit_that_is_shown_counts_as_read() {
+    let team = Team::on(Arc::new(Server::start()));
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    let issue = a.ok(&["view", &id]);
+    let fake = Fake::on(&team.server.home, move |seen| {
+        if seen.json()["op"]["view"].is_object() {
+            Answer::ok(issue.clone())
+        } else {
+            Answer::ok(json!([]))
+        }
+    });
+    // Without a number the empty edit only checks who may change the issue.
+    assert!(
+        a.fails(1, &["edit", &id, "--title", "Two"])
+            .contains("--seen")
+    );
+    a.does(&["edit", &id, "--priority", "high"]);
+    let read: Vec<_> = fake
+        .asked()
+        .iter()
+        .map(|call| call.json()["is_read"].clone())
+        .collect();
+    assert_eq!(read, [false, false, false, true]);
+}
+
 /// Somebody else is quicker, after `non` has looked and before its change arrives.
 #[test]
 fn a_text_that_changes_in_the_last_moment_isnt_written_over_either() {
@@ -309,6 +336,9 @@ fn a_text_that_changes_in_the_last_moment_isnt_written_over_either() {
     let mut file = real.clone();
     file.port = between.local_addr().unwrap().port();
     let (store, whole) = (Arc::clone(&server.store), team.real(&id));
+    let given = team.issue("Two");
+    let crew = a.ok(&["whoami"])["crew"].as_i64().unwrap();
+    let give = team.real(&given);
     listen(between, Arc::default(), move |seen| {
         if !seen.json()["op"]["edit_issue"].is_null() {
             let edit = nonlinear_core::Edit {
@@ -320,6 +350,7 @@ fn a_text_that_changes_in_the_last_moment_isnt_written_over_either() {
                 }],
             };
             store.edit(&owner_ctx(), &[edit]).unwrap();
+            store.end_claim(&owner_ctx(), &give, Some(crew)).unwrap();
         }
         handed_on(real.port, seen)
     });
@@ -342,6 +373,7 @@ fn a_text_that_changes_in_the_last_moment_isnt_written_over_either() {
     );
     assert!(said.starts_with(&begins), "{said}");
     assert!(said.contains("\n> Theirs\n"), "{said}");
+    assert!(said.contains("The owner gave you TST-2."), "{said}");
     let there = a.ok(&["view", &id]);
     assert_eq!(
         (&there["description"], &there["priority"]),
@@ -428,6 +460,25 @@ fn handed_on(port: u16, seen: &Seen) -> Answer {
         answer.status().as_u16(),
         serde_json::from_slice(&body).unwrap(),
     )
+}
+
+#[test]
+fn an_edit_on_a_finished_issue_doesnt_suggest_a_comment() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    for kind in ["done", "canceled", "duplicate"] {
+        let id = team.issue(kind);
+        a.does(&["claim", &id]);
+        team.server
+            .store
+            .set_status(&owner_ctx(), &team.real(&id), kind)
+            .unwrap();
+        let why = a.fails(2, &["edit", &id, "--priority", "high"]);
+        assert!(
+            why.ends_with("Stop working on it.\nWhat else there is: non next\n"),
+            "{why}"
+        );
+    }
 }
 
 #[test]

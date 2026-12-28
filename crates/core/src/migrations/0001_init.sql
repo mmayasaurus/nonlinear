@@ -97,7 +97,8 @@ CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT N
   given INTEGER,                                              -- nothing if its agent took the issue itself. If the owner
                                                               -- gave it: 0 at first, 2 once an answer said so to the
                                                               -- agent, and 1 once the agent has said that it heard it
-  end_untold INTEGER) STRICT;                                 -- 1 from when it was lost until its agent has heard so
+  end_untold INTEGER) STRICT;                                 -- 1 for a loss the agent hasn't heard of. A live claim
+                                                              -- can carry it when the owner gives the issue back.
 CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;
 -- What every write, tick and sign looks up. Without what has ended, it stays quick as that piles up.
 CREATE INDEX live_claims_by_session ON claims(session_id) WHERE ended_at IS NULL;

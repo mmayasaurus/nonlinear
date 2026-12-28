@@ -139,6 +139,8 @@ pub(crate) struct Client {
     last_look: Duration,
     /// When all of it has to be over, if somebody waits no longer than that.
     until: Option<Instant>,
+    /// A tool with an old run name may have to throw even its last answer away.
+    pub may_discard: bool,
     /// The name in the form that names are compared in.
     name: Option<String>,
     open: Option<Open>,
@@ -200,6 +202,7 @@ impl Client {
             patience: PATIENCE,
             last_look: PAUSE,
             until: None,
+            may_discard: false,
             name: None,
             open: None,
         }
@@ -257,7 +260,7 @@ impl Client {
         self.call_with_notice(place, op, wait, true)
     }
 
-    /// A hook or a wrapper may throw the answer away.
+    /// A lookup, hook or wrapper may throw the answer away.
     pub(crate) fn call_with_notice(
         &mut self,
         place: &Place,
@@ -265,7 +268,7 @@ impl Client {
         wait: Duration,
         is_read: bool,
     ) -> Result<Reply, ClientError> {
-        let call = written(place, op, is_read)?;
+        let call = written(place, op, is_read && !self.may_discard)?;
         self.again(wait, |agent, open, patience| {
             let answer = agent
                 .post(open.at("/v1/call"))

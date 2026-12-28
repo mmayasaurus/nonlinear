@@ -398,7 +398,9 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
                                     non comment ID TEXT"
             .into(),
         ("claim_ended", Command::Edit { id, .. })
-            if failed.detail["can_claim"] != true && failed.detail["in_the_trash"] == false =>
+            if failed.detail["can_claim"] != true
+                && failed.detail["in_the_trash"] == false
+                && failed.detail["finished"] == false =>
         {
             format!("To say what should change: non comment {id} TEXT\n{others}")
         }

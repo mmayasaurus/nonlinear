@@ -1381,6 +1381,45 @@ fn what_is_said_about_two_calls_is_true_for_one_alone() {
 }
 
 #[test]
+fn only_the_last_claims_notice_counts_as_read() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let (home, fake) = with_fake(&a, |seen| {
+        if seen.json()["op"]["told"].is_object() {
+            return Says::ok(Value::Null);
+        }
+        let call = seen.json();
+        let id = call["op"]["claim"]["id"].as_str().unwrap();
+        if id.ends_with("-3") {
+            return Says::ok(json!({}));
+        }
+        let notice = json!({ "line": format!("News about {id}."), "asks": [] });
+        Says::Json(200, json!({ "ok": {}, "notice": notice }))
+    });
+    let mut command = a.command(&["mcp"]);
+    command.env("NONLINEAR_HOME", home);
+    let mut mcp = Mcp::of(&team, command);
+    mcp.begin("2025-11-25");
+    let said = mcp.does(
+        "claim",
+        json!({ "ids": ["TST-1", "TST-2"], "folder": here(&a) }),
+    );
+    assert_eq!(
+        said,
+        "TST-1 is yours.\nTST-2 is yours.\n\nNews about TST-2."
+    );
+    // The assignment may have ended between the two replies.
+    let said = mcp.does(
+        "claim",
+        json!({ "ids": ["TST-1", "TST-3"], "folder": here(&a) }),
+    );
+    assert!(!said.contains("News"), "{said}");
+    let asked = fake.asked();
+    assert_eq!(asked[0].json()["is_read"], false);
+    assert_eq!(asked[1].json()["is_read"], true);
+}
+
+#[test]
 fn in_non_run_a_name_from_before_clearing_never_leads_to_taking_over() {
     let team = Team::new();
     let id = team.issue("One");
@@ -1395,6 +1434,10 @@ fn in_non_run_a_name_from_before_clearing_never_leads_to_taking_over() {
     hook(&a, first, &first.ends(&a.folder, "clear"));
     hook(&a, second, &second.starts(&a.folder, "clear"));
     let other = team.issue("Two");
+    let given = team.issue("Three");
+    let current = a.with("CLAUDE_CODE_SESSION_ID", second.name);
+    let crew = current.ok(&["whoami"])["crew"].clone();
+    team.owner(json!({ "owner": { "end_claim": { "id": given, "move_to": crew } } }));
     for (tool, given) in [
         (
             "comment",
@@ -1406,6 +1449,9 @@ fn in_non_run_a_name_from_before_clearing_never_leads_to_taking_over() {
         assert!(said.contains("which conversation"), "{said}");
         assert!(!said.contains("take-over"), "{said}");
     }
+    team.owner(json!({ "owner": { "end_claim": { "id": given, "move_to": null } } }));
+    let said = current.does(&["whoami"]);
+    assert!(!said.contains("Your claim on TST-3"), "{said}");
     assert_eq!(who_has(&team, &other), json!(null));
     assert_eq!(who_has(&team, &id), "agent-a");
 }

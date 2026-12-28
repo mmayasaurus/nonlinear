@@ -6,13 +6,13 @@
 
 use std::path::Path;
 
-use nonlinear_wire::{Change, Field, IssueView, Op, Reply, name_key, plain, quoted, quoted_from};
+use nonlinear_wire::{Change, Field, IssueView, Op, name_key, plain, quoted, quoted_from};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::args::{Clear, Command, Edits, ForTheOwner};
 use crate::client::{ClientError, WAIT};
-use crate::commands::{Ready, found};
+use crate::commands::Ready;
 use crate::ending::{Done, Failed};
 use crate::words::failed;
 
@@ -49,7 +49,9 @@ impl Ready {
                     not_blocked_by: Vec::new(),
                 };
                 // No answer is no reason to say anything else.
-                let asked = self.client.call(&self.place, nothing, WAIT);
+                let asked = self
+                    .client
+                    .call_with_notice(&self.place, nothing, WAIT, false);
                 let no = asked.err().and_then(ClientError::refusal);
                 return Err(no.map_or(refused, |no| failed(no, command)));
             }
@@ -75,15 +77,19 @@ impl Ready {
             if !of_a_text.contains(&failed.detail["field"]) {
                 return failed;
             }
-            self.look_up(id).map_or(failed, |now| other_texts(&now))
+            if let Ok(now) = self.look_up(id) {
+                let mut changed = other_texts(&now);
+                changed.notice = failed.notice;
+                return changed;
+            }
+            failed
         })
     }
 
     /// Reads the issue. That changes nothing, and if it fails, that is what is said.
     fn look_up(&mut self, id: &str) -> Result<IssueView, Failed> {
         let look = Command::View { id: id.into() };
-        let Reply { ok, .. } = self.call(&look, Op::View { id: id.into() })?;
-        found(&ok)
+        self.before(&look, Op::View { id: id.into() })
     }
 }
 

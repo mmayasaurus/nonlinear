@@ -1131,6 +1131,7 @@ fn how_it_ended(
         to_go_on,
         detail: json!({
             "claim": claim, "reason": reason, "ended_at": at, "in_the_trash": in_the_trash,
+            "finished": finishes(&status),
             "by_owner": by_owner, "can_claim": !by_owner && !to_go_on.is_empty(),
         }),
     }))

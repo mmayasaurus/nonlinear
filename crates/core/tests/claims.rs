@@ -1725,6 +1725,8 @@ fn finishing_an_issue_in_any_way_ends_its_claim() {
         let v = view(&b, &id);
         assert_eq!(v.claim, None, "{kind}");
         assert_eq!(v.status_kind, kind);
+        let (_, _, detail) = stood_down(b.store.unclaim(&a.ctx(), &id, None));
+        assert_eq!(detail["finished"], true, "{kind}");
         // Somebody was at it, and may want to know why it is over.
         let says = format!("The owner moved it to \"{}\".", v.status);
         assert_eq!(v.handoffs[0].reason.as_deref(), Some(&*says));
