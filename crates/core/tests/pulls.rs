@@ -2517,14 +2517,13 @@ fn an_issue_hears_nothing_if_only_another_one_came_or_went() {
         kinds.contains(&"pull.new") && kinds.contains(&"pull.change"),
         "{kinds:?}"
     );
-    // Nor if it comes from somewhere else by now, such as from a copy that is gone.
-    one.from = None;
-    assert_eq!(look(&b, &[now(&one, Open, 3)]), []);
-    assert_eq!(history(&b, Some(&stays), since).len(), 0);
-    // A new title is one.
+    // A new title is something, and so is where it comes from.
     one.title = "Other words".into();
     look(&b, &[now(&one, Open, 4)]);
     assert_eq!(history(&b, Some(&stays), since).len(), 1);
+    one.from = None;
+    look(&b, &[now(&one, Open, 5)]);
+    assert_eq!(history(&b, Some(&stays), since).len(), 2);
 }
 
 #[test]

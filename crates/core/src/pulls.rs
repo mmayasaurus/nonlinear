@@ -303,16 +303,22 @@ struct Ties {
 impl Pull<'_> {
     /// There is something about it that somebody is shown.
     fn tells(&self) -> bool {
-        let Some(was) = &self.was else {
-            return true;
-        };
-        !self.ties.new.is_empty()
+        self.was.is_none()
+            || !self.ties.new.is_empty()
             || !self.ties.gone.is_empty()
-            || Now {
+            || self.is_another()
+    }
+
+    /// It was there before, and what is shown of it isn't as it was.
+    fn is_another(&self) -> bool {
+        self.was.as_ref().is_some_and(|was| {
+            let now = Now {
                 into_default: was.now.into_default,
                 by_a_person: was.now.by_a_person,
                 ..self.now.clone()
-            } != was.now
+            };
+            now != was.now
+        })
     }
 
     fn differs(&self) -> bool {
@@ -783,11 +789,7 @@ impl Pull<'_> {
             say("pull.change", Some(*issue), "untied")?;
         }
         // If only another issue came or went, there is nothing to say on this one.
-        let is_news = self.was.as_ref().is_none_or(|was| {
-            let (was, is) = (&was.now, &self.now);
-            (was.state, &was.title, &was.branch) != (is.state, &is.title, &is.branch)
-        });
-        for (issue, _) in self.ties.stay.iter().filter(|_| is_news) {
+        for (issue, _) in self.ties.stay.iter().filter(|_| self.is_another()) {
             say("pull.change", Some(*issue), self.what_changed())?;
         }
         let Ties { new, stay, gone } = &self.ties;
