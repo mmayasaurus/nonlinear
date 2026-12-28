@@ -852,8 +852,11 @@ impl GitHub {
         let left = |asked: Option<Instant>, pause: Duration| {
             asked.map_or(Duration::ZERO, |at| pause.saturating_sub(at.elapsed()))
         };
-        if *self.went.borrow() != Went::Fine || linked.is_empty() {
-            if linked.is_empty() && !is_open {
+        let went = *self.went.borrow();
+        if went != Went::Fine || linked.is_empty() {
+            // Without the program nothing was asked, so no time counts from that. Whoever opens
+            // the page has it looked for at once.
+            if went == Went::NoProgram || linked.is_empty() && !is_open {
                 return every;
             }
             return left(*lock(&self.checked), self.between(is_open)).min(every);

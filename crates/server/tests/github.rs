@@ -417,6 +417,26 @@ fn it_isnt_there_and_comes_later() {
     until("a look", || gh.asked("repos/") > 0);
 }
 
+/// Looking for the program costs little, but not hundreds of times a second for as long as it
+/// isn't there.
+#[test]
+fn one_that_isnt_there_is_looked_for_as_seldom_as_everything_else() {
+    let gh = Gh::new();
+    fs::remove_file(gh.path()).unwrap();
+    let s = open_with(&gh, |asking| asking.every = LONG);
+    link(&s, &[], &[REPO]);
+    until("a notice", || notices(&s).len() == 1);
+    // The notice itself is a change too, after which it looks once more.
+    thread::sleep(A_WHILE);
+    gh.install();
+    // The Mac can hold up the first start of a new script.
+    thread::sleep(4 * A_WHILE);
+    assert_eq!(gh.calls().len(), 0);
+    // Whoever opens the page doesn't wait for that.
+    assert_eq!(now(&s)["gh"], "fine");
+    until("a look", || gh.asked("repos/") > 0);
+}
+
 #[test]
 fn not_signed_in_is_one_notice_and_goes_by_itself() {
     let no_key = answer(
