@@ -1340,7 +1340,9 @@ export class Store {
     }
     const to = `${DRAFT}${about}.${name}`
     // The server takes along what it has, too, and that can be an earlier half of the same.
-    const half = wrote.lastIndexOf(this.#draftNow(to)?.text ?? '')
+    // None there isn't the same as one that somebody emptied.
+    const there = this.#draftNow(to)
+    const half = there ? wrote.lastIndexOf(there.text) : -1
     if (half < 0) this.#keepDraft(about, name, draft)
     else if (half < wrote.lastIndexOf(draft.text)) this.#setDraft(to, draft)
   }

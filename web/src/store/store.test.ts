@@ -1733,6 +1733,20 @@ for (const then of ['goes on writing', 'sends it'] as const) {
   })
 }
 
+test('a draft that somebody emptied goes along too, and nothing stays under the old ID', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_draft')
+  store.write('TST-1', 'comment', '', 'As it was')
+  await until('the draft to be on its way', () => server.held.length === 1)
+  server.byHand.clear()
+  held(server).answer()
+  await until('it to be saved', () => !store.hasUnsaved() && server.drafts.has('draft.TST-1.comment'))
+  await learnsTheNewId(server, store)
+  await until('the old one to be gone', () => !store.hasUnsaved() && [...server.drafts.keys()].join() === 'draft.OTH-1.comment')
+  expect(store.drafts('OTH-1').drafts['comment']).toEqual({ from: 'As it was', text: '' })
+})
+
 test('a draft that was taken along and sent doesn’t come back from under the old ID', async () => {
   const server = one()
   const store = await open(server)
