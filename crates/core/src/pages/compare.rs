@@ -139,7 +139,10 @@ pub(super) fn tick_at(words: &str) -> Option<Range<usize>> {
 
 /// Gives equal keys the same number, so that they are compared quickly.
 #[derive(Default)]
-pub(super) struct Names<'t>(HashMap<(Cow<'t, str>, Option<bool>, Discriminant<PieceKind>), u32>);
+pub(super) struct Names<'t>(HashMap<Key<'t>, u32>);
+
+/// The words, the tick and the kind.
+type Key<'t> = (Cow<'t, str>, Option<bool>, Discriminant<PieceKind>);
 
 impl<'t> Names<'t> {
     /// The same words can be something else, such as a point of a list that is code once it lies
