@@ -1,19 +1,7 @@
-import type { ClipboardEventHandler, ReactElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
-import { choices, crew, samples } from '../../gallery/issue-samples.ts'
-import { IssuePage } from './issue-page.tsx'
-import type { IssuePageProps } from './props.ts'
+import { isTextPaste, pastedFiles } from '../files/drop.tsx'
 
-// Take the page's paste handler before drawing the parts that need a browser.
-let paste: ClipboardEventHandler
-vi.mock('./saving.tsx', async (original) => ({
-  ...await original<typeof import('./saving.tsx')>(),
-  ThrowAway({ children }: { children: ReactElement<{ onPaste: ClipboardEventHandler }> }) {
-    paste = children.props.onPaste
-    return null
-  },
-}))
+// The page of an issue takes what is pasted through `DropFiles`, and that goes by these two.
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -27,24 +15,17 @@ test('a field on the issue keeps a paste of words and a picture', () => {
     }
   }
   vi.stubGlobal('Element', Field)
-  const onAttach = vi.fn<(files: File[]) => void>()
-  const props = { ...samples['page'], choices, crew, writing: { saving: {}, unsaved: [] }, to: {}, onAttach } as unknown as IssuePageProps
-  renderToStaticMarkup(<IssuePage {...props} />)
-  const preventDefault = vi.fn()
-  const picture = new File(['x'], 'image.png', { type: 'image/png' })
-  const event = { target: new Field(), preventDefault, clipboardData: { files: [picture], types: ['Files', 'text/plain'] } }
-  paste(event as unknown as Parameters<typeof paste>[0])
-  expect(preventDefault).not.toHaveBeenCalled()
-  expect(onAttach).not.toHaveBeenCalled()
-  event.clipboardData.types = ['Files']
+  const data = (types: string[]) => ({ types }) as unknown as DataTransfer
+  expect(isTextPaste(new Field(), data(['Files', 'text/plain']))).toBe(true)
+  expect(isTextPaste(new Field(), data(['Files']))).toBe(false)
+  expect(isTextPaste(null, data(['Files', 'text/plain']))).toBe(false)
+})
+
+test('a pasted picture gets a name of its own, also with others in the same second', () => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date(2026, 11, 26, 14, 46, 5))
-  event.clipboardData.files.push(picture, new File(['1'], 'notes.txt'))
-  paste(event as unknown as Parameters<typeof paste>[0])
-  event.clipboardData.files = [picture]
-  paste(event as unknown as Parameters<typeof paste>[0])
-  expect(onAttach.mock.calls.map(([files]) => files.map(({ name }) => name))).toEqual([
-    ['Pasted 2026-12-26 at 14.46.05.png', 'Pasted 2026-12-26 at 14.46.05 (2).png', 'notes.txt'],
-    ['Pasted 2026-12-26 at 14.46.05 (3).png'],
-  ])
+  const picture = new File(['x'], 'image.png', { type: 'image/png' })
+  const names = (files: File[]) => pastedFiles(files).map(({ name }) => name)
+  expect(names([picture, picture, new File(['1'], 'notes.txt')])).toEqual(['Pasted 2026-12-26 at 14.46.05.png', 'Pasted 2026-12-26 at 14.46.05 (2).png', 'notes.txt'])
+  expect(names([picture])).toEqual(['Pasted 2026-12-26 at 14.46.05 (3).png'])
 })

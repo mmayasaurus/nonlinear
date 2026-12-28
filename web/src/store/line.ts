@@ -25,6 +25,8 @@ export type Winner = 'mine' | 'theirs' | 'both'
     - `changed`: somebody else changed the field first. `both` has the two values. */
 export interface Unsaved {
   key: number
+  /** The number that `send` gave. It stays when this is saved again, and `key` is a new one then. */
+  first: number
   op: Op
   /** When this was written, if it belongs to earlier data. */
   before?: number
@@ -900,6 +902,7 @@ export class Line {
     const now = clash?.what && !('issue' in clash.what) && !losses && one.untilLoad === 0 ? this.#around.valueNow(clash.what, clash.field) : undefined
     return {
       key,
+      first: one.first,
       op,
       ...this.#stateOf(one),
       needsYou: one.state === 'refused' || one.state === 'changed' || one.held !== undefined,

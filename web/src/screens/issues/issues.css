@@ -272,6 +272,22 @@
     }
   }
 
+  /* Only what a card can be dropped on. The strip itself stands in the board. */
+  .issue-strip-place {
+    display: contents;
+  }
+
+  .issue-strip-place[data-drop-target] .issue-strip,
+  .issue-cards[data-drop-target] {
+    outline: 2px solid var(--acc);
+    outline-offset: -2px;
+    border-radius: 8px;
+  }
+
+  .issue-cards .react-aria-DropIndicator[data-drop-target] {
+    outline: 1px solid var(--acc);
+  }
+
   .issue-cards {
     flex: 1;
     min-height: 0;
@@ -298,6 +314,14 @@
     }
     &[data-stuck] {
       border-color: var(--stuck);
+    }
+    &[data-dragging] {
+      opacity: 0.45;
+    }
+    /* Picked up with the keys. */
+    &[data-carried] {
+      border-color: var(--acc);
+      box-shadow: var(--shadow-dialog);
     }
     &[data-selected] {
       border-color: var(--acc);

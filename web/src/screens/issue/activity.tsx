@@ -20,7 +20,8 @@ import { Attach, Face, Part, useOwnDoing, type People } from './pieces.tsx'
 import { isOnItsWay, placeOf, sentFrom, type IssuePageProps, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
 
-interface ActivityProps extends Pick<IssuePageProps, 'onComment' | 'onEditComment' | 'onTrashComment' | 'onAttach'> {
+interface ActivityProps extends Pick<IssuePageProps, 'onComment' | 'onEditComment' | 'onTrashComment' | 'onOlder'> {
+  onAttach: (files: File[]) => void
   days: readonly OneDay[]
   isMore: boolean
   people: People
@@ -42,14 +43,18 @@ export function Activity({ days, isMore, people, to, writing, ...does }: Activit
     <Part
       name="Activity"
       add={
-        <Button look="quiet" size="small" icon="away" href={to.history}>
-          Show the history
-        </Button>
+        to.history !== null && (
+          <Button look="quiet" size="small" icon="away" href={to.history}>
+            Show the history
+          </Button>
+        )
       }
     >
       {isMore && (
         <p className="issue-quiet">
-          The oldest changes aren’t here. <TextLink href={to.history}>The history has them all</TextLink>
+          The oldest changes aren’t here.{' '}
+          {does.onOlder && <Button look="text" again onPress={does.onOlder}>Show older ones</Button>}
+          {!does.onOlder && to.history !== null && <TextLink href={to.history}>The history has them all</TextLink>}
         </p>
       )}
       <ol ref={list} className="issue-happened">

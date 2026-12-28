@@ -62,7 +62,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach }: AlwaysProps) 
 
   const edit = (edits: Edit[]) => {
     store.edit(edits).then(
-      (events) => { undoing.changed(`${nameOfChange({ edit: edits }, basics)} was changed.`, events) },
+      (events) => { undoing.changed(`${nameOfChange({ edit: edits }, basics)} was changed.`, events, ids) },
       () => {
         // The window says that it isn't saved, and why.
       },

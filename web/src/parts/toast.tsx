@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactElement, type ReactNode, type RefObject } from 'react'
 import type { IconName } from '../icons/icons.ts'
 import { StatusMark } from '../icons/marks.tsx'
 import { AnyWords } from './any-words.tsx'
@@ -124,6 +124,27 @@ function onChange(tell: () => void) {
   return () => {
     listeners.delete(tell)
   }
+}
+
+/** For a bar at the bottom of the window that has buttons, such as the one for several issues:
+    messages come above it and not on top of it, and lie behind what its buttons
+    open. Only one at a time. */
+export function useBelowToasts(bar: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const { current } = bar
+    if (!current) return
+    const { style, dataset } = document.documentElement
+    dataset['barBelow'] = ''
+    const watching = new ResizeObserver(() => {
+      style.setProperty('--toasts-above', `${String(Math.max(0, Math.round(window.innerHeight - current.getBoundingClientRect().top - 20)))}px`)
+    })
+    watching.observe(current)
+    return () => {
+      watching.disconnect()
+      style.removeProperty('--toasts-above')
+      delete dataset['barBelow']
+    }
+  }, [bar])
 }
 
 /** Where toasts show. Once in the window, and always there: VoiceOver only reads out what

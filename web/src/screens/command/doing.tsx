@@ -106,7 +106,7 @@ function Trash({ rows, anchor, onEnd, off }: { rows: readonly IssueRow[]; anchor
   const go = () => {
     onEnd()
     store.call({ owner: { trash: rows.map(({ id, claim }) => ({ kind: 'issue', id, held_by: hadOf(claim) })) } }).then(
-      (events) => { changed(isOne ? `${ids[0] ?? ''} is in the trash.` : `${counted(ids.length, 'issue')} are in the trash.`, events) },
+      (events) => { changed(isOne ? `${ids[0] ?? ''} is in the trash.` : `${counted(ids.length, 'issue')} are in the trash.`, events, ids) },
       () => {
         // The window says that it isn't saved, and why.
       },

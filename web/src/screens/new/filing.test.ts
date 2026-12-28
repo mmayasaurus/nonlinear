@@ -25,7 +25,7 @@ async function open(server: Carrier, patience: Partial<Patience> = {}) {
   store.start()
   await until('the store to be there', () => store.standing().is === 'here')
   const its = new NewIssues(store)
-  const [close, tells] = [vi.fn<() => void>(), vi.fn<(text: string, events: readonly number[], note?: string) => void>()]
+  const [close, tells] = [vi.fn<() => void>(), vi.fn<(text: string, events: readonly number[], issues: readonly string[], note?: string) => void>()]
   its.onFiled(tells)
   return { store, its, close, tells }
 }
@@ -78,7 +78,7 @@ test('it is filed once however often somebody presses, and then the draft goes',
   expect(close).not.toHaveBeenCalled()
   held.answer()
   await until('the end', () => close.mock.calls.length === 1)
-  expect(tells).toHaveBeenCalledExactlyOnceWith('TST-2 is filed.', [2], undefined)
+  expect(tells).toHaveBeenCalledExactlyOnceWith('TST-2 is filed.', [2], ['TST-2'], undefined)
   expect(its.now()).toMatchObject({ creating: undefined, begins: { team: 'TST', project: 7, priority: 0 } })
   expect(its.now().open).not.toBe(id)
   await until('the drafts to go', () => server.drafts.size === 0)

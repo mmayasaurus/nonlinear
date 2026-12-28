@@ -14,13 +14,14 @@ export interface ProjectScreenProps {
   project: ProjectView
   tab: 'issues' | 'brain'
   issuesHref: string
-  brainHref: string
-  settingsHref: string
+  /** Without one of these three, nothing on the page leads there. */
+  brainHref?: string | undefined
+  settingsHref?: string | undefined
   /** Asks first. */
-  onTrash: () => void
+  onTrash?: (() => void) | undefined
   /** Who works in it now. Who leads it comes first. */
   crew: readonly CrewView[]
-  onNew: () => void
+  onNew?: (() => void) | undefined
   off?: string | undefined
   children: ReactNode
 }
@@ -30,8 +31,9 @@ export function ProjectScreen(props: ProjectScreenProps) {
   const { project, tab, issuesHref, brainHref, settingsHref, onTrash, crew, onNew, off, children } = props
   const tabs = [
     { id: 'issues', name: 'Issues', href: issuesHref },
-    { id: 'brain', name: 'Shared brain', href: brainHref },
+    ...(brainHref === undefined ? [] : [{ id: 'brain', name: 'Shared brain', href: brainHref } as const]),
   ] as const
+  const hasMenu = brainHref !== undefined || settingsHref !== undefined || onTrash !== undefined
   return (
     <div className="screen project-screen">
       <div className="screen-inside">
@@ -39,7 +41,7 @@ export function ProjectScreen(props: ProjectScreenProps) {
           label="Pages of this project"
           tabs={tabs}
           page={tab}
-          title={
+          title={!hasMenu ? project.name : (
             <Menu
               label={project.name}
               side="bottom start"
@@ -51,17 +53,17 @@ export function ProjectScreen(props: ProjectScreenProps) {
                 </Button>
               }
             >
-              <MenuItem icon="display" href={settingsHref}>Settings of this project</MenuItem>
-              <MenuItem icon="brain" href={brainHref}>How to work here</MenuItem>
-              <MenuRule />
-              <MenuItem icon="trash" off={off} onAction={onTrash}>Put it in the trash…</MenuItem>
+              {settingsHref !== undefined && <MenuItem icon="display" href={settingsHref}>Settings of this project</MenuItem>}
+              {brainHref !== undefined && <MenuItem icon="brain" href={brainHref}>How to work here</MenuItem>}
+              {onTrash && <MenuRule />}
+              {onTrash && <MenuItem icon="trash" off={off} onAction={onTrash}>Put it in the trash…</MenuItem>}
             </Menu>
-          }
+          )}
         >
           <span className="project-faces">
             {crew.slice(0, 5).map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={24} />)}
           </span>
-          <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>
+          {onNew && <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>}
         </PageHead>
         {children}
       </div>

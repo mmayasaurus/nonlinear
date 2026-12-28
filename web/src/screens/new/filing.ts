@@ -45,7 +45,7 @@ interface Sent {
 }
 
 /** What somebody hears when an issue is filed and New issue isn't there to show it. */
-type Tells = (text: string, events: readonly number[], note?: string) => void
+type Tells = (text: string, events: readonly number[], issues: readonly string[], note?: string) => void
 
 /** Without a way back: for a filing that can't be taken back, or if nobody else says it. */
 const tell = (text: string, note?: string) => { toast({ text, ...(note !== undefined && { note }) }) }
@@ -69,7 +69,7 @@ export class NewIssues {
   readonly #thrown = new Map<string, readonly Kept[]>()
   /** What closes New issue, while it is on the screen. */
   #screen: (() => void) | undefined
-  #tells: Tells = (text, _events, note) => { tell(text, note) }
+  #tells: Tells = (text, _events, _issues, note) => { tell(text, note) }
 
   constructor(store: Store) {
     this.#store = store
@@ -319,7 +319,7 @@ export class NewIssues {
     if (sent.another && this.#screen) this.#set({ filed: { id: filed.id, hasOwner: owners.length > 0 } })
     else {
       const [text, note] = [`${filed.id} is filed.`, isAsSent ? undefined : 'What you wrote since then is still a draft.']
-      if (filed.events.length > 0) this.#tells(text, filed.events, note)
+      if (filed.events.length > 0) this.#tells(text, filed.events, [filed.id], note)
       else tell(text, note)
     }
   }
