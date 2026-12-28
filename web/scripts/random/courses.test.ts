@@ -6,7 +6,7 @@ import { run, tapeOf, usual, type How, type Tape } from './course.ts'
 
 /** Each kind of run, with seeds that once found something and some that never did. */
 const kinds: [name: string, how: Partial<How>, steps: number, seeds: number[]][] = [
-  ['as usual', {}, 150, [1, 37, 47, 131, 460, 993, 1300]],
+  ['as usual', {}, 150, [1, 37, 47, 118, 131, 460, 993, 1300]],
   ['as in the app, where each start has a new key', { alwaysNewKey: true }, 150, [1, 2, 37, 47, 1001]],
   ['no window closes', { closes: false }, 200, [1, 2, 3, 460, 525, 581, 635, 1304, 3156]],
   ['a draft is put away as AGENTS.md says', { plainThen: true, closes: false, backups: false, newKeys: false }, 120, [5000, 5012, 5022, 5033]],
@@ -24,7 +24,26 @@ for (const [name, how, steps, seeds] of kinds) {
 
 /** Courses that once broke a rule, by their steps and not by their seed: a seed gives another
     course whenever the program or the store changes. */
+const tick = [0.95, 0, 0, 0, 0, 0, 1, 1]
+const opened = [tick, tick, tick]
+const deliver = [0.7]
+const theirs = [0.55, 0, 0, 0.2, 0.5]
 const found: [name: string, how: Partial<How>, tape: Tape][] = [
+  ['leaving after the other window went on typing', {}, [
+    ...opened, [0.9], tick, tick, tick, tick, [0.1, 0, 0, 0, 0.99, 0.75], [0.95, 0, 0, 0.7, 0.5], deliver,
+    tick, tick, tick, [0.1, 0.7, 0, 0, 0.99, 0.75], [0.95, 0, 0, 0.7, 0.5], deliver, tick, tick, tick, [0.1, 0, 0, 0, 0, 0.99],
+  ]],
+  ['the second title changed first', {}, [...opened, [0.1], [0.6, 0, 0.3], deliver, theirs]],
+  ['keep the area that someone else wrote', {}, [...opened, [0.1, 0, 0, 0.6, 0, 0.75], [0.6, 0, 0, 0.6, 0.8], deliver, theirs]],
+  ['an answer from before the move comes after it', {}, [
+    ...opened, [0.17, 0, 0.3, 0, 0, 0, 1, 1], [...deliver, 0, 0, 0, 0, 0, 1, 1], [0.4, 0, 0.7],
+  ]],
+  ['the form is gone when a comment is saved again', {}, [
+    ...opened, [0.4], [0.46], [0.7, 0, 0, 0.9, 0.7], [0.55, 0, 0, 0.65], deliver,
+  ]],
+  ['back to the first title before the answer', {}, [...opened, [0.1, 0, 0, 0, 0, 0.85]]],
+  ['another save before the first answer', {}, [...opened, [0.1, 0, 0, 0, 0, 0.9]]],
+  ['the other issue has a new title', {}, [...opened, tick, tick, [0.6, 0, 0.3]]],
   // A draft of a description is in a backup. After going back to it, the owner changes that
   // description, and the window moves the draft on to stand on the new text. That is the
   // owner's own change of that field, and nothing that goes to other data by itself.
