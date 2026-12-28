@@ -42,6 +42,21 @@ fn urgent() -> [Change; 1] {
 }
 
 #[test]
+fn an_edit_after_the_owner_trashed_the_claimed_issue_says_why_it_ended() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    claim(&b, &a, &id);
+    common::bin::trash(&b, nonlinear_core::TrashKind::Issue, &id);
+    let error = waits(&b, &a.ctx(), &id, &urgent(), [&[], &[]]).unwrap_err();
+    let CoreError::StandDown { code, detail, .. } = error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(code, nonlinear_core::StandDownCode::ClaimEnded);
+    assert_eq!(detail["in_the_trash"], true);
+}
+
+#[test]
 fn fields_and_what_blocks_it_change_in_one_step() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");

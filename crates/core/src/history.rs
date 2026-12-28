@@ -55,18 +55,17 @@ impl Store {
         at_once(limit as usize, "lines of the history")?;
         self.read(|conn| {
             let before = before.unwrap_or(i64::MAX);
-            // Undo can clear the issue's warning. The old words in that step
-            // and the step that undoes it still came from outside.
+            // Even after undo clears the warning, later lines can quote the old words.
+            // The first text of the edit can precede its warning in the same step.
             let columns = "SELECT events.id, at, actor, kind, before, after,
-                               coalesce(outside, 0) OR ((op IS 'edit' OR op IS 'undo') AND EXISTS(
-                                   SELECT 1 FROM events m WHERE m.id>=events.step AND m.step=events.step
-                                   AND m.issue_id=events.issue_id AND m.kind='issue.outside'
-                               )), prefix || '-' || number, step, issue_id
+                               coalesce(outside, 0) OR EXISTS(
+                                   SELECT 1 FROM events m WHERE m.issue_id=events.issue_id
+                                   AND m.kind='issue.outside' AND m.step <= events.id
+                               ), prefix || '-' || number, step, issue_id
                            FROM events
                            LEFT JOIN issues ON issues.id = issue_id
                            LEFT JOIN teams ON teams.id = team_id";
-            let last =
-                "AND NOT (kind='issue.outside' AND before=after
+            let last = "AND NOT (kind='issue.outside' AND before=after
                           AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))
                         ORDER BY events.id DESC LIMIT";
             let history = match issue {

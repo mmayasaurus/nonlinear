@@ -1436,6 +1436,35 @@ fn notice_text(b: &Bench) -> String {
 }
 
 #[test]
+fn history_warns_on_both_sides_of_an_outside_title_after_undo() {
+    let b = Bench::quick();
+    let id = b.issue("Mine");
+    let title = |from: &str, to: &str, outside| {
+        let change = common::edits::change(nonlinear_core::Field::Title, json!(from), json!(to));
+        b.store
+            .edit_issue(&owner_ctx(), &id, &[change], Default::default(), outside)
+            .unwrap()[0]
+    };
+    let outside = title("Mine", "From outside", true);
+    let clean = title("From outside", "Clean", false);
+    for event in [clean, outside] {
+        b.store.undo(&owner_ctx(), event, None).unwrap();
+    }
+    assert!(!b.store.view_issue(&id).unwrap().outside);
+    for issue in [Some(id.as_str()), None] {
+        let lines = b.store.history(issue, None, 20).unwrap();
+        let quoted: Vec<_> = lines
+            .iter()
+            .filter(|line| {
+                [line.before.as_deref(), line.after.as_deref()].contains(&Some("From outside"))
+            })
+            .collect();
+        assert_eq!(quoted.len(), 4);
+        assert!(quoted.iter().all(|line| line.outside), "{quoted:?}");
+    }
+}
+
+#[test]
 fn the_history_of_an_imported_issue_marks_outside_text() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");

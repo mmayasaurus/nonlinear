@@ -149,7 +149,8 @@ pub(crate) struct Client {
     current: Option<String>,
     /// Only the original name and data folder may use the number of this run.
     pub(crate) crew: Option<RunCrew>,
-    bad_number: bool,
+    /// A run can still check its own retirement if its key is refused mid-command.
+    inherited: bool,
     open: Option<Open>,
 }
 
@@ -203,10 +204,6 @@ impl Client {
             .http_status_as_error(false)
             .build()
             .into();
-        let binding = env::var_os(crate::place::RUN_CREW);
-        let crew = binding
-            .as_ref()
-            .and_then(|value| serde_json::from_slice(value.as_encoded_bytes()).ok());
         Client {
             home,
             agent,
@@ -215,8 +212,8 @@ impl Client {
             until: None,
             name: None,
             current: None,
-            bad_number: binding.is_some() && crew.is_none(),
-            crew,
+            crew: None,
+            inherited: false,
             open: None,
         }
     }
@@ -250,12 +247,19 @@ impl Client {
         self.until.map_or(until, |all| all.min(until))
     }
 
-    // A name on its own may belong to somebody else by now.
-    pub(crate) fn check_number(&self) -> Result<(), &'static str> {
-        if self.bad_number {
-            return Err(
-                "Nonlinear can't read this run's crew number. Ask the owner to start a new run.",
-            );
+    /// Only the name passed down by the wrapper goes with its number. A name
+    /// given again can belong to somebody else now.
+    pub(crate) fn inherit_number(
+        &mut self,
+        named: &crate::identity::Named,
+    ) -> Result<(), &'static str> {
+        if named.source == crate::identity::Source::Variable("NONLINEAR_AGENT")
+            && let Some(value) = env::var_os(crate::place::RUN_CREW)
+        {
+            self.inherited = true;
+            self.crew = Some(serde_json::from_slice(value.as_encoded_bytes()).map_err(|_| {
+                "Nonlinear can't read this run's crew number. Ask the owner to start a new run."
+            })?);
         }
         Ok(())
     }
@@ -273,8 +277,6 @@ impl Client {
         name: Option<&str>,
         wait: Duration,
     ) -> Result<SignedIn, ClientError> {
-        self.check_number()
-            .map_err(|why| ClientError::Words(why.into()))?;
         self.name = name.map(name_key);
         self.open = None;
         self.again(wait, |_, open, _| Ok(Some(open.signed_in)))
@@ -330,6 +332,23 @@ impl Client {
                     Ok(_) => return result,
                 };
                 if let ClientError::Refused(body) = error {
+                    // Check with the read key. Never repeat the rejected change.
+                    if self.inherited
+                        && self
+                            .open
+                            .as_ref()
+                            .is_some_and(|open| open.signed_in == SignedIn::Crew)
+                        && let Some((_, _, name)) = &self.crew
+                    {
+                        let mut reader = Client::hurried(self.home.clone(), self.patience);
+                        reader.until = self.until;
+                        reader.crew.clone_from(&self.crew);
+                        if let Some(retired) = reader.retired(place, name) {
+                            body.message = nonlinear_wire::retired(&retired);
+                            body.stand_down = Some(nonlinear_wire::RETIRED.into());
+                            return result;
+                        }
+                    }
                     // The refusal can arrive before the new key file.
                     body.message = if who == SignedIn::Crew {
                         "Nonlinear didn't accept this run's key. The crew member may have been \
@@ -350,10 +369,13 @@ impl Client {
         }
     }
 
-    /// The name of whoever the owner has retired under this name, as it is kept. Nothing if
-    /// nobody was, or if that can't be found out now.
+    /// The retired member's current name. A run can still know the number
+    /// after the owner has given its old name to somebody else.
     pub(crate) fn retired(&mut self, place: &Place, name: &str) -> Option<String> {
-        let op = Op::Retired { name: name.into() };
+        let op = Op::Retired {
+            name: name.into(),
+            crew: self.crew.as_ref().map(|(_, id, _)| *id),
+        };
         let reply = self.call(place, op, Duration::ZERO).ok()?;
         shaped::<Option<String>>(&reply.ok)?
     }
@@ -584,6 +606,7 @@ impl Client {
                 && (Some(*original) != folder || started != name)
             {
                 self.crew = None;
+                self.inherited = false;
             }
             let keys: Option<BTreeMap<String, String>> =
                 read(CREW).and_then(|text| serde_json::from_str(&text).ok());

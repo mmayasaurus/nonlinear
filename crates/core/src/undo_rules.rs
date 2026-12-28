@@ -235,7 +235,7 @@ const CAME_ALONG: &str =
 pub(crate) const GONE: &str = r#"{"removed":true}"#;
 
 /// The way back from an event of this kind, if the call that made it can be taken back.
-fn way(kind: &str) -> Way {
+pub(crate) fn way(kind: &str) -> Way {
     if let Some((of, _)) = changed_by(kind) {
         return Way::Edit(of);
     }

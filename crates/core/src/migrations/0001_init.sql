@@ -49,6 +49,8 @@ CREATE TABLE done_means(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER N
   author TEXT,                                                -- who proved it
   CHECK((attachment_id IS NULL) = (attachment_version IS NULL)),
   FOREIGN KEY(attachment_id, attachment_version) REFERENCES attachment_versions(attachment_id, version)) STRICT;
+-- The oldest spelling comes first. SQLite already breaks ties by the row ID.
+CREATE INDEX inside_areas ON issues(team_id, created_at) WHERE area IS NOT NULL AND NOT outside AND trashed_at IS NULL;
 -- An issue's children, looked up for every issue that is read.
 CREATE INDEX issues_by_parent ON issues(parent_id) WHERE parent_id IS NOT NULL;
 CREATE INDEX issues_by_column ON issues(status_id, board_order);  -- where the top of a column is

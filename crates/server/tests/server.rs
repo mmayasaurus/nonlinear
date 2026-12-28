@@ -545,6 +545,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (
             Op::Retired {
                 name: "agent-b".into(),
+                crew: None,
             },
             true,
         ),

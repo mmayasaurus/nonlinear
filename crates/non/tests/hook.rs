@@ -433,6 +433,45 @@ fn stand_in() -> (TempDir, Command) {
 }
 
 #[test]
+fn a_name_given_to_the_hook_in_a_numbered_run_means_its_current_holder() {
+    for first in [false, true] {
+        let team = Team::new();
+        let run = agent(&team, "agent-a").after_rename();
+        let own = team.run("run-1");
+        let session = claude(&own);
+        let input = session.starts(&run.folder, "startup").to_string();
+        let words = if first {
+            ["--agent", "agent-a", "hook", "--program", session.program]
+        } else {
+            ["hook", "--program", session.program, "--agent", "agent-a"]
+        };
+        let said = run.non_with(&words, Some(input.as_bytes()));
+        assert_eq!(said.code, Some(0), "{said:?}");
+        let text = context(serde_json::from_str(&said.out).ok());
+        assert!(text.contains("on shift there as \"agent-a\""), "{text}");
+    }
+}
+
+#[test]
+fn a_live_name_in_a_numbered_run_means_its_current_holder() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let run = a.after_rename();
+    a.with(CLAUDE, "run-1").does(&["sign-on"]);
+    let said = starts(&run, claude("run-1"));
+    assert!(said.contains("on shift there as \"agent-a\""), "{said}");
+}
+
+#[test]
+fn a_folder_name_in_a_numbered_run_means_its_current_holder() {
+    let team = Team::new();
+    let run = agent(&team, "agent-a").after_rename();
+    fs::write(run.folder.join(".fleet-agent"), team.real("agent-a")).unwrap();
+    let said = starts(&nameless(&run), claude("run-1"));
+    assert!(said.contains("on shift there as \"agent-a\""), "{said}");
+}
+
+#[test]
 fn a_rename_still_reports_issues_when_whoami_fails() {
     for silent in [false, true] {
         let (dir, mut command) = stand_in();
@@ -1150,6 +1189,8 @@ fn an_input_that_never_ends_isnt_waited_for() {
 fn in_a_shell(agent: &Agent, before: &str, event: &Value) -> Said {
     let real = agent.command(&["hook", "--program", "claude"]);
     let mut shell = Command::new("/bin/sh");
+    // Keep the test run separate from any conversation that started the test.
+    shell.env_clear();
     for (name, value) in real.get_envs() {
         if let Some(value) = value {
             shell.env(name, value);
@@ -1218,12 +1259,12 @@ fn nothing_that_is_full_or_missing_or_closed_troubles_the_program() {
     // Something that isn't its own file is left as it is.
     let temporary = team.server.folder(&team.real("temporary agent-a"));
     hook(&a, session, &used);
-    let file = fs::read_dir(&temporary)
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
+    let mut files = fs::read_dir(&temporary).unwrap();
+    let file = files.next().unwrap().unwrap().path();
+    assert!(
+        files.next().is_none(),
+        "one run should have just one counter"
+    );
     fs::remove_file(&file).unwrap();
     let elsewhere = temporary.join("elsewhere");
     std::os::unix::fs::symlink(&elsewhere, &file).unwrap();

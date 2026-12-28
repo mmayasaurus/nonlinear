@@ -213,8 +213,8 @@ impl Run<'_> {
             ..here
         };
         let most = longest(LONGEST, "NON_TEST_LONGEST");
-        let client = Client::hurried(home.clone(), most);
-        if let Err(why) = client.check_number() {
+        let mut client = Client::hurried(home.clone(), most);
+        if let Err(why) = client.inherit_number(&named) {
             return Err(format!("{why}\nNothing was started.").into());
         }
         let mut crew = None;
@@ -367,17 +367,17 @@ fn sign_on(
     .ok_or_else(late)?;
     *crew = client.crew.clone();
     if who.map_err(trouble)? != SignedIn::Crew {
-        if crew.is_some() {
-            return Err(Trouble::Stop(
-                format!("{}\nNothing was started.", crate::client::LOST_NUMBER).into(),
-            ));
-        }
         let here = place.clone();
         let name = named.name.clone();
         if let Some(name) = within(left(), move || client.retired(&here, &name)).flatten() {
             let mut failed = retired(&name);
             failed.message.push_str("\nNothing was started.");
             return Err(Trouble::Stop(failed.into()));
+        }
+        if crew.is_some() {
+            return Err(Trouble::Stop(
+                format!("{}\nNothing was started.", crate::client::LOST_NUMBER).into(),
+            ));
         }
         let who = unknown(named);
         return Err(Trouble::Stop(

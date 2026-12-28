@@ -278,12 +278,14 @@ impl Store {
         self.read(|conn| still_here(conn, actor))
     }
 
-    /// The name of whoever the owner has retired under this name, as it is kept. Nothing if
-    /// nobody was, also if the crew has somebody by that name now. Capitals make no
-    /// difference, as wherever a name is looked up.
-    pub fn retired_name(&self, name: &str) -> Result<Option<String>, CoreError> {
-        let sql = "SELECT name FROM crew WHERE name_key = ?1 AND trashed_at IS NOT NULL";
+    /// A run knows the number even if the owner renamed the member before retirement.
+    pub fn retired_name(&self, name: &str, crew: Option<i64>) -> Result<Option<String>, CoreError> {
         self.read(|conn| {
+            if let Some(id) = crew {
+                let sql = "SELECT name FROM crew WHERE id = ?1 AND trashed_at IS NOT NULL";
+                return Ok(conn.query_row(sql, [id], |r| r.get(0)).optional()?);
+            }
+            let sql = "SELECT name FROM crew WHERE name_key = ?1 AND trashed_at IS NOT NULL";
             Ok(conn
                 .query_row(sql, [name_key(name)], |r| r.get(0))
                 .optional()?)

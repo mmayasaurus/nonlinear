@@ -367,7 +367,7 @@ test('of two edits to one field the last one counts, also if the first is slow o
   }
 })
 
-test.each(['blocked_by', 'not_blocked_by'] as const)('a later title leaves a refused change to %s in the list', async (which) => {
+test.each(['blocked_by', 'not_blocked_by', 'related', 'not_related', 'duplicate', 'not_duplicate'] as const)('a later title leaves a refused change to %s in the list', async (which) => {
   const server = one()
   const store = await open(server)
   server.byHand.add('edit_issue')

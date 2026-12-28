@@ -473,9 +473,12 @@ fn an_edit_of_one_issue_with_its_ties_asks_who_had_it_too() {
     // Nothing of it happened, the tie neither.
     assert_eq!(newest_event(&b), at);
     assert_eq!(holder(&b, &id).as_deref(), Some("agent-z"));
-    to_done(&json!(shown(&b, &id))).unwrap();
+    let events = to_done(&json!(shown(&b, &id))).unwrap();
     assert_eq!(
         (row(&b, &id).status_kind.as_str(), holder(&b, &id)),
         ("done", None)
     );
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_ne!(row(&b, &id).status_kind, "done");
+    assert!(b.store.view_issue(&id).unwrap().blocked_by.is_empty());
 }

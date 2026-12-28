@@ -848,7 +848,7 @@ async fn who_was_retired() {
     let reader = s.reader();
     let asks = async |name: &str| -> Option<String> {
         let name = name.into();
-        ask(&s, &reader, Op::Retired { name }).await
+        ask(&s, &reader, Op::Retired { name, crew: None }).await
     };
     assert_eq!(asks("agent-a").await, None);
     let it = TrashId {
@@ -860,6 +860,14 @@ async fn who_was_retired() {
     assert_eq!(asks("AGENT-A").await.as_deref(), Some("agent-a"));
     assert_eq!(asks("agent-b").await, None);
     assert_eq!(asks("agent-x").await, None);
+    for (crew, name, expected) in [(1, "agent-b", Some("agent-a")), (2, "agent-a", None)] {
+        let op = Op::Retired {
+            name: name.into(),
+            crew: Some(crew),
+        };
+        let found: Option<String> = ask(&s, &reader, op).await;
+        assert_eq!(found.as_deref(), expected);
+    }
     let _: Vec<i64> = owner(&s, OwnerOp::PutBack(vec![it])).await;
     assert_eq!(asks("agent-a").await, None);
 }

@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use nonlinear_wire::{Notice, NoticeAsk, Op, Place};
+use nonlinear_wire::{FolderId, Notice, NoticeAsk, Op, Place};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -283,6 +283,28 @@ fn a_refused_numbered_key_can_still_be_in_the_file() {
     let asked = fake.asked();
     assert_eq!(asked.len(), 4);
     assert_eq!(asked[2].body, asked[3].body);
+}
+
+#[test]
+fn a_refused_read_key_does_not_ask_about_retirement_again() {
+    let home = home();
+    fs::write(home.path().join("keys.json"), "{}").unwrap();
+    let fake = Fake::on(home.path(), |_| {
+        Answer::Json(
+            401,
+            json!({"stand_down":null,"message":nonlinear_core::UNKNOWN_KEY,
+            "detail":null,"notice":null}),
+        )
+    });
+    let mut client = Client::new(home.path().into());
+    client.inherited = true;
+    client.crew = Some((FolderId::of(home.path()).unwrap(), 1, "AGENT-A".into()));
+    assert_eq!(
+        client.sign_in(Some("agent-a"), LONG).unwrap(),
+        SignedIn::Unknown
+    );
+    assert_eq!(client.retired(&place(), "agent-a"), None);
+    assert_eq!(fake.asked().len(), 1);
 }
 
 #[test]

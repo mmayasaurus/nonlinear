@@ -5,7 +5,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesBlockers, changesOf, claimIn, confirmed, conflictsWithProof, draftAbout, eachChange, isDraftKey, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesLinks, changesOf, claimIn, confirmed, conflictsWithProof, draftAbout, eachChange, isDraftKey, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -414,7 +414,7 @@ export class Line {
         changesOf(op).some((other) => other.change.field === change.field && same(other.what, what) && follows(other.change, change)),
       ),
     }))
-    const isPassed = !changesBlockers(one.op) && heirs.length > 0 && heirs.every(({ next }) => next)
+    const isPassed = !changesLinks(one.op) && heirs.length > 0 && heirs.every(({ next }) => next)
     if (how === 'all or nothing' && !isPassed) return false
     for (const { what, change, next } of heirs) {
       if (!next) continue

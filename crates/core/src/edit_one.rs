@@ -4,18 +4,18 @@ use nonlinear_wire::{Change, Edit, Field, What};
 use serde_json::json;
 
 use crate::edit::{Purpose, edit_in};
-use crate::issues::{clean_area, find_issue, outside_area, outside_label, touch};
+use crate::issues::{clean_area, outside_area, outside_label, touch};
 use crate::label_names::parse_label;
 use crate::labels::Labels;
 use crate::relations::{RELATIONS, set_relations};
 use crate::sizes::changed_at_once;
 use crate::store::newest_event;
+use crate::undo_rules::{Way, way};
 use crate::{CoreError, Ctx, Store, Tx};
 
 impl Store {
     /// Changes fields and relations of an issue as one step. Gives back the
-    /// numbers of the events that this left in the issue's own history, none if all of it
-    /// was so already.
+    /// events in this issue's history that can take it back, none if nothing changed.
     ///
     /// Each pair gives the IDs to add and remove, for blockers, related issues and duplicates in that order.
     /// Whoever asks has to be allowed to change this issue. For the ones that block it,
@@ -42,7 +42,7 @@ impl Store {
                         .sum::<usize>(),
             )?;
             let since = newest_event(tx.conn)?;
-            let issue = find_issue(tx.conn, id)?;
+            let issue = crate::access::find_to_change(tx, id)?;
             if outside {
                 crate::access::may_change(tx, &issue)?;
                 if !changes
@@ -77,12 +77,18 @@ impl Store {
             for (kind, (on, off)) in RELATIONS.into_iter().zip(links) {
                 set_relations(tx, &issue, kind, on, off)?;
             }
-            let mut statement = tx
-                .conn
-                .prepare("SELECT id FROM events WHERE id > ?1 AND issue_id = ?2 ORDER BY id")?;
-            let events: Vec<i64> = statement
-                .query_map([since, issue.id], |r| r.get(0))?
-                .collect::<Result<_, _>>()?;
+            // Each link also has a line on the other issue. A claim that ended
+            // with this edit has a line here but can't take the edit back.
+            let mut statement = tx.conn.prepare(
+                "SELECT id, kind FROM events WHERE id > ?1 AND issue_id = ?2 ORDER BY id",
+            )?;
+            let mut rows = statement.query([since, issue.id])?;
+            let mut events = Vec::new();
+            while let Some(row) = rows.next()? {
+                if !matches!(way(&row.get::<_, String>(1)?), Way::None | Way::Never) {
+                    events.push(row.get(0)?);
+                }
+            }
             // A confirmation needs a change that can take it back.
             if outside
                 && !marked

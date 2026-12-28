@@ -566,7 +566,7 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
             Op::Whoami => value(store.whoami(ctx)),
-            Op::Retired { name } => value(store.retired_name(&name)),
+            Op::Retired { name, crew } => value(store.retired_name(&name, crew)),
             Op::SignOn {
                 hooked,
                 wrapped,

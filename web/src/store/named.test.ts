@@ -88,6 +88,9 @@ test('whatever somebody wrote is found in a call, and nothing else is', () => {
   expect(texts({ owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', at: 5 }] } })).toEqual([])
   // One issue with what it waits for: its changes are found as those of an edit are.
   const withTies = { edit_issue: { id: 'TST-1', changes: [{ field: 'title' as const, from: 'Old', to: 'New' }], blocked_by: ['TST-2'], not_blocked_by: [] } }
+  for (const key of ['related', 'not_related', 'duplicate', 'not_duplicate']) {
+    expect(texts({ edit_issue: { ...withTies.edit_issue, changes: [], [key]: ['TST-3'] } })).toEqual([])
+  }
   expect(texts(withTies)).toEqual([['title', 'New']])
   expect(texts({ window: { set_draft: { key: 'draft.TST-1.comment', there: null, value: { from: 'a', text: 'b' } } } })).toEqual([
     ['text', 'b'],

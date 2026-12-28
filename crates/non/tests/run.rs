@@ -502,6 +502,15 @@ fn a_retirement_while_the_run_is_asking_for_its_account() {
 }
 
 #[test]
+fn a_numbered_run_retired_between_sign_in_and_the_command_stands_down() {
+    let team = Team::on(Arc::new(Server::start()));
+    let run = agent(&team, "agent-a").after_rename();
+    let _fake = retire_on_the_way(&team, &run, false);
+    let why = run.fails(2, &["next"]);
+    assert!(why.contains("STAND DOWN: stop working."), "{why}");
+}
+
+#[test]
 fn a_member_retired_during_a_command_hears_what_to_do() {
     let team = Team::on(Arc::new(Server::start()));
     let a = agent(&team, "agent-a");
@@ -513,6 +522,58 @@ fn a_member_retired_during_a_command_hears_what_to_do() {
         "{why}"
     );
     assert!(!why.contains("keys.json"), "{why}");
+}
+
+#[test]
+fn a_name_given_again_in_a_numbered_run_means_its_current_holder() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let run = a.after_rename();
+    let now = a.ok(&["whoami"])["crew"].clone();
+    assert_ne!(run.ok(&["whoami"])["crew"], now);
+    fs::write(a.folder.join(".fleet-agent"), team.real("agent-a")).unwrap();
+    let file = run.with("NONLINEAR_AGENT", "");
+    let fleet = file.with("FLEET_AGENT", "agent-a");
+    let ids = [
+        run.ok(&["--agent", "agent-a", "whoami"]),
+        file.ok(&["whoami"]),
+        fleet.ok(&["whoami"]),
+        run.ok(&[
+            "run",
+            "--agent",
+            "agent-a",
+            "--",
+            env!("CARGO_BIN_EXE_non"),
+            "--json",
+            "whoami",
+        ]),
+    ];
+    assert_eq!(ids.each_ref().map(|me| &me["crew"]), [&now; 4]);
+}
+
+#[test]
+fn a_retired_numbered_run_stands_down_even_after_a_rename() {
+    for rename in [false, true] {
+        let team = Team::new();
+        let a = agent(&team, "agent-a");
+        let id = a.ok(&["whoami"])["crew"].clone();
+        let run = if rename {
+            a.after_rename()
+        } else {
+            let folder = nonlinear_wire::FolderId::of(&team.server.home).unwrap();
+            a.with(
+                "NONLINEAR_CREW",
+                &json!([folder, id, "AGENT-A"]).to_string(),
+            )
+        };
+        team.owner(json!({"owner":{"trash":[{"kind":"crew","id":id.to_string()}]}}));
+        let command = run.non(&["next"]);
+        let nested = says(&run, &[], "echo ran");
+        for said in [command, nested] {
+            assert_eq!((said.code, said.out.as_str()), (Some(2), ""), "{said:?}");
+            assert!(said.err.contains("STAND DOWN: stop working."), "{said:?}");
+        }
+    }
 }
 
 #[test]
@@ -1145,6 +1206,7 @@ fn an_unreadable_crew_number_never_goes_by_name() {
     let issue = team.issue("One");
     for value in ["1", "nonsense", ""] {
         let bad = a.with("NONLINEAR_CREW", value);
+        assert_eq!(bad.ok(&["--agent", "agent-a", "whoami"])["name"], "agent-a");
         let why = bad.fails(1, &["comment", &issue, "Who is this?"]);
         assert!(
             why.contains("crew number") && why.contains("Ask the owner"),

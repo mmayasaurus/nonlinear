@@ -123,11 +123,12 @@ pub enum Op {
     /// runs. Answers the name of the crew member on shift in exactly this run, a list
     /// of their names if several share it, or `null`. The folder says nothing here.
     WhoseRun,
-    /// Whether the owner has retired somebody of this name. Answers their name as it is
-    /// kept, or `null`. An agent that was retired has no key to ask with, and its name is
-    /// in no file any more, so `non` asks this before it calls a name unknown.
+    /// The retired member's name or `null`. A run's number takes precedence
+    /// because the name it started with may now belong to somebody else.
     Retired {
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crew: Option<i64>,
     },
     /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
     Next {

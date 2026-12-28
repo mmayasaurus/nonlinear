@@ -116,6 +116,30 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
 }
 
 #[test]
+fn a_tool_in_a_numbered_run_follows_the_number_until_given_a_name() {
+    let team = Team::new();
+    let run = team.agent("agent-a").after_rename();
+    let mut inherited = Mcp::start(&run);
+    let mut named = Mcp::of(&team, run.command(&["--agent", "agent-a", "mcp"]));
+    named.begin("2025-11-25");
+    for (tool, name) in [(&mut inherited, "agent-b"), (&mut named, "agent-a")] {
+        let said = tool.does("whoami", json!({"folder":here(&run)}));
+        assert!(said.starts_with(&format!("You are \"{name}\".")), "{said}");
+    }
+}
+
+#[test]
+fn a_tool_in_a_retired_numbered_run_stands_down_after_a_rename() {
+    let team = Team::new();
+    let run = team.agent("agent-a").after_rename();
+    let id = run.ok(&["whoami"])["crew"].to_string();
+    let mut tool = Mcp::start(&run);
+    team.owner(json!({"owner":{"trash":[{"kind":"crew","id":id}]}}));
+    let said = tool.fails("mine", json!({"folder":here(&run)}));
+    assert!(said.contains("STAND DOWN: stop working."), "{said}");
+}
+
+#[test]
 fn the_name_can_come_with_the_command_that_starts_it() {
     let team = Team::new();
     team.agent("agent-a");

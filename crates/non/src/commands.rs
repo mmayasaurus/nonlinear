@@ -75,6 +75,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
             };
             return ending.end(Ok(done), None);
         }
+        Command::Hook { .. } => return crate::hook::run(given),
         Command::Mcp => return mcp::run(agent),
         _ => {}
     }
@@ -235,19 +236,22 @@ impl Ready {
         place: Place,
         named: Option<Named>,
     ) -> Result<(Ready, Option<String>), Failed> {
+        if let Some(named) = &named {
+            client.inherit_number(named).map_err(Failed::new)?;
+        }
         let name = named.as_ref().map(|named| named.name.as_str());
         let signed_in = client
             .sign_in(name, WAIT)
             .map_err(|error| failed(error, command))?;
         let mut only_reads = None;
         if let (SignedIn::Unknown, Some(named)) = (signed_in, &named) {
-            if client.crew.is_some() {
-                return Err(Failed::new(crate::client::LOST_NUMBER));
-            }
             // The name of somebody who was retired is in no file any more either. That one
             // has to stop, whatever it asks for.
             if let Some(name) = client.retired(&place, &named.name) {
                 return Err(retired(&name));
+            }
+            if client.crew.is_some() {
+                return Err(Failed::new(crate::client::LOST_NUMBER));
             }
             let who = unknown(named);
             if needs_somebody(command) {
