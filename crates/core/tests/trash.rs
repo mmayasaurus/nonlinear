@@ -1794,7 +1794,7 @@ fn every_column_with_a_text_is_thought_of() {
         ("limit_readings", "account name"),
         ("session_runs", "run session_id"),
         ("token_days", "account day model program run"),
-        ("token_files", "file state"),
+        ("token_files", "file skipped state"),
         ("token_folders", "account key program sure_from"),
         ("token_gaps", "day"),
     ];
