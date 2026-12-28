@@ -31,8 +31,8 @@ import './trash.css'
 export interface TrashProps {
   trash: InTrash
   onPutBack: (item: TrashItem) => void
-  /** The one that is being put back now. */
-  puttingBack: ShownInTrash | null
+  /** Those that are being put back now: a second one can be pressed while the first one goes. */
+  puttingBack: readonly ShownInTrash[]
   /** Opens `TrashEmpty`. Nothing is removed before that has its answer. */
   onEmpty: () => void
   /** Why the last thing couldn't be put back and what to do, in the server's words. */
@@ -43,7 +43,7 @@ export interface TrashProps {
 /** The trash. Nothing in it is gone. */
 export function Trash({ trash, onPutBack, puttingBack, onEmpty, error = null, off }: TrashProps) {
   const { items } = trash
-  const busy = puttingBack && keyOf(puttingBack)
+  const busy = new Set(puttingBack.map(keyOf))
   const still = stillThere(trash)
   // When a line goes, the next one has the focus, and never a button in it.
   const list = useNextLine()
@@ -99,7 +99,7 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, error = null, of
                   size="snug"
                   icon="undo"
                   label={`Put back ${calledInTrash(item)}`}
-                  isPending={busy === keyOf(item)}
+                  isPending={busy.has(keyOf(item))}
                   onPress={() => {
                     onPutBack(item)
                   }}
@@ -199,6 +199,12 @@ function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: T
       }
       actions={
         <>
+          {/* Above the word that was typed, over the whole width: in the list it could be out of sight. */}
+          {error !== null && (
+            <div className="empty-no">
+              <Refused what="That didn’t work.">{error}</Refused>
+            </div>
+          )}
           <Button onPress={close} isDisabled={isRemoving}>
             Cancel
           </Button>
@@ -266,7 +272,6 @@ function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: T
         <strong>This can’t be undone.</strong> The history still says who did what and when, but the words are gone.{' '}
         {keptElsewhere(until === null ? null : untilDay, copies, hasFiles)}
       </p>
-      {error !== null && <Refused what="That didn’t work.">{error}</Refused>}
     </Dialog>
   )
 }

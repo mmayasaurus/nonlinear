@@ -158,7 +158,7 @@ const inTrash: InTrash = {
     thrown('fact', '8', 'The build needs last year’s tools', now - 9 * DAY, { fact: 'learned', author: 'agent-b' }),
   ],
   in_backups_until: now + 365 * DAY,
-  other_copies: 0,
+  other_copies: Number(asked.get('copies') ?? '0'),
   unfinished: false,
   files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: 0 },
 }
@@ -693,7 +693,7 @@ function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptyin
   const off = useAway()
   const [items, setItems] = useState(nothing ? [] : inTrash.items)
   const [isOpen, setIsOpen] = useState(emptying)
-  const [puttingBack, setPuttingBack] = useState<TrashItem | null>(null)
+  const [puttingBack, setPuttingBack] = useState<readonly TrashItem[]>([])
   const [isRemoving, setIsRemoving] = useState(false)
   const [refused, setRefused] = useState<{ putBack?: string; remove?: string }>({})
   // Something that somebody throws away in another window meanwhile. A test says when:
@@ -723,10 +723,10 @@ function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptyin
           }}
           onPutBack={(item) => {
             note(`put back ${item.kind} ${item.id}`)
-            setPuttingBack(item)
+            setPuttingBack((those) => [...those, item])
             setRefused({})
             server(() => {
-              setPuttingBack(null)
+              setPuttingBack((those) => those.filter((one) => one !== item))
               if (asked.has('refuses')) setRefused({ putBack: 'TST-14 is gone for good, so its file has nowhere to go.' })
               else setItems((there) => there.filter((one) => one !== item))
             })

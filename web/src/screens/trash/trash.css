@@ -136,6 +136,14 @@
     line-height: 1.5;
     text-wrap: pretty;
   }
+  .empty-no {
+    flex: 0 0 100%;
+    order: -1;
+
+    .refused {
+      margin-top: 0;
+    }
+  }
   .empty-sure {
     display: flex;
     align-items: center;

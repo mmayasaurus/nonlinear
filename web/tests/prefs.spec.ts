@@ -77,6 +77,17 @@ async function expectNotSaid(page: Page, words: string | RegExp) {
   expect(await page.getByText(words).count()).toBe(0)
 }
 
+/** All of it can be seen: nothing lies over it, and no edge of what scrolls cuts it off. What is
+    scrolled away counts as visible otherwise. */
+async function expectInSight(one: Locator) {
+  await expect(one).toBeVisible()
+  const seen = await one.evaluate((at) => {
+    const { left, right, top, bottom } = at.getBoundingClientRect()
+    return [top + 2, (top + bottom) / 2, bottom - 2].every((y) => at.contains(document.elementFromPoint((left + right) / 2, y)))
+  })
+  expect(seen).toBe(true)
+}
+
 const pages = [
   'Preferences', 'PreferencesOff', 'PreferencesUnasked', 'PreferencesLook',
   'Backups', 'BackupsTrouble', 'BackupsSame', 'BackupsNone', 'BackupsFewHours', 'BackupsCopyFailed', 'LookInside', 'BarTest', 'BarPractice',
@@ -676,12 +687,22 @@ test('what is put back is the line that was pressed, the next line has the focus
   await page.clock.runFor(60)
   expect(await asked(page)).toHaveLength(1)
 
+  // Two on their way: the first one can't be sent again while the second one goes.
+  await openStill(page, 'Trash', { wait: '200' })
+  for (const i of [1, 3, 1, 3]) {
+    await lines.nth(i).getByRole('button').focus()
+    await page.keyboard.press('Enter')
+  }
+  expect(await asked(page)).toEqual(['put back file 3', 'put back label 4'])
+  await page.clock.runFor(210)
+  await expect(lines).toHaveCount(4)
+
   // While Nonlinear doesn't answer, nothing is put back.
   await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
   await lines.nth(0).getByRole('button').focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
-  expect(await asked(page)).toHaveLength(1)
+  expect(await asked(page)).toHaveLength(2)
 
   // The server says no: its words stand there, and the thing is still in the trash.
   await openStill(page, 'Trash', { wait: '50', refuses: '' })
@@ -773,12 +794,18 @@ test('nothing in the trash is ticked at first, and only what is ticked goes, aft
   await expect(ask.getByRole('checkbox', { checked: true })).toHaveCount(0)
   await expect(word).toHaveValue('')
 
-  // The server says no: its words stand in the question, and what was ticked is still ticked.
-  await open(page, 'TrashEmpty', { refuses: '' })
-  await ask.getByRole('checkbox', { name: /^TST-16/ }).press('Space')
+  // The server says no: its words stand above the word that was typed, in sight in the smallest
+  // window too, and what was ticked is still ticked.
+  await page.setViewportSize(sizes.smallest)
+  await open(page, 'TrashEmpty', { refuses: '', copies: '3' })
+  // With a file, and with older copies, there is the most to read.
+  await ask.getByRole('checkbox', { name: /^old-claim-test/ }).press('Space')
   await word.fill('remove')
   await ask.getByRole('button', { name: 'Remove 1 thing for good' }).click()
   await expect(ask.getByRole('alert')).toHaveText('That didn’t work. There is no room on the disk to do this safely. Free up some space, then try again.')
+  await expectInSight(ask.getByRole('alert'))
+  const [no, field] = [await ask.getByRole('alert').boundingBox(), await word.boundingBox()]
+  expect((no?.y ?? 0) + (no?.height ?? 0)).toBeLessThanOrEqual(field?.y ?? 0)
   await expect(ask.getByRole('checkbox', { checked: true })).toHaveCount(1)
   await expect(ask.getByRole('button', { name: 'Remove 1 thing for good' })).toBeEnabled()
 })
