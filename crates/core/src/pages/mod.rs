@@ -7,6 +7,7 @@ mod draft;
 mod join;
 mod pieces;
 mod spelling;
+mod words;
 
 // What the rest of the core takes from here.
 #[expect(unused_imports, reason = "nothing writes pages yet")]

@@ -4,13 +4,14 @@
 //! Nothing here takes two parts for one because they say the same.
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use super::compare::{
-    Compared, Fate, Origin, Side, Step, plain_ends, property_name, runs_of, says_enough, with_ends,
+    Compared, Fate, Origin, Side, Step, plain_ends, property_name, says_enough, with_ends,
 };
 use super::join::{Deed, Joined, LONG, Place, Verdict, Work, numbers_of, version};
 use super::pieces::{Piece, PieceKind};
+use super::words::runs_of;
 
 /// A part of the text to come, or where one stood.
 #[derive(Debug, Clone)]
@@ -892,7 +893,8 @@ impl Work<'_, '_> {
 
     /// If one of them cut a paragraph in two, or made one of two, and then moved a half or wrote
     /// a lot into it, nobody can tell where that half is from. It is taken for something new, and
-    /// its words are there once from each. Gives back what the second one did there.
+    /// its words are there once from each, or are back though the first one took them out. Gives
+    /// back what the second one did there.
     pub fn said_twice(
         &self,
         draft: &Draft,
@@ -914,36 +916,36 @@ impl Work<'_, '_> {
                     None => false,
                 },
             );
-        let mut runs: HashMap<u64, usize> = HashMap::new();
-        for node in of_first {
-            runs.extend(runs_of(&node.words).map(|run| (run, 0)));
+        let mut runs: HashSet<u64> = of_first.flat_map(|node| runs_of(&node.words)).collect();
+        // What the first one took out or wrote anew.
+        let changes = self.by_first.changes.iter();
+        for was in changes.flat_map(|change| &change.was) {
+            runs.extend(runs_of(self.sides.base.parts[*was].words));
         }
         let mut found: Vec<(u64, Deed)> = Vec::new();
-        if runs.is_empty() {
-            return Vec::new();
-        }
         for node in there {
             let origin = node.second.map(|now| self.by_second.origins[now]);
             let is_new = matches!(origin, Some(Origin::New | Origin::Changed(_)));
             if let Some(deed) = node.deed.filter(|_| node.from_second && is_new) {
-                let both = runs_of(&node.words).filter(|run| runs.contains_key(run));
+                let both = runs_of(&node.words).filter(|run| runs.contains(run));
                 found.extend(both.map(|run| (run, deed)));
             }
         }
-        // Common phrases are in many places. These are the words of one place in the base, and
-        // each of the two still has them once.
-        for text in texts {
-            if found.is_empty() {
-                break;
-            }
-            runs = found.iter().map(|(run, _)| (*run, 0)).collect();
+        if found.is_empty() {
+            return Vec::new();
+        }
+        // Common phrases are in many places. These are the words of one place in the base. The
+        // second one still has them once, and the first one too or not at all.
+        let mut counts: HashMap<u64, [usize; 3]> =
+            found.iter().map(|(run, _)| (*run, [0; 3])).collect();
+        for (side, text) in texts.into_iter().enumerate() {
             for run in runs_of(text) {
-                if let Some(count) = runs.get_mut(&run) {
-                    *count += 1;
+                if let Some(count) = counts.get_mut(&run) {
+                    count[side] += 1;
                 }
             }
-            found.retain(|(run, _)| runs[run] == 1);
         }
+        found.retain(|(run, _)| matches!(counts[run], [1, 0 | 1, 1]));
         found.into_iter().map(|(_, deed)| deed).collect()
     }
 }

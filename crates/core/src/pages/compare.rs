@@ -2,13 +2,13 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::mem::{Discriminant, discriminant};
 use std::ops::Range;
 
 use similar::{Algorithm, DiffOp, capture_diff_slices};
 
 use super::pieces::{Piece, PieceKind, pieces};
+use super::words::{is_half, number_of, words_of};
 
 /// A piece without its last line end, and without the blank lines around it.
 #[derive(Debug, Clone)]
@@ -268,7 +268,7 @@ pub(super) fn compare(old: &Side, old_keys: &[u32], new: &Side, new_keys: &[u32]
         stretch.is_aligned = all.align(old, new, [old_keys, new_keys], &firm, stretch);
     }
     stretches.push(end);
-    all.find_moved(old, old_keys, new_keys);
+    all.find_moved(old, new, old_keys, new_keys);
     all.find_alike(old, new, &stretches);
     all.find_halves(old, new);
     let mut now = 0;
@@ -381,14 +381,12 @@ fn cost(a: &Look, b: &Look, kinds: [PieceKind; 2], firm: f32) -> Option<f32> {
     if a.says == b.says {
         return Some(0.3);
     }
-    if a.is_row != b.is_row || a.name.is_some() != b.name.is_some() {
-        return None;
-    }
+    let is_property = a.name.is_some() || b.name.is_some();
     let alike = a.alike(b);
     if alike >= 0.5 {
         return Some(0.3 + (1.0 - alike) * 0.5);
     }
-    if a.name.is_some() {
+    if a.is_row != b.is_row || is_property {
         return None;
     }
     Some(1.04 + firm * 0.9 + if is_same_kind { 0.0 } else { 0.5 })
@@ -498,7 +496,7 @@ impl Compared {
 
     /// Word for word the same at another place, if it is there once in both texts and says
     /// something. A line of dashes that went here and came there is no such thing.
-    fn find_moved(&mut self, old: &Side, old_keys: &[u32], new_keys: &[u32]) {
+    fn find_moved(&mut self, old: &Side, new: &Side, old_keys: &[u32], new_keys: &[u32]) {
         let went: HashMap<u32, usize> = (0..old_keys.len())
             .filter(|&was| self.is_open(was))
             .map(|was| (old_keys[was], was))
@@ -514,12 +512,24 @@ impl Compared {
             counts
         };
         let (in_old, in_new) = (count(old_keys), count(new_keys));
+        // "no" that is ticked and "no" that isn't are the same short word twice.
+        let mut boxes: HashMap<Cow<str>, [usize; 2]> = HashMap::new();
+        for (text, side) in [old, new].into_iter().enumerate() {
+            for part in side.parts.iter().filter(|part| tick(part.kind).is_some()) {
+                boxes.entry(says(part)).or_default()[text] += 1;
+            }
+        }
+        let is_other_box = |part: &Part| {
+            let is_box = tick(part.kind).is_some();
+            is_box && !says_enough(part) && boxes[&says(part)].iter().any(|&count| count > 1)
+        };
         for (now, key) in new_keys.iter().enumerate() {
             if self.origins[now] == Origin::New
                 && let Some(&was) = went.get(key)
                 && in_old[key] == 1
                 && in_new[key] == 1
                 && old.parts[was].words.contains(char::is_alphanumeric)
+                && !is_other_box(&old.parts[was])
             {
                 self.fates[was] = Fate::Moved(now);
                 self.origins[now] = Origin::Moved(was);
@@ -582,11 +592,9 @@ impl Compared {
             let near = |at: usize| (at.saturating_sub(NEAR)..=at + NEAR).filter(move |&i| i != at);
             let new_ones: Vec<usize> = near(now)
                 .filter(|&at| self.origins.get(at) == Some(&Origin::New))
-                .filter(|&at| says_enough(&new.parts[at]))
                 .collect();
             let open_ones: Vec<usize> = near(was)
                 .filter(|&at| at < self.fates.len() && self.is_open(at))
-                .filter(|&at| says_enough(&old.parts[at]))
                 .collect();
             if new_ones.is_empty() && open_ones.is_empty() {
                 continue;
@@ -717,14 +725,12 @@ impl Compared {
         }
         // Each that went stands where it would stand if all were spread evenly. What the other
         // side wrote behind it then has a place.
-        {
-            let mut gone = 0;
-            for (j, &now) in came.iter().enumerate() {
-                self.steps.push(Step::Now(now));
-                while gone < went.len() && (gone + 1) * came.len() <= (j + 1) * went.len() {
-                    self.steps.push(Step::Gone(went[gone]));
-                    gone += 1;
-                }
+        let mut gone = 0;
+        for (j, &now) in came.iter().enumerate() {
+            self.steps.push(Step::Now(now));
+            while gone < went.len() && (gone + 1) * came.len() <= (j + 1) * went.len() {
+                self.steps.push(Step::Gone(went[gone]));
+                gone += 1;
             }
         }
         self.changes.push(Change {
@@ -873,7 +879,7 @@ impl<'t> Look<'t> {
         if self.is_row != other.is_row {
             return 0.0;
         }
-        if self.name.is_some() || other.name.is_some() {
+        if self.name.is_some() && other.name.is_some() {
             return f32::from(u8::from(self.name == other.name));
         }
         let (few, many) = if self.words.len() < other.words.len() {
@@ -898,78 +904,6 @@ impl<'t> Look<'t> {
         let share = (2 * same) as f32 / (few.len() + many.len()) as f32;
         share
     }
-}
-
-/// The words of a text. Where nobody writes blanks between words, each letter counts as one.
-fn words_of(text: &str) -> impl Iterator<Item = &str> {
-    let mut rest = text;
-    std::iter::from_fn(move || {
-        rest = rest.trim_start_matches(|letter: char| !letter.is_alphanumeric());
-        let first = rest.chars().next()?;
-        let end = if has_no_blanks(first) {
-            first.len_utf8()
-        } else {
-            let ends = |letter: char| !letter.is_alphanumeric() || has_no_blanks(letter);
-            rest.find(ends).unwrap_or(rest.len())
-        };
-        let (word, behind) = rest.split_at(end);
-        rest = behind;
-        Some(word)
-    })
-}
-
-fn number_of(word: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    word.hash(&mut hasher);
-    hasher.finish()
-}
-
-/// As many words as say something: at least three, with at least ten letters or signs.
-const RUN: (usize, usize) = (3, 10);
-
-/// All runs of words, each as a number.
-pub(super) fn runs_of(text: &str) -> impl Iterator<Item = u64> {
-    let words: Vec<&str> = words_of(text).collect();
-    let numbers: Vec<u64> = words.iter().copied().map(number_of).collect();
-    (0..words.len()).filter_map(move |from| {
-        let (mut letters, mut to) = (0, from);
-        while to - from < RUN.0 || letters < RUN.1 {
-            letters += words.get(to)?.chars().count();
-            to += 1;
-        }
-        let run = numbers[from..to].iter();
-        Some(run.fold(0, |all: u64, one| all.rotate_left(7).wrapping_mul(31) ^ one))
-    })
-}
-
-/// Whether at least half of these words are in the whole and no longer in what became of it. All
-/// three are sorted.
-fn is_half(half: &[u64], whole: &[u64], rest: &[u64]) -> bool {
-    let (mut found, mut in_whole, mut in_rest) = (0, 0, 0);
-    let count = |all: &[u64], at: &mut usize, word: u64| {
-        while all.get(*at).is_some_and(|&other| other < word) {
-            *at += 1;
-        }
-        all[*at..]
-            .iter()
-            .take_while(|&&other| other == word)
-            .count()
-    };
-    for words in half.chunk_by(|a, b| a == b) {
-        let word = words[0];
-        let left =
-            count(whole, &mut in_whole, word).saturating_sub(count(rest, &mut in_rest, word));
-        found += left.min(words.len());
-    }
-    found > 0 && found * 2 >= half.len()
-}
-
-/// Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer.
-fn has_no_blanks(letter: char) -> bool {
-    matches!(letter,
-        '\u{e00}'..='\u{eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}'
-        | '\u{2e80}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}'
-        | '\u{ff66}'..='\u{ff9d}' | '\u{20000}'..='\u{3ffff}')
 }
 
 /// What stands before the colon.

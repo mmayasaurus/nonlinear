@@ -658,6 +658,36 @@ fn a_moved_piece_takes_the_others_words_along() {
     joins(list, moved, moved, moved);
 }
 
+/// The words of a sentence are back in another piece, though the first one took them out.
+#[test]
+fn half_a_sentence_doesnt_come_back_unasked() {
+    let base = "> The first line of it says this.\n> The second one says a lot more.\n";
+    let without = "> The first line of it says this.\n";
+    let cut = "> The first line of it says this.\n\n# New\n\n\
+               > But then: the second one says a lot more.\n";
+    let joined = join(base, without, cut);
+    assert!(!joined.text.contains("a lot more"), "{joined:?}");
+    let named = joined
+        .places
+        .iter()
+        .filter_map(|place| place.second.as_deref());
+    assert!(named.into_iter().any(|words| words.contains("a lot more")));
+}
+
+/// An open box "no" at another spot isn't the one that was there, if there is another "no".
+#[test]
+fn a_short_box_isnt_known_by_its_tick() {
+    let page = |top: &str, end: &str| {
+        let kept = "- [ ] open\n- [ ] ask everybody about it\n- [ ] done\n";
+        format!("{top}{kept}{end}- [ ] write it all down\n")
+    };
+    let base = page("", "- [ ] no\n");
+    let first = page("- [x] no\n- [ ] no\n", "");
+    let second = page("", "- [x] no\n- [ ] to do\n");
+    let joined = join(&base, &first, &second);
+    assert!(!joined.places.is_empty(), "{joined:?}");
+}
+
 /// "milk" that is gone here and there can be the same one, or the one and a new one.
 #[test]
 fn short_words_at_another_spot_are_asked_about() {

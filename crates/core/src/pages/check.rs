@@ -193,31 +193,43 @@ impl<'s, 't> Four<'s, 't> {
         if is_same_box || part.kind == PieceKind::Property || part.words.len() >= LONG {
             return usize::MAX;
         }
+        let says_enough = says_enough(part);
+        // How many of the second one's stand at each spot, seen from before and from behind.
+        // Between two still ones where nothing stood before, any spot is as good as another.
+        let mut spots: [HashMap<(usize, usize), usize>; 2] = Default::default();
+        let spots_of = |text: usize, at: usize| {
+            let gap = still.gap(text, at);
+            let is_any = says_enough || still.range(BASE, gap).is_empty();
+            let [before, behind] = still.around(text, at);
+            [before, behind].map(|away| (gap, if is_any { 0 } else { away }))
+        };
         let at = &self.places[key];
-        let mut open: Vec<usize> = at[SECOND].clone();
-        let mut count = 0;
-        for &first in &at[FIRST] {
-            let found = open.iter().position(|&second| {
-                let ([before, behind], [other_before, other_behind]) =
-                    (still.around(FIRST, first), still.around(SECOND, second));
-                let gap = still.gap(FIRST, first);
-                let stood = still.range(BASE, gap).len();
-                gap == still.gap(SECOND, second)
-                    && (stood == 0
-                        || before == other_before
-                        || behind == other_behind
-                        || says_enough(part))
-            });
-            if let Some(found) = found {
-                open.swap_remove(found);
-                count += 1;
+        for &second in &at[SECOND] {
+            for (spots, spot) in spots.iter_mut().zip(spots_of(SECOND, second)) {
+                *spots.entry(spot).or_default() += 1;
             }
         }
-        count
+        let shared = |side: usize| {
+            let mut open = spots[side].clone();
+            let firsts = at[FIRST].iter();
+            firsts
+                .filter(|&&first| {
+                    let count = open.entry(spots_of(FIRST, first)[side]).or_default();
+                    let is_there = *count > 0;
+                    *count = count.saturating_sub(1);
+                    is_there
+                })
+                .count()
+        };
+        shared(0).max(shared(1))
     }
 
     /// No two stand in an order that neither side had.
     fn out_of_order(&self, still: &Still) -> Vec<Wrong> {
+        // Where more was moved than stayed, nobody can say which of them stayed.
+        if still.moved > still.of[BASE].len() {
+            return Vec::new();
+        }
         let mut wrong = Vec::new();
         for two in still.of[NOW].windows(2) {
             if two[0] > two[1] {
@@ -337,6 +349,8 @@ impl<'s, 't> Four<'s, 't> {
 struct Still {
     of: [Vec<usize>; TEXTS],
     lens: [usize; TEXTS],
+    /// How many others are once in each text, and somebody moved them.
+    moved: usize,
 }
 
 impl Still {
@@ -348,12 +362,14 @@ impl Still {
             .map(|at| [at[BASE][0], at[FIRST][0], at[SECOND][0], at[NOW][0]])
             .collect();
         all.sort_unstable();
+        let once = all.len();
         for side in [FIRST, SECOND] {
             let pairs: Vec<(usize, usize)> = all.iter().map(|at| at[side]).enumerate().collect();
             let kept = super::compare::in_order(&pairs);
             all = kept.into_iter().map(|(i, _)| all[i]).collect();
         }
         Still {
+            moved: once - all.len(),
             of: [BASE, FIRST, SECOND, NOW].map(|text| all.iter().map(|at| at[text]).collect()),
             lens: [BASE, FIRST, SECOND, NOW].map(|text| four.parts[text].len()),
         }
