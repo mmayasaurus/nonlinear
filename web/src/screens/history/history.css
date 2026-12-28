@@ -1,0 +1,247 @@
+/* The history of an issue, or of everything. */
+@layer screens {
+  .past {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    container: past / inline-size;
+  }
+
+  .past-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 56px;
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--line);
+
+    nav,
+    nav > span {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .past-above {
+      min-width: 0;
+      overflow: hidden;
+      border-radius: 4px;
+      color: var(--mut);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+
+      &[data-hovered] {
+        color: var(--ink);
+      }
+    }
+    .mark {
+      flex: none;
+    }
+    /* The last one is the issue's ID, which a long name before it may not push out. */
+    nav > span:last-child {
+      flex: none;
+    }
+    h1 {
+      flex: none;
+      font-size: 14px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .segments {
+      flex: none;
+      margin-left: auto;
+    }
+  }
+
+  .past-error {
+    flex: none;
+    max-width: 1010px;
+    padding: 4px 34px 12px;
+  }
+  .past-scroll {
+    /* The words for screen readers in its lines have their place in here, or they would make
+       the whole page taller. */
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+  .past-all {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    max-width: 1010px;
+    padding: 24px 34px;
+
+    h2 {
+      margin-bottom: 7px;
+      font-size: 15px;
+    }
+  }
+
+  .past-line {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 300px) minmax(0, 1fr) 70px 82px;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 9px 0;
+    border-top: 1px solid var(--line);
+  }
+  /* It belongs to the line above: one call did both. */
+  .past-line[data-further] {
+    padding-top: 0;
+    border-top: 0;
+  }
+  .past-what {
+    font-weight: 500;
+  }
+  .past-issue {
+    display: flex;
+    gap: 5px;
+    overflow: hidden;
+    border-radius: 4px;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 400;
+    white-space: nowrap;
+
+    .title {
+      min-width: 0;
+      white-space: normal;
+    }
+    &[data-hovered] {
+      color: var(--ink);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+  .past-values {
+    grid-column: 3;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    > span {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+  }
+  .past-before {
+    color: var(--mut);
+  }
+  .past-after {
+    font-weight: 600;
+  }
+  .past-when,
+  .past-taken,
+  .past-with,
+  .past-loading,
+  .past-why {
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .past-taken {
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+  .past-with {
+    display: block;
+    font-weight: 400;
+  }
+  .past-line:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  /* A button that takes back several is wider, and the times still stand below each other. */
+  .past-all[data-wide] .past-line {
+    grid-template-columns: 26px minmax(0, 300px) minmax(0, 1fr) 70px 118px;
+  }
+  .past-about li {
+    display: flex;
+    gap: 10px;
+    padding: 6px 0;
+
+    strong {
+      flex: none;
+    }
+  }
+  .past-when {
+    grid-row: 1;
+    grid-column: 4;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .past-undo {
+    grid-row: 1;
+    grid-column: 5;
+    display: flex;
+    justify-content: flex-end;
+  }
+  .past-text {
+    grid-column: 2 / -1;
+    max-width: 74ch;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: var(--well);
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+
+    ins {
+      background: var(--soft);
+      text-decoration: underline;
+      text-decoration-color: var(--acc);
+      text-decoration-thickness: 2px;
+      text-underline-offset: 3px;
+    }
+  }
+
+  @container past (max-width: 800px) {
+    .past-all {
+      padding: 18px 22px;
+    }
+    .past-line {
+      grid-template-columns: 26px minmax(0, 1fr) 64px 82px;
+      row-gap: 2px;
+      padding: 8px 0;
+    }
+    .past-all[data-wide] .past-line {
+      grid-template-columns: 26px minmax(0, 1fr) 64px 118px;
+    }
+    .past-values {
+      grid-row: 2;
+      grid-column: 2;
+      font-size: 13px;
+    }
+    .past-when {
+      grid-column: 3;
+    }
+    .past-undo {
+      grid-column: 4;
+    }
+    .past-text {
+      margin-top: 6px;
+    }
+  }
+
+  .past-since li {
+    padding: 8px 0;
+
+    & + li {
+      border-top: 1px solid var(--line);
+    }
+    > span {
+      display: block;
+      color: var(--mut);
+    }
+  }
+}

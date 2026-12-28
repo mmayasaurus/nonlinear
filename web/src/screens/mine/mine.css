@@ -1,0 +1,9 @@
+@layer screens {
+  /* The rows and the heads of the groups are those of every list of issues. */
+  .mine {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    outline: none;
+  }
+}

@@ -1,0 +1,128 @@
+@layer screens {
+  .project-screen .page-head h1 {
+    min-width: 0;
+
+    .button {
+      gap: 4px;
+      height: 30px;
+      max-width: 340px;
+      margin: 0 -5px 0 -7px;
+      padding: 0 5px 0 7px;
+      font-family: var(--font-head);
+      font-size: 17px;
+      font-weight: 700;
+
+      > span:first-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+  }
+
+  .project-caret {
+    display: flex;
+    transform: rotate(90deg);
+  }
+
+  .project-faces {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: 4px;
+
+    @container screen (max-width: 860px) {
+      display: none;
+    }
+  }
+
+  .mark-pick {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: -6px;
+  }
+  .mark-pick-one {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 2px solid transparent;
+    border-radius: 9px;
+    cursor: default;
+
+    &[data-hovered] {
+      background: var(--well);
+    }
+    &[data-selected] {
+      border-color: var(--acc);
+    }
+  }
+
+  .project-new {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .project-new-two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+
+    > div {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    .opened-note {
+      margin-top: 6px;
+    }
+  }
+  .project-label {
+    margin-bottom: 6px;
+    font-weight: 600;
+  }
+
+  /* The lines are the shared part for settings. This is only what stands in them. */
+  .project-settings {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+
+    .settings-words > :not(h2) {
+      margin-top: 7px;
+    }
+  }
+  .project-saved {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 32px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .project-set-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .project-set-word {
+    color: var(--mut);
+  }
+  .project-set-days {
+    width: 200px;
+    text-align: left;
+  }
+  .project-set-text {
+    min-width: 0;
+  }
+  .project-set-unsaved {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 5px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+}
