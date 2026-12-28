@@ -82,7 +82,7 @@ The object that holds the boxes is already counted as awake all day in stage 2 (
 
 ## What it won't do
 
-- **Start an agent in the cloud.** The owner does that where they always do, or the company's own schedule. (The runner of stage 6 could learn it later. It would use the same plan.)
+- **Start an agent in the cloud.** The owner does that where they always do, or the company's own schedule. (With an API key it can be started from Nonlinear: see [API keys, and agents in the cloud](2026-12-27-api-keys-and-cloud-agents.md), part B. Those runs have no ticket and see nothing of the board, so they need neither this plan's way in nor its online copy.)
 - **Make an agent wait for the Mac.** It is told in one sentence and works on.
 - **Hold a claim for somebody who asks while the Mac sleeps.** Whoever wants to be sure starts the agent while the Mac is awake. An agent keeps what it had.
 - **Let anybody in who isn't the owner's own agent.** Other people are 9f.
@@ -286,7 +286,7 @@ the_non_for_the_mac_has_no_way_to_the_internet()         // looks into the built
 
 ## What this plan leaves for later
 
-An open line in place of asking every 5 seconds (stage 6 brings it for the chat; the same line would answer a claim in a second). Starting a cloud agent from Nonlinear. Telling the owner when a ticket is used from a network it never came from: the online copy knows that, and today it says nothing about it. Agents of other people. Other companies' clouds, each with its own try as in Task 1.
+An open line in place of asking every 5 seconds (stage 6 brings it for the chat; the same line would answer a claim in a second). Starting a cloud agent on the owner's plan from Nonlinear; on an API key it is part B of [the plan for keys](2026-12-27-api-keys-and-cloud-agents.md). Giving such a run a ticket too, or tools that the Mac answers over the line that it opened itself: only after this plan's threat model has looked at it. Telling the owner when a ticket is used from a network it never came from: the online copy knows that, and today it says nothing about it. Agents of other people. Other companies' clouds, each with its own try as in Task 1.
 
 ## Read for this plan, on 2026-12-26
 
