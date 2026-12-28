@@ -5,7 +5,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesOf, claimIn, draftAbout, eachChange, isDraftKey, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withClaim, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesOf, choiceOf, claimIn, draftAbout, eachChange, isDraftKey, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withClaim, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -15,7 +15,8 @@ import { words } from './words.ts'
 
 export type Winner = 'mine' | 'theirs' | 'both'
 
-/** A change that the server doesn't have.
+/** A change that the page hasn't caught up with.
+    - `said`: saved, while a box could still show the old question or issue.
     - `saving`: it is on its way.
     - `only_here`: it waits, because Nonlinear doesn't answer, has given no answer about this
       one yet, or has other data now.
@@ -24,7 +25,7 @@ export type Winner = 'mine' | 'theirs' | 'both'
 export interface Unsaved {
   key: number
   op: Op
-  state: 'saving' | 'only_here' | 'refused' | 'changed'
+  state: 'said' | 'saving' | 'only_here' | 'refused' | 'changed'
   says: string
   /** It doesn't go by itself any more. Somebody has to decide what becomes of it. */
   needsYou: boolean
@@ -55,6 +56,7 @@ interface Waiting {
   id: string
   op: Op
   things: readonly string[]
+  choice: string | undefined
   /** `said`: the server has it, and the screen doesn't show yet what it says about it. */
   state: 'waiting' | 'sending' | 'said' | 'refused' | 'changed'
   /** It was sent, and nobody knows whether it was done. */
@@ -143,6 +145,8 @@ export class Line {
   readonly #around: Around
   #all: Waiting[] = []
   #count = 0
+  // An Undo can outlive the newer answer, even after it has left the line.
+  readonly #latest = new Map<string, number>()
   #noes = 0
   #later: ReturnType<typeof setTimeout> | undefined
 
@@ -158,15 +162,24 @@ export class Line {
       const tell: Tell[] = [{ kept, broken }]
       const after = [...then]
       const pref = prefOf(op)
-      for (const passed of pref ? this.#passed(prefThing(pref.key)) : []) {
-        tell.push(...passed.tell)
-        after.push(...passed.then)
+      const choice = choiceOf(op)
+      if (choice !== undefined) this.#latest.set(choice, key)
+      const replaces = pref ? prefThing(pref.key) : choice
+      for (const passed of replaces === undefined ? [] : this.#passed(replaces)) {
+        if (pref) {
+          tell.push(...passed.tell)
+          after.push(...passed.then)
+        } else {
+          // A box only puts its draft away for its own yes.
+          for (const { broken } of passed.tell) broken(new Lost(words.newerChoice))
+        }
       }
       const one: Waiting = {
         key,
         id: crypto.randomUUID(),
         op,
-        things: thingsOf(op),
+        choice,
+        things: thingsOf(op, choice),
         state: 'waiting',
         unsure: false,
         tries: 0,
@@ -198,6 +211,10 @@ export class Line {
     return gone
   }
 
+  #replaced(one: Waiting) {
+    return one.choice !== undefined && this.#latest.get(one.choice) !== one.key
+  }
+
   /** Sends whatever can go. Of those that change the same thing the first one goes, and the
       next one after its answer: so no two answers can come the wrong way round. */
   send() {
@@ -225,6 +242,8 @@ export class Line {
     const all = this.#all.filter(isOnItsWay)
     const isLast = (one: Waiting, i: number) => !prefOf(one.op) || !all.slice(i + 1).some(({ things }) => things[0] === one.things[0])
     for (const one of all.filter(isLast)) {
+      // Even at pagehide a second answer must wait for the first reply.
+      if (one.choice !== undefined && !prefOf(one.op) && all.some((older) => older.key < one.key && older.choice === one.choice)) continue
       this.#asItGoes(one)
       this.#around.send(one.op, one.id).catch(() => {
         // Nobody is left to hear of it. If the window stays after all, it is sent as usual.
@@ -325,7 +344,7 @@ export class Line {
     if (one.untilLoad === 0) this.#take(one)
     // The form can put its draft away, but a caller waiting for a number can't get one.
     const expired = answer instanceof Refused
-    if (expired) this.done.push(answer.message)
+    if (expired && !this.#replaced(one)) this.done.push(answer.message)
     for (const { kept, broken } of one.tell.splice(0)) {
       if (expired) broken(answer)
       else kept(answer)
@@ -361,6 +380,13 @@ export class Line {
       return
     }
     const pref = prefOf(one.op)
+    if (this.#replaced(one)) {
+      this.#take(one)
+      for (const { broken } of one.tell.splice(0)) broken(why)
+      this.#around.draw()
+      this.send()
+      return
+    }
     if (pref && why.status === 409 && draft === pref.key && now !== undefined) {
       // Another window wrote into the same draft first. That is no no to anybody: the store
       // puts both texts together and saves that, and nothing of this one is left to decide.
@@ -436,7 +462,7 @@ export class Line {
     // Of a choice and of a draft only the last one is left to decide about.
     const isOlder = (one: Waiting, i: number) =>
       prefOf(one.op) !== undefined && one.held !== undefined && this.#all.slice(i + 1).some(({ things }) => things[0] === one.things[0])
-    this.#all = this.#all.filter((one, i) => !isOlder(one, i))
+    this.#all = this.#all.filter((one, i) => !this.#replaced(one) && !isOlder(one, i))
   }
 
   #hold(one: Waiting, says: string) {
@@ -453,7 +479,7 @@ export class Line {
   #again(one: Waiting, op: Op) {
     // One that is on its way goes by itself, and always as the same request. A new one could do
     // it twice.
-    if (isOnItsWay(one) || this.#around.forGood() !== undefined || !this.#all.includes(one)) return
+    if (one.state === 'said' || this.#replaced(one) || isOnItsWay(one) || this.#around.forGood() !== undefined || !this.#all.includes(one)) return
     if (one.mayBeDone) {
       // The same request once more, as it was: if the server did it, it says so, and does
       // nothing twice.
@@ -496,7 +522,7 @@ export class Line {
         (pref && prefOf(op)?.key === pref.key) ||
         changesOf(op).some(({ what, change }) => fields.some((old) => same(old.what, what) && old.change.field === change.field))
       ))
-      if (newer) return words.newerChoice
+      if (newer || this.#replaced(one)) return words.newerChoice
       // Where it was in the line.
       this.#all = [...this.#all, one].sort((some, other) => some.key - other.key)
       this.#around.draw()
@@ -565,7 +591,11 @@ export class Line {
 
   /** Everything that this load was to bring is here. */
   loaded(number: number) {
-    this.#all = this.#all.filter((one) => one.state !== 'said' || one.untilLoad > number)
+    this.#all = this.#all.filter((one) => {
+      if (one.state !== 'said' || one.untilLoad > number) return true
+      if (one.choice !== undefined && !this.#replaced(one)) this.#latest.delete(one.choice)
+      return false
+    })
     for (const one of this.#all) if (one.untilLoad <= number) one.untilLoad = 0
   }
 
@@ -635,6 +665,7 @@ export class Line {
   }
 
   #stateOf(one: Waiting): Pick<Unsaved, 'state' | 'says'> {
+    if (one.state === 'said') return { state: 'said', says: words.savedThere }
     if (one.state === 'refused' || one.state === 'changed') return { state: one.state, says: one.says }
     if (one.held !== undefined) return { state: 'only_here', says: one.held }
     if (!this.#around.isHere()) return { state: 'only_here', says: words.onlyHere }
@@ -642,9 +673,14 @@ export class Line {
   }
 
   /** Everything that isn't saved. A draft that is just being saved is nothing to speak of. */
-  unsaved(): Unsaved[] {
+  unsaved(forScreen = false): Unsaved[] {
     const isQuiet = (one: Waiting) => isDraft(one) && this.#stateOf(one).state === 'saving'
-    return this.#all.filter((one) => one.state !== 'said' && !isQuiet(one)).map((one) => this.#asUnsaved(one))
+    return this.#all.filter((one) => {
+      if (this.#replaced(one)) return false
+      if (one.state !== 'said') return !isQuiet(one)
+      if (!forScreen || this.#around.forGood() !== undefined || prefOf(one.op)) return false
+      return one.choice !== undefined || (typeof one.op === 'object' && ('comment' in one.op || 'learn' in one.op))
+    }).map((one) => this.#asUnsaved(one))
   }
 
   #asUnsaved(one: Waiting): Unsaved {
@@ -659,7 +695,7 @@ export class Line {
       ...this.#stateOf(one),
       needsYou: one.state === 'refused' || one.state === 'changed' || one.held !== undefined,
       canDrop: this.#canDrop(one),
-      mayBeDone: one.unsure || one.mayBeDone === true,
+      mayBeDone: one.state !== 'said' && (one.unsure || one.mayBeDone === true),
       ...(clash && { both: { ...clash, ...(now !== undefined && { now }), mine: mine?.change.to ?? null } }),
       again: () => {
         const { valueNow, listNow } = this.#around

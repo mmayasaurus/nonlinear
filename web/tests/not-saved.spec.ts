@@ -1157,3 +1157,44 @@ test('two missing event numbers cannot identify an author', async ({ nonlinear, 
   await expect(question).toContainText('By the agent.')
   await expect(question).not.toContainText('agent-a')
 })
+
+test('a new answer takes the refused one out of Not saved while the old question is still on screen', async ({ nonlinear, openWindow }) => {
+  const agent = await nonlinear.asAgent('agent-a')
+  const ask = await agent.call({ ask: { issue: free, question: 'Which day?', choices: [], pick: null, reason: null, meanwhile: null } })
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  await page.evaluate(() => {
+    const { store } = window as unknown as { store: Store }
+    store.watch('ask_list', { parts: ['asks'] })
+  })
+  const questions = () => page.evaluate(() => (window as unknown as { store: Store }).store.answered('ask_list').answer)
+  await expect.poll(questions).toContainEqual(expect.objectContaining({ id: ask }))
+  let wait = false
+  let letGo: () => void = () => undefined
+  const held = new Promise<void>((resolve) => { letGo = resolve })
+  await page.route('**/v1/call', async (route) => {
+    const { op } = route.request().postDataJSON() as { op: unknown }
+    if (JSON.stringify(op).includes('"Monday"')) return route.fulfill({ status: 400, json: { message: 'Try again.', detail: null } })
+    if (wait && op === 'ask_list') await held
+    return route.continue()
+  })
+  const answer = (text: string) => page.evaluate(({ ask, text }) => {
+    const { store } = window as unknown as { store: Store }
+    return store.call({ owner: { answer: { ask, answer: text } } }).catch(() => undefined)
+  }, { ask, text })
+  await answer('Monday')
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  await expect(list(page)).toContainText(`Your answer to question ${String(ask)}`)
+  wait = true
+  try {
+    await answer('Tuesday')
+    await expect(list(page)).toHaveCount(0)
+    await expect(bar(page)).toHaveCount(0)
+    expect(await questions()).toContainEqual(expect.objectContaining({ id: ask }))
+    await expect(page.getByRole('list', { name: 'Not saved' })).toContainText('said: Saved')
+  } finally {
+    letGo()
+  }
+  await expect.poll(questions).not.toContainEqual(expect.objectContaining({ id: ask }))
+  await expect(page.getByRole('list', { name: 'Not saved' })).toBeEmpty()
+})

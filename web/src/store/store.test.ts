@@ -420,7 +420,8 @@ test('an answer that got lost: it is sent again as the same request, and done on
     // It may go more than once before the window notices that nobody is there.
     expect(ids.length).toBeGreaterThan(1)
     expect(new Set(ids).size).toBe(1)
-    expect(store.unsaved()).toEqual([])
+    expect(store.hasUnsaved()).toBe(false)
+    await until('the comment to load', () => store.unsaved().length === 0)
   }
 })
 
@@ -2384,7 +2385,8 @@ test('a repeat after a week puts the comment away and says only when it was save
   expect(await said).toBeInstanceOf(Refused)
   expect(kept).toEqual([undefined])
   expect(store.drafts('TST-1').drafts['comment']).toBeUndefined()
-  expect(store.unsaved().some(({ op }) => typeof op === 'object' && 'comment' in op)).toBe(false)
+  expect(store.unshown().some(({ op }) => typeof op === 'object' && 'comment' in op)).toBe(false)
+  await until('the saved comment to load', () => !store.unsaved().some(({ op }) => typeof op === 'object' && 'comment' in op))
   expect(store.takeDone()).toEqual([message])
   expect(store.takeDone()).toEqual([])
   await until('the draft to be put away', () => !server.drafts.has('draft.TST-1.comment'))
@@ -3457,4 +3459,250 @@ test('a move never adds a draft held for other data to the one that came along',
   await learnsTheNewId(server, store)
   expect(server.names()).not.toContain('set_draft')
   expect(store.unsaved().some(({ says }) => says === words.otherData)).toBe(true)
+})
+
+const replyTo = (answer: string, ask = 7) => ({ owner: { answer: { ask, answer } } })
+const rejectReport = { owner: { reject_report: { ask: 7 } } }
+const verdict = (pass: boolean) => ({ check: { id: 'TST-1', pass, text: pass ? 'It works' : 'Try again' } })
+
+const choices: [string, Op, Op][] = [
+  ['answer', replyTo('Old'), replyTo('New')],
+  ['reject_report', rejectReport, replyTo('New')],
+  ['answer', replyTo('Old'), rejectReport],
+  ['check', verdict(false), verdict(true)],
+  ['end_claim', { owner: { end_claim: { id: 'TST-1', move_to: 1, had: null } } }, { owner: { end_claim: { id: 'TST-1', move_to: 2, had: null } } }],
+  ['stuck', { stuck: { id: 'TST-1', why: 'Waiting' } }, { stuck: { id: 'TST-1', why: null } }],
+  ['prove', { prove: { id: 'TST-1', line: 1, text: 'Old', attachment: null } }, { prove: { id: 'TST-1', line: 1, text: 'New', attachment: null } }],
+  ['relate', { relate: { from: 'TST-1', kind: 'related', to: 'TST-2' } }, { unrelate: { from: 'TST-2', kind: 'related', to: 'TST-1' } }],
+  ['rename_crew', { owner: { rename_crew: { id: 1, name: 'agent-a' } } }, { owner: { rename_crew: { id: 1, name: 'agent-b' } } }],
+  ['call_owner', { owner: { call_owner: { name: 'A' } } }, { owner: { call_owner: { name: null } } }],
+  ['set_second_backup_folder', { owner: { set_second_backup_folder: { folder: 'one' } } }, { owner: { set_second_backup_folder: { folder: null } } }],
+  ['change_hooks', { window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } }, { window: { change_hooks: { place: 'one', does: 'take_away', seen: 'b' } } }],
+]
+
+test.each(choices)('a refused %s cannot go over a later choice (%#)', async (name, old, next) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add(name)
+  const refused = outcome(store.call(old))
+  held(server).refuse(400, 'Try again.')
+  await refused
+  const [before] = store.unsaved()
+  expect(before?.needsYou).toBe(true)
+  store.call(next).catch(() => undefined)
+  before?.again()
+  expect(store.unsaved().map(({ op }) => op)).toEqual([next])
+  expect(store.unshown().map(({ op }) => op)).toEqual([next])
+})
+
+test('a lost reply holds the next answer back, and only the last waiting answer goes', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('answer')
+  server.answers['answer'] = () => null
+  const first = store.call(replyTo('First'))
+  const id = held(server).call.request_id
+  let called = false
+  const middle = outcome(store.send(replyTo('Middle'), () => { called = true }).answer)
+  const last = store.call(replyTo('Last'))
+  expect(server.held).toHaveLength(1)
+  expect(await middle).toBeInstanceOf(Lost)
+  expect(store.unsaved().map(({ op }) => op)).toEqual([replyTo('Last')])
+  held(server).lose({ done: true })
+  await until('the same request', () => server.held.length > 0)
+  expect(held(server).call.request_id).toBe(id)
+  expect(server.held).toHaveLength(1)
+  held(server).answer()
+  await first
+  expect(held(server).call.op).toEqual(replyTo('Last'))
+  held(server).answer()
+  await last
+  expect(called).toBe(false)
+})
+
+test('a late no to a replaced check is never shown, even while closing', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('check')
+  const first = outcome(store.call(verdict(false)))
+  const last = store.call(verdict(true))
+  expect(store.leave()).toBe('saving')
+  expect(server.held).toHaveLength(1)
+  held(server).refuse(409, 'The claim changed.', { field: 'status', what: 'TST-1', now: 2 })
+  await first
+  expect(store.unshown().map(({ op }) => op)).toEqual([verdict(true)])
+  held(server).answer('done')
+  await last
+  expect(store.leave('ask')).toBe('done')
+})
+
+test('Undo cannot bring a refused answer back over a saved one', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('answer')
+  const first = outcome(store.call(replyTo('Old')))
+  held(server).refuse(400, 'Try again.')
+  await first
+  const undo = store.unsaved()[0]?.drop()
+  const last = store.call(replyTo('New'))
+  held(server).answer(null)
+  await last
+  await until('the new answer to leave the list', () => store.unsaved().length === 0)
+  expect(undo?.()).toBe(words.newerChoice)
+  expect(store.unsaved()).toEqual([])
+})
+
+test('other questions, comments and proof without a line are independent', async () => {
+  const server = one()
+  const store = await open(server)
+  for (const name of ['answer', 'comment', 'prove']) server.byHand.add(name)
+  for (const text of ['A', 'B']) {
+    store.call(replyTo(text, text === 'A' ? 7 : 8)).catch(() => undefined)
+    store.call({ comment: { id: 'TST-1', body: text } }).catch(() => undefined)
+    store.call({ prove: { id: 'TST-1', line: null, text, attachment: null } }).catch(() => undefined)
+  }
+  expect(server.held).toHaveLength(6)
+  expect(store.unsaved()).toHaveLength(6)
+})
+
+test.each([replyTo('Yes'), rejectReport])('the answer stays until the questions come back, even across an earlier load (%#)', async (op) => {
+  const server = one()
+  const store = await open(server)
+  server.answers = { answer: () => null, reject_report: () => null, ask_list: () => 'before' }
+  store.watch('ask_list', { parts: ['asks'] })
+  await until('the questions', () => store.answered('ask_list').answer === 'before')
+  server.byHand.add('ask_list')
+  server.changePart('asks', {})
+  await until('the earlier load', () => server.held.length > 0)
+  await store.call(op)
+  expect(store.unsaved()).toMatchObject([{ op, state: 'said', needsYou: false, canDrop: false }])
+  expect(store.unshown()).toEqual([])
+  expect(store.leave()).toBe('done')
+  store.unsaved()[0]?.again()
+  held(server).answer('still before')
+  await until('the next load', () => server.held.length > 0)
+  expect(store.unsaved()).toMatchObject([{ op, state: 'said' }])
+  held(server).answer('after')
+  await until('what was saved', () => store.answered('ask_list').answer === 'after')
+  expect(store.unsaved()).toEqual([])
+})
+
+test.each([verdict(false), { comment: { id: 'TST-1', body: 'Words' } }])('a saved check or comment waits for the issue, even after a lost load (%#)', async (op) => {
+  const server = one()
+  const store = await open(server)
+  const view = { view: { id: 'TST-1' } }
+  server.answers = { view: () => ({ id: 'TST-1', title: 'Before' }), check: () => 'sent_back', comment: () => 1 }
+  store.watch(view, { issues: ['TST-1'] })
+  await until('the issue', () => !!store.answered(view).answer)
+  server.byHand.add('view')
+  await store.call(op)
+  expect(store.unsaved()).toMatchObject([{ op, state: 'said', needsYou: false }])
+  expect(store.hasUnsaved()).toBe(false)
+  expect(store.leave('last')).toBe('done')
+  expect(store.allDrafts()).toEqual([])
+  held(server).lose()
+  await until('another load', () => server.held.length > 0)
+  held(server).answer({ id: 'TST-1', title: 'After' })
+  await until('the saved change', () => store.unsaved().length === 0)
+  expect(store.answered(view).answer).toMatchObject({ title: 'After' })
+})
+
+test('keeping theirs puts away my answer even when the store joined both drafts', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server, { typing: 60_000 })
+  const asked = await asksAboutTheTitle(server, store)
+  const said = putAwayIn(store)
+  server.byHand.add('set_draft')
+  store.saveDrafts()
+  held(server).refuse(409, 'Another draft.', { draft: 'draft.TST-1.title', now: { from: 'As it was', text: 'Theirs' } })
+  await until('both texts', () => store.drafts('TST-1').drafts['title']?.text === 'Theirs Mine')
+  asked.answer('theirs', 'Theirs')
+  expect(store.drafts('TST-1').drafts['title']).toBeUndefined()
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'shown')).toBeUndefined()
+  expect(said).toMatchObject([{ text: 'Mine' }])
+})
+
+test('a saved comment leaves the list when the window can never load again', async () => {
+  const server = one()
+  const store = await open(server)
+  server.answers['comment'] = () => 1
+  server.byHand.add('rows')
+  await store.call({ comment: { id: 'TST-1', body: 'Words' } })
+  expect(store.unsaved()[0]?.state).toBe('said')
+  server.isOver = true
+  server.goAway()
+  server.isGone = false
+  await until('the window to notice', () => store.standing().is === 'over')
+  expect(store.unsaved()).toEqual([])
+})
+
+test('a title the owner typed by hand stays even if it has both answers in it', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  const asked = await asksAboutTheTitle(server, store)
+  store.write('TST-1', 'title', 'Theirs Mine', 'Theirs')
+  asked.answer('theirs', 'Theirs')
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'Theirs', text: 'Theirs Mine' })
+})
+
+test('a late refusal of a preference never comes back over the next setting', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_pref')
+  store.setPref('list.height', 'first')
+  store.setPref('list.height', 'last')
+  held(server).refuse(400, 'Try again.')
+  await until('the last choice', () => server.names().filter((name) => name === 'set_pref').length === 2)
+  held(server).answer()
+  await until('the last setting', () => store.pref('list.height') === 'last')
+  expect(store.unsaved().some(({ needsYou }) => needsYou)).toBe(false)
+})
+
+test.each([
+  ['backups', { owner: { set_second_backup_folder: { folder: null } } }],
+  ['crew', { window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } }],
+  ['brain', { learn: { kind: 'rule', text: 'Once', source: null, project: null } }],
+] as const)('a saved choice or rule stays while a screen reloads %s', async (part, op) => {
+  const server = one()
+  const store = await open(server)
+  server.answers = { search: () => [], set_second_backup_folder: () => null, change_hooks: () => null, learn: () => 1 }
+  const search = { search: { words: 'one', limit: 1 } }
+  store.watch(search, { parts: [part] })
+  await until('the first list', () => !!store.answered(search).answer)
+  server.byHand.add('search')
+  await store.call(op)
+  expect(store.unsaved()).toMatchObject([{ op, state: 'said' }])
+  held(server).answer([])
+  await until('the new list', () => store.unsaved().length === 0)
+})
+
+test('Undo cannot bring a refused setting back after the last choice loaded', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_pref')
+  store.setPref('list.height', 'first')
+  held(server).refuse(400, 'Try again.')
+  await until('the refusal', () => store.unsaved()[0]?.needsYou === true)
+  const undo = store.unsaved()[0]?.drop()
+  server.byHand.clear()
+  store.setPref('list.height', 'last')
+  await until('the last setting', () => !store.hasUnsaved() && store.pref('list.height') === 'last')
+  expect(undo?.()).toBe(words.newerChoice)
+  expect(store.pref('list.height')).toBe('last')
+})
+
+test('a saved answer waits for the issue that shows the question, even without an open question list', async () => {
+  const server = one()
+  const store = await open(server)
+  const view = { view: { id: 'TST-1' } }
+  server.answers = { answer: () => null, view: () => ({ id: 'TST-1', asks: [{ id: 7, answer: null }] }) }
+  store.watch(view, { issues: ['TST-1'] })
+  await until('the issue', () => !!store.answered(view).answer)
+  server.byHand.add('view')
+  await store.call(replyTo('Yes'))
+  expect(server.held.map(({ name }) => name)).toEqual(['view'])
+  expect(store.unsaved()).toMatchObject([{ op: replyTo('Yes'), state: 'said' }])
+  held(server).answer({ id: 'TST-1', asks: [{ id: 7, answer: 'Yes' }] })
+  await until('the answer to load', () => store.unsaved().length === 0)
+  expect(store.answered(view).answer).toMatchObject({ asks: [{ id: 7, answer: 'Yes' }] })
 })
