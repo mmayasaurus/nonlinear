@@ -3,7 +3,9 @@
 use nonlinear_core::Store;
 use nonlinear_wire::{ChatFolder, Trash, TrashKind};
 use rustix::fd::OwnedFd;
-use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, fstat, open, openat, statat, unlinkat};
+use rustix::fs::{
+    AtFlags, Dir, FileType, Mode, OFlags, fchmod, fstat, open, openat, statat, unlinkat,
+};
 use rustix::io::{Errno, Result};
 
 fn flags() -> OFlags {
@@ -20,36 +22,67 @@ fn contents(
     empty: bool,
     count: &mut ChatFolder,
 ) -> Result<()> {
-    let dir = openat(parent, name, flags(), Mode::empty())?;
-    let opened = fstat(&dir)?;
-    if opened.st_dev != fstat(parent)?.st_dev {
-        return Err(Errno::XDEV);
-    }
-    for entry in Dir::read_from(&dir)? {
-        let entry = entry?;
-        let file = entry.file_name();
-        if matches!(file.to_bytes(), b"." | b"..") {
-            continue;
+    // Keep names on the heap. A deep cache must fit both a small thread stack
+    // and the Mac's limit on open files. Check each parent on the way back.
+    let root = fstat(parent)?;
+    let mut dir = openat(parent, name, flags(), Mode::empty())?;
+    let mut name = name.to_owned();
+    let mut parents = Vec::new();
+    loop {
+        let mut here = fstat(&dir)?;
+        if here.st_dev != root.st_dev {
+            return Err(Errno::XDEV);
         }
-        let info = statat(&dir, file, AtFlags::SYMLINK_NOFOLLOW)?;
-        if FileType::from_raw_mode(info.st_mode) == FileType::Directory {
-            contents(&dir, file, empty, count)?;
-        } else {
-            count.files = count.files.saturating_add(1);
-            count.bytes = count.bytes.saturating_add(info.st_size.max(0) as u64);
-            if empty {
+        let mode = Mode::from_raw_mode(here.st_mode);
+        if empty && !mode.contains(Mode::RWXU) {
+            fchmod(&dir, mode | Mode::RWXU)?;
+        }
+        let mut children = Vec::new();
+        for entry in Dir::read_from(&dir)? {
+            let entry = entry?;
+            let file = entry.file_name();
+            if matches!(file.to_bytes(), b"." | b"..") {
+                continue;
+            }
+            let info = statat(&dir, file, AtFlags::SYMLINK_NOFOLLOW)?;
+            if FileType::from_raw_mode(info.st_mode) == FileType::Directory {
+                children.push(file.to_owned());
+            } else if empty {
                 unlinkat(&dir, file, AtFlags::empty())?;
+            } else {
+                count.files = count.files.saturating_add(1);
+                count.bytes = count.bytes.saturating_add(info.st_size.max(0) as u64);
             }
         }
-    }
-    if empty {
-        let now = statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
-        if (now.st_dev, now.st_ino) != (opened.st_dev, opened.st_ino) {
-            return Err(Errno::BUSY);
+        loop {
+            if let Some(child) = children.pop() {
+                parents.push((name, here.st_ino, children));
+                dir = openat(&dir, &child, flags(), Mode::empty())?;
+                name = child;
+                break;
+            }
+            let above = openat(&dir, "..", flags(), Mode::empty())?;
+            let parent = fstat(&above)?;
+            let expected = parents.last().map_or(root.st_ino, |p| p.1);
+            if (parent.st_dev, parent.st_ino) != (root.st_dev, expected) {
+                return Err(Errno::BUSY);
+            }
+            if empty {
+                let now = statat(&above, &name, AtFlags::SYMLINK_NOFOLLOW)?;
+                if (now.st_dev, now.st_ino) != (here.st_dev, here.st_ino) {
+                    return Err(Errno::BUSY);
+                }
+                unlinkat(&above, &name, AtFlags::REMOVEDIR)?;
+            }
+            let Some((previous, _, rest)) = parents.pop() else {
+                return Ok(());
+            };
+            name = previous;
+            children = rest;
+            here = parent;
+            dir = above;
         }
-        unlinkat(parent, name, AtFlags::REMOVEDIR)?;
     }
-    Ok(())
 }
 
 pub(crate) fn count(app: &crate::App, trash: &mut Trash) {
@@ -75,12 +108,24 @@ pub(crate) fn count(app: &crate::App, trash: &mut Trash) {
     }
 }
 
-pub(crate) fn clear_folders(store: &Store, log: &crate::Log) {
-    let Ok(root) = root(store) else { return };
-    let Ok(entries) = Dir::read_from(&root) else {
-        return;
+pub(crate) fn clear_folders(store: &Store, log: &crate::Log) -> bool {
+    let done = match root(store) {
+        Err(Errno::NOENT) => true,
+        Ok(root) => clear(store, &root).is_ok(),
+        Err(_) => false,
     };
-    for entry in entries.flatten() {
+    if !done {
+        log.line(
+            "A chat folder couldn't be taken away. Nonlinear will try again at the next start.",
+        );
+    }
+    done
+}
+
+fn clear(store: &Store, root: &OwnedFd) -> Result<()> {
+    let mut result = Ok(());
+    for entry in Dir::read_from(root)? {
+        let entry = entry?;
         let Ok(name) = entry.file_name().to_str() else {
             continue;
         };
@@ -97,18 +142,49 @@ pub(crate) fn clear_folders(store: &Store, log: &crate::Log) {
                 |r| r.get::<_, Option<bool>>(0),
             )?)
         });
-        let result = match gone {
-            Ok(Some(true)) => contents(&root, entry.file_name(), true, &mut ChatFolder::default()),
+        let taken = match gone {
+            Ok(Some(true)) => contents(root, entry.file_name(), true, &mut ChatFolder::default()),
             // A folder with no record might belong to another copy of the database.
-            Ok(None) => unlinkat(&root, name, AtFlags::REMOVEDIR),
-            _ => continue,
+            Ok(None) => match unlinkat(root, name, AtFlags::REMOVEDIR) {
+                Err(Errno::NOTEMPTY | Errno::NOTDIR) => continue,
+                other => other,
+            },
+            Ok(Some(false)) => continue,
+            Err(_) => Err(Errno::IO),
         };
-        if let Err(why) = result
-            && !matches!(why, Errno::NOENT | Errno::NOTEMPTY | Errno::NOTDIR)
-        {
-            log.line(
-                "A chat folder couldn't be taken away. Nonlinear will try again at the next start.",
-            );
+        if let Err(why) = taken {
+            result = Err(why);
         }
+    }
+    result
+}
+
+pub(crate) fn instructions(store: &Store, chat: i64) -> Result<Option<&'static str>> {
+    let dir = openat(root(store)?, chat.to_string(), flags(), Mode::empty())?;
+    let kind = |dir: &OwnedFd, name: &str| match statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(info) => Ok(Some(FileType::from_raw_mode(info.st_mode))),
+        Err(Errno::NOENT) => Ok(None),
+        Err(e) => Err(e),
+    };
+    for name in [
+        "CLAUDE.md",
+        "CLAUDE.local.md",
+        "AGENTS.md",
+        "AGENTS.override.md",
+        "GEMINI.md",
+        ".mcp.json",
+    ] {
+        if kind(&dir, name)?.is_some() {
+            return Ok(Some(name));
+        }
+    }
+    match kind(&dir, ".claude")? {
+        Some(FileType::Directory) => {
+            let folder = openat(&dir, ".claude", flags(), Mode::empty())?;
+            Ok(kind(&folder, "CLAUDE.md")?.map(|_| ".claude/CLAUDE.md"))
+        }
+        // The program could follow the link. We must not look through it.
+        Some(FileType::Symlink) => Ok(Some(".claude")),
+        _ => Ok(None),
     }
 }

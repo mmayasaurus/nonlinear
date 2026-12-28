@@ -185,7 +185,11 @@ impl App {
             settings.window.as_ref().map(|w| w.copy),
             Some(nonlinear_wire::CopyKind::Backup { .. })
         ) {
-            store.chats_were_cut_off()?;
+            // Even with no interrupted chats this writes to the log. If the
+            // empty log is the only sign of a loss, tell_what_was_found goes first.
+            if store.found().not_noted.is_none() {
+                store.chats_were_cut_off()?;
+            }
             crate::chat_folders::clear_folders(&store, &settings.log);
         }
         live.hear(&store);

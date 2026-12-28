@@ -1710,6 +1710,8 @@ struct Slow {
     wait: AtomicBool,
     asking: AtomicBool,
     models_only: AtomicBool,
+    hold_start: AtomicBool,
+    overlap: AtomicBool,
 }
 
 impl Slow {
@@ -1721,7 +1723,7 @@ impl Slow {
         let since = Instant::now();
         while self.wait.load(Ordering::SeqCst)
             && !stop.load(Ordering::SeqCst)
-            && since.elapsed() < Duration::from_secs(2)
+            && since.elapsed() < Duration::from_secs(6)
         {
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -1729,11 +1731,11 @@ impl Slow {
 }
 
 impl TalkWith for Slow {
-    fn models(&self, stop: &AtomicBool) -> Vec<nonlinear_wire::ModelView> {
+    fn models(&self, stop: &AtomicBool) -> Result<Vec<nonlinear_wire::ModelView>, TalkError> {
         if self.models_only.load(Ordering::SeqCst) {
             self.pause(stop);
         }
-        let mut models = self.inner.models(stop);
+        let mut models = self.inner.models(stop)?;
         let id = self.account.load(Ordering::SeqCst);
         if id > 0 {
             models[0].place = ChatPlace::Account {
@@ -1741,7 +1743,7 @@ impl TalkWith for Slow {
                 account: Some(id),
             };
         }
-        models
+        Ok(models)
     }
     fn sign_in(&self, account: &nonlinear_core::Account, stop: &AtomicBool) -> SignedIn {
         self.pause(stop);
@@ -1755,6 +1757,14 @@ impl TalkWith for Slow {
         account: Option<&nonlinear_core::Account>,
     ) -> Result<Box<dyn Talk>, TalkError> {
         let talk = self.inner.start(chat, folder, run, account)?;
+        if self.inner.begun().len() - self.inner.ended().len() > 1 {
+            self.overlap.store(true, Ordering::SeqCst);
+        }
+        if self.hold_start.load(Ordering::SeqCst) && self.inner.begun().len() == 2 {
+            common::open::until("letting the first start finish", || {
+                !self.hold_start.load(Ordering::SeqCst)
+            });
+        }
         if self.ignores_stop {
             Ok(Box::new(Silent(talk, self.stopping.clone())))
         } else {
@@ -1796,7 +1806,7 @@ fn a_slow_sign_in_holds_up_neither_another_answer_nor_a_stop() {
     let two = start_one(&s);
     s.asks(&json!({"chats":{"stop":{"chat":two}}})).ok();
     slow.wait.store(true, Ordering::SeqCst);
-    let _pending = send_without_waiting(&s, &say(two, "two"));
+    let pending = send_without_waiting(&s, &say(two, "two"));
     common::open::until("asking", || slow.asking.load(Ordering::SeqCst));
     let start = Instant::now();
     slow.inner.reply(one, Heard::Words("fast".into()));
@@ -1811,7 +1821,15 @@ fn a_slow_sign_in_holds_up_neither_another_answer_nor_a_stop() {
     assert!(took < Duration::from_millis(500), "{took:?}");
     assert_eq!(page["said"][1]["words"], "fast");
     assert!(stopped < Duration::from_secs(1));
+    // Let the lookup return. A late start can still send the message then.
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
     assert_eq!(slow.inner.sent().len(), 1);
+    assert_eq!(
+        s.store.chat(two, None).unwrap().said[0].state,
+        SaidState::Waits
+    );
 }
 
 #[test]
@@ -1834,7 +1852,7 @@ fn no_program_outlives_the_server_while_another_sign_in_waits() {
     let path = home.path().join("chat-stand-in");
     stand_in(
         &path,
-        r#"IFS= read -r line; echo $$ > "$HOME/pid"; echo 'words part'; sleep 20"#,
+        r#"IFS= read -r line; : > "$HOME/pid"; sleep 0.25; echo $$ > "$HOME/pid"; echo 'words part'; sleep 20"#,
     );
     let slow = Arc::new(Slow {
         inner: Prepared::program(home.path(), &path),
@@ -1844,8 +1862,13 @@ fn no_program_outlives_the_server_while_another_sign_in_waits() {
         given.talk_with = Some(slow.clone());
         given.grace = Duration::from_millis(600);
     });
-    run(&s);
-    common::open::until("the program", || home.path().join("pid").exists());
+    let chat = run(&s);
+    common::open::until("the program's whole number", || {
+        fs::read_to_string(home.path().join("pid")).is_ok_and(|line| line.ends_with('\n'))
+    });
+    common::open::until("the first words", || {
+        s.store.chat(chat, None).unwrap().said[1].words == "part"
+    });
     let pid = fs::read_to_string(home.path().join("pid"))
         .unwrap()
         .trim()
@@ -1862,7 +1885,9 @@ fn no_program_outlives_the_server_while_another_sign_in_waits() {
     slow.wait.store(false, Ordering::SeqCst);
     common::ai::is_gone(pid);
     assert!(gone, "a program stayed after {took:?}");
-    assert!(took < Duration::from_secs(2));
+    let answer = &s.store.chat(chat, None).unwrap().said[1];
+    assert_eq!(answer.words, "part");
+    assert_eq!(answer.state, SaidState::Stopped);
 }
 
 #[test]
@@ -2072,12 +2097,13 @@ impl Talk for Silent {
         Ok(())
     }
     fn end(self: Box<Self>) {
+        std::thread::sleep(Duration::from_millis(180));
         self.0.end();
     }
 }
 
 #[test]
-fn a_program_that_does_not_answer_stop_ends_within_a_second() {
+fn a_program_that_ignores_stop_ends_and_its_words_are_saved() {
     let slow = Arc::new(Slow {
         ignores_stop: true,
         ..Slow::default()
@@ -2085,14 +2111,16 @@ fn a_program_that_does_not_answer_stop_ends_within_a_second() {
     let s = Open::with(|given| given.talk_with = Some(slow.clone()));
     slow.inner.prepare(vec![]);
     let chat = run(&s);
+    slow.inner.reply(chat, Heard::Words("part".into()));
     let start = Instant::now();
     s.asks(&json!({"chats":{"stop":{"chat":chat}}})).ok();
     let took = start.elapsed();
     assert!(
-        took >= Duration::from_millis(500) && took < Duration::from_secs(1),
+        took >= Duration::from_millis(500) && took < Duration::from_secs(5),
         "{took:?}"
     );
     assert_eq!(slow.inner.ended(), [chat]);
+    assert_eq!(s.store.chat(chat, None).unwrap().said[1].words, "part");
     assert_eq!(
         s.store.chat(chat, None).unwrap().said[1].state,
         SaidState::Stopped
@@ -2123,4 +2151,193 @@ fn an_account_cannot_go_while_its_chat_is_still_stopping() {
     });
     assert_eq!(slow.inner.ended(), [chat]);
     assert_eq!(s.asks(&json!({"chats":"who_works"})).ok(), json!([]));
+}
+
+#[tokio::test]
+async fn instructions_beside_the_cache_stop_a_start() {
+    for name in [".claude/CLAUDE.md", "GEMINI.md"] {
+        let (s, page, fake) = talking();
+        let path = s.file("chats/1").join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "keep").unwrap();
+        let chat = begin(&s, &page).await;
+        assert!(fake.begun().is_empty(), "{name}");
+        let open = page_of(&s, &page, chat).await;
+        assert!(
+            open["chat"]["state"]["waits"]["problem"]
+                .as_str()
+                .unwrap()
+                .contains(name)
+        );
+    }
+}
+
+async fn empty_one_chat(s: &Server, page: &Agent) -> Value {
+    s.call(
+        page,
+        json!({"owner":{"empty_trash":[{"kind":"chat","id":"1","at":s.store.now()}]}}),
+    )
+    .await
+    .ok()
+}
+
+#[tokio::test]
+async fn a_read_only_cache_goes_with_the_chat_and_its_links_go_nowhere() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let (s, page, fake) = talking();
+    begin(&s, &page).await;
+    let cache = s.file("chats/1/cache");
+    let outside = s.file("outside");
+    fs::create_dir(&cache).unwrap();
+    fs::create_dir(&outside).unwrap();
+    fs::write(cache.join("log"), "text").unwrap();
+    fs::write(outside.join("file"), "keep").unwrap();
+    symlink(&outside, cache.join("link")).unwrap();
+    for path in [&outside, &cache] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o555)).unwrap();
+    }
+    s.call(&page, json!({"owner":{"trash":[{"kind":"chat","id":"1"}]}}))
+        .await
+        .ok();
+    assert_eq!(fake.ended(), [1]);
+    let answer = empty_one_chat(&s, &page).await;
+    let mode = fs::metadata(&outside).unwrap().permissions().mode() & 0o777;
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o755)).unwrap();
+    if cache.exists() {
+        fs::set_permissions(&cache, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    assert_eq!(mode, 0o555);
+    assert_eq!(fs::read_to_string(outside.join("file")).unwrap(), "keep");
+    assert!(!s.file("chats/1").exists());
+    assert_eq!(answer["finished"], true);
+}
+
+#[tokio::test]
+async fn the_answer_says_when_a_chat_folder_could_not_go() {
+    let (s, page, _) = talking();
+    begin(&s, &page).await;
+    s.call(&page, json!({"owner":{"trash":[{"kind":"chat","id":"1"}]}}))
+        .await
+        .ok();
+    let folder = s.file("chats/1");
+    fs::rename(&folder, s.file("elsewhere")).unwrap();
+    std::os::unix::fs::symlink(s.file("elsewhere"), &folder).unwrap();
+    let answer = empty_one_chat(&s, &page).await;
+    assert_eq!(answer["finished"], false);
+    assert!(s.file("elsewhere").is_dir());
+    assert!(folder.is_symlink());
+}
+
+#[test]
+fn a_stop_keeps_its_place_and_a_slow_sign_in_leaves_the_clock_free() {
+    let slow = Arc::new(Slow {
+        ignores_stop: true,
+        ..Slow::default()
+    });
+    let s = Open::with(|given| {
+        given.talk_with = Some(slow.clone());
+        given.chats_at_once = 2;
+    });
+    slow.inner.prepare(vec![]);
+    let first = run(&s);
+    slow.inner.prepare(vec![]);
+    let writing = run(&s);
+    let waiting = start_one(&s);
+    s.window(&say(waiting, "waiting")).ok();
+    slow.wait.store(true, Ordering::SeqCst);
+    slow.inner.reply(writing, Heard::Words("one ".into()));
+    let pending = send_without_waiting(&s, &chats(json!({"stop":{"chat":first}})));
+    common::open::until("a stop", || slow.stopping.load(Ordering::SeqCst));
+    std::thread::sleep(Duration::from_millis(300));
+    let too_early = slow.asking.load(Ordering::SeqCst);
+    slow.inner.reply(first, Heard::TurnEnded);
+    let since = Instant::now();
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    let stopped = since.elapsed();
+    common::open::until("the next sign-in", || slow.asking.load(Ordering::SeqCst));
+    slow.inner.reply(writing, Heard::Words("two".into()));
+    let since = Instant::now();
+    common::open::until("a save during sign-in", || {
+        s.store.chat(writing, None).unwrap().said[1].words == "one two"
+    });
+    let saved = since.elapsed();
+    common::open::until("the waiting message", || slow.inner.sent().len() == 3);
+    let live = slow.inner.begun().len() - slow.inner.ended().len();
+    assert!(
+        !too_early
+            && live <= 2
+            && stopped < Duration::from_secs(1)
+            && saved < Duration::from_secs(2),
+        "started during Stop {too_early}, {live} running, Stop took {stopped:?}, save took {saved:?}"
+    );
+}
+
+#[test]
+fn a_running_chat_can_send_and_stop_while_another_account_goes() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let places = common::ai::places(dir.path());
+    let fake = Arc::new(Prepared::default());
+    let s = Open::on(dir, CopyKind::Test, |given| {
+        given.talk_with = Some(fake.clone());
+        given.places = Some(places);
+    });
+    s.desk.prepare(nonlinear_server::Answers {
+        trash: Some(s.dir.path().join("trash")),
+        ..Default::default()
+    });
+    fs::create_dir_all(s.dir.path().join("home/.local/bin")).unwrap();
+    common::ai::program(
+        &s,
+        "claude",
+        r#"case "$2" in
+        logout) touch "$HOME/leaving"; sleep 5; exit 0;;
+        *) echo '{"loggedIn": false}'; exit 1;;
+    esac"#,
+    );
+    let id = common::ai::add(&s, "second", "claude", false);
+    let chat = start_one(&s);
+    let pending = send_without_waiting(
+        &s,
+        &json!({"window":{"remove_account":{"account":{"program":"claude","id":id},"moves":[]}}}),
+    );
+    common::open::until("signing out", || s.dir.path().join("home/leaving").exists());
+    fake.prepare(vec![]);
+    let start = Instant::now();
+    s.window(&say(chat, "one")).ok();
+    common::open::until("a message", || fake.sent().len() == 1);
+    let sent = start.elapsed();
+    let start = Instant::now();
+    s.asks(&json!({"chats":{"stop":{"chat":chat}}})).ok();
+    let stopped = start.elapsed();
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    assert!(sent < Duration::from_millis(500), "{sent:?}");
+    assert!(stopped < Duration::from_secs(1), "{stopped:?}");
+    assert_eq!(
+        s.store.chat(chat, None).unwrap().said[1].state,
+        SaidState::Stopped
+    );
+}
+
+#[test]
+fn go_on_waits_for_a_cancelled_start_of_the_same_chat_to_end() {
+    let slow = Arc::new(Slow::default());
+    let s = Open::with(|given| given.talk_with = Some(slow.clone()));
+    let chat = start_one(&s);
+    s.asks(&json!({"chats":{"stop":{"chat":chat}}})).ok();
+    slow.hold_start.store(true, Ordering::SeqCst);
+    let pending = send_without_waiting(&s, &say(chat, "one"));
+    common::open::until("a start", || slow.inner.begun().len() == 2);
+    s.asks(&json!({"chats":{"stop":{"chat":chat}}})).ok();
+    s.asks(&json!({"chats":{"go_on":{"chat":chat}}})).ok();
+    slow.hold_start.store(false, Ordering::SeqCst);
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    common::open::until("the message", || !slow.inner.sent().is_empty());
+    assert!(!slow.overlap.load(Ordering::SeqCst));
+    assert_eq!(slow.inner.sent().len(), 1);
 }

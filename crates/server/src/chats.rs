@@ -3,7 +3,7 @@
 //! The queue is only for presses in this life of the server. A restart never
 //! goes looking for a message to send.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, Weak};
 use std::thread;
@@ -39,7 +39,9 @@ struct Book {
     paused: bool,
     // Calls and words in one chat have an order. Other chats never wait for it.
     gates: BTreeMap<i64, Weak<Mutex<()>>>,
-    starting: BTreeMap<i64, Arc<()>>,
+    // A cancelled start keeps its place until its program has ended.
+    starting: BTreeMap<i64, bool>,
+    stopping: BTreeSet<i64>,
     limits: BTreeMap<i64, nonlinear_wire::LimitView>,
     save_failed: bool,
     models: Vec<ModelView>,
@@ -51,10 +53,11 @@ struct Book {
     answers: BTreeMap<i64, Answer>,
     last: BTreeMap<i64, (i64, u32)>,
     save_at: Option<Instant>,
-    ticking: bool,
+    wake: Option<std::sync::mpsc::SyncSender<()>>,
 }
 
 struct Running {
+    chat: i64,
     program: Box<dyn Talk>,
     account: Option<nonlinear_wire::WhichAccount>,
     spoke: bool,
@@ -94,26 +97,32 @@ impl Talks {
         gate
     }
 
-    fn refresh(&self, app: &App) {
-        let _one = lock(&self.looking);
-        {
+    fn refresh(&self, app: &App, chat: Option<&ChatToRun>) {
+        let needed = || {
             let book = self.book();
-            if book.paused
-                || app.asked.is_over()
-                || (!book.models.is_empty()
-                    && book
-                        .looked_at
-                        .is_some_and(|at| at.elapsed() < Duration::from_secs(30)))
-            {
-                return;
-            }
+            !book.paused
+                && !app.asked.is_over()
+                && match chat {
+                    Some(run) => book.model_of(run).is_err(),
+                    None => {
+                        book.models.is_empty()
+                            || book
+                                .looked_at
+                                .is_none_or(|at| at.elapsed() >= Duration::from_secs(30))
+                    }
+                }
+        };
+        // A picker in another window can be waiting for a reply.
+        if !needed() {
+            return;
         }
-        let offered = app
-            .settings
-            .talk_with
-            .as_ref()
-            .map_or_else(Vec::new, |p| p.models(&app.asked.stop));
-        self.book().offer(offered);
+        let _one = lock(&self.looking);
+        if needed()
+            && let Some(provider) = &app.settings.talk_with
+            && let Ok(models) = provider.models(&app.asked.stop)
+        {
+            self.book().offer(models);
+        }
     }
 
     fn book(&self) -> MutexGuard<'_, Book> {
@@ -128,7 +137,9 @@ impl App {
         let (chats, running) = {
             let mut book = self.talks.book();
             book.paused = true;
-            book.starting.clear();
+            for current in book.starting.values_mut() {
+                *current = false;
+            }
             for answer in book.answers.values() {
                 if let Some(ack) = &answer.stopping {
                     // Stop is waiting with the program in hand. End it now.
@@ -205,7 +216,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             if talks.book().paused || app.is_only_looked_at() {
                 return Ok(json!([]));
             }
-            talks.refresh(app);
+            talks.refresh(app, None);
             let mut models = talks.book().models.clone();
             for model in &mut models {
                 let usual = store.tuning_usual(&model.place, &model.name)?;
@@ -223,7 +234,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         | ChatOp::Model { chat, .. } => *chat,
     };
     if matches!(op, ChatOp::Tune { .. }) {
-        talks.refresh(app);
+        talks.refresh(app, Some(&store.chat_to_run(number)?));
     }
     let gate = talks.gate(number);
     let one = lock(&gate);
@@ -233,6 +244,10 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
     // A repeated call gets its first receipt, even after a restart. It gives
     // no permission to start a second program or send another message.
     let repeat = store.has_answered(ctx)?;
+    let mut send_to = match op {
+        ChatOp::Say { chat, .. } | ChatOp::GoOn { chat } | ChatOp::AskAgain { chat } => Some(chat),
+        _ => None,
+    };
     let result = match op {
         ChatOp::New { model } => {
             let m = talks.book().choice(model)?.clone();
@@ -246,6 +261,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             let mut book = talks.book();
             if !repeat && !book.paused {
                 book.waiting.push_back((chat, Request::Begin));
+                send_to = Some(chat);
             }
             json!(chat)
         }
@@ -311,7 +327,10 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         ChatOp::Models | ChatOp::List(_) | ChatOp::Open { .. } | ChatOp::WhoWorks => unreachable!(),
     };
     drop(one);
-    dispatch(app);
+    if !repeat && let Some(chat) = send_to {
+        dispatch(app, Some(chat));
+    }
+    talks.book().wake();
     Ok(result)
 }
 
@@ -398,34 +417,43 @@ impl Book {
             .ok_or_else(|| Refusal::invalid(CHOOSE))
     }
 
-    fn current(&self, app: &App, chat: i64, ticket: &Arc<()>) -> bool {
-        !self.paused
-            && !app.asked.is_over()
-            && self
-                .starting
-                .get(&chat)
-                .is_some_and(|t| Arc::ptr_eq(ticket, t))
+    fn current(&self, app: &App, chat: i64) -> bool {
+        !self.paused && !app.asked.is_over() && self.starting.get(&chat) == Some(&true)
+    }
+
+    fn cancel_start(&mut self, chat: i64) {
+        if let Some(current) = self.starting.get_mut(&chat) {
+            *current = false;
+        }
     }
 
     // Keep the request in the queue during a lookup. Stop can cancel it, and
     // another Send can see that the message already has a place.
-    fn next_request(&mut self, app: &App) -> Option<(i64, Request, Arc<()>, Option<Running>)> {
+    fn next_request(
+        &mut self,
+        app: &App,
+        only: Option<i64>,
+    ) -> Option<(i64, Request, Option<Running>)> {
         if self.paused || app.asked.is_over() {
             return None;
         }
         for at in 0..self.waiting.len() {
             let (chat, request) = self.waiting[at];
-            if self.answers.contains_key(&chat) || self.starting.contains_key(&chat) {
+            if only.is_some_and(|id| id != chat)
+                || self.answers.contains_key(&chat)
+                || self.starting.contains_key(&chat)
+                || self.stopping.contains(&chat)
+            {
                 continue;
             }
             let mut evicted = None;
             let starting = self
                 .starting
                 .keys()
-                .filter(|id| !self.running.contains_key(id))
+                .filter(|id| !self.running.contains_key(id) && !self.stopping.contains(id))
                 .count();
             if !self.running.contains_key(&chat)
-                && self.running.len() + starting >= app.settings.chats_at_once
+                && self.running.len() + self.stopping.len() + starting >= app.settings.chats_at_once
             {
                 let quiet = self
                     .running
@@ -439,28 +467,38 @@ impl Book {
                     self.set(app, chat, ChatState::Waits(ChatWait::Problem(ROOM.into())));
                     continue;
                 };
-                evicted = self.running.remove(&quiet);
+                evicted = self.take_program(quiet);
             }
-            let ticket = Arc::new(());
-            self.starting.insert(chat, ticket.clone());
+            self.starting.insert(chat, true);
             self.set(app, chat, ChatState::Starts);
-            return Some((chat, request, ticket, evicted));
+            return Some((chat, request, evicted));
         }
         None
     }
+
+    fn take_program(&mut self, chat: i64) -> Option<Running> {
+        let run = self.running.remove(&chat)?;
+        self.stopping.insert(chat);
+        Some(run)
+    }
+}
+
+fn end_program(app: &App, run: Running) {
+    run.program.end();
+    app.talks.book().stopping.remove(&run.chat);
 }
 
 fn changed(app: &App, chat: i64) {
     let mut book = app.talks.book();
-    book.starting.remove(&chat);
+    book.cancel_start(chat);
     book.limits.remove(&chat);
     if book.answers.contains_key(&chat) {
         if let Some(run) = book.running.get_mut(&chat) {
             run.retire = true;
         }
-    } else if let Some(run) = book.running.remove(&chat) {
+    } else if let Some(run) = book.take_program(chat) {
         drop(book);
-        run.program.end();
+        end_program(app, run);
     }
 }
 
@@ -492,7 +530,7 @@ fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
 // A waiting owner message stays on disk. An extra answer already has a row
 // and needs an end even if the program was never started.
 fn cancel(book: &mut Book, chat: i64) {
-    book.starting.remove(&chat);
+    book.cancel_start(chat);
     book.waiting.retain(|&(id, request)| {
         if id != chat {
             return true;
@@ -520,7 +558,7 @@ fn stop(app: &App, chat: i64, turn: bool) -> Result<(), CoreError> {
                 true
             });
         book.set(app, chat, ChatState::Quiet);
-        (book.running.remove(&chat), interrupt)
+        (book.take_program(chat), interrupt)
     };
     if let Some(mut run) = run {
         // Leave time to end a silent program and save within the same second.
@@ -532,34 +570,37 @@ fn stop(app: &App, chat: i64, turn: bool) -> Result<(), CoreError> {
             && !app.asked.is_over()
             && !app.talks.book().paused
         {
-            app.talks.book().running.insert(chat, run);
+            let mut book = app.talks.book();
+            book.stopping.remove(&chat);
+            book.running.insert(chat, run);
         } else {
-            run.program.end();
+            end_program(app, run);
         }
     }
     finish(app, chat, SaidState::Stopped)
 }
 
-fn dispatch(app: &Arc<App>) {
+fn dispatch(app: &Arc<App>, only: Option<i64>) {
     loop {
-        let next = app.talks.book().next_request(app);
-        let Some((chat, request, ticket, evicted)) = next else {
+        let next = app.talks.book().next_request(app, only);
+        let Some((chat, request, evicted)) = next else {
             return;
         };
         if let Some(run) = evicted {
-            run.program.end();
+            end_program(app, run);
         }
-        begin(app, chat, request, &ticket);
+        begin(app, chat, request);
+        app.talks.book().starting.remove(&chat);
     }
 }
 
-fn begin(app: &Arc<App>, chat: i64, request: Request, ticket: &Arc<()>) {
+fn begin(app: &Arc<App>, chat: i64, request: Request) {
     let talks = &app.talks;
     let gate = talks.gate(chat);
-    // Looking at an account and starting there must see the same folder.
-    // Neither the book nor the chat's turn is held while asking the program.
-    let _folder = app.asked.using_folder();
-    if !talks.book().current(app, chat, ticket) {
+    // Another chat can be waiting for this place even if the very first
+    // program never starts.
+    let clock = talks.book().clock(app);
+    if !talks.book().current(app, chat) {
         return;
     }
     let gone = {
@@ -578,23 +619,30 @@ fn begin(app: &Arc<App>, chat: i64, request: Request, ticket: &Arc<()>) {
         run.program.end();
     }
     let new = !talks.book().running.contains_key(&chat);
+    // A running program already has its folder. Only a start has to keep
+    // an account from going between the check and the launch.
+    let _folder = new.then(|| app.asked.using_folder());
     let mut launching = None;
     let prepared = (|| {
+        clock?;
         let provider = app.settings.talk_with.as_ref().ok_or(ChatWait::NoProgram)?;
-        talks.refresh(app);
-        if !talks.book().current(app, chat, ticket) {
+        let mut run = app.store.chat_to_run(chat).map_err(|_| problem())?;
+        if !new {
+            return Ok((run, None));
+        }
+        if !talks.book().current(app, chat) {
             return Err(problem());
         }
-        let mut run = app.store.chat_to_run(chat).map_err(|_| problem())?;
+        talks.refresh(app, Some(&run));
+        if !talks.book().current(app, chat) {
+            return Err(problem());
+        }
         let model = talks
             .book()
             .model_of(&run)
             .cloned()
             .map_err(|_| ChatWait::Problem(CHOOSE.into()))?;
         check(&model, &run.tuning).map_err(|_| ChatWait::Problem(CHOOSE.into()))?;
-        if !new {
-            return Ok((run, None));
-        }
         let account = match run.place {
             ChatPlace::Mac { .. } => None,
             ChatPlace::Account { program, account } => {
@@ -618,7 +666,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request, ticket: &Arc<()>) {
                 .unwrap_or_else(PoisonError::into_inner),
         );
         let current = |run: &ChatToRun| {
-            talks.book().current(app, chat, ticket)
+            talks.book().current(app, chat)
                 && app.store.chat_to_run(chat).is_ok_and(|now| now == *run)
         };
         if !current(&run) {
@@ -642,6 +690,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request, ticket: &Arc<()>) {
         Ok((
             run,
             Some(Running {
+                chat,
                 program,
                 account: account.as_ref().map(|a| a.which()),
                 spoke: false,
@@ -651,7 +700,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request, ticket: &Arc<()>) {
         ))
     })();
     let _one = lock(&gate);
-    if !talks.book().current(app, chat, ticket) {
+    if !talks.book().current(app, chat) {
         if let Ok((_, Some(run))) = prepared {
             run.program.end();
         }
@@ -662,7 +711,6 @@ fn begin(app: &Arc<App>, chat: i64, request: Request, ticket: &Arc<()>) {
         if let Some(started) = started {
             book.running.insert(chat, started);
         }
-        book.clock(app)?;
         drop(book);
         if !app.store.chat_to_run(chat).is_ok_and(|now| now == run) {
             return Err(problem());
@@ -671,11 +719,10 @@ fn begin(app: &Arc<App>, chat: i64, request: Request, ticket: &Arc<()>) {
             talks.book().set(app, chat, ChatState::Quiet);
             Ok(())
         } else {
-            send(app, chat, request, run, ticket)
+            send(app, chat, request, run)
         }
     });
     let mut book = talks.book();
-    book.starting.remove(&chat);
     if let Err(wait) = result {
         cancel(&mut book, chat);
         let run = book.running.remove(&chat);
@@ -696,13 +743,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request, ticket: &Arc<()>) {
     }
 }
 
-fn send(
-    app: &Arc<App>,
-    chat: i64,
-    request: Request,
-    run: ChatToRun,
-    ticket: &Arc<()>,
-) -> Result<(), ChatWait> {
+fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(), ChatWait> {
     let store = &app.store;
     // Ask again belongs to the question before its answer. Later messages
     // can already be waiting by the time the program starts.
@@ -727,7 +768,7 @@ fn send(
             store.chat_note(chat, COPY).map_err(|_| problem())?;
         }
     }
-    if !app.talks.book().current(app, chat, ticket) {
+    if !app.talks.book().current(app, chat) {
         return Err(problem());
     }
     let answer = match request {
@@ -750,7 +791,7 @@ fn send(
     };
     let mut book = app.talks.book();
     book.answers.insert(chat, Answer::new(answer));
-    if !book.current(app, chat, ticket) {
+    if !book.current(app, chat) {
         return Err(problem());
     }
     book.set(app, chat, ChatState::Writes);
@@ -818,22 +859,10 @@ fn folder(store: &Store, chat: i64) -> Result<PathBuf, ChatWait> {
         }
     }
     // A program could follow instructions that somebody left in its folder.
-    for name in [
-        "CLAUDE.md",
-        "CLAUDE.local.md",
-        "AGENTS.md",
-        "AGENTS.override.md",
-        ".mcp.json",
-    ] {
-        match fs::symlink_metadata(path.join(name)) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(_) => return Err(problem()),
-            Ok(_) => {
-                return Err(ChatWait::Problem(format!(
-                    "Move {name} out of this chat's folder, then try again."
-                )));
-            }
-        }
+    if let Some(name) = crate::chat_folders::instructions(store, chat).map_err(|_| problem())? {
+        return Err(ChatWait::Problem(format!(
+            "Move {name} out of this chat's folder, then try again."
+        )));
     }
     Ok(path)
 }
@@ -848,11 +877,31 @@ fn save_failed(app: &App) {
 }
 
 impl Book {
+    fn wake(&self) {
+        if !self.waiting.is_empty()
+            && let Some(wake) = &self.wake
+        {
+            // One wake is enough for the whole queue.
+            let _ = wake.try_send(());
+        }
+    }
+
     // One clock for all the chats. It never owns the app while it sleeps.
     fn clock(&mut self, app: &Arc<App>) -> Result<(), ChatWait> {
-        if self.ticking {
+        if self.wake.is_some() {
             return Ok(());
         }
+        // A sign-in can take seconds. The clock must keep saving other chats.
+        let (wake, work) = std::sync::mpsc::sync_channel(1);
+        let weak = Arc::downgrade(app);
+        thread::Builder::new()
+            .spawn(move || {
+                while work.recv().is_ok() {
+                    let Some(app) = weak.upgrade() else { break };
+                    dispatch(&app, None);
+                }
+            })
+            .map_err(|_| problem())?;
         let weak = Arc::downgrade(app);
         thread::Builder::new()
             .spawn(move || {
@@ -862,17 +911,19 @@ impl Book {
                     tick(&app);
                     let mut book = app.talks.book();
                     if book.running.is_empty()
+                        && book.starting.is_empty()
+                        && book.stopping.is_empty()
                         && book.waiting.is_empty()
                         && book.answers.is_empty()
                         && book.save_at.is_none()
                     {
-                        book.ticking = false;
+                        book.wake = None;
                         break;
                     }
                 }
             })
             .map_err(|_| problem())?;
-        self.ticking = true;
+        self.wake = Some(wake);
         Ok(())
     }
 }
@@ -935,14 +986,14 @@ fn tick(app: &Arc<App>) {
             .collect();
         quiet
             .into_iter()
-            .filter_map(|chat| book.running.remove(&chat))
+            .filter_map(|chat| book.take_program(chat))
             .collect::<Vec<_>>()
     };
     for run in done {
-        run.program.end();
+        end_program(app, run);
         app.live.name(Part::Chats);
     }
-    dispatch(app);
+    app.talks.book().wake();
 }
 
 fn refused_words(app: &App, ids: &[i64]) {
@@ -1083,7 +1134,7 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
     }
     let retire = end != SaidState::Whole || book.running.get(&chat).is_some_and(|run| run.retire);
     let run = if retire {
-        book.running.remove(&chat)
+        book.take_program(chat)
     } else {
         None
     };
@@ -1092,13 +1143,13 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
     }
     drop(book);
     if let Some(run) = run {
-        run.program.end();
+        end_program(app, run);
     }
     if finish(app, chat, end).is_err() {
         save_failed(app);
     }
     drop(one);
-    dispatch(app);
+    app.talks.book().wake();
     false
 }
 impl Talks {
@@ -1184,15 +1235,16 @@ impl Talks {
         let _alone = app.asked.changing_accounts();
         let chats = {
             let book = self.book();
-            // Stop takes a program out of the book until it knows whether
-            // the next turn can use it. Look again when it has its answer.
+            // During Send and Stop the call has the program in hand.
+            // Look again under that chat's lock when the call has finished.
             book.running
                 .iter()
                 .filter_map(|(&chat, r)| (r.account == Some(which)).then_some(chat))
                 .chain(
                     book.answers
-                        .iter()
-                        .filter_map(|(&chat, a)| a.stopping.is_some().then_some(chat)),
+                        .keys()
+                        .filter(|chat| !book.running.contains_key(chat))
+                        .copied(),
                 )
                 .collect::<std::collections::BTreeSet<_>>()
         };
@@ -1216,9 +1268,9 @@ impl Talks {
                 } else {
                     name
                 });
-            } else if let Some(run) = book.running.remove(&chat) {
+            } else if let Some(run) = book.take_program(chat) {
                 drop(book);
-                run.program.end();
+                end_program(app, run);
                 app.live.name(Part::Chats);
             }
         }
@@ -1270,7 +1322,7 @@ fn an_old_choice_cannot_name_a_different_model_after_a_refresh() {
         ..crate::Settings::default()
     };
     let app = App::new(Arc::new(b.store), 1, settings).unwrap();
-    app.talks.refresh(&app);
+    app.talks.refresh(&app, None);
     let mut book = app.talks.book();
     let mut old = book.models.clone();
     let unchanged = old[1].id;
@@ -1280,7 +1332,7 @@ fn an_old_choice_cannot_name_a_different_model_after_a_refresh() {
     book.models = old;
     book.looked_at = Some(Instant::now() - Duration::from_secs(31));
     drop(book);
-    app.talks.refresh(&app);
+    app.talks.refresh(&app, None);
     let book = app.talks.book();
     let refreshed = &book.models;
     assert_eq!(refreshed[1].id, unchanged);
@@ -1289,7 +1341,7 @@ fn an_old_choice_cannot_name_a_different_model_after_a_refresh() {
 
 #[test]
 #[allow(clippy::unwrap_used)]
-fn a_first_message_checks_an_old_list_even_when_the_program_is_open() {
+fn a_running_chat_needs_no_list_even_when_its_model_disappears() {
     let b = nonlinear_core::testing::Bench::new();
     let fake = Arc::new(crate::talk::Prepared::default());
     let settings = crate::Settings {
@@ -1298,11 +1350,12 @@ fn a_first_message_checks_an_old_list_even_when_the_program_is_open() {
     };
     let app = Arc::new(App::new(Arc::new(b.store), 1, settings).unwrap());
     let ctx = nonlinear_core::testing::owner_ctx();
-    app.talks.refresh(&app);
+    app.talks.refresh(&app, None);
     let chat = answer(&app, &ctx, ChatOp::New { model: 1 })
         .unwrap()
         .as_i64()
         .unwrap();
+    app.talks.book().models.remove(0);
     app.talks.book().looked_at = Some(Instant::now() - Duration::from_secs(31));
     answer(
         &app,
@@ -1314,6 +1367,136 @@ fn a_first_message_checks_an_old_list_even_when_the_program_is_open() {
         },
     )
     .unwrap();
-    assert_eq!(fake.looks(), 2);
+    assert_eq!(fake.looks(), 1);
+    assert_eq!(fake.sent().len(), 1);
     app.stop_chats().unwrap();
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_failed_look_keeps_the_models_but_an_empty_list_replaces_them() {
+    let b = nonlinear_core::testing::Bench::new();
+    let fake = Arc::new(crate::talk::Prepared::default());
+    let settings = crate::Settings {
+        talk_with: Some(fake.clone()),
+        ..crate::Settings::default()
+    };
+    let app = Arc::new(App::new(Arc::new(b.store), 1, settings).unwrap());
+    let models = || answer(&app, &nonlinear_core::testing::owner_ctx(), ChatOp::Models).unwrap();
+    let before = models();
+    assert!(!before.as_array().unwrap().is_empty());
+    app.talks.book().looked_at = None;
+    fake.list(Err(TalkError::Failed));
+    assert_eq!(models(), before);
+    fake.list(Ok(vec![]));
+    assert_eq!(models(), json!([]));
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn tuning_and_starting_ask_only_for_a_missing_model() {
+    let b = nonlinear_core::testing::Bench::new();
+    let fake = Arc::new(crate::talk::Prepared::default());
+    let settings = crate::Settings {
+        talk_with: Some(fake.clone()),
+        ..crate::Settings::default()
+    };
+    let app = Arc::new(App::new(Arc::new(b.store), 1, settings).unwrap());
+    let ask = |op| answer(&app, &nonlinear_core::testing::owner_ctx(), op).unwrap();
+    ask(ChatOp::Models);
+    let chat = ask(ChatOp::New { model: 1 }).as_i64().unwrap();
+    ask(ChatOp::Stop { chat });
+    let tune = || {
+        ask(ChatOp::Tune {
+            chat,
+            tuning: Tuning::default(),
+            instructions: "short".into(),
+        })
+    };
+    app.talks.book().looked_at = None;
+    tune();
+    assert_eq!(fake.looks(), 1);
+    app.talks.book().models.remove(0);
+    tune();
+    assert_eq!(fake.looks(), 2);
+    app.talks.book().models.retain(|m| m.name != "1");
+    ask(ChatOp::Say {
+        chat,
+        words: "one".into(),
+        files: vec![],
+    });
+    assert_eq!(fake.looks(), 3);
+    assert_eq!(fake.sent().len(), 1);
+    app.stop_chats().unwrap();
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn stopping_the_first_start_frees_the_place_for_another_message() {
+    use nonlinear_core::testing::owner_ctx;
+    let b = nonlinear_core::testing::Bench::new();
+    let fake = Arc::new(crate::talk::Prepared::default());
+    let settings = crate::Settings {
+        chats_at_once: 1,
+        talk_with: Some(fake.clone()),
+        ..crate::Settings::default()
+    };
+    let app = Arc::new(App::new(Arc::new(b.store), 1, settings).unwrap());
+    let new = || {
+        app.store
+            .chat_new(
+                &owner_ctx(),
+                &NewChat {
+                    place: ChatPlace::Account {
+                        program: nonlinear_wire::AiProgram::Claude,
+                        account: None,
+                    },
+                    model: "1".into(),
+                },
+            )
+            .unwrap()
+    };
+    let (one, two) = (new(), new());
+    let say = |chat| {
+        answer(
+            &app,
+            &owner_ctx(),
+            ChatOp::Say {
+                chat,
+                words: chat.to_string(),
+                files: vec![],
+            },
+        )
+        .unwrap()
+    };
+    // Neither program has run yet. The first lookup is still in progress.
+    let looking = lock(&app.talks.looking);
+    thread::scope(|scope| {
+        let pending = scope.spawn(|| say(one));
+        let since = Instant::now();
+        while !app.talks.book().starting.contains_key(&one) {
+            assert!(since.elapsed() < Duration::from_secs(5));
+            thread::sleep(Duration::from_millis(5));
+        }
+        say(two);
+        answer(&app, &owner_ctx(), ChatOp::Stop { chat: one }).unwrap();
+        drop(looking);
+        pending.join().unwrap();
+    });
+    let since = Instant::now();
+    while fake.sent().is_empty() && since.elapsed() < Duration::from_secs(5) {
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(fake.begun(), [two]);
+    assert_eq!(fake.sent()[0].words, two.to_string());
+    app.stop_chats().unwrap();
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_plain_file_cannot_hold_nested_instructions() {
+    let b = nonlinear_core::testing::Bench::new();
+    let path = folder(&b.store, 1).unwrap();
+    std::fs::write(path.join(".claude"), "ordinary").unwrap();
+    assert_eq!(folder(&b.store, 1).unwrap(), path);
 }

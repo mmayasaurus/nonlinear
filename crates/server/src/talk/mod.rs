@@ -15,8 +15,9 @@ use nonlinear_wire::{ChatFile, LimitView, ModelView, SignedIn};
 /// A program is never found by a name or an option from the page. Where a program
 /// keeps its own copy, it checks the number before it accepts a message.
 pub trait TalkWith: Send + Sync + Debug {
-    /// Stop looking as soon as the server asks.
-    fn models(&self, stop: &AtomicBool) -> Vec<ModelView>;
+    /// Stop looking as soon as the server asks. An empty list means the
+    /// program answered and has no models. On error keep the last list.
+    fn models(&self, stop: &AtomicBool) -> Result<Vec<ModelView>, TalkError>;
     fn sign_in(&self, account: &Account, stop: &AtomicBool) -> SignedIn;
     fn start(
         &self,

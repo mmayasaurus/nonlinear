@@ -17,6 +17,8 @@ pub struct Prepared(Arc<Mutex<Answers>>);
 struct Answers {
     program: Option<(crate::Places, std::path::PathBuf)>,
     looks: usize,
+    #[cfg(test)]
+    list: Option<Result<Vec<ModelView>, TalkError>>,
     sign_in: Option<SignedIn>,
     turns: VecDeque<Vec<Heard>>,
     sent: Vec<Said>,
@@ -53,6 +55,10 @@ impl Prepared {
     pub fn signed_in(&self, how: SignedIn) {
         self.answers().sign_in = Some(how);
     }
+    #[cfg(test)]
+    pub(crate) fn list(&self, list: Result<Vec<ModelView>, TalkError>) {
+        self.answers().list = Some(list);
+    }
     pub fn looks(&self) -> usize {
         self.answers().looks
     }
@@ -74,9 +80,13 @@ impl Prepared {
 }
 
 impl TalkWith for Prepared {
-    fn models(&self, _: &AtomicBool) -> Vec<ModelView> {
+    fn models(&self, _: &AtomicBool) -> Result<Vec<ModelView>, TalkError> {
         self.answers().looks += 1;
-        (1..=2)
+        #[cfg(test)]
+        if let Some(list) = self.answers().list.take() {
+            return list;
+        }
+        Ok((1..=2)
             .map(|id| ModelView {
                 id,
                 name: id.to_string(),
@@ -98,7 +108,7 @@ impl TalkWith for Prepared {
                 usual: Tuning::default(),
                 note: Some("For tests. No message leaves this Mac.".into()),
             })
-            .collect()
+            .collect())
     }
     fn sign_in(&self, _: &Account, _: &AtomicBool) -> SignedIn {
         self.answers().sign_in.clone().unwrap_or(SignedIn::Plan)

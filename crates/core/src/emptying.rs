@@ -531,6 +531,15 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
             .collect::<Vec<_>>();
         statement.execute(used.as_slice())?;
     }
+    // An upload can still be on its way to an issue, even when the same
+    // bytes just went with a chat. Otherwise the last copy takes its receipts.
+    tx.conn.execute(
+        "DELETE FROM file_senders WHERE at <= ?1 OR (
+             NOT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = file_senders.sha)
+         AND NOT EXISTS(SELECT 1 FROM chat_files WHERE sha = file_senders.sha)
+         AND NOT EXISTS(SELECT 1 FROM sent_files WHERE sha = file_senders.sha AND at > ?1))",
+        [tx.now - crate::sent::UNATTACHED],
+    )?;
     if going.of(TrashKind::Team).next().is_some() {
         repositories_of_nobody(tx.conn)?;
     }

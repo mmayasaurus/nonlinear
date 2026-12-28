@@ -317,7 +317,13 @@ pub(crate) fn tell_what_was_found(app: &App) {
              that hasn't worked yet",
         );
     }
-    attempt(app, "telling the owner", true, |store| store.tell_cut_off());
+    let told = attempt(app, "telling the owner", true, |store| store.tell_cut_off());
+    if told && found.not_noted.is_some() {
+        // App::new had to leave the log empty until the warning was saved.
+        attempt(app, "saving interrupted chats", true, |store| {
+            store.chats_were_cut_off().map(drop)
+        });
+    }
     forget_what_was_told(app);
 }
 

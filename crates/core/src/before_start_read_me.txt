@@ -83,6 +83,8 @@ what you lost, leave everything as it is.
    If you find neither, restart the Mac. Look for both again a few minutes
    later: if Nonlinear has come back by itself, quit it as above before you go
    on.
+   If Nonlinear says work may be missing, check the last messages in your
+   chats too.
    If the last words of a chat couldn't be saved, these copies won't have them
    either.
 2. If you need a folder from here, copy all of before-start to another place and

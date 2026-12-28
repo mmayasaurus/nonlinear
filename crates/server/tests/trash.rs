@@ -635,3 +635,61 @@ async fn a_notice_about_an_emptying_goes_although_a_file_stays() {
         }
     }
 }
+
+#[tokio::test]
+async fn five_thousand_folders_can_be_counted_and_taken_away_also_at_a_start() {
+    use nonlinear_server::{StandIn, Window};
+    use nonlinear_wire::{ChatPlace, CopyKind, NewChat};
+    use rustix::fs::{Mode, OFlags, mkdirat, open, openat};
+    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    let key = window.key.clone();
+    let s = Server::with(|given| given.window = Some(window));
+    let page = Agent { key, ..s.owner() };
+    let chat = s
+        .store
+        .chat_new(
+            &owner_ctx(),
+            &NewChat {
+                place: ChatPlace::Account {
+                    program: nonlinear_wire::AiProgram::Claude,
+                    account: None,
+                },
+                model: "1".into(),
+            },
+        )
+        .unwrap();
+    let id = chat.to_string();
+    let folder = s.file(&format!("chats/{id}"));
+    fs::create_dir_all(&folder).unwrap();
+    s.store.trash(&owner_ctx(), TrashKind::Chat, &id).unwrap();
+    let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let mut here = open(&folder, flags, Mode::empty()).unwrap();
+    for _ in 0..5000 {
+        mkdirat(&here, "d", Mode::RWXU).unwrap();
+        here = openat(&here, "d", flags, Mode::empty()).unwrap();
+    }
+    drop(
+        openat(
+            &here,
+            "file",
+            OFlags::CREATE | OFlags::WRONLY,
+            Mode::RUSR | Mode::WUSR,
+        )
+        .unwrap(),
+    );
+
+    drop(here);
+    let trash = s.call(&page, json!({"window":"trash"})).await.ok();
+    assert_eq!(trash["items"][0]["holds"]["folder"]["files"], 1);
+
+    // The server ended between emptying the database and taking the folder away.
+    let these = [TrashId {
+        kind: TrashKind::Chat,
+        id,
+    }];
+    s.store
+        .empty_trash(&owner_ctx(), &shown(&s.store, &these))
+        .unwrap();
+    let _again = s.again();
+    assert!(!folder.exists());
+}
