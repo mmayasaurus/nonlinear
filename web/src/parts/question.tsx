@@ -1,4 +1,5 @@
 import { use, useRef, useState, type ReactNode } from 'react'
+import { whileAway } from './away.ts'
 import type { AskView } from '../wire/AskView.ts'
 import { Ago } from './ago.tsx'
 import { AnyWords } from './any-words.tsx'
@@ -214,6 +215,7 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
           placeholder={choices.length > 0 ? 'Or say it your way' : 'Your answer'}
           lines={1}
           inputRef={field}
+          off={whileAway(off)}
           value={text}
           onChange={(now) => {
             sentIt.typed()

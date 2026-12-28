@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react'
+import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { NotSavedYet } from '../panes/not-saved-yet.tsx'
 import type { Unsaved, Writing } from '../panes/store.ts'
-import { offForFields } from '../panes/while-away.ts'
 
 /** Whether something of a thing is on its way, or there without the page showing it yet. */
 export const isBeingSaved = (unsaved: readonly Unsaved[]) => unsaved.some(({ state }) => state === 'saving' || state === 'said')
@@ -37,7 +37,7 @@ export function NameInPlace({ name, isFixed = false, ...rest }: NameInPlaceProps
       ref={button}
       look="plain"
       size="snug"
-      off={off}
+      off={offToWrite(off)}
       label={`${name}, change its name`}
       onPress={() => {
         onOpen(true)
@@ -54,7 +54,7 @@ function Written({ label, writing, isOpen, onOpen, isSaving, off, returnTo }: Om
   const [isIn, setIn] = useState(false)
   const field = useRef<HTMLInputElement>(null)
   const isMissing = writing.value.trim() === ''
-  const offHere = offForFields(off)
+  const offHere = offToWrite(off)
   return (
     <div
       ref={box}
@@ -78,7 +78,7 @@ function Written({ label, writing, isOpen, onOpen, isSaving, off, returnTo }: Om
         inputRef={field}
         autoFocus={isOpen}
         value={writing.value}
-        off={offHere}
+        off={off}
         error={isMissing ? 'It needs a name.' : undefined}
         onChange={writing.onChange}
         onFocus={() => {

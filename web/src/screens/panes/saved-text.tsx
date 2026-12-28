@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react'
+import { offToWrite } from '../../parts/away.ts'
 import { Field } from '../../parts/field.tsx'
 import { NotSavedYet } from './not-saved-yet.tsx'
 import type { Writing } from './store.ts'
-import { offForFields } from './while-away.ts'
 import '../project/project.css'
 
 interface SavedTextProps {
@@ -23,7 +23,8 @@ interface SavedTextProps {
 export function SavedText({ label, writing, must, placeholder, width, off, isSaving }: SavedTextProps) {
   const [isIn, setIn] = useState(false)
   const field = useRef<HTMLInputElement>(null)
-  const offHere = offForFields(off)
+  // Only saving waits while Nonlinear is away: it goes by itself then.
+  const offHere = offToWrite(off)
   const isMissing = must !== undefined && writing.value.trim() === ''
   return (
     <div
@@ -42,7 +43,7 @@ export function SavedText({ label, writing, must, placeholder, width, off, isSav
         {...(placeholder !== undefined && { placeholder })}
         {...(width !== undefined && { width })}
         value={writing.value}
-        off={offHere}
+        off={off}
         error={isMissing ? must : undefined}
         onChange={writing.onChange}
         onFocus={() => {

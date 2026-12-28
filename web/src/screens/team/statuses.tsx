@@ -3,6 +3,7 @@ import { Button as Grip } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { useDragAndDrop } from 'react-aria-components/useDragAndDrop'
 import { StatusMark } from '../../icons/marks.tsx'
+import { offToWrite, whileAway } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -90,7 +91,7 @@ export function Statuses(props: StatusesProps) {
             {(status) => <Row key={status.id} {...props} status={status} issues={counts && (counts.find(({ id }) => id === status.id)?.issues ?? 0)} />}
           </GridList>
           <div className="team-list-more">
-            <Button look="quiet" size="medium" icon="plus" off={off} label={isBegun ? 'Go on writing: add a status' : undefined} onPress={() => { setAdding(true) }}>
+            <Button look="quiet" size="medium" icon="plus" off={offToWrite(off)} label={isBegun ? 'Go on writing: add a status' : undefined} onPress={() => { setAdding(true) }}>
               {isBegun ? 'Go on writing' : 'Add a status'}
             </Button>
           </div>
@@ -189,6 +190,7 @@ function Adding({ team, off, onClose, useSend, useUnsaved, useDrafts }: Statuses
           <Field
             label="Name"
             autoFocus
+            off={whileAway(off)}
             value={name}
             onChange={(text) => {
               letGoOfNo(sending)

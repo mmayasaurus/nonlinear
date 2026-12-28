@@ -564,7 +564,7 @@ test.describe('the page of an issue', () => {
     await page.mouse.move(3, 3)
     await page.getByRole('menuitem', { name: 'Put it in the trash' }).click()
     await expect(heading(page, 'All issues')).toBeVisible()
-    await expect(second.getByText(/There is no issue/)).toBeVisible()
+    await expect(second.getByRole('heading', { name: 'WEB-1 is in the trash' })).toBeVisible()
     await page.locator('.toast', { hasText: 'is in the trash' }).getByRole('button', { name: 'Undo' }).click()
     await expect(heading(second, 'Dye the wool')).toBeVisible()
   })

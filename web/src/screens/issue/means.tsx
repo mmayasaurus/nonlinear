@@ -11,7 +11,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
-import { AllOff } from '../../parts/off.tsx'
+import { AllOff, StillWrites } from '../../parts/off.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
@@ -92,19 +92,21 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
         )
       }
       add={
-        <Button
-          ref={adds}
-          look="quiet"
-          size="small"
-          icon="plus"
-          onPress={() => {
-            const place = free()
-            setEntry(place)
-            setSent(without(place))
-          }}
-        >
-          Add a line
-        </Button>
+        <StillWrites>
+          <Button
+            ref={adds}
+            look="quiet"
+            size="small"
+            icon="plus"
+            onPress={() => {
+              const place = free()
+              setEntry(place)
+              setSent(without(place))
+            }}
+          >
+            Add a line
+          </Button>
+        </StillWrites>
       }
     >
       {lines.length + places.length > 0 && (
@@ -301,9 +303,11 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
             />
           </div>
         ) : (
-          <MayBeOff ref={back} className="issue-line-text" onPress={it.start} aria-description="Press to change it">
-            {words}
-          </MayBeOff>
+          <StillWrites>
+            <MayBeOff ref={back} className="issue-line-text" onPress={it.start} aria-description="Press to change it">
+              {words}
+            </MayBeOff>
+          </StillWrites>
         )}
         <small className="issue-note">
           <Shown line={line} to={to} />

@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { flushSync } from 'react-dom'
+import { whileAway } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { letGoOfNo, textOf } from '../../parts/drafts.ts'
@@ -79,6 +80,7 @@ export function TeamNew({ taken, onMade, isMade, onClose, off, useSend, useUnsav
           label="What is it called?"
           width={300}
           autoFocus
+          off={whileAway(off)}
           value={name}
           onChange={(text) => {
             letGoOfNo(sending)
@@ -88,6 +90,7 @@ export function TeamNew({ taken, onMade, isMade, onClose, off, useSend, useUnsav
         <Field
           label="What do its issues begin with?"
           width={300}
+          off={whileAway(off)}
           value={prefix}
           inputRef={begins}
           onChange={(typed) => {

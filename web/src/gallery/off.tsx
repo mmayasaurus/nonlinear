@@ -23,6 +23,7 @@ export function Off() {
   const [off, setOff] = useState<string | undefined>(words)
   const [level, setLevel] = useState<string | null>('High')
   const [text, setText] = useState('Two agents can’t claim the same issue')
+  const [way, setWay] = useState('')
   const [reason, setReason] = useState('')
   const [more, setMore] = useState('')
   const [due, setDue] = useState<string | null>(null)
@@ -120,9 +121,10 @@ export function Off() {
             toast({ text: 'It was sent' })
           }}
         >
-          <Field label="Say it your way" hideLabel placeholder="Or say it your way" off={off} hint="It is kept in this window" />
+          <Field label="Say it your way" hideLabel placeholder="Or say it your way" value={way} onChange={setWay} off={off} hint="Whoever asked reads it" />
         </form>
         <Field label="What it is about" lines={2} value={text} onChange={setText} off={off} />
+        <Field label="Its old name" value={text} onChange={setText} off={off && 'Not while it is retired'} />
         <Choices
           label="How tall?"
           choices={[

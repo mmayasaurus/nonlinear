@@ -8,10 +8,12 @@ type IssueMenuProps = Pick<IssuePageProps, 'off' | 'onMoveTeam' | 'onCopyMarkdow
   history: string | null
   isFlagged: boolean
   onFlag: (isOn: boolean) => void
+  /** Somebody has it, so it is asked first. */
+  asksTrash: boolean
 }
 
 /** The menu of the whole issue. What only reads works while nothing can be changed. */
-export function IssueMenu({ id, history, isFlagged, onFlag, off, onMoveTeam, onCopyMarkdown, onCopyBranch, onTrash }: IssueMenuProps) {
+export function IssueMenu({ id, history, isFlagged, onFlag, off, onMoveTeam, onCopyMarkdown, onCopyBranch, asksTrash, onTrash }: IssueMenuProps) {
   return (
     <AllOff value={undefined}>
       <Menu label={id} width={262} button={<IconButton icon="more" iconSize={18} size={32} label={`More about ${id}`} />}>
@@ -43,7 +45,7 @@ export function IssueMenu({ id, history, isFlagged, onFlag, off, onMoveTeam, onC
         </MenuItem>
         <MenuRule />
         <MenuItem icon="trash" off={off} onAction={onTrash}>
-          Put it in the trash
+          {asksTrash ? 'Put it in the trash…' : 'Put it in the trash'}
         </MenuItem>
       </Menu>
     </AllOff>

@@ -26,22 +26,35 @@ const all = (page: Page): Record<string, Locator> => ({
   'a tick': part(page).getByRole('checkbox', { name: 'Shown to work' }),
   'a switch': part(page).getByRole('switch', { name: 'Pause the work' }),
   'segments': part(page).getByRole('radiogroup', { name: 'Height of a row' }).getByRole('radio', { name: 'Roomy' }),
-  'a field': part(page).getByRole('textbox', { name: 'Title' }),
-  'an empty field': part(page).getByRole('textbox', { name: 'Say it your way' }),
-  'a long field': part(page).getByRole('textbox', { name: 'What it is about' }),
   'choices': part(page).getByRole('radiogroup', { name: 'How tall?' }).getByRole('radio', { name: 'Roomy' }),
   'an answer': part(page).getByRole('button', { name: /^Keep them for a day/ }),
 })
+
+/** What only waits: Nonlinear is away, and what is written there can still be written. */
+const fields = (page: Page) => ({
+  'a field': part(page).getByRole('textbox', { name: 'Title' }),
+  'an empty field': part(page).getByRole('textbox', { name: 'Say it your way' }),
+  'a long field': part(page).getByRole('textbox', { name: 'What it is about' }),
+})
+const oldName = (page: Page) => part(page).getByRole('textbox', { name: 'Its old name' })
+const HERE = 'Kept only in this window until Nonlinear answers.'
 
 test('Tab reaches everything that is off, and each says why', async ({ page }) => {
   await openGallery(page)
   await part(page).getByRole('button', { name: 'Create issue' }).focus()
   for (const [what, one] of Object.entries(all(page))) {
-    // Between them is one that isn't off.
-    if (what === 'a tick') {
-      await expect(part(page).getByRole('button', { name: 'What is behind it' })).toBeFocused()
+    // Between them are some that aren't off.
+    const others = what === 'a tick' ? [part(page).getByRole('button', { name: 'What is behind it' })] : what === 'choices' ? Object.values(fields(page)) : []
+    for (const other of others) {
+      await expect(other).toBeFocused()
       await expect(tip(page)).toHaveCount(0)
       await keys(page, 'Tab')
+    }
+    if (what === 'choices') {
+      await expect(oldName(page)).toBeFocused()
+      await expect(oldName(page)).toHaveAttribute('readonly')
+      await expect(tip(page)).toHaveText('Not while it is retired')
+      await keys(page, 'Escape', 'Tab')
     }
     await expect(one, what).toBeFocused()
     await expect(tip(page), what).toHaveText(words)
@@ -57,9 +70,7 @@ test('Tab reaches everything that is off, and each says why', async ({ page }) =
     await keys(page, 'Escape')
     await expect(tip(page), what).toHaveCount(0)
     // VoiceOver hears it too, whether that shows or not.
-    await expect(one, what).toHaveAccessibleDescription(
-      what === 'an empty field' ? /It is kept in this window.*Not while|Not while.*It is kept in this window/ : words,
-    )
+    await expect(one, what).toHaveAccessibleDescription(words)
     await keys(page, 'Tab')
   }
 })
@@ -71,12 +82,10 @@ test('the pointer shows why, and takes it away again', async ({ page }) => {
     await shown.scrollIntoViewIfNeeded()
     await shown.hover()
     await expect(tip(page), what).toHaveText(words)
-    // A press gives it the focus. That is no reason to stay, unless one can write there.
-    if (!what.includes('field')) {
-      await page.mouse.down()
-      await page.mouse.up()
-      await expect(tip(page), what).toHaveText(words)
-    }
+    // A press gives it the focus. That is no reason to stay.
+    await page.mouse.down()
+    await page.mouse.up()
+    await expect(tip(page), what).toHaveText(words)
     await page.mouse.move(2, 2)
     await expect(tip(page), what).toHaveCount(0)
   }
@@ -98,12 +107,11 @@ test('nothing that is off does anything', async ({ page }) => {
       said: document.querySelector('[role=status]')?.textContent,
       picked: [...box.querySelectorAll('.picker-words')].map((one) => one.textContent),
       ticked: [...box.querySelectorAll('input')].map((one) => (one.type === 'text' ? one.value : one.checked)),
-      written: box.querySelector('textarea')?.value,
       chosen: [...box.querySelectorAll('.segment')].map((one) => one.getAttribute('aria-checked')),
     }))
   const before = await state()
   expect(before).toMatchObject({ open: 0, said: '', picked: ['High', 'High'], chosen: ['true', 'false'] })
-  expect(before.ticked).toHaveLength(6)
+  expect(before.ticked).toHaveLength(7)
   for (const [what, one] of Object.entries(all(page))) {
     await one.click({ force: true })
     expect(await state(), `${what}, a press`).toEqual(before)
@@ -116,32 +124,50 @@ test('nothing that is off does anything', async ({ page }) => {
   }
 })
 
-test('no key in a field that is off leaves the screen or sends what is in it', async ({ page }) => {
+test('no key in a field that is off leaves the screen or changes what is in it', async ({ page }) => {
   // So that there is a page to go back to.
   await page.goto('about:blank')
   await openGallery(page)
-  const fields = Object.entries(all(page)).filter(([what]) => what.includes('field'))
-  expect(fields).toHaveLength(3)
-  for (const [what, field] of fields) {
-    await field.focus()
-    await keys(page, 'Backspace', 'Shift+Backspace', 'Enter', 'Backspace')
-    // It answers, so the page is still there.
-    await expect(field, what).toBeFocused()
-    await expect(field, what).toHaveAttribute('readonly')
+  const field = oldName(page)
+  const before = await field.inputValue()
+  await field.focus()
+  await keys(page, 'Backspace', 'Shift+Backspace', 'Enter', 'Backspace', 'a')
+  // It answers, so the page is still there.
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue(before)
+})
+
+test('a field never stops taking letters because Nonlinear doesn’t answer, and says where they are', async ({ page }) => {
+  await openGallery(page)
+  const answers = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-answers')))
+  const sent = page.getByRole('status').filter({ hasText: 'It was sent' })
+  const beside = (one: Locator) => one.locator('xpath=ancestor::*[contains(@class, "react-aria-TextField") or contains(@class, "field")][last()]').getByText(HERE)
+  for (const [what, one] of Object.entries(fields(page))) {
+    await one.fill('')
+    // Nothing is only here while nothing stands there.
+    await expect(beside(one), what).toHaveCount(0)
+    await one.pressSequentially('One wo')
+    await expect(one, what).not.toHaveAttribute('readonly')
+    await expect(beside(one), what).toBeVisible()
+    await expect(tip(page), what).toHaveCount(0)
+    // It is back in the middle of a word, and away again.
+    await answers()
+    await page.keyboard.type('rd')
+    await expect(beside(one), what).toHaveCount(0)
+    await answers()
+    await page.keyboard.type('s')
+    await keys(page, 'Backspace')
+    await page.keyboard.type(' more')
+    await expect(one, what).toHaveValue('One word more')
+    await expect(one, what).toBeFocused()
+    // Only sending waits.
+    await keys(page, 'Enter')
+    await expect(one, what).toHaveValue(what === 'a long field' ? 'One word more\n' : 'One word more')
   }
-  expect(await page.evaluate(() => document.querySelector('[role=status]')?.textContent)).toBe('')
-  // Nothing is held back that isn't off.
-  await page.evaluate(() => window.dispatchEvent(new Event('gallery-answers')))
-  const way = all(page)['an empty field'] ?? page.locator('nothing')
-  await way.focus()
-  await page.keyboard.type('abc')
-  await keys(page, 'Backspace')
-  await expect(way).toHaveValue('ab')
-  await keys(page, 'Enter')
-  await expect(page.getByRole('status')).toHaveText('It was sent')
-  await all(page)['a long field']?.fill('one')
-  await keys(page, 'Enter')
-  await expect(all(page)['a long field'] ?? way).toHaveValue('one\n')
+  await expect(sent).toHaveCount(0)
+  await answers()
+  await fields(page)['an empty field'].press('Enter')
+  await expect(sent).toHaveCount(1)
 })
 
 test('what goes off while it is open closes, and says why', async ({ page }) => {
@@ -198,11 +224,11 @@ test('a small window that hangs in another one is off for the reason of that one
   await more.focus()
   await page.keyboard.type('Nobody said w')
   await change()
-  await expect(more).toHaveAttribute('readonly')
-  await expect(more).toBeFocused()
-  await expect(tip(page)).toHaveText(words)
   await page.keyboard.type('hy')
-  await expect(more).toHaveValue('Nobody said w')
+  await expect(more).toHaveValue('Nobody said why')
+  await expect(more).toBeFocused()
+  await expect(tip(page)).toHaveCount(0)
+  await expect(popup('More of it').getByText(HERE)).toBeVisible()
   await keys(page, 'Tab')
   const add = popup('More of it').getByRole('button', { name: 'Add it' })
   await expect(add).toBeFocused()
@@ -213,16 +239,12 @@ test('a small window that hangs in another one is off for the reason of that one
   // The first one is still there, with what was written.
   await expect(popup('A reason').locator('input')).toHaveValue('It was lost')
   await change()
-  await expect(more).not.toHaveAttribute('readonly')
-  await more.focus()
-  await keys(page, 'End')
-  await page.keyboard.type('hy')
   await expect(more).toHaveValue('Nobody said why')
   // A reason of its own is nearer.
   await more.fill('Nothing')
   await expect(add).toHaveAccessibleDescription('There is nothing more to say')
   await change()
-  await expect(popup('A reason').locator('input')).toHaveAttribute('readonly')
+  await expect(popup('A reason').getByText(HERE)).toBeAttached()
   await expect(add).toHaveAccessibleDescription('There is nothing more to say')
 })
 

@@ -1,4 +1,5 @@
 import { use, useRef, useState } from 'react'
+import { whileAway } from './away.ts'
 import { Icon } from '../icons/icon.tsx'
 import type { DoneMeans } from '../wire/DoneMeans.ts'
 import type { IssueView } from '../wire/IssueView.ts'
@@ -7,7 +8,7 @@ import { letGoOfNo, textOf, type Drafting, type Sending } from './drafts.ts'
 import { Field } from './field.tsx'
 import { useGoesAway, type ReturnTo, useSentIt } from './hanging.ts'
 import { Words } from './long-words.tsx'
-import { AllOff } from './off.tsx'
+import { AllOff, StillWrites } from './off.tsx'
 import type { CheckOnItsWay } from './on-its-way.ts'
 import { Refused } from './refused.tsx'
 import './verdict.css'
@@ -156,6 +157,7 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
           label="What is missing?"
           lines={2}
           autoFocus={back === 'opened'}
+          off={whileAway(off)}
           value={lacks}
           onChange={(now) => {
             sentIt.typed()
@@ -187,6 +189,7 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
           hideLabel
           placeholder="Say what you saw, if you like"
           look="medium"
+          off={whileAway(off)}
           value={seen}
           onChange={(now) => {
             sentIt.typed()
@@ -194,18 +197,21 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
             writing.write(saw, now)
           }}
         />
-        <Button
-          ref={again}
-          size="tall"
-          icon="undo"
-          isDisabled={isBusy}
-          label={lacks === '' ? undefined : 'Go on writing what is missing'}
-          onPress={() => {
-            setBack('opened')
-          }}
-        >
-          {lacks === '' ? 'Send back…' : 'Go on writing'}
-        </Button>
+        {/* It only opens the field. */}
+        <StillWrites>
+          <Button
+            ref={again}
+            size="tall"
+            icon="undo"
+            isDisabled={isBusy}
+            label={lacks === '' ? undefined : 'Go on writing what is missing'}
+            onPress={() => {
+              setBack('opened')
+            }}
+          >
+            {lacks === '' ? 'Send back…' : 'Go on writing'}
+          </Button>
+        </StillWrites>
         <Button look="primary" size="tall" icon="check" isPending={isBusy} off={off} onPress={accept}>
           Accept
         </Button>

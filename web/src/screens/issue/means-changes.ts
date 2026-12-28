@@ -2,9 +2,11 @@ import type { Store } from '../../store/store.ts'
 import { words } from '../../store/words.ts'
 import type { Change } from '../../wire/Change.ts'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
+import type { Op } from '../../wire/Op.ts'
 import type { ProofFile } from '../../wire/ProofFile.ts'
+import { noteWords } from './after-load.ts'
 import { placeOf, type MeansChange, type Place } from './props.ts'
-import { noteSent } from './sent.ts'
+import { isOnScreen, noteSent, saysOnce } from './sent.ts'
 
 // Changing the lines of "Done means". The core takes them as one list, and the last list counts.
 // So a second change that was made from what this window shows could take away what the first one
@@ -84,8 +86,19 @@ export function placeOfMeans(change: MeansChange): Place {
   }
 }
 
-/** The last one of each issue that isn't over. */
-const queues = new Map<string, Promise<void>>()
+/** Those that aren't over, in their order. */
+let queue: readonly { store: Store; issue: string; isOver: Promise<void> }[] = []
+
+/** What a change is about, for whoever reads that it isn't saved: its own words, and nothing of
+    the other lines. This is never sent. */
+function asCall(issue: string, change: MeansChange, hasWords = true): Op {
+  const to = !hasWords || !('text' in change) ? [] : change.do === 'show' ? [{ met: { proof: change.text } }] : [{ text: change.text }]
+  return { edit: [{ what: { issue }, changes: [{ field: 'done_means', from: null, to }] }] }
+}
+/** Nobody knows whether the server did it. */
+class Unsure extends Error {}
+
+const KEPT = 'Your words are kept as a draft on its page.'
 /** So often it is made anew when the lines change right before it comes. */
 const TRIES = 3
 
@@ -101,43 +114,49 @@ export interface MeansOf {
 type Then = (events: readonly number[]) => void
 
 /** Changes one line, after the changes before it. `then` comes once the server has it, with the
-    numbers of what it did. */
-export function changeMeans(of: MeansOf, change: MeansChange, then: Then) {
+    numbers of what it did. The `answer` fails if it isn't done. Nobody has to look at that one. */
+export function changeMeans(of: MeansOf, change: MeansChange, then: Then): { answer: Promise<void> } {
   const { shown } = of
   const line = change.do === 'add' ? undefined : shown.find(({ id }) => id === change.id)
   const seen = seenIn(line)
   // The words that the page says it saw count: the field can be older than what shows.
-  go(of, change, change.do === 'reword' && seen ? { ...seen, text: change.from } : seen, then)
+  return go(of, change, change.do === 'reword' && seen ? { ...seen, text: change.from } : seen, then)
 }
 
-function go(of: MeansOf, change: MeansChange, seen: Seen | null, then: Then) {
+function go(of: MeansOf, change: MeansChange, seen: Seen | null, then: Then): { answer: Promise<void> } {
   const { store, issue, shown, attach } = of
   /** What the owner has read about since, if this wasn't done. */
   let known = seen
   const note = noteSent(store, {
     issue,
+    op: asCall(issue, change),
     place: placeOfMeans(change),
     words: 'text' in change ? change.text : null,
     again: () => {
       go({ ...of, shown: [] }, change, known, then)
     },
   })
+  const isSaid = noteWords(issue, placeOfMeans(change), 'text' in change ? change.text : null)
   const linesNow = async () => (await store.call({ view: { id: issue } })).done_means
   /** `undefined`: the lines were others by then. A no goes out of the store's line at once: only
       this knows what was meant, and does it anew. */
   const send = async (list: Change) => {
     const { key, answer } = store.send({ edit: [{ what: { issue }, changes: [list] }] })
     note({ is: 'sent', key })
+    // Also if the page is gone by then: what becomes of a no is decided here, and said once.
+    const isMine = store.showsItself(({ first, needsYou }) => needsYou && first === key)
     try {
       return await answer
     } catch (why) {
       const its = store.unsaved().find(({ first }) => first === key)
       if (its?.needsYou) its.drop()
       if (its?.state === 'changed') return undefined
-      throw its?.mayBeDone ? new Error(words.mayAlready) : why
+      throw its?.mayBeDone ? new Unsure(words.mayAlready) : why
+    } finally {
+      isMine()
     }
   }
-  const before = queues.get(issue)
+  const before = queue.findLast((one) => one.store === store && store.calledNow(one.issue) === store.calledNow(issue))?.isOver
   const doIt = async () => {
     const file = change.do === 'show' && change.file ? await attach(change.file) : null
     // The first one is made from what the page shows, so that it is there at once. A line that
@@ -151,19 +170,27 @@ function go(of: MeansOf, change: MeansChange, seen: Seen | null, then: Then) {
     }
     throw new Error('The lines changed again and again meanwhile.')
   }
-  const mine = (before ?? Promise.resolve()).then(doIt).then(
-    (events) => {
-      note({ is: 'saved' })
-      then(events)
-    },
-    (why: unknown) => {
-      if (why instanceof Outdated) known = why.now
-      // The words stay a draft, and saving that asks what has to be asked.
-      if (why instanceof Outdated && why.asks) note(null)
-      else note({ is: 'refused', says: why instanceof Error ? why.message : String(why) })
-    },
-  )
-  queues.set(issue, mine)
-  const isLast = () => queues.get(issue) === mine
-  mine.then(() => isLast() && queues.delete(issue), () => isLast() && queues.delete(issue))
+  const done = (before ?? Promise.resolve()).then(doIt).then((events) => {
+    isSaid()
+    note({ is: 'saved' })
+    then(events)
+  })
+  const mine = done.catch((why: unknown) => {
+    isSaid()
+    if (why instanceof Outdated) known = why.now
+    const says = why instanceof Error ? why.message : String(why)
+    if (!(why instanceof Outdated && why.asks)) {
+      note({ is: 'refused', says, mayBeDone: why instanceof Unsure })
+      return
+    }
+    // The words stay a draft, and saving that asks what has to be asked.
+    note(null)
+    if (!isOnScreen(store, issue)) saysOnce(store, asCall(issue, change, false), `${says} ${KEPT}`)
+  })
+  const one = { store, issue, isOver: mine }
+  queue = [...queue, one]
+  mine.finally(() => {
+    queue = queue.filter((other) => other !== one)
+  }).catch(() => undefined)
+  return { answer: done }
 }

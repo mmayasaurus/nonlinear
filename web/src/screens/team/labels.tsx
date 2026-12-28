@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { colorName, LabelDot } from '../../icons/marks.tsx'
+import { offToWrite, whileAway } from '../../parts/away.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Swatches } from '../../parts/choices.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -62,7 +63,7 @@ export function Labels(props: LabelsProps) {
       look="quiet"
       size="medium"
       icon="plus"
-      off={off}
+      off={offToWrite(off)}
       label={isBegun ? `Go on writing: add a ${what}` : undefined}
       onPress={() => {
         setAdding(what)
@@ -133,7 +134,7 @@ function Group({ team, group, off, edit, useDrafts }: LabelsProps & { group: Lab
             Only one of these on an issue
           </Switch>
           <Menu label={`The group ${name}`} width={220} button={<IconButton ref={more} icon="more" label={`More about the group ${name}`} size={30} iconSize={18} />}>
-            <MenuItem icon="write" off={off} onAction={() => { setNaming(true) }}>{isBegun ? 'Go on writing its name…' : 'Change its name…'}</MenuItem>
+            <MenuItem icon="write" off={offToWrite(off)} onAction={() => { setNaming(true) }}>{isBegun ? 'Go on writing its name…' : 'Change its name…'}</MenuItem>
           </Menu>
           {isNaming && (
             <GroupName
@@ -192,7 +193,7 @@ function GroupName({ name, team, off, useDrafts, onClose, onSave }: GroupNamePro
           save()
         }}
       >
-        <Field label="Name" autoFocus value={text} onChange={(to) => { writing.write(draft, to) }} />
+        <Field label="Name" autoFocus off={whileAway(off)} value={text} onChange={(to) => { writing.write(draft, to) }} />
       </div>
     </Dialog>
   )
@@ -223,7 +224,7 @@ function Row({ label, groups, counts, off, edit, useField, useUnsaved, onJoin, o
       </span>
       <span className="team-line-count">{issues !== undefined && issues > 0 && counted(issues, 'issue')}</span>
       <Menu label={name} width={248} button={<IconButton icon="more" label={`More about ${name}`} size={30} iconSize={18} />}>
-        {!isOwnLook && <MenuItem icon="write" off={off} onAction={() => { setOpen(true) }}>Change its name</MenuItem>}
+        {!isOwnLook && <MenuItem icon="write" off={offToWrite(off)} onAction={() => { setOpen(true) }}>Change its name</MenuItem>}
         <SubMenu label="Change its color" icon="brush" off={off}>
           <MenuSection label="Color" value={color ?? ''} onChange={(to) => { if (to !== color) change([{ field: 'color', from: color, to }]) }}>
             {markColors.map((one) => <MenuItem key={one} id={one} icon={<LabelDot color={one} />}>{colorName(one)}</MenuItem>)}
@@ -302,8 +303,8 @@ function Adding({ team, groups, isGroup, off, onClose, useSend, useUnsaved, useD
           add()
         }}
       >
-        {isGroup && <Field label="Name of the group" autoFocus value={group} onChange={(text) => { write(GROUP, text) }} />}
-        <Field label={isGroup ? 'Its first label' : 'Name'} autoFocus={!isGroup} value={name} onChange={(text) => { write(NAME, text) }} />
+        {isGroup && <Field label="Name of the group" autoFocus off={whileAway(off)} value={group} onChange={(text) => { write(GROUP, text) }} />}
+        <Field label={isGroup ? 'Its first label' : 'Name'} autoFocus={!isGroup} off={whileAway(off)} value={name} onChange={(text) => { write(NAME, text) }} />
         <Swatches
           label="Color"
           choices={markColors.map((id) => ({ id, name: colorName(id), show: <LabelDot color={id} /> }))}
