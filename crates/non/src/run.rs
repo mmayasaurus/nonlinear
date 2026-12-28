@@ -14,8 +14,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_wire::{
-    ACCOUNTS_FOLDER, AiProgram, Op, PAID, Place, RunsOn, before_the_folder, is_readable_line, paid,
-    quoted,
+    ACCOUNTS_FOLDER, AiProgram, Op, PAID, Place, RunsOn, SettingsOf, before_the_folder,
+    is_readable_line, paid, quoted,
 };
 use uuid::Uuid;
 
@@ -324,7 +324,7 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(RunsOn, Option<
     let most = longest(LONGEST, "NON_TEST_LONGEST");
     let until = Instant::now() + longest(BEFORE, "NON_TEST_BEFORE");
     loop {
-        let (mut client, name, place) = (
+        let (mut client, name, mut place) = (
             Client::hurried(home.into(), most),
             named.name.clone(),
             place.clone(),
@@ -337,9 +337,14 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(RunsOn, Option<
             // First, because without its account nobody comes on shift. Also not if the answer
             // isn't known: then nothing is started, and a sign-on would keep the next run out.
             let runs_on = client.call(&place, Op::RunsOn, Duration::ZERO)?;
-            let Some(runs_on) = shaped(&runs_on.ok) else {
+            let Some(runs_on) = shaped::<RunsOn>(&runs_on.ok) else {
                 return Ok(Some(None));
             };
+            // The agent may have been moved since we were told where to start.
+            place.settings = Some(match &runs_on.folder {
+                Some(folder) => SettingsOf::Folder(folder.clone()),
+                None => SettingsOf::Usual,
+            });
             let on = Op::SignOn {
                 hooked: false,
                 wrapped: true,

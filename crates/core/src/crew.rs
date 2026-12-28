@@ -103,8 +103,8 @@ pub struct Spot {
     pub(crate) run: Option<String>,
     /// The program's own name for a run that `non run` named.
     pub(crate) program_run: Option<String>,
-    /// A hook or a companion said that no account folder was given.
-    usual: bool,
+    /// What the launcher or a hook says the program uses.
+    settings: Option<SettingsOf>,
     /// Every command of the program that asks names its run. So a session without a
     /// name that somebody works in is never its own.
     names_its_run: bool,
@@ -120,7 +120,7 @@ impl Spot {
             worktree: from.worktree.as_deref().map(real_path).transpose()?,
             run: from.session.clone(),
             program_run: from.program_run.clone(),
-            usual: matches!(from.settings, Some(SettingsOf::Usual)),
+            settings: from.settings.clone(),
             names_its_run: names_its_run(&from.program),
         })
     }
@@ -423,18 +423,23 @@ impl Store {
             session: None,
             ..ctx.clone()
         };
-        self.write(&ctx, "sign_on", &(on, at.usual), |tx| {
+        self.write(&ctx, "sign_on", &(on, &at.settings), |tx| {
             let session = come_on_shift(tx, crew, on, at, by_itself)?;
             if on.wrapped {
-                // With no account, or no answer at launch, the program got no
-                // account folder. A script may not tell us which program it runs.
-                let program = AiProgram::from_command(&on.program).map(AiProgram::word);
+                let account = match &at.settings {
+                    Some(SettingsOf::Folder(folder)) => {
+                        Some(accounts::key_for_folder(tx.conn, folder)?)
+                    }
+                    // A script may not tell us which program it runs.
+                    Some(SettingsOf::Usual) | None => AiProgram::from_command(&on.program)
+                        .map(|program| program.word().to_owned()),
+                };
                 // A new key can have the same date as the one it replaced.
                 tx.conn.execute(
                     "UPDATE sessions SET companion_key = (
                          SELECT id FROM crew_keys WHERE crew_id = ?1 AND revoked_at IS NULL
                      ), account = iif(?3 OR account IS NULL, ?4, account) WHERE id = ?2",
-                    params![crew, session, at.usual, program],
+                    params![crew, session, at.settings.is_some(), account],
                 )?;
             }
             Ok(session)
@@ -475,7 +480,7 @@ impl Store {
                 return another_run(tx.conn, crew, tx.now, tx.limits, session, from);
             }
             if session.run_ended_at.is_some() {
-                is_on_its_account(tx, crew, session, run)?;
+                is_on_its_account(tx, crew, session, run, None)?;
             }
             take_run(tx, session, run)?;
             Ok(Some(session.id.clone()))
@@ -944,11 +949,14 @@ pub(crate) fn come_on_shift(
     let takes_from =
         |session: &Session| on.take_over && at.run.is_none() && session.external_id.is_some();
     let goes_on = |session: &&Session| session.may_be_run(at, tx.now) && !takes_from(session);
+    let usual = match (on.hooked, &at.settings) {
+        (true, Some(SettingsOf::Usual)) => AiProgram::from_command(&on.program),
+        _ => None,
+    };
     if let Some(session) = belongs_to(&sessions, at).filter(goes_on) {
         let same_run = session.external_id.is_some();
-        // One that `non run` starts is always another run, unless the session has its name.
-        if session.run_ended_at.is_some() || (on.wrapped && !same_run) {
-            is_on_its_account(tx, crew, session, at.run.as_deref())?;
+        if session.run_ended_at.is_some() || (!same_run && (on.wrapped || usual.is_some())) {
+            is_on_its_account(tx, crew, session, at.run.as_deref(), usual)?;
         }
         if by_itself {
             take_run(tx, session, at.run.as_deref())?;
@@ -964,18 +972,19 @@ pub(crate) fn come_on_shift(
         }
         end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
     }
-    start(tx, crew, on, at, by_itself)
+    let account = account_of_run(tx, crew, at.run.as_deref(), usual)?;
+    start(tx, crew, on, at, by_itself, account)
 }
 
-/// Notes that another run goes on in a session. It is on the account that the agent has by now,
-/// which can be another one than that of the run before.
+/// A new run can use a different account even when it keeps the session's claims.
 fn is_on_its_account(
     tx: &Tx,
     crew: i64,
     session: &Session,
     run: Option<&str>,
+    usual: Option<AiProgram>,
 ) -> Result<(), CoreError> {
-    let account = account_of_run(tx, crew, run)?;
+    let account = account_of_run(tx, crew, run, usual)?;
     tx.conn.execute(
         "UPDATE sessions SET account = ?1 WHERE id = ?2",
         params![account, session.id],
@@ -986,7 +995,12 @@ fn is_on_its_account(
 /// Coming back to the same program keeps its account. The companion still reports on
 /// the original session, even after sign-off. Copying its time would leave a second hold
 /// if a hook ends the new session before the companion does.
-fn account_of_run(tx: &Tx, crew: i64, run: Option<&str>) -> Result<Option<String>, CoreError> {
+fn account_of_run(
+    tx: &Tx,
+    crew: i64,
+    run: Option<&str>,
+    usual: Option<AiProgram>,
+) -> Result<Option<String>, CoreError> {
     let sql = "SELECT account FROM sessions
                WHERE external_id = ?1 AND crew_id = ?2 AND companion_heard + ?3 >= ?4
                ORDER BY rowid DESC LIMIT 1";
@@ -1000,14 +1014,20 @@ fn account_of_run(tx: &Tx, crew: i64, run: Option<&str>) -> Result<Option<String
     {
         return Ok(account);
     }
+    if let Some(program) = usual {
+        return Ok(Some(program.word().to_owned()));
+    }
     accounts::key_of(tx.conn, crew)
 }
 
-fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<String, CoreError> {
-    let mut account = account_of_run(tx, crew, on.external_id.as_deref())?;
-    if account.is_none() && on.hooked && at.usual {
-        account = AiProgram::from_command(&on.program).map(|program| program.word().to_owned());
-    }
+fn start(
+    tx: &Tx,
+    crew: i64,
+    on: &SignOn,
+    at: &Spot,
+    by_itself: bool,
+    account: Option<String>,
+) -> Result<String, CoreError> {
     let (folder, worktree) = (&at.folder, &at.worktree);
     let id = Uuid::new_v4().to_string();
     tx.conn.execute(

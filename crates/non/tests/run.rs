@@ -772,6 +772,29 @@ fn runs_on(agent: &Agent, label: &str) {
 const FOLDERS: &str = "echo \"[$CLAUDE_CONFIG_DIR][$CODEX_HOME]\"";
 
 #[test]
+fn sign_on_names_the_folder_that_the_program_will_use() {
+    let (dir, mut command) = stand_in();
+    let fake = Fake::on(&dir.path().join("home"), |asked| {
+        if asked.json()["op"] == "runs_on" {
+            return Answer::ok(json!({
+                "label": "Second", "known": true, "program": "claude",
+                "folder": "/accounts/second", "all": "/accounts"
+            }));
+        }
+        Answer::ok(json!("session-1"))
+    });
+    command.args(["run", "--", "/bin/sh", "-c", FOLDERS]);
+    let said = run(command, None);
+    assert_eq!(said.out, "[/accounts/second][]\n");
+    let on = fake.asked()[1].json();
+    assert!(on["op"]["sign_on"]["wrapped"] == true);
+    assert_eq!(
+        on["place"]["settings"],
+        json!({"folder": "/accounts/second"})
+    );
+}
+
+#[test]
 fn a_run_is_on_the_account_of_its_agent() {
     let team = Team::new();
     let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));

@@ -12,6 +12,7 @@ use nonlinear_core::{
     AccountMove, AiProgram, Change, CoreError, Edit, Field, LeftFolder, NewAccount, NewCrew, Part,
     RemovedAccount, Report, SignOn, Spot, TrashKind, What, WhichAccount,
 };
+use nonlinear_wire::SettingsOf;
 use serde_json::{Value, json};
 
 const CLAUDE: WhichAccount = usual(AiProgram::Claude);
@@ -508,34 +509,59 @@ fn at_work_on(b: &Bench) -> Vec<(WhichAccount, String)> {
 
 /// Signs somebody on in their folder, as `non run` does.
 fn run(b: &Bench, agent: &Agent, name: &str) -> (Agent, Spot) {
-    let folder = b.dir.path().join(format!("crew-{}", agent.id));
-    let on = SignOn {
+    launch(b, agent, name, None).unwrap()
+}
+
+fn launch(
+    b: &Bench,
+    agent: &Agent,
+    name: &str,
+    settings: Option<SettingsOf>,
+) -> Result<(Agent, Spot), CoreError> {
+    let place = nonlinear_wire::Place {
         program: "claude".into(),
-        folder: folder.clone(),
+        folder: b.dir.path().join(format!("crew-{}", agent.id)),
         worktree: None,
-        external_id: Some(name.into()),
+        session: Some(name.into()),
+        program_run: None,
+        settings,
+    };
+    let spot = Spot::look_up(&place).unwrap();
+    let on = SignOn {
+        program: place.program,
+        folder: place.folder,
+        worktree: None,
+        external_id: place.session,
         hooked: false,
         wrapped: true,
         take_over: false,
     };
-    let ctx = nonlinear_core::Ctx {
-        session: None,
-        ..agent.ctx()
-    };
-    let session = b.store.sign_on(&ctx, on).unwrap();
-    let place = nonlinear_wire::Place {
-        program: "claude".into(),
-        folder,
-        worktree: None,
-        session: Some(name.into()),
-        program_run: None,
-        settings: None,
-    };
+    let session = b.store.sign_on_at(&agent.ctx(), &on, &spot)?;
     let run = Agent {
         session,
         ..agent.clone()
     };
-    (run, Spot::look_up(&place).unwrap())
+    Ok((run, spot))
+}
+
+#[test]
+fn a_run_holds_the_folder_it_was_given_or_doesnt_start() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    let second = add(&b, "Second");
+    move_to(&b, &[&one], second).unwrap();
+    let (_, selected) = b.store.account_of(one.id).unwrap();
+    let folder = b.dir.path().join(selected.unwrap().folder.unwrap());
+    let start = |name| launch(&b, &one, name, Some(SettingsOf::Folder(folder.clone())));
+    move_to(&b, &[&one], CLAUDE).unwrap();
+    let (_, spot) = start("run-1").unwrap();
+    assert_eq!(open_on(&b), [(second, true)]);
+    assert!(invalid(remove(&b, second, &[])).contains("still at work"));
+    says(&b, &one, &spot, Report::Ended);
+    remove(&b, second, &[]).unwrap();
+    assert!(invalid(start("run-2").map(drop)).contains("Try again"));
+    assert_eq!(open_on(&b), []);
 }
 
 /// A program stays on the account that it was started on, whatever its agent gets meanwhile.
@@ -689,23 +715,62 @@ fn a_run_after_the_quiet_limit_doesnt_take_a_removed_account() {
     assert_eq!(open_on(&b), [(CLAUDE, true)]);
 }
 
+fn usual_hook(b: &Bench, one: &Agent, name: &str) {
+    let place = nonlinear_wire::Place {
+        program: "claude".into(),
+        folder: b.dir.path().join(format!("crew-{}", one.id)),
+        worktree: None,
+        session: Some(name.into()),
+        program_run: None,
+        settings: Some(SettingsOf::Usual),
+    };
+    let spot = Spot::look_up(&place).unwrap();
+    says(b, one, &spot, Report::Started(nonlinear_wire::Start::New));
+}
+
 #[test]
 fn a_hook_can_name_the_usual_sign_in_for_someone_without_an_account() {
     let b = Bench::quick();
     let [one, ..] = agents(&b);
     b.store.sign_off(&one.ctx()).unwrap();
-    let place = nonlinear_wire::Place {
-        program: "claude".into(),
-        folder: b.dir.path().join(format!("crew-{}", one.id)),
-        worktree: None,
-        session: Some("run-1".into()),
-        program_run: None,
-        settings: Some(nonlinear_wire::SettingsOf::Usual),
-    };
-    let spot = Spot::look_up(&place).unwrap();
-    says(&b, &one, &spot, Report::Started(nonlinear_wire::Start::New));
+    usual_hook(&b, &one, "run-1");
     assert_eq!(open_on(&b), [(CLAUDE, true)]);
     assert!(invalid(remove(&b, CLAUDE, &[])).contains("still at work"));
+}
+
+#[test]
+fn a_hook_on_the_usual_sign_in_holds_it_even_with_another_account_assigned() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    let second = add(&b, "Second");
+    move_to(&b, &[&one], second).unwrap();
+    usual_hook(&b, &one, "run-1");
+    assert_eq!(open_on(&b), [(CLAUDE, true)]);
+    assert!(invalid(remove(&b, CLAUDE, &[])).contains("still at work"));
+    remove(&b, second, &[(&one, CLAUDE)]).unwrap();
+}
+
+#[test]
+fn a_hook_keeps_a_live_runs_account_but_can_start_the_next_on_the_usual_one() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    let second = add(&b, "Second");
+    move_to(&b, &[&one], second).unwrap();
+    let (first, spot) = run(&b, &one, "run-1");
+    b.store.sign_off(&first.ctx()).unwrap();
+    usual_hook(&b, &one, "run-1");
+    assert_eq!(open_on(&b), [(second, true)]);
+    let session = b.store.session_for(one.id, &spot).unwrap();
+    let ctx = nonlinear_core::Ctx {
+        session,
+        ..one.ctx()
+    };
+    b.store.claim(&ctx, &b.issue("One"), false, &[]).unwrap();
+    says(&b, &one, &spot, Report::Ended);
+    usual_hook(&b, &one, "run-2");
+    assert_eq!(open_on(&b), [(CLAUDE, true)]);
 }
 
 #[test]

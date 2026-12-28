@@ -455,6 +455,20 @@ fn key(which: WhichAccount) -> String {
     }
 }
 
+/// A folder keeps its unique name through a rename or a move. Check it while the
+/// session takes its hold, so removal can't come between the two.
+pub(crate) fn key_for_folder(
+    conn: &Connection,
+    folder: &std::path::Path,
+) -> Result<String, CoreError> {
+    let name = folder.file_name().and_then(|name| name.to_str());
+    all(conn)?
+        .into_iter()
+        .find(|one| name.is_some() && one.folder.as_deref() == name)
+        .map(|one| key(one.which()))
+        .ok_or_else(|| CoreError::Invalid("That account is no longer listed. Try again.".into()))
+}
+
 /// The account that one of the crew has now, as a session notes it when a run begins.
 pub(crate) fn key_of(conn: &Connection, crew: i64) -> Result<Option<String>, CoreError> {
     let sql = "SELECT account_label FROM crew WHERE id = ?1";
