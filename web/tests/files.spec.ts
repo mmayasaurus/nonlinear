@@ -74,8 +74,10 @@ test('files are dropped anywhere on the page, several at once, and a folder is t
   expect(await called(page)).toEqual(['onAttach a.png, b.csv'])
   // A folder isn't attached. The file beside it is.
   await drag(page, ['A folder', 'c.txt'], ['dragenter', 'drop'])
-  await expect(said(page)).toContainText('A folder can’t be attached')
+  await expect(said(page).getByText('A folder can’t be attached')).toHaveCount(1)
+  // One that is pasted is told apart too, and says so.
   await paste(page, ['A folder'])
+  await expect(said(page).getByText('A folder can’t be attached')).toHaveCount(2)
   expect(await called(page)).toEqual(['onAttach a.png, b.csv', 'onAttach c.txt'])
 })
 
@@ -121,12 +123,21 @@ test('pasted pictures get names of their own, and a small window or a field keep
   await paste(page, ['image.png'], '#inside')
   // Cells of a spreadsheet come as words and as a picture of them. The words are meant.
   await paste(page, ['image.png'], '#field', 'a\tb')
-  // Files that are held over the small window, and let go there, aren't for the issue behind it.
-  const taken = await drag(page, ['a.png'], ['dragenter', 'dragover', 'drop'], '#small')
+  // Files that are held over the small window aren't for the issue behind it: its ground
+  // doesn't show, here seen while it shows a moment later for the page itself.
+  const held = await drag(page, ['a.png'], ['dragenter', 'dragover'], '#small')
+  await drag(page, ['a.png'], ['dragenter'], '#field')
+  await expect(page.locator('.drop-over')).toBeVisible()
+  await page.keyboard.press('Escape')
   await expect(page.locator('.drop-over')).toHaveCount(0)
+  await drag(page, ['a.png'], ['dragenter', 'dragover'], '#small')
+  await page.evaluate(() => new Promise((drawn) => { requestAnimationFrame(() => { requestAnimationFrame(drawn) }) }))
+  await expect(page.locator('.drop-over')).toHaveCount(0)
+  // And let go there, they aren't attached to it.
+  const dropped = await drag(page, ['a.png'], ['drop'], '#small')
   expect(await called(page)).toEqual(named)
-  // And the web view doesn't leave the page for the file either.
-  expect(taken).toEqual([true, true, true])
+  // The web view doesn't leave the page for the file either.
+  expect([...held, ...dropped]).toEqual([true, true, true])
 })
 
 test('files are chosen, several at once', async ({ page }) => {

@@ -33,6 +33,9 @@ test('a limit that is used up is named, and nobody is said to be stopped unless 
   expect(page).toContain('“This week, Opus” is used up')
   expect(page).not.toContain('nobody can go on')
   expect(page).toContain('It could go on with credits, and those cost money.')
+  // Without credits too: the server didn't say that this limit counts for everything.
+  expect(says([limits([week, limit('This week, Opus', 100)])])).not.toContain('nobody can go on')
+  expect(says([limits([week, limit('This week, Opus', 100, { stops_all: false })], { credits: false })])).not.toContain('nobody can go on')
   // The server says that this limit counts for everything.
   const all = limit('5 hours', 100, { stops_all: true })
   expect(says([limits([week, all])])).toContain('“5 hours” is used up, so nobody can go on with it now')
