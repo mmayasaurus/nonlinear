@@ -2399,6 +2399,9 @@ fn a_sign_on_by_hand_takes_the_run_from_a_shift_that_only_a_hook_put_into_it() {
     for _ in 0..3 {
         b.pass(10 * MINUTE);
         assert!(says_by_its_run(&b, &as_theirs, Report::Working).is_some());
+        // Files change there too. That is the conversation's work, and no word of the
+        // agent that the folder names.
+        assert!(b.store.heard(&session, Sign::FileChange).unwrap());
     }
     assert!(row::<Ms>(&b, "last_heard", &session) > last_real);
 
@@ -2637,7 +2640,7 @@ fn an_agent_that_only_looks_keeps_its_issue_when_a_helper_signs_on() {
     // What the server does for a request that only looks.
     let looks = || {
         let session = works.session().unwrap().unwrap();
-        b.store.asked_from(&session, &works.spot()).unwrap();
+        b.store.heard(&session, Sign::Command).unwrap();
         session
     };
     let mut session = String::new();

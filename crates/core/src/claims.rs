@@ -343,7 +343,8 @@ impl Store {
 
     /// Notes a sign of life from a session, which adds nothing to the history,
     /// and says whether it is still open. One from a session that has ended, if
-    /// only in this very moment, changes nothing.
+    /// only in this very moment, changes nothing. A command is the agent's own word,
+    /// also one that only looks: that is how a look is counted.
     pub fn heard(&self, session: &str, sign: Sign) -> Result<bool, CoreError> {
         let live = self.without_history(|tx| {
             let live: Option<bool> = tx
@@ -354,8 +355,10 @@ impl Store {
                     |r| r.get(0),
                 )
                 .optional()?;
-            if live == Some(true) {
-                refresh(tx, session, sign)?;
+            match (live, sign) {
+                (Some(true), Sign::Command) => said_itself(tx, session)?,
+                (Some(true), _) => refresh(tx, session, sign)?,
+                _ => {}
             }
             Ok(live)
         })?;
