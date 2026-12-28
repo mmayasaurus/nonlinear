@@ -123,14 +123,15 @@ fn a_server_is_asked_for_every_quarter_of_a_second_for_five_seconds() {
         Answer::HangUp
     });
     let (pause, wait) = (Duration::from_millis(250), Duration::from_secs(5));
-    // How long such a pause takes on this Mac just now.
+    // How long such a pause takes on this Mac just now, and so how many go into the same time.
     let pauses = thread::spawn(move || {
-        let took = |_| {
+        let (begun, mut took) = (Instant::now(), Vec::new());
+        while begun.elapsed() < wait {
             let since = Instant::now();
             thread::sleep(pause);
-            since.elapsed()
-        };
-        (0..20).map(took).collect()
+            took.push(since.elapsed());
+        }
+        took
     });
     let command = typed(&dir, &["list"]);
     let begun = Instant::now();
@@ -141,7 +142,10 @@ fn a_server_is_asked_for_every_quarter_of_a_second_for_five_seconds() {
     assert!(took >= wait, "{took:?}");
     let times = times.lock().unwrap();
     let tries = times.len();
-    assert!((3..=21).contains(&tries), "{tries}");
+    // At least half as many as there are pauses: 10 on a Mac that has nothing else to do.
+    let pauses = pauses.join().unwrap();
+    let least = (pauses.len() / 2).max(3);
+    assert!((least..=21).contains(&tries), "{tries} of {least}");
     // The second try comes a pause after the first one ended. Five seconds later there may only be
     // one more. So this doesn't count how long it takes to start the program.
     let since = |nth: usize| times[nth] - times[0];
@@ -156,7 +160,7 @@ fn a_server_is_asked_for_every_quarter_of_a_second_for_five_seconds() {
         all[all.len() / 2]
     };
     let between = times.windows(2).map(|two| two[1] - two[0]).collect();
-    let (between, usual) = (middle(between), middle(pauses.join().unwrap()));
+    let (between, usual) = (middle(between), middle(pauses));
     assert!(
         between < usual * 2,
         "{between:?}, where a pause takes {usual:?}"
