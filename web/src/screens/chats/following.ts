@@ -12,33 +12,40 @@ const NEAR = 32
 export function useFollowing(first: number | undefined, sent: number | undefined) {
   const box = useRef<HTMLDivElement>(null)
   const isAtEnd = useRef(true)
-  /** Where it was scrolled to last, by a hand or from here, and how far that is from the end. */
-  const last = useRef({ top: 0, toEnd: 0 })
+  /** Where it was scrolled to last, by a hand or from here, and how high all of it was then. */
+  const last = useRef({ top: 0, height: 0 })
   const goTo = (at: HTMLElement, top: number) => {
     at.scrollTop = top
-    last.current = { top: at.scrollTop, toEnd: at.scrollHeight - at.scrollTop }
+    last.current = { top: at.scrollTop, height: at.scrollHeight }
+  }
+  /** The word that somebody has scrolled comes a moment later than it happens, so whoever moves
+      anything asks this first. */
+  const look = (at: HTMLElement) => {
+    const { scrollTop: top, scrollHeight: height, clientHeight } = at
+    // What has just grown is below, too, and nobody went anywhere. Only whoever went up did.
+    if (height - top - clientHeight <= NEAR) isAtEnd.current = true
+    else if (top < last.current.top) isAtEnd.current = false
   }
 
   useLayoutEffect(() => {
     const at = box.current
     const inside = at?.firstElementChild
     if (!at || !inside) return
-    const look = () => {
-      const { scrollTop: top, scrollHeight, clientHeight } = at
-      // What has just grown is below, too, and nobody went anywhere. Only whoever went up did.
-      if (scrollHeight - top - clientHeight <= NEAR) isAtEnd.current = true
-      else if (top < last.current.top) isAtEnd.current = false
-      last.current = { top, toEnd: scrollHeight - top }
+    goTo(at, at.scrollHeight)
+    const onScroll = () => {
+      look(at)
+      last.current = { top: at.scrollTop, height: at.scrollHeight }
     }
     const grown = new ResizeObserver(() => {
+      look(at)
       goTo(at, isAtEnd.current ? at.scrollHeight : at.scrollTop)
     })
     grown.observe(at)
     grown.observe(inside)
-    at.addEventListener('scroll', look, { passive: true })
+    at.addEventListener('scroll', onScroll, { passive: true })
     return () => {
       grown.disconnect()
-      at.removeEventListener('scroll', look)
+      at.removeEventListener('scroll', onScroll)
     }
   }, [])
 
@@ -51,7 +58,10 @@ export function useFollowing(first: number | undefined, sent: number | undefined
     if (before.sent !== sent) {
       isAtEnd.current = true
       goTo(at, at.scrollHeight)
-    } else if (before.first !== first && !isAtEnd.current) goTo(at, at.scrollHeight - last.current.toEnd)
+    } else if (before.first !== first) {
+      look(at)
+      if (!isAtEnd.current) goTo(at, at.scrollTop + at.scrollHeight - last.current.height)
+    }
   }, [first, sent])
   return box
 }
