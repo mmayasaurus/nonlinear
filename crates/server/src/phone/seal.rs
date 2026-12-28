@@ -130,11 +130,7 @@ impl PictureCheck {
 
 /// The phone's answer to Place has the number 1 in the same box. A hello at 1 would hide it.
 fn hello_head(head: &Head) -> bool {
-    head.way == Way::ToMac
-        && head.series == 0
-        && head.n > 1
-        && head.piece == (1, 1)
-        && !head.fresh
+    head.way == Way::ToMac && head.series == 0 && head.n > 1 && head.piece == (1, 1) && !head.fresh
 }
 
 pub fn seal(pair: &Pair, head: &Head, kind: Kind, text: &[u8]) -> Result<Frame, SealError> {
