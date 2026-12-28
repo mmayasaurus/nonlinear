@@ -7,7 +7,7 @@ import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { fewBasics, Listed, row, type Held } from './listed.ts'
-import { asKept } from './ops.ts'
+import { asKept, isKeptIn } from './ops.ts'
 import { same } from './shown.ts'
 import { Store, type Patience, type PutAway } from './store.ts'
 import { words } from './words.ts'
@@ -1573,6 +1573,36 @@ test('what was begun under the old ID goes along as soon as the window knows the
   expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
 })
 
+test('a draft that comes along isn’t lost because its word is a piece of another one there', async () => {
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  store.write('TST-1', 'comment', 'cat')
+  store.saveDrafts()
+  await until('the late one', () => server.drafts.has('draft.TST-1.comment'))
+  const other = await open(server)
+  other.write('OTH-1', 'comment', 'concatenate')
+  await until('the other one', () => store.drafts('OTH-1').drafts['comment'] !== undefined)
+  await learnsTheNewId(server, store)
+  await until('both in one', () => draftOn(server, 'draft.OTH-1.comment') === 'concatenate\n\ncat')
+  await until('the old one to be gone', () => !server.drafts.has('draft.TST-1.comment'))
+})
+
+test.each([
+  ['The same', 'The same', true],
+  ['One\n  Two \nThree', 'Three\n\nOne', true],
+  // Somebody went on writing.
+  ['A sentence, and more', 'A sentence', true],
+  ['Done. And more', 'Done. ', true],
+  ['Anything', ' \n', true],
+  // A piece of a word, or of a line.
+  ['concatenate', 'cat', false],
+  ['category', 'cat', false],
+  ['I have no idea', 'no', false],
+  ['A sentence', 'A sentence, and more', false],
+])('in %j nothing of %j is lost: %j', (kept, text, is) => {
+  expect(isKeptIn(kept, text)).toBe(is)
+})
+
 test('nothing is sent while it isn’t known whether the server has other data', async () => {
   const server = one()
   const store = await open(server, { first: 1, longest: 1 })
@@ -2640,6 +2670,9 @@ test('what the other window wrote is not there twice, and a draft that says the 
   expect(await meet('A sentence, and more', 'A sentence')).toBe('A sentence, and more')
   expect(await meet('A sentence', 'A sentence, and more')).toBe('A sentence, and more')
   expect(await meet('The same', 'The same')).toBe('The same')
+  // A piece of a word isn't there.
+  expect(await meet('concatenate', 'cat')).toBe('concatenate\n\ncat')
+  expect(await meet('cat', 'concatenate')).toBe('cat\n\nconcatenate')
   // A title stays one line.
   a.write('TST-1', 'title', 'One', 'As it was')
   b.write('TST-1', 'title', 'Two', 'As it was')

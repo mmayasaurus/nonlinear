@@ -156,6 +156,16 @@ export function asFrom(field: Field, now: JsonValue): JsonValue {
   }
 }
 
+/** Whether nothing of a text is lost if only the other one is kept. Each of its lines stands in
+    there as a line of its own, as the core looks at it, or somebody went on writing behind it.
+    A word that is only a piece of another one there was never written there. */
+export function isKeptIn(kept: string, text: string): boolean {
+  const there = new Set(kept.split('\n').map((line) => line.trim()))
+  if (text.split('\n').every((line) => line.trim() === '' || there.has(line.trim()))) return true
+  const [all, said] = [kept.trimStart(), text.trim()]
+  return all.startsWith(said) && !(/[\p{L}\p{N}]$/u.test(said) && /^[\p{L}\p{N}]/u.test(all.slice(said.length)))
+}
+
 /** One below the other. Those of one line stay one line. */
 export function bothTexts(there: string, mine: string, field: string): string {
   return field === 'title' ? `${there} ${mine}` : `${there.trimEnd()}\n\n${mine}`
