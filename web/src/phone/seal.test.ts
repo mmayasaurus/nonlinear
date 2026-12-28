@@ -447,6 +447,8 @@ test('another_version_is_reported_only_after_opening', async () => {
   const f = await unusual(a, JSON.stringify(h), 3)
   const result = await open(b, f, h.way).catch((e: unknown) => e)
   expect(result).toMatchObject({ name: 'OtherVersion', version: 2 })
+  const hello = await unusual(a, JSON.stringify({ ...head(a, 'to_mac'), v: 2 }), 0, await helloKeys(a))
+  await expect(openHello(b.mine, b.secret, b.mailbox, hello)).rejects.toMatchObject({ name: 'OtherVersion', version: 2 })
   f[1024] = (f[1024] ?? 0) ^ 1
   await refused(b, f, h.way)
 })
@@ -464,10 +466,15 @@ test('the_phone_waits_for_the_check_for_its_own_hello', async () => {
   const h = { ...head(mac, 'to_phone'), series: 0, n: 1 }
   const bytes = random()
   const check = await seal(mac, h, 'check', bytes)
-  expect(await checkDigits(phone, hello, check) === await digits(hello, bytes)).toBe(true)
+  const sent = hello.slice()
+  const pending = checkDigits(phone, sent, check)
+  sent.fill(0)
+  expect(await pending === await digits(hello, bytes)).toBe(true)
   const other = { ...phone, ...await keys() }
   await expect(checkDigits(other, await sealHello(other, head(other, 'to_mac')), check)).rejects.toThrow()
-  await expect(checkDigits(phone, hello, await seal(mac, h, 'step', bytes))).rejects.toThrow()
+  for (const kind of ['step', 'cancelled'] as const) {
+    await expect(checkDigits(phone, hello, await seal(mac, h, kind, bytes))).rejects.toThrow()
+  }
   await expect(checkDigits(phone, hello, await seal(mac, { ...h, n: 2 }, 'check', bytes))).rejects.toThrow()
 })
 

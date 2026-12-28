@@ -643,7 +643,7 @@ fn the_digits_keep_their_leading_zeros() {
 
 #[test]
 fn a_picture_answers_only_one_hello() {
-    let (phone, mac) = pairs();
+    let (phone, mut mac) = pairs();
     let h = head(&phone, Way::ToMac);
     let hello = seal_hello(&phone, &h).unwrap();
     let mut picture = PictureCheck::default();
@@ -669,6 +669,10 @@ fn a_picture_answers_only_one_hello() {
     assert!(picture.answer(&mac, &hello).is_err());
     let mut wrong = PictureCheck::default();
     assert!(wrong.answer(&mac, &other_hello).is_err());
+    assert!(wrong.answer(&mac, &hello).is_err());
+    // The key to open is the right one here. Only the key to sign is another.
+    mac.their_sign = *other.my_sign.verifying_key();
+    assert!(PictureCheck::default().answer(&mac, &hello).is_err());
 }
 
 #[test]
