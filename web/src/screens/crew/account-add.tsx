@@ -116,7 +116,7 @@ export function AccountAdd({ accounts, writing, isSaving = false, off, refused, 
           value={kind.id}
           onChange={(id) => {
             if (id === 'claude') writing.throwAway(KIND)
-            else writing.write(KIND, id)
+            else writing.write(KIND, id, undefined, 'choice')
           }}
           choices={kinds.map((one) => {
             const isDisabled = one.program === 'antigravity' && countOf(one) > 0
