@@ -18,6 +18,9 @@ export interface Rule {
 
 const marks = ['prog', 'rev', 'check', 'done', 'stuck', 'ask'] as const
 const grounds = ['side', 'panel', 'card', 'well'] as const
+/** The colors that a bar in the calendar and the timeline can have: those of a project, which
+    are `pickedColors` in icons/marks.tsx. A test compares the two. */
+const bars = ['prog', 'rev', 'check', 'done', 'stuck', 'acc', 'mut'] as const
 
 const each = (needs: 4.5 | 3, texts: readonly Color[], ons: readonly Color[]): Rule[] =>
   texts.flatMap((text) => ons.map((on) => ({ what: `${text} on ${on}`, needs, text, on })))
@@ -43,6 +46,14 @@ export const rules: readonly Rule[] = [
   { what: 'a grip on a card', needs: 3, text: 'mut', share: 0.7, over: 'card', on: 'card' },
   { what: 'a blue bar on its track', needs: 3, text: 'rev', on: 'rev', onShare: 0.18, over: 'panel' },
   { what: 'a red bar on its track', needs: 3, text: 'stuck', on: 'stuck', onShare: 0.18, over: 'panel' },
+
+  // A project's bar in the calendar is 16% of its color over the page, with the project's mark and
+  // its name on it. In the timeline it is 12%, and has an edge of the full color.
+  ...bars.flatMap((bar): Rule[] => [
+    { what: `ink on a bar of ${bar}`, needs: 4.5, text: 'ink', on: bar, onShare: 0.16, over: 'panel' },
+    { what: `${bar} on a bar of ${bar}`, needs: 3, text: bar, on: bar, onShare: 0.16, over: 'panel' },
+    { what: `the edge of a bar of ${bar}`, needs: 3, text: bar, on: bar, onShare: 0.12, over: 'panel' },
+  ]),
 ]
 
 /** How well the two colors of a rule can be told apart. Never rounded: 4.499 is not enough. */

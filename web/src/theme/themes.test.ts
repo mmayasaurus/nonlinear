@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { pickedColors } from '../icons/marks.tsx'
 import { blocksIn } from './blocks.ts'
 import { contrast, mixed } from './contrast.ts'
 import { colors, themes } from './palettes.ts'
@@ -39,7 +40,8 @@ test('no rule is gone, and none stands there twice', () => {
   const count = (which: (rule: Rule) => boolean) => rules.filter(which).length
   expect(count((rule) => !isMixed(rule) && isWords(rule))).toBe(42)
   expect(count((rule) => !isMixed(rule) && !isWords(rule))).toBe(24)
-  expect(count(isMixed)).toBe(4)
+  expect(count((rule) => isMixed(rule) && isWords(rule))).toBe(7)
+  expect(count((rule) => isMixed(rule) && !isWords(rule))).toBe(18)
   // `acc on side` stands there for words and for the ring, so what it needs belongs to it.
   expect(new Set(rules.map(({ what, needs }) => `${what}, ${String(needs)}`)).size).toBe(rules.length)
 })
@@ -47,6 +49,11 @@ test('no rule is gone, and none stands there twice', () => {
 test('a grip is as strong in the rules as on the page', () => {
   const grip = /\.grip \{[^}]*color: var\(--mut\);\s+opacity: ([0-9.]+);/.exec(icons)?.[1]
   expect(rules.find(({ what }) => what === 'a grip on a card')?.share).toBe(Number(grip))
+})
+
+test('a bar can have the colors that a project can have', () => {
+  const bars = rules.filter(({ onShare, text }) => onShare === 0.16 && text === 'ink')
+  expect(bars.map(({ on }) => on)).toEqual([...pickedColors])
 })
 
 test('4.499 is not enough', () => {
@@ -85,6 +92,10 @@ describe.each(palettes)('$name', ({ set }) => {
   })
 
   test('bars in charts, and grips, can be seen: 3 to 1', () => {
-    expect(tooFaint(isMixed)).toEqual([])
+    expect(tooFaint((rule) => isMixed(rule) && !isWords(rule))).toEqual([])
+  })
+
+  test('words on a bar can be read: 4.5 to 1', () => {
+    expect(tooFaint((rule) => isMixed(rule) && isWords(rule))).toEqual([])
   })
 })
