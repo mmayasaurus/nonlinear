@@ -467,8 +467,8 @@ pub(crate) fn key_of(conn: &Connection, crew: i64) -> Result<Option<String>, Cor
 }
 
 /// Each run that goes on right now, with its account and whose it is: somebody who is on shift
-/// in it, or whose program is still open as the companion of `non run` says. That one goes on
-/// saying so after somebody has signed off, or has been retired.
+/// in it, or whose program the companion of `non run` heard running recently. After sign-off
+/// or retirement that companion can still hold the account until it reports the end or falls silent.
 fn runs(conn: &Connection, now: Ms, limits: Limits) -> Result<Vec<(String, AtWorkOn)>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT account, crew.id, crew.name, max(is_on_shift) FROM (
@@ -866,8 +866,8 @@ pub(crate) fn why_it_stays(conn: &Connection, id: Option<i64>) -> Result<&'stati
              and its folder is in the Mac's Trash. Add the account again, and sign in."
         }
         _ => {
-            "The end of an account can't be taken back, because its folder isn't there any more. Add \
-             the account again, and sign in."
+            "The end of an account can't be taken back, because its folder isn't there any more. Its \
+             sign-in may still be in the Mac's Keychain. Add the account again, and sign in."
         }
     })
 }

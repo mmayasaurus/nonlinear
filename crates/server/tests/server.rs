@@ -73,6 +73,81 @@ async fn a_revoked_key_is_refused() {
 }
 
 #[tokio::test]
+async fn a_retired_key_can_only_report_on_the_run_it_started() {
+    let s = Server::new();
+    let old = s.agent("agent-a").await.run("run-1");
+    // Even keys issued in the same millisecond must be told apart.
+    let a = Agent {
+        key: s.store.issue_keys(&[1]).unwrap().remove(0).1,
+        ..old.clone()
+    };
+    let b = s.agent("agent-b").await.run("run-2");
+    let on = json!({"sign_on": {"hooked": false, "wrapped": true, "take_over": false}});
+    s.call(&a, on.clone()).await.ok();
+    s.call(&b, on).await.ok();
+    s.call(&a, json!("sign_off")).await.ok();
+    let retire =
+        json!({"owner": {"trash": [{"kind":"crew", "id":"1"}, {"kind":"crew", "id":"2"}]}});
+    s.call(&s.owner(), retire).await.ok();
+    let s = s.again();
+    let before: i64 = s.one("SELECT count(*) FROM events");
+    let others = agent_ops()
+        .into_iter()
+        .map(|(op, _)| op)
+        .chain(owner_ops().into_iter().map(Op::Owner))
+        .chain(window_ops("one").into_iter().map(Op::Window))
+        .chain(
+            [
+                Report::Started(Start::New),
+                Report::Started(Start::Cleared),
+                Report::Started(Start::Compacted),
+                Report::Stopping,
+                Report::Cleared,
+            ]
+            .map(Op::Run),
+        );
+    for op in others {
+        let answer = s.call(&a, json!(op)).await;
+        assert_eq!(answer.status, 401, "{op:?}");
+        assert!(answer.notice().is_none());
+    }
+    for (method, path) in [
+        (Method::GET, "/v1/blobs/00"),
+        (Method::PUT, "/v1/blobs"),
+        (Method::GET, "/v1/changes"),
+    ] {
+        let ask = request(method, path, Some(&a.key));
+        assert_eq!(s.raw(ask.body(Body::empty()).unwrap()).await.status(), 401);
+    }
+    let running = json!(Op::Run(Report::Running));
+    let ended = json!(Op::Run(Report::Ended));
+    for wrong in [old, a.run("run-2"), a.run("not-known"), b.run("run-1")] {
+        for op in [&running, &ended] {
+            s.call(&wrong, op.clone()).await.refused(401);
+        }
+    }
+    let heard = || s.one::<Option<i64>>("SELECT companion_heard FROM sessions WHERE crew_id = 1");
+    let last = heard().unwrap();
+    s.clock.advance(MINUTE);
+    for op in [running.clone(), ended] {
+        let answer = s.call(&a, op.clone()).await;
+        assert!(answer.notice().is_none());
+        assert_eq!(answer.ok(), json!({"known":true,"issues":[]}));
+        assert_eq!(heard(), (op == running).then_some(last + MINUTE));
+    }
+    s.call(&a, running).await.refused(401);
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM events"), before);
+    assert_eq!(
+        s.one::<i64>("SELECT count(*) FROM sessions WHERE ended_at IS NULL"),
+        0
+    );
+    assert_eq!(
+        s.one::<i64>("SELECT count(companion_heard) FROM sessions"),
+        1
+    );
+}
+
+#[tokio::test]
 async fn another_website_is_refused() {
     let s = Server::new();
     let key = s.owner().key;

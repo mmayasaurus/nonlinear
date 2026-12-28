@@ -130,7 +130,10 @@ impl KeyRing {
         if read {
             return Ok(Some(Caller::ReadOnly));
         }
-        Ok(crew?.map(Caller::Crew))
+        if let Some(id) = crew? {
+            return Ok(Some(Caller::Crew(id)));
+        }
+        Ok(store.companion_for_key(key)?.map(Caller::Companion))
     }
 
     /// Adds a crew member and puts its key into the file. The key goes nowhere

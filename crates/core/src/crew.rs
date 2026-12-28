@@ -269,13 +269,30 @@ impl Store {
     /// Whose key this is, if it still works. Every key that does is looked at, so
     /// the time this takes says nothing about any of them.
     pub fn crew_for_key(&self, key: &str) -> Result<Option<i64>, CoreError> {
+        self.matching_key(
+            key,
+            "SELECT crew.id, crew_keys.hash FROM crew_keys
+             JOIN crew ON crew.id = crew_keys.crew_id
+             WHERE crew_keys.revoked_at IS NULL AND crew.trashed_at IS NULL",
+        )
+    }
+
+    /// A retired agent's key never stands for the agent. Only its number can be used,
+    /// and only to report on a program that started with that key.
+    pub fn companion_for_key(&self, key: &str) -> Result<Option<i64>, CoreError> {
+        self.matching_key(
+            key,
+            "SELECT k.id, k.hash FROM crew_keys k
+             JOIN crew ON crew.id = k.crew_id
+             WHERE k.revoked_at IS NOT NULL AND crew.trashed_at IS NOT NULL
+             AND k.id IN (SELECT companion_key FROM sessions WHERE companion_heard IS NOT NULL)",
+        )
+    }
+
+    fn matching_key(&self, key: &str, sql: &str) -> Result<Option<i64>, CoreError> {
         let hash = key_hash(key);
         self.read_keys(|conn| {
-            let mut statement = conn.prepare(
-                "SELECT crew.id, crew_keys.hash FROM crew_keys
-                 JOIN crew ON crew.id = crew_keys.crew_id
-                 WHERE crew_keys.revoked_at IS NULL AND crew.trashed_at IS NULL",
-            )?;
+            let mut statement = conn.prepare(sql)?;
             let mut rows = statement.query([])?;
             let mut whose = None;
             while let Some(row) = rows.next()? {
@@ -403,7 +420,17 @@ impl Store {
             ..ctx.clone()
         };
         self.write(&ctx, "sign_on", on, |tx| {
-            come_on_shift(tx, crew, on, at, by_itself)
+            let session = come_on_shift(tx, crew, on, at, by_itself)?;
+            if on.wrapped {
+                // A new key can have the same date as the one it replaced.
+                tx.conn.execute(
+                    "UPDATE sessions SET companion_key = (
+                         SELECT id FROM crew_keys WHERE crew_id = ?1 AND revoked_at IS NULL
+                     ) WHERE id = ?2",
+                    params![crew, session],
+                )?;
+            }
+            Ok(session)
         })
     }
 
@@ -958,7 +985,8 @@ fn account_of_run(
     run: Option<&str>,
 ) -> Result<Option<String>, CoreError> {
     let sql = "SELECT account FROM sessions
-               WHERE external_id = ?1 AND crew_id = ?2 ORDER BY rowid DESC LIMIT 1";
+               WHERE external_id = ?1 AND crew_id = ?2 AND companion_heard IS NOT NULL
+               ORDER BY rowid DESC LIMIT 1";
     if let Some(run) = run
         && let Some(account) = conn
             .query_row(sql, params![run, crew], |r| r.get(0))

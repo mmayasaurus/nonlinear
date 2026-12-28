@@ -639,6 +639,8 @@ fn a_companion_that_is_silent_for_too_long_holds_nothing() {
     let (first, _) = run(&b, &one, "run-1");
     b.store.sign_off(&first.ctx()).unwrap();
     b.pass(nonlinear_core::QUIET - MINUTE);
+    b.sleep(10 * MINUTE);
+    b.store.tick().unwrap();
     assert_eq!(open_on(&b), [(second, false)]);
     b.pass(2 * MINUTE);
     assert_eq!(open_on(&b), []);
@@ -651,6 +653,40 @@ fn a_companion_that_is_silent_for_too_long_holds_nothing() {
     trash(&b, TrashKind::Crew, one.id);
     assert_eq!(open_on(&b), [(second, false)]);
     assert!(invalid(remove(&b, second, &[])).starts_with("agent-a isn't at work any more"));
+}
+
+/// Without a companion a conversation can start again under the same name, days later.
+#[test]
+fn an_old_conversation_starts_on_the_account_of_today() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    let second = add(&b, "Second");
+    b.store.sign_off(&one.ctx()).unwrap();
+    move_to(&b, &[&one], second).unwrap();
+    let on = SignOn {
+        program: "claude".into(),
+        folder: b.dir.path().join(format!("crew-{}", one.id)),
+        worktree: None,
+        external_id: Some("run-1".into()),
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    let ctx = || nonlinear_core::Ctx {
+        session: None,
+        ..one.ctx()
+    };
+    let session = b.store.sign_on(&ctx(), on.clone()).unwrap();
+    b.store
+        .sign_off(&nonlinear_core::Ctx {
+            session: Some(session),
+            ..one.ctx()
+        })
+        .unwrap();
+    move_to(&b, &[&one], CODEX).unwrap();
+    b.store.sign_on(&ctx(), on).unwrap();
+    assert_eq!(open_on(&b), [(CODEX, true)]);
+    remove(&b, second, &[]).unwrap();
 }
 
 /// Its variables were set when it was started, whatever its agent has been given since.
@@ -962,7 +998,12 @@ fn the_history_says_what_became_of_an_account_that_went() {
     let done = "nobody is signed in to it any more, and its folder is in the Mac's Trash";
     assert!(became(false, true).contains(done));
     assert!(became(true, true).contains("may still be in the Mac's Keychain"));
-    assert!(became(true, false).contains("its folder isn't there any more"));
+    let missing = became(true, false);
+    assert!(missing.contains("its folder isn't there any more"));
+    assert!(
+        missing.contains("may still be in the Mac's Keychain"),
+        "{missing}"
+    );
 }
 
 /// As for every change of many things at once.

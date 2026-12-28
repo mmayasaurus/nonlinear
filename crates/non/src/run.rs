@@ -20,7 +20,7 @@ use nonlinear_wire::{
 use uuid::Uuid;
 
 use crate::args;
-use crate::client::{Client, ClientError, SignedIn, home, shaped};
+use crate::client::{Client, ClientError, home, shaped};
 use crate::ending::{Ending, Failed};
 use crate::follow::Follow;
 use crate::hook::{longest, within};
@@ -208,19 +208,23 @@ impl Run<'_> {
             settings: None,
             ..here
         };
-        let runs_on = match sign_on(&home, &named, &place) {
-            Ok(runs_on) => Some(runs_on),
+        let (runs_on, key) = match sign_on(&home, &named, &place) {
+            Ok((runs_on, key)) => (Some(runs_on), key),
             Err(Trouble::Stop(stopped)) => return Err(stopped),
             Err(Trouble::Later(why)) => {
                 self.say(&format!(
                     "{why}\nThe program starts all the same, on its usual sign-in. If this agent \
                      has an account with a folder of its own, this run isn't on it."
                 ));
-                None
+                // The old name may belong to somebody else by the time the server is back.
+                let mut client = Client::hurried(home.clone(), LONGEST);
+                let name = named.name.clone();
+                let key = within(PAUSE, move || client.local_crew_key(&name)).flatten();
+                (None, key)
             }
         };
         let signed_on = runs_on.is_some();
-        let follow = Follow::new(&named.name, &place, signed_on);
+        let follow = Follow::new(&named.name, &place, signed_on, key);
         if !follow.start(process::id(), &home) {
             // Then nothing will be heard of this run by itself, and it mustn't look as if.
             follow.say_that_it_is_over(&home);
@@ -316,7 +320,7 @@ enum Trouble {
 }
 
 /// Signs on, and gives back which account the program is to run on.
-fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble> {
+fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(RunsOn, Option<String>), Trouble> {
     let most = longest(LONGEST, "NON_TEST_LONGEST");
     let until = Instant::now() + longest(BEFORE, "NON_TEST_BEFORE");
     loop {
@@ -326,8 +330,8 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble>
             place.clone(),
         );
         let asked = within(most, move || {
-            let signed_in = client.sign_in(Some(&name), Duration::ZERO)?;
-            if signed_in != SignedIn::Crew {
+            let mut key = None;
+            if !client.for_run(&name, &mut key, Duration::ZERO)? {
                 return Ok(None);
             }
             // First, because without its account nobody comes on shift. Also not if the answer
@@ -342,7 +346,7 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble>
                 take_over: false,
             };
             client.call(&place, on, Duration::ZERO)?;
-            Ok(Some(Some(runs_on)))
+            Ok(Some(Some((runs_on, key))))
         });
         let error = match asked {
             Some(Ok(Some(Some(runs_on)))) => return Ok(runs_on),

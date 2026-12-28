@@ -162,7 +162,13 @@ fn non_run_says_what_to_do_after_a_claim_by_hand() {
     // What it is told to type.
     a.does(&["sign-off"]);
     assert_eq!(who_has(&a, &id), Value::Null);
-    assert_eq!(a.does(&run), "");
+    let said = a.non(&run);
+    assert_eq!((said.code, said.out.as_str()), (Some(0), ""));
+    assert_eq!(
+        said.err,
+        "This agent has no AI account, so claude starts on the usual sign-in of Claude. The owner \
+         can choose an account for it on the page of the crew.\n"
+    );
     assert!(mark.exists());
 }
 

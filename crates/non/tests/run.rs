@@ -655,6 +655,40 @@ fn a_server_that_is_closed_keeps_nobody_from_working() {
     });
 }
 
+/// A server can be away when the program starts. By the time it comes back,
+/// somebody else can have the old name.
+#[test]
+fn a_companion_keeps_the_key_from_the_start_even_when_the_server_is_away() {
+    let (dir, mut command) = stand_in();
+    let home = dir.path().join("home");
+    command.args([
+        "run",
+        "--stdin",
+        "--",
+        "/bin/sh",
+        "-c",
+        "echo yes > started; read -r done",
+    ]);
+    let mut program = Running(command.stdin(Stdio::piped()).spawn().unwrap());
+    assert_eq!(written(&dir.path().join("work/started")), "yes\n");
+    fs::write(
+        home.join("keys.json"),
+        json!({"AGENT-A":"another","AGENT-B":"key"}).to_string(),
+    )
+    .unwrap();
+    let fake = Fake::on(&home, |_| {
+        Answer::ok(json!({ "known": false, "issues": [] }))
+    });
+    writeln!(program.0.stdin.take().unwrap(), "done").unwrap();
+    assert!(program.0.wait().unwrap().success());
+    until("the end of the program", || !fake.asked().is_empty());
+    assert!(
+        fake.asked()
+            .iter()
+            .all(|seen| seen.header("authorization") == Some("Bearer key"))
+    );
+}
+
 /// The words say that the program is on its usual sign-in, so it can't be on the account of the
 /// run around it. Nobody says then where the folders of the accounts are.
 #[test]
@@ -1077,6 +1111,16 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
         asked.iter().map(|seen| seen.json()["op"].clone()).collect()
     };
     until("it says so again and again", || ops().len() >= 4);
+    // It signed on late, and then its agent got a new name.
+    fs::write(
+        home.join("keys.json"),
+        json!({ "AGENT-B": "key" }).to_string(),
+    )
+    .unwrap();
+    let before = ops().len();
+    until("more signs of life after a new name", || {
+        ops().len() >= before + 3
+    });
     program.0.kill().unwrap();
     program.0.wait().unwrap();
     assert!(companion.0.wait().unwrap().success());
@@ -1401,6 +1445,7 @@ fn hook_of(agent: &Agent, event: &Value) {
 fn a_look_by_hand_keeps_nobody_from_starting_where_a_run_has_ended() {
     let team = Team::new();
     let a = agent(&team, "agent-a").with("NON_TEST_BEFORE", "1");
+    runs_on(&a, "Claude");
     let id = team.issue("One");
     let first = a.with("CLAUDE_CODE_SESSION_ID", "run-1");
     hook_of(&first, &claude("run-1").starts(&a.folder, "startup"));
@@ -1431,6 +1476,7 @@ fn a_look_by_hand_keeps_nobody_from_starting_where_a_run_has_ended() {
 fn a_look_that_prints_something_unread_keeps_nobody_from_starting_either() {
     let team = Team::new();
     let a = agent(&team, "agent-a").with("NON_TEST_BEFORE", "1");
+    runs_on(&a, "Claude");
     let id = team.issue("One");
     let first = a.with("CLAUDE_CODE_SESSION_ID", "run-1");
     hook_of(&first, &claude("run-1").starts(&a.folder, "startup"));
@@ -1458,9 +1504,31 @@ fn a_look_that_prints_something_unread_keeps_nobody_from_starting_either() {
 /// Signing off lets the crew go on, while the program itself may still write in the folder.
 #[test]
 fn a_run_holds_the_account_until_the_program_itself_closes() {
+    holds_until_closed("Still open", |_| ());
+}
+
+#[test]
+fn a_companion_is_heard_after_a_new_name() {
+    holds_until_closed("Renamed", |a| {
+        let id = sessions(a, "crew_id")[0][0].clone();
+        a.team
+            .owner(json!({"owner": {"rename_crew": {"id": id, "name": "agent-b"}}}));
+    });
+}
+
+#[test]
+fn a_companion_is_heard_after_retirement() {
+    holds_until_closed("Retired", |a| {
+        let id = sessions(a, "crew_id")[0][0].to_string();
+        a.team
+            .owner(json!({"owner": {"trash": [{"kind": "crew", "id": id}]}}));
+    });
+}
+
+fn holds_until_closed(label: &str, change: impl FnOnce(&Agent)) {
     let team = Team::new();
     let a = agent(&team, "agent-a");
-    let folder = on_account(&a, "Still open", AiProgram::Claude);
+    let folder = on_account(&a, label, AiProgram::Claude);
     let non = env!("CARGO_BIN_EXE_non");
     let text = format!(r#"'{non}' sign-off && echo done > signed-off && read -r finish"#);
     let mut child = Running(
@@ -1475,7 +1543,7 @@ fn a_run_holds_the_account_until_the_program_itself_closes() {
         .accounts()
         .unwrap()
         .into_iter()
-        .find(|one| one.label == "Still open")
+        .find(|one| one.label == label)
         .unwrap()
         .which();
     let held = || {
@@ -1485,6 +1553,8 @@ fn a_run_holds_the_account_until_the_program_itself_closes() {
             .into_iter()
             .any(|(on, who)| on == account && !who.on_shift)
     };
+    assert!(held());
+    change(&a);
     assert!(held());
     assert!(folder.is_dir());
     writeln!(child.0.stdin.take().unwrap(), "done").unwrap();

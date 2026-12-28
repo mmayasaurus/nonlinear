@@ -27,7 +27,7 @@ use nix::unistd::{Pid, close, setsid};
 use nonlinear_wire::{Op, Place, Report};
 use serde::{Deserialize, Serialize};
 
-use crate::client::{Client, ClientError, SignedIn, WAIT, named_home};
+use crate::client::{Client, ClientError, WAIT, named_home};
 use crate::hook::within;
 use crate::output::{To, What, print};
 
@@ -54,10 +54,12 @@ const PATIENCE: Duration = Duration::from_secs(10);
 const OVER: Duration = Duration::from_secs(1);
 
 /// What it has to know.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Follow {
     /// The agent's name.
     name: String,
+    /// Passed only on the pipe with the place. Never look up a new owner of the old name.
+    key: Option<String>,
     /// Where the run is, and what it is called.
     place: Place,
     /// Whether `non run` could sign on. If not, this does once it can.
@@ -67,9 +69,10 @@ pub(crate) struct Follow {
 }
 
 impl Follow {
-    pub(crate) fn new(name: &str, place: &Place, signed_on: bool) -> Follow {
+    pub(crate) fn new(name: &str, place: &Place, signed_on: bool, key: Option<String>) -> Follow {
         Follow {
             name: name.into(),
+            key,
             place: place.clone(),
             signed_on,
             every: u64::try_from(EVERY.as_millis()).unwrap_or(60_000),
@@ -93,14 +96,14 @@ impl Follow {
     /// it has about a second for all of it, whatever the server does. What is still under
     /// way after that ends when `non run` becomes the program.
     pub(crate) fn say_that_it_is_over(&self, home: &Path) {
-        let (this, client) = (self.clone(), Client::hurried(home.into(), OVER));
+        let (mut this, client) = (self.clone(), Client::hurried(home.into(), OVER));
         let over = Op::Run(Report::Ended);
         let _ = within(OVER, move || this.say_to(client, over, Duration::ZERO));
     }
 
     /// Says something as the companion, and whether that got through. It looks only
     /// where it was told to.
-    fn say(&self, op: Op, wait: Duration) -> Result<(), ClientError> {
+    fn say(&mut self, op: Op, wait: Duration) -> Result<(), ClientError> {
         // A new one each time. The server can have been started anew since.
         let Some(home) = named_home() else {
             return Err(ClientError::NotRunning);
@@ -108,8 +111,8 @@ impl Follow {
         self.say_to(Client::hurried(home, PATIENCE), op, wait)
     }
 
-    fn say_to(&self, mut client: Client, op: Op, wait: Duration) -> Result<(), ClientError> {
-        if client.sign_in(Some(&self.name), wait)? != SignedIn::Crew {
+    fn say_to(&mut self, mut client: Client, op: Op, wait: Duration) -> Result<(), ClientError> {
+        if !client.for_run(&self.name, &mut self.key, wait)? {
             return Err(ClientError::NotRunning);
         }
         client.call(&self.place, op, wait).map(drop)

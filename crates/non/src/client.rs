@@ -139,6 +139,8 @@ pub(crate) struct Client {
     until: Option<Instant>,
     /// The name in the form that names are compared in.
     name: Option<String>,
+    /// For the lifetime of a run, even if somebody else gets the name.
+    run_key: Option<String>,
     open: Option<Open>,
 }
 
@@ -199,6 +201,7 @@ impl Client {
             last_look: PAUSE,
             until: None,
             name: None,
+            run_key: None,
             open: None,
         }
     }
@@ -242,6 +245,31 @@ impl Client {
         self.name = name.map(name_key);
         self.open = None;
         self.again(wait, |_, open, _| Ok(Some(open.signed_in)))
+    }
+
+    /// Even while the server is away the agent can still have a key here.
+    pub(crate) fn local_crew_key(&mut self, name: &str) -> Option<String> {
+        self.name = Some(name_key(name));
+        let (key, who) = self.key().ok()?;
+        (who == SignedIn::Crew).then_some(key)
+    }
+
+    /// Use the same key for every report, also after a new connection. If the
+    /// server was away at the start, keep the key as soon as we find it.
+    pub(crate) fn for_run(
+        &mut self,
+        name: &str,
+        key: &mut Option<String>,
+        wait: Duration,
+    ) -> Result<bool, ClientError> {
+        if key.is_none() {
+            if self.sign_in(Some(name), wait)? != SignedIn::Crew {
+                return Ok(false);
+            }
+            *key = self.open.as_ref().map(|open| open.key.clone());
+        }
+        self.run_key.clone_from(key);
+        Ok(true)
     }
 
     /// Asks for something. If the connection breaks before there is an answer, it is
@@ -440,6 +468,9 @@ impl Client {
 
     /// The key to use, and whose it is.
     fn key(&self) -> Result<(String, SignedIn), ClientError> {
+        if let Some(key) = &self.run_key {
+            return Ok((key.clone(), SignedIn::Crew));
+        }
         let read = |file: &str| {
             let path = self.home.join(file);
             // A link could lead to somebody else's.
