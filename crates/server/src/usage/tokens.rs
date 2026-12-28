@@ -305,21 +305,35 @@ impl<'a> Look<'a> {
                 return Ok(None);
             }
         }
-        for missing in there.closed {
+        for key in there.closed {
             self.settles = false;
-            self.cant_read(missing, &mut keys);
-        }
-        // Nobody waits for these: they stay as they are.
-        for missing in there.passed_by {
-            self.cant_read(missing, &mut keys);
+            let known = self.known.get(&key).cloned().unwrap_or_default();
+            self.not_read(&key, known, self.now);
+            keys.push(key);
         }
         for Packed { packed, unpacked } in there.packed {
-            // Its answers were counted when it wasn't packed yet, if it is known by that name.
-            if self.known.contains_key(&unpacked) {
+            // Keep its place only if we could read it before it was packed.
+            let read = self.known.get(&unpacked);
+            if read.is_some_and(|mark| mark.unread_to.is_none() && mark.skipped.is_none()) {
                 keys.push(unpacked);
             } else {
-                self.cant_read(packed, &mut keys);
+                there.passed_by.push((packed, "The file is packed."));
             }
+        }
+        // Count each one beside its folder, but no day waits for what we never read.
+        for (key, why) in there.passed_by {
+            let known = self.known.get(&key).cloned().unwrap_or_default();
+            if known.skipped.as_deref() != Some(why) {
+                self.part(
+                    &key,
+                    Mark {
+                        unread_to: None,
+                        skipped: Some(why.to_owned()),
+                        ..known
+                    },
+                );
+            }
+            keys.push(key);
         }
         // Whoever wants it to stop waits for this much. Otherwise a look that is always stopped
         // here would never get to the next program.
@@ -331,19 +345,20 @@ impl<'a> Look<'a> {
         }))
     }
 
-    fn cant_read(&mut self, missing: Missing, keys: &mut Vec<String>) {
-        let known = self.known.get(&missing.key).cloned().unwrap_or_default();
-        self.not_read(&missing.key, known, missing.until);
-        keys.push(missing.key);
-    }
-
     /// Notes that a file couldn't be read, which can have something in it up to this moment. What
     /// is known of it stays, and what was counted in it, and the next look tries again from there.
     fn not_read(&mut self, key: &str, known: Mark, until: Ms) {
         // Nothing can be from later than now.
         let unread_to = Some(until.min(self.now));
         if known.unread_to != unread_to {
-            self.part(key, Mark { unread_to, ..known });
+            self.part(
+                key,
+                Mark {
+                    unread_to,
+                    skipped: None,
+                    ..known
+                },
+            );
         }
     }
 
@@ -379,14 +394,16 @@ impl<'a> Look<'a> {
             let is_all = u64::try_from(mark.read_to).is_ok_and(|to| to >= file.about.len());
             !is_all && self.is_quiet(&file.about)
         };
-        let is_known = |mark: &Mark| mark.changed_at == changed_at && mark.unread_to.is_none();
+        let is_known = |mark: &Mark| {
+            mark.changed_at == changed_at && mark.unread_to.is_none() && mark.skipped.is_none()
+        };
         if known.is_some_and(|mark| is_known(mark) && !has_more(mark)) {
             return Ok(true);
         }
         let known = known.cloned().unwrap_or_default();
         let Ok((mut from, mark, mut lines)) = self.open(file, &known) else {
             self.settles = false;
-            self.not_read(&file.key, known, written_until(Some(&file.about)));
+            self.not_read(&file.key, known, written_until(&file.about));
             return Ok(true);
         };
         // Everything from before then was read.
@@ -447,7 +464,7 @@ impl<'a> Look<'a> {
                 Err(_) => {
                     read_so_far(&mut part.mark, &*lines, &from);
                     part.mark.changed_at = read_until;
-                    part.mark.unread_to = Some(written_until(Some(&file.about)).min(self.now));
+                    part.mark.unread_to = Some(written_until(&file.about).min(self.now));
                     self.settles = false;
                     return Ok(true);
                 }
@@ -514,6 +531,7 @@ impl<'a> Look<'a> {
             let mark = Mark {
                 changed_at: 0,
                 unread_to: None,
+                skipped: None,
                 ..known.clone()
             };
             return Ok((BufReader::with_capacity(AT_ONCE, from), mark, lines));
@@ -618,18 +636,9 @@ fn next_line(
     }
 }
 
-/// Up to when something can have been written to what isn't read: when that file was changed the
-/// last time. Of a folder, and if nobody can tell, that is always.
-fn written_until(about: Option<&Metadata>) -> Ms {
-    let of_a_file = about.filter(|about| about.is_file());
-    of_a_file.map_or(Ms::MAX, |about| changed_at(about) / 1_000_000)
-}
-
-fn missing(source: &Source, path: &Path, about: Option<&Metadata>) -> Missing {
-    Missing {
-        key: key_of(source, path),
-        until: written_until(about),
-    }
+/// Until the file opens we have only its date. A copy can keep an older one.
+fn written_until(about: &Metadata) -> Ms {
+    changed_at(about) / 1_000_000
 }
 
 /// When a file was changed the last time, in nanoseconds.
@@ -645,26 +654,18 @@ fn changed_at(about: &Metadata) -> i64 {
 /// Nonlinear can't unpack it. Whoever changes that has to let its old answers in: by then the
 /// folder counts as settled.
 struct Packed {
-    packed: Missing,
+    packed: String,
     unpacked: String,
-}
-
-/// Something that isn't read and can have sessions in it.
-struct Missing {
-    key: String,
-    /// When it was changed the last time. Whatever is in it is from before that. Of a folder
-    /// nobody knows.
-    until: Ms,
 }
 
 #[derive(Default)]
 struct There {
     files: Vec<Found>,
-    /// Files and folders that couldn't be looked at.
-    closed: Vec<Missing>,
+    /// Files and folders that couldn't be looked at. Nobody knows how new they are.
+    closed: Vec<String>,
     /// What can have sessions in it and isn't looked at: links to somewhere else, folders that
     /// are too deep, and names that aren't text. No program makes the last two by itself.
-    passed_by: Vec<Missing>,
+    passed_by: Vec<(String, &'static str)>,
     packed: Vec<Packed>,
 }
 
@@ -676,7 +677,7 @@ impl There {
         let entries = match fs::read_dir(folder) {
             Ok(entries) => entries,
             Err(why) if why.kind() == io::ErrorKind::NotFound => return,
-            Err(_) => return self.closed.push(missing(source, folder, None)),
+            Err(_) => return self.closed.push(key_of(source, folder)),
         };
         self.take_in(source, all, folder, deep, entries);
     }
@@ -694,21 +695,21 @@ impl There {
         let key = |path: &Path| key_of(source, path);
         for entry in entries {
             let Ok(entry) = entry else {
-                self.closed.push(missing(source, folder, None));
+                self.closed.push(key(folder));
                 break;
             };
             let (path, plain) = (entry.path(), entry.file_name());
             let (is_text, name) = (plain.to_str().is_some(), plain.to_string_lossy());
             let name = &*name;
-            let missing = |about: Option<&Metadata>| missing(source, &path, about);
+            let not_text = "The name can't be read as text.";
             let Ok(kind) = entry.file_type() else {
-                self.closed.push(missing(None));
+                self.closed.push(key(&path));
                 continue;
             };
             if kind.is_symlink() {
                 if leads_to_sessions(source, all, deep, name, &path) {
                     self.passed_by
-                        .push(missing(fs::metadata(&path).ok().as_ref()));
+                        .push((key(&path), "The link leads outside the session folders."));
                 }
             } else if kind.is_dir() {
                 if !may_have_sessions(source.program, deep, name, &path) {
@@ -717,17 +718,22 @@ impl There {
                 if deep < DEEP && is_text {
                     self.look_into(source, all, &path, deep + 1);
                 } else {
-                    self.passed_by.push(missing(None));
+                    let why = if is_text {
+                        "The folder is too deep."
+                    } else {
+                        not_text
+                    };
+                    self.passed_by.push((key(&path), why));
                 }
             } else if !kind.is_file() {
                 continue;
             } else if is_no_text_but_a_session(&plain) {
-                self.passed_by.push(missing(entry.metadata().ok().as_ref()));
+                self.passed_by.push((key(&path), not_text));
             } else if let Some(unpacked) = name.strip_suffix(".zst") {
                 if is_a_session(unpacked) {
                     self.packed.push(Packed {
                         unpacked: key(&path.with_file_name(unpacked)),
-                        packed: missing(entry.metadata().ok().as_ref()),
+                        packed: key(&path),
                     });
                 }
             } else if is_a_session(name) {
@@ -739,7 +745,7 @@ impl There {
                     }),
                     // It has just gone.
                     Err(why) if why.kind() == io::ErrorKind::NotFound => {}
-                    Err(_) => self.closed.push(missing(None)),
+                    Err(_) => self.closed.push(key(&path)),
                 }
             }
         }

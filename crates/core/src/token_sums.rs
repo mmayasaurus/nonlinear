@@ -271,8 +271,8 @@ fn by_program(conn: &Connection, rows: &[Row]) -> Result<Vec<ProgramTokens>, Cor
         let sql = "SELECT
                  (SELECT count(*) FROM token_odd JOIN token_folders ON token_folders.id = folder_id
                   WHERE program = ?1),
-                 (SELECT count(unread_to) FROM token_files
-                  JOIN token_folders ON token_folders.id = folder_id WHERE program = ?1)
+                 (SELECT count(*) FROM token_files JOIN token_folders ON token_folders.id = folder_id
+                  WHERE program = ?1 AND (unread_to IS NOT NULL OR skipped IS NOT NULL))
                  + (SELECT count(*) FROM token_folders WHERE program = ?1 AND is_away AND left_at IS NULL)";
         let missing = |r: &rusqlite::Row| Ok((r.get(0)?, r.get(1)?));
         let (not_understood, not_read) = conn.query_row(sql, [program.word()], missing)?;

@@ -86,6 +86,21 @@ impl World {
         self.tokens().programs[program].not_understood
     }
 
+    fn skipped(&self, program: AiProgram) -> Vec<String> {
+        let sql =
+            "SELECT skipped FROM token_files JOIN token_folders ON folder_id = token_folders.id
+                   WHERE program = ?1 AND skipped IS NOT NULL";
+        self.b
+            .store
+            .read(|conn| {
+                Ok(conn
+                    .prepare(sql)?
+                    .query_map([program.word()], |row| row.get(0))?
+                    .collect::<Result<_, _>>()?)
+            })
+            .unwrap()
+    }
+
     /// The file of a session, in the project's folder.
     fn claude(&self, name: &str) -> PathBuf {
         let project = format!(".claude/projects/-Users-{SECRET}-project");
@@ -577,6 +592,11 @@ fn a_link_that_isnt_followed_is_said_if_something_is_behind_it() {
     // Old work still settles.
     w.b.clock.advance(DAY);
     w.look();
+    assert_eq!(on(&w, 0), Some(0));
+    assert_eq!(
+        w.skipped(AiProgram::Claude),
+        ["The link leads outside the session folders."]
+    );
     let settled = "SELECT settled FROM token_folders WHERE program = 'claude'";
     let settled =
         w.b.store
@@ -649,6 +669,10 @@ fn folders_are_looked_into_only_so_deep() {
     let codex = &w.tokens().programs[1];
     // What is deeper is said.
     assert_eq!((codex.counts.read, codex.not_read), (1, 1));
+    w.b.clock.advance(DAY);
+    w.look();
+    assert_eq!(on(&w, 0), Some(0));
+    assert_eq!(w.skipped(AiProgram::Codex), ["The folder is too deep."]);
 }
 
 #[test]
@@ -1224,6 +1248,9 @@ fn an_answer_that_never_got_its_sum_takes_no_other_ones_place() {
     // The next one has no name. By the sum of the session it comes after the first one.
     let lost = |w: &World| vec![named(w, "resp_1", 1), sum(w, 2)];
     assert_eq!(read_of(&lost), (200, 20));
+    // It can't be waiting for the third answer's sum either.
+    let lost = |w: &World| vec![named(w, "resp_1", 1), sum(w, 2), sum(w, 3)];
+    assert_eq!(read_of(&lost), (300, 30));
     // The next one has a name, and its own sum. The one after it has only a sum.
     let two = |w: &World| {
         vec![
@@ -1256,7 +1283,7 @@ fn an_answer_that_never_got_its_sum_takes_no_other_ones_place() {
     };
     assert_eq!(read_of(&in_turn), (150, 15));
 
-    // Without the sum of the session it is the newest one that a sum is about.
+    // The first sum is missing and neither name gives a total. Take the newest one.
     let newest = |w: &World| {
         let mut lines = vec![alone(named(w, "resp_1", 1)), alone(named(w, "resp_2", 2))];
         lines.extend([sum(w, 2), sum(w, 3)]);
@@ -1268,6 +1295,19 @@ fn an_answer_that_never_got_its_sum_takes_no_other_ones_place() {
     // missing.
     let nobody_knows = |w: &World| vec![alone(named(w, "resp_1", 1)), sum(w, 1)];
     assert_eq!(read_of(&nobody_knows), (100, 10));
+}
+
+#[test]
+fn equal_answers_get_their_sums_in_order_even_if_the_thread_includes_a_summary() {
+    let both = |w: &World| {
+        vec![
+            record(w, T1, "resp_1", [5100, 0, 510], [100, 0, 10]),
+            record(w, T1, "resp_2", [5200, 0, 520], [100, 0, 10]),
+            w.count([100, 0, 10], [100, 0, 10]),
+            w.count([200, 0, 20], [100, 0, 10]),
+        ]
+    };
+    assert_eq!(read_of(&both), (200, 20));
 }
 
 #[test]
@@ -1546,13 +1586,35 @@ fn a_session_of_codex_goes_on_after_its_window_was_full() {
             meta(T1),
             turn(None),
             w.count([100, 0, 10], [100, 0, 10]),
-            full,
+            full.clone(),
             after([20, 0, 2], [20, 0, 2]),
             after([25, 0, 3], [5, 0, 1]),
         ],
     );
     w.look();
     assert_eq!(w.of(AiProgram::Codex), counts(125, 13, 0, 1));
+    assert_eq!(w.not_understood(1), 0);
+    // The new sum reaches the same numbers as before the window filled up.
+    let same = after([100, 0, 10], [75, 0, 7]);
+    write(&w.codex("one.jsonl"), &[same.clone(), same]);
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(200, 20, 0, 1));
+    assert_eq!(w.not_understood(1), 0);
+
+    // A name still waiting in the old window can't take the first sum of the new one.
+    let first = after([100, 0, 10], [100, 0, 10]);
+    write(
+        &w.codex("two.jsonl"),
+        &[
+            meta(T2),
+            record(&w, T2, "resp_1", [100, 0, 10], [100, 0, 10]),
+            full.clone(),
+        ],
+    );
+    w.look();
+    write(&w.codex("two.jsonl"), &[full, first.clone(), first]);
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(400, 40, 0, 2));
     assert_eq!(w.not_understood(1), 0);
 }
 
@@ -1867,6 +1929,22 @@ fn changed(path: &Path, at: Ms) {
 }
 
 #[test]
+fn a_locked_copy_can_have_answers_newer_than_its_file_date() {
+    let w = World::new();
+    let one = w.claude("one.jsonl");
+    write(&one, &[w.answer(RUN, "msg_1", [10, 0, 0, 0])]);
+    changed(&one, w.b.clock.now() - DAY);
+    fs::set_permissions(&one, Permissions::from_mode(0o000)).unwrap();
+    w.look();
+    assert_eq!(w.tokens().programs[0].not_read, 1);
+    // Until it opens, only the date on the copy is known. That can leave a false zero.
+    assert_eq!(on(&w, 0), Some(0));
+    fs::set_permissions(&one, Permissions::from_mode(0o600)).unwrap();
+    w.look();
+    assert_eq!(on(&w, 0), Some(10));
+}
+
+#[test]
 fn a_day_isnt_known_as_long_as_a_file_of_that_day_cant_be_read() {
     let w = World::new();
     let began = w.b.clock.now();
@@ -1926,12 +2004,25 @@ fn a_day_isnt_known_as_long_as_a_file_of_that_day_cant_be_read() {
     fs::set_permissions(&folder, Permissions::from_mode(0o700)).unwrap();
     w.look();
     assert_eq!(days(&w, 0..2), [Some(0), Some(0)]);
-    // One that was packed can have something from before that.
+    // There is no reader for packed files. Like a link, it counts as skipped on every look.
     let packed = w.codex("two.jsonl.zst");
     fs::write(&packed, "packed").unwrap();
     changed(&packed, w.b.clock.now() - DAY);
     w.look();
-    assert_eq!(days(&w, 0..2), [Some(0), None]);
+    assert_eq!(days(&w, 0..2), [Some(0), Some(0)]);
+    assert_eq!(w.tokens().programs[1].not_read, 1);
+    assert_eq!(w.skipped(AiProgram::Codex), ["The file is packed."]);
+
+    // A locked file can be packed before the next look.
+    let one = w.codex("one.jsonl");
+    write(&one, &[meta(T1), w.count([10, 0, 0], [10, 0, 0])]);
+    fs::set_permissions(&one, Permissions::from_mode(0o000)).unwrap();
+    w.look();
+    assert_eq!(on(&w, 0), None);
+    fs::rename(&one, w.codex("one.jsonl.zst")).unwrap();
+    w.look();
+    assert_eq!(on(&w, 0), Some(0));
+    assert_eq!(w.tokens().programs[1].not_read, 2);
 }
 
 #[test]

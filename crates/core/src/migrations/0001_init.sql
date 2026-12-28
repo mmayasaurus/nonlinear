@@ -203,6 +203,7 @@ CREATE TABLE token_files(folder_id INTEGER NOT NULL REFERENCES token_folders, fi
   read_to INTEGER NOT NULL, tail INTEGER NOT NULL,            -- tail: a hash of the last bytes before that
   changed_at INTEGER NOT NULL, state TEXT NOT NULL,           -- changed_at: in nanoseconds
   unread_to INTEGER,                                          -- it couldn't be read, and can have something in it up to then
+  skipped TEXT,                                               -- why it is never read. No day waits for it
   PRIMARY KEY(folder_id, file)) STRICT, WITHOUT ROWID;
 -- Lines that nobody understood. id: a hash of the line. So one counts once, whatever file it is found in.
 CREATE TABLE token_odd(id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES token_folders) STRICT;

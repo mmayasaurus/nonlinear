@@ -84,6 +84,8 @@ pub struct Mark {
     /// It, or the rest of it, couldn't be read. What is missing is from before this moment, and
     /// after `changed_at`.
     pub unread_to: Option<Ms>,
+    /// Why the reader skips it. Only the reader's own words, never a path.
+    pub skipped: Option<String>,
 }
 
 /// A folder in which an AI program keeps its session files.
@@ -172,7 +174,7 @@ impl Store {
     pub fn token_marks(&self, folder: &str) -> Result<HashMap<String, Mark>, CoreError> {
         self.read(|conn| {
             let mut statement = conn.prepare(
-                "SELECT file, read_to, tail, changed_at, state, unread_to
+                "SELECT file, read_to, tail, changed_at, state, unread_to, skipped
                  FROM token_files JOIN token_folders ON token_folders.id = folder_id
                  WHERE key = ?1",
             )?;
@@ -184,6 +186,7 @@ impl Store {
                         changed_at: r.get(3)?,
                         state: r.get(4)?,
                         unread_to: r.get(5)?,
+                        skipped: r.get(6)?,
                     };
                     Ok((r.get(0)?, mark))
                 })?
@@ -226,11 +229,11 @@ impl Store {
             }
             let mut save = tx.conn.prepare(
                 "INSERT INTO token_files(folder_id, file, read_to, tail, changed_at, state,
-                     unread_to)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                     unread_to, skipped)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT DO UPDATE SET read_to = excluded.read_to, tail = excluded.tail,
                      changed_at = excluded.changed_at, state = excluded.state,
-                     unread_to = excluded.unread_to",
+                     unread_to = excluded.unread_to, skipped = excluded.skipped",
             )?;
             for FilePart { file, mark, .. } in parts {
                 save.execute(params![
@@ -240,7 +243,8 @@ impl Store {
                     mark.tail,
                     mark.changed_at,
                     mark.state,
-                    mark.unread_to
+                    mark.unread_to,
+                    mark.skipped
                 ])?;
             }
             Ok(too_old)

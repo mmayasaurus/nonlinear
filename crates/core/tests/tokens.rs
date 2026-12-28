@@ -965,6 +965,7 @@ fn a_mark_comes_back_as_it_was_and_goes_with_its_file() {
         changed_at,
         state: "state".into(),
         unread_to: None,
+        skipped: None,
     };
     let save = |file: &str, mark: &Mark, odd: &[i64]| {
         let part = FilePart {

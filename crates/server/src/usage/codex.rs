@@ -55,6 +55,8 @@ pub(super) struct Codex {
     is_unclear: bool,
     /// The number of the first line that isn't copied, if the program says it.
     own_from: Option<u64>,
+    /// When the window fills, only this total remains. The separate sums start over.
+    full: Option<i64>,
     /// The sums of the whole session, the newest last.
     sums: Vec<Sum>,
     /// Answers that were counted by their name, the newest last.
@@ -317,30 +319,43 @@ impl Codex {
     /// what the last request took, and `before` what the sum was without that.
     ///
     /// The sum of the thread tells it. That can be another one than here, because it can have a
-    /// summary in it, or lack what was copied. Then it goes by what the answer took, and the
-    /// newest one comes first, because the sum follows its answer. An answer whose own sum is what
-    /// was there before isn't it.
-    ///
-    /// One case can't be told: an answer never got its sum, and the next one took just as much
-    /// and has no name. Then that one is missing.
-    fn has_a_name(&mut self, all: Sum, last: Sum, before: Sum) -> bool {
+    /// summary in it, or lack what was copied. Then we go by what the answer took. If two took
+    /// the same, a sum that came late can look just like another answer without a name.
+    fn has_a_name(&mut self, all: Sum, last: Sum, before: Sum, is_next: bool) -> bool {
+        // The previous sum is missing, but an answer says it was its own. That answer is
+        // already in the sum we started from. Don't wait for it any more.
+        if !is_next && let Some(nr) = self.named.iter().rposition(|one| one.all == Some(before)) {
+            self.end_up_to(nr);
+        }
         let find = |is_it: &dyn Fn(&Named) -> bool| {
             let mut waiting = self.named.iter().enumerate().rev();
             waiting.find_map(|(nr, one)| (!one.is_over && is_it(one)).then_some(nr))
         };
         let found = find(&|one| one.all == Some(all) && one.used == last)
             .or_else(|| find(&|one| one.all == Some(all)))
-            .or_else(|| find(&|one| one.used == last && one.all != Some(before)));
+            .or_else(|| match is_next {
+                // With no gap, take equal answers in order. After a gap the earlier ones
+                // may never get a sum, so take the newest one.
+                true => self
+                    .named
+                    .iter()
+                    .position(|one| !one.is_over && one.used == last),
+                false => find(&|one| one.used == last),
+            });
         let Some(nr) = found else {
             return false;
         };
-        // The sums of a thread come in order, so those before it get none any more.
+        self.end_up_to(nr);
+        true
+    }
+
+    // The sums of a thread come in order, so those before it get none any more.
+    fn end_up_to(&mut self, nr: usize) {
         let thread = self.named[nr].thread;
         let up_to_it = self.named[..=nr].iter_mut();
         for one in up_to_it.filter(|one| one.thread == thread) {
             one.is_over = true;
         }
-        true
     }
 
     /// What the program's own reviewer took. It stands in no sum, and none follows it.
@@ -386,11 +401,24 @@ impl Codex {
         let (Some("token_count"), Some(info)) = (kind.as_deref(), info) else {
             return Said::nothing();
         };
+        let total = info
+            .total_token_usage
+            .as_ref()
+            .and_then(|usage| usage.total_tokens);
         let all = info.total_token_usage.and_then(|usage| usage.sum());
         let last = info.last_token_usage.and_then(|usage| usage.of_one());
         let (Some(all), Some(last)) = (all, last) else {
             return Said::odd();
         };
+        if all == Sum::default()
+            && last == Sum::default()
+            && total.is_some_and(|n| n > 0)
+            && total != self.full
+        {
+            self.full = total;
+            self.sums.clear();
+            self.named.clear();
+        }
         // It says the same again, or only what another session had used until then.
         if self.sums.contains(&all) || last == Sum::default() {
             self.remember(all);
@@ -400,12 +428,11 @@ impl Codex {
         for (sum, last) in before.iter_mut().zip(last) {
             *sum -= last;
         }
-        let is_borne_out = before == Sum::default()
-            || self.sums.contains(&before)
-            || self.named.iter().any(|one| one.all == Some(before));
+        let is_next = before == Sum::default() || self.sums.contains(&before);
+        let is_borne_out = is_next || self.named.iter().any(|one| one.all == Some(before));
         self.remember(all);
         // It was counted by its name already.
-        if self.has_a_name(all, last, before) {
+        if self.has_a_name(all, last, before, is_next) {
             return Said::nothing();
         }
         if self.is_copied && !self.is_unclear {
@@ -417,7 +444,13 @@ impl Codex {
             return Said::odd();
         };
         let sum = all.map(|one| one.to_string());
-        let names = ["codex", thread, &sum[0], &sum[1], &sum[2], &sum[3]];
+        // The same sum on the other side of a full window is a different answer, also
+        // when another copy of this file is read.
+        let full = self.full.map(|n| n.to_string());
+        let mut names = vec!["codex", thread, &sum[0], &sum[1], &sum[2], &sum[3]];
+        if let Some(full) = &full {
+            names.push(full);
+        }
         said(&names, self.run.clone(), at, self.model.clone(), last)
     }
 
