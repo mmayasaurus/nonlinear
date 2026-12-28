@@ -336,6 +336,7 @@ impl Store {
                 // issue we look up the authors once we have the snippet.
                 let author = if is_file { row.get(19)? } else { row.get(7)? };
                 let mut hit = Hit {
+                    by_person:false,
                     outside: row.get(5)?,
                     by: row.get(7)?,
                     authors: vec![author],
@@ -375,6 +376,7 @@ impl Store {
                 }
             }
             for hit in &mut hits {
+                hit.by_person=hit.by.starts_with("person:");
                 hit.by = shown(conn, std::mem::take(&mut hit.by))?;
                 for author in &mut hit.authors {
                     *author = shown(conn, std::mem::take(author))?;
@@ -402,6 +404,7 @@ fn by_id(conn: &Connection, typed: &str) -> Result<Option<Hit>, CoreError> {
             |r| {
                 let description: String = r.get(1)?;
                 Ok(Hit {
+                    by_person: false,
                     kind: "issue".into(),
                     id: issue.name.clone(),
                     title: r.get(0)?,

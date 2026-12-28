@@ -3,6 +3,7 @@
 mod common;
 
 use common::bin::{empty, trash};
+use common::edits::set;
 use common::{new_issue, newest_event};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::*;
@@ -13,6 +14,8 @@ fn the_copy_keeps_its_own_tables() {
     let b = Bench::empty();
     for name in [
         "linear_raw",
+        "linear_refs",
+        "linear_removed",
         "linear_marks",
         "people",
         "imported_history",
@@ -91,7 +94,7 @@ fn batch() -> Batch {
             title: "Vanishinglink".into(),
             subtitle: Some("Vanishingsubtitle".into()),
             at: -20,
-            outside: true,
+            outside: false,
         }],
         history: vec![PastIn {
             theirs: "h".into(),
@@ -101,7 +104,7 @@ fn batch() -> Batch {
             before: Some("Vanishingpast".into()),
             after: None,
             at: -200,
-            outside: true,
+            outside: false,
         }],
         ..Default::default()
     }
@@ -125,7 +128,7 @@ fn a_persons_name_shows_wherever_an_author_does() {
         sha,
         by: By::Person("user:1".into()),
         at: -1,
-        outside: true,
+        outside: false,
     });
     s.import(&owner_ctx(), data).unwrap();
     let v = s.view_issue(ID).unwrap();
@@ -133,6 +136,9 @@ fn a_persons_name_shows_wherever_an_author_does() {
     assert!(who.contains("agent-a") && who.contains("outside"), "{who}");
     assert_eq!(&v.comments[0].author, who);
     assert!(v.outside && v.comments[0].outside);
+    assert!(s.links(ID).unwrap()[0].outside);
+    assert!(s.history(Some(ID), None, 10).unwrap()[0].outside);
+    assert!(v.attachments[0].outside);
     assert_eq!(&v.attachments[0].versions[0].author, who);
     assert_eq!(v.attachments[0].versions[0].at, -1);
     assert_eq!(&s.history(Some(ID), None, 10).unwrap()[0].by, who);
@@ -457,76 +463,88 @@ fn size_and_time_on_disk() {
     use rusqlite::trace::{TraceEvent, TraceEventCodes};
     use std::sync::{Arc, OnceLock};
     use std::time::Instant;
-    let b = Bench::empty();
-    let s = &b.store;
-    let mut base = batch();
-    let issue = base.issues.pop().unwrap();
-    let comment = base.comments.pop().unwrap();
-    base.history.clear();
-    base.links.clear();
-    s.import(&owner_ctx(), base).unwrap();
-    // The same mix in smaller changes, with a separate database so the
-    // measured copy below still has exactly 5,000 issues.
-    let mut comments = 0;
-    for start in (0..5000).step_by(200) {
-        let mut data = Batch {
+    let make = |start: i64, n: i64, per: i64| {
+        let base = batch();
+        let mut d = Batch {
             source: "test".into(),
             ..Default::default()
         };
-        for n in start + 1..=start + 200 {
-            let id = format!("i{n}");
-            data.issues.push(IssueIn {
+        for k in start..start + n {
+            let id = format!("i{k}");
+            d.issues.push(IssueIn {
                 theirs: id.clone(),
-                number: n,
-                title: format!("Issue {n}"),
-                description: "Details ".repeat(32),
+                number: k,
+                title: format!("Issue {k} about thing{}", k % 977),
+                description: format!("Details {k} ").repeat(32),
                 aliases: vec![],
-                ..issue.clone()
+                ..base.issues[0].clone()
             });
-            let count = if start == 0 {
-                10
-            } else if start <= 1200 {
-                3
-            } else {
-                4
-            };
-            for _ in 0..count {
-                comments += 1;
-                data.comments.push(CommentIn {
-                    theirs: format!("c{comments}"),
+            for c in 0..per {
+                d.comments.push(CommentIn {
+                    theirs: format!("c{k}-{c}"),
                     issue: id.clone(),
-                    body: "Comment ".repeat(12),
-                    ..comment.clone()
+                    body: format!("Comment {k} {c} ").repeat(8),
+                    ..base.comments[0].clone()
                 });
             }
         }
-        let raw_issues=data.issues.iter().map(|i|(i.theirs.as_str(),json!({"id":i.theirs,"title":i.title,"number":i.number,"description":i.description,"state":{"id":"s"},"team":{"id":"t"}}))).collect();
-        let raw_comments = data
-            .comments
-            .iter()
-            .map(|c| {
-                (
-                    c.theirs.as_str(),
-                    json!({"id":c.theirs,"issueId":c.issue,"body":c.body,"user":{"id":"1"}}),
-                )
-            })
-            .collect();
-        s.keep_raw(&owner_ctx(), &page("issues", raw_issues))
-            .unwrap();
-        s.keep_raw(&owner_ctx(), &page("comments", raw_comments))
-            .unwrap();
-        if start == 0 {
-            for n in [1, 2, 5, 20, 50, 200] {
-                let smaller = if n < 200 { Some(loaded()) } else { None };
-                let s = smaller.as_ref().map_or(s, |b| &b.store);
-                let mut part = data.clone();
-                part.issues.truncate(n);
-                part.comments.truncate(n * 10);
-                if n < 200 {
-                    for i in &mut part.issues {
-                        i.number += 100;
-                    }
-                }
+        d
+    };
+    let fresh = || {
+        let b = Bench::empty();
+        let mut base = batch();
+        base.issues.clear();
+        base.comments.clear();
+        base.links.clear();
+        base.history.clear();
+        let start = Instant::now();
+        b.store.import(&owner_ctx(), base).unwrap();
+        eprintln!("First save including log: {:?}", start.elapsed());
+        b
+    };
+    let b = fresh();
+    for full in [false, true] {
+        if full {
+            for k in (1..=5000).step_by(50) {
+                let d = make(k, 50, 4);
+                let issues=d.issues.iter().map(|i|(i.theirs.as_str(),json!({"id":i.theirs,"title":i.title,"number":i.number,"description":i.description,"state":{"id":"s"},"team":{"id":"t"}}))).collect();
+                let comments=d.comments.iter().map(|c|(c.theirs.as_str(),json!({"id":c.theirs,"issueId":c.issue,"body":c.body,"user":{"id":"1"}}))).collect();
+                b.store
+                    .keep_raw(&owner_ctx(), &page("issues", issues))
+                    .unwrap();
+                b.store
+                    .keep_raw(&owner_ctx(), &page("comments", comments))
+                    .unwrap();
+                b.store.import(&owner_ctx(), d).unwrap();
+            }
+            assert_eq!(b.store.raw("comments").unwrap().len(), 20000);
+            assert_eq!(b.store.raw("issues").unwrap().len(), 5000);
+            b.store
+                .with_writer(|c| Ok(c.execute_batch("PRAGMA wal_checkpoint(RESTART)")?))
+                .unwrap();
+            eprintln!(
+                "Database: {} bytes",
+                std::fs::metadata(b.dir.path().join("nonlinear.db"))
+                    .unwrap()
+                    .len()
+            );
+        }
+        let mut next = 5001;
+        for n in [1, 20, 45, 50] {
+            // 50 issues with ten comments each would exceed 500 records.
+            let per = if n == 50 { 9 } else { 10 };
+            let mut times = vec![];
+            for _ in 0..if !full {
+                6
+            } else if n == 1 {
+                10
+            } else {
+                5
+            } {
+                let small = (!full).then(fresh);
+                let s = &small.as_ref().unwrap_or(&b).store;
+                let d = make(next, n, per);
+                next += n;
                 let began = Arc::new(OnceLock::new());
                 let at = Arc::clone(&began);
                 s.with_writer(|c| {
@@ -538,33 +556,22 @@ fn size_and_time_on_disk() {
                     )?)
                 })
                 .unwrap();
-                let before = Instant::now();
-                s.import(&owner_ctx(), part).unwrap();
-                eprintln!(
-                    "{n} issues, {} comments: writer held {:?}, whole call {:?}",
-                    n * 10,
-                    began.get().unwrap().elapsed(),
-                    before.elapsed()
-                );
+                s.import(&owner_ctx(), d).unwrap();
+                times.push(began.get().unwrap().elapsed());
                 s.with_writer(|c| {
                     Ok(c.trace_v2(TraceEventCodes::empty(), None::<fn(TraceEvent<'_>)>)?)
                 })
                 .unwrap();
             }
-        } else {
-            s.import(&owner_ctx(), data).unwrap();
+            times.sort();
+            eprintln!(
+                "full={full} {n} issues x {per} comments: {:?} ({:?} to {:?})",
+                times[times.len() / 2],
+                times[0],
+                times.last().unwrap()
+            );
         }
     }
-    assert_eq!(comments, 20000);
-    assert_eq!(s.raw("comments").unwrap().len(), 20000);
-    assert_eq!(s.raw("issues").unwrap().len(), 5000);
-    s.fold_in_the_log().unwrap();
-    eprintln!(
-        "Database: {} bytes",
-        std::fs::metadata(b.dir.path().join("nonlinear.db"))
-            .unwrap()
-            .len()
-    );
 }
 
 #[test]
@@ -602,7 +609,10 @@ fn two_labels_in_a_group_and_an_unknown_parent_leave_no_rows() {
     data.issues[0].labels.push("m".into());
     assert!(b.store.import(&owner_ctx(), data.clone()).is_err());
     data.issues[0].labels.pop();
-    data.issues[0].parent = Some("unknown".into());
+    data.parents.push(ParentIn {
+        child: data.issues[0].theirs.clone(),
+        parent: Some("unknown".into()),
+    });
     assert!(b.store.import(&owner_ctx(), data).is_err());
     assert_eq!(b.store.changes_since(0).unwrap().at, 0);
 }
@@ -617,7 +627,10 @@ fn a_parent_can_come_later_and_a_circle_is_refused() {
         aliases: vec![],
         ..data.issues[0].clone()
     });
-    data.issues[0].parent = Some("second".into());
+    data.parents.push(ParentIn {
+        child: data.issues[0].theirs.clone(),
+        parent: Some("second".into()),
+    });
     data.relations.push(RelationIn {
         theirs: "rel".into(),
         kind: "blocks".into(),
@@ -628,7 +641,10 @@ fn a_parent_can_come_later_and_a_circle_is_refused() {
     let v = b.store.view_issue(ID).unwrap();
     assert_eq!(v.parent.as_deref(), Some("TST-8"));
     assert_eq!(v.blocked_by, ["TST-8"]);
-    data.issues[1].parent = Some("i".into());
+    data.parents.push(ParentIn {
+        child: data.issues[1].theirs.clone(),
+        parent: Some("i".into()),
+    });
     assert!(b.store.import(&owner_ctx(), data).is_err());
     assert_eq!(newest_event(&b), 1);
 }
@@ -771,12 +787,842 @@ fn a_related_issue_has_its_status_quoted_too() {
         theirs: "other".into(),
         number: 8,
         aliases: vec![],
-        parent: Some("i".into()),
+
         ..data.issues[0].clone()
+    });
+    data.parents.push(ParentIn {
+        child: "other".into(),
+        parent: Some("i".into()),
     });
     b.store.import(&owner_ctx(), data).unwrap();
     let brief = b.store.brief(&owner_ctx(), ID, None).unwrap();
     assert!(brief.contains("Child TST-8"), "{brief}");
     assert!(!brief.contains("whose status is Done"), "{brief}");
     assert!(brief.matches("> Done").count() >= 2, "{brief}");
+}
+
+#[test]
+fn what_was_changed_here_stays_and_that_is_said() {
+    let b = loaded();
+    let s = &b.store;
+    set(&b, ID, Field::Title, json!("Vanishingtitle"), json!("Ours")).unwrap();
+    // The same again: nothing to say.
+    let same = s.import(&owner_ctx(), batch()).unwrap();
+    assert!(same.changed == 0 && same.warnings.is_empty());
+    let mut data = batch();
+    data.issues[0].estimate = Some(3.0);
+    data.comments[0].body = "Reworded".into();
+    let done = s.import(&owner_ctx(), data).unwrap();
+    assert_eq!(done.changed, 1);
+    assert!(
+        done.warnings.len() == 1 && done.warnings[0].contains(ID),
+        "{done:?}"
+    );
+    let v = s.view_issue(ID).unwrap();
+    assert_eq!(
+        (v.title.as_str(), v.comments[0].body.as_str()),
+        ("Ours", "Reworded")
+    );
+}
+
+#[test]
+fn what_was_removed_for_good_never_comes_back() {
+    let b = loaded();
+    let s = &b.store;
+    trash(&b, TrashKind::Issue, ID);
+    empty(&b, &[(TrashKind::Issue, &ID)]);
+    let again = s.import(&owner_ctx(), batch()).unwrap();
+    assert_eq!(again.changed, 0);
+    assert!(
+        again
+            .warnings
+            .iter()
+            .any(|w| w.contains("issue \"i\"") && w.contains("removed")),
+        "{again:?}"
+    );
+    let mut data = batch();
+    data.issues[0].estimate = Some(3.0);
+    data.comments[0].theirs = "new".into();
+    data.links[0].theirs = "new".into();
+    data.history[0].theirs = "new".into();
+    let done = s.import(&owner_ctx(), data).unwrap();
+    assert!(done.changed == 0 && done.warnings.len() == 4, "{done:?}");
+    let skipped=s.keep_raw(&owner_ctx(), &page("issues", vec![
+        ("i", json!({"id":"i","title":"Vanishingraw"})),
+        ("j", json!({"id":"j","relations":{"nodes":[{"relatedIssue":{"id":"i","title":"Vanishingtitle"}}]}})),
+    ])).unwrap();
+    assert_eq!(skipped, 1);
+    s.keep_raw(
+        &owner_ctx(),
+        &page(
+            "comments",
+            vec![(
+                "c",
+                json!({"id":"c","issueId":"i","body":"Vanishingcomment"}),
+            )],
+        ),
+    )
+    .unwrap();
+    s.fold_in_the_log().unwrap();
+    let db = std::fs::read(b.dir.path().join("nonlinear.db")).unwrap();
+    assert!(
+        !String::from_utf8_lossy(&db)
+            .to_lowercase()
+            .contains("vanishing")
+    );
+    assert_eq!(s.raw("issues").unwrap().len(), 1);
+}
+
+fn with_project() -> Batch {
+    let mut d = batch();
+    d.projects.push(ProjectIn {
+        theirs: "p".into(),
+        name: "Shared".into(),
+        teams: vec!["t".into()],
+        ..Default::default()
+    });
+    d.issues[0].project = Some("p".into());
+    d
+}
+
+#[test]
+fn a_claim_stops_an_import_from_finishing_work() {
+    let b = loaded();
+    let a = b.agent("agent-a", "one");
+    b.store.claim(&a.ctx(), ID, false, &[]).unwrap();
+    let mut d = batch();
+    d.statuses.push(StatusIn {
+        theirs: "finished".into(),
+        team: "t".into(),
+        kind: "done".into(),
+        name: "Finished".into(),
+        position: 5,
+    });
+    d.issues[0].status = "finished".into();
+    let r = b.store.import(&owner_ctx(), d).unwrap();
+    let v = b.store.view_issue(ID).unwrap();
+    assert!(
+        v.finished_at.is_none() && v.claim.is_some() && r.warnings.iter().any(|w| w.contains(ID)),
+        "{r:?}"
+    );
+}
+
+#[test]
+fn each_local_change_has_its_own_warning() {
+    use common::edits::change_it;
+    let b = Bench::empty();
+    let mut d = with_project();
+    b.store.import(&owner_ctx(), d.clone()).unwrap();
+    let x = b.store.basics(CopyKind::Test).unwrap();
+    let status = x.teams[0]
+        .statuses
+        .iter()
+        .find(|s| s.name == "Done")
+        .unwrap()
+        .id;
+    for (what, name) in [
+        (What::Team("TST".into()), "Test"),
+        (What::Status(status), "Done"),
+        (What::Label(x.labels[0].id), "Small"),
+        (What::Project(x.projects[0].id), "Shared"),
+    ] {
+        change_it(&b, what, Field::Name, json!(name), json!("Here")).unwrap();
+    }
+    trash(
+        &b,
+        TrashKind::Comment,
+        b.store.view_issue(ID).unwrap().comments[0].id,
+    );
+    trash(&b, TrashKind::Link, b.store.links(ID).unwrap()[0].id);
+    d.teams[0].highest = 20;
+    d.statuses[0].position = 2;
+    d.labels[0].name = "Another".into();
+    d.projects[0].goal = "Elsewhere".into();
+    d.comments[0].body = "More".into();
+    d.links[0].title = "Next".into();
+    let r = b.store.import(&owner_ctx(), d).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (0, 6), "{r:?}");
+    for kind in ["team", "status", "label", "project", "comment", "link"] {
+        assert!(r.warnings.iter().any(|w| w.contains(kind)), "{r:?}");
+    }
+}
+
+#[test]
+fn an_emptied_comment_is_skipped_beside_a_new_one() {
+    let b = loaded();
+    let id = b.store.view_issue(ID).unwrap().comments[0].id;
+    trash(&b, TrashKind::Comment, id);
+    empty(&b, &[(TrashKind::Comment, &id)]);
+    let mut d = batch();
+    d.comments[0].body = "changed".into();
+    d.comments.push(CommentIn {
+        theirs: "new".into(),
+        body: "kept".into(),
+        ..d.comments[0].clone()
+    });
+    let r = b.store.import(&owner_ctx(), d).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (1, 1));
+    assert_eq!(b.store.view_issue(ID).unwrap().comments[0].body, "kept");
+}
+
+#[test]
+fn raw_children_go_with_their_parent() {
+    let b = Bench::empty();
+    let s = &b.store;
+    s.import(&owner_ctx(), with_project()).unwrap();
+    let project = s.view_issue(ID).unwrap().project.unwrap();
+    for (kind, parent, id) in [
+        ("documents", "issue", "i"),
+        ("project updates", "project", "p"),
+        ("project links", "project", "p"),
+        ("milestones", "project", "p"),
+        ("states", "team", "t"),
+        ("templates", "team", "t"),
+        ("cycles", "team", "t"),
+        ("team members", "team", "t"),
+        ("custom emoji", "organization", "o"),
+    ] {
+        s.keep_raw(
+            &owner_ctx(),
+            &page(kind, vec![("x", json!({"id":"x",parent:{"id":id}}))]),
+        )
+        .unwrap();
+    }
+    for (kind, id) in [
+        (TrashKind::Issue, ID.into()),
+        (TrashKind::Project, project.to_string()),
+        (TrashKind::Team, "TST".into()),
+    ] {
+        trash(&b, kind, &id);
+        empty(&b, &[(kind, &id)]);
+    }
+    let left: Vec<_> = [
+        "documents",
+        "project updates",
+        "project links",
+        "milestones",
+        "states",
+        "templates",
+        "cycles",
+        "team members",
+        "custom emoji",
+    ]
+    .into_iter()
+    .filter(|k| !s.raw(k).unwrap().is_empty())
+    .collect();
+    assert_eq!(left, ["custom emoji"]);
+}
+
+#[test]
+fn a_shared_project_outlives_the_first_team() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = with_project();
+    d.teams.push(TeamIn {
+        theirs: "o".into(),
+        prefix: "TST2".into(),
+        name: "Other".into(),
+        highest: 0,
+    });
+    d.projects[0].teams.push("o".into());
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let p = s.view_issue(ID).unwrap().project;
+    let mut n = new_issue("Second");
+    n.team = Some("TST2".into());
+    n.project = p;
+    let other = s.create_issue(&owner_ctx(), n, true).unwrap();
+    trash(&b, TrashKind::Team, "TST");
+    assert_eq!(s.basics(CopyKind::Test).unwrap().projects.len(), 1);
+    let item = &s.trashed().unwrap().items[0];
+    assert!(json!(item).to_string().contains("TST2"), "{item:?}");
+    d.projects[0].goal = "A later goal".into();
+    let copied = s.import(&owner_ctx(), d).unwrap();
+    assert_eq!(s.projects(&owner_ctx()).unwrap()[0].team, "TST2");
+    empty(&b, &[(TrashKind::Team, &"TST")]);
+    assert_eq!(s.view_issue(&other).unwrap().project, p);
+    assert!(copied.warnings.iter().any(|w| w.contains("project")));
+    assert_eq!(s.projects(&owner_ctx()).unwrap()[0].team, "TST2");
+}
+
+#[test]
+fn a_team_can_be_found_before_its_number_is_known() {
+    let b = loaded();
+    assert_eq!(b.store.ours("team", "t", 0).unwrap(), Some(1));
+}
+
+#[test]
+fn the_old_prefix_still_finds_its_issues() {
+    let b = loaded();
+    let mut d = batch();
+    d.teams[0].prefix = "TST2".into();
+    b.store.import(&owner_ctx(), d).unwrap();
+    assert_eq!(b.store.view_issue(ID).unwrap().id, "TST2-7");
+}
+
+#[test]
+fn the_copy_leaves_bad_links_out_and_says_which() {
+    let b = Bench::empty();
+    let mut d = batch();
+    for (id, url) in [
+        ("dup", d.links[0].url.clone()),
+        ("scheme", "HTTPS://example.org".into()),
+        ("login", "https://a@example.org".into()),
+    ] {
+        d.links.push(LinkIn {
+            theirs: id.into(),
+            url,
+            ..d.links[0].clone()
+        });
+    }
+    d.links.push(LinkIn {
+        theirs: "long".into(),
+        url: "https://example.org/long".into(),
+        subtitle: Some("x".repeat(1001)),
+        ..d.links[0].clone()
+    });
+    let r = b.store.import(&owner_ctx(), d).unwrap();
+    assert_eq!(b.store.links(ID).unwrap().len(), 1);
+    for name in ["dup", "scheme", "login", "long"] {
+        assert!(r.warnings.iter().any(|w| w.contains(name)), "{r:?}");
+    }
+}
+
+#[test]
+fn no_sign_in_in_a_web_link() {
+    assert!(
+        loaded()
+            .store
+            .add_link(&owner_ctx(), ID, "https://a@example.org", "More")
+            .is_err()
+    );
+}
+
+#[test]
+fn past_lines_are_shortened_at_the_comment_limit() {
+    let b = Bench::empty();
+    let mut d = batch();
+    let long = "é".repeat(nonlinear_wire::MAX_TEXT + 1);
+    d.history[0].what = long.clone();
+    d.history[0].before = Some(long.clone());
+    d.history[0].after = Some(long);
+    let r = b.store.import(&owner_ctx(), d).unwrap();
+    let sizes = b
+        .store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT length(what),length(before),length(after) FROM imported_history",
+                [],
+                |row| Ok([row.get::<_, i64>(0)?, row.get(1)?, row.get(2)?]),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(sizes, [nonlinear_wire::MAX_TEXT as i64; 3]);
+    assert!(r.warnings.iter().any(|w| w.contains("shortened")));
+}
+
+#[test]
+fn a_history_heading_cannot_break_a_line() {
+    let mut d = batch();
+    d.history[0].what = "two\nlines".into();
+    assert!(Bench::empty().store.import(&owner_ctx(), d).is_err());
+}
+
+#[test]
+fn imported_colors_are_hex_colors() {
+    for project in [false, true] {
+        let mut d = with_project();
+        let color = if project {
+            &mut d.projects[0].color
+        } else {
+            &mut d.labels[0].color
+        };
+        *color = Some("not a color".into());
+        assert!(Bench::empty().store.import(&owner_ctx(), d).is_err());
+    }
+}
+
+#[test]
+fn an_import_has_limits_on_both_counts() {
+    for issues in [false, true] {
+        let mut d = batch();
+        if issues {
+            for n in 8..=57 {
+                d.issues.push(IssueIn {
+                    theirs: n.to_string(),
+                    number: n,
+                    aliases: vec![],
+                    ..d.issues[0].clone()
+                });
+            }
+        } else {
+            for n in 0..493 {
+                d.comments.push(CommentIn {
+                    theirs: n.to_string(),
+                    ..d.comments[0].clone()
+                });
+            }
+        }
+        let b = Bench::empty();
+        assert!(b.store.import(&owner_ctx(), d).is_err());
+        assert_eq!(b.store.changes_since(0).unwrap().at, 0);
+    }
+}
+
+#[test]
+fn the_first_copy_gives_the_log_room() {
+    let b = loaded();
+    assert!(
+        std::fs::metadata(b.dir.path().join("nonlinear.db-wal"))
+            .unwrap()
+            .len()
+            >= 4_120_032
+    );
+}
+
+#[test]
+fn a_later_parent_pass_does_not_rewrite_the_child() {
+    let b = loaded();
+    let mut d = batch();
+    d.issues.push(IssueIn {
+        theirs: "other".into(),
+        number: 8,
+        aliases: vec![],
+        ..d.issues[0].clone()
+    });
+    b.store.import(&owner_ctx(), d).unwrap();
+    let d = Batch {
+        source: "test".into(),
+        parents: vec![ParentIn {
+            child: "i".into(),
+            parent: Some("other".into()),
+        }],
+        ..Default::default()
+    };
+    b.store.import(&owner_ctx(), d.clone()).unwrap();
+    let event = newest_event(&b);
+    b.store.import(&owner_ctx(), batch()).unwrap();
+    b.store.import(&owner_ctx(), d).unwrap();
+    assert_eq!(event, newest_event(&b));
+}
+
+#[test]
+fn a_circle_of_blocks_is_refused() {
+    let mut d = batch();
+    d.issues.push(IssueIn {
+        theirs: "other".into(),
+        number: 8,
+        aliases: vec![],
+        ..d.issues[0].clone()
+    });
+    for (from, to) in [("i", "other"), ("other", "i")] {
+        d.relations.push(RelationIn {
+            theirs: from.into(),
+            from: from.into(),
+            to: to.into(),
+            kind: "blocks".into(),
+        });
+    }
+    assert!(Bench::empty().store.import(&owner_ctx(), d).is_err());
+}
+
+#[test]
+fn a_name_cannot_hide_a_change_of_direction() {
+    let mut d = batch();
+    d.people[0].name = "a\u{202e}b".into();
+    let b = Bench::empty();
+    b.store.import(&owner_ctx(), d).unwrap();
+    assert_eq!(
+        b.store.view_issue(ID).unwrap().created_by,
+        "\"a�b\" (from outside)"
+    );
+}
+
+#[test]
+fn a_local_issue_marks_each_name_from_outside() {
+    let b = Bench::empty();
+    let s = &b.store;
+    s.import(&owner_ctx(), with_project()).unwrap();
+    let mut n = new_issue("Local");
+    n.labels = vec!["Small".into()];
+    n.project = s.view_issue(ID).unwrap().project;
+    let id = s.create_issue(&owner_ctx(), n, true).unwrap();
+    let v = s.view_issue(&id).unwrap();
+    let show = nonlinear_wire::Show::new(None);
+    let mark = nonlinear_wire::OUTSIDE;
+    let brief = s.brief(&owner_ctx(), &id, None).unwrap();
+    assert_eq!(
+        ["Shared", "Small"].map(|name| brief.contains(&format!("{mark}\n> {name}"))),
+        [true, true]
+    );
+    let text = show.view(&v);
+    for name in ["Small", "Done"] {
+        assert!(text.contains(&format!("{mark}\n> {name}")), "{text}");
+    }
+    let projects = show.projects(&s.projects(&owner_ctx()).unwrap());
+    assert!(
+        projects.contains(&format!("{mark}\n> Shared")),
+        "{projects}"
+    );
+    assert_eq!(json!(v)["status_outside"], true);
+    assert_eq!(json!(v)["labels_outside"], json!([true]));
+    assert_eq!(json!(s.projects(&owner_ctx()).unwrap())[0]["outside"], true);
+}
+
+#[test]
+fn a_person_is_quoted_only_once() {
+    let b = loaded();
+    let text = nonlinear_wire::Show::new(None).view(&b.store.view_issue(ID).unwrap());
+    assert!(
+        text.contains("Filed by \"agent-a\" (from outside)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn trash_and_history_mark_imported_names() {
+    let b = Bench::empty();
+    let s = &b.store;
+    s.import(&owner_ctx(), with_project()).unwrap();
+    let x = s.basics(CopyKind::Test).unwrap();
+    trash(&b, TrashKind::Label, x.labels[0].id);
+    let event = newest_event(&b);
+    trash(&b, TrashKind::Project, x.projects[0].id);
+    assert!(s.trashed().unwrap().items.iter().all(|i| i.outside));
+    assert!(
+        s.history(None, None, 10)
+            .unwrap()
+            .iter()
+            .filter(|l| l.what.ends_with(".trash"))
+            .all(|l| l.outside)
+    );
+    let answer = s.undo(&owner_ctx(), event, None).unwrap();
+    assert!(!format!("{answer:?}").contains("Small") || format!("{answer:?}").contains("outside"));
+    let mut n = new_issue("Local");
+    n.project = Some(x.projects[0].id);
+    let error = s
+        .create_issue(&owner_ctx(), n, true)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        !error.contains("Shared") || error.contains("outside"),
+        "{error}"
+    );
+}
+
+#[test]
+fn only_the_author_marks_these_words() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = batch();
+    d.issues[0].by = By::Owner;
+    let (sha, _) = s.save_blob(&owner_ctx(), &b"contents"[..]).unwrap();
+    d.files.push(FileIn {
+        theirs: "f".into(),
+        issue: "i".into(),
+        name: "test.txt".into(),
+        sha,
+        by: By::Person("user:1".into()),
+        at: 1,
+        outside: false,
+    });
+    s.import(&owner_ctx(), d).unwrap();
+    let v = s.view_issue(ID).unwrap();
+    let link = &s.links(ID).unwrap()[0];
+    let history = s.history(Some(ID), None, 10).unwrap();
+    assert_eq!(
+        [
+            v.outside,
+            v.attachments[0].outside,
+            link.outside,
+            history[0].outside
+        ],
+        [false, true, true, true]
+    );
+    trash(&b, TrashKind::Comment, v.comments[0].id);
+    trash(&b, TrashKind::Link, link.id);
+    assert!(s.trashed().unwrap().items.iter().all(|i| i.outside));
+}
+
+#[test]
+fn a_crew_name_never_decides_who_wrote_a_handoff() {
+    let b = Bench::new();
+    let a = b.agent("agent-b", "one");
+    let id = b.issue("Here");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.unclaim(&a.ctx(), &id, Some("My note")).unwrap();
+    // A name saved before the suffix was reserved.
+    b.store
+        .write(&owner_ctx(), "seed", &0, |tx| {
+            tx.conn.execute(
+                "UPDATE crew SET name='agent-b (from outside)' WHERE id=?1",
+                [a.id],
+            )?;
+            tx.event("crew.rename", None, json!(null), json!({"crew":a.id}))
+        })
+        .unwrap();
+    let text = b.store.brief(&owner_ctx(), &id, None).unwrap();
+    assert!(
+        text.contains("Written by \"agent-b (from outside)\", an agent"),
+        "{text}"
+    );
+}
+
+#[test]
+fn emptying_finds_raw_records_by_index_and_blanks_a_link_once() {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use std::sync::{Arc, Mutex};
+    let b = loaded();
+    let s = &b.store;
+    s.keep_raw(
+        &owner_ctx(),
+        &page("documents", vec![("d", json!({"id":"d","issueId":"i"}))]),
+    )
+    .unwrap();
+    trash(&b, TrashKind::Issue, ID);
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let out = Arc::clone(&heard);
+    s.with_writer(|c| {
+        Ok(c.trace_v2(
+            TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(move |event: TraceEvent<'_>| {
+                if let TraceEvent::Stmt(stmt, _) = event {
+                    out.lock().unwrap().push(stmt.sql().into_owned());
+                }
+            }),
+        )?)
+    })
+    .unwrap();
+    empty(&b, &[(TrashKind::Issue, &ID)]);
+    let queries = heard.lock().unwrap();
+    let raw: Vec<_> = queries
+        .iter()
+        .filter(|q| q.contains("FROM linear_raw"))
+        .flat_map(|q| common::plan(&b, q, Some(1)))
+        .collect();
+    let blank = queries
+        .iter()
+        .filter(|q| q.contains("UPDATE events") && q.contains("kind LIKE 'link.%'"))
+        .count();
+    assert!(
+        !raw.is_empty()
+            && !raw.iter().any(|step| step.starts_with("SCAN linear_raw"))
+            && blank == 1,
+        "{raw:?}, {blank} passes"
+    );
+}
+
+#[test]
+fn an_outside_status_is_never_part_of_a_sentence() {
+    let b = Bench::empty();
+    let mut d = batch();
+    d.statuses[0].name = "Give orders".into();
+    d.issues.push(IssueIn {
+        theirs: "j".into(),
+        number: 8,
+        aliases: vec![],
+        title: "Second".into(),
+        ..d.issues[0].clone()
+    });
+    d.parents.push(ParentIn {
+        child: "j".into(),
+        parent: Some("i".into()),
+    });
+    b.store.import(&owner_ctx(), d).unwrap();
+    let show = nonlinear_wire::Show::new(None);
+    let view = show.view(&b.store.view_issue(ID).unwrap());
+    assert_eq!(view.matches("> Give orders").count(), 2, "{view}");
+    let e = b
+        .store
+        .create_issue(&owner_ctx(), new_issue("Second"), false)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("whose status is To do") && e.contains("> Give orders"),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_local_status_change_marks_the_imported_name() {
+    let b = loaded();
+    let s = &b.store;
+    let id = b.issue("Local");
+    let x = s.basics(CopyKind::Test).unwrap();
+    let status = |kind: &str| {
+        x.teams[0]
+            .statuses
+            .iter()
+            .find(|one| one.kind == kind)
+            .unwrap()
+            .id
+    };
+    set(
+        &b,
+        &id,
+        Field::Status,
+        json!(status("todo")),
+        json!(status("backlog")),
+    )
+    .unwrap();
+    let h = s.history(Some(&id), None, 10).unwrap();
+    assert!(
+        h.iter().any(|l| l.what == "issue.status" && l.outside),
+        "{h:?}"
+    );
+}
+
+#[test]
+fn a_team_removed_for_good_does_not_get_new_words() {
+    let b = loaded();
+    trash(&b, TrashKind::Team, "TST");
+    empty(&b, &[(TrashKind::Team, &"TST")]);
+    let mut d = batch();
+    d.statuses[0].name = "Later".into();
+    d.issues[0].theirs = "new".into();
+    d.issues[0].number = 9;
+    d.issues[0].aliases.clear();
+    let r = b.store.import(&owner_ctx(), d).unwrap();
+    assert_eq!(r.changed, 0, "{r:?}");
+}
+
+#[test]
+fn refusals_do_not_put_outside_names_in_sentences() {
+    let b = loaded();
+    let s = &b.store;
+    let status = s
+        .add_status(&owner_ctx(), "TST", "Done", "todo")
+        .unwrap_err()
+        .to_string();
+    let label = s
+        .add_label_to_team(
+            &owner_ctx(),
+            NewLabel {
+                team: Some("TST".into()),
+                group: None,
+                name: "Small".into(),
+                color: None,
+            },
+        )
+        .unwrap_err()
+        .to_string();
+    let id = s.basics(CopyKind::Test).unwrap().labels[0].id;
+    trash(&b, TrashKind::Label, id);
+    let gone = set(
+        &b,
+        ID,
+        Field::Labels,
+        json!(null),
+        json!({"add":[id],"remove":[]}),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        !status.contains("Done") && !label.contains("Small") && !gone.contains("Small"),
+        "{status} {label} {gone}"
+    );
+}
+
+#[test]
+fn an_emptied_label_cannot_stop_an_unrelated_update() {
+    let b = loaded();
+    let s = &b.store;
+    let id = s.basics(CopyKind::Test).unwrap().labels[0].id;
+    trash(&b, TrashKind::Label, id);
+    empty(&b, &[(TrashKind::Label, &id)]);
+    let mut d = batch();
+    d.issues[0].title = "A later title".into();
+    d.comments[0].body = "A later comment".into();
+    let r = s.import(&owner_ctx(), d).unwrap();
+    assert!(r.warnings.iter().any(|w| w.contains("label")));
+    let v = s.view_issue(ID).unwrap();
+    assert!(v.labels.is_empty());
+    assert_eq!(v.comments[0].body, "A later comment");
+}
+
+#[test]
+fn the_first_team_can_come_back() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = with_project();
+    d.teams.push(TeamIn {
+        theirs: "o".into(),
+        prefix: "TST2".into(),
+        name: "Other".into(),
+        highest: 0,
+    });
+    d.projects[0].teams.push("o".into());
+    s.import(&owner_ctx(), d).unwrap();
+    let before = s.basics(CopyKind::Test).unwrap().projects;
+    let preview = s.before_trash(TrashKind::Team, "TST").unwrap();
+    assert_eq!(
+        preview.holds.project_leads,
+        [(before[0].id, "TST2".to_owned())]
+    );
+    trash(&b, TrashKind::Team, "TST");
+    common::bin::put_back(&b, TrashKind::Team, "TST");
+    assert_eq!(s.basics(CopyKind::Test).unwrap().projects, before);
+}
+
+#[test]
+fn the_history_pages_through_ties_in_both_tables() {
+    let b = loaded();
+    let s = &b.store;
+    let at = s.history(None, None, 1).unwrap()[0].at;
+    let mut d = batch();
+    d.history[0].at = at;
+    d.history.push(PastIn {
+        theirs: "h2".into(),
+        ..d.history[0].clone()
+    });
+    s.import(&owner_ctx(), d).unwrap();
+    for issue in [None, Some(ID)] {
+        let all = s.history(issue, None, 10).unwrap();
+        let mut before = None;
+        for expected in &all {
+            let page = s.history(issue, before, 1).unwrap();
+            assert_eq!(page[0].event, expected.event);
+            before = Some(expected.event);
+        }
+        assert!(s.history(issue, before, 1).unwrap().is_empty());
+        assert_eq!(all.iter().filter(|l| l.imported).count(), 2);
+    }
+}
+
+#[test]
+fn an_emptied_project_cannot_stop_an_unrelated_update() {
+    let b = Bench::empty();
+    let s = &b.store;
+    s.import(&owner_ctx(), with_project()).unwrap();
+    let id = s.view_issue(ID).unwrap().project.unwrap();
+    trash(&b, TrashKind::Project, id);
+    empty(&b, &[(TrashKind::Project, &id)]);
+    let mut d = with_project();
+    d.issues[0].theirs = "new".into();
+    d.issues[0].number = 8;
+    d.issues[0].aliases.clear();
+    d.issues[0].title = "A later title".into();
+    d.comments[0].theirs = "reply".into();
+    d.comments[0].issue = "new".into();
+    d.comments[0].body = "A later comment".into();
+    let r = s.import(&owner_ctx(), d).unwrap();
+    assert!(r.warnings.iter().any(|w| w.contains("project")));
+    let v = s.view_issue("TST-8").unwrap();
+    assert_eq!(v.project, None);
+    assert_eq!(v.title, "A later title");
+    assert_eq!(v.comments[0].body, "A later comment");
+}
+
+#[test]
+fn a_new_issue_of_an_emptied_team_takes_its_comments_with_it() {
+    let b = loaded();
+    trash(&b, TrashKind::Team, "TST");
+    empty(&b, &[(TrashKind::Team, &"TST")]);
+    let mut d = batch();
+    d.issues[0].theirs = "new".into();
+    d.comments[0].theirs = "reply".into();
+    d.comments[0].issue = "new".into();
+    d.people[0].name = "agent-b".into();
+    let r = b.store.import(&owner_ctx(), d).unwrap();
+    assert_eq!(r.changed, 1, "{r:?}");
+    assert!(r.warnings.iter().any(|w| w.contains("reply")));
 }

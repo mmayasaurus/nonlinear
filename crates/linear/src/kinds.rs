@@ -39,6 +39,8 @@ pub enum Kind {
 
 impl Kind {
     const ALL: &[Kind] = &[
+        Kind::TeamMembership,
+        Kind::Emoji,
         Kind::Team,
         Kind::State,
         Kind::Label,
@@ -156,7 +158,10 @@ impl Raw for Pages<'_> {
             request_id: None,
             ..self.ctx.clone()
         };
-        self.store.keep_raw(&ctx, &raw).map_err(|_| Error::Save)
+        self.store
+            .keep_raw(&ctx, &raw)
+            .map(|_| ())
+            .map_err(|_| Error::Save)
     }
 
     fn marks(&self) -> Result<BTreeMap<(Kind, String), Mark>, Error> {

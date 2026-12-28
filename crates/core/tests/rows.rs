@@ -199,6 +199,11 @@ fn what_the_window_asks_reads_no_long_table_through() {
     let history = |issue| b.store.history(issue, None, 5).unwrap().len();
     assert_eq!((history(Some("TST-1")), history(None)), (5, 5));
 
+    b.store.write(&owner_ctx(), "seed", &0, |tx| {
+        tx.conn.execute("INSERT INTO imported_history(issue_id,at,who,what,theirs) VALUES(1,1,'system','x','y')", [])?;
+        tx.event("import.batch", None, json!(null), json!({"count":1}))
+    }).unwrap();
+    assert_eq!((history(Some("TST-1")), history(None)), (5, 5));
     let heard = std::mem::take(&mut *heard.lock().unwrap());
     assert!(heard.len() > 30, "it was listened to");
     let mut counted = false;
@@ -213,6 +218,9 @@ fn what_the_window_asks_reads_no_long_table_through() {
             let of_one = sql.contains("FROM events") && sql.contains("WHERE issue_id =");
             let by_issue = step.contains("events_by_issue (issue_id=? AND rowid<?)");
             assert!(!of_one || by_issue || !step.contains("events"), "{step}");
+            if sql.contains("AND e.issue_id = ?4") && step.starts_with("SEARCH e ") {
+                assert!(step.contains("(issue_id=? AND at<?)"), "{step}\n{sql}");
+            }
             // An issue's comments are only counted, which takes none of their text.
             let of_issue = step.contains("SEARCH comments") && step.contains("(issue_id=?");
             assert!(!of_issue || step.contains("COVERING INDEX"), "{step}");

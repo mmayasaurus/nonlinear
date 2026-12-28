@@ -1126,6 +1126,7 @@ fn a_file_is_found_by_its_name() {
     let file = attach(&b, &owner_ctx(), &id, "marker-test.csv", "one");
     let hit = one_hit(&b, "marker");
     let found = Hit {
+        by_person: false,
         kind: "file".into(),
         id: id.clone(),
         title: "Bring the issues over".into(),

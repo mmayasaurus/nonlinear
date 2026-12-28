@@ -263,6 +263,10 @@ fn putting_back_restores_every_link() {
     b.store
         .prove(&owner_ctx(), &id, Some(1), "Look.", Some(proof))
         .unwrap();
+    let link = b
+        .store
+        .add_link(&owner_ctx(), &id, "https://example.org", "More")
+        .unwrap();
     let comment = b.store.comment(&owner_ctx(), &id, "Hm.").unwrap();
     set(
         &b,
@@ -297,6 +301,7 @@ fn putting_back_restores_every_link() {
     for (kind, one) in [
         (TrashKind::Issue, id.clone()),
         (TrashKind::File, file.to_string()),
+        (TrashKind::Link, link.to_string()),
         (TrashKind::Comment, comment.to_string()),
         (TrashKind::Fact, fact.to_string()),
         (TrashKind::Label, label.to_string()),
@@ -1767,6 +1772,8 @@ fn every_column_with_a_text_is_thought_of() {
         ("imported_history", "who what before after theirs"),
         ("links", "title subtitle url author"),
         ("linear_raw", "kind id json"),
+        ("linear_refs", "kind id parent"),
+        ("linear_removed", "kind id"),
         ("linear_marks", "kind of cursor"),
         // The words of a fact are gone. Who looked at them isn't.
         // Nor who had them in a brief last.

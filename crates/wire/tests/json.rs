@@ -420,7 +420,7 @@ fn the_trash_and_an_undo_look_like_this() {
     );
     let holds = json!({
         "open_issues": 1, "finished_issues": 2, "projects": 3, "labels": 4, "files": 5,
-        "versions": 6, "comments": 7, "facts": 8,
+        "versions": 6, "comments": 7, "facts": 8, "project_leads": [[1, "TST"]],
     });
     same::<Trash>(json!([
         {

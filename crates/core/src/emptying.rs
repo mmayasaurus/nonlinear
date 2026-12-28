@@ -647,6 +647,14 @@ const BLANK: &[(TrashKind, &str)] = &[
          WHERE project_id IN (SELECT value FROM json_each(:these))",
     ),
     (
+        TrashKind::Team,
+        "DELETE FROM project_teams WHERE team_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Project,
+        "DELETE FROM project_teams WHERE project_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
         TrashKind::Project,
         "DELETE FROM project_labels WHERE project_id IN (SELECT value FROM json_each(:these))",
     ),
@@ -1031,14 +1039,14 @@ fn blank(conn: &Connection, condition: &str, of: impl rusqlite::ToSql) -> Result
 // The same link or relation can be on a page of its own and inside another
 // issue's first page. Keep the other issue, without that copy of the words.
 fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
-    let mut gone = BTreeMap::new();
+    let mut gone = Removed::new();
     // A separate history record can identify the issue only through its translation.
     let history = conn.prepare(
         "SELECT theirs FROM imported_history WHERE issue_id IN (SELECT value FROM json_each(?1))",
     )?.query_map([going.list(TrashKind::Issue)], |r| r.get::<_, String>(0))?
         .collect::<Result<HashSet<_>, _>>()?;
     if !history.is_empty() {
-        gone.insert("history", history);
+        gone.insert("history".into(), history);
     }
     for (kind, of) in [
         (TrashKind::Issue, "issue"),
@@ -1057,66 +1065,135 @@ fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
             .query_map((of, going.list(kind)), |r| r.get::<_, String>(0))?
             .collect::<Result<HashSet<_>, _>>()?;
         if !ids.is_empty() {
-            gone.insert(of, ids);
+            gone.insert(of.into(), ids);
         }
     }
     if gone.is_empty() {
         return Ok(());
     }
-    let has = |kind: &str, id: &str| gone.get(kind).is_some_and(|ids| ids.contains(id));
-    let about = |v: &Value| {
-        [&v["issueId"], &v["issue"]["id"], &v["relatedIssue"]["id"]]
-            .iter()
-            .any(|id| id.as_str().is_some_and(|id| has("issue", id)))
-    };
-    let mut statement = conn.prepare("SELECT kind,id,json FROM linear_raw")?;
-    let mut rows = statement.query([])?;
-    let mut changed = Vec::new();
-    while let Some(row) = rows.next()? {
-        let kind: String = row.get(0)?;
-        let id: String = row.get(1)?;
-        let mut v: Value = serde_json::from_str(&row.get::<_, String>(2)?)?;
-        if has(kind.trim_end_matches('s'), &id)
-            || about(&v)
-                && matches!(
-                    kind.as_str(),
-                    "history" | "comments" | "links" | "relations" | "customer needs"
-                )
-        {
-            changed.push((kind, id, None));
-            continue;
-        }
-        let mut edited = false;
-        for key in ["relations", "inverseRelations", "attachments", "history"] {
-            if let Some(nodes) = v
-                .get_mut(key)
-                .and_then(|list| list.get_mut("nodes"))
-                .and_then(Value::as_array_mut)
-            {
-                let n = nodes.len();
-                nodes.retain(|child| {
-                    !about(child)
-                        && !(key == "attachments"
-                            && child["id"].as_str().is_some_and(|id| has("link", id)))
-                });
-                edited |= n != nodes.len();
+    let mut find = conn.prepare(
+        "SELECT kind,id,json FROM linear_raw WHERE (kind,id) IN
+           (SELECT kind,id FROM linear_refs WHERE parent=?1)",
+    )?;
+    let mut changed = BTreeMap::new();
+    for (of, ids) in &gone {
+        for id in ids {
+            conn.prepare_cached("INSERT OR IGNORE INTO linear_removed VALUES(?1,?2)")?
+                .execute((of, id))?;
+            let mut rows = find.query([id])?;
+            while let Some(row) = rows.next()? {
+                changed.insert(
+                    (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
+                    row.get::<_, String>(2)?,
+                );
             }
         }
-        if edited {
-            changed.push((kind, id, Some(serde_json::to_string(&v)?)));
-        }
     }
-    for (kind, id, text) in changed {
-        if let Some(text) = text {
-            conn.execute(
-                "UPDATE linear_raw SET json=?1 WHERE kind=?2 AND id=?3",
-                (text, kind, id),
-            )?;
-        } else {
+    for ((kind, id), text) in changed {
+        let mut value = serde_json::from_str(&text)?;
+        if !keep_record(conn, &kind, &id, &mut value, &gone, None)? {
             conn.execute("DELETE FROM linear_raw WHERE kind=?1 AND id=?2", (kind, id))?;
         }
     }
     Ok(())
+}
+
+pub(crate) type Removed = BTreeMap<String, HashSet<String>>;
+
+pub(crate) fn removed_records(conn: &Connection) -> Result<Removed, CoreError> {
+    let mut gone = Removed::new();
+    let mut statement = conn.prepare("SELECT kind,id FROM linear_removed")?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        gone.entry(row.get(0)?).or_default().insert(row.get(1)?);
+    }
+    Ok(gone)
+}
+
+// Record each reference where we check it. Otherwise emptying and a later
+// page can disagree about which words go with an issue.
+pub(crate) fn keep_record(
+    conn: &Connection,
+    kind: &str,
+    id: &str,
+    v: &mut Value,
+    gone: &Removed,
+    fetched: Option<Ms>,
+) -> Result<bool, CoreError> {
+    let mut refs = BTreeSet::new();
+    let mut has = |of: &str, id: &str| {
+        refs.insert(id.to_owned());
+        gone.get(of).is_some_and(|ids| ids.contains(id))
+    };
+    if has(kind.trim_end_matches('s'), id) {
+        return Ok(false);
+    }
+    let mut about = |of: &str, id: &Value| id.as_str().is_some_and(|id| has(of, id));
+    let mut hangs = |v: &Value| {
+        [&v["issueId"], &v["issue"]["id"], &v["relatedIssue"]["id"]]
+            .iter()
+            .any(|id| about("issue", id))
+            || [
+                &v["projectId"],
+                &v["project"]["id"],
+                &v["relatedProject"]["id"],
+            ]
+            .iter()
+            .any(|id| about("project", id))
+            || about("team", &v["team"]["id"])
+            || about("team", &v["teamId"])
+    };
+    if !matches!(kind, "issues" | "projects") && hangs(v) {
+        return Ok(false);
+    }
+    for (key, of) in [
+        ("relations", "relation"),
+        ("inverseRelations", "relation"),
+        ("attachments", "link"),
+        ("history", "history"),
+    ] {
+        if let Some(nodes) = v
+            .get_mut(key)
+            .and_then(|list| list.get_mut("nodes"))
+            .and_then(Value::as_array_mut)
+        {
+            nodes.retain(|child| {
+                !hangs(child)
+                    && !child["id"]
+                        .as_str()
+                        .is_some_and(|id| gone.get(of).is_some_and(|ids| ids.contains(id)))
+            });
+        }
+    }
+    for key in ["attachments", "history"] {
+        if let Some(nodes) = v[key]["nodes"].as_array() {
+            refs.extend(
+                nodes
+                    .iter()
+                    .filter_map(|n| n["id"].as_str().map(str::to_owned)),
+            );
+        }
+    }
+    let text = serde_json::to_string(v)?;
+    if let Some(at) = fetched {
+        conn.prepare_cached(
+            "INSERT INTO linear_raw(kind,id,json,fetched_at) VALUES(?1,?2,?3,?4)
+            ON CONFLICT(kind,id) DO UPDATE SET json=excluded.json,fetched_at=excluded.fetched_at",
+        )?
+        .execute((kind, id, &text, at))?;
+    } else {
+        conn.execute(
+            "UPDATE linear_raw SET json=?1 WHERE kind=?2 AND id=?3",
+            (&text, kind, id),
+        )?;
+    }
+    conn.prepare_cached("DELETE FROM linear_refs WHERE kind=?1 AND id=?2")?
+        .execute((kind, id))?;
+    let mut add = conn.prepare_cached("INSERT INTO linear_refs VALUES(?1,?2,?3)")?;
+    for parent in refs {
+        add.execute((kind, id, parent))?;
+    }
+    Ok(true)
 }
 
 fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
@@ -1137,7 +1214,6 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
             TrashKind::Comment,
             "(kind LIKE 'comment.%' OR kind LIKE 'check.%' OR kind = 'proof.add')",
         ),
-        (TrashKind::Link, "kind LIKE 'link.%'"),
         (TrashKind::File, "kind LIKE 'attachment.%'"),
         (TrashKind::Link, "kind LIKE 'link.%'"),
     ] {

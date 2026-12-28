@@ -35,3 +35,33 @@ fn a_page_and_its_place_are_kept_together() {
     assert_eq!(s.get(page.kind, "a").unwrap().unwrap()["number"], 3);
     assert!(s.marks().unwrap()[&(page.kind, "p".into())].done);
 }
+
+#[test]
+fn the_new_lists_resume_at_their_own_marks() {
+    let b = Bench::empty();
+    let ctx = owner_ctx();
+    let pages = nonlinear_linear::Pages {
+        store: &b.store,
+        ctx: &ctx,
+    };
+    for (kind, of) in [
+        (Kind::Emoji, None),
+        (Kind::TeamMembership, Some("t".to_owned())),
+    ] {
+        pages
+            .keep(&Page {
+                kind,
+                of: of.clone(),
+                cursor: Some("next".into()),
+                done: false,
+                records: vec![],
+            })
+            .unwrap();
+        assert_eq!(
+            pages.marks().unwrap()[&(kind, of.unwrap_or_default())]
+                .cursor
+                .as_deref(),
+            Some("next")
+        );
+    }
+}

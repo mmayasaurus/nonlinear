@@ -1062,6 +1062,7 @@ async fn what_is_added_to_a_team() {
     let number: i64 = owner(&s, OwnerOp::AddProject(project)).await;
     let there: Vec<ProjectLine> = ask(&s, &s.owner(), Op::Projects).await;
     let line = ProjectLine {
+        outside: false,
         id: number,
         team: "TST".into(),
         name: "The project".into(),

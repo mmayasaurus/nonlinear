@@ -617,7 +617,9 @@ pub(crate) fn crew_member(ctx: &Ctx) -> Result<i64, CoreError> {
 pub(crate) fn clean_name(name: &str) -> Result<String, CoreError> {
     let name = readable_name(name)?;
     // So that nobody can pass for the owner or for Nonlinear itself.
-    if ["owner", "system"].map(name_key).contains(&name_key(&name)) {
+    if ["owner", "system"].map(name_key).contains(&name_key(&name))
+        || name_key(&name).ends_with(&name_key("(from outside)"))
+    {
         return Err(CoreError::Invalid(format!(
             "The name \"{name}\" is reserved. Choose another."
         )));

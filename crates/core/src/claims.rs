@@ -1296,7 +1296,12 @@ pub(crate) fn end_by_a_move(tx: &Tx, issue: i64, to: &Status) -> Result<(), Core
         Actor::Owner => "The owner",
         _ => "Nonlinear",
     };
-    let note = format!("{who} moved it to \"{}\".", to.name);
+    let status = if to.outside {
+        nonlinear_wire::status_word(&to.kind)
+    } else {
+        &to.name
+    };
+    let note = format!("{who} moved it to \"{status}\".");
     end_with(tx, &claim, ending, None, Some(&note))
 }
 

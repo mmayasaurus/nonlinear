@@ -107,7 +107,13 @@ impl Thing {
         let (name, team, trashed) = found.ok_or_else(|| {
             CoreError::NotFound(format!("There is no {} number {id}.", kind.word()))
         })?;
-        let name = named(&name);
+        let name = if matches!(kind, Kind::Status | Kind::Label | Kind::Project)
+            && crate::imported::from_outside(conn, kind.word(), id)?
+        {
+            format!("the {} number {id}", kind.word())
+        } else {
+            named(&name)
+        };
         if trashed && !matches!(kind, Kind::Crew | Kind::Status) {
             let sql = format!(
                 "SELECT emptied_at IS NOT NULL FROM {} WHERE id = ?1",

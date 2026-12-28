@@ -61,22 +61,72 @@ impl Store {
         self.read(|conn| {
             // Never put the old lines in events. Claims and Undo go by local
             // event numbers, even when a clock elsewhere was ahead of ours.
-            if conn.query_row("SELECT EXISTS(SELECT 1 FROM imported_history)", [], |r| {
-                r.get::<_, bool>(0)
-            })? {
+            if conn.query_row(
+                "SELECT max(id) IS NOT NULL FROM imported_history",
+                [],
+                |r| r.get::<_, bool>(0),
+            )? {
                 let issue = issue
                     .map(|id| find_issue(conn, id).map(|i| i.id))
                     .transpose()?;
-                let sql = format!("WITH timeline(id,at,actor,kind,before,after,step,issue_id,foreign_text) AS (
-                    SELECT id,at,actor,kind,before,after,step,issue_id,NULL FROM events
-                    UNION ALL SELECT -id,at,who,what,before,after,NULL,issue_id,outside FROM imported_history)
-                    SELECT e.id,e.at,actor,kind,before,after,coalesce(foreign_text,i.outside,0),
-                        prefix || '-' || number,step,issue_id
-                    FROM timeline e LEFT JOIN issues i ON i.id=issue_id LEFT JOIN teams t ON t.id=i.team_id
-                    WHERE (?1 IS NULL OR issue_id=?1) {theirs}
-                    AND (?2 IS NULL OR (e.at,e.id)<((SELECT at FROM timeline WHERE id=?2),?2))
-                    ORDER BY e.at DESC,e.id DESC LIMIT ?3");
-                return lines(conn, &sql, params![issue, before, limit]);
+                // Event numbers are positive here and negative in the copy.
+                // Look up the cursor once, then read at most one page from each index.
+                let (at, number) = if let Some(id) = before {
+                    let sql = if id < 0 {
+                        "SELECT at FROM imported_history WHERE id=-?1"
+                    } else {
+                        "SELECT at FROM events WHERE id=?1"
+                    };
+                    let Some(at) = conn
+                        .query_row(sql, [id], |r| r.get::<_, i64>(0))
+                        .optional()?
+                    else {
+                        return Ok(Vec::new());
+                    };
+                    (at, id)
+                } else {
+                    (i64::MAX, i64::MAX)
+                };
+                let one = if issue.is_some() {
+                    "AND e.issue_id = ?4"
+                } else {
+                    ""
+                };
+                let mut page = Vec::new();
+                for (table, event, columns, author, order) in [
+                    (
+                        "events",
+                        "e.id",
+                        "actor,kind,before,after,coalesce(i.outside,0),
+                        t.prefix||'-'||i.number,step",
+                        "actor",
+                        "DESC",
+                    ),
+                    (
+                        "imported_history",
+                        "-e.id",
+                        "who,what,before,after,e.outside,
+                        t.prefix||'-'||i.number,NULL",
+                        "who",
+                        "ASC",
+                    ),
+                ] {
+                    let filter = theirs.replace("actor", author);
+                    let sql = format!(
+                        "SELECT {event},e.at,{columns},e.issue_id FROM {table} e
+                        LEFT JOIN issues i ON i.id=e.issue_id LEFT JOIN teams t ON t.id=i.team_id
+                        WHERE e.at<=?1 AND (e.at,{event})<(?1,?2) {one} {filter}
+                        ORDER BY e.at DESC,e.id {order} LIMIT ?3"
+                    );
+                    let part = match issue {
+                        Some(id) => lines(conn, &sql, params![at, number, limit, id])?,
+                        None => lines(conn, &sql, params![at, number, limit])?,
+                    };
+                    page.extend(part);
+                }
+                page.sort_by_key(|line| std::cmp::Reverse((line.at, line.event)));
+                page.truncate(limit as usize);
+                return Ok(page);
             }
             let before = before.unwrap_or(i64::MAX);
             let columns = "SELECT events.id, at, actor, kind, before, after,
@@ -141,6 +191,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         let issue_is_outside: bool = row.get(6)?;
         let of_the_trash = trashed_words(conn, &what, &before, row.get(9)?, issue_is_outside)?;
         let why_not = why_not(verdict.as_deref(), event);
+        let named = outside_name(conn, &what, &before)? || outside_name(conn, &what, &after)?;
         let [(before, was_outside), (after, is_outside)] = match of_the_trash {
             Some(sides) => sides,
             None => [
@@ -155,7 +206,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             at: row.get(1)?,
             by: shown(conn, row.get(2)?)?,
             issue: row.get(7)?,
-            outside: was_outside || is_outside,
+            outside: was_outside || is_outside || named,
             what,
             before: before.map(|text| given_back(&text)),
             after: after.map(|text| given_back(&text)),
@@ -165,6 +216,33 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         });
     }
     Ok(lines)
+}
+
+// A local event can name something that came with the copy.
+fn outside_name(conn: &Connection, kind: &str, side: &Value) -> Result<bool, CoreError> {
+    let (of, key) = match kind {
+        "issue.status" => ("status", "column"),
+        "issue.project" => ("project", "project"),
+        "issue.label" | "project.labels" => {
+            if let Some(ids) = side["fields"]["labels"]["add"].as_array() {
+                for id in ids.iter().filter_map(Value::as_i64) {
+                    if crate::imported::from_outside(conn, "label", id)? {
+                        return Ok(true);
+                    }
+                }
+            }
+            return Ok(false);
+        }
+        _ => match kind.split_once('.') {
+            Some((of @ ("status" | "label" | "project"), _)) => (of, of),
+            _ => return Ok(false),
+        },
+    };
+    let id = side[key].as_i64().or_else(|| side["fields"][key].as_i64());
+    match id {
+        Some(id) => crate::imported::from_outside(conn, of, id),
+        None => Ok(false),
+    }
 }
 
 /// What went into the trash stands before that, and what came back after it. Nothing if the

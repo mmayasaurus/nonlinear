@@ -281,7 +281,11 @@ impl Binned {
         let mut found = found.optional()?.ok_or_else(|| {
             CoreError::NotFound(format!("There is no {} number {id}.", word(kind)))
         })?;
-        if kind == TrashKind::Label {
+        if matches!(kind, TrashKind::Label | TrashKind::Project)
+            && crate::imported::from_outside(conn, word(kind), id)?
+        {
+            found.name = format!("the {} number {id}", word(kind));
+        } else if kind == TrashKind::Label {
             let sql = "SELECT grp, name FROM labels WHERE id = ?1";
             let (group, name): (Option<String>, String) =
                 conn.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -444,6 +448,44 @@ fn held_words(what: &[String], held: &[HeldIssue]) -> String {
     )
 }
 
+/// The next team in the order in which the project named them.
+pub(crate) fn next_leads(
+    conn: &Connection,
+    team: i64,
+    in_trash: bool,
+) -> Result<Vec<(i64, i64, String)>, CoreError> {
+    let sql = if in_trash {
+        "SELECT p.id,t.id,t.prefix FROM project_teams m JOIN projects p ON p.id=m.project_id
+         JOIN teams t ON t.id=p.team_id WHERE m.team_id=?1 AND m.was_lead AND p.emptied_at IS NULL ORDER BY p.id"
+    } else {
+        "SELECT p.id,t.id,t.prefix FROM projects p JOIN teams t ON t.id=(
+            SELECT m.team_id FROM project_teams m JOIN teams other ON other.id=m.team_id
+            WHERE m.project_id=p.id AND other.trashed_at IS NULL ORDER BY m.rowid LIMIT 1)
+         WHERE p.team_id=?1 AND p.emptied_at IS NULL ORDER BY p.id"
+    };
+    Ok(conn
+        .prepare(sql)?
+        .query_map([team], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?)
+}
+
+// Swap the two seats, keeping the order for the next change and for Undo.
+fn pass_projects(conn: &Connection, team: i64, back: bool) -> Result<(), CoreError> {
+    for (project, other, _) in next_leads(conn, team, back)? {
+        let (from, to) = if back { (other, team) } else { (team, other) };
+        conn.execute(
+            "UPDATE project_teams SET team_id=?1,was_lead=?4 WHERE project_id=?2 AND team_id=?3",
+            (from, project, to, !back),
+        )?;
+        conn.execute("UPDATE projects SET team_id=?1 WHERE id=?2", [to, project])?;
+        conn.execute(
+            "UPDATE imported_ids SET team_id=?1 WHERE kind='project' AND ours=?2",
+            [to, project],
+        )?;
+    }
+    Ok(())
+}
+
 /// Puts one thing in. That nobody works there is clear by now, or that the claim on an issue
 /// may end. `again` is the event that put it back, if that is taken back.
 pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(), CoreError> {
@@ -462,12 +504,12 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
             }
             return Ok(());
         }
+        TrashKind::Team => pass_projects(tx.conn, one.id, false)?,
         TrashKind::Issue
         | TrashKind::Comment
         | TrashKind::Link
         | TrashKind::File
-        | TrashKind::Label
-        | TrashKind::Team => {}
+        | TrashKind::Label => {}
     }
     if one.kind == TrashKind::Issue {
         end_in_the_trash(tx, one.id)?;
@@ -547,7 +589,10 @@ pub(crate) fn take_out(tx: &Tx, one: &Binned) -> Result<(), CoreError> {
         TrashKind::File => "attachment.put_back",
         TrashKind::Project => "project.put_back",
         TrashKind::Fact => "brain.put_back",
-        TrashKind::Team => "team.put_back",
+        TrashKind::Team => {
+            pass_projects(conn, one.id, true)?;
+            "team.put_back"
+        }
     };
     one.mark(tx, None)?;
     if let Some(issue) = one.issue {

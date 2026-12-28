@@ -3,7 +3,7 @@
 /**
  * Something that was found.
  */
-export type Hit = { 
+export type Hit = { by_person: boolean, 
 /**
  * `issue`, `comment`, `file`, `decision`, `learned` or `rule`.
  */

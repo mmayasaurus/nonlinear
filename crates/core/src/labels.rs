@@ -23,7 +23,7 @@ pub(crate) struct Labels {
     /// How each of them is written, by its number. Two of them can be written the same.
     keys: HashMap<i64, LabelKey>,
     /// Those that are in the trash, by their numbers, as a person reads them.
-    in_the_trash: HashMap<i64, String>,
+    in_the_trash: HashMap<i64, Option<String>>,
     /// By the form it is compared in.
     groups: HashMap<String, Group>,
     /// The highest number that a label has. None is ever deleted, so each number up to this
@@ -130,9 +130,12 @@ fn worn(conn: &Connection, on: On) -> Result<Vec<Worn>, CoreError> {
 }
 
 /// Why a label can't be put on by its number.
-fn cant_be_put_on(label: &Value, in_the_trash: &HashMap<i64, String>) -> CoreError {
+fn cant_be_put_on(label: &Value, in_the_trash: &HashMap<i64, Option<String>>) -> CoreError {
     match label.as_i64().and_then(|id| in_the_trash.get(&id)) {
-        Some(name) => CoreError::Invalid(format!(
+        Some(None) => CoreError::Invalid(format!(
+            "Label number {label} is in the trash. Put it back first."
+        )),
+        Some(Some(name)) => CoreError::Invalid(format!(
             "The label \"{}\" is in the trash. Put it back first.",
             given_back(name)
         )),
@@ -227,7 +230,8 @@ impl Labels {
             let (pick_one, in_the_trash): (bool, bool) = (row.get(3)?, row.get(4)?);
             if in_the_trash {
                 let name = in_group(group.as_deref(), &name);
-                labels.in_the_trash.insert(id, name);
+                let local = !crate::imported::from_outside(conn, "label", id)?;
+                labels.in_the_trash.insert(id, local.then_some(name));
                 continue;
             }
             let key = label_key(group.as_deref(), &name);

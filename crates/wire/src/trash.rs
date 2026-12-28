@@ -96,6 +96,8 @@ pub struct Holds {
     pub open_issues: u32,
     pub finished_issues: u32,
     pub projects: u32,
+    /// A shared project stays with this team instead of going along.
+    pub project_leads: Vec<(i64, String)>,
     pub labels: u32,
     pub files: u32,
     /// Of one file. For everything else it is 0.

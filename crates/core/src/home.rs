@@ -196,6 +196,29 @@ impl Home {
         Ok(())
     }
 
+    // Only under BEGIN IMMEDIATE. No other writer can extend or checkpoint
+    // the log. Zeroes beyond the last frame have no page number or checksum.
+    pub(crate) fn room_in_log(&self, bytes: u64) -> Result<(), CoreError> {
+        let failed = |e| CoreError::Internal(disk_words(&self.dir, &e));
+        if self.size(LOG)?.is_some_and(|len| len >= bytes) {
+            return Ok(());
+        }
+        let log = File::options()
+            .append(true)
+            .open(self.dir.join(LOG))
+            .map_err(failed)?;
+        let found = log.metadata().map_err(failed)?;
+        if Some(number(&found)) != self.log || found.nlink() != 1 || !found.is_file() {
+            return Err(CoreError::Invalid(
+                "The database log moved. Close Nonlinear and check the data folder.".into(),
+            ));
+        }
+        if found.len() < bytes {
+            log.set_len(bytes).map_err(failed)?;
+        }
+        Ok(())
+    }
+
     /// What isn't where it was when it was opened, if anything: the folder at its
     /// path, the database in it, or its log. After any of them was moved or
     /// replaced, the database that is open and the files beside it would be in two

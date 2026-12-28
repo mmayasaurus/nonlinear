@@ -121,7 +121,9 @@ pub(crate) fn issue_view(
         "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
              pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
-             i.updated_at, i.finished_at, i.stuck_by, t.agents_check, i.proof_level
+             i.updated_at, i.finished_at, i.stuck_by, t.agents_check, i.proof_level,
+             EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=i.status_id),
+             EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=i.project_id)
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -139,6 +141,10 @@ pub(crate) fn issue_view(
                 description: r.get(3)?,
                 kind: r.get(4)?,
                 area: r.get(5)?,
+                status_outside: r.get(24)?,
+                project_outside: r.get(25)?,
+                creator_is_person: r.get::<_, String>(17)?.starts_with("person:"),
+                labels_outside: Vec::new(),
                 status: r.get(6)?,
                 status_kind: r.get(7)?,
                 stuck: r.get(8)?,
@@ -192,7 +198,7 @@ pub(crate) fn issue_view(
     view.proof_level = proof_level(conn, issue)?;
     view.owner_accepts = owner_accepts(&view.proof_level, agents_check, &view.status_kind);
     view.branch_name = branch_name(&view.id, &view.title);
-    view.labels = labels(conn, issue)?;
+    (view.labels, view.labels_outside) = labels(conn, issue)?;
     view.claim = live_claim(conn, issue, quiet_before)?;
     view.needs_owner = needs_owner(&view.status_kind, view.claim.as_ref());
     view.handoffs = handoffs(conn, issue)?;
@@ -240,17 +246,18 @@ pub(crate) fn shown(conn: &Connection, author: String) -> Result<String, CoreErr
     Ok(name.unwrap_or(author))
 }
 
-fn labels(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
+fn labels(conn: &Connection, issue: i64) -> Result<(Vec<String>, Vec<bool>), CoreError> {
     let mut statement = conn.prepare(
-        "SELECT CASE WHEN l.grp IS NULL THEN l.name ELSE l.grp || ' › ' || l.name END
+        "SELECT CASE WHEN l.grp IS NULL THEN l.name ELSE l.grp || ' › ' || l.name END,
+          EXISTS(SELECT 1 FROM imported_ids WHERE kind='label' AND ours=l.id)
          FROM issue_labels il JOIN labels l ON l.id = il.label_id
          WHERE il.issue_id = ?1 AND l.trashed_at IS NULL",
     )?;
-    let mut labels: Vec<String> = statement
-        .query_map([issue], |r| r.get(0))?
+    let mut labels: Vec<(String, bool)> = statement
+        .query_map([issue], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    labels.sort_by_cached_key(|label| name_key(label));
-    Ok(labels)
+    labels.sort_by_cached_key(|label| name_key(&label.0));
+    Ok(labels.into_iter().unzip())
 }
 
 fn live_claim(
@@ -434,7 +441,8 @@ fn links(conn: &Connection, issue: i64) -> Result<Vec<Link>, CoreError> {
                  WHERE from_id = ?1 AND kind = 'duplicate'
              UNION ALL SELECT 6, 'duplicated_by', from_id FROM relations
                  WHERE to_id = ?1 AND kind = 'duplicate')
-         SELECT ties.kind, t.prefix || '-' || i.number, i.title, s.name, s.kind, i.outside
+         SELECT ties.kind, t.prefix || '-' || i.number, i.title, s.name, s.kind, i.outside,
+         EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=s.id)
          FROM ties
          JOIN issues i ON i.id = ties.other
          JOIN teams t ON t.id = i.team_id
@@ -449,6 +457,8 @@ fn links(conn: &Connection, issue: i64) -> Result<Vec<Link>, CoreError> {
                 issue: r.get(1)?,
                 title: r.get(2)?,
                 status: r.get(3)?,
+                status_kind: r.get(4)?,
+                status_outside: r.get(6)?,
                 open: !finishes(&r.get::<_, String>(4)?),
                 outside: r.get(5)?,
             })
@@ -474,11 +484,13 @@ fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError
     let mut files: Vec<FileView> = Vec::new();
     while let Some(row) = rows.next()? {
         let id = row.get(0)?;
+        let person: Option<String> = row.get(8)?;
         let version = VersionView {
+            author_is_person: person.is_some(),
             version: row.get(2)?,
             sha: row.get(3)?,
             size: row.get::<_, i64>(4)?.unsigned_abs(),
-            author: match row.get::<_, Option<String>>(8)? {
+            author: match person {
                 Some(name) => outside_name(&name),
                 None => row.get(5)?,
             },
@@ -636,9 +648,11 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
     ))?;
     let mut comments: Vec<CommentView> = statement
         .query_map([issue], |r| {
+            let author: String = r.get(0)?;
             Ok(CommentView {
+                author_is_person: author.starts_with("person:"),
                 id: r.get(10)?,
-                author: r.get(0)?,
+                author,
                 kind: r.get(1)?,
                 body: r.get(2)?,
                 outside: r.get(3)?,

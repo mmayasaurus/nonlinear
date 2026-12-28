@@ -10,7 +10,11 @@ import type { Link } from "./Link.ts";
 /**
  * Everything about one issue.
  */
-export type IssueView = { 
+export type IssueView = { status_outside: boolean, project_outside: boolean, 
+/**
+ * In the order of labels.
+ */
+labels_outside: Array<boolean>, creator_is_person: boolean, 
 /**
  * Such as `ABC-12`.
  */

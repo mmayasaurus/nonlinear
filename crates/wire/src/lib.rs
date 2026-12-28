@@ -67,8 +67,8 @@ pub use undone::{ChangedSince, HadIt, Undone};
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
-    NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot, VersionView,
-    WebLink,
+    NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, STATUSES, Shift, Snapshot,
+    VersionView, WebLink, status_word,
 };
 pub use window::{AiProgram, MacShows, SignInTo, ToldInPage, WindowOp};
 pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK};

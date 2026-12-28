@@ -134,20 +134,22 @@ pub(crate) fn field_by(label: &str, text: &str, outside: bool, agent: Option<&st
 
 /// An agent's name in quotation marks, or the owner.
 pub(crate) fn who(name: &str) -> String {
-    if name.ends_with(" (from outside)") {
-        name.into()
-    } else if name == "owner" {
+    if name == "owner" {
         "the owner".into()
     } else {
         format!("\"{name}\"")
     }
 }
 
+fn author(name: &str, person: bool) -> String {
+    if person { name.to_owned() } else { who(name) }
+}
+
 impl About<'_> {
     /// An author, if that is another agent than the one that reads. What the owner says
     /// counts, and nobody has to be told of their own words.
     pub(crate) fn another<'n>(&self, name: &'n str) -> Option<&'n str> {
-        let is_agent = name != "owner" && name != "system" && !name.ends_with(" (from outside)");
+        let is_agent = name != "owner" && name != "system";
         (is_agent && self.me.as_ref() != Some(&name_key(name))).then_some(name)
     }
 
@@ -162,7 +164,7 @@ impl About<'_> {
         // Without this, an agent's description reads like the owner's.
         lines.push(format!(
             "Filed by {}, {}.",
-            who(&view.created_by),
+            author(&view.created_by, view.creator_is_person),
             self.ago(view.created_at)
         ));
         if view.outside {
@@ -170,17 +172,8 @@ impl About<'_> {
             lines.push(OUTSIDE.into());
         }
         lines.push(field("Title", &view.title, outside));
-        // A local issue can use names that came with an imported team.
-        let (status, labels, project): (bool, bool, bool) = self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=i.status_id),
-                    EXISTS(SELECT 1 FROM issue_labels l JOIN imported_ids m ON m.ours=l.label_id
-                           WHERE l.issue_id=i.id AND m.kind='label'),
-                    EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=i.project_id)
-             FROM issues i WHERE i.id=?1",
-            [self.issue.id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )?;
-        lines.push(if status {
+        let project = view.project_outside;
+        lines.push(if view.status_outside {
             field("Status", &view.status, true)
         } else {
             format!("Status: {}", view.status)
@@ -202,7 +195,11 @@ impl About<'_> {
             lines.push(format!("Priority: {priority}"));
         }
         if !view.labels.is_empty() {
-            lines.push(field("Labels", &view.labels.join("\n"), labels));
+            lines.push(field(
+                "Labels",
+                &view.labels.join("\n"),
+                view.labels_outside.contains(&true),
+            ));
         }
         if let Some((name, goal, _)) = self.project()? {
             lines.push(field("Project", &name, project));
@@ -272,7 +269,7 @@ impl About<'_> {
                     "File number {}, {}, {versions} version{s}, the newest by {}. Its name",
                     file.id,
                     plain_size(newest.size),
-                    who(&newest.author)
+                    author(&newest.author, newest.author_is_person)
                 );
                 Some(field(&label, &file.name, file.outside))
             })
@@ -297,7 +294,7 @@ impl About<'_> {
             .filter(|attachment| attachment.id == file)
             .flat_map(|attachment| &attachment.versions)
             .find(|one| one.version == version && Some(one.author.as_str()) != prover)
-            .map(|one| format!(", added by {}", who(&one.author)))
+            .map(|one| format!(", added by {}", author(&one.author, one.author_is_person)))
             .unwrap_or_default()
     }
 
@@ -425,8 +422,9 @@ impl About<'_> {
             .collect::<Result<_, _>>()?;
         let mut entries = Vec::new();
         for (author, body, outside, at) in found {
+            let person = author.starts_with("person:");
             let author = shown(self.conn, author)?;
-            let by = who(&author);
+            let by = if person { author.clone() } else { who(&author) };
             let label = format!("How it was resolved, by {by}, {}", self.ago(at));
             let text = field_by(&label, &body, outside, self.another(&author));
             entries.push(Entry::whole(text));
@@ -438,16 +436,6 @@ impl About<'_> {
         if self.view.links.is_empty() {
             return Ok(Vec::new());
         }
-        // A status name belongs to one team. Look them up once for the whole list.
-        let imported = self
-            .conn
-            .prepare(
-                "SELECT t.prefix || '-' || s.name FROM imported_ids m
-             JOIN statuses s ON s.id=m.ours JOIN teams t ON t.id=s.team_id
-             WHERE m.kind='status'",
-            )?
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
         Ok(self
             .view
             .links
@@ -463,18 +451,15 @@ impl About<'_> {
                     _ => "Related to",
                 };
                 let title = quoted_from(&link.title, link.outside);
-                let entry =
-                    if link.issue.rsplit_once('-').is_some_and(|(team, _)| {
-                        imported.contains(&format!("{team}-{}", link.status))
-                    }) {
-                        let status = field("Status", &link.status, true);
-                        format!("- {tie} {}:\n{title}\n{status}", link.issue)
-                    } else {
-                        format!(
-                            "- {tie} {}, whose status is {}:\n{title}",
-                            link.issue, link.status
-                        )
-                    };
+                let entry = if link.status_outside {
+                    let status = field("Status", &link.status, true);
+                    format!("- {tie} {}:\n{title}\n{status}", link.issue)
+                } else {
+                    format!(
+                        "- {tie} {}, whose status is {}:\n{title}",
+                        link.issue, link.status
+                    )
+                };
                 Entry::shared(Share::Related, entry)
             })
             .collect())

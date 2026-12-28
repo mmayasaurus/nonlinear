@@ -33,6 +33,10 @@ fn issue(with: Value) -> Value {
         "described_by": null,
         "created_at": NOW - DAY, "updated_at": NOW, "finished_at": null,
     });
+    issue["status_outside"] = json!(false);
+    issue["project_outside"] = json!(false);
+    issue["labels_outside"] = json!([]);
+    issue["creator_is_person"] = json!(false);
     for (field, value) in with.as_object().unwrap() {
         assert!(issue.get(field).is_some(), "there is no {field}");
         issue[field] = value.clone();
@@ -76,7 +80,7 @@ fn full() -> Value {
     let file = |version: u32| json!({ "id": 3, "name": "log.txt", "version": version, "newest": 2, "outside": false });
     let comment = |body: &str, kind: &str| {
         json!({
-            "id": 8, "author": "agent-b", "kind": kind, "body": body, "outside": false, "at": NOW,
+            "id": 8, "author_is_person":false,"author": "agent-b", "kind": kind, "body": body, "outside": false, "at": NOW,
             "attachment": null,
         })
     };
@@ -89,7 +93,7 @@ fn full() -> Value {
     });
     let link = |kind: &str| {
         json!({
-            "kind": kind, "issue": "TST-2", "title": "Another", "status": "Done", "open": false,
+            "kind": kind, "issue": "TST-2", "title": "Another", "status": "Done","status_kind":"done","status_outside":false, "open": false,
             "outside": false,
         })
     };
@@ -117,8 +121,8 @@ fn full() -> Value {
               "attachment": null },
         ],
         "attachments": [{ "id": 3, "name": "log.txt", "outside": false, "versions": [
-            { "version": 2, "sha": "00", "size": 2048, "author": "agent-a", "at": NOW },
-            { "version": 1, "sha": "00", "size": 1, "author": "agent-a", "at": NOW - DAY },
+            { "version": 2, "sha": "00", "size": 2048, "author_is_person":false,"author": "agent-a", "at": NOW },
+            { "version": 1, "sha": "00", "size": 1, "author_is_person":false,"author": "agent-a", "at": NOW - DAY },
         ] }],
         "touches": ["src/a.rs", "src/b.rs"],
         "comments": [
@@ -635,7 +639,7 @@ fn for_nobody(issue: &Value, pasted: bool) -> String {
 fn a_copy_to_paste_has_every_comment_and_no_command() {
     let comment = |number: i64| {
         json!({
-            "id": number, "author": "agent-b", "kind": "comment", "body": format!("C{number}"),
+            "id": number, "author_is_person":false,"author": "agent-b", "kind": "comment", "body": format!("C{number}"),
             "outside": true, "at": NOW + number, "attachment": null,
         })
     };
@@ -703,7 +707,7 @@ fn what_was_found_says_what_it_is() {
     let hit = |with: Value| -> String {
         let mut hit = json!({
             "kind": "issue", "id": "TST-1", "title": "A title", "snippet": "in it",
-            "outside": false, "by": "agent-b", "authors": ["agent-b"], "reported": false,
+            "outside": false,"by_person":false, "by": "agent-b", "authors": ["agent-b"], "reported": false,
         });
         for (field, value) in with.as_object().unwrap() {
             hit[field] = value.clone();

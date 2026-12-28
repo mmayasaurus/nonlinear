@@ -253,7 +253,9 @@ fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashI
             author: one.author.map(|who| shown(conn, who)).transpose()?,
             fact: one.fact,
             project: one.project,
-            outside: one.outside,
+            outside: one.outside
+                || (matches!(kind, TrashKind::Label | TrashKind::Project)
+                    && crate::imported::from_outside(conn, crate::trash::word(kind), one.id)?),
         });
     }
     Ok(items)
@@ -344,6 +346,7 @@ fn holds(
             open_issues: r.get(0)?,
             finished_issues: r.get(1)?,
             projects: r.get(2)?,
+            project_leads: vec![],
             labels: r.get(3)?,
             files: r.get(4)?,
             versions: 0,
@@ -354,6 +357,17 @@ fn holds(
     if kind == TrashKind::Issue {
         // It holds no other issue.
         (holds.open_issues, holds.finished_issues) = (0, 0);
+    }
+    if kind == TrashKind::Team {
+        holds.project_leads = crate::trash::next_leads(conn, id, in_the_trash)?
+            .into_iter()
+            .map(|(project, _, prefix)| (project, prefix))
+            .collect();
+        if !in_the_trash {
+            holds.projects = holds
+                .projects
+                .saturating_sub(holds.project_leads.len() as u32);
+        }
     }
     Ok(holds)
 }

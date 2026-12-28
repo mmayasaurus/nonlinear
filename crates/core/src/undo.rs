@@ -483,11 +483,18 @@ impl Told {
         let mut had = Vec::new();
         for (issue, crew) in &self.ended {
             if is_there(conn, *issue)? && holder(conn, *issue)?.is_none() {
-                let sql = "SELECT statuses.name FROM issues
-                           JOIN statuses ON statuses.id = status_id WHERE issues.id = ?1";
+                let id =
+                    conn.query_row("SELECT status_id FROM issues WHERE id=?1", [issue], |r| {
+                        r.get(0)
+                    })?;
+                let status = crate::teams::status_numbered(conn, id)?;
                 had.push(HadIt {
                     issue: issue_name(conn, *issue)?,
-                    status: one(conn, sql, *issue)?.unwrap_or_default(),
+                    status: if status.outside {
+                        nonlinear_wire::status_word(&status.kind).into()
+                    } else {
+                        status.name
+                    },
                     crew: shown(conn, Actor::Crew(*crew).author()?)?,
                 });
             }

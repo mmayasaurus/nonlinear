@@ -32,6 +32,8 @@ struct Likely {
     id: String,
     title: String,
     status: String,
+    status_kind: String,
+    status_outside: bool,
     outside: bool,
     /// How many of the words the two titles share, and how many they have.
     share: (usize, usize),
@@ -84,7 +86,8 @@ fn likely(
     // Every issue that shares a word is compared: any limit here could leave out
     // the original.
     let mut statement = conn.prepare(&format!(
-        "SELECT t.prefix || '-' || i.number, i.title, s.name, i.outside, i.id
+        "SELECT t.prefix || '-' || i.number, i.title, s.name, i.outside, i.id,s.kind,
+          EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=s.id)
          FROM search
          JOIN issues i ON search.kind = 'issue' AND i.id = search.ref
          JOIN teams t ON t.id = i.team_id
@@ -104,6 +107,8 @@ fn likely(
                 id: row.get(0)?,
                 title: theirs,
                 status: row.get(2)?,
+                status_kind: row.get(5)?,
+                status_outside: row.get(6)?,
                 outside: row.get(3)?,
                 share,
             });
@@ -169,6 +174,14 @@ fn refusal(likely: &[Likely]) -> CoreError {
         .iter()
         .map(|issue| {
             let title = quoted_from(&issue.title, issue.outside);
+            if issue.status_outside {
+                return format!(
+                    "{}, whose status is {}:\n{title}\nStatus:\n{}",
+                    issue.id,
+                    nonlinear_wire::status_word(&issue.status_kind),
+                    quoted_from(&issue.status, true)
+                );
+            }
             format!("{}, whose status is {}:\n{title}", issue.id, issue.status)
         })
         .collect();
@@ -179,6 +192,7 @@ fn refusal(likely: &[Likely]) -> CoreError {
                 "id": issue.id,
                 "title": issue.title,
                 "status": issue.status,
+                "status_outside":issue.status_outside,
                 "outside": issue.outside,
             })
         })

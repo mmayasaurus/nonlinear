@@ -636,7 +636,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         done: true,
     };
     says(
-        &|| b.store.keep_raw(&owner(), &raw).unwrap(),
+        &|| assert_eq!(b.store.keep_raw(&owner(), &raw).unwrap(), 0),
         &[("owner", "import.page", "", "Kept 0 records of cycles")],
     );
     says(

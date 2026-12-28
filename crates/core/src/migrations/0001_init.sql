@@ -156,6 +156,8 @@ CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT
 -- With no id given, NEW.id is undefined here (-1 in practice), which the CHECK keeps out of the table.
 CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FROM events WHERE id = NEW.id)
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
+CREATE INDEX events_by_time ON events(at DESC,id DESC);
+CREATE INDEX issue_time ON events(issue_id,at DESC,id DESC);
 CREATE INDEX events_by_issue ON events(issue_id) WHERE issue_id IS NOT NULL;  -- the history of one issue
 -- When a question on an issue was last answered, which `next` looks up.
 CREATE INDEX answers_by_issue ON events(issue_id) WHERE kind IN ('ask.answer', 'ask.report');
@@ -177,6 +179,12 @@ CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, bod
 -- A page and the place to go on from are saved together, before translation.
 CREATE TABLE linear_raw(kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, fetched_at INTEGER NOT NULL,
   PRIMARY KEY(kind, id)) STRICT;
+-- A record can also hold the first page of another list.
+CREATE TABLE linear_refs(kind TEXT NOT NULL, id TEXT NOT NULL, parent TEXT NOT NULL,
+  PRIMARY KEY(kind,id,parent), FOREIGN KEY(kind,id) REFERENCES linear_raw ON DELETE CASCADE) STRICT;
+CREATE INDEX raw_by_parent ON linear_refs(parent);
+-- Keep only source IDs, including history lines that have no local row left.
+CREATE TABLE linear_removed(kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(kind,id)) STRICT;
 CREATE TABLE linear_marks(kind TEXT NOT NULL, of TEXT NOT NULL DEFAULT '', cursor TEXT, done INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(kind, of)) STRICT;
 CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, theirs TEXT NOT NULL, name TEXT NOT NULL,
@@ -184,14 +192,15 @@ CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, 
 -- The hash is of the translated record. Replaying a page must not overwrite later local edits.
 -- A label shared by the whole workspace has no team.
 CREATE TABLE imported_ids(source TEXT NOT NULL, kind TEXT NOT NULL, theirs TEXT NOT NULL,
-  team_id INTEGER REFERENCES teams, ours INTEGER NOT NULL, hash BLOB NOT NULL) STRICT;
+  team_id INTEGER REFERENCES teams, ours INTEGER NOT NULL, hash BLOB NOT NULL,
+  event INTEGER NOT NULL) STRICT;  -- the newest event when it was copied: what is newer was done here
 CREATE UNIQUE INDEX imported_once ON imported_ids(source, kind, theirs, ifnull(team_id, 0));
 CREATE INDEX imported_from ON imported_ids(kind, ours);
 CREATE TABLE imported_history(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
   at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, before TEXT, after TEXT,
   outside INTEGER NOT NULL DEFAULT 1, theirs TEXT NOT NULL, UNIQUE(issue_id, theirs, what)) STRICT;
-CREATE INDEX imported_history_by_issue ON imported_history(issue_id, at);
-CREATE INDEX imported_history_by_time ON imported_history(at);
+CREATE INDEX imported_history_by_issue ON imported_history(issue_id, at DESC, id);
+CREATE INDEX imported_history_by_time ON imported_history(at DESC, id);
 CREATE TABLE links(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
   url TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT, author TEXT NOT NULL,
   outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER, emptied_at INTEGER) STRICT;
@@ -200,4 +209,4 @@ CREATE INDEX links_by_issue ON links(issue_id);
 CREATE INDEX trashed_links ON links(trashed_at) WHERE trashed_at IS NOT NULL;
 -- The first team is on the project itself.
 CREATE TABLE project_teams(project_id INTEGER NOT NULL REFERENCES projects, team_id INTEGER NOT NULL REFERENCES teams,
-  PRIMARY KEY(project_id, team_id)) STRICT;
+  was_lead INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(project_id, team_id)) STRICT;
