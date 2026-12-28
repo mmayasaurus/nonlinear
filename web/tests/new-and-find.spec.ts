@@ -190,6 +190,7 @@ test('while an issue is being created, nothing that is typed is lost or becomes 
   await expect(titleOf(page)).toHaveValue(drag)
   await expect(titleOf(page)).toBeFocused()
   await expect(newIssue(page).getByRole('status').getByText('It is being filed. Write on once Nonlinear has answered.')).toBeVisible()
+  await picture(page, 'NewIssue-filing')
   // It closes by itself. Whoever types on is in the middle of a word: no letter is a
   // shortcut, and the space bar doesn't press the button that has the focus again.
   await page.clock.runFor(600)
@@ -226,6 +227,7 @@ test('while an issue is being created, nothing that is typed is lost or becomes 
   await newIssue(page).getByRole('button', { name: '5 drafts' }).click()
   const refused = page.getByRole('dialog', { name: 'Drafts' }).getByRole('listitem').filter({ hasText: 'Say no to this, please' })
   await expect(refused).toContainText('It wasn’t filed: The server’s own sentence.')
+  await picture(page, 'Drafts-refused')
   await page.keyboard.press('Escape')
   await isGone(page, page.getByRole('dialog', { name: 'Drafts' }))
 
@@ -706,6 +708,7 @@ test('a line that means something else by now is gone, and several issues have t
   await enter(page, 'Find or do something')
   expect((await menu(page).getByRole('group').first().getByRole('presentation').first().boundingBox())?.height).toBeLessThan(60)
   await expect(line(page, /^Change the status/)).toBeInViewport({ ratio: 1 })
+  await picture(page, 'Command-long-title')
   await page.keyboard.press('Escape')
   await expect(menu(page)).toHaveCount(0)
 
@@ -714,6 +717,7 @@ test('a line that means something else by now is gone, and several issues have t
   await enter(page, 'Find or do something')
   await expect(menu(page).getByText('3 issues selected: TST-14, TST-21 and TST-34')).toBeVisible()
   await expect(line(page, /^Put them in the trash/)).toContainText('agent-a has TST-14 and TST-34 and agent-b has TST-21. You’re asked before a claim ends.')
+  await picture(page, 'CommandSeveral')
   await page.keyboard.type('put them')
   await expect(marked(page)).toHaveText(/^Put them in the trash/)
   await page.keyboard.press('Enter')
@@ -859,6 +863,7 @@ test('Search by keyboard alone: the arrows go through what was found, and Esc go
   await page.keyboard.type(' page')
   await expect(page.getByRole('status').getByText('Searching…')).toBeVisible()
   await expect(hits(page)).toHaveCount(5)
+  await picture(page, 'Search-searching')
   await page.keyboard.type('zz')
   await expect(hits(page)).toHaveCount(0)
   await expect(page.getByRole('status').getByText('Searching…')).toBeVisible()
@@ -870,7 +875,9 @@ test('Search by keyboard alone: the arrows go through what was found, and Esc go
   await expect(page.getByText('These are the first 200. Add a word to find the others.')).toBeVisible()
   // A title of 500 letters takes two lines, and a hit stays about as high as the others.
   expect((await hits(page).first().boundingBox())?.height).toBeLessThan(110)
+  await picture(page, 'Search-200')
   await expect(page.getByRole('status').getByText('More than 200 found')).toHaveCount(1)
+  await expect(page.getByRole('radio', { name: 'Everything 200+' })).toBeVisible()
 })
 
 for (const [size, name] of [[BIG, 'SearchEmpty'], [SMALL, 'SearchEmptySmall']] as const) {

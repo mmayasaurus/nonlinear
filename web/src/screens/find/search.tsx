@@ -66,7 +66,8 @@ export function Search({ words, onWords, found, crew, onOpen, onNewIssue, onLeav
             <Segments
               label="What to show"
               size="medium"
-              choices={hitChoices.map(({ id, name }) => ({ id, name: `${name} ${String(countOf(hits, id))}` }))}
+              // With more than it shows, the count of all is only where it begins.
+              choices={hitChoices.map(({ id, name }) => ({ id, name: `${name} ${String(countOf(hits, id))}${isMore && id === 'all' ? '+' : ''}` }))}
               value={choice}
               onChange={setChoice}
             />

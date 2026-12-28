@@ -305,7 +305,7 @@ export function NewAndFind() {
           drafts.change(draft)
         }}
         basics={basics}
-        kept={isAway ? 'window' : 'saved'}
+        kept={isAway ? { state: 'only_here', says: AWAY } : { state: 'saved' }}
         drafts={drafts.lines(creating)}
         onOpenDraft={(id) => {
           setOpened(opened + 1)

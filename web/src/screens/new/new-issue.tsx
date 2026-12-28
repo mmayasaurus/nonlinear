@@ -8,6 +8,7 @@ import { isKeyFor } from '../../keys.ts'
 import { Day } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
+import type { DraftState } from '../../parts/drafts.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
@@ -34,8 +35,9 @@ export interface NewIssueProps {
   /** With each letter and each choice. */
   onChange: (draft: IssueDraft) => void
   basics: Pick<Basics, 'teams' | 'projects' | 'labels' | 'crew'>
-  /** Where the draft is kept now. `window`: only here, because the server doesn't answer. */
-  kept: 'saved' | 'saving' | 'window'
+  /** Whether the server has the draft, as the store says it of every draft. `only_here` and
+      `refused`: it is kept in this window only. */
+  kept: DraftState
   /** All that are kept, this one too, the newest first. */
   drafts: readonly DraftLine[]
   onOpenDraft: (id: string) => void
@@ -137,6 +139,7 @@ function Writing({
     if (rests === undefined) onChange({ ...draft, ...change })
   }
   const hasTitle = draft.title.trim() !== ''
+  const isOnlyHere = kept.state === 'only_here' || kept.state === 'refused'
   const toTitle = () => title.current
   // After the preview, the text is there again only at the next drawing.
   const goesToText = useRef(false)
@@ -189,15 +192,15 @@ function Writing({
             {rests !== undefined ? (
               'It is being filed. Write on once Nonlinear has answered.'
             ) : (
-              kept === 'window' && (
+              isOnlyHere && (
                 <>
                   <Icon name="away" size={15} />
-                  Kept only in this window until Nonlinear answers
+                  {kept.state === 'refused' ? <Words>{`Kept only in this window. ${kept.says}`}</Words> : 'Kept only in this window until Nonlinear answers'}
                 </>
               )
             )}
           </span>
-          {kept !== 'window' && rests === undefined && (
+          {!isOnlyHere && rests === undefined && (
             <Drafts
               now={draft.id}
               drafts={drafts}
@@ -206,7 +209,7 @@ function Writing({
               onPutBack={onPutBack}
               onForget={onForget}
               returnTo={toTitle}
-              alone={kept === 'saved' && !isEmpty(draft) ? 'Draft saved' : ''}
+              alone={kept.state === 'saved' && !isEmpty(draft) ? 'Draft saved' : ''}
             />
           )}
         </span>
