@@ -154,8 +154,6 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   const isOpen = given ?? own
   /** Somebody closed it: with a choice, with Esc, or with a press beside it. */
   const isClosed = useRef(false)
-  /** Or pressed a button right now. That can be the answer to a question. */
-  const isPressed = useRef(false)
   const change = (now: boolean) => {
     isClosed.current = !now
     setOwn(now)
@@ -171,7 +169,6 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
     if (!isAnswerInThisTurn()) restKeys()
     change(false)
   })
-  const tell = useEffectEvent(change)
   const mayStay = useEffectEvent(() => stays?.() ?? false)
   const isBrought = useEffectEvent(() => {
     if (bring) return bring()
@@ -201,7 +198,6 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
     // Once for each picture, and only while it is open. Nothing tells when something has
     // moved: it may be another part of the page that was drawn anew.
     let frame = requestAnimationFrame(function look() {
-      isPressed.current = false
       if (!isThere()) {
         if (!mayStay() || !isBrought()) {
           close()
@@ -224,26 +220,16 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
       before = now
       frame = requestAnimationFrame(look)
     })
-    const press = ({ target }: Event) => {
-      if (target instanceof Element && target.closest('button')) isPressed.current = true
-    }
-    window.addEventListener('click', press, true)
-    window.addEventListener('keyup', press, true)
     return () => {
       cancelAnimationFrame(frame)
       seeing.disconnect()
-      window.removeEventListener('click', press, true)
-      window.removeEventListener('keyup', press, true)
       if (!isStillOpen() || isClosed.current) return
-      const isAnswered = isPressed.current
       // It leaves the page while it is open. Either what it hangs on went, and took it
       // along. Or the screen took only this away, and knows. In React's strict mode it is
-      // back at once.
+      // back at once. An answer inside of it can take away what it hangs on: `close` knows
+      // that, and nobody is surprised by it then.
       queueMicrotask(() => {
-        if (isThere()) return
-        // An answer can take away what it hangs on. Then nobody is surprised by it.
-        if (isAnswered) tell(false)
-        else close()
+        if (!isThere()) close()
       })
     }
   }, [isOpen])
