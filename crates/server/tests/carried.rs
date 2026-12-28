@@ -660,6 +660,7 @@ async fn a_file_from_sending_it_to_showing_it() {
             issue: id.clone(),
             name: "lamp.png".into(),
             sha: sha.clone(),
+            from: None,
         };
         let attached: Attached = ask(&s, &a, attach).await;
         assert_eq!((attached.id, attached.version), (1, version));

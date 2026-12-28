@@ -113,8 +113,8 @@ pub async fn serve_until(
         longest: settings.longest,
     };
     let app = {
-        let store = Arc::clone(&store);
-        away(move || {
+        let (store, dir) = (Arc::clone(&store), store.dir().to_owned());
+        let begun = away(move || {
             let app = App::new(store, port, settings)?;
             save_a_sign_of_life(&app);
             // Last, when whoever finds it can use it.
@@ -123,8 +123,8 @@ pub async fn serve_until(
             app.store.start_worked()?;
             tell_what_was_found(&app);
             Ok(app)
-        })
-        .await?
+        });
+        begun.await.map_err(|error| error.at_the_start(&dir))?
     };
     let here = app.here.clone();
     log.line(format!(

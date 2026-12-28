@@ -92,9 +92,7 @@ impl Places {
     pub fn of_this_mac() -> Option<Places> {
         let variable = |name: &str| env::var_os(name);
         let this = env::current_exe().and_then(|this| this.canonicalize());
-        let account = User::from_uid(Uid::current()).ok().flatten();
-        let homes = account.map(|account| account.dir);
-        Places::found(variable, this.ok().as_deref(), homes.as_deref())
+        Places::found(variable, this.ok().as_deref(), home_by_account().as_deref())
     }
 
     /// What `of_this_mac` finds, by the environment, by where this program is, and by the
@@ -689,6 +687,12 @@ impl<R: Read + AsFd> Heard<R> {
     fn text(&self) -> String {
         String::from_utf8_lossy(&self.text).into_owned()
     }
+}
+
+/// The home folder that the Mac has for whoever runs this program, whatever `HOME` says.
+pub(crate) fn home_by_account() -> Option<PathBuf> {
+    let account = User::from_uid(Uid::current()).ok().flatten();
+    account.map(|account| account.dir)
 }
 
 /// Whether two paths lead to the same place.

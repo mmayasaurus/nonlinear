@@ -1564,6 +1564,230 @@ fn taking_back_the_last_word_on_what_agents_may_do_asks_nobody() {
     }
 }
 
+/// The owner changes something twice, takes both changes back and does both again. Then both go
+/// back once more, the later one first, each by its own line or by the one that did it again.
+/// Nobody has decided anything else on the way, so nobody is asked, whichever lines the owner
+/// takes.
+#[test]
+fn two_changes_that_were_done_again_go_back_by_any_of_their_lines() {
+    let b = two_teams();
+    let mut asked = Vec::new();
+    for (what, field, [was, limited, other], _) in rulings(&b) {
+        for lines in [[0, 0], [0, 1], [1, 0], [1, 1]] {
+            let to = |from: &Value, to: &Value| {
+                change_it(&b, what.clone(), field, from.clone(), to.clone()).unwrap()[0]
+            };
+            let back = |event: i64| undo(&b, event).unwrap().events[0];
+            let first = to(&was, &limited);
+            let second = to(&limited, &other);
+            let (second_back, first_back) = (back(second), back(first));
+            let (first_again, second_again) = (back(first_back), back(second_back));
+
+            let earlier = [first, first_again][lines[0]];
+            let later = [second, second_again][lines[1]];
+            for (event, value) in [(later, &limited), (earlier, &was)] {
+                if undo(&b, event).is_err() {
+                    asked.push(format!("{what:?} by the lines {lines:?}"));
+                    undo_anyway(&b, event).unwrap();
+                }
+                let same = [edit(what.clone(), field, value.clone(), value.clone())];
+                b.store.edit(&owner_ctx(), &same).unwrap();
+            }
+        }
+    }
+    assert_eq!(asked, [""; 0]);
+}
+
+/// A limit was taken back by its first line, although another line had done it again. Then the
+/// owner sets the same limit by hand, and after that brings the older one back too. So both
+/// hold, and the newer one isn't lifted without a question.
+#[test]
+fn an_older_limit_that_came_back_since_holds_too() {
+    let b = two_teams();
+    for (what, field, [was, limited, _], _) in rulings(&b) {
+        let to = |from: &Value, to: &Value| {
+            change_it(&b, what.clone(), field, from.clone(), to.clone()).unwrap()[0]
+        };
+        let back = |event: i64| undo(&b, event).unwrap().events[0];
+        let older = to(&was, &limited);
+        let again = back(back(older));
+        back(older);
+        let newer = to(&was, &limited);
+        // The older one had been taken back, and the newer one stands. So this asks.
+        let lifted = undo_anyway(&b, again).unwrap().events[0];
+        back(lifted);
+
+        let (over, _) = asked(&b, newer);
+        assert_eq!(over.len(), 1, "{what:?}: {over:?}");
+        assert_eq!(over[0].field, Some(field));
+        // The next one begins with what was there.
+        to(&limited, &was);
+    }
+}
+
+/// A call that is taken back or done again counts for all that it was about, also for what it
+/// finds as it wants it and so has no new line for. Here one call is about something that says
+/// what agents may do and about something else: another agent, or the name of a team.
+#[test]
+fn a_call_about_two_things_counts_for_both_of_them() {
+    let b = two_teams();
+    let other = |at: usize| {
+        let name = json!(format!("Name {at}"));
+        let other = What::Crew(b.agent(&format!("other-{at}"), "one").id);
+        match at % 2 {
+            0 => edit(What::Team("OTH".into()), Field::Name, json!("Other"), name),
+            _ => edit(other, Field::Teams, json!([]), json!(["OTH"])),
+        }
+    };
+    for (at, (what, field, [was, limited, _], _)) in rulings(&b).into_iter().enumerate() {
+        for other in [other(2 * at), other(2 * at + 1)] {
+            let one =
+                |from: &Value, to: &Value| edit(what.clone(), field, from.clone(), to.clone());
+            let make = |edits: &[Edit]| b.store.edit(&owner_ctx(), edits).unwrap()[0];
+            let is = |value: &Value| {
+                assert_eq!(
+                    b.store.edit(&owner_ctx(), &[one(value, value)]).unwrap(),
+                    [0; 0]
+                )
+            };
+
+            // A call limits both and is taken back. The owner limits the one by hand, and does
+            // the call again. So the first limit holds too, and the newer one isn't lifted
+            // without a question.
+            let call = make(&[one(&was, &limited), other.clone()]);
+            let back = undo(&b, call).unwrap().events[0];
+            let by_hand = make(&[one(&was, &limited)]);
+            assert_eq!(undo(&b, back).unwrap().events.len(), 1);
+            let (over, _) = asked(&b, by_hand);
+            assert_eq!((over.len(), over[0].field), (1, Some(field)), "{what:?}");
+            undo_anyway(&b, by_hand).unwrap();
+            is(&was);
+            // The call still holds for the other one.
+            assert_eq!(undo(&b, call).unwrap().events.len(), 1);
+        }
+    }
+}
+
+/// The other way round: a call lifts two limits, the owner sets the one again, and takes the
+/// call back. Nothing holds any more that lifts it, so the newer limit stays unless the owner
+/// says yes.
+#[test]
+fn a_limit_stays_once_the_call_that_lifted_two_is_taken_back() {
+    let b = two_teams();
+    let [one, two] = ["agent-a", "agent-b"].map(|name| What::Crew(b.agent(name, "one").id));
+    let both = |from: Value, to: Value| {
+        let edits = [&one, &two].map(|what| {
+            let what = what.clone();
+            edit(what, Field::Teams, from.clone(), to.clone())
+        });
+        b.store.edit(&owner_ctx(), &edits).unwrap()[0]
+    };
+    let (all, limited) = (|| json!([]), || json!(["TST"]));
+    both(all(), limited());
+    let lifted = both(limited(), all());
+    let again = change_it(&b, one.clone(), Field::Teams, all(), limited()).unwrap()[0];
+    // Only what was written is spoken of.
+    let undone = undo(&b, lifted).unwrap();
+    assert_eq!(undone.events.len(), 1);
+    assert_eq!(
+        undone.message,
+        "Took back the change to the list of teams of \"agent-b\"."
+    );
+
+    let (over, _) = asked(&b, again);
+    assert_eq!((over.len(), over[0].field), (1, Some(Field::Teams)));
+}
+
+/// What the same undo has taken back already is no other decision. Here a call changed what an
+/// agent may do and the name of a team, and the name goes back first.
+#[test]
+fn what_goes_back_in_the_same_undo_asks_nobody() {
+    let b = two_teams();
+    for (what, field, [was, limited, _], _) in rulings(&b) {
+        let other = What::Team("OTH".into());
+        let both = [
+            edit(what.clone(), field, was, limited),
+            edit(other, Field::Name, json!("Other"), json!("Renamed")),
+        ];
+        let made = b.store.edit(&owner_ctx(), &both).unwrap();
+        // Back, there again, and back by the line of the call itself.
+        let back = undo(&b, made[0]).unwrap();
+        let again = undo(&b, back.events[0]).unwrap();
+        let once_more = undo(&b, made[0]).unwrap();
+        for undone in [back, again, once_more] {
+            assert_eq!((undone.events.len(), undone.over), (2, vec![]), "{what:?}");
+        }
+    }
+}
+
+/// The owner limits something, lifts that and limits it again, takes all of it back and does all
+/// of it again. The last limit stands then, whichever line says so. So the first one isn't
+/// lifted without a question, neither by its own line nor by the one that did it again.
+#[test]
+fn a_limit_that_was_done_again_still_stands() {
+    let b = two_teams();
+    for (what, field, [was, limited, _], _) in rulings(&b) {
+        for line in [0, 1] {
+            let to = |from: &Value, to: &Value| {
+                change_it(&b, what.clone(), field, from.clone(), to.clone()).unwrap()[0]
+            };
+            let back = |event: i64| undo(&b, event).unwrap().events[0];
+            let first = to(&was, &limited);
+            let made = [first, to(&limited, &was), to(&was, &limited)];
+            let mut taken_back = made.map(|_| 0);
+            for at in [2, 1, 0] {
+                taken_back[at] = back(made[at]);
+            }
+            let again = taken_back.map(back);
+
+            let (over, _) = asked(&b, [first, again[0]][line]);
+            assert_eq!(over.len(), 1, "{what:?} by line {line}: {over:?}");
+            assert_eq!(over[0].field, Some(field));
+            // The next one begins with what was there.
+            to(&limited, &was);
+        }
+    }
+}
+
+/// What says nothing about what agents may do never asks as long as it is as the change left
+/// it. So it doesn't matter there by which line something goes back.
+#[test]
+fn names_and_titles_go_back_by_any_of_their_lines() {
+    let b = two_teams();
+    let issue = create(&b, new_issue("Zero"));
+    let project = b.store.add_project(&owner_ctx(), new_project("Zero"));
+    let label = NewLabel {
+        team: None,
+        group: None,
+        name: "Zero".into(),
+        color: None,
+    };
+    let label = b.store.add_label_to_team(&owner_ctx(), label);
+    for (what, field) in [
+        (What::Issue(issue), Field::Title),
+        (What::Project(project.unwrap()), Field::Name),
+        (What::Label(label.unwrap()), Field::Name),
+    ] {
+        for lines in [[0, 0], [0, 1], [1, 0], [1, 1]] {
+            let to = |from: &str, to: &str| {
+                change_it(&b, what.clone(), field, json!(from), json!(to)).unwrap()[0]
+            };
+            let back = |event: i64| {
+                let undone = undo(&b, event).unwrap();
+                assert_eq!(undone.over, [], "{what:?} by the lines {lines:?}");
+                undone.events[0]
+            };
+            let (first, second) = (to("Zero", "One"), to("One", "Two"));
+            let (second_back, first_back) = (back(second), back(first));
+            let (first_again, second_again) = (back(first_back), back(second_back));
+            back([second, second_again][lines[1]]);
+            back([first, first_again][lines[0]]);
+            let same = [edit(what.clone(), field, json!("Zero"), json!("Zero"))];
+            b.store.edit(&owner_ctx(), &same).unwrap();
+        }
+    }
+}
+
 /// The owner limits something again by taking back two older changes, with a yes to each.
 /// Those are the owner's last words on it, and they stand. So a still older limit that left
 /// the same isn't lifted without a question.
@@ -1926,6 +2150,162 @@ fn a_move_goes_back_to_its_place_in_a_column_that_was_numbered_anew() {
     let place = now.iter().position(|one| *one == id).unwrap();
     assert_eq!((now.len(), &now[place - 1]), (ids.len(), &before[3]));
     assert_eq!(now.last(), before.last());
+}
+
+/// How many labels a group allows is about that group, and not about the label at which it was
+/// set. If that one is in another group by now, the other group stays as it is, and the owner
+/// hears that nothing was taken back. Once it is back, all is as usual.
+#[test]
+fn what_a_group_allows_goes_back_only_while_the_label_is_in_it() {
+    // Into a group that begins with it, into one that is there already, and into none.
+    for to in [Some("New"), Some("Mood"), None] {
+        let b = two_teams();
+        let [big, _, good] = [("Size", "Big"), ("Size", "Small"), ("Mood", "Good")]
+            .map(|(group, name)| label_in(&b, group, name));
+        let any = |what: &What| {
+            let what = what.clone();
+            change_it(&b, what, Field::PickOne, json!(true), json!(false)).unwrap()[0]
+        };
+        let event = any(&big);
+        any(&good);
+        let moves = |from: Value, to: Value| {
+            change_it(&b, big.clone(), Field::Group, from, to).unwrap();
+        };
+        moves(json!("Size"), json!(to));
+
+        let why = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, event, None));
+        let called = to.map_or("Big".into(), |to| format!("{to} › Big"));
+        assert_eq!(
+            why.to_string(),
+            format!(
+                "The label \"{called}\" isn't in the group \"Size\" any more, so this can't be \
+                 taken back. What that group allows is set at any label that is in it."
+            )
+        );
+        // In other capitals it is the same group.
+        moves(json!(to), json!("size"));
+        assert_eq!(undo(&b, event).unwrap().over, []);
+        let labels = basics(&b).labels.into_iter();
+        let allow_one = labels.map(|label| (label.name, label.pick_one));
+        let allow_one: Vec<_> = allow_one.collect();
+        for (name, one) in [("Big", true), ("Small", true), ("Good", false)] {
+            assert!(
+                allow_one.contains(&(name.into(), one)),
+                "{to:?} {allow_one:?}"
+            );
+        }
+    }
+}
+
+/// A label of the team TST, in a group.
+fn label_in(b: &Bench, group: &str, name: &str) -> What {
+    let label = NewLabel {
+        team: Some("TST".into()),
+        group: Some(group.into()),
+        name: name.into(),
+        color: None,
+    };
+    What::Label(b.store.add_label_to_team(&owner_ctx(), label).unwrap())
+}
+
+/// A whole group gets another name when all its labels go to a new one. Then nothing is left
+/// where a setting could be put back. If the new group allows what the old one did, the rest of
+/// the call goes back. If not, the owner hears that the old group is empty.
+#[test]
+fn a_call_goes_back_after_its_whole_group_got_another_name() {
+    for (allows_one, refused) in [(true, false), (false, true)] {
+        let b = two_teams();
+        let [big, small] = ["Big", "Small"].map(|name| label_in(&b, "Size", name));
+        let color = |b: &Bench| {
+            let mut labels = basics(b).labels.into_iter();
+            labels.find(|label| label.name == "Small").unwrap().color
+        };
+        let was = color(&b);
+        let call = [
+            edit(big.clone(), Field::PickOne, json!(true), json!(false)),
+            edit(small.clone(), Field::Color, json!(was), json!("plum")),
+        ];
+        let made = b.store.edit(&owner_ctx(), &call).unwrap();
+        for label in [&big, &small] {
+            let what = label.clone();
+            change_it(&b, what, Field::Group, json!("Size"), json!("Scale")).unwrap();
+        }
+        if !allows_one {
+            change_it(&b, big, Field::PickOne, json!(true), json!(false)).unwrap();
+        }
+
+        if refused {
+            let why = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, made[0], None));
+            assert_eq!(
+                why.to_string(),
+                "The group \"Size\" has no labels any more, so this can't be taken back. What \
+                 another group allows is set at any label that is in it."
+            );
+            continue;
+        }
+        let undone = undo(&b, made[0]).unwrap();
+        assert_eq!((undone.events.len(), undone.over), (1, vec![]));
+        assert_eq!(color(&b), was);
+    }
+}
+
+/// A group that is only written in other capitals by now is still the same one.
+#[test]
+fn a_group_in_other_capitals_is_the_same_group() {
+    let b = two_teams();
+    let big = label_in(&b, "Size", "Big");
+    let set =
+        |field, from: Value, to: Value| change_it(&b, big.clone(), field, from, to).unwrap()[0];
+    let event = set(Field::PickOne, json!(true), json!(false));
+    set(Field::Group, json!("Size"), json!("size"));
+    assert_eq!(basics(&b).labels[0].group.as_deref(), Some("size"));
+    assert_eq!(undo(&b, event).unwrap().events.len(), 1);
+    assert!(basics(&b).labels[0].pick_one);
+}
+
+/// An issue that is canceled goes to another team, is opened again there and gets stuck. Taking
+/// the move back cancels it again, so it isn't stuck any more, and the owner has said yes to
+/// that. Whoever takes that back as well has the reason again, and who said it. If somebody has
+/// given another one since then, the owner is asked first.
+#[test]
+fn why_an_issue_was_stuck_comes_back_when_the_way_back_of_a_move_is_taken_back() {
+    for since in [None, Some("Something else.")] {
+        let b = two_teams();
+        let id = create(&b, new_issue("One"));
+        let to = |id: &str, kind: &str| {
+            b.store.set_status(&owner_ctx(), id, kind).unwrap();
+        };
+        to(&id, "canceled");
+        let moved = b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+        to("OTH-1", "todo");
+        let a = b.agent("agent-a", "one");
+        b.store.stuck(&a.ctx(), "OTH-1", Some("Hm.")).unwrap();
+        let row = || {
+            let issue = &all_there_is(&b)["issues"][0];
+            ["stuck_reason", "stuck_at", "stuck_by"].map(|column| issue[column].clone())
+        };
+        let was = row();
+        b.clock.advance(1000);
+
+        let undone = undo_anyway(&b, moved.events[0]).unwrap();
+        assert_eq!(b.store.view_issue("TST-1").unwrap().stuck, None);
+        let Some(since) = since else {
+            // There, back again, and there once more.
+            let again = undo(&b, undone.events[0]).unwrap();
+            assert_eq!((again.over, row()), (vec![], was.clone()));
+            let back = undo(&b, again.events[0]).unwrap();
+            assert_eq!(b.store.view_issue("TST-1").unwrap().stuck, None);
+            undo(&b, back.events[0]).unwrap();
+            assert_eq!(row(), was);
+            continue;
+        };
+        to("TST-1", "todo");
+        b.store.stuck(&owner_ctx(), "TST-1", Some(since)).unwrap();
+        let (over, _) = asked(&b, undone.events[0]);
+        let reason = over.iter().find(|one| one.field == Some(Field::NotStuck));
+        let reason = reason.map(|one| [one.now.as_deref(), one.back.as_deref()]);
+        assert_eq!(reason, Some([Some(since), Some("Hm.")]), "{over:?}");
+    }
 }
 
 /// When it was finished, and that a finished issue isn't stuck, isn't in the event of a move.

@@ -179,11 +179,14 @@ pub enum Op {
         id: String,
         handoff: NewHandoff,
     },
-    /// Puts a file that was sent before on an issue. Answers `Attached`.
+    /// Puts a file that was sent before on an issue. `from` is the path that it had, if that
+    /// wasn't in the folder where the agent works. Answers `Attached`.
     Attach {
         issue: String,
         name: String,
         sha: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
     },
     Prove {
         id: String,
@@ -421,6 +424,10 @@ pub struct Reply {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub life: Option<String>,
 }
+
+/// What the server says of a crash of its own. Then nobody knows what was done.
+pub const CRASHED: &str = "Something went wrong inside Nonlinear, and it carries on. Look \
+                           whether what you asked for was done before you ask again.";
 
 /// The answer to one that didn't.
 #[derive(Debug, Clone, Serialize, Deserialize)]

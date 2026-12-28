@@ -234,3 +234,28 @@ fn an_upgrade_never_goes_by_somebody_elses_log() {
     drop(open(&dir, &steps));
     assert_eq!(tables(&database), (2, 1));
 }
+
+/// A folder that somebody was given can have rules in it that aren't Nonlinear's.
+#[test]
+fn an_upgrade_that_a_rule_refuses_says_what_to_do() {
+    let dir = TempDir::new().unwrap();
+    let steps = [
+        MIGRATIONS[0].clone(),
+        M::up("INSERT INTO settings(key, value) VALUES('new', '1')"),
+    ];
+    drop(open(&dir, &steps[..1]));
+    let other = Connection::open(dir.path().join("nonlinear.db")).unwrap();
+    other
+        .execute_batch(
+            "CREATE TRIGGER nothing_new BEFORE INSERT ON settings
+             BEGIN SELECT RAISE(ABORT, 'not this one'); END",
+        )
+        .unwrap();
+    drop(other);
+    let home = Home::open(dir.path()).unwrap();
+    let opened = Store::open_with(home, Arc::new(SystemClock), Limits::default(), &steps);
+    let said = opened.err().unwrap().to_string();
+    let what_to_do = "Put back a backup from a time when it still started, or ask whoever gave you \
+                      this folder.\n> ";
+    assert!(said.contains(what_to_do), "{said}");
+}

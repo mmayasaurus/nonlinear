@@ -8,7 +8,7 @@ use std::env;
 use std::ffi::OsString;
 use std::io::{self, IsTerminal};
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf, absolute};
+use std::path::{Component, Path, PathBuf, absolute};
 use std::process::{self, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -74,7 +74,8 @@ pub(crate) fn help() -> String {
         text.push_str(&format!("  For {whose}:\n    {name}\n"));
     }
     text.push_str(
-        "A key in the program's own settings isn't touched.\n\n\
+        "Every other variable stays. Those that are called like a key are named once, without\n\
+         what is in them. A key in the program's own settings isn't touched.\n\n\
          Example:\n  non run -- claude -p \"Take the next issue\"",
     );
     text
@@ -269,6 +270,15 @@ impl Run<'_> {
         if !self.stdin && !io::stdin().is_terminal() {
             command.stdin(Stdio::null());
         }
+        let keys = keys_left(&command);
+        if !keys.is_empty() {
+            self.say(&format!(
+                "The program also gets these variables. By their names they hold keys, and they \
+                 were set where you typed this:\n{}\nIf it needs none of them, take them out \
+                 first: env -u NAME non run -- PROGRAM",
+                quoted("", &keys.join("\n"))
+            ));
+        }
         Ok(command)
     }
 
@@ -276,6 +286,25 @@ impl Run<'_> {
     fn say(&self, text: &str) {
         print(To::Errors, What::Text(text));
     }
+}
+
+/// What a program gets from here that is called like a key. No list of what to take out is
+/// ever complete, so this is for whoever starts it. Only the names, never what is in them.
+fn keys_left(command: &Command) -> Vec<String> {
+    let like_a_key = |name: &str| {
+        // So that each of these can also be the whole name.
+        let name = format!("_{}", name.to_uppercase());
+        let ends = ["_API_KEY", "_ACCESS_KEY", "_TOKEN", "_SECRET", "_PASSWORD"];
+        ends.iter().any(|end| name.ends_with(end))
+    };
+    let own: Vec<_> = command.get_envs().map(|(name, _)| name).collect();
+    let left = env::vars_os().filter(|(name, value)| !value.is_empty() && !own.contains(&&**name));
+    let names = left.filter_map(|(name, _)| name.into_string().ok());
+    let mut names: Vec<String> = names
+        .filter(|name| like_a_key(name) && is_readable_line(name))
+        .collect();
+    names.sort();
+    names
 }
 
 /// Why nobody is signed on.
@@ -301,15 +330,19 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble>
             if signed_in != SignedIn::Crew {
                 return Ok(None);
             }
-            // First, because without its account nobody comes on shift.
+            // First, because without its account nobody comes on shift. Also not if the answer
+            // isn't known: then nothing is started, and a sign-on would keep the next run out.
             let runs_on = client.call(&place, Op::RunsOn, Duration::ZERO)?;
+            let Some(runs_on) = shaped(&runs_on.ok) else {
+                return Ok(Some(None));
+            };
             let on = Op::SignOn {
                 hooked: false,
                 wrapped: true,
                 take_over: false,
             };
             client.call(&place, on, Duration::ZERO)?;
-            Ok(Some(shaped(&runs_on.ok)))
+            Ok(Some(Some(runs_on)))
         });
         let error = match asked {
             Some(Ok(Some(Some(runs_on)))) => return Ok(runs_on),
@@ -349,37 +382,65 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble>
     }
 }
 
+/// Where a run keeps what the owner has in a program's variable while an account's folder is in
+/// there, so that a run inside of it finds the usual sign-in again.
+fn kept_in(name: &str) -> String {
+    format!("NONLINEAR_USUAL_{name}")
+}
+
 /// What has to change in the program's environment, so that it runs on its agent's account
 /// and on no other: the folder of an account that has its own, without what its program would
 /// take before the sign-in in there. In a run that was started inside another one, the folder
-/// of that one's account goes. A folder that the owner has set themselves stays.
+/// of that one's account goes, and the owner's own comes back. A folder that the owner has set
+/// themselves stays.
 ///
 /// Those of the accounts are where the server says, and in `usual`: a server that can't be asked,
 /// or that knows of no accounts, says nothing of them.
-fn folders<'a>(
-    runs_on: Option<&'a RunsOn>,
+///
+/// Only folders come back. A token that was taken out is a secret, and isn't left lying in the
+/// environment of an agent on another account.
+fn folders(
+    runs_on: Option<&RunsOn>,
     usual: Option<&Path>,
     variable: impl Fn(&str) -> Option<OsString>,
-) -> Vec<(&'static str, Option<&'a Path>)> {
+) -> Vec<(String, Option<OsString>)> {
     let program = runs_on.and_then(|runs_on| runs_on.program);
     let own = program.and_then(AiProgram::folder_variable);
     let own = own.zip(runs_on.and_then(|runs_on| runs_on.folder.as_deref()));
     let said = runs_on.and_then(|runs_on| runs_on.all.as_deref());
+    let is_an_accounts = |folder: &OsString| {
+        let mut all = said.into_iter().chain(usual);
+        // One that goes up again isn't in there, however it begins. No account's does.
+        all.any(|all| {
+            let rest = Path::new(folder).strip_prefix(all);
+            rest.is_ok_and(|rest| !rest.components().any(|part| part == Component::ParentDir))
+        })
+    };
+    let mut changes = Vec::new();
     let names = AiProgram::ALL
         .into_iter()
         .filter_map(AiProgram::folder_variable);
-    let changes = names.filter_map(|name| {
-        if let Some((_, folder)) = own.filter(|(own, _)| *own == name) {
-            return Some((name, Some(folder)));
+    for name in names {
+        let (set, kept) = (variable(name), variable(&kept_in(name)));
+        let owners = match set.as_ref().is_some_and(is_an_accounts) {
+            true => kept.clone().filter(|kept| !is_an_accounts(kept)),
+            false => set.clone(),
+        };
+        let (now, keep) = match own.filter(|(own, _)| *own == name) {
+            Some((_, folder)) => (Some(folder.into()), owners),
+            None => (owners, None),
+        };
+        if now != set {
+            changes.push((name.to_owned(), now));
         }
-        let set = variable(name)?;
-        let mut all = said.into_iter().chain(usual);
-        let is_anothers = all.any(|all| Path::new(&set).starts_with(all));
-        is_anothers.then_some((name, None))
-    });
+        if keep != kept {
+            changes.push((kept_in(name), keep));
+        }
+    }
     let before = own.and(program).map(before_the_folder);
-    let before = before.into_iter().flatten().map(|name| (*name, None));
-    changes.chain(before).collect()
+    let before = before.into_iter().flatten();
+    changes.extend(before.map(|name| ((*name).to_owned(), None)));
+    changes
 }
 
 /// What there is to know if the agent's account is for another program than this one. Of a

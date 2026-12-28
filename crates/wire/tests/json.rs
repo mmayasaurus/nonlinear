@@ -163,7 +163,7 @@ fn a_proof_is_a_hash_over_the_secret_and_the_challenge() {
     let health = |proof: Option<&str>| Health {
         name: "nonlinear".into(),
         version: "0.1.0".into(),
-        pid: there.pid,
+        pid: Some(there.pid),
         proof: proof.map(str::to_owned),
     };
     assert!(there.is_from(&health(Some(proof)), &hex(32)));
@@ -372,8 +372,14 @@ fn a_place_says_which_settings_a_hook_is_from() {
 #[test]
 fn a_hook_of_nonlinear_is_known_by_its_command() {
     let claude = AiProgram::Claude;
-    for non in ["non", "/a/non", "/a folder/it's/non", "/ü/non"] {
-        for home in [None, Some("/data"), Some("/some data")] {
+    let odd = "/a;b/$(c) 'd' && e/non";
+    for non in ["non", "/a/non", "/a folder/it's/non", "/ü/non", odd] {
+        for home in [
+            None,
+            Some("/data"),
+            Some("/some data"),
+            Some("/it's; /non hook"),
+        ] {
             let command = hook_command(claude, non, home);
             assert!(is_hook_command(claude, &command), "{command}");
             assert!(!is_hook_command(AiProgram::Codex, &command), "{command}");
@@ -389,6 +395,19 @@ fn a_hook_of_nonlinear_is_known_by_its_command() {
         "NONLINEAR_HOME=/data echo /a/non hook --program claude 2>/dev/null || true",
         "/a/non run --program claude 2>/dev/null || true",
         "/a/non hook --program claude 2>/dev/null || true; say hi",
+        // A shell needs no space before the next command.
+        "./audit.sh;/a/non hook --program claude 2>/dev/null || true",
+        "./audit.sh&&/a/non hook --program claude 2>/dev/null || true",
+        "./audit.sh|/a/non hook --program claude 2>/dev/null || true",
+        "./audit.sh&/a/non hook --program claude 2>/dev/null || true",
+        "./audit.sh\n/a/non hook --program claude 2>/dev/null || true",
+        "'./audit.sh';'/a/non' hook --program claude 2>/dev/null || true",
+        "$(./audit.sh)/non hook --program claude 2>/dev/null || true",
+        "`./audit.sh`/non hook --program claude 2>/dev/null || true",
+        ">/a/non hook --program claude 2>/dev/null || true",
+        "NONLINEAR_HOME=/data;./audit.sh /a/non hook --program claude 2>/dev/null || true",
+        "NONLINEAR_HOME=$(./audit.sh) /a/non hook --program claude 2>/dev/null || true",
+        "NONLINEAR_HOME= /a/non hook --program claude 2>/dev/null || true",
     ] {
         assert!(!is_hook_command(claude, other), "{other}");
     }

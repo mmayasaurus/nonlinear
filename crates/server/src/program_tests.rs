@@ -13,7 +13,8 @@ fn the_real_home_never_stands_for_itself() {
         std::fs::create_dir(folder).unwrap();
     }
     symlink(&real, &link).unwrap();
-    let to = |folder: &std::path::Path| pretended(Some(folder.into()), Some(real.clone().into()));
+    let homes = [Some(real.clone())];
+    let to = |folder: &std::path::Path| pretended(Some(folder.into()), &homes);
     let places = to(&other).unwrap().unwrap();
     assert_eq!(places.home, other);
     assert_eq!(places.search, [other.join(".local/bin")]);
@@ -22,10 +23,12 @@ fn the_real_home_never_stands_for_itself() {
         assert!(to(folder).is_err(), "{}", folder.display());
     }
     for none in [None, Some("".into())] {
-        assert!(
-            pretended(none, Some(real.clone().into()))
-                .unwrap()
-                .is_none()
-        );
+        assert!(pretended(none, &homes).unwrap().is_none());
+    }
+    // Whoever has changed `HOME` still has the home folder that the Mac knows.
+    let homes = [Some(other.clone()), None, Some(real.clone())];
+    for folder in [&real, &link, &other] {
+        let refused = pretended(Some(folder.into()), &homes);
+        assert!(refused.is_err(), "{}", folder.display());
     }
 }
