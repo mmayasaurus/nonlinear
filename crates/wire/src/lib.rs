@@ -4,6 +4,7 @@
 mod asked;
 mod call;
 pub mod carry;
+mod chats;
 mod crew;
 mod edit;
 mod hooks;
@@ -30,6 +31,10 @@ pub use asked::{
 pub use call::{
     BackedUp, CRASHED, Call, ErrorBody, MAX_CALL, MAX_FILE, MAX_TEXT, Newest, Op, OwnerOp,
     PLACE_HEADER, Place, Reply, Saved, SettingsOf, names_its_run,
+};
+pub use chats::{
+    BY_ITSELF, ChatFile, ChatFind, ChatList, ChatPage, ChatPlace, ChatRow, ChatSaid, ChatState,
+    ChatWait, NewChat, NewChatFile, SaidBy, SaidState, Tuning,
 };
 pub use crew::{
     AccountView, Accounts, AgentWork, Became, CrewMember, HookChange, HookDoes, HookPlace,
@@ -72,7 +77,7 @@ pub use window::{AiProgram, MacShows, SignInTo, ToldInPage, WindowOp};
 // What the screens asked for.
 pub use asked::{Filed, NewFile};
 pub use edit::{Had, Joining};
-pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK};
+pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK, RETIRED, retired};
 
 /// UTC milliseconds.
 pub type Ms = i64;

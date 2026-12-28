@@ -18,8 +18,8 @@ use common::edits::{
 use common::{LABELS, Step, World, create, new_issue, newest_event, parts, row_id, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    ChangedSince, CoreError, Edit, Field, HadIt, HistoryLine, IssueRow, LabelView, NewFile,
-    NewIssue, NewLabel, Part, Rows, ToTrash, TrashId, TrashKind, Undone, What,
+    ChangedSince, ChatPlace, CoreError, Edit, Field, HadIt, HistoryLine, IssueRow, LabelView,
+    NewChat, NewFile, NewIssue, NewLabel, Part, Rows, ToTrash, TrashId, TrashKind, Undone, What,
 };
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
@@ -64,6 +64,7 @@ fn call() -> impl Strategy<Value = Call> {
             2 => Just(TrashKind::Fact),
             1 => Just(TrashKind::Team),
             1 => Just(TrashKind::Crew),
+            1 => Just(TrashKind::Chat),
         ];
         prop::collection::vec((kind, one()), 1..4)
     };
@@ -166,6 +167,7 @@ fn ids(b: &Bench, kind: TrashKind, in_the_trash: bool) -> Vec<String> {
         TrashKind::Label => "labels",
         TrashKind::Fact => "brain",
         TrashKind::Crew => "crew",
+        TrashKind::Chat => "chats",
     };
     let sql = format!("SELECT CAST(id AS TEXT) FROM {table} WHERE trashed_at {is} ORDER BY id");
     texts(b, &sql)
@@ -217,6 +219,21 @@ impl Walk {
                 color: None,
             };
             b.store.add_label_to_team(&owner_ctx(), label).unwrap();
+        }
+        // Two chats with a model, which nothing else here has anything to do with.
+        for words in ["chat0x", "chat1x"] {
+            let new = NewChat {
+                place: ChatPlace::Mac { model: 1 },
+                model: "model-a".into(),
+            };
+            common::seed(
+                b,
+                "seed",
+                "INSERT OR IGNORE INTO mac_models(id, name, folder, added_at)
+                 VALUES(1, 'model-a', '/models/a', 1)",
+            );
+            let chat = b.store.chat_new(&owner_ctx(), &new).unwrap();
+            b.store.chat_say(&owner_ctx(), chat, words, &[]).unwrap();
         }
         let mut walk = Walk {
             world,
@@ -848,6 +865,7 @@ fn is_in_the_way(b: &Bench, event: i64, why: &str) -> bool {
         " is retired already.",
         // It is in another team by now.
         ", and this team has no such label.",
+        " of another team can't have it.",
         // The group of a label allows only one by now.
         " Let the group allow more than one first.",
         " Let the group allow more than one first, or take the other label off.",

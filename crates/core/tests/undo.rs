@@ -126,7 +126,7 @@ const GO_BACK: &str = "brain.check_again_on brain.checked_by brain.text comment.
 
 /// Those of the trash go back too. `trash.rs` holds how.
 const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back brain.trash
-    comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
+    chat.put_back chat.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
     issue.trash label.put_back label.trash project.put_back project.trash team.put_back
     team.trash";
 
@@ -142,7 +142,8 @@ const STAY: &str = "account.add ask.answer ask.new ask.over ask.reopen ask.repor
     proof.add pull.change pull.new repo.name
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
-    trash.empty trash.finished";
+    trash.empty trash.finished
+    chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune tuning.usual";
 
 fn can_go_back(kind: &str) -> bool {
     let mut all = [GO_BACK, OF_THE_TRASH]

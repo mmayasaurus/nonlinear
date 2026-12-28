@@ -24,14 +24,29 @@
 //! - After the end nobody changes a file where the agent was, and nobody types a command
 //!   under its name. Either could be work on its issue.
 //! - The computer never sleeps, and files are watched all the time.
+//!
+//! A second kind of walk goes through chats with AI models, at the end of this file: the
+//! owner begins some, says something, asks again and throws them away, while the server
+//! takes messages, writes answers in pieces and ends them, and now and then starts anew.
+//! After every step all that was said is there once and in its order, and nothing of it is
+//! anywhere that an agent reads. Each run goes through a few such walks only. For more:
+//! `PROPTEST_CASES=500 cargo test -p nonlinear-core --test walk`
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
-use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{Actor, Ctx, NewCrew, Report, SignOn, Spot, Start};
+use common::bin::{empty, put_back, trash};
+use nonlinear_core::testing::{Agent, Bench, owner_ctx};
+use nonlinear_core::{
+    Actor, AiProgram, ChatFind, ChatPlace, Clock, CoreError, Ctx, NewChat, NewChatFile, NewCrew,
+    Report, SaidBy, SaidState, SignOn, Spot, Start, TrashKind,
+};
 use nonlinear_wire::{Place, names_its_run};
+use proptest::prelude::*;
 
 const MINUTE: i64 = 60_000;
 /// How many steps of five minutes the agent works, and how many the others go on after.
@@ -406,4 +421,491 @@ fn the_two_rules_hold_for_claude_code_without_hooks() {
 #[test]
 fn the_two_rules_hold_for_a_program_without_hooks() {
     courses(3);
+}
+
+// ---- Chats ----
+
+/// Every word of every chat in a walk has this in it, and nothing else has.
+const MARK: &str = "zyrkon";
+
+/// What happens next in a walk through chats. A number picks a chat or an answer of those
+/// that there are, whatever has become of it: as many times around as it takes.
+#[derive(Debug, Clone)]
+enum ChatStep {
+    /// The owner begins a chat.
+    Begin,
+    /// Says something in one, with a file or without.
+    Say(usize, bool),
+    /// Asks again.
+    Again(usize),
+    /// The server takes the oldest message of a chat that waits, or tries one that doesn't.
+    Take(usize),
+    /// A piece for each of these answers, in one call.
+    Words(Vec<usize>),
+    /// So many milliseconds pass.
+    Pass(i64),
+    /// The server saves what waits, as it does half a second after a piece.
+    Save,
+    /// The housekeeping runs.
+    Tick,
+    /// An answer ends: whole, stopped by the owner, or with a fault.
+    End(usize, u8),
+    /// The server starts, and marks what was coming as stopped.
+    Start,
+    Trash(usize),
+    PutBack(usize),
+    /// Removed for good, if it is in the trash.
+    Empty(usize),
+}
+
+fn chat_step() -> impl Strategy<Value = ChatStep> {
+    let one = any::<usize>;
+    prop_oneof![
+        3 => Just(ChatStep::Begin),
+        6 => (one(), any::<bool>()).prop_map(|(chat, file)| ChatStep::Say(chat, file)),
+        3 => one().prop_map(ChatStep::Again),
+        6 => one().prop_map(ChatStep::Take),
+        12 => prop::collection::vec(one(), 1..4).prop_map(ChatStep::Words),
+        6 => (0..700_i64).prop_map(ChatStep::Pass),
+        3 => Just(ChatStep::Save),
+        1 => Just(ChatStep::Tick),
+        6 => (one(), 0..3_u8).prop_map(|(answer, how)| ChatStep::End(answer, how)),
+        1 => Just(ChatStep::Start),
+        2 => one().prop_map(ChatStep::Trash),
+        2 => one().prop_map(ChatStep::PutBack),
+        1 => one().prop_map(ChatStep::Empty),
+    ]
+}
+
+/// One thing that was said, as it has to be kept.
+#[derive(Debug, Clone, PartialEq)]
+struct Line {
+    id: i64,
+    by: SaidBy,
+    words: String,
+    state: SaidState,
+    files: Vec<String>,
+}
+
+#[derive(Debug, Default)]
+struct OneChat {
+    id: i64,
+    said: Vec<Line>,
+    trashed: bool,
+    /// Removed for good.
+    gone: bool,
+}
+
+/// The chats of a walk: the store, and beside it what has to be in it.
+struct Chats {
+    b: Bench,
+    agent: Agent,
+    issue: String,
+    chats: Vec<OneChat>,
+    /// Every answer that ever began.
+    answers: Vec<i64>,
+    /// The words that came and aren't saved yet, when words were saved last, and the answers
+    /// that take nothing more: what the store keeps in memory.
+    waiting: BTreeMap<i64, String>,
+    saved_at: Option<i64>,
+    closed: BTreeSet<i64>,
+    /// Counts up, so that no two things that are said are the same.
+    said: u32,
+    /// Asks every table that has nothing to do with chats for the mark.
+    outside: String,
+}
+
+impl Chats {
+    fn new() -> Chats {
+        let b = Bench::quick();
+        let agent = b.agent("agent-a", "one");
+        let issue = b.issue("Work that goes on beside the chats");
+        let outside = b.store.read(|c| {
+            let mut columns = c.prepare(
+                "SELECT t.name, c.name FROM sqlite_schema t, pragma_table_info(t.name) c
+                 WHERE t.type = 'table' AND t.name NOT LIKE 'chat%'
+                     AND t.name NOT LIKE 'search_chats%' AND t.name NOT LIKE 'sqlite_%'
+                     AND t.name NOT IN ('mac_models', 'tuning_usual')",
+            )?;
+            let counts = columns.query_map([], |r| {
+                let (table, column): (String, String) = (r.get(0)?, r.get(1)?);
+                Ok(format!(
+                    "(SELECT count(*) FROM \"{table}\"
+                      WHERE instr(CAST(\"{column}\" AS BLOB), CAST(?1 AS BLOB)) > 0)"
+                ))
+            })?;
+            let counts = counts.collect::<Result<Vec<_>, _>>()?;
+            assert!(counts.len() > 100, "{}", counts.len());
+            Ok(format!("SELECT {}", counts.join(" + ")))
+        });
+        Chats {
+            b,
+            agent,
+            issue,
+            chats: Vec::new(),
+            answers: Vec::new(),
+            waiting: BTreeMap::new(),
+            saved_at: None,
+            closed: BTreeSet::new(),
+            said: 0,
+            outside: outside.unwrap(),
+        }
+    }
+
+    fn now(&self) -> i64 {
+        Clock::now(&*self.b.clock)
+    }
+
+    /// Something to say that nothing else says.
+    fn words(&mut self, what: &str) -> String {
+        self.said += 1;
+        format!("{MARK}{} {what} ", self.said)
+    }
+
+    /// The line of an answer, if it is still coming.
+    fn coming(&mut self, answer: i64) -> Option<&mut Line> {
+        let kept = self.chats.iter_mut().filter(|chat| !chat.gone);
+        let mut lines = kept.flat_map(|chat| chat.said.iter_mut());
+        lines.find(|line| line.id == answer && line.state == SaidState::Coming)
+    }
+
+    /// What waits is saved now. Gives back the answers that took none of it.
+    fn save(&mut self) -> Vec<i64> {
+        self.saved_at = Some(self.now());
+        let mut refused = Vec::new();
+        for (answer, words) in std::mem::take(&mut self.waiting) {
+            match self.coming(answer) {
+                Some(line) => line.words.push_str(&words),
+                None => refused.push(answer),
+            }
+        }
+        self.closed.extend(&refused);
+        refused
+    }
+
+    fn take(&mut self, step: &ChatStep) {
+        let owner = owner_ctx();
+        let pick = |number: &usize, of: usize| (of > 0).then(|| number % of);
+        match step {
+            ChatStep::Begin => {
+                let new = NewChat {
+                    place: ChatPlace::Account {
+                        program: AiProgram::Codex,
+                        account: None,
+                    },
+                    model: format!("{MARK}-model"),
+                };
+                let id = self.b.store.chat_new(&owner, &new).unwrap();
+                self.chats.push(OneChat {
+                    id,
+                    ..OneChat::default()
+                });
+            }
+            ChatStep::Say(chat, with_file) => {
+                let Some(at) = pick(chat, self.chats.len()) else {
+                    return;
+                };
+                let words = self.words("asks");
+                let mut files = Vec::new();
+                if *with_file {
+                    let content = self.words("in a file");
+                    let (sha, _) = self.b.store.save_blob(&owner, content.as_bytes()).unwrap();
+                    let name = format!("{MARK}{}.txt", self.said);
+                    files.push(NewChatFile { name, sha });
+                }
+                let chat = &mut self.chats[at];
+                let said = self.b.store.chat_say(&owner, chat.id, &words, &files);
+                if chat.trashed || chat.gone {
+                    assert!(matches!(said, Err(CoreError::NotFound(_))), "{said:?}");
+                    return;
+                }
+                chat.said.push(Line {
+                    id: said.unwrap(),
+                    by: SaidBy::Owner,
+                    words,
+                    state: SaidState::Waits,
+                    files: files.into_iter().map(|file| file.name).collect(),
+                });
+            }
+            ChatStep::Again(chat) => {
+                let Some(at) = pick(chat, self.chats.len()) else {
+                    return;
+                };
+                let chat = &mut self.chats[at];
+                let began = self.b.store.chat_again(&owner, chat.id).unwrap();
+                let over =
+                    |line: &Line| !matches!(line.state, SaidState::Waits | SaidState::Coming);
+                let asked = chat.said.iter().any(|line| line.by == SaidBy::Owner);
+                let may = !chat.trashed && !chat.gone && asked && chat.said.iter().all(over);
+                assert_eq!(began.is_some(), may, "chat {}", chat.id);
+                if let Some(id) = began {
+                    chat.said.push(Line {
+                        id,
+                        by: SaidBy::Model,
+                        words: String::new(),
+                        state: SaidState::Coming,
+                        files: Vec::new(),
+                    });
+                    self.answers.push(id);
+                }
+            }
+            ChatStep::Take(chat) => {
+                let Some(at) = pick(chat, self.chats.len()) else {
+                    return;
+                };
+                let chat = &mut self.chats[at];
+                let waits = |line: &&mut Line| line.state == SaidState::Waits;
+                let Some(message) = chat.said.iter_mut().find(waits) else {
+                    // Nothing waits there, so nothing is taken, also not a second time.
+                    for line in chat.said.iter().filter(|line| line.by == SaidBy::Owner) {
+                        assert_eq!(self.b.store.chat_take(line.id).unwrap(), None);
+                    }
+                    return;
+                };
+                let took = self.b.store.chat_take(message.id).unwrap();
+                if chat.trashed || chat.gone {
+                    assert_eq!(took, None);
+                    return;
+                }
+                message.state = SaidState::Whole;
+                let id = took.expect("a message that waits is taken");
+                chat.said.push(Line {
+                    id,
+                    by: SaidBy::Model,
+                    words: String::new(),
+                    state: SaidState::Coming,
+                    files: Vec::new(),
+                });
+                self.answers.push(id);
+            }
+            ChatStep::Words(to) => {
+                if self.answers.is_empty() {
+                    return;
+                }
+                let mut pieces = Vec::new();
+                let mut refused = BTreeSet::new();
+                for answer in to {
+                    let answer = self.answers[answer % self.answers.len()];
+                    let words = self.words("answers");
+                    if self.closed.contains(&answer) {
+                        refused.insert(answer);
+                    } else {
+                        self.waiting.entry(answer).or_default().push_str(&words);
+                    }
+                    pieces.push((answer, words));
+                }
+                let now = self.now();
+                if self.saved_at.is_none_or(|at| (now - at).abs() >= 500) {
+                    refused.extend(self.save());
+                }
+                let told = self.b.store.chat_add(&pieces).unwrap();
+                assert_eq!(told, refused.into_iter().collect::<Vec<_>>());
+            }
+            ChatStep::Pass(ms) => self.b.clock.advance(*ms),
+            ChatStep::Save => {
+                let refused = match self.waiting.is_empty() {
+                    true => Vec::new(),
+                    false => self.save(),
+                };
+                assert_eq!(self.b.store.chat_save().unwrap(), refused);
+            }
+            ChatStep::Tick => {
+                self.save();
+                self.b.store.tick().unwrap();
+            }
+            ChatStep::End(answer, how) => {
+                let Some(at) = pick(answer, self.answers.len()) else {
+                    return;
+                };
+                let answer = self.answers[at];
+                let why = self.words("is why it failed");
+                let state = match how {
+                    0 => SaidState::Whole,
+                    1 => SaidState::Stopped,
+                    _ => SaidState::Failed(why.trim().to_owned()),
+                };
+                let ends = self.coming(answer).is_some();
+                if ends {
+                    // What still waited of all answers is saved with the end of this one.
+                    self.save();
+                    self.coming(answer).unwrap().state = state.clone();
+                    self.closed.remove(&answer);
+                }
+                assert_eq!(self.b.store.chat_said(answer, state).unwrap(), ends);
+            }
+            ChatStep::Start => {
+                let kept = self.chats.iter_mut().filter(|chat| !chat.gone);
+                let lines = kept.flat_map(|chat| chat.said.iter_mut());
+                let mut stopped = 0;
+                for line in lines.filter(|line| line.state == SaidState::Coming) {
+                    line.state = SaidState::Stopped;
+                    stopped += 1;
+                }
+                assert_eq!(self.b.store.chats_were_cut_off().unwrap(), stopped);
+            }
+            ChatStep::Trash(chat) | ChatStep::PutBack(chat) | ChatStep::Empty(chat) => {
+                let Some(at) = pick(chat, self.chats.len()) else {
+                    return;
+                };
+                let chat = &mut self.chats[at];
+                match step {
+                    _ if chat.gone => {}
+                    ChatStep::Trash(_) if !chat.trashed => {
+                        trash(&self.b, TrashKind::Chat, chat.id);
+                        chat.trashed = true;
+                    }
+                    ChatStep::PutBack(_) if chat.trashed => {
+                        put_back(&self.b, TrashKind::Chat, chat.id);
+                        chat.trashed = false;
+                    }
+                    ChatStep::Empty(_) if chat.trashed => {
+                        empty(&self.b, &[(TrashKind::Chat, &chat.id)]);
+                        chat.gone = true;
+                        chat.said.clear();
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// One number that the database gives.
+    fn count(&self, sql: &str, with: &str) -> i64 {
+        let read = self
+            .b
+            .store
+            .read(|c| Ok(c.query_row(sql, [with], |r| r.get(0))?));
+        read.unwrap()
+    }
+
+    /// Holds that everything that was said is there once, as it was said, and nowhere else.
+    fn check(&self, after: &ChatStep) {
+        let store = &self.b.store;
+        for chat in &self.chats {
+            let rows = "SELECT count(*) FROM chat_said WHERE chat_id = CAST(?1 AS INTEGER)";
+            let rows = self.count(rows, &chat.id.to_string());
+            assert_eq!(
+                rows as usize,
+                chat.said.len(),
+                "chat {} after {after:?}",
+                chat.id
+            );
+            if chat.trashed || chat.gone {
+                let page = store.chat(chat.id, None);
+                assert!(matches!(page, Err(CoreError::NotFound(_))), "{page:?}");
+                continue;
+            }
+            let page = store.chat(chat.id, None).unwrap();
+            assert!(!page.more);
+            let there = page.said.into_iter().map(|one| Line {
+                id: one.id,
+                by: one.by,
+                words: one.words,
+                state: one.state,
+                files: one.files.into_iter().map(|file| file.name).collect(),
+            });
+            let there: Vec<Line> = there.collect();
+            assert_eq!(there, chat.said, "chat {} after {after:?}", chat.id);
+            // It is called by something as soon as something was said in it.
+            assert_eq!(page.chat.name.is_empty(), chat.said.is_empty());
+            // And every answer is to a message of the same chat that was sent.
+            let astray = "SELECT count(*) FROM chat_said a WHERE a.chat_id = CAST(?1 AS INTEGER)
+                          AND a.said_by = 'model' AND NOT EXISTS(
+                              SELECT 1 FROM chat_said m WHERE m.id = a.answers
+                                  AND m.chat_id = a.chat_id AND m.said_by = 'owner'
+                                  AND m.state = 'whole' AND m.id < a.id)";
+            assert_eq!(
+                self.count(astray, &chat.id.to_string()),
+                0,
+                "after {after:?}"
+            );
+        }
+        // The list has those that aren't in the trash, whichever was used last first.
+        let listed = store.chats(&ChatFind::default()).unwrap();
+        let mut ids: Vec<i64> = listed.chats.iter().map(|chat| chat.id).collect();
+        let used: Vec<i64> = listed.chats.iter().map(|chat| chat.used_at).collect();
+        assert!(used.is_sorted_by(|a, b| a >= b), "{used:?}");
+        ids.sort_unstable();
+        let kept = |chat: &&OneChat| !chat.trashed && !chat.gone;
+        let open: Vec<i64> = self.chats.iter().filter(kept).map(|chat| chat.id).collect();
+        assert_eq!(ids, open, "after {after:?}");
+        let in_trash = self.chats.iter().filter(|chat| chat.trashed && !chat.gone);
+        assert_eq!(listed.in_trash as usize, in_trash.count());
+        // A chat is found by what was said in it, unless it is gone.
+        for chat in &self.chats {
+            let Some(first) = chat.said.first() else {
+                continue;
+            };
+            let find = ChatFind {
+                words: first.words.split(' ').next().unwrap().to_owned(),
+                limit: 0,
+            };
+            let found = store.chats(&find).unwrap();
+            let ids: Vec<i64> = found.chats.iter().map(|chat| chat.id).collect();
+            let wanted = match chat.trashed {
+                true => (Vec::new(), 1),
+                false => (vec![chat.id], 0),
+            };
+            assert_eq!((ids, found.in_trash), wanted, "after {after:?}");
+        }
+        // Nothing of any chat is in the history, in what was answered to a request, in what
+        // agents search, or in any other table that isn't of the chats.
+        assert_eq!(self.count(&self.outside, MARK), 0, "after {after:?}");
+        assert!(store.search(MARK, 0).unwrap().is_empty());
+        let prefix = "SELECT count(*) FROM search WHERE search MATCH ?1 || '*'";
+        assert_eq!(self.count(prefix, MARK), 0);
+        let brief = format!("{:?}", store.brief(&self.agent.ctx(), &self.issue, None));
+        assert!(!brief.contains(MARK), "{brief}");
+        let history = format!("{:?}", store.history(None, None, 1000).unwrap());
+        assert!(!history.contains(MARK), "{history}");
+    }
+}
+
+/// A few walks, or as many as proptest's own variable says.
+fn walks(usual: u32) -> ProptestConfig {
+    let mut config = ProptestConfig {
+        // What fails is printed. No file is kept.
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    };
+    if std::env::var_os("PROPTEST_CASES").is_none() {
+        config.cases = usual;
+    }
+    // Each try is a whole walk, and that is what takes time.
+    if std::env::var_os("PROPTEST_MAX_SHRINK_ITERS").is_none() {
+        config.max_shrink_iters = 300;
+    }
+    config
+}
+
+proptest! {
+    #![proptest_config(walks(12))]
+
+    /// Whatever the owner and the server do to chats, and in whatever order: nothing that was
+    /// said is there twice or lost, no message is sent twice, and nothing of a chat is where
+    /// an agent reads.
+    #[test]
+    fn nothing_said_in_a_chat_is_lost_or_twice_or_read_by_an_agent(
+        steps in prop::collection::vec(chat_step(), 1..60),
+    ) {
+        let mut chats = Chats::new();
+        // Two chats with an answer under way, so that every walk has something to go on with.
+        let begins = [
+            ChatStep::Begin,
+            ChatStep::Say(0, false),
+            ChatStep::Take(0),
+            ChatStep::Begin,
+            ChatStep::Say(1, true),
+            ChatStep::Take(1),
+        ];
+        for step in begins.iter().chain(&steps) {
+            chats.take(step);
+            chats.check(step);
+        }
+        prop_assert!(chats.answers.len() >= 2);
+        // At the end everything that came is saved, and every answer has all of its pieces.
+        chats.take(&ChatStep::Save);
+        chats.check(&ChatStep::Save);
+        prop_assert!(chats.waiting.is_empty());
+    }
 }

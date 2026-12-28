@@ -528,7 +528,7 @@ fn nothing_is_saved_any_more_once_that_is_said() {
         let log = fs::read(b.dir.path().join("nonlinear.db-wal")).unwrap();
         (writes, log)
     };
-    b.store.stop_saving();
+    b.store.stop_saving().unwrap();
     let before = seen();
 
     let crew = |name: &str| NewCrew {
@@ -612,7 +612,7 @@ fn a_save_that_is_under_way_gets_through_before_the_last_step() {
         });
         begun.recv().unwrap();
         s.spawn(move || {
-            store.stop_saving();
+            store.stop_saving().unwrap();
             said.send(()).unwrap();
         });
         let soon = Duration::from_millis(200);

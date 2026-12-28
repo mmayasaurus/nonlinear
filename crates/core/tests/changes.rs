@@ -396,6 +396,26 @@ fn changes_name_each_issue_once() {
 }
 
 #[test]
+fn the_usual_settings_of_a_mac_model_show_in_chats() {
+    let b = Bench::quick();
+    seed(
+        &b,
+        "seed",
+        "INSERT INTO mac_models(name, added_at) VALUES('model-a', 1)",
+    );
+    let before = parts(&b);
+    let here = nonlinear_core::ChatPlace::Mac { model: 1 };
+    let warm = serde_json::from_value(json!({ "temperature": 0.5 })).unwrap();
+    let (_, told) = after(&b, || {
+        b.store
+            .set_tuning_usual(&owner_ctx(), &here, "model-a", &warm)
+            .unwrap();
+    });
+    assert!(told.contains(&Part::Chats));
+    assert_ne!(before[&Part::Chats], parts(&b)[&Part::Chats]);
+}
+
+#[test]
 fn changes_name_each_part_once() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
@@ -1217,6 +1237,91 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("system", "requests.forget", "", &replies),
         ],
     );
+    // Chats with AI models. Each line has the number of the chat, and no word of it.
+    let new = nonlinear_core::NewChat {
+        place: nonlinear_core::ChatPlace::Account {
+            program: nonlinear_core::AiProgram::Codex,
+            account: None,
+        },
+        model: "model-a".into(),
+    };
+    let it = "Chat number 1";
+    says(
+        &|| done(b.store.chat_new(&owner(), &new).unwrap()),
+        &[("owner", "chat.new", "", it)],
+    );
+    says(
+        &|| done(b.store.chat_say(&owner(), 1, "Hello?", &[]).unwrap()),
+        &[("owner", "chat.say", "", it)],
+    );
+    // The server takes the message and saves the words as they come, without a line.
+    let coming = b.store.chat_take(1).unwrap().unwrap();
+    b.store.chat_add(&[(coming, "Hello.".into())]).unwrap();
+    let whole = nonlinear_core::SaidState::Whole;
+    says(
+        &|| done(b.store.chat_said(coming, whole.clone()).unwrap()),
+        &[(
+            "system",
+            "chat.answer",
+            "",
+            "Chat number 1: the answer is there",
+        )],
+    );
+    // The owner asks again, and that answer ends too.
+    let again = std::cell::Cell::new(0);
+    says(
+        &|| again.set(b.store.chat_again(&owner(), 1).unwrap().unwrap()),
+        &[("owner", "chat.again", "", it)],
+    );
+    let stopped = nonlinear_core::SaidState::Stopped;
+    says(
+        &|| done(b.store.chat_said(again.get(), stopped.clone()).unwrap()),
+        &[(
+            "system",
+            "chat.answer",
+            "",
+            "Chat number 1: the answer stopped before its end",
+        )],
+    );
+    says(
+        &|| b.store.chat_rename(&owner(), 1, "Greetings").unwrap(),
+        &[("owner", "chat.name", "", it)],
+    );
+    let high: nonlinear_core::Tuning = serde_json::from_value(json!({ "effort": "high" })).unwrap();
+    says(
+        &|| b.store.chat_tune(&owner(), 1, &high, "Be short.").unwrap(),
+        &[("owner", "chat.tune", "", it)],
+    );
+    says(
+        &|| {
+            b.store
+                .set_tuning_usual(&owner(), &new.place, "model-b", &high)
+                .unwrap();
+        },
+        &[(
+            "owner",
+            "tuning.usual",
+            "",
+            "How new chats with a model are set",
+        )],
+    );
+    says(
+        &|| {
+            b.store
+                .chat_set_model(&owner(), 1, &new.place, "model-b")
+                .unwrap();
+        },
+        &[("owner", "chat.model", "", it)],
+    );
+    says(
+        &|| b.store.trash(&owner(), TrashKind::Chat, "1").unwrap(),
+        &[("owner", "chat.trash", it, "")],
+    );
+    says(
+        &|| b.store.put_back(&owner(), TrashKind::Chat, "1").unwrap(),
+        &[("owner", "chat.put_back", "", it)],
+    );
+
     let sha = b.store.view_issue(two).unwrap().attachments[0].versions[0]
         .sha
         .clone();
