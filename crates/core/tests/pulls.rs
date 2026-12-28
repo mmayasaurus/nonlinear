@@ -2411,10 +2411,75 @@ fn two_teams_with_one_repository() {
     assert_eq!(shown(&b, &done), [], "it was merged before that");
     assert!(!b.store.repos_to_ask().unwrap()[0].whole);
 
-    // One team has it no longer. What is tied stays, and still goes along with it.
+    // One team has it no longer. What is tied stays, and shows what became of it.
     link(&b, "OTH", &["Somebody/Something"], &[]);
     look(&b, &[now(&both, Merged, 10)]);
     assert_eq!(shown(&b, &theirs), [(1, Merged)]);
+    assert_eq!(status(&b, &theirs), "review");
+}
+
+/// Another team still has it, so it is looked at. That is no reason to move an issue of this one,
+/// or to end what an agent is at.
+#[test]
+fn what_a_team_took_off_its_list_moves_its_issues_no_more() {
+    for ends in [Merged, Closed] {
+        let b = bench();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        link(&b, "OTH", &[], &[REPO]);
+        let a = b.agent("agent-a", "one");
+        let (id, waits) = (with_lines(&b, "chore", 0, 0), with_lines(&b, "chore", 0, 0));
+        let mut new = new_issue("Theirs");
+        new.team = Some("OTH".into());
+        let theirs = create(&b, new);
+        claim(&b, &a, &id);
+        let mut one = pull(1, &id, 5);
+        one.title = format!("{waits} and {theirs}");
+        look(&b, &[now(&one, Open, 5)]);
+        link(&b, "TST", &[REPO], &[]);
+        let at = later(&b);
+        look(&b, &[now(&one, ends, at)]);
+        for id in [&id, &waits] {
+            assert_eq!(status(&b, id), "review", "{ends:?}");
+            // It is no secret what became of it.
+            assert_eq!(shown(&b, id), [(1, ends)]);
+        }
+        assert_eq!(b.store.lost_claim(&a.ctx(), &id).unwrap(), None);
+        assert_ne!(status(&b, &theirs), "review", "{ends:?}");
+
+        // It has it again. What was merged meanwhile doesn't lie in wait, and the next one counts.
+        link(&b, "TST", &[], &[REPO]);
+        let again = later(&b) + 5;
+        let repo = RepoSeen {
+            answered_at: LINKED + again * 1000,
+            ..seen_as(REPO, Some(facts(5, REPO)))
+        };
+        until(&b, LINKED + again * 1000 + AHEAD);
+        b.store.saw_pulls(&repo, &[now(&one, ends, at)]).unwrap();
+        let two = pull(2, &waits, again + 1);
+        look(&b, &[now(&two, Draft, again + 1)]);
+        look(&b, &[now(&two, Closed, again + 2)]);
+        assert_eq!(status(&b, &waits), "review", "{ends:?}");
+        let three = pull(3, &waits, again + 3);
+        look(&b, slice::from_ref(&three));
+        look(&b, &[now(&three, Merged, again + 4)]);
+        assert_eq!(status(&b, &waits), "done", "{ends:?}");
+    }
+}
+
+/// It came from a team that has the repository. Its new one never had it, and took nothing off.
+#[test]
+fn an_issue_in_a_team_that_never_had_the_repository_still_goes_by_its_pull_requests() {
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let id = with_lines(&b, "chore", 0, 0);
+    let one = pull(1, &id, 1);
+    look(&b, slice::from_ref(&one));
+    let ids = slice::from_ref(&id);
+    let moved = b.store.move_to_team(&owner_ctx(), ids, "OTH").unwrap();
+    let new = &moved.issues[0].to;
+    assert_eq!(status(&b, new), "review");
+    let done = [followed(new, 1, "review", "done")];
+    assert_eq!(look(&b, &[now(&one, Merged, later(&b))]), done);
 }
 
 #[test]
@@ -2711,6 +2776,11 @@ fn a_removed_team_takes_its_repositories_along() {
     assert_eq!(count(&b, "SELECT count(*) FROM pull_commits"), 1);
     let other = seen_as("a/b", Some(facts(8, "a/b")));
     b.store.saw_pulls(&other, &[pull(1, "no-id", 1)]).unwrap();
+    // This one had the first of them too, and took it off.
+    link(&b, "OTH", &["a/b"], &["a/b", REPO]);
+    look(&b, &[pull(2, "no-id", 1)]);
+    link(&b, "OTH", &["a/b", REPO], &["a/b"]);
+    assert_eq!(count(&b, "SELECT count(*) FROM repo_teams"), 4);
     trash(&b, TrashKind::Team, "TST");
     empty(&b, &[(TrashKind::Team, &"TST")]);
     assert_eq!(count(&b, "SELECT count(*) FROM repos"), 1);
@@ -2760,7 +2830,7 @@ fn an_edit_of_the_links_is_still_an_edit() {
     assert!(linked.can_undo);
     b.store.undo(&owner_ctx(), linked.event, None).unwrap();
     assert_eq!(basics(&b).teams[0].repos, [""; 0]);
-    assert_eq!(count(&b, "SELECT count(*) FROM repo_teams"), 0);
+    assert_eq!(count(&b, "SELECT count(linked_at) FROM repo_teams"), 0);
     set(&b, &id, Field::Title, json!("One"), json!("Two")).unwrap();
     let _: Value = json!(null);
 }

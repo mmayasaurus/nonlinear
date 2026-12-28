@@ -57,6 +57,14 @@ pub(crate) fn is_its_branch(
     }
 }
 
+/// Whether the issue's team had the repository and took it off its list. Another team can still
+/// have it. A team that never had it is another matter: its issue came from one that has.
+pub(crate) fn is_off_its_list(conn: &Connection, issue: i64, repo: i64) -> Result<bool, CoreError> {
+    let sql = "SELECT EXISTS(SELECT 1 FROM repo_teams JOIN issues USING(team_id)
+                   WHERE issues.id = ?1 AND repo_id = ?2 AND linked_at IS NULL)";
+    Ok(conn.query_row(sql, [issue, repo], |r| r.get(0))?)
+}
+
 /// What changed about the pull requests of one issue since the last look.
 #[derive(Debug, Clone)]
 pub(crate) struct Changed {
@@ -184,7 +192,7 @@ fn moved_by_hand(conn: &Connection, issue: i64) -> Result<Option<Ms>, CoreError>
 }
 
 /// How each pull request that finishes an issue counts, and its number, in the repositories that
-/// somebody still looks at.
+/// somebody still looks at, apart from those that the issue's own team took off its list.
 ///
 /// A merge into the main branch only counts if it is newer than what somebody did by hand. An
 /// older one has had its effect, or came too late for it. And none can finish an issue that was
@@ -196,10 +204,11 @@ fn those_that_count(
 ) -> Result<Vec<(Counts, u32)>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT pull_requests.state, into_default, pull_requests.number, from_outside, by_a_person,
-             branch
+             branch, pull_requests.repo_id
          FROM issue_pulls JOIN pull_requests ON pull_requests.id = pull_id
          WHERE issue_id = ?1 AND kind = 'finishes'
-             AND EXISTS(SELECT 1 FROM repo_teams WHERE repo_teams.repo_id = pull_requests.repo_id)
+             AND EXISTS(SELECT 1 FROM repo_teams
+                 WHERE repo_teams.repo_id = pull_requests.repo_id AND linked_at IS NOT NULL)
              AND (pull_requests.state <> 'merged' OR NOT into_default
                  OR merged_at > max(coalesce(?2, 0),
                      (SELECT created_at FROM issues WHERE issues.id = ?1)))",
@@ -207,6 +216,9 @@ fn those_that_count(
     let mut rows = statement.query(params![issue, by_hand])?;
     let mut all = Vec::new();
     while let Some(row) = rows.next()? {
+        if is_off_its_list(conn, issue, row.get(6)?)? {
+            continue;
+        }
         let state = crate::pulls::state_of(&row.get::<_, String>(0)?)?;
         let (from_outside, by_a_person): (bool, bool) = (row.get(3)?, row.get(4)?);
         let is_own = by_a_person || is_its_branch(conn, &row.get::<_, String>(5)?, issue)?;

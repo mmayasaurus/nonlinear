@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use crate::history::one;
 use crate::issues::known_issue;
 use crate::pull_ids::named_in;
-use crate::pull_moves::{Changed, Counts, follow, is_its_branch};
+use crate::pull_moves::{Changed, Counts, follow, is_its_branch, is_off_its_list};
 use crate::store::SYSTEM;
 use crate::things::Thing;
 use crate::{CoreError, Field, Ms, Store, Tx, What};
@@ -135,7 +135,8 @@ impl Store {
                      (SELECT max(linked_at, coalesce(
                              (SELECT max(updated_at) FROM pull_requests WHERE repo_id = repos.id), 0))
                          FROM repo_teams JOIN repos ON repos.id = repo_id
-                         WHERE team_id = teams.id AND repos.name = chosen.value)
+                         WHERE team_id = teams.id AND linked_at IS NOT NULL
+                             AND repos.name = chosen.value)
                  FROM teams, json_each(teams.repos) chosen
                  WHERE teams.trashed_at IS NULL ORDER BY teams.id, chosen.key",
             )?;
@@ -538,7 +539,8 @@ impl<'a> Look<'a> {
         };
         for team in self.teams.iter().filter(|team| !team.is_known) {
             conn.execute(
-                "INSERT INTO repo_teams(team_id, repo_id, linked_at) VALUES(?1, ?2, ?3)",
+                "INSERT INTO repo_teams(team_id, repo_id, linked_at) VALUES(?1, ?2, ?3)
+                 ON CONFLICT(team_id, repo_id) DO UPDATE SET linked_at = excluded.linked_at",
                 params![team.team, id, team.since],
             )?;
         }
@@ -724,6 +726,18 @@ impl Pull<'_> {
                 params![issue, pull, kind],
             )?;
         }
+        // Nor does one that is merged while the issue's team doesn't have the repository, also if
+        // the team has it again later.
+        let is_merged = now.state == PullState::Merged;
+        for (issue, _) in self.ties.stay.iter().filter(|_| is_merged) {
+            if is_off_its_list(conn, *issue, repo)? {
+                conn.execute(
+                    "UPDATE issue_pulls SET kind = 'related'
+                     WHERE issue_id = ?1 AND pull_id = ?2 AND kind = 'finishes'",
+                    [*issue, pull],
+                )?;
+            }
+        }
         for issue in &self.ties.gone {
             conn.execute(
                 "DELETE FROM issue_pulls WHERE issue_id = ?1 AND pull_id = ?2",
@@ -794,6 +808,9 @@ impl Pull<'_> {
             }
         }
         for (issue, was, is) in changes {
+            if is_off_its_list(tx.conn, issue, repo)? {
+                continue;
+            }
             // One of a stranger or a program is only shown, until it is merged. And one that was
             // over before anybody saw it has changed nothing.
             let only_shown = is.or(was) == Some(Counts::NotYet);
@@ -923,7 +940,8 @@ fn row_of(conn: &Connection, repo: &RepoSeen) -> Result<Option<RepoRow>, CoreErr
         });
         row.optional()
     };
-    let linked = "name = ?1 AND EXISTS(SELECT 1 FROM repo_teams WHERE repo_id = repos.id)";
+    let linked = "name = ?1 AND EXISTS(SELECT 1 FROM repo_teams
+        WHERE repo_id = repos.id AND linked_at IS NOT NULL)";
     let linked = read(linked, &repo.linked_as)?;
     let Some(facts) = &repo.facts else {
         return Ok(linked);
@@ -1014,15 +1032,16 @@ pub(crate) fn state_of(word: &str) -> Result<PullState, CoreError> {
     })
 }
 
-/// The repositories that a team doesn't have any more. If it gets one back, what was closed
-/// meanwhile doesn't count.
+/// The repositories that a team took off its list. The row stays without a time: that is how this
+/// is told from a team that never had it. If it gets one back, what was closed meanwhile doesn't
+/// count.
 pub(crate) fn forget_unlinked(
     conn: &Connection,
     team: i64,
     repos: &Value,
 ) -> Result<(), CoreError> {
     conn.execute(
-        "DELETE FROM repo_teams WHERE team_id = ?1 AND repo_id IN (
+        "UPDATE repo_teams SET linked_at = NULL WHERE team_id = ?1 AND repo_id IN (
              SELECT id FROM repos WHERE name NOT IN (SELECT value FROM json_each(?2)))",
         params![team, repos.to_string()],
     )?;

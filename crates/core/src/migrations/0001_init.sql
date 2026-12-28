@@ -174,7 +174,8 @@ CREATE TABLE repos(id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL COLLATE NOCASE,                          -- of today. Somebody else can take an old one, so only the number counts.
   private INTEGER NOT NULL DEFAULT 1, default_branch TEXT) STRICT;
 CREATE TABLE repo_teams(team_id INTEGER NOT NULL REFERENCES teams, repo_id INTEGER NOT NULL REFERENCES repos,
-  linked_at INTEGER NOT NULL,                                 -- by GitHub's clock. What was closed by then doesn't count.
+  linked_at INTEGER,                                          -- by GitHub's clock. What was closed by then doesn't count. Empty
+                                                              -- if the team took it off its list since.
   PRIMARY KEY(team_id, repo_id)) STRICT;                      -- teams.repos is what the owner chose, and this what came of it
 CREATE TABLE pull_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, repo_id INTEGER NOT NULL REFERENCES repos, number INTEGER NOT NULL,
   title TEXT NOT NULL, branch TEXT NOT NULL,                  -- from outside. Both are empty while it belongs to no issue.
