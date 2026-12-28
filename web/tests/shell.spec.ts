@@ -223,6 +223,24 @@ test('going back and forward, by the keys and by the buttons of a mouse', async 
   for (const other of [0, 1, 2]) await button(other)
   await expect(heading(page, 'Inbox')).toBeVisible()
   expect(path(page)).toBe('/inbox')
+
+  // Whoever goes to where they are, by a press or by the keys, makes no step: one step back leads
+  // away. Nothing of the screen begins anew either.
+  await entry(page, 'All issues').click()
+  await expect(page.getByRole('row').first()).toBeVisible()
+  await page.getByRole('row', { name: /^TST-2 / }).focus()
+  await keys(page, 'x')
+  for (let at = 0; at < 3; at++) {
+    await page.mouse.move(5, 5)
+    await entry(page, 'All issues').click()
+  }
+  await page.getByRole('main').focus()
+  await keys(page, 'g', 'a', 'g', 'a')
+  await expect(page.getByRole('status', { name: 'Marked' })).toHaveText('TST-2 is marked')
+  await keys(page, 'Meta+[')
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  await keys(page, 'Meta+]')
+  await expect(page.getByRole('status', { name: 'Marked' })).toHaveText('TST-2 is marked')
 })
 
 for (const size of ['usual', 'least'] as const) {
@@ -554,6 +572,39 @@ test('a screen that stands over another one leaves it where it is, and closing l
     expect(path(page)).toBe('/inbox')
     await expect(page).toHaveTitle('Inbox')
   }
+  // However somebody came to it, closing it is no step of its own: forward again, from what came
+  // after it, or because the app asked for it a second time.
+  const steps = () => page.evaluate(() => history.length)
+  const dialog = page.getByRole('dialog', { name: 'New issue' })
+  const before = await steps()
+  await keys(page, 'Meta+]')
+  await expect(dialog).toBeVisible()
+  await keys(page, 'Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(path(page)).toBe('/inbox')
+  await keys(page, 'Meta+]')
+  await expect(dialog).toBeVisible()
+  await lead(page, '/new')
+  await expect(dialog).toBeVisible()
+  await keys(page, 'Escape')
+  await expect(dialog).toHaveCount(0)
+  await keys(page, 'Meta+]')
+  await expect(dialog).toBeVisible()
+  await lead(page, '/crew')
+  await expect(page.locator('main h1')).toHaveText('Crew and accounts')
+  await keys(page, 'Meta+[')
+  await expect(dialog).toBeVisible()
+  await keys(page, 'Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(heading(page, 'Crew and accounts')).toBeVisible()
+  expect(await steps()).toBe(before + 1)
+  // Over it lies what was opened last, and the way back is as it was: the dialog, then the Inbox.
+  await keys(page, 'Meta+[')
+  await expect(dialog).toBeVisible()
+  await keys(page, 'Meta+[')
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+
   // Opened as the first thing, as the app's menu does: it stands over where the window begins.
   const first = await openWindow({ ...shell, path: '/new' })
   await expect(first.getByRole('dialog', { name: 'New issue' })).toBeVisible()
@@ -933,6 +984,11 @@ test('what a screen gives the window can break too, and takes nothing else down'
   expect(path(over)).toBe('/waiting')
   await expect(over.getByRole('dialog')).toHaveCount(0)
   await expect(over.getByRole('alert')).toHaveCount(0)
+  // "Try again" opens it again.
+  await over.evaluate(() => window.dispatchEvent(new Event('made-up-mended')))
+  await messages(over).getByRole('button', { name: 'Try again' }).click()
+  await expect(over.getByRole('dialog', { name: 'New issue' })).toBeVisible()
+  expect(path(over)).toBe('/new')
 
   // The name of a screen.
   const name = await openWindow({ ...shell, path: '/issue/TST-3?breaks=name' })

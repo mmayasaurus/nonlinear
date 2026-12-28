@@ -22,7 +22,7 @@ function ForLinks({ children }: { children: ReactNode }) {
   return (
     <RouterProvider
       navigate={(address) => {
-        settle(navigate(address))
+        settle(navigate(address, { replace: isHere(address) }))
       }}
       useHref={useHref}
     >
@@ -30,6 +30,9 @@ function ForLinks({ children }: { children: ReactNode }) {
     </RouterProvider>
   )
 }
+
+/** Whoever goes to where they are makes no step: one step back has to lead away. */
+const isHere = (address: string) => address === window.location.pathname + window.location.search
 
 /** In its plain form the router goes at once, and gives nothing back. It would give a promise
     if it had loaders to wait for, and it has none here. */
@@ -50,6 +53,15 @@ export interface Address {
   entry: string
   /** How the window got here: `back` is by going back or forward in the history. */
   came: 'new' | 'back' | 'instead'
+  /** Which entry of the history it is, counted from the first one. The router writes that into
+      the entry for itself, and its documentation doesn't say so. Without it nothing is known. */
+  step: number | undefined
+}
+
+function stepNow(): number | undefined {
+  const { state } = window.history as { state: unknown }
+  const step = typeof state === 'object' && state !== null && 'idx' in state ? state.idx : undefined
+  return typeof step === 'number' ? step : undefined
 }
 
 const cameBy = { PUSH: 'new', POP: 'back', REPLACE: 'instead' } as const
@@ -57,7 +69,7 @@ const cameBy = { PUSH: 'new', POP: 'back', REPLACE: 'instead' } as const
 export function useAddress(): Address {
   const { pathname, search, key } = useLocation()
   const came = cameBy[useNavigationType()]
-  return useMemo(() => ({ path: pathname, choices: search, entry: key, came }), [pathname, search, key, came])
+  return useMemo(() => ({ path: pathname, choices: search, entry: key, came, step: stepNow() }), [pathname, search, key, came])
 }
 
 export interface Going {
@@ -65,6 +77,8 @@ export interface Going {
   to: (address: string, how?: { instead?: boolean }) => void
   back: () => void
   forward: () => void
+  /** So many steps at once: back if it is less than 0. */
+  by: (steps: number) => void
 }
 
 export function useGo(): Going {
@@ -72,13 +86,16 @@ export function useGo(): Going {
   return useMemo(
     () => ({
       to: (address, { instead = false } = {}) => {
-        settle(navigate(address, { replace: instead }))
+        settle(navigate(address, { replace: instead || isHere(address) }))
       },
       back: () => {
         settle(navigate(-1))
       },
       forward: () => {
         settle(navigate(1))
+      },
+      by: (steps) => {
+        settle(navigate(steps))
       },
     }),
     [navigate],

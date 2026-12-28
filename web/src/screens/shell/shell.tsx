@@ -88,7 +88,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const isOver = here.to === 'screen' && here.screen.over === true
   // A screen that stands over another one leaves that one where it is.
   // With its own choices, and its own place in the history.
-  const [under, setUnder] = useState(isOver ? { path: '/', choices: '', entry: address.entry } : address)
+  const [under, setUnder] = useState(isOver ? { path: '/', choices: '', entry: address.entry, step: address.step } : address)
   if (!isOver && under !== address) setUnder(address)
   const below = isOver ? under : address
   let shown = isOver ? whereTo(built, basics, under.path, home) : here
@@ -214,8 +214,12 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, takeKeys: () => () => undefined }), [address.entry])
   const isAlone = shown.to === 'screen' && shown.screen.alone === true
   const close = () => {
-    // Opened in this window: back to where it was opened. Else to the screen below it.
+    // Opened in this window: back to where it was opened. Whoever came to it by a step back or
+    // forward goes to the entry of the screen below, so that one isn't in the history twice.
+    // Opened as the first thing: there is no such entry, and it takes the place of this one.
+    const by = under.step === undefined || address.step === undefined ? 0 : under.step - address.step
     if (address.came === 'new') go.back()
+    else if (by !== 0) go.by(by)
     else go.to(under.path === '/' ? (home ?? '/') : under.path + under.choices, { instead: true })
   }
 
@@ -299,12 +303,13 @@ interface ShownProps {
 
 /** What an address leads to, drawn. */
 function Shown({ leads, path, choices, home, close, onGone, isOver = false }: ShownProps) {
+  const go = useGo()
   if (leads.to === 'elsewhere') return <Elsewhere address={leads.address + choices} />
   if (leads.to === 'nowhere') return <Nowhere nothing={leads} path={path} home={home} />
   const { screen, at, parts } = leads
   const drawn = (
     // What stands over the page goes if it breaks, and the screen below is there again.
-    <Broke name={nameOf(screen, at)} {...(isOver && { as: 'piece', onBroke: close })}>
+    <Broke name={nameOf(screen, at)} {...(isOver && { as: 'piece', onBroke: close, onAgain: () => { go.to(path + choices) } })}>
       <screen.screen {...at} close={close} />
     </Broke>
   )

@@ -15,6 +15,8 @@ interface BrokeProps {
   as?: 'screen' | 'piece' | 'window'
   /** For a piece, once it is gone: to close what was open. */
   onBroke?: () => void
+  /** For a piece that `onBroke` took away with everything around it: opens it again. */
+  onAgain?: () => void
   children: ReactNode
 }
 
@@ -46,7 +48,8 @@ export class Broke extends Component<BrokeProps, { wrong: string | undefined }> 
   }
 
   again = () => {
-    this.setState({ wrong: undefined })
+    if (this.props.onAgain) this.props.onAgain()
+    else this.setState({ wrong: undefined })
   }
 
   override render() {
