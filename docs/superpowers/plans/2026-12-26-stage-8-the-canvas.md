@@ -62,6 +62,7 @@ Excalidraw gives every shape a version. Its own way to join two copies, `reconci
 | An agent changes a thing that someone else changed since | Nothing of its call is saved. It is told what stands there now, exit 1, and tries again |
 | The owner changes a thing that an agent changed since | The owner's hand wins. The agent's state stays in the history, both are told, and one press brings it back |
 | An agent's change arrives for a thing under the owner's hand, or not saved yet | The window waits with it until the hand lets go |
+| Another person moves the same thing (stage 9g, Task 4) | The later one counts; while the home of the canvas sleeps, the mark says which that is (it comes along with the change). The other state stays in the list of changes, both are told, and one press brings it back |
 
 **Undo is each one's own.** `⌘Z` takes back the owner's last step and never an agent's: agents' changes come in with `CaptureUpdateAction.NEVER`, which keeps them out of it (Excalidraw's API page, `updateScene`). It forgets when the window closes, so the list of changes has "Take back" for each. An agent has `non canvas undo`, for its own last change only.
 
@@ -86,7 +87,7 @@ Excalidraw gives every shape a version. Its own way to join two copies, `reconci
 ### What it won't do
 - Nonlinear still can't wake a session that isn't listening (1.6 in the design).
 - Drawing by hand doesn't work with VoiceOver or the keyboard. Excalidraw's own project lists this as open (its issues 13142 and 7492). Everything else on this page does, through a list of all things.
-- A screen can't load anything: no pictures, fonts or code from the internet. A screen that shows nothing without its script stays empty on the canvas, and the agent is told.
+- On the canvas a screen can't load anything: no pictures, fonts or code from the internet, because it lies there as a picture. In "Try it" that is a setting for each screen: "May use the internet": **No** / Yes, always in sight, with "Its code can then send out what is in it." The same window opens an HTML file that hangs on an issue, by "Show it as a page". A screen that shows nothing without its script stays empty on the canvas, and the agent is told.
 
 ## What only the owner can decide
 1. **When.** Recommended: the first part right after 1b, because everything drawn for later stages can then be sketched with you. *If you say nothing: that, as lane C.*
@@ -105,7 +106,8 @@ Those of 1b, and:
 - **Its Mermaid part is left out** with npm's `overrides` (an empty package of ours), which removes about 150 of 250 packages (counted from the npm registry; count again from the lock file). What stays is on 1b's list, except the two in decision 6. The check must also read `(MIT AND Zlib)` (pako) and the old form of `fuzzy`, which is MIT.
 - **Fonts:** Excalifont, Nunito, Lilita One, Comic Shanns, Cascadia, Virgil and Assistant, each with its licence (OFL-1.1, Comic Shanns MIT), as Excalidraw cut them. Excalifont has no licence file; its makers confirm OFL-1.1 (their discussion 11623). Not Xiaolai (12.7 MB, for Chinese characters; Task 1 tries whether the Mac's own font takes over) and not Liberation Sans (used only on servers, and the version of the file is unclear).
 - **Text on a canvas is somebody's words.** Agents see it quoted, never as an instruction.
-- **Limits:** 2,000 things on a canvas, 500 in one call, 200 KB for one thing, screens from 240 to 3,840 wide and to 4,000 high.
+- **Up to here it is quick, as far as Task 1 measures it:** 2,000 things on a canvas, 200 KB for one thing, screens of 2 MB, from 240 to 3,840 wide and to 4,000 high. Past that it goes on and says "This can get slow". One call brings up to 500 things, and an agent with more sends several.
+- **No limit of our own stops the owner** (design 2.1, rule 12). The word of an agent, a screen or a text from outside opens nothing.
 - **Tables change only by new numbered files,** called `NNNN_….sql` below. The number is given when the pull request is merged.
 - **Never use a name from Excalidraw's site that isn't in v0.18.1.** The site and its changelog describe the unreleased version.
 
@@ -160,13 +162,13 @@ Task 2 waits for 1b's Tasks 5 and 6 and, because of the tables, for its Task 20;
 | Does our page's `frame-src` also stop a frame that sends itself elsewhere? (WebKit's source says so: `PolicyChecker.cpp`) | Take the frame out as soon as it loads twice |
 | A real session in the Claude desktop app starts `non wait --for 30m` in the background and ends its turn. Does it go on by itself when a note comes? The same with its Monitor tool, which is made for this (30 minutes at most), through MCP, and with Codex | The note offers a line to paste into the agent's chat |
 | Which form do agents write right? 5 sketches and 5 screens each by two model families: shape list, full data, HTML. Count: refused, overlapping, cut off | The better one for sketches |
-| 2,000 things and 30 pictures: open within 1 second, no frame over 32 ms while dragging | A lower limit, said on the page |
+| 2,000 things and 30 pictures: open within 1 second, no frame over 32 ms while dragging | A lower number at which the page says that it can get slow |
 
 - [ ] **Step 5: Commit.** `git commit -m "docs: draw the canvas and write down what its trial showed"`
 
 ### Task 2: Core: canvases, things and changes
 **Files:** Create: `crates/core/src/canvas/{mod,draw,join,shapes,undo,show}.rs`, `NNNN_canvas.sql`, `crates/wire/src/canvas.rs`. Modify: `changes.rs`, `undo.rs`. Test: `crates/core/tests/canvas.rs`  
-**Interfaces — Produces:** tables `canvases(id AUTOINCREMENT, team_id, project_id, issue_id, title, change_no, created_by, created_at, trashed_at)`, `canvas_things(canvas_id, id TEXT, n, name, body, whole, by, change_no, gone_at, PRIMARY KEY(canvas_id, id), UNIQUE(canvas_id, n))`, `canvas_changes(canvas_id, n, at, by, session_id, say, note_id, undoes, touched, PRIMARY KEY(canvas_id, n))`, guarded by triggers as `events` is. `Changes` gets `canvases: Vec<i64>`.
+**Interfaces — Produces:** tables `canvases(id AUTOINCREMENT, team_id, project_id, issue_id, title, change_no, created_by, created_at, trashed_at)`, `canvas_things(canvas_id, id TEXT, n, name, body, whole, by, change_no, gone_at, PRIMARY KEY(canvas_id, id), UNIQUE(canvas_id, n))`, `canvas_changes(canvas_id, n, at, by, session_id, say, note_id, undoes, touched, PRIMARY KEY(canvas_id, n))`, guarded by triggers as `events` is. A canvas with a `project_id` goes along when the project is shared (9f, Task 7b). `Changes` gets `canvases: Vec<i64>`.
 
 ```rust
 pub struct Draw { pub canvas: i64, pub seen: i64, pub say: String, pub note: Option<i64>, pub steps: Vec<Step> }
@@ -205,14 +207,14 @@ one_change_is_one_event()                                // kind `canvas.change`
 
 ### Task 3: Core: screens, and notes that keep their place
 **Files:** Create: `canvas/{screens,spots,find_again}.rs`, `crates/core/src/notes.rs`, `crates/wire/src/notes.rs`, `NNNN_notes.sql`. Modify: `notices.rs`. Test: `crates/core/tests/{screens,notes}.rs`, `canvas/find_again_tests.rs`  
-**Interfaces — Produces:** tables `screens(id AUTOINCREMENT, canvas_id, thing_id, attachment_id, title, width, height, picked_at, brain_id)` and `looks(sha, width, height, picture, map, PRIMARY KEY(sha, width, height))`. For notes of every kind: `notes(id AUTOINCREMENT, team_id, project_id, issue_id, pin_kind, pin_ref, pin, found, picture, body, author, for_crew, state, at, settled_at, became_issue_id, trashed_at)`, `note_replies(id AUTOINCREMENT, note_id, author, body, change_ref, at, trashed_at)`, `note_seen(note_id, reply_id, crew_id, at)`. `pin_kind` is `canvas` here and has no `CHECK`, so stage 11 adds `lines` without a new table. `pin_ref` is what notes are looked up by (here the canvas's number), `pin` is the exact place as JSON, `change_ref` is what an answer changed (here a change number, for code a commit).
+**Interfaces — Produces:** tables `screens(id AUTOINCREMENT, canvas_id, thing_id, attachment_id, title, width, height, picked_at, brain_id)` and `looks(sha, width, height, picture, map, PRIMARY KEY(sha, width, height))`. For notes of every kind: `notes(id AUTOINCREMENT, team_id, project_id, issue_id, pin_kind, pin_ref, pin, found, picture, body, author, for_who, state, at, settled_at, became_issue_id, trashed_at)`, `note_replies(id AUTOINCREMENT, note_id, author, body, change_ref, at, trashed_at)`, `note_seen(note_id, reply_id, who, at)`. `for_who` and `who` are written as an author is, so a note can be for a person, too (9f). `pin_kind` is `canvas` here and has no `CHECK`, so stage 11 adds `lines` without a new table. `pin_ref` is what notes are looked up by (here the canvas's number), `pin` is the exact place as JSON, `change_ref` is what an answer changed (here a change number, for code a commit).
 ```rust
 // notes of every kind
 pub enum PinnedTo { Canvas { canvas: i64, spot: Spot } }             // stage 11 adds `Lines { … }`
 pub enum Found { Sure, Guess, Lost }                                 // how sure it is that the place is still the right one
 pub enum NoteState { Open, Did, Settled }                            // `Did`: an agent says it is done
 pub struct NoteView { pub id: i64, pub pin: PinnedTo, pub found: Found, pub state: NoteState, pub body: String, pub author: String,
-  pub for_crew: Option<i64>, pub replies: Vec<NoteReply>, pub seen_by: Vec<Seen>, pub picture: Option<String>, pub became: Option<String> }
+  pub for_who: Option<String>, pub replies: Vec<NoteReply>, pub seen_by: Vec<Seen>, pub picture: Option<String>, pub became: Option<String> }
 // what a note on a canvas is pinned to
 pub enum Mark { Point { x: f64, y: f64 }, Box(Area), Loop(Vec<(f64, f64)>) }
 pub struct Spot { pub change: i64, pub mark: Mark, pub on: Vec<On> }
@@ -220,8 +222,8 @@ pub struct On { pub thing: u32, pub part: Option<ScreenPart>, pub within: Area }
 pub struct ScreenPart { pub name: Option<String>, pub id: Option<String>, pub role: String, pub text: String, pub path: String, pub at: Area }
 pub fn find_again(part: &ScreenPart, new: &[ScreenPart]) -> (Option<usize>, Found);                  // pure
 impl Store {
-    pub fn add_note(&self, ctx: &Ctx, new: NewNote) -> Result<i64, CoreError>;                       // NewNote { pin: PinnedTo, body, for_crew, picture }
-    pub fn notes(&self, of: NotesOf) -> Result<Vec<NoteView>, CoreError>;                            // of a pin, an issue, or for a crew member
+    pub fn add_note(&self, ctx: &Ctx, new: NewNote) -> Result<i64, CoreError>;                       // NewNote { pin: PinnedTo, body, for_who, picture }
+    pub fn notes(&self, of: NotesOf) -> Result<Vec<NoteView>, CoreError>;                            // of a pin, an issue, or for somebody: a crew member or a person
     pub fn answer_note(&self, ctx: &Ctx, note: i64, text: &str, did: bool, change_ref: Option<&str>) -> Result<i64, CoreError>;
     pub fn settle_note(&self, ctx: &Ctx, note: i64, settled: bool) -> Result<(), CoreError>;         // the owner only
     pub fn put_screen(&self, ctx: &Ctx, new: NewScreen) -> Result<ScreenSaved, CoreError>;           // a new one, or a new version of `of`
@@ -290,9 +292,9 @@ a_note_of_another_kind_needs_no_new_table()    // a made-up `pin_kind` in a test
 ### Task 8: Web and app: working screens, the drawing room, "Try it"
 **Files:** Create: `web/src/looks/`, `crates/app/src/{drawing_room,try_it}.rs`. Test: `web/tests/screens.spec.ts`, `web/src/looks/*.test.ts`  
 **Interfaces — Produces:** `clean(html): { html, takenOut: string[] }`; `look(html, width, height): Promise<{ picture: Blob, map: ScreenPart[] }>`.
-- [ ] **Step 1: Write the failing tests:** a screen an agent sends is seen within 1 second (the frame itself, at its place) and is a picture within 3; the picture and the frame differ in fewer than 2 of 100 pixels for the 12 screens of the trial; the map has every button, field, link, heading, picture and named part that can be seen, at most 400, and nothing hidden; `clean` takes out scripts, `on…` attributes, `meta`, `base`, `link`, frames, and addresses other than `data:`, table of 40 cases; nothing in the frame runs, and the trap server counts 0; another size in the panel ("Phone", "Tablet", "Desktop", own) makes a new look, and the notes stay on their parts; pulling at a corner only makes the picture bigger; a screen that is broken HTML, empty, or 4,001 high.
+- [ ] **Step 1: Write the failing tests:** a screen an agent sends is seen within 1 second (the frame itself, at its place) and is a picture within 3; the picture and the frame differ in fewer than 2 of 100 pixels for the 12 screens of the trial; the map has every button, field, link, heading, picture and named part that can be seen, at most 400, and nothing hidden; `clean` takes out scripts, `on…` attributes, `meta`, `base`, `link`, frames, and addresses other than `data:`, table of 40 cases; nothing in the frame runs, and the trap server counts 0; another size in the panel ("Phone", "Tablet", "Desktop", own) makes a new look, and the notes stay on their parts; pulling at a corner only makes the picture bigger; a screen that is broken HTML, empty, or 4,001 high (it says that it is big, and is shown).
 - [ ] **Step 2: Implement.** A screen is an `image` in Excalidraw with `customData.screen` and the picture's hash as `fileId`. The drawing room is made at the first need, with `background_throttling(Disabled)`, and closed after 10 quiet minutes.
-- [ ] **Step 3 (owner): "Try it".** Only after decision 4. A window with `incognito`, no key, no command, `on_navigation` for its own address only, `on_new_window` denied, WebRTC taken away in all frames. Attack it once more with the list of Task 1, by an agent that didn't build it. Expected: the trap server counts 0. Closing it, or a script that never ends in it, changes nothing in the main window. **Step 4: Commit.** `git commit -m "web, app: show working screens, and let the owner try them"`
+- [ ] **Step 3 (owner): "Try it".** Only after decision 4. A window with `incognito`, no key, no command, `on_navigation` for its own address only, `on_new_window` denied, WebRTC taken away in all frames. Attack it once more with the list of Task 1, by an agent that didn't build it. Expected: the trap server counts 0. With "May use the internet" that one window may, still without any key and without this Mac's own addresses; the policy of the others stays, and an agent can't turn it on. Closing it, or a script that never ends in it, changes nothing in the main window. **Step 4: Commit.** `git commit -m "web, app: show working screens, and let the owner try them"`
 
 ### Task 9: Web: marking and notes
 **Files:** Create: `Marks.tsx`, `web/src/parts/notes/` (thread, state, who has seen it; stage 11 uses it too). Test: `web/tests/notes.spec.ts`
@@ -327,4 +329,4 @@ Their plans don't exist yet. So these two tasks say what must hold, not with whi
 **In 1b's plan since 2026-12-26:** one function, `files_in_use`, for the sweep and the backups; keys by area in `keys.ts`; a licence check that reads joined licences; a trial of whether a frame can send itself to another address. **For Task 2 to add, because it costs no more then than now:** `Changes` names a canvas, best as a list of kind and number, so that notes on code (11a) fit in too; `CoreError::Changed` can name a thing on a canvas; `TrashKind` and `Store::undo` know canvases.
 
 ## What this plan leaves for later
-Looking and notes on the phone: pictures and maps are ready for it, the page isn't (2). Several agents asked for versions at once by the orchestrator (6b). A canvas inside a wiki page, and canvases in the list of documents (7). Notes on lines of code with the same threads and the same `wait` (11a). Live cards that show an issue's status on the canvas, sticky notes that shrink their text (Excalidraw's next release has them), marking a screen in the middle of "Try it", and drawing with a pencil on an iPad: when somebody misses them.
+"Try it" for a screen that somebody else shared (9f). Several people on one canvas at the same moment, with their pointers (9g, Task 4). Looking and notes on the phone: pictures and maps are ready for it, the page isn't (2). Several agents asked for versions at once by the orchestrator (6b). A canvas inside a wiki page, and canvases in the list of documents (7). Notes on lines of code with the same threads and the same `wait` (11a). Live cards that show an issue's status on the canvas, sticky notes that shrink their text (Excalidraw's next release has them), marking a screen in the middle of "Try it", and drawing with a pencil on an iPad: when somebody misses them.
