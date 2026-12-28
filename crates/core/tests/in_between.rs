@@ -2849,6 +2849,115 @@ fn an_older_undo_leaves_the_owners_label_of_another_team_and_its_level() {
     only_the_owner_passes(&b, "OTH-1");
 }
 
+/// The number of that label in a team, also if it is in the trash.
+fn look_of(b: &Bench, team: &str) -> i64 {
+    let sql = "SELECT labels.id FROM labels JOIN teams ON teams.id = team_id
+               WHERE labels.name = ?1 AND prefix = ?2";
+    b.store
+        .read(|c| Ok(c.query_row(sql, [LOOK, team], |r| r.get::<_, i64>(0))?))
+        .unwrap()
+}
+
+/// The question about the level, as it is shown.
+fn level_asked(over: &[ChangedSince]) -> Vec<[Option<&str>; 3]> {
+    let level = over
+        .iter()
+        .filter(|one| one.field == Some(Field::ProofLevel));
+    let words = level.map(|one| [&one.now, &one.back, &one.by].map(|words| words.as_deref()));
+    words.collect()
+}
+
+/// The label of the other team went into the trash, and with nothing to see there the owner said
+/// that an agent is enough. Once the move goes back, a label shows again.
+#[test]
+fn a_label_that_shows_again_after_a_move_goes_back_brings_its_level() {
+    let b = two_teams();
+    let id = b.issue("An issue");
+    look(&b, &id, true);
+    let event = moved(&b, &id);
+    trash(&b, TrashKind::Label, look_of(&b, "OTH"));
+    assert_eq!(pair(&b, "OTH-1"), (false, Some("owner".into())));
+    set(
+        &b,
+        "OTH-1",
+        Field::ProofLevel,
+        json!("owner"),
+        json!("agent"),
+    )
+    .unwrap();
+
+    let (over, _) = asked(&b, event);
+    assert_eq!(
+        level_asked(&over),
+        [[Some("agent"), Some("owner"), Some("owner")]]
+    );
+    let undone = undo_anyway(&b, event).unwrap();
+    assert_eq!(pair(&b, &id), by_the_owner());
+    let back = undo(&b, undone.events[0]).unwrap();
+    assert_eq!(pair(&b, "OTH-1"), (false, Some("agent".into())));
+    undo(&b, back.events[0]).unwrap();
+    only_the_owner_passes(&b, &id);
+}
+
+/// Another level that was chosen while the label was in the trash wasn't chosen beside it.
+#[test]
+fn an_older_level_doesnt_come_back_under_a_label_that_was_in_the_trash_then() {
+    let b = Bench::quick();
+    let id = b.issue("An issue");
+    look(&b, &id, true);
+    let label = look_of(&b, "TST");
+    trash(&b, TrashKind::Label, label);
+    let events = set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+    let undone = undo(&b, events[0]).unwrap().events[0];
+    // There and back as long as it is in the trash.
+    let again = undo(&b, undone).unwrap().events[0];
+    assert_eq!(pair(&b, &id), (false, Some("agent".into())));
+    let undone = undo(&b, again).unwrap().events[0];
+    put_back(&b, TrashKind::Label, label);
+    assert_eq!(undo(&b, undone).unwrap().events, [0_i64; 0]);
+    only_the_owner_passes(&b, &id);
+}
+
+/// Then something is another than before, and the answer says why.
+#[test]
+fn a_level_that_stays_for_the_owners_label_is_spoken_of() {
+    let b = Bench::quick();
+    let id = b.issue("An issue");
+    let says = "The level of proof of TST-1 stays, because the label \"I want to see it\" is on.";
+    let level = set(&b, &id, Field::ProofLevel, json!(null), json!("owner")).unwrap();
+    look(&b, &id, true);
+    let undone = undo(&b, level[0]).unwrap();
+    assert_eq!((undone.message.as_str(), undone.events), (says, vec![]));
+
+    // Beside something else that does go back.
+    let id = b.issue("Another issue");
+    let both = Edit {
+        what: What::Issue(id.clone()),
+        changes: vec![
+            change(Field::Title, json!("Another issue"), json!("New")),
+            change(Field::ProofLevel, json!(null), json!("owner")),
+        ],
+    };
+    let both = b.store.edit(&owner_ctx(), &[both]).unwrap();
+    look(&b, &id, true);
+    let undone = undo(&b, both[0]).unwrap();
+    let says = format!(
+        "Took back the change to the title of TST-2. {}",
+        says.replace("TST-1", "TST-2")
+    );
+    assert_eq!(undone.message, says);
+    assert_eq!(pair(&b, &id), by_the_owner());
+
+    // Where nothing was left to take back, it says that.
+    let title = set(&b, &id, Field::Title, json!("Another issue"), json!("New")).unwrap();
+    set(&b, &id, Field::Title, json!("New"), json!("Another issue")).unwrap();
+    let undone = undo(&b, title[0]).unwrap();
+    assert_eq!(
+        undone.message,
+        "It is as it was before already, so nothing changed."
+    );
+}
+
 /// A team can have this label and there can be one for every team too. An issue with both keeps
 /// the level until the last of them is gone.
 #[test]

@@ -155,14 +155,16 @@ pub(crate) fn shown_now(conn: &Connection, on: On) -> Result<Value, CoreError> {
     Ok(json!(shown))
 }
 
-/// Which labels for the owner's own look an issue has, those in the trash too.
-pub(crate) fn own_looks(conn: &Connection, issue: i64) -> Result<Vec<i64>, CoreError> {
-    let worn = worn(conn, On::Issue(issue))?;
-    Ok(worn
-        .iter()
-        .filter(|w| w.is_own_look())
-        .map(|w| w.id)
-        .collect())
+/// The labels for the owner's own look that an issue has, those in the trash too.
+pub(crate) fn own_looks(conn: &Connection, issue: i64) -> Result<Vec<Worn>, CoreError> {
+    let mut looks = worn(conn, On::Issue(issue))?;
+    looks.retain(Worn::is_own_look);
+    Ok(looks)
+}
+
+/// Whether one of these labels is there to see.
+pub(crate) fn one_shows(looks: &[Worn]) -> bool {
+    looks.iter().any(|look| look.shows)
 }
 
 /// The level of proof that an issue has of its own. Nothing while it follows the rules.

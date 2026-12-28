@@ -18,11 +18,13 @@ use crate::claims::holder;
 use crate::crew_settings::teams_in_words;
 use crate::edit::{Purpose, Since, edit_in, now};
 use crate::edit_events::name_of;
+use crate::edit_issue::stays_for_the_owner;
 use crate::edit_rules::{Kind, changed_by};
 use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
 use crate::issues::{is_there, issue_name};
+use crate::label_names::OWNER_CHECKS;
 use crate::moved_issues::{Moving, move_back};
 use crate::relations::tie_again;
 use crate::retired::is_about_an_owner;
@@ -118,6 +120,16 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         match way {
             Way::Edit(kind) => {
                 let back = way_back(tx.conn, *kind, &event)?;
+                let level = back
+                    .changes
+                    .iter()
+                    .find(|one| one.field == Field::ProofLevel);
+                if let (Some(level), Some(issue)) = (level, event.issue)
+                    && !said.level_stays.contains(&issue)
+                    && stays_for_the_owner(tx, issue, &level.to, purpose)?
+                {
+                    said.level_stays.push(issue);
+                }
                 let before = newest_event(tx.conn)?;
                 edit_in(tx, slice::from_ref(&back), purpose)?;
                 // One that was as wanted already isn't spoken of.
@@ -173,7 +185,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let had = said.had_it(tx.conn)?;
     let events = events_of_step(tx.conn, at)?;
     let message = match events.as_slice() {
-        [] => "It is as it was before already, so nothing changed.".into(),
+        [] if said.level_stays.is_empty() => {
+            "It is as it was before already, so nothing changed.".into()
+        }
         _ => said.message(tx.conn, &had, &over)?,
     };
     Ok(Undone {
@@ -405,6 +419,8 @@ struct Told {
     /// or went there.
     also: Vec<(Option<String>, String)>,
     moved: Vec<Moving>,
+    /// The issues that keep the owner's level, because the label for that is on.
+    level_stays: Vec<i64>,
     /// Whose claims had ended, by the numbers of the issue and of the crew member.
     ended: Vec<(i64, i64)>,
 }
@@ -600,6 +616,12 @@ impl Told {
         }
         if with_more(&[Field::Labels]) {
             said.push(format!("{ONLY_THE_LAST} is on."));
+        }
+        for issue in &self.level_stays {
+            said.push(format!(
+                "The level of proof of {} stays, because the label \"{OWNER_CHECKS}\" is on.",
+                issue_name(conn, *issue)?
+            ));
         }
         Ok(said.join(" "))
     }

@@ -12,7 +12,8 @@ use crate::edit_issue::set_proof_level;
 use crate::issues::{Found, find_issue, issue_name, touch};
 use crate::label_names::in_group;
 use crate::labels::{
-    Labels, On, Worn, own_level, own_looks, owner_comes_along, put_on, take_off, those_that_show,
+    Labels, On, Worn, one_shows, own_level, own_looks, owner_comes_along, put_on, take_off,
+    those_that_show,
 };
 use crate::retired::owned_by_somebody_here;
 use crate::sizes::changed_at_once;
@@ -261,9 +262,9 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         project,
     };
     let had = numbers(&then["labels"]);
-    let had_look = !own_looks(conn, issue.id)?.is_empty();
+    let looks = own_looks(conn, issue.id)?;
     let labels = put_back_labels(tx, &issue, team, &had)?;
-    let level = level_of_the_label(conn, issue.id, had_look, then)?;
+    let level = level_of_the_label(conn, issue.id, &looks, then)?;
     if let Some([now, back]) = &level {
         let words = |level| value_words(conn, Field::ProofLevel, level);
         over.push(ChangedSince {
@@ -319,15 +320,18 @@ fn when_finished(tx: &Tx, issue: i64, event: &Event, can_stay: bool) -> Result<M
 
 /// What becomes of an issue's own level when the label for the owner's own look has just come
 /// back with a move, or gone: the one that it has, and the one that it gets. Nothing if it stays.
+/// `had` are the ones that it had until now. If they were all in the trash, nobody saw one, so the
+/// first one that shows counts as one that comes.
 fn level_of_the_label(
     conn: &Connection,
     issue: i64,
-    had_look: bool,
+    had: &[Worn],
     then: &Value,
 ) -> Result<Option<[Value; 2]>, CoreError> {
-    let has_look = !own_looks(conn, issue)?.is_empty();
+    let has = own_looks(conn, issue)?;
+    let shows_again = !one_shows(had) && one_shows(&has);
     let now = json!(own_level(conn, issue)?);
-    let back = match (had_look, has_look) {
+    let back = match (!had.is_empty() && !shows_again, !has.is_empty()) {
         (false, true) if owner_comes_along(then) => json!("owner"),
         // It came with the label, or the issue would have had it then.
         (true, false) if now == "owner" => match then.get("own_level") {

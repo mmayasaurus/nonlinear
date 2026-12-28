@@ -14,7 +14,7 @@ use crate::issues::{
     issue_name, proof_level, same_issue, touch,
 };
 use crate::label_names::own_look;
-use crate::labels::{Labels, On, own_level, own_looks, shown_now};
+use crate::labels::{Labels, On, one_shows, own_level, own_looks, shown_now};
 use crate::lines::{as_seen as lines_as_seen, as_wanted as lines_as_wanted, lines_now, set_lines};
 use crate::people::{Person, person};
 use crate::projects::in_this_team;
@@ -115,7 +115,7 @@ pub(crate) fn as_seen(
         Field::Parent if let Purpose::TakeBack { event, .. } = purpose => {
             Ok(is_below_it_still(conn, issue.id, event)? || there(to)?)
         }
-        Field::ProofLevel if stays_for_the_owner(tx, issue, to, purpose)? => Ok(true),
+        Field::ProofLevel if stays_for_the_owner(tx, issue.id, to, purpose)? => Ok(true),
         // Two who change different ones don't undo each other.
         Field::Owners => Ok(true),
         Field::Labels => labels(tx, issue)?.as_seen(change, purpose),
@@ -175,7 +175,7 @@ pub(crate) fn set(
         Field::Priority => ("priority", to.clone()),
         Field::Estimate => ("estimate", to.clone()),
         Field::DueOn => ("due_on", to.clone()),
-        Field::ProofLevel if stays_for_the_owner(tx, issue, to, purpose)? => return Ok(()),
+        Field::ProofLevel if stays_for_the_owner(tx, issue.id, to, purpose)? => return Ok(()),
         Field::ProofLevel => return set_proof_level(tx, issue.id, to),
         Field::Project => {
             if let Some(project) = to.as_i64() {
@@ -232,7 +232,7 @@ pub(crate) fn set(
 
 /// The history says which level counted before and which does now. Without one of its own
 /// that is what the team's rules say. It also says whether the label for the owner's own look
-/// was on, for whoever takes this back.
+/// was there to see, for whoever takes this back.
 pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), CoreError> {
     let own = json!(own_level(tx.conn, issue)?);
     if own == *to {
@@ -245,7 +245,7 @@ pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), Cor
     )?;
     touch(tx, issue)?;
     let after = proof_level(tx.conn, issue)?;
-    let looks = json!(!own_looks(tx.conn, issue)?.is_empty());
+    let looks = json!(one_shows(&own_looks(tx.conn, issue)?));
     Said::of_issue(issue)
         .note("proof_level", json!(before), json!(after))
         .note("own_look", looks.clone(), looks)
@@ -253,25 +253,29 @@ pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), Cor
         .save(tx, "issue.proof_level")
 }
 
-/// Whether an issue keeps the owner's level although what gave it that is taken back: the label
-/// for the owner's own look came on since then, or there is another one, and the level goes with
-/// the last of them. Somebody who had chosen another level beside the label gets that back.
-fn stays_for_the_owner(
+/// Whether an issue keeps the owner's level although what gave it that is taken back, because a
+/// label for the owner's own look is on that didn't come with the same step. One in the trash
+/// doesn't count.
+///
+/// That goes by how it was when this line was written, and not by when the label came on: if one
+/// was there to see then, somebody had chosen the other level beside it, and gets that back.
+pub(crate) fn stays_for_the_owner(
     tx: &Tx,
-    issue: &Thing,
+    issue: i64,
     to: &Value,
     purpose: Purpose,
 ) -> Result<bool, CoreError> {
     let Purpose::TakeBack { event, .. } = purpose else {
         return Ok(false);
     };
-    if to == "owner" || own_level(tx.conn, issue.id)?.as_deref() != Some("owner") {
+    if to == "owner" || own_level(tx.conn, issue)?.as_deref() != Some("owner") {
         return Ok(false);
     }
-    let looks = own_looks(tx.conn, issue.id)?;
-    let came = came_in_this_step(tx.conn, issue.id, event)?;
+    let looks = own_looks(tx.conn, issue)?;
+    let came = came_in_this_step(tx.conn, issue, event)?;
     // Those that come off again with the same step don't count.
-    let stays = looks.iter().any(|label| !came.contains(label));
+    let mut looks = looks.iter().filter(|look| look.shows);
+    let stays = looks.any(|look| !came.contains(&look.id));
     let was_on = Event::read(tx.conn, event)?.before["own_look"] == true && came.is_empty();
     Ok(stays && !was_on)
 }
