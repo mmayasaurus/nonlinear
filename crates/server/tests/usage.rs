@@ -1158,6 +1158,89 @@ fn an_answer_of_codex_with_a_name_counts_by_that_and_not_by_the_sum_too() {
     assert_eq!(w.not_understood(1), 3);
 }
 
+/// What was read and written of these lines in a file of Codex, all of which can be understood.
+/// Once in one look, and once with a look after each line.
+fn read_of(lines: &dyn Fn(&World) -> Vec<Value>) -> (i64, i64) {
+    let read = |at_once: bool| {
+        let w = World::new();
+        let one = w.codex("one.jsonl");
+        write(&one, &[meta(T1), turn(Some(T2))]);
+        for line in lines(&w) {
+            write(&one, &[line]);
+            if !at_once {
+                w.look();
+            }
+        }
+        w.look();
+        assert_eq!(w.not_understood(1), 0);
+        let counts = w.of(AiProgram::Codex);
+        (counts.read, counts.written)
+    };
+    let all = read(true);
+    assert_eq!(read(false), all);
+    all
+}
+
+#[test]
+fn an_answer_that_is_written_down_twice_takes_no_other_ones_place() {
+    let named = |w: &World| record(w, T1, "resp_1", [100, 0, 10], [100, 0, 10]);
+    let sum = |w: &World, times: i64| w.count([100 * times, 0, 10 * times], [100, 0, 10]);
+    let before = |w: &World| vec![named(w), named(w), sum(w, 1), sum(w, 2)];
+    assert_eq!(read_of(&before), (200, 20));
+    let after = |w: &World| vec![named(w), sum(w, 1), named(w), sum(w, 2)];
+    assert_eq!(read_of(&after), (200, 20));
+}
+
+#[test]
+fn an_answer_that_never_got_its_sum_takes_no_other_ones_place() {
+    let named =
+        |w: &World, id, times: i64| record(w, T1, id, [100 * times, 0, 10 * times], [100, 0, 10]);
+    let sum = |w: &World, times: i64| w.count([100 * times, 0, 10 * times], [100, 0, 10]);
+    // The next one has no name. By the sum of the session it comes after the first one.
+    let lost = |w: &World| vec![named(w, "resp_1", 1), sum(w, 2)];
+    assert_eq!(read_of(&lost), (200, 20));
+    // The next one has a name, and its own sum. The one after it has only a sum.
+    let two = |w: &World| {
+        vec![
+            named(w, "resp_1", 1),
+            named(w, "resp_2", 2),
+            sum(w, 2),
+            sum(w, 3),
+        ]
+    };
+    assert_eq!(read_of(&two), (300, 30));
+    // A summary is in no sum of the session. Once a later answer of it has shown its own, nobody
+    // waits for that of the summary.
+    let summary = |w: &World| {
+        vec![
+            record(w, T1, "resp_1", [5000, 0, 500], [5000, 0, 500]),
+            record(w, T1, "resp_2", [5007, 0, 501], [7, 0, 1]),
+            w.count([7, 0, 1], [7, 0, 1]),
+            w.count([5007, 0, 501], [5000, 0, 500]),
+        ]
+    };
+    assert_eq!(read_of(&summary), (10_007, 1001));
+    // Two sessions write in turn, and each shows its sum later.
+    let in_turn = |w: &World| {
+        vec![
+            record(w, T1, "resp_1", [100, 0, 10], [100, 0, 10]),
+            record(w, T4, "resp_2", [50, 0, 5], [50, 0, 5]),
+            w.count([50, 0, 5], [50, 0, 5]),
+            w.count([100, 0, 10], [100, 0, 10]),
+        ]
+    };
+    assert_eq!(read_of(&in_turn), (150, 15));
+
+    // Known to be wrong: without the sum of its session nothing tells these two apart, so one is
+    // missing.
+    let nobody_knows = |w: &World| {
+        let mut first = named(w, "resp_1", 1);
+        first["payload"]["thread_token_usage"].take();
+        vec![first, sum(w, 1)]
+    };
+    assert_eq!(read_of(&nobody_knows), (100, 10));
+}
+
 #[test]
 fn a_sum_is_known_by_its_total_too_and_a_model_by_its_turn() {
     let w = World::new();

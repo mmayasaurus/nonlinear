@@ -14,7 +14,10 @@
 //!   the first answer or the first settings that name the new thread. Names of turns are made
 //!   from the time, so those of the copied part also come before the name of the thread itself.
 //! - That an answer with a name comes before the sum that has it in it, and that a summary made
-//!   elsewhere is in no sum: `ccusage`.
+//!   elsewhere is in no sum: `ccusage`. So an answer can have a name and never get a sum.
+//! - That only the first `session_meta` is about the file itself: the source again. The program
+//!   writes its own when it makes the file, and none when it goes on in it. Whatever comes later
+//!   was copied from another session, or notes something new about the same one.
 //!
 //! A sum counts only if the file itself bears it out. What the last request took has to be what
 //! was added to an earlier sum of the same file, and what was read and written has to come to
@@ -30,6 +33,9 @@ use super::{Lines, Said, model, names, number};
 /// How many earlier sums a new one is held against. Two sessions can write into one file in
 /// turn, each with its own.
 const SUMS: usize = 8;
+
+/// How many answers with a name are remembered.
+const NAMED: usize = 16;
 
 /// The kind of a line about an answer to the program's own reviewer, which decides on what an
 /// agent asks to be allowed.
@@ -51,9 +57,23 @@ pub(super) struct Codex {
     own_from: Option<u64>,
     /// The sums of the whole session, the newest last.
     sums: Vec<Sum>,
-    /// Answers that were counted by their name, and that no sum has shown yet: what each took,
-    /// and the sum with it.
-    named: Vec<(Sum, Option<Sum>)>,
+    /// Answers that were counted by their name, the newest last.
+    named: Vec<Named>,
+}
+
+/// An answer that was counted by its name. The sum that has it in it comes later and says the
+/// same once more.
+#[derive(Serialize, Deserialize)]
+struct Named {
+    /// Stands for its name. A line about it can come twice.
+    answer: i64,
+    /// Stands for the thread that it is of.
+    thread: i64,
+    used: Sum,
+    /// The sum of its thread with it, if it says so.
+    all: Option<Sum>,
+    /// Its sum has come, or won't any more.
+    is_over: bool,
 }
 
 /// What was read, how much of that was kept from before and how much is kept for later, and
@@ -217,6 +237,7 @@ impl Usage {
 
 impl Codex {
     fn begins(&mut self, Line { payload: meta, .. }: Line<Meta>) -> Said {
+        // Only the first one is about this file.
         if self.thread.is_some() {
             return Said::nothing();
         }
@@ -277,10 +298,49 @@ impl Codex {
         if used == Sum::default() {
             return Said::nothing();
         }
-        let all = answer.thread_token_usage.and_then(|all| all.sum());
-        push(&mut self.named, (used, all));
+        let names = ["codex", &answer.response_id];
+        let named = Named {
+            answer: number(&names),
+            thread: number(&[&answer.thread_id]),
+            used,
+            all: answer.thread_token_usage.and_then(|all| all.sum()),
+            is_over: false,
+        };
+        if !self.named.iter().any(|one| one.answer == named.answer) {
+            push(&mut self.named, named, NAMED);
+        }
         let model = model(answer.model).or_else(|| self.model.clone());
-        said(&["codex", &answer.response_id], run, at, model, used)
+        said(&names, run, at, model, used)
+    }
+
+    /// Whether a sum is about an answer that was counted by its name: `all` is the sum, `last`
+    /// what the last request took, and `before` what the sum was without that.
+    ///
+    /// The sum of the thread tells it. That can be another one than here, because it can have a
+    /// summary in it, or lack what was copied. Then it goes by what the answer took, and the
+    /// newest one comes first, because the sum follows its answer. An answer whose own sum is what
+    /// was there before isn't it.
+    ///
+    /// One case can't be told: an answer never got its sum, and the next one took just as much
+    /// and has no name. Then that one is missing.
+    fn has_a_name(&mut self, all: Sum, last: Sum, before: Sum) -> bool {
+        let find = |is_it: &dyn Fn(&Named) -> bool| {
+            let mut waiting = self.named.iter().enumerate().rev();
+            waiting.find_map(|(nr, one)| (!one.is_over && is_it(one)).then_some(nr))
+        };
+        let found = find(&|one| one.all == Some(all) && one.used == last)
+            .or_else(|| find(&|one| one.all == Some(all)))
+            .or_else(|| find(&|one| one.used == last && one.all != Some(before)));
+        let Some(nr) = found else {
+            return false;
+        };
+        // The sums of a thread come in order, so those before it get none any more.
+        let thread = self.named[nr].thread;
+        let up_to_it = self.named[..=nr].iter_mut();
+        for one in up_to_it.filter(|one| one.thread == thread) {
+            one.is_over = true;
+        }
+        true
     }
 
     /// What the program's own reviewer took. It stands in no sum, and none follows it.
@@ -340,12 +400,12 @@ impl Codex {
         for (sum, last) in before.iter_mut().zip(last) {
             *sum -= last;
         }
-        let is_borne_out = before == Sum::default() || self.sums.contains(&before);
+        let is_borne_out = before == Sum::default()
+            || self.sums.contains(&before)
+            || self.named.iter().any(|one| one.all == Some(before));
         self.remember(all);
         // It was counted by its name already.
-        let mut named = self.named.iter();
-        if let Some(nr) = named.position(|(one, with)| *one == last || *with == Some(all)) {
-            self.named.remove(nr);
+        if self.has_a_name(all, last, before) {
             return Said::nothing();
         }
         if self.is_copied && !self.is_unclear {
@@ -363,14 +423,14 @@ impl Codex {
 
     fn remember(&mut self, sum: Sum) {
         self.sums.retain(|one| *one != sum);
-        push(&mut self.sums, sum);
+        push(&mut self.sums, sum, SUMS);
     }
 }
 
 /// Adds the newest one, and lets go of what is too long ago.
-fn push<T>(to: &mut Vec<T>, new: T) {
+fn push<T>(to: &mut Vec<T>, new: T, most: usize) {
     to.push(new);
-    if to.len() > SUMS {
+    if to.len() > most {
         to.remove(0);
     }
 }
