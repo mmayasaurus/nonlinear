@@ -4247,8 +4247,17 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "Person.dc.html": {
+  "PeopleDark.dc.html": {
    "x": 1520,
+   "y": 37750,
+   "w": 1440,
+   "h": 900,
+   "title": "People, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "Person.dc.html": {
+   "x": 3040,
    "y": 37750,
    "w": 1440,
    "h": 900,
@@ -4258,7 +4267,7 @@
    "is_interactive": true
   },
   "PersonMore.dc.html": {
-   "x": 3040,
+   "x": 4560,
    "y": 37750,
    "w": 1440,
    "h": 900,
@@ -4268,7 +4277,7 @@
    "is_interactive": true
   },
   "SeeAsThey.dc.html": {
-   "x": 4560,
+   "x": 6080,
    "y": 37750,
    "w": 1440,
    "h": 900,
@@ -4278,7 +4287,7 @@
    "is_interactive": true
   },
   "ProjectPeople.dc.html": {
-   "x": 6080,
+   "x": 7600,
    "y": 37750,
    "w": 1440,
    "h": 900,
@@ -4297,8 +4306,17 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "RoomAdd.dc.html": {
+  "RoomPeopleDark.dc.html": {
    "x": 1520,
+   "y": 38880,
+   "w": 1440,
+   "h": 900,
+   "title": "A room with people and agents, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "RoomAdd.dc.html": {
+   "x": 3040,
    "y": 38880,
    "w": 1440,
    "h": 900,
@@ -4308,7 +4326,7 @@
    "is_interactive": true
   },
   "RoomRights.dc.html": {
-   "x": 3040,
+   "x": 4560,
    "y": 38880,
    "w": 1440,
    "h": 900,
@@ -4318,7 +4336,7 @@
    "is_interactive": true
   },
   "OnlyMe.dc.html": {
-   "x": 4560,
+   "x": 6080,
    "y": 38880,
    "w": 1440,
    "h": 900,
@@ -5754,11 +5772,13 @@
   "PageSince.dc.html",
   "CanvasTogether.dc.html",
   "People.dc.html",
+  "PeopleDark.dc.html",
   "Person.dc.html",
   "PersonMore.dc.html",
   "SeeAsThey.dc.html",
   "ProjectPeople.dc.html",
   "RoomPeople.dc.html",
+  "RoomPeopleDark.dc.html",
   "RoomAdd.dc.html",
   "RoomRights.dc.html",
   "OnlyMe.dc.html",

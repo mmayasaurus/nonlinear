@@ -200,7 +200,7 @@ def prefs(p, body, small=False, over=""):
     return sidebar(p, "prefs", small) + main(head + body) + over
 def find(hint, wide=260):
     return f'<div role="searchbox" aria-label="{hint}" style="box-sizing: border-box; width: {wide}px; height: 32px; padding: 5px 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); line-height: 20px; {MUT}">{hint}</div>'
-def People():
+def People(mode="Light"):
     """One line for each person: who it is, what they get, and when they were last here."""
     p = Page()
     def row(i, n):
@@ -212,7 +212,7 @@ def People():
     group = f'<li><a role="link" tabindex="0" style="display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 14px 0 16px"><span style="font-size: 15px; font-weight: 700">Design</span><span style="flex: 1; min-width: 0; {MUT}">Nora, Ines and Tomas</span>{faces(p, ["Nora", "Ines", "Tomas"], 22)}{far(p)}</a></li>'
     groups = f'<h2 style="margin: 20px 0 8px; font-size: 15px; font-weight: 700">Groups</h2>' + card([group, adding(p, "New group")], "Groups") + f'<p style="margin: 9px 2px 0; {SMALL}; line-height: 1.5; {MUT}">You can share with a group as with one person. Whoever joins it later gets the same.</p>'
     body = column(intro("The people you share with. Each of them gets only what you choose.").replace("margin: 0 0 18px", "margin: 0 0 14px") + top_ + card(rows, "People") + groups, pad=22)
-    return page("People", p, prefs(p, body))
+    return page("People", p, prefs(p, body), mode=mode)
 
 # what the table by kind holds for Nora: kind, how much, with which right
 MUCH = ["Nothing", "What I pick", "All in these projects", "Everything, also what is new"]
@@ -306,9 +306,9 @@ def roompage(p, over=""):
              f'<li role="status" style="display: flex; align-items: center; gap: 8px; {SMALL}; {MUT}">{face(p, "Nora", 20)}Nora is writing</li>']
     body = rooms.talk(p, items, "Write to everybody in this room", "3 people and 3 agents read it. To reach one agent at its next step, write @ and the name.")
     return rooms.side(p, "board") + main(rooms.head_(p, "room") + f'<div style="flex: 1; min-height: 0; display: flex">{body}{inroom(p)}</div>') + over
-def RoomPeople():
+def RoomPeople(mode="Light"):
     p = Page()
-    return page("A room with people and agents", p, roompage(p))
+    return page("A room with people and agents", p, roompage(p), mode=mode)
 def RoomAdd():
     """People and agents in one list, people first. What the new one can read is asked each time."""
     p = Page()
@@ -346,6 +346,6 @@ def OnlyMe():
 # name: (title on the canvas, how it is drawn, small)
 W = [[("PageTogether", "A page with several people in it", PageTogether, False), ("PageTogetherDark", "A page with several people in it, dark", lambda: PageTogether(mode="Dark"), False), ("PageTogetherSmall", "A page with several people in it, small window", lambda: PageTogether(True), True)],
      [("PageAlone", "The line is gone", PageAlone, False), ("PageBack", "Connected again, and joined", lambda: PageAlone(True), False), ("PageSince", "Since you were last here", PageSince, False), ("CanvasTogether", "A canvas with several people on it", CanvasTogether, False)],
-     [("People", "People", People, False), ("Person", "One person", Person, False), ("PersonMore", "One person, with the table by kind", lambda: Person(True), False), ("SeeAsThey", "See it as they do", SeeAsThey, False), ("ProjectPeople", "Who has what in a project", ProjectPeople, False)],
-     [("RoomPeople", "A room with people and agents", RoomPeople, False), ("RoomAdd", "Adding somebody to a room", RoomAdd, False), ("RoomRights", "What a person may ask your agents", RoomRights, False), ("OnlyMe", "A conversation in a project that is shared", OnlyMe, False)]]
+     [("People", "People", People, False), ("PeopleDark", "People, dark", lambda: People("Dark"), False), ("Person", "One person", Person, False), ("PersonMore", "One person, with the table by kind", lambda: Person(True), False), ("SeeAsThey", "See it as they do", SeeAsThey, False), ("ProjectPeople", "Who has what in a project", ProjectPeople, False)],
+     [("RoomPeople", "A room with people and agents", RoomPeople, False), ("RoomPeopleDark", "A room with people and agents, dark", lambda: RoomPeople("Dark"), False), ("RoomAdd", "Adding somebody to a room", RoomAdd, False), ("RoomRights", "What a person may ask your agents", RoomRights, False), ("OnlyMe", "A conversation in a project that is shared", OnlyMe, False)]]
 WP = [[("PhonePage", "A page with several people in it", PhonePage, phone.SIZE)]]

@@ -338,10 +338,10 @@ The owner hasn't said yes to these yet. They are for any number of people. No dr
 | A canvas with several people in it: pointers, who holds what, who writes in a note, and whose move stands | `CanvasTogether` |
 | The line is gone, and back again | `PageAlone`, `PageBack` |
 | Since you were last here | `PageSince` |
-| The people you share with, and one of them: three easy choices, and the table by kind behind its own line | `People`, `Person`, `PersonMore` |
+| The people you share with, and one of them: three easy choices, and the table by kind behind its own line | `People`, `PeopleDark`, `Person`, `PersonMore` |
 | The window as one person gets it | `SeeAsThey` |
 | Who has what in one project, with nine people | `ProjectPeople` |
-| A room with people and agents, adding somebody, and what a person may ask your agents | `RoomPeople`, `RoomAdd`, `RoomRights` |
+| A room with people and agents, adding somebody, and what a person may ask your agents | `RoomPeople`, `RoomPeopleDark`, `RoomAdd`, `RoomRights` |
 | A conversation in a shared project that stays with you | `OnlyMe` |
 
 - **A person or an agent.** A person's face is the first letter of their name on a color of their own (`face`). An agent's face is a picture. So the two can't be mixed up at any size, and not without color either.
