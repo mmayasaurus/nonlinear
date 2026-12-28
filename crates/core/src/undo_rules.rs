@@ -152,6 +152,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         Err("What was removed for good can't be taken back."),
     ),
     // ---- Settings ----
+    ("count_tokens", Err(SETTING)),
     ("set_pref", Err(SETTING)),
     ("set_second_backup_folder", Err(SETTING)),
     // ---- What agents and Nonlinear do for themselves ----

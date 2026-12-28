@@ -2502,6 +2502,7 @@ dependencies = [
 name = "nonlinear-proof"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "non",
  "nonlinear-core",
  "nonlinear-server",

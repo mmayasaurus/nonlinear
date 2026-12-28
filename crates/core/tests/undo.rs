@@ -136,7 +136,8 @@ const STAY: &str = "account.add ask.answer ask.new ask.over ask.reopen ask.repor
     crew.key draft.set handoff.add hooks.add hooks.take_away issue.create label.create pref.set project.add
     proof.add pull.change pull.new repo.name
     requests.forget session.clear session.continue session.end session.lapse session.run
-    session.run_end session.start session.take_over session.watch status.add team.add trash.empty trash.finished";
+    session.run_end session.start session.take_over session.watch status.add team.add tokens.count
+    trash.empty trash.finished";
 
 fn can_go_back(kind: &str) -> bool {
     let mut all = [GO_BACK, OF_THE_TRASH]
