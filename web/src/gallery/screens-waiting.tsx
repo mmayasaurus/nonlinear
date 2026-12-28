@@ -191,6 +191,10 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
     'passed-on-no-words': () => {
       change(15, { answer: 'Answered in chat', answered_at: Date.now(), reported_by: 'agent-b' })
     },
+    // The page has the owner's answer before the store hears that the server took it.
+    'answer-shows': () => {
+      change(15, { answer: 'Only for an hour', answered_at: Date.now(), reported_by: null })
+    },
     another: () => {
       setAll((before) => [ask(50, { issue: 'TST-3', crew: 'agent-e', question: 'Every night, or every hour?', asked_at: Date.now() }), ...before])
     },
