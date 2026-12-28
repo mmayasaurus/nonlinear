@@ -227,20 +227,37 @@ impl Store {
         snapshot: Snapshot,
         folder: &Path,
     ) -> Result<Snapshot, CoreError> {
-        let choice = self.second_choice()?;
+        let refused = |why, advice| {
+            self.write(&SYSTEM, "backup.told", &(), |tx| {
+                notices::missed_second(tx, advice)
+            })?;
+            Err(why)
+        };
+        let choice = match self.second_choice() {
+            Ok(choice) => choice,
+            Err(why) => return refused(why, "Check where backups go."),
+        };
         if choice.folder.as_deref() != Some(folder) {
-            return Err(CoreError::Invalid(
-                "The second folder changed. Check where backups go.".into(),
-            ));
+            let reason = "The second folder changed. Check where backups go.";
+            return refused(CoreError::Invalid(reason.into()), reason);
         }
         let _held = self.hold_backup(snapshot.at);
-        if !self.snapshots()?.contains(&snapshot) {
-            return Err(CoreError::NotFound(
-                "The backup to copy is missing. Check the folder from before.".into(),
-            ));
+        let check = "Check the backups in the folder from before.";
+        let listed = match self.snapshots() {
+            Ok(all) => all,
+            Err(why) => return refused(why, check),
+        };
+        if !listed.contains(&snapshot) {
+            return refused(
+                CoreError::NotFound(
+                    "The backup to copy is missing. Check the folder from before.".into(),
+                ),
+                check,
+            );
         }
-        let checked =
-            crate::backup_make::Checked::open(&snapshot.dir.join(DATABASE)).ok_or_else(damaged)?;
+        let Some(checked) = crate::backup_make::Checked::open(&snapshot.dir.join(DATABASE)) else {
+            return refused(damaged(), check);
+        };
         let first = Made {
             snapshot,
             version: checked.version,
@@ -322,6 +339,14 @@ impl Store {
         // Register first. Either going back sees us or we see its pause
         // before asking a disk that can keep the store open indefinitely.
         if self.is_going_back() {
+            if number.is_none() {
+                return self.write(&SYSTEM, "backup.told", &(), |tx| {
+                    notices::missed_second(
+                        tx,
+                        "Nonlinear is going back again. Check the backups on this Mac.",
+                    )
+                });
+            }
             return Ok(());
         }
         let second = if place.is_some() {
@@ -540,6 +565,39 @@ impl Store {
             // A copy from before going back has no number in this run.
             if number == Some(self.running.made.load(Ordering::SeqCst)) {
                 tell_of_files(tx, &first.missing, missing_there)?;
+            }
+            if number.is_none() {
+                // This particular backup won't be sent again by the next hourly backup.
+                match &second {
+                    Second::Busy(_) => {
+                        return notices::missed_second(
+                            tx,
+                            "Another copy was still running. Check the backups on this Mac.",
+                        );
+                    }
+                    Second::Away => {
+                        return notices::missed_second(
+                            tx,
+                            "Check that the disk is connected. Keep the backup on this Mac.",
+                        );
+                    }
+                    Second::Failed(_) if concerns => {
+                        let text = format!(
+                            "{} {} {}",
+                            UNREACHABLE.what,
+                            notices::MISSED_SECOND,
+                            UNREACHABLE.advice
+                        );
+                        return raise(tx, &UNREACHABLE, &text);
+                    }
+                    Second::Failed(_) | Second::NotChosen => {
+                        return notices::missed_second(
+                            tx,
+                            "The second folder changed. Check where backups go.",
+                        );
+                    }
+                    Second::Copied(_) => {}
+                }
             }
             if concerns {
                 self.tell_of_second(tx, &second, now)?;

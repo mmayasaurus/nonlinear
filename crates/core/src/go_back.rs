@@ -587,6 +587,12 @@ impl Store {
             if let (Some(went), Some(note)) = (&went, &note) {
                 let text = went_back_words(went, note, now);
                 raise(tx, &WENT_BACK, &text)?;
+                if note.backups_stayed && note.second.is_some() {
+                    crate::backup_notices::missed_second(
+                        tx,
+                        "The backups couldn't come along. Look for them in the folder from before.",
+                    )?;
+                }
                 if is_named {
                     remember_from_before(tx, went, note)?;
                 }
@@ -1168,15 +1174,9 @@ const MISSING_BEFORE: &str = "The folder with everything from before isn't where
     Look for it in the Finder. Keep both folders if another one has taken its place.";
 
 fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
-    let second = if note.second.is_some() {
-        " The backup made just before going back was saved on this Mac. It wasn't in the \
-         second folder yet. Check that the disk is connected."
-    } else {
-        ""
-    };
     if !is_original(&went.kept_as, note) {
         return format!(
-            "{}{second} {MISSING_BEFORE} Its name just after the change was \"{BUILD}{}\". \
+            "{} {MISSING_BEFORE} Its name just after the change was \"{BUILD}{}\". \
              The Finder hides names that begin with a dot.{}",
             WENT_BACK.what,
             note.ending,
@@ -1243,7 +1243,7 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
         "{} It is as it was {} now. Everything as it was before that is in the folder \"{name}\", \
          beside Nonlinear's data folder, and nothing in it was changed.{hidden} What was done \
          after the backup is only in there. Every claim that was open in the backup was ended, \
-         with a note for whoever had it.{}{missing} {undo}{missing_now}{second} {} The folder is here:",
+         with a note for whoever had it.{}{missing} {undo}{missing_now} {} The folder is here:",
         WENT_BACK.what,
         on_when(went.to, now),
         words_for_the_owner(&note.untold, note.more),

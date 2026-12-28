@@ -688,7 +688,18 @@ fn the_new_server_copies_the_backup_of_now_to_the_second_folder() {
     let dir = s.leave();
     go_back(ready, Home::open(&dir.path().join("data")).unwrap()).unwrap();
     let desk = Arc::new(StandIn::default());
-    let _again = Open::at(dir, "data", CopyKind::Test, desk.clone(), desk, |_| ());
+    let again = Open::at(dir, "data", CopyKind::Test, desk.clone(), desk, |_| ());
     until("the backup of now on the other disk", || other.is_file());
     assert!(fs::read(other).unwrap() == original);
+    let notices = again.store.open_asks().unwrap();
+    assert!(
+        notices
+            .iter()
+            .any(|ask| ask.question.starts_with(WENT_BACK))
+    );
+    assert!(
+        !notices
+            .iter()
+            .any(|ask| ask.question.contains("second folder"))
+    );
 }

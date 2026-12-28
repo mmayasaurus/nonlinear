@@ -584,6 +584,10 @@ fn the_folder_from_before_never_takes_the_place_of_another() {
 #[test]
 fn a_folder_from_before_that_cant_get_its_name_is_still_told_and_named_later() {
     let mut p = place();
+    let disk = TempDir::new().unwrap();
+    p.store
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .unwrap();
     let snapshot = worked(&p.store, p.top.path());
     let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
     let above = p.data.parent().unwrap().to_owned();
@@ -620,6 +624,26 @@ fn a_folder_from_before_that_cant_get_its_name_is_still_told_and_named_later() {
         [] as [PathBuf; 0]
     );
     assert_eq!(all_in(&waiting), whole);
+
+    // The first start took the second copy out of the note. With all the
+    // names still occupied the next start has nothing new to say.
+    p.close();
+    p.again();
+    assert!(
+        p.store
+            .after_going_back()
+            .unwrap()
+            .unwrap()
+            .second
+            .is_none()
+    );
+    assert_eq!(
+        one::<i64>(
+            &p.store,
+            "SELECT count(*) FROM asks WHERE question LIKE 'Nonlinear went back to a backup.%'"
+        ),
+        1
+    );
 
     // Once a name is free, the next start gives it that, and says so instead.
     fs::remove_dir(above.join(format!("{wanted} (7)"))).unwrap();
@@ -1489,6 +1513,10 @@ fn an_issue_with_the_same_id_that_was_filed_at_another_time_is_another_issue() {
 fn if_the_backups_cant_come_along_nonlinear_goes_back_without_them() {
     use std::os::unix::fs::PermissionsExt;
     let mut p = place();
+    let disk = TempDir::new().unwrap();
+    p.store
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .unwrap();
     let first = worked(&p.store, p.top.path());
     p.clock.advance(3_600_000);
     let second = p.store.back_up().unwrap();
@@ -1520,6 +1548,9 @@ fn if_the_backups_cant_come_along_nonlinear_goes_back_without_them() {
     p.store.after_going_back().unwrap();
     assert_eq!(titles(&p.store), "one");
     assert_eq!(listed(&p.store), [] as [i64; 0]);
+    assert!(notices(&p.store).iter().any(|words| words.starts_with(
+        "The backup made just before going back wasn't copied to the second folder."
+    ) && words.contains("folder from before")));
     let told = the_notice(&p.store);
     assert!(
         told.contains("Your earlier backups couldn't be brought along. They are in that folder"),
@@ -1561,6 +1592,73 @@ fn nothing_but_backups_comes_along_and_no_link_is_followed() {
     );
     assert!(!came.values().any(|bytes| bytes == b"somebody's"));
     assert!(take_away_leftover(&left).unwrap());
+}
+
+// Other programs use the same disk, so compare the files' clone IDs, not free space.
+// The Mac's getattrlist(2) returns the same ID for two files sharing their data.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_databases_and_attachments_that_come_along_are_clones() {
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    assert!(ready.has_the_backups);
+    let from = p.data.join("backups");
+    let to = the_copy_that_waits(p.top.path()).join("backups");
+    let files = all_in(&to);
+    assert!(files.keys().any(|path| path.starts_with("files")));
+    assert!(files.keys().any(|path| path.ends_with("nonlinear.db")));
+    // The core forbids unsafe Rust. Ask the system library from a test process.
+    let status = Command::new("/usr/bin/python3")
+        .args([
+            "-I",
+            "-c",
+            r#"
+import ctypes, errno, os, struct, sys
+lib = ctypes.CDLL(None, use_errno=True)
+src, dst, *paths = map(os.fsencode, sys.argv[1:])
+if lib.clonefile(os.path.join(src, paths[0]), b'probe', 0):
+    if ctypes.get_errno() == errno.ENOTSUP:
+        print('Skipped: this disk cannot clone files.', file=sys.stderr)
+        sys.exit(0)
+    raise OSError(ctypes.get_errno(), 'clonefile')
+def clone_id(path):
+    # sys/attr.h: ATTR_CMN_RETURNED_ATTRS, ATTR_CMNEXT_CLONEID, FSOPT_ATTR_CMN_EXTENDED.
+    attrs = struct.pack('=HH5I', 5, 0, 0x80000000, 0, 0, 0, 0x100)
+    result = ctypes.create_string_buffer(32)
+    if lib.getattrlist(path, attrs, result, len(result), 0x20):
+        raise OSError(ctypes.get_errno(), 'getattrlist')
+    size, _, _, _, _, returned, number = struct.unpack('=6IQ', result.raw)
+    assert size == 32 and returned & 0x100 and number, path
+    return number
+for path in paths:
+    assert clone_id(os.path.join(src, path)) == clone_id(os.path.join(dst, path)), path
+"#,
+        ])
+        .current_dir(p.top.path())
+        .arg(from)
+        .arg(to)
+        .args(files.keys())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    ready.give_up();
+}
+
+#[test]
+fn the_files_that_come_along_are_private_and_still_recorded() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    let db = snapshot.dir.join("nonlinear.db");
+    fs::set_permissions(&db, fs::Permissions::from_mode(0o644)).unwrap();
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    let copy = the_copy_that_waits(p.top.path());
+    let copied = copy.join(db.strip_prefix(&p.data).unwrap());
+    assert_eq!(fs::metadata(copied).unwrap().mode() & 0o777, 0o600);
+    assert_eq!(fs::metadata(db).unwrap().mode() & 0o777, 0o644);
+    ready.give_up();
+    assert!(!copy.exists());
 }
 
 /// What was brought along goes with a copy that is taken away again, whole or half.
@@ -2357,10 +2455,55 @@ fn going_back_leaves_the_second_copy_for_the_next_start() {
         "the old store asked the second disk"
     );
     let text = the_notice(&p.store);
-    assert!(
-        text.contains("second folder") && text.contains("yet"),
-        "{text}"
+    assert!(!text.contains("second folder"), "{text}");
+}
+
+#[test]
+fn the_owner_hears_when_the_second_folder_changed() {
+    missed_second_copy(true);
+}
+
+#[test]
+fn the_owner_hears_when_the_second_copy_fails() {
+    missed_second_copy(false);
+}
+
+fn missed_second_copy(changed: bool) {
+    let mut p = place();
+    let disk = TempDir::new().unwrap();
+    p.store
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .unwrap();
+    let snapshot = p.store.back_up().unwrap();
+    if changed {
+        p.store
+            .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+            .unwrap();
+    }
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    p.close();
+    go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    p.again();
+    let (now, second) = p.store.after_going_back().unwrap().unwrap().second.unwrap();
+    let warning = "The backup made just before going back wasn't copied to the second folder.";
+    assert!(!notices(&p.store).iter().any(|text| text.contains(warning)));
+    let why = if changed {
+        "changed"
+    } else {
+        fs::rename(&second, disk.path().join("moved")).unwrap();
+        "disk"
+    };
+    let result = p.store.copy_after_going_back(now, &second);
+    assert_eq!(result.is_err(), changed);
+    let all = notices(&p.store);
+    assert_eq!(
+        all.iter()
+            .filter(|text| text.contains(warning) && text.contains(why))
+            .count(),
+        1,
+        "{all:?}"
     );
+    assert!(!the_notice(&p.store).contains("second folder"));
 }
 
 #[test]

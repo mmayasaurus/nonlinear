@@ -5,22 +5,20 @@
 //! going back. So the backups of the data folder, with the backup of now among them, are
 //! copied into the copy that is being prepared, file by file.
 //!
-//! `std::fs::copy` does it. Its documentation says: "On MacOS, this function corresponds to
-//! `fclonefileat` and `fcopyfile`." On a disk that can, the copy of a file shares what is
-//! in it with the file and takes no room. On one that can't, it is a second file, and if
-//! there is no room for all of them, the backups stay behind: Nonlinear goes back all the
-//! same, and says where they are.
+//! On APFS, `std::fs::copy` can make a clone that shares the original file's data blocks.
+//! On disks that can't clone it copies the bytes. If there isn't room for all of them,
+//! the backups stay behind. Nonlinear goes back all the same and says where they are.
 //!
 //! They come under a name that nothing takes for backups until all of them are there. So no
 //! list ever shows a backup that is half a file.
 
 use std::fs::{self, DirBuilder, File};
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 
 use crate::backup_keep::{BACKUPS, snapshots_in, take_away_brought};
-use crate::backup_make::{DATABASE, new_file};
+use crate::backup_make::DATABASE;
 use crate::backup_opened::{Made, is_plain_file, is_real_folder, take_kept_files};
 use crate::store::sync_folder;
 
@@ -102,10 +100,24 @@ fn copy_plain(from: &Path, to: &Path, coming: &Path, made: &mut Made) -> io::Res
     if !is_plain_file(from) {
         return Err(io::Error::other("it isn't a plain file"));
     }
-    new_file(to)?;
+    // Even an empty file makes fclonefileat give up. Check for a link too,
+    // then let fs::copy make the file in the private folder we just made.
+    if crate::files::look(coming, to)
+        .map_err(io::Error::other)?
+        .is_some()
+    {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
     let copied = fs::copy(from, to);
+    if !is_plain_file(to) {
+        copied?;
+        return Err(io::Error::other("the copy isn't a plain file"));
+    }
+    // A partial copy is ours too. Take the marks after changing its mode.
+    let private = fs::set_permissions(to, fs::Permissions::from_mode(0o600));
     made.record(coming, to)?;
     copied?;
+    private?;
     File::open(to)?.sync_all()
 }
 

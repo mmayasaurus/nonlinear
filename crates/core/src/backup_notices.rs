@@ -56,6 +56,20 @@ pub(crate) const AWAY: About = About {
     ..UNREACHABLE
 };
 
+/// Only once we know the copy was missed. The notice about going back can
+/// be read before the second disk has even been asked.
+pub(crate) const MISSED_SECOND: &str =
+    "The backup made just before going back wasn't copied to the second folder.";
+
+pub(crate) fn missed_second(tx: &Tx, advice: &'static str) -> Result<(), CoreError> {
+    let missed = About {
+        what: MISSED_SECOND,
+        advice,
+        quiet: None,
+    };
+    raise(tx, &missed, &missed.text())
+}
+
 pub(crate) const NO_SECOND: About = About {
     what: "There's no second backup folder yet, so your backups are only on this Mac.",
     advice: "Choose a folder on another disk, or one that is copied to the internet by itself. \
