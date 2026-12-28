@@ -60,7 +60,7 @@ From OpenRouter's own pages on 2026-12-27. Nothing was tried.
 - **Hosts:** a request can say which hosts, in which order, whether another may step in, only those that don't keep what is sent (`zdr`) or don't train with it (`data_collection: "deny"`). Neither Codex nor Claude Code sends that by itself. OpenRouter keeps no prompts unless one turns that on.
 - **Its terms** forbid to resell, and several accounts of one person "for purposes of bypassing or circumventing use limits". Credit that isn't used can end after 365 days.
 
-**Would another program serve more models?** Codex needs the Responses form, so a model that has only Chat Completions can't work in it. **OpenCode** (open source) has OpenRouter built in and speaks ACP by `opencode acp`, with allow and reject. It would serve those too. What it takes: one entry in the table of programs, a reader, a trial. Its settings file has two forms at the moment, an old and a new one, and reports of fields that get lost. So it isn't the first. By "Another program" (Task 6) the owner can add it before we do.
+**Would another program serve more models?** Codex needs the Responses form, so a model that has only Chat Completions can't work in it. **OpenCode** (open source) has OpenRouter built in and speaks ACP by `opencode acp`, with allow and reject. It would serve those too. **Found on 2026-12-28:** OpenCode is also one of the seven programs (Amp, fx, Hermes Agent, omp, OpenClaw, OpenCode, Pi) that open **Google's extra monthly allowance** on the plan "Google AI Ultra" (`aistudio.google.com/docs/google-ai-plan-in-other-apps`), in a trial until **9 January 2027**. Google doesn't say how big that allowance is ("Not known", never a guess), and **may read and learn from what is sent there**. Whoever uses the plan in a program that isn't on that list can lose this extra. What OpenCode takes: one entry in the table of programs, a reader, a trial. Its settings file still has two forms at the moment, an old and a new one, and reports of fields that get lost. Whether it moves forward now is decision 2 below. By "Another program" (Task 6) the owner can add it before we do.
 
 ## How it works
 
@@ -116,6 +116,7 @@ What OpenRouter says stands in the table of [More AI programs](2026-12-27-more-a
 | | My pick | If you say nothing |
 |---|---|---|
 | 1. **May agents pick up free models by themselves** when "Choose the key for me" is on? They cost nothing, and are weaker and slower | Only for small chores and questions, and the issue says so | As I recommend |
+| 2. **Move OpenCode forward as a program that we know?** It opens models that speak only Chat Completions and Google AI Ultra's extra monthly allowance (trial until 9 January 2027, size not told, Google may read and learn from what is sent there). Its settings file still has two forms | Wait until its settings have one form, or move it forward if you want Google's extra allowance before 9 January 2027 ("Another program" in Task 6 can run it before then too) | Stays under what comes later |
 
 # The build plan
 
@@ -192,7 +193,7 @@ docs/notes/programs/openrouter.md       the trial
 **Files:** Create: `crates/server/src/keys/openrouter.rs`, the walk `openrouter`. Modify: the tables of companies and of what they say. Test: `crates/server/tests/openrouter.rs`
 **Needs:** Tasks 4 and 5 of the plan for keys (rows, limits, `Secret`), with `Safe` from stage 12's Task 5a; Tasks 2 and 3 of More AI programs.
 
-**Interfaces. Produces:** `openrouter::begin(limit: Limit, name: &str) -> Url`; `openrouter::back(query) -> Result<KeyId, SignIn>`; `openrouter::code(typed: &str) -> Result<KeyId, SignIn>`; `enum SignIn { TooLate, Refused, NotOurs, NoInternet }`; `openrouter::left(key) -> Left { today, month, limit, left, free_used, free_of, at }`; `Company::OpenRouter`, `Choice::WhichHosts`.
+**Interfaces. Produces:** `openrouter::begin(limit: Limit, name: &str) -> Url`; `openrouter::back(query) -> Result<KeyId, SignIn>`; `openrouter::code(typed: &str) -> Result<KeyId, SignIn>`; `enum SignIn { TooLate, Refused, NotOurs, NoInternet }`; `openrouter::left(key) -> OpenRouterLeft { today, month, allowances: KnownAllowances }` using stage 1b's `Allowance`, `Holds` and `KnownAllowances` (Task 18b: one allowance for the key's money limit or balance with `Holds::Together` and `costs_money: true`, and one for free models today with `ForModels::Free`, `Holds::Together`, `AllowanceLeft::Requests` and `costs_money: false`); `Company::OpenRouter`, `Choice::WhichHosts`.
 
 - [ ] **Step 1: Write the failing tests:** the whole way with the stand-in; no answer, two answers, one after ten minutes, one with another word, one from a page of another origin; "No" pressed at OpenRouter; the typed code; the secret and the key are in no address, log, answer or error; the port is open only while it waits; a limit is filled in as picked, and with "No limit" none is; what is left in all its forms, also without a limit, and the answer breaks off after the key was made, the Keychain refuses it, the app ends in between: each says that a key may be left at OpenRouter, under which name, and leads there, and the next try has another name; 401 after the key was taken away there: "This key isn't good any more. Sign in again"; two accounts beside each other.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: sign in to OpenRouter"`
@@ -240,7 +241,7 @@ docs/notes/programs/openrouter.md       the trial
 
 ## What this plan leaves for later
 
-- **OpenCode as a program that we know,** once its settings have one form.
+- **OpenCode as a program that we know.** What speaks for it now (read on 2026-12-28): it opens models that speak only Chat Completions, and it is one of the seven programs (Amp, fx, Hermes Agent, omp, OpenClaw, OpenCode, Pi) that open Google AI Ultra's extra monthly allowance (`aistudio.google.com/docs/google-ai-plan-in-other-apps`). That trial ends on 9 January 2027; Google doesn't say how big the allowance is ("Not known"), may read and learn from what is sent there, and can take this extra away if the plan is used in a program off that list. Its settings file still has two forms. Whether it moves forward is open (decision 2 above).
 - **Pictures, voices and videos** of OpenRouter's models. The list shows only what writes text.
 - **OpenRouter's own router** ("auto"), which picks a model by itself. It can be typed as a model's name.
 
@@ -248,4 +249,5 @@ docs/notes/programs/openrouter.md       the trial
 
 - `openrouter.ai/docs/` with `guides/overview/auth/oauth`, `api_reference/limits`, `api/api-reference/models/list-all-models-and-their-properties`, `api_reference/responses/overview`, `cookbook/coding-agents/codex-cli`, `cookbook/coding-agents/claude-code-integration`, `guides/privacy/data-collection`; `openrouter.ai/terms`. **Only through a search service, in parts:** `cookbook/administration/usage-accounting` (the cost in each answer), `guides/routing/provider-selection` (hosts), `openrouter.ai/pricing` (free models), `guides/features/in-region-routing`.
 - `opencode.ai/docs/acp`, `/docs/cli`.
+- **Read on 2026-12-28:** `aistudio.google.com/docs/google-ai-plan-in-other-apps`.
 - **Not found:** whether an answer in the form of Messages names its cost; whether the numbers of a free model at a host that trains can be had with `data_collection: "deny"`; which variables OpenRouter's own library reads.

@@ -19,12 +19,17 @@ export const words = {
   /** The same, of something that had been sent. */
   overUnsure:
     'Nonlinear stopped before it said whether it saved this. Look in a new window, and copy this before you close the old one.',
+  /** This one was never sent. One before it was, about the same thing. */
+  overOlder:
+    'Your earlier choice may be saved. This one is only here. Copy it and check in a new window.',
   otherData:
     'Nonlinear works with other data now, such as from a backup, so this wasn’t saved there. Look at what is there, then save it again or let it go.',
   unsureOnce: 'Nonlinear stopped answering before it said whether that worked. Look before you try again.',
   away: 'Nonlinear doesn’t answer, so nothing was done. Try again when it is back.',
   /** For the first screen, where nobody did anything, and the window goes on asking. */
   notThereYet: 'Nonlinear doesn’t answer yet. This window keeps asking, so there is nothing to do but wait.',
+  /** What is left of a change after somebody chose anew what the no was about. */
+  restLeft: 'The rest of this edit wasn’t saved. Save it again or let it go.',
   letGo: 'You let this go before it was saved.',
 
   // ---- What the carrier says when no answer of the server can be shown ----

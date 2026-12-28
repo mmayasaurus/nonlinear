@@ -14,4 +14,9 @@ stand_down: string | null, message: string, detail: JsonValue, notice: Notice | 
 /**
  * As in `Reply`.
  */
-life?: string | null, };
+life?: string | null, 
+/**
+ * No earlier try of this agent's request changed anything. The server checks
+ * the history too, because saved replies go after seven days.
+ */
+nothing_done?: boolean, };

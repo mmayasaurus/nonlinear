@@ -16,7 +16,7 @@ use crate::views::shown;
 use crate::{Actor, ChangedSince, CoreError, Field, TrashKind, given_back};
 
 /// What a sentence calls a claim. It has no field.
-const CLAIM: &str = "claim";
+pub(crate) const CLAIM: &str = "claim";
 
 /// The marks of the issues that a step is about, from before anything of it goes back.
 pub(crate) struct Marks(Vec<(i64, Stuck)>);

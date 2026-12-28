@@ -81,7 +81,7 @@ xterm.js's own guide says plainly that a terminal in a page is open to every scr
 |---|---|---|---|---|
 | Claude Code | `claude -p` with `--input-format stream-json --output-format stream-json --verbose --include-partial-messages`, `--resume` | yes, word by word | `--permission-prompt-tool`, a tool of ours. Without one, `-p` refuses what needs a yes (`code.claude.com/docs/en/headless`) | `--bare` "will become the default for `-p`" and doesn't use your plan. And without it, `-p` runs a project's hooks and tool servers without asking whether you trust the folder |
 | Codex | `codex app-server` over standard input and output (`developers.openai.com/codex/app-server`) | `thread/start`, `turn/start`, `turn/steer`, `item/agentMessage/delta` | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` | The command's own page says it may change without notice. It prints its message types for the installed version (`generate-json-schema`) |
-| Antigravity | `agy acp --process-per-session` (`antigravity.google/docs/ide/extensions/acp`) | ACP version 1 | `session/request_permission`: Allow, Deny | Google's terms allow a third party's window around the unmodified program, by this very way. It keeps one Google sign-in for the whole Mac (its issue 1610 is open), so **one account only**. Google's answers differ on agents that are driven by other agents (issues 1493 and 2065), so at first only your own words go in ("Works by itself" at the account) |
+| Antigravity | `agy acp --process-per-session` (`antigravity.google/docs/ide/extensions/acp`) | ACP version 1 | `session/request_permission`: Allow, Deny | Google's FAQ (`antigravity.google/docs/faq`) and section 6 of its terms (`antigravity.google/terms`, read on 2026-12-28) say in plain words that running the unchanged program without a window, calling it as a tool or subagent from another harness too, is permitted. Not permitted: using its sign-in in another program, using it as a mere way to the model for somebody else's agent loop, or sharing one account among several people. It keeps one Google sign-in for the whole Mac (its issue 1610 is open), so **one account only** |
 | GLM | Claude Code with an account folder of its own (1b, Task 16) | as Claude | as Claude | Its plan is only for tools on its maker's list. Claude Code is on it; what a window around it means, the page doesn't say (`docs.z.ai/devpack/faq`) |
 | Others with ACP | the same code as Antigravity | yes | yes | When you ask for one |
 
@@ -94,7 +94,7 @@ xterm.js's own guide says plainly that a terminal in a page is open to every scr
 - It can't show what an agent *thinks* in the Claude app, only what it changes. Talk with such a session stays there.
 - By itself it commits, pushes and merges nothing outside of goals. Agents do that, or you in the terminal.
 - Nothing from the terminal is saved or shown to agents, unless you press "Send to the issue".
-- At first it doesn't change to another of your accounts by itself when a limit is reached. "Move them by itself" is a choice at each company's accounts, with its sentence ([More AI programs](2026-12-27-more-ai-programs.md)). Only between two accounts that signed in with ChatGPT isn't it there, for the reason that stands in that plan.
+- At first it doesn't change to another of your accounts by itself when an allowance is used up (another allowance on the same account for another model keeps working without moving). "Move them by itself" is a choice at each company's accounts, with its sentence ([More AI programs](2026-12-27-more-ai-programs.md)). Only between two accounts that signed in with ChatGPT isn't it there, for the reason that stands in that plan.
 - On the phone: no terminal, no Run, no editing. They aren't built here. What a phone may do is set at each phone (stage 2), and a terminal there would be a task of its own.
 
 ### What can be set
@@ -382,6 +382,7 @@ The conversations themselves are built in [stage 12](2026-12-26-stage-12-chats.m
 ### Task 15: A chat beside the code
 
 **Files:** Modify: `web/src/screens/code/Code.tsx`, `web/src/screens/chats/Work.tsx`. Test: `web/tests/chat-code.spec.ts`
+*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): model and effort stand beside the text box in `CodeChat`, while the chat head holds only the name, the agent and what it is working on.)*
 - [ ] **Step 1: Write the failing tests:** pressing an issue in a chat opens its Code tab beside the conversation instead of leaving it; the chat of whoever has the issue opens beside its code, and "New chat" there begins one in that worktree, in the pane; a marked piece of code goes along with a message, with its file and lines; the same chat stands in one place only.
 - [ ] **Step 2: Implement. Step 3: Commit.** `git commit -m "web: put a chat beside the code it is about"`
 
