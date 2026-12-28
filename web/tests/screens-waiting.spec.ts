@@ -264,7 +264,7 @@ test('what is on its way stays so after a look at something else: it shows what 
   await page.keyboard.press('Meta+Enter')
   const all = [answer(15, 'Keep them for a day'), answer(21, 'Hand it over')]
   await first.click()
-  await expect(button(page, /^Keep them for a day/)).toContainText('Agent-b’s pick, and on its way')
+  await expect(page.locator('.opened')).toContainText('On its way: “Keep them for a day”')
   await button(page, /^Remove them right away/).click({ force: true })
   await field(page, own).fill('Only for an hour')
   await page.keyboard.press('Meta+Enter')
@@ -315,6 +315,19 @@ test('what is on its way stays so after a look at something else: it shows what 
   await button(page, 'Accept').click({ force: true })
   all.push(verdict(true, 'Accepted.'))
   await expect(sent(page)).toHaveText(all)
+})
+
+test('a choice that the server refused takes the next press at once, also from a pointer that rests', async ({ page }) => {
+  const said = await open(page, 'WaitingAsk')
+  await meanwhile(page, 'fails')
+  await pointAt(page, button(page, /^Remove them right away/))
+  await press(page)
+  await expect(page.locator('.refused')).toContainText('Not sent.')
+  await meanwhile(page, 'works')
+  // The pointer stays where it is: that is what is tried here.
+  await press(page)
+  await expect(sent(page)).toHaveText([answer(15, 'Remove them right away'), answer(15, 'Remove them right away')])
+  expect(heldIn(said)).toEqual([])
 })
 
 test('an answer comes from an agent while one is written here: the words are kept, and neither keys nor a resting pointer do anything else', async ({ page }) => {

@@ -120,7 +120,6 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
   const before = was === null ? null : choiceOf(was).answer
   const choices = ask.choices.map(choiceOf)
   const going = onItsWay?.answer ?? null
-  const chosen = going === null ? null : choiceOf(going).answer
   const mayNot = off !== undefined || allOff !== undefined
 
   const choose = (answer: string) => {
@@ -143,7 +142,7 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
     field.current?.focus()
   }
   const markOf = (answer: string) => {
-    const marks = [answer === picked && `${who}’s pick`, answer === before && 'your answer so far', answer === chosen && 'on its way'].filter((one) => one !== false)
+    const marks = [answer === picked && `${who}’s pick`, answer === before && 'your answer so far'].filter((one) => one !== false)
     const [first = '', ...others] = marks
     return marks.length === 0 ? undefined : [first.charAt(0).toUpperCase() + first.slice(1), ...others].join(', and ')
   }
@@ -227,8 +226,10 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
           }
         />
       </div>
-      {/* A choice says so itself, and own words still stand in the field, unless somebody has written on. */}
-      {going !== null && going !== text.trim() && !choices.some(({ answer }) => answer === chosen) && (
+      {/* Own words still stand in the field, unless somebody has written on. A choice doesn't say
+          it itself: with other words it is another button for press.ts, and after the server's no
+          it would take no press from a pointer that rests. */}
+      {going !== null && going !== text.trim() && (
         <p className="question-note">
           <Words>{`On its way: “${going}”`}</Words>
         </p>
