@@ -895,10 +895,13 @@ fn a_new_short_word_is_no_half_of_a_sentence() {
             "yes\n\nyes\n\n## Did it rain?\n\n- it rained all day long\n",
         ],
     ] {
-        let (base, first) = (page(was, end), page(was, other));
-        let (second, both) = (page(now, end), page(now, other));
-        joins(&base, &first, &second, &both);
-        joins(&base, &second, &first, &both);
+        // And the same backwards.
+        for [was, now] in [[was, now], [now, was]] {
+            let (base, first) = (page(was, end), page(was, other));
+            let (second, both) = (page(now, end), page(now, other));
+            joins(&base, &first, &second, &both);
+            joins(&base, &second, &first, &both);
+        }
     }
 }
 
