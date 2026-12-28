@@ -7,7 +7,18 @@ import { expectNoBarriers, palettes } from './gallery.ts'
 type Show = 'page' | 'stuck' | 'check' | 'free' | 'outside'
 async function open(page: Page, show: Show = 'page', more: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  // A press on what has just come up is held back, as a hand's would be. Each one is printed,
+  // so that nobody looks for long why a click did nothing.
+  await page.addInitScript(() => {
+    window.addEventListener('nonlinear-press-held', (event) => {
+      const { why, on } = (event as CustomEvent<{ why: string; on: string }>).detail
+      console.info(`A press was held back (${why}): ${on}`)
+    })
+  })
+  page.on('console', (message) => {
+    if (message.text().startsWith('A press was held back')) console.log(`    ${message.text()}`)
+    else said.push(`${message.type()}: ${message.text()}`)
+  })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only: 'issue', show, mode: 'light', ...more })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
@@ -191,6 +202,8 @@ test.describe('Done means', () => {
     await page.keyboard.press('Enter')
     await page.getByRole('menuitem', { name: 'Move it up' }).click()
     await expect(line(page, 'Done means', 0)).toContainText('Its notes stay')
+    // That menu is still closing. With the next one open there would be two of each line.
+    await expect(page.getByRole('menu')).toHaveCount(0)
     await button(page, 'More about line 2').focus()
     await page.keyboard.press('Enter')
     await page.getByRole('menuitem', { name: 'Take it away' }).click()
@@ -253,6 +266,8 @@ test.describe('Done means', () => {
     await page.keyboard.type('Half a sentence')
     await page.keyboard.press('Escape')
     await expect(line(page, 'Done means', 2).getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
+    // A press at the same place again, right after something closed there, is held back.
+    await page.mouse.move(5, 5)
     await ring.click()
     await expect(field(page, 'What you saw')).toHaveValue('Half a sentence')
     await button(page, 'Tick it without proof').click()
