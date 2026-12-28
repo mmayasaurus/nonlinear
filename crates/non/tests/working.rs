@@ -424,6 +424,31 @@ fn an_agent_whose_issue_went_into_the_trash_is_told_to_do_something_else() {
     assert!(why.contains("\nTo claim it: non claim TST-1\n"), "{why}");
 }
 
+/// The same where claiming it would be refused: the issue is finished, or is in a team
+/// where the agent doesn't work.
+#[test]
+fn an_agent_that_should_stop_isnt_told_how_to_claim_it() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let (done, gone) = (team.issue("One"), team.issue("Two"));
+    a.does(&["claim", &done, &gone]);
+    team.owner(json!({ "owner": { "mark_done": { "id": done, "text": "Seen." } } }));
+    team.owner(json!({ "owner": { "add_team": { "prefix": "OTH", "name": "Other" } } }));
+    team.owner(json!({ "owner": { "move_to_team": { "ids": [gone], "team": "OTH" } } }));
+    for (id, why) in [
+        (&done, "the issue was finished."),
+        (
+            &gone,
+            "the issue went to another team. You don't work in that team.",
+        ),
+    ] {
+        let said = a.fails(2, &["unclaim", id]);
+        // What it lost besides can stand below that.
+        let whole = format!("{why} Stop working on it.\nWhat else there is: non next\n");
+        assert!(said.contains(&whole), "{said}");
+    }
+}
+
 #[test]
 fn an_agent_is_in_one_place_at_a_time() {
     let team = Team::new();
