@@ -1452,6 +1452,10 @@ enum OfOne {
     /// That label of the team that it is in goes into the trash. Then, if none shows, the owner
     /// says that an agent is enough.
     LookGone(bool),
+    /// Any team's label comes back, even one that the issue left behind.
+    LookBack(Index),
+    /// The owner asks to see the work before the label is on.
+    Owner,
     /// Takes back any line there is, and says yes if there is a question.
     TakeBack(Index),
 }
@@ -1460,8 +1464,8 @@ proptest! {
     #![proptest_config(worlds(12))]
 
     /// Whenever the label for the owner's own look shows, the level is the owner's. As long as no
-    /// such label went into the trash, it is so only then. And when somebody has finished the issue by hand, no undo of
-    /// an older line makes something else of that without a question.
+    /// such label went into the trash and nobody set that level by hand, it is so only then.
+    /// No undo of an older line changes a later end without a question.
     #[test]
     fn an_end_and_the_owners_look_last_through_moves_and_undos(
         steps in prop::collection::vec(
@@ -1469,7 +1473,9 @@ proptest! {
                 2 => (0..3_usize).prop_map(OfOne::Move),
                 3 => (0..5_usize).prop_map(OfOne::Status),
                 2 => any::<bool>().prop_map(OfOne::Look),
-                1 => any::<bool>().prop_map(OfOne::LookGone),
+                2 => any::<bool>().prop_map(OfOne::LookGone),
+                2 => any::<Index>().prop_map(OfOne::LookBack),
+                1 => Just(OfOne::Owner),
                 5 => any::<Index>().prop_map(OfOne::TakeBack),
             ],
             8..30,
@@ -1489,7 +1495,7 @@ proptest! {
         };
         // The last end that somebody gave it by hand: after which event, and when.
         let mut end = None;
-        let mut one_is_gone = false;
+        let mut may_stay = false;
         for step in &steps {
             b.clock.advance(1000);
             let at = newest_event(&b);
@@ -1512,8 +1518,12 @@ proptest! {
                 OfOne::Look(on) => {
                     let what = json!(["I want to see it"]);
                     let what = if *on { add(what) } else { remove(what) };
-                    // There is no such label to take off yet.
-                    let _ = set(&b, &id, Field::Labels, json!(null), what);
+                    // By name this takes off all that show. A hidden one can't keep the level.
+                    if let Ok(events) = set(&b, &id, Field::Labels, json!(null), what)
+                        && !on && !events.is_empty()
+                    {
+                        prop_assert_ne!(now().3, Some("owner".into()));
+                    }
                 }
                 OfOne::LookGone(and_level) => {
                     let label = format!(
@@ -1524,18 +1534,29 @@ proptest! {
                     );
                     if let Some(label) = texts(&b, &label).first() {
                         b.store.trash(&owner_ctx(), TrashKind::Label, label).unwrap();
-                        one_is_gone = true;
+                        may_stay = true;
                     }
                     let (_, _, look, level) = now();
                     if *and_level && !look {
                         set(&b, &id, Field::ProofLevel, json!(level), json!("agent")).unwrap();
                     }
                 }
+                OfOne::LookBack(which) => {
+                    if let Some(label) = one_of(&ids(&b, TrashKind::Label, true), which) {
+                        // Another label with the same name may have taken its place.
+                        let _ = b.store.put_back(&owner_ctx(), TrashKind::Label, label);
+                    }
+                }
+                OfOne::Owner => {
+                    let (_, _, look, level) = now();
+                    if !look {
+                        set(&b, &id, Field::ProofLevel, json!(level), json!("owner")).unwrap();
+                        may_stay = true;
+                    }
+                }
                 OfOne::TakeBack(which) => {
                     let lines = lines_after(&b, 0);
-                    // The label itself doesn't bring the level out of the trash yet.
-                    let can = |line: &&HistoryLine| line.can_undo && line.what != "label.trash";
-                    let can: Vec<_> = lines.iter().filter(can).collect();
+                    let can: Vec<_> = lines.iter().filter(|line| line.can_undo).collect();
                     let Some(line) = one_of(&can, which) else {
                         continue;
                     };
@@ -1556,8 +1577,8 @@ proptest! {
             }
             let (_, _, look, level) = now();
             let of_the_owner = level.as_deref() == Some("owner");
-            prop_assert!(of_the_owner || !look, "{:?}", step);
-            prop_assert!(look || !of_the_owner || one_is_gone, "{:?}", step);
+            prop_assert!(of_the_owner || !look, "{step:?} left {level:?}");
+            prop_assert!(look || !of_the_owner || may_stay, "{:?}", step);
         }
     }
 }

@@ -283,7 +283,7 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
     let had = numbers(&then["labels"]);
     let looks = own_looks(conn, issue.id)?;
     let labels = put_back_labels(tx, &issue, team, &had)?;
-    let level = level_of_the_label(conn, issue.id, &looks, then)?;
+    let level = level_of_the_label(conn, issue.id, &looks, event)?;
     if let Some([now, back]) = &level {
         let words = |level| value_words(conn, Field::ProofLevel, level);
         over.push(ChangedSince {
@@ -345,15 +345,15 @@ fn level_of_the_label(
     conn: &Connection,
     issue: i64,
     had: &[Worn],
-    then: &Value,
+    event: &Event,
 ) -> Result<Option<[Value; 2]>, CoreError> {
     let has = own_looks(conn, issue)?;
     let shows_again = !one_shows(had) && one_shows(&has);
     let now = json!(own_level(conn, issue)?);
     let back = match (!had.is_empty() && !shows_again, !has.is_empty()) {
-        (false, true) if owner_comes_along(then) => json!("owner"),
+        (false, true) if owner_comes_along(conn, issue, event, &has)? => json!("owner"),
         // It came with the label, or the issue would have had it then.
-        (true, false) if now == "owner" => match then.get("own_level") {
+        (true, false) if now == "owner" => match event.before.get("own_level") {
             Some(level) => level.clone(),
             None => return Ok(None),
         },
