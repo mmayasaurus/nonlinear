@@ -1066,7 +1066,9 @@ fn disk_words_for(folder: &Path, error: &io::Error) -> String {
 /// not what Nonlinear noted by itself, such as a backup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotInIt {
+    /// Issues that were filed since and aren't in the trash now.
     pub issues: u32,
+    /// Comments that were written since and aren't in the trash now, on such issues.
     pub comments: u32,
     /// Everything else in the history.
     pub others: u32,
@@ -1105,9 +1107,18 @@ impl Store {
                     last.id
                 }
             };
+            // An issue or a comment that is in the trash by now isn't one that would be
+            // missed. What was done to it is still among everything else.
             let counted = conn.query_row(
-                "SELECT count(*) FILTER (WHERE kind = 'issue.create'),
-                        count(*) FILTER (WHERE kind = 'comment.add'),
+                "SELECT count(*) FILTER (WHERE kind = 'issue.create' AND EXISTS(
+                            SELECT 1 FROM issues i JOIN teams t ON t.id = i.team_id
+                            WHERE i.id = events.issue_id
+                              AND i.trashed_at IS NULL AND t.trashed_at IS NULL)),
+                        count(*) FILTER (WHERE kind = 'comment.add' AND EXISTS(
+                            SELECT 1 FROM comments c JOIN issues i ON i.id = c.issue_id
+                              JOIN teams t ON t.id = i.team_id
+                            WHERE c.id = events.after ->> '$.comment' AND c.trashed_at IS NULL
+                              AND i.trashed_at IS NULL AND t.trashed_at IS NULL)),
                         count(*)
                  FROM events WHERE id > ?1 AND actor <> 'system'",
                 [after],

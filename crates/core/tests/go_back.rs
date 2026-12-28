@@ -1585,6 +1585,86 @@ fn the_backups_in_what_was_prepared_go_with_it() {
     );
 }
 
+/// An issue that was filed after the backup and is in the trash by now isn't an issue that
+/// the backup lacks. The same for a comment, also for one on an issue that is in the trash. What somebody did there is still counted,
+/// among everything else.
+#[test]
+fn what_is_in_the_trash_by_now_isnt_an_issue_or_a_comment_since_the_backup() {
+    let p = place();
+    let first = p.store.back_up().unwrap();
+    let owner = owner_ctx;
+    let since = || p.store.not_in_backup(&first.dir).unwrap().unwrap();
+    let all = |n: NotInIt| n.issues + n.comments + n.others;
+    let kept = issue(&p.store, "kept");
+    let gone = issue(&p.store, "gone");
+    let last = issue(&p.store, "gone too");
+    p.store.comment(&owner(), &kept, "It stays.").unwrap();
+    let goes = p.store.comment(&owner(), &kept, "It goes.").unwrap();
+    p.store
+        .comment(&owner(), &gone, "On the one that goes.")
+        .unwrap();
+    let before = since();
+    assert_eq!((before.issues, before.comments), (3, 3));
+
+    p.store.trash(&owner(), TrashKind::Issue, &gone).unwrap();
+    let comment = goes.to_string();
+    p.store
+        .trash(&owner(), TrashKind::Comment, &comment)
+        .unwrap();
+    let filed: i64 = one(
+        &p.store,
+        "SELECT max(id) FROM events WHERE kind = 'issue.create'",
+    );
+    // A filing can't be taken back in any other way than by the trash. If that changes one
+    // day, the count has to know it.
+    let refused = p.store.undo(&owner(), filed, None).unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .ends_with("Put it in the trash instead."),
+        "{refused}"
+    );
+    p.store.trash(&owner(), TrashKind::Issue, &last).unwrap();
+    let after = since();
+    assert_eq!((after.issues, after.comments), (1, 1), "{after:?}");
+    // Nothing that somebody did is left out.
+    assert!(all(after) >= all(before) + 3, "{before:?} {after:?}");
+
+    // Put back, they are an issue and a comment since then again.
+    p.store.put_back(&owner(), TrashKind::Issue, &gone).unwrap();
+    let back = since();
+    assert_eq!((back.issues, back.comments), (2, 2), "{back:?}");
+    p.store
+        .put_back(&owner(), TrashKind::Comment, &comment)
+        .unwrap();
+    assert_eq!(since().comments, 3);
+
+    // A team in the trash: its issues and their comments are shown nowhere, so they aren't
+    // counted either.
+    p.store.add_team(&owner(), "OTH", "Other").unwrap();
+    let new = NewIssue {
+        team: Some("OTH".into()),
+        title: "in another team".into(),
+        description: String::new(),
+        kind: Some("feature".into()),
+        area: None,
+        priority: 0,
+        project: None,
+        parent: None,
+        labels: Vec::new(),
+        done_means: Vec::new(),
+        touches: Vec::new(),
+        outside: false,
+    };
+    let other = p.store.create_issue(&owner(), new, true).unwrap();
+    p.store.comment(&owner(), &other, "There.").unwrap();
+    let with_it = since();
+    assert_eq!((with_it.issues, with_it.comments), (3, 4), "{with_it:?}");
+    p.store.trash(&owner(), TrashKind::Team, "OTH").unwrap();
+    let without = since();
+    assert_eq!((without.issues, without.comments), (2, 3), "{without:?}");
+}
+
 #[test]
 fn what_a_backup_doesnt_have_is_counted_and_never_guessed() {
     let mut p = place();

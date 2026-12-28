@@ -257,7 +257,9 @@ pub struct BeforeGoingBack {
 pub enum Since {
     /// What somebody did. What Nonlinear noted by itself, such as a backup, isn't counted.
     Counted {
+        /// Issues that were filed since and aren't in the trash now.
         issues: u32,
+        /// Comments that were written since and aren't in the trash now, on such issues.
         comments: u32,
         /// Everything else in the history.
         others: u32,

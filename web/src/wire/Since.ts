@@ -3,7 +3,15 @@
 /**
  * What happened after a backup was made.
  */
-export type Since = { "counted": { issues: number, comments: number, 
+export type Since = { "counted": { 
+/**
+ * Issues that were filed since and aren't in the trash now.
+ */
+issues: number, 
+/**
+ * Comments that were written since and aren't in the trash now, on such issues.
+ */
+comments: number, 
 /**
  * Everything else in the history.
  */
