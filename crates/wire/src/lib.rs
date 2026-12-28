@@ -66,7 +66,7 @@ pub use views::{
     VersionView,
 };
 pub use window::{AiProgram, MacShows, SignInTo, ToldInPage, WindowOp};
-pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK};
+pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK, RETIRED, retired};
 
 /// UTC milliseconds.
 pub type Ms = i64;

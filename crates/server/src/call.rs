@@ -77,6 +77,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Search { .. } => ("search", Looks),
         Op::Brief { .. } => ("brief", Looks),
         Op::AskList => ("ask list", Looks),
+        Op::WhoseRun => ("whose run", Looks),
+        Op::Retired { .. } => ("retired", Looks),
         Op::SignOn { .. } => ("sign on", Shift),
         Op::SignOff => ("sign off", Shift),
         Op::Heard { .. } => ("heard", Shift),
@@ -329,6 +331,22 @@ fn work_on(
         Ok((ok, asked.is_read))
     };
     answer().map_err(|refusal| {
+        // What an agent asked for can have been sent before, with its answer lost on the
+        // way. A change that was made has its answer kept, and that is looked for before
+        // anything else. So if there is none, no earlier try was carried out. An agent's
+        // changes come one after the other, so no earlier try is still on its way either.
+        // That isn't so for the owner's.
+        let by_an_agent = matches!(caller, Caller::Crew(_)) && needs == Needs::Works;
+        let earlier = Ctx {
+            actor: caller.actor(),
+            session: None,
+            request_id: Some(call.request_id),
+        };
+        let nothing_done = by_an_agent && matches!(app.store.has_answered(&earlier), Ok(false));
+        let refusal = Refusal {
+            nothing_done,
+            ..refusal
+        };
         let broke = refusal.status == StatusCode::INTERNAL_SERVER_ERROR;
         if !broke || app.in_place().is_ok() {
             return refusal;
@@ -470,9 +488,9 @@ impl Asked<'_> {
             // sign of life for the one that is here. Which account an agent runs on is asked
             // before its program is there, and is about no session at all.
             (_, None) | (Ok(Op::SignOn { .. } | Op::Run(_) | Op::RunsOn), _) => Ok(None),
-            // That a notice was read says as little about who is there as the look that
-            // it came with: `non` says so by itself after it has printed one.
-            (Ok(Op::Told { .. }), Some(who)) => visit(store, Needs::Looks, who),
+            // Check that another run isn't answering for this one. The command or hook
+            // that printed the notice already counted. Its receipt says nothing more.
+            (Ok(Op::Told { .. }), Some(who)) => Ok(store.session_to_look(who.crew, &who.spot)?),
             // That it is there is all that is asked for, so it is noted later.
             (Ok(Op::Heard { .. }), Some(who)) => Ok(store.session_for(who.crew, &who.spot)?),
             (_, Some(who)) => visit(store, needs, who),
@@ -543,6 +561,7 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
             Op::Whoami => value(store.whoami(ctx)),
+            Op::Retired { name } => value(store.retired_name(&name)),
             Op::SignOn {
                 hooked,
                 wrapped,
@@ -560,6 +579,18 @@ impl Asked<'_> {
                 value(Ok(accounts::runs_on(store, places, crew)?))
             }
             Op::SignOff => value(store.sign_off(ctx)),
+            // A run without a name is nobody's.
+            Op::WhoseRun => {
+                let Some(run) = &self.place.session else {
+                    return Ok(Value::Null);
+                };
+                let names = store.names_in_run(run, self.place.program_run.as_deref())?;
+                match names.as_slice() {
+                    [] => Ok(Value::Null),
+                    [name] => value(Ok(name)),
+                    _ => value(Ok(names)),
+                }
+            }
             Op::Next { area, limit } => value(store.next(ctx, area.as_deref(), limit)),
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),

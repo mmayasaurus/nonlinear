@@ -611,7 +611,7 @@ fn an_agent_hears_once_that_somebody_else_ended_its_claim() {
     assert_eq!(
         notice.line,
         "Your claim on TST-1 ended less than a minute ago: the owner ended it. Nobody has it \
-         now. If you're still working on it, claim it again."
+         now. To go on, ask the owner first."
     );
     let ended = |claim| NoticeNews {
         ended: true,
@@ -794,7 +794,7 @@ fn an_agent_hears_that_the_owner_finished_the_issue_that_it_works_on() {
         .unwrap();
     assert_eq!(
         hears(&b, &a).unwrap(),
-        "Your claim on TST-1 ended less than a minute ago: the issue was finished. Stop working \
+        "Your claim on TST-1 ended less than a minute ago: the owner finished it. Stop working \
          on it."
     );
     assert_eq!((due(&b, &a), due(&b, &z)), (None, None));
@@ -845,8 +845,8 @@ fn a_checker_hears_that_the_owner_sent_the_work_back() {
         .unwrap();
     assert_eq!(
         hears(&b, &z).unwrap(),
-        "Your claim on TST-1 ended less than a minute ago: the work was sent back. Nobody has to \
-         check it now."
+        "Your claim on TST-1 ended less than a minute ago: the work was sent back by the owner. \
+         Nobody has to check it now."
     );
     assert_eq!((due(&b, &a), due(&b, &z)), (None, None));
 
@@ -873,8 +873,8 @@ fn a_checker_hears_that_the_owner_accepted_the_work() {
         .unwrap();
     assert_eq!(
         hears(&b, &z).unwrap(),
-        "Your claim on TST-1 ended less than a minute ago: the work was accepted. Nobody has to \
-         check it now."
+        "Your claim on TST-1 ended less than a minute ago: the work was accepted by the owner. \
+         Nobody has to check it now."
     );
     assert_eq!((due(&b, &a), due(&b, &z)), (None, None));
     let refused = b.store.unclaim(&z.ctx(), "TST-1", None).unwrap_err();

@@ -133,8 +133,16 @@ pub(crate) fn only_team(tx: &Tx) -> Result<i64, CoreError> {
                 [],
                 |r| r.get(0),
             )?;
+            let had_one: bool = tx.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM teams WHERE trashed_at IS NOT NULL
+                     AND emptied_at IS NULL)",
+                [],
+                |r| r.get(0),
+            )?;
             if any {
                 "Every team you work in is in the trash. Name another one.".into()
+            } else if had_one {
+                "Every team is in the trash. The owner has to put one back, or add one.".into()
             } else {
                 "There is no team yet. The owner has to add one first.".into()
             }

@@ -14,6 +14,8 @@ pub(crate) struct Refusal {
     pub stand_down: Option<&'static str>,
     pub message: String,
     pub detail: Value,
+    /// No earlier try of the same request was carried out. See `ErrorBody`.
+    pub nothing_done: bool,
 }
 
 impl Refusal {
@@ -23,6 +25,7 @@ impl Refusal {
             stand_down: None,
             message: message.into(),
             detail: Value::Null,
+            nothing_done: false,
         }
     }
 
@@ -91,6 +94,7 @@ impl From<CoreError> for Refusal {
                 stand_down: Some(code.name()),
                 message,
                 detail,
+                nothing_done: false,
             },
             // Nobody has to stand down. Whoever asked looks at what is there, and decides.
             CoreError::Changed { what, field, now } => Refusal {
@@ -98,18 +102,21 @@ impl From<CoreError> for Refusal {
                 stand_down: None,
                 message: words,
                 detail: json!({ "what": what, "field": field, "now": now }),
+                nothing_done: false,
             },
             CoreError::ChangedSince { changed, shown } => Refusal {
                 status: StatusCode::CONFLICT,
                 stand_down: None,
                 message: words,
                 detail: json!({ "changed": changed, "shown": shown }),
+                nothing_done: false,
             },
             CoreError::Held { message, held } => Refusal {
                 status: StatusCode::CONFLICT,
                 stand_down: None,
                 message,
                 detail: json!({ "held": held }),
+                nothing_done: false,
             },
             CoreError::NotFound(message) => Refusal::new(StatusCode::NOT_FOUND, message),
             CoreError::Invalid(message) | CoreError::CantUse { message, .. } => {

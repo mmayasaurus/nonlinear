@@ -23,6 +23,8 @@ pub(crate) struct Show {
     times: Times,
     /// The reader's name in the form that names are compared in.
     me: Option<String>,
+    /// The reader used a tool of `non mcp`, and typed nothing.
+    pub(crate) by_a_tool: bool,
 }
 
 /// Several blocks with an empty line between them.
@@ -59,6 +61,7 @@ impl Show {
         Show {
             times: Times::here(),
             me: me.map(name_key),
+            by_a_tool: false,
         }
     }
 

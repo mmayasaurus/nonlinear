@@ -3,7 +3,7 @@ use std::time::Duration;
 use nonlinear_wire::{CRASHED, ErrorBody, Me, Role, for_a_shell};
 use serde_json::Value;
 
-use super::{failed, not_saved, summed_up, whoami};
+use super::{failed, hint, not_saved, retired, summed_up, whoami};
 use crate::args::Command;
 use crate::client::{ClientError, PATIENCE};
 use crate::show::Show;
@@ -93,6 +93,7 @@ fn a_report_is_only_said_to_be_lost_if_that_is_known() {
             detail: Value::Null,
             notice: None,
             life: None,
+            nothing_done: false,
         }))
     };
     let keep = "Your report wasn't saved, so keep it.";
@@ -158,5 +159,19 @@ fn a_checker_isnt_told_to_claim_accepted_work() {
         super::hint(&refusal, &command)
             .unwrap()
             .contains("non claim TST-1")
+    );
+}
+
+/// The server says the same to a call that was on its way when the owner retired its agent.
+/// Nothing is added to that: there is nothing else for it to take.
+#[test]
+fn somebody_who_was_retired_is_offered_nothing_else() {
+    let stand_down = retired("agent-a");
+    assert_eq!(stand_down.code(), 2);
+    assert_eq!(hint(&stand_down, &Command::Mine), None);
+    assert_eq!(
+        stand_down.text(),
+        "\"agent-a\" was retired by the owner. STAND DOWN: stop working. If that is a mistake, \
+         tell the owner; they can bring \"agent-a\" back."
     );
 }

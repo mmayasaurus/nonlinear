@@ -382,7 +382,7 @@ fn an_agent_reads_once_that_it_lost_its_claim() {
     let why = |id: &str| {
         format!(
             "Your claim on {id} ended less than a minute ago: the owner ended it. Nobody has it \
-             now. If you're still working on it, claim it again"
+             now. To go on, ask the owner first."
         )
     };
     let ends = |id: &str| {
@@ -392,8 +392,8 @@ fn an_agent_reads_once_that_it_lost_its_claim() {
     ends(&one);
     let refused = a.fails(2, &["done", &one, "It works"]);
     let whole = format!(
-        "{} first.\nYour report wasn't saved. To put it on the issue as a comment: non comment \
-         {one} TEXT\nTo claim it: non claim {one}\nWhat else there is: non next\n",
+        "{}\nYour report wasn't saved. To put it on the issue as a comment: non comment \
+         {one} TEXT\nWhat else there is: non next\n",
         why(&one)
     );
     assert_eq!(refused, whole);
@@ -405,7 +405,7 @@ fn an_agent_reads_once_that_it_lost_its_claim() {
     ends(&two);
     assert_eq!(
         a.does(&["comment", &two, "More"]),
-        format!("{}\n{}.\n", on(&two), why(&two))
+        format!("{}\n{}\n", on(&two), why(&two))
     );
     until_read(|| a.does(&["comment", &three, "Again"]) != on(&three));
 }

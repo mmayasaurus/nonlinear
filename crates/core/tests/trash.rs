@@ -1171,18 +1171,33 @@ fn what_an_agent_asked_for_before_it_was_retired_isnt_done_after() {
         ];
         for (n, refused) in refused.into_iter().enumerate() {
             let error = refused.expect_err(&format!("call {n}"));
-            assert!(matches!(error, CoreError::UnknownKey), "call {n}: {error}");
+            assert_eq!(stands_down(error), RETIRED, "call {n}");
         }
     }
     // Nor is it given what it was told the first time.
     let again = b.store.comment(&once, &id, "Hm.").unwrap_err();
-    assert_eq!(again.to_string(), UNKNOWN_KEY);
+    assert_eq!(stands_down(again), RETIRED);
     assert_eq!(all_there_is(&b), before);
     assert!(!b.dir.path().join("files").exists() || files(b.dir.path()).is_empty());
 
     // It is back, and so it can go on.
     put_back(&b, TrashKind::Crew, a.id);
     b.store.comment(&without, &id, "Here again.").unwrap();
+}
+
+/// What "agent-a" hears once the owner has retired it.
+const RETIRED: &str = "\"agent-a\" was retired by the owner. STAND DOWN: stop working. If that \
+                       is a mistake, tell the owner; they can bring \"agent-a\" back.";
+
+/// The words of a refusal that tells an agent to stop because it was retired.
+fn stands_down(error: CoreError) -> String {
+    match error {
+        CoreError::StandDown { code, message, .. } => {
+            assert_eq!(code.name(), "retired", "{message}");
+            message
+        }
+        other => panic!("no stand down: {other:?}"),
+    }
 }
 
 #[test]
@@ -1205,11 +1220,15 @@ fn a_retired_crew_member_signs_nobody_on() {
         wrapped: false,
         take_over: true,
     };
-    // In the words that its key gets.
+    // It is told why, and that it has to stop.
     let e = b.store.sign_on(&a.ctx(), on.clone()).unwrap_err();
-    assert_eq!(e.to_string(), UNKNOWN_KEY);
+    assert_eq!(stands_down(e), RETIRED);
     let e = b.store.start_session(a.id, on).unwrap_err();
-    assert_eq!(e.to_string(), UNKNOWN_KEY);
+    assert_eq!(stands_down(e), RETIRED);
+    assert!(b.store.still_here(Actor::Crew(a.id)).is_err());
+    // Whoever never was in the crew has a key that opens nothing, and nothing more.
+    let nobody = b.store.still_here(Actor::Crew(999)).unwrap_err();
+    assert_eq!(nobody.to_string(), UNKNOWN_KEY);
     // It is in the list of those who are retired, and not in the trash.
     let now = basics(&b);
     assert_eq!((now.crew.len(), trashed(&b)), (0, vec![]));
@@ -1758,7 +1777,7 @@ fn every_column_with_a_text_is_thought_of() {
         // Nor who had them in a brief last.
         ("brain", "author checked_by kind last_used_by"),
         // The reasons are Nonlinear's own words. The agent's are in the handoff.
-        ("claims", "end_reason kind session_id"),
+        ("claims", "end_reason ended_by kind session_id"),
         ("comments", "author kind"),
         // A line of the inbox has no words: which of a few kinds it is, and the numbers of
         // the events that it is about, and who is told. It goes with its issue.

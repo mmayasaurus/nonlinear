@@ -416,7 +416,14 @@ fn a_revoked_key_or_a_trashed_crew_member_is_refused() {
     trash(&b, other);
     assert_eq!(b.store.crew_for_key(&key_b).unwrap(), None);
     let signed = sign_on(&b, other, on(&folder(&b, "project")));
-    assert!(matches!(signed, Err(CoreError::UnknownKey)));
+    // It is told that it was retired, and to stop.
+    match signed {
+        Err(CoreError::StandDown { code, message, .. }) => {
+            assert_eq!(code.name(), "retired", "{message}");
+            assert!(message.starts_with("\"agent-b\" was retired by the owner."));
+        }
+        other => panic!("no stand down: {other:?}"),
+    }
     assert_eq!(count(&b, "sessions"), 0);
 }
 

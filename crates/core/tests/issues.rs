@@ -2025,6 +2025,24 @@ fn an_issue_without_a_team_goes_to_the_only_one_there_is() {
     let anywhere = working_in(&b, &[]);
     let none = invalid(without_a_team(&b, &anywhere).unwrap_err());
     assert!(none.contains("no team yet"), "{none}");
+    // One that is in the trash was there, and can come back.
+    b.store.add_team(&owner_ctx(), "OLD", "Old").unwrap();
+    b.store
+        .trash(&owner_ctx(), nonlinear_core::TrashKind::Team, "OLD")
+        .unwrap();
+    let in_the_trash = "Every team is in the trash. The owner has to put one back, or add one.";
+    for ctx in [&anywhere, &owner_ctx()] {
+        assert_eq!(invalid(without_a_team(&b, ctx).unwrap_err()), in_the_trash);
+    }
+    // One that was removed for good can't come back, so nothing is said of it.
+    let old = nonlinear_core::TrashId {
+        kind: nonlinear_core::TrashKind::Team,
+        id: "OLD".into(),
+    };
+    let seen = nonlinear_core::testing::shown(&b.store, &[old]);
+    assert!(b.store.empty_trash(&owner_ctx(), &seen).unwrap().finished);
+    let none = invalid(without_a_team(&b, &anywhere).unwrap_err());
+    assert!(none.contains("no team yet"), "{none}");
 
     b.store.add_team(&owner_ctx(), "TST", "Test").unwrap();
     assert_eq!(without_a_team(&b, &owner_ctx()).unwrap(), "TST-1");

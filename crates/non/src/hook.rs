@@ -13,7 +13,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use nonlinear_wire::{Op, Report, Reported, SettingsOf, Start};
+use nonlinear_wire::{Op, Place, Report, Reported, SettingsOf, Start, for_a_shell, name_key};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -175,9 +175,12 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     let event = Event::read(io::stdin().lock());
     let (event, program) = (event?, program?);
     let Said { report, heard } = event.said()?;
-    // Most sessions on a Mac are none of an agent of ours, and nobody is asked about
-    // them.
-    let (name, folder) = whose(None, event.folder()?, program)?;
+    // The name that this place says, if it says one, and the folder that says it.
+    let folder = event.folder()?;
+    let (named, folder) = match whose(None, folder.clone(), program) {
+        Some((name, folder)) => (Some(name), folder),
+        None => (None, folder),
+    };
     // Without a name it could be any run here.
     let own = event.session_id.as_str();
     let own = own.filter(|own| !own.trim().is_empty())?;
@@ -185,14 +188,16 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     place.settings = settings(program, |name| env::var_os(name));
     let home = home().ok()?;
     let run = place.session.as_deref().unwrap_or_default();
+    let said_here = named.as_deref().unwrap_or_default();
     // What gets no answer is counted apart. Otherwise a sign before each command would
     // leave none for after it, and the agent would never hear what there is to say.
     let once = |heard: bool| {
         let kind = if heard { "heard" } else { "not heard" };
-        Once::new(&[&home.to_string_lossy(), &name, run, own, kind])
+        Once::new(&[&home.to_string_lossy(), said_here, run, own, kind])
     };
     // Before anything is asked, so that a server that doesn't answer is waited for as
-    // seldom.
+    // seldom. Most sessions on a Mac are none of an agent of ours, and they ask no more
+    // often than this whose they are.
     if report == Report::Working && !once(heard).is_due(EVERY) {
         return None;
     }
@@ -201,29 +206,71 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
         once(false).forget();
     }
     let mut client = Client::hurried(home, most);
-    if client.sign_in(Some(&name), Duration::ZERO).ok()? != SignedIn::Crew {
+    // That somebody signed on from this very run is known. A name that a folder says is
+    // only what is usual there. So the run is asked about first, and the place counts if
+    // the run is nobody's.
+    let looks = client.sign_in(None, Duration::ZERO).is_ok();
+    let names = looks
+        .then(|| by_its_run(&mut client, &place))
+        .flatten()
+        .unwrap_or_default();
+    // One key lets the hook report what happened to the whole conversation.
+    // Only the server can tell whether that says anything about one agent.
+    // The start after a clear goes by the name that is said here, so that one's comes first.
+    let its = names
+        .iter()
+        .find(|name| name_key(name) == name_key(said_here));
+    let name = its.or(names.first()).or(named.as_ref())?;
+    let signed_in = client.sign_in(Some(name), Duration::ZERO).ok()?;
+    if signed_in != SignedIn::Crew {
         return None;
     }
-    let (text, notice) =
-        match client.call_with_notice(&place, Op::Run(report), Duration::ZERO, heard) {
-            Ok(reply) => {
-                let Reported { known, issues } = shaped(&reply.ok)?;
-                // The notice is for another run of the same agent then.
-                if !known || !heard {
-                    return None;
-                }
-                let text = match report {
-                    Report::Started(_) => Some(started(&name, &issues)),
-                    Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&issues)),
-                    // A notice by itself is no reason to go on, which uses some of the
-                    // owner's plan. It comes with the next thing that is said.
-                    Report::Stopping => return None,
-                    _ => None,
-                };
-                (text, reply.notice)
+    // After a clear the start has a new name. If only commands named the agents
+    // here, that start cannot find them. Leave their shifts for the next command,
+    // as at an ordinary end. A wrapper keeps its own name.
+    let report = if report == Report::Cleared
+        && place.program_run.is_none()
+        && !names.is_empty()
+        && its.is_none()
+    {
+        Report::Ended
+    } else {
+        report
+    };
+    // A shared hook discards personal news even if one agent has left since the lookup.
+    let is_read = heard && names.len() <= 1;
+    let reply = client.call_with_notice(&place, Op::Run(report), Duration::ZERO, is_read);
+    let (text, notice) = match reply {
+        Ok(_) if names.len() > 1 => {
+            if !heard || report != Report::Started(Start::Compacted) {
+                return None;
             }
-            Err(error) => (Some(refused(error, report)?), None),
-        };
+            let who = if names.len() == 2 { "Two" } else { "Several" };
+            let mut text =
+                format!("{who} agents have signed on here. To see your issues, use your name:");
+            for name in names {
+                text.push_str(&format!("\nnon mine --agent {}", for_a_shell(&name)));
+            }
+            (Some(text), None)
+        }
+        Ok(reply) => {
+            let Reported { known, issues } = shaped(&reply.ok)?;
+            // The notice is for another run of the same agent then.
+            if !known || !heard {
+                return None;
+            }
+            let text = match report {
+                Report::Started(_) => Some(started(name, &issues)),
+                Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&issues)),
+                // A notice by itself is no reason to go on, which uses some of the
+                // owner's plan. It comes with the next thing that is said.
+                Report::Stopping => return None,
+                _ => None,
+            };
+            (text, reply.notice)
+        }
+        Err(error) => (Some(refused(error, report)?), None),
+    };
     let line = notice.as_ref().map(|notice| notice.line.clone());
     // One without words is about what the answer has said already.
     let line = line.filter(|line| !line.is_empty());
@@ -239,15 +286,32 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     Some(())
 }
 
-/// The name of the agent, and the folder that says it. An agent can go to a folder
+/// The agents who signed on from the conversation itself, even if the owner
+/// only told them their names and they give them with `--agent`.
+fn by_its_run(client: &mut Client, place: &Place) -> Option<Vec<String>> {
+    let whose = client
+        .call_with_notice(place, Op::WhoseRun, Duration::ZERO, false)
+        .ok()?;
+    match whose.ok {
+        Value::String(name) => Some(vec![name]),
+        names => shaped(&names),
+    }
+}
+
+/// The name of the agent that a place says, and the folder that says it. It counts if the
+/// run is nobody's. An agent can go to a folder
 /// without a name in the middle of its work, or to one that is nobody's. Claude Code
 /// says where it was started, and that is where the agent is at work then. A name in the
 /// folder itself goes before that.
+///
+/// A program can name a folder by a link. A name is looked for in the folders above the
+/// real one, as for a command that is typed there. Those above the link are others.
 pub(crate) fn whose(
     agent: Option<&str>,
     folder: PathBuf,
     program: Program,
 ) -> Option<(String, PathBuf)> {
+    let folder = real(&folder)?;
     if let Some(named) = identity::find(agent, &folder).ok()? {
         return Some((named.name, folder));
     }
@@ -257,7 +321,13 @@ pub(crate) fn whose(
     if !started_in.is_absolute() {
         return None;
     }
+    let started_in = real(&started_in)?;
     Some((identity::find(None, &started_in).ok()??.name, started_in))
+}
+
+/// The folder that a path really leads to, if there is one.
+fn real(folder: &Path) -> Option<PathBuf> {
+    folder.canonicalize().ok().filter(|real| real.is_dir())
 }
 
 /// Which settings the program read that runs this hook: its hooks have the same environment.

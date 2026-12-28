@@ -14,9 +14,11 @@ use serde_json::{Value, json};
 
 use crate::claims::{held_by, refresh};
 use crate::crew::{
-    Session, come_on_shift, crew_member, end_with_last_claim, live_sessions, resume, take_run,
+    Session, come_on_shift, crew_member, end_with_last_claim, goes_on_with, live_sessions, resume,
+    take_run,
 };
 use crate::issues::issue_name;
+use crate::store::SYSTEM;
 use crate::{Actor, CoreError, Ctx, Limits, Ms, Sign, SignOn, Spot, Store, Tx};
 
 /// How long after a run has ended a hook of it can still arrive that was sent before.
@@ -41,6 +43,28 @@ impl Store {
             session: None,
             request_id: ctx.request_id,
         };
+        // A shared program is still there. Its hooks say nothing about whose
+        // work it is, so neither the claims nor the history change.
+        if matches!(
+            report,
+            Report::Working | Report::Stopping | Report::Started(_)
+        ) && self.read(|conn| shared(conn, at))?
+        {
+            self.without_history(|tx| {
+                // One of them may have left since the hook asked.
+                if !shared(tx.conn, at)? || known_run(tx.conn, crew, at)?.is_none() {
+                    return Ok(());
+                }
+                tx.conn.execute(
+                    "UPDATE sessions SET program_heard = ?1
+                     WHERE external_id = ?2 AND ended_at IS NULL AND program_run IS ?3
+                       AND (?3 IS NULL OR program_heard IS NOT NULL)",
+                    params![tx.now, at.run, at.program_run],
+                )?;
+                Ok(())
+            })?;
+            return Ok(Reported::default());
+        }
         match report {
             Report::Started(start) => self.started(&ctx, crew, program, at, start),
             Report::Working => self.is_there(&ctx, crew, at, Sign::Hook),
@@ -72,6 +96,9 @@ impl Store {
             take_over: false,
         };
         let session = self.write(ctx, "run_started", &(&on, &at.program_run, start), |tx| {
+            if shared(tx.conn, at)? {
+                return Ok(None);
+            }
             let sessions = live_sessions(tx.conn, crew)?;
             let same_run = sessions
                 .iter()
@@ -118,6 +145,15 @@ impl Store {
             };
             // The event for it was written with the start.
             tie(tx, &session, at)?;
+            // Only this hook says that the run is this agent's, and it may have gone by the
+            // name of a folder. If it began the shift, 0. If the shift was in this run
+            // already, what is known of that stays.
+            let by_hook = match sessions.iter().find(|before| before.id == session) {
+                None => Some(0),
+                Some(before) if before.external_id == at.run => before.run_by_hook,
+                Some(before) => Some(before.before_a_hook()),
+            };
+            only_a_hook_says(tx, &session, by_hook)?;
             Ok(Some(session))
         })?;
         let Some(session) = session else {
@@ -129,10 +165,23 @@ impl Store {
         })
     }
 
+    /// All the agents whose shifts belong to this conversation, even where
+    /// no one of them can speak for the others.
+    pub fn names_in_run(
+        &self,
+        run: &str,
+        program_run: Option<&str>,
+    ) -> Result<Vec<String>, CoreError> {
+        self.read(|conn| {
+            let agents = agents_in_run(conn, run, program_run)?;
+            Ok(agents.into_iter().map(|(_, name)| name).collect())
+        })
+    }
+
     /// Only a sign of life, of the program itself or of the companion of `non run`. But
     /// the first hook of a run that a command made known shows more than that: its hooks
     /// can be heard. That is saved as what the agent's program said, with its line in the
-    /// history.
+    /// history. The same for the first word of a companion that nobody knew of.
     fn is_there(&self, ctx: &Ctx, crew: i64, at: &Spot, sign: Sign) -> Result<Reported, CoreError> {
         let is_news = |conn: &Connection| match known_run(conn, crew, at)? {
             Some(session) => shows_hooks(conn, &session.id),
@@ -153,17 +202,40 @@ impl Store {
                 });
             }
         }
+        // Whoever signed on in this run didn't have to know that it has a companion. The
+        // first word of one shows it, which changes the limit as hooks do. So it is saved
+        // in the same way.
+        let has_none = |conn: &Connection| {
+            let session = known_run(conn, crew, at)?;
+            Ok(session.filter(|session| !session.wrapped))
+        };
+        if sign == Sign::Running && self.read(has_none)?.is_some() {
+            let run = (&at.run, &at.program_run);
+            let first = self.write(ctx, "run_wrapped", &run, |tx| {
+                let Some(session) = has_none(tx.conn)? else {
+                    return Ok(false);
+                };
+                tx.conn.execute(
+                    "UPDATE sessions SET wrapped = 1 WHERE id = ?1",
+                    [&session.id],
+                )?;
+                goes_on_with(tx, &session.id, "wrapped", true)?;
+                refresh(tx, &session.id, sign)?;
+                Ok(true)
+            })?;
+            if first {
+                return Ok(Reported {
+                    known: true,
+                    issues: Vec::new(),
+                });
+            }
+        }
         let known = self.without_history(|tx| {
             if sign == Sign::Hook {
                 return Ok(heard(tx, crew, at)?.is_some());
             }
             let session = known_run(tx.conn, crew, at)?;
             if let Some(session) = &session {
-                // Whoever signed on here didn't have to know that there is one.
-                tx.conn.execute(
-                    "UPDATE sessions SET wrapped = 1 WHERE id = ?1",
-                    [&session.id],
-                )?;
                 refresh(tx, &session.id, sign)?;
             }
             Ok(session.is_some())
@@ -185,8 +257,13 @@ impl Store {
             None => Ok(Vec::new()),
         };
         let any = self.read(|conn| Ok(!to_ask(conn, self.now())?.is_empty()))?;
-        // If the answer got lost on its way, the same request comes again.
-        if !any && !self.has_answered(ctx)? {
+        // If the answer got lost on its way, the same request comes again, and gets what
+        // it got then. With nothing to ask it was only a sign of life. That is saved too if
+        // it was the first hook of its run, and such a request is one for good, whatever
+        // the agent has claimed since.
+        // That is the name under which the question below is saved.
+        let asked_before = self.has_answered_as(ctx, "ask_for_handoffs")?;
+        if !asked_before && (!any || self.has_answered(ctx)?) {
             return self.is_there(ctx, crew, at, Sign::Hook);
         }
         self.write(ctx, "ask_for_handoffs", &(&at.run, &at.program_run), |tx| {
@@ -211,9 +288,13 @@ impl Store {
     }
 
     /// The conversation goes on in a moment, under a name that isn't known yet. So where
-    /// this comes from is all that will show which one it is.
+    /// this comes from is all that will show which one it is. That start says one name. For
+    /// anybody else in the conversation it is over, as at an ordinary end.
     fn cleared(&self, ctx: &Ctx, crew: i64, at: &Spot) -> Result<Reported, CoreError> {
-        self.on_known(ctx, "run_cleared", crew, at, |tx, session| {
+        self.on_known(ctx, "run_cleared", crew, at, |tx, session, reports| {
+            if !reports {
+                return is_over(tx, session, at);
+            }
             tx.conn.execute(
                 "UPDATE sessions SET cleared_at = ?1, cleared_in = ?2 WHERE id = ?3",
                 params![tx.now, at.path().to_str(), session.id],
@@ -227,35 +308,8 @@ impl Store {
     /// as it would have, so that the next run here can go on with it. Without a
     /// claim nothing is left to go on with, and the agent isn't on shift any more.
     fn ended(&self, ctx: &Ctx, crew: i64, at: &Spot) -> Result<Reported, CoreError> {
-        self.on_known(ctx, "run_ended", crew, at, |tx, session| {
-            // If only a program in it ended, `non run` says when all of it has. Until
-            // then the next one can start in it. Without a companion nobody would say so.
-            let only_the_program = at.program_run.is_some() && session.wrapped;
-            // If `non run` says it, what it started may still be there: a program that
-            // was put into the background. Then its hooks go on.
-            let may_go_on = at.program_run.is_none();
-            // What is known about how to hear from the agent was about this run. From here
-            // on a file that changes there is no sign of it either.
-            tx.conn.execute(
-                "UPDATE sessions SET cleared_at = NULL, cleared_in = NULL, hooked = 0,
-                     program_heard = iif(?2 AND program_run IS NOT NULL, program_heard, NULL)
-                 WHERE id = ?1",
-                params![session.id, may_go_on],
-            )?;
-            if !only_the_program {
-                tx.conn.execute(
-                    "UPDATE sessions SET external_id = NULL, wrapped = 0, watched = 0,
-                         by_itself = 1, run_ended_at = ?1
-                     WHERE id = ?2",
-                    params![tx.now, session.id],
-                )?;
-            }
-            let before = json!({ "session": session.id, "run": at.own_run() });
-            tx.event("session.run_end", None, before, Value::Null)?;
-            if only_the_program {
-                return Ok(());
-            }
-            end_with_last_claim(tx, &session.id)
+        self.on_known(ctx, "run_ended", crew, at, |tx, session, _| {
+            is_over(tx, session, at)
         })
     }
 
@@ -268,10 +322,11 @@ impl Store {
         op: &str,
         crew: i64,
         at: &Spot,
-        change: impl FnOnce(&Tx, &Session) -> Result<(), CoreError>,
+        change: impl Fn(&Tx, &Session, bool) -> Result<(), CoreError>,
     ) -> Result<Reported, CoreError> {
         let known = self.write(ctx, op, &(&at.run, &at.program_run), |tx| {
-            let Some(session) = known_run(tx.conn, crew, at)? else {
+            let own = known_run(tx.conn, crew, at)?;
+            if own.is_none() {
                 let waited = |session: &&Session| {
                     session.run_before.is_some() && session.run_before.as_deref() == at.own_run()
                 };
@@ -283,17 +338,101 @@ impl Store {
                     let before = json!({ "session": session.id, "run": at.own_run() });
                     tx.event("session.run_end", None, before, Value::Null)?;
                 }
-                return Ok(false);
+            }
+            // The end or clearing is true for every shift in the conversation, also if the
+            // one whose key says it has just signed off. It says nothing about whose work
+            // it was. Only the companion of `non run` speaks for its own shift as well.
+            let agents = match &at.run {
+                Some(run) => agents_in_run(tx.conn, run, at.program_run.as_deref())?,
+                None => Vec::new(),
             };
-            refresh(tx, &session.id, Sign::Hook)?;
-            change(tx, &session)?;
-            Ok(true)
+            let alone = agents.iter().all(|(id, _)| *id == crew);
+            if let Some(session) = &own
+                && (alone || (session.wrapped && at.program_run.is_none()))
+            {
+                refresh(tx, &session.id, Sign::Hook)?;
+            }
+            if let (Some(session), true) = (&own, alone) {
+                change(tx, session, true)?;
+                return Ok(true);
+            }
+            let everybody = Tx {
+                ctx: &SYSTEM,
+                ..*tx
+            };
+            for (id, _) in agents {
+                if let Some(shift) = known_run(tx.conn, id, at)? {
+                    change(&everybody, &shift, id == crew)?;
+                }
+            }
+            Ok(own.is_some())
         })?;
         Ok(Reported {
             known,
             issues: Vec::new(),
         })
     }
+}
+
+/// What `ended` notes about one shift.
+fn is_over(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
+    // If only a program in it ended, `non run` says when all of it has. Until
+    // then the next one can start in it. Without a companion nobody would say so.
+    let only_the_program = at.program_run.is_some() && session.wrapped;
+    // If `non run` says it, what it started may still be there: a program that
+    // was put into the background. Then its hooks go on.
+    let may_go_on = at.program_run.is_none();
+    // What is known about how to hear from the agent was about this run. From here
+    // on a file that changes there is no sign of it either.
+    tx.conn.execute(
+        "UPDATE sessions SET cleared_at = NULL, cleared_in = NULL, hooked = 0,
+             program_heard = iif(?2 AND program_run IS NOT NULL, program_heard, NULL)
+         WHERE id = ?1",
+        params![session.id, may_go_on],
+    )?;
+    if !only_the_program {
+        tx.conn.execute(
+            "UPDATE sessions SET external_id = NULL, wrapped = 0, watched = 0,
+                 by_itself = 1, run_ended_at = ?1
+             WHERE id = ?2",
+            params![tx.now, session.id],
+        )?;
+    }
+    let before = json!({ "session": session.id, "run": at.own_run() });
+    tx.event("session.run_end", None, before, Value::Null)?;
+    if only_the_program {
+        return Ok(());
+    }
+    end_with_last_claim(tx, &session.id)
+}
+
+/// All the shifts of this exact run and program, including those named only by a command.
+fn agents_in_run(
+    conn: &Connection,
+    run: &str,
+    program_run: Option<&str>,
+) -> Result<Vec<(i64, String)>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT crew.id, crew.name FROM sessions JOIN crew ON crew.id = sessions.crew_id
+         WHERE sessions.ended_at IS NULL AND crew.trashed_at IS NULL
+           AND sessions.external_id = ?1
+           AND (?2 IS NULL OR
+                (sessions.program_heard IS NOT NULL AND sessions.program_run = ?2))
+         ORDER BY sessions.rowid",
+    )?;
+    let names = statement
+        .query_map(params![run, program_run], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(names)
+}
+
+/// A hook that found no single name may have gone by the folder. Check again
+/// inside the transaction, since a helper can sign on between the two calls.
+fn shared(conn: &Connection, at: &Spot) -> Result<bool, CoreError> {
+    let Some(run) = &at.run else {
+        return Ok(false);
+    };
+    Ok(agents_in_run(conn, run, at.program_run.as_deref())?.len() > 1)
 }
 
 /// The session of exactly this run, and in a run that `non run` named, of exactly
@@ -333,6 +472,9 @@ fn at_work(
     at: &Spot,
     (now, limits): (Ms, Limits),
 ) -> Result<Option<(Session, Shows)>, CoreError> {
+    if shared(conn, at)? {
+        return Ok(None);
+    }
     if let Some(session) = known_run(conn, crew, at)? {
         return Ok(Some((session, Shows::Known)));
     }
@@ -397,16 +539,36 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
             let after = json!({ "session": session.id, "run": at.program_run });
             tx.event("session.run", None, Value::Null, after)?;
         }
-        Shows::GoesOn | Shows::TakesOn => take_run(tx, &session, at.run.as_deref())?,
-        Shows::TakesBack => take_back(tx, &session, at)?,
+        Shows::GoesOn => take_run(tx, &session, at.run.as_deref())?,
+        Shows::TakesOn => {
+            take_run(tx, &session, at.run.as_deref())?;
+            only_a_hook_says(tx, &session.id, Some(session.before_a_hook()))?;
+        }
+        // How it came into the run that it gets back isn't known any more. So it counts
+        // as there by a command of its own, and nobody takes that run away from it.
+        Shows::TakesBack => {
+            take_back(tx, &session, at)?;
+            only_a_hook_says(tx, &session.id, None)?;
+        }
     }
     // Whatever else it shows has its line in the history by now. Of a run that was known
     // this is all, and only the first time.
     if tie(tx, &session.id, at)? && shows == Shows::Known {
-        goes_on_with_hooks(tx, &session.id)?;
+        goes_on_with(tx, &session.id, "hooked", true)?;
     }
     refresh(tx, &session.id, Sign::Hook)?;
     Ok(Some(session))
+}
+
+/// Notes whether only a hook has said that the run of a session is its agent's, and when
+/// the agent was last heard from before that. A sign-on by hand of somebody else from the
+/// same run takes the run away from it then. The next command of its own agent ends that.
+fn only_a_hook_says(tx: &Tx, session: &str, heard_before: Option<Ms>) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE sessions SET run_by_hook = ?1 WHERE id = ?2",
+        params![heard_before, session],
+    )?;
+    Ok(())
 }
 
 /// Whether a hook of the program in this session shows something that isn't known yet:
@@ -414,23 +576,6 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
 fn shows_hooks(conn: &Connection, session: &str) -> Result<bool, CoreError> {
     let untied = "SELECT NOT hooked OR by_itself FROM sessions WHERE id = ?1";
     Ok(conn.query_row(untied, [session], |r| r.get(0))?)
-}
-
-/// Says in the history that a session goes on with a program whose hooks are heard. That
-/// changes its limit and how long it is on shift, so it is no mere sign of life.
-fn goes_on_with_hooks(tx: &Tx, session: &str) -> Result<(), CoreError> {
-    let (program, folder, worktree): (String, String, Option<String>) = tx.conn.query_row(
-        "SELECT program, folder, worktree FROM sessions WHERE id = ?1",
-        [session],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
-    tx.event(
-        "session.continue",
-        None,
-        Value::Null,
-        json!({ "session": session, "program": program, "folder": folder,
-            "worktree": worktree, "hooked": true }),
-    )
 }
 
 /// Gives a session back to the run that had it, whatever the one that took its place has

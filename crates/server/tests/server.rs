@@ -500,6 +500,13 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Run(Report::Working), false),
+        (Op::WhoseRun, true),
+        (
+            Op::Retired {
+                name: "agent-b".into(),
+            },
+            true,
+        ),
         (Op::RunsOn, true),
         (
             Op::EditIssue {
@@ -551,9 +558,11 @@ fn agent_place(op: &Op) -> usize {
         Op::Relate { .. } => 30,
         Op::Unrelate { .. } => 31,
         Op::Run(_) => 32,
-        Op::RunsOn => 33,
-        Op::EditIssue { .. } => 34,
-        Op::Projects => 35,
+        Op::WhoseRun => 33,
+        Op::Retired { .. } => 34,
+        Op::RunsOn => 35,
+        Op::EditIssue { .. } => 36,
+        Op::Projects => 37,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }
@@ -585,6 +594,53 @@ async fn the_read_only_key_can_read_but_not_change() {
         }
     }
     assert_eq!(s.one::<i64>("SELECT count(*) FROM events"), before);
+}
+
+/// An answer can get lost on its way, and then the same request comes again. If that is
+/// refused, whoever sent it has to know whether the first one was done. The server knows:
+/// it keeps the answer to every change that it made, and looks for it before anything
+/// else. So it says when it has none.
+#[tokio::test]
+async fn a_refusal_says_when_no_earlier_try_was_done() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    let id = s.issue("one").await;
+    let claim = json!({ "claim": { "id": id } });
+    let mark_done = json!({ "owner": { "mark_done": { "id": id, "text": "Fine." } } });
+    s.call(&s.owner(), mark_done).await.ok();
+    // The claim was sent before, and no answer came. By now the issue is finished.
+    let request = Uuid::new_v4();
+    let refused = s.repeat(&a, request, claim.clone()).await;
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    assert_eq!(refused.body["nothing_done"], true, "{}", refused.body);
+    // One that was done gets its first answer again, whatever has happened since.
+    let other = s.issue("two").await;
+    let claim = json!({ "claim": { "id": other } });
+    let request = Uuid::new_v4();
+    let first = s.repeat(&a, request, claim.clone()).await.ok();
+    let mark_done = json!({ "owner": { "mark_done": { "id": other, "text": "Fine." } } });
+    s.call(&s.owner(), mark_done).await.ok();
+    assert_eq!(s.repeat(&a, request, claim).await.ok(), first);
+    // Under its number something else is refused, and that says nothing about the first.
+    let comment = json!({ "comment": { "id": other, "body": "Hm." } });
+    let refused = s.repeat(&a, request, comment).await;
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    assert_eq!(refused.body.get("nothing_done"), None, "{}", refused.body);
+    // It is only said about what an agent would have changed.
+    let missing = json!({ "view": { "id": "TST-99" } });
+    let refused = s.call(&a, missing).await;
+    assert_eq!(refused.body.get("nothing_done"), None, "{}", refused.body);
+    let again = json!({ "owner": { "mark_done": { "id": other, "text": "Fine." } } });
+    let refused = s.call(&s.owner(), again).await;
+    assert!(refused.status >= 400, "{}", refused.body);
+    assert_eq!(refused.body.get("nothing_done"), None, "{}", refused.body);
+    // Nor about a shift. What a hook says about one doesn't wait its turn, so an earlier
+    // try of it can still be on its way.
+    s.call(&a, json!({ "sign_on": {} })).await.ok();
+    let elsewhere = a.at(&s.folder("elsewhere"));
+    let refused = s.call(&elsewhere, json!({ "sign_on": {} })).await;
+    assert!(refused.status >= 400, "{}", refused.body);
+    assert_eq!(refused.body.get("nothing_done"), None, "{}", refused.body);
 }
 
 #[tokio::test]

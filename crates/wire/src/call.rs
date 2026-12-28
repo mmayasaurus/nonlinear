@@ -121,6 +121,16 @@ pub enum Op {
     /// Also fine for an agent that is off shift already. Refused for one that is
     /// still on shift somewhere else.
     SignOff,
+    /// Whose run the one in the call's place is, for a hook that finds no name where it
+    /// runs. Answers the name of the crew member on shift in exactly this run, a list
+    /// of their names if several share it, or `null`. The folder says nothing here.
+    WhoseRun,
+    /// Whether the owner has retired somebody of this name. Answers their name as it is
+    /// kept, or `null`. An agent that was retired has no key to ask with, and its name is
+    /// in no file any more, so `non` asks this before it calls a name unknown.
+    Retired {
+        name: String,
+    },
     /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
     Next {
         area: Option<String>,
@@ -447,6 +457,13 @@ pub struct ErrorBody {
     /// As in `Reply`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub life: Option<String>,
+    /// No answer is kept for this request, so no earlier try of it was carried out either.
+    /// The server keeps the answer to every change that it makes, and looks for it before
+    /// anything else. Whoever sent the request again after an answer got lost knows by
+    /// this that nothing was done. It is only said to an agent, and only about a call that
+    /// would have changed something.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nothing_done: bool,
 }
 
 /// A yes that doesn't say what it is a yes to counts for nothing, so whoever sends one is asked.

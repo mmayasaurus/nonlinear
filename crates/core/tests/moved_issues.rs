@@ -442,12 +442,12 @@ fn an_agent_isnt_told_to_claim_an_issue_where_it_doesnt_work() {
              work in the team OTH, where the issue is now. Stop working on it."
         )
     );
-    // Back in a team of its own, it can have it again, and is told so.
+    // Back in its own team it can work there, but the owner still has to agree.
     let back = moved(&b, &there, "TST");
     let line = heard().line;
     assert!(
         line.starts_with(&format!("Your claim on {back} ended"))
-            && line.ends_with("If you're still working on it, claim it again."),
+            && line.ends_with("To go on, ask the owner first."),
         "{line}"
     );
 }

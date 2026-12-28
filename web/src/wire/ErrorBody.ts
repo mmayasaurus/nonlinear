@@ -14,4 +14,12 @@ stand_down: string | null, message: string, detail: JsonValue, notice: Notice | 
 /**
  * As in `Reply`.
  */
-life?: string | null, };
+life?: string | null, 
+/**
+ * No answer is kept for this request, so no earlier try of it was carried out either.
+ * The server keeps the answer to every change that it makes, and looks for it before
+ * anything else. Whoever sent the request again after an answer got lost knows by
+ * this that nothing was done. It is only said to an agent, and only about a call that
+ * would have changed something.
+ */
+nothing_done?: boolean, };

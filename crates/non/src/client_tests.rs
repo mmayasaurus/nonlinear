@@ -104,6 +104,10 @@ fn whoever_the_crew_doesnt_have_only_reads() {
         let bearer = format!("Bearer {key}");
         let last = asked.last().unwrap();
         assert_eq!(last.header("authorization"), Some(bearer.as_str()));
+        if signed_in == SignedIn::Unknown {
+            client.retired(&place(), "agent-x");
+            assert_eq!(fake.asked().last().unwrap().json()["is_read"], false);
+        }
     }
 }
 
@@ -547,6 +551,18 @@ fn an_error_after_a_lost_answer_says_that_it_was_sent_before() {
         "{stand_down:?}"
     );
     assert!(!stand_down.is_unsure());
+    // The same if it says that it has no answer to that request: then no earlier try of
+    // it was carried out.
+    let nothing_done = after_a_loss(|_| {
+        let body = json!({ "stand_down": null, "message": "No.", "detail": 0, "notice": null,
+            "nothing_done": true });
+        Answer::Json(400, body)
+    });
+    assert!(
+        matches!(nothing_done, ClientError::Refused(_)),
+        "{nothing_done:?}"
+    );
+    assert!(!nothing_done.is_unsure());
 }
 
 #[test]
