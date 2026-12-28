@@ -131,6 +131,19 @@ impl Spot {
         Path::new(self.worktree.as_ref().unwrap_or(&self.folder))
     }
 
+    /// Whether that is the same place: the same worktree or, without git on
+    /// both sides, this folder or one inside it. Inside only for the same run,
+    /// or if neither has a name: a helper that doesn't say which run it is could
+    /// be anywhere below, and would let go of what this one holds.
+    pub(crate) fn is_here(&self, folder: &str, worktree: Option<&str>, same_run: bool) -> bool {
+        let there = self.path();
+        match worktree {
+            Some(mine) => Path::new(mine) == there,
+            None if self.worktree.is_some() || !same_run => Path::new(folder) == there,
+            None => there.starts_with(folder),
+        }
+    }
+
     /// The name that the program's hooks give as its own: in a run that `non run` named
     /// the program's, otherwise the run's.
     pub(crate) fn own_run(&self) -> Option<&str> {
@@ -139,19 +152,12 @@ impl Spot {
 }
 
 impl Session {
-    /// Whether that is the same place: the same worktree or, without git on
-    /// both sides, this folder or one inside it. Inside only for the same run,
-    /// or if neither has a name: a helper that doesn't say which run it is could
-    /// be anywhere below, and would let go of what this one holds.
     pub(crate) fn is_at(&self, spot: &Spot) -> bool {
-        let there = spot.path();
-        match &self.worktree {
-            Some(mine) => Path::new(mine) == there,
-            None if spot.worktree.is_some() || self.external_id != spot.run => {
-                Path::new(&self.folder) == there
-            }
-            None => there.starts_with(&self.folder),
-        }
+        spot.is_here(
+            &self.folder,
+            self.worktree.as_deref(),
+            self.external_id == spot.run,
+        )
     }
 
     fn past_limit(&self, now: Ms) -> bool {

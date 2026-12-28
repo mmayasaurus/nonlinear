@@ -45,6 +45,8 @@ fn whoever_stops_reading_ends_it_quietly() {
 fn onto_a_full_disk(agent: &Agent, words: &[&str]) -> Said {
     let real = agent.command(words);
     let mut shell = Command::new("/bin/sh");
+    // The shell must not bring a run name from outside the test.
+    shell.env_clear();
     for (name, value) in real.get_envs() {
         if let Some(value) = value {
             shell.env(name, value);

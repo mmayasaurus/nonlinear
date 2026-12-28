@@ -1111,6 +1111,30 @@ fn a_line_is_there_as_long_as_what_it_is_about_holds() {
 }
 
 #[test]
+fn moving_to_a_team_where_agents_check_ends_the_owners_wait() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    the_owner_checks(&b);
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let ids = [b.issue("One")];
+    finishes(&b, &a, &ids[0], "First try.");
+    assert_eq!(numbers(&b).0, 1);
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+        .unwrap();
+    assert_eq!(numbers(&b).0, 0);
+    let line = lines(&b, EVERYTHING).remove(0);
+    assert_eq!(line.kind, InboxKind::NeedsYourCheck);
+    assert!(line.done_at.is_some());
+    let back = b.store.undo(&owner_ctx(), moved.events[0], None).unwrap();
+    assert_eq!(numbers(&b).0, 1);
+    assert_eq!(lines(&b, EVERYTHING)[0].done_at, None);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert!(lines(&b, EVERYTHING)[0].done_at.is_some());
+}
+
+#[test]
 fn undoing_a_team_move_ends_the_check_that_started_there() {
     let b = Bench::new();
     let a = b.agent("agent-a", "one");

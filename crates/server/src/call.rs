@@ -207,7 +207,7 @@ pub(crate) struct Arrived {
     is_read: bool,
     needs: Needs,
     request_id: Uuid,
-    pub(crate) place: Place,
+    place: Place,
     op: Result<Op, serde_json::Error>,
 }
 
@@ -244,6 +244,7 @@ pub(crate) async fn answer(
     caller: Caller,
     call: Arrived,
     link: Option<&Link>,
+    spot: &mut Option<Spot>,
 ) -> Result<Answered, Refusal> {
     can_change(app, call.needs)?;
     let call = match (caller, &app.settings.window, call) {
@@ -269,6 +270,9 @@ pub(crate) async fn answer(
     };
     // Where it comes from is looked up while nobody waits for it.
     let visitor = visitor(app, caller, &call.place).await;
+    if let Ok(Some(who)) = &visitor {
+        *spot = Some(who.spot.clone());
+    }
     // Then comes its turn, from finding its session to the end, and only then a
     // place among those that are worked on. So whoever has a place waits for no
     // turn, and the places can't fill up with calls that wait for one without a
@@ -712,7 +716,10 @@ impl Asked<'_> {
                     reply.known && (report != Report::Stopping || !reply.issues.is_empty());
                 value(Ok(reply))
             }
-            Op::Told { notice } => value(store.told_in(self.crew()?, Some(self.place), &notice)),
+            Op::Told { notice } => {
+                let who = self.visitor.as_ref().ok_or_else(not_an_agent)?;
+                value(store.told_in(who.crew, Some(&who.spot), &notice))
+            }
             Op::Owner(op) => self.carry_out_for_owner(op),
             // Whatever the window itself asks for never comes this far.
             Op::Window(_) => Err(only_the_window()),

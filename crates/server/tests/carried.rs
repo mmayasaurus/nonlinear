@@ -2213,6 +2213,258 @@ async fn an_explicit_sign_on_counts_even_if_its_confirmation_is_lost() {
     assert!(s.call(&a, json!("whoami")).await.notice().is_some());
 }
 
+async fn give_to_first(s: &Server, id: &str, give: bool) {
+    let () = owner(
+        s,
+        OwnerOp::EndClaim {
+            id: id.into(),
+            move_to: give.then_some(1),
+            had: shown(s, id).await,
+        },
+    )
+    .await;
+}
+
+// A long command starts a helper. Files have changed, but the program itself was silent.
+async fn helper_takes_over(s: &Server, a: &Agent) -> Agent {
+    let session: String = s.one("SELECT id FROM sessions WHERE ended_at IS NULL");
+    for _ in 0..6 {
+        s.pass(5 * 60_000);
+        s.store.heard(&session, Sign::FileChange).unwrap();
+    }
+    let helper = a.run("helper");
+    let answer: Reported = ask(s, &helper, Op::Run(Report::Started(Start::New))).await;
+    assert!(answer.known);
+    assert_eq!(s.one::<String>("SELECT run_before FROM sessions"), "one");
+    helper
+}
+
+async fn helper_ends(s: &Server, a: &Agent) {
+    let helper = helper_takes_over(s, a).await;
+    let answer: Reported = ask(s, &helper, Op::Run(Report::Ended)).await;
+    assert!(answer.known);
+}
+
+#[tokio::test]
+async fn only_the_shift_that_went_quiet_can_hear_after_its_helper_ends() {
+    let s = Server::new();
+    let unnamed = s.agent("agent-a").await;
+    let a = unnamed.run("one");
+    let _: Reported = ask(&s, &a, Op::Run(Report::Started(Start::New))).await;
+    let id = s.issue("One").await;
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    helper_ends(&s, &a).await;
+    s.pass(3 * 60 * 60_000);
+    let answer = s.call(&a, json!("whoami")).await;
+    assert!(
+        answer
+            .notice()
+            .is_some_and(|line| line.contains("the run that had it ended")),
+        "{}",
+        answer.body
+    );
+    let told = json!({"told": {"notice": answer.body["notice"]}});
+    for other in [unnamed, a.run("helper")] {
+        assert_eq!(s.call(&other, json!("whoami")).await.notice(), None);
+        s.call(&other, told.clone()).await.ok();
+    }
+    assert_eq!(s.call(&a, json!("whoami")).await.notice(), answer.notice());
+    s.call(&a, told).await.ok();
+    assert_eq!(s.call(&a, json!("whoami")).await.notice(), None);
+}
+
+#[tokio::test]
+async fn another_shift_neither_inherits_nor_erases_a_loss() {
+    for assigned in [true, false] {
+        let s = Server::new();
+        let a = s.agent("agent-a").await.run("one");
+        let id = s.issue("One").await;
+        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+        s.pass(3 * 60 * 60_000);
+        let other = a.run("two").at(&s.folder("elsewhere"));
+        let _: String = ask(&s, &other, sign_on()).await;
+        if assigned {
+            give_to_first(&s, &id, true).await;
+            give_to_first(&s, &id, false).await;
+        } else {
+            let _: ClaimReply = ask(&s, &other, claim(&id)).await;
+            s.call(&other, json!({"unclaim":{"id":id}})).await.ok();
+        }
+        let later = s.call(&other, json!("sign_off")).await;
+        assert_eq!(later.status, 200);
+        let first = s.call(&a, json!("whoami")).await;
+        assert_eq!(
+            (
+                later.notice(),
+                first.body["notice"]["news"][0]["claim"].as_i64()
+            ),
+            (None, Some(1)),
+            "assigned: {assigned}"
+        );
+        assert!(
+            first
+                .notice()
+                .unwrap()
+                .contains("nothing was heard from you for too long")
+        );
+        s.call(&a, json!({"told":{"notice":first.body["notice"]}}))
+            .await
+            .ok();
+        assert_eq!(s.call(&a, json!("whoami")).await.notice(), None);
+    }
+}
+
+#[tokio::test]
+async fn news_belongs_to_the_shift_that_can_confirm_it() {
+    for case in [
+        "same",
+        "same folder",
+        "elsewhere",
+        "no name on named shift",
+        "unnamed",
+        "unnamed elsewhere",
+        "helper",
+        "took over",
+        "back",
+        "clear",
+    ] {
+        let s = Server::new();
+        let plain = s.agent("agent-a").await;
+        let mut a = plain.run("one");
+        if case.starts_with("unnamed") {
+            a = plain.clone();
+            let _: String = ask(&s, &a, sign_on()).await;
+        } else {
+            let _: Reported = ask(&s, &a, Op::Run(Report::Started(Start::New))).await;
+        }
+        let given = s.issue("Given").await;
+        let lost = s.issue("Lost").await;
+        let _: ClaimReply = ask(&s, &a, claim(&lost)).await;
+        let question = s
+            .call(&a, json!({"ask":{"issue":lost,"question":"Which one?"}}))
+            .await
+            .ok();
+        give_to_first(&s, &lost, false).await;
+        give_to_first(&s, &given, true).await;
+        s.call(
+            &s.owner(),
+            json!({"comment":{"id":given,"body":"Read this."}}),
+        )
+        .await
+        .ok();
+        s.call(
+            &s.owner(),
+            json!({"owner":{"answer":{"ask":question,"answer":"That one."}}}),
+        )
+        .await
+        .ok();
+        add_team(&s).await;
+        let _: MovedToTeam = owner(
+            &s,
+            OwnerOp::MoveToTeam {
+                ids: vec![given.clone()],
+                team: "OTH".into(),
+                had: BTreeMap::from([(given.clone(), shown(&s, &given).await.unwrap())]),
+            },
+        )
+        .await;
+        let elsewhere = s.folder("elsewhere");
+        let other = match case {
+            "same folder" => Some(a.run("two")),
+            "elsewhere" => Some(a.run("two").at(&elsewhere)),
+            "unnamed elsewhere" => Some(plain.at(&elsewhere)),
+            "no name on named shift" => Some(plain),
+            "helper" => {
+                let helper = a.run("helper");
+                let reply = s.call(&helper, json!({"run":"working"})).await;
+                assert_eq!(reply.body["ok"]["known"], false);
+                assert_eq!(reply.notice(), None);
+                Some(helper)
+            }
+            "took over" => {
+                let helper = helper_takes_over(&s, &a).await;
+                Some(std::mem::replace(&mut a, helper))
+            }
+            "back" => {
+                helper_ends(&s, &a).await;
+                let back: Reported = ask(&s, &a, Op::Run(Report::Working)).await;
+                assert!(back.known);
+                None
+            }
+            "clear" => {
+                let _: Reported = ask(&s, &a, Op::Run(Report::Cleared)).await;
+                let next = a.run("next");
+                let started: Reported =
+                    ask(&s, &next, Op::Run(Report::Started(Start::Cleared))).await;
+                assert!(started.known);
+                Some(std::mem::replace(&mut a, next))
+            }
+            _ => None,
+        };
+        if let Some(other) = &other {
+            for op in [
+                json!("whoami"),
+                json!({"list":{"limit":0}}),
+                json!({"view":{"id":given}}),
+                json!("mine"),
+            ] {
+                let reply = s.call(other, op).await;
+                if case.ends_with("elsewhere") {
+                    assert_eq!(reply.status, 200, "{}", reply.body);
+                }
+                assert_eq!(reply.notice(), None, "{case}");
+            }
+            if !matches!(case, "clear" | "took over") {
+                assert_eq!(
+                    s.one::<i64>("SELECT given FROM claims WHERE ended_at IS NULL"),
+                    0,
+                    "{case}"
+                );
+            }
+        }
+        for expired in [false, true] {
+            if expired {
+                s.pass(3 * 60 * 60_000);
+            }
+            let reply = s.call(&a, json!("whoami")).await;
+            let notice: Notice = serde_json::from_value(reply.body["notice"].clone()).unwrap();
+            if expired {
+                assert_eq!(notice.news.len(), 1, "{case}");
+                assert!(
+                    notice.news[0].ended && notice.line.contains("nothing was heard"),
+                    "{case}"
+                );
+            } else {
+                assert_eq!(notice.asks.len(), 1, "{case}");
+                assert_eq!(notice.moves.len(), 1, "{case}");
+                assert!(notice.news.iter().any(|n| n.given), "{case}");
+                assert!(notice.news.iter().any(|n| n.comment.is_some()), "{case}");
+                assert!(notice.news.iter().any(|n| n.ended), "{case}");
+            }
+            let told = json!({"told":{"notice":notice}});
+            if let Some(other) = &other {
+                assert_eq!(
+                    s.call(other, json!("whoami")).await.notice(),
+                    None,
+                    "{case}"
+                );
+                let answer = s.call(other, told.clone()).await;
+                if case.ends_with("elsewhere") {
+                    assert_eq!(answer.status, 200, "{}", answer.body);
+                }
+                assert_eq!(answer.notice(), None, "{case}");
+                assert_eq!(
+                    s.call(&a, json!("whoami")).await.notice(),
+                    reply.notice(),
+                    "{case}"
+                );
+            }
+            s.call(&a, told).await.ok();
+            assert_eq!(s.call(&a, json!("whoami")).await.notice(), None, "{case}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_run_kept_out_neither_reads_nor_receives_an_assignment() {
     let s = Server::new();

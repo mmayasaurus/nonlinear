@@ -123,8 +123,8 @@ impl Store {
             }
             tx.conn.execute(
                 "INSERT INTO asks(issue_id, crew_id, question, choices, pick, reason, meanwhile,
-                     asked_at)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                     asked_at, session_id)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     issue.id,
                     crew,
@@ -133,7 +133,8 @@ impl Store {
                     pick,
                     new.reason,
                     new.meanwhile,
-                    tx.now
+                    tx.now,
+                    tx.ctx.session
                 ],
             )?;
             let id = tx.conn.last_insert_rowid();

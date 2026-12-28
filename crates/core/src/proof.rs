@@ -213,7 +213,7 @@ impl Store {
             if let Some(claim) = holder(tx.conn, issue.id)? {
                 claims::end(tx, &claim, Ending::Finished, None)?;
             }
-            let owners = only_the_owner_checks(tx, &issue, &level)?;
+            let owners = only_the_owner_checks(tx, issue.team, &level)?;
             if owners {
                 let said = inbox::said_in_this_change(tx, issue.id)?;
                 let about = About::issue(issue.id).comment(said);
@@ -696,13 +696,13 @@ fn waits_for_owner(issue: &str) -> CoreError {
 }
 
 /// Whether no agent may check an issue with this level.
-fn only_the_owner_checks(tx: &Tx, issue: &Found, level: &str) -> Result<bool, CoreError> {
-    Ok(level == "owner" || !agents_check(tx.conn, issue.team)?)
+pub(crate) fn only_the_owner_checks(tx: &Tx, team: i64, level: &str) -> Result<bool, CoreError> {
+    Ok(level == "owner" || !agents_check(tx.conn, team)?)
 }
 
 fn already_waits(tx: &Tx, issue: &Found) -> Result<CoreError, CoreError> {
     let level = proof_level(tx.conn, issue.id)?;
-    let who = if only_the_owner_checks(tx, issue, &level)? {
+    let who = if only_the_owner_checks(tx, issue.team, &level)? {
         "the owner"
     } else {
         "another agent, or the owner,"
@@ -734,7 +734,7 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
     // The owner may have taken the team's checks over since the claim. The model
     // family rule is not asked again: a check once started is kept, whoever
     // signs on later.
-    if holds && only_the_owner_checks(tx, issue, level)? {
+    if holds && only_the_owner_checks(tx, issue.team, level)? {
         return Err(CoreError::Forbidden(format!(
             "The owner does this team's checks, so {} waits for the owner. {LET_IT_GO}",
             issue.name

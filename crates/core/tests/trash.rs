@@ -1864,6 +1864,7 @@ fn every_column_with_a_text_is_thought_of() {
     ];
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
+        ("asks", "session_id"),
         // The words of a fact are gone. Who looked at them isn't.
         // Nor who had them in a brief last.
         ("brain", "author checked_by kind last_used_by"),

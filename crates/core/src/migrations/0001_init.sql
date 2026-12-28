@@ -130,6 +130,7 @@ CREATE TABLE handoffs(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT
   author TEXT NOT NULL) STRICT;                               -- written as a comment's author is
 CREATE INDEX handoffs_by_issue ON handoffs(issue_id);         -- also looked up for every issue in a list
 CREATE TABLE asks(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFERENCES issues, crew_id INTEGER REFERENCES crew,
+  session_id TEXT REFERENCES sessions,                         -- the shift that asked and will hear the answer
   question TEXT NOT NULL, choices TEXT NOT NULL DEFAULT '[]', pick TEXT, reason TEXT, meanwhile TEXT, asked_at INTEGER NOT NULL,
   answer TEXT, answered_at INTEGER, reported_by INTEGER REFERENCES crew, told_at INTEGER, closed_at INTEGER,
   decision_id INTEGER REFERENCES brain, reopened_at INTEGER,

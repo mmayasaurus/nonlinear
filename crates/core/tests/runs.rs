@@ -522,6 +522,49 @@ fn a_wrapped_program_can_think_for_an_hour_without_hooks() {
 }
 
 #[test]
+fn a_later_program_in_the_same_wrapper_leaves_the_first_ones_loss_alone() {
+    let b = Bench::quick();
+    let crew = agent(&b, "agent-a");
+    let (wrapper, session) = wrapped(&b, crew, &folder(&b, "here"));
+    let first = wrapper.program("run-1");
+    let next = wrapper.program("run-2");
+    let id = b.issue("One");
+    assert!(first.known(START));
+    first.claims(&id);
+    b.pass(3 * 60 * MINUTE);
+    assert!(next.known(START));
+    assert_eq!(next.session_to_look(), session);
+    let news = |run: &Run| b.store.notice_after(crew, Some(&run.spot()), None).unwrap();
+    let lost = news(&first).unwrap();
+    assert!(news(&next).is_none());
+    next.claims(&id);
+    assert!(news(&next).is_none());
+    assert_eq!(news(&first).unwrap().news, lost.news);
+}
+
+#[test]
+fn a_wrapped_program_hears_of_expiry_after_its_helper_ends() {
+    let b = Bench::quick();
+    let crew = agent(&b, "agent-a");
+    let (wrapper, _) = wrapped(&b, crew, &folder(&b, "here"));
+    let program = wrapper.program("run-1");
+    let helper = wrapper.program("helper");
+    program.claims(&b.issue("One"));
+    runs_for(&wrapper, 60);
+    assert!(helper.known(START));
+    assert!(helper.known(Report::Ended));
+    b.pass(3 * 60 * MINUTE);
+    let news = |run: &Run| b.store.notice_after(crew, Some(&run.spot()), None).unwrap();
+    assert!(news(&helper).is_none());
+    let notice = news(&wrapper).unwrap();
+    assert_eq!(news(&program), Some(notice.clone()));
+    b.store
+        .told_in(crew, Some(&program.spot()), &notice)
+        .unwrap();
+    assert!(news(&wrapper).is_none());
+}
+
+#[test]
 fn a_wrapped_programs_command_after_a_helper_ends_keeps_the_place_again() {
     let b = Bench::quick();
     let (wrapper, session) = wrapped(&b, agent(&b, "agent-a"), &folder(&b, "here"));

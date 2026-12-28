@@ -19,6 +19,7 @@ use crate::crew;
 use crate::inbox::{self, About};
 use crate::issues::{Found, is_there, issue_name, optional, shown_id};
 use crate::moved_issues::old_ids;
+use crate::notices::SHIFTS;
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
 use crate::pull_moves::MOVED;
@@ -998,7 +999,7 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         });
     }
     // Nobody has it, so all of this crew member's claims on it have ended.
-    match how_it_ended(tx.conn, (tx.now, tx.limits), issue, crew, None)? {
+    match how_it_ended(tx.conn, (tx.now, tx.limits), issue, crew, None, None)? {
         Some(ended) => Err(ended.refusal()),
         None => Ok(()),
     }
@@ -1046,6 +1047,7 @@ fn how_it_ended(
     issue: i64,
     crew: i64,
     holder: Option<&Held>,
+    which: Option<i64>,
 ) -> Result<Option<Ended>, CoreError> {
     type Row = (i64, Ms, Option<String>, bool, bool, Option<String>);
     let ended: Option<Row> = conn
@@ -1053,8 +1055,9 @@ fn how_it_ended(
             "SELECT claims.id, claims.ended_at, end_reason, kind = 'check',
                  (SELECT run_ended_at IS NOT NULL FROM sessions WHERE id = session_id), ended_by
              FROM claims WHERE issue_id = ?1 AND crew_id = ?2 AND claims.ended_at IS NOT NULL
+               AND (?3 IS NULL OR claims.id = ?3)
              ORDER BY claims.id DESC LIMIT 1",
-            [issue, crew],
+            params![issue, crew, which],
             |r| {
                 let (id, at, reason) = (r.get(0)?, r.get(1)?, r.get(2)?);
                 Ok((id, at, reason, r.get(3)?, r.get(4)?, r.get(5)?))
@@ -1224,10 +1227,11 @@ pub(crate) fn how_it_was_lost(
     when: (Ms, Limits),
     issue: i64,
     crew: i64,
+    claim: i64,
     said: Option<&str>,
 ) -> Result<Option<String>, CoreError> {
     let holder = holder(conn, issue)?;
-    let Some(ended) = how_it_ended(conn, when, issue, crew, holder.as_ref())? else {
+    let Some(ended) = how_it_ended(conn, when, issue, crew, holder.as_ref(), Some(claim))? else {
         return Ok(None);
     };
     if said.is_some_and(|said| said.contains(&ended.message)) {
@@ -1257,12 +1261,14 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
         params![issue, tx.now, expires, session, kind_name(check), given],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    // Taking it back itself settles the loss. If the owner gave it back, carry
+    // Taking it back on the same shift settles the loss. If the owner gave it back, carry
     // the warning along in case this claim too ends before the agent hears of it.
     let waiting = tx.conn.execute(
-        "UPDATE claims SET end_untold = NULL
-         WHERE issue_id = ?1 AND +crew_id = ?2 AND end_untold = 1",
-        [issue, crew],
+        &format!("UPDATE claims SET end_untold = NULL
+         WHERE issue_id = ?1 AND +crew_id = ?2 AND end_untold = 1 AND session_id = ?3
+           AND (end_reason IS NOT 'quiet' OR EXISTS(
+               SELECT 1 FROM {SHIFTS} WHERE id = ?3 AND run IS quiet_run AND program IS quiet_program))"),
+        params![issue, crew, session],
     )?;
     if waiting > 0 && given.is_some() {
         tx.conn
@@ -1323,15 +1329,16 @@ fn end_with(
     // it. So it is told nothing about losing it either. One that has done something on the
     // issue since then has it, whatever it was told.
     tx.conn.execute(
-        "UPDATE claims SET ended_at = ?1, end_reason = ?2, ended_by = ?6,
+        &format!(
+            "UPDATE claims SET ended_at = ?1, end_reason = ?2, ended_by = ?6,
              ended_event = (SELECT coalesce(max(id), 0) FROM events),
              (quiet_run, quiet_program) = (
-                 SELECT external_id, iif(program_heard IS NULL, NULL, program_run)
-                 FROM sessions WHERE id = claims.session_id AND ?2 = 'quiet'),
+                 SELECT run, program FROM {SHIFTS} WHERE id = claims.session_id AND ?2 = 'quiet'),
              end_untold = iif(given = 0 AND end_untold IS NULL AND NOT EXISTS(
                  SELECT 1 FROM events WHERE events.issue_id = claims.issue_id
                      AND events.id > claims.after_event AND events.actor = ?5), NULL, ?4)
-         WHERE id = ?3",
+         WHERE id = ?3"
+        ),
         params![
             tx.now,
             ending.reason(),
@@ -1674,7 +1681,7 @@ fn how_mine_ended(tx: &Tx, issue: &Found) -> Result<Option<Ended>, CoreError> {
         return Ok(None);
     };
     let (when, holder) = ((tx.now, tx.limits), holder(tx.conn, issue.id)?);
-    how_it_ended(tx.conn, when, issue.id, crew, holder.as_ref())
+    how_it_ended(tx.conn, when, issue.id, crew, holder.as_ref(), None)
 }
 
 /// The other issues of one command, each once, however it is written. What isn't

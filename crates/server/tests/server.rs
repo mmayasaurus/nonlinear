@@ -902,7 +902,7 @@ async fn the_notice_comes_once() {
     }
     let nowhere = request(Method::GET, "/v1/nowhere", Some(&a.key));
     let nowhere = s.send(nowhere.body(Body::empty()).unwrap()).await;
-    assert_eq!((nowhere.status, nowhere.notice()), (404, Some(line)));
+    assert_eq!((nowhere.status, nowhere.notice()), (404, None));
 
     let told = json!({ "told": { "notice": first.body["notice"] } });
     let told = s.call(&a, told).await;
@@ -926,12 +926,14 @@ async fn hearing_a_notice_for_somebody_else_does_nothing() {
     assert!(s.call(&a, json!("whoami")).await.notice().is_some());
     // Nor does another run get to say so for one that has an issue.
     let claim = json!({ "claim": { "id": "TST-1" } });
-    s.call(&a.run("run-1"), claim).await.ok();
+    let first = a.run("run-1");
+    s.call(&first, claim).await.ok();
     let other = a.run("run-2");
     s.call(&other, json!({ "told": { "notice": notice } }))
         .await
         .refused(409);
-    assert!(s.call(&a, json!("whoami")).await.notice().is_some());
+    assert_eq!(s.call(&a, json!("whoami")).await.notice(), None);
+    assert!(s.call(&first, json!("whoami")).await.notice().is_some());
 }
 
 /// Every text in a value is replaced with a made-up word, each another one.
@@ -1879,8 +1881,8 @@ async fn what_is_said_about_a_run_is_for_that_run_alone() {
         json!({ "run": "ended" }),
     ] {
         let answer = says("run-2", op).await;
-        // The notice that comes with it is for the other one.
-        assert_ne!(answer.body["notice"], Value::Null);
+        // The question came from a different shift.
+        assert_eq!(answer.body["notice"], Value::Null);
         assert_eq!(answer.body["ok"], json!({ "known": false, "issues": [] }));
     }
     for op in [

@@ -146,7 +146,7 @@ pub struct App {
 /// What the log and the notice need to know about a request.
 struct Seen {
     /// Only for choosing a notice. The log never sees it.
-    place: Option<Place>,
+    spot: Option<Spot>,
     caller: Option<Caller>,
     name: &'static str,
     /// Whoever asked reads the answer. Without it, what the answer tells an agent doesn't
@@ -339,11 +339,9 @@ impl App {
                 // Before anything can go wrong with it.
                 seen.name = call.as_ref().map_or(call::UNREADABLE, |call| call.name);
                 let call = call?;
-                if matches!(caller, Caller::Crew(_)) {
-                    seen.place = Some(call.place.clone());
-                }
                 seen.is_read = call.reads_refusal();
-                let (ok, is_read, newest) = call::answer(self, caller, call, link).await?;
+                let (ok, is_read, newest) =
+                    call::answer(self, caller, call, link, &mut seen.spot).await?;
                 seen.is_read = is_read;
                 Ok(Good::Answer(ok, newest))
             }
@@ -425,18 +423,15 @@ impl App {
         let Some(Caller::Crew(crew)) = seen.caller else {
             return None;
         };
-        let (is_read, place) = (seen.is_read, seen.place.take());
+        let is_read = seen.is_read;
+        let spot = seen.spot.take()?;
         let (app, said) = (Arc::clone(self), said.map(str::to_owned));
         let look = move || {
             app.store.still_here(Actor::Crew(crew))?;
             // That it was told is noted, but not in a backup that is only looked into.
             match is_read && !app.is_only_looked_at() {
-                true => app
-                    .store
-                    .notice_to_send(crew, place.as_ref(), said.as_deref()),
-                false => app
-                    .store
-                    .notice_after(crew, place.as_ref(), said.as_deref()),
+                true => app.store.notice_to_send(crew, Some(&spot), said.as_deref()),
+                false => app.store.notice_after(crew, Some(&spot), said.as_deref()),
             }
         };
         blocking(look).await.ok()?.ok()?
@@ -488,7 +483,7 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
     let started = Instant::now();
     let (request, mut body) = request.into_parts();
     let mut seen = Seen {
-        place: None,
+        spot: None,
         caller: None,
         name: Address::of(request.uri.path(), app.settings.window.is_some()).name(),
         is_read: false,
