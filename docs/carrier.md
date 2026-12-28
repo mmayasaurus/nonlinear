@@ -195,6 +195,8 @@ Closes the place. The body is empty, or one frame `to_phone`, which is then the 
 answer is 204, also if the place is gone or closed already: the home asks again when an answer got
 lost. Another home's place gets the 404. A bad last frame gets 400 and an oversized one 413.
 A bad last frame for a missing place gets 400 too. A valid one gets 204 and creates nothing.
+If replacing the contents of an open place with the last frame would exceed `stored`,
+answer 507 and leave the place as it was.
 
 If the place was closed before with a frame, nothing changes, whatever comes now.
 
@@ -292,10 +294,12 @@ home confirms it inside a sealed message.
 ## The part `wait`
 
 With `?wait=20`, a question that has nothing to give is held until there is a frame, but at most
-that many seconds, and at most 60. Then answer as always, with or without a frame. Without this
-part, answer at once. More than one may wait at the same place. A bad wait like `wait=abc`
-or `wait=-1` counts as 0. At expiry answer the 404 at once. On closing, answer at once with
-the last frame, or the 404 if there is none.
+that many seconds, and at most 60. If the wait ends without a frame, give the usual empty bundle with 200.
+If the place reaches its `until`, answer the 404 at once. On closing, answer at once with the last
+frame, or the 404 if there is none.
+
+More than one may wait at the same place. A bad wait like `wait=abc` or `wait=-1` counts as 0.
+Without this part, answer at once.
 
 ## A page from another address
 

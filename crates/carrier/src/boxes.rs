@@ -297,11 +297,14 @@ impl Boxes {
             return Ok(());
         }
         let home = self.homes.get_mut(home).ok_or(No::Nobody)?;
-        home.stored -= place.bytes();
+        let stored = home.stored - place.bytes() + last.as_ref().map_or(0, Frame::len);
+        if self.limits.stored.is_some_and(|most| stored > most) {
+            return Err(No::Full);
+        }
+        home.stored = stored;
         match last {
             None => drop(self.places.remove(name)),
             Some(last) => {
-                home.stored += last.len();
                 (place.mail, place.down) = (Lane::default(), Lane::default());
                 place.closed = Some((now, last));
                 place.changed.send_replace(());
@@ -513,6 +516,10 @@ impl Boxes {
         looking: bool,
     ) -> Option<Arc<AtomicI64>> {
         let place = self.places.get_mut(name)?;
+        // The home may have taken the door away since the first check.
+        if !place.may(key, May::take) {
+            return None;
+        }
         if !looking {
             place.looking.remove(key);
             return None;

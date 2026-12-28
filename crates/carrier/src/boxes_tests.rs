@@ -305,3 +305,43 @@ fn stored_counts_each_frame_once_until_it_goes() {
     t.boxes.empty(&t.home, &t.place, None, 0).unwrap();
     assert_eq!(t.boxes.homes[&t.home].stored, 0);
 }
+
+#[test]
+fn a_last_frame_must_fit_in_place_of_what_goes() {
+    let mut t = new();
+    let last = t.frame(Way::ToPhone, 1);
+    t.boxes.limits.stored = Some(last.len());
+    t.boxes.put_down(&t.home, last.clone()).unwrap();
+    t.boxes
+        .empty(&t.home, &t.place, Some(last.clone()), 0)
+        .unwrap();
+    t.place = PlaceId::random().unwrap();
+    t.boxes
+        .place(&t.home, t.place.clone(), now_is(&t.phone))
+        .unwrap();
+    for _ in 0..2 {
+        let next = t.frame(Way::ToPhone, 2);
+        assert_eq!(
+            t.boxes.empty(&t.home, &t.place, Some(next), 1),
+            Err(No::Full)
+        );
+        assert_eq!(t.boxes.homes[&t.home].stored, last.len());
+        assert_eq!(t.gives(1), Ok(0));
+    }
+    t.boxes.sweep(CLOSED_FOR);
+    t.boxes
+        .put(&t.phone, &t.place, t.frame(Way::ToMac, 1))
+        .unwrap();
+}
+
+#[test]
+fn a_door_taken_away_between_checks_cant_start_looking() {
+    let mut t = new();
+    t.boxes.may(&t.phone, &t.place, May::Take).unwrap();
+    let mut put_only = now_is(&t.phone);
+    put_only.doors[0].may = May::Put;
+    t.boxes.place(&t.home, t.place.clone(), put_only).unwrap();
+    let _looking = t.boxes.looks(&t.place, &t.phone, true);
+    let down = t.boxes.exchange(&t.home, Up::default(), 1).unwrap();
+    assert!(down.looking.is_empty());
+}
