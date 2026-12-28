@@ -175,11 +175,11 @@ export function useAllDrafts(): readonly DraftLine[] {
   return useSeen((store) => store.allDrafts())
 }
 
-/** Everything that isn't saved, or only what is about one thing. */
+/** Only this data. The same ID can belong to something else in the earlier data. */
 export function useUnsaved(about?: What): readonly Unsaved[] {
   const all = useSeen((store) => store.unsaved())
   const named = about && JSON.stringify(about)
-  return useMemo(() => (named === undefined ? all : all.filter(({ op }) => isAbout(op, named))), [all, named])
+  return useMemo(() => all.filter(({ before, op }) => before === undefined && (named === undefined || isAbout(op, named))), [all, named])
 }
 
 /** The same of one thing, for a screen that shows all of it by itself: what it is, why, and what
@@ -212,12 +212,12 @@ export interface Sending {
     is there, `<NotSaved />` shows what was refused. */
 export function useSend(): Sending {
   const store = useStore()
-  const unsaved = useUnsaved()
   const [sent, setSent] = useState<{ key: number | undefined; refused?: string; retry?: boolean; warned?: Op }>()
   /** Not the state: a second press can come before anything is drawn again. */
   const isOnItsWay = useRef(false)
-  const one = unsaved.find(({ key }) => key === sent?.key)
   const key = sent?.key
+  // This form still owns its message when the change moves to Not saved.
+  const one = useSeen((store) => store.unsaved().find((change) => change.key === key))
   // Only a no. What waits for Nonlinear is said by the window, and two values are asked about there.
   useLayoutEffect(
     () => (key === undefined ? undefined : store.showsItself((other) => other.key === key && other.needsYou && other.state !== 'changed')),
@@ -228,12 +228,12 @@ export function useSend(): Sending {
   useLayoutEffect(() => {
     if (sent?.retry && !retrying) isOnItsWay.current = false
   }, [sent, retrying])
-  // A refusal goes away if somebody decided about it elsewhere.
-  const refused = sent?.retry
+  // An expired reply counts as saved. The window already says when it was saved.
+  const refused = sent?.retry || one?.before !== undefined
     ? (one?.needsYou ? one.says : undefined)
-    : one || sent?.key === undefined ? sent?.refused : undefined
+    : one?.needsYou || sent?.key === undefined ? sent?.refused : undefined
   const forget = () => {
-    if (one?.needsYou === true) one.drop()
+    if (one?.needsYou && one.before === undefined) one.drop()
     setSent(undefined)
   }
   return {
@@ -242,7 +242,9 @@ export function useSend(): Sending {
     forget,
     send: (op, then) => {
       if (isOnItsWay.current) return
-      if (one?.mayBeDone && one.needsYou) {
+      // Only the owner in Not saved can take an earlier change along or let it go.
+      if (one?.before !== undefined && same(one.op, op)) return
+      if (one?.before === undefined && one?.mayBeDone && one.needsYou) {
         if (same(one.op, op)) {
           isOnItsWay.current = true
           setSent({ key: one.key, retry: true })
