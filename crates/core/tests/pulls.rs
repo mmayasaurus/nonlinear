@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use common::bin::{empty, put_back, trash};
 use common::edits::{basics, change_it, set};
-use common::{create, new_issue, newest_event, seed};
+use common::{create, new_issue, newest_event, row_id, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     CoreError, Field, Followed, HistoryLine, Ms, NewHandoff, PullMark, PullState, RepoFacts,
@@ -1133,7 +1133,7 @@ fn a_tie_that_somebody_made_stays_whatever_the_title_says() {
     seed(
         &b,
         "seed",
-        "UPDATE issue_pulls SET by = (SELECT id FROM crew WHERE name = 'agent-a')
+        "UPDATE issue_pulls SET by = (SELECT 'crew:' || id FROM crew WHERE name = 'agent-a')
          WHERE issue_id = 2",
     );
     let since = newest_event(&b);
@@ -1153,6 +1153,48 @@ fn a_tie_that_somebody_made_stays_whatever_the_title_says() {
     // It still moves the issue along.
     look(&b, &[now(&one, Merged, 3)]);
     assert_eq!(status(&b, &by_hand), "needs_check");
+}
+
+/// Written as an author is everywhere else. So it can also be somebody who isn't in this crew.
+#[test]
+fn whoever_tied_a_pull_request_is_named() {
+    let b = bench();
+    let (a, other) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let by = [
+        "owner".to_owned(),
+        format!("crew:{}", a.id),
+        "person:7".into(),
+    ];
+    for (number, by) in (1..).zip(&by) {
+        let id = with_lines(&b, "feature", 1, 0);
+        let mut one = pull(number, &id, later(&b));
+        look(&b, slice::from_ref(&one));
+        // Nobody has tied it but a look.
+        let named = format!("SELECT count(*) FROM issue_pulls WHERE by = '{by}'");
+        assert_eq!(count(&b, &named), 0);
+        let tie = format!(
+            "UPDATE issue_pulls SET by = '{by}' WHERE issue_id = {}",
+            row_id(&b, &id)
+        );
+        seed(&b, "seed", &tie);
+        // No look takes that away, or the name.
+        one.branch = "a-branch".into();
+        look(&b, &[now(&one, Open, later(&b))]);
+        assert_eq!(
+            (shown(&b, &id), count(&b, &named)),
+            (vec![(number, Open)], 1),
+            "{by}"
+        );
+        // An agent that tied it has had to do with the work. For anybody else that says nothing
+        // about an agent.
+        claim(&b, &a, &id);
+        look(&b, &[now(&one, Merged, later(&b))]);
+        assert_eq!(status(&b, &id), "needs_check", "{by}");
+        assert_eq!(may_check(&b, &a, &id), !by.starts_with("crew:"), "{by}");
+        if by.starts_with("crew:") {
+            assert!(may_check(&b, &other, &id));
+        }
+    }
 }
 
 // ---- Only a change moves it ----
@@ -2083,7 +2125,7 @@ fn whoever_did_something_for_it_may_not_check_it() {
             look(b, &[now(&pull(99, id, 1), Merged, 1)]);
         }),
         ("a tie", |b, agent, _| {
-            let by = format!("UPDATE issue_pulls SET by = {}", agent.id);
+            let by = format!("UPDATE issue_pulls SET by = 'crew:{}'", agent.id);
             seed(b, "seed", &by);
         }),
     ];

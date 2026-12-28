@@ -1770,7 +1770,7 @@ fn every_column_with_a_text_is_thought_of() {
         ("issue_aliases", "old"),
         ("issues", "created_by proof_level"),
         // Which of a few known ones it is.
-        ("issue_pulls", "kind"),
+        ("issue_pulls", "by kind"),
         ("pull_requests", "state"),
         ("projects", "state"),
         ("project_roles", "role"),
