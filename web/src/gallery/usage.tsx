@@ -1,4 +1,4 @@
-import { use, useEffect, useState, type ReactNode } from 'react'
+import { use, useEffect, useRef, useState, type ReactNode } from 'react'
 import { dayAt } from '../parts/days.ts'
 import { TextLink } from '../parts/link.tsx'
 import { Toasts } from '../parts/toast.tsx'
@@ -77,6 +77,7 @@ const M = 1_000_000
 const counts = (read: number, written: number, read_again: number, sessions: number) => ({ read: read * K, written: written * K, read_again: read_again * M, sessions })
 const titled = (id: string, title: string, status_kind: string, agents: Agent[], tokens: number, sessions: number) => ({ id, title, status_kind, agents, tokens: tokens * K, sessions })
 const tokens: Tokens = {
+  span: '30',
   days: SHAPE.map((part, i) => ({ day: dayBefore(29 - i), tokens: Math.round((part * TOTAL) / SHAPE.reduce((a, b) => a + b)) })),
   agents: crew.map((agent, i) => ({
     ...agent,
@@ -98,10 +99,11 @@ const tokens: Tokens = {
   no_issue: { tokens: 1980 * K, sessions: 28 },
   counted_programs: ['Claude', 'Codex'],
   would_have_cost: 198,
-  paid_programs: [],
+  paid_in_span: [],
   is_reading: false,
 }
-const notCounting: NotCounting = { folders: [{ program: 'Claude', folder: '~/.claude/projects' }, { program: 'Codex', folder: '~/.codex/sessions' }] }
+const folders = [{ program: 'Claude', folder: '~/.claude/projects' }, { program: 'Codex', folder: '~/.codex/sessions' }]
+const notCounting: NotCounting = { folders, counted_before: false }
 
 let next = 1
 const behind = (count: number): Behind => ({ count, issues: Array.from({ length: count }, () => `TST-${String(next++)}`) })
@@ -146,6 +148,18 @@ function Plans({ of, with: counted, asking = [] }: { of: PlanAccount[]; with: To
   const [span, setSpan] = useState<Span>('30')
   const [now, setNow] = useState(counted)
   const [accounts, setAccounts] = useState(of)
+  // The numbers for another span come a moment later, as from the server. With `&hold=1` they
+  // come when a test says so.
+  const holds = new URLSearchParams(window.location.search).has('hold')
+  const chosen = useRef(span)
+  const [come] = useState(() => () => { setNow((had) => (had && 'days' in had ? { ...had, span: chosen.current } : had)) })
+  useEffect(() => {
+    chosen.current = span
+  }, [span])
+  useEffect(() => {
+    window.addEventListener('gallery-next', come)
+    return () => { window.removeEventListener('gallery-next', come) }
+  }, [come])
   const off = use(ServerAway)
   // An account that is asked by itself answers at once, with limits.
   const ask = (id?: string) => {
@@ -164,8 +178,9 @@ function Plans({ of, with: counted, asking = [] }: { of: PlanAccount[]; with: To
       issueHref={(id) => `#${id}`}
       tokens={now}
       span={span}
-      onSpan={setSpan}
-      onCount={() => { called('onCount'); setNow(tokens) }}
+      onSpan={(to) => { setSpan(to); if (!holds) setTimeout(come, 300) }}
+      onCount={() => { called('onCount'); setNow({ ...tokens, span }) }}
+      onStopCounting={() => { called('onStopCounting'); setNow({ folders, counted_before: true }) }}
       off={off}
     />
   )
@@ -191,7 +206,7 @@ function Work({ of, waiting }: { of: WorkStats | null; waiting: number }) {
 /** By the names of the drawings. Those with others have no drawing. */
 const states: Record<string, ReactNode> = {
   Usage: <Plans of={accounts} with={tokens} />,
-  UsageTrouble: <Plans of={troubled} with={{ ...tokens, paid_programs: ['Codex'] }} />,
+  UsageTrouble: <Plans of={troubled} with={{ ...tokens, paid_in_span: ['Codex'] }} />,
   UsageEmpty: <Plans of={accounts} with={notCounting} />,
   UsageOdd: <Plans of={odd} with={tokens} />,
   UsageLong: <Plans of={[one, { ...two, answer: { kind: 'limits', at: ASKED, limits: [limit('A limit that nobody knew before', 104.4, null), limit('5 hours', 0.4, START - HOUR)] } }, { ...gemini, answer: { kind: 'asking' } }]} with={{ ...long, is_reading: true, would_have_cost: null }} />,

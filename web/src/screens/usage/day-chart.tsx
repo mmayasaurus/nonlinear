@@ -1,15 +1,19 @@
 import { Fragment, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { useClock, when } from '../../parts/ago.tsx'
 import { dayNames, middleOf } from './days.ts'
+import { capital } from './words.ts'
 import './day-chart.css'
 
 /** What stands on one place of the chart: a day, or a week of them. */
 export interface DayBar {
   from: string
   to: string
-  /** `null`: not known. Then there is no bar, and it says so. */
+  /** `null`: not known. Then a dotted line stands there and no bar, and it says so. A day with 0
+      has neither. */
   up: number | null
   down?: number | null
+  /** What the number is only a part of, such as "on 3 of 7 days". */
+  part?: string
 }
 
 interface DayChartProps {
@@ -29,6 +33,8 @@ interface DayChartProps {
   /** Such as `(n) => 'tokens'`. */
   up: string
   down?: string
+  /** What a place without a number says, such as "not counted on this day". */
+  unknown?: string
   /** A press on a bar. For the keyboard the table has the same. */
   onPick?: (bar: number, side: 'up' | 'down') => void
 }
@@ -37,7 +43,7 @@ const share = (part: number, of: number) => `${String(Math.round((part / of) * 1
 
 /** Bars for days, and what each one says when it is pointed at. With the keyboard the arrow
     keys go from day to day. Whoever shows it also offers the same as a table. */
-export function DayChart({ label, bars, height, top, lines = [], say, named, up, down, onPick }: DayChartProps) {
+export function DayChart({ label, bars, height, top, lines = [], say, named, up, down, unknown = 'not known', onPick }: DayChartProps) {
   const [at, setAt] = useState<number | null>(null)
   const last = bars.length - 1
   const looked = at === null ? undefined : bars[Math.min(at, last)]
@@ -49,7 +55,7 @@ export function DayChart({ label, bars, height, top, lines = [], say, named, up,
   const tell = (bar: DayBar | undefined) => {
     if (!bar) return []
     const one = (n: number | null | undefined, what: string) =>
-      n === null || n === undefined ? { n: 'Not known', what: '' } : { n: say(n), what }
+      n === null || n === undefined ? { n: capital(unknown), what: '' } : { n: say(n), what: bar.part === undefined ? what : `${what}, ${bar.part}` }
     return [one(bar.up, up), ...(down === undefined ? [] : [one(bar.down, down)])]
   }
   const words = (i: number) => {
@@ -118,7 +124,9 @@ export function DayChart({ label, bars, height, top, lines = [], say, named, up,
                 only at its end. */}
             <svg className="day-chart-up" height={height}>
               {bars.map((bar, i) => {
-                const long = ((bar.up ?? 0) / top) * height
+                // Not known isn't nothing: a dotted line as high as the chart, where 0 has none.
+                if (bar.up === null) return <line key={bar.to} className="day-chart-unknown" x1={share(i + 0.5, bars.length)} x2={share(i + 0.5, bars.length)} y1="0" y2={height} />
+                const long = (bar.up / top) * height
                 return long > 0 && <Bar key={bar.to} at={i} of={bars.length} y={height - long} long={long + ROUND} />
               })}
             </svg>
@@ -162,6 +170,9 @@ export function DayChart({ label, bars, height, top, lines = [], say, named, up,
         </div>
       </div>
       <Dates bars={bars} />
+      {bars.some((bar) => bar.up === null) && (
+        <p className="day-chart-key"><svg aria-hidden="true"><line className="day-chart-unknown" x1="4" x2="4" y1="0" y2="100%" /></svg> A dotted line: {unknown}.</p>
+      )}
     </div>
   )
 }

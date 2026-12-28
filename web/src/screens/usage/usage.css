@@ -60,6 +60,29 @@
     min-height: 30px;
   }
 
+  /* The section has the focus when a button in it went. Inside, or the page cuts the ring off. */
+  .tokens-all:focus-visible {
+    outline-offset: -2px;
+    border-radius: 6px;
+  }
+
+  /* What a word means, behind its "i". */
+  .explained {
+    padding: 12px 14px;
+    line-height: 1.45;
+
+    p + p {
+      margin-top: 8px;
+    }
+    strong {
+      font-weight: 600;
+    }
+  }
+
+  .usage-head > span:has(.button-tiny) {
+    margin-left: -6px;
+  }
+
   .usage-sub {
     flex: 1;
     min-width: 0;

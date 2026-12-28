@@ -1,4 +1,4 @@
-import { use, useState } from 'react'
+import { use, useRef, useState, type RefObject } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock } from '../../parts/ago.tsx'
@@ -8,8 +8,10 @@ import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { Agent, Counts, NotCounting, Span, Tokens as Counted } from '../usage-and-files.ts'
+import { Goes } from '../goes.tsx'
 import { DayChart } from './day-chart.tsx'
 import { dayNames } from './days.ts'
+import { Explained } from './explained.tsx'
 import { Narrow } from './narrow.ts'
 import { Numbers } from './numbers.tsx'
 import { Faces } from './plans.tsx'
@@ -31,45 +33,63 @@ export interface TokensProps {
   onCount: () => void
   /** It is being turned on. */
   isTurningOn?: boolean
+  /** The owner turns counting off again. What was counted stays. */
+  onStopCounting: () => void
   /** Leads to an issue. */
   issueHref: (id: string) => string
+  /** The programs whose plans stand above with their limits. */
+  shownAbove?: readonly string[]
   off?: string | undefined
 }
 
 /** What the agents read and wrote. */
-export function Tokens({ tokens, span, onSpan, onCount, isTurningOn = false, issueHref, off }: TokensProps) {
-  if (!tokens) {
-    return (
-      <section aria-label="Tokens">
-        <div className="usage-head"><h2>Tokens</h2></div>
-        <p className="muted">Counting…</p>
-      </section>
-    )
-  }
-  if ('folders' in tokens) return <NotCounted {...tokens} onCount={onCount} isTurningOn={isTurningOn} off={off} />
-  const all = sum(tokens.days.map((day) => day.tokens))
-  const long = span === 'all' ? 'since the first day that was counted' : `in ${span} days`
+export function Tokens({ tokens, span, onSpan, onCount, isTurningOn = false, onStopCounting, issueHref, shownAbove = [], off }: TokensProps) {
+  // The section stays whatever is in it, and has the focus when a button in it goes. How the
+  // numbers are put together is kept here, so that it holds while other numbers come.
+  const section = useRef<HTMLElement>(null)
+  const [by, setBy] = useState<Way>('agent')
+  const [asTable, setAsTable] = useState(false)
+  const notCounting = tokens !== null && 'folders' in tokens ? tokens : null
+  // Numbers for another span than the one that is chosen would stand under the wrong name.
+  const counted = tokens !== null && !('folders' in tokens) && tokens.span === span ? tokens : null
   return (
-    <section aria-label="Tokens">
+    <section aria-label="Tokens" className="tokens-all" ref={section} tabIndex={-1}>
       <div className="usage-head">
         <h2>Tokens</h2>
-        <p className="usage-sub">
-          Pieces of words that your agents on {listed(tokens.counted_programs)} read and wrote
-          {all !== null && `: ${bigInWords(all)} ${long}`}
-        </p>
-        <Segments label="How far back" choices={spans} value={span} onChange={onSpan} />
+        <Explained what="What these words mean">
+          <p><strong>A token</strong> is a piece of a word. The programs count in them what an agent reads and writes.</p>
+          <p><strong>Read again</strong> is text that a program kept from a moment before, so that it didn’t have to be read anew.</p>
+        </Explained>
+        <p className="usage-sub">{counted ? inAll(counted) : notCounting && 'Read and written by your agents'}</p>
+        {!notCounting && <Segments label="How far back" choices={spans} value={span} onChange={onSpan} />}
       </div>
-      {tokens.is_reading && <p className="muted" role="status">Older files are still being read, so these numbers will grow.</p>}
-      <div className="tokens">
-        <ByDay days={tokens.days} />
-        <ByWhat tokens={tokens} issueHref={issueHref} />
-      </div>
-      <p className="usage-foot">
-        Read again is text kept from a moment before. The days leave it out.
-        {tokens.would_have_cost !== null && <> At the prices for paid keys this would have been {dollars(tokens.would_have_cost)}. {paid(tokens.paid_programs)}</>}
-      </p>
+      {notCounting ? <NotCounted {...notCounting} onCount={onCount} isTurningOn={isTurningOn} off={off} section={section} /> : !counted ? <p className="muted">Counting…</p> : (
+        <>
+          {counted.is_reading && <p className="muted" role="status">Older files are still being read, so these numbers will grow.</p>}
+          <div className="tokens">
+            <ByDay days={counted.days} asTable={asTable} onAsTable={setAsTable} />
+            <ByWhat tokens={counted} by={by} onBy={setBy} issueHref={issueHref} shownAbove={shownAbove} onStopCounting={onStopCounting} off={off} section={section} />
+          </div>
+          <p className="usage-foot">
+            The days leave out what was read again.
+            {counted.would_have_cost !== null && <> At the prices for paid keys this would have been {dollars(counted.would_have_cost)}. {paid(counted.paid_in_span)}</>}
+          </p>
+        </>
+      )}
     </section>
   )
+}
+
+/** "Read and written by your agents on Claude and Codex: 16.6 million in 30 days". A day that
+    wasn't counted is no day with nothing, so the sum says how many days it is of. */
+function inAll({ days, counted_programs, span }: Counted): string {
+  const who = `Read and written by your agents${counted_programs.length === 0 ? '' : ` on ${listed(counted_programs)}`}`
+  const all = sum(days.map((day) => day.tokens))
+  if (all === null) return who
+  const known = days.filter((day) => day.tokens !== null).length
+  const long = known < days.length ? `on the ${many(known, 'day')} that ${known === 1 ? 'was' : 'were'} counted, of ${days.length.toLocaleString('en-US')}`
+    : span === 'all' ? 'since the first day that was counted' : `in ${span} days`
+  return `${who}: ${bigInWords(all)} ${long}`
 }
 
 function dollars(much: number): string {
@@ -77,22 +97,38 @@ function dollars(much: number): string {
   return `$${Math.round(much).toLocaleString('en-US')}`
 }
 
-function paid(programs: readonly string[]): string {
+/** Who was paid for at any time in the span. Who is paid for now says nothing about last week.
+    If the server can't know, nothing is said. */
+function paid(programs: readonly string[] | null): string {
+  if (programs === null) return ''
   if (programs.length === 0) return 'You didn’t pay that: it is in your plans.'
-  return `Only ${listed(programs)} ${programs.length === 1 ? 'is' : 'are'} paid for that way now. The rest is in your plans.`
+  return `${listed(programs)} ran on a paid key in this time, so that part was paid. The rest is in your plans.`
 }
 
 const EACH_DAY = 'Read and written, each day'
 
-function ByDay({ days }: { days: Counted['days'] }) {
-  const [asTable, setAsTable] = useState(false)
+interface DayRow {
+  from: string
+  to: string
+  up: number | null
+  /** On how many of its days it was counted, if not on all of them. */
+  part?: string
+}
+
+function ByDay({ days, asTable, onAsTable }: { days: Counted['days']; asTable: boolean; onAsTable: (asTable: boolean) => void }) {
   const groups = inBars(days)
-  const bars = groups.map((group) => ({
-    from: group[0]?.day ?? '',
-    to: group.at(-1)?.day ?? '',
-    up: sum(group.map(({ tokens }) => tokens)),
-  }))
-  const label = groups.length === days.length ? EACH_DAY : 'Read and written, each week'
+  const isWeeks = groups.length !== days.length
+  const bars = groups.map((group): DayRow => {
+    const known = group.filter(({ tokens }) => tokens !== null).length
+    return {
+      from: group[0]?.day ?? '',
+      to: group.at(-1)?.day ?? '',
+      up: sum(group.map(({ tokens }) => tokens)),
+      // A week of which only some days were counted is the sum of those, and says so.
+      ...(known > 0 && known < group.length && { part: `on ${String(known)} of ${String(group.length)} days` }),
+    }
+  })
+  const label = isWeeks ? 'Read and written, each week' : EACH_DAY
   const values = bars.map(({ up }) => up ?? 0)
   const most = Math.max(0, ...values)
   const { at, top } = ticks(most)
@@ -103,26 +139,26 @@ function ByDay({ days }: { days: Counted['days'] }) {
     <figure className="by-day" aria-label={label}>
       <figcaption>
         <strong>{label}</strong>
-        {isKnown && <Button look="text" onPress={() => { setAsTable(!asTable) }}>{asTable ? 'Show as a chart' : 'Show as a table'}</Button>}
+        {isKnown && <Button look="text" onPress={() => { onAsTable(!asTable) }}>{asTable ? 'Show as a chart' : 'Show as a table'}</Button>}
       </figcaption>
       {!isKnown ? <p className="muted">Nothing was counted on these days.</p> : asTable ? (
-        <DayTable label={label} bars={bars} />
+        <DayTable label={label} bars={bars} isWeeks={isWeeks} />
       ) : (
-        <DayChart label={label} bars={bars} height={isNarrow ? 124 : 206} top={top} lines={at} say={big} up="tokens" named={most > 0 ? [...new Set([values.indexOf(most), last])] : []} />
+        <DayChart label={label} bars={bars} height={isNarrow ? 124 : 206} top={top} lines={at} say={big} up="tokens" unknown={isWeeks ? 'not counted in this week' : 'not counted on this day'} named={most > 0 ? [...new Set([values.indexOf(most), last])] : []} />
       )}
     </figure>
   )
 }
 
-function DayTable({ label, bars }: { label: string; bars: { from: string; to: string; up: number | null }[] }) {
+function DayTable({ label, bars, isWeeks }: { label: string; bars: DayRow[]; isWeeks: boolean }) {
   const names = useClock((now) => dayNames(bars, now).join('\n')).split('\n')
   return (
     <Scroller label={label} className="by-day-table">
-      <Numbers label={label} heads={[{ name: bars.length > 0 && bars[0]?.from !== bars[0]?.to ? 'Week' : 'Day' }, { name: 'Read and written', width: 130, isNumber: true }]}>
-        {bars.map(({ to, up }, i) => (
+      <Numbers label={label} heads={[{ name: isWeeks ? 'Week' : 'Day' }, { name: 'Read and written', width: 190, isNumber: true }]}>
+        {bars.map(({ to, up, part }, i) => (
           <tr key={to}>
             <th scope="row">{names[i]}</th>
-            <td data-number>{up === null ? <span className="muted">Not known</span> : big(up)}</td>
+            <td data-number>{up === null ? <span className="muted">Not counted</span> : <>{big(up)}{part !== undefined && <span className="muted">, {part}</span>}</>}</td>
           </tr>
         )).reverse()}
       </Numbers>
@@ -145,15 +181,41 @@ const counted = [
   { name: 'Sessions', width: 72, isNumber: true },
 ]
 
-function ByWhat({ tokens, issueHref }: { tokens: Counted; issueHref: (id: string) => string }) {
-  const [by, setBy] = useState<Way>('agent')
+interface ByWhatProps extends Pick<TokensProps, 'issueHref' | 'onStopCounting' | 'off'> {
+  tokens: Counted
+  by: Way
+  onBy: (by: Way) => void
+  shownAbove: readonly string[]
+  section: RefObject<HTMLElement | null>
+}
+
+/** What the rows of a table add up to, to hold against the days. */
+function sumOf(tokens: Counted, by: Way): number {
+  if (by === 'issue') return tokens.issues.reduce((all, issue) => all + issue.tokens, 0) + (tokens.other_issues?.tokens ?? 0) + (tokens.no_issue?.tokens ?? 0)
+  const rows = { agent: tokens.agents, program: tokens.programs, model: tokens.models }[by]
+  return rows.reduce((all, { counts }) => all + (counts ? counts.read + counts.written : 0), 0)
+}
+
+/** The sum of the days and the sum of a table can differ: a session that belongs to no agent,
+    for example. Then the page says by how much, instead of showing two sums without a word. */
+function apart(tokens: Counted, by: Way): string {
+  const days = sum(tokens.days.map((day) => day.tokens))
+  const table = sumOf(tokens, by)
+  if (days === null || bigInWords(days) === bigInWords(table)) return ''
+  return `The days add up to ${bigInWords(days)} and this table to ${bigInWords(table)}: ${bigInWords(Math.abs(days - table))} ${table < days ? 'less' : 'more'}.`
+}
+
+function ByWhat({ tokens, by, onBy, issueHref, shownAbove, onStopCounting, off, section }: ByWhatProps) {
   const rows = { agent: tokens.agents, program: tokens.programs, model: tokens.models, issue: [] }[by]
   const isLeftOut = by !== 'issue' && rows.some(({ counts }) => counts === null)
   const name = ways.find(({ id }) => id === by)?.name ?? ''
+  // Only of a program whose limits really stand above. Of one that can't be asked nothing does.
+  const above = tokens.programs.filter(({ name: program, counts }) => counts === null && shownAbove.includes(program)).map(({ name: program }) => program)
+  const differs = apart(tokens, by)
   return (
     <div className="by-what">
       <div className="by-what-ways">
-        <Segments label="Put together" choices={ways} value={by} onChange={setBy} />
+        <Segments label="Put together" choices={ways} value={by} onChange={onBy} />
       </div>
       {by === 'issue' ? <ByIssue tokens={tokens} issueHref={issueHref} /> : (
         <Numbers label={`Tokens, ${name.toLowerCase()}`} heads={[{ name: name.replace('By a', 'A').replace('By p', 'P').replace('By m', 'M') }, ...(by === 'agent' ? [{ name: 'Model', width: 88 }] : []), ...counted]}>
@@ -161,21 +223,25 @@ function ByWhat({ tokens, issueHref }: { tokens: Counted; issueHref: (id: string
             ? tokens.agents.map((agent) => (
               <tr key={agent.name}>
                 <th scope="row"><Person {...agent} /></th>
-                {agent.counts && <td>{agent.model ?? <span className="muted">Not known</span>}</td>}
+                {agent.counts && <td>{agent.model === null ? <span className="muted">Not known</span> : <Words>{agent.model}</Words>}</td>}
                 <CountCells counts={agent.counts} wide={5} />
               </tr>
             ))
             : rows.map(({ name: row, counts }) => (
               <tr key={row}>
-                <th scope="row"><strong>{row}</strong></th>
+                <th scope="row"><strong><Words>{row}</Words></strong></th>
                 <CountCells counts={counts} wide={4} />
               </tr>
             ))}
         </Numbers>
       )}
       <p className="usage-foot">
-        {isLeftOut ? 'Not counted: only' : 'Only'} the files of {listed(tokens.counted_programs)} are read.
-        {isLeftOut && ' The other plans are shown above.'}
+        {tokens.counted_programs.length === 0 ? 'No program’s files are read now.'
+          : `${isLeftOut ? 'Not counted: only' : 'Only'} the files of ${listed(tokens.counted_programs)} are read.`}
+        {above.length > 0 && ` The ${above.length === 1 ? 'plan' : 'plans'} of ${listed(above)} ${above.length === 1 ? 'is' : 'are'} shown above.`}
+        {differs !== '' && ` ${differs}`}{' '}
+        {/* Quiet, where it says what is read. What was counted stays. */}
+        <Goes to={section}><Button look="text" off={off} onPress={() => { onStopCounting() }}>Turn it off again</Button></Goes>
       </p>
     </div>
   )
@@ -241,25 +307,28 @@ function ByIssue({ tokens, issueHref }: { tokens: Counted; issueHref: (id: strin
   )
 }
 
+type NotCountedProps = NotCounting & Pick<TokensProps, 'onCount' | 'isTurningOn' | 'off'> & { section: RefObject<HTMLElement | null> }
+
 /** Nothing is read before the owner says so, and this says what would be. */
-function NotCounted({ folders, onCount, isTurningOn, off }: NotCounting & Pick<TokensProps, 'onCount' | 'isTurningOn' | 'off'>) {
+function NotCounted({ folders, counted_before, onCount, isTurningOn, off, section }: NotCountedProps) {
   const programs = listed(folders.map(({ program }) => program))
   return (
-    <section aria-label="Tokens">
-      <div className="usage-head">
-        <h2>Tokens</h2>
-        <p className="usage-sub">Pieces of words that your agents read and wrote</p>
-      </div>
-      <div className="not-counted">
-        <div>
-          <h3>Nothing is counted yet</h3>
+    <div className="not-counted">
+      <div>
+        <h3>{counted_before ? 'Counting is off' : 'Nothing is counted yet'}</h3>
+        {counted_before && <p>What was counted until now is kept, and shows again when you turn it on.</p>}
+        {folders.length === 0 ? (
+          <p>None of your programs writes down its sessions where Nonlinear knows to look. So there is nothing to count from yet.</p>
+        ) : (
           <p>
             {programs} {folders.length === 1 ? 'writes' : 'write'} down every session in files on this Mac. Nonlinear can count
             from them how much each agent read and wrote, and for which issue. It keeps only the numbers, never what was said,
             and nothing leaves this Mac.
           </p>
-          <Button look="primary" off={off} isPending={isTurningOn} onPress={onCount}>Turn on counting tokens</Button>
-        </div>
+        )}
+        <Goes to={section}><Button look="primary" off={off} isPending={isTurningOn} onPress={onCount}>Turn on counting tokens</Button></Goes>
+      </div>
+      {folders.length > 0 && (
         <div>
           <h4>These folders are read, and nothing in them is changed</h4>
           <dl>
@@ -268,7 +337,7 @@ function NotCounted({ folders, onCount, isTurningOn, off }: NotCounting & Pick<T
             ))}
           </dl>
         </div>
-      </div>
-    </section>
+      )}
+    </div>
   )
 }

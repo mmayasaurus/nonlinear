@@ -64,7 +64,7 @@ test('an account without an answer says what to do, and never shows a number as 
   await expect(second.locator('.limit')).toHaveCount(1)
   await expect(second).toBeFocused()
   expect(await pressAll(page, ['Ask again'])).toEqual(['onAsk 2', 'onAsk'])
-  await expect(tokens(page)).toContainText('Only Codex is paid for that way now. The rest is in your plans.')
+  await expect(tokens(page)).toContainText('Codex ran on a paid key in this time, so that part was paid. The rest is in your plans.')
 
   await open(page, 'UsageOdd')
   const first = page.locator('.plan').first()
@@ -108,10 +108,22 @@ test('what isn’t known says so: a limit over 100, one that began again, a pric
   await expect(again).toContainText('Not known')
   await expect(again.locator('rect')).toHaveCount(0)
   await expect(tokens(page)).not.toContainText('$')
-  // Three years: a bar for each week, and a week without a count says that.
+  // Three years, with days on which nothing was counted. The sum says how many days it is of.
+  await expect(tokens(page).locator('.usage-sub')).toContainText('on the 914 days that were counted, of 1,096')
+  // A bar for each week. A week that wasn't counted has a mark, which a week with nothing hasn't.
+  await expect(page.locator('.day-chart-up .day-chart-unknown')).toHaveCount(16)
+  await expect(page.locator('.day-chart-key')).toHaveText('A dotted line: not counted in this week.')
+  const chart = page.getByRole('slider', { name: 'Read and written, each week' })
+  await chart.focus()
+  await page.keyboard.press('Home')
+  await expect(chart).toHaveAttribute('aria-valuetext', /: Not counted in this week$/)
   await button(page, 'Show as a table').click()
-  await expect(page.getByRole('table', { name: 'Read and written, each week' }).getByRole('row')).toHaveCount(158)
-  await expect(page.getByRole('row', { name: /Not known/ }).first()).toBeAttached()
+  const table = page.getByRole('table', { name: 'Read and written, each week' })
+  await expect(table.getByRole('row')).toHaveCount(158)
+  await expect(table.getByRole('columnheader').first()).toHaveText('Week')
+  await expect(table.getByRole('row', { name: /Not counted/ })).toHaveCount(16)
+  // A week of which only some days were counted says that too.
+  await expect(table.getByRole('row', { name: /, on \d of 7 days/ }).first()).toBeAttached()
 })
 
 test('what it would have cost is small, and says that nothing was paid', async ({ page }) => {
@@ -194,6 +206,33 @@ test('tokens by agent, program, model and issue; agents stand in the crew’s or
   await page.getByRole('radio', { name: 'By issue' }).click()
   await expect(page.getByRole('link', { name: /TST-14/ })).toHaveAttribute('href', '#TST-14')
   await expect(page.getByRole('row', { name: /37 other issues/ })).toContainText('6.0M')
+  // The bars are as long as the numbers: 2.1M, 1.5M and at the end 700K.
+  const long = await page.locator('.token-much rect').evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().right - (bar.closest('svg')?.getBoundingClientRect().left ?? 0)))
+  expect(long).toHaveLength(7)
+  expect((long[1] ?? 0) / (long[0] ?? 1)).toBeCloseTo(1500 / 2100, 1)
+  expect((long[6] ?? 0) / (long[0] ?? 1)).toBeCloseTo(700 / 2100, 1)
+})
+
+test('another span: how far back stays where it is, and so does how the numbers are shown', async ({ page }) => {
+  await open(page, 'Usage', { hold: '1' })
+  // What a word means is behind its "i", not in the open.
+  await expect(tokens(page)).not.toContainText('piece of a word')
+  await button(page, 'What these words mean').click()
+  await expect(page.getByRole('dialog', { name: 'What these words mean' })).toContainText('A token is a piece of a word.')
+  await page.keyboard.press('Escape')
+  await page.getByRole('radio', { name: 'By issue' }).click()
+  await button(page, 'Show as a table').click()
+  await page.getByRole('radio', { name: '90 days' }).focus()
+  await page.keyboard.press('Space')
+  // The numbers of 30 days are still all that there is. They don't stand under "90 days".
+  await expect(tokens(page)).toContainText('Counting…')
+  await expect(tokens(page)).not.toContainText('16.6 million')
+  await expect(page.getByRole('radio', { name: '90 days' })).toBeFocused()
+  await page.evaluate(() => { window.dispatchEvent(new Event('gallery-next')) })
+  await expect(tokens(page).locator('.usage-sub')).toContainText('16.6 million in 90 days')
+  await expect(page.getByRole('radio', { name: '90 days' })).toBeFocused()
+  await expect(page.getByRole('radio', { name: 'By issue' })).toBeChecked()
+  await expect(button(page, 'Show as a chart')).toBeVisible()
 })
 
 test('counting is off until the owner turns it on, and the page says what is read', async ({ page }) => {
@@ -202,8 +241,28 @@ test('counting is off until the owner turns it on, and the page says what is rea
   await expect(tokens(page).getByRole('term')).toHaveText(['Claude', 'Codex'])
   await expect(tokens(page)).toContainText('~/.claude/projects')
   await expect(tokens(page).getByRole('table')).toHaveCount(0)
-  await button(page, 'Turn on counting tokens').click()
+  // Its button goes when the numbers come. Then the part itself has the focus, not the page.
+  await button(page, 'Turn on counting tokens').focus()
+  await page.keyboard.press('Enter')
   await expect(tokens(page).getByRole('table')).toBeVisible()
+  await expect(tokens(page)).toBeFocused()
+  // It can be turned off again, where it says what is read. What was counted stays.
+  await expect(tokens(page).locator('.by-what .usage-foot')).toContainText('the files of Claude and Codex are read.')
+  await button(page, 'Turn it off again').focus()
+  await page.keyboard.press('Enter')
+  await expect(tokens(page)).toContainText('Counting is off')
+  await expect(tokens(page)).toContainText('What was counted until now is kept, and shows again when you turn it on.')
+  await expect(tokens(page)).toBeFocused()
+  expect(await called(page)).toEqual(['onCount', 'onStopCounting'])
+
+  // Neither while Nonlinear doesn't answer.
+  await open(page, 'UsageEmpty', { off: '1' })
+  expect(await pressAll(page, ['Turn on counting tokens'])).toEqual([])
+  await open(page, 'Usage', { off: '1' })
+  await button(page, 'Turn it off again').focus()
+  await expect(page.getByRole('tooltip')).toHaveText(AWAY)
+  await page.keyboard.press('Enter')
+  expect(await called(page)).toEqual([])
 })
 
 test('each number of "Work" opens the issues behind it', async ({ page }) => {

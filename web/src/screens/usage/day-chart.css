@@ -66,6 +66,28 @@
     fill: color-mix(in srgb, var(--mut) 70%, var(--panel));
   }
 
+  /* Not known isn't nothing: a day with 0 has no mark at all. */
+  .day-chart-unknown {
+    stroke: var(--mut);
+    stroke-width: 2;
+    stroke-dasharray: 2 5;
+  }
+
+  .day-chart-key {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+    color: var(--mut);
+    font-size: 13px;
+
+    svg {
+      flex: none;
+      width: 8px;
+      height: 15px;
+    }
+  }
+
   .day-chart-middle {
     stroke: var(--mut);
     shape-rendering: crispEdges;

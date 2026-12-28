@@ -94,8 +94,11 @@ export interface TokenIssue {
   sessions: number
 }
 
-/** What was read and written in the span that is chosen. */
+/** What was read and written in a span. */
 export interface Tokens {
+  /** The span that these numbers are for. While that isn't the one that is chosen, the page
+      shows "Counting…" and none of them. */
+  span: Span
   /** The oldest first, no day left out. `null`: nothing was counted on that day, which isn't
       the same as 0. The last one is today. */
   days: { day: string; tokens: number | null }[]
@@ -111,8 +114,9 @@ export interface Tokens {
   counted_programs: string[]
   /** In dollars, at the prices for paid keys. `null`: a price isn't known. */
   would_have_cost: number | null
-  /** Those that are really paid for that way now. */
-  paid_programs: string[]
+  /** Every program that ran on a paid key at any time in the span, not only now. `null`: the
+      server can't know, and then the page says nothing about who paid. */
+  paid_in_span: string[] | null
   /** Old files are still being read, so the numbers grow. */
   is_reading: boolean
 }
@@ -120,6 +124,8 @@ export interface Tokens {
 /** Counting is off until the owner turns it on. */
 export interface NotCounting {
   folders: { program: string; folder: string }[]
+  /** It was on before, and the owner turned it off again. What was counted then is kept. */
+  counted_before: boolean
 }
 
 // ---------------------------------------------------------------- Work

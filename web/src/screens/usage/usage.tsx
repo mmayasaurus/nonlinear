@@ -23,14 +23,15 @@ export function UsageFrame({ page, plansHref, workHref, children }: UsageLinks &
   )
 }
 
-export interface UsageProps extends UsageLinks, PlansProps, TokensProps {}
+export interface UsageProps extends UsageLinks, PlansProps, Omit<TokensProps, 'shownAbove'> {}
 
 /** "Usage and stats: AI plans". What is left stands at the top, then what was read and written. */
 export function Usage(props: UsageProps) {
   return (
     <UsageFrame page="plans" plansHref={props.plansHref} workHref={props.workHref}>
       <Plans {...props} />
-      <Tokens {...props} />
+      {/* Only of a program whose limits stand above does the part below say so. */}
+      <Tokens {...props} shownAbove={props.accounts.filter(({ answer }) => answer.kind === 'limits').map(({ program }) => program)} />
     </UsageFrame>
   )
 }
