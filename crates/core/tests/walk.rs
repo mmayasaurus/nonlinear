@@ -412,6 +412,7 @@ fn course(seed: u64) {
             Outcome::Done
         } else {
             Outcome::NeedsCheck {
+                own_checks: false,
                 level: "owner".into(),
             }
         };

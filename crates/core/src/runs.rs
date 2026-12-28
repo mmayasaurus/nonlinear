@@ -12,7 +12,7 @@ use nonlinear_wire::{HeldIssue, Report, Reported, Start};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
-use crate::claims::{held_by, refresh};
+use crate::claims::{self, held_by, refresh};
 use crate::crew::{
     Session, come_on_shift, crew_member, end_with_last_claim, goes_on_with, live_sessions, resume,
     take_run,
@@ -332,7 +332,7 @@ impl Store {
             // What is known about how to hear from the agent was about this run. From here
             // on a file that changes there is no sign of it either.
             tx.conn.execute(
-                "UPDATE sessions SET cleared_at = NULL, cleared_in = NULL, hooked = 0,
+                "UPDATE sessions SET cleared_at = NULL, cleared_in = NULL, hooked = 0, command_run = NULL,
                      program_heard = iif(?2 AND program_run IS NOT NULL, program_heard, NULL)
                  WHERE id = ?1",
                 params![session.id, may_go_on],
@@ -611,10 +611,12 @@ fn tie(tx: &Tx, session: &str, at: &Spot) -> Result<bool, CoreError> {
     let is_news = shows_hooks(tx.conn, session)?;
     tx.conn.execute(
         "UPDATE sessions SET program_run = ?1, program_heard = ?2, hooked = 1, by_itself = 0,
+             command_run = NULL,
              run_before = iif(run_before IS ?4, NULL, run_before)
          WHERE id = ?3",
         params![at.program_run, tx.now, session, at.own_run()],
     )?;
+    claims::note_place(tx, session, None)?;
     Ok(is_news)
 }
 

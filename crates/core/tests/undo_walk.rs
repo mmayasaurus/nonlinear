@@ -171,7 +171,7 @@ struct Walk {
 }
 
 impl Walk {
-    fn new() -> Walk {
+    fn new(waiting: bool) -> Walk {
         let world = World::new();
         let b = &world.b;
         // Two agents of different families share a run. Start with a check that
@@ -188,6 +188,23 @@ impl Walk {
         b.store
             .claim(&world.agents[2].ctx(), id, false, &[])
             .unwrap();
+        if waiting {
+            // Leave a verdict in the history for the walk to meet, even when
+            // none of its later steps happens to check this issue.
+            b.store
+                .check(&world.agents[2].ctx(), id, true, "Seen.")
+                .unwrap();
+            let issue = || b.store.view_issue(id).unwrap();
+            let waits = issue();
+            assert_eq!(waits.status_kind, "needs_check");
+            assert_eq!(waits.proof_level, "owner");
+            let back = undo(b, newest_event(b)).unwrap();
+            assert_eq!(issue().comments.len() + 1, waits.comments.len());
+            assert_ne!(issue().proof_level, "owner");
+            undo(b, back.events[0]).unwrap();
+            assert_eq!(issue().comments, waits.comments);
+            assert_eq!(issue().proof_level, "owner");
+        }
         let second = b
             .store
             .add_project(&owner_ctx(), new_project("Second"))
@@ -955,7 +972,7 @@ proptest! {
         before in prop::collection::vec(happens(), 0..14),
         calls in prop::collection::vec((call(), any::<Index>()), 2..12),
     ) {
-        let mut walk = Walk::new();
+        let mut walk = Walk::new(true);
         for one in &before {
             walk.happens(one);
         }
@@ -1028,7 +1045,7 @@ proptest! {
             1..7,
         ),
     ) {
-        let mut walk = Walk::new();
+        let mut walk = Walk::new(false);
         for one in &before {
             walk.happens(one);
         }

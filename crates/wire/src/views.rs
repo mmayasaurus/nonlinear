@@ -183,7 +183,7 @@ pub struct DoneMeans {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct CommentView {
     pub id: i64,
-    /// Where a verdict came from, if the run or folder was also used for the work.
+    /// Where a verdict came from, if the agent, run or folder was the same as for the work.
     pub check_mark: Option<String>,
     pub author: String,
     pub kind: String,
@@ -332,6 +332,9 @@ pub struct ClaimReply {
     /// found it by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused_project: Option<String>,
+    // Left out unless a pass from this run will still need the owner's check.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pass_waits: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -378,7 +381,11 @@ pub enum Outcome {
     /// It is finished.
     Done,
     /// It isn't yet. The level says who it waits for: `agent` or `owner`.
-    NeedsCheck { level: String },
+    NeedsCheck {
+        level: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        own_checks: bool,
+    },
     /// Its check failed, and it is back in To do.
     SentBack,
 }

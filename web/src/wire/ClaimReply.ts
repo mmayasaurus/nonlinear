@@ -32,4 +32,4 @@ let_go: Array<string>,
  * project is offered as what to do next, so whoever has this was told to take it, or
  * found it by itself.
  */
-paused_project?: string | null, };
+paused_project?: string | null, pass_waits?: boolean, };

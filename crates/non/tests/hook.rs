@@ -1649,3 +1649,31 @@ fn whoever_asks_for_help_gets_it() {
     assert!(said.contains("It isn't for you to type"), "{said}");
     assert!(said.contains("non hooks show"), "{said}");
 }
+
+#[test]
+fn a_command_inside_a_wrapper_names_the_run_that_did_the_work() {
+    for inner in [false, true] {
+        let team = Team::new();
+        let a = agent(&team, "agent-a").with("NONLINEAR_SESSION", "wrapper-1");
+        let b = agent(&team, "agent-b").with("NONLINEAR_SESSION", "wrapper-1");
+        let id = team.issue("One");
+        let one = claude("run-1");
+        starts(&a, one);
+        let worker = a.with(CLAUDE, one.name);
+        worker.does(&["claim", &id]);
+        worker.does(&["done", &id, "Built."]);
+        let checker = if inner {
+            let two = claude("run-2");
+            starts(&b, two);
+            b.with(CLAUDE, two.name)
+        } else {
+            worker.clone()
+        };
+        checker.does(&["--agent", "agent-b", "sign-on"]);
+        uses_a_tool(&a, one);
+        let claim = checker.does(&["--agent", "agent-b", "claim", &id]);
+        let pass = checker.does(&["--agent", "agent-b", "check", &id, "--pass", "Seen."]);
+        assert_eq!(pass.contains("waits for the owner"), !inner, "{pass}");
+        assert_eq!(claim.contains("same run"), !inner, "{claim}");
+    }
+}

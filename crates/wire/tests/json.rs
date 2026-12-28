@@ -224,7 +224,14 @@ fn every_name_is_written_the_same_way() {
     assert_eq!(to_value(Outcome::SentBack).unwrap(), "sent_back");
     let level = "agent".to_owned();
     let needs = json!({ "needs_check": { "level": "agent" } });
-    assert_eq!(to_value(Outcome::NeedsCheck { level }).unwrap(), needs);
+    assert_eq!(
+        to_value(Outcome::NeedsCheck {
+            level,
+            own_checks: false
+        })
+        .unwrap(),
+        needs
+    );
     assert_eq!(to_value(NextKind::Answered).unwrap(), "answered");
     assert_eq!(to_value(Sign::Running).unwrap(), "running");
 }

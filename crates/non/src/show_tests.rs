@@ -722,6 +722,7 @@ fn a_verdict_says_where_it_came_from() {
     let words = view_of(issue);
     assert!(words.contains("from the same run as the work"), "{words}");
     let outcome = nonlinear_wire::Outcome::NeedsCheck {
+        own_checks: false,
         level: "owner".into(),
     };
     let answer = crate::words::checked("TST-1", &outcome);

@@ -922,3 +922,27 @@ fn several_fields_of_one_thing_are_said_in_one_sentence() {
     let says = undo(&b, owners).unwrap().message;
     assert_eq!(says, "Took back the change to the list of owners of TST-1.");
 }
+
+#[test]
+fn a_waiting_pass_did_not_change_the_lines() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    seed(&b, "seed", "UPDATE sessions SET external_id = 'one'");
+    let mut new = new_issue("An issue");
+    new.done_means = vec!["It works.".into()];
+    let id = create(&b, new);
+    let line = b.store.view_issue(&id).unwrap().done_means[0].id;
+    let edit_line = |text| {
+        let to = json!([{ "id": line, "text": text }]);
+        set(&b, &id, Field::DoneMeans, json!([{ "id": line }]), to).unwrap()
+    };
+    let changed = event_of(&b, || edit_line("It is quick."));
+    edit_line("It is fast.");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Did it.").unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Looked.").unwrap();
+    let asked = since(undo(&b, changed)).remove(0);
+    assert_eq!(asked.by.as_deref(), Some("owner"));
+}

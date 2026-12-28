@@ -64,6 +64,8 @@ pub(crate) struct Session {
     /// If `non run` named it, the own name of the program that was last at work in it.
     /// Only a hook of the program says that.
     pub program_run: Option<String>,
+    /// A command can name the program even when no hook of it was heard.
+    command_run: Option<String>,
     /// When a hook of that program last said something, or of the one whose run this is.
     /// Nothing once it has said that the program ended.
     pub program_heard: Option<Ms>,
@@ -455,8 +457,9 @@ impl Store {
         let Some(session) = self.find_session(crew, from)? else {
             return Ok(None);
         };
-        if (session.external_id.is_some() && !session.after_clear(from))
-            || (run.is_none() && session.run_ended_at.is_none())
+        if ((session.external_id.is_some() && !session.after_clear(from))
+            || (run.is_none() && session.run_ended_at.is_none()))
+            && (session.command_run == from.program_run || session.program().is_some())
         {
             return Ok(Some(session.id));
         }
@@ -480,6 +483,19 @@ impl Store {
                 return another_run(tx.conn, crew, tx.now, tx.limits, session, from);
             }
             take_run(tx, session, run)?;
+            if session.command_run != from.program_run {
+                tx.conn.execute(
+                    "UPDATE sessions SET command_run = ?1 WHERE id = ?2",
+                    params![from.program_run, session.id],
+                )?;
+                tx.event(
+                    "session.run",
+                    None,
+                    Value::Null,
+                    json!({ "session": session.id, "run": from.own_run() }),
+                )?;
+            }
+            claims::note_place(tx, &session.id, None)?;
             shares_its_run(tx, crew, run)?;
             Ok(Some(session.id.clone()))
         })
@@ -873,7 +889,7 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
              program_run, cleared_at, run_ended_at, program_heard, wrapped, watched, {},
              cleared_in, EXISTS(SELECT 1 FROM claims
                  WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL), run_before,
-             took_over, run_by_hook
+             took_over, run_by_hook, command_run
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
         claims::SEEN
     ))?;
@@ -899,6 +915,7 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
                 run_before: r.get(16)?,
                 took_over: r.get(17)?,
                 run_by_hook: r.get(18)?,
+                command_run: r.get(19)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -958,6 +975,7 @@ pub(crate) fn come_on_shift(
             resume(tx, session, on, at, same_run)?;
         }
         if !on.hooked {
+            claims::note_place(tx, &session.id, None)?;
             claims::its_own_command(tx, &session.id)?;
             shares_its_run(tx, crew, at.run.as_deref())?;
         }
@@ -1032,7 +1050,12 @@ pub(crate) fn shares_its_run(tx: &Tx, crew: i64, run: Option<&str>) -> Result<()
 /// that it would pass for somebody at work who names no run, and keep its own agent out.
 fn leaves_the_run(tx: &Tx, session: &str, run: &str, heard: Ms) -> Result<(), CoreError> {
     tx.conn.execute(
-        "UPDATE sessions SET external_id = NULL, hooked = 0, program_run = NULL,
+        "UPDATE work_places SET run = NULL WHERE run = ?2 AND claim_id IN
+             (SELECT id FROM claims WHERE session_id = ?1 AND ended_at IS NULL)",
+        [session, run],
+    )?;
+    tx.conn.execute(
+        "UPDATE sessions SET external_id = NULL, hooked = 0, program_run = NULL, command_run = NULL,
              program_heard = NULL, run_by_hook = NULL, cleared_at = NULL, cleared_in = NULL
          WHERE id = ?1",
         [session],
@@ -1076,8 +1099,8 @@ fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<
     let id = Uuid::new_v4().to_string();
     tx.conn.execute(
         "INSERT INTO sessions(id, crew_id, program, folder, worktree, external_id, hooked,
-             wrapped, started_at, last_heard, last_moved, expires_at, by_itself, took_over)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9, ?10, ?11)",
+             wrapped, started_at, last_heard, last_moved, expires_at, by_itself, took_over, command_run)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9, ?10, ?11, ?12)",
         params![
             id,
             crew,
@@ -1089,7 +1112,8 @@ fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<
             on.wrapped,
             tx.now,
             by_itself,
-            on.take_over && at.run.is_none()
+            on.take_over && at.run.is_none(),
+            at.program_run
         ],
     )?;
     // Gives it its limit.
@@ -1143,7 +1167,7 @@ pub(crate) fn resume(
              folder = ?5, worktree = ?6, by_itself = 0, cleared_at = NULL, cleared_in = NULL,
              run_ended_at = NULL, program_run = iif(?8, program_run, NULL),
              program_heard = iif(?8, program_heard, NULL),
-             took_over = took_over AND ?2 IS NULL
+             took_over = took_over AND ?2 IS NULL, command_run = ?10
          WHERE id = ?7",
         params![
             on.program,
@@ -1154,7 +1178,8 @@ pub(crate) fn resume(
             worktree,
             id,
             same_run,
-            by_hand
+            by_hand,
+            at.program_run
         ],
     )?;
     refresh(tx, id, Sign::Command)?;
@@ -1179,7 +1204,7 @@ pub(crate) fn take_run(tx: &Tx, session: &Session, run: Option<&str>) -> Result<
     tx.conn.execute(
         "UPDATE sessions SET external_id = coalesce(?1, external_id), run_ended_at = NULL,
              cleared_at = NULL, cleared_in = NULL,
-             program_run = NULL, program_heard = NULL,
+             program_run = NULL, program_heard = NULL, command_run = NULL,
              run_before = iif(?1 IS NULL, run_before, NULL), took_over = 0
          WHERE id = ?2",
         params![run, session.id],

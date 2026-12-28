@@ -157,7 +157,7 @@ fn done_says_whether_somebody_has_to_check_it() {
         said.starts_with("Your part of TST-1 is done, and it isn't yours any more. It waits"),
         "{said}"
     );
-    assert!(said.contains("It waits until an agent checks it."));
+    assert!(said.contains("It waits until another agent checks it."));
     a.does(&["done", "TST-2", "Look at it"]);
     b.does(&["sign-on"]);
     let next = b.does(&["next"]);
@@ -991,10 +991,14 @@ fn a_check_from_the_same_run_says_that_the_owner_still_has_to_look() {
     a.does(&["claim", &id]);
     a.does(&["done", &id, "Built."]);
     b.does(&["sign-on"]);
-    b.does(&["claim", &id]);
+    let claim = b.does(&["claim", &id]);
+    assert!(
+        claim.contains("same run") && claim.contains("wait for the owner"),
+        "{claim}"
+    );
     let answer = b.does(&["check", &id, "--pass", "Seen."]);
     assert!(
-        answer.contains("Your verdict is on TST-1, and it still waits for the owner."),
+        answer.contains("same run") && answer.contains("waits for the owner"),
         "{answer}"
     );
     let view = a.does(&["view", &id]);
@@ -1017,11 +1021,25 @@ fn done_does_not_require_another_agent_when_own_checks_are_allowed() {
     a.does(&["claim", &id]);
     let answer = a.does(&["done", &id, "Built."]);
     assert!(!answer.contains("another agent"), "{answer}");
-    assert!(a.does(&["view", &id]).contains("may check its own work"));
+    assert!(
+        a.does(&["view", &id])
+            .contains("That can be the one that did it.")
+    );
     a.does(&["claim", &id]);
     a.does(&["check", &id, "--pass", "Seen."]);
     assert!(
         a.does(&["comments", &id])
             .contains("from the same folder as the work")
     );
+}
+
+#[test]
+fn both_guides_explain_when_a_pass_waits() {
+    let owner = include_str!("../../../docs/guide/for-you.md");
+    let agent = include_str!("../../../docs/guide/for-agents.md");
+    for guide in [owner, agent] {
+        let text = guide.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(text.contains("same run") && text.contains("own work") && text.contains("helpers"));
+        assert!(!text.contains("checks and proof can't be undone"));
+    }
 }

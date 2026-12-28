@@ -892,7 +892,13 @@ async fn the_end_of_the_work() {
         let _: ClaimReply = ask(&s, &a, claim(&id)).await;
         let outcome: Outcome = ask(&s, &a, done(says)).await;
         let level = "agent".into();
-        assert_eq!(outcome, Outcome::NeedsCheck { level });
+        assert_eq!(
+            outcome,
+            Outcome::NeedsCheck {
+                level,
+                own_checks: false
+            }
+        );
         let reply: ClaimReply = ask(&s, &b, claim(&id)).await;
         assert_eq!(reply.kind, "check");
         let outcome: Outcome = ask(&s, &b, check(pass, found)).await;
@@ -1705,7 +1711,7 @@ async fn a_check_from_the_same_run_with_and_without_the_teams_permission() {
             waiting
                 .who_checks()
                 .unwrap()
-                .contains("may check its own work"),
+                .contains("That can be the one that did it."),
             allow
         );
         let checker = if allow { &a } else { &b };
@@ -1720,6 +1726,7 @@ async fn a_check_from_the_same_run_with_and_without_the_teams_permission() {
             Outcome::Done
         } else {
             Outcome::NeedsCheck {
+                own_checks: false,
                 level: "owner".into(),
             }
         };

@@ -70,12 +70,11 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
   watched INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL, last_moved INTEGER NOT NULL,
   expires_at INTEGER NOT NULL, ended_at INTEGER,
   by_itself INTEGER NOT NULL DEFAULT 0, program_run TEXT, program_heard INTEGER, cleared_at INTEGER, cleared_in TEXT,
-  run_by_hook INTEGER,
-  run_ended_at INTEGER, run_before TEXT, took_over INTEGER NOT NULL DEFAULT 0,
-  -- As in Session::own_run, a program inside a wrapper can name its own run.
-  own_run TEXT AS (nullif(coalesce(iif(program_heard IS NOT NULL, program_run, NULL), external_id), ''))) STRICT;
+  run_by_hook INTEGER, command_run TEXT,
+  run_ended_at INTEGER, run_before TEXT, took_over INTEGER NOT NULL DEFAULT 0) STRICT;
 -- by_itself: nobody signed on, so it ends with its last claim.
 -- program_run: in a wrapper, whose name for the run is external_id, the program's own.
+-- command_run: the name a command gave inside the wrapper. It says nothing about whose hooks are heard.
 -- program_heard: when a hook of that program last said something, or of the one whose run this is. Empty once it has
 -- said that it ended.
 -- cleared_at: its conversation was cleared then, and goes on under another name.
@@ -92,7 +91,6 @@ CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT N
   kind TEXT NOT NULL CHECK(kind IN ('work','check')), crew_id INTEGER NOT NULL REFERENCES crew,
   session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,
   last_moved INTEGER NOT NULL, expires_at INTEGER NOT NULL, handoff_asked_at INTEGER, ended_at INTEGER, end_reason TEXT,
-  claimed_in TEXT,                                            -- the folder before the session moves
   ended_by TEXT,                                              -- who ended it, written as the actor of an event is
   -- Where the history and the comments stood when it started and ended, for what goes by order and not by the clock.
   after_event INTEGER NOT NULL DEFAULT 0, after_comment INTEGER NOT NULL DEFAULT 0, ended_event INTEGER,
@@ -103,16 +101,11 @@ CREATE INDEX live_claims_by_session ON claims(session_id) WHERE ended_at IS NULL
 CREATE INDEX live_claims_by_expiry ON claims(expires_at) WHERE ended_at IS NULL;
 CREATE INDEX live_sessions_by_crew ON sessions(crew_id) WHERE ended_at IS NULL;
 CREATE INDEX claims_by_issue ON claims(issue_id);             -- how an agent's last claim on an issue ended
--- A run can become known after a claim starts, or move to another session before it ends.
-CREATE TABLE claim_runs(claim_id INTEGER NOT NULL REFERENCES claims, run TEXT NOT NULL,
-  PRIMARY KEY(claim_id, run)) STRICT;
-CREATE TRIGGER run_at_claim AFTER INSERT ON claims BEGIN
-  INSERT INTO claim_runs SELECT NEW.id, own_run FROM sessions WHERE id = NEW.session_id AND own_run IS NOT NULL;
-END;
-CREATE TRIGGER run_during_claim AFTER UPDATE OF external_id, program_run, program_heard ON sessions
-  WHEN NEW.own_run IS NOT NULL AND NEW.own_run IS NOT OLD.own_run BEGIN
-  INSERT OR IGNORE INTO claim_runs SELECT id, NEW.own_run FROM claims WHERE session_id = NEW.id AND ended_at IS NULL;
-END;
+-- A claim can span several runs. A resolution or handoff may have no claim at all.
+CREATE TABLE work_places(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues,
+  session_id TEXT NOT NULL REFERENCES sessions, claim_id INTEGER REFERENCES claims, run TEXT, folder TEXT) STRICT;
+CREATE INDEX places_by_issue ON work_places(issue_id);
+CREATE INDEX places_by_claim ON work_places(claim_id);
 CREATE TABLE comments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues, author TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'comment' CHECK(kind IN ('comment','resolution','proof')), body TEXT NOT NULL,
   outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER, emptied_at INTEGER,

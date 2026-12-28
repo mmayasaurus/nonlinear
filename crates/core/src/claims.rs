@@ -18,7 +18,7 @@ use crate::crew;
 use crate::issues::{Found, find_issue, is_there, issue_name, optional, shown_id};
 use crate::moved_issues::old_ids;
 use crate::overlaps::overlaps;
-use crate::proof::may_take_check;
+use crate::proof::{may_take_check, pass_waits};
 use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::store::SYSTEM;
 use crate::teams::{Status, finishes, move_to};
@@ -227,6 +227,7 @@ impl Store {
                     claim,
                     kind: kind_name(check).into(),
                     already_yours,
+                    pass_waits: check && pass_waits(tx.conn, claim, issue.team)?,
                     overlaps: if check {
                         Vec::new()
                     } else {
@@ -1131,6 +1132,38 @@ impl Store {
 
 // ---- Starting and ending ----
 
+/// Remember the place of one issue, or of every live claim when a run becomes
+/// known. A resolution or a handoff can be the only record of the work.
+pub(crate) fn note_place(tx: &Tx, session: &str, issue: Option<i64>) -> Result<(), CoreError> {
+    let (folder, run): (String, Option<String>) = tx.conn.query_row(
+        "SELECT folder, command_run, program_run, program_heard, external_id
+         FROM sessions WHERE id = ?1",
+        [session],
+        |r| {
+            let command: Option<String> = r.get(1)?;
+            let heard: Option<Ms> = r.get(3)?;
+            let run = command.or(heard.and(r.get(2)?)).or(r.get(4)?);
+            Ok((r.get(0)?, run.filter(|name| !name.is_empty())))
+        },
+    )?;
+    let folder = (!folder.is_empty()).then_some(folder);
+    if run.is_none() && folder.is_none() {
+        return Ok(());
+    }
+    tx.conn.execute(
+        "INSERT INTO work_places(issue_id, session_id, claim_id, run, folder)
+         SELECT coalesce(?2, c.issue_id), ?1, c.id, ?3, ?4
+         FROM sessions s LEFT JOIN claims c ON c.session_id = s.id AND c.ended_at IS NULL
+              AND (?2 IS NULL OR c.issue_id = ?2)
+         WHERE s.id = ?1 AND (c.id IS NOT NULL OR ?2 IS NOT NULL)
+           AND NOT EXISTS (SELECT 1 FROM work_places p
+               WHERE p.issue_id = coalesce(?2, c.issue_id) AND p.session_id = ?1
+                 AND p.claim_id IS c.id AND p.run IS ?3 AND p.folder IS ?4)",
+        params![session, issue, run, folder],
+    )?;
+    Ok(())
+}
+
 /// Gives an issue nobody has to a live session, with a whole limit from now. A
 /// claim to work on it moves it to in progress if it was earlier. Gives back the
 /// claim's number.
@@ -1139,9 +1172,8 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
     // `last_heard` is the session's own: the owner may be the one doing this.
     let (claim, crew): (i64, i64) = tx.conn.query_row(
         "INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard,
-             last_moved, expires_at, claimed_in, after_event, after_comment)
+             last_moved, expires_at, after_event, after_comment)
          SELECT ?1, ?5, crew_id, id, ?2, last_heard, ?2, ?3,
-             nullif(folder, ''),
              (SELECT coalesce(max(id), 0) FROM events),
              (SELECT coalesce(max(id), 0) FROM comments)
          FROM sessions WHERE id = ?4
@@ -1149,6 +1181,7 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
         params![issue, tx.now, expires, session, kind_name(check)],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    note_place(tx, session, Some(issue))?;
     tx.event(
         "claim.start",
         Some(issue),

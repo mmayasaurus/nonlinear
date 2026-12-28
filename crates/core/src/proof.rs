@@ -21,7 +21,7 @@ use crate::sizes::{ATTACH, LONG, PATH, SHORTER, at_most, at_most_if_any};
 use crate::store::newest_event;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
 use crate::teams::{Way, finishes, first_status, hand_to_checkers, move_to};
-use crate::undo_rules::events_of_step;
+use crate::undo_rules::{events_of_step, held_after};
 use crate::views::shown;
 use crate::{
     Actor, CoreError, Ctx, Field, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx,
@@ -55,6 +55,9 @@ impl Store {
                     .map(|claim| claim.id),
                 _ => None,
             };
+            if claim.is_none() {
+                note_work(tx, issue.id)?;
+            }
             let handoff = add_handoff(tx, issue.id, claim, &h)?;
             touch(tx, issue.id)?;
             tx.event(
@@ -150,6 +153,7 @@ impl Store {
             if !says {
                 return Err(CoreError::Invalid("Say what you did.".into()));
             }
+            note_work(tx, issue.id)?;
             add_comment(tx, issue.id, "resolution", text, None)?;
             let level = proof_level(tx.conn, issue.id)?;
             let unproven: bool = tx.conn.query_row(
@@ -174,6 +178,7 @@ impl Store {
             let level = if owners { "owner" } else { "agent" };
             Ok(Outcome::NeedsCheck {
                 level: level.into(),
+                own_checks: !owners && own_checks(tx.conn, issue.team)?,
             })
         })
     }
@@ -220,7 +225,7 @@ impl Store {
                 if pass && mark == SAME_RUN && !own_checks(tx.conn, issue.team)? {
                     // The owner still has to look. Leave every unproven line for them.
                     claims::end(tx, claim, Ending::Checked, None)?;
-                    change_level(tx, issue.id, &level, "owner")?;
+                    change_level(tx, issue.id, &level, Some("owner"))?;
                     tx.event(
                         "check.pass",
                         Some(issue.id),
@@ -229,6 +234,7 @@ impl Store {
                     )?;
                     return Ok(Outcome::NeedsCheck {
                         level: "owner".into(),
+                        own_checks: false,
                     });
                 }
             }
@@ -257,6 +263,7 @@ impl Store {
             if text.trim().is_empty() {
                 return Err(CoreError::Invalid("A resolution can't be empty.".into()));
             }
+            note_work(tx, issue.id)?;
             add_comment(tx, issue.id, "resolution", text, None)?;
             Ok(())
         })
@@ -391,20 +398,49 @@ fn may_leave_a_note(tx: &Tx, issue: &Found, instead: &str) -> Result<(), CoreErr
 /// Moving an issue by hand from needing a check back to open work says no to
 /// it as a failed check does.
 pub(crate) fn moved_by_hand(tx: &Tx, issue: i64, to: &str) -> Result<(), CoreError> {
-    if status_kind(tx.conn, issue)? == NEEDS_CHECK
-        && to != NEEDS_CHECK
-        && !finishes(to)
-        && proof_level(tx.conn, issue)? == "checks"
-    {
-        change_level(tx, issue, "checks", "agent")?;
-        touch(tx, issue)?;
+    if status_kind(tx.conn, issue)? == NEEDS_CHECK && to != NEEDS_CHECK && !finishes(to) {
+        end_wait(tx, issue)?;
+        if proof_level(tx.conn, issue)? == "checks" {
+            change_level(tx, issue, "checks", Some("agent"))?;
+            touch(tx, issue)?;
+        }
+    }
+    Ok(())
+}
+
+/// Only the verdict lent the issue this level. A later choice by the owner
+/// stands. Look through Undo in either direction, including an undone choice.
+fn end_wait(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+    if proof_level(tx.conn, issue)? != "owner" {
+        return Ok(());
+    }
+    let mut changes = tx.conn.prepare(
+        "SELECT step, op IS 'check' AND after ->> '$.fields.proof_level' IS 'owner',
+                before ->> '$.fields.proof_level' FROM events
+         WHERE issue_id = ?1 AND kind = 'issue.proof_level' AND undoes IS NULL
+         ORDER BY id DESC",
+    )?;
+    let mut rows = changes.query([issue])?;
+    while let Some(row) = rows.next()? {
+        let Some(step) = row.get::<_, Option<i64>>(0)? else {
+            break;
+        };
+        if !held_after(tx.conn, step, i64::MAX)? {
+            continue;
+        }
+        // A failed check can also have a line here. It gave the level back.
+        if row.get::<_, bool>(1)? {
+            let own: Option<String> = row.get(2)?;
+            change_level(tx, issue, "owner", own.as_deref())?;
+        }
+        break;
     }
     Ok(())
 }
 
 /// Keep both what the issue asked for and whether it followed the team's rules.
 /// Undo needs the latter even when the team has changed its rules since.
-fn change_level(tx: &Tx, issue: i64, before: &str, after: &str) -> Result<(), CoreError> {
+fn change_level(tx: &Tx, issue: i64, before: &str, after: Option<&str>) -> Result<(), CoreError> {
     let sql = "SELECT proof_level FROM issues WHERE id = ?1";
     let own: Option<String> = tx.conn.query_row(sql, [issue], |r| r.get(0))?;
     tx.conn.execute(
@@ -412,7 +448,11 @@ fn change_level(tx: &Tx, issue: i64, before: &str, after: &str) -> Result<(), Co
         params![after, issue],
     )?;
     Said::of_issue(issue)
-        .note("proof_level", json!(before), json!(after))
+        .note(
+            "proof_level",
+            json!(before),
+            json!(proof_level(tx.conn, issue)?),
+        )
         .field(Field::ProofLevel, json!(own), json!(after))
         .save(tx, "issue.proof_level")
 }
@@ -511,10 +551,10 @@ pub(crate) fn may_take_check(
             issue.name
         )));
     }
+    if own_checks(conn, issue.team)? {
+        return Ok(());
+    }
     if worked_on(conn, issue.id, crew)? {
-        if own_checks(conn, issue.team)? {
-            return Ok(());
-        }
         return Err(worked_on_it(&issue.name));
     }
     let worked = worked_families(conn, issue.id)?;
@@ -609,6 +649,8 @@ fn already_waits(tx: &Tx, issue: &Found) -> Result<CoreError, CoreError> {
     let level = proof_level(tx.conn, issue.id)?;
     let who = if only_the_owner_checks(tx, issue, &level)? {
         "the owner"
+    } else if own_checks(tx.conn, issue.team)? {
+        "an agent, or the owner,"
     } else {
         "another agent, or the owner,"
     };
@@ -674,22 +716,42 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
 const SAME_RUN: &str = "from the same run as the work";
 const SAME_FOLDER: &str = "from the same folder as the work";
 
-/// Any work claim counts, even one long since given up. The run matters more than
-/// the folder. The checker may have changed runs since claiming the check.
-fn check_mark(conn: &Connection, claim: &Held) -> Result<Option<&'static str>, CoreError> {
-    let (run, folder): (bool, bool) = conn.query_row(
-        "SELECT coalesce(max(theirs.run IS NOT NULL), 0),
-                coalesce(max(work.claimed_in IN (checking.claimed_in, s.folder)), 0)
-         FROM claims checking JOIN sessions s ON s.id = checking.session_id
-         JOIN claims work ON work.issue_id = checking.issue_id AND work.kind = 'work'
-         LEFT JOIN claim_runs ours ON ours.claim_id = checking.id
-         LEFT JOIN claim_runs theirs ON theirs.claim_id = work.id AND theirs.run = ours.run
-         WHERE checking.id = ?1",
-        [claim.id],
+fn note_work(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+    if let Some(session) = claims::own_session(tx.conn, tx.ctx)? {
+        claims::note_place(tx, session, Some(issue))?;
+    }
+    Ok(())
+}
+
+/// Any work counts, even a claim long since given up. Compare every run of
+/// this check, but never a previous check of the same issue.
+fn same_place(conn: &Connection, claim: i64) -> Result<(bool, bool), CoreError> {
+    Ok(conn.query_row(
+        "SELECT coalesce(max(work.run = ours.run), 0),
+                coalesce(max(work.folder IN (ours.folder, s.folder)), 0)
+         FROM work_places ours JOIN sessions s ON s.id = ours.session_id
+         JOIN work_places work ON work.issue_id = ours.issue_id
+         LEFT JOIN claims c ON c.id = work.claim_id
+         WHERE ours.claim_id = ?1 AND c.kind IS NOT 'check'",
+        [claim],
         |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
+    )?)
+}
+
+pub(crate) fn pass_waits(conn: &Connection, claim: i64, team: i64) -> Result<bool, CoreError> {
+    Ok(!own_checks(conn, team)? && same_place(conn, claim)?.0)
+}
+
+fn check_mark(conn: &Connection, claim: &Held) -> Result<Option<&'static str>, CoreError> {
+    let (run, folder) = same_place(conn, claim.id)?;
     Ok(if run {
         Some(SAME_RUN)
+    } else if worked_on(conn, claim.issue, claim.crew)? {
+        Some(if folder {
+            "checked by the agent that did the work, from the same folder as the work"
+        } else {
+            "checked by the agent that did the work"
+        })
     } else if folder {
         Some(SAME_FOLDER)
     } else {
@@ -738,6 +800,7 @@ fn send_back(
     if let Some(claim) = checking {
         claims::end(tx, &claim, Ending::Checked, None)?;
     }
+    end_wait(tx, issue.id)?;
     move_to(tx, issue.id, "todo")?;
     let verdict = NewHandoff {
         next: text.into(),

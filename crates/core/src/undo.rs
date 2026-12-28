@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::board::place_in_words;
-use crate::claims::holder;
+use crate::claims::{NEEDS_CHECK, holder, status_kind};
 use crate::crew_settings::teams_in_words;
 use crate::edit::{Purpose, Since, edit_in, now};
 use crate::edit_events::name_of;
@@ -130,8 +130,6 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 let one = Binned::numbered(tx.conn, crate::TrashKind::Comment, comment)?;
                 if one.since.is_none() {
                     put_in(tx, &one.outside(tx.conn)?, None)?;
-                    said.also
-                        .push((None, "The verdict is in the trash.".into()));
                 }
             }
             Way::Untie => tie_again(tx, &event.after, false)?,
@@ -183,7 +181,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let events = events_of_step(tx.conn, at)?;
     let message = match events.as_slice() {
         [] => "It is as it was before already, so nothing changed.".into(),
-        _ => said.message(tx.conn, &had, &over)?,
+        _ => said.message(tx.conn, &had, &over, step.first().copied())?,
     };
     Ok(Undone {
         events,
@@ -389,7 +387,8 @@ pub(crate) fn who_changed(
     let (name, _) = thing.kind.in_events();
     let sql = "SELECT actor, at FROM events
                WHERE id > ?1 AND id <= ?6 AND (after -> 'fields' -> ?2 IS NOT NULL
-                       OR kind IN (SELECT value FROM json_each(?3)))
+                       OR (kind IN (SELECT value FROM json_each(?3))
+                           AND (kind != 'check.pass' OR json_array_length(after, '$.ids') > 0)))
                  AND iif(?4 = 'issue', issue_id, after ->> ?4) = ?5
                ORDER BY id DESC LIMIT 1";
     let also = json!(also).to_string();
@@ -509,6 +508,7 @@ impl Told {
         conn: &Connection,
         had: &[HadIt],
         over: &[ChangedSince],
+        step: Option<i64>,
     ) -> Result<String, CoreError> {
         let mut said = Vec::new();
         let about = |what: &What| Ok::<_, CoreError>(Thing::find(conn, what)?.name);
@@ -565,6 +565,30 @@ impl Told {
             said.push(format!(
                 "{issue} is back in {status}. Nobody is working on it now: {crew} had it before."
             ));
+        }
+        // The verdict changed neither the status nor who has the issue now.
+        // Its undo may have changed only the level if the comment was gone.
+        let check: Option<(String, i64, bool)> = conn
+            .query_row(
+                "WITH RECURSIVE back(step, undoes, again) AS (
+                 SELECT step, undoes, 0 FROM events WHERE id = ?1
+                 UNION SELECT e.step, e.undoes, NOT again FROM back
+                       JOIN events e ON e.id = back.undoes)
+             SELECT e.actor, e.issue_id, again FROM back JOIN events e ON e.id = back.step
+             WHERE e.op = 'check'",
+                [step],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        if let Some((actor, issue, again)) = check {
+            let who = shown(conn, actor)?;
+            let id = issue_name(conn, issue)?;
+            let action = if again { "Put back" } else { "Took back" };
+            said = vec![format!("{action} {who}'s check of {id}.")];
+            if !again && status_kind(conn, issue)? == NEEDS_CHECK && holder(conn, issue)?.is_none()
+            {
+                said.push("It waits for a check as before.".into());
+            }
         }
         // One in the trash isn't anywhere that it could be back in.
         for one in over.iter().filter(|one| is_a_claim(one)) {
