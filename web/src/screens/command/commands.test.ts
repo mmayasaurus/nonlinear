@@ -105,15 +105,17 @@ test('Enter does the marked line only, and one that changes something only after
   const issue: Line = { id: lineOfIssue('TST-21'), issue: row('TST-21', 'Bring issues over') }
   if (!status || !end) throw new Error('The lines are missing.')
   expect(end.command?.words).toBe('End agent-a’s claim')
-  const enter = { byPointer: false, isMarked: true, went: false }
+  const enter = { byPointer: false, isMarked: true, wentTo: undefined }
   expect(mayChoose(status, enter)).toBe(true)
   expect(mayChoose(issue, enter)).toBe(true)
   expect(mayChoose(end, enter)).toBe(false)
-  expect(mayChoose(end, { ...enter, went: true })).toBe(true)
+  expect(mayChoose(end, { ...enter, wentTo: end.id })).toBe(true)
+  // Somebody went to another line, and this one is marked all the same.
+  expect(mayChoose(end, { ...enter, wentTo: status.id })).toBe(false)
   // A line that isn't marked is never what Enter does.
-  expect(mayChoose(status, { ...enter, isMarked: false, went: true })).toBe(false)
+  expect(mayChoose(status, { ...enter, isMarked: false, wentTo: status.id })).toBe(false)
   // A press of the pointer was aimed.
-  expect(mayChoose(end, { byPointer: true, isMarked: false, went: false })).toBe(true)
+  expect(mayChoose(end, { byPointer: true, isMarked: false, wentTo: undefined })).toBe(true)
   // A line that is off does nothing, however it is chosen.
   const [off] = arrange(all(undefined, claimed, 'Not now'), [], '')[0]?.lines ?? []
   expect(off?.command?.off).toBe('Not now')

@@ -199,11 +199,16 @@ test('while an issue is being created, nothing that is typed is lost or becomes 
   await picture(page, 'NewIssue-filing')
   // It closes by itself. Whoever types on is in the middle of a word: no letter is a
   // shortcut, and the space bar doesn't press the button that has the focus again. Neither
-  // does a letter get into the next draft while the window still fades out.
+  // does a letter get into the next draft while the window is still there: when the answer
+  // comes at once it still fades in, and it goes only after that.
+  await page.locator('.veil').evaluate((veil) => veil.animate([{ opacity: 1 }, { opacity: 1 }], 60_000).id)
   await page.clock.runFor(600)
   await expect(page.getByText('TST-37 is filed')).toBeVisible()
   await page.keyboard.type('b')
   await expect(newIssue(page)).toHaveCount(1)
+  await page.locator('.veil').evaluate((veil) => {
+    for (const one of veil.getAnimations()) one.finish()
+  })
   await isGone(page, newIssue(page))
   await page.keyboard.type('l s')
   await expect(page.getByText('TST-37 is filed')).toBeVisible()
@@ -752,6 +757,101 @@ test('the command menu never does what nobody chose', async ({ page }) => {
   await page.keyboard.press('Enter')
   await expect(menu(page)).toBeVisible()
   await expect(page.getByText('It would do this: undo it')).toHaveCount(0)
+})
+
+test('the mark stays on the line that was chosen, whatever moves under a pointer that rests', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await openStill(page)
+  const copy = line(page, 'Copy as Markdown')
+  /** The pointer goes to a line, as a hand does it, and rests there. */
+  const rest = async (on: Locator) => {
+    const { x, y } = await middle(on)
+    await page.mouse.move(x - 40, y - 34)
+    await page.mouse.move(x - 20, y - 3)
+    await page.mouse.move(x, y)
+    await expect(marked(page)).toHaveCount(1)
+    await expect(on).toHaveAttribute('data-focused', 'true')
+  }
+  const again = async () => {
+    await page.keyboard.press('Escape')
+    await isGone(page, menu(page))
+    await tryThis(page, { row: {} })
+    await enter(page, 'Find or do something')
+    await page.clock.runFor(150)
+  }
+  /** The line under the pointer is this one now, and only one that was chosen is marked. */
+  const slid = async (under: string | RegExp, chosen?: string) => {
+    await expect(line(page, under)).toHaveAttribute('data-hovered', 'true')
+    await expect(marked(page)).toHaveText(chosen === undefined ? [] : [chosen])
+    await page.keyboard.press('Enter')
+  }
+
+  // A line above it goes: agent-a lets go of the issue.
+  await enter(page, 'Find or do something')
+  await rest(copy)
+  await tryThis(page, { row: { claim: null } })
+  await slid('Put it in the trash', 'Copy as Markdown')
+  await expect(did(page)).toHaveText(['It would do this with TST-14: copy'])
+
+  // Lines come in above it: the answer of the server for what was typed.
+  await isGone(page, menu(page))
+  await tryThis(page, { row: {} })
+  await enter(page, 'Find or do something')
+  await page.keyboard.type('d')
+  await rest(copy)
+  await nowFound(page, 'TST-12')
+  await expect(menu(page).getByRole('menuitem').first()).toHaveText(/^TST-12/)
+  await slid(/^End agent-a’s claim/, 'Copy as Markdown')
+  await expect(did(page).last()).toHaveText('It would do this with TST-14: copy')
+  await expect(page.getByText('This would open')).toHaveCount(0)
+
+  // The chosen line itself goes: then none is marked, and Enter does nothing.
+  await isGone(page, menu(page))
+  await enter(page, 'Find or do something')
+  await rest(line(page, /^End agent-a’s claim/))
+  await tryThis(page, { row: { claim: { crew: 'agent-b', kind: 'work', since: 0, last_heard: 0, running_quiet: false } } })
+  await slid(/^Put your flag on it/)
+  await expect(menu(page)).toBeVisible()
+  await expect(did(page).filter({ hasText: 'flag' })).toHaveCount(0)
+
+  // Nobody went to a line: the pointer went over the menu and beside it, and then more was
+  // found, so that the menu grew under it.
+  await again()
+  await page.keyboard.type('claim')
+  await expect(menu(page).getByRole('menuitem')).toHaveCount(3)
+  await pointAt(page, menu(page).getByRole('searchbox'))
+  const end = await menu(page).boundingBox()
+  if (!end) throw new Error('The menu isn’t there.')
+  await page.mouse.move(end.x + 100, end.y + end.height + 30)
+  await nowFound(page, 'TST-32', 'TST-14', 'TST-21', 'TST-34', 'TST-35')
+  await expect(page.locator('.command [data-hovered]')).toHaveCount(1)
+  await expect(marked(page)).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(menu(page)).toBeVisible()
+  await expect(did(page).filter({ hasText: 'end-claim' })).toHaveCount(0)
+  // The first Esc empties the line.
+  await page.keyboard.press('Escape')
+
+  // Lines only get lower: the server is back, and nothing has to say that it is away.
+  await again()
+  const answers = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-new-answers')))
+  await answers()
+  await expect(line(page, /^Change the status/)).toContainText('Not while Nonlinear doesn’t answer')
+  await rest(line(page, 'Show the history'))
+  await answers()
+  await expect(line(page, /^Change the status/)).not.toContainText('Not while Nonlinear doesn’t answer')
+  await expect(page.locator('.command [data-hovered]')).toHaveCount(1)
+  await expect(line(page, 'Show the history')).not.toHaveAttribute('data-hovered')
+  await expect(marked(page)).toHaveText(['Show the history'])
+
+  // The lines are scrolled under it.
+  await page.setViewportSize(SMALL)
+  await again()
+  await rest(line(page, 'Change the priority'))
+  await page.mouse.wheel(0, 100)
+  await expect(line(page, 'Change the priority')).not.toHaveAttribute('data-hovered')
+  await expect(page.locator('.command [data-hovered]')).toHaveCount(1)
+  await expect(marked(page)).toHaveText([/^Change the priority/])
 })
 
 test('a line that means something else by now is gone, and several issues have their own lines', async ({ page }) => {

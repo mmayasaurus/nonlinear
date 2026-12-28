@@ -52,14 +52,32 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
   const box = useRef<HTMLDivElement>(null)
   /** An arrow or the pointer went somewhere since the last letter. */
   const [went, setWent] = useState(false)
-  const pointer = useRef<{ x: number; y: number }>(undefined)
+  /** Whether what gets marked now is somebody's doing: an arrow, or a pointer that moves. */
+  const isLed = useRef(false)
+  /** The line that is marked because somebody went to it. */
+  const chosen = useRef<string>(undefined)
   /** The line that VoiceOver has just pressed, or a pointer. */
   const clicked = useRef<string>(undefined)
-  // The pointer may rest on a line when this opens, and nobody chose that line. React Aria
-  // marks what the pointer is on if the pointer was used last, and ⌘K is no key to it. From
-  // here on it marks a line only once the pointer moves to it.
+  // What comes to lie under a pointer that rests says so as a move does, but at the same place.
+  // This opens over it, a line comes or goes, one gets higher, or they are scrolled. Nobody
+  // chose that line. React Aria marks what the pointer is on if the pointer was used last. So
+  // here it was used only if it has moved, wherever on the page that was.
   useLayoutEffect(() => {
     setInteractionModality('keyboard')
+    let before: { x: number; y: number } | undefined
+    const look = ({ type, clientX: x, clientY: y, target }: PointerEvent) => {
+      const hasMoved = before !== undefined && (before.x !== x || before.y !== y)
+      if (type === 'pointermove') before = { x, y }
+      isLed.current = hasMoved
+      setInteractionModality(hasMoved ? 'pointer' : 'keyboard')
+      if (hasMoved && target instanceof Node && box.current?.contains(target)) setWent(true)
+    }
+    // Before React Aria hears of it.
+    const kinds = ['pointerout', 'pointerover', 'pointermove'] as const
+    for (const kind of kinds) window.addEventListener(kind, look, true)
+    return () => {
+      for (const kind of kinds) window.removeEventListener(kind, look, true)
+    }
   }, [])
 
   const words = typed.trim()
@@ -113,7 +131,7 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
   const choose = (id: string) => () => {
     const line = lineOf(id)
     if (!line || !mayDo(id)) return
-    const how = { byPointer: isOn(id) || clicked.current === id, isMarked: isMarked(id), went }
+    const how = { byPointer: isOn(id) || clicked.current === id, isMarked: isMarked(id), wentTo: chosen.current }
     if (mayChoose(line, how)) act(id)
   }
 
@@ -123,13 +141,15 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
       className="command"
       {...around}
       onKeyDownCapture={({ key }) => {
-        if (MOVES.includes(key)) setWent(true)
+        if (!MOVES.includes(key)) return
+        isLed.current = true
+        setWent(true)
       }}
-      onPointerMoveCapture={({ clientX: x, clientY: y }) => {
-        // What comes to lie under a pointer that rests says so too, at the same place.
-        const before = pointer.current
-        pointer.current = { x, y }
-        if (before && (before.x !== x || before.y !== y)) setWent(true)
+      onFocusCapture={({ target }) => {
+        // React Aria sends this to the line that it marks. The focus itself stays where it is
+        // typed.
+        const line = lineAt(target)
+        if (line !== undefined) chosen.current = isLed.current ? line : undefined
       }}
       onClickCapture={({ nativeEvent, target }) => {
         // Enter in the line to search with is a click too, made by React Aria. A real one
@@ -148,6 +168,8 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
         onSearch={(now) => {
           setTyped(now)
           setWent(false)
+          isLed.current = false
+          chosen.current = undefined
           onSearch(now)
         }}
         lines={lines}

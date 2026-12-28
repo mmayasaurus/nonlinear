@@ -249,19 +249,21 @@ export function canDo(line: Line | undefined): line is Line {
   return line !== undefined && (line.issue !== undefined || line.command.off === undefined)
 }
 
-/** How somebody got to a line. `pointer`: a press on it, or VoiceOver's. `marked`: Enter, and
-    it is the line that is marked. `went`: an arrow or the pointer went somewhere since the
-    last letter was typed. */
+/** How somebody got to a line. `byPointer`: a press on it, or VoiceOver's. `isMarked`: Enter,
+    and it is the line that is marked. `wentTo`: the `id` of the line to which an arrow or the
+    pointer went since the last letter was typed. That isn't one that only came to lie under a
+    pointer that rests. */
 export interface Chosen {
   byPointer: boolean
   isMarked: boolean
-  went: boolean
+  wentTo: string | undefined
 }
 
 /** Whether a line may be done, chosen like that. A press of the pointer always counts: it
     was aimed. Enter counts for the marked line only. And if that changes something at once,
-    only after somebody went to it: it must never be what typing alone has led to. */
-export function mayChoose(line: Line, { byPointer, isMarked, went }: Chosen): boolean {
+    only after somebody went to that very line: it must never be what typing alone has led to,
+    or what moved. */
+export function mayChoose(line: Line, { byPointer, isMarked, wentTo }: Chosen): boolean {
   if (byPointer) return true
-  return isMarked && (line.command?.changes !== true || went)
+  return isMarked && (line.command?.changes !== true || wentTo === line.id)
 }

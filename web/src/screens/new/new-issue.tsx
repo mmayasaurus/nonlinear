@@ -126,8 +126,8 @@ export function NewIssue(props: NewIssueProps) {
     now.current.hasSent = true
     props.onCreate()
   }
-  // Once it closes, it still fades for a moment, and what stands there is the next draft
-  // already. The rest of a word isn't meant for that.
+  // If the answer comes at once, this still fades in, and stays on the page until that is over.
+  // What stands in it is the next draft already, and the rest of a word isn't meant for that.
   const onChange = (draft: IssueDraft) => {
     if (isOpen) props.onChange(draft)
   }
