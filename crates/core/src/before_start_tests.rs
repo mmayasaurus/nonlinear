@@ -18,7 +18,9 @@ use super::{
     what_there_is_of_it,
 };
 use crate::home::{INDEX, LOG};
-use crate::made_here::{MADE_HERE, is_only_ours, note_what_it_holds};
+#[cfg(target_os = "macos")]
+use crate::made_here::MADE_HERE;
+use crate::made_here::{is_only_ours, note_what_it_holds};
 use crate::store::newest_version;
 use crate::testing::{Bench, TestClock, owner_ctx};
 use crate::to_tell::note;

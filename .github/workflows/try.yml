@@ -78,7 +78,7 @@ jobs:
             non)      cargo test --package non --locked ;;
             proof)    cargo test --package nonlinear-proof --locked ;;
             rest)
-              cargo clippy --workspace --exclude nonlinear-app --all-targets --locked -- -D warnings
+              cargo clippy --workspace --exclude nonlinear-app --all-targets --locked --keep-going -- -D warnings
               cargo test \
                 --package nonlinear-wire \
                 --package nonlinear-linear \

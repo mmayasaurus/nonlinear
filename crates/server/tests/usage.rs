@@ -632,6 +632,12 @@ fn a_link_that_isnt_followed_is_said_if_something_is_behind_it() {
     assert_eq!(w.tokens().programs[0].not_read, 0);
 }
 
+/// Linux notes in steps of up to 10 ms when a file was made. Two files of the same step would
+/// be the same age.
+fn a_moment() {
+    thread::sleep(Duration::from_millis(20));
+}
+
 #[test]
 fn what_was_copied_from_another_session_counts_there() {
     let w = World::new();
@@ -642,6 +648,7 @@ fn what_was_copied_from_another_session_counts_there() {
         ]
     };
     write(&w.claude("z-first.jsonl"), &first(RUN));
+    a_moment();
     // Its name comes before that of the first, and it is newer.
     write(&w.claude("a-copy.jsonl"), &first(OTHER));
     write(
@@ -657,6 +664,7 @@ fn what_was_copied_from_another_session_counts_there() {
     for nr in 0..8 {
         let line = |run| [w.answer(run, &format!("msg_{nr}"), [1, 0, 0, 0])];
         write(&w.claude(&format!("first-{nr}.jsonl")), &line(RUN));
+        a_moment();
         write(&w.claude(&format!("copy-{nr}.jsonl")), &line(OTHER));
     }
     w.look();
