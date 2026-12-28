@@ -8,8 +8,9 @@
 //! changes the crew in the same step, those who are retired too.
 
 use std::iter;
+use std::path::{Path, PathBuf};
 
-use nonlinear_wire::name_key;
+use nonlinear_wire::{ACCOUNTS_FOLDER, name_key};
 use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -54,8 +55,10 @@ pub struct RemovedAccount {
     pub signed_in: bool,
     /// Its folder, for as long as nothing has become of that.
     pub left: Option<LeftFolder>,
-    /// That is in the Mac's Trash. If nothing is left and it isn't there either, it had gone
-    /// before.
+    /// Going back stopped the removal, so the history can't say that the folder is gone.
+    #[serde(default)]
+    pub left_alone: bool,
+    /// That is in the Mac's Trash.
     pub in_the_trash: bool,
 }
 
@@ -92,6 +95,17 @@ impl Account {
             program: self.program,
             id: self.id,
         }
+    }
+
+    /// Whether this is a name Nonlinear gives to an account folder.
+    pub fn is_folder_name(name: &str) -> bool {
+        let Some((program, number)) = name.split_once('-') else {
+            return false;
+        };
+        AiProgram::ALL
+            .iter()
+            .any(|one| one.word() == program && one.folder_variable().is_some())
+            && uuid::Uuid::try_parse(number).is_ok_and(|id| id.simple().to_string() == number)
     }
 
     /// The model family of whoever runs on it.
@@ -217,6 +231,22 @@ impl Kept {
         let gone = self.removed.iter().map(|one| one.id);
         1 + there.chain(gone).max().unwrap_or(0)
     }
+}
+
+/// A folder that was waiting to go when the backup was made may be in use again.
+pub(crate) fn leave_folders_alone(conn: &Connection) -> Result<bool, CoreError> {
+    let mut kept = Kept::read(conn)?;
+    let mut left = false;
+    for one in &mut kept.removed {
+        if one.left.take().is_some() {
+            one.left_alone = true;
+            left = true;
+        }
+    }
+    if left {
+        kept.save(conn)?;
+    }
+    Ok(left)
 }
 
 impl Store {
@@ -421,6 +451,7 @@ impl Store {
                             folder,
                             tried: false,
                         }),
+                        left_alone: false,
                         in_the_trash: false,
                     });
                 }
@@ -452,16 +483,28 @@ fn key(which: WhichAccount) -> String {
 }
 
 /// A folder keeps its unique name through a rename or a move. Check it while the
-/// session takes its hold, so removal can't come between the two.
+/// session takes its hold, so removal can't come between the two. None means a
+/// personal folder. Some(None) is ours but the backup may predate the account.
 pub(crate) fn key_for_folder(
     conn: &Connection,
-    folder: &std::path::Path,
-) -> Result<Option<String>, CoreError> {
-    let name = folder.file_name().and_then(|name| name.to_str());
-    let account = all(conn)?
+    folder: &Path,
+) -> Result<Option<Option<String>>, CoreError> {
+    let Some(name) = folder.file_name().and_then(|name| name.to_str()) else {
+        return Ok(None);
+    };
+    if !folder
+        .parent()
+        .is_some_and(|parent| parent.ends_with(PathBuf::from_iter(ACCOUNTS_FOLDER)))
+    {
+        return Ok(None);
+    }
+    if let Some(account) = all(conn)?
         .into_iter()
-        .find(|one| name.is_some() && one.folder.as_deref() == name);
-    Ok(account.map(|one| key(one.which())))
+        .find(|one| one.folder.as_deref() == Some(name))
+    {
+        return Ok(Some(Some(key(account.which()))));
+    }
+    Ok(Account::is_folder_name(name).then_some(None))
 }
 
 /// The account that one of the crew has now, as a session notes it when a run begins.
@@ -859,6 +902,14 @@ pub(crate) fn why_it_stays(conn: &Connection, id: Option<i64>) -> Result<&'stati
     let gone = Kept::read(conn)?.removed;
     let gone = gone.into_iter().find(|one| one.id == id);
     Ok(match gone {
+        Some(it) if it.left_alone && it.signed_in => {
+            "The end of an account can't be taken back. Nonlinear left the folder alone when it \
+             went back to a backup. Look in \"Nonlinear Accounts\" for the folder and its sign-in."
+        }
+        Some(it) if it.left_alone => {
+            "The end of an account can't be taken back. Nonlinear left the folder alone when it \
+             went back to a backup. Look in \"Nonlinear Accounts\" for the folder."
+        }
         Some(it) if it.left.is_some() && it.signed_in => {
             "The end of an account can't be taken back. Its program still has to sign out and its \
              folder has to go to the Mac's Trash. Nonlinear will try again the next time it starts."
