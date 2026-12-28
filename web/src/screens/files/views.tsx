@@ -70,7 +70,10 @@ export function PlayView({ blob, name, kind, onKnown, onOdd }: ShownProps & { ki
       if (event.key !== ' ' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
       event.preventDefault()
       const player = event.currentTarget
-      if (player.paused) player.play().catch(onOdd)
+      if (player.paused) player.play().catch((error: unknown) => {
+        // It was stopped before it was ready. That says nothing about the file.
+        if (!(error instanceof DOMException && error.name === 'AbortError')) onOdd()
+      })
       else player.pause()
     },
   } as const

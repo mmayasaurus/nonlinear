@@ -336,6 +336,13 @@ for (const show of ['FileFilm', 'FileSound']) {
     // With the keyboard: Space plays, and Space stops.
     const isPaused = () => plays.evaluate((one: HTMLMediaElement) => one.paused)
     await plays.evaluate((one: HTMLMediaElement) => { one.muted = true })
+    // Stopped before it is ready. That says nothing about the film.
+    await plays.evaluate((one: HTMLMediaElement) => {
+      one.load()
+      const space = () => one.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }))
+      space()
+      space()
+    })
     await plays.focus()
     await page.keyboard.press('Space')
     await expect.poll(isPaused).toBe(false)
