@@ -304,3 +304,49 @@ test.describe('the page is left before the server has answered', () => {
     await expect(said(page)).toContainText('The test said no.')
   })
 })
+
+test.describe('the trash, from the page of an issue that an agent has', () => {
+  const more = async (page: Page, id: string) => {
+    await button(page, `More about ${id}`).click()
+    await page.mouse.move(3, 3)
+    return page.getByRole('menuitem', { name: 'Put it in the trash' })
+  }
+  const claims = async (nonlinear: Nonlinear, id: string, name: string) => {
+    const agent = await nonlinear.asAgent(name)
+    await agent.call({ claim: { id, anyway: false, with: [] } })
+    return agent
+  }
+  const question = (page: Page, id: string) => page.getByRole('dialog', { name: `Put ${id} in the trash?` })
+
+  test('it is asked first, and says whose claim ends', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    await claims(nonlinear, id, 'agent-a')
+    await expect(page.getByRole('region', { name: 'agent-a has this' })).toBeVisible()
+    await (await more(page, id)).click()
+    await expect(question(page, id)).toContainText(`agent-a has ${id}.`)
+    await expect(question(page, id)).toContainText('Its claim ends')
+    await has(nonlinear, id).toBe({ claim: expect.objectContaining({ crew: 'agent-a' }) as never })
+    await question(page, id).getByRole('button', { name: 'Keep it' }).click()
+    await expect(question(page, id)).toHaveCount(0)
+    await expect(button(page, `More about ${id}`)).toBeFocused()
+    await (await more(page, id)).click()
+    await question(page, id).getByRole('button', { name: 'Put in the trash' }).click()
+    await expect(heading(page, 'All issues')).toBeVisible()
+    await expect(page.locator('.toast')).toContainText(`${id} is in the trash.`)
+  })
+
+  test('also if it takes the issue while the menu is open, and anew if another one takes it while it is asked', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    const line = await more(page, id)
+    await expect(line).toBeVisible()
+    const first = await claims(nonlinear, id, 'agent-a')
+    await expect(page.getByRole('region', { name: 'agent-a has this', includeHidden: true })).toBeAttached()
+    await line.click()
+    await expect(question(page, id)).toContainText(`agent-a has ${id}.`)
+    await first.call({ unclaim: { id, reason: null } })
+    await claims(nonlinear, id, 'agent-b')
+    await expect(question(page, id)).toHaveCount(0)
+    await expect(page.locator('.toast')).toContainText('Nothing went to the trash.')
+    await has(nonlinear, id).toBe({ claim: expect.objectContaining({ crew: 'agent-b' }) as never })
+  })
+})
