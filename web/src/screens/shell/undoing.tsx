@@ -17,6 +17,11 @@ export interface Undoing {
   /** Says that something was changed here, with an "Undo". `events` is what the call gave: the
       events of one call go back together. Without any, nothing was changed, and nothing is said. */
   changed: (text: string, events: readonly number[], note?: string) => void
+  /** The same for a change that shows by itself where it was made, and needs no message. */
+  noted: (events: readonly number[]) => void
+  /** For ⌘Z once no message with an "Undo" is there any more: takes back the last change that was
+      made in this window, then the one before it. Says whether there was one. */
+  undoLast: () => boolean
   /** Takes back the call that an event belongs to. `others`: how many issues that call changed
       besides what whoever presses has before them, `together` of a line of the history. If there
       are some, it is asked first. */
@@ -45,6 +50,11 @@ function sinceIn(why: unknown, event: number): Since | undefined {
   const { changed, shown } = why.detail as { changed?: unknown; shown?: unknown }
   return Array.isArray(changed) && typeof shown === 'string' ? { event, changed: changed as ChangedSince[], shown } : undefined
 }
+
+/** What was changed in this window and not taken back, the last one last: the first event of each. */
+let mine: readonly number[] = []
+/** More than anybody takes back one by one. */
+const MOST = 50
 
 type Asked = Since & { isOpen: boolean; isGoing: boolean }
 
@@ -83,16 +93,27 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
   const send = useCallback((event: number, anyway: string | null = null) => { takeBack(store, setSince, event, anyway) }, [store])
   const undoing = useMemo<Undoing>(() => {
     const undo = (event: number, others = 0) => {
+      mine = mine.filter((one) => one !== event)
       const why = store.notNow()
       if (why !== undefined) toast({ text: 'It wasn’t taken back.', note: why, wrong: true })
       else if (others > 0) setAsking({ event, others, isOpen: true })
       else send(event)
     }
+    const noted = ([first]: readonly number[]) => {
+      if (first !== undefined) mine = [...mine, first].slice(-MOST)
+    }
     return {
       undo,
+      noted,
+      undoLast: () => {
+        const last = mine.at(-1)
+        if (last !== undefined) undo(last)
+        return last !== undefined
+      },
       changed: (text, events, note) => {
         const [first] = events
         if (first === undefined) return
+        noted(events)
         toast({ text, ...(note !== undefined && { note }), action: { name: 'Undo', icon: 'undo', onPress: () => { undo(first) } } })
       },
     }
