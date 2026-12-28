@@ -241,7 +241,7 @@ One *core builder* (3, 4, 5, 10, 14, 15, 19), one *editor builder* (7, 8, 11, 12
 | Do our rules for Milkdown keep `[[…]]`, callouts, `^marks`, `%%…%%`, `==…==` in a block that was changed, for all 60 notes? | That kind of block is edited as text |
 | VoiceOver in the Mac's web view: headings, lists, tables, the slash menu, "agent-a changed this" | The cure on Tiptap's page; else `crepe`; else "Show as text", and the owner is told |
 | Keyboard alone: into the page, out of it, every block, moving a block, a table's rows | A menu for each |
-| 1 MB and 20,000 pieces: open under 500 ms, a key press under 32 ms, a join under 50 ms? (Task 3 measured the join: 39 to 66 ms in a release build on a busy Mac, 98 to 140 ms if one side wrote everything anew.) | A lower limit |
+| 1 MB and 20,000 pieces: open under 500 ms, a key press under 32 ms, a join under 50 ms? (Task 3 measured the join: 40 to 63 ms in a release build on a busy Mac, 92 to 129 ms if one side wrote everything anew.) | A lower limit |
 | Selecting text over several blocks, dictation, the Mac's spelling help | Named in the notes, and the owner decides |
 | Mermaid in a frame without our key, drawn as a picture | Diagrams stay text |
 | How much work is a menu for tables with `kit`? Half a day of building tells | `crepe` with our colors, and Vue |
