@@ -8,7 +8,7 @@
 
 **Tech Stack:** that of 9f, and Yjs with Milkdown's part for it, and `yrs`.
 
-**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, section 2.13 (stage 9g). It builds on `2026-12-26-stage-9f-people-and-security.md` (rights, logs, lines, signatures: its Tasks 6 to 7d), on `2026-12-26-stage-7-files-and-docs.md` (joining by pieces), on `2026-12-26-stage-8-the-canvas.md` and on the plan "Where it runs" (the carrier's rooms). That one is on the branch `plan-hosting` and comes into this folder as `2026-12-27-where-it-runs.md` with a pull request of its own. Until then the table "What this plan needs from a carrier" in 9f says all that this plan rests on, and a stand-in with those parts is enough to begin. Until the evening of 2026-12-27 it was a part of 9f, with the task numbers 18 to 23.
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, section 2.13 (stage 9g). It builds on `2026-12-26-stage-9f-people-and-security.md` (rights, logs, lines, signatures: its Tasks 6 to 7d), on `2026-12-26-stage-7-files-and-docs.md` (joining by pieces), on `2026-12-26-stage-8-the-canvas.md` and on [Where it runs](2026-12-27-where-it-runs.md) (the carrier's rooms). The table "What this plan needs from a carrier" in 9f says all that this plan rests on, and a stand-in with those parts is enough to begin. Until the evening of 2026-12-27 it was a part of 9f, with the task numbers 18 to 23.
 
 **In plain words, for the owner:** you and others write in the same page or draw on the same canvas, and you see each letter and stroke as it comes, with a face, a name and a color. The same works between your own Mac and your phone. If somebody's connection breaks, both go on, and it comes together later.
 
