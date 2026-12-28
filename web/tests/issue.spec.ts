@@ -1213,6 +1213,33 @@ test.describe('at the right', () => {
     await expect(part(page, 'Nobody has it')).toBeVisible()
   })
 
+  test('nothing moves in the box of whoever has it while a claim ends, also in the smallest window', async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 640 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await open(page, 'page', { save: 'saving' })
+    const box = part(page, 'agent-a has this')
+    /** Where the two buttons and the words below them are, from the top. */
+    const tops = () => box.locator('.issue-holder-acts .button, .issue-holder-acts ~ p, .issue-goes ~ p').evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().top)))
+    const before = await tops()
+    expect(before.length).toBeGreaterThan(2)
+    expect(before[1]).toBe(before[0])
+    // The end of a claim. Both buttons rest, and the note below them says how far it is.
+    await button(page, 'End claim').click()
+    await button(page, 'End the claim').click()
+    await expect(box.getByRole('status')).toContainText('Saving…')
+    await expect(box.locator('.button[data-pending]')).toHaveCount(2)
+    expect(await tops()).toEqual(before)
+    // It is given to somebody else.
+    await refuse(page)
+    await box.getByRole('button', { name: 'Leave it as it was' }).press('Enter')
+    await button(page, 'Give it to…').press('Enter')
+    await page.getByRole('menuitem', { name: /agent-b/ }).press('Enter')
+    await button(page, 'Give it to agent-b').press('Enter')
+    await expect(box.getByRole('status')).toContainText('Saving…')
+    await expect(box.locator('.button[data-pending]')).toHaveCount(2)
+    expect(await tops()).toEqual(before)
+  })
+
   test('a status that ends the claim asks first, and one that doesn’t is set at once', async ({ page }) => {
     await open(page)
     await button(page, 'In progress Status').click()

@@ -694,6 +694,11 @@
     .button {
       padding: 0 10px;
     }
+    /* A circle makes a button wider, and in a small window the two would need two rows while
+       a claim ends: all below them would jump. The note below them says how far it is. */
+    .working {
+      display: none;
+    }
   }
 
   .issue-about {
