@@ -19,6 +19,9 @@ interface BrokeProps {
   onAgain?: () => void
   /** For a screen: it broke, or it is there again. What had the focus can be gone with it. */
   onTurned?: (() => void) | undefined
+  /** For a screen: the choices in its address. With others it is tried again by itself, since
+      only the board can be broken and not the list. */
+  choices?: string
   children: ReactNode
 }
 
@@ -50,8 +53,10 @@ export class Broke extends Component<BrokeProps, { wrong: string | undefined }> 
     onBroke?.()
   }
 
-  override componentDidUpdate(_: BrokeProps, before: { wrong: string | undefined }) {
-    if (before.wrong !== undefined && this.state.wrong === undefined) this.props.onTurned?.()
+  override componentDidUpdate(was: BrokeProps, before: { wrong: string | undefined }) {
+    if (before.wrong === undefined) return
+    if (this.state.wrong === undefined) this.props.onTurned?.()
+    else if (was.choices !== this.props.choices) this.setState({ wrong: undefined })
   }
 
   again = () => {

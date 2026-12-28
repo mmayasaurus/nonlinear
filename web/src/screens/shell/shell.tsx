@@ -327,7 +327,7 @@ function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = f
   }
   const drawn = (
     // What stands over the page goes if it breaks, and the screen below is there again.
-    <Broke name={nameOf(screen, at)} onTurned={onTurned} {...(isOver && { as: 'piece', onBroke: close, onAgain })}>
+    <Broke name={nameOf(screen, at)} choices={choices} onTurned={onTurned} {...(isOver && { as: 'piece', onBroke: close, onAgain })}>
       <screen.screen {...at} close={close} />
     </Broke>
   )

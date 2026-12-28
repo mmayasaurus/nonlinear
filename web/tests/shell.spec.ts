@@ -1351,6 +1351,24 @@ test('an error in one screen takes down that screen and not the window, and noth
   await expect(note).toHaveValue('What I was writing')
 })
 
+test('a screen that broke in one view is there again in another one', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues?breaks=board' })
+  const said = page.getByRole('alert')
+  const shown = page.getByText('Shown as a list.')
+  await expect(shown).toBeVisible()
+  await page.getByRole('radio', { name: 'Board' }).click()
+  await expect(said.getByRole('heading', { name: 'This screen stopped working' })).toBeVisible()
+  // Its own address without a choice: the same screen, as the list.
+  await entry(page, 'All issues').click()
+  await expect(shown).toBeVisible()
+  await expect(said).toHaveCount(0)
+  // The view that breaks says so once more, and stays that way.
+  await page.getByRole('radio', { name: 'Board' }).click()
+  await expect(said).toBeVisible()
+  await said.getByRole('button', { name: 'Try again' }).click()
+  await expect(said).toBeVisible()
+})
+
 test('what a screen gives the window can break too, and takes nothing else down', async ({ openWindow }) => {
   test.slow() // four windows in turn, and on a busy computer each takes long to open
   const messages = (page: Page) => page.getByRole('region', { name: 'Messages' })
