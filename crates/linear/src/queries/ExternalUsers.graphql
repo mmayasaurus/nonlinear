@@ -2,7 +2,7 @@ query ExternalUsers($first: Int!, $after: String) {
   externalUsers(first: $first, after: $after, includeArchived: true) {
     nodes {
       id createdAt updatedAt archivedAt
-      name displayName avatarUrl
+      name displayName email lastSeen avatarUrl
     }
     pageInfo { hasNextPage endCursor }
   }

@@ -1,12 +1,15 @@
 //! A link in somebody's text is no authority to send them the key.
 
-use std::io::{self, Write};
+use super::worker;
+use std::io::{Read, Seek, Write};
+use std::time::Duration;
+use tempfile::SpooledTempFile;
 
 use ureq::http::Uri;
 
 use crate::{Error, Linear, Stop};
 
-pub(super) fn upload(url: &str) -> Result<Uri, Error> {
+fn upload(url: &str) -> Result<Uri, Error> {
     let uri = url.parse::<Uri>().map_err(|_| Error::Address)?;
     if uri.scheme_str() != Some("https")
         || uri.host() != Some("uploads.linear.app")
@@ -19,7 +22,7 @@ pub(super) fn upload(url: &str) -> Result<Uri, Error> {
 
 impl Linear {
     /// The caller chooses the destination and keeps it only after success.
-    pub fn file(&self, url: &str, to: &mut dyn Write) -> Result<u64, Error> {
+    pub fn file(&self, url: &str, to: &mut dyn Write, stop: &Stop) -> Result<u64, Error> {
         #[cfg(feature = "testing")]
         let uri = if let Some(port) = self.port {
             if !url.starts_with(&format!("http://127.0.0.1:{port}/")) {
@@ -32,22 +35,107 @@ impl Linear {
         #[cfg(not(feature = "testing"))]
         let uri = upload(url)?;
 
+        let mut limited = false;
+        let mut retries = 0;
         loop {
-            let mut answer = self
+            stop.check()?;
+            let timeout = Some(Duration::from_secs(60));
+            let request = self
                 .agent
                 .get(uri.clone())
                 .header("Authorization", self.key.header()?)
-                .call()
-                .map_err(|_| Error::Connection)?;
-            match answer.status().as_u16() {
-                200 => {
-                    return io::copy(&mut answer.body_mut().as_reader(), to)
-                        .map_err(|_| Error::File);
+                .config()
+                .timeout_global(None)
+                .timeout_resolve(timeout)
+                .timeout_connect(timeout)
+                .timeout_send_request(timeout)
+                .timeout_recv_response(timeout)
+                .timeout_per_read(timeout)
+                .timeout_per_write(timeout)
+                .build();
+            let signal = stop.clone();
+            let result = worker(stop, move || {
+                let mut answer = request.call().map_err(|_| Error::Connection)?;
+                match answer.status().as_u16() {
+                    200 => read_file(&mut answer.body_mut().as_reader(), &signal)
+                        .map(Download::Complete),
+                    429 => Ok(Download::Wait(answer.into_parts().0.headers)),
+                    401 => Err(Error::Key),
+                    300..=399 => Err(Error::Redirect),
+                    403 | 404 | 410 => Err(Error::Gone),
+                    500..=599 => Err(Error::Server),
+                    _ => Err(Error::Connection),
                 }
-                429 => self.wait_for_limit(answer.headers(), &Stop::default())?,
-                401 => return Err(Error::Key),
-                _ => return Err(Error::File),
+            });
+            match result {
+                Ok(Download::Complete(mut file)) => {
+                    let mut buf = [0; 64 * 1024];
+                    let mut count = 0;
+                    loop {
+                        stop.check()?;
+                        let n = file.read(&mut buf).map_err(|_| Error::Disk)?;
+                        if n == 0 {
+                            return Ok(count);
+                        }
+                        to.write_all(&buf[..n]).map_err(|_| Error::Disk)?;
+                        count += n as u64;
+                    }
+                }
+                Ok(Download::Wait(headers)) => {
+                    self.wait_for_limit(&headers, limited, stop, &|_| {})?;
+                    limited = true;
+                }
+                Err(Error::Connection | Error::Server) if retries < 2 => {
+                    retries += 1;
+                    self.wait(retries, stop)?;
+                }
+                Err(error) => return Err(error),
             }
+        }
+    }
+}
+
+enum Download {
+    Wait(ureq::http::HeaderMap),
+    Complete(SpooledTempFile),
+}
+
+// A Write needn't be seekable. Only a complete download may reach it.
+// Large files spill into an unnamed temporary file.
+fn read_file(from: &mut dyn Read, stop: &Stop) -> Result<SpooledTempFile, Error> {
+    let mut file = tempfile::spooled_tempfile(1024 * 1024);
+    let mut buf = [0; 64 * 1024];
+    loop {
+        stop.check()?;
+        let n = from.read(&mut buf).map_err(|_| Error::Connection)?;
+        if n == 0 {
+            break;
+        }
+        file.write_all(&buf[..n]).map_err(|_| Error::Disk)?;
+    }
+    file.rewind().map_err(|_| Error::Disk)?;
+    Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_the_uploads_host_over_https() {
+        assert!(upload("https://uploads.linear.app/file?x=1").is_ok());
+        for url in [
+            "http://uploads.linear.app/file",
+            "https://uploads.linear.app:8443/file",
+            "https://uploads.linear.app@elsewhere.invalid/file",
+            "https://elsewhere.invalid@uploads.linear.app/file",
+            "https://uploads.linear.app.invalid/file",
+            "https://elsewhere.invalid/uploads.linear.app",
+            "https://uploads.linear.app./file",
+            "//uploads.linear.app/file",
+            "https://api.linear.app/graphql",
+            "https://uploads.linear.app\\@elsewhere.invalid/file",
+        ] {
+            assert!(upload(url).is_err());
         }
     }
 }

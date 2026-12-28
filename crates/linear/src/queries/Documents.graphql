@@ -1,7 +1,21 @@
 query Documents($first: Int!, $after: String, $teams: [ID!]!) {
-  documents(first: $first, after: $after, includeArchived: true, filter: { or: [{ team: { id: { in: $teams } } }, { issue: { team: { id: { in: $teams } } } }, { project: { accessibleTeams: { some: { id: { in: $teams } } } } }, { isWorkspaceLevel: { eq: true } }] }) {
+  documents(first: $first, after: $after, includeArchived: true, filter: { or: [
+        { team: { id: { in: $teams } } }
+        { issue: { team: { id: { in: $teams } } } }
+        { project: { accessibleTeams: { some: { id: { in: $teams } } } } }
+        { isWorkspaceLevel: { eq: true } }
+        { cycle: { team: { id: { in: $teams } } } }
+        { initiative: { teams: { some: { id: { in: $teams } } } } }
+        { release: { pipeline: { teams: { some: { id: { in: $teams } } } } } }
+      ] }) {
     nodes {
       id createdAt updatedAt archivedAt
+      subscribers(first: 5, includeArchived: true, includeDisabled: true) {
+        nodes { id }
+        pageInfo { hasNextPage endCursor }
+      }
+      owner { id } personalUser { id } lastAppliedTemplate { id } sharedWith { role user { id } }
+      documentContentId generalAccess hiddenAt subDocumentSortOrder workspaceAccess release { id }
       title content url slugId color icon sortOrder trashed isWorkspaceLevel parentDocument { id }
       creator { id } updatedBy { id } team { id } issue { id } project { id } initiative { id } cycle { id }
     }

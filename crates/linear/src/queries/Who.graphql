@@ -1,9 +1,11 @@
 query Who($first: Int!, $after: String) {
-  viewer { id name }
+  viewer { id name displayName email }
+  organization { id name urlKey }
   teams(first: $first, after: $after, includeArchived: true) {
     nodes {
       id createdAt updatedAt archivedAt
-      key name description color icon timezone parent { id } private issueEstimationType
+      key name displayName issueCount(includeArchived: true) organization { id name urlKey }
+      description color icon timezone parent { id } visibility issueEstimationType
     }
     pageInfo { hasNextPage endCursor }
   }

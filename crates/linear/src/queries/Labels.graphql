@@ -1,8 +1,8 @@
-query Labels($first: Int!, $after: String) {
-  issueLabels(first: $first, after: $after, includeArchived: true) {
+query Labels($first: Int!, $after: String, $team: ID!) {
+  issueLabels(first: $first, after: $after, includeArchived: true, filter: { or: [{ team: { id: { eq: $team } } }, { team: { null: true } }] }) {
     nodes {
       id createdAt updatedAt archivedAt
-      name description color isGroup groupType parent { id } team { id } inheritedFrom { id } creator { id }
+      lastAppliedAt name description color isGroup groupType parent { id } team { id } inheritedFrom { id } creator { id }
     }
     pageInfo { hasNextPage endCursor }
   }

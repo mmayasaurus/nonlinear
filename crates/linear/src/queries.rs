@@ -17,6 +17,21 @@ macro_rules! queries {
 
 queries!(
     Who,
+    InitiativeLabels,
+    IssueReleases,
+    ProjectMembers,
+    ProjectAttachments,
+    ProjectHistory,
+    InitiativeLinks,
+    InitiativeHistory,
+    Label,
+    SharedComments,
+    InitiativeUpdates,
+    IssueSubscribers,
+    DocumentSubscribers,
+    ProjectLinks,
+    ProjectRelations,
+    ProjectInverse,
     States,
     Labels,
     Users,
@@ -47,15 +62,27 @@ queries!(
 impl Query {
     pub(crate) fn size(self) -> usize {
         match self {
-            Self::Issues => 50,
-            Self::Histories => 35,
-            Self::Projects
+            Self::Issues => 44,
+            Self::Histories => 32,
+            Self::Projects => 40,
+            Self::Initiatives => 80,
+            Self::IssueReleases
+            | Self::ProjectMembers
+            | Self::ProjectAttachments
+            | Self::ProjectHistory
+            | Self::InitiativeLinks
+            | Self::InitiativeHistory
+            | Self::IssueSubscribers
+            | Self::DocumentSubscribers
+            | Self::ProjectLinks
+            | Self::ProjectRelations
+            | Self::ProjectInverse
             | Self::Relations
             | Self::Inverse
             | Self::Links
             | Self::History
             | Self::ProjectTeams => 100,
-            Self::Templates => 0,
+            Self::Templates | Self::Label => 0,
             _ => 250,
         }
     }

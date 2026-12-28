@@ -2457,11 +2457,13 @@ version = "0.1.0"
 dependencies = [
  "apple-native-keyring-store",
  "graphql-parser",
+ "httpdate",
  "keyring-core",
  "log",
  "nonlinear-linear",
  "rand",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.24",
  "ureq",
 ]

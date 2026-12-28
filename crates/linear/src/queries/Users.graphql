@@ -2,7 +2,7 @@ query Users($first: Int!, $after: String) {
   users(first: $first, after: $after, includeArchived: true, includeDisabled: true) {
     nodes {
       id createdAt updatedAt archivedAt
-      name displayName active app isMe avatarUrl description url
+      name displayName email guest active app isMe avatarUrl description url
     }
     pageInfo { hasNextPage endCursor }
   }

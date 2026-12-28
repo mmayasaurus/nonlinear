@@ -1,9 +1,10 @@
 //! One page at a time. Only variables, never the query, come from outside.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use ureq::Agent;
@@ -11,20 +12,34 @@ use ureq::http::HeaderMap;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::queries::Query;
-use crate::{Error, Key};
+use crate::{Error, Secret};
+
+#[path = "files.rs"]
+mod files;
+#[path = "key.rs"]
+pub(super) mod key;
 
 const TICK: Duration = Duration::from_millis(100);
 
-#[derive(Default)]
-pub struct Stop(AtomicBool);
+#[derive(Default, Clone)]
+pub struct Stop {
+    stopped: Arc<AtomicBool>,
+    until: Arc<AtomicU64>,
+}
 
 impl Stop {
     pub fn stop(&self) {
-        self.0.store(true, Ordering::Relaxed);
+        self.stopped.store(true, Ordering::Relaxed);
+    }
+
+    /// End of a rate limit wait in milliseconds since 1970, also for who and file.
+    pub fn waits_until(&self) -> Option<u64> {
+        let until = self.until.load(Ordering::Relaxed);
+        (until != 0).then_some(until)
     }
 
     pub(crate) fn check(&self) -> Result<(), Error> {
-        if self.0.load(Ordering::Relaxed) {
+        if self.stopped.load(Ordering::Relaxed) {
             Err(Error::Stopped)
         } else {
             Ok(())
@@ -33,8 +48,8 @@ impl Stop {
 }
 
 pub struct Linear {
-    pub(crate) agent: Agent,
-    pub(crate) key: Key,
+    agent: Agent,
+    key: Secret,
     #[cfg(feature = "testing")]
     pub(crate) port: Option<u16>,
     #[cfg(feature = "testing")]
@@ -42,7 +57,7 @@ pub struct Linear {
 }
 
 impl Linear {
-    pub fn new(key: Key) -> Self {
+    pub fn new(key: Secret) -> Self {
         let agent = Agent::config_builder()
             .proxy(None)
             .max_redirects(0)
@@ -76,8 +91,13 @@ impl Linear {
 
     fn now_ms(&self) -> u64 {
         #[cfg(feature = "testing")]
-        if let Some((now, _)) = &self.clock {
-            return *now;
+        if let Some((now, waits)) = &self.clock {
+            return now.saturating_add(
+                waits
+                    .lock()
+                    .ok()
+                    .map_or(0, |ws| ws.iter().sum::<u64>().saturating_mul(1000)),
+            );
         }
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -85,8 +105,21 @@ impl Linear {
             .as_millis() as u64
     }
 
-    pub(crate) fn wait_for_limit(&self, headers: &HeaderMap, stop: &Stop) -> Result<(), Error> {
-        self.wait(delay(headers, self.now_ms()), stop)
+    fn wait_for_limit(
+        &self,
+        headers: &HeaderMap,
+        repeated: bool,
+        stop: &Stop,
+        waiting: &dyn Fn(u64),
+    ) -> Result<(), Error> {
+        let now = self.now_ms();
+        let seconds = delay(headers, now).clamp(if repeated { 60 } else { 1 }, 65 * 60);
+        let until = now.saturating_add(seconds * 1000);
+        stop.until.store(until, Ordering::Relaxed);
+        waiting(until);
+        let result = self.wait(seconds, stop);
+        stop.until.store(0, Ordering::Relaxed);
+        result
     }
 
     fn wait(&self, seconds: u64, stop: &Stop) -> Result<(), Error> {
@@ -95,13 +128,20 @@ impl Linear {
             waits.lock().map_err(|_| Error::Connection)?.push(seconds);
             return stop.check();
         }
-        let start = Instant::now();
-        let length = Duration::from_secs(seconds);
-        while let Some(left) = length.checked_sub(start.elapsed()) {
+        // The wall clock counts time asleep. A clock set back mustn't extend a wait.
+        let until = self.now_ms().saturating_add(seconds * 1000);
+        let mut budget = Duration::from_secs(seconds);
+        while !budget.is_zero() {
             stop.check()?;
-            thread::sleep(left.min(TICK));
+            let left = Duration::from_millis(until.saturating_sub(self.now_ms()));
+            if left.is_zero() {
+                break;
+            }
+            let tick = left.min(TICK).min(budget);
+            thread::sleep(tick);
+            budget -= tick;
         }
-        Ok(())
+        stop.check()
     }
 
     pub(crate) fn ask(
@@ -110,7 +150,9 @@ impl Linear {
         mut variables: Value,
         first: &mut usize,
         stop: &Stop,
+        waiting: &dyn Fn(u64),
     ) -> Result<Value, Error> {
+        let mut limited = false;
         let mut retries = 0;
         loop {
             stop.check()?;
@@ -125,6 +167,10 @@ impl Linear {
                     thread::sleep(TICK);
                     continue;
                 }
+                Err(Error::TooLarge) if *first > 5 => {
+                    *first = (*first / 2).max(5);
+                    continue;
+                }
                 result => result?,
             };
             let errors = &body["errors"];
@@ -137,26 +183,42 @@ impl Linear {
                 return Err(Error::Key);
             }
             if status == 429 || code("RATELIMITED") {
-                self.wait_for_limit(&headers, stop)?;
+                self.wait_for_limit(&headers, limited, stop, waiting)?;
+                limited = true;
                 continue;
             }
-            if status == 403 || code("FORBIDDEN") || code("PERMISSION_DENIED") {
+            if code("FORBIDDEN") || code("PERMISSION_DENIED") {
                 return Err(Error::Hidden);
             }
-            if (500..600).contains(&status) && retries < 2 {
+            if status == 403 {
+                return Err(Error::Answer);
+            }
+            if code("ENTITY_NOT_FOUND") || code("NOT_FOUND") {
+                return Err(Error::Changed);
+            }
+            if (500..600).contains(&status) {
+                if retries >= 2 {
+                    return Err(Error::Server);
+                }
                 retries += 1;
                 self.wait(retries, stop)?;
                 continue;
             }
             let refused = body
                 .get("errors")
-                .is_some_and(|e| !e.as_array().is_some_and(Vec::is_empty));
+                .is_some_and(|e| !e.is_null() && !e.as_array().is_some_and(Vec::is_empty));
             if status == 200 && !refused && body["data"].is_object() {
                 return Ok(body["data"].take());
             }
             // There is no documented code for a query that costs too much.
             // A partial answer is never a page, even if some nodes look whole.
-            if body["data"].is_null() && (status == 400 || status == 413 || refused) && *first > 5 {
+            if code("INVALID_CURSOR") {
+                return Err(Error::Refused);
+            }
+            if status == 400 || status == 413 || refused {
+                if *first <= 5 {
+                    return Err(Error::Refused);
+                }
                 *first = (*first / 2).max(5);
                 continue;
             }
@@ -176,38 +238,51 @@ impl Linear {
             .header("Authorization", self.key.header()?)
             .header("Content-Type", "application/json");
         let bytes = json!({"query":query.text(), "variables":variables}).to_string();
-        // DNS or a slow page can take longer than the time allowed to stop.
-        // This worker can finish just this request. It has no store and can't retry.
-        let (tx, rx) = mpsc::channel();
-        thread::Builder::new()
-            .spawn(move || {
-                let answer = request
-                    .send(bytes.as_bytes())
-                    .map_err(|_| Error::Connection)
-                    .and_then(|mut r| {
-                        let bytes = r
-                            .body_mut()
-                            .with_config()
-                            .limit(64 * 1024 * 1024)
-                            .read_to_vec()
-                            .map_err(|_| Error::Connection)?;
-                        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-                        Ok((r.status().as_u16(), r.into_parts().0.headers, body))
-                    });
-                // The caller may already have stopped.
-                let _ = tx.send(answer);
-            })
-            .map_err(|_| Error::Connection)?;
-        loop {
-            stop.check()?;
-            match rx.recv_timeout(TICK) {
-                Ok(answer) => {
-                    stop.check()?;
-                    return answer;
-                }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return Err(Error::Connection),
+        worker(stop, move || {
+            let mut answer = request
+                .send(bytes.as_bytes())
+                .map_err(|_| Error::Connection)?;
+            let bytes = answer
+                .body_mut()
+                .with_config()
+                .limit(64 * 1024 * 1024)
+                .read_to_vec()
+                .map_err(|e| match e {
+                    ureq::Error::BodyExceedsLimit(_) => Error::TooLarge,
+                    _ => Error::Connection,
+                })?;
+            let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            Ok((
+                answer.status().as_u16(),
+                answer.into_parts().0.headers,
+                body,
+            ))
+        })
+    }
+}
+
+// A slow connection can outlast the time allowed to stop. The worker can
+// finish just one request. It has neither the destination nor the store.
+fn worker<T: Send + 'static>(
+    stop: &Stop,
+    job: impl FnOnce() -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    stop.check()?;
+    let (tx, rx) = mpsc::channel();
+    thread::Builder::new()
+        .spawn(move || {
+            let _ = tx.send(job());
+        })
+        .map_err(|_| Error::Connection)?;
+    loop {
+        stop.check()?;
+        match rx.recv_timeout(TICK) {
+            Ok(answer) => {
+                stop.check()?;
+                return answer;
             }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Err(Error::Connection),
         }
     }
 }
@@ -217,6 +292,12 @@ fn delay(headers: &HeaderMap, now_ms: u64) -> u64 {
     if let Some(wait) = headers.get("retry-after").and_then(seconds) {
         return wait.max(1);
     }
+    let now_ms = headers
+        .get("date")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| httpdate::parse_http_date(s).ok())
+        .and_then(|date| date.duration_since(UNIX_EPOCH).ok())
+        .map_or(now_ms, |d| d.as_millis() as u64);
     headers
         .iter()
         .filter(|(key, _)| {
@@ -226,6 +307,28 @@ fn delay(headers: &HeaderMap, now_ms: u64) -> u64 {
         .filter_map(|(_, value)| seconds(value))
         .map(|reset| reset.saturating_sub(now_ms).div_ceil(1000))
         .max()
+        .filter(|s| *s > 0)
         .unwrap_or(60)
         .max(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_release_build_takes_no_other_address() {
+        let client = Linear::new(Secret::new("invented".into()).unwrap());
+        assert_eq!(client.address(), "https://api.linear.app/graphql");
+        let config = client.agent.config();
+        assert_eq!(config.tls_config().provider(), TlsProvider::NativeTls);
+        assert!(matches!(
+            config.tls_config().root_certs(),
+            RootCerts::PlatformVerifier
+        ));
+        assert!(!config.tls_config().disable_verification());
+        assert!(config.timeouts().global.is_some());
+        assert!(config.proxy().is_none());
+        assert_eq!(config.max_redirects(), 0);
+    }
 }

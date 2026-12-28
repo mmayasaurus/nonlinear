@@ -2,6 +2,8 @@ query Cycles($first: Int!, $after: String, $team: ID!) {
   cycles(first: $first, after: $after, includeArchived: true, filter: { team: { id: { eq: $team } } }) {
     nodes {
       id createdAt updatedAt archivedAt
+      autoArchivedAt completedIssueCountHistory completedScopeHistory inProgressScopeHistory
+      isActive isFuture isNext isPast isPrevious issueCountHistory progress scopeHistory
       name number description startsAt endsAt completedAt team { id } inheritedFrom { id }
     }
     pageInfo { hasNextPage endCursor }

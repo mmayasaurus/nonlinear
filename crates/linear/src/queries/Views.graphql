@@ -2,7 +2,7 @@ query Views($first: Int!, $after: String) {
   customViews(first: $first, after: $after, includeArchived: true) {
     nodes {
       id createdAt updatedAt archivedAt
-      name description color icon modelName shared slugId filterData filters projectFilterData
+      name description color icon modelName shared slugId filterData projectFilterData
       initiativeFilterData feedItemFilterData filterTimezone team { id } creator { id } owner { id }
     }
     pageInfo { hasNextPage endCursor }
