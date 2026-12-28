@@ -17,7 +17,7 @@ use common::{NOT_RUNNING, Said, Server, Team, non, run, when_no_backup_runs};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use nonlinear_core::testing::owner_ctx;
-use nonlinear_core::{Clock, Home, SystemClock, go_back};
+use nonlinear_core::{Home, go_back};
 use nonlinear_wire::SERVER_FILE;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -293,14 +293,15 @@ fn after_nonlinear_went_back_to_a_backup_each_agent_hears_what_became_of_it() {
         format!("Nonlinear went back to a backup from {from}. That backup's crew")
     };
     for words in [&["mine"][..], &["comment", "BAK-1", "And me"], &["sign-on"]] {
-        let before = SystemClock.now();
+        let before = Timestamp::now().as_millisecond();
         let (code, said) = says(&server, "agent-b", words);
         assert_eq!(code, Some(1), "{said}");
         assert!(
             said.contains("Nobody in the crew has this name, which NONLINEAR_AGENT gives:"),
             "{said}"
         );
-        let mut from = [before, SystemClock.now()].map(backup_from).into_iter();
+        let after = Timestamp::now().as_millisecond();
+        let mut from = [before, after].map(backup_from).into_iter();
         assert!(from.any(|from| said.contains(&from)), "{said}");
         assert!(
             said.ends_with(
