@@ -44,7 +44,8 @@ function onAndOff<T>(before: readonly T[], after: readonly T[]) {
 }
 
 /** A value as it was when its choices opened. An agent can change it while they are open, and
-    then the change still says what the owner saw, so that the server can ask about it. */
+    then the change still says what the owner saw, so that the server can ask about it. Also if
+    the owner chooses just what they saw: that is a change by then. */
 function useAsSeen<T>(value: T) {
   const [seen, setSeen] = useState<{ value: T } | null>(null)
   return {
@@ -69,10 +70,10 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
   const ask = useAsked()
   const statusAt = useRef<HTMLDivElement>(null)
   const [isTouching, setTouching] = useState(false)
-  const edit = (field: Field, from: Change['from'], now: Change['to']) => {
-    if (from !== now) onEdit({ field, from, to: now }, nothing)
+  /** `there`: what stands there now. */
+  const edit = (field: Field, there: Change['from'], from: Change['from'], now: Change['to']) => {
+    if (there !== now) onEdit({ field, from, to: now }, nothing)
   }
-  /** A text that is one of a few, or nothing. */
   const seen = {
     status: useAsSeen(status?.id ?? null),
     priority: useAsSeen(issue.priority),
@@ -81,6 +82,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
     project: useAsSeen(issue.project),
     proof: useAsSeen(issue.own_proof_level),
   }
+  /** A text that is one of a few, or nothing. */
   const words = (field: 'type' | 'area', label: string, all: readonly string[]) => {
     const value = issue[field]
     const known = value === null || all.includes(value) ? all : [value, ...all]
@@ -96,7 +98,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           value={value}
           onOpenChange={seen[field].onOpenChange}
           onChange={(now) => {
-            edit(field, seen[field].from, now === NONE ? null : now)
+            edit(field, value, seen[field].from, now === NONE ? null : now)
           }}
         />
       </Fact>
@@ -128,7 +130,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           onOpenChange={seen.status.onOpenChange}
           onChange={(now) => {
             const from = seen.status.from
-            if (now !== from) ask([{ what: { issue: issue.id }, changes: [{ field: 'status', from, to: now }] }], statusAt)
+            if (now !== status?.id) ask([{ what: { issue: issue.id }, changes: [{ field: 'status', from, to: now }] }], statusAt)
           }}
         />
       </Fact>
@@ -142,7 +144,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           side={BESIDE}
           onOpenChange={seen.priority.onOpenChange}
           onChange={(now) => {
-            edit('priority', seen.priority.from, now)
+            edit('priority', issue.priority, seen.priority.from, now)
           }}
         />
       </Fact>
@@ -191,7 +193,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
         <Due
           issue={issue}
           onChange={(now) => {
-            edit('due_on', issue.due_on, now)
+            edit('due_on', issue.due_on, issue.due_on, now)
           }}
         />
       </Fact>
@@ -210,7 +212,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           side={BESIDE}
           onOpenChange={seen.project.onOpenChange}
           onChange={(now) => {
-            edit('project', seen.project.from, now === 0 ? null : now)
+            edit('project', issue.project, seen.project.from, now === 0 ? null : now)
           }}
         />
       </Fact>
@@ -236,7 +238,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           side={BESIDE}
           onOpenChange={seen.proof.onOpenChange}
           onChange={(now) => {
-            edit('proof_level', seen.proof.from, now === NONE ? null : now)
+            edit('proof_level', issue.own_proof_level, seen.proof.from, now === NONE ? null : now)
           }}
         />
       </Fact>

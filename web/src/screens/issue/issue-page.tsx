@@ -145,6 +145,7 @@ function OneIssue(props: IssuePageProps) {
                     kept={issue.project === null ? 'team' : 'project'}
                     writing={writing}
                     sending={sendingOf(writing, answerDraft(ask.id))}
+                    beside
                     off={off}
                     onAnswer={(answer, then) => {
                       props.onAnswer(ask.id, answer, then)

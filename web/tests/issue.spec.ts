@@ -755,6 +755,15 @@ test.describe('Done means', () => {
 test.describe('what it needs from you', () => {
   test('a question is answered right there, with a choice', async ({ page }) => {
     await open(page, 'stuck')
+    // Its choices stand side by side, and in the small window below each other.
+    const tops = async () => {
+      const [one, other] = await Promise.all([/^Keep trying/, /^Hand it over/].map((name) => button(page, name).boundingBox()))
+      return (other?.y ?? 0) - (one?.y ?? 0)
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect.poll(tops, SOON).toBe(0)
+    await page.setViewportSize({ width: 960, height: 640 })
+    await expect.poll(tops, SOON).toBeGreaterThan(40)
     // Somebody else has the issue by now. The one who asked hears the answer.
     await page.evaluate(() => {
       window.madeUp.change(({ claim }) => ({ claim: claim && { ...claim, crew: 'agent-b' } }))
@@ -887,6 +896,20 @@ test.describe('at the right', () => {
     })
     await page.getByRole('option', { name: 'Medium' }).click()
     await lastCall(page, ['edit', { field: 'priority', from: 2, to: 3 }])
+    // Or it moves the issue meanwhile, and the owner wants the status that they saw.
+    await button(page, 'In review Status').click()
+    await page.evaluate(() => {
+      window.madeUp.change(() => ({ status: 'In progress', status_kind: 'progress' }))
+    })
+    await page.getByRole('option', { name: 'In review' }).click()
+    await lastCall(page, ['edit', { field: 'status', from: 4, to: 4 }])
+    await expect(button(page, 'In review Status')).toBeVisible()
+    await button(page, 'Medium Priority').click()
+    await page.evaluate(() => {
+      window.madeUp.change(() => ({ priority: 4 }))
+    })
+    await page.getByRole('option', { name: 'Medium' }).click()
+    await lastCall(page, ['edit', { field: 'priority', from: 3, to: 3 }])
     // Two choices never have the same name.
     await button(page, /Checked by$/).click()
     await expect(page.getByRole('option', { name: /^As its team has it \(Another agent\)/ })).toBeVisible()
