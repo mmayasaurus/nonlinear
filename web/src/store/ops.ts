@@ -46,9 +46,17 @@ export function claimIn(value: JsonValue): Had | null {
     : null
 }
 
+/** What a change wants once something else stands there. The rules for proof go out as a whole
+    table, and somebody picked one line of it: only that one goes onto what is there. */
+export function putOnto({ field, from, to }: Change, now: JsonValue): JsonValue {
+  const isTable = (one: JsonValue): one is { [key in string]: JsonValue } => typeof one === 'object' && one !== null && !Array.isArray(one)
+  if (field !== 'proof_rules' || !isTable(from) || !isTable(to) || !isTable(now)) return to
+  return { ...now, ...Object.fromEntries(Object.entries(to).filter(([kind, level]) => from[kind] !== level)) }
+}
+
 /** A later press can go on from another status. Only the claim seen at that press counts. */
 export function rebase(change: Change, from: JsonValue): Change {
-  if (change.field !== 'status') return { ...change, from }
+  if (change.field !== 'status') return { ...change, from, to: putOnto(change, from) }
   const status = statusNumber(from)
   return typeof status === 'number' ? { ...change, from: statusSeen(status, claimIn(change.from)) } : change
 }

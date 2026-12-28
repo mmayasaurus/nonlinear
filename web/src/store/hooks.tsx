@@ -216,8 +216,11 @@ export function useUnshown(): readonly Unsaved[] {
 
 export interface Sending {
   /** Sends it. `then` comes once the server has it, also if the form is gone by then. While one
-      is on its way a second one does nothing: Enter twice is one thing, not two. */
-  send: <O extends Op>(op: O, then?: (answer: AnswerTo<O> | undefined) => void) => void
+      is on its way a second one does nothing: Enter twice is one thing, not two. `as`: the number
+      of the request, for a form that has to know it when it is gone itself. With `isRepeat` it
+      went out under this number before, and takes the place of the one that waits in the list of
+      what isn't saved. */
+  send: <O extends Op>(op: O, then?: (answer: AnswerTo<O> | undefined) => void, as?: { request: string; isRepeat: boolean }) => void
   isSaving: boolean
   /** Why the server said no, in its own words. */
   refused: string | undefined
@@ -257,7 +260,7 @@ export function useSend(): Sending {
     isSaving: sent?.retry ? retrying : sent !== undefined && sent.refused === undefined,
     refused,
     forget,
-    send: (op, then) => {
+    send: (op, then, as) => {
       if (isOnItsWay.current) return
       // Only the owner in Not saved can take an earlier change along or let it go.
       if (one?.before !== undefined && same(one.op, op)) return
@@ -277,7 +280,8 @@ export function useSend(): Sending {
       forget()
       // `then` goes with the change and not with its first answer: after a no somebody can
       // still save it again from the list, when this form is long gone.
-      const { key: number, answer } = store.send(op, then)
+      if (as?.isRepeat) for (const other of store.unsaved()) if (other.before === undefined && other.needsYou && same(other.op, op)) other.drop()
+      const { key: number, answer } = store.send(op, then, as)
       const mine = { key: number }
       setSent(mine)
       // The form may have let go of it by then, or have sent another.

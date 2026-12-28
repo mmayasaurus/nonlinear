@@ -3,6 +3,7 @@ import type { IconName } from '../../icons/icons.ts'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { few, listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
@@ -25,6 +26,7 @@ export interface IntoTrashProps {
   hrefOf: (issue: string) => string | undefined
   onYes: () => void
   onClose: () => void
+  returnTo?: ReturnTo | undefined
   isSaving: boolean
   refused?: string | undefined
   off?: string | undefined
@@ -33,7 +35,7 @@ export interface IntoTrashProps {
 /** The question before a project, a team or a label goes into the trash, with all that goes
     along. As long as somebody works in it there is no question: then it says who that is. */
 export function IntoTrash(props: IntoTrashProps) {
-  const { name, before, problem, crew, hrefOf, onYes, onClose, isSaving, refused, off } = props
+  const { name, before, problem, crew, hrefOf, onYes, onClose, returnTo, isSaving, refused, off } = props
   // For a label it is who has it. Nobody has to stop working for that.
   if (before && before.held.length > 0 && before.kind !== 'label') return <Held {...{ name, crew, hrefOf, onClose }} held={before.held} />
   return (
@@ -43,6 +45,7 @@ export function IntoTrash(props: IntoTrashProps) {
       width={500}
       isOpen
       onClose={onClose}
+      {...(returnTo && { returnTo })}
       actions={
         <>
           <Button onPress={onClose}>{isSaving ? 'Close' : 'Cancel'}</Button>

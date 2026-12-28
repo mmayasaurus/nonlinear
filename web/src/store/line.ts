@@ -6,7 +6,7 @@ import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesBlockers, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesBlockers, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, prefOf, prefThing, putOnto, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -199,7 +199,7 @@ export class Line {
 
   /** Puts a change in line. `answer` comes once the server has it, or with the first no.
       `then` happens once the server has it, also if that is after a no and "Save it again". */
-  add(op: Op, then: readonly Then[] = [], { first, repeat }: { first?: number; repeat?: string } = {}): { key: number; answer: Promise<JsonValue> } {
+  add(op: Op, then: readonly Then[] = [], { first, repeat, id = repeat }: { first?: number; repeat?: string; id?: string } = {}): { key: number; answer: Promise<JsonValue> } {
     const key = this.#around.nextKey()
     const at = Date.now()
     if (this.#before) {
@@ -217,7 +217,7 @@ export class Line {
       const one: Waiting = {
         key, at,
         first: first ?? key,
-        id: repeat ?? crypto.randomUUID(),
+        id: id ?? crypto.randomUUID(),
         ...(repeat && { mayBeDone: true }),
         op,
         choice,
@@ -762,7 +762,7 @@ export class Line {
       one,
       eachChange(one.op, (change, what) => {
         if (change.field !== field || !same(what, mine.what)) return change
-        const to = which === 'both' && texts ? bothTexts(texts.now, texts.mine, field) : change.to
+        const to = which === 'both' && texts ? bothTexts(texts.now, texts.mine, field) : putOnto(change, now)
         return { ...change, from: asFrom(field, now), to }
       }),
     )

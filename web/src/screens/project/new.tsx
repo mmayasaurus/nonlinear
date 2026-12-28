@@ -1,4 +1,4 @@
-import { use, useLayoutEffect, useRef, useState } from 'react'
+import { use, useState } from 'react'
 import type { PickedColor } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -7,9 +7,12 @@ import { Field } from '../../parts/field.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
+import { same } from '../../store/shown.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { NewProject } from '../../wire/NewProject.ts'
 import type { Op } from '../../wire/Op.ts'
+import { notesOfThisWindow } from '../new/notes.ts'
+import { useStillSays } from '../panes/still-says.ts'
 import { aboutOf, type FromStore } from '../panes/store.ts'
 import { LeadPick, markColors, MarkPick } from './pieces.tsx'
 
@@ -47,14 +50,7 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
   const allOff = use(AllOff)
   const all = [NAME, GOAL, MARK, LEAD].map((one) => textOf(writing, one)) as [string, string, string, string]
   const [name, goal, mark, lead] = all
-  /** What it all says at the moment when the answer comes. Nothing once this window has gone. */
-  const now = useRef<string>(undefined)
-  useLayoutEffect(() => {
-    now.current = JSON.stringify(all)
-    return () => {
-      now.current = undefined
-    }
-  })
+  const isStill = useStillSays(JSON.stringify(all))
   const color = markColors.find((one) => one === mark) ?? markColors[0] ?? null
   // The server has it, and the window is still there. Until then nothing is made twice.
   const [isTaken, setTaken] = useState(false)
@@ -64,9 +60,18 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
   const isBusy = isOnItsWay(useUnsaved(), op) || sending.isSaving || isTaken
   const make = () => {
     if (off !== undefined || allOff !== undefined || isBusy || name.trim() === '') return
-    sending.send(op, () => {
-      // Asked before anything is put away, which draws the window anew.
-      const isSame = now.current === JSON.stringify(all)
+    // The same words go out under the same number, also from a page that was loaded anew, or after
+    // the server broke before it said yes. By that it never makes a second project of them.
+    const notes = notesOfThisWindow('projects')
+    const texts = { name, goal, mark, lead }
+    const before = notes.all()[team]
+    const isRepeat = before !== undefined && same(before.texts, texts)
+    const { request, op: its } = isRepeat ? before : { request: crypto.randomUUID(), op }
+    // Before it goes: the page can be loaded anew at any moment.
+    notes.put(team, { request, op: its, texts })
+    sending.send(its, () => {
+      notes.drop(team)
+      const isSame = isStill()
       // Each one goes only if it still says what was sent.
       for (const [one, sent] of [[NAME, name], [GOAL, goal], [MARK, mark], [LEAD, lead]] as const) writing.putAway(one, sent)
       // Whoever has written on meanwhile goes on with what is left. And if the window is about
@@ -74,7 +79,7 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
       if (!isSame) return
       setTaken(true)
       onClose()
-    })
+    }, { request, isRepeat })
   }
   return (
     <Dialog
