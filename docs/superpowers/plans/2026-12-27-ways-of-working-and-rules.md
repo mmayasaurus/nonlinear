@@ -157,12 +157,12 @@ Beside it are two ways to go: to "Proof" at a team (whether somebody else checks
 |---|---|---|
 | Agents at once | 4 | "Each one uses your plan, and this Mac's memory." |
 | Tries before you are asked | 3 | "Each try uses your plan again." |
-| Share of a plan that goals may use, and what happens when it can't be read | 80 %; it waits | "Then less is left for you." |
+| Share of an allowance that goals may use, and what happens when it can't be read | 80 % used (20 % left); it waits | "Then less is left for you." |
 | Thinking turns in an hour, questions handed on for one message, small tasks for one run | 10, 3, 10 | "A mistake that goes round in circles stops later." |
 | Second opinions for one piece | 1 | "Each uses a plan, and two seldom know more than one." |
 | How long a yes counts | 7 days. Or "Until the goal is done" | "A yes that is weeks old may cover something that you would decide another way today." |
 | Pieces of a plan, parts of a split piece, issues made from notes | 20, 3, 50 | "A long list is harder to look through before you say yes." |
-| When a run rests (share of a plan), counts as hanging, its command counts as hanging, is looked at for going in circles | 95 %, 10 minutes, 30 minutes, 3 hours. Each time also "Never by itself" | "One that is stuck uses your plan longer." |
+| When a run rests (share of an allowance), counts as hanging, its command counts as hanging, is looked at for going in circles | 95 % used (5 % left), 10 minutes, 30 minutes, 3 hours. Each time also "Never by itself" | "One that is stuck uses your plan longer." |
 | When a rule gets stronger: times broken, days in between | 3, 7. Or "No end": then it does so once | "Agents hear less often what you want." |
 | Letters of rules that are said at one moment | 2,000 | "It uses your plan, and long texts are followed worse." |
 
@@ -711,8 +711,8 @@ These plans change none of them themselves. "With" says which task brings the ch
 | | Task 3, `RunKind`, `for_run` | `Reviews`, `Plans`; one entry for a helper | 40, 49, 51 |
 | | Tasks 10 and 11 | `ForWhom` in `NewPiece`; `ModelPick` is defined in Task 26; `WhoYes`, `most_week`, `most_cents`, `ways` in `Covers`; a plan of one piece beside a running goal | 26, 38, 40 |
 | | Task 13 | `runs.told`; `OpenPull` answers `Kept` while steps are open | 30, 51 |
-| | Tasks 14, 15 | `Do::GoOnWithKey`; `Room` lies in `wire`; `Room::NotTold` for a company that never tells; "nothing goes to another account by itself" gets "but between accounts where the owner turned that on" | 27, 39 |
-| | "The orchestrator has our tools and no others"; Task 3; decision 5 | "… or the owner chose one that can't be kept to them, and then it runs in an empty folder inside of the fence". Decision 5 becomes the choice at the account, by "More AI programs" | 37 |
+| | Tasks 14, 15 | `Do::GoOnWithKey`; `Room` lies in `wire` and calls stage 1b's `may_begin` on `Allowance`; `Room::NotTold` for a company that never tells; "nothing goes to another account by itself" gets "but between accounts where the owner turned that on" (another allowance on the same account stays usable without moving) | 27, 39 |
+| | "The orchestrator has our tools and no others"; Task 3; decision 5 | "… or the owner chose one that can't be kept to them, and then it runs in an empty folder inside of the fence". Decision 5 becomes the choice at the account, by "More AI programs" (Google's Antigravity plan begins with "Also by itself" with no warning since 2026-12-28) | 37 |
 | | "What it may do by itself", the column "Never"; its numbers (4 at once, 3 tries, 80 %, 95 %, 10 turns, 7 days, 20 pieces, 3 parts, 10 and 30 minutes, 3 hours, 50 issues from notes) | `Protections` with these fields is made there, in its Task 10, because it is built before 6d. Shown on the plan's "Permissions", without a highest number | stage 6; 45 adds the rest |
 | | "Second opinions": never the same family, one, once for each piece | How it is at first, by the team's switch about another kind of model | stage 6 |
 | | Task 4, and "What a typed message may set off" | Nothing from here. The project's "May Nonlinear begin work by itself?" and "My yes in the chat counts" are made there, and 6c goes by them | stage 6 |
@@ -746,7 +746,7 @@ These plans change none of them themselves. "With" says which task brings the ch
 | `docs/linear-parity.md` | "Choosing the model for each job" (42); "Instructions for agents" (34); "The rules for agents and the settings as one file"; "Your own script before every change" | 6c; 6c, for everything, a team and one agent; 6d, last; 6d as own commands | 34, 42, 55, 57 |
 | `docs/mockups/README.md` | The tabs of "Crew and accounts" | Three more | the drawings |
 | | `MainAgent` | Gemini and GLM can be chosen, each with its sentence. **Somebody else changes this drawing** | before 41 |
-| | `JobsTurnOn` | "Only for questions" at Gemini becomes its choice; sharing work between two accounts for every company that has two, not only Claude. What a company says goes: only a picked choice that puts the account at risk has one sentence | before 28 |
+| | `JobsTurnOn` | "Only for questions" at Gemini is gone (Google's Antigravity plan begins with "Also by itself" since 2026-12-28; Kimi keeps "Only what I start and follow"); sharing work between two accounts for every company that has two, not only Claude. What a company says goes: only a picked choice that puts the account at risk has one sentence | before 28 |
 | | `Ways`, `WaysMore` (the eighth) | The folded heading "What no rule can turn off" goes. "What protects you" is in sight under the rules, with "Also for agents that I open myself", and "More options" has the numbers | before 54 |
 | | `WayMore` | The four settings of a round, "Different here" at the check, and the level "Nobody" | before 54 |
 | | `Instructions`, `InstructionsSeen`; `HandedWhy`; `IssueSteps`; `IssueRunsOn` | "In" and "Left out" at Nonlinear's own part, and "Copy all of it"; the others in an order, where that is on; "Go on with somebody else now", and who joined; "Don't wait" | before 34, 41 and 54 |
