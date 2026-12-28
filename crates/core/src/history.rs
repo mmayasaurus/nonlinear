@@ -97,12 +97,13 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         let side = |stored: String| serde_json::from_str(&stored).unwrap_or(Value::Null);
         let (before, after) = (side(row.get(4)?), side(row.get(5)?));
         let issue_is_outside: bool = row.get(6)?;
-        let of_the_trash = trashed_words(conn, &what, &before, row.get(9)?, issue_is_outside)?;
+        let of_the_trash =
+            trashed_words(conn, event, &what, &before, row.get(9)?, issue_is_outside)?;
         let [(before, was_outside), (after, is_outside)] = match of_the_trash {
             Some(sides) => sides,
             None => [
-                words(conn, &what, &before, issue_is_outside)?,
-                words(conn, &what, &after, issue_is_outside)?,
+                words(conn, event, &what, &before, issue_is_outside)?,
+                words(conn, event, &what, &after, issue_is_outside)?,
             ],
         };
         lines.push(HistoryLine {
@@ -128,6 +129,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
 /// event is about something else.
 fn trashed_words(
     conn: &Connection,
+    event: i64,
     kind: &str,
     before: &Value,
     issue: Option<i64>,
@@ -148,13 +150,13 @@ fn trashed_words(
             (title, outside)
         }
         // Nobody reads what a comment says while it is in the trash.
-        "comment" => comment(conn, id)?,
+        "comment" => comment(conn, event, id)?,
         "attachment" => match id.map(|id| file(conn, id)).transpose()?.flatten() {
             Some(file) => (Some(file.name), file.outside),
             None => (None, false),
         },
         "label" => (label_names(conn, &json!([id]))?, false),
-        "brain" => (named("SELECT text FROM brain WHERE id = ?1")?, false),
+        "brain" => (fact(conn, event, id)?, false),
         "project" => (named("SELECT name FROM projects WHERE id = ?1")?, false),
         "team" => (
             named("SELECT name || ' (' || prefix || ')' FROM teams WHERE id = ?1")?,
@@ -175,6 +177,7 @@ fn trashed_words(
 /// What one side of an event of a kind says, if a person can read anything in it.
 fn words(
     conn: &Connection,
+    event: i64,
     kind: &str,
     side: &Value,
     issue_is_outside: bool,
@@ -254,12 +257,12 @@ fn words(
             (!by.is_empty()).then(|| by.join(", "))
         }),
         "comment.add" | "check.fail" | "check.pass" => {
-            return comment(conn, number("comment"));
+            return comment(conn, event, number("comment"));
         }
         "proof.add" => {
             return match number("line") {
                 Some(line) => proof_of_line(conn, line, side),
-                None => comment(conn, number("comment")),
+                None => comment(conn, event, number("comment")),
             };
         }
         "handoff.add" => return handoff(conn, number("handoff"), issue_is_outside),
@@ -272,10 +275,7 @@ fn words(
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "ask.told" | "claim.told" | "crew.key" => crew()?,
-        "brain.add" => number("brain")
-            .map(|id| one(conn, "SELECT text FROM brain WHERE id = ?1", id))
-            .transpose()?
-            .flatten(),
+        "brain.add" => fact(conn, event, number("brain"))?,
         "session.continue" | "session.start" => text("program")
             .zip(text("folder"))
             .map(|(program, folder)| format!("{program} in {folder}")),
@@ -487,7 +487,7 @@ fn ending(reason: &str, said: Option<String>) -> String {
 
 /// What a comment says. Nothing while it is in the trash. One that only came with a
 /// file has the file's name.
-fn comment(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
+fn comment(conn: &Connection, event: i64, id: Option<i64>) -> Result<Said, CoreError> {
     let found = conn
         .query_row(
             "SELECT body, attachment_id, outside FROM comments WHERE id = ?1 AND trashed_at IS NULL",
@@ -498,8 +498,43 @@ fn comment(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
     let Some((body, file, outside)) = found else {
         return Ok((None, false));
     };
+    let body = said_until_later(conn, event, ("comment", id), Field::Body)?.unwrap_or(body);
     let (said, name_is_outside) = with_file(conn, Some(body), file)?;
     Ok((said, outside || name_is_outside))
+}
+
+/// What a fact says at an event.
+fn fact(conn: &Connection, event: i64, id: Option<i64>) -> Result<Option<String>, CoreError> {
+    let Some(id) = id else {
+        return Ok(None);
+    };
+    match said_until_later(conn, event, ("brain", Some(id)), Field::Text)? {
+        Some(text) => Ok(Some(text)),
+        None => one(conn, "SELECT text FROM brain WHERE id = ?1", id),
+    }
+}
+
+/// What a comment or a fact said at an event, if somebody has changed its words since. An
+/// event has only its number, and the row has the words of now, which somebody else may have
+/// written. So the first change after the event says what it changed. Nothing if there was
+/// none, or if the words were removed for good.
+fn said_until_later(
+    conn: &Connection,
+    event: i64,
+    (of, id): (&str, Option<i64>),
+    field: Field,
+) -> Result<Option<String>, CoreError> {
+    // Both kinds in one `IN`, as the index `rewordings` has them.
+    let said: Option<Option<String>> = conn
+        .query_row(
+            "SELECT before ->> '$.fields' ->> ?4 FROM events
+             WHERE kind IN ('brain.text', 'comment.body') AND id > ?1 AND before ->> ?2 = ?3
+             ORDER BY id LIMIT 1",
+            params![event, of, id, name_of_field(field)],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(said.flatten())
 }
 
 /// Whether a comment isn't in the trash.

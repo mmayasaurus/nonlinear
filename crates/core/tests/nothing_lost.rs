@@ -531,7 +531,6 @@ fn a_yes_to_an_undo_counts_for_the_long_text_that_was_shown() {
 /// The history has the words that were there at each of its lines, so nobody seems to have
 /// written what somebody else did later.
 #[test]
-#[ignore = "not mended yet"]
 fn the_history_has_the_words_of_then() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
