@@ -17,6 +17,8 @@ use crate::issues::{optional, quoted};
 
 /// The labels an issue can have.
 pub(crate) const LABELS: usize = 50;
+/// The files that a new issue can come with.
+pub(crate) const FILES: usize = 50;
 /// The choices a question can offer.
 pub(crate) const CHOICES: usize = 20;
 /// The questions that one notice is about.
@@ -63,9 +65,21 @@ pub(crate) const SECOND_FOLDER: usize =
 pub(crate) const ONE_BACKUP: usize = DATABASE_PATH - "/nonlinear.db".len();
 
 /// How many bytes the name of something that the owner chose can have, and what is kept
-/// for it. In bytes, because only programs write and read them.
+/// for it. In bytes, because only programs write and read them. A draft is somebody's own
+/// words, and can be as long as a description: `WHOLE`.
 pub(crate) const PREF_KEY: usize = 200;
 pub(crate) const PREF: usize = 200 * 1024;
+
+/// A message in a chat, and an answer: as a description, because somebody may paste a log.
+pub(crate) const MESSAGE: usize = WHOLE;
+/// What the owner tells a model about a chat as a whole.
+pub(crate) const INSTRUCTIONS: usize = LONG;
+/// The name of a model, as its program gives it. A chat's own name is as long as other names.
+pub(crate) const MODEL: usize = LABEL;
+/// How many bytes the settings of a chat or a model can have, as they are kept.
+pub(crate) const TUNING: usize = 20_000;
+/// The files that go along with one message.
+pub(crate) const CHAT_FILES: usize = 20;
 
 /// What to do about a text that is too long.
 pub(crate) const SHORTER: &str = "Make it shorter.";

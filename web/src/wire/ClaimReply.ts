@@ -28,8 +28,7 @@ handoffs: Array<Handoff>,
  */
 let_go: Array<string>, 
 /**
- * The name of the issue's project, if the owner has paused it. Nothing of such a
- * project is offered as what to do next, so whoever has this was told to take it, or
- * found it by itself.
+ * The name of the issue's project if it is paused when the agent asks.
+ * The agent may already have the issue when the owner pauses the project.
  */
 paused_project?: string | null, pass_waits?: boolean, };

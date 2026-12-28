@@ -2,12 +2,12 @@
 
 use rusqlite::params;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::store::SYSTEM;
-use crate::{CoreError, Ctx, Ms, Store};
+use crate::{Actor, CoreError, Ctx, Ms, Store};
 
-/// How long a reply is kept. A request is repeated within seconds, when its
-/// reply got lost on the way.
+/// How long the answer itself is kept. The request number stays for good.
 const KEPT: Ms = 7 * 24 * 60 * 60_000;
 
 impl Store {
@@ -22,6 +22,21 @@ impl Store {
             Ok(conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM requests WHERE id = ?1 AND actor = ?2)",
                 params![id.to_string(), actor],
+                |r| r.get(0),
+            )?)
+        })
+    }
+
+    /// A reply can be forgotten after seven days. A change stays in the history
+    /// with the request that made it, even after the trash is emptied.
+    pub fn request_changed_nothing(&self, crew: i64, request: Uuid) -> Result<bool, CoreError> {
+        let actor = Actor::Crew(crew);
+        self.read(|conn| {
+            crate::crew::still_here(conn, actor)?;
+            Ok(conn.query_row(
+                "SELECT NOT EXISTS(SELECT 1 FROM requests WHERE id = ?1 AND actor = ?2)
+                    AND NOT EXISTS(SELECT 1 FROM events WHERE request_id = ?1 AND actor = ?2)",
+                params![request.to_string(), actor.author()?],
                 |r| r.get(0),
             )?)
         })
@@ -45,13 +60,16 @@ impl Store {
         })
     }
 
-    /// Clears away the replies older than seven days. They are only copies, kept
-    /// for repeated requests: what the requests did stays.
+    /// Clears away the replies older than seven days. They are only copies, kept for repeated
+    /// requests: what the requests did stays. Keep the number, who asked and when, even after
+    /// the answer goes. A window can be away for longer than a week.
     pub fn forget_old_replies(&self) -> Result<(), CoreError> {
         self.write(&SYSTEM, "forget_old_replies", &(), |tx| {
-            let gone = tx
-                .conn
-                .execute("DELETE FROM requests WHERE at < ?1", [tx.now - KEPT])?;
+            let gone = tx.conn.execute(
+                "UPDATE requests SET reply = NULL, input_hash = NULL, op = NULL
+                      WHERE at < ?1 AND reply IS NOT NULL",
+                [tx.now - KEPT],
+            )?;
             if gone > 0 {
                 tx.event(
                     "requests.forget",

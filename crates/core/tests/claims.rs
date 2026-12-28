@@ -260,6 +260,10 @@ fn issue_touching(b: &Bench, team: &str, touches: &[&str]) -> String {
         done_means: Vec::new(),
         touches: touches.iter().map(|path| (*path).into()).collect(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     b.store.create_issue(&owner_ctx(), new, true).unwrap()
 }
@@ -579,13 +583,17 @@ fn an_agent_outside_its_teams_is_refused() {
 fn the_owner_can_end_or_move_any_claim() {
     let (b, id, a, z) = two_agents();
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
-    b.store.end_claim(&owner_ctx(), &id, None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, None, b.shown(&id).as_ref())
+        .unwrap();
     assert!(!held(&b, &id));
     assert_eq!(view(&b, &id).status_kind, "todo");
 
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let statuses = events(&b, "issue.status").len();
-    b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, Some(z.id), b.shown(&id).as_ref())
+        .unwrap();
     assert_eq!(holder(&b, &id).as_deref(), Some("agent-z"));
     assert_eq!(view(&b, &id).status_kind, "progress");
     assert_eq!(
@@ -781,7 +789,9 @@ fn an_agent_gone_before_the_sleep_stays_gone() {
         b.sleep(jump);
         // The first call after waking, and again once it has been noticed.
         for _ in 0..2 {
-            let moved = b.store.end_claim(&owner_ctx(), &id, Some(a.id));
+            let moved = b
+                .store
+                .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref());
             assert!(invalid(moved).contains("on shift"), "{jump}");
         }
         assert_eq!(session_times(&b, &a.session).0, heard, "{jump}");
@@ -799,7 +809,9 @@ fn an_agent_within_its_limit_at_the_last_tick_is_renewed() {
             let (b, id, a, _) = two_agents();
             b.pass(quiet);
             b.sleep(jump);
-            let moved = b.store.end_claim(&owner_ctx(), &id, Some(a.id));
+            let moved = b
+                .store
+                .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref());
             assert_eq!(moved.is_ok(), renewed, "{quiet} {jump}");
             let whole = session_times(&b, &a.session).2 == b.clock.now() + QUIET;
             assert_eq!(whole, renewed, "{quiet} {jump}");
@@ -1260,7 +1272,10 @@ fn a_finished_issue_cannot_be_claimed() {
     }
     // One that only needs a check can't be given to anyone to work on.
     set_status(&b, &id, "needs_check");
-    let message = invalid(b.store.end_claim(&owner_ctx(), &id, Some(a.id)));
+    let message = invalid(
+        b.store
+            .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref()),
+    );
     assert_eq!(
         message,
         "The work on TST-1 is finished and only needs a check."
@@ -1627,7 +1642,9 @@ fn take_over(b: &Bench, agent: &Agent, place: &str) -> Agent {
 fn lapse(b: &Bench, id: &str, a: &Agent, _: &Agent) {
     b.store.unclaim(&a.ctx(), id, None).unwrap();
     b.pass(25 * MINUTE);
-    b.store.end_claim(&owner_ctx(), id, Some(a.id)).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), id, Some(a.id), b.shown(id).as_ref())
+        .unwrap();
     b.pass(6 * MINUTE);
     assert_eq!(holder(b, id).as_deref(), Some("agent-a"));
     b.store
@@ -1650,10 +1667,14 @@ fn every_way_of_ending_says_why_and_leaves_a_handoff() {
         }),
         ("lapsed", "todo", lapse),
         ("owner", "todo", |b, id, _, _| {
-            b.store.end_claim(&owner_ctx(), id, None).unwrap();
+            b.store
+                .end_claim(&owner_ctx(), id, None, b.shown(id).as_ref())
+                .unwrap();
         }),
         ("moved", "progress", |b, id, _, z| {
-            b.store.end_claim(&owner_ctx(), id, Some(z.id)).unwrap();
+            b.store
+                .end_claim(&owner_ctx(), id, Some(z.id), b.shown(id).as_ref())
+                .unwrap();
         }),
         ("finished", "done", |b, id, _, _| set_status(b, id, "done")),
     ];
@@ -1816,10 +1837,14 @@ fn an_agent_is_told_how_its_last_claim_ended() {
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
     told(&a.ctx(), "unclaimed", "you let it go", "claim");
     claim(&a.ctx());
-    b.store.end_claim(&owner_ctx(), &id, None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, None, b.shown(&id).as_ref())
+        .unwrap();
     told(&a.ctx(), "owner", "the owner ended it", "ask");
     claim(&a.ctx());
-    b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, Some(z.id), b.shown(&id).as_ref())
+        .unwrap();
     b.store.unclaim(&z.ctx(), &id, None).unwrap();
     told(&a.ctx(), "moved", "gave the issue to someone else", "ask");
     claim(&a.ctx());
@@ -1846,7 +1871,8 @@ fn an_agent_is_told_how_its_last_claim_ended() {
     let held = nonlinear_core::ToTrash {
         kind: nonlinear_core::TrashKind::Issue,
         id: id.clone(),
-        held_by: Some("agent-a".into()),
+        had: std::collections::BTreeMap::default(),
+        held_by: b.shown(&id),
     };
     b.store.trash_all(&owner_ctx(), &[held]).unwrap();
     b.store
@@ -1861,9 +1887,13 @@ fn an_agent_is_told_how_its_last_claim_ended() {
     // And so does somebody whom the owner has brought back.
     claim(&back.ctx());
     let crew = a.id.to_string();
-    b.store
-        .trash(&owner_ctx(), nonlinear_core::TrashKind::Crew, &crew)
-        .unwrap();
+    let retire = nonlinear_core::ToTrash {
+        kind: nonlinear_core::TrashKind::Crew,
+        id: crew.clone(),
+        had: b.shown_all(std::slice::from_ref(&id)),
+        held_by: None,
+    };
+    b.store.trash_all(&owner_ctx(), &[retire]).unwrap();
     b.store
         .put_back(&owner_ctx(), nonlinear_core::TrashKind::Crew, &crew)
         .unwrap();
@@ -1934,7 +1964,9 @@ fn a_run_past_its_limit_leaves_no_claim_to_a_run_without_a_name() {
         };
         run(Some("run-1"));
         b.pass(25 * MINUTE);
-        b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
+        b.store
+            .end_claim(&owner_ctx(), &id, Some(z.id), b.shown(&id).as_ref())
+            .unwrap();
         b.pass(6 * MINUTE);
         assert!(held(&b, &id));
 
@@ -1954,8 +1986,11 @@ fn only_the_owner_ends_or_moves_a_claim() {
         ..owner_ctx()
     };
     for ctx in [a.ctx(), z.ctx(), system] {
-        forbidden(b.store.end_claim(&ctx, &id, None));
-        forbidden(b.store.end_claim(&ctx, &id, Some(z.id)));
+        forbidden(b.store.end_claim(&ctx, &id, None, b.shown(&id).as_ref()));
+        forbidden(
+            b.store
+                .end_claim(&ctx, &id, Some(z.id), b.shown(&id).as_ref()),
+        );
     }
     assert_eq!(holder(&b, &id).as_deref(), Some("agent-a"));
 }
@@ -1968,7 +2003,10 @@ fn the_owner_is_told_when_there_is_nothing_to_end_or_nobody_to_move_it_to() {
     let a = b.agent("agent-a", "one");
     let z = b.agent("agent-z", "two");
     let outsider = agent_with(&b, "agent-b", &["OTH"], true, false);
-    let end = |to: Option<i64>| b.store.end_claim(&owner_ctx(), &id, to);
+    let end = |to: Option<i64>| {
+        b.store
+            .end_claim(&owner_ctx(), &id, to, b.shown(&id).as_ref())
+    };
 
     assert!(invalid(end(None)).contains(&id));
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
@@ -2002,7 +2040,11 @@ fn the_owner_cannot_move_a_finished_issue() {
         ("needs_check", "is finished and only needs a check"),
     ] {
         set_status(&b, &id, kind);
-        let message = invalid(b.store.end_claim(&owner_ctx(), &id, Some(a.id)));
+        let message =
+            invalid(
+                b.store
+                    .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref()),
+            );
         assert!(message.contains(says), "{message}");
     }
     assert!(claims(&b).is_empty());
@@ -2015,7 +2057,9 @@ fn the_owner_can_give_out_an_issue_nobody_has_even_a_blocked_one() {
     b.store
         .relate(&owner_ctx(), &blocker, "blocks", &id)
         .unwrap();
-    b.store.end_claim(&owner_ctx(), &id, Some(a.id)).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref())
+        .unwrap();
     assert_eq!(holder(&b, &id).as_deref(), Some("agent-a"));
     assert_eq!(view(&b, &id).status_kind, "progress");
     assert!(events(&b, "claim.override").is_empty());
@@ -2034,7 +2078,9 @@ fn a_claim_the_owner_moves_gets_a_whole_limit_and_the_true_last_heard() {
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let heard = session_times(&b, &z.session);
     b.pass(29 * MINUTE);
-    b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, Some(z.id), b.shown(&id).as_ref())
+        .unwrap();
     let now = b.clock.now();
     let moved = claims(&b).last().unwrap().id;
     assert_eq!(claim_times(&b, moved), (heard.0, now, now + QUIET));
@@ -2053,7 +2099,9 @@ fn a_claim_the_owner_moves_is_not_quiet_from_the_start() {
     only_running(&b, &z, 3 * HOUR);
     b.store.heard(&a.session, Sign::Command).unwrap();
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
-    b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, Some(z.id), b.shown(&id).as_ref())
+        .unwrap();
     assert!(!running_quiet(&b, &id));
     only_running(&b, &z, 2 * HOUR);
     assert!(!running_quiet(&b, &id));
@@ -2068,11 +2116,16 @@ fn the_owner_gives_nothing_to_an_agent_that_only_said_something() {
     // What somebody else holds says nothing about it.
     b.store.claim(&z.ctx(), &third, false, &[]).unwrap();
     let a = b.unseen(&a);
-    let message = invalid(b.store.end_claim(&owner_ctx(), &id, Some(a.id)));
+    let message = invalid(
+        b.store
+            .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref()),
+    );
     assert!(message.contains("on shift"), "{message}");
     // With work of its own it is there.
     b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
-    b.store.end_claim(&owner_ctx(), &id, Some(a.id)).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref())
+        .unwrap();
     assert_eq!(holder(&b, &id).as_deref(), Some("agent-a"));
 }
 
@@ -2080,13 +2133,22 @@ fn the_owner_gives_nothing_to_an_agent_that_only_said_something() {
 fn an_agent_past_its_limit_is_not_on_shift_until_it_is_heard_from() {
     let (b, id, a, _) = two_agents();
     b.pass(QUIET);
-    b.store.end_claim(&owner_ctx(), &id, Some(a.id)).unwrap();
-    b.store.end_claim(&owner_ctx(), &id, None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref())
+        .unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, None, b.shown(&id).as_ref())
+        .unwrap();
     b.pass(1);
-    let message = invalid(b.store.end_claim(&owner_ctx(), &id, Some(a.id)));
+    let message = invalid(
+        b.store
+            .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref()),
+    );
     assert!(message.contains("on shift"), "{message}");
     b.store.heard(&a.session, Sign::Hook).unwrap();
-    b.store.end_claim(&owner_ctx(), &id, Some(a.id)).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref())
+        .unwrap();
     assert!(held(&b, &id));
 }
 
@@ -2333,7 +2395,12 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
             }
             Step::Move(agent, issue) => {
                 let to = agents[*agent].id;
-                let result = b.store.end_claim(&owner_ctx(), &issues[*issue], Some(to));
+                let result = b.store.end_claim(
+                    &owner_ctx(),
+                    &issues[*issue],
+                    Some(to),
+                    b.shown(&issues[*issue]).as_ref(),
+                );
                 let shift = shifts[*agent];
                 match kept[*issue] {
                     // Already there, on shift or not.

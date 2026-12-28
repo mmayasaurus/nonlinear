@@ -856,6 +856,48 @@ fn a_call_goes_on_and_gets_its_line_when_nobody_waits_for_it() {
     assert_eq!(of_it.count(), 1, "{lines:?}");
 }
 
+#[test]
+fn a_failed_last_chat_save_is_reported_even_if_the_log_folds() {
+    for moved in [false, true] {
+        let mut s = running(|settings| settings.every = 10 * LONG);
+        let new = nonlinear_core::NewChat {
+            place: nonlinear_core::ChatPlace::Account {
+                program: nonlinear_wire::AiProgram::ALL[0],
+                account: None,
+            },
+            model: "model-a".into(),
+        };
+        let chat = s.store.chat_new(&owner_ctx(), &new).unwrap();
+        let said = s.store.chat_say(&owner_ctx(), chat, "Go.", &[]).unwrap();
+        let answer = s.store.chat_take(said).unwrap().unwrap();
+        s.store.chat_add(&[(answer, "One".into())]).unwrap();
+        s.store
+            .with_writer(|c| {
+                Ok(c.query_row("PRAGMA max_page_count = 1", [], |r| r.get::<_, i64>(0))?)
+            })
+            .unwrap();
+        s.store.chat_add(&[(answer, "x".repeat(400_000))]).unwrap();
+        let mut log = s.dir.path().join("nonlinear.db-wal");
+        if moved {
+            let aside = s.dir.path().join("aside");
+            fs::rename(&log, &aside).unwrap();
+            log = aside;
+        }
+        let error = s.stop().unwrap_err().to_string();
+        assert!(error.contains("disk is full"), "{error}");
+        let lines = s.lines.all().join("\n");
+        assert!(lines.contains("last words of a chat"), "{lines}");
+        assert!(!lines.contains("everything is saved"), "{lines}");
+        assert!(!lines.contains("Keep nonlinear.db-wal"), "{lines}");
+        assert_eq!(
+            lines.contains("Don't put the old log back"),
+            moved,
+            "{lines}"
+        );
+        assert_eq!(fs::metadata(log).unwrap().len(), 0);
+    }
+}
+
 /// Whatever is still at work goes on saving until it is told no. All that it was told
 /// yes for is in the database itself then, and doesn't need the log.
 #[test]

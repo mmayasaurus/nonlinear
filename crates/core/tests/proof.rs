@@ -96,6 +96,10 @@ fn issue_of(b: &Bench, kind: &str, done_means: &[&str]) -> String {
         done_means: done_means.iter().map(|line| (*line).into()).collect(),
         touches: vec!["src".into()],
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     b.store.create_issue(&owner_ctx(), new, true).unwrap()
 }
@@ -1038,7 +1042,9 @@ fn the_owner_fails_anyones_check() {
     let (b, id, a, z) = two();
     work(&b, &id, &a);
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
-    b.store.check(&owner_ctx(), &id, false, "Not yet.").unwrap();
+    b.store
+        .check_as_shown(&owner_ctx(), &id, false, "Not yet.", b.shown(&id).as_ref())
+        .unwrap();
     let v = view(&b, &id);
     assert_eq!(v.status_kind, "todo");
     assert_eq!(v.claim, None);
@@ -2161,7 +2167,9 @@ fn a_claim_that_somebody_else_finished_or_checked_was_lost() {
     assert_eq!(hears(&a, &id), None);
     // Another agent checks it, and the owner gives the verdict in its place.
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
-    b.store.check(&owner_ctx(), &id, false, "No").unwrap();
+    b.store
+        .check_as_shown(&owner_ctx(), &id, false, "No", b.shown(&id).as_ref())
+        .unwrap();
     assert_eq!(last_reason(&b).as_deref(), Some("checked"));
     assert_eq!(ended_by(&b).as_deref(), Some("owner"));
     let said = hears(&z, &id).unwrap();
@@ -2345,6 +2353,38 @@ fn a_check_from_the_same_run_remembers_earlier_claims_and_sessions() {
         needs_check("owner")
     );
     assert_eq!(mark(&view(&b, &id)), Some("from the same run as the work"));
+}
+
+#[test]
+fn a_takeover_and_another_worker_keep_the_runs_of_both_workers() {
+    for run in ["first", "last", "elsewhere"] {
+        let (b, id, a, z) = two();
+        let other = b.agent("agent-c", "family-z");
+        let folder = b.dir.path();
+        let a = sign_in(&b, &a, folder, Some("first"));
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        let next = sign_in(&b, &a, folder, Some("replacement"));
+        assert_ne!(next.session, a.session);
+        assert_eq!(last_reason(&b).as_deref(), Some("taken over"));
+        let other = sign_in(&b, &other, folder, Some("last"));
+        work(&b, &id, &other);
+        for worker in [&next, &other] {
+            own_work(b.store.claim(&worker.ctx(), &id, false, &[]));
+        }
+        let z = sign_in(&b, &z, folder, Some(run));
+        let claim = b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+        assert_eq!(claim.pass_waits, run != "elsewhere");
+        let got = b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        if run == "elsewhere" {
+            assert_eq!(got, Outcome::Done);
+            assert_eq!(
+                mark(&view(&b, &id)),
+                Some("from the same folder as the work")
+            );
+        } else {
+            assert_eq!(got, needs_check("owner"));
+        }
+    }
 }
 
 #[test]
@@ -2599,6 +2639,19 @@ fn accepting_a_verdict_ends_the_loan() {
     b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
     set_status(&b, &id, "todo");
     assert_eq!(view(&b, &id).own_proof_level, None);
+}
+
+#[test]
+fn adding_the_owners_label_during_the_wait_keeps_the_owners_level() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    b.store
+        .add_label(&owner_ctx(), &id, "I want to see it")
+        .unwrap();
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    set_status(&b, &id, "todo");
+    assert_eq!(view(&b, &id).own_proof_level.as_deref(), Some("owner"));
 }
 
 #[test]

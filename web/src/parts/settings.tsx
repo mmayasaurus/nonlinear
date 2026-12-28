@@ -1,0 +1,82 @@
+import type { ReactNode } from 'react'
+import { AnyWords } from './any-words.tsx'
+import { Words } from './long-words.tsx'
+import './settings.css'
+
+interface SettingsProps {
+  /** What this page is for, in a sentence or two. */
+  intro?: ReactNode
+  /** What the list has in it, for VoiceOver. */
+  label: string
+  /** `SettingsLine`s. */
+  children: ReactNode
+  /** Smaller, below the list. */
+  foot?: ReactNode
+}
+
+/** A page of settings: one narrow column, one line for each thing. It scrolls by itself. */
+export function Settings({ intro, label, children, foot }: SettingsProps) {
+  return (
+    <div className="settings">
+      <div>
+        {intro && (
+          <p className="settings-intro">
+            <AnyWords>{intro}</AnyWords>
+          </p>
+        )}
+        <ul className="settings-list" aria-label={label}>
+          {children}
+        </ul>
+        {foot && (
+          <div className="settings-foot">
+            <AnyWords>{foot}</AnyWords>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+interface SettingsLineProps {
+  /** How it is, as a mark. The words beside it say it too. */
+  mark?: ReactNode
+  name: string
+  /** How it is, in a few words. */
+  state?: ReactNode
+  /** Loud only if something has to be done. */
+  tone?: 'mut' | 'prog' | 'stuck' | 'ink'
+  /** Why, and what comes next. */
+  children?: ReactNode
+  /** Who has to do with it: `Portrait`s. */
+  faces?: ReactNode
+  /** The one thing to do about it, or what it is set to. */
+  action?: ReactNode
+  /** Something is going on here right now. */
+  isNow?: boolean
+}
+
+/** One line of `Settings`: what it is, how it is, and the one thing to do about it. */
+export function SettingsLine({ mark, name, state, tone = 'mut', children, faces, action, isNow = false }: SettingsLineProps) {
+  return (
+    <li className="settings-line" data-now={isNow || undefined}>
+      {mark !== undefined && <span className="settings-mark">{mark}</span>}
+      <div className="settings-words">
+        <h2>
+          <Words>{name}</Words>
+        </h2>
+        {state !== undefined && (
+          <p className="settings-state" data-tone={tone}>
+            <AnyWords>{state}</AnyWords>
+          </p>
+        )}
+        <AnyWords>{children}</AnyWords>
+      </div>
+      {faces !== undefined && <div className="settings-faces">{faces}</div>}
+      {action !== undefined && (
+        <div className="settings-action">
+          <AnyWords inRow>{action}</AnyWords>
+        </div>
+      )}
+    </li>
+  )
+}

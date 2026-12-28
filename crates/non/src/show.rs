@@ -273,6 +273,18 @@ impl Show {
                 .collect();
             parts.push(format!("## Other issues\n{}", links.join("\n")));
         }
+        if !issue.pulls.is_empty() {
+            let pulls: Vec<String> = issue
+                .pulls
+                .iter()
+                .map(|pull| {
+                    let title = field(&pull.label(), &pull.title, true);
+                    let branch = field("Its branch", &pull.branch, true);
+                    format!("{title}\n{branch}\nIt is at {}", pull.url)
+                })
+                .collect();
+            parts.push(format!("## Pull requests\n{}", pulls.join("\n")));
+        }
         parts.push(self.newest_comments(issue));
         apart(parts)
     }

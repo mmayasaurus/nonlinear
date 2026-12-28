@@ -209,21 +209,20 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     // That somebody signed on from this very run is known. A name that a folder says is
     // only what is usual there. So the run is asked about first, and the place counts if
     // the run is nobody's.
-    let looks = client.sign_in(None, Duration::ZERO).is_ok();
-    let names = looks
-        .then(|| by_its_run(&mut client, &place))
-        .flatten()
-        .unwrap_or_default();
+    client.sign_in(None, Duration::ZERO).ok()?;
+    let names = by_its_run(&mut client, &place)?;
     // One key lets the hook report what happened to the whole conversation.
     // Only the server can tell whether that says anything about one agent.
     // The start after a clear goes by the name that is said here, so that one's comes first.
     let its = names
         .iter()
         .find(|name| name_key(name) == name_key(said_here));
-    let name = its.or(names.first()).or(named.as_ref())?;
-    let signed_in = client.sign_in(Some(name), Duration::ZERO).ok()?;
-    if signed_in != SignedIn::Crew {
-        return None;
+    let first = its.or(names.first()).or(named.as_ref())?;
+    let mut name = first;
+    // A name can have gone from the crew since the hook asked whose run it is.
+    let mut others = names.iter().filter(|other| *other != first);
+    while client.sign_in(Some(name), Duration::ZERO).ok()? != SignedIn::Crew {
+        name = others.next()?;
     }
     // After a clear the start has a new name. If only commands named the agents
     // here, that start cannot find them. Leave their shifts for the next command,
@@ -231,7 +230,7 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     let report = if report == Report::Cleared
         && place.program_run.is_none()
         && !names.is_empty()
-        && its.is_none()
+        && its != Some(name)
     {
         Report::Ended
     } else {
@@ -286,6 +285,7 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
 fn by_its_run(client: &mut Client, place: &Place) -> Option<Vec<String>> {
     let whose = client.call(place, Op::WhoseRun, Duration::ZERO).ok()?;
     match whose.ok {
+        Value::Null => Some(Vec::new()),
         Value::String(name) => Some(vec![name]),
         names => shaped(&names),
     }

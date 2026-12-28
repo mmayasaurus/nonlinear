@@ -377,6 +377,12 @@ fn a_question_says_nothing_of_who_has_the_issue() {
     }
 }
 
+fn shown(team: &Team, id: &str) -> Value {
+    let issue = team.owner(json!({ "view": { "id": id } }));
+    let claim = &issue["claim"];
+    json!({ "crew": claim["crew"], "since": claim["since"] })
+}
+
 #[test]
 fn a_refusal_says_which_command_helps() {
     let team = Team::new();
@@ -386,7 +392,10 @@ fn a_refusal_says_which_command_helps() {
     a.does(&["claim", &id]);
     b.does(&["sign-on"]);
     let crew = b.ok(&["whoami"])["crew"].clone();
-    team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": crew } } }));
+    // And had seen who has it.
+    let had = shown(&team, &id);
+    let end = json!({ "id": id, "move_to": crew, "had": had });
+    team.owner(json!({ "owner": { "end_claim": end } }));
     let why = a.fails(2, &["done", &id, "It works"]);
     assert!(why.contains("non next"), "{why}");
     // What it wrote is on no issue, and it can still say it there.
@@ -423,7 +432,9 @@ fn an_agent_whose_issue_went_into_the_trash_is_told_to_do_something_else() {
     let a = team.agent("agent-a");
     let id = team.issue("One");
     a.does(&["claim", &id]);
-    let one = json!({ "kind": "issue", "id": id, "held_by": "agent-a" });
+    // The owner saw who has it, and since when.
+    let held_by = shown(&team, &id);
+    let one = json!({ "kind": "issue", "id": id, "held_by": held_by });
     let events = team.owner(json!({ "owner": { "trash": [one] } }));
     // Nobody can comment on it there either.
     for (words, more) in [
@@ -456,7 +467,8 @@ fn an_agent_whose_claim_the_owner_ended_is_told_to_ask_first() {
     let a = team.agent("agent-a");
     let id = team.issue("One");
     a.does(&["claim", &id]);
-    team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": null } } }));
+    let end = json!({ "id": id, "move_to": null, "had": shown(&team, &id) });
+    team.owner(json!({ "owner": { "end_claim": end } }));
     let ended = "Your claim on TST-1 ended less than a minute ago: the owner ended it. Nobody \
                  has it now. Ask the owner before you claim it again.";
     // Its report can still go on the issue, which needs no claim.
@@ -521,7 +533,8 @@ fn an_agent_whose_issue_the_owner_finished_hears_it_when_it_comments() {
     let a = team.agent("agent-a");
     let id = team.issue("One");
     a.does(&["claim", &id]);
-    team.owner(json!({ "owner": { "mark_done": { "id": id, "text": "It is fine." } } }));
+    let done = json!({ "id": id, "text": "It is fine.", "had": shown(&team, &id) });
+    team.owner(json!({ "owner": { "mark_done": done } }));
     let said = a.does(&["comment", &id, "Half of it."]);
     assert_eq!(
         last(&said),
@@ -548,7 +561,7 @@ fn an_agent_that_was_retired_is_told_to_stand_down() {
     let name = nonlinear_wire::name_key(&team.real("agent-a"));
     let crew = team.server.store.crew_keys_by_name().unwrap();
     let (crew, _) = crew.into_iter().find(|(_, key)| *key == name).unwrap();
-    let it = json!({ "kind": "crew", "id": crew.to_string() });
+    let it = json!({ "kind": "crew", "id": crew.to_string(), "had": { &id: shown(&team, &id) } });
     team.owner(json!({ "owner": { "trash": [it] } }));
     let stand_down = "\"agent-a\" was retired by the owner. STAND DOWN: stop working. If that is \
                       a mistake, tell the owner; they can bring \"agent-a\" back.\n";
@@ -571,6 +584,7 @@ fn an_agent_that_was_retired_is_told_to_stand_down() {
     let said = unknown.fails(1, &["--agent", "agent-x", "next"]);
     assert!(said.contains("Check how it is spelled"), "{said}");
     // Once the owner has brought it back, it goes on.
+    let it = json!({ "kind": "crew", "id": crew.to_string() });
     team.owner(json!({ "owner": { "put_back": [it] } }));
     a.does(&["sign-on"]);
     a.does(&["claim", &id]);
@@ -592,19 +606,15 @@ fn nothing_of_a_paused_project_is_offered_and_a_claim_says_so() {
         offered.contains("or that belong to a project that the owner has paused"),
         "{offered}"
     );
-    let claimed = a.does(&["claim", &id]);
-    assert_eq!(
-        claimed,
-        "TST-1 is yours. To read it: non brief TST-1\nTake care: the owner has paused its \
-         project, so it wasn't offered to you:\n> For later\nGo on only if you were told to \
-         take this issue.\n"
-    );
-    // Whoever has the issue already was offered it, or was told to take it. That one
-    // learns of the pause, and what to do with work that is half done.
     assert_eq!(
         a.does(&["claim", &id]),
-        "TST-1 is already yours. To read it: non brief TST-1\nTake care: the owner has paused \
-         its project since:\n> For later\nAsk whether to go on.\n"
+        "TST-1 is yours. To read it: non brief TST-1\nThe owner has paused this project.\n\
+         > For later\nGo on only if you were told to take this issue.\n"
+    );
+    assert_eq!(
+        a.does(&["claim", &id]),
+        "TST-1 is already yours. To read it: non brief TST-1\nThe owner has paused this project.\n\
+         > For later\nAsk the owner whether to go on.\n"
     );
     // An issue of a project that goes on says nothing of the kind.
     let other = team.issue("Two");
@@ -612,6 +622,30 @@ fn nothing_of_a_paused_project_is_offered_and_a_claim_says_so() {
         a.does(&["claim", &other]),
         "TST-2 is yours. To read it: non brief TST-2\n"
     );
+}
+
+#[test]
+fn a_project_can_be_paused_after_its_issues_were_offered() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let project = json!({ "team": "TST", "name": "For later", "state": "started" });
+    let project = team.owner(json!({ "owner": { "add_project": project } }));
+    let first = team.issue_with(json!({ "title": "One", "project": project }));
+    let second = team.issue_with(json!({ "title": "Two", "project": project }));
+    a.does(&["sign-on"]);
+    let offered = a.does(&["next"]);
+    assert!(
+        offered.contains(&first) && offered.contains(&second),
+        "{offered}"
+    );
+    a.does(&["claim", &first]);
+    let pause = json!({ "field": "state", "from": "started", "to": "paused" });
+    team.owner(json!({ "edit": [{ "what": { "project": project }, "changes": [pause] }] }));
+    let again = a.ok(&["claim", &first]);
+    assert_eq!(again["already_yours"], true);
+    assert_eq!(again["paused_project"], "For later");
+    let claimed = a.does(&["claim", &second]);
+    assert!(!claimed.contains("wasn't offered"), "{claimed}");
 }
 
 #[test]

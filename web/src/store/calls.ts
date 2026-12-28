@@ -1,0 +1,289 @@
+import type { Accounts } from '../wire/Accounts.ts'
+import type { AskView } from '../wire/AskView.ts'
+import type { Attached } from '../wire/Attached.ts'
+import type { AttachedFile } from '../wire/AttachedFile.ts'
+import type { BackedUp } from '../wire/BackedUp.ts'
+import type { Basics } from '../wire/Basics.ts'
+import type { BeforeTrash } from '../wire/BeforeTrash.ts'
+import type { Changes } from '../wire/Changes.ts'
+import type { ClaimReply } from '../wire/ClaimReply.ts'
+import type { CommentView } from '../wire/CommentView.ts'
+import type { CrewMember } from '../wire/CrewMember.ts'
+import type { DraftView } from '../wire/DraftView.ts'
+import type { Emptied } from '../wire/Emptied.ts'
+import type { Filed } from '../wire/Filed.ts'
+import type { HistoryLine } from '../wire/HistoryLine.ts'
+import type { Hit } from '../wire/Hit.ts'
+import type { HookChange } from '../wire/HookChange.ts'
+import type { HookPlace } from '../wire/HookPlace.ts'
+import type { IssueView } from '../wire/IssueView.ts'
+import type { Joining } from '../wire/Joining.ts'
+import type { Me } from '../wire/Me.ts'
+import type { MacShows } from '../wire/MacShows.ts'
+import type { MovedToTeam } from '../wire/MovedToTeam.ts'
+import type { NextItem } from '../wire/NextItem.ts'
+import type { Op } from '../wire/Op.ts'
+import type { Outcome } from '../wire/Outcome.ts'
+import type { OwnerOp } from '../wire/OwnerOp.ts'
+import type { ProjectLine } from '../wire/ProjectLine.ts'
+import type { Reported } from '../wire/Reported.ts'
+import type { RowsPage } from '../wire/RowsPage.ts'
+import type { RunsOn } from '../wire/RunsOn.ts'
+import type { Trash } from '../wire/Trash.ts'
+import type { Undone } from '../wire/Undone.ts'
+import type { WindowOp } from '../wire/WindowOp.ts'
+
+/** The name of a call: the whole of a short one, or the one key of the others. */
+type Name<O> = O extends string ? O : O extends object ? keyof O : never
+
+// What each call answers. `wire` says it only in words, so this is the one place where
+// TypeScript learns it. A new call doesn't compile until it has a line here.
+
+interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown> {
+  whoami: Me
+  /** Only an agent's program asks this. */
+  runs_on: RunsOn
+  whose_run: string | string[] | null
+  retired: string | null
+  sign_on: string
+  sign_off: null
+  next: NextItem[]
+  list: IssueView[]
+  /** Each area with its number of open issues. */
+  areas: [string, number][]
+  projects: ProjectLine[]
+  mine: IssueView[]
+  view: IssueView
+  comments: CommentView[]
+  file: AttachedFile
+  search: Hit[]
+  brief: string
+  claim: ClaimReply
+  unclaim: null
+  comment: number
+  handoff: null
+  attach: Attached
+  prove: null
+  check: Outcome
+  ask: number
+  ask_list: AskView[]
+  ask_answered: AskView
+  stuck: null
+  create: string
+  edit: number[]
+  edit_issue: number[]
+  relate: null
+  unrelate: null
+  resolve: null
+  done: Outcome
+  learn: number
+  heard: null
+  /** Only an agent's program says this. */
+  run: Reported
+  told: null
+}
+
+interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
+  add_team: number
+  add_project: number
+  add_status: number
+  add_label_to_team: number
+  place: number[]
+  move_to_team: MovedToTeam
+  add_crew: number
+  rename_crew: null
+  answer: null
+  reject_report: null
+  end_claim: null
+  mark_done: Outcome
+  undo: Undone
+  trash: number[]
+  put_back: number[]
+  empty_trash: Emptied
+  file_issue: Filed
+  join_labels: number[]
+  call_owner: number[]
+  set_second_backup_folder: null
+  back_up_now: BackedUp
+}
+
+interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
+  rows: RowsPage
+  basics: Basics
+  history: HistoryLine[]
+  changes_since: Changes
+  trash: Trash
+  before_trash: BeforeTrash
+  before_join: Joining
+  set_pref: null
+  set_draft: null
+  drafts: DraftView[]
+  drafts_named: DraftView[]
+  crew: CrewMember[]
+  work_of: CrewMember
+  accounts: Accounts
+  add_account: number
+  hooks: HookPlace[]
+  hook_change: HookChange
+  change_hooks: null
+  pick_folder: string | null
+  save_as: string | null
+  open_link: null
+  open_file: null
+  show_in_finder: null
+  new_window: null
+  sign_in: null
+  at_login: boolean
+  mac_shows: MacShows
+  ask_for_notices: MacShows
+  open_notice_settings: null
+}
+
+/** What a call answers. */
+export type AnswerTo<O> = O extends { owner: infer Own }
+  ? OwnerAnswers[Name<Own> & keyof OwnerAnswers]
+  : O extends { window: infer Own }
+    ? WindowAnswers[Name<Own> & keyof WindowAnswers]
+    : Answers[Name<O> & keyof Answers]
+
+/** What to do with a call whose answer got lost on the way.
+    - `looks`: it changes nothing, so it is asked again.
+    - `changes`: it is sent again as the same request. The server remembers those, and gives
+      the first answer again instead of doing it twice.
+    - `once`: the server doesn't remember it. A second one would open a second dialog, or make
+      a second backup. So nobody sends it again by themselves. */
+export type Kind = 'looks' | 'changes' | 'once'
+
+const kinds = {
+  whoami: 'looks',
+  runs_on: 'looks',
+  whose_run: 'looks',
+  retired: 'looks',
+  sign_on: 'changes',
+  sign_off: 'changes',
+  next: 'looks',
+  list: 'looks',
+  areas: 'looks',
+  projects: 'looks',
+  mine: 'looks',
+  view: 'looks',
+  comments: 'looks',
+  file: 'looks',
+  search: 'looks',
+  brief: 'looks',
+  claim: 'changes',
+  unclaim: 'changes',
+  comment: 'changes',
+  handoff: 'changes',
+  attach: 'changes',
+  prove: 'changes',
+  check: 'changes',
+  ask: 'changes',
+  ask_list: 'looks',
+  ask_answered: 'changes',
+  stuck: 'changes',
+  create: 'changes',
+  edit: 'changes',
+  edit_issue: 'changes',
+  relate: 'changes',
+  unrelate: 'changes',
+  resolve: 'changes',
+  done: 'changes',
+  learn: 'changes',
+  heard: 'once',
+  run: 'once',
+  told: 'once',
+} as const satisfies Record<Exclude<Name<Op>, 'owner' | 'window'>, Kind>
+
+const ownerKinds = {
+  add_team: 'changes',
+  add_project: 'changes',
+  add_status: 'changes',
+  add_label_to_team: 'changes',
+  place: 'changes',
+  move_to_team: 'changes',
+  add_crew: 'changes',
+  rename_crew: 'changes',
+  answer: 'changes',
+  reject_report: 'changes',
+  end_claim: 'changes',
+  mark_done: 'changes',
+  undo: 'changes',
+  trash: 'changes',
+  put_back: 'changes',
+  empty_trash: 'changes',
+  join_labels: 'changes',
+  file_issue: 'changes',
+  call_owner: 'changes',
+  set_second_backup_folder: 'changes',
+  back_up_now: 'once',
+} as const satisfies Record<Name<OwnerOp>, Kind>
+
+const windowKinds = {
+  rows: 'looks',
+  basics: 'looks',
+  history: 'looks',
+  changes_since: 'looks',
+  trash: 'looks',
+  before_trash: 'looks',
+  before_join: 'looks',
+  set_pref: 'changes',
+  set_draft: 'changes',
+  drafts: 'looks',
+  drafts_named: 'looks',
+  crew: 'looks',
+  work_of: 'looks',
+  accounts: 'looks',
+  add_account: 'changes',
+  hooks: 'looks',
+  hook_change: 'looks',
+  // A second one finds the lines as they should be, and that counts as done.
+  change_hooks: 'changes',
+  pick_folder: 'once',
+  save_as: 'once',
+  open_link: 'once',
+  open_file: 'once',
+  show_in_finder: 'once',
+  new_window: 'once',
+  sign_in: 'once',
+  at_login: 'once',
+  github: 'looks',
+  repos_to_choose: 'looks',
+  mac_shows: 'looks',
+  // The Mac asks the owner, and opens its settings: a second one would do that twice.
+  ask_for_notices: 'once',
+  open_notice_settings: 'once',
+} as const satisfies Record<Name<WindowOp>, Kind>
+
+type Looks<O, Table> = O extends unknown ? Table[Name<O> & keyof Table] extends 'looks' ? O : never : never
+export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>, typeof kinds>
+  | { window: Looks<WindowOp, typeof windowKinds> }
+
+/** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
+const dialogs: ReadonlySet<string> = new Set<Name<WindowOp>>(['pick_folder', 'save_as'])
+
+function nameOf(op: object | string): string {
+  return typeof op === 'string' ? op : (Object.keys(op)[0] ?? '')
+}
+
+/** The name of a call, without what is in it: `edit`, `place`, `set_pref`. */
+export function callName(op: Op): string {
+  if (typeof op === 'object' && 'owner' in op) return nameOf(op.owner)
+  if (typeof op === 'object' && 'window' in op) return nameOf(op.window)
+  return nameOf(op)
+}
+
+export function kindOf(op: Op): Kind {
+  const name = callName(op)
+  const of: Partial<Record<string, Kind>> =
+    typeof op === 'object' && 'owner' in op
+      ? ownerKinds
+      : typeof op === 'object' && 'window' in op
+        ? windowKinds
+        : kinds
+  return of[name] ?? 'once'
+}
+
+export function takesItsTime(op: Op): boolean {
+  return dialogs.has(callName(op))
+}

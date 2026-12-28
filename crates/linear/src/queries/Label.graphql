@@ -1,0 +1,6 @@
+query Label($id: String!) {
+  issueLabel(id: $id) {
+    id createdAt updatedAt archivedAt
+      lastAppliedAt name description color isGroup groupType parent { id } team { id } inheritedFrom { id } creator { id }
+  }
+}

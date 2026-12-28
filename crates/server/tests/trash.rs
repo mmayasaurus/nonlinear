@@ -128,6 +128,19 @@ async fn whoever_is_retired_while_their_request_arrives_is_nobody_that_is_known(
     assert_eq!(s.one::<i64>("SELECT count(*) FROM sent_files"), 0);
 }
 
+#[tokio::test]
+async fn a_retired_agent_gets_no_word_about_an_earlier_try() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    let claim = json!({ "claim": { "id": s.issue("one").await } });
+    let call = json!({ "request_id": Uuid::new_v4(), "place": a.place(), "op": claim });
+    let body = sent_too_late(&s, 1, serde_json::to_vec(&call).unwrap());
+    let request = request(Method::POST, "/v1/call", Some(&a.key));
+    let refused = s.send(request.body(body).unwrap()).await;
+    assert_eq!(refused.stand_down(), Some("retired"));
+    assert_eq!(refused.body.get("nothing_done"), None, "{}", refused.body);
+}
+
 /// Whether the disk that every folder called `asleep` is on was asked for something, and
 /// whether it answers.
 static ASKED: AtomicBool = AtomicBool::new(false);
@@ -411,7 +424,9 @@ async fn the_jobs_forget_the_folder_of_an_agent_that_has_left() {
     let on = json!({ "sign_on": { "hooked": false, "wrapped": false, "take_over": false } });
     s.call(&agent, on).await.ok();
     s.call(&agent, json!({ "claim": { "id": id } })).await.ok();
-    let goes = json!([{ "kind": "issue", "id": id, "held_by": "agent-a" }]);
+    let since = s.store.view_issue(&id).unwrap().claim.unwrap().since;
+    let held_by = json!({ "crew": "agent-a", "since": since });
+    let goes = json!([{ "kind": "issue", "id": id, "held_by": held_by }]);
     s.call(&s.owner(), json!({ "owner": { "trash": goes } }))
         .await
         .ok();

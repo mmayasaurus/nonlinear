@@ -21,6 +21,7 @@ use crate::edit_events::Said;
 use crate::error::about_path;
 use crate::issues::{issue_name, no_hidden_words};
 use crate::keys::{key_hash, new_key, same_hash};
+use crate::owner_name::{not_the_owners, owner_name};
 use crate::sizes::TEAMS;
 use crate::store::{SYSTEM, newest_event};
 use crate::teams::team_id;
@@ -62,11 +63,9 @@ pub(crate) struct Session {
     /// The run's name: what `non run` called it, or else the agent program's own.
     pub external_id: Option<String>,
     /// If `non run` named it, the own name of the program that was last at work in it.
-    /// Only a hook of the program says that.
+    /// A command can name it too.
     pub program_run: Option<String>,
-    /// A command can name the program even when no hook of it was heard.
-    command_run: Option<String>,
-    /// When a hook of that program last said something, or of the one whose run this is.
+    /// When that program last named itself in a command or a hook.
     /// Nothing once it has said that the program ended.
     pub program_heard: Option<Ms>,
     cleared_at: Option<Ms>,
@@ -183,8 +182,7 @@ impl Session {
             && matches!((self.program(), &spot.program_run), (Some(a), Some(b)) if a != b)
     }
 
-    /// In a run that `non run` named, the program that is at work in it, as far as its
-    /// hooks say so.
+    /// In a run that `non run` named, the program last heard from until it ends.
     pub(crate) fn program(&self) -> Option<&str> {
         self.program_heard.and(self.program_run.as_deref())
     }
@@ -347,11 +345,21 @@ impl Store {
             teams: Vec::new(),
             teams_in_trash: Vec::new(),
             session: None,
+            owner_name: None,
+        };
+        // Everybody hears what the owner is called.
+        let nobody = |role| {
+            self.read(|conn| {
+                Ok(Me {
+                    owner_name: owner_name(conn)?,
+                    ..nobody(role)
+                })
+            })
         };
         let id = match ctx.actor {
             Actor::Crew(id) => id,
-            Actor::Owner | Actor::System => return Ok(nobody(Role::Owner)),
-            Actor::ReadOnly => return Ok(nobody(Role::ReadOnly)),
+            Actor::Owner | Actor::System => return nobody(Role::Owner),
+            Actor::ReadOnly => return nobody(Role::ReadOnly),
         };
         self.read(|conn| {
             let (name, family) =
@@ -382,6 +390,7 @@ impl Store {
                 teams: teams(conn, id, false)?,
                 teams_in_trash: teams(conn, id, true)?,
                 session,
+                owner_name: owner_name(conn)?,
             })
         })
     }
@@ -444,10 +453,25 @@ impl Store {
         let Some(session) = self.find_session(crew, from)? else {
             return Ok(None);
         };
-        if (session.external_id.is_some() || (run.is_none() && session.run_ended_at.is_none()))
-            && (from.program_run.is_none()
-                || session.command_run == from.program_run
-                || session.program().is_some())
+        // Only a command that names the program says it is still there. It may
+        // have ended or given way to another program since we looked.
+        if from.program_run.is_some() && session.program() == from.program_run.as_deref() {
+            self.without_history(|tx| {
+                tx.conn.execute(
+                    "UPDATE sessions SET program_heard = ?1 WHERE id = ?2 AND ended_at IS NULL
+                     AND external_id = ?3 AND program_run = ?4 AND program_heard IS NOT NULL",
+                    params![tx.now, session.id, run, from.program_run],
+                )?;
+                Ok(())
+            })?;
+        }
+        // A script can sign on before its program names itself. After a program
+        // ends, a different one can name itself in the same way.
+        let names_program = |s: &Session| {
+            run.is_some() && from.program_run.is_some() && s.program_run != from.program_run
+        };
+        if (session.external_id.is_some() && !names_program(&session))
+            || (run.is_none() && session.run_ended_at.is_none())
         {
             return Ok(Some(session.id));
         }
@@ -470,21 +494,17 @@ impl Store {
                 }
                 return another_run(tx.conn, crew, tx.now, tx.limits, session, from);
             }
-            take_run(tx, session, run)?;
-            if from.program_run.is_some() && session.command_run != from.program_run {
-                tx.conn.execute(
-                    "UPDATE sessions SET command_run = ?1 WHERE id = ?2",
-                    params![from.program_run, session.id],
-                )?;
-                tx.event(
-                    "session.run",
-                    None,
-                    Value::Null,
-                    json!({ "session": session.id, "run": from.own_run() }),
-                )?;
+            if session.external_id.is_some() {
+                if !names_program(session) {
+                    return Ok(Some(session.id.clone()));
+                }
+                let after = json!({ "session": session.id, "run": from.program_run });
+                tx.event("session.run", None, Value::Null, after)?;
+            } else {
+                take_run(tx, session, run)?;
             }
+            shares_its_run(tx, crew, from)?;
             claims::note_place(tx, &session.id, None)?;
-            shares_its_run(tx, crew, run)?;
             Ok(Some(session.id.clone()))
         })
     }
@@ -721,6 +741,7 @@ pub(crate) fn set_name(tx: &Tx, id: i64, name: &str) -> Result<(), CoreError> {
 /// The form names are compared in, refused if someone else has it. Those who are
 /// retired keep their names.
 fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<String, CoreError> {
+    not_the_owners(conn, name)?;
     let key = name_key(name);
     let holder: Option<(i64, String, bool)> = conn
         .query_row(
@@ -877,7 +898,7 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
              program_run, cleared_at, run_ended_at, program_heard, wrapped, watched, {},
              cleared_in, EXISTS(SELECT 1 FROM claims
                  WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL), run_before,
-             took_over, run_by_hook, command_run
+             took_over, run_by_hook
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
         claims::SEEN
     ))?;
@@ -903,7 +924,6 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
                 run_before: r.get(16)?,
                 took_over: r.get(17)?,
                 run_by_hook: r.get(18)?,
-                command_run: r.get(19)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -960,9 +980,9 @@ pub(crate) fn come_on_shift(
             resume(tx, session, on, at, same_run)?;
         }
         if !on.hooked {
-            claims::note_place(tx, &session.id, None)?;
             claims::its_own_command(tx, &session.id)?;
-            shares_its_run(tx, crew, at.run.as_deref())?;
+            shares_its_run(tx, crew, at)?;
+            claims::note_place(tx, &session.id, None)?;
         }
         return Ok(session.id.clone());
     }
@@ -976,7 +996,7 @@ pub(crate) fn come_on_shift(
     let id = start(tx, crew, on, at, by_itself)?;
     // A hook doesn't know better than whoever is there. It was asked whose run this is.
     if !on.hooked {
-        shares_its_run(tx, crew, at.run.as_deref())?;
+        shares_its_run(tx, crew, at)?;
     }
     Ok(id)
 }
@@ -995,20 +1015,32 @@ pub(crate) fn come_on_shift(
 /// ends.
 ///
 /// In a run that `non run` named, the program's own name still tells two apart.
-pub(crate) fn shares_its_run(tx: &Tx, crew: i64, run: Option<&str>) -> Result<(), CoreError> {
-    let Some(run) = run else {
+pub(crate) fn shares_its_run(tx: &Tx, crew: i64, at: &Spot) -> Result<(), CoreError> {
+    let Some(run) = at.run.as_deref() else {
         return Ok(());
     };
+    // A helper's command can name the program before any hook speaks for it.
+    // That tells us which end to listen for, but not that it has working hooks.
+    if let Some(program) = &at.program_run {
+        tx.conn.execute(
+            "UPDATE sessions SET program_run = ?1, program_heard = ?2,
+                 run_before = iif(run_before = ?1, NULL, run_before)
+             WHERE crew_id = ?3 AND external_id = ?4 AND ended_at IS NULL
+               AND (program_run IS NOT ?1 OR program_heard IS NOT NULL)",
+            params![program, tx.now, crew, run],
+        )?;
+    }
     type Other = (String, Option<Ms>, bool, bool, Ms);
     let mut others = tx.conn.prepare(
         "SELECT id, run_by_hook, hooked, EXISTS(SELECT 1 FROM claims
              WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL), started_at
          FROM sessions
          WHERE external_id = ?1 AND crew_id != ?2 AND ended_at IS NULL AND NOT wrapped
+           AND (?3 IS NULL OR program_run = ?3)
          ORDER BY rowid",
     )?;
     let others = others
-        .query_map(params![run, crew], |r| {
+        .query_map(params![run, crew, at.program_run], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
         })?
         .collect::<Result<Vec<Other>, _>>()?;
@@ -1036,7 +1068,7 @@ pub(crate) fn shares_its_run(tx: &Tx, crew: i64, run: Option<&str>) -> Result<()
 fn leaves_the_run(tx: &Tx, session: &str, run: &str, heard: Ms) -> Result<(), CoreError> {
     claims::forget_run(tx, session)?;
     tx.conn.execute(
-        "UPDATE sessions SET external_id = NULL, hooked = 0, program_run = NULL, command_run = NULL,
+        "UPDATE sessions SET external_id = NULL, hooked = 0, program_run = NULL,
              program_heard = NULL, run_by_hook = NULL, cleared_at = NULL, cleared_in = NULL
          WHERE id = ?1",
         [session],
@@ -1080,8 +1112,8 @@ fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<
     let id = Uuid::new_v4().to_string();
     tx.conn.execute(
         "INSERT INTO sessions(id, crew_id, program, folder, worktree, external_id, hooked,
-             wrapped, started_at, last_heard, last_moved, expires_at, by_itself, took_over, command_run)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9, ?10, ?11, ?12)",
+             wrapped, started_at, last_heard, last_moved, expires_at, by_itself, took_over)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9, ?10, ?11)",
         params![
             id,
             crew,
@@ -1093,8 +1125,7 @@ fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<
             on.wrapped,
             tx.now,
             by_itself,
-            on.take_over && at.run.is_none(),
-            at.program_run
+            on.take_over && at.run.is_none()
         ],
     )?;
     // Gives it its limit.
@@ -1148,7 +1179,7 @@ pub(crate) fn resume(
              folder = ?5, worktree = ?6, by_itself = 0, cleared_at = NULL, cleared_in = NULL,
              run_ended_at = NULL, program_run = iif(?8, program_run, NULL),
              program_heard = iif(?8, program_heard, NULL),
-             took_over = took_over AND ?2 IS NULL, command_run = ?10
+             took_over = took_over AND ?2 IS NULL
          WHERE id = ?7",
         params![
             on.program,
@@ -1159,8 +1190,7 @@ pub(crate) fn resume(
             worktree,
             id,
             same_run,
-            by_hand,
-            at.program_run
+            by_hand
         ],
     )?;
     refresh(tx, id, Sign::Command)?;
@@ -1183,7 +1213,7 @@ pub(crate) fn take_run(tx: &Tx, session: &Session, run: Option<&str>) -> Result<
     }
     tx.conn.execute(
         "UPDATE sessions SET external_id = coalesce(external_id, ?1), run_ended_at = NULL,
-             program_run = NULL, program_heard = NULL, command_run = NULL,
+             program_run = NULL, program_heard = NULL,
              run_before = iif(?1 IS NULL, run_before, NULL), took_over = 0
          WHERE id = ?2",
         params![run, session.id],

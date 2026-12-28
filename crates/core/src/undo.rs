@@ -18,12 +18,17 @@ use crate::claims::{NEEDS_CHECK, holder, status_kind};
 use crate::crew_settings::teams_in_words;
 use crate::edit::{Purpose, Since, edit_in, now};
 use crate::edit_events::name_of;
+use crate::edit_issue::{set_proof_level, stays_for_the_owner};
 use crate::edit_rules::{Kind, changed_by};
 use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
 use crate::issues::{is_there, issue_name, proof_level};
+use crate::label_join::{current_join, held_up_by, lies_in_the_trash, turned_around, worn_again};
+use crate::label_names::OWNER_CHECKS;
+use crate::labels::{level_since, one_shows, own_level, own_looks};
 use crate::moved_issues::{Moving, move_back};
+use crate::owner_name::called_again;
 use crate::relations::tie_again;
 use crate::retired::is_about_an_owner;
 use crate::store::{Call, newest_event};
@@ -74,7 +79,7 @@ pub(crate) struct Event {
 }
 
 impl Event {
-    fn read(conn: &Connection, id: i64) -> Result<Event, CoreError> {
+    pub(crate) fn read(conn: &Connection, id: i64) -> Result<Event, CoreError> {
         let sql = "SELECT kind, issue_id, before, after FROM events WHERE id = ?1";
         let (kind, issue, before, after): (String, Option<i64>, String, String) =
             conn.query_row(sql, [id], |r| {
@@ -91,19 +96,29 @@ impl Event {
 }
 
 fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> {
-    let verdict = verdict_on(tx.conn, event)?.map_err(|why| CoreError::Invalid(why.into()))?;
+    let at = newest_event(tx.conn)?;
+    let for_event = |id| verdict_on(tx.conn, id)?.map_err(|why| CoreError::Invalid(why.into()));
+    let mut verdict = for_event(event)?;
+    let mut joining_again = false;
+    if let Some(&(id, _)) = verdict.ways.iter().find(|(_, way)| *way == Way::Joined) {
+        let (latest, again) = current_join(tx.conn, &Event::read(tx.conn, id)?, at)?;
+        joining_again = again;
+        if verdict.ways[0].0 != latest {
+            verdict = for_event(latest)?;
+        }
+    }
     let step = verdict.ways.first().map(|(first, _)| *first);
     let call = tx.call.map(|call| Call {
         undoes: step,
         ..call
     });
     let tx = &Tx { call, ..*tx };
-    let at = newest_event(tx.conn)?;
     let step: Vec<i64> = verdict.ways.iter().map(|(id, _)| *id).collect();
     let marks = Marks::of(tx.conn, &step)?;
     let since = RefCell::default();
     let mut said = Told::default();
     let mut went_too = Vec::new();
+    let mut join_mark = None;
     for (id, way) in &verdict.ways {
         if *way == Way::Trash {
             let_go_first(tx, &Event::read(tx.conn, *id)?)?;
@@ -119,7 +134,23 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         match way {
             Way::Edit(_) if keep_level && event.kind == "issue.proof_level" => {}
             Way::Edit(kind) => {
-                let back = way_back(tx.conn, *kind, &event)?;
+                let mut back = way_back(tx.conn, *kind, &event)?;
+                let level = back
+                    .changes
+                    .iter_mut()
+                    .find(|one| one.field == Field::ProofLevel);
+                if let (Some(level), Some(issue)) = (level, event.issue)
+                    && level.to != "owner"
+                    && stays_for_the_owner(tx.conn, issue, &event)?
+                {
+                    // Compare and ask about the level the issue will actually get.
+                    level.to = json!("owner");
+                    if !said.level_stays.contains(&issue)
+                        && own_level(tx.conn, issue)?.as_deref() == Some("owner")
+                    {
+                        said.level_stays.push(issue);
+                    }
+                }
                 let before = newest_event(tx.conn)?;
                 edit_in(tx, slice::from_ref(&back), purpose)?;
                 // One that was as wanted already isn't spoken of.
@@ -140,6 +171,29 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                     put_in(tx, &one.outside(tx.conn)?, None)?;
                 }
             }
+            // A repeat join works out all the changes together, just like a new join.
+            Way::Worn(_) if joining_again => {}
+            Way::Worn(kind) => {
+                let done = if lies_in_the_trash(tx.conn, &event)? {
+                    worn_again(tx, &event).map(|more| went_too.extend(more))
+                } else {
+                    // The line about the two labels says what this is a part of.
+                    let back = way_back(tx.conn, *kind, &event)?;
+                    edit_in(tx, &[back], purpose)
+                };
+                // One of many can hold up all of it, so the refusal says which.
+                done.map_err(|why| held_up_by(tx.conn, &event, why))?;
+            }
+            Way::Joined => {
+                let (so, mark) = turned_around(tx, &event, &step, &mut went_too)?;
+                said.also.push((None, so));
+                join_mark = mark;
+            }
+            Way::Called => {
+                let (so, more) = called_again(tx, &event, at)?;
+                said.also.push((None, so));
+                went_too.extend(more);
+            }
             Way::Untie => tie_again(tx, &event.after, false)?,
             Way::Tie => tie_again(tx, &event.before, true)?,
             Way::Team => said.moving(move_back(tx, &event)?),
@@ -150,6 +204,27 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 let issue = issue.map(|issue| issue_name(tx.conn, issue)).transpose()?;
                 said.also.push((issue, so));
                 went_too.extend(more);
+            }
+            // Only a return that set the level can take it away again.
+            // Someone may since have chosen that same level by hand.
+            Way::None if event.kind == "issue.proof_level" => {
+                let field = name_of(Field::ProofLevel);
+                if event.after["fields"][&field] == "owner"
+                    && let Some(issue) = event.issue
+                    && own_level(tx.conn, issue)?.as_deref() == Some("owner")
+                    && !one_shows(&own_looks(tx.conn, issue)?)
+                {
+                    let back = &event.before["fields"][&field];
+                    if let Some(change) = level_since(tx.conn, issue, event.id, at + 1)? {
+                        went_too.push(change.question(
+                            tx.conn,
+                            issue,
+                            Some("owner".into()),
+                            value_words(tx.conn, Field::ProofLevel, back)?,
+                        )?);
+                    }
+                    set_proof_level(tx, issue, back)?;
+                }
             }
             // Whoever had it doesn't have it again. For who was retired that is said already.
             Way::None => {
@@ -178,7 +253,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         over.push(one.said);
         said.ended.push((one.issue, one.crew));
     }
-    let shown = mark_of(&over, step.first().copied());
+    let shown = mark_of(&over, step.first().copied(), join_mark);
     if !over.is_empty() && anyway != Some(shown.as_str()) {
         return Err(CoreError::ChangedSince {
             changed: over,
@@ -188,7 +263,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let had = said.had_it(tx.conn)?;
     let events = events_of_step(tx.conn, at)?;
     let message = match events.as_slice() {
-        [] => "It is as it was before already, so nothing changed.".into(),
+        [] if said.level_stays.is_empty() => {
+            "It is as it was before already, so nothing changed.".into()
+        }
         _ => said.message(tx.conn, &had, &over, step.first().copied())?,
     };
     Ok(Undone {
@@ -311,7 +388,7 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
 /// did that at another time.
 ///
 /// Where an issue stands by now is shown and isn't part of the mark. Where it would go is.
-fn mark_of(over: &[ChangedSince], step: Option<i64>) -> String {
+fn mark_of(over: &[ChangedSince], step: Option<i64>, join: Option<String>) -> String {
     let one = |one: &ChangedSince| {
         let ChangedSince {
             what,
@@ -331,6 +408,7 @@ fn mark_of(over: &[ChangedSince], step: Option<i64>) -> String {
         json!([what, field, called, now, back, by, also, at]).to_string()
     };
     let mut all: Vec<String> = over.iter().map(one).collect();
+    all.extend(join);
     all.sort_unstable();
     hex(&Sha256::digest(json!([step, all]).to_string())[..8])
 }
@@ -421,6 +499,8 @@ struct Told {
     /// or went there.
     also: Vec<(Option<String>, String)>,
     moved: Vec<Moving>,
+    /// The issues that keep the owner's level, because the label for that is on.
+    level_stays: Vec<i64>,
     /// Whose claims had ended, by the numbers of the issue and of the crew member.
     ended: Vec<(i64, i64)>,
 }
@@ -641,6 +721,16 @@ impl Told {
         }
         if with_more(&[Field::Labels]) {
             said.push(format!("{ONLY_THE_LAST} is on."));
+        }
+        for issue in &self.level_stays {
+            // A move that went back after that can have taken both along.
+            if !one_shows(&own_looks(conn, *issue)?) {
+                continue;
+            }
+            said.push(format!(
+                "The level of proof of {} stays, because the label \"{OWNER_CHECKS}\" is on.",
+                issue_name(conn, *issue)?
+            ));
         }
         Ok(said.join(" "))
     }

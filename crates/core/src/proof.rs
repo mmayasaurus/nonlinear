@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, named_params, params};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::access::find_to_change;
@@ -15,16 +16,18 @@ use crate::claims::{
     self, Ending, Held, NEEDS_CHECK, ON_SHIFT, awake_until, free_or_mine, holder, may_work_in,
     not_finished, status_kind, wrong_team,
 };
-use crate::edit_events::Said;
+use crate::edit_issue::set_proof_level;
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
+use crate::labels::{one_shows, own_looks};
 use crate::sizes::{ATTACH, LONG, PATH, SHORTER, at_most, at_most_if_any};
+use crate::stats_times::{self, Jumps};
 use crate::store::newest_event;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
 use crate::teams::{Way, finishes, first_status, hand_to_checkers, move_to};
 use crate::undo_rules::{events_of_step, held_after};
 use crate::views::shown;
 use crate::{
-    Actor, CoreError, Ctx, Field, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx,
+    Actor, CoreError, Ctx, Had, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx,
 };
 
 /// How many versions a refusal lists.
@@ -38,7 +41,7 @@ impl Store {
         self.write(ctx, "handoff", &(id, &h), |tx| {
             fits?;
             let issue = find_to_change(tx, id)?;
-            not_finished(tx.conn, &issue)?;
+            not_finished(tx, &issue)?;
             in_the_team(tx, &issue)?;
             may_leave_a_note(tx, &issue, "claim the check first, or leave a comment")?;
             let branch = h.branch.as_deref().unwrap_or_default();
@@ -87,7 +90,7 @@ impl Store {
         self.write(ctx, "prove", &(id, line, text, attachment), |tx| {
             fits?;
             let issue = find_to_change(tx, id)?;
-            not_finished(tx.conn, &issue)?;
+            not_finished(tx, &issue)?;
             in_the_team(tx, &issue)?;
             // Whoever did the work had its claim ended when it said so, and may
             // still show that it works, unless somebody is checking it.
@@ -125,9 +128,42 @@ impl Store {
     /// An agent says that its work is done, or the owner that an issue is. An
     /// agent's work that needs a check then waits until somebody else has done it.
     pub fn done(&self, ctx: &Ctx, id: &str, text: &str) -> Result<Outcome, CoreError> {
-        self.write(ctx, "done", &(id, text), |tx| {
+        self.finish(ctx, &(id, text), id, text, None)
+    }
+
+    /// The owner says that an issue is done, from where they see who has it. `had` is who
+    /// that was, or nobody. This ends the claim on it. So if somebody else has it by now,
+    /// nothing happens, and the refusal says who. Owner only.
+    pub fn mark_done(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        text: &str,
+        had: Option<&Had>,
+    ) -> Result<Outcome, CoreError> {
+        // Checked here because a repeated request never reaches the change.
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner marks an issue as done. When your own work is done, say so \
+                 with done."
+                    .into(),
+            ));
+        }
+        self.finish(ctx, &(id, text, had), id, text, Some(had))
+    }
+
+    /// What `done` does. `shown` is who had the issue when the owner saw it, if they say.
+    fn finish(
+        &self,
+        ctx: &Ctx,
+        asked: &impl Serialize,
+        id: &str,
+        text: &str,
+        shown: Option<Option<&Had>>,
+    ) -> Result<Outcome, CoreError> {
+        self.write(ctx, "done", asked, |tx| {
             let issue = find_to_change(tx, id)?;
-            not_finished(tx.conn, &issue)?;
+            not_finished(tx, &issue)?;
             let says = !text.trim().is_empty();
             if tx.ctx.actor == Actor::System {
                 return Err(CoreError::Forbidden(format!(
@@ -141,12 +177,18 @@ impl Store {
                     add_comment(tx, issue.id, "resolution", text, None)?;
                 }
                 let done = first_status(tx.conn, issue.team, "done")?;
+                if let Some(had) = shown {
+                    claims::as_it_was_shown(tx.conn, issue.id, &done, had)?;
+                }
                 by_hand(tx, issue.id, &done, Way::default())?;
                 return Ok(Outcome::Done);
             }
             in_the_team(tx, &issue)?;
             not_checking(tx, &issue)?;
             if status_kind(tx.conn, issue.id)? == NEEDS_CHECK {
+                if let Some(ended) = claims::ended_by_a_merge(tx, &issue)? {
+                    return Err(ended);
+                }
                 return Err(already_waits(tx, &issue)?);
             }
             free_or_mine(tx, issue.id)?;
@@ -186,8 +228,20 @@ impl Store {
     /// The verdict of whoever checks an issue. The owner's
     /// needs no claim.
     pub fn check(&self, ctx: &Ctx, id: &str, pass: bool, text: &str) -> Result<Outcome, CoreError> {
+        self.check_as_shown(ctx, id, pass, text, None)
+    }
+
+    /// The owner can overrule a checker only after seeing that very claim.
+    pub fn check_as_shown(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        pass: bool,
+        text: &str,
+        had: Option<&Had>,
+    ) -> Result<Outcome, CoreError> {
         let fits = at_most(LONG, text, "What a check found", ATTACH);
-        self.write(ctx, "check", &(id, pass, text), |tx| {
+        self.write(ctx, "check", &(id, pass, text, had), |tx| {
             fits?;
             let issue = find_to_change(tx, id)?;
             if status_kind(tx.conn, issue.id)? != NEEDS_CHECK {
@@ -213,11 +267,19 @@ impl Store {
             if text.trim().is_empty() {
                 return Err(CoreError::Invalid("Say what you found.".into()));
             }
+            if tx.ctx.actor == Actor::Owner
+                && let Some(claim) = holder(tx.conn, issue.id)?
+            {
+                claims::was_shown(tx.conn, &claim, had)?;
+            }
+            // A pass adds proof. It must not turn a claim ended by a merge into work.
+            let mark = match &mine {
+                Some(claim) => check_mark(tx.conn, claim)?,
+                None => None,
+            };
             let kind = if pass { "proof" } else { "comment" };
             let comment = add_comment(tx, issue.id, kind, text, None)?;
-            if let Some(claim) = &mine
-                && let Some(mark) = check_mark(tx.conn, claim)?
-            {
+            if let (Some(claim), Some(mark)) = (&mine, mark) {
                 tx.conn.execute(
                     "UPDATE comments SET check_mark = ?1 WHERE id = ?2",
                     params![mark, comment],
@@ -225,7 +287,7 @@ impl Store {
                 if pass && mark == SAME_RUN && !own_checks(tx.conn, issue.team)? {
                     // The owner still has to look. Leave every unproven line for them.
                     claims::end(tx, claim, Ending::Checked, None)?;
-                    change_level(tx, issue.id, &level, Some("owner"))?;
+                    set_proof_level(tx, issue.id, &json!("owner"))?;
                     tx.event(
                         "check.pass",
                         Some(issue.id),
@@ -254,7 +316,7 @@ impl Store {
             let issue = find_to_change(tx, id)?;
             // The owner may add to a finished issue.
             if tx.ctx.actor != Actor::Owner {
-                not_finished(tx.conn, &issue)?;
+                not_finished(tx, &issue)?;
             }
             in_the_team(tx, &issue)?;
             not_checking(tx, &issue)?;
@@ -302,31 +364,29 @@ impl Store {
         self.read(|conn| {
             let issue = find_issue(conn, id)?;
             let now = awake_until(conn, self.now(), self.limits())?;
-            // Only what was recorded while a claim was live, from its place in the
-            // history to where it ended.
-            let mut jumps = conn.prepare(
-                "SELECT coalesce(sum((after ->> 'to') - (after ->> 'from')), 0) FROM events
-                 WHERE kind = 'clock.gap' AND id > ?1 AND id <= ?2",
-            )?;
             let mut statement = conn.prepare(
                 "SELECT started_at, ended_at, after_event, ended_event FROM claims
                  WHERE issue_id = ?1 AND kind = 'work'",
             )?;
+            let claims: Vec<stats_times::Held> = statement
+                .query_map([issue.id], |r| {
+                    Ok(stats_times::Held {
+                        time: (r.get(0)?, r.get::<_, Option<Ms>>(1)?.unwrap_or(now)),
+                        after_event: r.get(2)?,
+                        ended_event: r.get(3)?,
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            // Only what was recorded while somebody worked on it.
+            let ends = |claim: &stats_times::Held| claim.ended_event.unwrap_or(i64::MAX);
+            let first = claims.iter().map(|claim| claim.after_event).min();
+            let last = claims.iter().map(ends).max();
+            let jumps = Jumps::of(conn, first.unwrap_or(0), last.unwrap_or(0))?;
             let mut spent = 0;
-            let claims = statement.query_map([issue.id], |r| {
-                Ok((
-                    r.get::<_, Ms>(0)?,
-                    r.get::<_, Option<Ms>>(1)?,
-                    r.get::<_, i64>(2)?,
-                    r.get::<_, Option<i64>>(3)?,
-                ))
-            })?;
-            for claim in claims {
-                let (start, end, after, until) = claim?;
-                let end = end.unwrap_or(now);
-                let jumped: Ms =
-                    jumps.query_row([after, until.unwrap_or(i64::MAX)], |r| r.get(0))?;
-                spent += (end - start - jumped).max(0);
+            for claim in &claims {
+                let stretches = jumps.between(claim).into_iter();
+                let long: Ms = stretches.map(|one| one.time.1 - one.time.0).sum();
+                spent += long.max(0);
             }
             Ok(spent)
         })
@@ -336,7 +396,7 @@ impl Store {
 /// The issue, if whoever asks may act on it as the one who works on it.
 fn open_to_act(tx: &Tx, id: &str) -> Result<Found, CoreError> {
     let issue = find_to_change(tx, id)?;
-    not_finished(tx.conn, &issue)?;
+    not_finished(tx, &issue)?;
     in_the_team(tx, &issue)?;
     free_or_mine(tx, issue.id)?;
     Ok(issue)
@@ -401,8 +461,7 @@ pub(crate) fn moved_by_hand(tx: &Tx, issue: i64, to: &str) -> Result<(), CoreErr
     if status_kind(tx.conn, issue)? == NEEDS_CHECK && to != NEEDS_CHECK {
         end_wait(tx, issue)?;
         if !finishes(to) && proof_level(tx.conn, issue)? == "checks" {
-            change_level(tx, issue, "checks", Some("agent"))?;
-            touch(tx, issue)?;
+            set_proof_level(tx, issue, &json!("agent"))?;
         }
     }
     Ok(())
@@ -412,7 +471,7 @@ fn end_wait(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     if proof_level(tx.conn, issue)? == "owner"
         && let Some(own) = before_wait(tx.conn, issue)?
     {
-        change_level(tx, issue, "owner", own.as_deref())?;
+        set_proof_level(tx, issue, &json!(own))?;
     }
     Ok(())
 }
@@ -425,7 +484,7 @@ pub(crate) fn before_wait(
 ) -> Result<Option<Option<String>>, CoreError> {
     let mut changes = conn.prepare(
         "SELECT step, op IS 'check' AND after ->> '$.fields.proof_level' IS 'owner',
-                before ->> '$.fields.proof_level' FROM events
+                before ->> '$.fields.proof_level', before ->> 'own_look' IS 1 FROM events
          WHERE issue_id = ?1 AND kind = 'issue.proof_level' AND undoes IS NULL
          ORDER BY id DESC",
     )?;
@@ -439,30 +498,15 @@ pub(crate) fn before_wait(
         }
         // A failed check can also have a line here. It gave the level back.
         if row.get::<_, bool>(1)? {
+            // Adding the owner's label while the level was lent left the value unchanged.
+            if !row.get::<_, bool>(3)? && one_shows(&own_looks(conn, issue)?) {
+                break;
+            }
             return Ok(Some(row.get(2)?));
         }
         break;
     }
     Ok(None)
-}
-
-/// Keep both what the issue asked for and whether it followed the team's rules.
-/// Undo needs the latter even when the team has changed its rules since.
-fn change_level(tx: &Tx, issue: i64, before: &str, after: Option<&str>) -> Result<(), CoreError> {
-    let sql = "SELECT proof_level FROM issues WHERE id = ?1";
-    let own: Option<String> = tx.conn.query_row(sql, [issue], |r| r.get(0))?;
-    tx.conn.execute(
-        "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
-        params![after, issue],
-    )?;
-    Said::of_issue(issue)
-        .note(
-            "proof_level",
-            json!(before),
-            json!(proof_level(tx.conn, issue)?),
-        )
-        .field(Field::ProofLevel, json!(own), json!(after))
-        .save(tx, "issue.proof_level")
 }
 
 /// Refuses an agent to take off or replace what somebody else said about why an issue is
@@ -500,10 +544,31 @@ fn not_checking(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
 /// Whether a `crew` row had the work on the issue `?1`: by a claim to work on
 /// it, or by writing how it was resolved. An author is written as
 /// `Actor::author` writes it.
+///
+/// A claim that ended because a pull request was merged says nothing by itself. If all pull
+/// requests of the issue were known before it began, somebody else has opened them. Then it
+/// takes something that the agent wrote or tied to the issue: a handoff of its own, which is
+/// where its branch stands, or proof.
 macro_rules! had_the_work {
     () => {
         "(EXISTS(SELECT 1 FROM claims
-              WHERE issue_id = ?1 AND crew_id = crew.id AND kind = 'work')
+              WHERE issue_id = ?1 AND crew_id = crew.id AND kind = 'work'
+                AND (end_reason IS NOT 'merged'
+                  OR EXISTS(SELECT 1 FROM events
+                      WHERE events.issue_id = ?1 AND events.kind = 'pull.new'
+                        AND events.id > after_event AND events.id <= ended_event)
+                  OR EXISTS(SELECT 1 FROM handoffs
+                      WHERE handoffs.issue_id = ?1 AND NOT handoffs.automatic
+                        AND handoffs.author = 'crew:' || crew.id)
+                  OR EXISTS(SELECT 1 FROM comments
+                      WHERE comments.issue_id = ?1 AND comments.kind = 'proof'
+                        AND comments.author = 'crew:' || crew.id)
+                  OR EXISTS(SELECT 1 FROM done_means
+                      WHERE done_means.issue_id = ?1
+                        AND done_means.author = 'crew:' || crew.id)
+                  OR EXISTS(SELECT 1 FROM issue_pulls
+                      WHERE issue_pulls.issue_id = ?1
+                        AND issue_pulls.by = 'crew:' || crew.id)))
           OR EXISTS(SELECT 1 FROM comments
               WHERE issue_id = ?1 AND author = 'crew:' || crew.id AND kind = 'resolution'))"
     };
@@ -512,15 +577,44 @@ macro_rules! had_the_work {
 /// Whose note written by hand counts as the worker's.
 pub(crate) const HAD_THE_WORK: &str = had_the_work!();
 
+macro_rules! known_to_have_worked {
+    () => {
+        concat!(
+            "(",
+            had_the_work!(),
+            " OR EXISTS(SELECT 1 FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
+                  WHERE handoffs.issue_id = ?1 AND handoffs.author = 'crew:' || crew.id
+                    AND claims.kind IS NOT 'check' AND NOT handoffs.automatic))"
+        )
+    };
+}
+
+/// The pull requests of the issue `?1` that got new commits while the `crew` row had it, until
+/// one was merged. Nobody can tell whose those commits are, so they may be its own.
+macro_rules! new_commits {
+    () => {
+        "FROM claims
+         JOIN issue_pulls ON issue_pulls.issue_id = claims.issue_id AND issue_pulls.kind <> 'not'
+         JOIN pull_requests ON pull_requests.id = issue_pulls.pull_id
+         JOIN pull_commits ON pull_commits.pull_id = pull_requests.id
+         WHERE claims.issue_id = ?1 AND claims.crew_id = crew.id AND claims.kind = 'work'
+           AND claims.end_reason = 'merged'
+           AND seen_at >= claims.started_at AND after <= claims.ended_at"
+    };
+}
+
 /// Who ever worked on an issue: whoever had the work, or left a handoff that
-/// wasn't a checker's.
+/// wasn't a checker's. An automatic one says no more than the claim that it is about.
 const WORKED_ON_IT: &str = concat!(
     "(",
-    had_the_work!(),
-    " OR EXISTS(SELECT 1 FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
-          WHERE handoffs.issue_id = ?1 AND handoffs.author = 'crew:' || crew.id
-            AND claims.kind IS NOT 'check'))"
+    known_to_have_worked!(),
+    " OR EXISTS(SELECT 1 ",
+    new_commits!(),
+    "))"
 );
+
+/// The same without those of whom it is only possible.
+const SURELY_WORKED_ON_IT: &str = known_to_have_worked!();
 
 /// Whether a crew member ever worked on an issue.
 fn worked_on(conn: &Connection, issue: i64, crew: i64) -> Result<bool, CoreError> {
@@ -536,10 +630,19 @@ fn own_work(message: String) -> CoreError {
     }
 }
 
-fn worked_on_it(issue: &str) -> CoreError {
-    own_work(format!(
-        "You worked on {issue}, so somebody else has to check it. Pick something else."
-    ))
+/// Why a crew member counts as having worked on an issue, for itself.
+fn how_it_worked(conn: &Connection, issue: &Found, crew: i64) -> Result<String, CoreError> {
+    let sql = concat!("SELECT max(pull_requests.number) ", new_commits!());
+    let sql = format!("SELECT {SURELY_WORKED_ON_IT}, ({sql}) FROM crew WHERE id = ?2");
+    let (surely, pull): (bool, Option<i64>) =
+        conn.query_row(&sql, [issue.id, crew], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(match pull.filter(|_| !surely) {
+        Some(pull) => format!(
+            "Pull request {pull} got new commits while you had {}",
+            issue.name
+        ),
+        None => format!("You worked on {}", issue.name),
+    })
 }
 
 /// Refuses a claim to check an issue to whoever may not check it. It only
@@ -563,7 +666,10 @@ pub(crate) fn may_take_check(
         return Ok(());
     }
     if worked_on(conn, issue.id, crew)? {
-        return Err(worked_on_it(&issue.name));
+        let how = how_it_worked(conn, issue, crew)?;
+        return Err(own_work(format!(
+            "{how}, so somebody else has to check it. Pick something else."
+        )));
     }
     let worked = worked_families(conn, issue.id)?;
     let better = families_on_shift(conn, now, issue, &worked)?;
@@ -712,10 +818,9 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
     };
     // Asked again now: it may have worked on the issue since it claimed it.
     if worked_on(tx.conn, issue.id, crew)? && !own_checks(tx.conn, issue.team)? {
+        let how = how_it_worked(tx.conn, issue, crew)?;
         return Err(own_work(format!(
-            "You worked on {}, so you can't check it. Let it go, so that somebody else can \
-             check it.",
-            issue.name
+            "{how}, so you can't check it. Let it go, so that somebody else can check it."
         )));
     }
     Ok(claim)
@@ -735,26 +840,27 @@ fn note_work(tx: &Tx, issue: i64) -> Result<(), CoreError> {
 /// this check, but never a previous check of the same issue.
 /// Some commands name only the wrapper. When a program names its own run,
 /// it can check another program's work inside the same wrapper.
-fn same_place(conn: &Connection, claim: i64) -> Result<(bool, bool), CoreError> {
-    Ok(conn.query_row(
+fn same_place(conn: &Connection, issue: i64, claim: i64) -> Result<(bool, bool), CoreError> {
+    let sql = format!(
         "SELECT coalesce(max(work.run = ours.run OR
                 (ours.wrapper IS NULL AND work.wrapper = ours.run)), 0),
                 coalesce(max(work.folder IN (ours.folder, s.folder)), 0)
          FROM work_places ours JOIN sessions s ON s.id = ours.session_id
          JOIN work_places work ON work.issue_id = ours.issue_id
          LEFT JOIN claims c ON c.id = work.claim_id
-         WHERE ours.claim_id = ?1 AND c.kind IS NOT 'check'",
-        [claim],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?)
+         LEFT JOIN crew ON crew.id = c.crew_id
+         WHERE ours.claim_id = ?2 AND work.issue_id = ?1 AND c.kind IS NOT 'check'
+           AND (c.end_reason IS NOT 'merged' OR {WORKED_ON_IT})"
+    );
+    Ok(conn.query_row(&sql, [issue, claim], |r| Ok((r.get(0)?, r.get(1)?)))?)
 }
 
-pub(crate) fn pass_waits(conn: &Connection, claim: i64, team: i64) -> Result<bool, CoreError> {
-    Ok(!own_checks(conn, team)? && same_place(conn, claim)?.0)
+pub(crate) fn pass_waits(conn: &Connection, claim: i64, issue: &Found) -> Result<bool, CoreError> {
+    Ok(!own_checks(conn, issue.team)? && same_place(conn, issue.id, claim)?.0)
 }
 
 fn check_mark(conn: &Connection, claim: &Held) -> Result<Option<&'static str>, CoreError> {
-    let (run, folder) = same_place(conn, claim.id)?;
+    let (run, folder) = same_place(conn, claim.issue, claim.id)?;
     Ok(if run {
         Some(SAME_RUN)
     } else if worked_on(conn, claim.issue, claim.crew)? {

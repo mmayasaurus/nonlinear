@@ -12,6 +12,7 @@ use crate::edit::nobody_knows;
 use crate::edit_forms::texts;
 use crate::edit_rules::Rule;
 use crate::issues::{clean_type, one_line, optional};
+use crate::pulls::{forget_unlinked, is_repo_name};
 use crate::sizes::{LINE, SHORTER, at_most};
 use crate::teams::{known_kind, team_id};
 use crate::things::Thing;
@@ -122,6 +123,9 @@ pub(crate) fn set_team(
         return Ok(());
     }
     team.store(tx, column, &after)?;
+    if *field == Field::Repos {
+        forget_unlinked(tx.conn, team.id, &after)?;
+    }
     let said = team.said().field(*field, before, after);
     said.save(tx, rule.event)
 }
@@ -156,7 +160,15 @@ fn clean_repos(repos: &Value) -> Result<Value, CoreError> {
         let repo = optional(Some(&repo))
             .ok_or_else(|| CoreError::Invalid("The name of a repository can't be empty.".into()))?;
         one_line(repo, "The name of a repository")?;
-        if !clean.iter().any(|there| there == repo) {
+        if !is_repo_name(repo) {
+            return Err(CoreError::Invalid(format!(
+                "\"{repo}\" isn't the name of a repository. It is the name of its owner, a slash \
+                 and its own name, as in the address of its page on GitHub, such as \
+                 somebody/something."
+            )));
+        }
+        // GitHub makes no difference between capitals and small letters.
+        if !clean.iter().any(|there| there.eq_ignore_ascii_case(repo)) {
             clean.push(repo.into());
         }
     }

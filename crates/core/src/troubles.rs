@@ -25,6 +25,10 @@ pub enum Trouble {
     Watching,
     /// `finish_emptying`
     Emptying,
+    /// Repositories are linked, and nobody is signed in to GitHub's own program.
+    GitHubSignIn,
+    /// The same, and the program isn't there.
+    GitHubProgram,
 }
 
 const LATE: About = About {
@@ -80,6 +84,22 @@ const EMPTYING: About = About {
     quiet: Some(DAY),
 };
 
+const GITHUB_SIGN_IN: About = About {
+    what: "Nobody is signed in to GitHub on this Mac, so Nonlinear can't look at your pull \
+           requests.",
+    advice: "Sign in again in the settings of a team, under GitHub. Until then your issues stay \
+             where they are.",
+    quiet: Some(DAY),
+};
+
+const GITHUB_PROGRAM: About = About {
+    what: "GitHub's own program, gh, isn't on this Mac any more, so Nonlinear can't look at your \
+           pull requests.",
+    advice: "Install it from cli.github.com. It is free. Until then your issues stay where they \
+             are.",
+    quiet: Some(DAY),
+};
+
 /// Whatever is wrong with it.
 const EMPTYING_AGAIN: &str = "It is tried again by itself, at least once an hour.";
 
@@ -93,6 +113,8 @@ impl Trouble {
             Trouble::AgentKeys => &KEYS,
             Trouble::Watching => &WATCHING,
             Trouble::Emptying => &EMPTYING,
+            Trouble::GitHubSignIn => &GITHUB_SIGN_IN,
+            Trouble::GitHubProgram => &GITHUB_PROGRAM,
         }
     }
 }

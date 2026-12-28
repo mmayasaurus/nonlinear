@@ -81,17 +81,23 @@ pub(crate) fn with_option(command: &mut String, name: &str, value: Option<&str>)
 }
 
 pub(crate) fn whoami(show: &Show, me: Me) -> String {
+    let owner = me
+        .owner_name
+        .map(|name| format!("The owner is called:\n{}", quoted("", &name)));
     let Some(name) = me.name.filter(|_| me.role == Role::Crew) else {
         let ways = if show.by_a_tool {
             nobody_by_a_tool()
         } else {
             nobody()
         };
-        return format!(
+        let mut lines = vec![
             "You didn't say who you are, or nobody in the crew is called that, so you can only \
-             read.\n{}",
-            ways.message
-        );
+             read."
+                .into(),
+            ways.message,
+        ];
+        lines.extend(owner);
+        return lines.join("\n");
     };
     let mut lines = vec![format!("You are \"{name}\".")];
     if let Some(family) = me.family {
@@ -106,6 +112,7 @@ pub(crate) fn whoami(show: &Show, me: Me) -> String {
         ),
         (teams, _) => format!("You can work in: {}.", teams.join(", ")),
     });
+    lines.extend(owner);
     lines.push(match me.session {
         None => "You aren't on shift. To start: non sign-on".into(),
         Some(shift) => {
@@ -223,17 +230,14 @@ pub(crate) fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
     }
     if let Some(project) = &reply.paused_project {
         let project = quoted("", project);
-        lines.push(match reply.already_yours {
-            // It was offered, or the agent was told to take it. The work may be half done.
-            true => format!(
-                "Take care: the owner has paused its project since:\n{project}\nAsk whether to \
-                 go on."
-            ),
-            false => format!(
-                "Take care: the owner has paused its project, so it wasn't offered to \
-                 you:\n{project}\nGo on only if you were told to take this issue."
-            ),
-        });
+        let advice = if reply.already_yours {
+            "Ask the owner whether to go on."
+        } else {
+            "Go on only if you were told to take this issue."
+        };
+        lines.push(format!(
+            "The owner has paused this project.\n{project}\n{advice}"
+        ));
     }
     if !reply.let_go.is_empty() {
         lines.push(format!(
@@ -416,6 +420,8 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
         }
         // The owner took it away, and the message says to ask them first.
         ("claim_ended", _) if failed.detail["by_owner"] == true => others.into(),
+        // A pull request was merged, and there is nothing left to do on it.
+        ("claim_ended", _) if failed.detail["is_over"] == true => others.into(),
         ("claim_ended", _) => match id_of(command) {
             Some(id) => format!("To claim it: non claim {id}\n{others}"),
             None => others.into(),
@@ -449,7 +455,10 @@ pub(crate) fn not_saved(error: &ClientError, command: &Command) -> Option<String
     let (ClientError::Refused(body), Command::Done { id, text }) = (error, command) else {
         return None;
     };
-    if body.message == CRASHED || text.iter().all(|word| word.trim().is_empty()) {
+    if !body.nothing_done
+        || body.message == CRASHED
+        || text.iter().all(|word| word.trim().is_empty())
+    {
         return None;
     }
     // Whoever lost the issue can still comment on it, but not in the trash.
@@ -501,8 +510,18 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
         ClientError::Unclear(why) if changes => Failed::new(format!("{why}\n{}", unsure())),
         ClientError::Unclear(why) => Failed::new(why),
         ClientError::Later(error) => {
+            let answered = matches!(*error, ClientError::Refused(_));
             let mut failed = failed(*error, command);
-            if changes {
+            if changes && failed.stand_down.as_deref() == Some(nonlinear_wire::RETIRED) {
+                failed.message.push_str(
+                    "\nIt isn't known whether the earlier request went through. Ask the owner to check.",
+                );
+            } else if changes {
+                if answered {
+                    failed
+                        .message
+                        .insert_str(0, "This answer is only about the last try.\n");
+                }
                 failed.message.push_str(&format!(
                     "\nIt was sent before that, though, and no answer came. {}",
                     unsure()
@@ -516,7 +535,8 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
                 hint = Some("To sign on: non sign-on".into());
             }
             Failed {
-                stand_down: body.stand_down,
+                stand_down: body.stand_down.map(Into::into),
+                nothing_done: body.nothing_done,
                 message: body.message,
                 detail: body.detail,
                 notice: body.notice.map(Box::new),

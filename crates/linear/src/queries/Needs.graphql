@@ -1,0 +1,10 @@
+query Needs($first: Int!, $after: String, $teams: [ID!]!) {
+  customerNeeds(first: $first, after: $after, includeArchived: true, filter: { or: [{ issue: { team: { id: { in: $teams } } } }, { project: { accessibleTeams: { some: { id: { in: $teams } } } } }] }) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      body content priority url customer { id } creator { id } issue { id } project { id }
+      attachment { id } comment { id }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

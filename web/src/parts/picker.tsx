@@ -12,11 +12,12 @@ import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { AnyWords } from './any-words.tsx'
 import { Lead } from './button.tsx'
-import { focusAfter, useHanging, type ReturnTo } from './hanging.ts'
+import { useHanging, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { Chosen, Nothing, Searched, type Searching } from './menu.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
+import './press.ts'
 import './pop.css'
 import './field.css'
 import './picker.css'
@@ -84,11 +85,12 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
   // The button itself has to tell. While its list is open, React Aria counts the picker as
   // focused, and says nothing when the focus comes back.
   const { onFocus, onBlur, ...whilePointed } = whileOff
-  const open = useHanging({
+  const { open, pop } = useHanging({
     on: () => button.current,
     isOpen,
     onOpenChange,
     isOff,
+    returnTo,
   })
   const ids: readonly K[] = props.several ? props.value : props.value === null ? [] : [props.value]
   const [first] = choices.filter(({ id }) => ids.includes(id))
@@ -178,10 +180,9 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
         )}
         {error && <FieldError className="field-error"><AnyWords inRow>{error}</AnyWords></FieldError>}
         <Popover
-          className="pop"
+          {...pop}
           placement="bottom start"
           offset={6}
-          restoreFocus={focusAfter(returnTo)}
           style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)' } : { width }}
         >
           <Searched

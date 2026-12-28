@@ -12,6 +12,7 @@ use crate::claims::NEEDS_CHECK;
 use crate::claims::quiet_before;
 use crate::issues::{area_key, find_issue, proof_level};
 use crate::proof::HAD_THE_WORK;
+use crate::pulls::pulls_on;
 use crate::teams::{finishes, open_condition, team_id};
 use crate::{
     Actor, AttachmentView, ClaimView, CommentView, CoreError, Ctx, DoneMeans, FileView, GoneFile,
@@ -28,9 +29,19 @@ pub(crate) const BY_URGENCY: &str =
 
 impl Store {
     pub fn view_issue(&self, id: &str) -> Result<IssueView, CoreError> {
+        self.read(|conn| self.view_in(conn, id))
+    }
+
+    fn view_in(&self, conn: &Connection, id: &str) -> Result<IssueView, CoreError> {
+        let quiet_before = quiet_before(conn, self.now(), self.limits())?;
+        issue_view(conn, find_issue(conn, id)?.id, quiet_before)
+    }
+
+    /// The window puts a name from the history beside this answer only at the same event.
+    pub fn view_issue_at(&self, id: &str) -> Result<(IssueView, Option<crate::Newest>), CoreError> {
         self.read(|conn| {
-            let quiet_before = quiet_before(conn, self.now(), self.limits())?;
-            issue_view(conn, find_issue(conn, id)?.id, quiet_before)
+            // A damaged history must leave the issue readable.
+            Ok((self.view_in(conn, id)?, crate::changes::newest(conn).ok()))
         })
     }
 
@@ -171,6 +182,7 @@ pub(crate) fn issue_view(
                 waiting: false,
                 branch_name: String::new(),
                 links: Vec::new(),
+                pulls: Vec::new(),
                 created_by: String::new(),
                 described_by: None,
             };
@@ -200,6 +212,7 @@ pub(crate) fn issue_view(
     view.owners = owners(conn, issue)?;
     view.blocked_by = blockers(conn, issue)?;
     view.links = links(conn, issue)?;
+    view.pulls = pulls_on(conn, issue)?;
     view.comments = comments(conn, issue)?;
     view.attachments = attachments(conn, issue)?;
     (view.asks, view.waiting) = of_issue(conn, issue)?;

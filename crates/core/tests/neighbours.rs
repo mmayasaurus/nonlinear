@@ -30,6 +30,8 @@ struct Twin {
     comments: Vec<i64>,
     /// Two on the issue, with the same name and what is in them.
     files: Vec<i64>,
+    /// A chat with a model, in which the same was asked and answered.
+    chat: i64,
 }
 
 /// Two teams with the same in each, made side by side.
@@ -57,7 +59,21 @@ fn twins() -> (Bench, [Twin; 2]) {
                 .unwrap()
         };
         learn(None);
+        let new = nonlinear_core::NewChat {
+            place: nonlinear_core::ChatPlace::Account {
+                program: nonlinear_core::AiProgram::Codex,
+                account: None,
+            },
+            model: "model-a".into(),
+        };
+        let chat = b.store.chat_new(&owner(), &new).unwrap();
+        let asked = b.store.chat_say(&owner(), chat, SAID, &[]).unwrap();
+        let coming = b.store.chat_take(asked).unwrap().unwrap();
+        b.store.chat_add(&[(coming, SAID.into())]).unwrap();
+        let whole = nonlinear_core::SaidState::Whole;
+        assert!(b.store.chat_said(coming, whole).unwrap());
         Twin {
+            chat,
             team,
             project,
             label,
@@ -303,6 +319,7 @@ fn only_what_was_chosen_goes() {
             TrashKind::Fact => one.fact.to_string(),
             TrashKind::Team => one.team.into(),
             TrashKind::Crew => panic!("nobody of the crew is ever removed"),
+            TrashKind::Chat => one.chat.to_string(),
         };
         let before = all(&b);
         trash(&b, *kind, &id);
@@ -323,15 +340,21 @@ fn only_what_was_chosen_goes() {
                 [REMOVED; 2]
             );
         }
-        // An ID by itself is no more than that. Whoever repeats the request gets it again.
+        // Filing saves only the issue ID and the events for undo. Both must stay.
         let replies = before.iter().filter(|(row, _)| row.0 == "requests");
-        let replies = replies.map(|(row, reply)| {
-            let reply: Value = serde_json::from_str(text(&reply["reply"])).unwrap();
-            (row.1.clone(), reply)
-        });
-        let (words, others): (Vec<_>, Vec<_>) = replies.partition(|(_, reply)| has_words(reply));
-        assert!(others.iter().any(|(_, reply)| *reply == json!(two.issue)));
-        let words: Vec<String> = words.into_iter().map(|(id, _)| id).collect();
+        let mut words = Vec::new();
+        let mut found = false;
+        for (row, request) in replies {
+            let reply = text(&request["reply"]);
+            if text(&request["op"]) == "create_issue" {
+                let filed: nonlinear_core::Filed = serde_json::from_str(reply).unwrap();
+                found |= filed.id == two.issue;
+                assert_eq!(&after[row], request, "{kind:?}");
+            } else if has_words(&serde_json::from_str(reply).unwrap()) {
+                words.push(row.1.clone());
+            }
+        }
+        assert!(found, "{}", two.issue);
         assert_eq!(of("requests"), words, "{kind:?}");
 
         // Another issue has the same file, and the other team has one of its own.
@@ -450,6 +473,16 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "search comment 1, comment 10, comment 2, comment 3, comment 4, comment 5, comment 6, comment 7, comment 8, comment 9, decision 4, decision 5, issue 1, issue 2, issue 3, issue 4, rule 2: gone",
             "statuses 10, 11, 12, 13, 14, 15, 16, 17, 18: name",
             "teams 2: emptied_at name proof_rules trashed_at",
+        ],
+    ),
+    (
+        // What was asked and what was answered, and what the chat was found by: each message,
+        // and its name.
+        TrashKind::Chat,
+        &[
+            "chat_said 1, 2: gone",
+            "chats 1: emptied_at model name trashed_at",
+            "search_chats 2, 3, 4: gone",
         ],
     ),
 ];
