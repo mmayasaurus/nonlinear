@@ -181,7 +181,7 @@ impl<'a, 't> Respelled<'a, 't> {
         let mut text = String::with_capacity(self.new.text.len());
         for now in 0..=new.parts.len() {
             // The blank lines between two that stood side by side, and those at both ends.
-            let before = now.checked_sub(1).map(&taken);
+            let before = now.checked_sub(1).map(taken);
             let this = (now < new.parts.len()).then(|| taken(now));
             let gap = match (before, this) {
                 (None, Some(Some(0))) => Some(0),

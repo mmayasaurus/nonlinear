@@ -100,24 +100,35 @@ fn whole(base: &str, first: &str, second: &str) -> Joined {
     }
 }
 
-/// Above this many bytes each text is cut in a thread of its own.
+/// Above this many bytes in all three texts, more than one thread works on them.
 const BIG: usize = 64 * 1024;
 
 fn cut_all(texts: [&str; 3]) -> [Side<'_>; 3] {
-    if texts.iter().map(|text| text.len()).sum::<usize>() < BIG {
-        return texts.map(Side::of);
+    let is_big = texts.iter().map(|text| text.len()).sum::<usize>() > BIG;
+    let [base, first, second] = texts;
+    let ((base, first), second) = side_by_side(
+        is_big,
+        || side_by_side(is_big, || Side::of(base), || Side::of(first)),
+        || Side::of(second),
+    );
+    [base, first, second]
+}
+
+/// Does two things, at the same time if they are big.
+fn side_by_side<A: Send, B>(
+    is_big: bool,
+    one: impl Fn() -> A + Sync,
+    other: impl FnOnce() -> B,
+) -> (A, B) {
+    if !is_big {
+        return (one(), other());
     }
     std::thread::scope(|scope| {
-        let threads = texts.map(|text| {
-            let work = move || Side::of(text);
-            // The Mac may have no thread left. Then it takes longer.
-            std::thread::Builder::new().spawn_scoped(scope, work)
-        });
-        let mut sides = threads.into_iter().zip(texts).map(|(thread, text)| {
-            let cut = thread.ok().and_then(|thread| thread.join().ok());
-            cut.unwrap_or_else(|| Side::of(text))
-        });
-        std::array::from_fn(|i| sides.next().unwrap_or_else(|| Side::of(texts[i])))
+        let thread = std::thread::Builder::new().spawn_scoped(scope, &one);
+        let other = other();
+        // The Mac may have no thread left. Then it takes longer.
+        let done = thread.ok().and_then(|thread| thread.join().ok());
+        (done.unwrap_or_else(&one), other)
     })
 }
 
@@ -212,8 +223,12 @@ struct Work<'a, 't> {
 impl<'a, 't> Work<'a, 't> {
     fn new(sides: &'a Sides<'t>, by_weight: [&str; 3]) -> Self {
         let [base, first, second] = &sides.keys;
-        let by_first = compare(&sides.base, base, &sides.first, first);
-        let by_second = compare(&sides.base, base, &sides.second, second);
+        let is_big = by_weight.iter().map(|text| text.len()).sum::<usize>() > BIG;
+        let (by_first, by_second) = side_by_side(
+            is_big,
+            || compare(&sides.base, base, &sides.first, first),
+            || compare(&sides.base, base, &sides.second, second),
+        );
         let mut work = Work {
             sides,
             verdicts: vec![Verdict::Do; by_second.changes.len()],
@@ -1116,41 +1131,37 @@ impl Draft<'_> {
 /// Counts once more, from the three texts alone, whatever the join thinks it did: nothing that
 /// either wrote is missing, and nothing is there more often than both together had it.
 pub(super) fn holds(sides: &Sides, joined: &Joined, again: &Side) -> bool {
-    fn count<'t>(parts: &[Part<'t>]) -> HashMap<Cow<'t, str>, usize> {
-        let mut counts = HashMap::new();
-        for part in parts {
-            *counts.entry(says(part)).or_default() += 1;
+    // How often the same words are in the base, the first, the second and the joined text.
+    let mut counts: HashMap<Cow<str>, [usize; 4]> = HashMap::new();
+    for (i, side) in [&sides.base, &sides.first, &sides.second, again]
+        .into_iter()
+        .enumerate()
+    {
+        for part in &side.parts {
+            counts.entry(says(part)).or_default()[i] += 1;
         }
-        counts
     }
-    let (base, first, second) = (
-        count(&sides.base.parts),
-        count(&sides.first.parts),
-        count(&sides.second.parts),
-    );
-    let now = count(&again.parts);
-    let of = |counts: &HashMap<Cow<str>, usize>, words: &Cow<str>| {
-        counts.get(words.as_ref()).copied().unwrap_or(0)
-    };
-    let too_often = now.iter().any(|(words, &there)| {
-        let (was, a, b) = (of(&base, words), of(&first, words), of(&second, words));
-        there > a.max(b).max(was).max((a + b).saturating_sub(was))
-    });
-    if too_often {
-        return false;
+    let mut is_missing = false;
+    for (words, &[base, first, second, now]) in &counts {
+        let both = (first + second).saturating_sub(base);
+        if now > base.max(first).max(second).max(both) {
+            return false;
+        }
+        // What all three have was touched by nobody, unless it is part of a place.
+        if now < base.min(first).min(second) && !is_named(joined, words) {
+            return false;
+        }
+        is_missing |= base == 0 && now == 0;
     }
-    // What all three have was touched by nobody, unless it is part of a place.
-    let kept = first.iter().all(|(words, &a)| {
-        let least = a.min(of(&second, words)).min(of(&base, words));
-        of(&now, words) >= least || is_named(joined, words)
-    });
-    kept && [&sides.first, &sides.second].into_iter().all(|side| {
-        let mut beside = Beside::of(joined);
-        side.parts.iter().all(|part| {
-            let words = says(part);
-            of(&base, &words) > 0 || of(&now, &words) > 0 || beside.has(part.words)
+    // What is new and not in the text lies beside it.
+    !is_missing
+        || [&sides.first, &sides.second].into_iter().all(|side| {
+            let mut beside = Beside::of(joined);
+            side.parts.iter().all(|part| {
+                matches!(counts.get(&says(part)), Some([base, _, _, now]) if base + now > 0)
+                    || beside.has(part.words)
+            })
         })
-    })
 }
 
 fn is_named(joined: &Joined, words: &str) -> bool {
