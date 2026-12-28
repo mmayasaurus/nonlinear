@@ -57,6 +57,9 @@ fn what_cant_be_a_frame_has_no_head() {
     assert_eq!(wrong(|head| head.piece = (3, 2)), None);
     // The third piece can't have the number 2: the first would have none.
     assert_eq!(wrong(|head| (head.n, head.piece) = (2, (3, 3))), None);
+    let list = format!(r#"[1,"{}","to_mac",0,7,[1,1],false]"#, "ab".repeat(32));
+    let frame = Frame([&[0, u8::try_from(list.len()).unwrap()], list.as_bytes()].concat());
+    assert!(frame.head().is_none());
     for bytes in [&b""[..], &[0], &[0, 5, b'{'], &[0, 2, b'{', b'}']] {
         assert_eq!(Frame(bytes.to_vec()).head(), None);
     }
