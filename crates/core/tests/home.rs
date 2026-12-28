@@ -61,6 +61,9 @@ fn the_ordinary_way_never_opens_the_everyday_folder() {
 mod everyday {
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::sync::Arc;
+
+    use nonlinear_core::{Store, SystemClock};
 
     use super::*;
 
@@ -78,11 +81,16 @@ mod everyday {
         };
         let home = Home::everyday().unwrap();
         assert_eq!(home.dir, data_folder_in(&user.canonicalize().unwrap()));
+        // The server needs this mark before it checks whose home it is.
+        assert!(home.is_everyday());
+        assert!(!Home::open(&user.join("tests")).unwrap().is_everyday());
         let mode = fs::metadata(&home.dir).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
         // Held by one at a time, as any other.
         let second = Home::everyday().unwrap_err().to_string();
         assert!(second.contains("already open"), "{second}");
+        let store = Store::open(home, Arc::new(SystemClock)).unwrap();
+        assert!(store.is_everyday());
     }
 
     #[test]

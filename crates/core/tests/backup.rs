@@ -204,6 +204,10 @@ fn new_issue(title: &str) -> NewIssue {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     }
 }
 
@@ -843,6 +847,9 @@ fn a_damaged_history_keeps_nobody_from_looking() {
     fill(&b);
     let b = with_its_file(b, |db| drop(blank_a_page(db, "events")));
     assert_eq!(b.store.view_issue("TST-1").unwrap().title, "one");
+    let (view, at) = b.store.view_issue_at("TST-1").unwrap();
+    assert_eq!(view.title, "one");
+    assert_eq!(at, None);
     let refused = b.store.comment(&owner_ctx(), "TST-1", "Hm.").unwrap_err();
     assert!(refused.to_string().contains("damaged"), "{refused}");
 }

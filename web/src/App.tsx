@@ -1,10 +1,61 @@
-import { usualLook, useLook } from './theme/look.ts'
+import { I18nProvider } from 'react-aria-components/I18nProvider'
+import { NotSaved } from './not-saved.tsx'
+import { Toasts } from './parts/toast.tsx'
+import { StoreProvider } from './store/hooks.tsx'
+import type { Store } from './store/store.ts'
+import { useChosenLook } from './theme/chosen-look.ts'
+import { firstLook, useLook } from './theme/look.ts'
 
-export function App() {
-  useLook(usualLook)
+/** The whole page. `store` is missing if it was opened without a key. */
+export function App({ store, locale }: { store: Store | undefined; locale: string }) {
+  return (
+    <I18nProvider locale={locale}>
+      {store ? (
+        <StoreProvider store={store} starting={(problem) => <Starting problem={problem} />}>
+          <Window />
+        </StoreProvider>
+      ) : (
+        <NoKey />
+      )}
+    </I18nProvider>
+  )
+}
+
+/** Somebody opened the address in a browser, or loaded the page again there. */
+function NoKey() {
+  useLook(firstLook)
   return (
     <main>
       <h1>Nonlinear</h1>
+      <p>This page only opens inside the Nonlinear app. Open the app, and you see your issues there.</p>
+      <p>
+        If you test Nonlinear in a browser: open the whole address that it printed when it started, with
+        everything behind the #. It has to be opened again each time, also after a reload.
+      </p>
     </main>
+  )
+}
+
+function Starting({ problem }: { problem: string | undefined }) {
+  useLook(firstLook)
+  return (
+    <main tabIndex={-1} aria-busy={problem === undefined}>
+      <h1>Nonlinear</h1>
+      {problem !== undefined && <p role="alert">{problem}</p>}
+    </main>
+  )
+}
+
+function Window() {
+  useChosenLook()
+  return (
+    <>
+      <main tabIndex={-1}>
+        <h1>Nonlinear</h1>
+      </main>
+      <Toasts>
+        <NotSaved />
+      </Toasts>
+    </>
   )
 }

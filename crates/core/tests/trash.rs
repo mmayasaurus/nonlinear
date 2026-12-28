@@ -26,9 +26,9 @@ use common::edits::{
 use common::{DAY, MINUTE, create, new_issue, newest_event, question, seed};
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, shown};
 use nonlinear_core::{
-    Actor, AskView, BeforeTrash, CoreError, Ctx, Field, GoneFile, HeldIssue, Holds, Home,
-    ListFilter, NewHandoff, NewLabel, Outcome, ProofFile, Rows, StandDownCode, Store, ToTrash,
-    TrashId, TrashItem, TrashKind, UNKNOWN_KEY, What, restore_into,
+    Actor, AskView, BeforeTrash, CoreError, Ctx, Field, GoneFile, Had, HeldIssue, Holds, Home,
+    ListFilter, NewHandoff, NewLabel, Outcome, ProofFile, PullState, Rows, StandDownCode, Store,
+    ToTrash, TrashId, TrashItem, TrashKind, UNKNOWN_KEY, What, restore_into,
 };
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -165,6 +165,7 @@ fn the_trash_says_what_a_person_wants_to_know() {
             fact: None,
             project: None,
             outside: false,
+            copy_with: Vec::new(),
         };
         fill(&mut item);
         wanted.insert(0, item);
@@ -275,6 +276,9 @@ fn putting_back_restores_every_link() {
         .learn(&owner_ctx(), "rule", "Be kind.", None, Some(project))
         .unwrap();
     let label = basics(&b).labels[0].id;
+    // A chat with a model is in no team, and goes and comes back like the rest.
+    let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
+    b.store.chat_say(&owner_ctx(), chat, "Hello?", &[]).unwrap();
     let there = |b: &Bench| {
         let mut all = all_there_is(b);
         // Which agents are where is in there too.
@@ -297,6 +301,7 @@ fn putting_back_restores_every_link() {
         (TrashKind::Project, project.to_string()),
         (TrashKind::Team, "TST".into()),
         (TrashKind::Team, "oth".into()),
+        (TrashKind::Chat, chat.to_string()),
         (TrashKind::Crew, a.id.to_string()),
     ] {
         kinds.push(kind);
@@ -367,6 +372,7 @@ fn trashing_an_issue_somebody_has_is_refused_until_the_claim_ends() {
         outside: false,
         crew: crew.into(),
         check,
+        since: b.shown(id).unwrap().since,
     };
     let e = nothing_changes(&b, &owner_ctx(), |ctx| {
         b.store.trash(ctx, TrashKind::Issue, &ids[0])
@@ -404,7 +410,9 @@ fn trashing_an_issue_somebody_has_is_refused_until_the_claim_ends() {
     let before = b.store.before_trash(TrashKind::Issue, "tst-1").unwrap();
     assert_eq!((&*before.id, before.held), ("TST-1", both[..1].to_vec()));
 
-    b.store.end_claim(&owner_ctx(), &ids[0], None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &ids[0], None, b.shown(&ids[0]).as_ref())
+        .unwrap();
     b.store.unclaim(&c.ctx(), &ids[1], None).unwrap();
     let events = b.store.trash_all(&owner_ctx(), &to_trash(&all)).unwrap();
     assert_eq!((events.len(), trashed(&b).len()), (3, 3));
@@ -415,6 +423,47 @@ fn trashing_an_issue_somebody_has_is_refused_until_the_claim_ends() {
         "TST-3 is back. TST-2 is back. TST-1 is back."
     );
     assert_eq!(trashed(&b), []);
+}
+
+/// A name isn't enough. The same agent can have let go and taken the issue again since the
+/// question was shown, and that is a claim that the owner never saw.
+#[test]
+fn the_trash_ends_only_the_claim_that_was_shown() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    // What the question shows is what the card shows.
+    let before = b.store.before_trash(TrashKind::Issue, &id).unwrap();
+    let who = |held: &[HeldIssue]| Had {
+        crew: held[0].crew.clone(),
+        since: held[0].since,
+    };
+    let shown = who(&before.held);
+    assert_eq!(b.shown(&id), Some(shown.clone()));
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    b.clock.advance(1000);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let with = |had: &Had| {
+        [ToTrash {
+            kind: TrashKind::Issue,
+            id: id.clone(),
+            had: Default::default(),
+            held_by: Some(had.clone()),
+        }]
+    };
+    let these = with(&shown);
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.trash_all(ctx, &these));
+    let (_, held) = held::<()>(Err(e));
+    let now = who(&held);
+    assert_eq!(
+        (now.crew.as_str(), b.shown(&id)),
+        ("agent-a", Some(now.clone()))
+    );
+    assert_ne!(now.since, shown.since);
+    // With the claim that is there now, as the refusal shows it, the issue goes.
+    b.store.trash_all(&owner_ctx(), &with(&now)).unwrap();
+    assert_eq!(trashed(&b).len(), 1);
 }
 
 /// The owner was shown who has which of them, and said yes to exactly that.
@@ -432,10 +481,15 @@ fn issues_that_somebody_has_go_once_the_owner_knows_who() {
     to_check().unwrap();
     b.store.claim(&c.ctx(), &ids[1], false, &[]).unwrap();
     let with = |names: [Option<&str>; 3]| -> Vec<ToTrash> {
+        // By the name that is given, and from when on somebody has it.
         let one = |(id, name): (&String, &Option<&str>)| ToTrash {
             kind: TrashKind::Issue,
             id: id.clone(),
-            held_by: name.map(Into::into),
+            had: Default::default(),
+            held_by: name.map(|name| Had {
+                crew: name.into(),
+                since: b.shown(id).map_or(0, |had| had.since),
+            }),
         };
         ids.iter().zip(&names).map(one).collect()
     };
@@ -558,21 +612,19 @@ fn an_agent_hears_at_its_next_step_that_its_issue_went_into_the_trash() {
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.store.ask(&a.ctx(), question(&id)).unwrap();
     let (sha, _) = b.store.save_blob(&a.ctx(), &b"A picture"[..]).unwrap();
-    let to_trash = |name: &str| ToTrash {
+    let old = ToTrash {
         kind: TrashKind::Issue,
         id: id.clone(),
-        held_by: Some(name.into()),
+        had: Default::default(),
+        held_by: b.shown(&id),
     };
     // It has another name than the one that the owner was shown.
     b.store.rename_crew(&owner_ctx(), a.id, "agent-b").unwrap();
-    let old = to_trash("agent-a");
     let e = nothing_changes(&b, &owner_ctx(), |ctx| {
         b.store.trash_all(ctx, std::slice::from_ref(&old))
     });
     assert_eq!(held::<()>(Err(e)).1[0].crew, "agent-b");
-    b.store
-        .trash_all(&owner_ctx(), &[to_trash("agent-b")])
-        .unwrap();
+    trash(&b, TrashKind::Issue, &id);
     let lines = b.store.history(None, None, 9).unwrap();
     let why = Some("The issue went into the trash".to_owned());
     assert!(lines.iter().any(|line| line.after == why), "{lines:?}");
@@ -648,13 +700,16 @@ fn an_issue_goes_together_with_whoever_has_it() {
         ToTrash {
             kind: TrashKind::Issue,
             id: id.clone(),
-            held_by: Some("agent-a".into()),
+            had: Default::default(),
+            held_by: b.shown(&id),
         },
-        TrashId {
-            kind: TrashKind::Crew,
-            id: a.id.to_string(),
-        }
-        .into(),
+        common::bin::seen(
+            &b,
+            TrashId {
+                kind: TrashKind::Crew,
+                id: a.id.to_string(),
+            },
+        ),
     ];
     let events = b.store.trash_all(&owner_ctx(), &both).unwrap();
     let undone = b.store.undo(&owner_ctx(), events[0], None).unwrap();
@@ -687,7 +742,8 @@ fn a_project_or_a_team_that_somebody_works_in_stays_whatever_is_said() {
         let one = |kind, id: &str| ToTrash {
             kind,
             id: id.into(),
-            held_by: Some("agent-a".into()),
+            had: Default::default(),
+            held_by: b.shown(id),
         };
         for these in [
             vec![one(kind, &it)],
@@ -760,6 +816,7 @@ fn a_project_takes_what_is_in_it_along() {
             nowhere: Vec::new(),
             decisions: Vec::new(),
             answer_on: None,
+            copy_with: Vec::new(),
         }
     );
     for agent in [&a, &c] {
@@ -1171,18 +1228,33 @@ fn what_an_agent_asked_for_before_it_was_retired_isnt_done_after() {
         ];
         for (n, refused) in refused.into_iter().enumerate() {
             let error = refused.expect_err(&format!("call {n}"));
-            assert!(matches!(error, CoreError::UnknownKey), "call {n}: {error}");
+            assert_eq!(stands_down(error), RETIRED, "call {n}");
         }
     }
     // Nor is it given what it was told the first time.
     let again = b.store.comment(&once, &id, "Hm.").unwrap_err();
-    assert_eq!(again.to_string(), UNKNOWN_KEY);
+    assert_eq!(stands_down(again), RETIRED);
     assert_eq!(all_there_is(&b), before);
     assert!(!b.dir.path().join("files").exists() || files(b.dir.path()).is_empty());
 
     // It is back, and so it can go on.
     put_back(&b, TrashKind::Crew, a.id);
     b.store.comment(&without, &id, "Here again.").unwrap();
+}
+
+/// What "agent-a" hears once the owner has retired it.
+const RETIRED: &str = "\"agent-a\" was retired by the owner. STAND DOWN: stop working. If that \
+                       is a mistake, tell the owner; they can bring \"agent-a\" back.";
+
+/// The words of a refusal that tells an agent to stop because it was retired.
+fn stands_down(error: CoreError) -> String {
+    match error {
+        CoreError::StandDown { code, message, .. } => {
+            assert_eq!(code.name(), "retired", "{message}");
+            message
+        }
+        other => panic!("no stand down: {other:?}"),
+    }
 }
 
 #[test]
@@ -1205,11 +1277,15 @@ fn a_retired_crew_member_signs_nobody_on() {
         wrapped: false,
         take_over: true,
     };
-    // In the words that its key gets.
+    // It is told why, and that it has to stop.
     let e = b.store.sign_on(&a.ctx(), on.clone()).unwrap_err();
-    assert_eq!(e.to_string(), UNKNOWN_KEY);
+    assert_eq!(stands_down(e), RETIRED);
     let e = b.store.start_session(a.id, on).unwrap_err();
-    assert_eq!(e.to_string(), UNKNOWN_KEY);
+    assert_eq!(stands_down(e), RETIRED);
+    assert!(b.store.still_here(Actor::Crew(a.id)).is_err());
+    // Whoever never was in the crew has a key that opens nothing, and nothing more.
+    let nobody = b.store.still_here(Actor::Crew(999)).unwrap_err();
+    assert_eq!(nobody.to_string(), UNKNOWN_KEY);
     // It is in the list of those who are retired, and not in the trash.
     let now = basics(&b);
     assert_eq!((now.crew.len(), trashed(&b)), (0, vec![]));
@@ -1300,6 +1376,16 @@ fn retiring_somebody_with_work_ends_its_claims() {
         .collect();
     assert_eq!(has, [("TST-1", false), ("TST-2", true)]);
 
+    let mut retire = common::bin::seen(
+        &b,
+        TrashId {
+            kind: TrashKind::Crew,
+            id: a.id.to_string(),
+        },
+    );
+    retire.had.remove(&ids[1]);
+    let (_, unseen) = held(b.store.trash_all(&owner_ctx(), &[retire]));
+    assert_eq!(unseen, before.held[1..]);
     let event = {
         trash(&b, TrashKind::Crew, a.id);
         newest_that_goes_back(&b)
@@ -1723,6 +1809,16 @@ fn an_emptied_text_is_nowhere_in_the_folder() {
         .unwrap();
 }
 
+fn a_chat() -> nonlinear_core::NewChat {
+    nonlinear_core::NewChat {
+        place: nonlinear_core::ChatPlace::Account {
+            program: nonlinear_core::AiProgram::Codex,
+            account: None,
+        },
+        model: "model-a".into(),
+    }
+}
+
 /// Whoever adds a column with a text in it has to say here what becomes of it, and
 /// `emptying.rs` has to do it.
 #[test]
@@ -1749,15 +1845,22 @@ fn every_column_with_a_text_is_thought_of() {
             "name goal color starts_on due_on health agreement",
             "",
         ),
+        // All of these go with the team, if no issue that stays needs them.
+        ("pull_requests", "title branch commit_id", ""),
+        ("repos", "name default_branch", ""),
         ("statuses", "name", ""),
         ("teams", "name", "repos proof_rules"),
+        // A chat with a model goes with what was said in it and the files that went along.
+        ("chat_files", "name sha", ""),
+        ("chat_said", "failed model words", ""),
+        ("chats", "instructions model name their_id", "tuning copies"),
     ];
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
         // The words of a fact are gone. Who looked at them isn't.
         ("brain", "author checked_by kind"),
         // The reasons are Nonlinear's own words. The agent's are in the handoff.
-        ("claims", "end_reason kind session_id"),
+        ("claims", "end_reason ended_by kind session_id"),
         ("comments", "author kind"),
         ("attachment_versions", "author"),
         ("done_means", "author"),
@@ -1767,6 +1870,8 @@ fn every_column_with_a_text_is_thought_of() {
         ("issue_aliases", "old"),
         ("issues", "created_by proof_level"),
         // Which of a few known ones it is.
+        ("issue_pulls", "by kind"),
+        ("pull_requests", "state"),
         ("projects", "state"),
         ("project_roles", "role"),
         ("relations", "kind"),
@@ -1790,6 +1895,19 @@ fn every_column_with_a_text_is_thought_of() {
         ("settings", "key value"),
         // Until it is attached it is about nothing.
         ("sent_files", "sha"),
+        // Who said it and how far it came, and with which program a chat was.
+        ("chat_said", "said_by state"),
+        ("chats", "program"),
+        // What the owner set up for all chats: the models of this Mac, and how new chats begin.
+        ("mac_models", "folder helper hub name start usual"),
+        ("tuning_usual", "model program tuning"),
+        // Readings: names of programs, limits, models and runs, hashes, and days.
+        ("limit_readings", "account name"),
+        ("session_runs", "run session_id"),
+        ("token_days", "account day model program run"),
+        ("token_files", "file skipped state"),
+        ("token_folders", "account key program sure_from"),
+        ("token_gaps", "day"),
     ];
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
@@ -1836,6 +1954,19 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .learn(&owner_ctx(), "rule", "Be kind.", None, Some(project))
         .unwrap();
+    // And a chat, with a file and an answer that failed.
+    let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"2"[..]).unwrap();
+    let file = nonlinear_core::NewChatFile {
+        name: "b.csv".into(),
+        sha,
+    };
+    let said = b.store.chat_say(&owner_ctx(), chat, "Look.", &[file]);
+    let coming = b.store.chat_take(said.unwrap()).unwrap().unwrap();
+    let failed = nonlinear_core::SaidState::Failed("No.".into());
+    assert!(b.store.chat_said(coming, failed).unwrap());
+    common::link(&b, "TST", &["a/b"]);
+    common::see_a_pull(&b, "a/b", 1, &id, PullState::Open);
     for (table, texts, lists) in GOES {
         let count: i64 = b
             .store
@@ -1860,6 +1991,8 @@ fn every_column_with_a_text_is_thought_of() {
     }
     trash(&b, TrashKind::Team, "TST");
     empty(&b, &[(TrashKind::Team, &"TST")]);
+    trash(&b, TrashKind::Chat, chat);
+    empty(&b, &[(TrashKind::Chat, &chat)]);
     let left: Vec<(String, String)> = b
         .store
         .read(|conn| {

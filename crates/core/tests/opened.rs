@@ -2,6 +2,8 @@
 //! what goes again when nobody looks any more.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::symlink;
@@ -40,18 +42,8 @@ fn place() -> Place {
 
 fn issue(store: &Store, title: &str) -> String {
     let new = NewIssue {
-        team: Some("TST".into()),
-        title: title.into(),
-        description: String::new(),
         kind: Some("feature".into()),
-        area: None,
-        priority: 0,
-        project: None,
-        parent: None,
-        labels: Vec::new(),
-        done_means: Vec::new(),
-        touches: Vec::new(),
-        outside: false,
+        ..common::new_issue(title)
     };
     store.create_issue(&owner_ctx(), new, true).unwrap()
 }

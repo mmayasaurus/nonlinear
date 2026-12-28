@@ -15,6 +15,18 @@ pub const LET_GO: &str = "Why it was let go";
 /// The kind of status in which finished work waits to be checked.
 pub const NEEDS_CHECK: &str = "needs_check";
 
+/// Why an agent has to stand down that isn't in the crew any more, as an answer names it.
+pub const RETIRED: &str = "retired";
+
+/// What an agent hears that the owner has retired, whatever it asked for. The server says
+/// it to a call that was on its way, and `non` from the next one on.
+pub fn retired(name: &str) -> String {
+    format!(
+        "\"{name}\" was retired by the owner. STAND DOWN: stop working. If that is a mistake, \
+         tell the owner; they can bring \"{name}\" back."
+    )
+}
+
 impl IssueView {
     /// Who has to check the work, in a sentence. Nobody, once it is finished.
     pub fn who_checks(&self) -> Option<&'static str> {

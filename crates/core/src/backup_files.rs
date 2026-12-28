@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::backup_make::Order;
 use crate::backup_notices::{NOT_COPIED, over, raise, works_again};
 use crate::brief::shown_safely;
-use crate::files::{StoredFile, copy_kept, is_kept, is_whole};
+use crate::files::{StoredFile, copy_kept, file_of_chat, is_kept, is_whole};
 use crate::issues::{quoted, quoted_from};
 use crate::views::file_is_outside;
 use crate::{CoreError, Ms, Store, Tx};
@@ -115,7 +115,19 @@ impl Lacking {
             };
             Ok((named, r.get(3)?))
         })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let mut names: Vec<(String, bool)> = rows.collect::<Result<_, _>>()?;
+        // A file of a chat is told of by its chat and never by its name: that is the owner's
+        // own, and a notice is read by others too.
+        let mut found = conn.prepare(
+            "SELECT DISTINCT s.chat_id FROM json_each(?1) lacking
+             JOIN chat_files f ON f.sha = lacking.value
+             JOIN chat_said s ON s.id = f.said_id ORDER BY s.chat_id",
+        )?;
+        let chats = found.query_map([serde_json::to_string(&self.told)?], |r| r.get(0))?;
+        for chat in chats {
+            names.push((file_of_chat(chat?), false));
+        }
+        Ok(names)
     }
 
     pub(crate) fn set_pending(tx: &Tx, pending: Option<(Ms, u32)>) -> Result<(), CoreError> {

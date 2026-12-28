@@ -27,7 +27,9 @@ use crate::hook::{longest, within};
 use crate::identity::{self, Named};
 use crate::output::{To, What, print};
 use crate::place::{self, CLAUDE_RUN, CODEX_RUN, CODEX_THREAD, PROGRAM, RUN};
-use crate::words::{NOT_RUNNING, SPELLING, WHO, before_the_start, failed, hint, nobody, unknown};
+use crate::words::{
+    NOT_RUNNING, SPELLING, WHO, before_the_start, failed, hint, nobody, retired, unknown,
+};
 
 /// What a shell says of a program that isn't there, and of one that can't be started.
 const NOT_THERE: u8 = 127;
@@ -59,7 +61,8 @@ pub(crate) fn help() -> String {
          The program gets the terminal, or else nothing on standard input. With --stdin it\n\
          gets what comes there.\n\n\
          The exit code is the program's own. If it can't be started: 127 it isn't there,\n\
-         126 it can't be run, 2 you are at work already in another run, 1 anything else.\n\n\
+         126 it can't be run, 2 you are retired or already at work in another run,\n\
+         1 anything else.\n\n\
          So that nobody pays by accident, these variables are taken out of the program's\n\
          environment. It uses the sign-in of the plan instead. To keep one: --keep-env NAME\n",
     );
@@ -315,6 +318,17 @@ enum Trouble {
     Later(String),
 }
 
+/// What came of asking to come on shift.
+enum Came {
+    /// On shift, and this is the account that the program is to run on.
+    On(RunsOn),
+    /// The server's word about the account can't be read.
+    Unreadable,
+    /// The crew has nobody by that name. With a name: the owner retired whoever had it.
+    Nobody(Option<String>),
+    LeftOut(String),
+}
+
 /// Signs on, and gives back which account the program is to run on.
 fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble> {
     let most = longest(LONGEST, "NON_TEST_LONGEST");
@@ -328,19 +342,20 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble>
         let asked = within(most, move || {
             let signed_in = client.sign_in(Some(&name), Duration::ZERO)?;
             if signed_in != SignedIn::Crew {
-                // If Nonlinear went back to a backup that doesn't have them, the spelling
-                // isn't what is wrong.
-                let left_out = match signed_in {
-                    SignedIn::Unknown => client.left_out(&place, &name),
-                    _ => None,
-                };
-                return Ok(Err(left_out));
+                let retired = client.retired(&place, &name);
+                if retired.is_none()
+                    && signed_in == SignedIn::Unknown
+                    && let Some(why) = client.left_out(&place, &name)
+                {
+                    return Ok(Came::LeftOut(why));
+                }
+                return Ok(Came::Nobody(retired));
             }
             // First, because without its account nobody comes on shift. Also not if the answer
             // isn't known: then nothing is started, and a sign-on would keep the next run out.
             let runs_on = client.call(&place, Op::RunsOn, Duration::ZERO)?;
             let Some(runs_on) = shaped(&runs_on.ok) else {
-                return Ok(Ok(None));
+                return Ok(Came::Unreadable);
             };
             let on = Op::SignOn {
                 hooked: false,
@@ -348,19 +363,28 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble>
                 take_over: false,
             };
             client.call(&place, on, Duration::ZERO)?;
-            Ok(Ok(Some(runs_on)))
+            Ok(Came::On(runs_on))
         });
         let error = match asked {
-            Some(Ok(Ok(Some(runs_on)))) => return Ok(runs_on),
-            Some(Ok(Ok(None))) => {
+            Some(Ok(Came::On(runs_on))) => return Ok(runs_on),
+            Some(Ok(Came::Unreadable)) => {
                 let why = "Nonlinear answered in a way that this `non` doesn't know, so it can't \
                            tell which account this agent runs on. Both have to be from the same \
                            version.\nNothing was started.";
                 return Err(Trouble::Stop(why.to_owned().into()));
             }
-            Some(Ok(Err(left_out))) => {
+            Some(Ok(Came::Nobody(Some(name)))) => {
+                let mut failed = retired(&name);
+                failed.message.push_str("\nNothing was started.");
+                return Err(Trouble::Stop(failed.into()));
+            }
+            Some(Ok(came @ (Came::Nobody(None) | Came::LeftOut(_)))) => {
                 let who = unknown(named);
-                let advice = left_out.as_deref().unwrap_or(SPELLING);
+                let advice = if let Came::LeftOut(why) = &came {
+                    why
+                } else {
+                    SPELLING
+                };
                 let why = format!("{WHO}\n{who}\n{advice}\nNothing was started.");
                 return Err(Trouble::Stop(why.into()));
             }

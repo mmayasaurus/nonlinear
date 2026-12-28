@@ -4,7 +4,7 @@ import { Modal, ModalOverlay } from 'react-aria-components/Modal'
 import { Text } from 'react-aria-components/Text'
 import { AnyWords } from './any-words.tsx'
 import { IconButton } from './button.tsx'
-import { focusAfter, type ReturnTo } from './hanging.ts'
+import { useFocusBack, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { Scroller } from './scroller.tsx'
 import './dialog.css'
@@ -69,6 +69,7 @@ export function Dialog({
   role = 'dialog',
   stays = false,
 }: DialogProps) {
+  const restoreFocus = useFocusBack(isOpen, returnTo)
   return (
     <ModalOverlay
       className="veil"
@@ -77,7 +78,7 @@ export function Dialog({
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
-      restoreFocus={focusAfter(returnTo)}
+      restoreFocus={restoreFocus}
     >
       <Modal className="dialog-frame" style={{ width }}>
         <Box

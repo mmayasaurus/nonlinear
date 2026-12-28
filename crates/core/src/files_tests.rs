@@ -13,9 +13,11 @@ use std::time::Duration;
 
 use tempfile::TempDir;
 
-use super::{UntilTrouble, opened_after_clearing, plain_size, save, write_failed, written_at};
-use crate::CoreError;
+use super::{
+    UntilTrouble, each_read_once, opened_after_clearing, plain_size, save, write_failed, written_at,
+};
 use crate::testing::{Bench, owner_ctx};
+use crate::{CoreError, NewFile};
 
 /// Endless, and counts what was taken from it.
 struct Endless(u64);
@@ -261,4 +263,43 @@ fn the_pause_waits_for_an_upload_to_get_its_name() {
         done.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(fs::read(store.blob_path(&sha).unwrap()).unwrap(), b"sent");
     });
+}
+
+/// A file that a new issue has under several names is read once. Reading it is what takes
+/// time, and the change that files the issue waits for it.
+#[test]
+fn a_file_under_several_names_is_read_once() {
+    let file = |name: &str, sha: &str| NewFile {
+        name: name.into(),
+        sha: sha.into(),
+    };
+    let files = [
+        file("a", "one"),
+        file("b", "two"),
+        file("c", "one"),
+        file("d", "bad"),
+        file("e", "bad"),
+        file("f", "two"),
+    ];
+    let mut asked = Vec::new();
+    let read = each_read_once(&files, |sha| {
+        asked.push(sha.to_owned());
+        match sha {
+            "one" => Ok(Some(1)),
+            "two" => Ok(None),
+            _ => Err("It can't be read."),
+        }
+    });
+    assert_eq!(asked, ["one", "two", "bad"]);
+    // Each has what reading it gave. After one that failed nothing is filed, so the next
+    // one with that hash only has to say nothing.
+    let expected = [
+        Ok(Some(1)),
+        Ok(None),
+        Ok(Some(1)),
+        Err("It can't be read."),
+        Ok(None),
+        Ok(None),
+    ];
+    assert_eq!(read, expected);
 }

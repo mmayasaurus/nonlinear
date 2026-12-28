@@ -91,6 +91,10 @@ fn issue_of(b: &Bench, kind: &str, done_means: &[&str]) -> String {
         done_means: done_means.iter().map(|line| (*line).into()).collect(),
         touches: vec!["src".into()],
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     b.store.create_issue(&owner_ctx(), new, true).unwrap()
 }
@@ -1030,7 +1034,9 @@ fn the_owner_fails_anyones_check() {
     let (b, id, a, z) = two();
     work(&b, &id, &a);
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
-    b.store.check(&owner_ctx(), &id, false, "Not yet.").unwrap();
+    b.store
+        .check_as_shown(&owner_ctx(), &id, false, "Not yet.", b.shown(&id).as_ref())
+        .unwrap();
     let v = view(&b, &id);
     assert_eq!(v.status_kind, "todo");
     assert_eq!(v.claim, None);
@@ -2128,4 +2134,67 @@ fn the_checker_may_prove_even_if_it_counts_as_a_worker() {
     b.store
         .prove(&z.ctx(), &id, None, "What I saw.", None)
         .unwrap();
+}
+
+/// Who ended the latest claim, as an event's actor is written.
+fn ended_by(b: &Bench) -> Option<String> {
+    one(b, "SELECT ended_by FROM claims ORDER BY id DESC LIMIT 1")
+}
+
+/// An issue is finished, or a check gets its failing verdict, by whoever has the claim or
+/// by somebody else. The claim ends in the same way both times. Only who did it tells an
+/// agent that went on with its own doing from one that lost its claim and may still be at
+/// work. That one hears it with its next comment.
+#[test]
+fn a_claim_that_somebody_else_finished_or_checked_was_lost() {
+    let (b, id, a, z) = two();
+    let hears = |agent: &Agent, id: &str| b.store.lost_claim(&agent.ctx(), id).unwrap();
+    let ended = |id: &str, how: &str| {
+        format!("Your claim on {id} ended less than a minute ago: {how}. Nobody has it now.")
+    };
+    // The agent says that it is done. That is its own doing.
+    assert_eq!(work(&b, &id, &a), needs_check("agent"));
+    assert_eq!(last_reason(&b).as_deref(), Some("finished"));
+    assert_eq!(ended_by(&b), Some(format!("crew:{}", a.id)));
+    assert_eq!(hears(&a, &id), None);
+    // Another agent checks it, and the owner gives the verdict in its place.
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&owner_ctx(), &id, false, "No").unwrap();
+    assert_eq!(last_reason(&b).as_deref(), Some("checked"));
+    assert_eq!(ended_by(&b).as_deref(), Some("owner"));
+    let said = hears(&z, &id).unwrap();
+    assert_eq!(said, ended(&id, "the owner gave the verdict"));
+    // The verdict of the one that checks is its own doing.
+    assert_eq!(work(&b, &id, &a), needs_check("agent"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, false, "No").unwrap();
+    assert_eq!(ended_by(&b), Some(format!("crew:{}", z.id)));
+    assert_eq!(hears(&z, &id), None);
+    // The owner finishes what an agent is at work on.
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&owner_ctx(), &id, "It is fine.").unwrap();
+    assert_eq!(last_reason(&b).as_deref(), Some("finished"));
+    assert_eq!(ended_by(&b).as_deref(), Some("owner"));
+    assert_eq!(hears(&a, &id).unwrap(), ended(&id, "the owner finished it"));
+    assert_eq!(hears(&z, &id), None);
+    // The one that passes a check finishes the issue itself.
+    let other = b.issue("Another");
+    assert_eq!(work(&b, &other, &a), needs_check("agent"));
+    b.store.claim(&z.ctx(), &other, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &other, true, "Yes").unwrap();
+    assert_eq!(ended_by(&b), Some(format!("crew:{}", z.id)));
+    assert_eq!((hears(&z, &other), hears(&a, &other)), (None, None));
+    // A row from before doesn't say who did it. Then nobody knows whether it was the agent
+    // itself, and it hears only what is true either way.
+    seed(&b, "UPDATE claims SET ended_by = NULL");
+    let said = hears(&a, &id).unwrap();
+    assert_eq!(said, ended(&id, "the issue was finished"));
+    let said = hears(&z, &id).unwrap();
+    assert!(said.contains(": the check got its verdict. "), "{said}");
+    // What Nonlinear ends by itself is nobody's doing.
+    let third = b.issue("A third");
+    b.store.claim(&a.ctx(), &third, false, &[]).unwrap();
+    b.pass(QUIET + MINUTE);
+    b.store.tick().unwrap();
+    assert_eq!(ended_by(&b).as_deref(), Some("system"));
 }

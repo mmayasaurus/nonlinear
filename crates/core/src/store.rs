@@ -20,7 +20,8 @@ use sha2::{Digest, Sha256};
 use crate::backup::Running;
 use crate::backup_make::DATABASE;
 use crate::changes::News;
-use crate::error::{about_path, disk_words, name_folder, while_reading};
+use crate::chat_says::Waiting;
+use crate::error::{WRONG_WORD, about_path, disk_words, name_folder, while_reading};
 use crate::home::LOG;
 use crate::remains::BEFORE_UPGRADE;
 use crate::undo_rules::GONE;
@@ -44,7 +45,10 @@ const LONG_LOG: i64 = 1000;
 const TEMPORARY: &str = "MEMORY";
 
 /// The upgrades, in order. The database's version is how many it has had.
-const MIGRATIONS: &[M] = &[M::up(include_str!("migrations/0001_init.sql"))];
+const MIGRATIONS: &[M] = &[
+    M::up(include_str!("migrations/0001_init.sql")),
+    M::up(include_str!("migrations/0002_chats.sql")),
+];
 
 /// Who Nonlinear's own doings are recorded as.
 pub(crate) const SYSTEM: Ctx = Ctx {
@@ -73,6 +77,11 @@ pub struct Store {
     no_changes: Arc<AtomicBool>,
     pub(crate) running: Running,
     pub(crate) news: News,
+    /// The words of answers in chats that aren't saved yet.
+    pub(crate) chat_words: Mutex<Waiting>,
+    /// Held by whoever saves such words, from before they are taken until they are saved or
+    /// back. Always taken before the writer, and let go before anybody is told of a change.
+    pub(crate) chat_saving: Mutex<()>,
     /// What the start found before it opened the database.
     pub(crate) found: Found,
     /// The owner has been told of that.
@@ -138,6 +147,18 @@ impl<'a> Tx<'a> {
     }
 }
 
+/// A backup can predate the word. Never guess a replacement for a damaged one.
+pub(crate) fn word_in(conn: &Connection) -> Result<Option<String>, CoreError> {
+    let sql = "SELECT value FROM settings WHERE key = 'safe.word'";
+    let word: Option<String> = conn.query_row(sql, [], |row| row.get(0)).optional()?;
+    if let Some(word) = &word
+        && (word.len() != 32 || !word.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+    {
+        return Err(CoreError::Internal(WRONG_WORD.into()));
+    }
+    Ok(word)
+}
+
 impl Store {
     /// Whoever opens it calls `start_worked` once everything else has worked too.
     pub fn open(home: Home, clock: Arc<dyn Clock>) -> Result<Store, CoreError> {
@@ -194,6 +215,8 @@ impl Store {
             no_changes: Arc::default(),
             running: Running::default(),
             news: News::since(newest),
+            chat_words: Mutex::default(),
+            chat_saving: Mutex::default(),
             found: found.unwrap_or_default(),
             told: AtomicBool::new(false),
             home,
@@ -219,6 +242,29 @@ impl Store {
         &self.home.dir
     }
 
+    /// Whether this is the owner's own data, and not some for tests.
+    pub fn is_everyday(&self) -> bool {
+        self.home.is_everyday()
+    }
+
+    /// The random word that this database was made with. It goes into the names of what is kept
+    /// for it outside of its folder, so that another database never finds that. It is no secret.
+    ///
+    /// One from before there was such a word gets it now.
+    pub fn word_for_names(&self) -> Result<String, CoreError> {
+        if let Some(word) = self.read(word_in)? {
+            return Ok(word);
+        }
+        self.without_history(|tx| {
+            tx.conn.execute(
+                "INSERT OR IGNORE INTO settings
+                 VALUES('safe.word', lower(hex(randomblob(16))))",
+                [],
+            )?;
+            word_in(tx.conn)?.ok_or_else(|| CoreError::Internal(WRONG_WORD.into()))
+        })
+    }
+
     /// Whether the data folder is still where it was when it was opened, and the
     /// database in it and its log still the same files.
     pub fn is_in_place(&self) -> bool {
@@ -236,9 +282,13 @@ impl Store {
     ///
     /// A save that is under way gets through first, so this waits for it. Those that wait
     /// for their turn are refused, as all that come later.
-    pub fn stop_saving(&self) {
+    /// Even if the last words of a chat couldn't be saved, still fold in the log.
+    pub fn stop_saving(&self) -> Result<(), CoreError> {
+        self.stop_chat_input();
+        let saved = self.chat_save();
         self.stopping.store(true, Ordering::SeqCst);
         drop(lock(&self.writer));
+        saved.map(drop)
     }
 
     /// From here on nothing that anybody asks for is saved, until what this gives back is
@@ -528,22 +578,41 @@ impl Store {
         input: &impl Serialize,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        let asked = Asked {
-            op,
-            // Refuses anyone who may only look.
-            actor: ctx.actor.author()?,
-            input_hash: Sha256::digest(serde_json::to_vec(input)?).to_vec(),
-        };
-        let mut news = None;
-        let result = self.transact(ctx, &asked, f, &mut news);
+        let (result, news) = self.write_untold(ctx, op, input, f);
         // Here, where the writer is free again.
         self.news.tell(news);
-        result.map_err(|e| name_folder(e, &self.home.dir))
+        result
+    }
+
+    /// The same as `write`, but for the telling: whoever calls this gives what comes second
+    /// to `News::tell`, whatever comes first. For a caller that holds a lock of its own
+    /// around the change. Nobody who is told may have to wait for that one, so it is let go
+    /// first.
+    pub(crate) fn write_untold<T: Serialize + DeserializeOwned>(
+        &self,
+        ctx: &Ctx,
+        op: &str,
+        input: &impl Serialize,
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> (Result<T, CoreError>, Option<i64>) {
+        let mut news = None;
+        let run = || {
+            let asked = Asked {
+                op,
+                // Refuses anyone who may only look.
+                actor: ctx.actor.author()?,
+                input_hash: Sha256::digest(serde_json::to_vec(input)?).to_vec(),
+            };
+            self.transact(ctx, &asked, f, &mut news)
+        };
+        let result = run().map_err(|e| name_folder(e, &self.home.dir));
+        (result, news)
     }
 
     /// The regular housekeeping, called every 30 seconds.
     pub fn tick(&self) -> Result<(), CoreError> {
-        self.without_history(|_| Ok(()))
+        // With the words of answers in chats that still wait, if there are any.
+        self.save_words(true).map(drop)
     }
 
     /// Does the housekeeping, then `f`, and saves both. Nothing checks that `f`
@@ -554,6 +623,16 @@ impl Store {
         &self,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
+        let (value, news) = self.without_history_untold(f)?;
+        self.news.tell(news);
+        Ok(value)
+    }
+
+    /// The same as `without_history`, but for the telling, as `write_untold` is to `write`.
+    pub(crate) fn without_history_untold<T>(
+        &self,
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> Result<(T, Option<i64>), CoreError> {
         let run = || {
             let mut conn = self.to_save()?;
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -563,9 +642,7 @@ impl Store {
             let news = self.commit(transaction)?;
             Ok((value, news))
         };
-        let (value, news) = run().map_err(|e| name_folder(e, &self.home.dir))?;
-        self.news.tell(news);
-        Ok(value)
+        run().map_err(|e| name_folder(e, &self.home.dir))
     }
 
     /// The only way anything is saved. Gives back the number of the newest event, if
@@ -591,14 +668,14 @@ impl Store {
         let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         // Before anything of theirs is saved or answered.
         crew::still_here(&outer, ctx.actor)?;
-        if let Some(reply) = earlier_reply(&outer, ctx, asked)? {
+        let now = self.now();
+        if let Some(reply) = earlier_reply(&outer, ctx, asked, now)? {
             return Ok(serde_json::from_str(&reply)?);
         }
         // After that: whoever asks again for what was done hears what came of it.
         if ctx.actor != Actor::System {
             self.takes_changes()?;
         }
-        let now = self.now();
         // Housekeeping is Nonlinear's own doing, whoever's request set it off.
         housekeeping(&Tx::new(&outer, &SYSTEM, now, self.limits))?;
         // Asking is a sign of life, whatever the answer turns out to be.
@@ -704,25 +781,35 @@ fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
     claims::end_quiet(tx)
 }
 
-fn earlier_reply(conn: &Connection, ctx: &Ctx, asked: &Asked) -> Result<Option<String>, CoreError> {
+fn earlier_reply(
+    conn: &Connection,
+    ctx: &Ctx,
+    asked: &Asked,
+    now: Ms,
+) -> Result<Option<String>, CoreError> {
     let Some(id) = ctx.request_id else {
         return Ok(None);
     };
-    let found: Option<(bool, String)> = conn
+    let found: Option<(bool, Option<String>, Ms)> = conn
         .query_row(
-            "SELECT op = ?2 AND actor = ?3 AND input_hash = ?4, reply FROM requests WHERE id = ?1",
+            "SELECT actor = ?3 AND (reply IS NULL OR (op = ?2 AND input_hash = ?4)), reply, at
+               FROM requests WHERE id = ?1",
             params![id.to_string(), asked.op, asked.actor, asked.input_hash],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
     match found {
         None => Ok(None),
-        Some((true, reply)) if reply == GONE => Err(CoreError::Invalid(
+        Some((true, None, at)) => Err(CoreError::AlreadyDone(format!(
+            "That was done on {}. The answer is no longer kept. Look at what is there now.",
+            crate::from_when(at, now)
+        ))),
+        Some((true, Some(reply), _)) if reply == GONE => Err(CoreError::Invalid(
             "That was done already, and it isn't done again. What was said about it then was \
              removed when the trash was emptied, so look at what is there now."
                 .into(),
         )),
-        Some((true, reply)) => Ok(Some(reply)),
+        Some((true, Some(reply), _)) => Ok(Some(reply)),
         Some(_) => Err(CoreError::Invalid(
             "That request id was already used for a different request.".into(),
         )),

@@ -1,7 +1,7 @@
 //! Attachments. What is in a file is kept once, under the hash of it, and an
 //! issue's attachments are names for such files, with their versions.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, DirBuilder, File, Metadata, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
@@ -21,7 +21,7 @@ use crate::issues::{find_issue, issue_name, one_line, touch};
 use crate::sent::is_attached;
 use crate::sizes::{PATH, at_most_if_any};
 use crate::store::sync_folder;
-use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, Store, Tx};
+use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, NewFile, Store, Tx};
 
 /// In bytes, which is what disks count in.
 const NAME_LIMIT: usize = 255;
@@ -79,15 +79,7 @@ impl Store {
             fits?;
             let issue = find_to_change(tx, issue)?;
             let name = named?;
-            let saved = saved(self.dir(), sha)?;
-            // Versions are never edited, so a wrong size would stay for good.
-            if !recorded(tx.conn, &saved)? && checked? != Some(saved.size) {
-                return Err(CoreError::Invalid(
-                    "The stored file with that hash is damaged: what is in it no longer \
-                     matches the hash. Save the file again, then attach it."
-                        .into(),
-                ));
-            }
+            let saved = whole(tx.conn, self.dir(), sha, checked)?;
             add_version(tx, issue.id, &name, &saved, from)
         })?;
         // Whoever attaches the newest version once more changes nothing, but has sent it again.
@@ -95,10 +87,27 @@ impl Store {
         Ok(attached)
     }
 
+    /// Looks at the files that a new issue is to get, before the change that makes everyone
+    /// else wait. Whatever is wrong with one of them is said in that change.
+    pub(crate) fn brought(&self, ctx: &Ctx, files: &[NewFile]) -> Vec<Brought> {
+        let may = || match files {
+            [] => Ok(()),
+            _ => may_attach(ctx),
+        };
+        let one = |(file, checked): (&NewFile, _)| Brought {
+            name: may().and_then(|()| file_name(&file.name)),
+            sha: file.sha.clone(),
+            checked,
+            dir: self.dir().to_owned(),
+        };
+        let checked = each_read_once(files, |sha| self.checked(sha));
+        files.iter().zip(checked).map(one).collect()
+    }
+
     /// Unless what was written down before already bears out a stored file's
     /// size, reads all of it and compares it with its hash. Gives back its size
     /// if it was read and is whole.
-    fn checked(&self, sha: &str) -> Result<Option<u64>, CoreError> {
+    pub(crate) fn checked(&self, sha: &str) -> Result<Option<u64>, CoreError> {
         // Whatever is wrong with the hash or the file, the change says so.
         let Ok(saved) = saved(self.dir(), sha) else {
             return Ok(None);
@@ -192,6 +201,46 @@ impl Store {
     }
 }
 
+/// What `read` gives for each of these files, in their order. A file that is there under
+/// several names is read once, and each of them has what came of it. If it failed, the change
+/// ends with the first of them, so the others only have to say nothing.
+fn each_read_once<E>(
+    files: &[NewFile],
+    mut read: impl FnMut(&str) -> Result<Option<u64>, E>,
+) -> Vec<Result<Option<u64>, E>> {
+    let mut known: HashMap<&str, Option<u64>> = HashMap::new();
+    let mut all = Vec::new();
+    for file in files {
+        if let Some(size) = known.get(file.sha.as_str()) {
+            all.push(Ok(*size));
+            continue;
+        }
+        let read = read(&file.sha);
+        known.insert(&file.sha, read.as_ref().ok().copied().flatten());
+        all.push(read);
+    }
+    all
+}
+
+/// A file that a new issue is to get, as far as it can be looked at before the change.
+pub(crate) struct Brought {
+    name: Result<String, CoreError>,
+    sha: String,
+    /// Its size, if it was read and is whole.
+    checked: Result<Option<u64>, CoreError>,
+    dir: PathBuf,
+}
+
+impl Brought {
+    /// Puts it on the issue, as `attach` does.
+    pub(crate) fn attach(self, tx: &Tx, issue: i64) -> Result<(), CoreError> {
+        let name = self.name?;
+        let saved = whole(tx.conn, &self.dir, &self.sha, self.checked)?;
+        // It was sent by itself, from nowhere that the history would have to name.
+        add_version(tx, issue, &name, &saved, None).map(drop)
+    }
+}
+
 /// Refuses whoever may not put files in, whether by saving or attaching.
 fn may_attach(ctx: &Ctx) -> Result<(), CoreError> {
     if ctx.actor == Actor::System {
@@ -252,6 +301,38 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
         }),
         _ => Err(missing()),
     }
+}
+
+/// The kept file with this hash, refused if it is missing, or damaged. `checked` is what
+/// `Store::checked` said about it before the change.
+fn whole(
+    conn: &Connection,
+    dir: &Path,
+    sha: &str,
+    checked: Result<Option<u64>, CoreError>,
+) -> Result<Saved, CoreError> {
+    let saved = saved(dir, sha)?;
+    // What is written down about a file is never edited, so a wrong size would stay for good.
+    if !recorded(conn, &saved)? && checked? != Some(saved.size) {
+        return Err(CoreError::Invalid(
+            "The stored file with that hash is damaged: what is in it no longer \
+             matches the hash. Save the file again, then attach it."
+                .into(),
+        ));
+    }
+    Ok(saved)
+}
+
+/// The same for a file that goes along with a message in a chat: its hash as it is kept, and
+/// its size.
+pub(crate) fn whole_file(
+    conn: &Connection,
+    dir: &Path,
+    sha: &str,
+    checked: Result<Option<u64>, CoreError>,
+) -> Result<(String, u64), CoreError> {
+    let saved = whole(conn, dir, sha, checked)?;
+    Ok((saved.sha, saved.size))
 }
 
 /// What is at a path, without following a link there. Nothing if nothing is.
@@ -583,38 +664,84 @@ pub(crate) fn take_away<'a>(
     done
 }
 
-/// One version of an attachment, as a database has it.
+/// What a kept file belongs to: an attachment, or a chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Of {
+    Attachment(i64),
+    Chat(i64),
+}
+
+/// One version of an attachment, or one file that went along in a chat, as a database has
+/// it.
 pub(crate) struct StoredFile {
-    /// The attachment's number.
-    pub attachment: i64,
+    pub of: Of,
+    /// An attachment's name. For a file of a chat it is only which chat: its name is the
+    /// owner's own, and this one goes into notices.
     pub name: String,
     pub sha: String,
     pub size: u64,
 }
 
-/// Every version of every attachment, in the trash or not. A backup needs exactly these. For
-/// what may go there is `sent::needed`.
+/// Every version of every attachment and every file of a chat, in the trash or not. A backup
+/// needs exactly these. For what may go there is `sent::needed`.
+///
+/// The database can be one of an earlier version: a backup is read before anything upgrades
+/// it. So a table that came later is asked for before it is read.
 pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile>> {
-    conn.prepare(
-        "SELECT a.id, a.name, v.sha, v.size
-         FROM attachment_versions v JOIN attachments a ON a.id = v.attachment_id
-         WHERE a.emptied_at IS NULL ORDER BY a.id, v.version",
-    )?
-    .query_map([], |row| {
+    // No file has a size below nothing, so this fits none.
+    let size = |size: i64| u64::try_from(size).unwrap_or(u64::MAX);
+    let mut files: Vec<StoredFile> = conn
+        .prepare(
+            "SELECT a.id, a.name, v.sha, v.size
+             FROM attachment_versions v JOIN attachments a ON a.id = v.attachment_id
+             WHERE a.emptied_at IS NULL ORDER BY a.id, v.version",
+        )?
+        .query_map([], |row| {
+            Ok(StoredFile {
+                of: Of::Attachment(row.get(0)?),
+                name: row.get(1)?,
+                sha: row.get(2)?,
+                size: size(row.get(3)?),
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    // A backup that an earlier version made has no chats, and this reads it as it is.
+    let has_chats: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'chat_files')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_chats {
+        return Ok(files);
+    }
+    // What was removed for good has no rows here any more.
+    let mut of_chats = conn.prepare(
+        "SELECT s.chat_id, f.sha, f.size FROM chat_files f JOIN chat_said s ON s.id = f.said_id
+         ORDER BY s.chat_id, f.id",
+    )?;
+    let of_chats = of_chats.query_map([], |row| {
+        let chat: i64 = row.get(0)?;
         Ok(StoredFile {
-            attachment: row.get(0)?,
-            name: row.get(1)?,
-            sha: row.get(2)?,
-            // No file has a size below nothing, so this fits none.
-            size: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(u64::MAX),
+            of: Of::Chat(chat),
+            name: file_of_chat(chat),
+            sha: row.get(1)?,
+            size: size(row.get(2)?),
         })
-    })?
-    .collect()
+    })?;
+    for file in of_chats {
+        files.push(file?);
+    }
+    Ok(files)
+}
+
+/// What a file that went along in a chat is called where others than the owner may read.
+pub(crate) fn file_of_chat(chat: i64) -> String {
+    format!("a file of chat number {chat}")
 }
 
 /// The name a file gets: the last part of what was given, so that it can never
 /// say where to put anything.
-fn file_name(given: &str) -> Result<String, CoreError> {
+pub(crate) fn file_name(given: &str) -> Result<String, CoreError> {
     let refuse = |why: &str| Err(CoreError::Invalid(why.into()));
     let last = given.rsplit(['/', '\\']).next().unwrap_or(given);
     let name: String = last.trim().nfc().collect();
@@ -657,7 +784,8 @@ fn recorded(conn: &Connection, saved: &Saved) -> Result<bool, CoreError> {
     let size = size_column(saved.size);
     Ok(conn.query_row(
         "SELECT coalesce(min(size) = ?2 AND max(size) = ?2, 0)
-         FROM attachment_versions WHERE sha = ?1",
+         FROM (SELECT size FROM attachment_versions WHERE sha = ?1
+               UNION ALL SELECT size FROM chat_files WHERE sha = ?1)",
         params![saved.sha, size],
         |r| r.get(0),
     )?)

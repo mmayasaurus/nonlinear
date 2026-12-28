@@ -412,9 +412,10 @@ fn copy_files(
                     .map_err(|e| write_failed(build, e))?;
             }
             whole.insert(&file.sha);
-        } else if last != Some(file.attachment) {
-            // The versions of one attachment come one after another.
-            last = Some(file.attachment);
+        } else if last != Some(file.of) {
+            // The versions of one attachment come one after another, and so do the files
+            // of one chat.
+            last = Some(file.of);
             missing.push(file.name.clone());
         }
     }

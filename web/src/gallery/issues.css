@@ -1,0 +1,10 @@
+/* As in the window: the screen has what the side leaves of it, and a ground of its own. */
+@layer screens {
+  .gallery-issues {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    background: var(--panel);
+    --ko: var(--panel);
+  }
+}

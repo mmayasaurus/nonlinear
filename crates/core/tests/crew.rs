@@ -416,7 +416,14 @@ fn a_revoked_key_or_a_trashed_crew_member_is_refused() {
     trash(&b, other);
     assert_eq!(b.store.crew_for_key(&key_b).unwrap(), None);
     let signed = sign_on(&b, other, on(&folder(&b, "project")));
-    assert!(matches!(signed, Err(CoreError::UnknownKey)));
+    // It is told that it was retired, and to stop.
+    match signed {
+        Err(CoreError::StandDown { code, message, .. }) => {
+            assert_eq!(code.name(), "retired", "{message}");
+            assert!(message.starts_with("\"agent-b\" was retired by the owner."));
+        }
+        other => panic!("no stand down: {other:?}"),
+    }
     assert_eq!(count(&b, "sessions"), 0);
 }
 
@@ -1909,11 +1916,15 @@ fn a_session_that_started_by_itself_ends_with_its_last_claim() {
             b.store.done(&me_again(me), id, "It works.").unwrap();
         }),
         ("the owner", |b, _, id| {
-            b.store.end_claim(&owner_ctx(), id, None).unwrap();
+            b.store
+                .end_claim(&owner_ctx(), id, None, b.shown(id).as_ref())
+                .unwrap();
         }),
         ("moved", |b, _, id| {
             let other = b.agent("agent-b", "two");
-            b.store.end_claim(&owner_ctx(), id, Some(other.id)).unwrap();
+            b.store
+                .end_claim(&owner_ctx(), id, Some(other.id), b.shown(id).as_ref())
+                .unwrap();
         }),
         ("nothing heard", |b, _, _| b.pass(QUIET_UNSEEN + MINUTE)),
     ];

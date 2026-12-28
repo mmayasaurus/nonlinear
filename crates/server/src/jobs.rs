@@ -262,7 +262,7 @@ pub(crate) fn none_just_made(store: &Store) -> Result<(), CoreError> {
 
 /// Tells the owner about trouble, or that it is over. If that can't be saved
 /// either, the log has it.
-fn tell(store: &Store, log: &Log, trouble: Trouble, there: bool) {
+pub(crate) fn tell(store: &Store, log: &Log, trouble: Trouble, there: bool) {
     telling(store, log, || store.tell_trouble(trouble, there));
 }
 

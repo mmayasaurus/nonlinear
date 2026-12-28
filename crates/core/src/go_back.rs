@@ -8,8 +8,9 @@
 //! 2. The chosen backup is copied into a new folder beside the data folder, whose name begins
 //!    with `.restoring-`, and checked. Its note is published in one step before the database
 //!    is copied. Each file gets a line in that note as it is made. The data folder is as it was.
-//! 3. Every claim in that copy is ended, with a handoff that says why. Nobody can reach the
-//!    copy yet. The data folder is as it was.
+//! 3. Every claim in that copy is ended, with a handoff that says why. Unfinished answers
+//!    are stopped and chats let go of the program's copies. The database keeps the time
+//!    before which news from GitHub can no longer move an issue. Only the copy changes.
 //! 4. The server stops, and the copy and the data folder change places in one step, which the
 //!    disk does at once or not at all. From here on the data folder is the one from the
 //!    backup. The one from before has the other name for a moment, and no note in it.
@@ -52,7 +53,7 @@ use crate::home::is_same;
 use crate::left_out::{AsItIs, NAMED, Untold, carry_over, words_for_the_owner};
 use crate::made_here::Held;
 use crate::restore::{BUILD, Extra, build_beside};
-use crate::store::{NoChanges, SYSTEM, sync_folder};
+use crate::store::{NoChanges, SYSTEM, sync_folder, word_in};
 use crate::{CoreError, Home, Ms, Snapshot, Store};
 
 /// How long a requested backup waits for the disk.
@@ -217,7 +218,7 @@ pub struct GoingBack {
     /// The earlier backups, and the backup of now, are in the copy too. If not, they are
     /// only in the folder from before.
     pub has_the_backups: bool,
-    /// The names of the attachments that have a file missing or damaged in the backup.
+    /// Attachments and chats with a file missing or damaged in the backup.
     pub missing: Vec<String>,
     copy: PathBuf,
     data: PathBuf,
@@ -364,6 +365,8 @@ impl Store {
         }
         let now = self.now();
         let mut missing_now = Vec::new();
+        // The last half second of an answer may still be waiting in memory.
+        self.chat_save().map_err(|why| refused(&why))?;
         let backed_up = match self.backup_of_now() {
             Ok(made) => {
                 if !made.missing.is_empty() {
@@ -374,7 +377,7 @@ impl Store {
                         .into_iter()
                         .filter(|file| made.missing.contains(&file.sha))
                         .collect::<Vec<_>>();
-                    missing.dedup_by_key(|file| file.attachment);
+                    missing.dedup_by_key(|file| file.of);
                     missing_now = missing.into_iter().map(|file| file.name).collect();
                 }
                 Some(made.snapshot)
@@ -541,9 +544,30 @@ impl Store {
             let carried = carry_over(tx, current, to)?;
             Ok((ended + carried.ended, carried.untold))
         })?;
-        // A backup taken while the other disk was busy can still have that
-        // run's mark. Only the new start can leave a mark for this copy.
-        opened.without_history(|tx| Lacking::set_pending(tx, None))?;
+        opened.chats_were_cut_off()?;
+        let word = self.read(word_in).ok().flatten();
+        opened.without_history(|tx| {
+            // Only a backup from before the word was made needs this Mac's word.
+            if word_in(tx.conn)?.is_none()
+                && let Some(word) = word
+            {
+                tx.conn
+                    .execute("INSERT INTO settings VALUES('safe.word', ?1)", [word])?;
+            }
+            // The program's conversation can go further than the backup.
+            // Keep the list of copies, but never resume one of them.
+            tx.conn.execute(
+                "UPDATE chats SET their_id = NULL WHERE their_id IS NOT NULL",
+                [],
+            )?;
+            // News from between the backup and going back can still turn up on GitHub.
+            tx.conn.execute(
+                "INSERT OR REPLACE INTO settings VALUES('pulls.after_restore', ?1)",
+                [tx.now],
+            )?;
+            // Only the new start can leave a mark for this copy.
+            Lacking::set_pending(tx, None)
+        })?;
         // Keep the last known time only if the same folder is still chosen.
         if let Ok(Some(second)) = self.second_folder()
             && let Some(at) = second.last_copy
@@ -574,7 +598,7 @@ impl Store {
     pub fn after_going_back(&self) -> Result<Option<WentBack>, CoreError> {
         self.sweep();
         let note = note_in(self.dir());
-        let finished = note.as_ref().map(|note| self.finish(note));
+        let finished = note.as_ref().map(|note| self.finish_going_back(note));
         // If the folder from before can't get its name, the owner is told the one that it
         // has, and the next start tries again.
         let is_named = matches!(finished, Some((_, true)));
@@ -674,7 +698,7 @@ impl Store {
     /// change, and says where it is.
     ///
     /// Says also whether it has its name. Otherwise the path is its last known place.
-    fn finish(&self, note: &Note) -> (WentBack, bool) {
+    fn finish_going_back(&self, note: &Note) -> (WentBack, bool) {
         let above = self.dir().parent().unwrap_or(self.dir());
         let named = name_what_was_before(self.dir(), above, note);
         let is_named = named.is_ok();

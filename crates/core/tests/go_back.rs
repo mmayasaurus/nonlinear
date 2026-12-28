@@ -2,6 +2,8 @@
 //! and that nothing is ever lost for it. Some of these stop a real process hard.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
@@ -69,18 +71,8 @@ impl Place {
 
 fn issue(store: &Store, title: &str) -> String {
     let new = NewIssue {
-        team: Some("TST".into()),
-        title: title.into(),
-        description: String::new(),
         kind: Some("feature".into()),
-        area: None,
-        priority: 0,
-        project: None,
-        parent: None,
-        labels: Vec::new(),
-        done_means: Vec::new(),
-        touches: Vec::new(),
-        outside: false,
+        ..common::new_issue(title)
     };
     store.create_issue(&owner_ctx(), new, true).unwrap()
 }
@@ -1730,16 +1722,9 @@ fn what_is_in_the_trash_by_now_isnt_an_issue_or_a_comment_since_the_backup() {
         &p.store,
         "SELECT max(id) FROM events WHERE kind = 'issue.create'",
     );
-    // A filing can't be taken back in any other way than by the trash. If that changes one
-    // day, the count has to know it.
-    let refused = p.store.undo(&owner(), filed, None).unwrap_err();
-    assert!(
-        refused
-            .to_string()
-            .ends_with("Put it in the trash instead."),
-        "{refused}"
-    );
-    p.store.trash(&owner(), TrashKind::Issue, &last).unwrap();
+    // Taking back a filing puts the issue in the trash too.
+    let undone = p.store.undo(&owner(), filed, None).unwrap();
+    assert_eq!(undone.message, format!("{last} is in the trash."));
     let after = since();
     assert_eq!((after.issues, after.comments), (1, 1), "{after:?}");
     // Nothing that somebody did is left out.
@@ -1759,17 +1744,8 @@ fn what_is_in_the_trash_by_now_isnt_an_issue_or_a_comment_since_the_backup() {
     p.store.add_team(&owner(), "OTH", "Other").unwrap();
     let new = NewIssue {
         team: Some("OTH".into()),
-        title: "in another team".into(),
-        description: String::new(),
         kind: Some("feature".into()),
-        area: None,
-        priority: 0,
-        project: None,
-        parent: None,
-        labels: Vec::new(),
-        done_means: Vec::new(),
-        touches: Vec::new(),
-        outside: false,
+        ..common::new_issue("in another team")
     };
     let other = p.store.create_issue(&owner(), new, true).unwrap();
     p.store.comment(&owner(), &other, "There.").unwrap();
@@ -3135,4 +3111,327 @@ fn the_choice_and_the_exchange_both_skip_names_used_before() {
     p.close();
     let went = go_back(ready, Home::open(&p.data).unwrap()).unwrap();
     assert_eq!(went.kept_as, p.top.path().join(format!("{first} (3)")));
+}
+
+#[test]
+fn going_back_to_before_the_word_for_keys_keeps_the_current_word() {
+    let mut p = place();
+    p.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn.execute(
+                "UPDATE settings SET key = 'before' WHERE key = 'safe.word'",
+                [],
+            )?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    let old = p.store.back_up().unwrap();
+    let word = p.store.word_for_names().unwrap();
+    goes_back(&mut p, &old);
+    assert_eq!(p.store.word_for_names().unwrap(), word);
+}
+
+#[test]
+fn going_back_to_a_backup_with_its_own_word_keeps_it() {
+    let mut p = place();
+    let word = p.store.word_for_names().unwrap();
+    let old = p.store.back_up().unwrap();
+    p.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn.execute(
+                "UPDATE settings SET value = lower(hex(randomblob(16))) WHERE key = 'safe.word'",
+                [],
+            )?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    assert_ne!(p.store.word_for_names().unwrap(), word);
+    goes_back(&mut p, &old);
+    assert_eq!(p.store.word_for_names().unwrap(), word);
+}
+
+fn chat(store: &Store) -> i64 {
+    let new = nonlinear_core::NewChat {
+        place: nonlinear_core::ChatPlace::Account {
+            program: nonlinear_core::AiProgram::ALL[0],
+            account: None,
+        },
+        model: "model-a".into(),
+    };
+    store.chat_new(&owner_ctx(), &new).unwrap()
+}
+
+#[test]
+fn going_back_stops_an_answer_in_the_backup_and_keeps_the_words_and_file() {
+    let mut p = place();
+    let chat = chat(&p.store);
+    let (sha, _) = p.store.save_blob(&owner_ctx(), &b"chart"[..]).unwrap();
+    let file = nonlinear_core::NewChatFile {
+        name: "chart.png".into(),
+        sha: sha.clone(),
+    };
+    let said = p
+        .store
+        .chat_say(&owner_ctx(), chat, "What is here?", &[file])
+        .unwrap();
+    let answer = p.store.chat_take(said).unwrap().unwrap();
+    p.store.chat_add(&[(answer, "A chart".into())]).unwrap();
+    let old = p.store.back_up().unwrap();
+    p.store
+        .chat_said(answer, nonlinear_core::SaidState::Whole)
+        .unwrap();
+    let copy = p.store.open_backup(&old.dir).unwrap();
+    let view = Store::open(Home::open(&copy.folder).unwrap(), p.clock.clone()).unwrap();
+    assert_eq!(fs::read(view.blob_path(&sha).unwrap()).unwrap(), b"chart");
+    drop(view);
+    nonlinear_core::close_backup(&copy.folder).unwrap();
+    goes_back(&mut p, &old);
+    assert_eq!(
+        fs::read(p.store.blob_path(&sha).unwrap()).unwrap(),
+        b"chart"
+    );
+    let page = p.store.chat(chat, None).unwrap();
+    assert_eq!(page.said[1].words, "A chart");
+    assert_eq!(page.said[1].state, nonlinear_core::SaidState::Stopped);
+    assert_eq!(p.store.chats_were_cut_off().unwrap(), 0);
+}
+
+#[test]
+fn going_back_does_not_resume_a_programs_later_conversation() {
+    let mut p = place();
+    let id = chat(&p.store);
+    p.store.chat_their_id(id, Some("their-1")).unwrap();
+    let old = p.store.back_up().unwrap();
+    p.store
+        .chat_say(&owner_ctx(), id, "Only later", &[])
+        .unwrap();
+    goes_back(&mut p, &old);
+    assert!(p.store.chat(id, None).unwrap().said.is_empty());
+    assert_eq!(p.store.chat_to_run(id).unwrap().their_id, None);
+    assert_ne!(one::<String>(&p.store, "SELECT copies FROM chats"), "[]");
+}
+
+#[test]
+fn going_back_keeps_pending_words_of_a_later_chat_in_the_backup_of_now() {
+    let mut p = place();
+    let old = p.store.back_up().unwrap();
+    let id = chat(&p.store);
+    let said = p.store.chat_say(&owner_ctx(), id, "Question", &[]).unwrap();
+    let answer = p.store.chat_take(said).unwrap().unwrap();
+    p.store.chat_add(&[(answer, "One".into())]).unwrap();
+    p.store.chat_add(&[(answer, " two".into())]).unwrap();
+    p.clock.advance(61_000);
+    let ready = p.store.get_ready_to_go_back(&old.dir).unwrap();
+    let now = ready.backed_up.as_ref().unwrap();
+    let db = rusqlite::Connection::open(now.dir.join("nonlinear.db")).unwrap();
+    let words: String = db
+        .query_row("SELECT words FROM chat_said WHERE id = ?1", [answer], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    drop(db);
+    p.store.chat_add(&[(answer, " three".into())]).unwrap();
+    p.store.stop_saving().unwrap();
+    assert!(matches!(
+        p.store.chat_add(&[(answer, " more".into())]),
+        Err(CoreError::Stopping)
+    ));
+    p.close();
+    let went = go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    p.again();
+    p.store.after_going_back().unwrap();
+    assert!(matches!(
+        p.store.chat(id, None),
+        Err(CoreError::NotFound(_))
+    ));
+    let before = Store::open(Home::open(&went.kept_as).unwrap(), p.clock.clone()).unwrap();
+    assert_eq!(
+        before.chat(id, None).unwrap().said[1].words,
+        "One two three"
+    );
+    assert_eq!(words, "One two");
+}
+
+#[test]
+fn going_back_refuses_a_draft_based_on_a_later_text() {
+    let mut p = place();
+    issue(&p.store, "one");
+    let key = "draft.TST-1.comment";
+    let draft = |text: &str| json!({"from":"", "text":text});
+    p.store
+        .set_draft(&owner_ctx(), key, None, draft("before"))
+        .unwrap();
+    let old = p.store.back_up().unwrap();
+    p.store
+        .set_draft(&owner_ctx(), key, Some("before"), draft("later"))
+        .unwrap();
+    goes_back(&mut p, &old);
+    let result = p
+        .store
+        .set_draft(&owner_ctx(), key, Some("later"), draft("next"));
+    assert!(
+        matches!(result, Err(CoreError::OtherDraft { .. })),
+        "{result:?}"
+    );
+    assert_eq!(p.store.drafts().unwrap()[0].value, draft("before"));
+}
+
+#[test]
+fn going_back_replays_the_saved_answers_for_filing_and_joining() {
+    let mut p = place();
+    let label = |name: &str| {
+        p.store
+            .add_label_to_team(
+                &owner_ctx(),
+                nonlinear_core::NewLabel {
+                    team: Some("TST".into()),
+                    name: name.into(),
+                    group: None,
+                    color: None,
+                },
+            )
+            .unwrap()
+    };
+    let (from, into) = (label("first"), label("second"));
+    let (filing, joining) = (owner_ctx(), owner_ctx());
+    let file = |s: &Store| {
+        s.file(&filing, common::new_issue("first"), true, &[])
+            .unwrap()
+    };
+    let join = |s: &Store| s.join_labels(&joining, from, into, None).unwrap();
+    let (filed, joined) = (file(&p.store), join(&p.store));
+    let old = p.store.back_up().unwrap();
+    let later = owner_ctx();
+    let another = |s: &Store| {
+        s.file(&later, common::new_issue("second"), true, &[])
+            .unwrap()
+    };
+    another(&p.store);
+    let ready = p.store.get_ready_to_go_back(&old.dir).unwrap();
+    assert_eq!(file(&p.store), filed);
+    assert_eq!(join(&p.store), joined);
+    p.close();
+    go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    p.again();
+    p.store.after_going_back().unwrap();
+    let events = || one::<i64>(&p.store, "SELECT count(*) FROM events");
+    let before = events();
+    assert_eq!(file(&p.store), filed);
+    assert_eq!(join(&p.store), joined);
+    assert_eq!(events(), before);
+    assert_eq!(titles(&p.store), "first");
+    // A request absent from the backup is new if deliberately sent again.
+    assert_eq!(another(&p.store), another(&p.store));
+    assert_eq!(titles(&p.store), "first, second");
+}
+
+fn linked(p: &Place) -> (nonlinear_core::RepoSeen, nonlinear_core::SeenPull) {
+    use nonlinear_core::{Field, PullState, RepoFacts, RepoSeen, SeenPull, What};
+    let name = "somebody/something";
+    let edit = common::edits::edit(
+        What::Team("TST".into()),
+        Field::Repos,
+        json!([]),
+        json!([name]),
+    );
+    p.store.edit(&owner_ctx(), &[edit]).unwrap();
+    let repo = RepoSeen {
+        linked_as: name.into(),
+        answered_at: p.clock.now(),
+        ahead: Some(0),
+        last_look: None,
+        whole: true,
+        facts: Some(RepoFacts {
+            github_id: 5,
+            name: name.into(),
+            private: true,
+            default_branch: "main".into(),
+        }),
+    };
+    p.store.saw_pulls(&repo, &[]).unwrap();
+    let id = issue(&p.store, "first");
+    let later = p.clock.now() + 1000;
+    let pull = SeenPull {
+        number: 1,
+        title: "first".into(),
+        body: String::new(),
+        branch: id,
+        base: "main".into(),
+        commit: "commit-1".into(),
+        state: PullState::Open,
+        from: Some(name.into()),
+        by_a_person: true,
+        created_at: later,
+        updated_at: later,
+        merged_at: None,
+        closed_at: None,
+    };
+    (repo, pull)
+}
+
+#[test]
+fn going_back_takes_no_late_answer_from_github() {
+    let p = place();
+    let (repo, pull) = linked(&p);
+    let old = p.store.back_up().unwrap();
+    p.clock.advance(2000);
+    let ready = p.store.get_ready_to_go_back(&old.dir).unwrap();
+    let result = p.store.saw_pulls(&repo, &[pull]);
+    assert!(matches!(result, Err(CoreError::GoingBack)), "{result:?}");
+    ready.give_up();
+}
+
+#[test]
+fn going_back_shows_what_changed_on_github_without_moving_the_issue() {
+    let mut p = place();
+    let (mut repo, mut pull) = linked(&p);
+    let known = p.store.repos_to_ask().unwrap();
+    let old = p.store.back_up().unwrap();
+    p.clock.advance(2000);
+    assert_eq!(p.store.saw_pulls(&repo, &[pull.clone()]).unwrap().len(), 1);
+    assert_ne!(p.store.repos_to_ask().unwrap(), known);
+    p.clock.advance(61_000);
+    goes_back(&mut p, &old);
+    assert_eq!(p.store.repos_to_ask().unwrap(), known);
+    repo.answered_at = p.clock.now();
+    assert!(
+        p.store
+            .saw_pulls(&repo, &[pull.clone()])
+            .unwrap()
+            .is_empty()
+    );
+    let view = p.store.view_issue(&pull.branch).unwrap();
+    assert_eq!(view.pulls.len(), 1);
+    assert_ne!(view.status_kind, "review");
+    p.clock.advance(2000);
+    pull.number = 2;
+    pull.created_at = p.clock.now();
+    pull.updated_at = p.clock.now();
+    assert_eq!(p.store.saw_pulls(&repo, &[pull]).unwrap().len(), 1);
+}
+
+#[test]
+fn going_back_counts_only_the_work_in_the_backup() {
+    let mut p = place();
+    let opened = |s: &Store| s.work_stats(0, s.now(), Some("TST")).unwrap().opened.issues;
+    issue(&p.store, "first");
+    p.clock.advance(1000);
+    let old = p.store.back_up().unwrap();
+    issue(&p.store, "later");
+    p.clock.advance(61_000);
+    assert_eq!(opened(&p.store), ["TST-1", "TST-2"]);
+    goes_back(&mut p, &old);
+    assert_eq!(opened(&p.store), ["TST-1"]);
+}
+
+#[test]
+fn going_back_starts_no_new_answer_during_the_pause() {
+    let p = place();
+    let id = chat(&p.store);
+    let said = p.store.chat_say(&owner_ctx(), id, "Question", &[]).unwrap();
+    let old = p.store.back_up().unwrap();
+    let ready = p.store.get_ready_to_go_back(&old.dir).unwrap();
+    is_told_to_wait(p.store.chat_take(said), "beginning an answer");
+    ready.give_up();
+    assert!(p.store.chat_take(said).unwrap().is_some());
 }

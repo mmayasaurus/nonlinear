@@ -1,0 +1,104 @@
+import { useEffect, useEffectEvent, useRef, type RefObject } from 'react'
+import { Button as Pressed } from 'react-aria-components/Button'
+import { Input, SearchField } from 'react-aria-components/SearchField'
+import { Icon } from '../../icons/icon.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { issues, listed } from './words.tsx'
+
+const NAME = 'Search in this view'
+
+/** Searching inside a view, in its bar: a button, or the field once it is open. `null` is
+    closed. ⌘F opens it from anywhere on the screen. Esc empties the field, and then it
+    closes it. */
+export function ViewSearch({ typed, opener, onType, onClose, onFirst }: {
+  typed: string | null
+  /** The button that opens it. */
+  opener: RefObject<HTMLButtonElement | null>
+  onType: (typed: string) => void
+  onClose: () => void
+  /** To the first hit: by the arrow down, or Enter. If all hits are in folded columns, to the
+      first of those, and its column opens. */
+  onFirst: () => void
+}) {
+  const field = useRef<HTMLInputElement>(null)
+  const open = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key.toLowerCase() !== 'f' || !event.metaKey || event.shiftKey || event.altKey || event.ctrlKey) return
+    // What lies over the screen has the keys.
+    if (event.target instanceof Element && event.target.closest('[role=dialog], [role=alertdialog], [role=menu], .pop')) return
+    event.preventDefault()
+    if (typed === null) onType('')
+    field.current?.select()
+  })
+  useEffect(() => {
+    window.addEventListener('keydown', open)
+    return () => {
+      window.removeEventListener('keydown', open)
+    }
+  }, [])
+
+  if (typed === null) {
+    return (
+      <IconButton
+        ref={opener}
+        icon="search"
+        label={NAME}
+        onPress={() => {
+          onType('')
+        }}
+      />
+    )
+  }
+  return (
+    <div
+      className="issue-search"
+      onKeyDown={(event) => {
+        // From the button. In the field, the one that empties it doesn't come here.
+        if (event.key === 'Escape' && typed !== '') onType('')
+        else if (event.key === 'Escape') onClose()
+        else if (event.key === 'ArrowDown' || (event.key === 'Enter' && event.target === field.current)) {
+          event.preventDefault()
+          onFirst()
+        }
+      }}
+    >
+      <SearchField aria-label={NAME} className="issue-search-field" autoFocus value={typed} onChange={onType}>
+        <Icon name="search" size={16} />
+        <Input ref={field} />
+      </SearchField>
+      {/* Not in the field: there it would be the one that only empties it. */}
+      <Pressed className="issue-search-close" aria-label="Close the search" onPress={onClose}>
+        <Icon name="close" size={14} />
+      </Pressed>
+    </div>
+  )
+}
+
+/** How many have it, below the bar. The big search looks at all issues, and at their texts.
+    `folded` is for a board: how many of them are in columns that are folded, and the names of
+    those. Without it somebody sees "1 of 22", and only empty columns. */
+export function SearchNote({ typed, found, of, folded, onEverything }: {
+  typed: string
+  found: number
+  of: number
+  folded?: { count: number; names: readonly string[] } | undefined
+  onEverything: () => void
+}) {
+  const word = typed.trim()
+  const away = folded?.count ?? 0
+  return (
+    <div className="issue-search-note">
+      <span role="status">
+        {word !== '' && (
+          <>
+            {found === 0 ? 'None' : found} of {issues(of)} {found > 1 ? 'have' : 'has'} “<Words>{word}</Words>” in {found > 1 ? 'them' : 'it'}.
+            {away > 0 && (
+              <> {found === 1 ? 'It is' : `${away === found ? 'All' : String(away)} of them ${away === 1 ? 'is' : 'are'}`} in <Words>{listed(folded?.names ?? [])}</Words>.</>
+            )}
+          </>
+        )}
+      </span>{' '}
+      {word !== '' && found > 0 && <Button look="text" onPress={onEverything}>Search everything</Button>}
+    </div>
+  )
+}

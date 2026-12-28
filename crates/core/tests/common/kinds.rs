@@ -55,7 +55,7 @@ pub fn all_kinds() -> BTreeSet<String> {
 }
 
 /// The name of every call that changes something: what stands between quotes first after
-/// a `.write(`.
+/// a `.write(`, or after one of the two other ways to it.
 pub fn all_calls() -> BTreeSet<String> {
     let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut calls = BTreeSet::new();
@@ -68,7 +68,8 @@ pub fn all_calls() -> BTreeSet<String> {
         }
         let source = fs::read_to_string(&path).unwrap();
         let calls_of = |how: &str| source.split(how).skip(1).collect::<Vec<_>>();
-        for call in [calls_of("self.write("), calls_of("self.on_known(")].concat() {
+        let ways = ["self.write(", "self.write_untold(", "self.on_known("];
+        for call in ways.into_iter().flat_map(calls_of) {
             // It gets the name from whoever calls it, and those are here too.
             if call.starts_with("ctx, op, ") {
                 continue;

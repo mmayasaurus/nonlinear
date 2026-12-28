@@ -703,3 +703,19 @@ fn the_new_server_copies_the_backup_of_now_to_the_second_folder() {
             .any(|ask| ask.question.contains("second folder"))
     );
 }
+
+#[test]
+fn a_repeated_draft_gets_its_saved_reply_during_the_pause() {
+    let s = open();
+    let snapshot = worked(&s);
+    let op = json!({"window":{"set_draft":{
+        "key":"draft.TST-1.comment", "there":null, "value":{"from":"", "text":"First"}
+    }}});
+    let body = s.call_as_json(&op);
+    let send = || s.page_sends("POST /v1/call", &body);
+    let first = send().ok();
+    s.asks(&json!({"go_back":{"backup":snapshot.dir}})).ok();
+    assert_eq!(send().ok(), first);
+    assert_eq!(s.window(&op).status, 503);
+    s.desk.ready_to_go_back().unwrap().give_up();
+}

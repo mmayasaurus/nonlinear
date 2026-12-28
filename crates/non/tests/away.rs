@@ -177,7 +177,7 @@ fn a_server_that_is_stopping_does_nothing_more_and_says_so() {
     let id = team.issue("One");
     team.issue("Two");
     a.does(&["sign-on"]);
-    server.store.stop_saving();
+    server.store.stop_saving().unwrap();
     const WHY: &str = "Nonlinear is stopping, so nothing was saved. Try again once it runs again.";
     // An error like any other: nobody has to stand down, and nothing is unsure.
     assert_eq!(a.fails(1, &["comment", &id, "Hello"]), format!("{WHY}\n"));
