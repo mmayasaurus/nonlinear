@@ -211,6 +211,10 @@ CREATE TABLE imported_ids(source TEXT NOT NULL, kind TEXT NOT NULL, theirs TEXT 
   event INTEGER NOT NULL) STRICT;  -- the newest event when it was copied: what is newer was done here
 CREATE UNIQUE INDEX imported_once ON imported_ids(source, kind, theirs, ifnull(team_id, 0));
 CREATE INDEX imported_from ON imported_ids(kind, ours);
+-- Only local numbers and an area flag, never the words of the record.
+-- A relation with an unavailable end has no row of its own to hold its hash yet.
+CREATE TABLE import_waiting(source TEXT NOT NULL, kind TEXT NOT NULL, theirs TEXT NOT NULL,
+  parts TEXT, relation_hash BLOB, PRIMARY KEY(source, kind, theirs)) STRICT;
 -- One event per batch, also found from the history of each issue it changed.
 CREATE TABLE import_issues(issue_id INTEGER NOT NULL REFERENCES issues, event INTEGER NOT NULL REFERENCES events,
   at INTEGER NOT NULL, PRIMARY KEY(issue_id, event)) STRICT;

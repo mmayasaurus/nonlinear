@@ -21,6 +21,7 @@ fn the_copy_keeps_its_own_tables() {
         "imported_history",
         "import_issues",
         "imported_ids",
+        "import_waiting",
         "links",
         "project_teams",
     ] {
@@ -1771,6 +1772,20 @@ fn a_trashed_endpoint_waits_for_both_ties() {
 }
 
 #[test]
+fn a_waiting_relation_warns_once_even_if_its_end_goes_for_good() {
+    let b = Bench::empty();
+    let s = &b.store;
+    s.import(&owner_ctx(), two_issues()).unwrap();
+    let mut d = ties();
+    d.parents.clear();
+    trash(&b, TrashKind::Issue, "TST-8");
+    let r = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (0, 1));
+    empty(&b, &[(TrashKind::Issue, &"TST-8")]);
+    quiet_copy(&b, &d);
+}
+
+#[test]
 fn local_circles_name_both_ends_and_leave_the_rest() {
     let b = Bench::empty();
     let s = &b.store;
@@ -1789,6 +1804,9 @@ fn local_circles_name_both_ends_and_leave_the_rest() {
         "{r:?}"
     );
     assert_eq!(s.view_issue(ID).unwrap().comments[0].body, "More");
+    let mut relation = d.clone();
+    relation.parents.clear();
+    quiet_copy(&b, &relation);
     set(&b, "TST-8", Field::Parent, json!(ID), json!(null)).unwrap();
     s.unrelate(&owner_ctx(), "TST-8", "blocks", ID).unwrap();
     assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 2);
@@ -3826,4 +3844,217 @@ fn a_changed_issue_waits_in_the_trash_until_put_back() {
     assert_eq!(s.view_issue(ID).unwrap().title, "Vanishingtitle");
     assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
     assert_eq!(s.view_issue(ID).unwrap().title, "Changed");
+}
+
+#[test]
+fn what_a_repeat_can_fill_in() {
+    use common::bin::put_back;
+    let mut failures = Vec::new();
+    for missing in ["nothing", "area", "label", "project", "relation"] {
+        for here in ["nothing", "trash", "put back", "join", "edit", "claim"] {
+            for changed in [false, true] {
+                let b = Bench::empty();
+                let s = &b.store;
+                let mut seed = two_issues();
+                seed.projects = with_project().projects;
+                for name in ["Extra", "Joined"] {
+                    seed.labels.push(LabelIn {
+                        theirs: name.into(),
+                        name: name.into(),
+                        ..seed.labels[0].clone()
+                    });
+                }
+                s.import(&owner_ctx(), seed).unwrap();
+                let basics = s.basics(CopyKind::Test).unwrap();
+                let label = |name| basics.labels.iter().find(|l| l.name == name).unwrap().id;
+                let project = basics.projects[0].id;
+                let mut d = Batch {
+                    source: "test".into(),
+                    issues: with_project().issues,
+                    ..Default::default()
+                };
+                let area = || {
+                    let mut n = new_issue("Local");
+                    n.area = Some("Here".into());
+                    s.create_issue(&owner_ctx(), n, true).unwrap()
+                };
+                let mut local = None;
+                match missing {
+                    "nothing" | "area" => {
+                        d.issues[0].area = Some("HERE".into());
+                        if missing == "nothing" {
+                            local = Some(area());
+                        }
+                    }
+                    "label" => {
+                        trash(&b, TrashKind::Label, label("Extra"));
+                        d.issues[0].labels.push("Extra".into());
+                    }
+                    "project" => trash(&b, TrashKind::Project, project),
+                    _ => {
+                        trash(&b, TrashKind::Issue, "TST-8");
+                        d.relations = ties().relations;
+                    }
+                }
+                let first = s.import(&owner_ctx(), d.clone()).unwrap();
+                assert_eq!(
+                    (first.changed, first.warnings.len()),
+                    (1, usize::from(missing != "nothing")),
+                    "{missing}: {first:?}"
+                );
+                match here {
+                    "trash" => {
+                        if let Some(id) = local {
+                            trash(&b, TrashKind::Issue, id);
+                        } else if missing == "area" {
+                            // Isolate the link. Trashing a whole project normally hides its issues too.
+                            common::seed(&b, "seed", "UPDATE projects SET trashed_at=1");
+                        } else {
+                            trash(&b, TrashKind::Label, label("Small"));
+                        }
+                    }
+                    "put back" => match missing {
+                        "area" => {
+                            area();
+                        }
+                        "label" => put_back(&b, TrashKind::Label, label("Extra")),
+                        "project" => put_back(&b, TrashKind::Project, project),
+                        "relation" => put_back(&b, TrashKind::Issue, "TST-8"),
+                        _ => {
+                            trash(&b, TrashKind::Project, project);
+                            put_back(&b, TrashKind::Project, project);
+                        }
+                    },
+                    "join" => {
+                        s.join_labels(&owner_ctx(), label("Small"), label("Joined"), None)
+                            .unwrap();
+                    }
+                    "edit" => {
+                        set(&b, ID, Field::Title, json!("Vanishingtitle"), json!("Here")).unwrap();
+                    }
+                    "claim" => {
+                        let a = b.agent("agent-a", "one");
+                        s.claim(&a.ctx(), ID, false, &[]).unwrap();
+                    }
+                    _ => {}
+                }
+                if changed {
+                    d.issues[0].title = "There".into();
+                }
+                let before = newest_event(&b);
+                let result = s.import(&owner_ctx(), d).unwrap();
+                let v = s.view_issue(ID).unwrap();
+                let kept = matches!(here, "edit" | "claim" | "join");
+                let update = changed && !kept;
+                let back = here == "put back";
+                let filled = back && missing != "nothing";
+                let changes = usize::from(update || filled)
+                    + usize::from(update && back && missing == "relation");
+                let warning = if !changed {
+                    None
+                } else if here == "claim" {
+                    Some("claim")
+                } else if kept {
+                    Some("changed here")
+                } else if missing == "nothing" && here == "trash" {
+                    Some("area")
+                } else if !back && matches!(missing, "area" | "label" | "project") {
+                    Some(missing)
+                } else {
+                    None
+                };
+                let title = if update {
+                    "There"
+                } else if here == "edit" {
+                    "Here"
+                } else {
+                    "Vanishingtitle"
+                };
+                let area = (missing == "nothing" && !(update && here == "trash")
+                    || missing == "area" && back)
+                    .then_some("Here");
+                let mut labels = vec![if here == "join" { "Joined" } else { "Small" }];
+                if missing == "label" && back {
+                    labels.insert(0, "Extra");
+                }
+                if matches!(missing, "label" | "project" | "relation") && here == "trash" {
+                    labels.clear();
+                }
+                if result.changed != changes
+                    || result.warnings.len() != usize::from(warning.is_some())
+                    || warning.is_some_and(|w| !result.warnings.iter().any(|line| line.contains(w)))
+                    || (before == newest_event(&b)) != (changes == 0)
+                    || v.title != title
+                    || v.area.as_deref() != area
+                    || v.labels != labels
+                    || v.project != (missing != "project" || back).then_some(project)
+                    || v.claim.is_some() != (here == "claim")
+                    || v.links.iter().any(|link| link.kind == "blocks")
+                        != (missing == "relation" && back)
+                {
+                    failures.push(format!(
+                        "{missing}/{here}/{changed}: {result:?}, {:?}, {:?}, {:?}, {:?}",
+                        v.title, v.area, v.labels, v.project
+                    ));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn filling_a_gap_leaves_the_rest_of_the_record_alone() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = with_project();
+    d.issues[0].owners.push(By::Person("user:1".into()));
+    d.issues[0].area = Some("HERE".into());
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let mut n = new_issue("Local");
+    n.area = Some("Here".into());
+    s.create_issue(&owner_ctx(), n, true).unwrap();
+    let project = s.view_issue(ID).unwrap().project.unwrap();
+    trash(&b, TrashKind::Project, project);
+    quiet_copy(&b, &d);
+    common::bin::put_back(&b, TrashKind::Project, project);
+    let result = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!((result.changed, result.warnings.len()), (1, 0));
+    let v = s.view_issue(ID).unwrap();
+    assert_eq!(v.project, Some(project));
+    assert_eq!(v.area.as_deref(), Some("Here"));
+    quiet_copy(&b, &d);
+}
+
+#[test]
+fn an_area_retry_does_not_rewrite_an_assignment() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = batch();
+    d.issues[0].owners.push(By::Person("user:1".into()));
+    d.issues[0].area = Some("HERE".into());
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!(
+        s.read(|c| Ok(c.query_row(
+            "SELECT length(hash) FROM imported_ids WHERE kind='issue'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )?))
+        .unwrap(),
+        32
+    );
+    let assignment = || {
+        s.history(Some(ID), None, 20)
+            .unwrap()
+            .into_iter()
+            .find(|l| l.what == "assigned")
+            .unwrap()
+            .event
+    };
+    let before = assignment();
+    let mut n = new_issue("Local");
+    n.area = Some("Here".into());
+    s.create_issue(&owner_ctx(), n, true).unwrap();
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
+    assert_eq!(assignment(), before);
 }

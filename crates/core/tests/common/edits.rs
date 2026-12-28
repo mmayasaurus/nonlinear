@@ -388,6 +388,7 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("people", &[], "id"),
         ("imported_history", &[], "id"),
         ("imported_ids", &["hash"], "source,kind,theirs,team_id"),
+        ("import_waiting", &["relation_hash"], "source,kind,theirs"),
         ("linear_raw", &[], "kind,id"),
         ("linear_marks", &[], "kind,of"),
         ("comments", &[], "id"),

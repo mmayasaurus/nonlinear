@@ -323,6 +323,13 @@ fn record_error(kind: &str, id: &str, error: CoreError) -> CoreError {
     }
 }
 
+#[derive(Default, Serialize, Deserialize, PartialEq)]
+struct Missing {
+    area: bool,
+    project: Option<i64>,
+    labels: Vec<i64>,
+}
+
 struct Copying<'a> {
     tx: &'a Tx<'a>,
     source: &'a str,
@@ -393,8 +400,7 @@ impl Copying<'_> {
         }
     }
 
-    // Check the source before looking at references that may since have
-    // gone into the trash. Save still compares what we actually applied.
+    // Compare only what the source sent. Local spelling and the trash can change.
     fn unchanged(
         &self,
         kind: &str,
@@ -424,19 +430,7 @@ impl Copying<'_> {
         item: &impl Serialize,
         save: impl FnOnce(Option<i64>) -> Result<i64, CoreError>,
     ) -> Result<Option<i64>, CoreError> {
-        self.save_filtered(kind, theirs, team, item, None, save)
-    }
-
-    fn save_filtered(
-        &self,
-        kind: &str,
-        theirs: &str,
-        team: Option<i64>,
-        item: &impl Serialize,
-        before: Option<(Vec<u8>, usize)>,
-        save: impl FnOnce(Option<i64>) -> Result<i64, CoreError>,
-    ) -> Result<Option<i64>, CoreError> {
-        let mut digest = hash(item)?;
+        let digest = hash(item)?;
         let scoped = matches!(kind, "label" | "status");
         let found: Option<(i64, i64, Vec<u8>, i64)> = self.tx.conn
             .prepare_cached("SELECT rowid,ours,hash,event FROM imported_ids WHERE source=?1 AND kind=?2 AND theirs=?3 AND (NOT ?4 OR team_id IS ?5)")?
@@ -444,19 +438,6 @@ impl Copying<'_> {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })
             .optional()?;
-        if let Some((original, warnings)) = before {
-            // When a reference is left out, keep both hashes.
-            // The source tells us whether we warned already. The applied
-            // record tells us whether a put-back has made a change possible.
-            if found.as_ref().is_some_and(|(_, _, known, _)| {
-                known.get(digest.len()..) == Some(original.as_slice())
-            }) {
-                self.stays.borrow_mut().truncate(warnings);
-            }
-            if digest != original {
-                digest.extend(original);
-            }
-        }
         if found
             .as_ref()
             .is_some_and(|(_, _, known, _)| *known == digest)
@@ -720,8 +701,7 @@ impl Store {
                         usize::from(copy.record("parent", &pair.child, || copy.parent(pair))?);
                 }
                 for tie in &batch.relations {
-                    result.changed +=
-                        usize::from(copy.record("relation", &tie.theirs, || copy.relation(tie))?);
+                    result.changed += usize::from(copy.relation(tie)?);
                 }
                 for comment in &batch.comments {
                     result.changed +=
@@ -894,26 +874,132 @@ impl Copying<'_> {
             .is_some())
     }
 
+    fn remember_missing(
+        &self,
+        kind: &str,
+        theirs: &str,
+        missing: &Missing,
+    ) -> Result<(), CoreError> {
+        if *missing == Missing::default() {
+            self.tx
+                .conn
+                .prepare_cached(
+                    "DELETE FROM import_waiting WHERE source=?1 AND kind=?2 AND theirs=?3",
+                )?
+                .execute((self.source, kind, theirs))?;
+        } else {
+            self.tx
+                .conn
+                .prepare_cached(
+                    "INSERT INTO import_waiting(source,kind,theirs,parts) VALUES(?1,?2,?3,?4)
+                 ON CONFLICT(source,kind,theirs) DO UPDATE SET parts=excluded.parts",
+                )?
+                .execute((self.source, kind, theirs, serde_json::to_string(missing)?))?;
+        }
+        Ok(())
+    }
+
+    // Replaying the whole issue here would replace even its assignment history.
+    fn fill_missing(
+        &self,
+        kind: &str,
+        theirs: &str,
+        area: Option<&str>,
+    ) -> Result<Option<i64>, CoreError> {
+        use crate::labels::{Labels, On, put_on, those_that_show};
+        let conn = self.tx.conn;
+        let waiting = conn
+            .prepare_cached(
+                "SELECT m.ours,m.team_id,m.event,w.parts FROM import_waiting w
+             JOIN imported_ids m USING(source,kind,theirs)
+             WHERE w.source=?1 AND w.kind=?2 AND w.theirs=?3",
+            )?
+            .query_row((self.source, kind, theirs), |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?))
+            })
+            .optional()?;
+        let Some((id, team, event, parts)) = waiting else {
+            return Ok(None);
+        };
+        if self.changed_here(kind, id, event)?
+            || (kind == "issue" && crate::claims::holder(conn, id)?.is_some())
+        {
+            return Ok(None);
+        }
+        for (what, number) in [(kind, id), ("team", team)] {
+            match self.removed(what, number) {
+                Ok(false) => {}
+                Ok(true) | Err(CoreError::Invalid(_)) => return Ok(None),
+                Err(e) => return Err(e),
+            }
+        }
+        let mut missing: Missing = serde_json::from_str(&parts)?;
+        let mut changed = false;
+        if missing.area
+            && let Some(area) = area
+            && let Some(spelling) = issues::inside_spelling(conn, team, area)?
+        {
+            conn.execute("UPDATE issues SET area=?1 WHERE id=?2", (&spelling, id))?;
+            missing.area = false;
+            changed = true;
+        }
+        if let Some(project) = missing.project {
+            match projects::in_this_team(conn, project, Some(team), "this issue") {
+                Ok(()) => {
+                    conn.execute("UPDATE issues SET project_id=?1 WHERE id=?2", (project, id))?;
+                    missing.project = None;
+                    changed = true;
+                }
+                Err(CoreError::Invalid(_) | CoreError::NotFound(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        let back = those_that_show(conn, &missing.labels)?;
+        if !back.is_empty() {
+            let on = if kind == "issue" {
+                On::Issue(id)
+            } else {
+                On::Project(id)
+            };
+            let labels = Labels::on(conn, on, team)?;
+            let mut all = back.clone();
+            all.extend(labels.worn.iter().map(|l| l.id));
+            let (_, no_room) = labels.with_room_for(&all);
+            for label in back {
+                if !no_room.contains(&label) && !labels.worn.iter().any(|l| l.id == label) {
+                    put_on(conn, on, label)?;
+                    missing.labels.retain(|l| *l != label);
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.remember_missing(kind, theirs, &missing)?;
+        }
+        Ok(changed.then_some(id))
+    }
+
     fn labels(
         &self,
         team: i64,
         kind: &str,
         theirs: &str,
-        labels: &mut Vec<String>,
+        labels: &[String],
+        missing: &mut Missing,
     ) -> Result<Vec<i64>, CoreError> {
         let mut ids = vec![];
         let mut groups = BTreeSet::new();
-        for label in std::mem::take(labels) {
+        for label in labels {
             let (id, group,removed,trashed): (i64, Option<String>,bool,bool) = self.tx.conn
                 .query_row("SELECT l.id,iif(l.pick_one,l.grp,NULL),l.emptied_at IS NOT NULL,l.trashed_at IS NOT NULL FROM imported_ids m JOIN labels l ON l.id=m.ours
                  WHERE m.kind='label' AND m.source=?1 AND m.theirs=?2 AND (m.team_id=?3 OR m.team_id IS NULL)
-                 ORDER BY m.team_id DESC LIMIT 1", (self.source, &label, team), |r| {
+                 ORDER BY m.team_id DESC LIMIT 1", (self.source, label, team), |r| {
                     Ok((r.get(0)?, r.get(1)?,r.get(2)?,r.get(3)?))
                 })
                 .optional()?
                 .ok_or_else(|| invalid("Import the team's label first."))?;
             if removed {
-                self.stays_away("label", &label);
+                self.stays_away("label", label);
                 continue;
             }
             if trashed {
@@ -930,9 +1016,9 @@ impl Copying<'_> {
                     .query_row((self.source, kind, theirs, id), |r| r.get::<_, bool>(0))?
                 {
                     ids.push(id);
-                    labels.push(label);
                     continue;
                 }
+                missing.labels.push(id);
                 self.stays.borrow_mut().push(format!(
                     "The label number {id} is in the trash. Try again after it comes back."
                 ));
@@ -942,7 +1028,6 @@ impl Copying<'_> {
                 return Err(invalid("Choose only one label in this group."));
             }
             ids.push(id);
-            labels.push(label);
         }
         Ok(ids)
     }
@@ -971,7 +1056,7 @@ impl Copying<'_> {
         let mut seen = BTreeSet::new();
         p.teams.retain(|team| seen.insert(team.clone()));
         if self.unchanged("project", &p.theirs, &p)? {
-            return Ok(false);
+            return Ok(self.fill_missing("project", &p.theirs, None)?.is_some());
         }
         if self.was_removed("project", &p.theirs)? {
             self.stays_away("project", &p.theirs);
@@ -991,9 +1076,10 @@ impl Copying<'_> {
         let (&lead, others) = teams
             .split_first()
             .ok_or_else(|| invalid("Choose a team for the project."))?;
-        let before = (hash(&p)?, self.stays.borrow().len());
-        let labels = self.labels(lead, "project", &p.theirs, &mut p.labels)?;
-        let saved = self.save_filtered("project", &p.theirs, Some(lead), &p, Some(before), |old| {
+        let saved = self.save("project", &p.theirs, Some(lead), &p, |old| {
+            let mut missing = Missing::default();
+            let labels = self.labels(lead, "project", &p.theirs, &p.labels, &mut missing)?;
+            self.remember_missing("project", &p.theirs, &missing)?;
             let state = p.state.as_deref().unwrap_or("planned");
             fits(Field::State, &json!(state), Side::To)?;
             fits(Field::StartsOn, &json!(p.starts_on), Side::To)?;
@@ -1042,9 +1128,9 @@ impl Copying<'_> {
         Ok(saved.is_some())
     }
 
-    fn issue(&self, mut i: IssueIn) -> Result<Option<i64>, CoreError> {
+    fn issue(&self, i: IssueIn) -> Result<Option<i64>, CoreError> {
         if self.unchanged("issue", &i.theirs, &i)? {
-            return Ok(None);
+            return self.fill_missing("issue", &i.theirs, i.area.as_deref());
         }
         if self.was_removed("issue", &i.theirs)? {
             self.stays_away("issue", &i.theirs);
@@ -1055,41 +1141,7 @@ impl Copying<'_> {
             self.remember_removal("issue", &i.theirs)?;
             return Ok(None);
         }
-        // The applied record stays the same when a missing reference
-        // goes from the trash to being removed for good.
-        let before = (hash(&i)?, self.stays.borrow().len());
-        if i.by.outside(i.outside)
-            && let Some(area) = issues::clean_area(i.area.as_deref())?
-        {
-            i.area = issues::inside_spelling(self.tx.conn, team, area)?;
-            if i.area.is_none() {
-                self.stays.borrow_mut().push(format!(
-                    "The area of issue {:?} was left out. Choose an area the team already uses.",
-                    crate::given_back(&search::one_line(&i.theirs))
-                ));
-            }
-        }
-        let labels = self.labels(team, "issue", &i.theirs, &mut i.labels)?;
-        let mut project = None;
-        if let Some(theirs) = i.project.take() {
-            if self.was_removed("project", &theirs)? {
-                self.stays_away("project", &theirs);
-            } else {
-                let id = self.known("project", &theirs)?.0;
-                match self.removed("project", id) {
-                    Ok(false) => {
-                        project = Some(id);
-                        i.project = Some(theirs);
-                    }
-                    Ok(true) => self.stays_away("project", &theirs),
-                    Err(CoreError::Invalid(why)) => {
-                        self.stays.borrow_mut().push(why);
-                    }
-                    Err(e) => return Err(e),
-                }
-            }
-        }
-        self.save_filtered("issue", &i.theirs, Some(team), &i, Some(before), |old| {
+        self.save("issue", &i.theirs, Some(team), &i, |old| {
             if i.number < 1
                 || !i.order.is_finite()
                 || i.estimate.is_some_and(|e| !e.is_finite() || e < 0.0)
@@ -1101,11 +1153,52 @@ impl Copying<'_> {
             issues::fits_description(&i.description)?;
             issues::fits_priority(i.priority)?;
             let kind = issues::clean_type(i.kind.as_deref())?;
+            let mut missing = Missing::default();
             let area = issues::clean_area(i.area.as_deref())?;
-            fits(Field::DueOn, &json!(i.due_on), Side::To)?;
-            if let Some(id) = project {
-                projects::in_this_team(self.tx.conn, id, Some(team), "this issue")?;
+            let spelling;
+            let area = if let Some(area) = area.filter(|_| i.by.outside(i.outside)) {
+                spelling = issues::inside_spelling(self.tx.conn, team, area)?;
+                if spelling.is_none() {
+                    missing.area = true;
+                    self.stays.borrow_mut().push(format!(
+                        "The area of issue {:?} was left out. Choose an area the team already uses.",
+                        crate::given_back(&search::one_line(&i.theirs))
+                    ));
+                }
+                spelling.as_deref()
+            } else {
+                area
+            };
+            let labels = self.labels(team, "issue", &i.theirs, &i.labels, &mut missing)?;
+            let mut project = None;
+            if let Some(theirs) = &i.project {
+                if self.was_removed("project", theirs)? {
+                    self.stays_away("project", theirs);
+                } else {
+                    let id = self.known("project", theirs)?.0;
+                    match self.removed("project", id) {
+                        Ok(false) => {
+                            projects::in_this_team(self.tx.conn, id, Some(team), "this issue")?;
+                            project = Some(id);
+                        }
+                        Ok(true) => self.stays_away("project", theirs),
+                        Err(CoreError::Invalid(why)) => {
+                            if self.tx.conn.query_row(
+                                "SELECT EXISTS(SELECT 1 FROM issues WHERE id=?1 AND project_id=?2 AND team_id=?3)",
+                                params![old, id, team], |r| r.get::<_, bool>(0),
+                            )? {
+                                project = Some(id);
+                            } else {
+                                missing.project = Some(id);
+                                self.stays.borrow_mut().push(why);
+                            }
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
             }
+            self.remember_missing("issue", &i.theirs, &missing)?;
+            fits(Field::DueOn, &json!(i.due_on), Side::To)?;
             let (status, status_kind): (i64, String) = self.tx.conn
                 .prepare_cached("SELECT s.id,s.kind FROM imported_ids m JOIN statuses s ON s.id=m.ours
                  WHERE m.source=?1 AND m.kind='status' AND m.theirs=?2 AND m.team_id=?3")?
@@ -1285,6 +1378,28 @@ impl Copying<'_> {
         if self.unchanged("relation", &t.theirs, t)? {
             return Ok(false);
         }
+        // A missing end or a circle can go away. Try again, but only warn once.
+        let before = self.stays.borrow().len();
+        let saved = self.record("relation", &t.theirs, || self.save_relation(t))?;
+        if saved {
+            self.remember_missing("relation", &t.theirs, &Missing::default())?;
+        } else if self.stays.borrow().len() > before {
+            let first = self.tx.conn.execute(
+                "INSERT INTO import_waiting(source,kind,theirs,relation_hash) VALUES(?1,'relation',?2,?3)
+                 ON CONFLICT(source,kind,theirs) DO UPDATE SET relation_hash=excluded.relation_hash
+                 WHERE relation_hash<>excluded.relation_hash",
+                (self.source, &t.theirs, hash(t)?),
+            )?;
+            if first == 0 {
+                self.stays.borrow_mut().truncate(before);
+            } else {
+                self.remembered.set(true);
+            }
+        }
+        Ok(saved)
+    }
+
+    fn save_relation(&self, t: &RelationIn) -> Result<bool, CoreError> {
         let (Some((from, team)), Some((to, _))) =
             (self.issue_ref(&t.from)?, self.issue_ref(&t.to)?)
         else {

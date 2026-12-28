@@ -455,6 +455,7 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
             INSERT INTO linear_marks VALUES('issues','t','next',0);
             INSERT INTO people(source,theirs,name) VALUES('test','u','agent-a');
             INSERT INTO imported_ids SELECT 'test','issue','i',team_id,id,zeroblob(32),0 FROM issues WHERE id=1;
+            INSERT INTO import_waiting(source,kind,theirs,parts) VALUES('test','issue','i','{"area":true,"project":null,"labels":[]}');
             INSERT INTO imported_history(issue_id,at,who,what,theirs) VALUES(1,1,'person:1','Earlier','past');
             INSERT INTO links(issue_id,url,title,author,at,outside) VALUES(1,'https://example.org','More','person:1',1,1);
             INSERT INTO project_teams(project_id,team_id) SELECT id,2 FROM projects WHERE team_id=1;

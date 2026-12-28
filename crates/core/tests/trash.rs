@@ -1878,6 +1878,7 @@ fn every_column_with_a_text_is_thought_of() {
         // on disk. People and source IDs are shared, as crew and issue IDs are.
         ("people", "name source theirs"),
         ("imported_ids", "kind source theirs"),
+        ("import_waiting", "kind source theirs parts"),
         ("imported_history", "who what before after theirs"),
         ("links", "title subtitle url author"),
         ("linear_raw", "kind id json"),
