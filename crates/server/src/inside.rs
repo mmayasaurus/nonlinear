@@ -428,16 +428,13 @@ fn take_away(folder: &Path, log: &Log) {
 /// In a copy that a hard stop left: the copies of attached files that Nonlinear itself made
 /// there for another program, and that nobody touched since, go first, as the copy's own
 /// server takes them away at its end. Left there, they would keep the folder for good, as if
-/// they were the owner's. For that the copy is opened once more, as it was while it was
-/// looked into. If it can't be, nothing is taken, and the folder stays with what is in it.
+/// they were the owner's. Hold the folder without opening its database: opening
+/// would also clear unfinished uploads, and nobody uploads into a copy.
 fn clear_what_nobody_touched(folder: &Path) {
-    if !folder.join(FOR_OTHERS).is_dir() {
-        return;
-    }
-    let opened = Home::open(folder).map(Home::only_what_is_there);
-    let opened = opened.and_then(|home| Store::open(home, Arc::new(SystemClock)));
-    if let Ok(store) = opened {
-        Copies::default().clear(&store, When::Start);
+    if folder.join(FOR_OTHERS).is_dir()
+        && let Ok(home) = Home::open(folder)
+    {
+        Copies::default().clear_at(folder, When::Start, &|| home.is_the_folder_at(folder));
     }
 }
 

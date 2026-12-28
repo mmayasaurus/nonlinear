@@ -6,9 +6,10 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, mpsc};
 
 use rusqlite::{Connection, OptionalExtension, params};
+use std::time::Duration;
 
 use crate::backup_files::{Lacking, tell_of_files};
 use crate::backup_keep::{
@@ -20,7 +21,7 @@ use crate::backup_notices::{
     self as notices, DAMAGED, DAY, FAILED, NO_SECOND, NOT_COPIED, UNREACHABLE, no_longer_applies,
     raise, told_otherwise, works_again,
 };
-use crate::backup_second::{Choice, explain, is_there, kept_choice};
+use crate::backup_second::{Choice, explain, kept_choice};
 use crate::error::{ToGoBackTo, about_path, damaged, is_damaged};
 use crate::files::{copy_kept, make_folder};
 use crate::store::{SYSTEM, copy_database};
@@ -205,14 +206,51 @@ impl Store {
 
     fn back_up_in_steps(&self, written: &dyn Fn(&Path)) -> Result<Snapshot, CoreError> {
         let now = self.now();
+        let (made, number) = self.begin_backup(now, written)?;
+        self.second_step(&made, number, now, written)?;
+        Ok(made.snapshot)
+    }
+
+    /// Only the second copy may outlive the wait. It has neither the pause
+    /// nor anything that can prepare or start a restore.
+    pub(crate) fn backup_of_now(
+        self: &Arc<Self>,
+        wait: Duration,
+        written: impl Fn(&Path) + Send + 'static,
+    ) -> Result<Made, CoreError> {
+        let now = self.now();
+        let (made, number) = self.begin_backup(now, &written)?;
+        if self
+            .second_choice()
+            .is_ok_and(|choice| choice.folder.is_none())
+        {
+            self.second_step(&made, number, now, &written)?;
+            return Ok(made);
+        }
+        let (send, done) = mpsc::channel();
+        let store = self.clone();
+        let stopped = || {
+            CoreError::Internal(
+            "The backup on this Mac was saved, but the second copy didn't finish in time. Check its disk and try again.".into())
+        };
+        std::thread::Builder::new()
+            .name("second backup".into())
+            .spawn(move || {
+                let result = store.second_step(&made, number, now, &written);
+                drop(store);
+                let _ = send.send(result.map(|()| made));
+            })
+            .map_err(|_| stopped())?;
+        done.recv_timeout(wait).map_err(|_| stopped())?
+    }
+
+    fn begin_backup(&self, now: Ms, written: &dyn Fn(&Path)) -> Result<(Made, u64), CoreError> {
         let first = self.first_step(now, written);
         // One that was refused because another one runs says nothing about that one.
         if !matches!(&first, Err(CoreError::Invalid(why)) if why == ALREADY_RUNNING) {
             *lock(&self.running.failed) = first.as_ref().err().map(ToString::to_string);
         }
-        let (made, number) = first?;
-        self.second_step(&made, number, now, written)?;
-        Ok(made.snapshot)
+        first
     }
 
     /// Makes the first copy and tells what came of it. Gives it back with its
@@ -273,7 +311,7 @@ impl Store {
             return Ok(());
         }
         if let Second::Copied(made) = &second {
-            self.note_second_copy(made.snapshot.at);
+            let _ = self.note_second_copy(&choice, made.snapshot.at);
         }
         if let Some(place) = &place {
             // Before it is told, or another backup could say that it's late after
@@ -289,15 +327,19 @@ impl Store {
     /// look. It is a reading, like a sign of life: nobody decided it, there is nothing to
     /// undo, and an entry for each hour would bury the history. If it can't be saved, the
     /// next copy notes its own time.
-    fn note_second_copy(&self, at: Ms) {
-        let _ = self.without_history(|tx| {
+    pub(crate) fn note_second_copy(&self, choice: &Choice, at: Ms) -> Result<(), CoreError> {
+        self.without_history(|tx| {
+            if kept_choice(tx.conn)? != choice.kept {
+                return Ok(());
+            }
             tx.conn.execute(
                 "INSERT INTO settings(key, value) VALUES(?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                 WHERE CAST(settings.value AS INTEGER) < CAST(excluded.value AS INTEGER)",
                 params![SECOND_COPIED, at.to_string()],
             )?;
             Ok(())
-        });
+        })
     }
 
     /// Refuses once the data folder isn't the one that was opened any more. What
@@ -383,8 +425,10 @@ impl Store {
 
     /// Copies the snapshot that was just checked to the second folder.
     fn second_copy(&self, top: &Path, first: &Made, now: Ms, written: &dyn Fn(&Path)) -> Second {
-        if !is_there(top) {
-            return Second::Away;
+        match std::fs::symlink_metadata(top) {
+            Ok(found) if found.is_dir() => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Second::Away,
+            _ => return Second::Failed(CoreError::Invalid(UNREACHABLE.text())),
         }
         let order = Order {
             top,
@@ -511,9 +555,8 @@ impl Store {
             Second::Copied(_) => works_again(tx, &UNREACHABLE),
             // Not yet. If it is told already, for this or for something else, that stays.
             Second::Away if !is_away_for_long(tx.conn, now)? => Ok(()),
-            Second::Busy(_) | Second::Away | Second::Failed(_) => {
-                raise(tx, &UNREACHABLE, &UNREACHABLE.text())
-            }
+            Second::Away => raise(tx, &notices::AWAY, &notices::AWAY.text()),
+            Second::Busy(_) | Second::Failed(_) => raise(tx, &UNREACHABLE, &UNREACHABLE.text()),
         }
     }
 }

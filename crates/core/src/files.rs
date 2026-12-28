@@ -39,7 +39,12 @@ impl Store {
         may_attach(ctx)?;
         // It would be in the folder from before alone.
         self.takes_changes()?;
-        let note = |sha: &str, written| self.note_sent(ctx, sha, written);
+        let note = |sha: &str, written| {
+            // The pause may have begun while the body arrived. The naming lock
+            // holds off its backup until both the note and the file are there.
+            self.takes_changes()?;
+            self.note_sent(ctx, sha, written)
+        };
         save(self.dir(), from, MAX_FILE, &self.naming, note)
     }
 

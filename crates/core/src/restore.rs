@@ -3,7 +3,6 @@
 
 use std::collections::BTreeSet;
 use std::fs::{self, DirBuilder};
-use std::io::Write;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{self, Path, PathBuf};
 
@@ -11,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
 use crate::backup_make::{Checked, DATABASE, copy_file, new_file, random_ending};
+use crate::backup_opened::{Made, take_what_nonlinear_put};
 use crate::backup_second::is_own;
 use crate::error::about_path;
 use crate::files::{StoredFile, cant_look, copy_kept, kept_at, look, write_failed};
@@ -117,18 +117,19 @@ pub(crate) fn restore(
         files: &files,
         failed_check: "The restored copy didn't pass its check, so nothing was restored.",
     };
-    let fill = || {
-        let missing = filling.fill(extra, copied)?;
+    let mut made = Made::default();
+    let mut fill = || {
+        let missing = filling.fill(extra, copied, &mut made)?;
+        if extra.is_some() {
+            crate::backup_opened::filled(&build, made.clone()).map_err(failed)?;
+        }
         // Takes the place of an empty folder, and fails if it isn't empty.
         fs::rename(&build, &target).map_err(failed)?;
         Ok(Restored { missing })
     };
     let restored = fill();
     if restored.is_err() {
-        if let Some(extra) = extra {
-            let _ = fs::remove_file(build.join(extra.name));
-        }
-        take_apart(&build, &files);
+        take_apart(&build, &made, extra);
     } else {
         // All of it is there. Without this a power cut in the next moments could
         // still undo the name, which is nothing to call a failure.
@@ -164,16 +165,21 @@ impl Filling<'_> {
         &self,
         first: Option<&Extra>,
         copied: &dyn Fn(&Path),
+        made: &mut Made,
     ) -> Result<Vec<String>, CoreError> {
         let failed = |error| write_failed(self.above, error);
         if let Some(first) = first {
-            let mut file = new_file(&self.build.join(first.name)).map_err(failed)?;
-            file.write_all(first.bytes).map_err(failed)?;
-            file.sync_all().map_err(failed)?;
+            crate::before_start::unfinished(self.build, first.bytes)
+                .and_then(|file| {
+                    file.persist_noclobber(self.build.join(first.name))
+                        .map_err(|e| e.error)
+                })
+                .map_err(failed)?;
         }
         let new = self.build.join(DATABASE);
         new_file(&new).map_err(failed)?;
         copy_file(self.db, &new, self.above)?;
+        made.record(self.build, &new).map_err(failed)?;
         copied(self.build);
         if Checked::open(&new).is_none_or(|new| new.version != self.copy.version) {
             return Err(CoreError::Internal(about_path(
@@ -185,7 +191,12 @@ impl Filling<'_> {
                 self.above,
             )));
         }
-        let missing = copy_files(self.files, self.top, self.build)?;
+        let missing = copy_files(self.files, self.top, self.build, made)?;
+        if first.is_some() {
+            let lock = self.build.join(crate::home::LOCK);
+            new_file(&lock).map_err(failed)?;
+            made.record(self.build, &lock).map_err(failed)?;
+        }
         sync_folder(self.build).map_err(failed)?;
         Ok(missing)
     }
@@ -204,7 +215,7 @@ pub(crate) fn build_beside(
     data: &Path,
     ending: &str,
     first: &Extra,
-) -> Result<(PathBuf, Restored), CoreError> {
+) -> Result<(PathBuf, Restored, Made), CoreError> {
     let (Some(top), Some(above)) = (snapshot.parent(), data.parent()) else {
         return Err(CoreError::Invalid(
             "The whole disk can't be a backup or Nonlinear's data folder. Nothing was changed."
@@ -232,16 +243,16 @@ pub(crate) fn build_beside(
         files: &files,
         failed_check: "The copy of the backup didn't pass its check, so nothing was changed.",
     };
-    let fill = || {
-        let missing = filling.fill(Some(first), &|_| ())?;
+    let mut made = Made::default();
+    let mut fill = || {
+        let missing = filling.fill(Some(first), &|_| (), &mut made)?;
         sync_folder(above).map_err(failed)?;
         Ok(Restored { missing })
     };
     match fill() {
-        Ok(restored) => Ok((build, restored)),
+        Ok(restored) => Ok((build, restored, made)),
         Err(why) => {
-            let _ = fs::remove_file(build.join(first.name));
-            take_apart(&build, &files);
+            take_apart(&build, &made, Some(first));
             Err(why)
         }
     }
@@ -377,7 +388,12 @@ fn damaged(snapshot: &Path, what_for: For) -> CoreError {
 
 /// Copies the attachments, and gives back the names of those that have a file
 /// missing or damaged in the backup.
-fn copy_files(files: &[StoredFile], top: &Path, build: &Path) -> Result<Vec<String>, CoreError> {
+fn copy_files(
+    files: &[StoredFile],
+    top: &Path,
+    build: &Path,
+    made: &mut Made,
+) -> Result<Vec<String>, CoreError> {
     let mut whole = BTreeSet::new();
     let mut last = None;
     let mut missing = Vec::new();
@@ -386,6 +402,10 @@ fn copy_files(files: &[StoredFile], top: &Path, build: &Path) -> Result<Vec<Stri
             continue;
         }
         if copy_kept(top, build, &file.sha)? {
+            if let Some(path) = kept_at(build, &file.sha) {
+                made.record(build, &path)
+                    .map_err(|e| write_failed(build, e))?;
+            }
             whole.insert(&file.sha);
         } else if last != Some(file.attachment) {
             // The versions of one attachment come one after another.
@@ -396,21 +416,19 @@ fn copy_files(files: &[StoredFile], top: &Path, build: &Path) -> Result<Vec<Stri
     Ok(missing)
 }
 
-/// Takes away what a restore that failed had made: only the files it may have
-/// put there, by name, and then only folders that are empty.
-fn take_apart(build: &Path, files: &[StoredFile]) {
-    // Nothing to do about a failure but to leave it.
-    let _ = fs::remove_file(build.join(DATABASE));
-    for file in files {
-        if let Some(path) = kept_at(build, &file.sha) {
-            let _ = fs::remove_file(&path);
-            if let Some(folder) = path.parent() {
-                let _ = fs::remove_dir(folder);
-            }
+fn take_apart(build: &Path, made: &Made, extra: Option<&Extra>) {
+    if !crate::backup_opened::is_real_folder(build) {
+        return;
+    }
+    take_what_nonlinear_put(build, made, &[]);
+    if let Some(extra) = extra {
+        let path = build.join(extra.name);
+        if crate::backup_opened::is_plain_file(&path)
+            && fs::read(&path).is_ok_and(|bytes| bytes == extra.bytes)
+        {
+            let _ = fs::remove_file(path);
         }
     }
-    let _ = fs::remove_dir(build.join("files/tmp"));
-    let _ = fs::remove_dir(build.join("files"));
     let _ = fs::remove_dir(build);
 }
 

@@ -2,11 +2,13 @@
 //! and changes the database itself, so a backup is never opened: only a copy of it, in a
 //! folder of its own beside the data folder. That goes again when nobody looks any more.
 //!
-//! Only what Nonlinear put into such a folder is ever taken away, file by file and by its
-//! name. What the owner put there stays, and then the folder stays too.
+//! Only files that the writer recorded and that are unchanged can go. What the owner put there stays, and then the folder stays too.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
+use std::io;
 use std::io::{ErrorKind, Read};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -14,9 +16,10 @@ use serde::{Deserialize, Serialize};
 use crate::backup_keep::OF_THE_MAC;
 use crate::backup_make::{DATABASE, random_ending};
 use crate::error::about_path;
-use crate::files::remove_unfinished;
-use crate::home::{INDEX, JOURNAL, LOCK, LOG, is_same, real_data_folder};
-use crate::remains::{BEFORE_UPGRADE, FOR_OTHERS};
+
+use crate::home::{INDEX, JOURNAL, LOG, is_same, real_data_folder};
+use crate::made_here::Held;
+use crate::remains::FOR_OTHERS;
 use crate::restore::{BUILD, Extra, restore};
 use crate::{CoreError, Ms, Store};
 
@@ -25,9 +28,46 @@ const OPENED: &str = "Opened backup of Nonlinear ";
 /// The file in it that says what it is. Without it, a folder is somebody's own.
 const NOTE: &str = ".opened-by-nonlinear";
 /// More than there ever is in the note. Somebody else's isn't read, however long it is.
-const LONGEST: u64 = 4096;
+pub(crate) const LONGEST: u64 = 32 * 1024 * 1024;
 /// How many files of the owner's are counted at most. More than that is "many".
 const MANY: usize = 10_000;
+
+/// Like the marks on a copy shown in the Finder. These are taken by the writer,
+/// never by looking around afterwards. Only paths found on disk are looked up here:
+/// a name in a note is never an instruction to open that path.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub(crate) struct Made(BTreeMap<PathBuf, [i64; 7]>);
+
+fn marks(path: &Path) -> io::Result<[i64; 7]> {
+    let m = fs::symlink_metadata(path)?;
+    if !m.is_file() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok([
+        m.dev().cast_signed(),
+        m.ino().cast_signed(),
+        m.len().cast_signed(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+    ])
+}
+
+impl Made {
+    pub(crate) fn record(&mut self, folder: &Path, path: &Path) -> io::Result<()> {
+        let name = path.strip_prefix(folder).map_err(io::Error::other)?;
+        self.0.insert(name.to_owned(), marks(path)?);
+        Ok(())
+    }
+
+    pub(crate) fn unchanged(&self, folder: &Path, path: &Path) -> bool {
+        path.strip_prefix(folder)
+            .ok()
+            .and_then(|name| self.0.get(name))
+            .is_some_and(|then| marks(path).as_ref().ok() == Some(then))
+    }
+}
 
 /// What the note says.
 #[derive(Serialize, Deserialize)]
@@ -36,6 +76,10 @@ struct Note {
     from: String,
     /// When the backup was made.
     of: Ms,
+    #[serde(default)]
+    upgrades: Vec<Held>,
+    #[serde(default)]
+    made: Made,
 }
 
 /// A copy of a backup that was made to look into.
@@ -84,6 +128,8 @@ impl Store {
         let note = serde_json::to_vec(&Note {
             from: self.dir().to_string_lossy().into_owned(),
             of: found.at,
+            upgrades: Vec::new(),
+            made: Made::default(),
         })?;
         let extra = Extra {
             name: NOTE,
@@ -144,6 +190,54 @@ fn note_in(folder: &Path) -> Option<Note> {
     serde_json::from_slice(&text).ok()
 }
 
+fn write_note(folder: &Path, note: &Note) -> io::Result<()> {
+    let bytes = serde_json::to_vec(note)?;
+    if bytes.len() as u64 > LONGEST {
+        return Err(io::Error::other(
+            "Too many files to keep track of in this copy.",
+        ));
+    }
+    crate::before_start::unfinished(folder, &bytes)?.persist(folder.join(NOTE))?;
+    crate::store::sync_folder(folder)
+}
+
+pub(crate) fn filled(folder: &Path, made: Made) -> io::Result<()> {
+    let mut note = note_in(folder).ok_or(io::ErrorKind::InvalidData)?;
+    note.made = made;
+    write_note(folder, &note)
+}
+
+/// Check before SQLite folds in the log. A change that was already there
+/// cannot be credited to the close.
+pub(crate) fn unchanged_database(folder: &Path) -> bool {
+    note_in(folder).is_some_and(|note| note.made.unchanged(folder, &folder.join(DATABASE)))
+}
+
+/// Opening changes the journal mode. Closing can fold in the log. Record
+/// either change only if the database was still ours just before it.
+pub(crate) fn record_database(folder: &Path) {
+    if let Some(mut note) = note_in(folder) {
+        let path = folder.join(DATABASE);
+        if let Some(old) = note.made.0.get(Path::new(DATABASE))
+            && marks(&path).is_ok_and(|now| now[..2] == old[..2])
+            && note.made.record(folder, &path).is_ok()
+        {
+            // If the note can't be saved the copy stays.
+            let _ = write_note(folder, &note);
+        }
+    }
+}
+
+/// Only the writer knows that this particular file came from an upgrade.
+pub(crate) fn note_upgrade(folder: &Path, name: &str) -> io::Result<()> {
+    if let Some(mut note) = note_in(folder) {
+        note.upgrades.push(Held::read(folder, name)?);
+        write_note(folder, &note)
+    } else {
+        crate::go_back::note_upgrade(folder, name)
+    }
+}
+
 pub(crate) fn is_real_folder(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|found| found.is_dir())
 }
@@ -182,16 +276,27 @@ pub fn kept_in_copies(folder: &Path) -> usize {
 /// folder when its window is closed, as what is in `copies` does. A folder counts as one
 /// thing, whatever is in it.
 pub fn others_in_copy(folder: &Path) -> usize {
-    let of_the_database = [DATABASE, LOG, INDEX, JOURNAL, LOCK];
-    let ours = [NOTE, "files", FOR_OTHERS];
+    let note = note_in(folder);
+    // While the window is open SQLite has files of its own. Once the
+    // database goes, anything still there must be counted.
+    let database = note
+        .as_ref()
+        .is_some_and(|note| note.made.unchanged(folder, &folder.join(DATABASE)));
     let known = |name: &str| {
-        let listed = of_the_database.iter().chain(&ours).chain(&OF_THE_MAC);
-        listed.into_iter().any(|one| *one == name) || is_from_an_upgrade(name)
+        [NOTE, "files", FOR_OTHERS].contains(&name)
+            || OF_THE_MAC.contains(&name)
+            || (database && [LOG, INDEX, JOURNAL].contains(&name))
+            || note.as_ref().is_some_and(|note| {
+                note.made.unchanged(folder, &folder.join(name))
+                    || note.upgrades.iter().any(|made| made.matches(folder, name))
+            })
     };
     let all = fs::read_dir(folder).into_iter().flatten().flatten();
-    all.take(MANY)
+    let beside = all
+        .take(MANY)
         .filter(|entry| !entry.file_name().to_str().is_some_and(known))
-        .count()
+        .count();
+    beside + note.map_or(0, |note| attachments(folder, &note.made, false))
 }
 
 /// Takes away a copy that was made to look into, once nobody has it open any more:
@@ -201,16 +306,16 @@ pub fn others_in_copy(folder: &Path) -> usize {
 ///
 /// Any other folder is refused, and nothing in it is touched.
 pub fn close_backup(folder: &Path) -> Result<Option<Stayed>, CoreError> {
-    if note_in(folder).is_none() {
+    let Some(note) = note_in(folder) else {
         return Err(CoreError::Invalid(about_path(
             "The folder below isn't a copy that Nonlinear made to look into a backup, so nothing \
              in it was taken away.",
             folder,
         )));
-    }
+    };
     // The note goes last. Until then a start that finds the folder goes on with it.
-    take_what_nonlinear_put(folder);
-    take_if_only_the_macs(&folder.join(FOR_OTHERS));
+    take_what_nonlinear_put(folder, &note.made, &note.upgrades);
+    let _ = fs::remove_dir(folder.join(FOR_OTHERS));
     let (files, others) = (kept_in_copies(folder), others_in_copy(folder));
     take_file(&folder.join(NOTE));
     match fs::remove_dir(folder) {
@@ -225,104 +330,60 @@ pub fn close_backup(folder: &Path) -> Result<Option<Stayed>, CoreError> {
     }
 }
 
-/// Takes away from a copy of a backup what Nonlinear puts into every one, each thing by its
-/// name and nothing else: the database with what SQLite and the Mac put beside it, what an
-/// upgrade wrote beside it, and the attached files. This is the one list of it, for a copy
-/// that was made to look into and for one that was made to go back to.
-///
-/// Not the note that says what the folder is: whoever calls this takes that last, so that
-/// the folder is known for what it is until then.
-pub(crate) fn take_what_nonlinear_put(folder: &Path) {
-    let of_the_database = [DATABASE, LOG, INDEX, JOURNAL, LOCK];
-    for name in of_the_database.iter().chain(&OF_THE_MAC) {
-        take_file(&folder.join(name));
-    }
+/// The note goes last, after both the database and the attachments.
+pub(crate) fn take_what_nonlinear_put(folder: &Path, made: &Made, upgrades: &[Held]) {
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
         let name = entry.file_name();
-        if name.to_str().is_some_and(is_from_an_upgrade) {
+        if made.unchanged(folder, &entry.path())
+            || name
+                .to_str()
+                .is_some_and(|name| upgrades.iter().any(|held| held.matches(folder, name)))
+        {
             take_file(&entry.path());
         }
     }
-    take_kept_files(folder);
+    take_kept_files(folder, made);
 }
 
-/// Whether a file is named as the copy of a database that an upgrade makes first: see
-/// `copy_aside` in `store.rs`. That is `before-upgrade-1.db`, `before-upgrade-1-2.db` for a
-/// second one of the same version, and `before-upgrade.partial` for one that isn't whole.
-fn is_from_an_upgrade(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix(BEFORE_UPGRADE) else {
-        return false;
-    };
-    if rest == ".partial" {
-        return true;
-    }
-    let is_number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-    let numbers = rest
-        .strip_prefix('-')
-        .and_then(|rest| rest.strip_suffix(".db"));
-    numbers.is_some_and(|numbers| {
-        let mut parts = numbers.split('-');
-        let (version, number) = (parts.next(), parts.next());
-        parts.next().is_none() && version.is_some_and(is_number) && number.is_none_or(is_number)
-    })
+/// Never follow a link or clear out an unknown temporary file.
+pub(crate) fn take_kept_files(folder: &Path, made: &Made) {
+    attachments(folder, made, true);
 }
 
-/// Takes away the attached files of a copy: only files that are named as Nonlinear names
-/// them, in folders that are named so, and then only folders that are empty.
-pub(crate) fn take_kept_files(folder: &Path) {
+/// Count what would stay by the same rule before and after closing.
+fn attachments(folder: &Path, made: &Made, take: bool) -> usize {
     let files = folder.join("files");
     if !is_real_folder(&files) {
-        return;
+        return usize::from(fs::symlink_metadata(files).is_ok());
     }
-    remove_unfinished(folder);
-    let _ = fs::remove_dir(files.join("tmp"));
-    let is_hex =
-        |name: &str, long: usize| name.len() == long && name.bytes().all(|b| b.is_ascii_hexdigit());
+    let mut others = 0;
     for entry in fs::read_dir(&files).into_iter().flatten().flatten() {
         let part = entry.path();
-        let named = entry
-            .file_name()
-            .to_str()
-            .is_some_and(|name| is_hex(name, 2));
-        if !named || !is_real_folder(&part) {
+        let name = entry.file_name();
+        if !is_real_folder(&part)
+            || (name != "tmp"
+                && !name
+                    .to_str()
+                    .is_some_and(|n| n.len() == 2 && n.bytes().all(|b| b.is_ascii_hexdigit())))
+        {
+            others += 1;
             continue;
         }
-        for entry in fs::read_dir(&part).into_iter().flatten().flatten() {
-            if entry
-                .file_name()
-                .to_str()
-                .is_some_and(|name| is_hex(name, 64))
-            {
-                take_file(&entry.path());
+        for file in fs::read_dir(&part).into_iter().flatten().flatten() {
+            if !made.unchanged(folder, &file.path()) {
+                others += 1;
+            } else if take {
+                take_file(&file.path());
             }
         }
-        take_file(&part.join(".DS_Store"));
-        let _ = fs::remove_dir(part);
+        if take {
+            let _ = fs::remove_dir(part);
+        }
     }
-    take_file(&files.join(".DS_Store"));
-    let _ = fs::remove_dir(files);
-}
-
-/// Takes a folder away if nothing is in it but what the Mac itself puts into folders.
-pub(crate) fn take_if_only_the_macs(folder: &Path) {
-    if !is_real_folder(folder) {
-        return;
+    if take {
+        let _ = fs::remove_dir(files);
     }
-    let entries: Vec<_> = fs::read_dir(folder).into_iter().flatten().collect();
-    let of_the_mac = |entry: &fs::DirEntry| {
-        OF_THE_MAC.iter().any(|name| entry.file_name() == *name) && is_plain_file(&entry.path())
-    };
-    // If one of them can't be read, something may be there.
-    if !entries
-        .iter()
-        .all(|entry| entry.as_ref().is_ok_and(of_the_mac))
-    {
-        return;
-    }
-    for entry in entries.into_iter().flatten() {
-        take_file(&entry.path());
-    }
-    let _ = fs::remove_dir(folder);
+    others
 }
 
 /// Takes one plain file away. A link, a folder or anything else with that name stays, and

@@ -112,7 +112,12 @@ fn a_copy_to_look_into_is_made_beside_the_data_folder_and_the_backup_stays_as_it
     assert_eq!(beside(&p), [name]);
     assert_eq!(
         names(&opened.folder),
-        [".opened-by-nonlinear", "files", "nonlinear.db"]
+        [
+            ".opened-by-nonlinear",
+            "files",
+            "nonlinear.db",
+            "nonlinear.lock"
+        ]
     );
 
     // Somebody looks into it, as the server does.
@@ -161,17 +166,7 @@ fn closing_takes_away_everything_that_nonlinear_put_there() {
     issue(&copy, "written by a test, to have a log");
     assert!(opened.folder.join("nonlinear.db-wal").exists());
     assert!(opened.folder.join("nonlinear.lock").exists());
-    // What the Mac puts into folders is nobody's work.
-    fs::write(opened.folder.join(".DS_Store"), "x").unwrap();
-    fs::create_dir(opened.folder.join("copies")).unwrap();
-    assert_eq!(kept_in_copies(&opened.folder), 0);
-    // SQLite takes its log away when the last one closes it. One that was stopped hard
-    // leaves it.
-    let log = fs::read(opened.folder.join("nonlinear.db-wal")).unwrap();
-    drop(copy);
-    fs::write(opened.folder.join("nonlinear.db-wal"), log).unwrap();
-    fs::write(opened.folder.join("nonlinear.db-shm"), "x").unwrap();
-
+    assert!(copy.close().is_some());
     assert_eq!(close_backup(&opened.folder).unwrap(), None);
     assert_eq!(beside(&p), [] as [&str; 0]);
 }
@@ -208,36 +203,27 @@ fn what_the_owner_put_there_stays_and_so_does_the_folder() {
     assert_eq!(names(&opened.folder), ["copies", "notes.txt"]);
 }
 
-/// Opening a database from before an upgrade writes a copy of it beside it first. That one is
-/// Nonlinear's too, and a copy of a backup would stay for good because of it.
 #[test]
-fn what_an_upgrade_put_beside_the_database_goes_with_the_copy() {
+fn a_name_like_an_upgrade_copy_doesnt_make_a_file_ours() {
     let p = place();
     let snapshot = backed_up(&p);
     let opened = p.store.open_backup(&snapshot.dir).unwrap();
-    let from_upgrades = [
-        "before-upgrade-1.db",
-        "before-upgrade-1-2.db",
-        "before-upgrade.partial",
-    ];
-    for name in from_upgrades {
-        fs::write(opened.folder.join(name), "a copy").unwrap();
-    }
-    assert!(close_backup(&opened.folder).unwrap().is_none());
-    assert!(!opened.folder.exists());
-
-    // What is only named alike is somebody's, and stays.
-    let opened = p.store.open_backup(&snapshot.dir).unwrap();
     let alike = [
+        "before-upgrade-1-2.db",
+        "before-upgrade-1.db",
         "before-upgrade-1.db.txt",
+        "before-upgrade-2026-01.db",
         "before-upgrade-notes.txt",
         "before-upgrade-x.db",
+        "before-upgrade.partial",
     ];
     for name in alike {
         fs::write(opened.folder.join(name), "mine").unwrap();
     }
-    close_backup(&opened.folder).unwrap().expect("it stays");
+    let counted = nonlinear_core::others_in_copy(&opened.folder);
+    let stayed = close_backup(&opened.folder).unwrap().expect("it stays");
     assert_eq!(names(&opened.folder), alike);
+    assert_eq!((counted, stayed.others), (alike.len(), alike.len()));
 }
 
 #[test]
@@ -332,7 +318,7 @@ fn a_copy_that_was_left_is_found_by_the_data_folder_it_is_from() {
 
 /// While it is made it has another name, and the note is the first thing in it.
 #[test]
-fn a_copy_that_was_cut_off_while_it_was_made_goes_too() {
+fn a_copy_that_changed_after_it_was_made_stays() {
     let p = place();
     let snapshot = backed_up(&p);
     let opened = p.store.open_backup(&snapshot.dir).unwrap();
@@ -348,11 +334,15 @@ fn a_copy_that_was_cut_off_while_it_was_made_goes_too() {
     )
     .unwrap();
     assert_eq!(p.store.opened_backups(), std::slice::from_ref(&cut_off));
-    assert_eq!(close_backup(&cut_off).unwrap(), None);
-    assert!(!cut_off.exists());
+    assert!(close_backup(&cut_off).unwrap().is_some());
+    assert_eq!(
+        fs::read(cut_off.join("nonlinear.db")).unwrap(),
+        &database[..database.len() / 2]
+    );
 
     // A folder with such a name and no note is somebody's, such as the data folder from
     // before in the moment after Nonlinear went back to a backup.
+    let cut_off = above.join(".restoring-12345678");
     fs::create_dir(&cut_off).unwrap();
     fs::write(cut_off.join("nonlinear.db"), "somebody's").unwrap();
     assert_eq!(p.store.opened_backups(), [] as [PathBuf; 0]);
@@ -361,4 +351,48 @@ fn a_copy_that_was_cut_off_while_it_was_made_goes_too() {
         fs::read(cut_off.join("nonlinear.db")).unwrap(),
         b"somebody's"
     );
+}
+
+#[test]
+fn closing_preserves_replacements_and_unrecorded_files() {
+    let p = place();
+    let snapshot = backed_up(&p);
+    let folder = p.store.open_backup(&snapshot.dir).unwrap().folder;
+    let saved = all_in(&folder.join("files")).into_keys().next().unwrap();
+    let files = [
+        saved,
+        folder.join("files/tmp/save-one"),
+        folder.join("nonlinear.db"),
+        folder.join("nonlinear.lock"),
+        folder.join("nonlinear.db-journal"),
+        folder.join("nonlinear.db-wal"),
+        folder.join("nonlinear.db-shm"),
+    ];
+    for path in &files {
+        fs::write(path, "mine").unwrap();
+    }
+    let stayed = close_backup(&folder).unwrap().unwrap();
+    assert_eq!(stayed.others, files.len());
+    for path in files {
+        assert_eq!(fs::read(&path).unwrap(), b"mine", "{path:?}");
+    }
+}
+
+#[test]
+fn closing_does_not_adopt_a_change_made_while_the_copy_was_open() {
+    use std::io::Write;
+    let p = place();
+    let snapshot = backed_up(&p);
+    let folder = p.store.open_backup(&snapshot.dir).unwrap().folder;
+    let copy = open_in(p.top.path(), folder.file_name().unwrap().to_str().unwrap());
+    let db = folder.join("nonlinear.db");
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&db)
+        .unwrap()
+        .write_all(b"mine")
+        .unwrap();
+    drop(copy.close());
+    close_backup(&folder).unwrap();
+    assert!(fs::read(db).unwrap().ends_with(b"mine"));
 }

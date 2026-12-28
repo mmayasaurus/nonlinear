@@ -111,7 +111,7 @@ fn a_start_that_is_refused_folds_nothing_in() {
     // then, after the rest.
     let ways: [(&str, u8, bool, Step); 5] = [
         ("the copy before an upgrade", 2, false, |folder, _| {
-            fs::create_dir(folder.join("before-upgrade.partial")).unwrap();
+            std::os::unix::fs::symlink("missing", folder.join("before-upgrade-1.db")).unwrap();
             M::up(SECOND)
         }),
         ("the upgrade", 2, false, |_, _| M::up("CREATE TABLE")),
@@ -258,4 +258,42 @@ fn an_upgrade_that_a_rule_refuses_says_what_to_do() {
     let what_to_do = "Put back a backup from a time when it still started, or ask whoever gave you \
                       this folder.\n> ";
     assert!(said.contains(what_to_do), "{said}");
+}
+
+#[test]
+fn only_an_unchanged_upgrade_copy_goes_when_the_window_closes() {
+    let dir = TempDir::new().unwrap();
+    let store = open(&dir, &two_steps()[..1]);
+    let snapshot = store.back_up().unwrap();
+    for changed in [false, true] {
+        let folder = store.open_backup(&snapshot.dir).unwrap().folder;
+        let copy = folder.join("before-upgrade-1.db");
+        let home = Home::open(&folder).unwrap();
+        let opened =
+            Store::open_with(home, Arc::new(SystemClock), Limits::default(), &two_steps()).unwrap();
+        opened.start_worked().unwrap();
+        assert!(opened.close().is_some());
+        assert!(copy.is_file());
+        if changed {
+            let mut bytes = fs::read(&copy).unwrap();
+            bytes[0] ^= 1;
+            fs::write(&copy, bytes).unwrap();
+        }
+        let count = crate::others_in_copy(&folder);
+        let stayed = crate::close_backup(&folder).unwrap();
+        assert_eq!(copy.exists(), changed);
+        assert_eq!(count, usize::from(changed));
+        assert_eq!(stayed.is_some(), changed);
+    }
+}
+
+#[test]
+fn an_upgrade_doesnt_throw_away_an_unknown_partial_file() {
+    let dir = TempDir::new().unwrap();
+    drop(open(&dir, &two_steps()[..1]));
+    let mine = dir.path().join("before-upgrade.partial");
+    fs::write(&mine, "mine").unwrap();
+    let home = Home::open(dir.path()).unwrap();
+    let _ = Store::open_with(home, Arc::new(SystemClock), Limits::default(), &two_steps());
+    assert_eq!(fs::read(mine).unwrap(), b"mine");
 }

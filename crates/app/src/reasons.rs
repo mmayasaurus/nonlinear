@@ -537,10 +537,20 @@ pub fn why(error: &CoreError, at: &Place, when: When) -> Problem {
 /// The core has refused a start that the first look let through. What it saw may have gone away in
 /// the moment after that, and then this says more than the core could.
 pub fn after_a_refusal(error: &CoreError, at: &Place, had_one: bool, anew: bool) -> Problem {
-    match look(at.folder, had_one, anew) {
+    let mut problem = match look(at.folder, had_one, anew) {
         Start::Gone(what) => gone(&what, at, When::AtTheStart),
         _ => why(error, at, When::AtTheStart),
+    };
+    if let Some(name) = nonlinear_core::folder_before_restore(at.folder)
+        && !problem
+            .words
+            .contains("went back to a backup just before this")
+    {
+        problem.words.push_str(&format!(
+            " Nonlinear went back to a backup just before this. The folder “{name}” beside the data folder has everything from before."
+        ));
     }
+    problem
 }
 
 /// The server ended by itself. A disk that was pulled out has a name, and that says more than that

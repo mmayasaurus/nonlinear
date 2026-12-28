@@ -162,6 +162,7 @@ impl Store {
         // Looked for only once, even if the rest is tried again. By then the first try
         // may have added to the log, and it would no longer be as it was found.
         let mut found = None;
+        let unchanged = crate::backup_opened::unchanged_database(&home.dir);
         let open = || {
             if found.is_none() {
                 found = Some(before_start::look(&home, migrations.len(), clock.now())?);
@@ -178,6 +179,9 @@ impl Store {
             .map_err(|e| name_folder(e, &home.dir).at_the_start(&home.dir))
             .map_err(|e| crate::go_back::said_at_a_refused_start(e, &home.dir))?;
         home.database_is_open()?;
+        if unchanged {
+            crate::backup_opened::record_database(&home.dir);
+        }
         // If the history can't be read, everything else still can. The first change says so.
         let newest = newest_event(&writer).unwrap_or_default();
         Ok(Store {
@@ -244,7 +248,9 @@ impl Store {
     ///
     /// A save that is under way gets through first, so this waits for it. Refused if it is
     /// so already.
-    pub(crate) fn take_no_changes(&self) -> Result<NoChanges, CoreError> {
+    pub(crate) fn take_no_changes(
+        &self,
+    ) -> Result<(NoChanges, crate::left_out::AsItIs), CoreError> {
         let (no, yes) = (Ordering::SeqCst, Ordering::SeqCst);
         if self
             .no_changes
@@ -254,8 +260,13 @@ impl Store {
             return Err(CoreError::GoingBack);
         }
         let taken = NoChanges(Arc::clone(&self.no_changes));
-        drop(lock(&self.writer));
-        Ok(taken)
+        // An upload that has noted its file must finish giving it its name first.
+        let _naming = self.naming.lock().unwrap_or_else(PoisonError::into_inner);
+        let writer = lock(&self.writer);
+        // Housekeeping can end a claim even during the pause. Read it while
+        // the last writer is done and the next one cannot start yet.
+        let current = crate::left_out::AsItIs::read(&writer, self.now()).unwrap_or_default();
+        Ok((taken, current))
     }
 
     /// Whether Nonlinear is going back to a backup at this moment, and so takes no changes.
@@ -381,11 +392,19 @@ impl Store {
             home,
             ..
         } = self;
+        let unchanged = in_place && crate::backup_opened::unchanged_database(&home.dir);
         drop((readers, key_reader, writer));
         // If the disk can't say, something may be left.
         let is_empty = matches!(home.size(LOG), Ok(None | Some(0)));
         // Once more, because closing can take a while.
-        (in_place && is_empty && home.has_its_database()).then_some(home)
+        if in_place && is_empty && home.has_its_database() {
+            if unchanged {
+                crate::backup_opened::record_database(&home.dir);
+            }
+            Some(home)
+        } else {
+            None
+        }
     }
 
     pub fn limits(&self) -> Limits {
@@ -887,14 +906,17 @@ fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), Core
             .dir
             .join(format!("{BEFORE_UPGRADE}-{version}-{number}.db"));
     }
-    // Written under another name first, so a half-made copy is never taken for a
-    // whole one. One left by an earlier failure is only ever half a copy.
-    let partial = home.dir.join(format!("{BEFORE_UPGRADE}.partial"));
-    if partial.try_exists().map_err(failed)? {
-        fs::remove_file(&partial).map_err(failed)?;
+    // A file left under the old temporary name may belong to somebody else.
+    let partial = before_start::unfinished(&home.dir, &[]).map_err(failed)?;
+    copy_database(conn, partial.path(), &home.dir)?;
+    partial
+        .persist_noclobber(&copy)
+        .map_err(|error| failed(error.error))?;
+    sync_folder(&home.dir).map_err(failed)?;
+    if let Some(name) = copy.file_name().and_then(|name| name.to_str()) {
+        crate::backup_opened::note_upgrade(&home.dir, name).map_err(failed)?;
     }
-    copy_database(conn, &partial, &home.dir)?;
-    rename_in(&home.dir, &partial, &copy).map_err(failed)
+    Ok(())
 }
 
 /// How many such copies there are in a data folder. One that the owner made of a copy counts

@@ -613,3 +613,57 @@ fn no_agent_and_no_other_key_looks_into_a_backup_or_goes_back() {
     assert_eq!(titles(&s), ["one", "two"]);
     let _: PathBuf = snapshot.dir;
 }
+
+#[test]
+fn an_upload_that_finishes_during_the_pause_is_refused() {
+    use std::io::{BufReader, Write};
+    let s = open();
+    let snap = worked(&s);
+    let mut pipe = s.connect();
+    let key = format!("Bearer {}", s.crew_key());
+    let h = s.head(
+        "PUT /v1/blobs",
+        &[
+            ("Authorization", &key),
+            ("Content-Length", "7"),
+            ("Connection", "close"),
+        ],
+    );
+    write!(&mut pipe, "{h}first").unwrap();
+    let tmp = s.store.dir().join("files/tmp");
+    until("a partial file", || fs::read_dir(&tmp).unwrap().count() > 0);
+    s.asks(&json!({"go_back":{"backup":snap.dir}})).ok();
+    assert!(s.store.is_going_back());
+    pipe.write_all(b"12").unwrap();
+    let reply = common::open::got(&mut BufReader::new(pipe)).0;
+    assert_eq!(reply.status, 503);
+    assert!(reply.all().contains("going back to a backup"));
+}
+
+#[test]
+fn a_repeated_change_gets_its_saved_reply_during_the_pause() {
+    let s = open();
+    let snapshot = worked(&s);
+    let body = s.call_as_json(&json!({"comment":{"id":"TST-1","body":"repeat me"}}));
+    let send = || s.page_sends("POST /v1/call", &body);
+    let first = send().ok();
+    assert_eq!(send().ok(), first);
+    s.asks(&json!({"go_back":{"backup":snapshot.dir}})).ok();
+    assert_eq!(send().ok(), first);
+    let mut other: Value = serde_json::from_slice(&body).unwrap();
+    other["op"]["comment"]["body"] = json!("different");
+    assert_ne!(
+        s.page_sends("POST /v1/call", &serde_json::to_vec(&other).unwrap())
+            .status,
+        200
+    );
+    assert_eq!(
+        common::one::<i64>(
+            &s.store,
+            "SELECT count(*) FROM comments WHERE body='repeat me'"
+        ),
+        1
+    );
+    s.desk.ready_to_go_back().unwrap().give_up();
+    assert_eq!(send().ok(), first);
+}

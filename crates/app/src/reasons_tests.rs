@@ -1099,3 +1099,25 @@ fn one_that_isnt_ready_is_no_other_copy() {
     assert_eq!(problem.ways_out, [WayOut::TryAgain, WayOut::Quit]);
     holds(&problem);
 }
+
+#[test]
+fn a_refused_restart_names_the_folder_from_before() {
+    let (_dir, folder) = stopped();
+    let store = Arc::new(
+        nonlinear_core::Store::open(Home::open(&folder).unwrap(), Arc::new(SystemClock)).unwrap(),
+    );
+    store.start_worked().unwrap();
+    let snap = store.back_up().unwrap();
+    let ready = store.get_ready_to_go_back(&snap.dir).unwrap();
+    drop(store);
+    let went = nonlinear_core::go_back(ready, Home::open(&folder).unwrap()).unwrap();
+    let name = went.kept_as.file_name().unwrap().to_str().unwrap();
+    let error = CantUse::Damaged.because(String::new());
+    let problem = after_a_refusal(&error, &at(&folder, &what_remains(&folder)), true, false);
+    let words = problem.all_words();
+    assert!(
+        words.contains("went back") && words.contains(name),
+        "{words}"
+    );
+    holds(&problem);
+}

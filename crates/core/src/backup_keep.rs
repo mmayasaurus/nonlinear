@@ -223,14 +223,22 @@ pub(crate) fn take_away_emptied(top: &Path, now: Ms, made: &Path) {
 /// Takes away the copies of snapshots in a folder of backups that was brought into a copy of
 /// a backup: each folder that is named as a snapshot and holds nothing but its database. For
 /// `backups_along.rs`, and never for the backups of a data folder.
-pub(crate) fn take_away_brought(top: &Path) {
+pub(crate) fn take_away_brought(top: &Path, made: &crate::backup_opened::Made) {
     let Ok(entries) = fs::read_dir(top) else {
         return;
     };
     for entry in entries.flatten() {
-        if entry.file_name().to_str().and_then(read_name).is_some() {
-            // Nothing to do about a failure but to leave it.
-            let _ = take_away(&entry.path(), &[DATABASE]);
+        if entry.file_name().to_str().and_then(read_name).is_some()
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            let database = entry.path().join(DATABASE);
+            if made.unchanged(top, &database)
+                && only_these(&entry.path(), &[DATABASE]).is_ok_and(|names| names.is_some())
+            {
+                let _ = take_file(&database);
+            }
+            // Copying may have failed before the database was made.
+            let _ = fs::remove_dir(entry.path());
         }
     }
 }

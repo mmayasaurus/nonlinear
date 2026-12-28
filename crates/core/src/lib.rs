@@ -104,7 +104,8 @@ pub use cut_off::{Found, LastLog, from_when};
 pub use error::{CoreError, StandDownCode, UNKNOWN_KEY, given_back, without_path};
 pub use events::{Actor, Ctx};
 pub use go_back::{
-    FromBefore, GoingBack, Leftover, NotInIt, Step, WentBack, go_back, take_away_leftover,
+    FromBefore, GoingBack, Leftover, NotInIt, Step, WAIT_FOR_BACKUP, WentBack,
+    folder_before_restore, go_back, take_away_leftover,
 };
 #[cfg(feature = "testing")]
 pub use go_back::{go_back_with, take_away_leftover_with};

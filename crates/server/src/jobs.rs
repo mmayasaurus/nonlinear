@@ -10,7 +10,6 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::Duration;
 
 use nonlinear_core::{CoreError, Found, LastLog, Ms, Part, Snapshot, Store, Trouble};
 
@@ -19,7 +18,7 @@ use crate::live::Live;
 use crate::log::Log;
 
 /// How long a call that asks for a backup waits for it.
-pub(crate) const WAIT_FOR_BACKUP: Duration = Duration::from_secs(25);
+pub(crate) use nonlinear_core::WAIT_FOR_BACKUP;
 
 const MINUTE: Ms = 60_000;
 const HOUR: Ms = 60 * MINUTE;

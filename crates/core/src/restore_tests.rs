@@ -84,13 +84,21 @@ fn a_restore_that_fails_leaves_everything_as_it_was() {
         assert!(e.contains("didn't pass its check"), "{e}");
         let above = fs::canonicalize(&place).unwrap();
         stands_alone(&e, above.to_str().unwrap());
-        assert_eq!(names(place.path()), before);
+        let left = names(place.path())
+            .into_iter()
+            .find(|name| !before.contains(name))
+            .unwrap();
+        assert_eq!(
+            fs::read(place.path().join(left).join("nonlinear.db")).unwrap(),
+            b"damaged"
+        );
     }
     // Something arrives in the target meanwhile. It stays, and nothing else does.
     let target = place.path().join("home");
+    let before = names(place.path());
     let arrives = |_: &Path| fs::write(target.join("mine.txt"), "mine").unwrap();
     restore(&made, &target, &real, &arrives, None).unwrap_err();
-    assert_eq!(names(place.path()), ["home"]);
+    assert_eq!(names(place.path()), before);
     assert_eq!(names(&target), ["mine.txt"]);
 }
 
@@ -119,5 +127,20 @@ fn clearing_up_after_a_failure_reaches_nothing_but_what_was_made() {
     let left = names(top);
     assert_eq!(left.len(), 2, "{left:?}");
     assert!(left[0].starts_with(".restoring-"), "{left:?}");
-    assert_eq!(names(&top.join(&left[0])), ["arrived.txt"]);
+    assert_eq!(names(&top.join(&left[0])), ["arrived.txt", "nonlinear.db"]);
+}
+
+#[test]
+fn a_replacement_database_in_a_failed_restore_stays() {
+    let (_b, made) = bench();
+    let place = TempDir::new().unwrap();
+    let top = place.path();
+    let replace = |build: &Path| {
+        fs::rename(build.join("nonlinear.db"), top.join("aside")).unwrap();
+        fs::write(build.join("nonlinear.db"), "mine").unwrap();
+    };
+    restore(&made, &top.join("home"), &top.join("real"), &replace, None).unwrap_err();
+    assert!(names(top).iter().any(|name| {
+        fs::read(top.join(name).join("nonlinear.db")).is_ok_and(|bytes| bytes == b"mine")
+    }));
 }

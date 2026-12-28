@@ -3071,10 +3071,9 @@ fn trouble_after_a_backup_that_worked_is_told_at_once() {
     assert_eq!(fail(), 1);
 }
 
-/// Once it is told, it is one notice. If the owner closes it and the folder stays away, it
-/// comes back a day after that. A copy that works ends it, and the day begins anew.
+/// A copy that works ends the absence, and the day begins anew.
 #[test]
-fn a_second_folder_that_stays_away_is_told_again_a_day_after_the_owner_closed_the_notice() {
+fn a_second_folder_that_stays_away_is_told_only_once() {
     let b = quick();
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
@@ -3094,7 +3093,7 @@ fn a_second_folder_that_stays_away_is_told_again_a_day_after_the_owner_closed_th
     b.clock.advance(DAY);
     assert_eq!(gone(), 0);
     b.clock.advance(1);
-    assert_eq!(gone(), 1);
+    assert_eq!(gone(), 0);
     // A copy that works ends it. Then nothing is said for a day.
     b.store.back_up().unwrap();
     assert_eq!(open_notices(&b, UNREACHABLE), []);

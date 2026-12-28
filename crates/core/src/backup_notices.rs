@@ -48,6 +48,14 @@ pub(crate) const UNREACHABLE: About = About {
     quiet: Some(DAY),
 };
 
+// A dismissal lasts until a copy works or another place is chosen. A fault on
+// a disk that is there has different advice and still needs to be heard.
+pub(crate) const AWAY: About = About {
+    advice: "Check the disk and connect it again, or choose another folder. The backups on this Mac still work.",
+    quiet: None,
+    ..UNREACHABLE
+};
+
 pub(crate) const NO_SECOND: About = About {
     what: "There's no second backup folder yet, so your backups are only on this Mac.",
     advice: "Choose a folder on another disk, or one that is copied to the internet by itself. \
@@ -121,7 +129,9 @@ pub(crate) fn damaged(there: ToGoBackTo) -> String {
 pub(crate) fn raise(tx: &Tx, about: &About, text: &str) -> Result<(), CoreError> {
     let mut told = false;
     for (id, open) in notices(tx, about, OPEN)? {
-        if open == text {
+        // One open warning already covers the second folder, even if a disk
+        // that was missing now answers but still cannot take a copy.
+        if open == text || about.what == UNREACHABLE.what {
             told = true;
         } else {
             close_notice(tx, id, "This no longer applies.")?;

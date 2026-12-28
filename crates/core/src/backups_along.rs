@@ -21,7 +21,7 @@ use std::path::Path;
 
 use crate::backup_keep::{BACKUPS, snapshots_in, take_away_brought};
 use crate::backup_make::DATABASE;
-use crate::backup_opened::{is_plain_file, is_real_folder, take_kept_files};
+use crate::backup_opened::{Made, is_plain_file, is_real_folder, take_kept_files};
 use crate::store::sync_folder;
 
 /// What the folder is called while the backups come.
@@ -35,7 +35,7 @@ const FILES: &str = "files";
 ///
 /// Either all of them are there afterwards, under the name that backups have, or this
 /// fails. What it had made by then is for `take_brought_backups`.
-pub(crate) fn bring_backups(from: &Path, copy: &Path) -> io::Result<()> {
+pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Result<()> {
     let coming = copy.join(NOT_WHOLE);
     let mut new_folder = DirBuilder::new();
     new_folder.mode(0o700);
@@ -47,6 +47,7 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path) -> io::Result<()> {
         let to = coming.join(name);
         new_folder.create(&to)?;
         copy_plain(&snapshot.dir.join(DATABASE), &to.join(DATABASE))?;
+        made.record(&coming, &to.join(DATABASE))?;
         sync_folder(&to)?;
     }
     let files = from.join(FILES);
@@ -70,7 +71,9 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path) -> io::Result<()> {
                     .to_str()
                     .is_some_and(|name| is_hex(name, 64));
                 if named && is_plain_file(&file.path()) {
-                    copy_plain(&file.path(), &to.join(file.file_name()))?;
+                    let path = to.join(file.file_name());
+                    copy_plain(&file.path(), &path)?;
+                    made.record(&coming, &path)?;
                 }
             }
             sync_folder(&to)?;
@@ -79,7 +82,14 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path) -> io::Result<()> {
     }
     sync_folder(&coming)?;
     // From here on they count.
-    fs::rename(&coming, copy.join(BACKUPS))?;
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    renameat_with(
+        CWD,
+        &coming,
+        CWD,
+        copy.join(BACKUPS),
+        RenameFlags::NOREPLACE,
+    )?;
     sync_folder(copy)
 }
 
@@ -104,15 +114,14 @@ fn is_hex(name: &str, long: usize) -> bool {
 ///
 /// Only ever for a copy that Nonlinear made and that has its note. In a data folder this
 /// would take the backups away.
-pub(crate) fn take_brought_backups(copy: &Path) {
+pub(crate) fn take_brought_backups(copy: &Path, made: &Made) {
     for name in [NOT_WHOLE, BACKUPS] {
         let top = copy.join(name);
         if !is_real_folder(&top) {
             continue;
         }
-        take_away_brought(&top);
-        take_kept_files(&top);
-        crate::backup_opened::take_file(&top.join(".DS_Store"));
+        take_away_brought(&top, made);
+        take_kept_files(&top, made);
         // Fails if anything is left in it.
         let _ = fs::remove_dir(&top);
     }

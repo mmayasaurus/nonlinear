@@ -239,7 +239,29 @@ pub(crate) async fn answer(
     call: Arrived,
     link: Option<&Link>,
 ) -> Result<Answered, Refusal> {
-    can_change(app, call.needs)?;
+    if let Err(refusal) = can_change(app, call.needs) {
+        // Only a stored request may pass the pause. The store checks the
+        // operation and input before returning the answer. Calls that act
+        // outside the store must never run just because an ID was reused.
+        let stored = match &call.op {
+            Ok(Op::Window(op)) => matches!(op, WindowOp::SetPref { .. } | WindowOp::AddAccount(_)),
+            Ok(Op::Owner(OwnerOp::BackUpNow)) | Err(_) => false,
+            Ok(_) => true,
+        };
+        if app.is_only_looked_at() || !stored {
+            return Err(refusal);
+        }
+        allowed(caller, call.needs)?;
+        let store = app.store.clone();
+        let ctx = Ctx {
+            actor: caller.actor(),
+            session: None,
+            request_id: Some(call.request_id),
+        };
+        if !blocking(move || store.has_answered(&ctx)).await?? {
+            return Err(refusal);
+        }
+    }
     let call = match (caller, &app.settings.window, call) {
         (
             Caller::Window,

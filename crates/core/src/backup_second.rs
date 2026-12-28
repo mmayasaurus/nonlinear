@@ -84,6 +84,11 @@ impl Store {
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 params![SETTING, serde_json::to_string(&chosen)?],
             )?;
+            // A new choice has no copies yet. An old disk may still answer later.
+            tx.conn.execute(
+                "DELETE FROM settings WHERE key = ?1",
+                [crate::backup_known::SECOND_COPIED],
+            )?;
             tx.event("backup.second_folder", None, json!(before), json!(chosen))?;
             // The next backup says so if the new one can't be reached either.
             no_longer_applies(tx, &UNREACHABLE)?;

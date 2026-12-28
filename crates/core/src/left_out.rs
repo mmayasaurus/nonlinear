@@ -2,8 +2,8 @@
 //!
 //! A backup knows nothing of what came after it. But the agents are still there: one has a
 //! claim that the backup doesn't have, another was added to the crew after it, or is retired
-//! in it and was put back since. Each has to hear what happened. So the last step before the change reads from the data folder as it
-//! is who has which issue and who is in the crew, and writes into the copy what the copy
+//! in it and was put back since. Each has to hear what happened. So the pause captures who has which issue and who is in the crew.
+//! The last step before the change writes into the copy what the copy
 //! can hold: an ended claim for an agent and an issue that it knows, and the names of the
 //! crew that it lacks. The rest goes to the owner in the notice.
 
@@ -52,10 +52,11 @@ pub(crate) struct AsItIs {
     held: Vec<HeldThere>,
     /// The name of everybody in the crew, and how names are compared.
     crew: Vec<(String, String)>,
+    missing: Vec<LeftOut>,
 }
 
 impl AsItIs {
-    pub(crate) fn read(conn: &Connection) -> Result<AsItIs, CoreError> {
+    pub(crate) fn read(conn: &Connection, now: Ms) -> Result<AsItIs, CoreError> {
         let mut names =
             conn.prepare("SELECT name, name_key FROM crew WHERE trashed_at IS NULL ORDER BY id")?;
         let crew = names
@@ -63,6 +64,7 @@ impl AsItIs {
             .collect::<Result<_, _>>()?;
         Ok(AsItIs {
             held: held_there(conn)?,
+            missing: kept(conn, now)?,
             crew,
         })
     }
@@ -100,22 +102,35 @@ pub(crate) fn carry_over(tx: &Tx, now_there: &AsItIs, to: Ms) -> Result<Carried,
             }),
         }
     }
-    note_who_is_left_out(tx, &now_there.crew, to)?;
+    note_who_is_left_out(tx, now_there, to)?;
     Ok(carried)
 }
 
 /// Keeps the names of those who are in the crew now and not in this copy, and says so in
 /// the history.
-fn note_who_is_left_out(tx: &Tx, crew: &[(String, String)], to: Ms) -> Result<(), CoreError> {
+fn note_who_is_left_out(tx: &Tx, current: &AsItIs, to: Ms) -> Result<(), CoreError> {
     let mut left_out = kept(tx.conn, tx.now)?;
-    let mut new = Vec::new();
-    for (name, key) in crew {
-        let is_here: bool = tx.conn.query_row(
+    let is_here = |key: &str| {
+        tx.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM crew WHERE name_key = ?1 AND trashed_at IS NULL)",
             [key],
-            |row| row.get(0),
-        )?;
-        if is_here {
+            |row| row.get::<_, bool>(0),
+        )
+    };
+    // Keep the date of the restore that left them out. Another restore
+    // neither forgets them nor starts another thirty days.
+    let mut carried = false;
+    for missing in &current.missing {
+        if is_here(&missing.key)? || tx.now.saturating_sub(missing.at) >= KEPT {
+            continue;
+        }
+        left_out.retain(|one| one.key != missing.key);
+        left_out.push(missing.clone());
+        carried = true;
+    }
+    let mut new = Vec::new();
+    for (name, key) in &current.crew {
+        if is_here(key)? {
             continue;
         }
         left_out.retain(|one| one.key != *key);
@@ -127,15 +142,19 @@ fn note_who_is_left_out(tx: &Tx, crew: &[(String, String)], to: Ms) -> Result<()
         });
         new.push(name.as_str());
     }
-    if new.is_empty() {
+    if !carried && new.is_empty() {
         return Ok(());
     }
     keep(tx, &left_out)?;
-    let words = format!(
-        "Nonlinear went back to this backup. Its crew doesn't have these, who were in the crew \
+    let words = if new.is_empty() {
+        "Nonlinear kept the names of crew members left out by an earlier restore.".to_owned()
+    } else {
+        format!(
+            "Nonlinear went back to this backup. Its crew doesn't have these, who were in the crew \
          until then: {}.",
-        new.join(", ")
-    );
+            new.join(", ")
+        )
+    };
     tx.event("note", None, Value::Null, Value::String(words))?;
     Ok(())
 }

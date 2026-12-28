@@ -302,7 +302,9 @@ fn what_the_owner_put_beside_copies_keeps_the_folder_and_the_window_is_told() {
     fs::write(folder.join("notes.txt"), "mine").unwrap();
     fs::create_dir(folder.join("more")).unwrap();
     fs::write(folder.join("more/a.txt"), "mine too").unwrap();
-    let kept = json!({ "folder": copies, "files": 0, "others": 2 });
+    fs::write(folder.join("files/owner.txt"), "mine").unwrap();
+    fs::write(folder.join("files/tmp/mine"), "mine").unwrap();
+    let kept = json!({ "folder": copies, "files": 0, "others": 4 });
     assert_eq!(page.asks(&json!("kept_in_copies")).ok(), kept);
 
     s.desk.close_window_of(copy.port);
@@ -313,12 +315,20 @@ fn what_the_owner_put_beside_copies_keeps_the_folder_and_the_window_is_told() {
         let lines = s.lines.all();
         lines.iter().any(|line| {
             line.contains("Its folder stays")
-                && line.contains("2 things beside \"copies\"")
+                && line.contains("4 things beside \"copies\"")
                 && line.contains("0 files in \"copies\"")
         })
     });
     let left: Vec<PathBuf> = all_in(&folder).into_keys().collect();
-    assert_eq!(left, [folder.join("more/a.txt"), folder.join("notes.txt")]);
+    assert_eq!(
+        left,
+        [
+            folder.join("files/owner.txt"),
+            folder.join("files/tmp/mine"),
+            folder.join("more/a.txt"),
+            folder.join("notes.txt")
+        ]
+    );
 }
 
 /// The server of the copy is told what the server of every day was told: here, where iCloud
@@ -363,7 +373,6 @@ fn a_copy_of_a_file_that_nobody_touched_doesnt_keep_what_a_hard_stop_left() {
     let inside = path.strip_prefix(&folder).unwrap();
     fs::create_dir_all(left.join(inside).parent().unwrap()).unwrap();
     fs::copy(&path, left.join(inside)).unwrap();
-    fs::write(left.join("nonlinear.lock"), "").unwrap();
     // And one in which the owner changed that file.
     let kept = s.store.open_backup(&snapshot.dir).unwrap().folder;
     fs::create_dir_all(kept.join(inside).parent().unwrap()).unwrap();
@@ -458,12 +467,20 @@ fn a_copy_that_a_hard_stop_left_goes_at_the_next_start() {
     let snapshot = backed_up(&s);
     // As a server leaves it that had no time to close it.
     let left = s.store.open_backup(&snapshot.dir).unwrap().folder;
-    fs::write(left.join("nonlinear.db-wal"), "").unwrap();
-    fs::write(left.join("nonlinear.lock"), "").unwrap();
     // And one with something of the owner's in it.
     let kept = s.store.open_backup(&snapshot.dir).unwrap().folder;
     fs::create_dir(kept.join("copies")).unwrap();
     fs::write(kept.join("copies/mine.txt"), "mine").unwrap();
+    let unfinished = kept.join("copies/.unfinished-0123456789abcdef0123456789abcdef");
+    fs::create_dir(&unfinished).unwrap();
+    let mine = [
+        unfinished.join("mine.txt"),
+        kept.join("files/tmp/save-mine"),
+    ];
+    for file in &mine {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "mine").unwrap();
+    }
     let backups = all_in(&s.store.dir().join("backups"));
 
     let desk = Arc::new(StandIn::default());
@@ -477,9 +494,11 @@ fn a_copy_that_a_hard_stop_left_goes_at_the_next_start() {
     );
     until("what was left to go", || !left.exists());
     until("the other one to be the owner's", || {
-        !kept.join("nonlinear.db").exists() && !kept.join(".opened-by-nonlinear").exists()
+        !kept.join(".opened-by-nonlinear").exists()
     });
     assert_eq!(fs::read(kept.join("copies/mine.txt")).unwrap(), b"mine");
+    assert_eq!(mine.map(|file| file.is_file()), [true, true]);
+    assert!(!kept.join("nonlinear.db").exists());
     assert_eq!(all_in(&s.store.dir().join("backups")), backups);
     assert_eq!(s.asks(&json!("basics")).status, 200);
 }
