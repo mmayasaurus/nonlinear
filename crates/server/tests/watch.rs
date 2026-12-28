@@ -5,10 +5,10 @@
 
 mod common;
 
-use std::fs::{self, Permissions};
+use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -17,7 +17,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use common::{Lines, one, wait_for_the_last_hold};
-use nonlinear_core::testing::{TestClock, owner_ctx};
+use nonlinear_core::testing::{TestClock, built, owner_ctx, stand_in};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, Found, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, Report, SignOn,
     Spot, Start, Store, SystemClock,
@@ -39,8 +39,10 @@ const A_WHILE: Duration = Duration::from_millis(500);
 /// Waits until something is so.
 fn until(what: &str, mut so: impl FnMut() -> bool) {
     let since = Instant::now();
+    // macOS can take a while to start a watch or report a save. Git still
+    // gets its own minute to answer.
     while !so() {
-        assert!(since.elapsed() < LONG, "waited too long for: {what}");
+        assert!(since.elapsed() < 2 * LONG, "waited too long for: {what}");
         thread::sleep(Duration::from_millis(5));
     }
 }
@@ -121,12 +123,11 @@ impl Place {
         let path = self.top.join(name);
         let (home, asked) = (self.top.join("home"), self.top.join("asked"));
         let start = format!(
-            "#!/bin/sh\nexport HOME='{}' ASKED='{}'\n",
+            "export HOME='{}' ASKED='{}'\n",
             home.display(),
             asked.display()
         );
-        fs::write(&path, format!("{start}{lines}")).unwrap();
-        fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
+        stand_in(&path, &format!("{start}{lines}"));
         path
     }
 
@@ -409,6 +410,21 @@ impl Running {
     fn says(&self, words: &str) -> usize {
         let lines = self.lines.all();
         lines.iter().filter(|line| line.contains(words)).count()
+    }
+
+    // On a new folder the server starts a backup at once. Let it finish
+    // before choosing where the one by hand will put its second copy.
+    fn waits_for_first_backup(&self) {
+        until("the first backup", || self.says("backup made") > 0);
+    }
+
+    fn backs_up_to(&self, chosen: &Path) {
+        let made = self.store.back_up().unwrap();
+        // Choosing a folder already puts an empty folder in it. Look for this copy.
+        let own = self.store.own_folders().unwrap().remove(1);
+        assert_eq!(own.parent(), Some(chosen));
+        let copy = own.join(made.dir.file_name().unwrap());
+        assert!(copy.join("nonlinear.db").is_file());
     }
 
     /// Stops it, with nothing holding on to its folder any more.
@@ -787,6 +803,7 @@ fn what_nonlinear_writes_itself_is_no_sign_of_life() {
     // The folder for backups is in there too.
     let (place, tree) = Place::in_a_worktree();
     let s = Running::start(&place, &Arc::default(), |watching| watching.user = None);
+    s.waits_for_first_backup();
     let second = tree.join("second");
     fs::create_dir(&second).unwrap();
     s.store
@@ -799,8 +816,7 @@ fn what_nonlinear_writes_itself_is_no_sign_of_life() {
     let first = s.heard(&a);
     s.has_seen_all(&place, &tree);
     s.passes(MINUTE);
-    s.store.back_up().unwrap();
-    assert!(fs::read_dir(&second).unwrap().count() > 0);
+    s.backs_up_to(&second);
     s.has_seen_all(&place, &tree);
     assert_eq!(s.heard(&a), first);
     s.stop();
@@ -813,6 +829,7 @@ fn work_in_the_folder_for_second_copies_counts() {
     for chosen in ["work", "work/one"] {
         let place = Place::new();
         let s = Running::new(&place);
+        s.waits_for_first_backup();
         let tree = place.worktree("one");
         let chosen = place.top.join(chosen);
         let choose = s
@@ -826,10 +843,7 @@ fn work_in_the_folder_for_second_copies_counts() {
         s.has_seen_all(&place, &tree);
         let first = s.heard(&a);
         s.passes(MINUTE);
-        s.store.back_up().unwrap();
-        let own = s.store.own_folders().unwrap().remove(1);
-        assert_eq!(own.parent(), Some(chosen.as_path()));
-        assert!(fs::read_dir(own).unwrap().count() > 0);
+        s.backs_up_to(&chosen);
         s.has_seen_all(&place, &tree);
         assert_eq!(s.heard(&a), first, "{chosen:?}");
         s.stop();
@@ -1136,22 +1150,17 @@ fn without_an_answer_from_git_nothing_counts_as_watched() {
     let place = Place::new();
     place.script("fails", "exit 128\n");
     place.script("hangs", "echo $$ > \"$ASKED/pid\"\nexec sleep 1000\n");
-    for (name, git) in [
-        ("missing", place.top.join("no-such-git")),
-        ("fails", place.top.join("fails")),
-        ("hangs", place.top.join("hangs")),
-    ] {
+    let gives_up = |name: &str, git: PathBuf, patience: u64| {
         let clock = Arc::default();
         let s = Running::start(&place, &clock, |watching| {
             watching.git = git;
-            // Even on a busy computer it has begun by then.
-            watching.patience = Duration::from_secs(5);
+            watching.patience = Duration::from_secs(patience);
             // Long enough that it isn't tried again.
             watching.between = LONG;
         });
         let tree = place.worktree(name);
         let a = s.at_work(name, &tree);
-        until("it to be given up", || {
+        until(&format!("{name} to be given up"), || {
             s.says("git isn't there, takes too long") == 1
         });
         // The server goes on meanwhile.
@@ -1164,9 +1173,21 @@ fn without_an_answer_from_git_nothing_counts_as_watched() {
         assert_eq!(s.heard(&a), before, "{name}");
         s.store.sign_off(&a.ctx()).unwrap();
         s.stop();
-    }
-    // One that never answers isn't left behind.
-    let pid = fs::read_to_string(place.top.join("asked/pid")).unwrap();
+    };
+    gives_up("missing", place.top.join("no-such-git"), 5);
+    gives_up("fails", place.top.join("fails"), 5);
+    // One that hangs has to have begun, or nothing hung. The server counts its patience from
+    // when it starts the script, and a very busy Mac can take longer than that to begin it.
+    // So a round only counts if the script has written its number down, and the next one has
+    // more patience.
+    let pid = [5, 20, 40].into_iter().find_map(|patience| {
+        let name = format!("hangs-{patience}");
+        gives_up(&name, place.top.join("hangs"), patience);
+        let pid = fs::read_to_string(place.top.join("asked/pid")).unwrap_or_default();
+        pid.ends_with('\n').then_some(pid)
+    });
+    let pid = pid.expect("the stand-in that hangs never began");
+    // It isn't left behind either.
     let there = Command::new("/bin/kill").args(["-0", pid.trim()]).output();
     assert!(!there.unwrap().status.success());
 }
@@ -1596,7 +1617,7 @@ impl Drop for Program {
 impl Place {
     fn program(&self, shell: &str, change: impl FnOnce(&mut Command)) -> Program {
         let mut command = Command::new("/bin/sh");
-        let server = env!("CARGO_BIN_EXE_nonlinear-server");
+        let server = built(env!("CARGO_BIN_EXE_nonlinear-server"));
         command
             .args(["-c", &format!("{shell} exec '{server}'")])
             .env_clear()

@@ -4,7 +4,10 @@ import { type Server, createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
+// Each test starts at least one program, sometimes several in turn.
+vi.setConfig({ testTimeout: 60_000 })
 
 // The real npm asks a registry that these tests make up, on this computer.
 let folder = ''

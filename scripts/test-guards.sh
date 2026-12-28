@@ -79,7 +79,9 @@ expect() {
     fail "$1 (wanted exit $2)"
   elif [ $# -lt 3 ]; then
     [ -z "$out" ] || fail "$1 (wanted no output)"
-  elif ! printf '%s\n' "$out" | grep -qxF -- "$3"; then
+  # Not through a pipe: `grep -q` ends at the first hit, `printf` can then die of the
+  # closed pipe, and under `pipefail` a line that was found counts as missing.
+  elif ! grep -qxF -- "$3" <<<"$out"; then
     fail "$1 (wanted the line: $3)"
   fi
 }
@@ -88,7 +90,7 @@ private() {
   run check-private.sh "$@"
   local word
   for word in "${secrets[@]}"; do
-    if printf '%s' "$out" | grep -qiF -- "$word"; then
+    if grep -qiF -- "$word" <<<"$out"; then
       fail "a matched word was printed"
     fi
   done
@@ -499,7 +501,7 @@ push() {
   out="$(git -C "$repo" push -q "$@" 2>&1)" || status=$?
   local word
   for word in "${secrets[@]}"; do
-    if printf '%s' "$out" | grep -qiF -- "$word"; then
+    if grep -qiF -- "$word" <<<"$out"; then
       fail "a matched word was printed by a push"
     fi
   done
@@ -535,7 +537,7 @@ put note.txt "zorblat"
 commit "Add a note"
 push origin main
 expect "a push with a listed word is refused" 1 "$(head_id):note.txt"
-printf '%s\n' "$out" | grep -qxF -- "$refused" || fail "no refusal message"
+grep -qxF -- "$refused" <<<"$out" || fail "no refusal message"
 received_nothing
 
 new_push_repo
@@ -758,7 +760,7 @@ ask_hook() { # INPUT
   out="$(cd "$repo" && printf '%s' "$1" | .githooks/pre-push origin "$remote" 2>&1)" || status=$?
   local word
   for word in "${secrets[@]}"; do
-    if printf '%s' "$out" | grep -qiF -- "$word"; then
+    if grep -qiF -- "$word" <<<"$out"; then
       fail "a matched word was printed by the hook"
     fi
   done

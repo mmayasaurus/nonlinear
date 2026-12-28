@@ -165,8 +165,19 @@ fn only_a_word_from_the_server_is_an_answer() {
 /// Another program may have the usual port, or a copy for tests does.
 #[test]
 fn a_taken_port_gives_a_free_one_and_programs_find_it() {
-    // Whoever has it: this test, or somebody else on this Mac.
-    let taken = TcpListener::bind(("127.0.0.1", PORT));
+    // Another test can let go between here and the start. Hold the port ourselves.
+    let since = Instant::now();
+    let taken = loop {
+        match TcpListener::bind(("127.0.0.1", PORT)) {
+            Ok(listener) => break listener,
+            Err(error)
+                if error.kind() == std::io::ErrorKind::AddrInUse && since.elapsed() < LONG =>
+            {
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => panic!("Couldn't hold port {PORT} for the test: {error}"),
+        }
+    };
     let dir = TempDir::new().unwrap();
     let begun = start(&given(&dir, None));
     let port = is_found(&dir.path().join("data")).unwrap();

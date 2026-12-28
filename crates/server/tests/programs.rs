@@ -8,11 +8,10 @@ use std::fs::{self, Permissions};
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use common::open::{Open, files_in, holds, open, until};
-use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::testing::{owner_ctx, stand_in};
 use nonlinear_server::{AskedOfMac, Places};
 use nonlinear_wire::{Accounts, AiProgram, CopyKind, SignInTo, SignedIn};
 use serde_json::{Value, json};
@@ -53,18 +52,8 @@ fn program(s: &Open, name: &str, script: &str) -> PathBuf {
 /// The same with other words for its version.
 fn program_with(s: &Open, name: &str, version: &str, script: &str) -> PathBuf {
     let path = s.dir.path().join("home/.local/bin").join(name);
-    let script = format!(
-        "#!/bin/sh\ncase \"$1\" in first) exit;; --version) {version}; exit;; esac\n{script}\n"
-    );
-    // Under another name first: a program that is still open for writing can't be started.
-    let new = path.with_extension("new");
-    fs::write(&new, script).unwrap();
-    fs::set_permissions(&new, Permissions::from_mode(0o755)).unwrap();
-    // The Mac looks at each new program when it starts for the first time, at one after the
-    // other. With many of them that can take longer than anybody here waits for an answer.
-    let first = Command::new(&new).arg("first").status().unwrap();
-    assert!(first.success(), "{first}");
-    fs::rename(new, &path).unwrap();
+    let lines = format!("case \"$1\" in --version) {version}; exit;; esac\n{script}");
+    stand_in(&path, &lines);
     path
 }
 
