@@ -155,6 +155,7 @@ CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT
 -- With no id given, NEW.id is undefined here (-1 in practice), which the CHECK keeps out of the table.
 CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FROM events WHERE id = NEW.id)
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
+CREATE INDEX events_by_request ON events(request_id) WHERE request_id IS NOT NULL;  -- after a reply was forgotten
 CREATE INDEX events_by_issue ON events(issue_id) WHERE issue_id IS NOT NULL;  -- the history of one issue
 -- When a question on an issue was last answered, which `next` looks up.
 CREATE INDEX answers_by_issue ON events(issue_id) WHERE kind IN ('ask.answer', 'ask.report');

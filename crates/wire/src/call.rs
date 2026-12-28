@@ -452,11 +452,8 @@ pub struct ErrorBody {
     /// As in `Reply`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub life: Option<String>,
-    /// No answer is kept for this request, so no earlier try of it was carried out either.
-    /// The server keeps the answer to every change that it makes, and looks for it before
-    /// anything else. Whoever sent the request again after an answer got lost knows by
-    /// this that nothing was done. It is only said to an agent, and only about a call that
-    /// would have changed something.
+    /// No earlier try of this agent's request changed anything. The server checks
+    /// the history too, because saved replies go after seven days.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub nothing_done: bool,
 }

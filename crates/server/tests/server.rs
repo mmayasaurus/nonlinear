@@ -594,9 +594,7 @@ async fn the_read_only_key_can_read_but_not_change() {
 }
 
 /// An answer can get lost on its way, and then the same request comes again. If that is
-/// refused, whoever sent it has to know whether the first one was done. The server knows:
-/// it keeps the answer to every change that it made, and looks for it before anything
-/// else. So it says when it has none.
+/// refused, whoever sent it has to know whether the first one changed anything.
 #[tokio::test]
 async fn a_refusal_says_when_no_earlier_try_was_done() {
     let s = Server::new();
@@ -638,6 +636,32 @@ async fn a_refusal_says_when_no_earlier_try_was_done() {
     let refused = s.call(&elsewhere, json!({ "sign_on": {} })).await;
     assert!(refused.status >= 400, "{}", refused.body);
     assert_eq!(refused.body.get("nothing_done"), None, "{}", refused.body);
+}
+
+#[tokio::test]
+async fn forgetting_a_reply_does_not_mean_the_claim_was_never_made() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    let id = s.issue("one").await;
+    let claim = json!({ "claim": { "id": id } });
+    let request = Uuid::new_v4();
+    let first = s.repeat(&a, request, claim.clone()).await.ok();
+    let done = json!({ "owner": { "mark_done": { "id": id, "text": "Fine." } } });
+    s.call(&s.owner(), done).await.ok();
+    s.clock.advance(7 * 24 * 60 * MINUTE);
+    s.store.forget_old_replies().unwrap();
+    assert_eq!(s.repeat(&a, request, claim.clone()).await.ok(), first);
+    s.clock.advance(1);
+    s.store.forget_old_replies().unwrap();
+    let refused = s.repeat(&a, request, claim.clone()).await;
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    assert_eq!(refused.body.get("nothing_done"), None, "{}", refused.body);
+    // The history of this request says nothing about another agent's try.
+    let other = s.agent("agent-b").await;
+    let theirs = s.repeat(&other, request, claim.clone()).await;
+    assert_eq!(theirs.body["nothing_done"], true, "{}", theirs.body);
+    // A different request for the same issue still gets a definite answer.
+    assert_eq!(s.call(&a, claim).await.body["nothing_done"], true);
 }
 
 #[tokio::test]
