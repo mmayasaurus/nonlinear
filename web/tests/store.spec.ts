@@ -261,7 +261,7 @@ test('the page has the owner’s colors before anything of it runs, and no other
   ] as const) {
     await choose('look.mode', mode)
     // It is loaded twice, and the second time breaks off what was on its way.
-    const page = await openWindow({ path: '/team/TST/issues', colorScheme, mayComplain: true })
+    const page = await openWindow({ colorScheme, mayComplain: true })
     const held: Route[] = []
     await page.route(/\/assets\/index-[^/]*\.js$/, (route) => held.push(route))
     await page.reload({ waitUntil: 'commit' })
@@ -279,7 +279,7 @@ test('the page has the owner’s colors before anything of it runs, and no other
     })
     await held[0]?.continue()
     await expect(page.locator('main')).not.toHaveAttribute('aria-busy')
-    await expect(page.getByRole('heading', { name: 'All issues' })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
     const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen)
     expect(new Set([`${theme} lexend`, ...seen])).toEqual(new Set([`${theme} lexend`]))
   }
