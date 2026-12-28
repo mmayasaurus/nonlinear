@@ -133,8 +133,8 @@ def merino(p, small, end="", give=""):
     face = p.av("Merino", 38 if small else 44)
     acts = [act("End claim", bool(end)), act("Give it to…", bool(give)), end or give]
     return has(p, small, face, "Merino has this", "For 12 min,<br>heard from 20 sec ago", "If Merino goes quiet for 30 minutes, the claim ends by itself and its notes stay here.", *acts)
-def facts(p, small, over="", due="", when="December 28"):
-    """What it is set to. `over`: the choices for its labels, opened. `due`: the same for the day it is due, and `when` is that day."""
+def facts(p, small, over="", due="", when="December 28", save=None):
+    """What it is set to. `over`: the choices for its labels, opened. `due`: the same for the day it is due, and `when` is that day. `save`: where its work is saved, and the choices for that."""
     w = 72 if small else 84
     q = lambda k, v, o="": prop(k, v, o, w)
     wide = lambda t: value(t)
@@ -142,11 +142,12 @@ def facts(p, small, over="", due="", when="December 28"):
             q("Labels", value(dot("--rev") + "Database", bool(over)), over), q("Due", value(p.ic("calendar", 16) + when if when else "No date", bool(due), not when), due), q("Type", wide("Bug")), q("Area", wide("Claims")),
             q("Project", value(wave("--prog", 17) + "Claims and status") if not small else wide("Claims and status")), q("Checked by", wide("Another agent")), q("It changes", wide("claims.rs, store.rs")),
             q("Time spent", '<span style="font-weight: 500">29 min</span>')]
+    if save: rows.insert(8, q("Save to", *save))
     return f'<dl style="margin: 0; display: flex; flex-direction: column; {"font-size: 13px" if small else ""}">{"".join(rows)}</dl>'
-def issue14(p, small=False, end=False, over="", menu="", text=TEXT, field=False, line="", giving="", ending="", own=False, has_files="", start=0, tick_="", tie="", away="", leave="", due="", when="December 28"):
+def issue14(p, small=False, end=False, over="", menu="", text=TEXT, field=False, line="", giving="", ending="", own=False, has_files="", start=0, tick_="", tie="", away="", leave="", due="", when="December 28", save=None):
     """`start`: how many of its parts are out of sight above."""
     left = [top_(p, small, 14, text=text, field=field, more=leave), means(p, small, line, tick_), subs(p), ties(p, tie, away), has_files or files(p), activity(p, happened(p, own))][start:]
-    right = [merino(p, small, ending, giving), facts(p, small, over, due, when), f'<section>{pull(p, 33, "Draft", [])}</section>']
+    right = [merino(p, small, ending, giving), facts(p, small, over, due, when, save), f'<section>{pull(p, 33, "Draft", [])}</section>']
     return sidebar(p, "board", small) + main(whole(p, crumb(p, 14, ISS[14][2] if end or start else "", menu), left, right, small, end))
 
 def IssuePage(small=False, end=False):

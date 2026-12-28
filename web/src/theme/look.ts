@@ -12,6 +12,22 @@ export interface Look {
 
 export const usualLook: Look = { theme: themes[0].id, mode: 'mac', font: fonts[0].id }
 
+/** Under these names it is kept. The server reads them too: crates/server/src/look.rs. */
+export const lookPrefs = { theme: 'look.theme', mode: 'look.mode', font: 'look.font' } as const
+
+export const isMode = (one: unknown): one is Look['mode'] => one === 'light' || one === 'dark' || one === 'mac'
+
+/** What the server has written into `<html>`: what the owner chose, before the page has asked. */
+export function lookOf({ theme, mode, font }: DOMStringMap): Look {
+  return {
+    theme: theme?.replace(/-(light|dark)$/, '') ?? usualLook.theme,
+    mode: isMode(mode) ? mode : usualLook.mode,
+    font: font ?? usualLook.font,
+  }
+}
+/** Read once, because the page changes it from then on. */
+export const firstLook = typeof document === 'undefined' ? usualLook : lookOf(document.documentElement.dataset)
+
 /** What the page's `<html>` says for a look. A name that isn't known here, from a newer
     version for example, gives the usual one: without a theme the page has no colors. */
 export function worn(look: Look, macIsDark: boolean): { theme: string; font: string } {

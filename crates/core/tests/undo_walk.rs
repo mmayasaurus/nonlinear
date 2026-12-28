@@ -10,9 +10,10 @@ mod common;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use common::asked::{Asked, all, ask, asked, lines_after, undo};
+use common::asked::{Asked, all, ask, asked, lines_after, undo, undo_anyway};
 use common::edits::{
-    add, all_there_is, basics, change, difference, edit, edit_and_say_yes, new_project, row, status,
+    add, all_there_is, basics, change, difference, drag, edit, edit_and_say_yes, new_project,
+    remove, row, set, status,
 };
 use common::{LABELS, Step, World, create, new_issue, newest_event, parts, row_id, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
@@ -853,9 +854,31 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
                         .cloned()
                 };
                 let [mine, theirs] = [all[1], all[2]].map(project);
-                (mine.is_some() && theirs != mine)
+                // Somebody put it there on purpose after the project had come back, and that
+                // stands.
+                let of = |values: &Values, column: &str| {
+                    let key = ["issues", id, column].map(Into::into);
+                    values.get(&key).cloned().unwrap_or_default()
+                };
+                let by_itself = |values: &Values| {
+                    of(values, "trashed_at") == json!(true) && of(values, "trashed_with").is_null()
+                };
+                let came_back = of(all[1], "trashed_at") == json!(false);
+                (came_back && by_itself(all[2]) && by_itself(all[3]))
+                    || (mine.is_some() && theirs != mine)
                     || goes_along(asked)
                         .contains(&id_of(all[2], &json!(id.parse::<i64>().unwrap())))
+            }
+            // It goes with the label for the owner's own look, and the owner was asked. Or it is
+            // the owner's still because that label is on, or again because it came back: the call
+            // had taken it off, and nobody had put it on since.
+            ["issues", id, "proof_level"] => {
+                let [theirs, now] =
+                    [all[2], all[3]].map(|values| values.get(key) == Some(&json!("owner")));
+                let came_back =
+                    looked_at(all[0], id) && !looked_at(all[1], id) && !looked_at(all[2], id);
+                asked_about(id).any(|one| one.field == Some(Field::ProofLevel))
+                    || (now && looked_at(all[3], id) && (theirs || came_back))
             }
             // The owner said yes to that. Nobody works on it any more then, so it isn't in progress
             // either. Or it isn't stuck.
@@ -901,6 +924,39 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
         }
     }
     lost
+}
+
+/// Whether an issue has the label "I want to see it" and it shows, by the number of its row.
+fn looked_at(values: &Values, issue: &str) -> bool {
+    let is_look = |row: &str| {
+        let row: Value = serde_json::from_str(row).unwrap();
+        let of = |column: &str| {
+            let key = ["labels".into(), row["label_id"].to_string(), column.into()];
+            values.get(&key).cloned().unwrap_or_default()
+        };
+        row["issue_id"].as_i64() == issue.parse().ok()
+            && of("grp").is_null()
+            && of("name") == json!("I want to see it")
+            && of("trashed_at") != json!(true)
+    };
+    let mut worn = values.keys().filter(|key| key[0] == "issue_labels");
+    worn.any(|key| is_look(&key[1]))
+}
+
+/// The issues that have that label now without the owner's level, although it wasn't so at any
+/// time before. An agent could pass them.
+fn unseen_by_the_owner(before: &[&Values], now: &Values) -> Vec<String> {
+    let anybody = |values: &Values, issue: &str| {
+        let level = values.get(&["issues", issue, "proof_level"].map(Into::into));
+        looked_at(values, issue) && level != Some(&json!("owner"))
+    };
+    let issues = now
+        .keys()
+        .filter(|key| key[0] == "issues" && key[2] == "proof_level");
+    let issues = issues.map(|key| key[1].clone());
+    issues
+        .filter(|id| anybody(now, id) && !before.iter().any(|values| anybody(values, id)))
+        .collect()
 }
 
 /// Without what the groups of labels allow that are in the trash `now`. When a label comes back
@@ -1076,6 +1132,7 @@ proptest! {
             prop_assert_eq!(&lost, &[""; 0], "{:?} {:?}", lines, undone);
             let unseen = went_unseen([&mine, &theirs, &now], &asked);
             prop_assert_eq!(&unseen, &[""; 0], "{:?} {:?}", lines, undone);
+            prop_assert_eq!(unseen_by_the_owner(&[&was, &mine, &theirs], &now), [""; 0], "{:?}", undone);
             the_trash_hides_what_is_in_it(&walk, &shown(b));
             // And there again.
             if let Some(event) = undone.events.first() {
@@ -1089,6 +1146,198 @@ proptest! {
                 let [there, again] = [theirs, values(b)].map(|all| that_stay(all, &now));
                 prop_assert_eq!(another(&there, &again, retires(&lines)), [""; 0], "{:?}", undone);
             }
+        }
+    }
+}
+
+/// The walk came upon this one. An issue goes to another team and is finished there, and the move
+/// goes back all the same. Then that is taken back, and it was finished when it was before.
+#[test]
+fn an_issue_was_finished_when_it_was_after_an_undo_and_its_undo() {
+    let mut walk = Walk::new();
+    let (was, at) = (values(&walk.world.b), newest_event(&walk.world.b));
+    walk.call(&Call::Asked(Asked::One(Step::MoveToTeam(0, false))));
+    let lines = lines_after(&walk.world.b, at);
+    let event = lines.iter().find(|line| line.can_undo).unwrap().event;
+    let mine = values(&walk.world.b);
+    walk.happens(&Happens::Step(Step::Done(None, 0)));
+    walk.happens(&Happens::Step(Step::Pass(1)));
+    let b = &walk.world.b;
+    let theirs = values(b);
+    let finished = ["issues", "1", "finished_at"].map(String::from);
+    assert!(theirs[&finished].is_i64(), "{}", theirs[&finished]);
+    let undone = undo_anyway(b, event).unwrap();
+    let now = values(b);
+    assert_eq!(now[&finished], Value::Null);
+    assert_eq!(
+        lost([&was, &mine, &theirs, &now], &undone.over, false),
+        [""; 0]
+    );
+    goes_back(&walk, undone.events[0], false).unwrap();
+    assert_eq!(another(&theirs, &values(b), false), [""; 0]);
+}
+
+/// A project came back from the trash with its issue, and then somebody put the issue there. Once
+/// the project goes there again, that stands: the issue is there by itself, and nobody is asked.
+#[test]
+fn an_issue_that_somebody_put_in_the_trash_since_stays_there_by_itself() {
+    let walk = Walk::new();
+    let b = &walk.world.b;
+    let project = texts(
+        b,
+        "SELECT CAST(id AS TEXT) FROM projects WHERE name = 'Second'",
+    )
+    .remove(0);
+    let sql = format!(
+        "SELECT prefix || '-' || number FROM issues JOIN teams ON teams.id = team_id
+         WHERE project_id = {project}"
+    );
+    let issue = texts(b, &sql).remove(0);
+    let trash = |kind, id: &str| b.store.trash(&owner_ctx(), kind, id).unwrap();
+    trash(TrashKind::Project, &project);
+    let (was, at) = (values(b), newest_event(b));
+    b.store
+        .put_back(&owner_ctx(), TrashKind::Project, &project)
+        .unwrap();
+    let mine = values(b);
+    let lines = lines_after(b, at);
+    let event = lines.iter().find(|line| line.can_undo).unwrap().event;
+    trash(TrashKind::Issue, &issue);
+    let theirs = values(b);
+
+    assert_eq!(undo(b, event).unwrap().over, []);
+    let now = values(b);
+    let number = row_id(b, &issue).to_string();
+    let of = |column: &str| now[&["issues", &number, column].map(String::from)].clone();
+    assert_eq!(
+        [of("trashed_at"), of("trashed_with")],
+        [json!(true), json!(null)]
+    );
+    assert_eq!(lost([&was, &mine, &theirs, &now], &[], false), [""; 0]);
+    // The project comes back, and the issue doesn't.
+    b.store
+        .put_back(&owner_ctx(), TrashKind::Project, &project)
+        .unwrap();
+    assert!(b.store.view_issue(&issue).is_err());
+}
+
+// ---- One issue, and what goes along with it ----
+
+/// What somebody does about the one issue there is.
+#[derive(Debug, Clone)]
+enum OfOne {
+    Move(usize),
+    /// A status by hand, the finished ones more often.
+    Status(usize),
+    /// The label "I want to see it" on or off.
+    Look(bool),
+    /// That label of the team that it is in goes into the trash. Then, if none shows, the owner
+    /// says that an agent is enough.
+    LookGone(bool),
+    /// Takes back any line there is, and says yes if there is a question.
+    TakeBack(Index),
+}
+
+proptest! {
+    #![proptest_config(worlds(12))]
+
+    /// Whenever the label for the owner's own look shows, the level is the owner's. As long as no
+    /// such label went into the trash, it is so only then. And when somebody has finished the issue by hand, no undo of
+    /// an older line makes something else of that without a question.
+    #[test]
+    fn an_end_and_the_owners_look_last_through_moves_and_undos(
+        steps in prop::collection::vec(
+            prop_oneof![
+                2 => (0..3_usize).prop_map(OfOne::Move),
+                3 => (0..5_usize).prop_map(OfOne::Status),
+                2 => any::<bool>().prop_map(OfOne::Look),
+                1 => any::<bool>().prop_map(OfOne::LookGone),
+                5 => any::<Index>().prop_map(OfOne::TakeBack),
+            ],
+            8..30,
+        ),
+    ) {
+        let b = Bench::quick();
+        for team in ["OTH", "THI"] {
+            b.store.add_team(&owner_ctx(), team, team).unwrap();
+        }
+        // It answers to this one wherever it goes.
+        let id = b.issue("One");
+        let now = || {
+            let view = b.store.view_issue(&id).unwrap();
+            let look = view.labels.iter().any(|name| name == "I want to see it");
+            let finished = row(&b, &id).finished_at;
+            (view.status_kind, finished, look, view.own_proof_level)
+        };
+        // The last end that somebody gave it by hand: after which event, and when.
+        let mut end = None;
+        let mut one_is_gone = false;
+        for step in &steps {
+            b.clock.advance(1000);
+            let at = newest_event(&b);
+            match step {
+                OfOne::Move(to) => {
+                    let to = ["TST", "OTH", "THI"][*to];
+                    let ids = std::slice::from_ref(&id);
+                    b.store.move_to_team(&owner_ctx(), ids, to).unwrap();
+                }
+                OfOne::Status(to) => {
+                    let kind = ["done", "canceled", "done", "canceled", "todo"][*to];
+                    let team = row(&b, &id).team;
+                    drag(&b, &id, status(&b, &team, kind), None).unwrap();
+                    if newest_event(&b) > at && kind != "todo" {
+                        end = Some((at, b.store.now()));
+                    }
+                }
+                OfOne::Look(on) => {
+                    let what = json!(["I want to see it"]);
+                    let what = if *on { add(what) } else { remove(what) };
+                    // There is no such label to take off yet.
+                    let _ = set(&b, &id, Field::Labels, json!(null), what);
+                }
+                OfOne::LookGone(and_level) => {
+                    let label = format!(
+                        "SELECT CAST(labels.id AS TEXT) FROM labels JOIN teams ON teams.id = team_id
+                         WHERE labels.name = 'I want to see it' AND labels.trashed_at IS NULL
+                             AND prefix = '{}'",
+                        row(&b, &id).team
+                    );
+                    if let Some(label) = texts(&b, &label).first() {
+                        b.store.trash(&owner_ctx(), TrashKind::Label, label).unwrap();
+                        one_is_gone = true;
+                    }
+                    let (_, _, look, level) = now();
+                    if *and_level && !look {
+                        set(&b, &id, Field::ProofLevel, json!(level), json!("agent")).unwrap();
+                    }
+                }
+                OfOne::TakeBack(which) => {
+                    let lines = lines_after(&b, 0);
+                    // The label itself doesn't bring the level out of the trash yet.
+                    let can = |line: &&HistoryLine| line.can_undo && line.what != "label.trash";
+                    let can: Vec<_> = lines.iter().filter(can).collect();
+                    let Some(line) = one_of(&can, which) else {
+                        continue;
+                    };
+                    let before = now();
+                    let undone = undo(&b, line.event);
+                    let is_asked = matches!(undone, Err(CoreError::ChangedSince { .. }));
+                    if let Err(CoreError::ChangedSince { shown, .. }) = &undone {
+                        let _ = b.store.undo(&owner_ctx(), line.event, Some(shown));
+                    }
+                    let since = end.is_some_and(|(after, time)| {
+                        after >= line.event && before.1 == Some(time)
+                    });
+                    let after = now();
+                    if since && !is_asked {
+                        prop_assert_eq!((&before.0, before.1), (&after.0, after.1), "{:?}", line);
+                    }
+                }
+            }
+            let (_, _, look, level) = now();
+            let of_the_owner = level.as_deref() == Some("owner");
+            prop_assert!(of_the_owner || !look, "{:?}", step);
+            prop_assert!(look || !of_the_owner || one_is_gone, "{:?}", step);
         }
     }
 }

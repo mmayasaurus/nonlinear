@@ -15,6 +15,7 @@ use nonlinear_wire::CopyKind;
 use tokio::runtime::Runtime;
 
 use crate::desk::{Answers, StandIn};
+use crate::github::Asking;
 use crate::log::{Log, quiet_crashes};
 use crate::programs::{home_by_account, is_same};
 use crate::{Places, Settings, Window, asked_to_stop, listen, owner, serve, serve_until};
@@ -143,8 +144,15 @@ async fn serve_a_browser(store: Arc<Store>, port: u16) -> Result<(), CoreError> 
     };
     let port = listener.local_addr().map_err(failed)?.port();
     say(&format!("http://127.0.0.1:{port}/#key={}", window.key)).map_err(failed)?;
+    // Something that stands in for GitHub's program, by its whole path. Without it nobody is
+    // asked: the real one has somebody's sign-in.
+    let gh = env::var_os("NONLINEAR_GH").filter(|gh| !gh.is_empty());
     let settings = Settings {
         window: Some(window),
+        github: Asking {
+            gh: gh.map(PathBuf::from).into_iter().collect(),
+            ..Asking::default()
+        },
         places,
         ..Settings::default()
     };

@@ -11,7 +11,7 @@ use crate::before_start::{has_a_copy, is_explained};
 use crate::issues::quoted;
 use crate::things::begin;
 use crate::undo_ends::CLAIM;
-use crate::{CantUse, ChangedSince, Field, HeldIssue};
+use crate::{CantUse, ChangedSince, Field, HeldIssue, What};
 
 /// Why an agent has to stand down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,8 +59,22 @@ pub enum CoreError {
     NotFound(String),
     #[error("{0}")]
     Invalid(String),
+    /// The request was carried out, but its answer is gone.
+    #[error("{0}")]
+    AlreadyDone(String),
     #[error("{0}")]
     Forbidden(String),
+    /// Another window has written something else into a draft, so nothing was saved.
+    #[error(
+        "That draft says something else by now, so nothing was saved. Look at what is there \
+         now, then decide."
+    )]
+    OtherDraft {
+        /// The name that it is kept under.
+        key: String,
+        /// The draft that is there, or `null` if none is.
+        now: Value,
+    },
     /// Somebody changed it since the asker looked, so nothing was saved.
     #[error("{}", changed_words(what, *field, now))]
     Changed {
@@ -71,6 +85,10 @@ pub enum CoreError {
         /// a list of all that are there, a finished status has `finished_at` beside it,
         /// and a flag has `flagged_at`.
         now: Value,
+        /// The same thing as whoever asked named it. One call can change many things, and
+        /// `what` is for a sentence: an issue is called by the ID that it has today, and a
+        /// project by its name. Nothing if the call was about one thing only.
+        asked: Option<What>,
     },
     /// What somebody wants to take back has changed again since then, so nothing was saved.
     #[error("{}", since_words(.changed))]

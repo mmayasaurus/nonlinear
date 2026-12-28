@@ -1,0 +1,20 @@
+{"id": "e01", "kind": "words", "ask": "lost parcel search carrier", "lang": "en", "right": [{"page": "shop/Parcel is lost", "has": "open a search at the carrier"}]}
+{"id": "e02", "kind": "words", "ask": "spokes third breaks", "lang": "en", "right": [{"page": "shop/Broken spoke", "has": "If a third one breaks"}]}
+{"id": "e03", "kind": "words", "ask": "How much air does a city tyre take?", "lang": "en", "right": [{"page": "shop/How much air", "has": "a city tyre 3.5 to 4"}]}
+{"id": "e04", "kind": "words", "ask": "Codex hooks approved Settings", "lang": "en", "right": [{"page": "docs/notes/hooks-trial.md", "has": "in the app under Settings > Hooks"}, {"page": "docs/notes/hooks-trial.md", "has": "Open Settings > Hooks"}]}
+{"id": "f01", "kind": "other words", "ask": "a little one wants to purchase something alone", "lang": "en", "right": [{"page": "shop/Selling to children", "has": "Under 14"}]}
+{"id": "f02", "kind": "other words", "ask": "the internet page doesn't open any more", "lang": "en", "right": [{"page": "shop/The web shop is down", "has": "call the host"}]}
+{"id": "f03", "kind": "other words", "ask": "is there something left over for people who fled their country", "lang": "en", "right": [{"page": "shop/Bikes for refugees", "has": "house by the river"}]}
+{"id": "f04", "kind": "other words", "ask": "where on my computer does the program keep its data", "lang": "en", "right": [{"page": "docs/guide/for-you.md", "has": "~/Library/Application Support/Nonlinear"}, {"page": "docs/guide/for-you.md", "has": "`nonlinear.db`, and files that begin the same"}]}
+{"id": "f05", "kind": "other words", "ask": "gloves and gear against wet weather", "lang": "en", "right": [{"page": "shop/Rain clothes", "has": "The yellow jacket"}]}
+{"id": "g01", "kind": "other language", "ask": "may we play songs in the store", "lang": "en", "right": [{"page": "shop/Musik im Laden", "has": "zahlen wir eine Gebühr"}]}
+{"id": "g02", "kind": "other language", "ask": "caring for a leather seat", "lang": "en", "right": [{"page": "shop/Ledersattel pflegen", "has": "Zweimal im Jahr fetten"}]}
+{"id": "g03", "kind": "other language", "ask": "Wo steht der Erste-Hilfe-Kasten?", "lang": "de", "right": [{"page": "shop/First aid", "has": "beside the kitchen door"}]}
+{"id": "g04", "kind": "other language", "ask": "a typhoon is coming", "lang": "en", "right": [{"page": "shop/台風の日", "has": "強い風"}]}
+{"id": "h01", "kind": "nothing", "ask": "how to knit a scarf", "lang": "en", "right": []}
+{"id": "h02", "kind": "nothing", "ask": "price of a flight to Rome", "lang": "en", "right": []}
+{"id": "h03", "kind": "nothing", "ask": "does the shop sell fishing rods", "lang": "en", "right": []}
+{"id": "h04", "kind": "nothing", "ask": "Wie wird das Wetter morgen?", "lang": "de", "right": []}
+{"id": "h05", "kind": "nothing", "ask": "best way to train for a marathon", "lang": "en", "right": []}
+{"id": "h06", "kind": "nothing", "ask": "how do I change the oil in my car", "lang": "en", "right": []}
+{"id": "h07", "kind": "nothing", "ask": "who is the mayor of the town", "lang": "en", "right": []}

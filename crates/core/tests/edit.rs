@@ -122,6 +122,76 @@ fn several_issues_change_together_or_not_at_all() {
     assert_eq!((again, events), (done, Vec::new()));
 }
 
+/// One call can be about many things, and nobody can tell them apart by what a sentence
+/// calls them: an issue has another ID after a move, and a project goes by its name. So a
+/// refusal says which one it was, in the words of whoever asked.
+#[test]
+fn a_change_that_somebody_else_made_first_is_named_as_the_call_named_it() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    // The second one goes to another team, and whoever asks still has its old ID.
+    b.store
+        .move_to_team(&owner_ctx(), std::slice::from_ref(&two), "OTH")
+        .unwrap();
+    set(&b, "OTH-1", Field::Priority, json!(0), json!(3)).unwrap();
+    let both = [
+        edit(
+            What::Issue(one.clone()),
+            Field::Priority,
+            json!(0),
+            json!(1),
+        ),
+        edit(
+            What::Issue(two.clone()),
+            Field::Priority,
+            json!(0),
+            json!(1),
+        ),
+    ];
+    let named = |error: CoreError| match error {
+        CoreError::Changed {
+            what, field, asked, ..
+        } => (what, field, asked),
+        other => panic!("not refused because of a change: {other:?}"),
+    };
+    let error = nothing_changes(&b, &owner_ctx(), |ctx| b.store.edit(ctx, &both));
+    assert_eq!(
+        named(error),
+        (
+            "OTH-1".into(),
+            Field::Priority,
+            Some(What::Issue(two.clone()))
+        )
+    );
+    // The same for the lines of what done means, which are compared elsewhere.
+    let lines = edit(
+        What::Issue(two.clone()),
+        Field::DoneMeans,
+        json!([{ "id": 99, "text": "Never there" }]),
+        json!([{ "id": 99, "text": "Another text" }]),
+    );
+    let with_lines = [both[0].clone(), lines];
+    let error = nothing_changes(&b, &owner_ctx(), |ctx| b.store.edit(ctx, &with_lines));
+    assert_eq!(
+        named(error),
+        (
+            "OTH-1".into(),
+            Field::DoneMeans,
+            Some(What::Issue(two.clone()))
+        )
+    );
+    // And for a card that is dragged from where it no longer is.
+    let [todo, progress] = ["todo", "progress"].map(|kind| status(&b, "OTH", kind));
+    let error = nothing_changes(&b, &owner_ctx(), |ctx| {
+        b.store.place(ctx, &two, progress, todo, None)
+    });
+    assert_eq!(
+        named(error),
+        ("OTH-1".into(), Field::Status, Some(What::Issue(two)))
+    );
+}
+
 /// Each change is one event. What it says is enough to go back, and back again.
 #[test]
 fn each_field_has_one_event_with_both_values() {
@@ -1772,6 +1842,13 @@ fn the_same_change_twice_is_fine_however_it_is_written() {
         let (again, events) = left(&b, ask);
         let again = again.unwrap_or_else(|why| panic!("{which}, once more: {why}"));
         assert_eq!((again.len(), events.len()), (0, 0), "{which}");
+        // Nor is it one to go on from what was written, which is all that its window knows.
+        if field != Field::Group {
+            for (from, to) in [(&to, &from), (&from, &to)] {
+                let on = change_it(&b, what.clone(), field, from.clone(), to.clone());
+                assert_eq!(on.map(|events| events.len()).unwrap(), 1, "{which}, on");
+            }
+        }
     }
     // A team is kept as tidy as it was compared, and what can't be kept is refused.
     let kept = &common::edits::basics(&b).teams[0];

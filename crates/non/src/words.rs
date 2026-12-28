@@ -405,6 +405,8 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
         }
         // The owner took it away, and the message says to ask them first.
         ("claim_ended", _) if failed.detail["by_owner"] == true => others.into(),
+        // A pull request was merged, and there is nothing left to do on it.
+        ("claim_ended", _) if failed.detail["is_over"] == true => others.into(),
         ("claim_ended", _) => match id_of(command) {
             Some(id) => format!("To claim it: non claim {id}\n{others}"),
             None => others.into(),

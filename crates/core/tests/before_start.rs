@@ -52,6 +52,18 @@ fn cut_off() -> (TempDir, PathBuf) {
     (dir, folder)
 }
 
+/// Damages a page of one table. SQLite can still count what is there: it reads first which
+/// tables there are, and that can stand on any page, also on the last one.
+fn damage(database: &mut [u8]) {
+    let b = Bench::new();
+    let sql = "SELECT rootpage FROM sqlite_schema WHERE name = 'comments'";
+    let page = b
+        .store
+        .read(|c| Ok(c.query_row(sql, [], |r| r.get::<_, u32>(0))?));
+    let ends = usize::try_from(page.unwrap()).unwrap() * 4096;
+    database[ends - 4096..ends].fill(b'?');
+}
+
 fn why_not(folder: &Path) -> CoreError {
     open(folder).err().expect("a refusal")
 }
@@ -1185,12 +1197,8 @@ fn a_look_that_refuses_the_start_forgets_nothing_that_has_to_be_told() {
     type Wrong = fn(&mut Vec<u8>);
     let ways: [(&str, Wrong, &str); 2] = [
         (
-            // Behind what SQLite needs to count: it reads first which tables there are.
             "damaged",
-            |database| {
-                let last = database.len() - 4096;
-                database[last..].fill(b'?');
-            },
+            |database| damage(database),
             "The database file is damaged",
         ),
         (
@@ -1419,8 +1427,7 @@ fn a_second_loss_is_written_down_although_the_first_still_is() {
     fs::write(folder.join(LOG), &log[..log.len() - 1]).unwrap();
     let right = fs::read(folder.join(DATABASE)).unwrap();
     let mut damaged = right.clone();
-    let last = damaged.len() - 4096;
-    damaged[last..].fill(b'?');
+    damage(&mut damaged);
     fs::write(folder.join(DATABASE), damaged).unwrap();
     for _ in 0..2 {
         let why = why_not(&folder).to_string();
