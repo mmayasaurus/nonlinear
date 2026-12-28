@@ -207,6 +207,16 @@ impl Store {
     ///
     /// A request that is repeated gets the same number back and begins no second answer, and
     /// of two requests at once only one begins any.
+    ///
+    /// **So a number alone doesn't mean "send".** The same request gets the same number again:
+    /// when the page repeats it after a broken connection, and also after that answer has
+    /// ended or a start has marked it as stopped. Whoever sends to a program for the number
+    /// has to see that this answer is still coming, and has to send for it once only. This is
+    /// unlike `chat_take`, where whoever comes second gets nothing.
+    ///
+    /// It doesn't look at messages that are written meanwhile either. While the answer that
+    /// began here comes, `chat_take` still takes the next message of the same chat, and then
+    /// two answers come at once. If only one may, whoever takes messages has to wait.
     pub fn chat_again(&self, ctx: &Ctx, chat: i64) -> Result<Option<i64>, CoreError> {
         owner_only(ctx)?;
         self.write(ctx, "chat_again", &chat, |tx| {
