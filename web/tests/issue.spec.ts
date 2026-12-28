@@ -1217,9 +1217,10 @@ test.describe('at the right', () => {
     await expect(page.getByRole('dialog', { name: /End agent-a’s claim/ })).toBeVisible()
     await noteKeys(page)
     await has('agent-b')
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    // At once: the keys only rest for a moment.
     await page.keyboard.press('Enter')
     expect(await reached(page)).toEqual([])
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     // To give it to the one who has it makes no sense.
     await has('agent-a')
     await expect(page.getByRole('dialog')).toHaveCount(0)
