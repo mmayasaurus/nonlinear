@@ -9,6 +9,7 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker, type PickerChoice } from '../../parts/picker.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
+import { typeName } from '../said/said.ts'
 import type { Change } from '../../wire/Change.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
@@ -94,7 +95,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           none="None"
           side={BESIDE}
           {...(known.length > 8 && { search: 'Find one' })}
-          choices={[{ id: NONE, name: 'None' }, ...known.map((name) => ({ id: name, name }))]}
+          choices={[{ id: NONE, name: 'None' }, ...known.map((name) => ({ id: name, name: field === 'type' ? typeName(name) : name }))]}
           value={value}
           onOpenChange={seen[field].onOpenChange}
           onChange={(now) => {

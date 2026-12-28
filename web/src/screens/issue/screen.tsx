@@ -189,7 +189,7 @@ function Page({ issue }: { issue: IssueView }) {
 
   /** The page says itself what was saved. This is for ⌘Z, and lets the draft go. */
   const saved = (then: () => void) => (events: readonly number[] | undefined) => {
-    if (events) undoing.noted(events)
+    if (events) undoing.noted(events, [id])
     then()
   }
   const edit = (change: Change, then: () => void) => {
@@ -215,7 +215,7 @@ function Page({ issue }: { issue: IssueView }) {
     return { id: number, version }
   }
 
-  useScreenKeys(() => 'page', (does) => does === 'undo' && undoing.undoLast())
+  useScreenKeys(() => 'page', (does) => does === 'undo' && undoing.undoLast(id))
 
   const canShowFile = isBuilt('/issue/:issue/file/:file')
   const at = { issue: id }
@@ -271,7 +271,7 @@ function Page({ issue }: { issue: IssueView }) {
         }}
         onTrashComment={(comment) => {
           send(placeOf('comment', comment), null, { owner: { trash: [{ kind: 'comment', id: String(comment) }] } }, (events) => {
-            if (events) undoing.changed('The comment is in the trash.', events)
+            if (events) undoing.changed('The comment is in the trash.', events, [id])
           })
         }}
         onEndClaim={(whose) => {
@@ -300,7 +300,7 @@ function Page({ issue }: { issue: IssueView }) {
         }}
         onTrash={() => {
           send('trash', null, { owner: { trash: [{ kind: 'issue', id, held_by: had }] } }, (events) => {
-            if (events) undoing.changed(`${id} is in the trash.`, events)
+            if (events) undoing.changed(`${id} is in the trash.`, events, [id])
             // Its page would only say that there is no such issue. Whoever has gone on stays there.
             if (window.location.pathname === addressOf('/issue/:issue', at)) go.to(addressOf('/team/:team/issues', { team: issue.team }), { instead: true })
           })

@@ -217,7 +217,7 @@ test.describe('the list and the board', () => {
     await one.getByRole('button', { name: 'Display' }).click()
     await one.getByRole('button', { name: 'Status Group by' }).click()
     await one.getByRole('option', { name: 'Priority' }).click()
-    await expect(one.getByRole('listbox')).toHaveCount(0)
+    await expect(one.getByRole('button', { name: 'Priority Group by' })).toBeFocused()
     await one.keyboard.press('Escape')
     await expect(one.locator('.pop')).toHaveCount(0)
     await expect(one.locator('.issue-group')).toContainText(['No priority'])
@@ -327,6 +327,72 @@ test.describe('the page of an issue', () => {
     await undo(page)
     await has(nonlinear, id).toBe({ title: 'Dye the wool' })
     await expect(heading(page, 'Dye the wool')).toBeVisible()
+  })
+
+  test('⌘Z asks before it takes back what isn’t on the page, or not all of it', async ({ nonlinear, openWindow }) => {
+    const { first, second } = await two(nonlinear)
+    const third = await file(nonlinear.call, 'Spin the yarn')
+    const page = await openWindow()
+    const changes = async (ids: string[], name: string) => {
+      for (const id of ids) await row(page, id).click({ modifiers: ['Meta'] })
+      await page.getByRole('toolbar').getByRole('button', { name: /^Priority/ }).click()
+      await choose(page, name)
+      await page.mouse.move(400, 300)
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('toolbar')).toHaveCount(0)
+    }
+    await changes([first, second], 'High')
+    await has(nonlinear, second).toBe({ priority: 2 })
+    await changes([third], 'Low')
+    await has(nonlinear, third).toBe({ priority: 4 })
+    // The messages with their Undo are over.
+    await expect(page.locator('.toast')).toHaveCount(0, { timeout: 20_000 })
+    await row(page, first).focus()
+    await page.keyboard.press('Enter')
+    await expect(heading(page, 'Dye the wool')).toBeVisible()
+    await undo(page)
+    const elsewhere = page.getByRole('alertdialog', { name: 'Undo a change that isn’t on this page?' })
+    await expect(elsewhere).toContainText(third)
+    await page.mouse.move(3, 3)
+    await elsewhere.getByRole('button', { name: 'Undo it' }).click()
+    await has(nonlinear, third).toBe({ priority: 0 })
+    await expect(elsewhere).toHaveCount(0)
+    await undo(page)
+    const all = page.getByRole('alertdialog', { name: 'Undo all of these changes?' })
+    await expect(all).toContainText('here, and on 1 other issue')
+    await has(nonlinear, first).toBe({ priority: 2 })
+    await page.mouse.move(6, 6)
+    await all.getByRole('button', { name: 'Undo all' }).click()
+    await has(nonlinear, first).toBe({ priority: 0 })
+    await has(nonlinear, second).toBe({ priority: 0 })
+  })
+
+  test('a second change of the title before the server has the first is no conflict with oneself', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened({ nonlinear, openWindow })
+    let letGo = () => {}
+    const held = new Promise<void>((done) => (letGo = done))
+    let calls = 0
+    await page.route('**/v1/call', async (route) => {
+      if (route.request().postData()?.includes('"field":"title"')) {
+        calls += 1
+        if (calls === 1) await held
+      }
+      await route.continue()
+    })
+    const change = async (from: string, to: string) => {
+      await button(page, from).click()
+      await field(page, 'Title').fill(to)
+      await page.keyboard.press('Enter')
+    }
+    await change('Dye the wool', 'Dye it blue')
+    await expect.poll(() => calls).toBe(1)
+    await change('Dye it blue', 'Dye it dark blue')
+    await expect(heading(page, 'Dye it dark blue')).toBeVisible()
+    await has(nonlinear, id).toBe({ title: 'Dye the wool' })
+    letGo()
+    await has(nonlinear, id).toBe({ title: 'Dye it dark blue' })
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await expect(heading(page, 'Dye it dark blue')).toBeVisible()
   })
 
   test('the lines of “Done means”: added quickly, reworded, moved, ticked with words and with a file, and taken away', async ({ nonlinear, openWindow }) => {

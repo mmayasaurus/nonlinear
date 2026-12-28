@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 import { useStore } from '../../store/hooks.tsx'
 import { Refused } from '../../store/carrier.ts'
 import type { Store } from '../../store/store.ts'
@@ -150,5 +150,9 @@ export function useAttaching(issue: string, files: readonly FileView[]): Attachi
   const going = useMemo(() => here.flatMap((one) => (one.issue === issue ? [one.now] : [])), [here, issue])
   // Its own line says what became of it.
   useLayoutEffect(() => store.showsItself(({ first }) => all.some((one) => one.issue === issue && one.call === first)), [store, issue])
+  // Whoever comes back later doesn't have to hear again what is over.
+  useEffect(() => () => {
+    set(all.filter((one) => one.issue !== issue || staysWithNext(one.now)))
+  }, [issue])
   return { going, ...attaching(store, issue, files) }
 }
