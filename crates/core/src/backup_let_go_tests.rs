@@ -24,9 +24,13 @@ fn a_folder_only_in_the_cloud_can_hide_files_set_aside() {
         only_by_name: &|path| path == part,
         ..Meddle::NOT
     };
-    assert!(super::listed(aside.path(), &cloud).unwrap().skipped_part);
     assert!(
-        !super::listed(aside.path(), &Meddle::NOT)
+        super::listed(aside.path(), &cloud, true)
+            .unwrap()
+            .skipped_part
+    );
+    assert!(
+        !super::listed(aside.path(), &Meddle::NOT, true)
             .unwrap()
             .skipped_part
     );

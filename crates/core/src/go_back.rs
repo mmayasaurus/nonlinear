@@ -27,6 +27,7 @@
 //! the note in it that names that very folder. The folder from before never has: the note
 //! goes with the copy into the place of the data folder.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
@@ -130,6 +131,8 @@ struct Note {
     /// Sign-ins and account folders don't go back with the list.
     #[serde(default)]
     check_accounts: bool,
+    #[serde(default)]
+    left_folders: bool,
     /// The names of attached files that the backup doesn't have whole. Five at most.
     #[serde(default)]
     missing: Vec<String>,
@@ -447,6 +450,7 @@ impl Store {
             backups_stayed: false,
             unchecked_backups: 0,
             check_accounts: false,
+            left_folders: false,
             missing: Vec::new(),
             more_missing: 0,
             more_missing_now: u32::try_from(missing_now.len().saturating_sub(NAMED))
@@ -485,7 +489,7 @@ impl Store {
         };
         save(&copy, &note).map_err(|e| given_up(unsaved(e), &note))?;
         at(Step::Copied);
-        let (ended, untold, check_accounts) = self
+        let (ended, untold, check_accounts, left_folders) = self
             .end_claims_in(&copy, found.at, &current)
             .map_err(|why| given_up(why, &note))?;
         // Opening the copy may have made an upgrade backup and added it to the note.
@@ -502,6 +506,7 @@ impl Store {
         note.more = u32::try_from(more).unwrap_or(u32::MAX);
         note.untold = untold.into_iter().take(NAMED).collect();
         note.check_accounts = check_accounts;
+        note.left_folders = left_folders;
         note.backups_stayed = !has_the_backups;
         let more = restored.missing.len().saturating_sub(NAMED);
         note.more_missing = u32::try_from(more).unwrap_or(u32::MAX);
@@ -570,7 +575,7 @@ impl Store {
         copy: &Path,
         to: Ms,
         current: &AsItIs,
-    ) -> Result<(usize, Vec<Untold>, bool), CoreError> {
+    ) -> Result<(usize, Vec<Untold>, bool, bool), CoreError> {
         let note = format!(
             "Nonlinear went back to a backup from {}, in which this claim was still open. What \
              was done on the issue after that backup isn't here any more. Look at what is there \
@@ -581,17 +586,27 @@ impl Store {
         let opened = Store::open_with_limits(home, self.clock(), self.limits())?;
         // Compare the folders too. Another account can have the same name by now.
         let accounts = |conn: &rusqlite::Connection| {
-            let mut rows = conn.prepare(
-                "SELECT name_key, account_label FROM crew WHERE account_label IS NOT NULL ORDER BY name_key",
-            )?;
+            let mut rows =
+                conn.prepare("SELECT id, account_label FROM crew WHERE trashed_at IS NULL")?;
             let crew = rows
-                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
+                .query_map([], |r| {
+                    let label: Option<String> = r.get(1)?;
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        label.as_deref().map(nonlinear_wire::name_key),
+                    ))
+                })?
+                .collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
             Ok((crate::accounts::all(conn)?, crew))
         };
         // A damaged database mustn't prevent going back.
         let check_accounts = match (self.read(accounts), opened.read(accounts)) {
-            (Ok(before), Ok(after)) => before != after,
+            (Ok((before, crew)), Ok((after, restored))) => {
+                before != after
+                    || crew
+                        .iter()
+                        .any(|(id, label)| restored.get(id).is_some_and(|other| other != label))
+            }
             _ => true,
         };
         let (ended, untold) = opened.write(&SYSTEM, "go_back", &to, |tx| {
@@ -601,7 +616,7 @@ impl Store {
         })?;
         opened.chats_were_cut_off()?;
         let word = self.read(word_in).ok().flatten();
-        opened.without_history(|tx| {
+        let left_folders = opened.without_history(|tx| {
             // Only a backup from before the word was made needs this Mac's word.
             if word_in(tx.conn)?.is_none()
                 && let Some(word) = word
@@ -623,8 +638,11 @@ impl Store {
             tx.conn
                 .execute("DELETE FROM settings WHERE key = 'pulls.github'", [])?;
             // Only the new start can leave a mark for this copy.
-            Lacking::set_pending(tx, None)
-        })?;
+            Lacking::set_pending(tx, None)?;
+            crate::accounts::leave_folders_alone(tx.conn)
+        })? || self
+            .removed_accounts()
+            .is_ok_and(|all| all.iter().any(|one| one.left.is_some()));
         // Keep the last known time only if the same folder is still chosen.
         if let Ok(Some(second)) = self.second_folder()
             && let Some(at) = second.last_copy
@@ -643,7 +661,7 @@ impl Store {
             )));
         }
         sync_folder(copy).map_err(|error| CoreError::Internal(disk_words_for(copy, &error)))?;
-        Ok((ended, untold, check_accounts))
+        Ok((ended, untold, check_accounts, left_folders))
     }
 
     /// For whoever has just opened the store, before anybody can reach it. If Nonlinear went
@@ -1301,6 +1319,12 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
     } else {
         ""
     };
+    let folders = if note.left_folders {
+        " Nonlinear leaves the folders of removed accounts alone in \"Nonlinear Accounts\", \
+         where they may still have their sign-ins."
+    } else {
+        ""
+    };
     let answers = match note.unsaved_answers {
         0 => String::new(),
         n => {
@@ -1321,7 +1345,7 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
     };
     if !is_original(&went.kept_as, note) {
         return format!(
-            "{}{answers}{accounts}{unchecked} {MISSING_BEFORE} Its name just after the change was \"{BUILD}{}\". \
+            "{}{answers}{accounts}{folders}{unchecked} {MISSING_BEFORE} Its name just after the change was \"{BUILD}{}\". \
              The Finder hides names that begin with a dot.{}",
             WENT_BACK.what,
             note.ending,
@@ -1388,7 +1412,7 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
         "{}{answers} It is as it was {} now. Everything as it was before that is in the folder \"{name}\", \
          beside Nonlinear's data folder, and nothing in it was changed.{hidden} What was done \
          after the backup is only in there. Every claim that was open in the backup was ended, \
-         with a note for whoever had it.{}{accounts}{missing} {undo}{missing_now}{unchecked} {} The folder is here:",
+         with a note for whoever had it.{}{accounts}{folders}{missing} {undo}{missing_now}{unchecked} {} The folder is here:",
         WENT_BACK.what,
         on_when(went.to, now),
         words_for_the_owner(&note.untold, note.more),

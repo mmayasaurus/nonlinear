@@ -140,6 +140,49 @@ fn accounts_of_the_crew(s: &Open) -> Vec<Option<String>> {
 // ---- All goes well ----
 
 #[test]
+fn the_first_start_after_going_back_leaves_removed_folders_alone() {
+    let s = with_trash();
+    signs_out(&s, "exit 1");
+    let (second, folder) = add_used(&s, "Second");
+    assert!(left_of(&s, second).is_some());
+    let tried = logouts(&s);
+    let backup = s.store.back_up().unwrap();
+    signs_out(&s, WORKS);
+    let ready = s.store.get_ready_to_go_back(&backup.dir).unwrap();
+    let dir = s.leave();
+    let home = nonlinear_core::Home::open(&dir.path().join("data")).unwrap();
+    nonlinear_core::go_back(ready, home).unwrap();
+    let s = on(dir, CopyKind::Test, true, |_| ());
+    until("no unfinished removal", || nothing_is_left(&s));
+    assert_eq!(logouts(&s), tried);
+    assert_eq!(asked_the_mac(&s), 0);
+    assert!(folder.join("signed-in").is_file());
+    assert!(folder.join("projects/one.jsonl").is_file());
+}
+
+#[test]
+fn a_repeated_rename_gets_its_saved_reply_during_the_pause() {
+    repeat_during_pause(json!({"rename_account":{"account":CLAUDE,"label":"First"}}));
+}
+
+#[test]
+fn a_repeated_move_gets_its_saved_reply_during_the_pause() {
+    repeat_during_pause(json!({"move_crew":{"crew":[1],"account":CLAUDE}}));
+}
+
+fn repeat_during_pause(change: Value) {
+    let s = with_trash();
+    let backup = s.store.back_up().unwrap();
+    let body = s.call_as_json(&json!({"window":change}));
+    let send = || s.page_sends("POST /v1/call", &body);
+    let first = send().ok();
+    let ready = s.store.get_ready_to_go_back(&backup.dir).unwrap();
+    assert_eq!(send().ok(), first);
+    assert_eq!(s.asks(&change).status, 503);
+    ready.give_up();
+}
+
+#[test]
 fn going_back_restores_the_list_but_doesnt_swap_account_folders() {
     let s = with_trash();
     signs_out(&s, WORKS);

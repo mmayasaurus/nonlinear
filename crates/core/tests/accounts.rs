@@ -744,6 +744,21 @@ fn a_hook_can_name_the_usual_sign_in_for_someone_without_an_account() {
 }
 
 #[test]
+fn a_hook_in_an_unknown_account_folder_holds_neither_sign_in() {
+    let b = Bench::quick();
+    let [one, ..] = agents(&b);
+    b.store.sign_off(&one.ctx()).unwrap();
+    let second = add(&b, "Second");
+    move_to(&b, &[&one], second).unwrap();
+    let folder = b
+        .dir
+        .path()
+        .join(format!("claude-{}", uuid::Uuid::new_v4().simple()));
+    hook_on(&b, &one, "run-1", SettingsOf::Folder(folder));
+    assert!(open_on(&b).is_empty(), "{:?}", open_on(&b));
+}
+
+#[test]
 fn a_hook_on_the_usual_sign_in_holds_it_even_with_another_account_assigned() {
     let b = Bench::quick();
     let [one, ..] = agents(&b);

@@ -1020,13 +1020,24 @@ pub(crate) fn come_on_shift(
     let goes_on = |session: &&Session| session.may_be_run(at, tx.now) && !takes_from(session);
     // A hook reads the same settings as its program, so it knows better than the crew's list.
     let named = if on.hooked {
-        let in_folder = match &at.settings {
-            Some(SettingsOf::Folder(folder)) => accounts::key_for_folder(tx.conn, folder)?,
-            _ => None,
-        };
-        // A folder of no account is where the owner has the usual sign-in.
-        let usual = || Some(AiProgram::from_command(&on.program)?.word().to_owned());
-        in_folder.or_else(|| at.settings.as_ref().and_then(|_| usual()))
+        let usual = || AiProgram::from_command(&on.program).map(|p| p.word().to_owned());
+        match &at.settings {
+            Some(SettingsOf::Folder(folder)) => {
+                let key = accounts::key_for_folder(tx.conn, folder)?;
+                // An account added after the backup can still have a program running.
+                let ours = folder
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(crate::Account::is_folder_name);
+                if key.is_some() || ours {
+                    Some(key)
+                } else {
+                    usual().map(Some)
+                }
+            }
+            Some(SettingsOf::Usual) => usual().map(Some),
+            None => None,
+        }
     } else {
         None
     };
@@ -1173,7 +1184,7 @@ fn is_on_its_account(
     crew: i64,
     session: &Session,
     at: &Spot,
-    named: Option<String>,
+    named: Option<Option<String>>,
     wrapped: bool,
 ) -> Result<(), CoreError> {
     // A command can be the first word from a program left in the background.
@@ -1201,13 +1212,13 @@ fn account_of_run(
     tx: &Tx,
     crew: i64,
     run: Option<&str>,
-    named: Option<String>,
+    named: Option<Option<String>>,
 ) -> Result<Option<String>, CoreError> {
     if let Some(account) = launched_on(tx, run)? {
         return Ok(account);
     }
-    if named.is_some() {
-        return Ok(named);
+    if let Some(account) = named {
+        return Ok(account);
     }
     accounts::key_of(tx.conn, crew)
 }

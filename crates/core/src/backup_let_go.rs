@@ -280,7 +280,7 @@ struct Listed {
 
 /// Lists the files in a place, which is a backup folder or what is set aside in one. Nothing
 /// is read. A folder that isn't there has nothing in it.
-fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, InTheWay> {
+fn listed(place: &Path, meddle: &Meddle, recover: bool) -> Result<Listed, InTheWay> {
     let mut all = Listed {
         named: Vec::new(),
         others: 0,
@@ -307,23 +307,36 @@ fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, InTheWay> {
         if !(meddle.keep_going)() {
             return Ok(all);
         }
+        if let Err(why) = all.list_part(part, meddle) {
+            // Cleanup needs a full count. Recovery can still use every readable part.
+            if !recover {
+                return Err(why.into());
+            }
+            all.skipped_part = true;
+        }
+    }
+    Ok(all)
+}
+
+impl Listed {
+    fn list_part(&mut self, part: io::Result<fs::DirEntry>, meddle: &Meddle) -> Result<(), Doubt> {
         let part = part.map_err(|_| Doubt::CantLook)?;
         let begins = part.file_name();
         let begins = begins.to_string_lossy();
         // Where copies are written until they are whole. And what the Mac put beside a folder.
         if begins == "tmp" || is_the_macs_own(&part) {
-            continue;
+            return Ok(());
         }
         let is_part = begins.len() == 2 && begins.bytes().all(is_of_a_hash);
         let found = part.metadata().map_err(|_| Doubt::CantLook)?;
         if !is_part || !found.is_dir() || meddle.is_only_by_name(&part.path(), &found) {
-            all.others += 1;
-            all.skipped_part |= is_part;
-            continue;
+            self.others += 1;
+            self.skipped_part |= is_part;
+            return Ok(());
         }
         for entry in fs::read_dir(part.path()).map_err(|_| Doubt::CantLook)? {
             if !(meddle.keep_going)() {
-                return Ok(all);
+                return Ok(());
             }
             let entry = entry.map_err(|_| Doubt::CantLook)?;
             if is_the_macs_own(&entry) {
@@ -335,20 +348,20 @@ fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, InTheWay> {
             // Says what the entry itself is, so a link isn't taken for a file.
             let is_file = entry.file_type().is_ok_and(|kind| kind.is_file());
             match hash {
-                Some(hash) if is_file => all.named.push(Named {
+                Some(hash) if is_file => self.named.push(Named {
                     hash,
                     name: name.into_owned(),
                 }),
-                _ => all.others += 1,
+                _ => self.others += 1,
             }
         }
+        Ok(())
     }
-    Ok(all)
 }
 
 /// What can fill a gap when the backups come along, and whether any part was missed.
 pub(crate) fn set_aside_in(aside: &Path) -> (BTreeSet<String>, bool) {
-    let Ok(files) = listed(aside, &Meddle::NOT) else {
+    let Ok(files) = listed(aside, &Meddle::NOT, true) else {
         return (BTreeSet::new(), true);
     };
     let names = files.named.into_iter().map(|file| file.name).collect();
@@ -751,7 +764,7 @@ impl Store {
         meddle: &Meddle,
     ) {
         let has_files =
-            |place: &Path| listed(place, meddle).is_ok_and(|there| !there.named.is_empty());
+            |place: &Path| listed(place, meddle, false).is_ok_and(|there| !there.named.is_empty());
         // Without a file there is nothing to ask the copies for.
         if has_files(top) || has_files(&top.join(ASIDE)) {
             let _ = self.needed_in(folder, top, known, meddle);
@@ -791,7 +804,8 @@ impl Store {
             return Some(out);
         }
         let aside = top.join(ASIDE);
-        let all = listed(top, meddle).and_then(|here| Ok((here, listed(&aside, meddle)?)));
+        let all =
+            listed(top, meddle, false).and_then(|here| Ok((here, listed(&aside, meddle, false)?)));
         let (here, there) = match all {
             Ok(all) => all,
             Err(why) => {

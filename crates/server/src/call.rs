@@ -46,7 +46,9 @@ pub(crate) enum Needs {
     Owner,
     /// It is the window's, and changes nothing of Nonlinear's.
     Shows,
-    /// It is the window's, and changes something.
+    /// The window can ask for the stored answer again during a pause.
+    Stores,
+    /// A change the window must wait to make, even on a retry.
     Sets,
 }
 
@@ -54,7 +56,7 @@ impl Needs {
     pub(crate) fn changes_something(self) -> bool {
         match self {
             Needs::Looks | Needs::Shows => false,
-            Needs::Works | Needs::Shift | Needs::Owner | Needs::Sets => true,
+            Needs::Works | Needs::Shift | Needs::Owner | Needs::Stores | Needs::Sets => true,
         }
     }
 }
@@ -62,7 +64,7 @@ impl Needs {
 /// The name of each call and what it does. There is no "everything else": a new
 /// one doesn't compile until somebody has decided this for it.
 fn rule(op: &Op) -> (&'static str, Needs) {
-    use Needs::{Looks, Owner, Sets, Shift, Shows, Works};
+    use Needs::{Looks, Owner, Sets, Shift, Shows, Stores, Works};
     match op {
         Op::Whoami => ("whoami", Looks),
         Op::LeftOut { .. } => ("left_out", Looks),
@@ -131,8 +133,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
-        Op::Window(WindowOp::SetPref { .. }) => ("set pref", Sets),
-        Op::Window(WindowOp::SetDraft { .. }) => ("set draft", Sets),
+        Op::Window(WindowOp::SetPref { .. }) => ("set pref", Stores),
+        Op::Window(WindowOp::SetDraft { .. }) => ("set draft", Stores),
         Op::Window(WindowOp::Drafts) => ("drafts", Shows),
         Op::Window(WindowOp::DraftsNamed { .. }) => ("drafts named", Shows),
         Op::Window(WindowOp::GitHub) => ("github", Shows),
@@ -140,10 +142,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Crew) => ("crew", Shows),
         Op::Window(WindowOp::WorkOf { .. }) => ("work of", Shows),
         Op::Window(WindowOp::Accounts) => ("accounts", Shows),
-        Op::Window(WindowOp::AddAccount(_)) => ("add account", Sets),
-        Op::Window(WindowOp::RenameAccount { .. }) => ("rename account", Sets),
+        Op::Window(WindowOp::AddAccount(_)) => ("add account", Stores),
+        Op::Window(WindowOp::RenameAccount { .. }) => ("rename account", Stores),
         Op::Window(WindowOp::RemoveAccount { .. }) => ("remove account", Sets),
-        Op::Window(WindowOp::MoveCrew { .. }) => ("move crew", Sets),
+        Op::Window(WindowOp::MoveCrew { .. }) => ("move crew", Stores),
         Op::Window(WindowOp::Hooks) => ("hooks", Shows),
         Op::Window(WindowOp::HookChange { .. }) => ("hook change", Shows),
         Op::Window(WindowOp::ChangeHooks { .. }) => ("change hooks", Sets),
@@ -191,9 +193,10 @@ pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
             "This key can only look, not change anything. To change something, use the key of \
                  a crew member.",
         )),
-        (Caller::Owner | Caller::Crew(_) | Caller::ReadOnly, Needs::Shows | Needs::Sets) => {
-            Err(only_the_window())
-        }
+        (
+            Caller::Owner | Caller::Crew(_) | Caller::ReadOnly,
+            Needs::Shows | Needs::Stores | Needs::Sets,
+        ) => Err(only_the_window()),
     }
 }
 
@@ -265,10 +268,7 @@ pub(crate) async fn answer(
         // operation and input before returning the answer. Calls that act
         // outside the store must never run just because an ID was reused.
         let stored = match &call.op {
-            Ok(Op::Window(op)) => matches!(
-                op,
-                WindowOp::SetPref { .. } | WindowOp::SetDraft { .. } | WindowOp::AddAccount(_)
-            ),
+            Ok(Op::Window(_)) => call.needs == Needs::Stores,
             Ok(Op::Owner(OwnerOp::BackUpNow)) | Err(_) => false,
             Ok(_) => true,
         };

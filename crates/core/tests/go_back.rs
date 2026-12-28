@@ -1139,6 +1139,79 @@ fn the_notice(store: &Store) -> String {
 }
 
 #[test]
+fn undoing_a_restore_never_resumes_an_old_account_removal() {
+    use nonlinear_core::{AiProgram, NewAccount, WhichAccount};
+    let mut p = place();
+    let new = NewAccount {
+        label: "Second".into(),
+        program: AiProgram::Claude,
+        own_key: false,
+        usual: false,
+    };
+    let folder = format!("claude-{}", Uuid::new_v4().simple());
+    let id = p.store.add_account(&owner_ctx(), &new, &folder).unwrap();
+    let account = WhichAccount {
+        id,
+        program: new.program,
+    };
+    let first = p.store.back_up().unwrap();
+    p.clock.advance(61_000);
+    p.store.remove_account(&owner_ctx(), account, &[]).unwrap();
+    let mut removed = p.store.removed_accounts().unwrap().remove(0);
+    removed.left.as_mut().unwrap().tried = true;
+    p.store.note_what_became(&removed).unwrap();
+
+    goes_back(&mut p, &first);
+    let told = the_notice(&p.store);
+    assert!(
+        p.store
+            .accounts()
+            .unwrap()
+            .iter()
+            .any(|a| a.which() == account)
+    );
+    let undo = p.store.snapshots().unwrap().remove(0);
+    p.clock.advance(61_000);
+    goes_back(&mut p, &undo);
+    removed.left = None;
+    removed.left_alone = true;
+    assert_eq!(p.store.removed_accounts().unwrap(), [removed]);
+    for text in [told, the_notice(&p.store)] {
+        assert!(text.contains("folders of removed accounts"), "{text}");
+        assert!(text.contains("Nonlinear Accounts"), "{text}");
+    }
+    let event = one(
+        &p.store,
+        "SELECT id FROM events WHERE kind = 'account.remove'",
+    );
+    let why = p
+        .store
+        .undo(&owner_ctx(), event, None)
+        .unwrap_err()
+        .to_string();
+    assert!(why.contains("left the folder alone"), "{why}");
+}
+
+#[test]
+fn a_change_of_crew_alone_needs_no_account_warning() {
+    use nonlinear_core::{AiProgram, WhichAccount};
+    let mut p = place();
+    let usual = WhichAccount {
+        program: AiProgram::Claude,
+        id: None,
+    };
+    agent(&p.store, p.top.path(), "agent-a");
+    p.store.move_crew(&owner_ctx(), &[1], usual).unwrap();
+    let backup = p.store.back_up().unwrap();
+    p.store.rename_crew(&owner_ctx(), 1, "agent-b").unwrap();
+    agent(&p.store, p.top.path(), "agent-a");
+    p.store.move_crew(&owner_ctx(), &[2], usual).unwrap();
+    goes_back(&mut p, &backup);
+    let text = the_notice(&p.store);
+    assert!(!text.contains("Check each agent's account"), "{text}");
+}
+
+#[test]
 fn going_back_keeps_the_account_of_a_run_separate_from_the_crews_choice() {
     use nonlinear_core::{AiProgram, WhichAccount};
     let mut p = place();
@@ -4089,7 +4162,17 @@ fn an_unusable_set_aside_does_not_cost_the_backups() {
 
 #[test]
 fn a_file_still_set_aside_comes_with_the_backups_that_need_it() {
+    bring_set_aside(false);
+}
+
+#[test]
+fn an_unreadable_part_stops_cleanup_but_other_files_still_come_along() {
+    bring_set_aside(true);
+}
+
+fn bring_set_aside(unreadable: bool) {
     use nonlinear_core::testing::{chat_with_file, shown};
+    use std::os::unix::fs::PermissionsExt;
     let mut p = place();
     let (chat, sha) = chat_with_file(&p.store, b"the only good copy");
     let (_, other) = chat_with_file(&p.store, b"still in files");
@@ -4111,6 +4194,16 @@ fn a_file_still_set_aside_comes_with_the_backups_that_need_it() {
     spare(&top.join("set-aside"));
     fs::write(top.join("set-aside/files/.DS_Store"), b"other").unwrap();
     fs::write(top.join("set-aside/files/zz"), b"other").unwrap();
+    let blocked = top.join("set-aside/files/aa");
+    if unreadable {
+        assert_ne!(&sha[..2], "aa");
+        fs::create_dir_all(&blocked).unwrap();
+        fs::set_permissions(&blocked, fs::Permissions::from_mode(0o000)).unwrap();
+        assert_eq!(
+            p.store.let_go_now()[0].nothing_because,
+            Some(nonlinear_core::Doubt::CantLook)
+        );
+    }
     // Another file in its place keeps the good one from coming back.
     fs::write(top.join(&file), b"changed").unwrap();
     let opened = p.store.open_backup(&chosen.dir).unwrap();
@@ -4132,7 +4225,7 @@ fn a_file_still_set_aside_comes_with_the_backups_that_need_it() {
         b"still in files"
     );
     assert!(!top.join("set-aside").exists());
-    assert!(!the_notice(&p.store).contains("files set aside"));
+    assert_eq!(the_notice(&p.store).contains("files set aside"), unreadable);
     assert_eq!(p.store.let_go_now()[0].set_aside, 0);
     let opened = p.store.open_backup(&chosen.dir).unwrap();
     assert!(opened.missing.is_empty());
