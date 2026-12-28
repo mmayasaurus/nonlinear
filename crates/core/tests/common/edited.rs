@@ -601,7 +601,7 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
     let place = store.read(|c| Ok(c.query_row(place, [&gone.session], |r| r.get(0))?));
     let place: String = place.unwrap();
     says(
-        &|| store.trash(&owner(), TrashKind::Crew, &id).unwrap(),
+        &|| super::bin::trash(b, TrashKind::Crew, &id),
         &[
             ("owner", "session.end", &place, ""),
             (
