@@ -111,12 +111,16 @@ Keep `HOME` in that line. Without it the app keeps the places of its windows in 
 Library.
 
 What a person does with the app is tried out from inside it. If you changed anything in
-`crates/app`, run this too, outside a command sandbox. It opens windows for about three
-minutes, or a quarter of an hour on a busy Mac, and it touches nothing of the owner's:
+`crates/app`, run this too, outside a command sandbox. It opens windows for about five
+minutes when other work is going on, and it touches nothing of the owner's:
 
 ```sh
-cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
+CARGO_TARGET_DIR=target/tries cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
 ```
+
+The tries have a build folder of their own. A build without `trial` takes no orders, so its
+window would stand on the screen until somebody closes it. Each try looks at what is there before
+it starts it, and refuses anything else.
 
 A failure also prints what was in front. "Couldn't be tried" is no yes and no no: the Mac
 didn't let the app have the keys. CI runs only the tries about what a page can reach, by
@@ -127,6 +131,14 @@ their names: if you add or rename one of them, do the same in the job `page` in
   it would open the owner's data. `--trial` gives it another identifier, but it still opens the
   everyday folder of whoever `HOME` says. So start it only with `HOME` set to a folder for
   tests.
+- The app never begins with an empty database by itself where there was another. `src/start.rs`
+  decides that before anything is opened, and `src/note.rs` keeps the note that there was one.
+  The design of the safe start says how. If a data folder gets something new that Nonlinear only
+  makes once it has a database, add it to the list in `crates/core/src/remains.rs`.
+  `crates/server/tests/left.rs` starts a real one and fails until that is done.
+- What the owner reads when Nonlinear can't start is in `src/reasons.rs`. A new reason why the core
+  refuses a data folder needs a kind in `CantUse` and a page there, with steps for the Finder and
+  no command. Once the app can put a backup back, change `by_hand` there too.
 - Every window is made by `build` in `src/windows.rs`, and no page can call the app. It has no
   Tauri commands and no permissions. A page asks the server, and the server asks the app
   through `Desk`. `tests/rules.rs` checks that.
@@ -143,6 +155,13 @@ their names: if you add or rename one of them, do the same in the job `page` in
   and says what to do. `crates/app/licenses` keeps the few that come without one.
 
 ## The page
+
+The app gives the page two things: the window's key as `window.givenKey`, and the Mac's region as
+`window.givenRegion`, such as `US`, `AT` or `419`. Each can be read once after a page has loaded,
+and is gone then. So the page's own first script reads both before anything else runs, and keeps
+them. No frame gets them, and no other page. `givenRegion` isn't there if the Mac names no region,
+and in a browser neither is. Then take `en-US`, and otherwise `en-` with the region behind it. Two
+letters or three digits are all that ever comes.
 
 Code in `web/src/` runs in the window, so it can't use anything of Node. If
 TypeScript says that it doesn't know `process` or `node:fs` there, find another
@@ -222,23 +241,149 @@ When you build a screen:
   `anchor` and `isOpen`. For a status or an owner that is a `Menu` with a
   `MenuSection`, because a `Picker` always shows its button. Agents go on working
   meanwhile. If the card goes, `onClose` or `onOpenChange` tells you, and `returnTo`
-  says who has the focus then. Without it that is the page: its `<main>` needs
-  `tabIndex={-1}`. A question names its issue. Its `onClose` says that it is closed, not
-  that nobody answered.
+  says who has the focus then. If it only goes out of sight, below the edge of its list for
+  example, that is the same: nobody may change what isn't seen. A small window in which
+  somebody has written something is the exception. It stays, and its card comes back into
+  sight. For that take the `line` of `useLines` as its `anchor`. Without `returnTo` the
+  page has the focus: its `<main>` needs `tabIndex={-1}`. A question names its issue. Its
+  `onClose` says that it is closed, not that nobody answered. Menus and questions stand beside
+  the list, one for all its rows, and not in each row: one that goes away with its row
+  looks as if it had closed by itself.
 - **The keys of a card or a row:** what is typed in something that hangs on it comes to
   its `onKeyDown` as well. So that begins with
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
   something calls `preventDefault`, or its letter is written into the line to search
-  with.
+  with. A focus that moves on by itself counts like something that closes by itself: if an
+  agent takes away the line that has it, the neighbor gets it, and the next key would change
+  that one. So the keys rest then too. `useLines` from `web/src/parts/lines.ts` sees to it
+  for every list and every board: give it what shows now, and nothing that is folded or
+  filtered away. The rule behind it: what a key means may change only by something that
+  was done here. While several are chosen, a key is for those, and when the last of them
+  goes by itself it would be for the line with the focus. So a screen with a bar for
+  several keeps what is chosen in `useChosen` from `web/src/parts/chosen.ts`, which gets
+  the same lines, lets go of what can't be seen, and rests the keys then. An arrow means
+  the line that stands there. If another one stood there up to 0.4 seconds ago, and
+  nobody here changed that, the arrow still goes, and the keys rest after it. `useLines`
+  sees to that too. For all of this, the `isOwn` that a screen gives has to say yes also
+  for what a filter, a fold or a search from here took out of sight or brought.
 - **While somebody types,** a menu or a small window can close by itself. After that all
   keys but Tab and Esc do nothing until there is a pause of 0.4 seconds, or the rest of a
-  word would change the next card. A screen that closes something of its own in such a
-  moment calls `restKeys` from `web/src/parts/hanging.ts` first.
+  word would change the next card. They don't rest if an answer inside of it took its card
+  away in the same moment: a press with the pointer, or Enter or Space on a button. A
+  letter is never an answer. The parts see to all of that. A screen only calls `restKeys`
+  from `web/src/parts/hanging.ts` itself, where it closes or takes away something of its own
+  while somebody may be typing and none of the hooks below is on it. A key that only goes
+  along the lines of a list goes through meanwhile: the arrows, Home, End and the page
+  keys, with Shift too. It changes nothing, and whoever goes through a list while agents
+  work would lose keys all the time. The pause begins again with it, as with a key that
+  is held back. What is typed into a
+  field goes through as well, because it only writes there. Enter in a field of one line
+  still waits: it chooses a line of a menu, or leads to a card. In a text of several lines
+  it is a new line, and goes through.
+- **A press on what has just come up** comes by itself, for everything that takes a
+  press: what came to lie under a pointer that hasn't moved takes no press until the pointer
+  has moved by 10 pixels or 1.5 seconds have gone by, and the second half of a double press
+  does nothing, wherever it lands. The keyboard and VoiceOver are never held back. What was
+  pressed shows a press that was held back for a moment, with the ring that the focus has.
+  `web/src/parts/press.ts` says how. Seven things are left to you:
+  - A button that is meant to be pressed again and again, such as "Show 20 more", gets
+    `again`.
+  - A button with a number that changes by itself is another thing with each number, and
+    takes no press right after it changed. That is right for "Stop run 3", which becomes
+    "Stop run 4". A button that does the same whatever its number says, such as "Stuck 3"
+    that shows only what is stuck, gets `again`. A link needs nothing: it is the same link
+    as long as it leads to the same place.
+  - The guard knows buttons, links, lines of lists and menus, tabs, boxes to tick, and the
+    ground around a dialog. Anything else of your own that does something when it is
+    pressed gets `data-takes-press`, or it has no guard.
+  - What takes the place of something else is new on the page: a step of several gets
+    `key={step}`, and a line of a list gets its `key` and the same as `data-key`. Where the
+    same buttons stay and mean something else now, call `restPresses()` at that moment.
+  - Where you draw the ring of the focus inside of something, as a row of a list does
+    (`outline-offset` below zero), name `[data-press-held]` in the same rule, beside
+    `[data-focus-visible]`. Else the ring of a held press stands outside and is cut off.
+  - Show what a pointer brings up, such as the buttons of a row, with `opacity`. Then it is
+    there all the time, and Tab gets to it.
+  - In a test, a press at the same place again is held back like a hand's, also if the
+    test's own scrolling brought something there. Move the pointer first with
+    `page.mouse.move`, or let `page.clock.runFor(1500)` go by. Every press that was held
+    back is printed, so look for "A press was held back". `pointAt`, `press` and `twice` in
+    `web/tests/gallery.ts` press as a hand does.
+- **Keys that an input method takes,** such as the Enter that takes a Japanese word,
+  never reach a part or a screen. There is nothing to do. Only what listens at the window
+  before everything else asks `isComposing(event)` from `web/src/parts/composing.ts`.
+- **Another thing in the same place:** a page that shows one issue, project or agent gives
+  its inside `key={issue.id}` itself. Nothing is ever carried over to another one: not an
+  open field, not a question, not what was typed.
+- **What somebody writes** is a draft until the server has it. `web/src/parts/drafts.ts`
+  has the types that `useDrafts` and `useSend` of the store give, so hand those on as they
+  are. For the field of something new, such as a comment: `value={textOf(writing, name)}`
+  and `onChange={(text) => writing.write(name, text)}`. For a field of something that is
+  there, such as a title, the store has `useField`. A draft goes only in the `then` of the
+  call that sent it, with the text as it stood in the field then:
+  `send(op, () => writing.putAway(name, text))`. It stays if somebody has written on since.
+  "Cancel" keeps a draft, and the button that opens it again says "Go on writing". A field
+  takes letters while something is on its way.
+- **Words whose place has gone:** put `YouWereWriting` once on every page that has drafts,
+  with all drafts of what the page is about. It is always there, never behind a condition
+  of the page: it shows nothing by itself while nothing is lost, and the Undo of "Throw
+  mine away" goes when it leaves. `gone(name)` says where a draft was written
+  if that place isn't on the page any more, such as "in a line that was taken away
+  since", and nothing otherwise. `askOfDraft` and `checkOfDraft` tell which question or
+  check a draft belonged to.
+- **A message with something to press,** such as "Undo it", is not pushed out by later
+  ones in its first five seconds. After that the oldest go as soon as there are more than
+  three. So what a message offers has to be somewhere else too: the undo of a change is in
+  the history of its issue. Where it is nowhere else, as with words that were thrown away,
+  the message gets `onlyWayBack`. Then it stays its whole time, and there is only ever one
+  of it, which counts what comes after. `YouWereWriting` does that by itself.
+- **A question and a check** are `Question` and `Verdict` (with `OnlyYou`) from
+  `web/src/parts/`, on every page. Each one stands in a small component of its own, which
+  calls `useSend()` for it alone, and which gets a `key` where it is used:
+  `<Asking key={askKey(ask)} ask={ask} />` and
+  `<Checking key={checkKey(issue.id, finishedAt)} issue={issue} finishedAt={finishedAt} />`.
+  Never one `useSend()` for the page: the server's no to one answer would stand at the next
+  question, and two questions would turn each other off. Inside, both parts take `writing`
+  and that `sending`, and give `then` to what sends:
+  `onAnswer={(answer, then) => sending.send({ owner: { answer: { ask: ask.id, answer } } }, then)}`,
+  and for a check `sending.send({ check: { id, pass, text } }, then)`. Call `then` only
+  after the server's yes. The drafts of a check go by `finishedAt`, so that words about one
+  piece of work never stand at the next. A notice of Nonlinear's own is a question about no
+  issue: `ask.issue` is `null`. Its drafts go under the question itself, named in the way
+  the store names everything that is no issue: ``useDrafts(ask.issue ?? `ask-${ask.id}`)``.
+  `Asking` and `Checking` in `web/src/gallery/shared.tsx` show all of it.
+- **Where the focus goes when something goes away:** never to `<body>`. For a plain list
+  whose lines go, `<ul ref={useNextLine()}>` with `data-key` on each line: the next line,
+  else the one before, else the list, and never a button in a line. For lists of React
+  Aria and for boards there is `useLines`. For anything else that goes with the focus in
+  it, `useGoesAway(returnTo)` gives the `ref`, and `returnTo` says where, such as the button
+  that opens it again. All three know whether whoever sits here pressed something in it.
+  Then the keys go on at once. If it went by itself, the keys rest. A press says nothing if
+  the server can say no to it. So a box that sends something says itself whose doing it
+  was, with `useSentIt` as the second argument of `useGoesAway`, as `Question` does. A
+  button that turns into another one loses the focus too: keep one button and change its
+  words.
+- **The head of a screen** is `PageHead`, with its pages as `tabs`. A page of settings is
+  `Settings` with a `SettingsLine` for each thing. Whatever leads to the page that is open
+  says so with `current` on `Leads`. A title in a row, a line or a card goes into `Title`,
+  which ends it after two lines, or as many as it is told. `flagWords` says "Blocked by
+  TST-21" and "Same files as 3 issues".
 - **A row that goes to another group** keeps the focus only if it stays the same element.
   So make one flat list, with the ID of the issue as the `key` and the titles of the
-  groups as lines in it. In the columns of a board it can't stay. There the screen has to
-  remember which issue has the focus and give it back, and `returnTo` finds the issue by
-  its ID. A menu that is open on it closes.
+  groups as lines in it. In the columns of a board it can't stay, and neither can it far
+  down in a long list. `useLines` remembers which line has the focus and gives it back, and
+  its `returnTo` is for what hangs on a line. A menu that is open on it closes. Never ask
+  whether an element is still on the page: a list that draws only what is in sight uses it
+  again for another line. Go by the key of the line. And don't count on being asked where
+  the focus goes: a list of React Aria takes the focus that comes back from a menu for
+  the line that had it last, and if an agent took that line away or moved it in the same
+  moment, it hands the focus to the next one by itself. `useLines` sees that too: a line
+  that only moved gets the focus where it stands now, and for one that is gone the keys
+  rest. Tests with a clock that stands still never see this, because the page has always
+  drawn the agent's change first. `web/tests/real-clock.spec.ts` lets the two race. For a
+  picture or two after somebody closed a menu, nothing has the focus. A key in that
+  moment is lost, so the keys rest then as well. They don't rest whenever nothing has the
+  focus, as after the page opens: a key is for the whole window then.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that
@@ -252,19 +397,58 @@ When you build a screen:
   wait for the server: the end comes back together with the `from` that it was given.
 - **Links:** `TextLink`, or a `Button` with an `href`. An address on the internet
   opens outside of the window, through `LinksProvider`. Without that one around it, a
-  link in a text is only words. Never set `location`.
+  link in a text is only words. Never set `location`. Its `issue` is asked for the IDs in
+  a text each time that the text is drawn: let it look up what the window has already,
+  and never ask the server. It may be a new function each time.
 - **Texts that somebody wrote:** only through `Markdown`, with `outside` if nobody of
   the crew wrote it. It is made for texts that stay as they are. All texts on the page
   share half a second in three, so one that grows ten times a second takes that from the
-  others.
+  others. A text that only ran out of time gets one more try with half as much again,
+  when nothing else waits and nothing was drawn for three seconds. A text that the parser
+  can't finish takes all of that too, so the second try stays well under a second.
 - **A title that somebody else wrote,** and anything else of theirs that isn't a
   `Markdown`, goes into `Words` from `web/src/parts/long-words.tsx`, or into `Found`.
   WebKit takes long for some words of 500 letters, and a board has many titles. `check`
-  refuses `{title}` and `{issue.title}` anywhere else. It can't see a title that has
-  another name, or that is a part of a longer text.
+  refuses `{title}` and `{issue.title}` anywhere else but in `Title`. It can't see a title
+  that has another name, or that is a part of a longer text.
+- **A part puts what it is given to show into `AnyWords`,** from
+  `web/src/parts/any-words.tsx`: only text goes into `Words` there, and anything else stays
+  as it is. So whoever hands a part more than text, such as a name in bold, puts `Words`
+  around that name. Each place in a part where such a text can stand is in `places`, in
+  `web/src/gallery/any-parts.tsx`, and `web/tests/places.spec.ts` tries them all. A test says
+  so if a new part isn't there. A new place in a part that is there you have to put in
+  yourself.
+- **Whoever adds something to `Markdown`:** a text may show four times what was written,
+  and 20,000 on top. One place holds that: `countAll` in `web/src/parts/markdown.tsx`
+  counts every piece and every letter right before the text is drawn. So whatever a text
+  shows has to be a part of it by then, as the title of an issue is. A part that gets words
+  from the page or from anywhere else while it is drawn is never counted, and one comment
+  can hold the window up with it. The test "whatever a text refers to" in
+  `markdown.test.tsx` holds what is really drawn against the count. It lists every thing
+  that may be in a text: put a new one there, and into the texts that it draws. What the
+  window knows is asked in `useKnown`, before the text is read. `check` refuses `useLinks`
+  anywhere else in `markdown.tsx`. It can't see a part that asks in another way.
+- **Letters that WebKit takes long for:** `common` in `web/src/parts/long-words.tsx` lists
+  the letters in which people write long words. Only a word of those stays whole up to
+  forty letters. A word with any other costly letter gets places to break after twenty,
+  and all of it counts as the worst that was measured for any letter. So a letter that
+  nobody thought of is slow to get its format, but never slow to show. That has a price
+  for whoever writes in such letters: a text that waits for its turn, or gets no format,
+  shows only its beginning at first, as much as takes ten milliseconds by that count.
+  That is 150 to 300 of these letters. The rest comes with a button. So a script that
+  people write whole comments in belongs on the list, if it is fast enough. Whoever puts a
+  range into the list measures it first, in whole words of 38 and of 20 by chance, in
+  four shapes: 48,000 letters in a column of 186 pixels and in one of 100, a title of
+  46,400 letters that four links show inside of 32 quotes, and a page of twenty comments
+  of 5,000. The test "the letters of no block of Unicode" in `web/tests/texts.spec.ts`
+  has these shapes.
 - **Whatever shows a long text in another way** has to be tried in WebKit first, layout
   included. `web/tests/texts.spec.ts` has the texts for that, and
-  `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more.
+  `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more. Measure in the
+  fonts of the window, as `gallery.html?only=texts` has them: in a browser's own font
+  some letters take less than half as long. And put something that can be pressed on
+  the page before the text. With the first such thing React Aria adds a style sheet, and
+  WebKit lays out everything a second time.
 - **Marks beside words** get `silent`, or VoiceOver says it twice. The part `Flag` is in
   `web/src/icons/marks.tsx`. `web/src/wire/Flag.ts` is only its type.
 - **Styles of a screen** go into `@layer screens`. What has a ground of its own sets

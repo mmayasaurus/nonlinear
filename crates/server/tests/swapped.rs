@@ -103,8 +103,7 @@ fn what_was_swapped_is_told_at_the_end_too_if_it_was_asked_to_stop() {
         assert_eq!(code, Some(0), "{what}: {said}");
         for part in [
             "the database in it, was moved or replaced while Nonlinear was running",
-            "Put back what was there",
-            "set NONLINEAR_HOME to where the folder is now",
+            "Put back what was there, then start it again",
             "has to stop Nonlinear first",
         ] {
             assert_eq!(said.matches(part).count(), 1, "{what}, {part}: {said}");

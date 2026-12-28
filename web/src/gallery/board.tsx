@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Portrait } from '../icons/portraits.tsx'
 import { Button } from '../parts/button.tsx'
 import { Dialog } from '../parts/dialog.tsx'
@@ -40,6 +41,25 @@ export function Board() {
       },
       'gallery-first-goes': () => {
         setCards((now) => now.slice(1))
+      },
+      // What an agent did can have waited for its turn, and get it right behind a key: here it
+      // comes while that key is still being handled.
+      'gallery-first-goes-with-the-next-key': () => {
+        const goes = () => {
+          flushSync(() => {
+            setCards((now) => now.slice(1))
+          })
+        }
+        window.addEventListener('keydown', goes, { once: true })
+      },
+      // The same while a press with the pointer is still being handled.
+      'gallery-first-goes-with-the-next-press': () => {
+        const goes = () => {
+          flushSync(() => {
+            setCards((now) => now.slice(1))
+          })
+        }
+        window.addEventListener('pointerdown', goes, { once: true })
       },
       'gallery-all-back': () => {
         setCards(all)
@@ -98,6 +118,10 @@ export function Board() {
               onAnswer={(text) => {
                 setAsks(null)
                 if (text) say(text)
+              }}
+              onTrash={() => {
+                setAsks(null)
+                setCards((now) => now.filter((one) => one !== card))
               }}
               returnTo={first}
             />
@@ -182,11 +206,14 @@ function Inside({
   card,
   asks,
   onAnswer,
+  onTrash,
   returnTo,
 }: {
   card: Card
   asks: boolean
   onAnswer: (says?: string) => void
+  /** An answer of one's own that takes the card away, and its question with it. */
+  onTrash: () => void
   returnTo: () => HTMLElement | null | undefined
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -234,14 +261,17 @@ function Inside({
           }}
           returnTo={returnTo}
           answers={
-            <Button
-              look="primary"
-              onPress={() => {
-                onAnswer('Moved')
-              }}
-            >
-              Move it, end the claim
-            </Button>
+            <>
+              <Button
+                look="primary"
+                onPress={() => {
+                  onAnswer('Moved')
+                }}
+              >
+                Move it, end the claim
+              </Button>
+              <Button look="danger" onPress={onTrash}>Put it in the trash</Button>
+            </>
           }
         >
           In To do nobody works on it, so the claim ends.

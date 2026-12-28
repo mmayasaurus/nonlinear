@@ -3,6 +3,7 @@ import {
   useEffect,
   useEffectEvent,
   useRef,
+  useState,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -25,12 +26,14 @@ import { Input, SearchField } from 'react-aria-components/SearchField'
 import { Separator } from 'react-aria-components/Separator'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
+import { AnyWords } from './any-words.tsx'
 import { Lead } from './button.tsx'
-import { focusAfter, reasonOf, restKeys, useHanging, type ReturnTo } from './hanging.ts'
+import { reasonOf, restKeys, useHanging, type ReturnTo } from './hanging.ts'
 import { useLinks, whereTo } from './link.tsx'
 import { Words } from './long-words.tsx'
 import type { CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
+import './press.ts'
 import './pop.css'
 
 interface Place {
@@ -95,11 +98,12 @@ export function Menu({
 }: MenuProps) {
   const beforeButton = useRef<HTMLSpanElement>(null)
   const anchor = 'anchor' in of ? of.anchor : undefined
-  const open = useHanging({
+  const { open, restoreFocus } = useHanging({
     on: () => (anchor ? anchor.current : beforeButton.current?.nextElementSibling),
     isOpen,
     onOpenChange,
     isOff: reasonOf('button' in of ? of.button : undefined) !== undefined,
+    returnTo,
   })
   return (
     <MenuTrigger {...open}>
@@ -117,7 +121,7 @@ export function Menu({
         placement={side}
         offset={6}
         style={{ width }}
-        restoreFocus={focusAfter(returnTo)}
+        restoreFocus={restoreFocus}
         {...(anchor && { triggerRef: anchor })}
       >
         <List {...of} startsAtFirst={anchor !== undefined} />
@@ -148,7 +152,7 @@ function List({ label, children, head, startsAtFirst = false, onClose, ...search
   }, [])
   return (
     <>
-      {head && <div className="pop-head">{head}</div>}
+      {head && <div className="pop-head"><AnyWords inRow>{head}</AnyWords></div>}
       <Searched {...searching}>
         <Lines
           aria-label={label}
@@ -179,18 +183,47 @@ export function Searched({
       {search ? (
         <Autocomplete {...(filter && { filter: contains })} {...(onSearch && { onInputChange: onSearch })}>
           <SearchLine words={search} note={searchNote} />
-          {children}
+          <Reached>{children}</Reached>
         </Autocomplete>
       ) : (
         children
       )}
-      {foot && <div className="pop-foot">{foot}</div>}
+      {foot && <div className="pop-foot"><AnyWords>{foot}</AnyWords></div>}
     </>
   )
 }
 
+/** Below a line to search with, the keys stay in that line, and no line of the list ever has
+    the focus. So if the list scrolls, nothing in it could be reached without the pointer.
+    Then Tab gets to the list itself, and the arrow keys and Enter go on there. React Aria
+    takes the list out of the way of Tab, and says so anew when it draws. */
+function Reached({ children }: { children: ReactNode }) {
+  const [watch] = useState(() => (box: HTMLDivElement | null) => {
+    const list = box?.querySelector<HTMLElement>('.pop-lines')
+    if (!list) return
+    const look = () => {
+      const reach = list.scrollHeight > list.clientHeight ? 0 : -1
+      if (list.tabIndex !== reach) list.tabIndex = reach
+    }
+    const sizes = new ResizeObserver(look)
+    sizes.observe(list)
+    const changes = new MutationObserver(look)
+    changes.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ['tabindex'] })
+    look()
+    return () => {
+      sizes.disconnect()
+      changes.disconnect()
+    }
+  })
+  return (
+    <div ref={watch} className="pop-reached">
+      {children}
+    </div>
+  )
+}
+
 export function Nothing({ children }: { children: ReactNode }) {
-  return <p className="pop-nothing">{children ?? 'Nothing has this name.'}</p>
+  return <p className="pop-nothing"><AnyWords>{children ?? 'Nothing has this name.'}</AnyWords></p>
 }
 
 /** The line to search with, at the top of a menu or a picker. */
@@ -206,7 +239,7 @@ function SearchLine({ words, note }: { words: string; note: ReactNode }) {
           if (event.key === 'Backspace') event.stopPropagation()
         }}
       />
-      {note}
+      <AnyWords inRow>{note}</AnyWords>
     </SearchField>
   )
 }
@@ -221,11 +254,14 @@ interface MenuItemProps
   note?: ReactNode
   /** At the right: a number, or `Keys`. */
   right?: ReactNode
+  /** Where several can be chosen: only a part of what it stands for has it, some of the
+      issues that are chosen for example. It isn't one of the `value` then. */
+  some?: boolean | undefined
 }
 
 /** One line of a menu. In a section where several can be chosen it has a box to tick. The
     keys pass by one that is off, so the reason is always there to read. */
-export function MenuItem({ children, text, icon, note, right, off, href, onAction, ...rest }: MenuItemProps) {
+export function MenuItem({ children, text, icon, note, right, some = false, off, href, onAction, ...rest }: MenuItemProps) {
   const around = useLinks()
   // A page of the internet opens outside. Nothing can make the window itself go there.
   const { page, outside } = whereTo(href ?? '')
@@ -245,13 +281,14 @@ export function MenuItem({ children, text, icon, note, right, off, href, onActio
     >
       {({ selectionMode, isSelected, hasSubmenu }) => (
         <>
-          {selectionMode === 'multiple' && <TickBox on={isSelected} />}
+          {selectionMode === 'multiple' && <TickBox on={isSelected} some={some && !isSelected} />}
           <Lead icon={icon} />
           <span className="pop-words">
-            {children}
-            {below && <span className="pop-note">{below}</span>}
+            <AnyWords>{children}</AnyWords>
+            {some && !isSelected && <span className="unseen">, only some of them</span>}
+            {below && <span className="pop-note"><AnyWords>{below}</AnyWords></span>}
           </span>
-          {right !== undefined && <span className="pop-right">{right}</span>}
+          {right !== undefined && <span className="pop-right"><AnyWords inRow>{right}</AnyWords></span>}
           {selectionMode === 'single' && isSelected && <Chosen />}
           {hasSubmenu && (
             <span className="pop-right">
@@ -276,6 +313,8 @@ export function Chosen() {
 interface SectionBase {
   children: ReactNode
   title?: string
+  /** Before the title: the mark of the issue that the lines are about, for example. */
+  icon?: IconName | ReactElement
   /** For VoiceOver, if it has no title. */
   label?: string
 }
@@ -305,6 +344,7 @@ export function MenuSection(props: SectionBase): ReactElement
 export function MenuSection({
   children,
   title,
+  icon,
   label,
   ...chosen
 }: SomeOf<Id> | OneOf<Id> | (SectionBase & { value?: undefined })) {
@@ -326,7 +366,12 @@ export function MenuSection({
   }
   return (
     <Section {...chooses} aria-label={title ? undefined : label}>
-      {title && <Header className="pop-title"><Words>{title}</Words></Header>}
+      {title && (
+        <Header className={icon ? 'pop-title pop-title-marked' : 'pop-title'}>
+          <Lead icon={icon} size={15} />
+          <span><Words>{title}</Words></span>
+        </Header>
+      )}
       {children}
     </Section>
   )

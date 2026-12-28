@@ -2,7 +2,7 @@ use std::io::{self, Write};
 
 use serde_json::{Value, json};
 
-use super::{What, ascii, write};
+use super::{What, as_text, ascii, write};
 
 fn text(text: &str) -> String {
     let mut to = Vec::new();
@@ -52,6 +52,25 @@ fn what_could_hide_something_shows_that_it_is_there() {
     // Joiners and selectors where nothing needs one, also as the first of a line.
     assert_eq!(text("a\u{200d}b\u{fe0f}"), "a\u{fffd}b\u{fffd}\n");
     assert_eq!(text("\u{200d}\n\u{fe0f}x"), "\u{fffd}\n\u{fffd}x\n");
+}
+
+/// Inside of JSON a character that hides something would be written as an escape, and
+/// come out again as it was where somebody reads it.
+#[test]
+fn what_goes_out_inside_of_json_hides_nothing_either() {
+    for c in HIDDEN {
+        let shown = as_text(&format!("a{c}b\n{c}"));
+        assert_eq!(shown, "a\u{fffd}b\n\u{fffd}", "{c:?}");
+    }
+    for kept in [
+        "",
+        "plain",
+        "two\nlines\n",
+        "tab\t",
+        "\u{fc}ber \u{1f469}\u{200d}\u{1f4bb}",
+    ] {
+        assert_eq!(as_text(kept), kept);
+    }
 }
 
 #[test]

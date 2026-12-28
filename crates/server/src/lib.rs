@@ -32,7 +32,7 @@ use std::process;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use nonlinear_core::{CoreError, Moved, Store, without_path};
+use nonlinear_core::{CantUse, CoreError, Moved, Store, without_path};
 use nonlinear_wire::ServerFile;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -209,6 +209,7 @@ pub async fn serve_until(
         Ok(Err(error)) => (Err(error), None),
         Err(_) => (Err(too_long()), None),
     };
+    let all_is_saved = done.is_ok();
     match done {
         Err(error) => {
             let why = without_folder(&store, &error.to_string());
@@ -231,7 +232,7 @@ pub async fn serve_until(
     match ended {
         Ended::Asked => Ok(()),
         // If the disk didn't say, putting everything back is right in any case.
-        Ended::Moved => Err(moved(gone.unwrap_or(Moved::Folder))),
+        Ended::Moved => Err(moved(gone.unwrap_or(Moved::Folder), all_is_saved)),
         Ended::Broken(error) => Err(error),
     }
 }
@@ -335,9 +336,13 @@ fn too_long() -> CoreError {
     CoreError::Internal("The disk took too long.".into())
 }
 
-fn moved(moved: Moved) -> CoreError {
+fn moved(moved: Moved, all_is_saved: bool) -> CoreError {
     let (what, advice) = (moved.what(), moved.advice());
-    CoreError::Internal(format!("{what} So it stopped. {advice}"))
+    let why = match moved {
+        Moved::Folder => CantUse::FolderMoved,
+        Moved::Log => CantUse::LogMoved { all_is_saved },
+    };
+    why.because(format!("{what} So it stopped. {advice}"))
 }
 
 /// Runs what waits for the disk where it holds up nothing else.

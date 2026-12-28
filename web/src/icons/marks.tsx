@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { AnyWords } from '../parts/any-words.tsx'
 import type { Color } from '../theme/palettes.ts'
 import type { Flag as FlagOfRow } from '../wire/Flag.ts'
 import { Icon, said } from './icon.tsx'
@@ -267,7 +268,7 @@ export function Flag({ kind, children, tinted = false }: FlagProps) {
       style={{ color: `var(--${tinted && !quiet ? 'ink' : color})` }}
     >
       <FlagMark kind={kind} silent />
-      {children ?? name}
+      <AnyWords inRow>{children ?? name}</AnyWords>
     </span>
   )
 }

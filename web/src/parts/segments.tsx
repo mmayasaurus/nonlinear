@@ -2,8 +2,10 @@ import type { ReactElement } from 'react'
 import { ToggleButton } from 'react-aria-components/ToggleButton'
 import { ToggleButtonGroup } from 'react-aria-components/ToggleButtonGroup'
 import type { IconName } from '../icons/icons.ts'
+import { AnyWords } from './any-words.tsx'
 import { Lead } from './button.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
+import './press.ts'
 import './segments.css'
 
 interface SegmentsProps<K extends string> extends CanBeOff {
@@ -54,8 +56,11 @@ export function Segments<K extends string>({
             })}
           >
             <Lead icon={icon} />
-            <span className="segment-name" data-name={name}>
-              {name}
+            <span className="segment-name">
+              <AnyWords inRow>{name}</AnyWords>
+              <span className="segment-widest" aria-hidden="true">
+                <AnyWords>{name}</AnyWords>
+              </span>
             </span>
           </ToggleButton>
         ))}

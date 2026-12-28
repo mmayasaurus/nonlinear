@@ -361,9 +361,23 @@ fn a_brief_comes_as_the_core_wrote_it() {
     let team = Team::new();
     let a = team.agent("agent-a");
     let id = team.issue_with(json!({ "title": "To be read", "done_means": ["It is read"] }));
-    let brief = a.does(&["brief", &id]);
-    let in_json: Value = a.ok(&["brief", &id]);
-    assert_eq!(brief.trim_end(), in_json.as_str().unwrap().trim_end());
+    // These are two looks, and what a brief says about how long ago something was can
+    // change from one to the next: "less than a minute ago" becomes "1 minute ago". Then
+    // both are taken again, a few times at most.
+    let mut tries = 0;
+    let brief = loop {
+        let brief = a.does(&["brief", &id]);
+        let in_json: Value = a.ok(&["brief", &id]);
+        let in_json = in_json.as_str().unwrap();
+        tries += 1;
+        if brief.trim_end() == in_json.trim_end() {
+            break brief;
+        }
+        assert!(
+            tries < 5,
+            "the two differ each time: {brief:?} and {in_json:?}"
+        );
+    };
     assert!(brief.contains("> To be read"));
     let part = a.does(&["brief", &id, "--part", "done-means"]);
     assert!(part.contains("> It is read") && !part.contains("> To be read"));

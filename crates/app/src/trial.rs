@@ -41,6 +41,10 @@ use crate::quit::{Answer, Question};
 /// How long a window is waited for.
 const LONG: Duration = Duration::from_secs(100);
 
+/// By these words `tests/tries.rs` knows a build that takes orders, without starting it. They
+/// stand in no other file here.
+const FOR_TRIES: &str = "This copy of Nonlinear takes orders from tries.";
+
 /// Whether the folder for test data is treated as the everyday one.
 pub fn as_everyday() -> bool {
     env::var_os("NONLINEAR_TRIAL_KIND").is_some_and(|kind| kind == "everyday")
@@ -139,6 +143,10 @@ impl Outside for Told {
     fn show_in_finder(&self, path: &Path) -> Result<(), String> {
         self.file("show_in_finder", path)
     }
+    fn show_inside(&self, folder: &Path) -> Result<(), String> {
+        self.answer(json!({ "show_inside": folder }));
+        Ok(())
+    }
     fn run_in_terminal(&self, program: &Path) -> Result<(), String> {
         self.answer(json!({ "run_in_terminal": program }));
         Ok(())
@@ -169,9 +177,10 @@ impl Outside for Told {
 pub fn listen(
     app: &AppHandle,
     told: Arc<Told>,
-    waiting: impl Fn(u32) + Send + 'static,
+    waiting: impl Fn(u32, Option<u64>) + Send + 'static,
     store: impl Fn() -> Option<Arc<Store>> + Send + 'static,
 ) {
+    say(&json!({ "told": FOR_TRIES }));
     let app = app.clone();
     thread::spawn(move || {
         let mut held = None;
@@ -186,7 +195,8 @@ pub fn listen(
                 *told.answers.lock().unwrap_or_else(PoisonError::into_inner) = answers.clone();
                 json!(true)
             } else if let Some(many) = order["waiting"].as_u64() {
-                waiting(many.try_into().unwrap_or(u32::MAX));
+                let many = many.try_into().unwrap_or(u32::MAX);
+                waiting(many, order["of_start"].as_u64());
                 json!(true)
             } else if let Some(hold) = order["hold_the_store"].as_bool() {
                 // As a job does that waits for the disk while the server ends.
@@ -259,6 +269,14 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
         "keys" => with(window, &|window| {
             let keys = order["keys"].clone();
             native(&window, move |app, window| type_keys(app, window, &keys))
+        }),
+        // As if the Mac were set to a light or a dark look, for this window alone.
+        "look" => with(window, &|window| {
+            let dark = order["dark"] == json!(true);
+            native(&window, move |_, window| {
+                window.setAppearance(NSAppearance::appearanceNamed(appearance(dark)).as_deref());
+                json!(true)
+            })
         }),
         "snapshot" => with(window, &|window| snapshot(&window, &word("to"))),
         // Nobody waits for these two: they may open a question, and then they come back only
@@ -632,17 +650,20 @@ fn in_the_menu_bar(app: &NSApplication) -> Option<Retained<NSStatusBarButton>> {
 
 // ---- Pictures ----
 
-/// Has a view draw itself as it does on a light or a dark ground, with so many pixels for each
-/// point. The ground isn't in the picture.
-fn picture(view: &NSView, dark: bool, scale: f64, to: &str) -> bool {
+fn appearance(dark: bool) -> &'static NSString {
     // SAFETY: both are names that AppKit has had since macOS 10.14.
-    let name = unsafe {
+    unsafe {
         if dark {
             NSAppearanceNameDarkAqua
         } else {
             NSAppearanceNameAqua
         }
-    };
+    }
+}
+
+/// Has a view draw itself as it does on a light or a dark ground, with so many pixels for each
+/// point. The ground isn't in the picture.
+fn picture(view: &NSView, dark: bool, scale: f64, to: &str) -> bool {
     let rect = view.bounds();
     let pixels = |points: f64| (points * scale).round() as isize;
     // SAFETY: AppKit makes the memory for the picture itself, and 4 parts of 8 bits each are a
@@ -666,7 +687,7 @@ fn picture(view: &NSView, dark: bool, scale: f64, to: &str) -> bool {
         return false;
     };
     bitmap.setSize(rect.size);
-    view.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+    view.setAppearance(NSAppearance::appearanceNamed(appearance(dark)).as_deref());
     view.cacheDisplayInRect_toBitmapImageRep(rect, &bitmap);
     view.setAppearance(None);
     // SAFETY: there are no properties that could be of a wrong kind.

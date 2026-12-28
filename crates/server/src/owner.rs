@@ -66,6 +66,7 @@ pub(crate) fn ask(home: &Path, call: &OsStr) -> Result<(), CoreError> {
             folder: home.into(),
             worktree: None,
             session: None,
+            program_run: None,
         },
         op: Op::Owner(op),
     };
