@@ -90,7 +90,7 @@ Only those. The approved drawings of later stages (Phones, own colors and fonts,
 | Team: General, Statuses, Labels, GitHub | One name, or one list each | Nothing | Nothing |
 | Team: Proof | Who has to look, for each type of work · agents check each other | Nothing | Nothing. It has six lines to set, although it counts as two rows. You said yes to it as it is |
 | A project's settings | Name · what it is for · state · from, to · who leads it | Mark · priority · labels · what the one who leads it is called here | **"More options (4)"** |
-| Crew and accounts: AI accounts | The accounts · what happens when a Claude account is nearly used up | Nothing | Nothing |
+| Crew and accounts: AI accounts | The accounts with their allowances · what happens when an allowance is nearly used up | Nothing | Nothing |
 | Crew and accounts: Hooks | The programs, each with its hook | Nothing | Nothing |
 | An agent's form | Name · face · which account | What it is good at · which teams | **"More options (2)"** |
 | Usage and stats | Whether tokens are counted | Nothing | Nothing |
