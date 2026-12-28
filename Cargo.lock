@@ -2461,6 +2461,7 @@ dependencies = [
  "keyring-core",
  "log",
  "nonlinear-linear",
+ "nonlinear-wire",
  "rand",
  "serde_json",
  "tempfile",

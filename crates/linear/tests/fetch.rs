@@ -15,7 +15,7 @@ fn copy(linear: &Linear, raw: &Memory) -> Result<Fetched, Error> {
 }
 
 fn queries() -> BTreeSet<String> {
-    fs::read_dir("src/queries")
+    fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/queries"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| {
@@ -946,6 +946,8 @@ fn a_refused_saved_place_restarts_only_that_list() {
 fn one_unreadable_shared_list_never_hides_the_next_one() {
     for (status, code, reason) in [
         (403, "FEATURE_NOT_ACCESSIBLE", Error::Hidden),
+        (400, "FEATURE_NOT_ACCESSIBLE", Error::Hidden),
+        (200, "FORBIDDEN", Error::Hidden),
         (400, "ENTITY_NOT_FOUND", Error::Refused),
         (404, "", Error::Refused),
         (200, "", Error::Answer),
@@ -975,14 +977,14 @@ fn one_unreadable_shared_list_never_hides_the_next_one() {
                 .borrow()
                 .contains_key(&(Kind::Customer, String::new()))
         );
-        if status == 500 {
+        if status == 500 || reason == Error::Hidden {
             assert_eq!(
                 server
                     .requests()
                     .iter()
                     .filter(|r| r.name == "Customers")
                     .count(),
-                3
+                if status == 500 { 3 } else { 1 }
             );
         }
     }
@@ -990,9 +992,11 @@ fn one_unreadable_shared_list_never_hides_the_next_one() {
 
 #[test]
 fn refused_projects_and_shared_comments_say_what_is_missing() {
-    let server = Server::new(|r| match r.name.as_str() {
+    let mut w = Workspace::with(1, 1, 0);
+    w.data["teams"][1]["key"] = json!("TST2");
+    let server = Server::new(move |r| match r.name.as_str() {
         "Projects" | "SharedComments" => Reply::error(403, "FORBIDDEN"),
-        _ => r.sample(1, 0, 1),
+        _ => w.answer(r),
     })
     .unwrap();
     let raw = Memory::default();
@@ -1007,11 +1011,11 @@ fn refused_projects_and_shared_comments_say_what_is_missing() {
         .unwrap();
     assert_eq!(raw.count(Kind::Comment), 1);
     assert_eq!(result.hidden.len(), 3);
-    for (item, team) in result.hidden.iter().zip(["ABC", "TST"]) {
+    for (item, (team, key)) in result.hidden.iter().zip([("ABC", "TST2"), ("TST", "TST")]) {
         assert_eq!(item.kind, Kind::Project);
         assert_eq!(item.team.as_deref(), Some(team));
         assert!(item.to_string().contains("links and relations"));
-        assert!(item.to_string().contains(team));
+        assert!(item.to_string().contains(&format!("for team {key}.")));
     }
     assert_eq!(result.hidden[2].kind, Kind::Comment);
     assert!(result.hidden[2].to_string().contains("shared"));

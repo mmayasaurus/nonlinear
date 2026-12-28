@@ -50,15 +50,15 @@ pub enum Error {
     Save,
     #[error("That file isn't at Linear's file address. Check its link.")]
     Address,
+    #[error("This file is too big to copy. Open its link in Linear.")]
+    FileTooLarge,
     #[error("This file is gone or the key can't read it. Check it in Linear.")]
     Gone,
     #[error("Linear sent the file to another address. Open its link in Linear to check it.")]
     Redirect,
     #[error("The file couldn't be saved. Check the space on the disk and try again.")]
     Disk,
-    #[error(
-        "Detailed network logging could show the key. Ask whoever started the app to turn it off."
-    )]
+    #[error("This build could log the key. Use a build without detailed network logging.")]
     Logging,
 }
 
@@ -67,28 +67,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn logging_http_bytes_or_headers_stops_before_the_key_leaves() {
-        struct Trace;
-        impl log::Log for Trace {
+    fn logging_on_the_worker_or_started_during_a_request_cannot_show_secrets() {
+        use std::sync::Mutex;
+
+        struct Logs(Mutex<String>);
+        impl log::Log for Logs {
             fn enabled(&self, _: &log::Metadata) -> bool {
-                std::thread::current().name().is_some_and(|s| {
-                    s.ends_with("logging_http_bytes_or_headers_stops_before_the_key_leaves")
-                })
+                std::thread::current().name().is_none()
             }
-            fn log(&self, _: &log::Record) {}
+            fn log(&self, record: &log::Record) {
+                if self.enabled(record.metadata()) {
+                    self.0.lock().unwrap().push_str(&record.args().to_string());
+                }
+            }
             fn flush(&self) {}
         }
-        log::set_logger(&Trace).unwrap();
-        log::set_max_level(log::LevelFilter::Trace);
-        let server = stand_in::Server::new(|_| stand_in::Reply::Disconnect).unwrap();
+        static LOGS: Logs = Logs(Mutex::new(String::new()));
+        log::set_logger(&LOGS).unwrap();
+        let server = stand_in::Server::new(|r| {
+            if r.path == "/file" {
+                log::set_max_level(log::LevelFilter::Debug);
+                stand_in::Reply::text(200, "ok").header("Server", "private-words")
+            } else {
+                r.sample(0, 0, 0)
+            }
+        })
+        .unwrap();
         let linear = server.linear();
-        assert!(matches!(linear.who(&Stop::default()), Err(Error::Logging)));
-        assert!(matches!(
-            linear.file(&server.url("/file"), &mut Vec::new(), &Stop::default()),
-            Err(Error::Logging)
-        ));
-        log::set_max_level(log::LevelFilter::Debug);
-        assert!(matches!(linear.who(&Stop::default()), Err(Error::Logging)));
-        assert_eq!(server.calls(), 0);
+        log::set_max_level(log::LevelFilter::Trace);
+        linear.who(&Stop::default()).unwrap();
+        // The trace prints the key in rows of sixteen bytes.
+        let traced = {
+            let logs = LOGS.0.lock().unwrap();
+            let (start, end) = stand_in::KEY.split_at(stand_in::KEY.len() / 2);
+            logs.contains(start) || logs.contains(end)
+        };
+        log::set_max_level(log::LevelFilter::Info);
+        linear
+            .file(&server.url("/file"), &mut Vec::new(), &Stop::default())
+            .unwrap();
+        let echoed = LOGS.0.lock().unwrap().contains("private-words");
+        assert_eq!((traced, echoed), (false, false));
     }
 }

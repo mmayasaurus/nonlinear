@@ -25,12 +25,8 @@ impl Secret {
     }
 
     pub(super) fn header(&self) -> Result<HeaderValue, Error> {
-        // ureq-proto's trace includes every byte, even of sensitive headers.
-        // At debug level ureq also prints some headers sent by the server.
-        if log::log_enabled!(target: "ureq::run", log::Level::Debug)
-            || log::log_enabled!(target: "ureq_proto::util", log::Level::Trace)
-            || log::log_enabled!(target: "ureq::util", log::Level::Trace)
-        {
+        // Another crate's release settings can override the build's log limit.
+        if log::STATIC_MAX_LEVEL > log::LevelFilter::Info {
             return Err(Error::Logging);
         }
         let mut value = HeaderValue::from_str(&self.0).map_err(|_| Error::Key)?;

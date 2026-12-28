@@ -35,8 +35,9 @@ pub struct Progress {
 pub struct Hidden {
     pub kind: Kind,
     pub reason: Error,
-    /// The team for a team list, or None for a workspace list.
+    /// The team ID for a team list, or None for a workspace list.
     pub team: Option<String>,
+    pub team_key: Option<String>,
     /// One missing record. None means the list itself failed.
     pub id: Option<String>,
 }
@@ -48,7 +49,7 @@ impl std::fmt::Display for Hidden {
             Kind::Project => f.write_str("Projects, their links and relations")?,
             kind => write!(f, "{kind}")?,
         }
-        if let Some(team) = &self.team {
+        if let Some(team) = self.team_key.as_ref().or(self.team.as_ref()) {
             write!(f, " for team {team}")?;
         }
         if let Some(id) = &self.id {
@@ -177,19 +178,21 @@ impl Linear {
             return Err(Error::Team);
         }
         let mut selected = BTreeMap::new();
-        self.account(stop, tell, &mut |team| {
-            let id = text(&team["id"])?;
-            if teams.contains(&id) {
-                selected.insert(id, team);
-            }
-            Ok(())
-        })
-        .map_err(|e| if e == Error::Hidden { Error::Team } else { e })?;
+        let account = self
+            .account(stop, tell, &mut |team| {
+                let id = text(&team["id"])?;
+                if teams.contains(&id) {
+                    selected.insert(id, team);
+                }
+                Ok(())
+            })
+            .map_err(|e| if e == Error::Hidden { Error::Team } else { e })?;
         if teams.iter().any(|id| !selected.contains_key(id)) {
             return Err(Error::Team);
         }
         let mut run = Run {
             hidden: Vec::new(),
+            team_keys: account.teams.into_iter().map(|t| (t.id, t.key)).collect(),
             labels: raw
                 .records(Kind::Label)?
                 .into_iter()
@@ -291,6 +294,7 @@ impl Linear {
 
 struct Run<'a> {
     hidden: Vec<Hidden>,
+    team_keys: BTreeMap<String, String>,
     labels: BTreeSet<String>,
     linear: &'a Linear,
     raw: &'a dyn Raw,
@@ -371,6 +375,7 @@ impl Run<'_> {
                 self.hidden.push(Hidden {
                     kind,
                     team: of.map(String::from),
+                    team_key: of.and_then(|id| self.team_keys.get(id)).cloned(),
                     id: None,
                     reason,
                 });
@@ -395,6 +400,7 @@ impl Run<'_> {
         let mut retried = BTreeSet::new();
         let before = self.hidden.len();
         let mut unfinished = None;
+        let team_key = of.and_then(|id| self.team_keys.get(id)).cloned();
         while !mark.done {
             if query != Query::Templates {
                 vars["after"] = json!(mark.cursor);
@@ -439,6 +445,7 @@ impl Run<'_> {
             let missing = |id, reason| Hidden {
                 kind: parent,
                 team: of.map(String::from),
+                team_key: team_key.clone(),
                 id: Some(id),
                 reason,
             };
@@ -641,6 +648,7 @@ impl Run<'_> {
                     self.hidden.push(Hidden {
                         kind: Kind::Label,
                         team: None,
+                        team_key: None,
                         id: Some(id),
                         reason,
                     });
