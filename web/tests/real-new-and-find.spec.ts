@@ -711,6 +711,23 @@ test.describe('the last change', () => {
     await expect.poll(async () => (await there(nonlinear, second)).title).toBe('Card the fleece')
   })
 
+  test('⌘Z twice in a row takes back two changes, and not one of them twice', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    await edit(nonlinear.call, [id, 'title', 'Dye the wool', 'Dye the wool blue'])
+    const page = await openWindow({ path: '/team/TST/issues', mayComplain: true })
+    await expect(page.locator(`[data-issue="${id}"]`)).toBeVisible()
+    await page.waitForTimeout(500)
+    await page.locator(`[data-issue="${id}"]`).focus()
+    await page.keyboard.press('Meta+k')
+    await pick(page, 'Put your flag on it')
+    await expect(toast(page)).toContainText('was changed.')
+    await expect(page.locator('.veil')).toHaveCount(0)
+    await page.keyboard.press('Meta+z')
+    await page.keyboard.press('Meta+z')
+    await expect.poll(async () => (await nonlinear.call({ window: { rows: { these: [id] } } })).rows[0]).toMatchObject({ title: 'Dye the wool', flags: [] })
+    await expect(toast(page).filter({ hasText: 'It wasn’t taken back.' })).toHaveCount(0)
+  })
+
   test('⌘Z takes back what was just filed, and never an older change instead', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Dye the wool')
     await edit(nonlinear.call, [id, 'title', 'Dye the wool', 'Dye the wool blue'])

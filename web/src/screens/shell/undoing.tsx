@@ -68,10 +68,17 @@ function sinceIn(why: unknown, event: number): Since | undefined {
 
 /** What was changed in this window and not taken back, the last one last: the first event of each. */
 let mine: readonly Mine[] = []
+/** What was taken back from here, until "Do it again". The history knows it a moment later. */
+let going: ReadonlySet<number> = new Set()
 const listeners = new Set<() => void>()
 const mineNow = () => mine
+const goingNow = () => going
 function setMine(now: readonly Mine[]) {
   mine = now
+  for (const tell of listeners) tell()
+}
+function setGoing(event: number, isGoing: boolean) {
+  going = new Set(isGoing ? [...going, event] : [...going].filter((one) => one !== event))
   for (const tell of listeners) tell()
 }
 const onMine = (tell: () => void) => {
@@ -88,6 +95,7 @@ const LINES = [20, 200, 1_000] as const
 
 function useLastOne(): LastOne {
   const its = useSyncExternalStore(onMine, mineNow)
+  const over = useSyncExternalStore(onMine, goingNow)
   const [step, setStep] = useState(0)
   const limit = LINES[step] ?? LINES[0]
   const { answer } = useAnswer({ window: { history: { issue: null, before: null, limit, by: 'owner' } } }, { anyIssue: true, parts: ['teams', 'projects', 'labels', 'crew', 'brain'] })
@@ -95,13 +103,13 @@ function useLastOne(): LastOne {
   const [kept, setKept] = useState<Here>({ lines: [], isAll: true })
   if (answer && answer !== kept.lines) setKept({ lines: answer, isAll: answer.length < limit })
   const now = useMemo(() => {
-    const { last, needsMore } = decide(its, kept)
+    const { last, needsMore } = decide(its, kept, over)
     const isEnd = needsMore && limit === LINES.at(-1)
     return { last, needsMore, none: isEnd ? `None of your last ${limit.toLocaleString('en')} changes can go back. Look in the history.` : 'There is nothing to undo' }
-  }, [its, kept, limit])
+  }, [its, over, kept, limit])
   if (answer && now.needsMore && step < LINES.length - 1) setStep(step + 1)
   // The next change stands among the first ones again.
-  else if (step > 0 && answer && now.last && !decide(its, { lines: answer.slice(0, LINES[0]), isAll: false }).needsMore) setStep(0)
+  else if (step > 0 && answer && now.last && !decide(its, { lines: answer.slice(0, LINES[0]), isAll: false }, over).needsMore) setStep(0)
   return now
 }
 
@@ -110,6 +118,7 @@ const ALL = 'Undo all of these changes?'
 type Asked = Since & { isOpen: boolean; isGoing: boolean }
 
 function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked | undefined>>, event: number, anyway: string | null) {
+  setGoing(event, true)
   const { key, answer } = store.send({ owner: { undo: { event, anyway } } })
   answer.then(
     ({ message, events: [again] }) => {
@@ -117,12 +126,13 @@ function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked | undefi
       // No `undo` as its icon: ⌘Z goes on to the change before, and not back and forth.
       toast({
         text: message,
-        ...(again !== undefined && { action: { name: 'Do it again', onPress: () => { takeBack(store, setSince, again, null) } } }),
+        ...(again !== undefined && { action: { name: 'Do it again', onPress: () => { setGoing(event, false); takeBack(store, setSince, again, null) } } }),
       })
     },
     (why: unknown) => {
       // What only waits for Nonlinear goes on by itself, and the window says so.
       if (!(why instanceof Refused)) return
+      setGoing(event, false)
       store.unsaved().find((one) => one.key === key && one.needsYou)?.drop()
       const now = sinceIn(why, event)
       setSince(now ? { ...now, isOpen: true, isGoing: false } : (was) => was && { ...was, isOpen: false, isGoing: false })

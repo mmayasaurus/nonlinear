@@ -39,6 +39,13 @@ test('a change that the history doesn’t show yet counts all the same: ⌘Z com
   expect(decide([mine(12)], all([])).last).toMatchObject({ event: 12 })
 })
 
+test('what is being taken back isn’t taken back once more: the next ⌘Z comes before the history knows', () => {
+  const lines = all([line(9, { step: 8 }), line(8, { step: 8, what: 'claim.end', can_undo: false }), line(5)])
+  expect(decide([], lines, new Set([8])).last).toMatchObject({ event: 5 })
+  expect(decide([mine(5)], lines, new Set([5])).last).toMatchObject({ event: 9 })
+  expect(decide([], all([line(5)]), new Set([5])).last).toBeNull()
+})
+
 test('of what one call did, any of its lines that can go back stands for all', () => {
   const lines = all([line(8, { step: 7 }), line(7, { step: 7, what: 'claim.end', can_undo: false })])
   expect(decide([mine(7)], lines).last).toMatchObject({ event: 7, words: 'TST-1, you changed the priority' })

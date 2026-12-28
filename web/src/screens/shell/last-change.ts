@@ -44,12 +44,19 @@ function inWords(line: HistoryLine): LastChange {
   }
 }
 
+const none: ReadonlySet<number> = new Set()
+
 /** The newest change that this window made and that can still go back. If there is none, the newest
     one of the owner's in the history. `mine`: the last one last. `needsMore`: the lines don't go
-    back far enough to be sure. */
-export function decide(mine: readonly Mine[], { lines, isAll }: Here): { last: Last | null; needsMore: boolean } {
-  const [newest, oldest] = [lines[0]?.event ?? 0, lines.at(-1)?.event ?? 0]
+    back far enough to be sure. `going`: events that are being taken back, or were just now. The
+    history doesn't know yet, and the next ⌘Z can come before it does. */
+export function decide(mine: readonly Mine[], { lines: all, isAll }: Here, going: ReadonlySet<number> = none): { last: Last | null; needsMore: boolean } {
+  const [newest, oldest] = [all[0]?.event ?? 0, all.at(-1)?.event ?? 0]
+  // All of a call goes back together.
+  const steps = new Set(all.flatMap(({ event, step }) => (going.has(event) && step !== null ? [step] : [])))
+  const lines = all.filter(({ event, step }) => !going.has(event) && (step === null || !steps.has(step)))
   for (const { event, issues } of mine.toReversed()) {
+    if (going.has(event)) continue
     const of = { others: Math.max(0, issues.length - 1), issues, isMine: true }
     const its = lines.find((line) => line.event === event)
     const line = its && lines.find((one) => (one === its || (one.step !== null && one.step === its.step)) && canGoFromHere(one))
