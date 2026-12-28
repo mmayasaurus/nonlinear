@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { asked, expectInSight, expectMadeForAPhone, looks, open, tap } from './phone.ts'
+import { asked, expectInSight, expectMadeForAPhone, looks, meanwhile, open, tap } from './phone.ts'
 
 // A new issue from the phone.
 
@@ -73,4 +73,32 @@ test('“Create it” sits above the keyboard, also under a long text', async ({
   const small = await button(page, 'Create it').boundingBox()
   expect((small?.y ?? 0) + (small?.height ?? 0)).toBeLessThanOrEqual(568 - 260)
   await expectInSight(page, { size: 'least' }, 260)
+})
+
+test('while it is being made the fields rest, and after a no all of it can be changed again', async ({ page }) => {
+  await open(page, 'PhoneNew', {}, { refuse: '1' })
+  const text = page.getByRole('textbox', { name: 'What is it about?' })
+  await title(page).fill('A')
+  await text.fill('B')
+  await meanwhile(page, 'holds')
+  await tap(page, button(page, 'Create it'))
+  // What went out is what stands there, so nothing is written that would be gone afterwards.
+  await title(page).click()
+  await page.keyboard.type(' later')
+  await text.click()
+  await page.keyboard.type(' later')
+  await expect(title(page)).toHaveAttribute('readonly', '')
+  await expect(title(page)).toHaveValue('A')
+  await expect(text).toHaveValue('B')
+  await button(page, 'Priority: Medium').click({ force: true })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await meanwhile(page, 'answers')
+  await expect(page.getByText('Not made.')).toBeVisible()
+  await title(page).fill('A, and later')
+  await text.fill('B, and later')
+  await tap(page, button(page, 'Priority: Medium'))
+  await tap(page, page.getByRole('option', { name: 'Urgent' }))
+  await expect(title(page)).toHaveValue('A, and later')
+  await expect(text).toHaveValue('B, and later')
+  await expect(button(page, 'Priority: Urgent')).toBeVisible()
 })

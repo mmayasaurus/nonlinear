@@ -57,10 +57,14 @@ export interface OneProps {
   going?: Going | undefined
   /** The drafts of the issue that it is about, as `useDrafts` gives them. */
   writing: Drafting
-  /** How far the answer or the check has come, as `useSend()` gives it. One `useSend()` for each
-      thing, never one for the page: put `WaitingOne` into a component of its own that calls it,
-      and give that `key={askKey(ask)}` or `key={checkKey(issue.id, finishedAt)}`. Else the Mac's
-      no to one answer stands at the next question. */
+  /** How far the answer to this thing has come, and to no other: else the Mac's no to one answer
+      stands at the next question. Keep it by `thing.key` for each thing that something was sent
+      about, as `sendingOf` in src/gallery/phone.tsx does. One `useSend()` for the whole page isn't
+      enough: it sends nothing else while the first answer is on its way.
+
+      Give no `key` to `WaitingOne`, or to what stands around it. It begins anew for each thing by
+      itself. And it holds the place in which VoiceOver hears what happened, which only works as
+      long as that is the same place. */
   sending: Sending
   /** `then` puts away what was written, once it is safe on the phone. */
   onAnswer: (ask: number, answer: string, then: () => void) => void

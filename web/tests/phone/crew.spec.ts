@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test'
-import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, keyboards, looks, meanwhile, open, tap } from './phone.ts'
+import { expect, test, type Locator } from '@playwright/test'
+import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, keyboards, looks, meanwhile, open, tap, wereWriting } from './phone.ts'
 
 // The crew on the phone, and one of them.
 
@@ -96,4 +96,45 @@ test('a field with words stays when the agent has nothing any more, and goes onc
   await field.fill('')
   await expect(field).toHaveCount(0)
   await expect(page.getByRole('main')).toBeFocused()
+})
+
+test('words stay with the agent that they are for, also from one page straight to another', async ({ page }) => {
+  await open(page, 'PhoneCrewOne')
+  const [toA, toB] = ['agent-a', 'agent-b'].map((name) => page.getByRole('textbox', { name: `Write to ${name}` })) as [Locator, Locator]
+  await toA.fill('Stop, take the other way')
+  await page.evaluate(() => { window.location.hash = 'crew/2' })
+  await expect(toB).toHaveValue('')
+  await expect(toB).toHaveAccessibleDescription('Goes to TST-21')
+  await toB.fill('Go on')
+  await meanwhile(page, 'moves')
+  await page.evaluate(() => { window.location.hash = 'crew/1' })
+  await expect(toA).toHaveValue('Stop, take the other way')
+  await expect(toA).toHaveAccessibleDescription('Goes to TST-14. agent-a doesn’t have that one now.')
+  await tap(page, page.getByRole('button', { name: 'Send' }))
+  await expect(toA).toHaveValue('')
+  await page.evaluate(() => { window.location.hash = 'crew/2' })
+  await expect(toB).toHaveValue('Go on')
+  expect(await asked(page)).toEqual(['comment TST-14 Stop, take the other way'])
+})
+
+test('words that are taken back stand on the page of their agent again', async ({ page }) => {
+  await open(page, 'PhoneCrewOne', {}, { mac: 'offline' })
+  const field = page.getByRole('textbox', { name: 'Write to agent-a' })
+  await field.fill('Show me first.')
+  await tap(page, page.getByRole('button', { name: 'Send' }))
+  await expect(field).toHaveValue('')
+  await page.evaluate(() => { window.location.hash = 'crew' })
+  await tap(page, page.locator('.band'))
+  await tap(page, page.getByRole('button', { name: 'Take back: Your comment' }))
+  await page.evaluate(() => { window.location.hash = 'crew/1' })
+  await expect(field).toHaveValue('Show me first.')
+})
+
+test('words for an agent that is retired since are on the page of the crew', async ({ page }) => {
+  await open(page, 'PhoneCrewOne')
+  await page.getByRole('textbox', { name: 'Write to agent-a' }).fill('Thank you')
+  await meanwhile(page, 'retires')
+  await expect(page.getByRole('heading', { level: 1, name: 'Crew' })).toBeVisible()
+  await expect(wereWriting(page)).toContainText('Thank you')
+  await expect(wereWriting(page)).toContainText('to an agent that isn’t in the crew any more, about TST-14')
 })

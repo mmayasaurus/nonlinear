@@ -10,6 +10,7 @@ import { toGoThrough, Waiting } from '../phone/screens/waiting/waiting.tsx'
 import { WaitingEnd, WaitingOne, type Going } from '../phone/screens/waiting/one.tsx'
 import { Agent } from '../phone/screens/crew/agent.tsx'
 import { Crew } from '../phone/screens/crew/crew.tsx'
+import { aboutAgent, commentOn } from '../phone/screens/crew/drafts.ts'
 import { Inbox, type InboxPart } from '../phone/screens/inbox/inbox.tsx'
 import type { Hears, IssueChange } from '../phone/screens/issue/change.tsx'
 import { COMMENT, Issue } from '../phone/screens/issue/issue.tsx'
@@ -161,6 +162,9 @@ function MadeUpPhone({ show }: { show: Show }) {
   const [rows, setRows] = useState(allRows)
   const [view, setView] = useState(usualView)
   const [draft, setDraft] = useState(() => ({ ...emptyDraft('d1', { team: 'TST', project: 1, priority: 3 }) }))
+  const last = useRef(10)
+  /** The drafts that comments were sent from. */
+  const [sentFrom, setSentFrom] = useState<Readonly<Record<string, readonly [about: string, name: string]>>>({})
   /** What new issues had that aren't on the Mac yet. */
   const [filed, setFiled] = useState<Readonly<Record<string, typeof draft>>>({})
   const [typed, setTyped] = useState(query.get('typed') ?? '')
@@ -184,7 +188,7 @@ function MadeUpPhone({ show }: { show: Show }) {
   const gone = (one: Waits, how: string) => () => {
     did(how, one.id)
     setWaits((now) => now.filter(({ id }) => id !== one.id))
-    if (one.is === 'comment' && one.issue !== null) comeBack(one.issue, COMMENT, one.says)
+    if (one.is === 'comment' && one.issue !== null) comeBack(...(sentFrom[one.id] ?? [one.issue, COMMENT]), one.says)
     else if (one.is === 'new') setDraft((now) => (now.title.trim() === '' ? { ...(filed[one.id] ?? now), title: one.says } : { ...now, description: [now.description, one.says, filed[one.id]?.description ?? ''].filter((some) => some !== '').join('\n\n') }))
   }
   const around: Around = {
@@ -234,6 +238,8 @@ function MadeUpPhone({ show }: { show: Show }) {
     },
     /** agent-a takes another issue, or has none any more. */
     moves: () => { setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, work: { ...one.work, has: one.work.has.map((row) => ({ ...row, id: 'TST-99', title: 'Another one' })) } } : one))) },
+    /** agent-a is retired. */
+    retires: () => { setCrew((now) => now.filter((one) => one.crew.id !== 1)) },
     /** agent-a signs off, with its issue. */
     leaves: () => { setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, on_shift: false } : one))) },
     rests: () => { setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, work: { ...one.work, has: [] } } : one))) },
@@ -301,7 +307,6 @@ function MadeUpPhone({ show }: { show: Show }) {
     />
     )}</WithDrafts>
   )
-  const last = useRef(10)
   const wait = (more: Pick<Waits, 'is' | 'issue' | 'says'>) => {
     const id = `w${String(++last.current)}`
     setWaits((now) => [...now, { id, at: NOW, ...more, ...(isMac !== 'here' && { takeBack: () => undefined }) }])
@@ -326,7 +331,7 @@ function MadeUpPhone({ show }: { show: Show }) {
       case 'trash': setRows((now) => now.filter((row) => row.id !== id)); goTo('issues'); break
     }
   }
-  const say = (id: string, text: string, then: () => void, about = `comment ${id}`) => { ask(about, `comment ${id} ${text}`, () => { then(); wait({ is: 'comment', issue: id, says: text }) }) }
+  const say = (id: string, text: string, then: () => void, from: readonly [about: string, name: string] = [id, COMMENT]) => { ask(from[0], `comment ${id} ${text}`, () => { then(); const sent = wait({ is: 'comment', issue: id, says: text }); setSentFrom((now) => ({ ...now, [sent]: from })) }) }
   const read = <T extends { id: number; read_at: number | null }>(some: readonly T[]) => some.map((one) => (readAt.has(one.id) ? { ...one, read_at: NOW } : one))
   const words = typed.trim()
 
@@ -365,7 +370,7 @@ function MadeUpPhone({ show }: { show: Show }) {
       return (
         <WithDrafts of={name}>{(writing) => (
           <Issue
-            around={around} issue={one} history={sample?.history ?? []} isMore choices={choices} crew={faces} tell={tell} writing={writing} sending={sendingOf(`comment ${name}`)}
+            around={around} issue={one} history={sample?.history ?? []} isMore choices={choices} crew={faces} tell={tell} writing={writing} sending={sendingOf(name)}
             onChange={(made) => { change(name, made) }} onComment={(text, then) => { say(name, text, then) }} proof={proof} onFetch={bring}
           />
         )}</WithDrafts>
@@ -389,10 +394,10 @@ function MadeUpPhone({ show }: { show: Show }) {
         ? (
           <Agent
             around={around} member={member} saidOf={saidOf} projects={projects} pullHref={({ number }) => `https://example.com/pull/${String(number)}`}
-            useDrafts={store.useDrafts} sending={sendingOf('to an agent')} onComment={(id, text, then) => { say(id, text, then, 'to an agent') }}
+            useDrafts={store.useDrafts} sending={sendingOf(aboutAgent(member.crew.id))} onComment={(id, text, then) => { say(id, text, then, [aboutAgent(member.crew.id), commentOn(id)]) }}
           />
         )
-        : <Crew around={around} members={query.has('nobody') ? [] : crew} saidOf={saidOf} projects={projects} />
+        : <Crew around={around} members={query.has('nobody') ? [] : crew} saidOf={saidOf} projects={projects} useAllDrafts={store.useAllDrafts} write={store.write} />
     },
     settings: () => (
       <Settings

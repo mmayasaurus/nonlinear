@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { Icon } from '../../../icons/icon.tsx'
 import { FromOutside, StatusMark } from '../../../icons/marks.tsx'
 import { Portrait } from '../../../icons/portraits.tsx'
@@ -19,18 +19,17 @@ import { atTime } from '../../around.ts'
 import { Goes } from '../../parts/goes.tsx'
 import { Back, Rows, Screen, Small } from '../../parts/screen.tsx'
 import { Write } from '../../parts/write.tsx'
-import { COMMENT } from '../issue/issue.tsx'
 import { OnItsWay } from '../waiting/waiting.tsx'
 import { doingSaid, type CrewProps } from './crew.tsx'
+import { aboutAgent, commentOn, issueOfComment } from './drafts.ts'
 import '../waiting/waiting.css'
 import './crew.css'
 
-export interface AgentProps extends Omit<CrewProps, 'members'> {
+export interface AgentProps extends Omit<CrewProps, 'members' | 'useAllDrafts' | 'write'> {
   member: CrewMember
   /** The page of a pull request at GitHub. */
   pullHref: (pull: PullMark) => string
-  /** The store's own hook, for the drafts of an issue. What is written here is the draft of a
-      comment on the issue that the agent had when the writing began. */
+  /** The store's own hook. What is written here is kept with the agent, see drafts.ts. */
   useDrafts: FromStore['useDrafts']
   /** `useSend()` for the comment on this issue. */
   sending: Sending
@@ -40,16 +39,22 @@ export interface AgentProps extends Omit<CrewProps, 'members'> {
 }
 
 /** One of the crew: what it has now, what it owns, and what it did in the last day. */
-export function Agent({ around, member, saidOf, projects, pullHref, useDrafts, sending, onComment }: AgentProps) {
+export function Agent(props: AgentProps) {
+  // Another agent is another page: it begins at its top.
+  return <One key={props.member.crew.id} {...props} />
+}
+
+function One({ around, member, saidOf, projects, pullHref, useDrafts, sending, onComment }: AgentProps) {
   const { crew, on_shift, last_heard, work } = member
   const { says, color } = doingSaid(member, projects)
   const [has] = work.has
   // Whoever writes means the issue that stands there now. If the agent takes another one
   // meanwhile, the words still go where they were meant to go, until they are sent or gone.
-  const [at, setAt] = useState(has?.id)
-  const writing = useDrafts(at ?? '')
-  const text = textOf(writing, COMMENT)
-  if (at !== has?.id && text.trim() === '' && !sending.isSaving) setAt(has?.id)
+  const writing = useDrafts(aboutAgent(crew.id))
+  const [begun] = Object.entries(writing.drafts).flatMap(([name, { text: words }]) => (words.trim() === '' ? [] : issueOfComment(name) ?? []))
+  const at = begun ?? has?.id
+  const draft = commentOn(at ?? '')
+  const text = textOf(writing, draft)
   const waits = around.waits.find(({ issue, is }) => issue === at && is === 'comment')
   const { to } = around
   return (
@@ -61,10 +66,10 @@ export function Agent({ around, member, saidOf, projects, pullHref, useDrafts, s
           <Write
             label={`Write to ${crew.name}`}
             value={text}
-            onChange={(now) => { writing.write(COMMENT, now) }}
+            onChange={(now) => { writing.write(draft, now) }}
             sending={sending}
             hint={at === has?.id ? `Goes to ${at}` : `Goes to ${at}. ${crew.name} doesn’t have that one now.`}
-            onSend={() => { onComment(at, text.trim(), () => { writing.putAway(COMMENT, text) }) }}
+            onSend={() => { onComment(at, text.trim(), () => { writing.putAway(draft, text) }) }}
             below={waits && <OnItsWay waits={waits} around={around} />}
           />
         </Goes>

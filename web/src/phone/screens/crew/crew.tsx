@@ -8,6 +8,8 @@ import { Leads } from '../../../parts/link.tsx'
 import { Title } from '../../../parts/title.tsx'
 import { Words } from '../../../parts/long-words.tsx'
 import type { PullSaid } from '../../../screens/crew/types.ts'
+import type { FromStore } from '../../../screens/panes/store.ts'
+import { LostAmongAll } from '../../../screens/waiting/lost.tsx'
 import { doingNow } from '../../../screens/crew/words.ts'
 import type { Color } from '../../../theme/palettes.ts'
 import type { CrewMember } from '../../../wire/CrewMember.ts'
@@ -16,11 +18,12 @@ import type { PullMark } from '../../../wire/PullMark.ts'
 import type { ProjectView } from '../../../wire/ProjectView.ts'
 import type { Around } from '../../around.ts'
 import { Group, Place, Rows } from '../../parts/screen.tsx'
+import { agentOf, issueOfComment } from './drafts.ts'
 import { pullSaid } from './pull.ts'
 import '../waiting/waiting.css'
 import './crew.css'
 
-export interface CrewProps {
+export interface CrewProps extends Pick<FromStore, 'useAllDrafts' | 'write'> {
   around: Around
   members: readonly CrewMember[]
   /** What GitHub says about a pull request. Without it only how far along it is shows. */
@@ -45,7 +48,12 @@ const quietSince = (rows: readonly IssueRow[]) => rows.find(({ flags }) => flags
 const mainOf = ({ work: { has, checks } }: CrewMember) => has.find(({ flags }) => flags.includes('stuck')) ?? has[0] ?? checks[0]
 
 /** The crew: who is at work, and what each one has. Whoever needs the owner stands first. */
-export function Crew({ around, members, saidOf, projects }: CrewProps) {
+export function Crew({ around, members, saidOf, projects, useAllDrafts, write }: CrewProps) {
+  /** Where words were written whose agent isn't in the crew any more. */
+  const gone = (about: string, name: string) => {
+    const [agent, issue] = [agentOf(about), issueOfComment(name)]
+    return agent === null || issue === null || members.some(({ crew }) => crew.id === agent) ? null : `to an agent that isn’t in the crew any more, about ${issue}`
+  }
   const here = members.filter(({ on_shift }) => on_shift)
   const groups = [
     { name: 'Needs you', all: here.filter((one) => doingSaid(one, projects).needsYou) },
@@ -64,6 +72,7 @@ export function Crew({ around, members, saidOf, projects }: CrewProps) {
           </Rows>
         </Group>
       ))}
+      <LostAmongAll useAllDrafts={useAllDrafts} write={write} gone={gone} />
     </Place>
   )
 }

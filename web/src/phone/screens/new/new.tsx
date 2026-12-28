@@ -28,7 +28,8 @@ export interface NewIssueProps {
   choices: Choices
   /** Back to where it was opened. The draft stays. */
   cancel: string
-  /** Files it. The draft goes once the issue is safe on the phone. */
+  /** Files it. The draft goes once the issue is safe on the phone. Until then nothing in it can be
+      changed: what goes is what was sent, and nobody loses what they write meanwhile. */
   onCreate: () => void
   sending: Sending
 }
@@ -40,6 +41,7 @@ const titles: Record<Open, string> = { status: 'Status', priority: 'Priority', l
 export function NewIssue({ draft, onChange, choices, cancel, onCreate, sending }: NewIssueProps) {
   const [open, setOpen] = useState<Open | null>(null)
   const today = useClock(dayAt)
+  const rests = sending.isSaving
   const close = () => { setOpen(null) }
   const put = (some: Partial<IssueDraft>) => { onChange({ ...draft, ...some }) }
   // Without a choice it is where the core puts a new one: To do.
@@ -62,11 +64,11 @@ export function NewIssue({ draft, onChange, choices, cancel, onCreate, sending }
         low={
           <>
             <div className="pills">
-              <Pill icon={<StatusMark kind={status?.kind ?? 'todo'} size={20} silent />} label={`Status: ${status?.name ?? 'To do'}`} onPress={() => { setOpen('status') }}>{status?.name ?? 'To do'}</Pill>
-              <Pill icon={<PriorityMark level={draft.priority} size={19} silent />} label={`Priority: ${priorityName(draft.priority)}`} onPress={() => { setOpen('priority') }}>{priorityName(draft.priority)}</Pill>
-              <Pill icon="tag" label={labels.length === 0 ? 'Label' : `Label: ${listed(labels)}`} onPress={() => { setOpen('labels') }}>{labels.length === 0 ? 'Label' : labels.join(', ')}</Pill>
-              <Pill icon={<ProjectMark color={project?.color} size={19} />} label={project ? `Project: ${project.name}` : 'Project'} onPress={() => { setOpen('project') }}>{project?.name ?? 'Project'}</Pill>
-              <Pill icon="calendar" label={draft.dueOn === null ? 'Due' : `Due: ${dayInWords(draft.dueOn, today, 'day')}`} onPress={() => { setOpen('due') }}>{draft.dueOn === null ? 'Due' : dayInWords(draft.dueOn, today, 'day')}</Pill>
+              <Pill isPending={rests} icon={<StatusMark kind={status?.kind ?? 'todo'} size={20} silent />} label={`Status: ${status?.name ?? 'To do'}`} onPress={() => { setOpen('status') }}>{status?.name ?? 'To do'}</Pill>
+              <Pill isPending={rests} icon={<PriorityMark level={draft.priority} size={19} silent />} label={`Priority: ${priorityName(draft.priority)}`} onPress={() => { setOpen('priority') }}>{priorityName(draft.priority)}</Pill>
+              <Pill isPending={rests} icon="tag" label={labels.length === 0 ? 'Label' : `Label: ${listed(labels)}`} onPress={() => { setOpen('labels') }}>{labels.length === 0 ? 'Label' : labels.join(', ')}</Pill>
+              <Pill isPending={rests} icon={<ProjectMark color={project?.color} size={19} />} label={project ? `Project: ${project.name}` : 'Project'} onPress={() => { setOpen('project') }}>{project?.name ?? 'Project'}</Pill>
+              <Pill isPending={rests} icon="calendar" label={draft.dueOn === null ? 'Due' : `Due: ${dayInWords(draft.dueOn, today, 'day')}`} onPress={() => { setOpen('due') }}>{draft.dueOn === null ? 'Due' : dayInWords(draft.dueOn, today, 'day')}</Pill>
             </div>
             <Refused what="Not made." isKept>{sending.refused}</Refused>
             <Big look="yes" isDisabled={draft.title.trim() === ''} isPending={sending.isSaving} onPress={onCreate}>Create it</Big>
@@ -75,10 +77,10 @@ export function NewIssue({ draft, onChange, choices, cancel, onCreate, sending }
       >
         <div className="new-words">
           <div className="new-title">
-            <Field label="Title" hideLabel placeholder="Title" look="bare" lines={1} autoFocus value={draft.title} onChange={(text) => { put({ title: oneLine(text) }) }} />
+            <Field label="Title" hideLabel placeholder="Title" look="bare" lines={1} autoFocus value={draft.title} isReadOnly={rests} onChange={(text) => { put({ title: oneLine(text) }) }} />
           </div>
           <div className="new-text">
-            <Field label="What is it about?" hideLabel placeholder="What is it about?" look="bare" lines={3} value={draft.description} onChange={(description) => { put({ description }) }} />
+            <Field label="What is it about?" hideLabel placeholder="What is it about?" look="bare" lines={3} value={draft.description} isReadOnly={rests} onChange={(description) => { put({ description }) }} />
           </div>
         </div>
       </Screen>

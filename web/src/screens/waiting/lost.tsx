@@ -25,12 +25,9 @@ const lostKey = (about: string, name: string) => JSON.stringify([about, name])
     question was answered by somebody else or is gone, the check is over. A draft is only ever
     shown by its own field, so without this nobody could read such words again. */
 export function Lost({ asks, checks, knowsAll, again = null, useAllDrafts, useUnsaved, write }: LostProps) {
-  const all = useAllDrafts()
   const unsaved = useUnsaved()
-  const drafts: Record<string, Draft> = Object.fromEntries(all.map(({ about, name, from, text }) => [lostKey(about, name), { from, text }]))
-  const gone = (key: string, { text }: Draft) => {
+  const gone = (about: string, name: string, { text }: Draft) => {
     if (!knowsAll) return null
-    const [about = '', name = ''] = JSON.parse(key) as string[]
     const id = askOfDraft(name)
     if (id !== null) {
       const ask = asks.find((one) => one.id === id)
@@ -47,14 +44,29 @@ export function Lost({ asks, checks, knowsAll, again = null, useAllDrafts, useUn
     if (issue && finished(issue).finishedAt === check.finishedAt) return null
     return `${check.kind === 'check' ? 'what you saw' : 'what is missing'}, at a check of ${about} that is over`
   }
-  const to = (key: string, text: string | null) => {
+  return <LostAmongAll useAllDrafts={useAllDrafts} write={write} gone={gone} />
+}
+
+interface LostAmongAllProps extends Pick<FromStore, 'useAllDrafts' | 'write'> {
+  /** Where a draft was written, if it has no field any more. */
+  gone: (about: string, name: string, draft: Draft) => string | null
+}
+
+/** `YouWereWriting` for a page that is about many things: it looks at every draft there is. */
+export function LostAmongAll({ useAllDrafts, write, gone }: LostAmongAllProps) {
+  const all = useAllDrafts()
+  const drafts: Record<string, Draft> = Object.fromEntries(all.map(({ about, name, from, text }) => [lostKey(about, name), { from, text }]))
+  const placeOf = (key: string): [about: string, name: string] => {
     const [about = '', name = ''] = JSON.parse(key) as string[]
-    write(about, name, text)
+    return [about, name]
+  }
+  const to = (key: string, text: string | null) => {
+    write(...placeOf(key), text)
   }
   return (
     <YouWereWriting
       drafts={drafts}
-      gone={gone}
+      gone={(key, draft) => gone(...placeOf(key), draft)}
       write={to}
       throwAway={(key) => {
         to(key, null)

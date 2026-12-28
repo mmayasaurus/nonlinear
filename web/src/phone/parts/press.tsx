@@ -73,9 +73,9 @@ export function Say({ children, isStrong = false, label, ...way }: Pressed & { c
 }
 
 /** A value that can be changed, with its mark. `label` names what it is of: "Status: To do". */
-export function Pill({ children, icon, label, onPress }: { children: string; icon: IconName | ReactElement; label: string; onPress: () => void }) {
+export function Pill({ children, icon, label, isPending = false, onPress }: { children: string; icon: IconName | ReactElement; label: string; isPending?: boolean; onPress: () => void }) {
   return (
-    <Any onPress={onPress} label={label} className="pill">
+    <Any onPress={onPress} isPending={isPending} label={label} className="pill">
       <Lead icon={icon} size={19} />
       <span><AnyWords>{children}</AnyWords></span>
     </Any>
