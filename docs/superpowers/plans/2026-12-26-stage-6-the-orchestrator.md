@@ -433,7 +433,7 @@ the_log_says_who_decided_and_why()                    // the driver by which rul
 
 **Waits for:** Task 10.
 
-**Interfaces — Produces:** table `yeses(id AUTOINCREMENT, goal_id, version, seal, covers, at, until, ended_at, ended_why)`; its rows never change but for the end.
+**Interfaces — Produces:** table `yeses(id AUTOINCREMENT, goal_id, version, seal, covers, by, at, until, ended_at, ended_why)`; its rows never change but for the end. `by` is written as an author is: the owner, until 9f.
 ```rust
 pub struct Covers { pub crew: Vec<CrewYes>, pub at_once: u8, pub free: Free, pub hours: Option<Hours>, pub repos: Vec<RepoYes>, pub until: Ms }   // Free: AsksAll, InItsCopy
 pub struct CrewYes { pub crew: i64, pub models: Vec<ModelPick> }
@@ -725,5 +725,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 - *"Runs other agents":* the orchestrator doesn't start them. It proposes, and the driver starts.
 
 ## What this plan leaves for later
+
+**Goals and other people (after 9f, Task 7b):** with a shared project the plan of a goal and its state go along to look at. "They may pause and stop it" is a choice at the project, off at first, and small. "They may say yes to a plan" is another one, off, with "Their yes starts agents on your Mac and your plan"; it gets an attack of its own.
 
 Goals that begin at a set time or when something happens (9b). Workers in the cloud (10). Goals over several projects, and orchestrators that talk with each other. An agent that uses the running app and brings pictures of it as proof (after 11b; "browser testing" in the parity list). Secrets that a project needs for its tests: until then its `.env` stays where it is. Questions about the code in the chat: with 11a, through its fence, as one more tool to look with. A plan that learns from how long earlier pieces took. Gemini, as soon as Google's answer is plain.
