@@ -160,6 +160,33 @@ fn only_the_everyday_folder_in_its_own_home_gets_the_real_keychain() {
     assert_eq!(made.word, WORD);
     assert_eq!(made.patience, Duration::from_secs(10));
     assert_eq!(format!("{:?}", made.items), "Mac");
+
+    // Keep the turns that real gave them, but let neither call reach the Mac.
+    let mut first = made;
+    first.items = Arc::new(InMemory::default());
+    first.patience = SHORT;
+    let (say, held) = hold(&first);
+    let mut second = real(true, &log, || Ok(OTHER.into())).unwrap().unwrap();
+    second.items = Arc::clone(&first.items);
+    second.patience = SHORT;
+    let busy = second.put("a", &key("early"));
+    say.send(()).unwrap();
+    assert_eq!(held.join().unwrap(), Ok(()));
+
+    let (say, answer) = channel();
+    let late = first.ask("a", move |_, _| {
+        answer.recv_timeout(LONG).unwrap();
+        Ok(())
+    });
+    assert_eq!(late, Err(NoSafe::Silent));
+    drop(first);
+    let still_busy = second.put("a", &key("late"));
+    say.send(()).unwrap();
+    assert_eq!(busy, Err(NoSafe::NotDone));
+    assert_eq!(still_busy, Err(NoSafe::NotDone));
+    until(|| lock(&second.turn.line).now == Now::Free);
+    assert_eq!(has(&second, "a"), None);
+    second.put("a", &key("after")).unwrap();
 }
 
 /// Waiting for the one before and the call itself have 10 seconds together, not each.
@@ -234,13 +261,26 @@ fn what_would_begin_with_hardly_any_time_left_does_not_begin() {
 }
 
 #[test]
+fn each_kind_of_interruption_says_what_to_do() {
+    for (code, advice) in [
+        (-25308, "with Nonlinear open"),
+        (-25315, "answer the Mac's question"),
+        (-25320, "Wake the Mac"),
+    ] {
+        let words = why(code).to_string();
+        assert!(words.contains(advice), "{code}: {words}");
+        assert!(!words.contains("is locked"), "{code}: {words}");
+    }
+}
+
+#[test]
 fn a_keychain_that_says_no_is_told_in_words() {
     let told = [
         (-128, NoSafe::Refused),
         (-25293, NoSafe::Refused),
-        (-25308, NoSafe::Locked),
-        (-25315, NoSafe::Locked),
-        (-25320, NoSafe::Locked),
+        (-25308, NoSafe::CantAsk),
+        (-25315, NoSafe::NeedsAnswer),
+        (-25320, NoSafe::DarkWake),
         (-61, NoSafe::NotThere),
         (-25291, NoSafe::NotThere),
         (-25292, NoSafe::NotThere),
@@ -260,9 +300,7 @@ fn a_keychain_that_says_no_is_told_in_words() {
         assert!(words.contains("Keychain"), "{words}");
         assert!(words.to_lowercase().contains("try again"), "{words}");
         // The owner may have chosen another keychain.
-        if matches!(no, NoSafe::Locked | NoSafe::NotThere) {
-            assert!(!words.contains("login"), "{words}");
-        }
+        assert!(!words.contains("login"), "{words}");
     }
     // A mistake of our own isn't blamed on the Mac.
     let ours = NoSafe::Failed(None).to_string();
@@ -309,9 +347,15 @@ fn a_call_waits_for_the_one_before_it() {
     let hasty = with(&safe, SHORT);
     // It gives up before the first one does, and is never done.
     assert_eq!(hasty.put("a", &key("two")), Err(NoSafe::NotDone));
+    let read = {
+        let safe = Arc::clone(&safe);
+        thread::spawn(move || has(&*safe, "a"))
+    };
+    until(|| lock(&safe.turn.line).waiting == 1 || read.is_finished());
+    // The read is waiting its turn while the first call still holds it.
+    assert_eq!(lock(&safe.turn.line).waiting, 1);
     say.send(()).unwrap();
-    // If it didn't wait, there would be nothing yet.
-    assert_eq!(has(&*safe, "a").as_deref(), Some("one"));
+    assert_eq!(read.join().unwrap().as_deref(), Some("one"));
     assert_eq!(first.join().unwrap(), Ok(()));
 }
 

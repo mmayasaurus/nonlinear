@@ -16,7 +16,7 @@ use std::env;
 use std::fmt;
 use std::path::Path;
 use std::sync::mpsc::{TryRecvError, channel};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -98,10 +98,12 @@ fn real(
         ));
         return Ok(None);
     }
+    // A call can still be waiting for the owner after its safe is gone.
+    static TURN: OnceLock<Arc<Turn>> = OnceLock::new();
     Ok(Some(Keychain {
         word: word()?,
         items: Arc::new(Mac),
-        turn: Arc::default(),
+        turn: Arc::clone(TURN.get_or_init(Arc::default)),
         patience: PATIENCE,
     }))
 }
@@ -176,7 +178,9 @@ impl Secret {
 pub enum NoSafe {
     /// The owner said no, or gave a wrong password.
     Refused,
-    Locked,
+    CantAsk,
+    NeedsAnswer,
+    DarkWake,
     /// The Mac didn't answer in 10 seconds. If its owner says yes after all, a `put` or a
     /// `take_away` is still done. So nobody knows which it is: do the same again, or ask with
     /// `get`.
@@ -196,9 +200,17 @@ impl fmt::Display for NoSafe {
                 "The Mac's Keychain didn't let Nonlinear in, because somebody said no or the \
                  password was wrong. Try again, and choose \"Always Allow\" when the Mac asks."
             }
-            NoSafe::Locked => {
-                "The Mac's Keychain is locked. Unlock the Mac. If that doesn't help, open \
-                 Keychain Access and unlock the keychain you use. Then try again."
+            NoSafe::CantAsk => {
+                "The Mac's Keychain can't ask for permission right now. Unlock the Mac if \
+                 needed, then try again with Nonlinear open."
+            }
+            NoSafe::NeedsAnswer => {
+                "The Mac's Keychain needs your answer. Try again in Nonlinear and answer \
+                 the Mac's question when it appears."
+            }
+            NoSafe::DarkWake => {
+                "The Mac couldn't show a Keychain question while it was asleep. Wake the Mac \
+                 and try again."
             }
             NoSafe::Silent => {
                 "The Mac's Keychain didn't answer in time. Look whether the Mac is asking you \
@@ -234,8 +246,9 @@ fn why(code: OSStatus) -> NoSafe {
     match code {
         // errSecUserCanceled, errSecAuthFailed
         -128 | -25293 => NoSafe::Refused,
-        // errSecInteractionNotAllowed, errSecInteractionRequired, errSecInDarkWake
-        -25308 | -25315 | -25320 => NoSafe::Locked,
+        -25308 => NoSafe::CantAsk,     // errSecInteractionNotAllowed
+        -25315 => NoSafe::NeedsAnswer, // errSecInteractionRequired
+        -25320 => NoSafe::DarkWake,    // errSecInDarkWake
         // errSecWrPerm, errSecNotAvailable, errSecReadOnly, errSecNoSuchKeychain,
         // errSecInvalidKeychain, errSecNoDefaultKeychain
         -61 | -25291 | -25292 | -25294 | -25295 | -25307 => NoSafe::NotThere,

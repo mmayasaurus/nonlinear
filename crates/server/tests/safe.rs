@@ -84,7 +84,9 @@ async fn a_key_is_in_no_log_error_file_or_debug_print() {
     s.lines.log().line(format!("{safe:?} {safe:#?}"));
     let errors = [
         NoSafe::Refused,
-        NoSafe::Locked,
+        NoSafe::CantAsk,
+        NoSafe::NeedsAnswer,
+        NoSafe::DarkWake,
         NoSafe::Silent,
         NoSafe::NotThere,
         NoSafe::Failed(Some(-1)),
