@@ -714,7 +714,8 @@ impl<'a, 't> Work<'a, 't> {
                 Origin::Changed(change) if of_second[now].is_none() => {
                     let was = self.by_second.changes[change].was[0];
                     let mut node = self.node_of_second(now, Deed::Change(change));
-                    node.base = Some(was);
+                    let is_one = self.by_second.changes[change].was.len() == 1;
+                    node.base = is_one.then_some(was);
                     let before = chain.spot(last, &node);
                     twins.know(last, &node);
                     last = chain.put_behind(before, node);
@@ -1173,25 +1174,35 @@ fn is_named(joined: &Joined, words: &str) -> bool {
     })
 }
 
-/// The words beside the page, searched in their order, so that a long page doesn't take long.
-struct Beside {
+/// The words beside the page. Most places are one piece, and those are found at once. The others
+/// are searched in their order, so that a long page doesn't take long.
+struct Beside<'j> {
+    pieces: HashSet<&'j str>,
     text: String,
     at: usize,
 }
 
-impl Beside {
-    fn of(joined: &Joined) -> Self {
-        let mut text = String::new();
+impl<'j> Beside<'j> {
+    fn of(joined: &'j Joined) -> Self {
+        let mut beside = Beside {
+            pieces: HashSet::new(),
+            text: String::new(),
+            at: 0,
+        };
         for place in &joined.places {
             for words in [&place.first, &place.second].into_iter().flatten() {
-                text.push_str(words);
-                text.push('\n');
+                beside.pieces.insert(words);
+                beside.text.push_str(words);
+                beside.text.push('\n');
             }
         }
-        Beside { text, at: 0 }
+        beside
     }
 
     fn has(&mut self, words: &str) -> bool {
+        if self.pieces.contains(words) {
+            return true;
+        }
         if let Some(found) = self.text[self.at..].find(words) {
             self.at += found + words.len();
             return true;

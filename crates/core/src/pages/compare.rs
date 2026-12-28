@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::mem::{Discriminant, discriminant};
 use std::ops::Range;
 
 use similar::{Algorithm, DiffOp, capture_diff_slices};
@@ -138,18 +139,21 @@ pub(super) fn tick_at(words: &str) -> Option<Range<usize>> {
 
 /// Gives equal keys the same number, so that they are compared quickly.
 #[derive(Default)]
-pub(super) struct Names<'t>(HashMap<(Cow<'t, str>, Option<bool>), u32>);
+pub(super) struct Names<'t>(HashMap<(Cow<'t, str>, Option<bool>, Discriminant<PieceKind>), u32>);
 
 impl<'t> Names<'t> {
-    pub fn number(&mut self, says: Cow<'t, str>, tick: Option<bool>) -> u32 {
+    /// The same words can be something else, such as a point of a list that is code once it lies
+    /// under a paragraph.
+    pub fn number(&mut self, says: Cow<'t, str>, kind: PieceKind) -> u32 {
         let next = u32::try_from(self.0.len()).unwrap_or(u32::MAX);
-        *self.0.entry((says, tick)).or_insert(next)
+        let key = (says, tick(kind), discriminant(&kind));
+        *self.0.entry(key).or_insert(next)
     }
 
     pub fn of(&mut self, side: &Side<'t>) -> Vec<u32> {
         side.parts
             .iter()
-            .map(|part| self.number(says(part), tick(part.kind)))
+            .map(|part| self.number(says(part), part.kind))
             .collect()
     }
 }
@@ -248,6 +252,7 @@ pub(super) fn compare(old: &Side, old_keys: &[u32], new: &Side, new_keys: &[u32]
     });
     all.find_moved(old, old_keys, new_keys);
     all.find_alike(old, new, &stretches);
+    all.find_halves(old, new);
     let mut now = 0;
     for stretch in stretches {
         // Those between the last stretch and this one stayed.
@@ -337,6 +342,43 @@ impl Compared {
         }
     }
 
+    /// If a part was cut in two, or two were made one, the other half belongs to the change too.
+    /// Taken for something new, its words could come out twice.
+    fn find_halves(&mut self, old: &Side, new: &Side) {
+        for i in 0..self.changes.len() {
+            let Change { was, now, .. } = &self.changes[i];
+            let (was, now) = (was[0], now[0]);
+            let near = |at: usize| (at.saturating_sub(NEAR)..=at + NEAR).filter(move |&i| i != at);
+            let new_ones: Vec<usize> = near(now)
+                .filter(|&at| self.origins.get(at) == Some(&Origin::New))
+                .collect();
+            let open_ones: Vec<usize> = near(was)
+                .filter(|&at| at < self.fates.len() && self.is_open(at))
+                .collect();
+            if new_ones.is_empty() && open_ones.is_empty() {
+                continue;
+            }
+            let old_words = Look::of(&old.parts[was], was, 0).words;
+            let new_words = Look::of(&new.parts[now], now, 0).words;
+            for at in new_ones {
+                let half = Look::of(&new.parts[at], at, 0).words;
+                if is_half(&half, &old_words, &new_words) {
+                    self.origins[at] = Origin::Changed(i);
+                    self.changes[i].now.push(at);
+                }
+            }
+            for at in open_ones {
+                let half = Look::of(&old.parts[at], at, 0).words;
+                if is_half(&half, &new_words, &old_words) {
+                    self.fates[at] = Fate::Changed(i);
+                    self.changes[i].was.push(at);
+                }
+            }
+            self.changes[i].was.sort_unstable();
+            self.changes[i].now.sort_unstable();
+        }
+    }
+
     fn pair(&mut self, was: usize, now: usize) {
         self.fates[was] = Fate::Changed(self.changes.len());
         self.origins[now] = Origin::Changed(self.changes.len());
@@ -358,7 +400,11 @@ impl Compared {
                     let own = self.changes[change].was[0];
                     went.extend(olds.by_ref().take_while(|&was| was != own));
                     self.group(&mut went, &mut came);
-                    self.steps.push(Step::Now(now));
+                    self.changed(change, now);
+                }
+                Origin::Changed(change) => {
+                    self.group(&mut went, &mut came);
+                    self.changed(change, now);
                 }
                 // It came from somewhere else and belongs to nobody here.
                 _ => {
@@ -369,6 +415,15 @@ impl Compared {
         }
         went.extend(olds);
         self.group(&mut went, &mut came);
+    }
+
+    /// Behind the last part of a change that isn't one for one stands what went for it.
+    fn changed(&mut self, change: usize, at: usize) {
+        self.steps.push(Step::Now(at));
+        let Change { was, now, .. } = &self.changes[change];
+        if (was.len(), now.len()) != (1, 1) && now.last() == Some(&at) {
+            self.steps.extend(was.iter().map(|&was| Step::Gone(was)));
+        }
     }
 
     fn group(&mut self, went: &mut Vec<usize>, came: &mut Vec<usize>) {
@@ -459,6 +514,9 @@ const CLUES: usize = 6;
 /// Parts at different spots are compared from this many words on, or if they have a word in
 /// common that no other part has. "- yes" here and "- yes" there is no clue.
 const ENOUGH: usize = 3;
+
+/// How far from each other the two halves of a part are looked for.
+const NEAR: usize = 3;
 
 /// The work grows with the length of the text, and not with its square.
 fn candidates(went: &[Look], came: &[Look]) -> Vec<Pair> {
@@ -591,6 +649,28 @@ impl<'t> Look<'t> {
         let share = (2 * same) as f32 / (few.len() + many.len()) as f32;
         share
     }
+}
+
+/// Whether at least half of these words are in the whole and no longer in what became of it. All
+/// three are sorted.
+fn is_half(half: &[u64], whole: &[u64], rest: &[u64]) -> bool {
+    let (mut found, mut in_whole, mut in_rest) = (0, 0, 0);
+    let count = |all: &[u64], at: &mut usize, word: u64| {
+        while all.get(*at).is_some_and(|&other| other < word) {
+            *at += 1;
+        }
+        all[*at..]
+            .iter()
+            .take_while(|&&other| other == word)
+            .count()
+    };
+    for words in half.chunk_by(|a, b| a == b) {
+        let word = words[0];
+        let left =
+            count(whole, &mut in_whole, word).saturating_sub(count(rest, &mut in_rest, word));
+        found += left.min(words.len());
+    }
+    found > 0 && found * 2 >= half.len()
 }
 
 /// Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer.

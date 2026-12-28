@@ -10,7 +10,7 @@ use comrak::nodes::NodeValue;
 use comrak::{Arena, Node, format_xml, parse_document};
 
 use super::compare::{
-    Change, Compared, Names, Origin, Side, compare, only_line_end, plain_ends, tick, with_ends,
+    Change, Compared, Names, Origin, Side, compare, only_line_end, plain_ends, with_ends,
 };
 use super::pieces::{PieceKind, cut, options};
 
@@ -27,7 +27,7 @@ pub fn keep_spelling(old: &str, new: &str) -> String {
     let mut keys = |read: &Read| -> Vec<u32> {
         let parts = read.meanings.iter().zip(&read.side.parts);
         parts
-            .map(|(says, part)| names.number(says.clone().into(), tick(part.kind)))
+            .map(|(says, part)| names.number(says.clone().into(), part.kind))
             .collect()
     };
     let (old_keys, new_keys) = (keys(&old), keys(&new));

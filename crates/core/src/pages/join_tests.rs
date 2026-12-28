@@ -407,6 +407,55 @@ fn taken_out_here_and_changed_there_is_a_place() {
 }
 
 #[test]
+fn a_paragraph_made_two_and_two_made_one() {
+    let one = "top\n\nAgents ask before they start. Nobody waits for an answer.\n\nend\n";
+    let two = "top\n\nAgents ask before they start.\n\nNobody waits for an answer.\n\nend\n";
+    // Beside other changes, it is just done.
+    joins(
+        one,
+        &one.replace("top", "top 1"),
+        two,
+        &two.replace("top", "top 1"),
+    );
+    joins(
+        two,
+        &two.replace("end", "end 1"),
+        one,
+        &one.replace("end", "end 1"),
+    );
+    // If the other side changed words in it, those would be there twice.
+    let reworded = one.replace("an answer", "a reply");
+    asks(
+        [one, &reworded, two],
+        &reworded,
+        [
+            Some("Agents ask before they start. Nobody waits for an answer."),
+            Some("Agents ask before they start. Nobody waits for a reply."),
+            Some("Agents ask before they start.\n\nNobody waits for an answer."),
+        ],
+    );
+    let reworded = two.replace("an answer", "a reply");
+    asks(
+        [two, &reworded, one],
+        &reworded,
+        [
+            Some("Agents ask before they start.\n\nNobody waits for an answer."),
+            Some("Agents ask before they start.\n\nNobody waits for a reply."),
+            Some("Agents ask before they start. Nobody waits for an answer."),
+        ],
+    );
+}
+
+#[test]
+fn the_same_words_as_something_else_are_a_change() {
+    // Under a paragraph it is code, and under a point it is a point.
+    let base = "a\n\n    - b\n\nc c\n";
+    let second = "- a\n\n    - b\n\nc c\n";
+    let first = base.replace("c c", "c 1");
+    joins(base, &first, second, &second.replace("c c", "c 1"));
+}
+
+#[test]
 fn a_moved_piece_takes_the_others_words_along() {
     let base = "one one\n\ntwo two\n\nthree three\n\nfour four\n";
     let moved = "two two\n\nthree three\n\nfour four\n\none one\n";
@@ -714,5 +763,32 @@ fn a_text_of_1_mb_is_joined_in_no_time() {
             .unwrap();
         println!("joined in {quickest:?}");
         assert!(quickest < Duration::from_millis(limit * slower));
+    }
+}
+
+/// Pages of which nobody could say which piece belongs to which: the work has to grow with
+/// their length, and not with its square.
+#[test]
+fn pages_that_are_hard_to_compare_dont_take_long() {
+    let slower = if cfg!(debug_assertions) { 40 } else { 1 };
+    let lines = |line: &dyn Fn(usize) -> String| (0..20_000).map(line).collect::<String>();
+    let same = lines(&|_| "- the same\n".to_owned());
+    let numbers = lines(&|i| format!("- point {i} of many\n"));
+    let turned = lines(&|i| format!("- point {} of many\n", 20_000 - i));
+    let others = lines(&|i| format!("- another {i} of them\n"));
+    let reworded = lines(&|i| format!("- point {} of so many\n", (i * 7_919) % 20_000));
+    for [base, first, second] in [
+        ["", &same, &same.replace("same", "other")],
+        [&same, "a\n", &same.replace("same\n- the", "same\n- a")],
+        [&numbers, &turned, &others],
+        [&numbers, &reworded, &turned],
+        ["", &numbers, &turned],
+        [&numbers, &numbers.replace("many", "all"), &reworded],
+    ] {
+        let start = Instant::now();
+        join(base, first, second);
+        let took = start.elapsed();
+        println!("{took:?} for {:?}", first.lines().next());
+        assert!(took < Duration::from_millis(2_000 * slower), "{took:?}");
     }
 }

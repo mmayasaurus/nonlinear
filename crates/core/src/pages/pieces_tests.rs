@@ -35,8 +35,9 @@ fn whole(text: &str) {
         let is_blank = words
             .chars()
             .all(|letter| matches!(letter, ' ' | '\t' | '>' | '\r' | '\n'));
-        // A `>` that is indented far enough is code.
-        let fits = *kind == Code || (*kind == Gap) == is_blank;
+        // A `>` that is indented far enough is a word, or code.
+        let is_indented = words.contains("    ") || words.contains('\t');
+        let fits = (*kind == Gap) == is_blank || is_blank && is_indented;
         assert!(fits, "{words:?} in {text:?}");
         at = *to;
     }
