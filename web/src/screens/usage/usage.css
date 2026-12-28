@@ -83,6 +83,12 @@
     gap: 20px;
     padding: 9px 0;
 
+    /* It has the focus after "Ask again" went. Inside, or the page would cut the ring off. */
+    &:focus-visible {
+      outline-offset: -2px;
+      border-radius: 6px;
+    }
+
     & + & {
       border-top: 1px solid var(--line);
     }
@@ -98,6 +104,14 @@
     h3 {
       font-size: 15px;
       line-height: 22px;
+      overflow-wrap: anywhere;
+    }
+
+    /* When it was asked, or that it is being asked. */
+    small {
+      color: var(--mut);
+      font-size: 13px;
+      white-space: nowrap;
     }
 
     .plan[data-single] & {

@@ -20,10 +20,14 @@ export function bigInWords(n: number): string {
 
 /** "62% used". It says 100 only when it is, and 0 only when nothing is used. */
 export function percent(used: number): string {
+  if (!isNumber(used)) return 'Not known'
   if (used > 0 && used < 1) return 'Under 1%'
   if (used > 99 && used < 100) return '99%'
   return `${String(Math.round(used))}%`
 }
+
+/** A program can send anything. Only this is a number of percent. */
+const isNumber = (used: unknown): used is number => typeof used === 'number' && Number.isFinite(used) && used >= 0
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -74,25 +78,62 @@ export function capital(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
+/** Whether a limit says something about now. One that has begun again since isn't known until
+    the next answer, and neither is one whose number is none. */
+export function isKnown(limit: Limit, now: Ms): boolean {
+  return isNumber(limit.used) && (limit.full_again === null || limit.full_again > now)
+}
+
 /** When a limit is used up before it begins again. Nothing if it lasts, or if what was worked
     out is over by now. */
 export function runsOut(limit: Limit, now: Ms): Ms | undefined {
   const { runs_out, full_again, used } = limit
-  if (runs_out === null || used >= 100 || runs_out <= now) return undefined
+  if (!isKnown(limit, now) || runs_out === null || used >= 100 || runs_out <= now) return undefined
   return full_again !== null && runs_out >= full_again ? undefined : runs_out
 }
 
 export function isUsedUp(limit: Limit, now: Ms): boolean {
-  return limit.used >= 100 && (limit.full_again === null || limit.full_again > now)
+  return isKnown(limit, now) && limit.used >= 100
 }
 
-/** The limit of an account that is over first, if one is. */
-function trouble(account: PlanAccount, now: Ms): string | undefined {
-  if (account.answer.kind !== 'limits') return undefined
-  const { limits } = account.answer
-  if (limits.some((limit) => isUsedUp(limit, now))) return `${account.name} is used up.`
-  const first = Math.min(...limits.map((limit) => runsOut(limit, now) ?? Infinity))
-  return first === Infinity ? undefined : `${account.name} runs out ${around(first, now)}.`
+/** From here on a limit is nearly full, and nobody says that there is room. */
+export const NEARLY_FULL = 90
+
+/** A limit by its name, which is the program's and can have a comma in it. */
+export const quoted = (name: string) => `“${name}”`
+
+/** What needs a look at a limit. */
+export type Trouble = { limit: Limit; is: 'used_up' } | { limit: Limit; is: 'runs_out'; at: Ms }
+
+/** The limits that are used up, then those that run out, the one that is over first before the
+    others. */
+export function troubles(limits: readonly Limit[], now: Ms): Trouble[] {
+  const used = limits.filter((limit) => isUsedUp(limit, now)).map((limit) => ({ limit, is: 'used_up' as const }))
+  const out = limits.flatMap((limit) => {
+    const at = runsOut(limit, now)
+    return at === undefined ? [] : [{ limit, is: 'runs_out' as const, at }]
+  })
+  return [...used, ...out.sort((a, b) => a.at - b.at)]
+}
+
+/** What the limits of an account come to. A limit that is used up or runs out is named, because
+    it may be the limit of one model only. The account as a whole is used up only if the server
+    says that the limit counts for everything. */
+function ofLimits(name: string, limits: readonly Limit[], now: Ms): { look: 'stuck' | 'prog'; says: string } | 'room' {
+  const all = troubles(limits, now)
+  const used = all.filter((one) => one.is === 'used_up').map(({ limit }) => limit)
+  if (used.some(({ stops_all }) => stops_all === true)) return { look: 'stuck', says: `${name} is used up.` }
+  if (used.length > 0) return { look: 'stuck', says: `${name}: ${listed(used.map((limit) => quoted(limit.name)))} ${used.length === 1 ? 'is' : 'are'} used up.` }
+  const [first] = all
+  if (first?.is === 'runs_out') {
+    const which = first.limit.stops_all === true ? name : `${name}: ${quoted(first.limit.name)}`
+    return { look: 'stuck', says: `${which} runs out ${around(first.at, now)}.` }
+  }
+  const known = limits.filter((limit) => isKnown(limit, now))
+  const [fullest] = known.filter(({ used: much }) => much >= NEARLY_FULL).sort((a, b) => b.used - a.used)
+  if (fullest) return { look: 'prog', says: `${name}: ${quoted(fullest.name)} is ${percent(fullest.used)} used.` }
+  // It has limits, and none of them is known now. Without any, the program says that there is none.
+  return limits.length > 0 && known.length === 0 ? { look: 'prog', says: `Of ${name} nothing is known now.` } : 'room'
 }
 
 export interface Headline {
@@ -102,28 +143,44 @@ export interface Headline {
   rest: string
 }
 
-/** The one sentence at the top of the plans: what needs a look, the worst first. */
+/** The one sentence at the top of the plans: what needs a look, the worst first. It says that
+    there is room only where a limit is known now and none is nearly full. */
 export function headline(accounts: readonly PlanAccount[], now: Ms): Headline {
   const kind = (which: PlanAccount['answer']['kind']) => accounts.filter(({ answer }) => answer.kind === which)
-  const over = accounts.flatMap((account) => trouble(account, now) ?? [])
+  const limited = kind('limits').map(({ name, answer }) => ofLimits(name, answer.kind === 'limits' ? answer.limits : [], now))
+  const roomy = limited.filter((one) => one === 'room').length
+  const looked = limited.filter((one) => one !== 'room')
+  const over = looked.filter(({ look }) => look === 'stuck').map(({ says }) => says)
   const said = [
     ...over,
+    ...looked.filter(({ look }) => look === 'prog').map(({ says }) => says),
     ...kind('no_answer').map(({ name }) => `${name} didn’t answer.`),
     ...kind('odd').map(({ name }) => `Of ${name} nothing is known now.`),
+    ...kind('used_model').map(({ name }) => `Nonlinear has stopped asking ${name}.`),
     ...kind('paid_key').map(({ name }) => `${name} costs money right now.`),
   ]
-  const known = kind('limits').length
   const [first, ...others] = said
   if (first === undefined) {
-    if (known > 0) return { look: 'done', first: known === 1 ? 'Your plan has room.' : 'Your plans have room.', rest: '' }
+    if (roomy > 0) return { look: 'done', first: roomy === 1 ? 'Your plan has room.' : 'Your plans have room.', rest: '' }
     const isAsking = kind('asking').length > 0
     return { look: 'mut', first: isAsking ? 'Asking how much is left.' : 'Nobody can say how much is left.', rest: '' }
   }
-  // Whoever runs out has limits too, so there has to be one more.
-  const rest = others.length === 0 && known > over.length ? ['The others have room.'] : others.slice(0, 2)
+  const rest = others.length === 0 && roomy > 0 ? ['The others have room.'] : others.slice(0, 2)
   const more = others.length - 2
   if (more > 0) rest.push(`${String(more)} more ${more === 1 ? 'needs' : 'need'} a look.`)
   return { look: over.length > 0 ? 'stuck' : 'prog', first, rest: rest.join(' ') }
+}
+
+/** Why these can't be asked yet, if none of them can: the server asks each account at most
+    every 10 minutes. Nothing if a press would ask at least one. */
+export function tooEarly(accounts: readonly PlanAccount[], now: Ms): string {
+  const waits = accounts.map(({ ask_again_at }) => (ask_again_at !== null && ask_again_at > now ? ask_again_at : undefined))
+  const times = waits.filter((at) => at !== undefined)
+  if (times.length === 0 || times.length < accounts.length) return ''
+  const again = atTime(Math.min(...times), now)
+  return accounts.length === 1
+    ? `It was asked a moment ago. It can be asked again ${again}`
+    : `They were asked a moment ago. The first of them can be asked again ${again}`
 }
 
 const steps = [1, 2, 2.5, 5, 10]

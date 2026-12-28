@@ -1,14 +1,14 @@
-import { useRef, type ReactNode, type RefObject } from 'react'
+import { useRef } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
-import { useGoesAway } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { FileView } from '../../wire/FileView.ts'
+import { Goes } from '../goes.tsx'
 import type { Going } from '../usage-and-files.ts'
 import { plainName, plainSize, sentOf, tooBig } from './kinds.ts'
 import { fileIcon, Since, whoIs } from './said.tsx'
@@ -131,23 +131,16 @@ function OnItsWay({ file, onStop, onAgain, onTakeAway, off }: OnItsWayProps) {
         </ProgressBar>
       )}
       {state === 'attached' ? <StatusMark kind="done" size={20} name="Attached" /> : (
-        <Does key={state} line={line}>
+        // Other buttons for each state. The line has the focus when they change.
+        <Goes key={state} to={line} className="going-does">
           {state === 'refused' && <Button size="small" off={off} label={`Try again: ${name}`} onPress={() => { onAgain(key) }}>Try again</Button>}
           {isLeft
             ? <IconButton icon="close" iconSize={15} size={28} label={`Take away the line about ${name}`} onPress={() => { onTakeAway(key) }} />
             : <Button size="small" label={`Stop ${name}`} onPress={() => { onStop(key) }}>Stop</Button>}
-        </Does>
+        </Goes>
       )}
     </li>
   )
-}
-
-/** What can be done with a line as it is now. When the line becomes something else, as a file
-    that was stopped does, these buttons go and others come. The line itself has the focus then,
-    and never a button that came: a second Enter would press that one. */
-function Does({ line, children }: { line: RefObject<HTMLElement | null>; children: ReactNode }) {
-  const goes = useGoesAway<HTMLSpanElement>(() => line.current)
-  return <span ref={goes} className="going-does">{children}</span>
 }
 
 function saysOf(file: Going): string {

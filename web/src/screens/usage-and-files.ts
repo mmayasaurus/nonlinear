@@ -17,12 +17,16 @@ export interface Agent {
 export interface Limit {
   /** As the program calls it, if Nonlinear has no words of its own for it. */
   name: string
-  /** In percent. Can be more than 100. */
+  /** In percent. Can be more than 100. What is no number from 0 on is shown as "Not known". */
   used: number
   /** When it begins again. Nothing if the program didn't say. */
   full_again: Ms | null
   /** When it is used up if it goes on like this. Only if that can be told. */
   runs_out: Ms | null
+  /** Whether nobody can go on with the account once this limit is used up. `false`: only what
+      it is for stops, as with a limit for one model. `null`: the program didn't say. Then the
+      page names the limit and says nothing about who can go on. */
+  stops_all: boolean | null
 }
 
 /** What was known before, when a program gives no answer now. */
@@ -31,12 +35,18 @@ export interface LastKnown {
   limits: Pick<Limit, 'name' | 'used'>[]
 }
 
+/** `at`: when the program gave this answer, or didn't. Each account is asked by itself, at most
+    every 10 minutes, so each answer has its own time. */
 export type PlanAnswer =
-  | { kind: 'limits'; limits: Limit[] }
+  | { kind: 'limits'; at: Ms; limits: Limit[] }
   | { kind: 'no_answer'; at: Ms; last: LastKnown | null }
   /** It did answer, but in a form that Nonlinear doesn't know. `shows`: what a person types
       in the program itself to see it, such as `/usage`. */
-  | { kind: 'odd'; shows: string | null; last: LastKnown | null }
+  | { kind: 'odd'; at: Ms; shows: string | null; last: LastKnown | null }
+  /** The program used a model to answer, which takes something from the plan. Nonlinear stopped
+      asking this account at once. It is asked again only if the owner asks for this account
+      by name: asking all leaves it out. */
+  | { kind: 'used_model'; at: Ms; shows: string | null; last: LastKnown | null }
   | { kind: 'paid_key' }
   /** There is no way to ask this program. */
   | { kind: 'cannot_ask' }
@@ -56,6 +66,9 @@ export interface PlanAccount {
   working: { agents: string[]; issues: string[] }
   /** Whether it could go on with credits, which cost money. `null`: it didn't say. */
   credits: boolean | null
+  /** From when it can be asked again. Before that a press would ask nothing, so the button
+      says so. `null`: now. */
+  ask_again_at: Ms | null
   answer: PlanAnswer
 }
 

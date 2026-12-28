@@ -1,14 +1,15 @@
 import { describe, expect, test } from 'vitest'
 import type { Limit, PlanAccount, PlanAnswer } from '../usage-and-files.ts'
-import { around, big, bigInWords, headline, hours, inBars, listed, percent, runsOut, sum, ticks, took } from './words.ts'
+import { around, big, bigInWords, headline, hours, inBars, isKnown, listed, percent, runsOut, sum, ticks, took } from './words.ts'
 
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime()
 const now = at(26, 14, 46)
-const limit = (more: Partial<Limit> = {}): Limit => ({ name: 'Week', used: 40, full_again: at(29, 19), runs_out: null, ...more })
+const limit = (more: Partial<Limit> = {}): Limit => ({ name: 'Week', used: 40, full_again: at(29, 19), runs_out: null, stops_all: null, ...more })
 const account = (name: string, answer: PlanAnswer): PlanAccount => ({
-  id: name, name, program: name, agents: [], working: { agents: [], issues: [] }, credits: null, answer,
+  id: name, name, program: name, agents: [], working: { agents: [], issues: [] }, credits: null, ask_again_at: null, answer,
 })
-const has = (name: string, more: Partial<Limit> = {}) => account(name, { kind: 'limits', limits: [limit(more)] })
+const have = (name: string, ...limits: Limit[]) => account(name, { kind: 'limits', at: now, limits })
+const has = (name: string, more: Partial<Limit> = {}) => have(name, limit(more))
 
 test('big numbers', () => {
   expect([0, 7, 999, 1_000, 951_400, 999_499, 999_500, 2_100_000, 9_949_999, 9_950_000, 38_000_000, 1_200_000_000].map(big)).toEqual(
@@ -53,12 +54,53 @@ describe('the sentence at the top', () => {
     return `${look}: ${first} ${rest}`.trim().replace(/\s/g, ' ')
   }
   const silent: PlanAnswer = { kind: 'no_answer', at: now, last: null }
-  const odd: PlanAnswer = { kind: 'odd', shows: null, last: null }
-  test('what runs out comes first', () => {
-    expect(said(has('A'), has('B', { runs_out: at(26, 17) }))).toBe('stuck: B runs out today around 5 PM. The others have room.')
-    expect(said(has('B', { runs_out: at(26, 17) }))).toBe('stuck: B runs out today around 5 PM.')
-    expect(said(account('A', silent), has('B', { runs_out: at(26, 17) }))).toBe('stuck: B runs out today around 5 PM. A didn’t answer.')
-    expect(said(has('A'), has('B', { used: 100 }))).toBe('stuck: B is used up. The others have room.')
+  const odd: PlanAnswer = { kind: 'odd', at: now, shows: null, last: null }
+  const soon = { runs_out: at(26, 17) }
+  test('what runs out comes first, and it says which limit', () => {
+    expect(said(has('A'), has('B', soon))).toBe('stuck: B: “Week” runs out today around 5 PM. The others have room.')
+    expect(said(has('B', soon))).toBe('stuck: B: “Week” runs out today around 5 PM.')
+    expect(said(account('A', silent), has('B', soon))).toBe('stuck: B: “Week” runs out today around 5 PM. A didn’t answer.')
+    expect(said(has('A'), has('B', { used: 100 }))).toBe('stuck: B: “Week” is used up. The others have room.')
+    // Two of them: the one that is over first is named.
+    expect(said(have('B', limit({ name: 'Week', runs_out: at(27, 9) }), limit({ name: '5 hours', runs_out: at(26, 17) })))).toBe(
+      'stuck: B: “5 hours” runs out today around 5 PM.')
+  })
+  test('a plan is called used up only if the server says that the limit counts for everything', () => {
+    // Only one model is used up. Agents on another one go on.
+    const opus = have('Claude', limit({ name: 'This week, all models', used: 62 }), limit({ name: 'This week, Opus', used: 100 }), limit({ name: '5 hours', used: 10 }))
+    expect(said(opus)).toBe('stuck: Claude: “This week, Opus” is used up.')
+    expect(said(has('B', { used: 100, stops_all: false }))).toBe('stuck: B: “Week” is used up.')
+    expect(said(has('B', { used: 100, stops_all: true }))).toBe('stuck: B is used up.')
+    expect(said(has('B', { ...soon, stops_all: true }))).toBe('stuck: B runs out today around 5 PM.')
+    expect(said(have('B', limit({ name: 'Opus', used: 100 }), limit({ name: 'Sonnet', used: 104 })))).toBe('stuck: B: “Opus” and “Sonnet” are used up.')
+    // It has begun again since, so nobody knows that it is used up.
+    expect(said(has('B', { used: 100, full_again: at(26, 14) }))).toBe('prog: Of B nothing is known now.')
+  })
+  test('room only where a limit is known now, and none is nearly full', () => {
+    // No pace is known yet, and it is all but full.
+    expect(said(has('A', { used: 99.6 }))).toBe('prog: A: “Week” is 99% used.')
+    expect(said(has('A', { used: 90 }))).toBe('prog: A: “Week” is 90% used.')
+    expect(said(has('A', { used: 89.9 }))).toBe('done: Your plan has room.')
+    // Its only limit has begun again: the line says "Not known", and so does this.
+    expect(said(has('A', { full_again: at(26, 14) }))).toBe('prog: Of A nothing is known now.')
+    expect(said(has('A', { used: 99.6 }), has('B'))).toBe('prog: A: “Week” is 99% used. The others have room.')
+    expect(said(has('A', { used: 100 }), has('B', { used: 95 }))).toBe('stuck: A: “Week” is used up. B: “Week” is 95% used.')
+    expect(said(has('A', { used: 100 }), has('B', { full_again: at(26, 14) }))).toBe('stuck: A: “Week” is used up. Of B nothing is known now.')
+    // One of two limits is known: the page says what it knows.
+    expect(said(have('A', limit({ name: 'Week' }), limit({ name: '5 hours', full_again: at(26, 14) })))).toBe('done: Your plan has room.')
+    // The program says that there is no limit at all.
+    expect(said(have('A'))).toBe('done: Your plan has room.')
+  })
+  test('a number that is none is "not known", never room', () => {
+    for (const used of [NaN, -3, null as unknown as number, Infinity]) {
+      expect(said(has('A', { used })), String(used)).toBe('prog: Of A nothing is known now.')
+      expect(isKnown(limit({ used }), now)).toBe(false)
+    }
+    expect(percent(NaN)).toBe('Not known')
+    expect(percent(-3)).toBe('Not known')
+  })
+  test('an answer that used a model', () => {
+    expect(said(has('A'), account('B', { kind: 'used_model', at: now, shows: '/usage', last: null }))).toBe('prog: Nonlinear has stopped asking B. The others have room.')
   })
   test('then what isn’t known, and what costs money', () => {
     expect(said(has('A'), account('B', silent), account('C', { kind: 'paid_key' }))).toBe('prog: B didn’t answer. C costs money right now.')

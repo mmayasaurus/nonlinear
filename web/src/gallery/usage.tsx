@@ -3,7 +3,7 @@ import { dayAt } from '../parts/days.ts'
 import { TextLink } from '../parts/link.tsx'
 import { Toasts } from '../parts/toast.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
-import type { Agent, Behind, NotCounting, PlanAccount, Span, Tokens, WorkStats } from '../screens/usage-and-files.ts'
+import type { Agent, Behind, Limit, NotCounting, PlanAccount, Span, Tokens, WorkStats } from '../screens/usage-and-files.ts'
 import { Usage } from '../screens/usage/usage.tsx'
 import { UsageWork } from '../screens/usage/work.tsx'
 import { called, ServerAway } from './called.ts'
@@ -30,9 +30,10 @@ const clock = (days: number, hour: number, minute = 0) => {
 const START = Date.now()
 const dayBefore = (i: number) => dayAt(clock(-i, 12))
 
-const limit = (name: string, used: number, full_again: number | null, runs_out: number | null = null) => ({ name, used, full_again, runs_out })
-const plan = (id: string, name: string, program: string, agents: Agent[], limits: ReturnType<typeof limit>[]): PlanAccount => ({
-  id, name, program, agents, working: { agents: [], issues: [] }, credits: null, answer: { kind: 'limits', limits },
+const limit = (name: string, used: number, full_again: number | null, runs_out: number | null = null, stops_all: boolean | null = null): Limit => ({ name, used, full_again, runs_out, stops_all })
+const ASKED = START - 2 * MINUTE
+const plan = (id: string, name: string, program: string, agents: Agent[], limits: Limit[]): PlanAccount => ({
+  id, name, program, agents, working: { agents: [], issues: [] }, credits: null, ask_again_at: null, answer: { kind: 'limits', at: ASKED, limits },
 })
 const one = plan('1', 'Claude, account 1', 'Claude', some(1, 3), [
   limit('This week, all models', 62, clock(3, 19)), limit('This week, Opus', 48, clock(3, 19)), limit('5 hours', 35, START + 2 * HOUR),
@@ -41,7 +42,8 @@ const two = plan('2', 'Claude, account 2', 'Claude', some(0, 2, 8), [
   limit('This week, all models', 33, clock(3, 19)), limit('This week, Opus', 21, clock(3, 19)), limit('5 hours', 18, START + 3 * HOUR),
 ])
 const codex: PlanAccount = {
-  ...plan('3', 'Codex', 'Codex', some(4, 5), [limit('30 days', 91, clock(14, 9), START + 2.2 * HOUR)]),
+  // It is Codex's only limit, and the server says that it counts for everything.
+  ...plan('3', 'Codex', 'Codex', some(4, 5), [limit('30 days', 91, clock(14, 9), START + 2.2 * HOUR, true)]),
   working: { agents: ['agent-e', 'agent-f'], issues: ['TST-21', 'TST-28'] },
   credits: false,
 }
@@ -56,7 +58,17 @@ const troubled: PlanAccount[] = [
   gemini,
   other,
 ]
-const odd: PlanAccount[] = [{ ...one, answer: { kind: 'odd', shows: '/usage', last: last(START - 56 * MINUTE, 62, 35) } }, two, codex, gemini, other]
+const odd: PlanAccount[] = [{ ...one, answer: { kind: 'odd', at: ASKED, shows: '/usage', last: last(START - 56 * MINUTE, 62, 35) } }, two, codex, gemini, other]
+/** One model is used up, one account answered ten minutes before the others, one used a model
+    to answer, and one was asked a moment ago. */
+const mixed: PlanAccount[] = [
+  { ...plan('1', 'Claude, account 1', 'Claude', some(1, 3), [
+    limit('This week, all models', 62, clock(3, 19)), limit('This week, Opus', 100, clock(3, 19)), limit('5 hours', 91, START + 2 * HOUR, START + HOUR),
+  ]), credits: true, working: { agents: ['agent-b'], issues: ['TST-14'] } },
+  { ...two, answer: { kind: 'used_model', at: START - 12 * MINUTE, shows: '/usage', last: last(START - 56 * MINUTE, 33, 18) } },
+  { ...gemini, answer: { kind: 'no_answer', at: ASKED, last: null }, ask_again_at: START + 8 * MINUTE },
+  other,
+]
 
 const SHAPE = [62, 18, 9, 58, 71, 66, 80, 74, 22, 14, 69, 88, 77, 92, 85, 31, 20, 79, 96, 104, 90, 83, 35, 41, 88, 112, 95, 46, 70, 78]
 const TOTAL = 16_580_000
@@ -130,16 +142,21 @@ const long: Tokens = {
   days: Array.from({ length: 1096 }, (_, i) => ({ day: dayBefore(1095 - i), tokens: i % 90 < 14 ? null : ((i * 7919) % 900) * K })),
 }
 
-function Plans({ of, with: counted }: { of: PlanAccount[]; with: Tokens | NotCounting | null }) {
+function Plans({ of, with: counted, asking = [] }: { of: PlanAccount[]; with: Tokens | NotCounting | null; asking?: string[] }) {
   const [span, setSpan] = useState<Span>('30')
   const [now, setNow] = useState(counted)
+  const [accounts, setAccounts] = useState(of)
   const off = use(ServerAway)
+  // An account that is asked by itself answers at once, with limits.
+  const ask = (id?: string) => {
+    called('onAsk', id)
+    if (id !== undefined) setAccounts(accounts.map((one) => (one.id === id ? { ...one, answer: { kind: 'limits', at: Date.now(), limits: [limit('This week', 33, clock(3, 19))] } } : one)))
+  }
   return (
     <Usage
-      accounts={of}
-      askedAt={START - 2 * MINUTE}
-      asking={[]}
-      onAsk={(account) => { called('onAsk', account) }}
+      accounts={accounts}
+      asking={asking}
+      onAsk={ask}
       accountsHref="#accounts"
       plansHref="/gallery.html?only=usage&show=Usage"
       workHref="/gallery.html?only=usage&show=UsageWork"
@@ -177,8 +194,9 @@ const states: Record<string, ReactNode> = {
   UsageTrouble: <Plans of={troubled} with={{ ...tokens, paid_programs: ['Codex'] }} />,
   UsageEmpty: <Plans of={accounts} with={notCounting} />,
   UsageOdd: <Plans of={odd} with={tokens} />,
-  UsageLong: <Plans of={[one, { ...two, answer: { kind: 'limits', limits: [limit('A limit that nobody knew before', 104.4, null), limit('5 hours', 0.4, START - HOUR)] } }, { ...gemini, answer: { kind: 'asking' } }]} with={{ ...long, is_reading: true, would_have_cost: null }} />,
+  UsageLong: <Plans of={[one, { ...two, answer: { kind: 'limits', at: ASKED, limits: [limit('A limit that nobody knew before', 104.4, null), limit('5 hours', 0.4, START - HOUR)] } }, { ...gemini, answer: { kind: 'asking' } }]} with={{ ...long, is_reading: true, would_have_cost: null }} />,
   UsageNobody: <Plans of={[]} with={null} />,
+  UsageMixed: <Plans of={mixed} with={tokens} asking={['2']} />,
   UsageWork: <Work of={stats} waiting={4} />,
   UsageWorkNothing: <Work of={noStats} waiting={0} />,
   ...fileStates,

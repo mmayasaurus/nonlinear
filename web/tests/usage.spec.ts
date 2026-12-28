@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
-import { button, openScreen, said } from './usage-and-files.ts'
+import { AWAY, button, called, openScreen, pressAll, said } from './usage-and-files.ts'
 
 // "Usage and stats", with the made-up numbers of the gallery. It is always 2:46 PM on
 // December 26 here, or the words for times would be others each day.
@@ -58,8 +58,12 @@ test('an account without an answer says what to do, and never shows a number as 
   await expect(second).toContainText('At 1:50 PM it was: This week 33% used, 5 hours 18% used')
   await expect(second.locator('.limit')).toHaveCount(0)
   await expect(second.getByRole('link', { name: 'Look at AI accounts' })).toBeVisible()
-  await button(page, 'Ask again: Claude, account 2').click()
-  await expect(said(page)).toContainText('onAsk 2')
+  // Once it has answered, "Ask again" is gone. Its line has the focus then, not the page.
+  await button(page, 'Ask again: Claude, account 2').focus()
+  await page.keyboard.press('Enter')
+  await expect(second.locator('.limit')).toHaveCount(1)
+  await expect(second).toBeFocused()
+  expect(await pressAll(page, ['Ask again'])).toEqual(['onAsk 2', 'onAsk'])
   await expect(tokens(page)).toContainText('Only Codex is paid for that way now. The rest is in your plans.')
 
   await open(page, 'UsageOdd')
@@ -67,6 +71,32 @@ test('an account without an answer says what to do, and never shows a number as 
   await expect(first).toContainText('Claude answered in a way Nonlinear doesn’t know yet')
   await expect(first).toContainText('So there is no number here, instead of a wrong one. In Claude itself, /usage shows it.')
   await expect(first.locator('.limit')).toHaveCount(0)
+})
+
+test('one model that is used up, an answer that used a model, and a press that comes too early', async ({ page }) => {
+  await open(page, 'UsageMixed')
+  await expect(page.locator('.usage-now')).toContainText('Claude, account 1: “This week, Opus” is used up. Gemini, in Antigravity didn’t answer. Nonlinear has stopped asking Claude, account 2.')
+  const [first, second] = [page.locator('.plan').first(), page.locator('.plan').nth(1)]
+  await expect(first).toContainText('“This week, Opus” is used up')
+  await expect(first).toContainText('At this speed “5 hours” runs out today around 4 PM')
+  await expect(first).toContainText('agent-b has 1 issue on it. It could go on with credits, and those cost money.')
+  await expect(first).not.toContainText('nobody can go on')
+  // They didn't answer together, so each says when.
+  await expect(first.locator('.plan-who')).toContainText('Asked 2 min ago')
+  await expect(page.locator('.usage-asked')).not.toContainText('Asked')
+  await expect(second).toContainText('Claude used a model to answer that, so Nonlinear has stopped asking it')
+  await expect(second.locator('.plan-who')).toContainText('Asking…')
+  // Asked a moment ago: the button says from when, and a press asks nothing.
+  await button(page, 'Ask again: Gemini, in Antigravity').focus()
+  await expect(page.getByRole('tooltip')).toHaveText('It was asked a moment ago. It can be asked again at 2:54 PM')
+  await page.keyboard.press('Enter')
+  expect(await called(page)).toEqual([])
+
+  // While Nonlinear doesn't answer, nothing is asked.
+  await open(page, 'UsageTrouble', { off: '1' })
+  await button(page, 'Ask again').focus()
+  await expect(page.getByRole('tooltip')).toHaveText(AWAY)
+  expect(await pressAll(page, ['Ask again', 'Ask again: Claude, account 2'])).toEqual([])
 })
 
 test('what isn’t known says so: a limit over 100, one that began again, a price', async ({ page }) => {
