@@ -1,10 +1,10 @@
-import { useMemo, type ReactElement, type ReactNode } from 'react'
+import { useMemo, useRef, type ReactElement, type ReactNode } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
-import { lettersAreShortcuts } from '../../parts/lines.ts'
+import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { Look, RowInside } from '../issues/row.tsx'
@@ -48,6 +48,8 @@ interface Head {
 }
 
 const show = ['priority', 'number', 'who'] as const
+/** For so long a line that goes or comes counts as moved by what was pressed here, in ms. */
+const OWN = 1000
 
 /** "My issues": what the owner owns, flagged or filed. The rows are those of every list of
     issues. The heads of the groups are lines of the same list, so an issue that goes to
@@ -86,23 +88,41 @@ export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onNe
   return (
     <Screen title="My issues" sub="What you own, flagged or filed" right={make}>
       {bar}
-      <Look value={{ known, today, show, showsProject: true, onEdit, off, isChoosing: false }}>
-        <GridList {...lettersAreShortcuts} aria-label="My issues" className="mine" data-place="mine" selectionMode="none" items={lines} dependencies={[known, today]}>
-          {(line) =>
-            'count' in line ? (
-              <GridListItem id={`group ${line.key}`} isDisabled textValue={`${line.name}, ${String(line.count)}`} className="issue-group">
-                {line.mark}
-                <span className="issue-group-title">{line.name}</span> <span className="issue-group-count">{line.count}</span>{' '}
-                <span className="unseen">{line.count === 1 ? 'issue' : 'issues'}</span>
-              </GridListItem>
-            ) : (
-              <GridListItem id={line.id} {...linkTo(hrefOf(line.id))} textValue={rowSaid(line, known, today)} className="issue-row" data-issue={line.id}>
-                <RowInside row={line} isChosen={false} />
-              </GridListItem>
-            )
-          }
-        </GridList>
-      </Look>
+      <Lines {...{ lines, known, today, hrefOf, onEdit, off }} />
     </Screen>
+  )
+}
+
+/** A part of its own, because `useLines` begins to listen when the list is there: not before
+    the first issue is. */
+function Lines({ lines, known, today, hrefOf, onEdit, off }: Pick<MyIssuesProps, 'known' | 'today' | 'hrefOf' | 'onEdit' | 'off'> & { lines: readonly (Head | IssueRow)[] }) {
+  const around = useRef<HTMLDivElement>(null)
+  const named = lines.flatMap((line) => ('count' in line ? [] : [line.id])).join('\n')
+  const shown = useMemo(() => [{ id: 'mine', keys: named.split('\n') }], [named])
+  /** What was changed here, and when. The flag of a row can take it out of the list. */
+  const changed = useRef(new Map<string, number>())
+  const { returnTo } = useLines({ around, shown, isOwn: (id) => Date.now() - (changed.current.get(id) ?? -Infinity) <= OWN })
+  const change = (edits: Edit[]) => {
+    for (const { what } of edits) if ('issue' in what) changed.current.set(what.issue, Date.now())
+    onEdit(edits)
+  }
+  return (
+    <Look value={{ known, today, show, showsProject: true, onEdit: change, off, returnTo, isChoosing: false }}>
+      <GridList {...lettersAreShortcuts} ref={around} aria-label="My issues" className="mine" data-place="mine" selectionMode="none" items={lines} dependencies={[known, today]}>
+        {(line) =>
+          'count' in line ? (
+            <GridListItem id={`group ${line.key}`} isDisabled textValue={`${line.name}, ${String(line.count)}`} className="issue-group">
+              {line.mark}
+              <span className="issue-group-title">{line.name}</span> <span className="issue-group-count">{line.count}</span>{' '}
+              <span className="unseen">{line.count === 1 ? 'issue' : 'issues'}</span>
+            </GridListItem>
+          ) : (
+            <GridListItem id={line.id} {...linkTo(hrefOf(line.id))} textValue={rowSaid(line, known, today)} className="issue-row" data-issue={line.id}>
+              <RowInside row={line} isChosen={false} />
+            </GridListItem>
+          )
+        }
+      </GridList>
+    </Look>
   )
 }

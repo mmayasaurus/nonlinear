@@ -603,6 +603,53 @@ test('a choice of a view is in the address, and is no step of its own on the way
   await expect(third.getByText('Shown as a list.')).toBeVisible()
 })
 
+test('Back and Forward between list and board bring back the scroll and focus of each visit', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues' })
+  await expect(page.getByRole('row').first()).toBeVisible()
+  await scrollTo(page, 500)
+  await line(page, 'TST-20').focus()
+  await lead(page, '/team/TST/issues?view=board')
+  await expect(page.getByText('Shown as a board.')).toBeVisible()
+  await scrollTo(page, 1_000)
+  await line(page, 'TST-36').focus()
+
+  await page.goBack()
+  await expect(page.getByText('Shown as a list.')).toBeVisible()
+  await expect.poll(() => scrolled(page)).toBe(500)
+  await expect(line(page, 'TST-20')).toBeFocused()
+  await page.goForward()
+  await expect(page.getByText('Shown as a board.')).toBeVisible()
+  await expect.poll(() => scrolled(page)).toBe(1_000)
+  await expect(line(page, 'TST-36')).toBeFocused()
+})
+
+test('two visits to the same screen keep their own marked lines without starting the screen anew', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues' })
+  const marked = page.getByRole('status', { name: 'Marked' })
+  await page.getByRole('row', { name: /^TST-2 / }).focus()
+  await keys(page, 'x')
+  await expect(marked).toHaveText('TST-2 is marked')
+  // Choosing the board replaces this entry. Following the link makes a new one.
+  await page.getByRole('radio', { name: 'Board' }).click()
+  await expect(page.getByText('Shown as a board.')).toBeVisible()
+  await expect(marked).toHaveText('TST-2 is marked')
+  await line(page, 'TST-2').focus()
+  await entry(page, 'All issues').click()
+  await expect(page.getByText('Shown as a list.')).toBeVisible()
+  await expect(marked).toHaveText('Nothing is marked')
+  const row = page.getByRole('row', { name: /^TST-3 / })
+  await row.focus()
+  await keys(page, 'x', 's')
+  await expect(marked).toHaveText('TST-3 is marked')
+  await page.goBack()
+  await expect(marked).toHaveText('TST-2 is marked')
+  await expect(line(page, 'TST-2')).toBeFocused()
+  await expect(page.getByRole('status', { name: 'Changing' })).toHaveText('status of TST-3')
+  await page.goForward()
+  await expect(marked).toHaveText('TST-3 is marked')
+  await expect(row).toBeFocused()
+})
+
 test('what a screen keeps for its place in the history is there again, and a new visit begins anew', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/team/TST/issues' })
   await page.getByRole('row', { name: /^TST-2 / }).focus()
@@ -1350,6 +1397,24 @@ test('an error in one screen takes down that screen and not the window, and noth
   await expect(said).toHaveCount(0)
   await keys(page, 'g', 'w')
   await expect(note).toHaveValue('What I was writing')
+})
+
+test('a screen that broke in one view is there again in another one', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues?breaks=board' })
+  const said = page.getByRole('alert')
+  const shown = page.getByText('Shown as a list.')
+  await expect(shown).toBeVisible()
+  await page.getByRole('radio', { name: 'Board' }).click()
+  await expect(said.getByRole('heading', { name: 'This screen stopped working' })).toBeVisible()
+  // Its own address without a choice: the same screen, as the list.
+  await entry(page, 'All issues').click()
+  await expect(shown).toBeVisible()
+  await expect(said).toHaveCount(0)
+  // The view that breaks says so once more, and stays that way.
+  await page.getByRole('radio', { name: 'Board' }).click()
+  await expect(said).toBeVisible()
+  await said.getByRole('button', { name: 'Try again' }).click()
+  await expect(said).toBeVisible()
 })
 
 test('what a screen gives the window can break too, and takes nothing else down', async ({ openWindow }) => {

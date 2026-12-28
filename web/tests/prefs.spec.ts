@@ -597,7 +597,8 @@ test('what one call did stands together with one Undo, and who took something ba
   await openStill(page, 'HistorySteps')
   const lines = page.locator('.past-line')
   const at = (event: number) => page.locator(`.past-line[data-key="${String(event)}"]`)
-  await expect(lines).toHaveCount(11)
+  await expect(lines).toHaveCount(13)
+  await expect(at(921).getByRole('button')).toHaveText('Undo all 2')
   // Three changes of one call: one face, one time and one button for all of them.
   const all = at(902).getByRole('button', { name: 'Undo all 3: agent-a changed the priority, with 2 others' })
   await expect(all).toHaveText('Undo all 3')
@@ -650,14 +651,14 @@ test('what one call did stands together with one Undo, and who took something ba
 
 test('in the history of one issue, the question before an undo says that other issues may go back too', async ({ page }) => {
   await openStill(page, 'HistoryOneSteps')
-  await expect(page.locator('.past-line')).toHaveCount(6)
+  await expect(page.locator('.past-line')).toHaveCount(7)
   // The first change of the one call is here, and that of the other isn't. Either can have
   // changed other issues, whose lines are never on this page.
   for (const name of ['Undo all: agent-a changed the priority, with 2 other issues', 'Undo all: You moved it to another project, with others']) {
     await button(page, name).focus()
     await page.keyboard.press('Enter')
-    const ask = page.getByRole('alertdialog', { name: 'Undo all of these changes?' })
-    await expect(ask).toContainText('There may be more of them than this page shows. Some of them may be about other issues.')
+    const ask = page.getByRole('alertdialog', { name: 'Undo this action?' })
+    await expect(ask).toContainText('The same action may have changed other issues too. Undo takes back everything it changed.')
     // No number, and no list with nothing in it but the issue that the whole page is about.
     await expect(ask).not.toContainText(/\d+ issue/)
     await expect(ask.getByRole('listitem')).toHaveCount(0)
@@ -666,6 +667,16 @@ test('in the history of one issue, the question before an undo says that other i
     await page.clock.runFor(450)
   }
   expect(await asked(page)).toEqual([])
+  // Only the first change of this call is here. The other one was on TST-21.
+  await page.locator('.past-line[data-key="920"]').getByRole('button').focus()
+  await page.keyboard.press('Enter')
+  const ask = page.getByRole('alertdialog', { name: 'Undo this action?' })
+  await expect(ask).toContainText('The same action may have changed other issues too. Undo takes back everything it changed.')
+  await expect(ask).not.toContainText(/\d/)
+  expect(await asked(page)).toEqual([])
+  await ask.getByRole('button', { name: 'Undo all' }).focus()
+  await page.keyboard.press('Enter')
+  expect(await asked(page)).toEqual(['undo 920'])
 })
 
 test('in the smallest window only the lines of a history can be scrolled, and never the whole page', async ({ page }) => {

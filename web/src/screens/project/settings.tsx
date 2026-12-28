@@ -11,6 +11,7 @@ import type { Change } from '../../wire/Change.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
+import { onAndOff, pickedLabels } from '../issues/edits.ts'
 import { useGoesOn } from '../panes/goes-on.ts'
 import { Screen } from '../panes/panes.tsx'
 import { SavedText } from '../panes/saved-text.tsx'
@@ -78,18 +79,11 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
     send([{ field, from, to }], one.sent(to))
   }
   const pickLabels = (to: readonly number[]) => {
-    const add = to.filter((id) => !has.now.includes(id))
-    // Of a group that takes one label, the server keeps the one that came last. So the others
-    // of that group go in the same change, and the page shows what will be there.
-    const ofOne = add.flatMap((id) => {
-      const label = labels.find((one) => one.id === id)
-      return label?.pick_one && label.group !== null ? [label.group] : []
-    })
-    const pushed = has.now.filter((id) => !add.includes(id) && labels.some((one) => one.id === id && one.group !== null && ofOne.includes(one.group)))
-    const remove = [...new Set([...has.now.filter((id) => !to.includes(id)), ...pushed])]
+    const next = pickedLabels(labels, to, has.now)
+    const { add, remove } = onAndOff(has.now, next)
     if (off !== undefined || add.length + remove.length === 0) return
     // Only what changes: so two who add a label at once both keep theirs.
-    send([{ field: 'labels', from: null, to: { add, remove } }], has.sent([...has.now.filter((id) => !remove.includes(id)), ...add]))
+    send([{ field: 'labels', from: null, to: { add, remove } }], has.sent(next))
   }
   const pickDays = (to: Range) => {
     const changes: Change[] = []

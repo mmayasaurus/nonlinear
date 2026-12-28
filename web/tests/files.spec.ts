@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, pointAt, press, until } from './gallery.ts'
+import { expectNoBarriers, heldIn, paste, pointAt, press, until } from './gallery.ts'
 import { AWAY, button, called, goOn, openScreen as open, pressAll, said } from './usage-and-files.ts'
 
 // The files of an issue, with the made-up ones of the gallery. The picture, the sound and the
@@ -38,16 +38,6 @@ async function drag(page: Page, names: string[], events: string[], at = '.galler
       return where?.dispatchEvent(new DragEvent(event, { bubbles: true, cancelable: true, dataTransfer: data })) === false
     })
   }, { names, events, at })
-}
-
-/** Pastes files, with words too if there are some. */
-async function paste(page: Page, names: string[], at = 'body', words?: string) {
-  await page.evaluate(({ names, at, words }) => {
-    const data = new DataTransfer()
-    for (const name of names) data.items.add(new File(['x'], name, { type: 'image/png' }))
-    if (words !== undefined) data.setData('text/plain', words)
-    document.querySelector(at)?.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }))
-  }, { names, at, words })
 }
 
 /** The web view tells a folder from a file. Nothing made by hand is one, so here a folder is

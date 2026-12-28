@@ -13,7 +13,7 @@ import { bringBack } from './bring-back.ts'
 import { Broke } from './broke.tsx'
 import { Nowhere, titleOf } from './nowhere.tsx'
 import { useOwnKeys } from './own-keys.ts'
-import { moveOn, nameOfFocus, placeOf } from './places.ts'
+import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, find, Router, useAddress, useGo } from './router.tsx'
 import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { NARROWEST, Sidebar, WIDEST } from './sidebar.tsx'
@@ -145,21 +145,20 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   // ---- Where somebody was ----
 
   const main = useRef<HTMLElement>(null)
-  const before = useRef({ path: shownPath, entry: address.entry })
+  const before = useRef({ below, entry: address.entry })
   useLayoutEffect(() => {
     const was = before.current
-    if (was.entry === address.entry && was.path === shownPath) return
-    before.current = { path: shownPath, entry: address.entry }
+    if (was.entry === address.entry && was.below.path === below.path) return
+    before.current = { below, entry: address.entry }
     // An address that was put in the place of another is the same entry under a new name.
     if (address.came === 'instead') moveOn(was.entry, address.entry)
     const frame = main.current
-    // The same screen as before, which never went away: back from something that stood over it.
-    if (!frame || isOver || was.path === shownPath) return
+    if (!frame || isOver || staysHere(was.below, below, address.came)) return
     if (address.came === 'back') return bringBack(frame, address.entry)
     // A new screen: the focus goes to where it begins, unless the screen took it itself.
     if (!frame.contains(document.activeElement)) frame.focus()
     return
-  }, [address, shownPath, isOver])
+  }, [address, below, isOver])
 
   // ---- Its width ----
 
@@ -227,9 +226,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     }
   }, [])
   const isThere = useCallback((of: string) => built.some((line) => line.address === of), [built])
-  const around = useMemo<AroundAScreen>(() => ({ entry: below.entry, takeKeys, isBuilt: isThere, team }), [below.entry, takeKeys, isThere, team])
+  const instead = address.came === 'instead'
+  const around = useMemo<AroundAScreen>(() => ({ entry: below.entry, instead, takeKeys, isBuilt: isThere, team }), [below.entry, instead, takeKeys, isThere, team])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
-  const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, takeKeys: () => () => undefined, isBuilt: isThere, team }), [address.entry, isThere, team])
+  const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, instead, takeKeys: () => () => undefined, isBuilt: isThere, team }), [address.entry, instead, isThere, team])
   /** What had the focus is gone. Without this one would begin at the top of the window again. */
   const onTurned = () => {
     if (document.activeElement === document.body) main.current?.focus()
@@ -338,7 +338,7 @@ function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = f
   }
   const drawn = (
     // What stands over the page goes if it breaks, and the screen below is there again.
-    <Broke name={nameOf(screen, at)} onTurned={onTurned} {...(isOver && { as: 'piece', onBroke: close, onAgain })}>
+    <Broke name={nameOf(screen, at)} choices={choices} onTurned={onTurned} {...(isOver && { as: 'piece', onBroke: close, onAgain })}>
       <screen.screen {...at} close={close} />
     </Broke>
   )
