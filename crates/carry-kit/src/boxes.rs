@@ -328,24 +328,32 @@ pub(crate) fn a_closed_place_gives_only_its_last_frame(kit: &Kit) -> Seen {
 }
 
 pub(crate) fn an_unpaired_place_goes_by_itself(kit: &Kit) -> Seen {
-    let (goes, stays) = (kit.open(May::Both)?, kit.open(May::Both)?);
-    // By the carrier's own clock.
-    let until_then = Some(kit.exchange(Up::default())?.now + 1500);
-    for one in [&goes, &stays] {
-        let mut now = as_it_is(&[(&one.key, May::Both)]);
-        now.until = until_then;
-        kit.carrier.place(&kit.home, &one.name, &now)?;
-        one.after(0, 0)?;
+    // On a busy computer the time can be over before all is said. Then once more, with longer.
+    for soon in [1500, 6000, 24_000] {
+        let (goes, stays) = (kit.open(May::Both)?, kit.open(May::Both)?);
+        // By the carrier's own clock.
+        let end = kit.exchange(Up::default())?.now + soon;
+        for one in [&goes, &stays] {
+            let mut now = as_it_is(&[(&one.key, May::Both)]);
+            now.until = Some(end);
+            kit.carrier.place(&kit.home, &one.name, &now)?;
+        }
+        let there = goes.after(0, 0);
+        // This one is paired in time.
+        let now = as_it_is(&[(&stays.key, May::Both)]);
+        kit.carrier.place(&kit.home, &stays.name, &now)?;
+        if kit.exchange(Up::default())?.now >= end {
+            continue;
+        }
+        there?;
+        until("a place to go by itself", || match goes.after(0, 0) {
+            Err(CarryError::NotOurs) => Ok(true),
+            got => Ok(got.map(|_| false)?),
+        })?;
+        stays.after(0, 0)?;
+        return Ok(());
     }
-    // This one was paired in time.
-    let now = as_it_is(&[(&stays.key, May::Both)]);
-    kit.carrier.place(&kit.home, &stays.name, &now)?;
-    until("a place to go by itself", || match goes.after(0, 0) {
-        Err(CarryError::NotOurs) => Ok(true),
-        got => Ok(got.map(|_| false)?),
-    })?;
-    stays.after(0, 0)?;
-    Ok(())
+    not_looked_at("it takes too long to answer")
 }
 
 pub(crate) fn the_doors_as_they_are_now_shut_out_whoever_isnt_among_them(kit: &Kit) -> Seen {

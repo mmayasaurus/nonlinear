@@ -48,8 +48,8 @@ and changes only its own places.
 **The key** comes in the header `Authorization: Bearer <64 letters>`, never in an address.
 
 **The 404 that everybody gets.** Its body is empty. It is the answer to: no key, a wrong key, the
-key of another place, a key that may not do this, a place that isn't there, an address that isn't on
-this page, a name or a number of the wrong shape. All of them are the same, byte for byte, headers
+key of another place, a key that may not do this, a place that isn't there, an address or a method
+that isn't on this page, a name or a number of the wrong shape. All of them are the same, byte for byte, headers
 too. (Only `date` may differ, and what a program in front of yours adds to every answer.) Look at
 the shape first, then at the key, and only then at anything else, so that a stranger costs little
 and stores nothing. Read and throw away a body of up to four times `piece` before you send this
@@ -258,7 +258,9 @@ carrier that doesn't answer.
 
 You also hand out the files of the phone's app, byte for byte, to anybody and without a key: `/` is
 `index.html`, and each other file is at its own path. `content-type` has to be right, because a
-browser takes your word for it. Each file comes with exactly these headers:
+browser takes your word for it: `text/html`, `text/javascript`, `text/css`, `image/svg+xml`,
+`image/png`, `font/woff2`, `application/wasm`, and `application/manifest+json` for `.webmanifest`. A
+`; charset=utf-8` may follow. Each file comes with exactly these headers:
 
 ```
 content-security-policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o='; img-src 'self' blob: data:; media-src blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'

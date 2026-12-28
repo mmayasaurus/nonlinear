@@ -32,7 +32,7 @@ impl<'a> Kit<'a> {
         let address = self.address.as_deref().map(|it| it.trim_end_matches('/'));
         match address.and_then(|address| address.strip_prefix("http://")) {
             Some(host) => Ok(Web { host }),
-            None => not_looked_at("it has no web address that begins with http://"),
+            None => not_looked_at("the rest of it needs a web address that begins with http://"),
         }
     }
 }

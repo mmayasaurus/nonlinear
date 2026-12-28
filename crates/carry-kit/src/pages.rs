@@ -56,7 +56,8 @@ pub(crate) fn the_app_comes_byte_for_byte_with_the_right_headers(kit: &Kit) -> S
 /// How the kind of a file has to begin. Empty: any.
 fn kind_of(path: &Path) -> &'static str {
     match path.extension().and_then(|ending| ending.to_str()) {
-        None | Some("html") => "text/html",
+        None if path == Path::new("/") => "text/html",
+        Some("html") => "text/html",
         Some("js") => "text/javascript",
         Some("css") => "text/css",
         Some("svg") => "image/svg+xml",
@@ -64,7 +65,7 @@ fn kind_of(path: &Path) -> &'static str {
         Some("woff2") => "font/woff2",
         Some("wasm") => "application/wasm",
         Some("webmanifest") => "application/manifest+json",
-        Some(_) => "",
+        _ => "",
     }
 }
 
