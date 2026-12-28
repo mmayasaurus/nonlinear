@@ -459,9 +459,12 @@ fn an_agent_whose_claim_the_owner_ended_is_told_to_ask_first() {
     team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": null } } }));
     let ended = "Your claim on TST-1 ended less than a minute ago: the owner ended it. Nobody \
                  has it now. Ask the owner before you claim it again.";
+    // Its report can still go on the issue, which needs no claim.
+    let kept = "Your report wasn't saved. To put it on the issue as a comment: non comment TST-1 \
+                TEXT";
     assert_eq!(
         a.fails(2, &["done", &id, "It works"]),
-        format!("{ended}\nWhat else there is: non next\n")
+        format!("{ended}\n{kept}\nWhat else there is: non next\n")
     );
     let said = a.does(&["comment", &id, "Half of it."]);
     assert_eq!(last(&said), ended, "{said}");
@@ -496,9 +499,11 @@ fn an_agent_whose_issue_the_owner_moved_away_is_told_to_ask_first() {
             "Your claim on TST-1 ended less than a minute ago: {happened}. Nobody has it now. \
              Ask the owner before you claim it again."
         );
+        let kept = "Your report wasn't saved. To put it on the issue as a comment: non comment \
+                    TST-1 TEXT";
         assert_eq!(
             a.fails(2, &["done", &id, "It works"]),
-            format!("{ended}\nWhat else there is: non next\n"),
+            format!("{ended}\n{kept}\nWhat else there is: non next\n"),
             "{to}"
         );
         let said = a.does(&["comment", &id, "Half of it."]);
