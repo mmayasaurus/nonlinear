@@ -52,9 +52,9 @@
 
 **2. What a part says:** what you will notice, why it is there, what could go wrong, how to see it yourself (steps to press, or the preview link), and the code, folded. Words of the trade are explained in the sentence where they first appear. If a part does something that the issue didn't ask for, it says so, and those parts come first.
 
-**3. Risk has four steps, in words:** small, usual, look closer, be careful. Rules of ours give the first estimate, for free: does it change the tables of a database, sign-in or keys, the removal of something, the packages of others, what runs by itself, or a part that you named; how big it is; does a test change with it; how many other issues touch the same files. A reviewer can raise it and say why. **Nobody can lower it but the owner.**
+**3. Risk has four steps, in words:** small, usual, look closer, be careful. Rules of ours give the first estimate, for free: does it change the tables of a database, sign-in or keys, the removal of something, the packages of others, what runs by itself, or a part that you named; how big it is; does a test change with it; how many other issues touch the same files. A reviewer can raise it and say why. **At first nobody can lower it but the owner.**
 
-**4. Who reviews.** Never whoever worked on the issue, and another model family if one is on shift. That is 1a's rule for checks, used again (`may_take_check` in `proof.rs`). There are two ways:
+**4. Who reviews.** At first not whoever worked on the issue, and another model family if one is on shift. That is 1a's rule for checks, used again (`may_take_check` in `proof.rs`), so the team's two switches count here too: "agents check each other", and "Who checks" with "Another kind of model, if one is there" or "Anybody who didn't do it". There are two ways:
 
 | Way | How | What it can see | Good for |
 |---|---|---|---|
@@ -63,7 +63,7 @@
 
 *Other ways I looked at.* The author writes the guide: it costs least, but then the one who made a mistake also explains it. So the author's own handoff is shown beside it, under their name. A paid review service: not free. A reviewer on GitHub's own machines: it would need a key of yours there.
 
-**5. A review is not a verdict.** Stage 3 says that an approving review never counts as proof, and that stays. A review reads; a check tries the thing out. What a review can do is hold back: an open finding marked "must be mended" is one more reason why a pull request isn't "Clean". So that nobody waits for you because a reader was wrong, there are three ways out: the author mends it with a commit that touches those lines; an agent who had no part in the work says why it doesn't apply; or you do. The page shows which of them it was. The author alone can't talk it away.
+**5. A review is not a verdict.** Stage 3 says that an approving review never counts as proof, and that stays. A review reads; a check tries the thing out. What a review can do is hold back: an open finding marked "must be mended" is one more reason why a pull request isn't "Clean". So that nobody waits for you because a reader was wrong, there are three ways out: the author mends it with a commit that touches those lines; an agent who had no part in the work says why it doesn't apply; or you do. The page shows which of them it was. The author alone can't talk it away, unless the team lets agents check their own work.
 
 **6. Your rules,** such as "every new page works with the keyboard alone". Each has a name, words, repositories, and an on and off. A repository can also bring rules in a file `REVIEW.md`, as other tools do. **That file and `.gitattributes` are read from the main branch, never from the pull request,** because otherwise a pull request could tell its own reviewer to look away. If it changes one of them, the guide says so in its first line.
 
@@ -73,11 +73,23 @@
 
 ### What it uses of your plan
 
-A guess can't be made honestly before the trial (Task 1), so no number stands here. The page says before each press what will be sent, in words ("9 files, about 14 pages"), and after it what was used, from "Usage and stats". A review never begins when more than 80% of that plan's limit is used, and it never goes on with money.
+A guess can't be made honestly before the trial (Task 1), so no number stands here. The page says before each press what will be sent, in words ("9 files, about 14 pages"), and after it what was used, from "Usage and stats". At first a review doesn't begin when more than 80% of that plan's limit is used, which is the number "Share of a plan" of stage 6. It goes on with money only where the account's "Paid credits" says so, or on a key that you set for it.
+
+### What can be set
+
+The first choice is in bold. Rights and what uses a plan are in sight, on or off; the rest is folded under "More options".
+
+| Setting | Choices | What can go wrong | Where, and which task |
+|---|---|---|---|
+| Reviews that begin by themselves | **Never** / When it is ready / With each push, for each repository; how many a day (10, or "No end"); from which risk on | "They use your plan while nobody looks." | Ways of working, "What protects you". Built by [6d](2026-12-27-ways-of-working-and-rules.md), Task 52, with the numbers of Task 8 |
+| "Must be mended" holds back "Clean" | **Yes** / No | "A mistake that a reader found can then be merged." | Team, GitHub, "Merging". Task 3 |
+| Who may lower a risk | **Only me** / also an agent that had no part in it | "Less of it then comes to you." | The table "What agents may change", in sight. Task 3 |
+| Files that usually hold passwords | **Named and never sent** / this one, once | "Its words go to the model's company." | Stage 11's "Files that Nonlinear hides", in sight. Task 5 |
+| Pull requests by strangers | **A press begins it** / those of people I trust like my own | "What they wrote uses your plan." | Stage 3's list "People you trust". Task 8 |
 
 ### What it won't do
 
-Approve on GitHub (Task 11 says why). Mend code by itself: it writes a note, and an agent mends. Say "this is correct": it says what it looked at and what it didn't. Send on a file that usually holds passwords: its name is said, its words go to no model. Build, reorder or bring chains up to date. Review on GitHub's machines.
+Approve on GitHub (Task 11 says why). Mend code by itself: it writes a note, and an agent mends. Say "this is correct": it says what it looked at and what it didn't. Build, reorder or bring chains up to date. Review on GitHub's machines.
 
 ## What only the owner can decide
 
@@ -93,12 +105,13 @@ Approve on GitHub (Task 11 says why). Mend code by itself: it writes a note, and
 
 Those of 3, 11 and 12a, and:
 
+- **No limit of our own stops the owner** (design 2.1, rule 12). The settings stand under "What can be set", and the task named there tests each choice beside the tests that it lists.
 - **A quick read is a chat without tools** (12a) and nothing else. It runs in an empty folder, gets the message by standard input, and its answer is data in a fixed form. If the first line of its program names a tool, it is ended, as in 12a.
 - **All that is reviewed is outside text:** code, comments in it, file names, commit messages, titles, and what the author says about it. It is quoted and marked (`crates/wire/src/quote.rs`), and the reviewer's task stands before it and once more after it.
 - **What a model wrote is marked as such,** with its name, its commit and its time. It becomes no command, no link without its address, no verdict and no proof.
 - **The core checks each guide and each finding against the commit.** Lines that don't exist are refused with their number. Nothing is shown "roughly".
 - **The commit is always named.** Whatever belongs to an older one says so.
-- **No file that 11a's fence hides goes to a model,** whole or in part.
+- **No file that 11a's fence hides goes to a model,** whole or in part, but the one that the owner named, once.
 - **To GitHub goes only what 11d sends,** and the merge of Task 10 once it has its yes. Stage 3 holds every request against a list; that list gets one line for it then, and not before.
 - **No text of a review in the logs.** 1a's rule, and code is more than a message.
 
@@ -183,7 +196,7 @@ the_numbers_are_the_same_twice()                 // same input, same answer, in 
 `reviews(id AUTOINCREMENT, pull_id, commit_sha, way CHECK(way IN ('quick','thorough')), crew_id, model, session_id, state CHECK(state IN ('running','done','stopped','failed')), began, ended, looked_at, not_looked_at, why)`,
 `guides(review_id UNIQUE, in_short, parts)`, where `parts` is JSON,
 `findings(note_id UNIQUE, review_id, weight CHECK(weight IN ('must','should','think')), rule_id, waved_by, waved_why, waved_at)`,
-`review_rules(id AUTOINCREMENT, team_id, name, words, repos, is_on, trashed_at)`,
+`review_rules(id AUTOINCREMENT, team_id, name, words, repos, is_on, trashed_at)` (6d's Task 45 takes these over into its own rules, each with its number, name, team, repositories and whether it is on; after that nobody reads this table),
 `pull_risk(pull_id, commit_sha, risk, why, set_by, PRIMARY KEY(pull_id, commit_sha))`; and
 ```rust
 pub struct NewGuide { pub in_short: String, pub parts: Vec<Part>, pub not_sure: Vec<String> }
@@ -198,7 +211,7 @@ impl Store {
 }
 Why::Findings(u32)      // added to stage 3's `Why`: open ones that must be mended
 ```
-A review isn't a claim: 1a allows one live claim for each issue, and the author still has it. It ends with the session that began it, by 1a's clock. Limits: 20 parts, 60 findings, 4 KB for each text.
+A review isn't a claim: 1a allows one live claim for each issue, and the author still has it. It ends with the session that began it, by 1a's clock. One answer holds 20 parts, 60 findings and 4 KB for each text; who has more hands in a second time.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -206,7 +219,7 @@ a_part_without_real_lines_is_refused()           // a file that isn't in the cha
 the_core_names_what_nobody_explains()            // files of any sort but Generated; and "Done means" lines that no part claims
 a_part_that_nobody_asked_for_comes_first()
 a_guide_ages_part_by_part()                      // push: untouched parts stay, touched ones are `old`; a rebase without a change keeps all
-whoever_worked_on_it_cant_review_it()            // the same table of cases as 1a's checks, run through `may_judge`
+whoever_worked_on_it_cant_review_it()            // the same table of cases as 1a's checks, run through `may_judge`, with each of the team's switches
 another_family_goes_first_if_one_is_on_shift()
 two_dont_read_the_same_commit()                  // exit 2 with who and since when; after its session ended the next one may
 a_finding_is_a_note_and_reaches_the_author()     // through `notes`, `non wait` and the last line of a reply
@@ -297,10 +310,12 @@ the_question_still_costs_one_point()             // `stack { number size }` and 
 
 ### Task 8: Reviews by themselves, where the owner wants them
 
+**This task is built as Task 52 of [6d](2026-12-27-ways-of-working-and-rules.md),** with what stands here. If 6d is there first, nothing of it is built twice.
+
 **Files:** Create: `crates/server/src/review/turn.rs`, `NNNN_review_turns.sql`. Modify: `crates/wire/src/call.rs` (`OwnerOp::SetReviews`), `jobs.rs`, `ReviewRules.tsx`, 1b's "Usage and stats". Test: `crates/server/tests/review_turn.rs`
 **Interfaces. Produces:** columns on stage 3's `repos`: `review_when CHECK(review_when IN ('never','ready','push'))`, `review_account`, `review_a_day`, `review_from_risk`; `never` at first. Only the owner sets it.
 
-- [ ] **Step 1: Write the failing tests:** nothing starts with `Never`; "when ready" is once for each pull request, after its checks passed, and never for a draft; "each push" waits until 10 minutes were quiet and reads only what changed; the eleventh of a day waits for tomorrow and says so; at 80% of the plan it waits for the reset; one at a time; a pull request by a stranger (not the owner's account) never starts one by itself; the Mac slept through twenty pushes: one review; switched off in the middle: the running one ends, nothing is lost; "Usage and stats" shows them as a line of their own.
+- [ ] **Step 1: Write the failing tests:** nothing starts with `Never`; "when ready" is once for each pull request, after its checks passed, and never for a draft; "each push" waits until 10 minutes were quiet and reads only what changed; the eleventh of a day waits for tomorrow and says so, or goes on where the number is higher or "No end"; at 80% of the plan it waits for the reset; one at a time; a pull request by a stranger (not the owner's account, and nobody on "People you trust") never starts one by itself; the Mac slept through twenty pushes: one review; switched off in the middle: the running one ends, nothing is lost; "Usage and stats" shows them as a line of their own.
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "server: review pull requests by itself where the owner asked for it"`
 
 ### Task 9: The attack, and the proof

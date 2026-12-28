@@ -145,7 +145,7 @@ The first choice is in bold. Money and rights are in sight, on or off; the rest 
 | Workers use your sign-in at GitHub | **No, Nonlinear does it for them** / Yes | "A worker can then merge, and write there in your name." | The same place, in sight. Task 13 |
 | Files that start programs by themselves | **Ask me before the merge** / Merge them too | "The next agent runs what is in them." | Team, GitHub, "Merging", in sight. Task 19 |
 | Past a rule of GitHub's, if my account may | **No** / Yes | "The rule was made to stop exactly this." | The same place, in sight. Task 19 |
-| The branch after a merge | **Stays** / Goes | "Somebody who still works on that branch has to begin a new one." | The same place, folded. Task 19 |
+| The branch after a merge | **Stays** / Goes | | Made in stage 3, read by Task 19 |
 | Works by itself; also at night; when an account is nearly used up | As the account says | One sentence if the account is at risk, when it is picked | At each account, by [More AI programs](2026-12-27-more-ai-programs.md), Task 3 |
 | May use my tools, too | **No** / Yes | "What a tool sends out is out." | Made in [Tools and skills](2026-12-27-tools-and-skills.md), Task 9 |
 | Awake while a goal runs | **Only plugged in** / also on battery / no | "The battery runs down while nobody looks." | The plan's "Permissions", folded. Task 14 |
@@ -683,7 +683,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 **Waits for:** Task 14.
 
-**Interfaces — Produces:** `OwnerOp::{StopAll, StopGoal { goal }, PauseGoal { goal }}` for the window, the menu and the phone; `Stopped { ended: Vec<RunView>, in_the_middle: Vec<String>, not_ours: Vec<SessionView>, sent_already: Vec<String> }`; a file `stopped` in the data folder. Going on is `Inside::goal_go_on`.
+**Interfaces — Produces:** `OwnerOp::{StopAll { team: Option<String> }, StopGoal { goal }, PauseGoal { goal }}` (`team`: only what runs for that team, so that the setup of stage 13 can try it on the practice project alone; the button itself is always for all) for the window, the menu and the phone; `Stopped { ended: Vec<RunView>, in_the_middle: Vec<String>, not_ours: Vec<SessionView>, sent_already: Vec<String> }`; a file `stopped` in the data folder. Going on is `Inside::goal_go_on`.
 
 - [ ] **Step 1: Write the failing tests:**
   - 200 stops at random moments, among them in the instant of a start: 5 seconds later no process of ours is left, and none starts;

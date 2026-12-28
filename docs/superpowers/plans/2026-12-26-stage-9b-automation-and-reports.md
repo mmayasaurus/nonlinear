@@ -39,7 +39,7 @@ Read on 2026-12-26 in Linear's public documentation (`linear.app/docs`) and chan
 1. **An automation has three lines:** *When* (one event, or a time), *only if* (the filter of a view), *then* (a list of changes). It reads as a sentence, and that sentence is also what the history says.
 2. **It never asks an AI by itself.** Linear's automations are run by its agent and cost credits for each run. Ours do fixed things and cost nothing. Where thinking is needed, the automation makes an issue from a template, and an agent on shift takes it like any other: with a claim, a brief, proof and a check.
 3. **Before it is switched on, it is tried on the past.** Nonlinear goes through the events of the last 30 days, looks at each issue as it was at that moment, and lists what the automation would have done. "Try it on this issue" runs the real thing and rolls it back.
-4. **It can't run away.** Three steps deep, as in 9a. The same automation touches one issue at most 10 times an hour. More than 200 changes in a minute switch it off, and you are told which and why.
+4. **It doesn't run away.** At first: three steps deep, as in 9a; the same automation touches one issue at most 10 times an hour; more than 200 changes in a minute switch it off, and you are told which and why. The numbers are yours.
 5. **Two targets:** how long until somebody takes an issue, and how long until it is done. Beside them stands how long agents waited for you, without a target.
 6. **An insight** is a filter, a measure, and one or two things to sort by. Each bar and each dot opens its issues. Under it stands what was left out and why.
 7. **A report** is made of the same parts as an update of 9a: counted, then words. It covers fixed days, not "since you last looked". Nobody is asked to check in: what agents did stands in the log.
@@ -86,9 +86,24 @@ A middle value (half took longer) needs at least 5 issues, the "slowest twentiet
 | Chart.js 4.6.4, uPlot 1.6.32 | Leave. MIT. Chart.js draws into a canvas, and its own page says that a screen reader can't read what is in there; no bar can get the keyboard. For uPlot the same is assumed, not looked up |
 | Observable Plot 0.6.19 | Leave. ISC. Brings all of d3, and draws outside React |
 
+### What can be set
+
+The first choice is in bold. Rights are in sight, on or off; the rest is folded under "More options".
+
+| Setting | Choices | What can go wrong | Where, and which task |
+|---|---|---|---|
+| Put agents in order | **No** / Yes, in Insights and at "Why?" | "They get different work, so the order can mislead you." | Usage and stats, folded. Task 10. "Who does what" reads it |
+| How often one automation may touch an issue in an hour; how many steps deep; how many changes in a minute switch it off | **10; 3; 200,** each also "No end" | "A mistake that goes round in circles stops later." | At the automation, folded. Task 2 |
+| Switch it on without looking at what it would have done | **No** / Yes | "It may touch more issues than you think." | At the automation, folded. Task 6 |
+| "Don't start without 'Done means'" | **Off** / On, for each team and type | "An agent can stand still until somebody wrote one." | Team, Proof. Task 3. It is one setting, and the rules of [6d](2026-12-27-ways-of-working-and-rules.md) show it |
+| May make and change automations | **Only me** / also agents | "An agent can then let things happen that you didn't see." | The table "What agents may change", in sight |
+| What an automation of mine may start | **Nothing** / agents, with its limits | "It uses your plans while you aren't looking." | "May Nonlinear begin work by itself?", made in stage 6. The limits stand at the automation. Task 19 |
+
+**People you trust** is stage 3's list: what comes from somebody on it is no event from outside.
+
 ### What it won't do
 - It publishes nothing, ships nothing, and writes nothing on GitHub. A changelog leaves only as text that you copy, or in a pull request like any other work.
-- It doesn't rank agents. They stand in the crew's order, and beside each comparison: "They get different work."
+- At first it doesn't rank agents. They stand in the crew's order, and beside each comparison: "They get different work."
 - It foretells nothing but what 9a's `pace` says.
 - It asks no agent for a status round.
 
@@ -96,7 +111,7 @@ A middle value (half took longer) needs at least 5 issues, the "slowest twentiet
 
 | | Recommendation | If you say nothing |
 |---|---|---|
-| 1. **May an automation start an agent** while nobody looks? | Not in this stage's first parts. Later, with limits: a few runs a day, only while a plan has room, never on paid credits (Task 19) | Never. It needs a separate yes |
+| 1. **May an automation start an agent** while nobody looks? | Not in this stage's first parts. Later, with limits that you set: a few runs a day at first, only while a plan has room, on paid credits only where the account says so (Task 19) | It stays off |
 | 2. **Which automations are there from the start?** | Six recipes, all switched off. Switch on "Tell me when a check was sent back twice" and "A fact whose day to check again has come makes an issue" | All stay off |
 | 3. **Should old issues that nobody touches be closed?** | No. A monthly issue "These 23 haven't moved for 6 months" asks you instead | Nothing is closed |
 | 4. **Your targets** | Urgent: taken within 1 hour, done within 24. High: done within a week. The rest: none | Off |
@@ -111,17 +126,18 @@ A middle value (half took longer) needs at least 5 issues, the "slowest twentiet
 
 Those of 1b, stage 4 and 9a, and:
 
+- **No limit of our own stops the owner** (design 2.1, rule 12). The settings stand under "What can be set", and the task named there tests each choice beside the tests that it lists. "No end" and "Never" are `None`.
 - **One word, one count.** The table above decides. A page that needs another count gets another word.
 - **Each number opens its issues,** also in a report from last year. If one was emptied from the trash since, it says so.
 - **Nothing unknown is 0.** `None` in Rust, and words on the screen.
-- **An automation is the owner's.** Only the owner makes, changes and switches on. An agent can propose one as a comment with the text of it; the owner's press makes it real.
+- **An automation is the owner's.** At first only the owner makes, changes and switches on. An agent can propose one as a comment with the text of it; the owner's press makes it real.
 - **An event from outside never makes an automation file work that is offered right away,** and never sets an owner, a project or a proof level. What it makes waits in Triage and is marked as from outside. Task 19 never listens to such events at all.
 - **Nothing that is required may hold an agent up in the middle of its work.** Only what that agent can add itself may be asked for at `done`, and the refusal is the line to type.
 - **GitHub only through stage 3's queue,** within its share, with its closed list of questions. The new questions go on that list.
 - **Tables change only by new numbered files,** as everywhere since the first real use.
 - **A time that came is a change too.** When the clock ran an automation and it found nothing to do, its history gets one line, because its next time was moved. So no change is without its event.
 - **Emptied means gone.** A report keeps numbers of issues and questions, never their text, so 1b's promise holds that an emptied text is nowhere in the folder. Words that somebody wrote into a report or into what is new are texts of their own, with their own place in the trash.
-- **Limits:** 100 automations for each team and 100 for all, 40 dashboards with 24 tiles each, an insight looks at 20,000 issues at most and says if there were more, 15 pipelines.
+- **No highest number of ours.** Up to 100 automations for each team and 100 for all, 40 dashboards with 24 tiles each, 20,000 issues in one insight and 15 pipelines it is tried that everything stays quick. Past that it goes on and says "This can get slow".
 - New pinned versions: d3-scale `4.0.3`, d3-shape `3.2.1` (both ISC), and for types only @types/d3-scale `4.0.9`, @types/d3-shape `3.2.0` (both MIT).
 
 ## Review Focus
@@ -213,10 +229,10 @@ the_clock_runs_a_rule_for_everything_that_fits_now();  three_missed_mornings_run
 the_trial_says_what_really_happened()                     // proptest: switch a rule on, let random things happen, then try the same rule on the same time: the same issues at the same moments. The rule only tells, so it doesn't change the course itself
 the_trial_changes_nothing();  try_on_one_issue_rolls_everything_back()       // not one row, no event, no number used up
 what_the_past_cant_say_is_counted_as_not_known()          // before the import, and emptied texts
-a_flood_switches_it_off_and_names_it()                    // 201 changes in a minute; 11 for one issue in an hour; what was done stays and can be undone in one go
+a_flood_switches_it_off_and_names_it()                    // 201 changes in a minute; 11 for one issue in an hour; other numbers, and "No end"; what was done stays and can be undone in one go
 a_circle_over_two_teams_and_the_clock_ends()
 an_event_from_outside_sets_no_owner_project_or_proof()    // and leaves nothing in To do
-an_agent_reads_rules_and_cant_change_them();  a_switched_off_rule_keeps_its_history()
+an_agent_reads_rules_and_cant_change_them();  /* at first; with the owner's tick it can */  a_switched_off_rule_keeps_its_history()
 a_new_version_of_a_rule_says_what_changed()               // history, and "Put back"
 the_six_recipes_are_valid_and_off()
 ```
@@ -246,7 +262,7 @@ the_six_recipes_are_valid_and_off()
 
 ### Task 6: Web: automations
 **Files:** Create: `web/src/screens/automations/`. Modify: 9a's `screens/rules/` (it becomes the part for Triage), `screens/{history,team}/`. Test: `web/tests/automations.spec.ts`. **Waits for:** Tasks 1 (first group), 2 to 5
-- [ ] **Step 1: Write the failing browser tests:** an automation reads as one sentence, also to VoiceOver, and each part of the sentence is what one presses to change it; "What would it have done?" lists the last 30 days with issue and change, says how many it looked at and what isn't known, and must be opened once before the switch works; "Try it on an issue" says "Nothing was changed"; recipes stand at the top of an empty page; each has "Last ran", how often this week, and what it did, each line leading to its issue; "Take back what it did today" is one undo; one that was switched off stands at the top with the reason; on an issue the history says "by the automation "…"" with a link; what has to be there first is set in a team's settings and says how many open issues lack it now; it copies as text and can be made from such a text, which is shown first.
+- [ ] **Step 1: Write the failing browser tests:** an automation reads as one sentence, also to VoiceOver, and each part of the sentence is what one presses to change it; "What would it have done?" lists the last 30 days with issue and change, says how many it looked at and what isn't known, and at first has to be opened once before the switch works; "Try it on an issue" says "Nothing was changed"; recipes stand at the top of an empty page; each has "Last ran", how often this week, and what it did, each line leading to its issue; "Take back what it did today" is one undo; one that was switched off stands at the top with the reason; on an issue the history says "by the automation "…"" with a link; what has to be there first is set in a team's settings and says how many open issues lack it now; it copies as text and can be made from such a text, which is shown first.
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit.** `git commit -m "web: make, try and switch automations"`
 
 ### Task 7: Core and `non`: targets for how long something may wait
@@ -395,9 +411,9 @@ a_release_name_from_outside_is_text();  it_stays_within_githubs_share();  nothin
 ### Task 19: Automations that start an agent (after 6b and 12b, and a separate yes)
 **Files:** Modify: `rule_effects.rs`, `crates/server/src/runner.rs` (12b), `screens/automations/`. Create: `NNNN_runs.sql`. Test: `crates/core/tests/runs.rs`, `crates/server/tests/automation_runs.rs` with the stand-in programs
 
-**Interfaces. Produces:** `Effect::Start { crew: i64, template: i64, limits: RunLimits }`; `RunLimits { a_day: u8, at_once: u8, plan_below: u8, minutes: u16 }`, with 3, 1, 60 percent and 60 minutes filled in; a limit for all of them together (10 a day). The core only says that a run is due (`runs_due`); the server's runner starts it, by the same single way as a chat that works in a project.
+**Interfaces. Produces:** `Effect::Start { crew: i64, template: i64, limits: RunLimits }`; `RunLimits { a_day: Option<u32>, at_once: u32, plan_below: u8, minutes: Option<u32> }`, with 3, 1, 60 percent and 60 minutes filled in, and `None` for "No end"; a number for all of them together (10 a day at first). The core only says that a run is due (`runs_due`); the server's runner starts it, by the same single way as a chat that works in a project.
 - [ ] **Step 1: The threat model on one page,** and the owner reads it: who could set a run off, with what words, and what the run may do.
-- [ ] **Step 2: Write the failing tests:** `off_until_the_owner_says_yes_to_this_one` (in the pane that the app draws itself, 12b); `an_event_from_outside_never_starts_anything` (also not through an issue, a comment, a commit or another automation in between); `no_plan_reading_no_run`, and none above the limit; `never_on_paid_credits`, and no key in its environment; `a_run_is_a_chat_in_a_worktree_with_claim_and_hooks`; `it_asks_for_permission_like_any_other_and_waits_without_holding_anybody_up`; `pause_new_claims_stops_these_first`; `the_mac_slept_and_ten_were_due` (one, and it says so); `a_run_that_hangs_is_ended_and_leaves_a_handoff`; `two_starts_for_one_event_are_one`; `each_says_what_it_used_as_far_as_its_program_tells`.
+- [ ] **Step 2: Write the failing tests:** `off_until_the_owner_says_yes_to_this_one` (in the pane that the app draws itself, 12b); `an_event_from_outside_never_starts_anything` (also not through an issue, a comment, a commit or another automation in between; somebody on "People you trust" isn't outside); `no_plan_reading_no_run`, and none above the limit; `never_on_paid_credits`, unless the account's setting says so, and no key in its environment that wasn't set for this project; `a_run_is_a_chat_in_a_worktree_with_claim_and_hooks`; `it_asks_for_permission_like_any_other_and_waits_without_holding_anybody_up`; `pause_new_claims_stops_these_first`; `the_mac_slept_and_ten_were_due` (one, and it says so); `a_run_that_hangs_is_ended_and_leaves_a_handoff`; `two_starts_for_one_event_are_one`; `each_says_what_it_used_as_far_as_its_program_tells`.
 - [ ] **Step 3: Run, implement, run.** Expected: 11 passed. **It is attacked by a fresh agent. Then the owner's yes, for one automation, and a week of watching it.**
 - [ ] **Step 4: Commit.** `git commit -m "core, server: let an automation start an agent within limits"`
 
