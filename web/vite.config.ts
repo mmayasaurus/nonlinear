@@ -54,6 +54,11 @@ export default defineConfig(({ mode }) => ({
       outDir: 'node_modules/.dev',
       rolldownOptions: { input: 'dev.html' },
     }),
+    // And with the window around screens that are made up: `vite build --mode shell`.
+    ...(mode === 'shell' && {
+      outDir: 'node_modules/.shell',
+      rolldownOptions: { input: 'shell.html' },
+    }),
   },
   preview: { headers: { 'Content-Security-Policy': POLICY } },
   test: {

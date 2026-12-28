@@ -4,10 +4,13 @@ import { flagKind, flagName, LabelDot, PriorityMark, priorityName, ProjectMark, 
 import { Portrait } from '../../icons/portraits.tsx'
 import { dayInWords, Lasting, Overdue } from '../../parts/ago.tsx'
 import { flagOthers, flagWords } from '../../parts/flag-words.ts'
+import { listed } from '../../parts/listed.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { GroupOf } from './arrange.ts'
 import { flagsOf } from './flags.ts'
 import type { Known } from './view.ts'
+
+export { listed }
 
 /** What the owner is called among the owners of an issue. */
 export const OWNER = 'owner'
@@ -26,12 +29,6 @@ export function Face({ name, known, size = 20 }: { name: string; known: Known; s
 
 export function issues(count: number): string {
   return `${String(count)} ${count === 1 ? 'issue' : 'issues'}`
-}
-
-/** "one", "one and two", "one, two and three" */
-export function listed(words: readonly string[], and = 'and'): string {
-  if (words.length < 2) return words[0] ?? ''
-  return `${words.slice(0, -1).join(', ')} ${and} ${words.at(-1) ?? ''}`
 }
 
 // ---------- Groups ----------

@@ -46,15 +46,12 @@
     max-width: none;
   }
 
-  /* Without words it takes no room, but it is there: VoiceOver only reads words that come
-     into something that it knows already. */
-  .question-said {
-    color: var(--stuck);
-    font-size: 13px;
-    line-height: 1.4;
+  /* It ends where the choices end. */
+  .question-own {
+    max-width: 640px;
 
-    &:empty {
-      position: absolute;
+    .question-ways-beside ~ & {
+      max-width: none;
     }
   }
 }

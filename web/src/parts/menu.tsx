@@ -129,9 +129,20 @@ export function Menu({
   )
 }
 
+interface AloneProps extends ListProps {
+  onClose: () => void
+  /** Which lines these are, such as the words that they were found for. When it changes, they
+      are new lines: none of them is marked any more, whatever was marked before. Without it,
+      typing marks the first line. */
+  lines?: string
+  /** The first line is marked when the lines are new, so that Enter does it. Not for a line
+      that changes something at once. */
+  startsAtFirst?: boolean
+}
+
 /** The lines of a menu by themselves, without a window of their own: for the command menu,
     in a `Dialog` with a `label`. `onClose` comes after something was chosen. */
-export function MenuLines({ onClose, ...list }: ListProps & { onClose: () => void }) {
+export function MenuLines({ onClose, ...list }: AloneProps) {
   return (
     <div className="pop-alone">
       <List {...list} onClose={onClose} />
@@ -141,10 +152,11 @@ export function MenuLines({ onClose, ...list }: ListProps & { onClose: () => voi
 
 interface LinesProps extends ListProps {
   startsAtFirst?: boolean
+  lines?: string
   onClose?: () => void
 }
 
-function List({ label, children, head, startsAtFirst = false, onClose, ...searching }: LinesProps) {
+function List({ label, children, head, startsAtFirst = false, lines, onClose, ...searching }: LinesProps) {
   const opened = useEffectEvent(() => searching.onSearch?.(''))
   useEffect(() => {
     opened()
@@ -154,10 +166,13 @@ function List({ label, children, head, startsAtFirst = false, onClose, ...search
       {head && <div className="pop-head"><AnyWords inRow>{head}</AnyWords></div>}
       <Searched {...searching}>
         <Lines
+          // New lines are a new list. React Aria has no other way to take a mark away, and
+          // would mark the first line again as soon as another line comes.
+          key={lines}
           aria-label={label}
           className="pop-lines"
           renderEmptyState={() => <Nothing>{searching.nothing}</Nothing>}
-          {...(startsAtFirst && !searching.search && { autoFocus: 'first' as const })}
+          {...(startsAtFirst && (!searching.search || lines !== undefined) && { autoFocus: 'first' as const })}
           {...(onClose && { onClose })}
         >
           {children}
@@ -198,16 +213,23 @@ export function Searched({
     takes the list out of the way of Tab, and says so anew when it draws. */
 function Reached({ children }: { children: ReactNode }) {
   const [watch] = useState(() => (box: HTMLDivElement | null) => {
-    const list = box?.querySelector<HTMLElement>('.pop-lines')
-    if (!list) return
+    if (!box) return
+    let seen: HTMLElement | null = null
     const look = () => {
+      // The list can be a new one: `lines` of `MenuLines`.
+      const list = box.querySelector<HTMLElement>('.pop-lines')
+      if (list !== seen) {
+        sizes.disconnect()
+        if (list) sizes.observe(list)
+        seen = list
+      }
+      if (!list) return
       const reach = list.scrollHeight > list.clientHeight ? 0 : -1
       if (list.tabIndex !== reach) list.tabIndex = reach
     }
     const sizes = new ResizeObserver(look)
-    sizes.observe(list)
     const changes = new MutationObserver(look)
-    changes.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ['tabindex'] })
+    changes.observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['tabindex'] })
     look()
     return () => {
       sizes.disconnect()

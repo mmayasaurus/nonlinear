@@ -1,0 +1,280 @@
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
+import { Ago, useClock, When } from '../../parts/ago.tsx'
+import { Button } from '../../parts/button.tsx'
+import type { Drafting, Sending } from '../../parts/drafts.ts'
+import { Empty } from '../../parts/empty.tsx'
+import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
+import { useNextLine } from '../../parts/lines.ts'
+import { Leads } from '../../parts/link.tsx'
+import { listed } from '../../parts/listed.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
+import type { CrewView } from '../../wire/CrewView.ts'
+import { agentOfDraft, isWritingAbout } from './agent-draft.ts'
+import { AgentMenu } from './agent-menu.tsx'
+import { CrewScreen } from './head.tsx'
+import { HeardAt } from './heard.tsx'
+import { No } from './no.tsx'
+import type { AccountView } from '../../wire/AccountView.ts'
+import type { CrewMember } from '../../wire/CrewMember.ts'
+import type { RetiredView } from '../../wire/RetiredView.ts'
+import type { CrewLinks } from './types.ts'
+import { doingNow } from './words.ts'
+
+export interface CrewPageProps {
+  /** In the order in which they stand. */
+  members: readonly CrewMember[]
+  retired: readonly RetiredView[]
+  accounts: readonly AccountView[]
+  links: CrewLinks
+  /** Whose work is open beside the list: the number of a `CrewView`. */
+  chosen?: number | null
+  /** That work: a `WorkStrip`. */
+  beside?: ReactNode
+  /** The drafts of the page: what somebody wrote in the form about an agent and didn't save. */
+  writing: Drafting
+  onAdd: () => void
+  onChange: (crew: CrewView) => void
+  onShowSignOn: (crew: CrewView) => void
+  onRetire: (crew: CrewView) => void
+  onBringBack: (gone: RetiredView) => void
+  /** How far that has come, for each agent by its number. `isSaving` is set in the same moment
+      as `onBringBack` is called. A no stands on the line of that agent until it is sent again. */
+  bringingBack?: Readonly<Record<number, Sending>>
+  off?: string | undefined
+}
+
+/** The crew: who is on shift, what each one is doing, and what it runs on. */
+export function CrewPage({ members, retired, accounts, links, chosen = null, beside, writing, onAdd, bringingBack = {}, off, ...does }: CrewPageProps) {
+  const paid = accounts.filter(({ signed_in, own_key }) => signed_in === 'paid_key' && !own_key).map(({ label }) => label)
+  const isPaid = ({ crew }: CrewMember) => crew.account !== null && paid.includes(crew.account)
+  const list = useRef<HTMLElement>(null)
+  // When the strip closes, whoever had the focus in it goes back to the agent it was about.
+  const last = useRef(chosen)
+  useEffect(() => {
+    const before = last.current
+    last.current = chosen
+    if (chosen !== null || before === null || document.activeElement !== document.body) return
+    const row = list.current?.querySelector<HTMLElement>(`[data-agent="${String(before)}"] .crew-line`)
+    ;(row ?? list.current)?.focus()
+  }, [chosen])
+  // Whoever was brought back from here stands in another list now, and the button that had
+  // the focus is gone. The focus goes along, to the line of that agent. A second Enter that was
+  // meant for the button would open its work there, so the keys rest.
+  const cameBack = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const id = cameBack.current
+    if (id === null || !members.some(({ crew }) => crew.id === id)) return
+    cameBack.current = null
+    const has = document.activeElement
+    if (has && has !== document.body && has.tagName !== 'MAIN') return
+    agentLine(id)?.focus()
+    restKeys()
+  }, [members])
+  const lines = useNextLine()
+  const gone = useNextLine()
+  // What was begun and not saved is kept, and the button says so.
+  const add = isWritingAbout(writing.drafts, undefined) ? (
+    <Button look="primary" icon="write" onPress={onAdd} off={off} label="Go on writing about a new agent">
+      Go on writing
+    </Button>
+  ) : (
+    <Button look="primary" icon="plus" onPress={onAdd} off={off}>
+      Add an agent
+    </Button>
+  )
+  /** Where words were written whose agent isn't in the list any more. */
+  const lost = (name: string) => {
+    const about = agentOfDraft(name)
+    if (about?.id === undefined || (about.part !== 'name' && about.part !== 'strengths')) return null
+    if (members.some(({ crew }) => crew.id === about.id)) return null
+    const what = about.part === 'name' ? 'a new name for' : 'what it is good at, for'
+    const one = retired.find(({ id }) => id === about.id)
+    return one ? `${what} ${one.name}, which is retired now` : `${what} an agent that isn’t in the crew any more`
+  }
+  return (
+    <CrewScreen page="crew" links={links} action={add}>
+      <PaidKey names={members.filter(isPaid).map(({ crew }) => crew.name)} href={links.accounts} />
+      <div className="crew-body">
+        <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1}>
+          <div className="crew-inside">
+          <YouWereWriting {...writing} gone={lost} />
+          {members.length === 0 ? (
+            <div className="crew-empty">
+              <Empty icon="crew" title="Nobody is in the crew yet">
+                Give an agent a name here, and then tell it that name.
+              </Empty>
+            </div>
+          ) : (
+            <>
+              <div className="crew-titles crew-columns" aria-hidden="true">
+                <span>Agent</span>
+                <span>Good at</span>
+                <span>Right now</span>
+                <span>Runs on</span>
+                <span>Last heard from</span>
+              </div>
+              <ul ref={lines}>
+                {members.map((member) => (
+                  <Member
+                    key={member.crew.id}
+                    member={member}
+                    href={links.agent(member.crew.id)}
+                    isChosen={member.crew.id === chosen}
+                    isPaid={isPaid(member)}
+                    menu={
+                      <AgentMenu
+                        name={member.crew.name}
+                        off={off}
+                        isWriting={isWritingAbout(writing.drafts, member.crew.id)}
+                        returnTo={() => list.current}
+                        onChange={() => { does.onChange(member.crew) }}
+                        onShowSignOn={() => { does.onShowSignOn(member.crew) }}
+                        onRetire={() => { does.onRetire(member.crew) }}
+                      />
+                    }
+                  />
+                ))}
+              </ul>
+            </>
+          )}
+          {retired.length > 0 && (
+            <section className="crew-retired" aria-label="Retired">
+              <h2>Retired</h2>
+              <ul ref={gone}>
+                {retired.map((one) => (
+                  <Retired
+                    key={one.id}
+                    one={one}
+                    sending={bringingBack[one.id]}
+                    off={off}
+                    onBringBack={() => {
+                      cameBack.current = one.id
+                      does.onBringBack(one)
+                    }}
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
+          </div>
+        </section>
+        {beside && <div className="crew-beside">{beside}</div>}
+      </div>
+    </CrewScreen>
+  )
+}
+
+/** The line of an agent in the list, if it is there. For the `returnTo` of what comes up by
+    itself about an agent, such as how a new one signs on. */
+export function agentLine(id: number): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`.crew-row[data-agent="${String(id)}"] .crew-line`)
+}
+
+/** For the `returnTo` of the question before an agent is retired. After a no the agent is still
+    there, and the focus goes back to its menu, which opened the question. After a yes it has
+    left the list: then it is the line that stood after it, else the one before, else the list.
+    Ask for it once, when the question opens: it notes who stands where at that moment. */
+export function lineOrNext(id: number): ReturnTo {
+  const all = [...document.querySelectorAll<HTMLElement>('.crew-row')].map((row) => Number(row.dataset['agent']))
+  const at = all.indexOf(id)
+  const others = at < 0 ? [] : [...all.slice(at + 1), ...all.slice(0, at).reverse()]
+  return () =>
+    document.querySelector<HTMLElement>(`.crew-row[data-agent="${String(id)}"] .crew-more button`) ??
+    others.map(agentLine).find((line) => line !== null) ??
+    document.querySelector<HTMLElement>('.crew-list')
+}
+
+/** Agents that cost money with every request. It stays until none does. */
+function PaidKey({ names, href }: { names: readonly string[]; href: string }) {
+  if (names.length === 0) return null
+  return (
+    <div className="crew-paid" role="status">
+      <Icon name="key" size={19} color="stuck" />
+      <p>
+        <strong>
+          <Words>{listed(names)}</Words> {names.length === 1 ? 'runs' : 'run'} on a paid key.
+        </strong>{' '}
+        Each request costs money, and your plan isn’t used.
+      </p>
+      <Button href={href}>Sign in with your plan</Button>
+    </div>
+  )
+}
+
+interface MemberProps {
+  member: CrewMember
+  href: string
+  isChosen: boolean
+  isPaid: boolean
+  menu: ReactNode
+}
+
+function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, isPaid, menu }: MemberProps) {
+  const { words, color } = doingNow(work, on_shift)
+  const isLoud = color !== 'ink' && color !== 'mut'
+  // On the ground of the one that is chosen some colors would be hard to read.
+  const now = { color: `var(--${isChosen && color !== 'mut' ? 'ink' : color})` }
+  return (
+    <li className="crew-row" data-key={crew.id} data-agent={crew.id} data-chosen={isChosen || undefined}>
+      <Leads href={href} className="crew-line crew-columns" current={isChosen}>
+        <span className="crew-who">
+          <Portrait name={crew.name} face={crew.portrait} size={38} silent />
+          <span>
+            <strong><Words>{crew.name}</Words></strong>
+            <small className="crew-family">{crew.family}</small>
+            <small className="crew-now-below" style={isLoud ? now : undefined} data-loud={isLoud || undefined}>{words}</small>
+          </span>
+        </span>
+        <span className="crew-good"><Words>{crew.strengths}</Words></span>
+        <span className="crew-now" style={now}>{words}</span>
+        <span className="crew-runs">
+          {isPaid ? (
+            <span className="crew-costs">
+              <Icon name="key" size={17} />
+              <Words>{`${crew.account ?? ''}, on a paid key`}</Words>
+            </span>
+          ) : (
+            <Words>{crew.account ?? 'No account yet'}</Words>
+          )}
+        </span>
+        <span className="crew-heard">
+          {last_heard === null ? 'Not yet' : on_shift ? <HeardAt at={last_heard} begins /> : <When at={last_heard} />}
+        </span>
+      </Leads>
+      <span className="crew-more">{menu}</span>
+    </li>
+  )
+}
+
+interface RetiredProps {
+  one: RetiredView
+  sending: Sending | undefined
+  onBringBack: () => void
+  off: string | undefined
+}
+
+function Retired({ one: { id, name, portrait, since, finished }, sending, onBringBack, off }: RetiredProps) {
+  const { isSaving = false, refused } = sending ?? {}
+  const isNew = useClock((now) => now - since < 60_000)
+  return (
+    <li className="crew-gone" data-key={`retired ${String(id)}`}>
+      <span className="crew-gone-face">
+        <Portrait name={name} face={portrait} size={38} silent />
+      </span>
+      <span>
+        <strong><Words>{name}</Words></strong>
+        <small>
+          Retired {isNew ? 'just now' : <Ago at={since} />}. It finished {finished}{' '}
+          {finished === 1 ? 'issue' : 'issues'} in the last 30 days.
+        </small>
+        {refused !== undefined && !isSaving && <small><No>{refused}</No></small>}
+      </span>
+      <Button icon="undo" onPress={onBringBack} isPending={isSaving} off={off} label={`Bring back ${name}`}>
+        Bring back
+      </Button>
+    </li>
+  )
+}

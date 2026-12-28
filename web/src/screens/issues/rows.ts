@@ -1,5 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import type { Selection } from 'react-aria-components/GridList'
+import { lettersAreShortcuts } from '../../parts/lines.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Group } from './arrange.ts'
 import type { RowsLook } from './row.tsx'
@@ -146,8 +147,7 @@ export function useRows({ groups, chosen, onChoose, onOpen, onChange }: RowsProp
       onAction: (key: string | number) => {
         onOpen(String(key))
       },
-      // The letters are keys of ours.
-      disallowTypeAhead: true,
+      ...lettersAreShortcuts,
     },
   } as const
 }

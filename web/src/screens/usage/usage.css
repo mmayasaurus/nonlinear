@@ -1,0 +1,674 @@
+@layer screens {
+  /* How wide the page is counts here, not how wide the window is: the sidebar can go. */
+  .usage {
+    container: usage / inline-size;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+
+    .muted {
+      color: var(--mut);
+      font-weight: 400;
+    }
+
+    h2 {
+      font-size: 15px;
+      white-space: nowrap;
+    }
+  }
+
+  .usage-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    /* A name can have 100 letters and no place to break. It never makes the page wider. */
+    overflow-wrap: anywhere;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    padding: 16px 24px 10px;
+
+    > * {
+      flex: none;
+    }
+  }
+
+  .usage-now {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 32px;
+
+    > p {
+      flex: 1;
+      min-width: 0;
+      font-size: 16px;
+    }
+    > .button {
+      flex: none;
+    }
+  }
+
+  .usage-asked {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--mut);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .usage-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 30px;
+  }
+
+  /* The section has the focus when a button in it went. Inside, or the page cuts the ring off. */
+  .tokens-all:focus-visible {
+    outline-offset: -2px;
+    border-radius: 6px;
+  }
+
+  /* What a word means, behind its "i". */
+  .explained {
+    padding: 12px 14px;
+    line-height: 1.45;
+
+    p + p {
+      margin-top: 8px;
+    }
+    strong {
+      font-weight: 600;
+    }
+  }
+
+  .usage-head > span:has(.button-tiny) {
+    margin-left: -6px;
+  }
+
+  .usage-sub {
+    flex: 1;
+    min-width: 0;
+    color: var(--mut);
+  }
+
+  .usage-foot {
+    margin-top: 8px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* How full the plans are. */
+  .plans {
+    margin-top: 8px;
+  }
+
+  .plan {
+    display: flex;
+    gap: 20px;
+    padding: 9px 0;
+
+    /* It has the focus after "Ask again" went. Inside, or the page would cut the ring off. */
+    &:focus-visible {
+      outline-offset: -2px;
+      border-radius: 6px;
+    }
+
+    & + & {
+      border-top: 1px solid var(--line);
+    }
+  }
+
+  .plan-who {
+    flex: none;
+    width: 190px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+
+    h3 {
+      font-size: 15px;
+      line-height: 22px;
+      overflow-wrap: anywhere;
+    }
+
+    /* When it was asked, or that it is being asked. */
+    small {
+      color: var(--mut);
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .plan[data-single] & {
+      flex-direction: row;
+      align-items: center;
+      gap: 10px;
+    }
+  }
+
+  .faces {
+    display: inline-flex;
+    vertical-align: middle;
+    gap: 4px;
+  }
+
+  .plan-says {
+    flex: 1;
+    min-width: 0;
+
+    p {
+      min-height: 22px;
+      line-height: 22px;
+    }
+
+    .button-text {
+      min-height: 22px;
+      font-size: inherit;
+    }
+  }
+
+  .whole {
+    white-space: nowrap;
+  }
+
+  .plan-said .button {
+    margin-left: 5px;
+  }
+
+  .plan-said strong {
+    font-weight: 600;
+
+    &[data-look='stuck'] {
+      color: var(--stuck);
+    }
+    &[data-look='prog'] {
+      color: var(--prog);
+    }
+
+    svg {
+      margin: 0 3px 0 1px;
+      vertical-align: -3.5px;
+    }
+  }
+
+  .limit {
+    display: grid;
+    grid-template-columns: 170px minmax(0, 1fr) 80px 226px;
+    align-items: center;
+    gap: 14px;
+    min-height: 22px;
+  }
+
+  .limit-bar {
+    width: 100%;
+    height: 8px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--rev) 18%, var(--panel));
+    fill: var(--rev);
+
+    [data-bad] & {
+      background: color-mix(in srgb, var(--stuck) 18%, var(--panel));
+      fill: var(--stuck);
+    }
+  }
+
+  .limit-used {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .limit-again {
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  /* Tables of numbers. */
+  .numbers {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+
+    th,
+    td {
+      height: 26px;
+      padding: 0 0 0 10px;
+      overflow: hidden;
+      font-weight: 400;
+      text-align: left;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    &[data-look='high'] tbody :is(th, td) {
+      height: 31px;
+    }
+
+    :is(th, td):first-child {
+      padding-left: 0;
+    }
+
+    thead th {
+      height: 24px;
+      border-bottom: 1px solid var(--line);
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    [data-number] {
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+
+    strong {
+      font-weight: 600;
+    }
+    /* A long name ends with three dots inside its cell. */
+    th > strong {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  .person {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+
+    strong {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  /* A number that can be pressed looks like the others, until somebody is at it. The place to
+     press is larger than the number. */
+  .count {
+    min-height: 24px;
+    margin: 0 -8px;
+    padding: 0 8px;
+    border-radius: 5px;
+    text-align: inherit;
+    font-variant-numeric: inherit;
+
+    &[data-hovered] {
+      background: var(--sel);
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  /* Inside a sentence it is wide enough, and would lie over the words beside it. */
+  .fact p .count {
+    margin: 0;
+    padding: 0;
+  }
+
+  .numbers [data-number]:has(.count) {
+    overflow: visible;
+  }
+
+  /* What was read and written. */
+  .tokens {
+    display: flex;
+    gap: 36px;
+    margin-top: 10px;
+  }
+
+  .by-day {
+    flex: 1;
+    min-width: 0;
+
+    figcaption {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 30px;
+      margin-bottom: 8px;
+      font-size: 13px;
+
+      strong {
+        font-weight: 600;
+      }
+    }
+  }
+
+  .by-day-table {
+    height: 230px;
+    overflow-y: auto;
+
+    @container usage (width < 1040px) {
+      height: 148px;
+    }
+  }
+
+  .by-what {
+    flex: 0 0 590px;
+    min-width: 0;
+
+    .usage-foot {
+      margin-top: 4px;
+    }
+  }
+
+  .by-what-ways {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 6px;
+  }
+
+  .token-issue {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    .muted {
+      font-size: 13px;
+    }
+    strong {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  .token-much {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+
+    svg {
+      flex: 1;
+      width: 0;
+      height: 8px;
+      fill: var(--rev);
+    }
+    span {
+      width: 38px;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+  }
+
+  .not-counted {
+    display: flex;
+    gap: 48px;
+    margin-top: 12px;
+    padding: 24px 26px 26px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+
+    > :first-child {
+      flex: 1;
+      min-width: 0;
+    }
+    > :last-child {
+      flex: 0 0 380px;
+    }
+    h3 {
+      font-size: 17px;
+    }
+    h4 {
+      margin-bottom: 6px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    p {
+      margin: 8px 0 18px;
+      line-height: 1.55;
+      text-wrap: pretty;
+    }
+    dl > div {
+      display: flex;
+      gap: 14px;
+      padding: 7px 0;
+    }
+    dt {
+      flex: none;
+      width: 70px;
+      font-weight: 600;
+    }
+  }
+
+  /* What was done. */
+  .work-span {
+    margin-top: -4px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+
+  .work {
+    display: flex;
+    gap: 40px;
+    margin-top: 18px;
+  }
+
+  .work-left {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+  }
+
+  .work-right {
+    flex: 0 0 490px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .pile {
+    display: flex;
+    gap: 4px;
+
+    > :last-child {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
+  .pile-sums {
+    flex: none;
+    width: 96px;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.3;
+
+    > p:nth-child(2) {
+      margin-top: auto;
+    }
+    > .button {
+      align-self: flex-start;
+      margin-top: 4px;
+    }
+
+    big {
+      font-size: 20px;
+      font-weight: 700;
+    }
+    /* Only what says which bars it is: the words of the button below are in a span too. */
+    span[data-side] {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+
+      &::before {
+        content: '';
+        width: 9px;
+        height: 9px;
+        border-radius: 2px;
+        background: var(--rev);
+      }
+      &[data-side='down']::before {
+        background: color-mix(in srgb, var(--mut) 70%, var(--panel));
+      }
+    }
+  }
+
+  .facts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 28px;
+
+    > div {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+  }
+
+  .fact {
+    padding-top: 11px;
+    border-top: 1px solid var(--line);
+
+    h3 {
+      margin-bottom: 5px;
+      font-size: 14px;
+    }
+    p {
+      line-height: 1.5;
+      text-wrap: pretty;
+    }
+    li {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-height: 24px;
+
+      > :last-child {
+        white-space: nowrap;
+      }
+    }
+    .fact-more {
+      margin-top: 5px;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  .slow-issue {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    line-height: 24px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    .muted {
+      font-size: 13px;
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  .checks {
+    display: block;
+    width: 100%;
+    height: 8px;
+    margin: 7px 0 8px;
+    border-radius: 4px;
+
+    rect {
+      fill: var(--done);
+    }
+    [data-part='sent_back'] {
+      fill: var(--prog);
+    }
+    [data-part='open'] {
+      fill: var(--check);
+    }
+  }
+
+  .check-line {
+    gap: 8px;
+  }
+
+  .overdue {
+    color: var(--prog);
+  }
+
+  /* The smallest window. */
+  @container usage (width < 1040px) {
+    .usage-body {
+      gap: 18px;
+      padding-top: 14px;
+    }
+
+    .usage-body[data-page='plans'] .usage-sub {
+      visibility: hidden;
+      height: 0;
+    }
+
+    .plans {
+      margin-top: 4px;
+    }
+
+    .plan:not([data-single]) {
+      display: block;
+      padding: 8px 0 9px;
+
+      .plan-who {
+        flex-direction: row;
+        align-items: center;
+        gap: 10px;
+        width: auto;
+        margin-bottom: 3px;
+      }
+    }
+    .plan[data-single] .plan-who {
+      width: auto;
+    }
+
+    .limit {
+      grid-template-columns: 150px minmax(0, 1fr) 76px 196px;
+    }
+
+    .tokens {
+      flex-direction: column;
+      gap: 9px;
+    }
+    .by-day,
+    .by-what {
+      flex: none;
+    }
+
+    .not-counted {
+      flex-direction: column;
+      gap: 22px;
+
+      > :last-child {
+        flex: none;
+      }
+    }
+
+    .work-span {
+      padding-top: 12px;
+    }
+    .work {
+      flex-direction: column;
+      gap: 24px;
+      margin-top: 14px;
+    }
+    .work-left {
+      gap: 18px;
+    }
+    .work-right {
+      flex: none;
+    }
+  }
+}
