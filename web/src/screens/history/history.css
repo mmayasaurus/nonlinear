@@ -62,6 +62,9 @@
     padding: 4px 34px 12px;
   }
   .past-scroll {
+    /* The words for screen readers in its lines have their place in here, or they would make
+       the whole page taller. */
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow: auto;

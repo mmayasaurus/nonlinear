@@ -668,6 +668,20 @@ test('in the history of one issue, the question before an undo says that other i
   expect(await asked(page)).toEqual([])
 })
 
+test('in the smallest window only the lines of a history can be scrolled, and never the whole page', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  for (const show of ['History', 'HistorySteps', 'HistoryOneSteps']) {
+    await openStill(page, show)
+    const [inside, whole] = await page.evaluate(() => {
+      const lines = document.querySelector('.past-scroll')
+      return [lines ? lines.scrollHeight - lines.clientHeight : 0, document.documentElement.scrollHeight - window.innerHeight]
+    })
+    // There is something to scroll, or this would say nothing.
+    if (show !== 'HistoryOneSteps') expect(inside, show).toBeGreaterThan(0)
+    expect(whole, show).toBe(0)
+  }
+})
+
 test('the history of everything names the issue of each line, shows whose lines are asked for, and says what is missing', async ({ page }) => {
   await openStill(page, 'HistoryAll', { wait: '50' })
   const lines = page.locator('.past-line')
