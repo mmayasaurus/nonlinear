@@ -74,6 +74,8 @@ test('a text that is refused stays, until it is saved or let go', async ({ nonli
   await page.keyboard.press('Escape')
   await expect(list(page)).toHaveCount(0)
   await expect(bar(page)).toContainText('1 change isn’t saved')
+  // So soon after the first, a press at the same place is the second half of a double one.
+  await page.mouse.move(5, 5)
   await bar(page).getByRole('button', { name: 'Look at it' }).click()
   await list(page).getByRole('button', { name: 'Save it again' }).click()
   // It is refused again, and is still there.
