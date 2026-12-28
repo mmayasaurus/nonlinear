@@ -250,6 +250,78 @@ test('while an issue is being created, nothing that is typed is lost or becomes 
   await expect(titleOf(page)).toHaveValue('Another thought')
 })
 
+test('with "Create another" nothing is typed into the wrong place, however long the server takes', async ({ page }) => {
+  await openStill(page)
+  await tryThis(page, { lag: 1_000 })
+  await press(page, 'Write a new issue')
+  await newIssue(page).getByText('Create another').click()
+  const answer = async (id: string) => {
+    await page.clock.runFor(1_000)
+    await expect(newIssue(page).getByText(`${id} is filed`)).toBeVisible()
+  }
+  // From the button, which goes off with the new draft because that has no title yet.
+  const create = newIssue(page).getByRole('button', { name: 'Create issue' })
+  const { x, y } = await middle(create)
+  await page.mouse.click(x, y)
+  await page.keyboard.type('After a press')
+  await expect(titleOf(page)).toHaveValue('After a press')
+  await answer('TST-37')
+  let number = 38
+  for (const key of ['Enter', 'Space', 'Meta+Enter']) {
+    await create.focus()
+    await page.keyboard.press(key)
+    await page.keyboard.type(`After ${key}`)
+    await expect(titleOf(page), key).toHaveValue(`After ${key}`)
+    await answer(`TST-${String(number++)}`)
+    await expect(titleOf(page), key).toBeFocused()
+  }
+
+  // In each of these the answer comes in the middle of a sentence.
+  // The text of the next one.
+  await page.keyboard.press('Meta+Enter')
+  await page.keyboard.type('The next title')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('A long text')
+  await answer('TST-41')
+  await page.keyboard.type(' that goes on')
+  await expect(textOf(page)).toHaveValue('A long text that goes on')
+  await expect(titleOf(page)).toHaveValue('The next title')
+  // Its title, sent from the text of the one before.
+  await page.keyboard.press('Meta+Enter')
+  await page.keyboard.type('A title')
+  await answer('TST-42')
+  await page.keyboard.type(' that goes on')
+  await expect(titleOf(page)).toHaveValue('A title that goes on')
+  await expect(textOf(page)).toHaveValue('')
+  // A line of "Done means".
+  await page.keyboard.press('Meta+Enter')
+  await page.keyboard.type('With a line')
+  await newIssue(page).getByRole('button', { name: 'Add what has to be so' }).click()
+  await page.keyboard.type('A line')
+  await answer('TST-43')
+  await page.keyboard.type(' that goes on')
+  await expect(newIssue(page).getByRole('textbox', { name: 'Done means, line 1' })).toHaveValue('A line that goes on')
+  await expect(titleOf(page)).toHaveValue('With a line')
+  // Another draft from the list. It begins with its title too.
+  await page.keyboard.press('Meta+Enter')
+  await newIssue(page).getByRole('button', { name: /^\d drafts?$/ }).click()
+  await page.getByRole('dialog', { name: 'Drafts' }).getByRole('button', { name: /^Show the night shift/ }).click()
+  await expect(titleOf(page)).toHaveValue('Show the night shift on the calendar')
+  await isGone(page, page.getByRole('dialog', { name: 'Drafts' }))
+  await expect(titleOf(page)).toBeFocused()
+  await page.keyboard.type(', too')
+  await textOf(page).fill('Its text')
+  await answer('TST-44')
+  await page.keyboard.type(' goes on')
+  await expect(textOf(page)).toHaveValue('Its text goes on')
+  await expect(titleOf(page)).toHaveValue('Show the night shift on the calendar, too')
+  // Esc closes the window at once, also while it waits.
+  await create.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await isGone(page, newIssue(page))
+})
+
 test('everything that is picked, pasted or attached is kept, and goes to the server', async ({ page }) => {
   await openGallery(page)
   await press(page, 'Write a new issue')
@@ -477,13 +549,17 @@ test('Drafts: another one opens, and what is thrown away can be put back', async
   await isGone(page, list)
   await expect(titleOf(page)).toHaveValue('Show the night shift on the calendar')
   await expect(page.locator('#drafts-opened')).toHaveText('1')
+  await expect(titleOf(page)).toBeFocused()
 
   // The one that is being written: an empty one comes in its place, and it can be put back too.
   await press(page, '4 drafts')
   await away('Show the night shift on the calendar').click()
   await expect(titleOf(page)).toHaveValue('')
+  // The keyboard stays in the list, and Esc closes the list and not the window.
+  await expect(list.locator(':focus')).toHaveCount(1)
   await page.keyboard.press('Escape')
   await isGone(page, list)
+  await expect(newIssue(page)).toBeVisible()
   await page.getByRole('button', { name: 'Put it back' }).click()
   await press(page, '4 drafts')
   await list.getByRole('button', { name: 'Your text for TST-14' }).first().click()

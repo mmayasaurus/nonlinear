@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Icon } from '../../icons/icon.tsx'
 import { Ago, useClock, When } from '../../parts/ago.tsx'
@@ -17,6 +17,8 @@ export interface DraftsProps {
   drafts: readonly DraftLine[]
   /** One that is a text for an issue opens that issue, with both texts. */
   onOpen: (id: string) => void
+  /** Another draft was opened, and the list is gone: the keyboard goes on in that draft. */
+  onOpened: () => void
   /** It goes at once, and not to the trash. If it is the one that is being written, an empty one
       comes in its place. */
   onThrowAway: (id: string) => void
@@ -31,11 +33,13 @@ export interface DraftsProps {
 }
 
 /** What was written and not filed yet. */
-export function Drafts({ now, drafts, onOpen, onThrowAway, onPutBack, onForget, returnTo, alone }: DraftsProps) {
+export function Drafts({ now, drafts, onOpen, onOpened, onThrowAway, onPutBack, onForget, returnTo, alone }: DraftsProps) {
   const [isOpen, setIsOpen] = useState(false)
   // A line goes at once. The keyboard goes on with the one beside it, or the next Esc would
   // go nowhere.
   const list = useNextLine()
+  /** Another draft was chosen here, and the list is about to go. */
+  const isOther = useRef(false)
   /** What the one message about drafts that were thrown away is about, while it shows. */
   const thrown = useRef<Thrown>({ gone: [] })
   const throwAway = (one: DraftLine) => {
@@ -92,6 +96,12 @@ export function Drafts({ now, drafts, onOpen, onThrowAway, onPutBack, onForget, 
     >
       {(close) => (
         <div className="drafts">
+          <Leaving
+            onGone={() => {
+              if (isOther.current) onOpened()
+              isOther.current = false
+            }}
+          />
           <h3>Kept for later</h3>
           {drafts.length === 0 && <p>No draft is left.</p>}
           <ul ref={list}>
@@ -101,7 +111,10 @@ export function Drafts({ now, drafts, onOpen, onThrowAway, onPutBack, onForget, 
                   className="drafts-open"
                   onPress={() => {
                     close()
-                    if (one.id !== now) onOpen(one.id)
+                    if (one.id === now) return
+                    // The text for an issue opens that issue, and not a draft.
+                    isOther.current = one.lost === undefined
+                    onOpen(one.id)
                   }}
                 >
                   <strong>
@@ -126,6 +139,24 @@ export function Drafts({ now, drafts, onOpen, onThrowAway, onPutBack, onForget, 
       )}
     </Popup>
   )
+}
+
+/** Says when the list has left the page. While it is there, it holds the focus. Right after
+    that the focus would go back to the button, unless something else has it by then. */
+function Leaving({ onGone }: { onGone: () => void }) {
+  const gone = useRef(onGone)
+  useLayoutEffect(() => {
+    gone.current = onGone
+  })
+  useLayoutEffect(
+    () => () => {
+      queueMicrotask(() => {
+        gone.current()
+      })
+    },
+    [],
+  )
+  return null
 }
 
 interface Thrown {

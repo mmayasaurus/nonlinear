@@ -149,13 +149,14 @@ function Writing({
   }, [isPreview])
   const files = useNextLine()
 
-  // What somebody opened this for. And after one is filed, the next one begins with its title.
-  const filedId = filed?.id
-  const wasFiled = useRef<string>(undefined)
-  useEffect(() => {
-    if (filedId !== undefined || wasFiled.current === undefined) goTo(title.current)
-    wasFiled.current = filedId ?? ''
-  }, [filedId])
+  // Every draft begins with its title: when this opens, the next one after "Create another",
+  // and one from the list. At once, and not when the server has answered: whoever writes on is
+  // in the middle of a sentence then.
+  const draftId = draft.id
+  useLayoutEffect(() => {
+    // The list of drafts keeps the keyboard while it is open: the open draft was thrown away in it.
+    if (!document.activeElement?.closest('.pop')) goTo(title.current)
+  }, [draftId])
 
   const create = () => {
     if (off !== undefined || isCreating) return
@@ -205,6 +206,9 @@ function Writing({
               now={draft.id}
               drafts={drafts}
               onOpen={onOpenDraft}
+              onOpened={() => {
+                goTo(title.current)
+              }}
               onThrowAway={onThrowAway}
               onPutBack={onPutBack}
               onForget={onForget}
