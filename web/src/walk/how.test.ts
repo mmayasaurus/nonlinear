@@ -1,17 +1,17 @@
 import { expect, test } from 'vitest'
 import type { Step } from '../wire/Step.ts'
 import type { Walk } from '../wire/Walk.ts'
-import { atTheEnd, failOf, howIs, nameOf, pageAfter, pageBefore, restOf, wordsOf, type SoFar } from './how.ts'
+import { atTheEnd, failOf, howIs, nameOf, pageAfter, pageBefore, pageNow, restOf, wordsOf, type SoFar } from './how.ts'
 
 const step = (id: string, more: Partial<Step> = {}): Step => ({
-  id, does: `Do ${id}. Then look.`, see: 'It is there.', go: null, picture: null, asks: [], check: { looks: id }, can_do: null,
+  id, does: `Do ${id}. Then look.`, see: 'It is there.', go: null, go_says: null, different: null, picture: null, asks: [], check: { looks: id }, can_do: null,
   fails: [{ kind: 'full', words: 'Full.', probably: 'p', try_first: 't' }, { kind: 'other', words: 'No.', probably: 'p', try_first: 't' }],
   ...more,
 })
 const say = { check: { you_say: 'Nobody else knows.' } }
 const walk = (...steps: Step[]): Walk => ({
   id: 'made-up', title: 'Set it up', chapter: 'phone', company: null, gets: 'It.', costs: 'Nothing.', have_ready: [], minutes: null, first: [],
-  steps, beside: [], away: { ends: 'It ends.', stays: 'Nothing.', go: null, does: '' }, went_through: null,
+  steps, beside: [], away: { ends: 'It ends.', stays: 'Nothing.', go: null, go_says: null, does: '' }, went_through: null,
 })
 const soFar = (more: Partial<SoFar> = {}): SoFar => ({ done: {}, said: {}, ...more })
 
@@ -47,6 +47,10 @@ test('the first sentence is the name, and what is in backticks isn’t cut', () 
   expect(nameOf('Put it up.')).toBe('Put it up')
   expect(restOf('Put it up.')).toBe('')
   expect(nameOf('Open `one. two` there. Then go.')).toBe('Open `one. two` there')
+  // The same as in `crates/wire/tests/walks.rs`, which says whether a name is too long.
+  expect(nameOf('Are they the same six digits? Press “Yes” on this Mac if they are.')).toBe('Are they the same six digits?')
+  expect(nameOf('Stop! Look first.')).toBe('Stop!')
+  expect(nameOf('Take version 2.1 of it')).toBe('Take version 2.1 of it')
 })
 
 test('words in backticks are signs, and one backtick alone is only a sign', () => {
@@ -68,4 +72,22 @@ test('the steps come one after the other, and what only the person can say at th
   expect(atTheEnd(said)).toEqual([])
   expect(pageAfter(said, 'a')).toEqual({ on: 'step', step: 'b' })
   expect(pageAfter(said, 'b')).toEqual({ on: 'done' })
+})
+
+test('a page that was kept leads somewhere, also if its step is gone', () => {
+  const all = walk(step('a', say), step('b'), step('c'), step('d', say))
+  const gone = { on: 'step', step: 'gone' } as const
+  const at = { step: 'gone', at: 5 }
+  // What is there stays as it is.
+  const page = { on: 'step', step: 'b' } as const
+  expect(pageNow(all, page, undefined, soFar()).page).toBe(page)
+  expect(pageNow(all, { on: 'half' }, { step: 'c', at: 5 }, soFar())).toEqual({ page: { on: 'half' }, stopped: { step: 'c', at: 5 } })
+  // Nothing is done, one is, all are.
+  expect(pageNow(all, gone, undefined, soFar()).page).toEqual({ on: 'before' })
+  expect(pageNow(all, gone, undefined, soFar({ done: { a: 1 } })).page).toEqual({ on: 'step', step: 'b' })
+  expect(pageNow(all, gone, undefined, soFar({ done: { a: 1, b: 2, c: 3 } })).page).toEqual({ on: 'done' })
+  expect(pageNow(all, { on: 'half' }, at, soFar())).toEqual({ page: { on: 'before' }, stopped: at })
+  expect(pageNow(all, { on: 'half' }, at, soFar({ done: { a: 1, b: 2 } }))).toEqual({ page: { on: 'half' }, stopped: { step: 'c', at: 5 } })
+  // Nobody said where: the day of the last step that is done.
+  expect(pageNow(all, { on: 'half' }, undefined, soFar({ done: { a: 1, b: 2 } })).stopped).toEqual({ step: 'c', at: 2 })
 })

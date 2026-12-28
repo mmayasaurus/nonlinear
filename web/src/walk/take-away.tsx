@@ -1,6 +1,7 @@
 import { Icon } from '../icons/icon.tsx'
 import { Button } from '../parts/button.tsx'
 import { Dialog } from '../parts/dialog.tsx'
+import { clean } from '../parts/markdown.tsx'
 import { Refused } from '../screens/said/refused.tsx'
 import type { ReturnTo } from '../parts/hanging.ts'
 import type { MacPane } from '../wire/MacPane.ts'
@@ -34,7 +35,7 @@ export function TakeAway({ walk: { away, company }, usedBy, isSaving = false, re
       stays
       width={630}
       title={company === null ? 'Take this connection away?' : `Take the connection with ${company} away?`}
-      sub={usedBy}
+      sub={usedBy && clean(usedBy)}
       note="Your issues and your backups on this Mac aren’t touched."
       onClose={close}
       actions={
@@ -59,12 +60,12 @@ export function TakeAway({ walk: { away, company }, usedBy, isSaving = false, re
             {away.does !== '' && (
               <div>
                 <p><Say>{away.does}</Say></p>
-                <GoButton go={away.go} company={company} look="text" onOpenMac={onOpenMac} />
+                <GoButton go={away.go} says={away.go_says} company={company} look="text" onOpenMac={onOpenMac} />
               </div>
             )}
           </div>
         </section>
-        {refused !== undefined && !isSaving && <Refused what="It is still connected.">{refused}</Refused>}
+        {refused !== undefined && !isSaving && <Refused what="It is still connected.">{clean(refused)}</Refused>}
       </div>
     </Dialog>
   )

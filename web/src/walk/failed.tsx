@@ -68,14 +68,15 @@ export function Theirs({ company, text, onCopy }: TheirsProps) {
       <header>
         <h2><Words>{what}</Words></h2>
         <span>Key and account details are left out when copied</span>
-        <Copies onCopy={onCopy}>Copy</Copies>
+        <Copies key={text} onCopy={onCopy}>Copy</Copies>
       </header>
       <Markdown text={fenced(text)} outside />
     </section>
   )
 }
 
-/** Copies something. The clipboard can say no, and then it says what to do. */
+/** Copies something. The clipboard can say no, and then it says what to do. Give it a `key` by
+    what is copied, or it says "Copied" of something that is new. */
 export function Copies({ onCopy, look = 'secondary', children }: { onCopy: () => Promise<void>; look?: 'secondary' | 'text'; children: string }) {
   const [is, setIs] = useState<'nothing' | 'copying' | 'copied' | 'refused'>('nothing')
   const copy = () => {

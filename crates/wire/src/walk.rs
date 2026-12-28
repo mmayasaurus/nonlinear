@@ -7,10 +7,16 @@
 //! the name of a program, is shown as it has to be typed. In `gets` and `costs` a new line begins
 //! what can be said more quietly.
 //!
+//! **A name that somebody gave at a company** always comes from [`named_there`]: in what a look
+//! found, in why it can't tell, and in what Nonlinear would do. Between its backticks it stands
+//! apart from our own words, whatever it says.
+//!
 //! Nothing here can hold a secret. Where a step asks for one, the app draws the field, and the
 //! page only learns whether something was pasted.
 
 use serde::{Deserialize, Serialize};
+
+use crate::text::is_hidden;
 
 /// A day as the core keeps it: "2026-12-28".
 pub type Date = String;
@@ -55,6 +61,11 @@ pub struct Step {
     pub see: String,
     /// The button that opens exactly the right place.
     pub go: Option<Go>,
+    /// What that button says: "Open your keys at Example Cloud". Without it, it says only whose
+    /// page it opens.
+    pub go_says: Option<String>,
+    /// What to do if their page looks different by now: other names, another way there.
+    pub different: Option<String>,
     /// The name of a small picture that the page has.
     pub picture: Option<String>,
     pub asks: Vec<Ask>,
@@ -96,6 +107,8 @@ pub struct Ask {
     pub id: String,
     pub name: String,
     pub form: AskForm,
+    /// What has to be so about it, in a few words: "Needs Program Scripts, Edit".
+    pub needs: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,8 +157,23 @@ pub struct Away {
     pub stays: String,
     /// Where it can be taken away there, too.
     pub go: Option<Go>,
+    /// As in `Step`.
+    pub go_says: Option<String>,
     /// What one does there.
     pub does: String,
+}
+
+/// A name that somebody gave at a company, to put into a text of ours: between backticks, and with
+/// nothing in it that ends them, breaks the line or turns the writing around.
+pub fn named_there(name: &str) -> String {
+    let plain: String = name
+        .chars()
+        .filter(|sign| *sign != '`' && !is_hidden(*sign))
+        .map(|sign| if sign.is_control() { ' ' } else { sign })
+        .collect();
+    let words = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let shown = if words.is_empty() { "?" } else { &words };
+    format!("`{shown}`")
 }
 
 /// What a look at a step found.
@@ -153,8 +181,8 @@ pub struct Away {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum CheckSaid {
-    /// Really tried, and it works. `found`: what was seen, in our own words. A name that
-    /// somebody gave at the company can be in it.
+    /// Really tried, and it works. `found`: what was seen, in our own words. A name of theirs in
+    /// it comes from `named_there`.
     Works { found: String },
     /// Nothing is wrong. It hasn't been done yet.
     NotYet,
@@ -164,7 +192,7 @@ pub enum CheckSaid {
         /// The company's own words, whole. Outside text.
         theirs: Option<String>,
     },
-    /// Why nobody can tell, in our own words.
+    /// Why nobody can tell, in our own words. A name of theirs in it comes from `named_there`.
     CantTell(String),
 }
 

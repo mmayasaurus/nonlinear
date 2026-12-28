@@ -8,6 +8,7 @@ import { Button } from '../parts/button.tsx'
 import { useGoesAway, type ReturnTo } from '../parts/hanging.ts'
 import { webAddress } from '../parts/link.tsx'
 import { Words } from '../parts/long-words.tsx'
+import { clean } from '../parts/markdown.tsx'
 import '../parts/press.ts'
 import { About } from '../screens/said/about.tsx'
 import type { Go } from '../wire/Go.ts'
@@ -15,13 +16,13 @@ import type { MacPane } from '../wire/MacPane.ts'
 import { wordsOf, type How } from './how.ts'
 import { Explains } from './props.ts'
 
-/** A text of a walk. A name that somebody gave at a company can be in it, so nothing in it is
-    ever more than words and signs. With `explain` a word that is explained has its little "i". */
+/** A text of a walk. A name that somebody gave at a company can be in it, between backticks. So
+    nothing in it is ever more than words and signs, and none of those turns the writing around. With `explain` a word that is explained has its little "i". */
 export function Say({ children, explain = false }: { children: string; explain?: boolean }) {
   const explained = use(Explains).filter(({ word }) => explain && children.includes(word))
   return (
     <>
-      {wordsOf(children).map(({ is, text }, i) =>
+      {wordsOf(clean(children)).map(({ is, text }, i) =>
         is === 'signs' ? <code key={i}><Words>{text}</Words></code> : <Words key={i}>{text}</Words>,
       )}
       {explained.map(({ word, says }) => <About key={word} what={`What “${word}” means`}>{says}</About>)}
@@ -60,26 +61,26 @@ export function Pill({ tone = 'mut', children }: { tone?: 'mut' | 'stuck' | 'pro
 
 interface GoButtonProps {
   go: Go | null
+  /** The button's own words, if the walk has some. */
+  says: string | null
   /** Whose page it is, if it is somebody's. */
   company: string | null
+  /** The step that it belongs to, for VoiceOver, where several stand on one page. */
+  of?: string
   look?: 'primary' | 'secondary' | 'text'
   onOpenMac: (pane: MacPane) => void
 }
 
 /** The button that opens exactly the right place. An address on the internet has to be a safe
     one, and otherwise there is no button. */
-export function GoButton({ go, company, look = 'secondary', onOpenMac }: GoButtonProps) {
+export function GoButton({ go, says, company, of, look = 'secondary', onOpenMac }: GoButtonProps) {
   if (go === null) return null
-  if ('mac' in go) {
-    return <Button look={look} icon="mac" onPress={() => { onOpenMac(go.mac) }}>Open System Settings</Button>
-  }
-  if ('here' in go) return <Button look={look} href={go.here}>Open it here</Button>
+  const words = says ?? ('mac' in go ? 'Open System Settings' : 'here' in go ? 'Open it here' : company === null ? 'Open the page' : `Open the page at ${company}`)
+  const label = of === undefined ? {} : { label: `${words}: ${of}` }
+  if ('mac' in go) return <Button look={look} icon="mac" {...label} onPress={() => { onOpenMac(go.mac) }}>{words}</Button>
+  if ('here' in go) return <Button look={look} {...label} href={go.here}>{words}</Button>
   if (webAddress(go.page)?.protocol !== 'https:') return null
-  return (
-    <Button look={look} icon="link" href={go.page}>
-      {company === null ? 'Open the page' : `Open the page at ${company}`}
-    </Button>
-  )
+  return <Button look={look} icon="link" {...label} href={go.page}>{words}</Button>
 }
 
 interface FoldProps {

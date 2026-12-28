@@ -4,10 +4,10 @@ import { Scroller } from '../parts/scroller.tsx'
 import type { WalkProps } from './props.ts'
 
 /** One page of a walk: what is on it scrolls, and its foot stays where it is. */
-export function Page({ foot, wide = false, children }: { foot: ReactNode; wide?: boolean; children: ReactNode }) {
+export function Page({ name, foot, wide = false, children }: { name: string; foot: ReactNode; wide?: boolean; children: ReactNode }) {
   return (
     <div className="walk-page" data-wide={wide || undefined}>
-      <Scroller label="This step" className="walk-scroll">
+      <Scroller label={name} className="walk-scroll">
         <div className="walk-column">{children}</div>
       </Scroller>
       {foot}

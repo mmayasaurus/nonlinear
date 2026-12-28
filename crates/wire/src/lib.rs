@@ -75,7 +75,9 @@ pub use views::{
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
     NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot, VersionView,
 };
-pub use walk::{Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk};
+pub use walk::{
+    Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk, named_there,
+};
 pub use window::{AiProgram, MacShows, SignInTo, ToldInPage, WindowOp};
 // What the screens asked for.
 pub use asked::{Filed, NewFile};

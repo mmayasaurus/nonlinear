@@ -18,6 +18,10 @@ stays: string,
  */
 go: Go | null, 
 /**
+ * As in `Step`.
+ */
+go_says: string | null, 
+/**
  * What one does there.
  */
 does: string, };

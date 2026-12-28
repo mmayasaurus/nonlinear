@@ -8,7 +8,8 @@ import { Picker } from '../parts/picker.tsx'
 import { Refused } from '../parts/refused.tsx'
 import { Scroller } from '../parts/scroller.tsx'
 import { Copies } from './failed.tsx'
-import { headHere } from './pieces.tsx'
+import { withNumbers } from './how.ts'
+import { headHere, Say } from './pieces.tsx'
 import type { Asking } from './props.ts'
 
 /** The chat beside a step. Before anything goes, all that goes along stands there word for word,
@@ -42,9 +43,9 @@ export function AskAgent({ asking, onCopy, off }: { asking: Asking; onCopy: () =
             <header>
               <Icon name="seal" size={15} color="done" />
               <h3 id="walk-sent">{talk === undefined ? 'This goes with your question' : 'Sent with your question'}</h3>
-              <Copies onCopy={onCopy} look="text">Copy for somebody</Copies>
+              <Copies key={first} onCopy={onCopy} look="text">Copy for somebody</Copies>
             </header>
-            <pre><Words>{first}</Words></pre>
+            <pre><Words>{withNumbers(first)}</Words></pre>
             <p>This is all of it. Your key, your name, your mail address and your account are left out.</p>
           </section>
           {talk}
@@ -52,7 +53,7 @@ export function AskAgent({ asking, onCopy, off }: { asking: Asking; onCopy: () =
       </Scroller>
       <footer>
         {missing !== undefined ? (
-          <p role="status">{missing} You can copy the text above for somebody who knows.</p>
+          <p role="status"><Say>{missing}</Say> You can copy the text above for somebody who knows.</p>
         ) : (
           <form onSubmit={(event) => { event.preventDefault(); send() }}>
             <Field
@@ -72,8 +73,8 @@ export function AskAgent({ asking, onCopy, off }: { asking: Asking; onCopy: () =
                 </>
               }
             />
-            <Refused isKept>{refused}</Refused>
-            <p>{goesTo} It can’t read a key or press a button.</p>
+            <Refused isKept>{refused && <Say>{refused}</Say>}</Refused>
+            <p><Say>{goesTo}</Say> It can’t read a key or press a button.</p>
           </form>
         )}
       </footer>

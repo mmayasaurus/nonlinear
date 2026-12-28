@@ -6,6 +6,8 @@
     display: flex;
     min-width: 0;
     min-height: 0;
+    /* The names of a company, a walk and an account can be longer than any line. */
+    overflow-wrap: anywhere;
   }
 
   .walk-main {
@@ -274,12 +276,42 @@
     margin-bottom: -8px;
     font-size: 15px;
   }
-  /* A name of a program stays in one piece as long as a line has room for it. */
-  .walk :not(pre) > code,
-  .walk-away code {
-    display: inline-block;
+  /* A name can be longer than any line: then a button has two. */
+  .walk .button,
+  .walk-away .button {
+    flex: 0 1 auto;
     max-width: 100%;
+    height: auto;
+    min-height: 32px;
+    padding-block: 3px;
+    line-height: 1.3;
+    text-align: left;
+    white-space: normal;
     overflow-wrap: anywhere;
+  }
+  .walk .button-small {
+    min-height: 28px;
+  }
+  .walk .button-tall {
+    min-height: 34px;
+  }
+  .walk .button-snug {
+    min-height: 30px;
+  }
+  .walk .button-text,
+  .walk-away .button-text {
+    min-height: 24px;
+    padding-block: 0;
+  }
+  .walk .button-tiny {
+    min-height: 24px;
+  }
+
+  /* A name that runs the other way moves nothing beside it. */
+  .walk code,
+  .walk-away code {
+    overflow-wrap: anywhere;
+    unicode-bidi: isolate;
   }
 
   .walk-card {
@@ -733,6 +765,7 @@
       font-size: 13px;
     }
     > span:last-child:not(.walk-said) {
+      flex: none;
       color: var(--mut);
       font-size: 13px;
     }
@@ -805,10 +838,9 @@
       strong {
         font-size: 15px;
       }
-      .button {
-        max-width: 100%;
-        white-space: normal;
-        text-align: left;
+      small {
+        color: var(--mut);
+        font-size: 13px;
       }
     }
   }
@@ -821,7 +853,10 @@
     > :first-child {
       flex: 1;
     }
-    > span:last-child {
+    > .refused {
+      flex: 1 0 100%;
+    }
+    > span {
       display: inline-flex;
       align-items: center;
       gap: 5px;
@@ -850,6 +885,7 @@
         font-weight: 400;
       }
       > [role='status'] {
+        flex: none;
         color: var(--mut);
         font-size: 13px;
       }
@@ -929,6 +965,7 @@
     min-width: 0;
     min-height: 0;
     border-left: 1px solid var(--line);
+    overflow-wrap: anywhere;
 
     > header {
       flex: none;

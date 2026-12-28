@@ -8,4 +8,8 @@ export type Ask = {
 /**
  * No two in one walk have the same.
  */
-id: string, name: string, form: AskForm, };
+id: string, name: string, form: AskForm, 
+/**
+ * What has to be so about it, in a few words: "Needs Program Scripts, Edit".
+ */
+needs: string | null, };

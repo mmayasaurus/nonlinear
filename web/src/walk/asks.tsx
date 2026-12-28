@@ -4,6 +4,7 @@ import type { IconName } from '../icons/icons.ts'
 import { Button } from '../parts/button.tsx'
 import { Field } from '../parts/field.tsx'
 import { Words } from '../parts/long-words.tsx'
+import { clean } from '../parts/markdown.tsx'
 import { Picker } from '../parts/picker.tsx'
 import { Segments } from '../parts/segments.tsx'
 import type { Ask } from '../wire/Ask.ts'
@@ -11,9 +12,9 @@ import type { Answers, Box } from './props.ts'
 
 const boxes: Readonly<Record<Box, { says: string; more: string; press: string }>> = {
   empty: { says: 'Nothing pasted yet.', more: 'It goes into this Mac’s own box, and this page never has it.', press: 'Paste it…' },
-  pasted: { says: 'Pasted into this Mac’s own box.', more: 'Hidden. This page never has it.', press: 'Paste another…' },
-  cleared: { says: 'Pasted into this Mac’s own box.', more: 'Hidden. This page never has it. Clipboard emptied.', press: 'Paste another…' },
-  gone: { says: 'Paste it again.', more: 'Nonlinear didn’t keep the last one.', press: 'Paste it…' },
+  pasted: { says: 'Pasted into this Mac’s own box.', more: 'Hidden, never saved.', press: 'Paste another…' },
+  cleared: { says: 'Pasted into this Mac’s own box.', more: 'Hidden, never saved. Clipboard emptied.', press: 'Paste another…' },
+  gone: { says: 'Paste a key again.', more: 'Nonlinear didn’t keep the last one.', press: 'Paste it…' },
 }
 
 interface SecretBoxProps {
@@ -45,7 +46,7 @@ function Line({ name, icon, says, more, press, onPress, off }: LineProps) {
   return (
     <div className="walk-box" role="group" aria-label={name}>
       <Icon name={icon} size={16} color="mut" />
-      <p role="status"><Words>{says}</Words>{more !== undefined && <span> {more}</span>}</p>
+      <p role="status"><Words>{clean(says)}</Words>{more !== undefined && <span> {more}</span>}</p>
       <Button size="small" onPress={onPress} off={off}>{press}</Button>
     </div>
   )
@@ -105,7 +106,7 @@ export function Asked({ ask: { id, name, form }, answers, hideName = false, onEn
   }
   const found = answers.found?.[id]
   const all = found ?? form.choice
-  const choices = all.map((one) => ({ id: one, name: one }))
+  const choices = all.map((one) => ({ id: one, name: clean(one) }))
   const onPick = (choice: string) => { answers.onPick(id, choice) }
   // A few that the walk itself names stand side by side. What was found can be any number, with
   // names of any length. It goes by that alone: another control after the first pick would lose

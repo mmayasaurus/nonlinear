@@ -21,6 +21,15 @@ see: string,
  */
 go: Go | null, 
 /**
+ * What that button says: "Open your keys at Example Cloud". Without it, it says only whose
+ * page it opens.
+ */
+go_says: string | null, 
+/**
+ * What to do if their page looks different by now: other names, another way there.
+ */
+different: string | null, 
+/**
  * The name of a small picture that the page has.
  */
 picture: string | null, asks: Array<Ask>, check: StepCheck, 

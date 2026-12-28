@@ -27,9 +27,11 @@
       "does": "Paste the key. Nonlinear looks whether it works, uses it once and forgets it.",
       "see": "The name of your account, below the key.",
       "go": { "page": "https://cloud.example.com/keys" },
+      "go_says": "Open the page with your keys",
+      "different": "If there is no page “Keys” in the menu, look under “Account”, and then “Access”.",
       "picture": "key",
       "asks": [
-        { "id": "key", "name": "One-time key", "form": "secret" },
+        { "id": "key", "name": "One-time key", "form": "secret", "needs": "Needs Programs, Edit" },
         { "id": "plan", "name": "Your plan there", "form": { "choice": ["Free", "Paid"] } }
       ],
       "check": { "looks": "key_opens" },

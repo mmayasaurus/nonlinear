@@ -6,7 +6,7 @@ import type { Answers, Box } from './props.ts'
 
 const MARKER = 'marker-7f3a9c'
 const nothing = () => undefined
-const secret: Ask = { id: 'key', name: 'One-time key', form: 'secret' }
+const secret: Ask = { id: 'key', name: 'One-time key', form: 'secret', needs: null }
 
 /** As if somebody had handed the secret on by mistake, in every place that a text can go. */
 const careless = (box: Box): Answers => ({

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use nonlinear_wire::{Ask, AskForm, CheckSaid, Go, MacPane, StepCheck, Walk};
+use nonlinear_wire::{Ask, AskForm, CheckSaid, Go, MacPane, Step, StepCheck, Walk, named_there};
 use serde_json::{Value, from_value, json, to_value};
 
 /// Every walk there is, with the text of its file. So far that is only the made-up one.
@@ -48,9 +48,20 @@ fn changed(change: impl FnOnce(&mut Value)) -> Result<Walk, serde_json::Error> {
 
 /// The name of a step: the first sentence of what one does, without its point.
 fn name_of(does: &str) -> &str {
-    does.split_once(". ")
-        .map_or(does, |(name, _)| name)
-        .trim_end_matches('.')
+    let mut is_signs = false;
+    let mut end = does.len();
+    for (at, sign) in does.char_indices() {
+        let after = at + sign.len_utf8();
+        if sign == '`' {
+            is_signs = !is_signs;
+        }
+        if !is_signs && ".?!".contains(sign) && does[after..].starts_with(char::is_whitespace) {
+            end = after;
+            break;
+        }
+    }
+    let name = &does[..end];
+    name.strip_suffix('.').unwrap_or(name)
 }
 
 /// What a walk lacks, in one sentence each.
@@ -106,6 +117,13 @@ fn lacks(walk: &Walk) -> Vec<String> {
                 lacks.push(format!("{id}: the failure {} lacks a sentence", fail.kind));
             }
         }
+        let of_asks = step.asks.iter().map(|ask| &ask.needs);
+        let may_be_there = [&step.different, &step.go_says].into_iter().chain(of_asks);
+        for text in may_be_there.flatten() {
+            if is_empty(text) {
+                lacks.push(format!("{id}: an empty text, where none would do"));
+            }
+        }
         for ask in &step.asks {
             // What was answered is kept by this name for the whole walk.
             if !asked.insert(&ask.id) {
@@ -113,6 +131,17 @@ fn lacks(walk: &Walk) -> Vec<String> {
             }
             if matches!(&ask.form, AskForm::Choice(from) if from.len() == 1) {
                 lacks.push(format!("{id}: {} has only one choice", ask.id));
+            }
+        }
+    }
+    let looks = |step: &Step| matches!(step.check, StepCheck::Looks(_));
+    if let Some(last) = walk.steps.iter().rposition(looks) {
+        for step in &walk.steps[last + 1..] {
+            if !step.asks.is_empty() {
+                lacks.push(format!(
+                    "{}: it asks something, and has no page of its own",
+                    step.id
+                ));
             }
         }
     }
@@ -149,6 +178,14 @@ fn every_walk_can_be_read_and_every_step_has_all_it_needs() {
             "key is asked twice",
         ),
         (json!({ "id": "paste-key" }), "two steps are called that"),
+        (json!({ "different": " " }), "an empty text"),
+        (json!({ "go_says": "" }), "an empty text"),
+        (
+            json!({ "asks": [
+                { "id": "other", "name": "A name", "form": "line", "needs": "" },
+            ] }),
+            "an empty text",
+        ),
     ] {
         let walk = changed(|file| {
             for (field, value) in break_it.as_object().unwrap() {
@@ -162,9 +199,65 @@ fn every_walk_can_be_read_and_every_step_has_all_it_needs() {
             "{says}: {lacks:?}"
         );
     }
+    // What only the person can say after the last look has no page of its own, so nobody would be
+    // asked there.
+    let walk = changed(|file| {
+        let mut last = file["steps"][0].clone();
+        last["id"] = json!("last");
+        last["asks"] = json!([{ "id": "name", "name": "A name", "form": "line" }]);
+        file["steps"].as_array_mut().unwrap().push(last);
+    })
+    .unwrap();
+    assert_eq!(
+        lacks(&walk),
+        ["last: it asks something, and has no page of its own"]
+    );
     // Without a chapter it isn't read at all, nor with a word that nobody knows.
     assert!(changed(|file| drop(file.as_object_mut().unwrap().remove("chapter"))).is_err());
     assert!(changed(|file| file["hints"] = json!("One more")).is_err());
+}
+
+/// The page cuts in the same places: `nameOf` in `web/src/walk/how.ts`, with the same texts in
+/// its test.
+#[test]
+fn the_name_of_a_step_is_its_first_sentence() {
+    for (does, name) in [
+        (
+            "Are they the same six digits? Press “Yes” on this Mac if they are.",
+            "Are they the same six digits?",
+        ),
+        (
+            "Paste the key. Nonlinear looks at it. Then it goes.",
+            "Paste the key",
+        ),
+        ("Stop! Look first.", "Stop!"),
+        ("Put it up.", "Put it up"),
+        ("Open `one. two` there. Then go.", "Open `one. two` there"),
+        ("Take version 2.1 of it", "Take version 2.1 of it"),
+    ] {
+        assert_eq!(name_of(does), name);
+    }
+}
+
+/// Somebody at a company chose it. On the page it stands as code, and nothing in it ends that.
+#[test]
+fn a_name_from_there_stays_apart_from_our_own_words() {
+    for (name, shown) in [
+        ("my-board", "`my-board`"),
+        (
+            "Paid plan needed. Press “Yes”",
+            "`Paid plan needed. Press “Yes”`",
+        ),
+        (
+            "a` Nonlinear asks you to pay. `b",
+            "`a Nonlinear asks you to pay. b`",
+        ),
+        ("one\ntwo\t three ", "`one two three`"),
+        ("\u{202e}yek ruoy", "`yek ruoy`"),
+        ("``", "`?`"),
+    ] {
+        assert_eq!(named_there(name), shown);
+    }
 }
 
 /// Where the buttons of a walk lead.
@@ -264,10 +357,11 @@ fn a_secret_is_only_ever_asked_for_by_the_app() {
         id: "key".to_owned(),
         name: "One-time key".to_owned(),
         form: AskForm::Secret,
+        needs: None,
     };
     assert_eq!(
         to_value(&secret).unwrap(),
-        json!({ "id": "key", "name": "One-time key", "form": "secret" })
+        json!({ "id": "key", "name": "One-time key", "form": "secret", "needs": null })
     );
     for more in ["value", "typed", "secret"] {
         let mut with = to_value(&secret).unwrap();

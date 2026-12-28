@@ -13,13 +13,15 @@ import type { CheckSaid } from '../wire/CheckSaid.ts'
 import type { Walk as Words } from '../wire/Walk.ts'
 import { asked } from './asked.ts'
 import { NamesPage } from './part.tsx'
-import { answers as theirs, cloud, folder } from './walk-samples.ts'
+import { answers as theirs, cloud, folder, long } from './walk-samples.ts'
 import './walk.css'
 
 // The guided way with a made-up company: `gallery.html?only=walk` lists its pages, and `&show=step`
 // shows one. What it is told to do it notes in `window.did` for the tests. The made-up server
-// answers by the event `gallery-said`, with the step and what a look at it says. With `&auto=1` it
-// answers by itself, so that one can go through all of it by hand.
+// answers by the event `gallery-said`, with the step and what a look at it says. An answer to a look
+// that is older than what was typed, picked or pasted last is dropped, as `Answers` asks for it. With `&auto=1` it
+// answers by itself, so that one can go through all of it by hand. `gallery-set` gives the walk any
+// of its props, for what the made-up server doesn't come to by itself.
 
 const from = new URLSearchParams(window.location.search)
 const DAY = 24 * 3_600_000
@@ -99,6 +101,13 @@ const starts: Readonly<Record<string, Start>> = {
   half: { page: { on: 'half' }, done: said, box: 'gone', leftThere: true },
   'half-saving': { page: { on: 'half' }, done: said, box: 'gone', leftThere: true, saving: { what: 'deleted' } },
   'half-refused': { page: { on: 'half' }, done: said, box: 'gone', leftThere: true, refused: { step: 'paste-key', says: 'The disk of this Mac is full. Make some room, and start over again.' } },
+  long: { walk: long, page: step('paste-key'), done: said, box: 'cleared', said: failed },
+  'long-before': { walk: long, page: { on: 'before' } },
+  'long-step': { walk: long, page: step('make-key'), done: ['sign-in'] },
+  'long-half': { walk: long, page: { on: 'half' }, done: said, box: 'gone', leftThere: true },
+  'long-done': { walk: long, page: { on: 'done' }, done: [...said, ...Object.keys(all)], said: all, leftThere: true },
+  'long-sheet': { walk: long, page: { on: 'sheet' }, done: said },
+  'long-ask': { walk: long, page: step('paste-key'), done: said, box: 'cleared', said: failed, asking: 'open' },
   'half-folder': { walk: folder, page: { on: 'half' } },
   done: { page: { on: 'done' }, done: [...said, ...Object.keys(all)], said: all, leftThere: true },
   'done-all': { page: { on: 'done' }, done: [...said, ...Object.keys(all), 'delete-key'], said: all },
@@ -125,6 +134,8 @@ const links = {
 
 function Tried({ start }: { start: Start }) {
   const { walk = cloud } = start
+  // For a test that changes something in its words.
+  useEffect(() => { Object.assign(window, { walk }) }, [walk])
   const [page, setPage] = useState<WalkPage>(start.page)
   const [done, setDone] = useState<Record<string, number>>(() => {
     const at = start.page.on === 'done' ? Date.now() - 1000 : before
@@ -144,27 +155,53 @@ function Tried({ start }: { start: Start }) {
   const [model, setModel] = useState('big')
   const [off, setOff] = useState(from.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined)
 
+  const [set, setSet] = useState<Partial<WalkProps>>({})
+  /** Looks that were asked for before the newest answer. */
+  const old = useRef(new Set<string>())
+
+  /** The two rules at `Answers`: another answer takes back what was checked with the last one, and
+      what a look finds that was asked for before it doesn't count. */
+  const answered = (ask: string) => {
+    const of = walk.steps.find(({ asks }) => asks.some((one) => one.id === ask))
+    if (!of) return
+    const without = <V,>(all: Record<string, V>) => Object.fromEntries(Object.entries(all).filter(([id]) => id !== of.id))
+    setDone(without)
+    setChecks(without)
+    if (looking.includes(of.id)) old.current.add(of.id)
+    setLooking((all) => all.filter((one) => one !== of.id))
+  }
   const answer = (id: string, now: CheckSaid) => {
+    if (old.current.delete(id)) return
     setChecks((all) => ({ ...all, [id]: now }))
     setLooking((all) => all.filter((one) => one !== id))
     setDoing((one) => (one === id ? null : one))
     if (typeof now === 'object' && 'works' in now) setDone((all) => ({ ...all, [id]: Date.now() }))
   }
   const answerNow = useRef(answer)
-  useEffect(() => { answerNow.current = answer })
+  const answeredNow = useRef(answered)
+  useEffect(() => {
+    answerNow.current = answer
+    answeredNow.current = answered
+  })
   useEffect(() => {
     const onSaid = (event: Event) => {
       const [id, now] = (event as CustomEvent<[string, CheckSaid]>).detail
       answerNow.current(id, now === 'not_yet' || typeof now === 'object' ? now : works(id))
     }
-    const onBox = (event: Event) => { setBoxes({ key: (event as CustomEvent<Box>).detail }) }
+    const onBox = (event: Event) => {
+      setBoxes({ key: (event as CustomEvent<Box>).detail })
+      answeredNow.current('key')
+    }
+    const onSet = (event: Event) => { setSet((now) => ({ ...now, ...(event as CustomEvent<Partial<WalkProps>>).detail })) }
     const onAway = () => { setOff('Not while Nonlinear doesn’t answer') }
     window.addEventListener('gallery-said', onSaid)
     window.addEventListener('gallery-box', onBox)
+    window.addEventListener('gallery-set', onSet)
     window.addEventListener('goes-away', onAway)
     return () => {
       window.removeEventListener('gallery-said', onSaid)
       window.removeEventListener('gallery-box', onBox)
+      window.removeEventListener('gallery-set', onSet)
       window.removeEventListener('goes-away', onAway)
     }
   }, [])
@@ -188,7 +225,7 @@ function Tried({ start }: { start: Start }) {
     models: [{ id: 'big', name: 'Large' }, { id: 'small', name: 'Small', note: 'Answers faster' }],
     model,
     onModel: setModel,
-    goesTo: 'Goes to Example AI, account 1.',
+    goesTo: walk === long ? `Goes to Example AI, ${'averylongnameofanaccount'.repeat(4)}.` : 'Goes to Example AI, account 1.',
     question,
     onQuestion: setQuestion,
     onSend: () => {
@@ -211,14 +248,19 @@ function Tried({ start }: { start: Start }) {
     would: start.noWould ? {} : would,
     answers: {
       typed, picked, boxes, found: { disk: ['Inside this Mac', 'Example Disk'] },
-      onType: (id, text) => { setTyped((now) => ({ ...now, [id]: text })) },
+      onType: (id, text) => {
+        setTyped((now) => ({ ...now, [id]: text }))
+        answered(id)
+      },
       onPick: (id, choice) => {
         did('pick', id, choice)
         setPicked((now) => ({ ...now, [id]: choice }))
+        answered(id)
       },
       onFolder: (id) => {
         did('folder', id)
         setPicked((now) => ({ ...now, [id]: '~/Copies' }))
+        answered(id)
       },
       onPaste: (id) => {
         did('paste', id)
@@ -227,23 +269,25 @@ function Tried({ start }: { start: Start }) {
       },
     },
     pictures,
-    beside: walk === cloud ? [{ id: 'cloud-terminal', title: 'Do it in Terminal' }] : [],
-    next: walk === cloud ? { id: 'phone', title: 'Pair a phone now…' } : undefined,
+    beside: walk === folder ? [] : [{ id: 'cloud-terminal', title: walk === long ? `Do it in ${'Terminalwithaverylongname'.repeat(4)}` : 'Do it in Terminal' }],
+    next: walk === folder ? undefined : { id: 'phone', title: walk === long ? `Pair ${'aphonewithaverylongname'.repeat(4)}` : 'Pair a phone now…' },
     onOther: (id) => { did('other', id) },
-    stopped: start.page.on === 'half' ? { step: walk === cloud ? 'paste-key' : 'choose', at: before } : undefined,
-    leftThere: leftThere ? { madeAt: before, endsAt: before + 7 * DAY, step: walk === cloud && page.on === 'done' ? 'delete-key' : 'make-key' } : undefined,
+    stopped: start.page.on === 'half' ? { step: walk === folder ? 'choose' : 'paste-key', at: before } : undefined,
+    leftThere: leftThere ? { madeAt: before, endsAt: before + 7 * DAY, step: page.on === 'done' ? 'delete-key' : 'make-key' } : undefined,
     onLeftThereGone: (how) => {
       did('gone there', how)
       setLeftThere(false)
     },
     onLook: (id) => {
       did('look', id)
+      old.current.delete(id)
       setRefused(undefined)
       setLooking((now) => [...now, id])
       byItself([id])
     },
     onLookAtAll: () => {
       did('look at all')
+      old.current.clear()
       setLooking(checked)
       byItself(checked.filter((id) => id !== 'put-up'))
     },
@@ -285,7 +329,7 @@ function Tried({ start }: { start: Start }) {
   return (
     <LinksProvider {...links}>
       <main className="walk-window" tabIndex={-1}>
-        <Walk {...props} />
+        <Walk {...props} {...set} />
       </main>
       {isAway && (
         <TakeAway

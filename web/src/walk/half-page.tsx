@@ -5,26 +5,29 @@ import { Refused } from '../parts/refused.tsx'
 import { howIs, nameOf } from './how.ts'
 import { Foot, KnowHow, Page } from './page.tsx'
 import { GoButton, Goes, Head, headHere, howWords, HowMark, Pill, Say } from './pieces.tsx'
-import type { WalkProps } from './props.ts'
+import { SAVING, type Saving, type WalkProps } from './props.ts'
 
 /** It was stopped in the middle, and somebody opened it again. */
 export function HalfPage(props: WalkProps) {
   const { walk, stopped, leftThere, saving, refused, answers, onPage, onLater, onStartOver, onLeftThereGone, onOpenMac, off } = props
   const { steps, company } = walk
-  const at = Math.max(0, steps.findIndex(({ id }) => id === stopped?.step))
+  const at = steps.findIndex(({ id }) => id === stopped?.step)
   const step = steps[at]
   if (!step) return null
   const number = String(at + 1)
-  const asks = step.asks.map(({ id, form }) => (form === 'secret' ? answers.boxes[id] === 'gone' && 'paste' : form === 'line' && !answers.typed[id] && 'type'))
-  const again = asks.includes('paste') ? 'Paste it again. Nonlinear didn’t keep the last one.' : asks.includes('type') ? 'Type it again. Nonlinear didn’t keep it.' : undefined
+  // What was typed is still there. Only a secret is gone.
+  const isGone = step.asks.some(({ id, form }) => form === 'secret' && answers.boxes[id] === 'gone')
+  /** One thing is saved at a time. */
+  const offFor = (what: Saving['what']) => off ?? (saving && saving.what !== what ? SAVING : undefined)
   const left = steps.length - at - 1
   const page = leftThere && steps.find(({ id }) => id === leftThere.step)
   return (
     <Page
+      name={walk.title}
       foot={
         <Foot note={`Starting over clears what is done here${company === null ? '.' : `, and touches nothing at ${company}.`}`} onLater={onLater}>
-          <Button size="tall" isPending={saving?.what === 'over'} onPress={onStartOver} off={off}>Start over</Button>
-          <Button look="primary" size="tall" onPress={() => { onPage({ on: 'step', step: step.id }) }}>{`Go on from step ${number}`}</Button>
+          <Button size="tall" isPending={saving?.what === 'over'} onPress={onStartOver} off={offFor('over')}>Start over</Button>
+          <Button look="primary" size="tall" onPress={() => { onPage({ on: 'step', step: step.id }) }} off={saving?.what === 'over' ? SAVING : undefined}>{`Go on from step ${number}`}</Button>
         </Foot>
       }
     >
@@ -49,7 +52,7 @@ export function HalfPage(props: WalkProps) {
           <Icon name="away" color="prog" />
           <div>
             <strong>{number}. <Say>{nameOf(step.does)}</Say></strong>
-            {again !== undefined && <p>{again}</p>}
+            {isGone && <p>Paste a key again. Nonlinear didn’t keep the last one.</p>}
           </div>
           <span>Stopped here</span>
         </li>
@@ -72,15 +75,15 @@ export function HalfPage(props: WalkProps) {
                 {leftThere.endsAt === null ? 'It never ends by itself.' : <>Otherwise it ends on <When at={leftThere.endsAt} form="plain" />.</>}
               </p>
               <div className="walk-still-do">
-                {page && <GoButton go={page.go} company={company} look="text" onOpenMac={onOpenMac} />}
-                <Button look="text" isPending={saving?.what === 'deleted'} onPress={() => { onLeftThereGone('deleted') }} off={off}>It’s deleted</Button>
-                <Button look="text" isPending={saving?.what === 'ended'} onPress={() => { onLeftThereGone('ended') }} off={off}>It has ended</Button>
+                {page && <GoButton go={page.go} says={page.go_says} company={company} look="text" onOpenMac={onOpenMac} />}
+                <Button look="text" isPending={saving?.what === 'deleted'} onPress={() => { onLeftThereGone('deleted') }} off={offFor('deleted')}>It’s deleted</Button>
+                <Button look="text" isPending={saving?.what === 'ended'} onPress={() => { onLeftThereGone('ended') }} off={offFor('ended')}>It has ended</Button>
               </div>
             </div>
           </section>
         </Goes>
       )}
-      <Refused what="Not saved.">{saving ? undefined : refused?.says}</Refused>
+      <Refused what="Not saved.">{saving || !refused ? undefined : <Say>{refused.says}</Say>}</Refused>
       <p className="walk-small">When you go on, Nonlinear looks again at every step that it can check, in case something changed meanwhile.</p>
     </Page>
   )

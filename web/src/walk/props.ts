@@ -8,10 +8,20 @@ import type { SoFar, WalkPage } from './how.ts'
     emptied after it. `gone`: there was one, and Nonlinear didn't keep it. */
 export type Box = 'empty' | 'pasted' | 'cleared' | 'gone'
 
-/** What somebody typed, picked and pasted, by the `id` of what was asked. The names of it all are
-    kept above the steps, so nothing goes when another step opens. */
+/** What somebody typed, picked and pasted, by the `id` of what was asked. All of it is kept above
+    the steps, so nothing goes when another step opens.
+
+    **Whoever holds this sees to two things,** or a green tick stands for something that nobody
+    looked at:
+
+    1. Another answer takes back what was checked with the last one: in the same moment, the step
+       that asked goes out of `done` and out of `said`. After a paste, too.
+    2. What a look says that was asked for before the newest answer of its step is dropped.
+
+    The part sees to a third: it never goes on by itself while somebody is in a field of the step. */
 export interface Answers {
-  /** Of a line: each letter as it is typed. */
+  /** Of a line: each letter as it is typed. A draft like every other in Nonlinear, until its step
+      has worked. A secret is never in here. */
   typed: Readonly<Record<string, string>>
   /** Of a choice, and of a folder: its path. */
   picked: Readonly<Record<string, string>>
@@ -40,7 +50,7 @@ export interface Asking {
   /** Which step it is about. */
   step: string
   /** All that goes along with the question, exactly as it goes: our server made it, and took out
-      whatever nobody else should have. */
+      whatever nobody else should have. A sign in it that shows as nothing is shown by its number. */
   first: string
   /** Why there is nobody to ask, and what to do. Then only copying is left. */
   missing?: string | undefined
@@ -50,6 +60,7 @@ export interface Asking {
   onModel: (model: string) => void
   /** To which company the words go: "Goes to Example AI, account 1." */
   goesTo: string
+  /** A draft, too, until its step has worked. */
   question: string
   onQuestion: (text: string) => void
   onSend: () => void
@@ -65,11 +76,13 @@ export interface WalkProps extends SoFar {
   page: WalkPage
   /** Another page. It also comes by itself, once a step has worked. */
   onPage: (page: WalkPage) => void
-  /** The steps that are being looked at right now. */
+  /** The steps that somebody has asked to look at, as long as there is no answer. Not the looks that
+      Nonlinear does by itself while the page is open: the buttons would go off each time. */
   looking: readonly string[]
   /** The step that Nonlinear is doing right now. */
   doing: string | null
-  /** What "Do it for me" would do, by step, one line each. Not there yet: it is being asked. */
+  /** What "Do it for me" would do, by step, one line each. Not there yet: it is being asked, or
+      was refused, which `refused` says. None at all: nothing is left to do. */
   would: Readonly<Record<string, readonly string[]>>
   /** What was said about the walk and isn't saved yet. Set it in the same moment as it is sent. */
   saving?: Saving | undefined
@@ -119,6 +132,9 @@ export interface WalkProps extends SoFar {
 /** `said`: that a step is done, or isn't. `over`: starting over. The other two: what became of
     something at the company. */
 export type Saving = { what: 'said'; step: string } | { what: 'over' | 'deleted' | 'ended' }
+
+/** Why something else can't be said meanwhile. */
+export const SAVING = 'Not while this is being saved'
 
 export interface OtherWalk {
   id: string

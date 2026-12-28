@@ -6,15 +6,16 @@ import { fenced } from './failed.tsx'
 import { GoButton, Say } from './pieces.tsx'
 
 const nothing = () => undefined
-const shown = (go: Go) =>
+const shown = (go: Go, says: string | null = null) =>
   renderToStaticMarkup(
     <LinksProvider openLink={nothing} issue={nothing}>
-      <GoButton go={go} company="Example Cloud" onOpenMac={nothing} />
+      <GoButton go={go} says={says} company="Example Cloud" onOpenMac={nothing} />
     </LinksProvider>,
   )
 
 test('only a safe address on the internet has a button', () => {
   expect(shown({ page: 'https://cloud.example.com/' })).toContain('Open the page at Example Cloud')
+  expect(shown({ page: 'https://cloud.example.com/' }, 'Open your keys')).toContain('>Open your keys<')
   for (const page of ['http://cloud.example.com/', 'javascript:alert(1)', 'data:text/html,x', '//cloud.example.com', '/issue/TST-1', '']) {
     expect(shown({ page }), page).toBe('')
   }

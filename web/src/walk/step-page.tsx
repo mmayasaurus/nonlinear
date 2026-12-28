@@ -7,7 +7,7 @@ import { Refused } from '../parts/refused.tsx'
 import type { Step } from '../wire/Step.ts'
 import { Asked } from './asks.tsx'
 import { Failed, Theirs } from './failed.tsx'
-import { howIs, isDone, nameOf, pageAfter, pageBefore, restOf } from './how.ts'
+import { busy, howIs, isDone, nameOf, pageAfter, pageBefore, restOf, theirsIn } from './how.ts'
 import { Foot, KnowHow, Page } from './page.tsx'
 import { Fold, GoButton, Goes, Head, headHere, HowMark, SaidTick, Say } from './pieces.tsx'
 import type { WalkProps } from './props.ts'
@@ -26,6 +26,7 @@ export function StepPage(props: WalkProps & { step: Step }) {
   const isDoing = doing === id
   const isSaying = saving?.what === 'said' && saving.step === id
   const isIn = isDone(how)
+  const theirs = theirsIn(last)
   const rest = restOf(does)
   const picture = step.picture === null ? undefined : pictures[step.picture]
   const no = refused?.step === id ? refused.says : undefined
@@ -37,7 +38,7 @@ export function StepPage(props: WalkProps & { step: Step }) {
       size={isMain ? 'tall' : 'medium'}
       isPending={isLooking && !isDoing}
       onPress={() => { onLook(id) }}
-      off={off ?? (isDoing ? 'Not while Nonlinear does this step' : undefined)}
+      off={off ?? (doing === null ? undefined : busy(props))}
     >
       Look again
     </Button>
@@ -51,6 +52,7 @@ export function StepPage(props: WalkProps & { step: Step }) {
   const note = isDoing ? 'Nonlinear is doing it…'
     : isLooking ? 'Looking…'
     : isIn ? ('looks' in check ? 'It worked.' : undefined)
+    : failed ? 'It didn’t pass. What to try stands above.'
     : how === 'cant_tell' ? 'Nonlinear can’t tell yet. The reason stands above.'
     : last === 'not_yet' ? 'Not there yet. Nonlinear goes on looking while this page is open.'
     : 'Nothing is used until every step has worked.'
@@ -74,6 +76,7 @@ export function StepPage(props: WalkProps & { step: Step }) {
 
   return (
     <Page
+      name={nameOf(does)}
       foot={
         <Foot note={note} onLater={onLater} onBack={() => { onPage(pageBefore(walk, id)) }}>
           {right}
@@ -99,7 +102,7 @@ export function StepPage(props: WalkProps & { step: Step }) {
       {!failed && (
         <div className="walk-upper">
           <div>
-            <GoButton go={go} company={company} onOpenMac={onOpenMac} />
+            <GoButton go={go} says={step.go_says} company={company} onOpenMac={onOpenMac} />
             <div className="walk-well walk-see">
               <h2>{canDo !== null && !isIn ? 'What you’ll see there afterwards' : 'You should see this now'}</h2>
               <p><Say explain>{see}</Say></p>
@@ -111,7 +114,7 @@ export function StepPage(props: WalkProps & { step: Step }) {
       {step.asks.length > 0 && (
         <div className="walk-asks">
           {step.asks.map((one) => (
-            <Asked key={one.id} ask={one} answers={answers} hideName={one.form === 'secret' && step.asks.length === 1} onEnter={() => { if (!isLooking && !isDoing && off === undefined) onLook(id) }} off={off} />
+            <Asked key={one.id} ask={one} answers={answers} hideName={one.form === 'secret' && step.asks.length === 1} onEnter={'looks' in check ? () => { if (!isLooking && doing === null && off === undefined) onLook(id) } : undefined} off={off} />
           ))}
         </div>
       )}
@@ -137,16 +140,16 @@ export function StepPage(props: WalkProps & { step: Step }) {
         <>
           <Goes returnTo={headHere}>
             <Failed step={step} kind={failed.kind}>
-              <GoButton go={go} company={company} look="primary" onOpenMac={onOpenMac} />
+              <GoButton go={go} says={step.go_says} company={company} look="primary" onOpenMac={onOpenMac} />
               {look()}
               {ask()}
             </Failed>
           </Goes>
-          {failed.theirs !== null && <Theirs company={company} text={failed.theirs} onCopy={() => onCopy(id)} />}
+          {theirs !== undefined && <Theirs company={company} text={theirs} onCopy={() => onCopy(id)} />}
         </>
       )}
       {canDo !== null && !isIn && <DoIt {...props} isDoing={isDoing} />}
-      <Refused what={'you_say' in check ? 'Not saved.' : 'Nothing was done.'}>{isSaying ? undefined : no}</Refused>
+      <Refused what={'you_say' in check ? 'Not saved.' : 'Nothing was done.'}>{isSaying || no === undefined ? undefined : <Say>{no}</Say>}</Refused>
       {failed ? (
         isDifferent && !asking && <section className="walk-fold walk-fold-inside" aria-label="It looks different here">{different}</section>
       ) : (
@@ -165,12 +168,14 @@ export function StepPage(props: WalkProps & { step: Step }) {
 }
 
 function TriedOn({ day }: { day: string | null }) {
-  return day === null ? 'Not tried yet' : <>Last tried <Day on={day} form="plain" /></>
+  return day === null ? 'Not tried yet' : <>Last checked <Day on={day} form="plain" /></>
 }
 
-/** The step in words, for whoever sees something else than the picture shows. */
-function DifferentWords({ step: { does, see, go }, wentThrough }: { step: Step; wentThrough: string | null }) {
+/** The step in words, for whoever sees something else than the picture shows: those that the walk
+    has for this, or else the step's own once more. */
+function DifferentWords({ step: { does, see, go, different }, wentThrough }: { step: Step; wentThrough: string | null }) {
   const rest = restOf(does)
+  if (different !== null) return <p><Say explain>{different}</Say></p>
   return (
     <>
       <p>
@@ -189,13 +194,15 @@ function DifferentWords({ step: { does, see, go }, wentThrough }: { step: Step; 
 }
 
 /** What Nonlinear would do in place of the person. All of it stands there before the press. */
-function DoIt({ walk: { company, costs }, step: { id }, would, isDoing, looking, onDo, off }: WalkProps & { step: Step; isDoing: boolean }) {
+function DoIt({ walk: { company, costs }, step: { id }, would, isDoing, looking, doing, refused, onDo, off }: WalkProps & { step: Step; isDoing: boolean }) {
   const lines = would[id]
   return (
     <section className="walk-do" aria-labelledby="walk-do">
       <h2 id="walk-do">Do it for me</h2>
       {lines === undefined ? (
-        <p role="status">One moment. Nonlinear is working out what it would do.</p>
+        <p role="status">{refused?.step === id ? 'Nonlinear couldn’t work out what it would do.' : ASKING}</p>
+      ) : lines.length === 0 ? (
+        <p>There is nothing left to do here.</p>
       ) : (
         <>
           <p>Before you press, here is everything that Nonlinear will do{company !== null && ` at ${company}`}:</p>
@@ -206,10 +213,10 @@ function DoIt({ walk: { company, costs }, step: { id }, would, isDoing, looking,
         <Button
           look="primary"
           size="tall"
-          isDisabled={lines === undefined}
+          isDisabled={lines === undefined || lines.length === 0}
           isPending={isDoing}
           onPress={() => { onDo(id) }}
-          off={off ?? (looking.includes(id) && !isDoing ? 'Not while Nonlinear is looking' : undefined)}
+          off={off ?? (isDoing ? undefined : busy({ looking, doing }))}
         >
           Do it for me
         </Button>
@@ -218,6 +225,9 @@ function DoIt({ walk: { company, costs }, step: { id }, would, isDoing, looking,
     </section>
   )
 }
+
+/** As long as nobody knows what it would do. */
+export const ASKING = 'One moment. Nonlinear is working out what it would do.'
 
 export function WouldDo({ lines }: { lines: readonly string[] }) {
   return <ol className="walk-would">{lines.map((line, i) => <li key={i}><span><Say explain>{line}</Say></span></li>)}</ol>

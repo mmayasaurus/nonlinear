@@ -22,6 +22,7 @@ export function BeforePage({ walk, beside = [], onOther, onPage, onLater }: Walk
   ]
   return (
     <Page
+      name={walk.title}
       foot={
         <Foot note="Nothing starts before you press." onLater={onLater}>
           {first && (
