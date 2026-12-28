@@ -58,6 +58,22 @@ export async function tap(page: Page, one: Locator) {
   await one.click()
 }
 
+/** The same with the keyboard: what is pressed has the focus then. */
+export async function press(page: Page, one: Locator) {
+  await one.focus()
+  await page.keyboard.press('Enter')
+}
+
+/** Somebody else does something meanwhile: on the Mac, or an agent. See `meanwhile` in
+    src/gallery/phone.tsx. */
+export const meanwhile = (page: Page, what: string) => page.evaluate((does) => window.dispatchEvent(new CustomEvent('gallery-do', { detail: does })), what)
+
+/** The page itself has the focus: Tab goes on in it, and VoiceOver reads on from there. */
+export const expectOnPage = (page: Page) => expect(page.getByRole('main')).toBeFocused()
+
+/** Words whose own field has gone. */
+export const wereWriting = (page: Page) => page.getByRole('region', { name: 'You were writing' })
+
 /** Everything that can be pressed has 44 by 44 pixels, and a press on the edge of those lands on
     it. Links within a text that somebody wrote may be as low as their line. */
 export async function expectForFingers(page: Page) {

@@ -3,7 +3,6 @@ import { atTime, hour, nameOfWaits, waitsSaid, type MacNow, type Waits } from '.
 import { betweenWords } from './screens/between/words.ts'
 import { pullSaid } from './screens/crew/pull.ts'
 import { sayNews, sayWell, type NewsLine } from './screens/inbox/lines.ts'
-import { inMegabytes } from './screens/settings/settings.tsx'
 
 const at = (hours: number, minutes = 0, day = 28) => new Date(2026, 11, day, hours, minutes).getTime()
 const now = at(20, 15)
@@ -43,13 +42,9 @@ test('the lines of the Inbox', () => {
 
 test('of a pull request the checks say the most, and then what waits for an answer', () => {
   const pull = { repo: 'somebody/something', number: 1, state: 'open', from_outside: false } as const
-  expect(pullSaid(pull, undefined).says).toBe('open')
-  expect(pullSaid(pull, { checks: { passed: 5, failed: 1, running: 0 }, comments: 2 })).toEqual({ says: '1 of 6 checks failed', color: 'stuck' })
-  expect(pullSaid(pull, { checks: { passed: 6, failed: 0, running: 0 } }).says).toBe('every check passed')
-  expect(pullSaid(pull, { comments: 2 }).says).toBe('2 comments to answer')
-  expect(pullSaid({ ...pull, state: 'merged' }, { comments: 2 }).says).toBe('merged')
-})
-
-test('how much is kept', () => {
-  expect(inMegabytes(3_140_000)).toBe('3.1\u00a0MB')
+  expect(pullSaid(pull, undefined).words).toBe('open')
+  expect(pullSaid(pull, { checks: { passed: 5, failed: 1, running: 0 }, comments: 2 })).toMatchObject({ words: '1 of 6 checks failed', loud: 'stuck' })
+  expect(pullSaid(pull, { checks: { passed: 6, failed: 0, running: 0 } }).words).toBe('every check passed')
+  expect(pullSaid(pull, { comments: 2 }).words).toBe('2 comments to answer')
+  expect(pullSaid({ ...pull, state: 'merged' }, { comments: 2 }).words).toBe('merged')
 })

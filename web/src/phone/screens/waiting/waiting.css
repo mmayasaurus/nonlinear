@@ -51,6 +51,11 @@
     line-height: 1.35;
   }
   .on-its-way,
+  .row-words > .outside-mark {
+    display: flex;
+    margin-top: 3px;
+    font-size: 0.88rem;
+  }
   .row-words > .on-its-way {
     display: flex;
     align-items: center;
@@ -121,6 +126,17 @@
     }
     &.told-end {
       padding: 6px 4px 6px 14px;
+    }
+    /* Why it wasn't taken needs the whole line, and what there is to press stands below. */
+    &.told-no {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 2px;
+      padding: 11px 14px 4px;
+
+      > .bubble-acts {
+        margin-left: -8px;
+      }
     }
   }
 

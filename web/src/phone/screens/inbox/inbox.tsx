@@ -1,14 +1,16 @@
 import { Link } from 'react-aria-components/Link'
 import { Tab, TabList, TabPanel, Tabs } from 'react-aria-components/Tabs'
 import { Icon } from '../../../icons/icon.tsx'
-import { FlagMark, StatusMark } from '../../../icons/marks.tsx'
+import { FlagMark, FromOutside, StatusMark } from '../../../icons/marks.tsx'
 import { When } from '../../../parts/ago.tsx'
 import { Empty } from '../../../parts/empty.tsx'
 import { Title } from '../../../parts/title.tsx'
 import { Words } from '../../../parts/long-words.tsx'
+import type { IssueRow } from '../../../wire/IssueRow.ts'
 import type { Around } from '../../around.ts'
+import { Goes } from '../../parts/goes.tsx'
 import { Round } from '../../parts/press.tsx'
-import { Place } from '../../parts/screen.tsx'
+import { Place, Rows } from '../../parts/screen.tsx'
 import { WhileAway, type Away } from './away.tsx'
 import { sayNews, type NewsLine } from './lines.ts'
 import '../waiting/waiting.css'
@@ -25,22 +27,24 @@ export interface InboxProps {
   rest: readonly NewsLine[]
   part: InboxPart
   onPart: (part: InboxPart) => void
-  titleOf: (issue: string) => string | undefined
+  /** The issue of a line, for its title. */
+  issueOf: (issue: string) => Pick<IssueRow, 'title' | 'outside'> | undefined
   /** It counts on the Mac too. */
   onRead: (lines: number[]) => void
 }
 
 /** What happened. Nothing here waits for an answer: that stands under Waiting. */
-export function Inbox({ around, away, matters, rest, part, onPart, titleOf, onRead }: InboxProps) {
+export function Inbox({ around, away, matters, rest, part, onPart, issueOf, onRead }: InboxProps) {
   const unread = [...(away ? [...away.look, ...away.well] : []), ...matters, ...rest].filter(({ read_at }) => read_at === null).map(({ id }) => id)
-  const line = (one: NewsLine) => <li key={one.id} data-key={one.id}><News one={one} title={titleOf(one.issue)} href={around.to.issue(one.issue)} onRead={onRead} /></li>
+  const line = (one: NewsLine) => <li key={one.id} data-key={one.id}><News one={one} about={issueOf(one.issue)} href={around.to.issue(one.issue)} onRead={onRead} /></li>
   const parts = [{ id: 'matters', name: 'What matters', lines: matters }, { id: 'rest', name: 'The rest', lines: rest }] as const
   return (
     <Place
       name="Inbox"
       tab="inbox"
       around={around}
-      extra={<Round icon="check" label="Mark all as read" isDisabled={unread.length === 0} onPress={() => { onRead(unread) }} />}
+      // Once it is off it takes no focus, so that goes to the page.
+      extra={<Goes key={String(unread.length === 0)}><Round icon="check" label="Mark all as read" isDisabled={unread.length === 0} onPress={() => { onRead(unread) }} /></Goes>}
     >
       {away && <WhileAway {...away} line={line} />}
       <Tabs className="parts" selectedKey={part} onSelectionChange={(id) => { onPart(id === 'rest' ? 'rest' : 'matters') }}>
@@ -56,7 +60,7 @@ export function Inbox({ around, away, matters, rest, part, onPart, titleOf, onRe
             ) : (
               <>
                 {away && <h2 className="before-that">Before that</h2>}
-                <ul className="rows">{lines.map(line)}</ul>
+                <Rows>{lines.map(line)}</Rows>
               </>
             )}
           </TabPanel>
@@ -66,7 +70,7 @@ export function Inbox({ around, away, matters, rest, part, onPart, titleOf, onRe
   )
 }
 
-function News({ one, title, href, onRead }: { one: NewsLine; title: string | undefined; href: string; onRead: (lines: number[]) => void }) {
+function News({ one, about, href, onRead }: { one: NewsLine; about: ReturnType<InboxProps['issueOf']>; href: string; onRead: (lines: number[]) => void }) {
   const isNew = one.read_at === null
   return (
     <Link className="row news" href={href} onPress={() => { if (isNew) onRead([one.id]) }}>
@@ -77,9 +81,10 @@ function News({ one, title, href, onRead }: { one: NewsLine; title: string | und
           <span className="row-when"><When at={one.at} /></span>
         </span>
         <span className="news-about small">
-          <span className="news-title"><Title lines={1}>{title === undefined ? one.issue : `${one.issue}, ${title}`}</Title></span>
+          <span className="news-title"><Title lines={1}>{about === undefined ? one.issue : `${one.issue}, ${about.title}`}</Title></span>
           {isNew && <span className="news-new" role="img" aria-label="New" />}
         </span>
+        {about?.outside && <FromOutside />}
       </span>
     </Link>
   )

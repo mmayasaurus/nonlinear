@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, expectUncovered, looks, open, tap } from './phone.ts'
+import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, expectOnPage, expectUncovered, looks, meanwhile, open, press, tap, wereWriting } from './phone.ts'
 
 // One issue on the phone: its fields, its talk and its menu.
 
@@ -76,6 +76,7 @@ test('a comment goes out, waits for the Mac, and can be taken back', async ({ pa
   await expect(mine).toContainText('Your comment waits to be sent')
   await tap(page, mine.getByRole('button', { name: /^Take back/ }))
   await expect(page.locator('.talk')).not.toContainText('Try it with 500, too.')
+  await expect(own).toHaveValue('Try it with 500, too.')
 })
 
 test('a comment that the Mac refuses says why, and the words stay', async ({ page }) => {
@@ -192,4 +193,72 @@ test('the keyboard covers neither a day of one’s own nor its button', async ({
     await page.getByLabel('Another day').fill('2027-03-04')
     await expectUncovered(button(page, 'Due March 4'), size)
   }
+})
+
+test('a comment and a change that the Mac didn’t take say why, and the words come back', async ({ page }) => {
+  await open(page, 'PhoneIssueRefused')
+  const change = page.locator('[data-key="w4"]')
+  const words = page.locator('[data-key="w1"]')
+  for (const one of [change, words]) await expect(one).toContainText('Somebody has just put this issue in the trash.')
+  await page.getByRole('textbox').fill('And tell me then')
+  await tap(page, button(page, 'Let it go: Try it with 500, too.'))
+  await expect(words).toHaveCount(0)
+  // What was written since stays, below it.
+  await expect(page.getByRole('textbox')).toHaveValue('Try it with 500, too.\n\nAnd tell me then')
+  await tap(page, button(page, 'Let it go: Priority: High'))
+  await expect(change).toHaveCount(0)
+})
+
+test('the focus goes to the next line when a comment or a change is taken back', async ({ page }) => {
+  await open(page, 'PhoneIssueWaits')
+  await press(page, button(page, 'Take back: Try it with 500, too.'))
+  await expect(page.locator('.talk li').last()).toBeFocused()
+  await press(page, button(page, 'Take back: Priority: High'))
+  await expect(button(page, /^Take back/)).toHaveCount(0)
+  await expectOnPage(page)
+})
+
+test('a sheet gives the focus back to what opened it, also from its second page', async ({ page }) => {
+  await open(page, 'PhoneIssue')
+  await press(page, button(page, 'Priority: Urgent'))
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(button(page, 'Priority: Urgent')).toBeFocused()
+  await press(page, menu(page))
+  await press(page, inSheet(page, /^Status/))
+  await expect(page.getByRole('dialog', { name: 'Status' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu(page)).toBeFocused()
+  await press(page, menu(page))
+  await press(page, inSheet(page, /^Status/))
+  await press(page, inSheet(page, 'TST-14'))
+  await expect(inSheet(page, /^Status/)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu(page)).toBeFocused()
+})
+
+test('after sending the focus stays in the field', async ({ page }) => {
+  await open(page, 'PhoneIssue')
+  await page.getByRole('textbox').fill('Hello')
+  await press(page, button(page, 'Send'))
+  await expect(page.getByRole('textbox')).toHaveValue('')
+  await expect(page.getByRole('textbox')).toBeFocused()
+})
+
+test('what you wrote says that it was you', async ({ page }) => {
+  await open(page, 'PhoneIssueWaits')
+  const mine = page.locator('.talk li[data-mine]')
+  await expect(mine.first()).toHaveText(/^You: ?Good\. Show me the 200 at once/)
+  await expect(mine.last()).toHaveText(/^You: ?Try it with 500, too\./)
+})
+
+test('words about a check that is over are on the page of its issue', async ({ page }) => {
+  await open(page, 'PhoneCheck')
+  await tap(page, button(page, 'Send back'))
+  await page.getByRole('textbox').fill('The card still shows it')
+  await meanwhile(page, 'anew')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.evaluate(() => { window.location.hash = 'issue/TST-6' })
+  await expect(wereWriting(page)).toContainText('The card still shows it')
+  await expect(wereWriting(page)).toContainText('about a check that is over')
 })

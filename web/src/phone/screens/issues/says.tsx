@@ -17,10 +17,10 @@ export function FlagInside({ kind, row }: { kind: FlagKind; row: IssueRow }) {
 }
 
 /** What a line says of an issue behind its ID, and in which color: the first reason why it needs
-    a look, or else who is at it. */
-export function saysOf(row: IssueRow, today: string): { color: Color; says: ReactNode } {
+    a look, or else who is at it. `isAway`: whoever has it isn't on shift, so nobody works on it. */
+export function saysOf(row: IssueRow, today: string, isAway = false): { color: Color; says: ReactNode } {
   const [flag] = flagsOf(row, today).filter((kind) => kind !== 'flagged')
   if (flag !== undefined) return { color: colors[flag] ?? 'mut', says: <FlagInside kind={flag} row={row} /> }
-  if (row.claim) return { color: 'mut', says: <>{row.claim.kind === 'check' ? 'being checked' : 'working'}, <Lasting since={row.claim.since} /></> }
+  if (row.claim) return { color: 'mut', says: <>{isAway ? 'has it' : row.claim.kind === 'check' ? 'being checked' : 'working'}, <Lasting since={row.claim.since} /></> }
   return { color: 'mut', says: null }
 }

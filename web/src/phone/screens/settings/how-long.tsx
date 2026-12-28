@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Field } from '../../../parts/field.tsx'
 import { Pick } from '../../parts/pick.tsx'
 import { Big, ComesUp } from '../../parts/press.tsx'
@@ -21,6 +21,7 @@ interface HowLongProps {
 /** A length of time: the usual ones, any other number, and without an end. */
 export function HowLong({ label, value, usual, unit, never, risk, onPick }: HowLongProps) {
   const [typed, setTyped] = useState('')
+  const field = useRef<HTMLInputElement>(null)
   const all = value === null || usual.includes(value) ? usual : [...usual, value].sort((a, b) => a - b)
   const named = (much: number) => `${String(much)} ${much === 1 ? unit[0] : unit[1]}`
   const other = /^\d{1,5}$/.test(typed.trim()) ? Number(typed) : 0
@@ -33,8 +34,8 @@ export function HowLong({ label, value, usual, unit, never, risk, onPick }: HowL
         onPick={(id, isOn) => { if (isOn) onPick(id === NEVER ? null : Number(id)) }}
       />
       {value === null && <p className="risk" role="status">{risk}</p>}
-      <Field label={`Another number of ${unit[1]}`} inputMode="numeric" value={typed} onChange={setTyped} />
-      {other > 0 && <ComesUp><Big onPress={() => { onPick(other); setTyped('') }}>{`Take ${named(other)}`}</Big></ComesUp>}
+      <Field label={`Another number of ${unit[1]}`} inputRef={field} inputMode="numeric" value={typed} onChange={setTyped} />
+      {other > 0 && <ComesUp returnTo={() => field.current}><Big onPress={() => { onPick(other); setTyped('') }}>{`Take ${named(other)}`}</Big></ComesUp>}
     </>
   )
 }

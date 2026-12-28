@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, expectUncovered, keyboards, looks, open, tap } from './phone.ts'
+import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, expectUncovered, keyboards, looks, open, press, tap } from './phone.ts'
 
 // The settings of this phone.
 
@@ -82,6 +82,9 @@ test('each length of time takes any number, and “Never” says what can go wro
   await page.getByRole('textbox', { name: 'Another number of days' }).fill('45')
   await tap(page, button(page, 'Take 45 days'))
   await expect(days.getByRole('option', { name: '45 days' })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('textbox', { name: 'Another number of days' }).fill('46')
+  await press(page, button(page, 'Take 46 days'))
+  await expect(page.getByRole('textbox', { name: 'Another number of days' })).toBeFocused()
   const seconds = page.getByRole('listbox', { name: 'How long an answer waits' })
   await tap(page, seconds.getByRole('option', { name: 'Not at all' }))
   await expect(page.getByText('Then it can’t be taken back.')).toBeVisible()

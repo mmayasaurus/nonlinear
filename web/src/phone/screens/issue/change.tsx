@@ -3,6 +3,7 @@ import { Icon } from '../../../icons/icon.tsx'
 import { PriorityMark, priorities, priorityName, StatusMark } from '../../../icons/marks.tsx'
 import { dayInWords, useClock } from '../../../parts/ago.tsx'
 import { dayAt } from '../../../parts/days.ts'
+import { useFocusBack } from '../../../parts/hanging.ts'
 import { Words } from '../../../parts/long-words.tsx'
 import { afterTheEnd } from '../../../screens/issue/holder.tsx'
 import type { Choices } from '../../../screens/issue/props.ts'
@@ -56,6 +57,9 @@ interface ChangeSheetProps {
 export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: ChangeSheetProps) {
   const [isFromMenu, setFromMenu] = useState(false)
   const today = useClock(dayAt)
+  // Each page is a sheet of its own. Whichever is closed, the focus goes to what opened the first.
+  const had = useFocusBack(page !== null, undefined)
+  const returnTo = () => had({ defaultTarget: null })
   const close = () => { setFromMenu(false); onPage(null) }
   const go = (to: ChangePage) => { setFromMenu(true); onPage(to) }
   const pick = (change: IssueChange) => { onChange(change); close() }
@@ -67,7 +71,7 @@ export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: Ch
 
   if (page === 'menu') {
     return (
-      <Sheet key="menu" title={issue.title} about={id} isOpen onClose={close}>
+      <Sheet key="menu" title={issue.title} about={id} isOpen onClose={close} returnTo={returnTo}>
         <ul className="lines">
           <li><Line icon={<StatusMark kind={issue.status_kind} size={23} silent />} now={issue.status} onPress={() => { go('status') }}>Status</Line></li>
           <li><Line icon={<PriorityMark level={issue.priority} size={22} silent />} now={priorityName(issue.priority)} onPress={() => { go('priority') }}>Priority</Line></li>
@@ -89,6 +93,7 @@ export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: Ch
         about={id}
         isOpen
         onClose={close}
+        returnTo={returnTo}
         close={null}
         role="alertdialog"
         foot={
@@ -109,6 +114,7 @@ export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: Ch
         title={`Put ${id} in the trash?`}
         isOpen
         onClose={close}
+        returnTo={returnTo}
         close={null}
         role="alertdialog"
         foot={
@@ -125,7 +131,7 @@ export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: Ch
   }
   if (page === null || page === 'end') return null
   return (
-    <Sheet key={page} title={titles[page]} about={isFromMenu ? undefined : id} isOpen onClose={close} close={page === 'labels' ? 'Done' : 'Close'} back={back}>
+    <Sheet key={page} title={titles[page]} about={isFromMenu ? undefined : id} isOpen onClose={close} returnTo={returnTo} close={page === 'labels' ? 'Done' : 'Close'} back={back}>
       {page === 'status' && (
         <Pick
           label="Status"

@@ -27,10 +27,14 @@ export interface Waits {
   at: number
   /** The Mac said no: why, in its own words. */
   refused?: string | undefined
-  /** Only as long as no send was ever tried. After that nobody knows whether it arrived. */
+  /** Only as long as no send was ever tried. After that nobody knows whether it arrived.
+      Words that the owner wrote come back into the draft that they were sent from, before
+      anything that was written there since: a comment, an answer in own words, what is missing,
+      a new issue. They are nowhere else then. */
   takeBack?: (() => void) | undefined
   /** Only for what was refused. */
   again?: (() => void) | undefined
+  /** Nobody sends it any more. The owner's own words come back into their draft here too. */
   letGo?: (() => void) | undefined
 }
 

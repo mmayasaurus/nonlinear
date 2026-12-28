@@ -2,6 +2,7 @@ import { choices, samples } from './issue-samples.ts'
 import { members, saidOf } from './crew-samples.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
+import type { IssueView } from '../wire/IssueView.ts'
 import type { Known } from '../screens/issues/view.ts'
 import type { SearchHit } from '../screens/find/hits.ts'
 import type { NewsLine } from '../phone/screens/inbox/lines.ts'
@@ -16,6 +17,8 @@ export const HOUR = 60 * MIN
 export const NOW = Date.now()
 
 export { choices, members, saidOf }
+/** agent-g leads one of them, and has no issue of its own. */
+export const projects = choices.projects.map((one) => (one.id === 1 ? { ...one, lead: 'agent-g' } : one))
 export const faces = members.map(({ crew }) => crew)
 
 const ask = (id: number, issue: string | null, crew: string | null, question: string, more: Partial<AskView> = {}): AskView => ({
@@ -49,13 +52,15 @@ const sample = (name: string) => {
 export const page = sample('page')
 export const check = sample('check')
 export const outside = sample('outside')
+/** Somebody outside wrote it, and what was said about the work came from there too. */
+export const outsideCheck: IssueView = { ...check.issue, outside: true, comments: check.issue.comments.map((one) => ({ ...one, outside: true })) }
 export const stuck = sample('stuck')
 
 const base = members.flatMap(({ work }) => [...work.has, ...work.checks, ...work.owns, ...work.lately.map(({ row }) => row)])
 const status: Record<string, number> = { backlog: 1, todo: 2, progress: 3, review: 4, needs_check: 5, done: 6, canceled: 7 }
 /** Every issue once, with the number of its status. */
 export const rows: IssueRow[] = [...new Map(base.map((row) => [row.id, {
-  ...row, status: status[row.status_kind] ?? 2, priority: Number(row.id.slice(4)) % 5, project: Number(row.id.slice(4)) % 3 || null,
+  ...row, status: status[row.status_kind] ?? 2, priority: Number(row.id.slice(4)) % 5, project: Number(row.id.slice(4)) % 3 || null, outside: row.id === 'TST-9',
 }])).values()]
 export const known: Known = {
   teams: [{ id: 1, prefix: 'TST', name: 'Test', statuses: [...choices.statuses], proof_rules: {}, agents_check: true, repos: [] }],

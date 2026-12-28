@@ -1,10 +1,13 @@
-import { useCallback, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { Portrait } from '../../icons/portraits.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
+import { useNextLine } from '../../parts/lines.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
+import { Toasts } from '../../parts/toast.tsx'
 import type { Around, TabName } from '../around.ts'
 import { Band } from '../screens/between/band.tsx'
 
@@ -28,16 +31,20 @@ interface ScreenProps {
 export function Screen({ label, head, low, isLowPlain = false, isWide = false, end, children }: ScreenProps) {
   // With very big letters the page itself scrolls. Then the Tab key has to reach it.
   const [scrolls, setScrolls] = useState(false)
-  const watch = useCallback((page: HTMLElement | null) => {
+  // If all of it becomes another page while somebody is in it, that one has the focus.
+  const box = useGoesAway<HTMLElement>()
+  useEffect(() => {
+    const page = box.current
     if (!page) return
     const sizes = new ResizeObserver(() => { setScrolls(getComputedStyle(page).overflowY === 'auto' && page.scrollHeight > page.clientHeight) })
     for (const one of [page, ...page.children]) sizes.observe(one)
     return () => { sizes.disconnect() }
-  }, [])
+  }, [box])
   return (
-    <main ref={watch} className="phone-screen" tabIndex={scrolls ? 0 : -1}>
+    <main ref={box} className="phone-screen" tabIndex={scrolls ? 0 : -1}>
       {head}
       <Scroller label={label} className={isWide ? 'screen-goes-on screen-wide' : 'screen-goes-on'}>{children}</Scroller>
+      <div className="toasts-of-phone"><Toasts /></div>
       {low !== undefined && <div className={isLowPlain ? 'low low-plain' : 'low'}>{low}</div>}
       {end}
     </main>
@@ -107,6 +114,12 @@ function Tabs({ on, around: { to, count, hasNews } }: { on: TabName; around: Aro
       </ul>
     </nav>
   )
+}
+
+/** Lines that lead somewhere. One of them can go by itself: an agent took the issue, or the Mac
+    has the answer. Then the next one has the focus. Each says which it is with `data-key`. */
+export function Rows({ children }: { children: ReactNode }) {
+  return <ul ref={useNextLine()} className="rows">{children}</ul>
 }
 
 /** Things of one kind, with how many there are. */

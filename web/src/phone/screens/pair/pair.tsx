@@ -147,7 +147,7 @@ export function NotPaired({ why, scan }: {
     different: ['This phone isn’t paired', 'If they differ, press No, stop on your Mac, too. Then nobody is let in. After that, add a phone there again, and scan the new picture.'],
     no: ['Your Mac said no', 'This phone got nothing. To try it again, add a phone on your Mac, and scan the new picture.'],
     old: ['That took too long', 'A picture works once, and for five minutes. Add a phone on your Mac again, and scan the new one.'],
-    two: ['Two phones used this picture', 'So your Mac let neither in: somebody else has it, too. Add a phone on your Mac again, and show the new picture to nobody.'],
+    two: ['Two phones used this picture', 'So your Mac let neither in. Somebody else may have it. Add a phone on your Mac again, and show the new picture to nobody.'],
   }[why]
   return (
     <Screen label={title ?? ''} isLowPlain low={<Big look="yes" href={scan}>Scan a new picture</Big>}>

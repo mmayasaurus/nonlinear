@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { asked, expectMadeForAPhone, looks, open, tap } from './phone.ts'
+import { asked, expectMadeForAPhone, looks, open, press, tap } from './phone.ts'
 
 // What stands between the phone and the Mac: asleep, no internet, used up, both values, gone.
 
@@ -71,6 +71,11 @@ test('no internet: what waits can be taken back, because no send was tried', asy
   await expect(page.getByRole('heading', { name: '1 thing waits to be sent' })).toBeVisible()
   await expect(page.getByRole('dialog')).toContainText('It goes out when the internet is back and Nonlinear is open. Nothing is sent twice.')
   expect(await asked(page)).toEqual(['takeBack w3'])
+  await press(page, button(page, 'Take back: Your comment'))
+  await expect(page.getByRole('dialog')).toBeFocused()
+  // The words of the new issue are a draft again, and those of the comment stand in their field.
+  await page.evaluate(() => { window.location.hash = 'new' })
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Show the time of the last backup in the menu bar')
 })
 
 test('the allowance is used up: until when, and that nothing is lost', async ({ page }) => {
@@ -94,7 +99,7 @@ test('a no of the Mac is said with its reason, and can be tried again or let go'
   await expect(page.getByRole('dialog')).toContainText('agent-d is retired, so nobody reads this any more.')
   await tap(page, button(page, /^Try again/))
   await tap(page, button(page, /^Let it go/))
-  expect(await asked(page)).toEqual(['again', 'letGo'])
+  expect(await asked(page)).toEqual(['again w2', 'letGo w2'])
 })
 
 test('two changed the same thing: neither goes without a word', async ({ page }) => {

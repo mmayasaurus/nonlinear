@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { draftAfter, type Draft, type Drafting, type Sending } from '../parts/drafts.ts'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import type { Drafting, Sending } from '../parts/drafts.ts'
 import { LinksProvider } from '../parts/link.tsx'
 import type { Around, MacNow, PhoneLinks, Waits } from '../phone/around.ts'
 import { Phone } from '../phone/parts/phone.tsx'
@@ -12,7 +12,7 @@ import { Agent } from '../phone/screens/crew/agent.tsx'
 import { Crew } from '../phone/screens/crew/crew.tsx'
 import { Inbox, type InboxPart } from '../phone/screens/inbox/inbox.tsx'
 import type { Hears, IssueChange } from '../phone/screens/issue/change.tsx'
-import { Issue } from '../phone/screens/issue/issue.tsx'
+import { COMMENT, Issue } from '../phone/screens/issue/issue.tsx'
 import { Issues } from '../phone/screens/issues/issues.tsx'
 import { NewIssue } from '../phone/screens/new/new.tsx'
 import { AddToHome } from '../phone/screens/pair/add.tsx'
@@ -22,14 +22,16 @@ import { Settings, type PhonePrefs } from '../phone/screens/settings/settings.ts
 import { emptyDraft } from '../screens/new/draft.ts'
 import { usualView } from '../screens/issues/view.ts'
 import { hasWords } from '../parts/plain.ts'
+import { answerDraft, choiceOf } from '../parts/question.tsx'
 import { finished, sortWaiting, type WaitingThing } from '../screens/waiting/sort.ts'
 import { PriorityMark } from '../icons/marks.tsx'
 import type { AskView } from '../wire/AskView.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import { usualLook, useLook } from '../theme/look.ts'
 import { asked } from './asked.ts'
+import { madeUp } from './made-up-store.ts'
 import film from './film.mp4?inline'
-import { answered, asks as allAsks, away, check, choices, comment, faces, hits, HOUR, known, made, matters, members, MIN, NOW, notice, outside, page as usualIssue, passedOn, prefs as usualPrefs, rest, rows as allRows, saidOf, stuck, unsaid } from './phone-samples.ts'
+import { answered, asks as allAsks, away, check, choices, comment, faces, hits, HOUR, known, made, matters, members, MIN, NOW, notice, outside, outsideCheck, page as usualIssue, passedOn, prefs as usualPrefs, projects, rest, rows as allRows, saidOf, stuck, unsaid } from './phone-samples.ts'
 import { NamesPage } from './part.tsx'
 import './phone.css'
 
@@ -42,9 +44,11 @@ import './phone.css'
 //   &mac=asleep      or `offline`, `used_up`
 //   &keyboard=1      the room that an iPhone's keyboard takes
 //   &refuse=1        the Mac says no to what is done
+//   &slow=800        it takes so many milliseconds for that
 //   &real=1          the edges and the keyboard as the browser says them, and no frame
 //
-// What a page asked for is in `window.called`.
+// What a page asked for is in `window.called`. The event `gallery-do` says what happens meanwhile,
+// such as `answered`: see `meanwhile` below. With `holds` the Mac keeps its answers until `answers`.
 
 const query = new URLSearchParams(window.location.search)
 const isSmall = query.get('size') === 'least'
@@ -57,22 +61,7 @@ export function did(...what: (string | number)[]) {
   window.called = [...(window.called ?? []), what.join(' ')]
 }
 
-/** Drafts as the store keeps them, for as long as the page is open. */
-function useDrafts(at: Record<string, Draft> = {}): Drafting {
-  const [drafts, setDrafts] = useState(at)
-  const keep = (name: string, to: (now: Draft | undefined) => Draft | null) => {
-    setDrafts((now) => {
-      const next = to(now[name])
-      return { ...Object.fromEntries(Object.entries(now).filter(([key]) => key !== name)), ...(next && { [name]: next }) }
-    })
-  }
-  return {
-    drafts,
-    write: (name, text) => { keep(name, (now) => ({ from: now?.from ?? '', text })) },
-    putAway: (name, sent) => { keep(name, (now) => draftAfter(now, sent)) },
-    throwAway: (name) => { keep(name, () => null) },
-  }
-}
+const store = madeUp()
 
 const to: PhoneLinks = {
   waiting: '#waiting', thing: (key) => `#thing/${key}`, through: '#through/1', inbox: '#inbox', issues: '#issues', issue: (id) => `#issue/${id}`,
@@ -90,6 +79,8 @@ interface Show {
 
 /** The names of the drawings, and a few states that have none. */
 const change: Waits = { id: 'w4', is: 'change', issue: 'TST-14', says: 'Priority: High', at: NOW - MIN }
+const NO = 'Somebody has just put this issue in the trash.'
+const isRefused = (one: Waits): Waits => ({ ...one, refused: NO, again: () => { did('again', one.id) }, letGo: () => undefined })
 const takesBack = (one: Waits): Waits => ({ ...one, takeBack: () => undefined })
 export const shows: Record<string, Show> = {
   PhoneWaits: { at: 'waiting' },
@@ -97,12 +88,13 @@ export const shows: Record<string, Show> = {
   PhoneWaitsNotice: { at: 'thing/ask-3', asks: [notice, ...allAsks] },
   PhoneAsk: { at: 'through/1' },
   PhoneCheck: { at: 'through/4' },
+  PhoneCheckOutside: { at: 'thing/check-TST-6', checks: [outsideCheck] },
   PhoneSaid: { at: 'thing/ask-6' },
   PhoneSaidNothing: { at: 'thing/ask-7', asks: [unsaid] },
   PhoneAsleep: { at: 'waiting', mac: 'asleep', waits: [answered, comment] },
   PhoneOffline: { at: 'waiting', mac: 'offline', waits: [comment, made].map(takesBack) },
   PhoneUsedUp: { at: 'waiting', mac: 'used_up', waits: [comment].map(takesBack) },
-  PhoneRefused: { at: 'waiting', waits: [{ ...answered, refused: 'agent-d is retired, so nobody reads this any more.', again: () => { did('again') }, letGo: () => { did('letGo') } }] },
+  PhoneRefused: { at: 'waiting', waits: [{ ...answered, refused: 'agent-d is retired, so nobody reads this any more.', again: () => { did('again', 'w2') }, letGo: () => undefined }] },
   PhoneAdd: { at: 'add' },
   PhoneScan: { at: 'scan' },
   PhoneScanRefused: { at: 'scan/refused' },
@@ -117,6 +109,7 @@ export const shows: Record<string, Show> = {
   PhoneListWaits: { at: 'issues', mac: 'offline', waits: [comment, made].map(takesBack) },
   PhoneIssue: { at: 'issue/TST-14' },
   PhoneIssueWaits: { at: 'issue/TST-14', mac: 'offline', waits: [comment, change].map(takesBack) },
+  PhoneIssueRefused: { at: 'issue/TST-14', waits: [comment, change].map(isRefused) },
   PhoneIssueStuck: { at: 'issue/TST-21' },
   PhoneIssueCheck: { at: 'issue/TST-6' },
   PhoneIssueOutside: { at: 'issue/TST-29' },
@@ -142,22 +135,34 @@ function useHash(first: string): string {
 }
 const goTo = (address: string) => { window.location.hash = address }
 
+/** The drafts of one thing, for a page that isn't always there. */
+function WithDrafts({ of, children }: { of: string; children: (writing: Drafting) => ReactNode }) {
+  return children(store.useDrafts(of))
+}
+
 function MadeUpPhone({ show }: { show: Show }) {
   const at = useHash(show.at)
   const [asks, setAsks] = useState(show.asks ?? [...allAsks, passedOn])
   const [checks, setChecks] = useState(show.checks ?? [check.issue])
   const [waits, setWaits] = useState(show.waits ?? [])
   const [going, setGoing] = useState<Going>()
-  const [isNotMine, setNotMine] = useState(false)
+  const [notMine, setNotMine] = useState<number>()
   const [late, setLate] = useState<{ saw: string }>()
-  const [refused, setRefused] = useState<string>()
+  /** The one thing that was sent last, and how far it is. */
+  const [sent, setSent] = useState<Sending & { what: string }>({ what: '', isSaving: false, refused: undefined })
+  const held = useRef<(() => void)[]>(null)
   const [proofs, setProofs] = useState<Record<number, ProofState>>({})
   // Who goes through all of it goes by how it was at the first press, or the count would change.
   const [round, setRound] = useState<WaitingThing[]>(() => toGoThrough({ asks, checks, waits }))
-  const writing = useDrafts()
+  const [crew, setCrew] = useState(members)
+  const drafts = store.useAllDrafts()
+  const draftsNow = useRef(drafts)
+  useLayoutEffect(() => { draftsNow.current = drafts })
   const [rows, setRows] = useState(allRows)
   const [view, setView] = useState(usualView)
   const [draft, setDraft] = useState(() => ({ ...emptyDraft('d1', { team: 'TST', project: 1, priority: 3 }) }))
+  /** What new issues had that aren't on the Mac yet. */
+  const [filed, setFiled] = useState<Readonly<Record<string, typeof draft>>>({})
   const [typed, setTyped] = useState(query.get('typed') ?? '')
   const [prefs, setPrefs] = useState<PhonePrefs>(usualPrefs)
   const [tell, setTell] = useState<Hears>('needs_me')
@@ -165,75 +170,125 @@ function MadeUpPhone({ show }: { show: Show }) {
   const [readAt, setReadAt] = useState<ReadonlySet<number>>(new Set())
   const [issue, setIssue] = useState<Record<string, IssueView>>(() => Object.fromEntries([usualIssue, check, outside, stuck].map((one) => [one.issue.id, one.issue])))
   const [code, setCode] = useState('')
-  const sending: Sending = { isSaving: false, refused }
+  /** As one `useSend()` for each thing: the no to one answer doesn't stand at the next question. */
+  const sendingOf = (what: string): Sending => (sent.what === what ? sent : { isSaving: false, refused: undefined })
 
   const isMac = show.mac ?? (query.get('mac') as MacNow['is'] | null) ?? 'here'
   const mac: MacNow = { is: isMac, at: isMac === 'here' ? NOW - 4_000 : NOW - 80 * MIN, until: NOW + 3 * HOUR }
   const all = toGoThrough({ asks, checks, waits })
+  /** Words that don't go out any more come back into their draft, before what was written since. */
+  const comeBack = (about: string, name: string, words: string) => {
+    const now = draftsNow.current.find((some) => some.about === about && some.name === name)?.text ?? ''
+    store.write(about, name, now.trim() === '' ? words : `${words}\n\n${now}`)
+  }
+  const gone = (one: Waits, how: string) => () => {
+    did(how, one.id)
+    setWaits((now) => now.filter(({ id }) => id !== one.id))
+    if (one.is === 'comment' && one.issue !== null) comeBack(one.issue, COMMENT, one.says)
+    else if (one.is === 'new') setDraft((now) => (now.title.trim() === '' ? { ...(filed[one.id] ?? now), title: one.says } : { ...now, description: [now.description, one.says, filed[one.id]?.description ?? ''].filter((some) => some !== '').join('\n\n') }))
+  }
   const around: Around = {
     mac, to, owner: 'Somebody', count: all.length, hasNews: true,
-    waits: waits.map((one) => (one.takeBack ? { ...one, takeBack: () => { did('takeBack', one.id); setWaits((now) => now.filter(({ id }) => id !== one.id)) } } : one)),
+    waits: waits.map((one) => ({ ...one, takeBack: one.takeBack && gone(one, 'takeBack'), letGo: one.letGo && gone(one, 'letGo') })),
   }
   const [place, name = ''] = at.split('/')
   const step = place === 'through' ? Number(name) : 0
 
   const keys = (some: readonly WaitingThing[]) => some.map(({ key }) => key).join()
-  if (step === 1 && going === undefined && keys(round) !== keys(all)) setRound(all)
+  const [from, setFrom] = useState(at)
+  if (at !== from) {
+    setFrom(at)
+    if (step === 1 && !from.startsWith('through') && keys(round) !== keys(all)) setRound(all)
+  }
   useEffect(() => {
     if (!going) return
     const timer = window.setTimeout(() => { setGoing(undefined) }, going.seconds * 1000)
     return () => { window.clearTimeout(timer) }
   }, [going])
 
+  const asItIs = (key: string) => Object.values(sortWaiting(asks, checks)).flat().find((some) => some.key === key)
   const goOn = () => { if (step > 0) goTo(`through/${String(step + 1)}`) }
   /** The Mac says yes, or no with `&refuse=1`. */
-  const ask = (what: string, yes: () => void) => {
+  const ask = (about: string, what: string, yes: () => void) => {
     did(what)
-    if (query.has('refuse')) setRefused('Somebody has just put this issue in the trash.')
-    else { setRefused(undefined); yes() }
+    const answer = () => {
+      setSent({ what: about, isSaving: false, refused: query.has('refuse') ? NO : undefined })
+      if (!query.has('refuse')) yes()
+    }
+    if (!held.current && !query.has('slow')) { answer(); return }
+    setSent({ what: about, isSaving: true, refused: undefined })
+    if (held.current) held.current.push(answer)
+    else window.setTimeout(answer, Number(query.get('slow')))
   }
+  /** What somebody else does meanwhile, by its name, as a test says it. */
+  const meanwhile: Record<string, () => void> = {
+    holds: () => { held.current ??= [] },
+    answers: () => { const all = held.current ?? []; held.current = null; for (const one of all) one() },
+    /** The first question gets its answer on the Mac. */
+    answered: () => { setAsks((now) => now.map((one) => (one.id === 15 ? { ...one, answer: 'Remove them right away', answered_at: Date.now() } : one))) },
+    /** The agent finishes the work once more. */
+    anew: () => {
+      const again = (one: IssueView): IssueView => ({ ...one, comments: [...one.comments, ...one.comments.slice(-1).map((last) => ({ ...last, id: last.id + 1, body: 'Now the card shows it at once, too.', at: Date.now() }))] })
+      setChecks((now) => now.map(again))
+      setIssue((now) => ({ ...now, [check.issue.id]: again(now[check.issue.id] ?? check.issue) }))
+    },
+    /** agent-a takes another issue, or has none any more. */
+    moves: () => { setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, work: { ...one.work, has: one.work.has.map((row) => ({ ...row, id: 'TST-99', title: 'Another one' })) } } : one))) },
+    /** agent-a signs off, with its issue. */
+    leaves: () => { setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, on_shift: false } : one))) },
+    rests: () => { setCrew((now) => now.map((one) => (one.crew.id === 1 ? { ...one, work: { ...one.work, has: [] } } : one))) },
+    /** The Mac takes all that waits. */
+    takes: () => { setWaits([]) },
+  }
+  const hear = useEffectEvent((event: Event) => { meanwhile[(event as CustomEvent<string>).detail]?.() })
+  useEffect(() => {
+    const listening = new AbortController()
+    window.addEventListener('gallery-do', (event) => { hear(event) }, { signal: listening.signal })
+    return () => { listening.abort() }
+  }, [])
   const proof = ({ id }: { id: number }) => proofs[id] ?? { is: 'on_your_mac' as const }
   const bring = ({ id, name: file }: { id: number; name: string }) => {
     did('fetch', file)
     setProofs({ ...proofs, [id]: { is: 'coming' } })
     window.setTimeout(() => { setProofs((now) => ({ ...now, [id]: { is: 'here', url: proofOf(file) } })) }, 300)
   }
+  const aboutOf = (thing: WaitingThing) => (thing.kind === 'check' ? thing.issue.id : thing.ask.issue ?? thing.key)
   const one = (thing: WaitingThing) => (
+    <WithDrafts of={aboutOf(thing)}>{(writing) => (
     <WaitingOne
-      key={at}
       around={around}
       thing={thing}
       crew={faces}
       through={step > 0 ? { at: step, of: round.length, later: `#through/${String(step + 1)}` } : undefined}
       going={going}
       writing={writing}
-      sending={sending}
-      isNotMine={isNotMine}
+      sending={sendingOf(thing.key)}
+      isNotMine={thing.kind !== 'check' && thing.ask.id === notMine}
       late={late}
       onAnswer={(id, answer, then) => {
-        ask(`answer ${String(id)} ${answer}`, () => {
+        ask(thing.key, `answer ${String(id)} ${answer}`, () => {
           then()
-          const was = asks
-          setAsks(asks.filter((ask) => ask.id !== id))
+          const was = asks.find((ask) => ask.id === id)
+          setAsks((now) => now.map((ask) => (ask.id === id ? { ...ask, answer, answered_at: Date.now(), reported_by: null } : ask)))
           setGoing({
-            to: asks.find((ask) => ask.id === id)?.crew ?? 'an agent', answer, seconds: 5,
-            onTakeBack: () => { did('takeBack', id); setAsks(was); setGoing(undefined); if (step > 0) goTo(`through/${String(step)}`) },
+            to: was?.crew ?? 'an agent', answer, seconds: 5,
+            onTakeBack: () => { did('takeBack', id); setAsks((now) => now.map((ask) => (ask.id === id && was ? was : ask))); if (was && !was.choices.some((one) => choiceOf(one).answer === answer)) comeBack(aboutOf(thing), answerDraft(id), answer); setGoing(undefined); if (step > 0) goTo(`through/${String(step)}`) },
           })
           goOn()
         })
       }}
-      onMine={(id) => { ask(`mine ${String(id)}`, () => { setAsks(asks.filter((ask) => ask.id !== id)); goTo('waiting') }) }}
+      onMine={(id) => { ask(thing.key, `mine ${String(id)}`, () => { setAsks((now) => now.filter((ask) => ask.id !== id)); goTo('waiting') }) }}
       onNotMine={(id) => {
-        ask(`notMine ${String(id)}`, () => {
-          setNotMine(true)
-          setAsks(asks.map((ask) => (ask.id === id ? { ...ask, answer: null, answered_at: null, reported_by: null, reopened_at: NOW } : ask)))
+        ask(thing.key, `notMine ${String(id)}`, () => {
+          setNotMine(id)
+          setAsks((now) => now.map((ask) => (ask.id === id ? { ...ask, answer: null, answered_at: null, reported_by: null, reopened_at: NOW } : ask)))
         })
       }}
-      onClose={(id) => { ask(`close ${String(id)}`, () => { setAsks(asks.filter((ask) => ask.id !== id)); goTo('waiting') }) }}
+      onClose={(id) => { ask(thing.key, `close ${String(id)}`, () => { setAsks((now) => now.filter((ask) => ask.id !== id)); goTo('waiting') }) }}
       onCheck={({ issue, finishedAt, pass, text }, then) => {
         // A yes or no is to one piece of work, and the Mac has to hear to which.
         const seen = finishedAt === finished(check.issue).finishedAt ? 'as seen' : 'something else'
-        ask(`check ${issue} ${seen} ${String(pass)} ${text}`, () => {
+        ask(thing.key, `check ${issue} ${seen} ${String(pass)} ${text}`, () => {
           if (query.has('late') && !late) { setLate({ saw: check.issue.comments[0]?.body ?? '' }); return }
           then()
           setChecks([])
@@ -244,8 +299,14 @@ function MadeUpPhone({ show }: { show: Show }) {
       proof={proof}
       onFetch={bring}
     />
+    )}</WithDrafts>
   )
-  const wait = (more: Pick<Waits, 'is' | 'issue' | 'says'>) => { setWaits((now) => [...now, { id: `w${String(now.length + 10)}`, at: NOW, ...more, ...(isMac !== 'here' && { takeBack: () => undefined }) }]) }
+  const last = useRef(10)
+  const wait = (more: Pick<Waits, 'is' | 'issue' | 'says'>) => {
+    const id = `w${String(++last.current)}`
+    setWaits((now) => [...now, { id, at: NOW, ...more, ...(isMac !== 'here' && { takeBack: () => undefined }) }])
+    return id
+  }
   /** What the owner picks shows at once, on its page and in the list. */
   const change = (id: string, made: IssueChange) => {
     did('change', id, JSON.stringify(made))
@@ -265,7 +326,7 @@ function MadeUpPhone({ show }: { show: Show }) {
       case 'trash': setRows((now) => now.filter((row) => row.id !== id)); goTo('issues'); break
     }
   }
-  const say = (id: string, text: string, then: () => void) => { ask(`comment ${id} ${text}`, () => { then(); wait({ is: 'comment', issue: id, says: text }) }) }
+  const say = (id: string, text: string, then: () => void, about = `comment ${id}`) => { ask(about, `comment ${id} ${text}`, () => { then(); wait({ is: 'comment', issue: id, says: text }) }) }
   const read = <T extends { id: number; read_at: number | null }>(some: readonly T[]) => some.map((one) => (readAt.has(one.id) ? { ...one, read_at: NOW } : one))
   const words = typed.trim()
 
@@ -291,27 +352,29 @@ function MadeUpPhone({ show }: { show: Show }) {
           rest={isNothing ? [] : read(rest)}
           part={part}
           onPart={setPart}
-          titleOf={(id) => rows.find((row) => row.id === id)?.title}
+          issueOf={(id) => rows.find((row) => row.id === id)}
           onRead={(ids) => { did('read', ids.join()); setReadAt(new Set([...readAt, ...ids])) }}
         />
       )
     },
-    issues: () => <Issues around={around} rows={rows} known={known} view={view} onView={setView} />,
+    issues: () => <Issues around={around} rows={rows} known={known} members={crew} view={view} onView={setView} />,
     issue: () => {
       const one = issue[name]
       const sample = [usualIssue, check, outside, stuck].find((some) => some.issue.id === name)
-      if (!one) return <Issues around={around} rows={rows} known={known} view={view} onView={setView} />
+      if (!one) return <Issues around={around} rows={rows} known={known} members={crew} view={view} onView={setView} />
       return (
-        <Issue
-          around={around} issue={one} history={sample?.history ?? []} isMore choices={choices} crew={faces} tell={tell} writing={writing} sending={sending}
-          onChange={(made) => { change(name, made) }} onComment={(text, then) => { say(name, text, then) }} proof={proof} onFetch={bring}
-        />
+        <WithDrafts of={name}>{(writing) => (
+          <Issue
+            around={around} issue={one} history={sample?.history ?? []} isMore choices={choices} crew={faces} tell={tell} writing={writing} sending={sendingOf(`comment ${name}`)}
+            onChange={(made) => { change(name, made) }} onComment={(text, then) => { say(name, text, then) }} proof={proof} onFetch={bring}
+          />
+        )}</WithDrafts>
       )
     },
     new: () => (
       <NewIssue
-        draft={draft} onChange={setDraft} choices={choices} cancel="#issues" sending={sending}
-        onCreate={() => { ask(`create ${JSON.stringify([draft.title, draft.status, draft.priority, draft.labels, draft.project, draft.dueOn])}`, () => { wait({ is: 'new', issue: null, says: draft.title }); setDraft(emptyDraft('d2', { team: 'TST', project: 1 })); goTo('issues') }) }}
+        draft={draft} onChange={setDraft} choices={choices} cancel="#issues" sending={sendingOf('new')}
+        onCreate={() => { ask('new', `create ${JSON.stringify([draft.title, draft.status, draft.priority, draft.labels, draft.project, draft.dueOn])}`, () => { const id = wait({ is: 'new', issue: null, says: draft.title }); setFiled({ ...filed, [id]: draft }); setDraft(emptyDraft('d2', { team: 'TST', project: 1 })); goTo('issues') }) }}
       />
     ),
     search: () => (
@@ -321,10 +384,15 @@ function MadeUpPhone({ show }: { show: Show }) {
       />
     ),
     crew: () => {
-      const member = members.find(({ crew }) => String(crew.id) === name)
+      const member = crew.find(({ crew }) => String(crew.id) === name)
       return member
-        ? <Agent around={around} member={member} saidOf={saidOf} pullHref={({ number }) => `https://example.com/pull/${String(number)}`} writing={writing} sending={sending} onComment={say} />
-        : <Crew around={around} members={query.has('nobody') ? [] : members} saidOf={saidOf} />
+        ? (
+          <Agent
+            around={around} member={member} saidOf={saidOf} projects={projects} pullHref={({ number }) => `https://example.com/pull/${String(number)}`}
+            useDrafts={store.useDrafts} sending={sendingOf('to an agent')} onComment={(id, text, then) => { say(id, text, then, 'to an agent') }}
+          />
+        )
+        : <Crew around={around} members={query.has('nobody') ? [] : crew} saidOf={saidOf} projects={projects} />
     },
     settings: () => (
       <Settings
@@ -332,19 +400,18 @@ function MadeUpPhone({ show }: { show: Show }) {
         onChange={(some) => { did('prefs', JSON.stringify(some)); setPrefs({ ...prefs, ...some }) }} onAskIPhone={() => { did('askIPhone') }}
       />
     ),
-    waiting: () => <Waiting around={around} asks={asks} checks={checks} crew={faces} />,
+    waiting: () => <Waiting around={around} asks={asks} checks={checks} crew={faces} knowsAll useAllDrafts={store.useAllDrafts} write={store.write} />,
     thing: () => {
-      const { notice: notices, question, check: toCheck, said, over } = sortWaiting(asks, checks)
-      const thing = [...notices, ...question, ...toCheck, ...said, ...over].find(({ key }) => key === name)
+      const thing = asItIs(name)
       return thing ? one(thing) : <WaitingEnd around={around} left={all.length} going={going} />
     },
     through: () => {
       const thing = round[step - 1]
-      return thing ? one(thing) : <WaitingEnd around={around} left={all.length} going={going} />
+      return thing ? one(asItIs(thing.key) ?? thing) : <WaitingEnd around={around} left={all.length} going={going} />
     },
     both: () => (
       <>
-        <Waiting around={around} asks={asks} checks={checks} crew={faces} />
+        <Waiting around={around} asks={asks} checks={checks} crew={faces} knowsAll useAllDrafts={store.useAllDrafts} write={store.write} />
         <Both
           issue="TST-14"
           title="agent-a changed the priority before your change came in"

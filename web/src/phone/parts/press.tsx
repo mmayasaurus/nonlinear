@@ -1,8 +1,9 @@
-import type { ReactElement, ReactNode } from 'react'
+import { useEffect, type ReactElement, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { AnyWords } from '../../parts/any-words.tsx'
 import { Lead, MayBeOff } from '../../parts/button.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 
 // What a finger presses. All of it is at least 44 by 44 pixels, whatever it says, and nothing
@@ -103,12 +104,12 @@ export function Line({ children, icon, now, leads = false, tone, ...way }: LineP
   )
 }
 
-function bringUp(one: HTMLElement | null) {
-  one?.scrollIntoView({ block: 'nearest' })
-}
 
 /** A button that is there only once something was typed. It would come up behind the keyboard,
-    and nobody would know of it, so it brings itself into sight. */
-export function ComesUp({ children }: { children: ReactNode }) {
-  return <div ref={bringUp}>{children}</div>
+    and nobody would know of it, so it brings itself into sight. Once it was pressed it goes, and
+    `returnTo` says where the focus goes then: to the field. */
+export function ComesUp({ returnTo, children }: { returnTo: ReturnTo; children: ReactNode }) {
+  const box = useGoesAway<HTMLDivElement>(returnTo)
+  useEffect(() => { box.current?.scrollIntoView({ block: 'nearest' }) }, [box])
+  return <div ref={box}>{children}</div>
 }

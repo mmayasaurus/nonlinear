@@ -3,9 +3,11 @@ import { Icon } from '../../../icons/icon.tsx'
 import { StatusMark } from '../../../icons/marks.tsx'
 import { useClock } from '../../../parts/ago.tsx'
 import { MayBeOff } from '../../../parts/button.tsx'
+import { useNextLine } from '../../../parts/lines.ts'
 import { Words } from '../../../parts/long-words.tsx'
 import { Refused } from '../../../parts/refused.tsx'
 import { atTime, nameOfWaits, things, type MacNow, type Waits } from '../../around.ts'
+import { Goes } from '../../parts/goes.tsx'
 import { Big, Say } from '../../parts/press.tsx'
 import { Sheet } from '../../parts/sheet.tsx'
 import { Small } from '../../parts/screen.tsx'
@@ -27,11 +29,11 @@ export function Band({ mac, waits }: { mac: MacNow; waits: readonly Waits[] }) {
   return (
     <div role="status">
       {bar && (
-        <MayBeOff className="band" onPress={() => { setOpen(true) }}>
+        <Goes><MayBeOff className="band" onPress={() => { setOpen(true) }}>
           <Icon name={bar.icon} size={24} color={isNo ? 'stuck' : 'acc'} />
           <span className="band-words"><strong><Words>{bar.title}</Words></strong><span>{bar.more}</span></span>
           <Icon name="chevron" size={19} />
-        </MayBeOff>
+        </MayBeOff></Goes>
       )}
       <Sheet title={between?.head ?? 'Your Mac didn’t take this'} isOpen={isOpen && bar !== null} onClose={close} close={null} foot={<Big onPress={close}>Close</Big>}>
         {between && (
@@ -64,12 +66,13 @@ function Marked({ name, lines, isNow = false }: { name: string; lines: readonly 
 /** Everything that was done here and isn't done on the Mac, each with a way to take it back as
     long as that is sure. */
 export function AllWaits({ waits, mac }: { waits: readonly Waits[]; mac: MacNow }) {
+  const lines = useNextLine()
   if (waits.length === 0) return null
   const [how, one] = mac.is === 'here' ? ['weren’t taken', 'wasn’t taken'] : mac.is === 'asleep' ? ['wait to be taken', 'waits to be taken'] : ['wait to be sent', 'waits to be sent']
   return (
     <section className="marked">
       <h3>{things(waits.length)} {waits.length === 1 ? one : how}</h3>
-      <ul className="all-waits">
+      <ul ref={lines} className="all-waits">
         {waits.map((it) => <OneWaits key={it.id} one={it} mac={mac} />)}
       </ul>
     </section>

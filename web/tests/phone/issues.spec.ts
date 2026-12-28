@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectMadeForAPhone, looks, open, tap } from './phone.ts'
+import { expectMadeForAPhone, expectOnPage, looks, meanwhile, open, press, tap } from './phone.ts'
 
 // All issues on the phone, in the groups of the drawing, and the filter.
 
@@ -72,4 +72,36 @@ test('a filter that nothing fits says so', async ({ page }) => {
   await tap(page, page.getByRole('option', { name: /^Low/ }))
   await tap(page, button(page, 'Done'))
   await expect(page.getByRole('heading', { name: 'No issue is like that' })).toBeVisible()
+})
+
+test('a title from outside says so, and VoiceOver hears who has an issue', async ({ page }) => {
+  await open(page, 'PhoneList')
+  await expect(page.getByRole('link', { name: /Draw the pencil icon set/ })).toContainText('From outside')
+  await expect(page.getByText('From outside')).toHaveCount(1)
+  await expect(page.getByRole('link', { name: /Two agents can’t claim the same issue.*agent-a has it/ })).toBeVisible()
+  // Whoever isn't on shift still has it, and doesn't work on it.
+  await meanwhile(page, 'leaves')
+  await expect(page.getByRole('link', { name: /Two agents can’t claim the same issue/ })).toContainText('has it, 12 min')
+})
+
+test('the focus stays on the page after “Show all”, and goes back to the filter from its second page', async ({ page }) => {
+  await open(page, 'PhoneList')
+  const filter = page.getByRole('button', { name: /^Filter/ })
+  await press(page, filter)
+  const sheet = page.getByRole('dialog')
+  await press(page, sheet.getByRole('button', { name: /^Status/ }))
+  await press(page, sheet.getByRole('option', { name: /^In progress/ }))
+  await press(page, sheet.getByRole('button', { name: 'Done' }))
+  await expect(sheet).toHaveCount(0)
+  await expect(filter).toBeFocused()
+  await press(page, page.getByRole('button', { name: 'Show all' }))
+  await expect(page.getByRole('button', { name: 'Show all' })).toHaveCount(0)
+  await expectOnPage(page)
+  await press(page, filter)
+  await press(page, sheet.getByRole('button', { name: /^Status/ }))
+  await press(page, sheet.getByRole('option', { name: /^In progress/ }))
+  await press(page, sheet.getByRole('button', { name: 'Filter' }))
+  await press(page, sheet.getByRole('button', { name: 'Show all' }))
+  await expect(sheet.getByRole('button', { name: 'Show all' })).toHaveCount(0)
+  await expect(sheet).toBeFocused()
 })

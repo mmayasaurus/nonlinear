@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Input, Label, TextField } from 'react-aria-components/TextField'
 import { dayInWords, isDay, useClock } from '../../parts/ago.tsx'
 import { dayAt, friday, later } from '../../parts/days.ts'
@@ -12,6 +12,7 @@ const NONE = 'none'
 export function Due({ value, onPick }: { value: string | null; onPick: (day: string | null) => void }) {
   const today = useClock(dayAt)
   const [typed, setTyped] = useState(value ?? '')
+  const field = useRef<HTMLInputElement>(null)
   const days = [
     { name: 'Today', day: today },
     { name: 'Tomorrow', day: later(today, { days: 1 }) },
@@ -33,9 +34,9 @@ export function Due({ value, onPick }: { value: string | null; onPick: (day: str
       />
       <TextField className="due-other" type="date" value={typed} onChange={setTyped}>
         <Label>Another day</Label>
-        <Input />
+        <Input ref={field} />
       </TextField>
-      {isNew && <ComesUp><Big look="yes" onPress={() => { onPick(typed) }}>{`Due ${dayInWords(typed, today, 'on')}`}</Big></ComesUp>}
+      {isNew && <ComesUp returnTo={() => field.current}><Big look="yes" onPress={() => { onPick(typed) }}>{`Due ${dayInWords(typed, today, 'on')}`}</Big></ComesUp>}
     </>
   )
 }

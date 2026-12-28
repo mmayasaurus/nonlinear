@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import { choicesFor, conditionBy, counted, filterKinds, filters, withCondition } from '../../../screens/issues/choices.tsx'
 import type { FilterBy, Known, View } from '../../../screens/issues/view.ts'
 import type { IssueRow } from '../../../wire/IssueRow.ts'
+import { useFocusBack } from '../../../parts/hanging.ts'
+import { Goes } from '../../parts/goes.tsx'
 import { Pick as PickList } from '../../parts/pick.tsx'
 import { Big, Line } from '../../parts/press.tsx'
 import { Sheet } from '../../parts/sheet.tsx'
@@ -23,6 +25,8 @@ interface FilterProps {
 export function FilterSheet({ isOpen, onClose, view, onView, rows, known, today, found }: FilterProps) {
   const [by, setBy] = useState<FilterBy | null>(null)
   const close = () => { setBy(null); onClose() }
+  // Each page is a sheet of its own. Whichever is closed, the focus goes to what opened the first.
+  const had = useFocusBack(isOpen, undefined)
   const isOn = view.filter.some(({ any }) => any.length > 0)
   return (
     <Sheet
@@ -31,8 +35,9 @@ export function FilterSheet({ isOpen, onClose, view, onView, rows, known, today,
       isOpen={isOpen}
       onClose={close}
       close="Done"
+      returnTo={() => had({ defaultTarget: null })}
       back={by === null ? undefined : { name: 'Filter', onPress: () => { setBy(null) } }}
-      foot={isOn && by === null ? <Big onPress={() => { onView({ ...view, filter: [] }) }}>Show all</Big> : undefined}
+      foot={isOn && by === null ? <Goes returnTo={() => document.querySelector<HTMLElement>('.sheet')}><Big onPress={() => { onView({ ...view, filter: [] }) }}>Show all</Big></Goes> : undefined}
     >
       <p className="small" role="status">{found} of {rows.length} {rows.length === 1 ? 'issue' : 'issues'}</p>
       {by === null ? (

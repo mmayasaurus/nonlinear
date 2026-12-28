@@ -1,4 +1,5 @@
 import { Icon } from '../../../icons/icon.tsx'
+import { FromOutside } from '../../../icons/marks.tsx'
 import { OurPortrait } from '../../../icons/portraits.tsx'
 import { Lasting, useClock, When, when } from '../../../parts/ago.tsx'
 import { Empty } from '../../../parts/empty.tsx'
@@ -6,16 +7,17 @@ import { Leads } from '../../../parts/link.tsx'
 import { Words } from '../../../parts/long-words.tsx'
 import { Title } from '../../../parts/title.tsx'
 import { questionOf } from '../../../parts/question.tsx'
+import { Lost, type LostProps } from '../../../screens/waiting/lost.tsx'
 import { finished, noticeOf, sortWaiting, type WaitingThing } from '../../../screens/waiting/sort.ts'
 import type { AskView } from '../../../wire/AskView.ts'
 import type { IssueView } from '../../../wire/IssueView.ts'
 import { waitsSaid, type Around, type Waits } from '../../around.ts'
 import { Face, type Faces } from '../../parts/crew-face.tsx'
 import { Big } from '../../parts/press.tsx'
-import { Group, Place } from '../../parts/screen.tsx'
+import { Group, Place, Rows } from '../../parts/screen.tsx'
 import './waiting.css'
 
-export interface WaitingProps {
+export interface WaitingProps extends Pick<LostProps, 'knowsAll' | 'useAllDrafts' | 'write'> {
   around: Around
   /** Every question and notice that is open, or that an agent answered for the owner. */
   asks: readonly AskView[]
@@ -23,6 +25,9 @@ export interface WaitingProps {
   checks: readonly IssueView[]
   crew: Faces
 }
+
+/** What waits here stands at its own thing, so no words are lost by it. */
+const useNone = () => []
 
 /** What was done about a thing and isn't on the Mac yet. */
 export const waitsFor = (waits: readonly Waits[], key: string) => waits.find(({ thing }) => thing === key)
@@ -35,7 +40,7 @@ export function toGoThrough({ asks, checks, waits }: Pick<WaitingProps, 'asks' |
 }
 
 /** "Waiting on you": what needs an answer or a check, and below it what is on its way. */
-export function Waiting({ around, asks, checks, crew }: WaitingProps) {
+export function Waiting({ around, asks, checks, crew, knowsAll, useAllDrafts, write }: WaitingProps) {
   const sorted = sortWaiting(asks, checks)
   const isOnItsWay = ({ key }: WaitingThing) => waitsFor(around.waits, key) !== undefined
   const left = (some: readonly WaitingThing[]) => some.filter((one) => !isOnItsWay(one))
@@ -58,13 +63,14 @@ export function Waiting({ around, asks, checks, crew }: WaitingProps) {
     >
       {groups.length === 0 ? <NothingWaits /> : groups.map(({ name, things }) => (
         <Group key={name} name={name} count={things.length}>
-          <ul className="rows">
+          <Rows>
             {things.map((thing) => (
               <li key={thing.key} data-key={thing.key}><Row thing={thing} around={around} crew={crew} /></li>
             ))}
-          </ul>
+          </Rows>
         </Group>
       ))}
+      <Lost {...{ asks, checks, knowsAll, useAllDrafts, write }} useUnsaved={useNone} />
     </Place>
   )
 }
@@ -94,6 +100,7 @@ function Row({ thing, around, crew }: { thing: WaitingThing; around: Around; cre
           <span className="row-when"><Since thing={thing} /></span>
         </span>
         <span className={waits ? 'row-what row-what-over' : 'row-what'}><Title lines={3}>{what}</Title></span>
+        {thing.kind === 'check' && thing.issue.outside && <FromOutside />}
         {waits && (
           <>
             <span className="row-you"><Words>{`You: “${waits.says}”`}</Words></span>

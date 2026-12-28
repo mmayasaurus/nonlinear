@@ -1,7 +1,9 @@
+import { useRef } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { MayBeOff } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { MacNow } from '../around.ts'
+import { Goes } from './goes.tsx'
 
 /** How far a file is. It lies on the Mac until somebody asks for it, because a phone may be on a
     slow line that costs money. */
@@ -35,15 +37,22 @@ interface ProofProps {
   isSmall?: boolean
 }
 
-/** A film or a picture that shows that something works, where it is talked about. */
-export function Proof({ name, state, mac, onFetch, isSmall = false }: ProofProps) {
+/** A film or a picture that shows that something works, where it is talked about. What comes in
+    the place of its button has the focus of that. */
+export function Proof(props: ProofProps) {
+  const place = useRef<HTMLDivElement>(null)
+  const shown = () => place.current?.querySelector<HTMLElement>('.proof-of-phone') ?? null
+  return <div ref={place} className="goes"><Shown {...props} shown={shown} /></div>
+}
+
+function Shown({ shown, name, state, mac, onFetch, isSmall = false }: ProofProps & { shown: () => HTMLElement | null }) {
   const kind = kindOfProof(name)
   const className = isSmall ? 'proof-of-phone proof-small' : 'proof-of-phone'
   if (state.is === 'here' && kind === 'film') {
-    return <video className={className} src={state.url} aria-label={name} controls playsInline preload="metadata" />
+    return <video className={className} src={state.url} aria-label={name} tabIndex={0} controls playsInline preload="metadata" />
   }
   if (state.is === 'here' && kind === 'picture') {
-    return <img className={className} src={state.url} alt={name} />
+    return <img className={className} src={state.url} alt={name} tabIndex={-1} />
   }
   const canCome = mac.is === 'here'
   const says =
@@ -61,10 +70,12 @@ export function Proof({ name, state, mac, onFetch, isSmall = false }: ProofProps
       </span>
     </>
   )
-  if (!canPress) return <div className={className} data-rests>{inner}</div>
+  if (!canPress) return <div className={className} data-rests tabIndex={-1}>{inner}</div>
   return (
-    <MayBeOff className={className} isPending={state.is === 'coming'} onPress={onFetch}>
-      {inner}
-    </MayBeOff>
+    <Goes returnTo={shown}>
+      <MayBeOff className={className} isPending={state.is === 'coming'} onPress={onFetch}>
+        {inner}
+      </MayBeOff>
+    </Goes>
   )
 }

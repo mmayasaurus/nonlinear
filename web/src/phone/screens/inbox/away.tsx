@@ -3,6 +3,7 @@ import { Icon } from '../../../icons/icon.tsx'
 import { StatusMark } from '../../../icons/marks.tsx'
 import { useClock, When, when } from '../../../parts/ago.tsx'
 import { MayBeOff } from '../../../parts/button.tsx'
+import { Rows } from '../../parts/screen.tsx'
 import { sayWell, type NewsLine } from './lines.ts'
 
 export interface Away {
@@ -23,7 +24,7 @@ export function WhileAway({ since, look, well, line }: Away & { line: (one: News
       {look.length > 0 && (
         <>
           <h3>{look.length} may need a look</h3>
-          <ul className="rows">{look.map(line)}</ul>
+          <Rows>{look.map(line)}</Rows>
         </>
       )}
       {well.length > 0 && (
@@ -33,7 +34,7 @@ export function WhileAway({ since, look, well, line }: Away & { line: (one: News
             <span className="row-words"><span className="row-what">{well.length} went well</span><span className="small">{sayWell(well)}</span></span>
             <Icon name="chevron" size={19} color="mut" />
           </MayBeOff>
-          {isOpen && <ul className="rows">{well.map(line)}</ul>}
+          {isOpen && <Rows>{well.map(line)}</Rows>}
         </>
       )}
     </section>

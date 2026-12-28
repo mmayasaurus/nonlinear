@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, keyboards, looks, open, tap } from './phone.ts'
+import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, keyboards, looks, meanwhile, open, tap } from './phone.ts'
 
 // The crew on the phone, and one of them.
 
@@ -24,7 +24,8 @@ test('whoever needs you stands first, with what they have and when they were las
   await expect(row('agent-d')).toContainText('Asks you something')
   await expect(row('agent-a')).toContainText('Pull request 33, 5 of 6 checks passed')
   await expect(row('agent-c')).toContainText('1 of 6 checks failed')
-  await expect(row('agent-g')).toContainText('Has nothing now')
+  // It has no issue of its own, and gives out the work of a project.
+  await expect(row('agent-g')).toContainText('Leading Claims and status')
   await expect(row('agent-h')).toContainText('Since ')
 })
 
@@ -68,4 +69,31 @@ test('the keyboard covers nothing that is written to an agent', async ({ page })
     await expectAboveKeyboard(page, page.getByRole('textbox', { name: 'Write to agent-a' }), size)
     await expectInSight(page, { size }, keyboards[size])
   }
+})
+
+test('words go to the issue at which they were begun, whatever the agent takes meanwhile', async ({ page }) => {
+  await open(page, 'PhoneCrewOne')
+  const field = page.getByRole('textbox', { name: 'Write to agent-a' })
+  await expect(field).toHaveAccessibleDescription(/^Goes to TST-14/)
+  await field.fill('Stop, take the other way')
+  await meanwhile(page, 'moves')
+  await expect(page.locator('.has-now')).toContainText('TST-99')
+  await expect(field).toHaveValue('Stop, take the other way')
+  await expect(field).toBeFocused()
+  await expect(field).toHaveAccessibleDescription('Goes to TST-14. agent-a doesn’t have that one now.')
+  await tap(page, page.getByRole('button', { name: 'Send' }))
+  expect(await asked(page)).toEqual(['comment TST-14 Stop, take the other way'])
+  await expect(field).toHaveAccessibleDescription('Goes to TST-99')
+})
+
+test('a field with words stays when the agent has nothing any more, and goes once it is empty', async ({ page }) => {
+  await open(page, 'PhoneCrewOne')
+  const field = page.getByRole('textbox', { name: 'Write to agent-a' })
+  await field.fill('One more thing')
+  await meanwhile(page, 'rests')
+  await expect(page.getByText('Nothing. It can take an issue by itself.')).toBeVisible()
+  await expect(field).toHaveValue('One more thing')
+  await field.fill('')
+  await expect(field).toHaveCount(0)
+  await expect(page.getByRole('main')).toBeFocused()
 })

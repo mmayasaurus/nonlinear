@@ -18,6 +18,11 @@
 
 @layer screens {
   /* The page of the app itself: as high as the iPhone is, and it never moves as a whole. */
+  /* Around something that can go away. It has no box of its own. */
+  .goes {
+    display: contents;
+  }
+
   .phone-page {
     position: fixed;
     inset: 0;
@@ -83,8 +88,8 @@
       padding-inline: 0;
     }
     /* What nothing stands below ends above the home bar. */
-    &:last-child,
-    &:has(+ [role='status']:empty:last-child) {
+    &:has(+ .toasts-of-phone:last-child),
+    &:has(+ .toasts-of-phone + [role='status']:empty:last-child) {
       padding-bottom: calc(14px + var(--edge-bottom));
       /* What the keys lead to comes to stand above it as well. */
       scroll-padding-bottom: calc(4px + var(--edge-bottom));
@@ -432,6 +437,11 @@
     }
   }
 
+  .write .field-hint {
+    padding-inline: 18px;
+    font-size: 0.88rem;
+  }
+
   /* ---------- Words ---------- */
 
   .small {
@@ -728,6 +738,68 @@
   .app-icon {
     display: block;
     margin-left: -4px;
+  }
+
+  /* ---------- What the Mac has too, for a finger ---------- */
+
+  .phone .were-writing {
+    font-size: 1rem;
+
+    h2 {
+      font-size: 1rem;
+    }
+    .were-writing-where {
+      font-size: 0.88rem;
+    }
+  }
+  .phone :is(.were-writing, .toast) .button {
+    height: auto;
+    min-height: 44px;
+    padding-inline: 14px;
+    border-radius: 10px;
+    max-width: 100%;
+    font-size: 0.94rem;
+    white-space: normal;
+
+    > span {
+      white-space: normal;
+    }
+  }
+  .screen-goes-on > div > .were-writing {
+    margin-top: 14px;
+  }
+  .screen-wide > div > .were-writing {
+    margin-inline: 20px;
+  }
+  /* A message stands above what there is to press at the bottom, and covers none of it. */
+  .toasts-of-phone {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    flex: none;
+    height: 0;
+
+    > .toasts {
+      position: absolute;
+      right: 12px;
+      bottom: 8px;
+      left: 12px;
+    }
+    &:last-child > .toasts {
+      bottom: calc(8px + var(--edge-bottom));
+    }
+    .toast {
+      flex-wrap: wrap;
+      width: 100%;
+      /* It lies over the page, so it doesn't grow without an end. */
+      font-size: min(0.94rem, 26px);
+    }
+    .toast .button {
+      font-size: inherit;
+    }
+    .toast-words {
+      flex: 1 1 9em;
+    }
   }
 
   /* Big letters, or little room above the keyboard: what stood at the bottom can't stay there,

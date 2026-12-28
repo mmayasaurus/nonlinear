@@ -10,11 +10,13 @@ import { themes } from '../../../theme/palettes.ts'
 import { Icon } from '../../../icons/icon.tsx'
 import { atTime, things, type Around } from '../../around.ts'
 import { Flip } from '../../parts/flip.tsx'
+import { Goes } from '../../parts/goes.tsx'
 import { Pick } from '../../parts/pick.tsx'
 import { Big, Line } from '../../parts/press.tsx'
 import { Back, Screen, Small } from '../../parts/screen.tsx'
 import { Sheet } from '../../parts/sheet.tsx'
 import { AWAY_FROM_YOUR_MAC, CLEARED, GOES_AT_ONCE, KEPT_FOR_EVER, LOST_PHONE, UNLOCKED } from '../../safety.ts'
+import { sizeInWords } from '../../../screens/said/said.ts'
 import { HowLong } from './how-long.tsx'
 import './settings.css'
 
@@ -55,11 +57,6 @@ const usual = tellings.filter((one) => one.usual)
 const others = tellings.filter((one) => !one.usual)
 type Open = 'others' | 'looks' | 'kept' | 'more' | 'off'
 
-/** Megabytes, as the iPhone counts them: "3.1 MB", in one piece. */
-export function inMegabytes(bytes: number): string {
-  return `${(bytes / 1_000_000).toFixed(1)}\u00a0MB`
-}
-
 /** The settings of this phone. They count for this phone alone. */
 export function Settings(props: SettingsProps) {
   const { around: { mac, owner }, name, back, prefs, onChange, notices, onAskIPhone, kept } = props
@@ -83,7 +80,7 @@ export function Settings(props: SettingsProps) {
             {mac.is === 'here' ? <StatusMark kind="done" name="Paired" size={23} /> : <Icon name={mac.is === 'offline' ? 'cloud' : mac.is === 'asleep' ? 'moon' : 'away'} size={23} color="mut" />}
           </div>
           <Box name="Tell me on this phone">
-            {notices === 'unasked' && <div className="settings-ask"><p>Should it tell you when an agent needs you?</p><Big look="yes" onPress={onAskIPhone}>Yes, let my iPhone ask</Big></div>}
+            {notices === 'unasked' && <Goes><div className="settings-ask"><p>Should it tell you when an agent needs you?</p><Big look="yes" onPress={onAskIPhone}>Yes, let my iPhone ask</Big></div></Goes>}
             {notices === 'off' && <p className="settings-ask">Your iPhone shows no notices of Nonlinear. Turn them on in its own settings, under Notifications.</p>}
             {flips(usual)}
             <Line leads now={`${String(others.length)}, ${on === 0 ? 'all off' : on === others.length ? 'all on' : `${String(on)} on`}`} onPress={() => { setOpen('others') }}>Everything else</Line>
@@ -100,7 +97,7 @@ export function Settings(props: SettingsProps) {
           <Box name="This phone">
             <ul className="lines">
               <li><Line leads now={prefs.look === null ? 'Like on my Mac' : (themes.find(({ id }) => id === prefs.look?.theme)?.name ?? 'Its own')} onPress={() => { setOpen('looks') }}>Looks</Line></li>
-              <li><Line leads now={inMegabytes(kept)} onPress={() => { setOpen('kept') }}>What stays on this phone</Line></li>
+              <li><Line leads now={sizeInWords(kept)} onPress={() => { setOpen('kept') }}>What stays on this phone</Line></li>
               <li><Line leads onPress={() => { setOpen('off') }}>Disconnect this phone</Line></li>
             </ul>
           </Box>
@@ -153,7 +150,7 @@ function Looks({ prefs: { look }, onChange, macLook }: SettingsProps) {
 function Kept({ around: { waits }, prefs, onChange, kept, isMore, onMore }: SettingsProps & { isMore: boolean; onMore: () => void }) {
   return (
     <>
-      <p className="between-text">All open work, and what was finished lately: {inMegabytes(kept)}.</p>
+      <p className="between-text">All open work, and what was finished lately: {sizeInWords(kept).replace(' ', '\u00a0')}.</p>
       <p className="between-text"><strong>{waits.length === 0 ? 'Nothing waits to be sent.' : `${things(waits.length)} ${waits.length === 1 ? 'waits' : 'wait'} to be sent.`}</strong> {CLEARED}</p>
       <Line leads={!isMore} now={isMore ? 'Less' : undefined} onPress={onMore}>More options</Line>
       {isMore && (

@@ -1,26 +1,27 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { Icon } from '../../../icons/icon.tsx'
-import type { IconName } from '../../../icons/icons.ts'
-import { StatusMark } from '../../../icons/marks.tsx'
+import { FromOutside, StatusMark } from '../../../icons/marks.tsx'
 import { Portrait } from '../../../icons/portraits.tsx'
 import { Lasting, useClock } from '../../../parts/ago.tsx'
-import { textOf, type Drafting, type Sending } from '../../../parts/drafts.ts'
+import { textOf, type Sending } from '../../../parts/drafts.ts'
 import { Leads } from '../../../parts/link.tsx'
 import { Title } from '../../../parts/title.tsx'
 import { Words } from '../../../parts/long-words.tsx'
 import { HeardAt } from '../../../screens/crew/heard.tsx'
+import { checkWords, commentWords } from '../../../screens/crew/pull-words.ts'
+import type { FromStore } from '../../../screens/panes/store.ts'
 import { flagWords } from '../../../parts/flag-words.ts'
 import type { CrewMember } from '../../../wire/CrewMember.ts'
 import type { IssueRow } from '../../../wire/IssueRow.ts'
 import type { Lately } from '../../../wire/Lately.ts'
 import type { PullMark } from '../../../wire/PullMark.ts'
 import { atTime } from '../../around.ts'
-import { Back, Screen, Small } from '../../parts/screen.tsx'
+import { Goes } from '../../parts/goes.tsx'
+import { Back, Rows, Screen, Small } from '../../parts/screen.tsx'
 import { Write } from '../../parts/write.tsx'
 import { COMMENT } from '../issue/issue.tsx'
 import { OnItsWay } from '../waiting/waiting.tsx'
 import { doingSaid, type CrewProps } from './crew.tsx'
-import { checksSaid, commentsSaid } from './pull.ts'
 import '../waiting/waiting.css'
 import './crew.css'
 
@@ -28,8 +29,10 @@ export interface AgentProps extends Omit<CrewProps, 'members'> {
   member: CrewMember
   /** The page of a pull request at GitHub. */
   pullHref: (pull: PullMark) => string
-  /** The drafts of the issue that it has now. */
-  writing: Drafting
+  /** The store's own hook, for the drafts of an issue. What is written here is the draft of a
+      comment on the issue that the agent had when the writing began. */
+  useDrafts: FromStore['useDrafts']
+  /** `useSend()` for the comment on this issue. */
   sending: Sending
   /** A comment on the issue that it has now: that is how one talks to an agent until there are
       chats. */
@@ -37,26 +40,34 @@ export interface AgentProps extends Omit<CrewProps, 'members'> {
 }
 
 /** One of the crew: what it has now, what it owns, and what it did in the last day. */
-export function Agent({ around, member, saidOf, pullHref, writing, sending, onComment }: AgentProps) {
+export function Agent({ around, member, saidOf, projects, pullHref, useDrafts, sending, onComment }: AgentProps) {
   const { crew, on_shift, last_heard, work } = member
-  const { says, color } = doingSaid(member)
+  const { says, color } = doingSaid(member, projects)
   const [has] = work.has
+  // Whoever writes means the issue that stands there now. If the agent takes another one
+  // meanwhile, the words still go where they were meant to go, until they are sent or gone.
+  const [at, setAt] = useState(has?.id)
+  const writing = useDrafts(at ?? '')
   const text = textOf(writing, COMMENT)
-  const waits = around.waits.find(({ issue, is }) => issue === has?.id && is === 'comment')
+  if (at !== has?.id && text.trim() === '' && !sending.isSaving) setAt(has?.id)
+  const waits = around.waits.find(({ issue, is }) => issue === at && is === 'comment')
   const { to } = around
   return (
     <Screen
       label={crew.name}
       head={<Back to={to.crew}>Crew</Back>}
-      low={has && (
-        <Write
-          label={`Write to ${crew.name}`}
-          value={text}
-          onChange={(now) => { writing.write(COMMENT, now) }}
-          sending={sending}
-          onSend={() => { onComment(has.id, text.trim(), () => { writing.putAway(COMMENT, text) }) }}
-          below={waits && <OnItsWay waits={waits} around={around} />}
-        />
+      low={at !== undefined && (
+        <Goes>
+          <Write
+            label={`Write to ${crew.name}`}
+            value={text}
+            onChange={(now) => { writing.write(COMMENT, now) }}
+            sending={sending}
+            hint={at === has?.id ? `Goes to ${at}` : `Goes to ${at}. ${crew.name} doesn’t have that one now.`}
+            onSend={() => { onComment(at, text.trim(), () => { writing.putAway(COMMENT, text) }) }}
+            below={waits && <OnItsWay waits={waits} around={around} />}
+          />
+        </Goes>
       )}
     >
       <div className="agent">
@@ -69,25 +80,27 @@ export function Agent({ around, member, saidOf, pullHref, writing, sending, onCo
         </div>
         {work.waiting_on_you > 0 && (
           <div className="holds">
-            <Leads href={to.waiting} className="line holds-only">
-              <Icon name="waiting" size={22} color="ask" />
-              <span className="line-words"><Words>{`${crew.name} asks you ${work.waiting_on_you === 1 ? 'something' : `${String(work.waiting_on_you)} things`}`}</Words></span>
-              <span className="line-now">Answer</span>
-              <Icon name="chevron" size={18} color="mut" />
-            </Leads>
+            <Goes>
+              <Leads href={to.waiting} className="line holds-only">
+                <Icon name="waiting" size={22} color="ask" />
+                <span className="line-words"><Words>{`${crew.name} asks you ${work.waiting_on_you === 1 ? 'something' : `${String(work.waiting_on_you)} things`}`}</Words></span>
+                <span className="line-now">Answer</span>
+                <Icon name="chevron" size={18} color="mut" />
+              </Leads>
+            </Goes>
           </div>
         )}
         {work.has.length > 0 && <Part name="Has now">{work.has.map((row) => <Now key={row.id} row={row} href={to.issue(row.id)} saidOf={saidOf} pullHref={pullHref} />)}</Part>}
         {work.has.length + work.checks.length === 0 && <Part name="Has now"><Small>{on_shift ? 'Nothing. It can take an issue by itself.' : 'Nothing.'}</Small></Part>}
-        {work.checks.length > 0 && <Part name="Is checking"><Briefs>{work.checks.map((row) => <Brief key={row.id} row={row} href={to.issue(row.id)} more={row.claim && <>for <Lasting since={row.claim.since} /></>} />)}</Briefs></Part>}
-        {work.owns.length > 0 && <Part name="Also owns"><Briefs>{work.owns.map((row) => <Brief key={row.id} row={row} href={to.issue(row.id)} more={whyOf(row)} />)}</Briefs></Part>}
+        {work.checks.length > 0 && <Part name="Is checking"><Rows>{work.checks.map((row) => <Brief key={row.id} row={row} href={to.issue(row.id)} more={row.claim && <>for <Lasting since={row.claim.since} /></>} />)}</Rows></Part>}
+        {work.owns.length > 0 && <Part name="Also owns"><Rows>{work.owns.map((row) => <Brief key={row.id} row={row} href={to.issue(row.id)} more={whyOf(row)} />)}</Rows></Part>}
         {work.lately.length > 0 && (
           <Part name="In the last day">
-            <Briefs>
+            <Rows>
               {work.lately.map(({ row, what, at }) => (
                 <Fragment key={`${row.id} ${what} ${String(at)}`}><Brief row={row} href={to.issue(row.id)} more={<Became row={row} what={what} at={at} />} /></Fragment>
               ))}
-            </Briefs>
+            </Rows>
           </Part>
         )}
         {work.all > work.has.length + work.checks.length + work.owns.length + work.lately.length && <Small>The rest is on your Mac.</Small>}
@@ -114,9 +127,6 @@ function Became({ row, what, at }: Lately) {
 function Part({ name, children }: { name: string; children: ReactNode }) {
   return <section className="agent-part"><h2>{name}</h2>{children}</section>
 }
-function Briefs({ children }: { children: ReactNode }) {
-  return <ul className="rows">{children}</ul>
-}
 
 function Brief({ row, href, more }: { row: IssueRow; href: string; more: ReactNode }) {
   return (
@@ -126,6 +136,7 @@ function Brief({ row, href, more }: { row: IssueRow; href: string; more: ReactNo
         <span className="row-words">
           <span className="row-what"><Title>{row.title}</Title></span>
           <span className="small">{row.id}{more !== null && <>, {more}</>}</span>
+          {row.outside && <FromOutside />}
         </span>
       </Leads>
     </li>
@@ -142,6 +153,7 @@ function Now({ row, href, saidOf, pullHref }: { row: IssueRow; href: string } & 
         <span className="row-words">
           <span className="row-what"><Title lines={3}>{row.title}</Title></span>
           <span className="small">{row.id}{row.claim && <>, for <Lasting since={row.claim.since} /></>}</span>
+          {row.outside && <FromOutside />}
           {all > 0 && (
             <>
               {all <= 12 && <span className="bits" aria-hidden="true">{Array.from({ length: all }, (_, i) => <span key={i} data-on={i < shown || undefined} />)}</span>}
@@ -152,15 +164,13 @@ function Now({ row, href, saidOf, pullHref }: { row: IssueRow; href: string } & 
       </Leads>
       {row.pulls.map((pull) => {
         const said = saidOf?.(pull) ?? {}
-        const checks = checksSaid(said)
-        const running = said.checks?.running ?? 0
-        const comments = commentsSaid(said)
-        const fact = (icon: IconName, words: string, color: string) => <span className="pull-fact" data-loud={color !== 'mut' || undefined} style={{ color: `var(--${color})` }}><Icon name={icon} size={19} />{words}</span>
+        const facts = [said.checks && checkWords(said.checks), commentWords(said.comments ?? 0)].filter((one) => one !== undefined)
         return (
           <Leads key={`${pull.repo} ${String(pull.number)}`} href={pullHref(pull)} className="has-pull">
             <span className="has-pull-first"><Icon name="pr" size={20} color="mut" /><span>Pull request {pull.number}</span><span className="small">{pull.state.charAt(0).toUpperCase() + pull.state.slice(1)}</span></span>
-            {checks && fact(checks.color === 'stuck' ? 'blocked' : 'check', `${checks.says.charAt(0).toUpperCase()}${checks.says.slice(1)}${running > 0 ? `, ${String(running)} ${running === 1 ? 'is' : 'are'} running` : ''}`, checks.color)}
-            {comments && fact('comment', comments.says, comments.color)}
+            {facts.map(({ icon, words, loud }) => (
+              <span key={icon} className="pull-fact" data-loud={loud && true} style={{ color: `var(--${loud ?? 'mut'})` }}><Icon name={icon} size={19} />{words}</span>
+            ))}
           </Leads>
         )
       })}

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Icon } from '../../../icons/icon.tsx'
-import { flagKind, StatusMark } from '../../../icons/marks.tsx'
+import { flagKind, FromOutside, StatusMark } from '../../../icons/marks.tsx'
 import { Portrait } from '../../../icons/portraits.tsx'
 import { Lasting, useClock, When } from '../../../parts/ago.tsx'
 import { Empty } from '../../../parts/empty.tsx'
@@ -13,8 +13,9 @@ import type { Color } from '../../../theme/palettes.ts'
 import type { CrewMember } from '../../../wire/CrewMember.ts'
 import type { IssueRow } from '../../../wire/IssueRow.ts'
 import type { PullMark } from '../../../wire/PullMark.ts'
+import type { ProjectView } from '../../../wire/ProjectView.ts'
 import type { Around } from '../../around.ts'
-import { Group, Place } from '../../parts/screen.tsx'
+import { Group, Place, Rows } from '../../parts/screen.tsx'
 import { pullSaid } from './pull.ts'
 import '../waiting/waiting.css'
 import './crew.css'
@@ -24,15 +25,19 @@ export interface CrewProps {
   members: readonly CrewMember[]
   /** What GitHub says about a pull request. Without it only how far along it is shows. */
   saidOf?: ((pull: PullMark) => PullSaid | undefined) | undefined
+  /** Who leads them. */
+  projects: readonly Pick<ProjectView, 'name' | 'lead' | 'state'>[]
 }
 
 /** What somebody does now, in a word or two, and in which color. */
-export function doingSaid({ work, on_shift, last_heard }: CrewMember): { says: ReactNode; color: Color; needsYou: boolean } {
+export function doingSaid({ crew, work, on_shift, last_heard }: CrewMember, projects: CrewProps['projects']): { says: ReactNode; color: Color; needsYou: boolean } {
   const now = doingNow(work, on_shift)
   if (!on_shift) return { says: last_heard === null ? 'Hasn’t signed on yet' : <>Since <When at={last_heard} /></>, color: 'mut', needsYou: false }
   if (now.word === 'Waiting on you') return { says: 'Asks you something', color: 'ask', needsYou: true }
   if (now.word === 'Quiet' && last_heard !== null) return { says: <>Quiet for <Lasting since={quietSince(work.has) ?? last_heard} /></>, color: 'prog', needsYou: false }
-  return { says: now.words === 'Has nothing now' ? now.words : now.word, color: now.color === 'ink' ? 'mut' : now.color, needsYou: now.color === 'stuck' }
+  const [leads] = projects.filter(({ lead, state }) => lead === crew.name && state === 'started')
+  if (now.words === 'Has nothing now') return { says: leads ? `Leading ${leads.name}` : now.words, color: 'mut', needsYou: false }
+  return { says: now.word, color: now.color === 'ink' ? 'mut' : now.color, needsYou: now.color === 'stuck' }
 }
 const quietSince = (rows: readonly IssueRow[]) => rows.find(({ flags }) => flags.some((flag) => flagKind(flag) === 'running_quiet'))?.claim?.last_heard
 
@@ -40,11 +45,11 @@ const quietSince = (rows: readonly IssueRow[]) => rows.find(({ flags }) => flags
 const mainOf = ({ work: { has, checks } }: CrewMember) => has.find(({ flags }) => flags.includes('stuck')) ?? has[0] ?? checks[0]
 
 /** The crew: who is at work, and what each one has. Whoever needs the owner stands first. */
-export function Crew({ around, members, saidOf }: CrewProps) {
+export function Crew({ around, members, saidOf, projects }: CrewProps) {
   const here = members.filter(({ on_shift }) => on_shift)
   const groups = [
-    { name: 'Needs you', all: here.filter((one) => doingSaid(one).needsYou) },
-    { name: 'At work', all: here.filter((one) => !doingSaid(one).needsYou) },
+    { name: 'Needs you', all: here.filter((one) => doingSaid(one, projects).needsYou) },
+    { name: 'At work', all: here.filter((one) => !doingSaid(one, projects).needsYou) },
     { name: 'Not on shift', all: members.filter(({ on_shift }) => !on_shift) },
   ].filter(({ all }) => all.length > 0)
   return (
@@ -54,9 +59,9 @@ export function Crew({ around, members, saidOf }: CrewProps) {
       )}
       {groups.map(({ name, all }) => (
         <Group key={name} name={name} count={all.length}>
-          <ul className="rows">
-            {all.map((one) => <li key={one.crew.id} data-key={one.crew.id}><Member one={one} href={around.to.agent(one.crew.id)} saidOf={saidOf} /></li>)}
-          </ul>
+          <Rows>
+            {all.map((one) => <li key={one.crew.id} data-key={one.crew.id}><Member one={one} href={around.to.agent(one.crew.id)} saidOf={saidOf} projects={projects} /></li>)}
+          </Rows>
         </Group>
       ))}
     </Place>
@@ -69,9 +74,9 @@ function Heard({ at }: { at: number }) {
   return isNow ? 'now' : <Lasting since={at} />
 }
 
-function Member({ one, href, saidOf }: { one: CrewMember; href: string } & Pick<CrewProps, 'saidOf'>) {
+function Member({ one, href, saidOf, projects }: { one: CrewMember; href: string } & Pick<CrewProps, 'saidOf' | 'projects'>) {
   const { crew, on_shift, last_heard } = one
-  const { says, color } = doingSaid(one)
+  const { says, color } = doingSaid(one, projects)
   const row = mainOf(one)
   const [pull] = row?.pulls ?? []
   return (
@@ -89,6 +94,7 @@ function Member({ one, href, saidOf }: { one: CrewMember; href: string } & Pick<
             <span className="member-words"><Title lines={1}>{`${row.id}, ${row.title}`}</Title></span>
           </span>
         )}
+        {row?.outside && <FromOutside />}
         {pull && <PullLine pull={pull} said={saidOf?.(pull)} />}
       </span>
     </Leads>
@@ -96,11 +102,11 @@ function Member({ one, href, saidOf }: { one: CrewMember; href: string } & Pick<
 }
 
 function PullLine({ pull, said }: { pull: PullMark; said: PullSaid | undefined }) {
-  const { says, color } = pullSaid(pull, said)
+  const { words, loud } = pullSaid(pull, said)
   return (
     <span className="member-line small">
       <span className="member-pull"><Icon name="pr" size={18} color={pull.state === 'merged' ? 'done' : pull.state === 'open' ? 'rev' : 'mut'} /></span>
-      <span className="member-words">Pull request {pull.number}, <span data-loud={color !== 'mut' || undefined} style={{ color: `var(--${color})` }}>{says}</span></span>
+      <span className="member-words">Pull request {pull.number}, <span data-loud={loud && true} style={{ color: `var(--${loud ?? 'mut'})` }}>{words}</span></span>
     </span>
   )
 }
