@@ -253,9 +253,9 @@ Do it in this order:
 got lost. For mail, ignore marks through `taken` too. Only above it can a mark released by
 `send_again` come back. Neither list changes any frame to the phone.
 
-**`fresh`.** The home marks all pieces of a whole with it. When **all** its pieces are there, let go
-of every frame `to_phone` in that place with a lower mark than its first piece. Not before: until
-then somebody may still need the old ones. A refused piece doesn't count. Ignore a late frame
+**`fresh`.** The home marks all pieces of a whole with it. When **all** its pieces are there, each
+of them marked `fresh`, let go of every frame `to_phone` in that place with a lower mark than its
+first piece. Not before: until then somebody may still need the old ones. A refused piece doesn't count. Ignore a late frame
 below that first mark. In mail, pass over `fresh`.
 
 ### `GET /v1/place/{place}/after/{series}/{n}` (a door that may take)
