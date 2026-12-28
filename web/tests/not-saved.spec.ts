@@ -877,6 +877,25 @@ test('a comment that is sent twice before the answer is there is one comment, an
   expect(comments.filter(({ body }) => body === 'Said once')).toHaveLength(1)
 })
 
+test('a comment whose answer expired is put away with one notice', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const message = 'That was done on Monday. The answer is no longer kept. Look at what is there now.'
+  await page.route('**/v1/call', async (route) => {
+    const { op } = route.request().postDataJSON() as { op: unknown }
+    if (!op || typeof op !== 'object' || !('comment' in op)) return route.continue()
+    await route.fetch()
+    await route.fulfill({ status: 400, json: { message, detail: { done: true } } })
+  })
+  const field = page.getByLabel('A comment')
+  await field.fill('Only once')
+  await page.getByRole('button', { name: 'Send the comment' }).click()
+  await expect(field).toHaveValue('')
+  await expect(page.getByText(message, { exact: true })).toBeVisible()
+  await expect(page.getByText(/isn.t saved|Save it again/)).toHaveCount(0)
+  expect((await nonlinear.call({ comments: { id: 'TST-1' } })).filter(({ body }) => body === 'Only once')).toHaveLength(1)
+})
+
 test('a second press after a fault posts the comment only once', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)

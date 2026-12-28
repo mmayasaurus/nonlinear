@@ -2045,13 +2045,28 @@ async function sendsAComment(server: Listed, store: Store) {
   store.write('TST-1', 'comment', 'Only once')
   await until('the draft to be saved', () => server.drafts.has('draft.TST-1.comment'))
   server.byHand.add('comment')
-  const kept: JsonValue[] = []
+  const kept: (JsonValue | undefined)[] = []
   const { answer } = store.send({ comment: { id: 'TST-1', body: 'Only once' } }, (said) => {
     kept.push(said)
     store.putAway('TST-1', 'comment', 'Only once')
   })
   return { kept, said: outcome(answer) }
 }
+
+test('a repeat after a week puts the comment away and says only when it was saved', async () => {
+  const server = one()
+  const store = await open(server)
+  const { kept, said } = await sendsAComment(server, store)
+  const message = 'That was done on Monday. The answer is no longer kept. Look at what is there now.'
+  held(server).refuse(400, message, { done: true })
+  expect(await said).toBeInstanceOf(Refused)
+  expect(kept).toEqual([undefined])
+  expect(store.drafts('TST-1').drafts['comment']).toBeUndefined()
+  expect(store.unsaved().some(({ op }) => typeof op === 'object' && 'comment' in op)).toBe(false)
+  expect(store.takeDone()).toEqual([message])
+  expect(store.takeDone()).toEqual([])
+  await until('the draft to be put away', () => !server.drafts.has('draft.TST-1.comment'))
+})
 
 for (const status of [400, 500]) {
   test(`what was to happen once a change is kept happens also after “Save it again”, when whoever sent it is long gone (refused with ${String(status)})`, async () => {
@@ -2100,7 +2115,7 @@ test('what was to happen once a change is kept happens once the owner’s own va
     const server = new Listed([row('TST-1', { title: 'As it was' })])
     const store = await open(server)
     server.change('TST-1', { title: 'Theirs' })
-    const kept: JsonValue[] = []
+    const kept: (JsonValue | undefined)[] = []
     const { answer } = store.send({ edit: edit('TST-1', 'title', 'As it was', 'Mine') }, (said) => kept.push(said))
     expect(await outcome(answer)).toBeInstanceOf(Refused)
     store.unsaved()[0]?.answer(which, 'Theirs')
@@ -2131,7 +2146,7 @@ test('what was to happen once the server has answered happens also for a call th
   const server = one()
   const store = await open(server)
   server.answers['whoami'] = () => 'the owner'
-  const kept: JsonValue[] = []
+  const kept: (JsonValue | undefined)[] = []
   const { key, answer } = store.send('whoami', (said) => kept.push(said))
   expect(key).toBeUndefined()
   expect(await answer).toBe('the owner')
@@ -2883,6 +2898,42 @@ test('watch refuses writes and Mac actions', async () => {
   expect(() => store.watch({ window: { pick_folder: { why: 'Where' } } }, { parts: ['teams'] })).toThrow()
 })
 
+test('a view without an event stays on the page without another request', async () => {
+  const server = one()
+  const store = await open(server, { silence: 300_000 })
+  const call = server.call
+  server.call = (request, until) => call(request, until).then((reply) => ({ ...reply, newest: null }))
+  const op = { view: { id: 'TST-1' } }
+  server.answers['view'] = () => pageOf('TST-1')
+  vi.useFakeTimers()
+  store.watch(op, { issues: ['TST-1'] })
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(store.answered(op).answer).toEqual(pageOf('TST-1'))
+  expect(store.said(op).at).toBeUndefined()
+  expect(server.names().filter((name) => name === 'view')).toHaveLength(1)
+})
+
+test('a broken page waits up to a minute and starts short after an answer', async () => {
+  const server = one()
+  const store = await open(server, { first: 1000, longest: 2000, silence: 300_000 })
+  server.byHand.add('ask_list')
+  vi.useFakeTimers()
+  store.watch('ask_list', { parts: ['asks'] })
+  const fails = async (pause: number) => {
+    held(server).refuse(500, 'Try again.')
+    await vi.advanceTimersByTimeAsync(pause - 1)
+    expect(server.held).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(held(server).name).toBe('ask_list')
+  }
+  for (const pause of [1000, 2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000]) await fails(pause)
+  held(server).answer([])
+  await vi.advanceTimersByTimeAsync(0)
+  server.changePart('asks', {})
+  await vi.advanceTimersByTimeAsync(0)
+  await fails(1000)
+})
+
 test('a fault leaves the last answer in place and tries again', async () => {
   const server = one()
   const store = await open(server)
@@ -2996,6 +3047,27 @@ test('a link changes while the first view is on its way', async () => {
   await until('the answer', () => store.answered(op).answer !== undefined)
   expect(store.answered(op).answer).toEqual(view('New'))
 })
+
+for (const first of ['description', 'comment'] as const) {
+  test(`leaving fields after a move saves the title alongside a begun ${first}`, async () => {
+    const server = one()
+    const store = await open(server, { typing: 60_000 })
+    server.answers['edit'] = () => [1]
+    store.write('TST-1', first, 'More words')
+    store.write('TST-1', 'title', 'New title', 'Old title')
+    await learnsTheNewId(server, store)
+    const what = { issue: 'OTH-1' }
+    const title = store.saveField(what, 'title', 'typed')
+    const other = first === 'description' && store.saveField(what, first, 'typed')
+    expect(await title).toEqual([1])
+    if (first === 'description') expect(await other).toEqual([1])
+    else expect(store.drafts('OTH-1').drafts['comment']?.text).toBe('More words')
+    const sent = server.sent.flatMap(({ op }) => (typeof op === 'object' && 'edit' in op ? op.edit : []))
+    const expected = edit('OTH-1', 'title', 'Old title', 'New title')
+    if (first === 'description') expected.push(...edit('OTH-1', first, '', 'More words'))
+    expect(sent).toEqual(expected)
+  })
+}
 
 test('moving a late draft respects the destination in the same load', async () => {
   const server = one()

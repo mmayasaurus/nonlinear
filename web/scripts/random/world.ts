@@ -159,8 +159,9 @@ export class World {
     }
     this.#fate(flight, 'done')
     const { ok } = said
-    // Not from an answer that was on its way while a newer one came: the window shows the newer.
-    if (flight.waits && typeof ok === 'object' && ok !== null && 'rows' in ok && typeof ok['at'] === 'number' && (!wasOnItsWay || ok['at'] >= flight.net.shownAt)) {
+    // A late answer can't replace newer rows. After a backup the numbers belong to other data.
+    if (flight.waits && typeof ok === 'object' && ok !== null && 'rows' in ok && typeof ok['at'] === 'number'
+      && (!wasOnItsWay || !this.has(flight.net) || ok['at'] >= flight.net.shownAt)) {
       flight.net.shownAt = ok['at']
       flight.net.shown = this.data.events.slice(0, ok['at'])
     }
@@ -445,7 +446,7 @@ export class World {
       const row = this.data.rows.get(id)
       if (!row) throw this.#no(404, `There is no ${id}.`)
       if (row.status !== from && row.status !== status) {
-        throw this.#no(409, `${id} has another status by now, so nothing was saved.`, { what: id, field: 'status', now: row.status, changed: { issue: id } })
+        throw this.#no(409, `${id} has another status by now, so nothing was saved.`, { what: id, field: 'status', now: row.status, changed: { issue: op.owner.place.id } })
       }
       this.data.rows.set(id, { ...row, status })
       return [this.#event('issue.status', id, null)]

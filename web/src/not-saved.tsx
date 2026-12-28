@@ -52,6 +52,7 @@ export function NotSaved() {
   useEffect(() => {
     const asked = new Set<number>()
     const onChange = () => {
+      for (const text of store.takeDone()) toast({ text, stays: true })
       const all = store.unshown()
       for (const one of all.filter(isOnlySaid)) {
         if (asked.has(one.key)) continue

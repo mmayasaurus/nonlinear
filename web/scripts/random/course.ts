@@ -118,7 +118,7 @@ interface Win {
 
 export interface Broken {
   rule: 'lost' | 'twice' | 'kept but never there' | 'other data' | 'sent before asking' | 'held back and sent all the same' | 'shown is not what is there' | 'waits' | 'grows' | 'lost at closing' | 'refused at closing' | 'threw' | 'gone from a draft'
-    | 'put away and still in its field' | 'written under an ID of before' | 'posted and still a draft' | 'saved over the wrong text' | 'saved another window’s draft' | 'wrong issue in the question'
+    | 'put away and still in its field' | 'written under an ID of before' | 'posted and still a draft' | 'saved over the wrong text' | 'saved another window’s draft' | 'left without saving' | 'wrong issue in the question'
   what: string
 }
 
@@ -329,7 +329,13 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
         if (!draft) return
         say(`${win.name} leaves the ${field} of ${id}`)
         const sent = win.store.saveField(what, field, 'typed')
-        sent?.catch(() => undefined)
+        const mine = typed.get(draft.text)
+        if (mine?.win === win.name && mine.how === 'field' && !mine.promise && !mine.letGo) {
+          if (sent) follow(mine.token, sent)
+          else if (mine.losses === win.lost.length && draft.text !== draft.from && !win.store.unsaved().some((one) => one.needsYou && writtenBy(one.op).includes(mine.token))) {
+            breaks('left without saving', `${win.name} left ${id}.${field} with ${mine.token} and nothing was sent or said`)
+          }
+        } else sent?.catch(() => undefined)
         // Leaving submits the words in the field over an intervening title choice.
         if (sent) for (const old of typed.values()) {
           if (old.win === win.name && old.place === `${id} ${field}` && old.how === 'title' && !old.letGo) old.letGo = 'the field was submitted'

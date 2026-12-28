@@ -200,7 +200,7 @@ export function useUnshown(): readonly Unsaved[] {
 export interface Sending {
   /** Sends it. `then` comes once the server has it, also if the form is gone by then. While one
       is on its way a second one does nothing: Enter twice is one thing, not two. */
-  send: <O extends Op>(op: O, then?: (answer: AnswerTo<O>) => void) => void
+  send: <O extends Op>(op: O, then?: (answer: AnswerTo<O> | undefined) => void) => void
   isSaving: boolean
   /** Why the server said no, in its own words. */
   refused: string | undefined

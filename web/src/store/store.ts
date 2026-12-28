@@ -472,7 +472,7 @@ export class Store {
     }
   }
 
-  readonly #pauseAfter = (tries: number) => Math.min(this.#patience.first * 2 ** tries, this.#patience.longest)
+  readonly #pauseAfter = (tries: number, longest = this.#patience.longest) => Math.min(this.#patience.first * 2 ** tries, longest)
 
   #pause(ms: number): Promise<void> {
     return new Promise((resolve) => {
@@ -829,7 +829,7 @@ export class Store {
         asked.retry = setTimeout(() => {
           asked.isOld = true
           if (this.#canSend()) this.#reloadSoon()
-        }, this.#pauseAfter(asked.tries++))
+        }, this.#pauseAfter(asked.tries++, 60_000))
         return
       }
       said = { answer: undefined, problem: why.message, isGone: why.status === 404 }
@@ -866,8 +866,8 @@ export class Store {
       any more. `answer` ends with the first no, and somebody can still say "Save it again" in
       the list long after. `then` happens then too, and never after "Let it go". So it has to be
       right also when whoever sent it is gone. */
-  readonly send = <O extends Op>(op: O, then?: (said: AnswerTo<O>) => void): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
-    const after = then as ((said: JsonValue) => void) | undefined
+  readonly send = <O extends Op>(op: O, then?: (said: AnswerTo<O> | undefined) => void): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
+    const after = then as ((said: JsonValue | undefined) => void) | undefined
     if (kindOf(op) === 'changes') return this.#line.add(op, after ? [after] : []) as { key: number; answer: Promise<AnswerTo<O>> }
     // Nothing keeps this one: it is answered once, or not at all.
     const answer = this.#askOnce(op)
@@ -977,6 +977,9 @@ export class Store {
     }
     this.#tellPutAway({ what, field, text: asked, undo })
   }
+
+  /** Each notice of an expired answer is shown once, even if its form is gone. */
+  readonly takeDone = (): string[] => this.#line.done.splice(0)
 
   #tellPutAway(one: PutAway) {
     if (this.#hearers.size === 0) this.#unheard.push(one)
@@ -1426,7 +1429,8 @@ export class Store {
     this.#seen = see(there, this.#seen)
     for (const [key, mine] of this.#typedHere) {
       const shown = asDraft(this.#seen.prefs.get(key))
-      if (shown?.text !== mine.text || shown.from !== mine.from) this.#typedHere.delete(key)
+      // During a move the drafts reach the new ID one at a time.
+      if (shown && (shown.text !== mine.text || shown.from !== mine.from)) this.#typedHere.delete(key)
     }
     const isShown = (one: Unsaved) => [...this.#showers].some(({ which }) => which(one))
     this.#unshown = this.#seen.unsaved.filter((one) => !isShown(one))

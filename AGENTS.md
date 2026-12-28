@@ -303,8 +303,8 @@ stay the same, so they can go into a list of dependencies.
   ```tsx
   const row = useRow('TST-14')
   ```
-- `useIssue`: all about one issue, with its comments. It follows moves, linked issues and
-  changes to names and proof rules. `isGone`: it is in the trash, or never was.
+- `useIssue`: one issue with comments. It follows moves, linked issues even after restore,
+  names and proof rules. `isGone`: in the trash or never there.
   ```tsx
   const { issue, isGone, problem } = useIssue('TST-14')
   ```
@@ -337,16 +337,16 @@ however long the server is away. If the server says no, it breaks with a `Refuse
   ```tsx
   await store.place({ id: 'TST-14', from: 3, status: 4, after: 'TST-9' })
   ```
-- `call`: anything else. TypeScript knows what each call answers. One call is never done twice,
-  however often the connection breaks. After seven days a repeat gets the time it was done
-  instead of the answer. What opens something on the Mac is asked once only.
+- `call`: anything else. One call is never done twice, however often the connection breaks.
+  After seven days a repeat gives a `Refused` with `detail.done` and when it was done.
+  What opens something on the Mac is asked once only.
   ```tsx
   const number = await store.call({ comment: { id: 'TST-14', body } })
   ```
-- `useSend`: the same for a form or a button. The function at the end runs once the server has
-  it, also if the form is gone by then. `forget` is for "Cancel" after a no. While one is on its
-  way a second `send` does nothing. After a fault the same call tries again under its first
-  number. If the call changed, show `refused` before sending again. Two `call`s are two things.
+- `useSend`: for forms and buttons. The callback runs once saved, even after the form goes.
+  It gets `undefined` if the answer expired. `forget` cancels after a no. A second `send` does
+  nothing while saving. After a fault the same call keeps its number. If it changed, show
+  `refused` before sending again. Two `call`s are two things.
   ```tsx
   const { send, isSaving, refused, forget } = useSend()
   send({ owner: { add_crew: agent } }, close)
@@ -371,8 +371,8 @@ else wrote meanwhile may be written over without a question.
   the server says is there, at every draw, **and draw the field only once that is there:** the
   store notes what the field showed at the first letter, and the edit expects to find that. So
   a screen never names `from` for words. What is written is a draft until the server has it,
-  also after a new start. Leaving the field saves only the last words typed here, never
-  another window’s replacement or a draft held for other data. Enter saves what it shows.
+  even after a restart. Leaving the field saves only the last words typed here, even after
+  a move. It skips others’ drafts and those held for other data. Enter saves what it shows.
   ```tsx
   const { value, onChange, saveTyped, saveShown, reset } = useField({ issue: id }, 'title', row.title)
   const onKeyDown = ({ key }: React.KeyboardEvent) => {

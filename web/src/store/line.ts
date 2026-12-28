@@ -82,7 +82,7 @@ interface Waiting {
   then: Then[]
 }
 
-type Then = (answer: JsonValue) => void
+type Then = (answer: JsonValue | undefined) => void
 
 interface Tell {
   kept: (answer: JsonValue) => void
@@ -306,7 +306,10 @@ export class Line {
     return this.#hasNoAnswer(one) || this.#all.some((other) => isAhead(other) && this.#hasNoAnswer(other))
   }
 
-  #isKept(one: Waiting, answer: JsonValue) {
+  /** Notices of requests that were done too long ago to give back the answer. */
+  readonly done: string[] = []
+
+  #isKept(one: Waiting, answer: JsonValue | Refused) {
     one.state = 'said'
     delete one.held
     const pref = prefOf(one.op)
@@ -316,11 +319,17 @@ export class Line {
     for (const { what, change } of changesOf(one.op)) this.#around.saved(what, change)
     one.untilLoad = this.#around.askFor(one.op)
     if (one.untilLoad === 0) this.#take(one)
-    for (const { kept } of one.tell.splice(0)) kept(answer)
+    // The form can put its draft away, but a caller waiting for a number can't get one.
+    const expired = answer instanceof Refused
+    if (expired) this.done.push(answer.message)
+    for (const { kept, broken } of one.tell.splice(0)) {
+      if (expired) broken(answer)
+      else kept(answer)
+    }
     // After whoever waits for the answer has heard it, as it was when this hung on the answer.
     for (const then of one.then.splice(0)) {
       queueMicrotask(() => {
-        then(answer)
+        then(expired ? undefined : answer)
       })
     }
     this.#around.draw()
@@ -340,8 +349,12 @@ export class Line {
   }
 
   #isRefused(one: Waiting, why: Refused) {
-    const { field, now, what, draft, changed } = (why.detail ?? {}) as {
-      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown
+    const { field, now, what, draft, changed, done } = (why.detail ?? {}) as {
+      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean
+    }
+    if (done === true) {
+      this.#isKept(one, why)
+      return
     }
     const pref = prefOf(one.op)
     if (pref && why.status === 409 && draft === pref.key && now !== undefined) {
