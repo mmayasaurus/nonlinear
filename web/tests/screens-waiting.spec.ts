@@ -841,8 +841,9 @@ test('a field stays open for whoever writes on while its words are on their way'
   await expect(decision).toHaveCount(0)
   await page.keyboard.type('cs')
   expect(await keysOfThePage(page)).toEqual([])
+})
 
-  // The same in the small window for a project.
+test('the small window for a project stays open for whoever writes on, and for another team', async ({ page }) => {
   await open(page, 'ProjectNew')
   await hearsKeys(page)
   await meanwhile(page, 'holds')
