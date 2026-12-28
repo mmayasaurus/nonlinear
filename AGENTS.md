@@ -339,7 +339,10 @@ else wrote meanwhile may be written over without a question.
   draft of yesterday isn't saved by a click through it. Enter saves what it shows.
   ```tsx
   const { value, onChange, saveTyped, saveShown, reset } = useField({ issue: id }, 'title', row.title)
-  const onKeyDown = ({ key }: React.KeyboardEvent) => (key === 'Enter' ? saveShown() : key === 'Escape' && reset())
+  const onKeyDown = ({ key }: React.KeyboardEvent) => {
+    if (key === 'Enter') saveShown()
+    if (key === 'Escape') reset()
+  }
   <Field label="Title" value={value} onChange={onChange} onBlur={saveTyped} onKeyDown={onKeyDown} />
   ```
 - `useDrafts`: texts for something that isn't there yet, such as a comment, by a name for each
@@ -353,10 +356,12 @@ else wrote meanwhile may be written over without a question.
   ```
   **After a send, put the draft away with the text that was sent.** It stays if somebody has
   written on since. Until the server has it the words are still in the field, so the button
-  waits, or a second press makes a second comment. `throwAway` is only for "Cancel".
+  waits, or a second press makes a second comment. `throwAway` is only for "Cancel". What was
+  refused stands in `refused`, and only this screen says it: `<NotSaved />` leaves it out.
   ```tsx
-  const { send, isSaving } = useSend()
+  const { send, isSaving, refused } = useSend()
   <Button isPending={isSaving} onPress={() => send({ comment: { id, body } }, () => putAway('comment', body))}>Comment</Button>
+  <p role="alert">{refused}</p>
   ```
   A draft goes with its issue to another team, and a screen with the old ID still gets it.
 - `useAllDrafts`: every draft there is, the one that was saved last first.
@@ -364,7 +369,7 @@ else wrote meanwhile may be written over without a question.
   ```tsx
   const drafts = useAllDrafts() // [{ about: 'TST-14', name: 'comment', from: '', text, at }]
   ```
-- **A screen needs to do nothing when something isn't saved.** `<NotSaved />` is once in the
+- **Else a screen needs to do nothing when something isn't saved.** `<NotSaved />` is once in the
   window, inside `Toasts`. It says a short value that was refused, with the server's
   sentence, until somebody closes that. It asks which of two values stays, and shows what is
   there at that moment. As long as anything else isn't saved, or has no answer after 5 seconds,
