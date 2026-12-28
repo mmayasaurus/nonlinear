@@ -1,0 +1,8 @@
+query IssueReleases($first: Int!, $after: String, $id: String!) {
+  issue(id: $id) {
+    releases(first: $first, after: $after, includeArchived: true) {
+      nodes { id }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

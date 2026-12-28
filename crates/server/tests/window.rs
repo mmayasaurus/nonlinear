@@ -765,6 +765,34 @@ fn a_window_that_saves_a_draft_over_another_windows_text_is_told_what_is_there()
 }
 
 #[test]
+fn putting_away_a_moved_draft_checks_the_copy_in_the_same_step() {
+    let s = open();
+    let old = "draft.TST-1.comment";
+    let new = "draft.OTH-1.comment";
+    let save = |key: &str, text: &str| {
+        s.asks(&json!({ "set_draft": {
+            "key": key, "there": null, "value": { "from": "", "text": text }
+        } }))
+        .ok();
+    };
+    save(old, "Mine");
+    let remove = |text: &str| {
+        s.asks(&json!({ "set_draft": {
+            "key": old, "there": "Mine", "value": null, "copied_to": [new, text]
+        } }))
+    };
+    // The issue may have come back while the request was on its way.
+    assert_eq!(remove("Mine").status, 409);
+    save(new, "Theirs\n\nMine");
+    assert_eq!(remove("Mine").status, 409);
+    assert_eq!(s.asks(&json!("drafts")).ok().as_array().unwrap().len(), 2);
+    remove("Theirs\n\nMine").ok();
+    let drafts = s.asks(&json!("drafts")).ok();
+    assert_eq!(drafts.as_array().unwrap().len(), 1);
+    assert_eq!(drafts[0]["key"], new);
+}
+
+#[test]
 fn a_number_from_before_a_backup_came_back_is_known_by_its_life() {
     let s = open();
     let first = s.issue("one");

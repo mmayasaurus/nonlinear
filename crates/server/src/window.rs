@@ -105,9 +105,13 @@ pub(crate) async fn answer(
             key,
             there,
             value: to,
+            copied_to,
         } => {
             at_the_store(app, move |app| {
-                value(app.store.set_draft(&ctx, &key, there.as_deref(), to))
+                value(
+                    app.store
+                        .set_draft(&ctx, &key, there.as_deref(), to, copied_to.as_ref()),
+                )
             })
             .await
         }

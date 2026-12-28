@@ -19,7 +19,7 @@ pub fn edit(what: What, field: Field, from: Value, to: Value) -> Edit {
     Edit { what, changes }
 }
 
-/// One change to an issue, by the owner. Whoever gives it another status sees who has it.
+/// One change to an issue, by the owner. A status number alone means nobody had it.
 pub fn set(
     b: &Bench,
     id: &str,
@@ -27,25 +27,32 @@ pub fn set(
     from: Value,
     to: Value,
 ) -> Result<Vec<i64>, CoreError> {
-    let from = match field {
-        Field::Status if from.is_number() => json!({ "status": from, "had": had(b, id) }),
-        _ => from,
-    };
     change_it(b, What::Issue(id.into()), field, from, to)
+}
+
+/// The status and the claim must come from the same look at the card.
+pub fn status_from(card: &IssueRow) -> Value {
+    json!({ "status": card.status, "had": had(card) })
 }
 
 /// Drags a card, as somebody does who sees where it is and who has it.
 pub fn drag(b: &Bench, id: &str, to: i64, after: Option<&str>) -> Result<Vec<i64>, CoreError> {
-    let (from, had) = (row(b, id).status, had(b, id));
-    b.store
-        .place(&owner_ctx(), id, from, to, after, had.as_ref())
+    let card = row(b, id);
+    b.store.place(
+        &owner_ctx(),
+        id,
+        card.status,
+        to,
+        after,
+        had(&card).as_ref(),
+    )
 }
 
 /// Who has an issue, as its card says it.
-pub fn had(b: &Bench, id: &str) -> Option<Had> {
-    let claim = row(b, id).claim?;
+fn had(card: &IssueRow) -> Option<Had> {
+    let claim = card.claim.as_ref()?;
     Some(Had {
-        crew: claim.crew,
+        crew: claim.crew.clone(),
         since: claim.since,
     })
 }

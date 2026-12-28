@@ -644,10 +644,12 @@ async fn the_read_only_key_can_read_but_not_change() {
 }
 
 async fn finish_claimed(s: &Server, id: &str) {
-    let shown = s.store.view_issue(id).unwrap().claim.unwrap();
-    let had = json!({ "crew": shown.crew, "since": shown.since });
-    let done = json!({ "owner": { "mark_done": { "id": id, "text": "Fine.", "had": had } } });
-    s.call(&s.owner(), done).await.ok();
+    let claim = s.store.view_issue(id).unwrap().claim.unwrap();
+    let had = json!({ "crew": claim.crew, "since": claim.since });
+    let done = json!({ "id": id, "text": "Fine.", "had": had });
+    s.call(&s.owner(), json!({ "owner": { "mark_done": done } }))
+        .await
+        .ok();
 }
 
 /// An answer can get lost on its way, and then the same request comes again. If that is

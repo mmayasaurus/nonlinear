@@ -47,11 +47,14 @@ pub enum WindowOp {
     /// is kept under that name by now, or `null` for none, as an edit says `from`. If
     /// something else is there, another window has written it, and nothing is saved: the
     /// answer is a 409 with `{ "draft": key, "now": the draft that is there, or null }` in
-    /// `detail`. `Drafts` has all of them.
+    /// `detail`. `Drafts` has all of them. After a move, `copied_to` names the new key
+    /// and its saved text. Both have to match before the old copy goes.
     SetDraft {
         key: String,
         there: Option<String>,
         value: Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copied_to: Option<(String, String)>,
     },
     /// Answers a list of `DraftView`, the one that was saved last at the top.
     Drafts,

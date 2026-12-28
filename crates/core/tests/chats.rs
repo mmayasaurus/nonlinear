@@ -2423,7 +2423,8 @@ fn emptied_the_words_are_gone() {
             &owner_ctx(),
             &format!("draft.chat.{chat}"),
             None,
-            json!({"from": "", "text": named("draft")}),
+            json!(named("draft")),
+            None,
         )
         .unwrap();
     // An answer is still coming when it goes.

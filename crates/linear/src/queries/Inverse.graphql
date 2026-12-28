@@ -1,0 +1,11 @@
+query Inverse($first: Int!, $after: String, $id: String!) {
+  issue(id: $id) {
+    inverseRelations(first: $first, after: $after, includeArchived: true) {
+      nodes {
+        id createdAt updatedAt archivedAt
+        type issue { id identifier title url } relatedIssue { id identifier title url }
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}
