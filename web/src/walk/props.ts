@@ -71,7 +71,10 @@ export interface WalkProps extends SoFar {
   doing: string | null
   /** What "Do it for me" would do, by step, one line each. Not there yet: it is being asked. */
   would: Readonly<Record<string, readonly string[]>>
-  /** The server's no to what was pressed last, and at which step. */
+  /** What was said about the walk and isn't saved yet. Set it in the same moment as it is sent. */
+  saving?: Saving | undefined
+  /** The server's no to what was pressed last, and at which step. Of a walk that was stopped: the
+      step at which. Drop it when something is sent again. */
   refused?: { step: string; says: string } | undefined
   answers: Answers
   /** Small pictures by the name that a step has for one. */
@@ -112,6 +115,10 @@ export interface WalkProps extends SoFar {
   onDone: () => void
   off?: string | undefined
 }
+
+/** `said`: that a step is done, or isn't. `over`: starting over. The other two: what became of
+    something at the company. */
+export type Saving = { what: 'said'; step: string } | { what: 'over' | 'deleted' | 'ended' }
 
 export interface OtherWalk {
   id: string

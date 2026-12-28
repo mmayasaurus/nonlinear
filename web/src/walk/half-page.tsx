@@ -1,6 +1,7 @@
 import { Icon } from '../icons/icon.tsx'
 import { When } from '../parts/ago.tsx'
 import { Button } from '../parts/button.tsx'
+import { Refused } from '../parts/refused.tsx'
 import { howIs, nameOf } from './how.ts'
 import { Foot, KnowHow, Page } from './page.tsx'
 import { GoButton, Goes, Head, headHere, howWords, HowMark, Pill, Say } from './pieces.tsx'
@@ -8,7 +9,7 @@ import type { WalkProps } from './props.ts'
 
 /** It was stopped in the middle, and somebody opened it again. */
 export function HalfPage(props: WalkProps) {
-  const { walk, stopped, leftThere, answers, onPage, onLater, onStartOver, onLeftThereGone, onOpenMac, off } = props
+  const { walk, stopped, leftThere, saving, refused, answers, onPage, onLater, onStartOver, onLeftThereGone, onOpenMac, off } = props
   const { steps, company } = walk
   const at = Math.max(0, steps.findIndex(({ id }) => id === stopped?.step))
   const step = steps[at]
@@ -22,7 +23,7 @@ export function HalfPage(props: WalkProps) {
     <Page
       foot={
         <Foot note={`Starting over clears what is done here${company === null ? '.' : `, and touches nothing at ${company}.`}`} onLater={onLater}>
-          <Button size="tall" onPress={onStartOver} off={off}>Start over</Button>
+          <Button size="tall" isPending={saving?.what === 'over'} onPress={onStartOver} off={off}>Start over</Button>
           <Button look="primary" size="tall" onPress={() => { onPage({ on: 'step', step: step.id }) }}>{`Go on from step ${number}`}</Button>
         </Foot>
       }
@@ -72,13 +73,14 @@ export function HalfPage(props: WalkProps) {
               </p>
               <div className="walk-still-do">
                 {page && <GoButton go={page.go} company={company} look="text" onOpenMac={onOpenMac} />}
-                <Button look="text" onPress={() => { onLeftThereGone('deleted') }} off={off}>It’s deleted</Button>
-                <Button look="text" onPress={() => { onLeftThereGone('ended') }} off={off}>It has ended</Button>
+                <Button look="text" isPending={saving?.what === 'deleted'} onPress={() => { onLeftThereGone('deleted') }} off={off}>It’s deleted</Button>
+                <Button look="text" isPending={saving?.what === 'ended'} onPress={() => { onLeftThereGone('ended') }} off={off}>It has ended</Button>
               </div>
             </div>
           </section>
         </Goes>
       )}
+      <Refused what="Not saved.">{saving ? undefined : refused?.says}</Refused>
       <p className="walk-small">When you go on, Nonlinear looks again at every step that it can check, in case something changed meanwhile.</p>
     </Page>
   )

@@ -108,11 +108,12 @@ export function Asked({ ask: { id, name, form }, answers, hideName = false, onEn
   const choices = all.map((one) => ({ id: one, name: one }))
   const onPick = (choice: string) => { answers.onPick(id, choice) }
   // A few that the walk itself names stand side by side. What was found can be any number, with
-  // names of any length. And as long as nothing is picked, no side may look as if it were.
-  if (found === undefined && picked !== undefined && all.length <= 3) {
+  // names of any length. It goes by that alone: another control after the first pick would lose
+  // the focus of whoever picked.
+  if (found === undefined && all.length > 0 && all.length <= 3) {
     return (
       <Named name={hideName ? undefined : name}>
-        <Segments label={name} choices={choices} value={picked} onChange={onPick} size="medium" off={off} />
+        <Segments label={name} choices={choices} value={picked ?? ''} onChange={onPick} size="medium" off={off} />
       </Named>
     )
   }

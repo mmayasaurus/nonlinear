@@ -15,7 +15,7 @@ import { WouldDo } from './step-page.tsx'
 
 /** "I know how this works": everything that is asked on one page, and no steps. */
 export function Sheet(props: WalkProps) {
-  const { walk, answers, looking, doing, would, refused, beside = [], asking, onPage, onSay, onLookAtAll, onDoAll, onOther, onOpenMac, onLater, off } = props
+  const { walk, answers, looking, doing, saving, would, refused, beside = [], asking, onPage, onSay, onLookAtAll, onDoAll, onOther, onOpenMac, onLater, off } = props
   const [isMore, setIsMore] = useState(false)
   const { steps, company, title } = walk
   const end = atTheEnd(walk)
@@ -72,7 +72,7 @@ export function Sheet(props: WalkProps) {
                 <div><strong><Say>{nameOf(step.does)}</Say></strong>{go}</div>
                 <div className="walk-says" role="group" aria-label={nameOf(step.does)}>
                   <Tick label="I’ve done it" isSelected={isSaid} onChange={(is) => { onSay(step.id, is) }} off={off} />
-                  {isSaid && <span><SaidTick size={15} />You said so</span>}
+                  {saving?.what === 'said' && saving.step === step.id ? <span role="status">Saving…</span> : isSaid && <span><SaidTick size={15} />You said so</span>}
                 </div>
               </li>,
             ]

@@ -14,7 +14,7 @@ import type { WalkProps } from './props.ts'
 
 /** One step on a page of its own: one thing to do, and how it is known that it is done. */
 export function StepPage(props: WalkProps & { step: Step }) {
-  const { walk, step, said, looking, doing, refused, answers, pictures = {}, asking, onPage, onLook, onSay, onOpenMac, onCopy, onAsk, onLater, off } = props
+  const { walk, step, said, looking, doing, saving, refused, answers, pictures = {}, asking, onPage, onLook, onSay, onOpenMac, onCopy, onAsk, onLater, off } = props
   const { company } = walk
   const [isDifferent, setIsDifferent] = useState(false)
   const { id, does, see, go, check, can_do: canDo } = step
@@ -24,6 +24,7 @@ export function StepPage(props: WalkProps & { step: Step }) {
   const failed = typeof last === 'object' && 'failed' in last ? last.failed : undefined
   const isLooking = looking.includes(id)
   const isDoing = doing === id
+  const isSaying = saving?.what === 'said' && saving.step === id
   const isIn = isDone(how)
   const rest = restOf(does)
   const picture = step.picture === null ? undefined : pictures[step.picture]
@@ -61,7 +62,7 @@ export function StepPage(props: WalkProps & { step: Step }) {
     </Goes>
   ) : 'you_say' in check ? (
     <Goes key="say" returnTo={headHere}>
-      <Button look="primary" size="tall" onPress={() => { onSay(id, true) }} off={off}>I’ve done it</Button>
+      <Button look="primary" size="tall" isPending={isSaying} onPress={() => { onSay(id, true) }} off={off}>I’ve done it</Button>
     </Goes>
   ) : failed ? !asking && (
     <Button key="different" look="quiet" size="tall" aria-expanded={isDifferent} onPress={() => { setIsDifferent(!isDifferent) }}>
@@ -145,7 +146,7 @@ export function StepPage(props: WalkProps & { step: Step }) {
         </>
       )}
       {canDo !== null && !isIn && <DoIt {...props} isDoing={isDoing} />}
-      <Refused what="Nothing was done.">{no}</Refused>
+      <Refused what={'you_say' in check ? 'Not saved.' : 'Nothing was done.'}>{isSaying ? undefined : no}</Refused>
       {failed ? (
         isDifferent && !asking && <section className="walk-fold walk-fold-inside" aria-label="It looks different here">{different}</section>
       ) : (

@@ -11,7 +11,7 @@ import type { WalkProps } from './props.ts'
 
 /** The end: what works now, by what was really looked at, and what is left for the person. */
 export function DonePage(props: WalkProps) {
-  const { walk, said, done, next, leftThere, refused, onOther, onSay, onPage, onOpenMac, onTakeAway, onLater, onDone, off } = props
+  const { walk, said, done, next, leftThere, saving, refused, onOther, onSay, onPage, onOpenMac, onTakeAway, onLater, onDone, off } = props
   const { steps, company, title } = walk
   const end = atTheEnd(walk)
   const before = steps.filter((one) => !end.includes(one))
@@ -76,10 +76,15 @@ export function DonePage(props: WalkProps) {
             </p>
             <div>
               <GoButton go={step.go} company={company} look="primary" onOpenMac={onOpenMac} />
-              <Button icon={<SaidTick size={16} />} onPress={() => { onSay(step.id, true) }} off={off}>I’ve done it</Button>
+              <Button
+                icon={<SaidTick size={16} />}
+                isPending={saving?.what === 'said' && saving.step === step.id}
+                onPress={() => { onSay(step.id, true) }}
+                off={off}
+              >I’ve done it</Button>
             </div>
             {'you_say' in step.check && <p data-quiet><Say>{step.check.you_say}</Say></p>}
-            <Refused>{refused?.step === step.id ? refused.says : undefined}</Refused>
+            <Refused what="Not saved.">{refused?.step === step.id ? refused.says : undefined}</Refused>
           </section>
         </Goes>
       ))}

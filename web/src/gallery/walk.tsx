@@ -6,7 +6,7 @@ import { useLook } from '../theme/look.ts'
 import { ConnectHere } from '../walk/connect-here.tsx'
 import type { WalkPage } from '../walk/how.ts'
 import { Picture } from '../walk/pieces.tsx'
-import type { Asking, Box, WalkProps } from '../walk/props.ts'
+import type { Asking, Box, Saving, WalkProps } from '../walk/props.ts'
 import { TakeAway } from '../walk/take-away.tsx'
 import { Walk } from '../walk/walk.tsx'
 import type { CheckSaid } from '../wire/CheckSaid.ts'
@@ -63,6 +63,7 @@ interface Start {
   noWould?: boolean
   away?: boolean
   refused?: { step: string; says: string }
+  saving?: Saving
 }
 const step = (id: string): WalkPage => ({ on: 'step', step: id })
 const said = ['sign-in', 'make-key']
@@ -75,6 +76,8 @@ const starts: Readonly<Record<string, Start>> = {
   'before-folder': { walk: folder, page: { on: 'before' } },
   'before-measured': { walk: { ...folder, minutes: 6, went_through: '2026-12-15' }, page: { on: 'before' } },
   'you-say': { page: step('sign-in') },
+  'you-say-saving': { page: step('sign-in'), saving: { what: 'said', step: 'sign-in' } },
+  'you-say-refused': { page: step('sign-in'), refused: { step: 'sign-in', says: 'The disk of this Mac is full. Make some room, and say it again.' } },
   paste: { page: step('paste-key'), done: said },
   looking: { page: step('paste-key'), done: said, box: 'cleared', looking: ['paste-key'] },
   works: { page: step('paste-key'), done: [...said, 'paste-key'], box: 'cleared', said: { 'paste-key': works('paste-key') } },
@@ -94,6 +97,8 @@ const starts: Readonly<Record<string, Start>> = {
   'ask-talked': { page: step('paste-key'), done: said, box: 'cleared', said: failed, asking: 'talked' },
   'ask-nobody': { page: step('paste-key'), done: said, box: 'cleared', said: failed, asking: 'nobody' },
   half: { page: { on: 'half' }, done: said, box: 'gone', leftThere: true },
+  'half-saving': { page: { on: 'half' }, done: said, box: 'gone', leftThere: true, saving: { what: 'deleted' } },
+  'half-refused': { page: { on: 'half' }, done: said, box: 'gone', leftThere: true, refused: { step: 'paste-key', says: 'The disk of this Mac is full. Make some room, and start over again.' } },
   'half-folder': { walk: folder, page: { on: 'half' } },
   done: { page: { on: 'done' }, done: [...said, ...Object.keys(all)], said: all, leftThere: true },
   'done-all': { page: { on: 'done' }, done: [...said, ...Object.keys(all), 'delete-key'], said: all },
@@ -198,7 +203,7 @@ function Tried({ start }: { start: Start }) {
   }
 
   const props: WalkProps = {
-    walk, page, done, said: checks, looking, doing, refused, explains, off,
+    walk, page, done, said: checks, looking, doing, saving: start.saving, refused, explains, off,
     onPage: (to) => {
       did('page', 'step' in to ? to.step : to.on)
       setPage(to)
