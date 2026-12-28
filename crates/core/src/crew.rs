@@ -463,7 +463,9 @@ impl Store {
             if on.wrapped {
                 let account = match &at.settings {
                     Some(SettingsOf::Folder(folder)) => {
-                        Some(accounts::key_for_folder(tx.conn, folder)?)
+                        let account = accounts::key_for_folder(tx.conn, folder)?;
+                        let gone = "That account is no longer listed. Try again.";
+                        Some(account.ok_or_else(|| CoreError::Invalid(gone.into()))?)
                     }
                     // A script may not tell us which program it runs.
                     Some(SettingsOf::Usual) | None => AiProgram::from_command(&on.program)
@@ -1012,14 +1014,22 @@ pub(crate) fn come_on_shift(
     let takes_from =
         |session: &Session| on.take_over && at.run.is_none() && session.external_id.is_some();
     let goes_on = |session: &&Session| session.may_be_run(at, tx.now) && !takes_from(session);
-    let usual = match (on.hooked, &at.settings) {
-        (true, Some(SettingsOf::Usual)) => AiProgram::from_command(&on.program),
-        _ => None,
+    // A hook reads the same settings as its program, so it knows better than the crew's list.
+    let named = if on.hooked {
+        let in_folder = match &at.settings {
+            Some(SettingsOf::Folder(folder)) => accounts::key_for_folder(tx.conn, folder)?,
+            _ => None,
+        };
+        // A folder of no account is where the owner has the usual sign-in.
+        let usual = || Some(AiProgram::from_command(&on.program)?.word().to_owned());
+        in_folder.or_else(|| at.settings.as_ref().and_then(|_| usual()))
+    } else {
+        None
     };
     if let Some(session) = belongs_to(&sessions, at).filter(goes_on) {
         let same_run = session.external_id.is_some();
         if !same_run {
-            is_on_its_account(tx, crew, session, at, usual, on.wrapped)?;
+            is_on_its_account(tx, crew, session, at, named, on.wrapped)?;
         }
         if by_itself {
             take_run(tx, session, at.run.as_deref())?;
@@ -1039,7 +1049,7 @@ pub(crate) fn come_on_shift(
         }
         end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
     }
-    let account = account_of_run(tx, crew, at.run.as_deref(), usual)?;
+    let account = account_of_run(tx, crew, at.run.as_deref(), named)?;
     let id = start(tx, crew, on, at, by_itself, account)?;
     // A hook doesn't know better than whoever is there. It was asked whose run this is.
     if !on.hooked {
@@ -1159,7 +1169,7 @@ fn is_on_its_account(
     crew: i64,
     session: &Session,
     at: &Spot,
-    usual: Option<AiProgram>,
+    named: Option<String>,
     wrapped: bool,
 ) -> Result<(), CoreError> {
     // A command can be the first word from a program left in the background.
@@ -1167,8 +1177,8 @@ fn is_on_its_account(
         return Ok(());
     }
     let run = at.run.as_deref();
-    let account = if session.run_ended_at.is_some() || wrapped || usual.is_some() {
-        account_of_run(tx, crew, run, usual)?
+    let account = if session.run_ended_at.is_some() || wrapped || named.is_some() {
+        account_of_run(tx, crew, run, named)?
     } else {
         // A name alone doesn't change the account. A companion knows which one it is.
         let Some(account) = launched_on(tx, run)? else {
@@ -1187,13 +1197,13 @@ fn account_of_run(
     tx: &Tx,
     crew: i64,
     run: Option<&str>,
-    usual: Option<AiProgram>,
+    named: Option<String>,
 ) -> Result<Option<String>, CoreError> {
     if let Some(account) = launched_on(tx, run)? {
         return Ok(account);
     }
-    if let Some(program) = usual {
-        return Ok(Some(program.word().to_owned()));
+    if named.is_some() {
+        return Ok(named);
     }
     accounts::key_of(tx.conn, crew)
 }
