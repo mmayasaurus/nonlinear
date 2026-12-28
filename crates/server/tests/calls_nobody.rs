@@ -240,6 +240,8 @@ fn app_server_calls_nobody_across_hours_and_days() {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr),
         );
+        // With another name above, it would find no test and be content.
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
         return;
     }
 

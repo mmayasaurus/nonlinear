@@ -28,6 +28,9 @@
 #     the short bare-host list below (for example `"crash.makers.me"` or
 #     `"crash.makers.co.uk"`), single-word `.app` names (such as `"Terminal.app"`),
 #     and non-URL package names behind `from`, `import(...)`, or `require(...)`.
+#   - In --source mode, whatever lies in a folder with one of the names in
+#     SOURCE_SKIP_DIRS below (such as `tests`, `wire`, `icons` or `gen`), also in
+#     a new crate. What is built from such a folder is looked at in the program.
 #   - Addresses supplied at run time by users, environment variables, or files.
 exec python3 -I -X utf8 - "$0" "$@" <<'PY'
 import hashlib
@@ -1039,6 +1042,8 @@ def main(argv):
     list_label = display_label(list_path)
     rules = load_list(list_path, list_label)
     files = collect_files(target_specs, skip_paths)
+    if not files:
+        raise Problem("Nothing is left to look at: --skip leaves out every target.")
 
     unlisted = []
     for file_mode, path in files:
