@@ -78,6 +78,8 @@ struct Taken<'a> {
     words: BTreeMap<i64, String>,
     /// The answers that took none of them.
     refused: Vec<i64>,
+    /// An answer closed here has to take words again if its end isn't saved.
+    reopen: Option<i64>,
     saved: bool,
 }
 
@@ -87,13 +89,20 @@ impl Taken<'_> {
             of,
             words: BTreeMap::new(),
             refused: Vec::new(),
+            reopen: None,
             saved: false,
         }
     }
 
     /// Puts what waits behind its answers, inside a change.
-    fn save(&mut self, conn: &Connection, now: Ms) -> Result<(), CoreError> {
+    fn save(&mut self, conn: &Connection, now: Ms, ending: Option<i64>) -> Result<(), CoreError> {
         let mut waiting = lock(self.of);
+        // Once its last words are taken, no later save can add to this answer.
+        if let Some(said) = ending
+            && waiting.closed.insert(said)
+        {
+            self.reopen = Some(said);
+        }
         waiting.saved_at = Some(now);
         self.words = std::mem::take(&mut waiting.words);
         drop(waiting);
@@ -117,8 +126,15 @@ impl Drop for Taken<'_> {
             return;
         }
         let mut waiting = lock(self.of);
+        if let Some(said) = self.reopen {
+            waiting.closed.remove(&said);
+        }
         for (said, words) in std::mem::take(&mut self.words) {
             waiting.words.entry(said).or_default().insert_str(0, &words);
+        }
+        // A failed save doesn't count. The next piece can try again at once.
+        if !waiting.words.is_empty() {
+            waiting.saved_at = None;
         }
     }
 }
@@ -266,6 +282,10 @@ impl Store {
     /// that took nothing once takes nothing more, whatever comes, and is given back each time.
     /// It is known only when words are saved, so an answer can be given back for the first
     /// time by a later call than the one that brought the words.
+    ///
+    /// `CoreError::Stopping` means no words were taken. On a save error the words are
+    /// already in hand. Retry with `chat_save`. Sending the same pieces again would
+    /// add them twice.
     pub fn chat_add(&self, pieces: &[(i64, String)]) -> Result<Vec<i64>, CoreError> {
         let now = self.now();
         let mut refused = BTreeSet::new();
@@ -314,11 +334,12 @@ impl Store {
     /// The one exception that is made for chats: nobody decides these, and a line in the
     /// history for each piece would bury everything else.
     pub(crate) fn save_words(&self, also_without: bool) -> Result<Vec<i64>, CoreError> {
-        if !also_without && lock(&self.chat_words).words.is_empty() {
-            return Ok(Vec::new());
-        }
         self.saving_words(|taken| {
-            let saved = self.without_history_untold(|tx| taken.save(tx.conn, self.now()));
+            // Wait for the previous save first. It may still put words back, even at a stop.
+            if !also_without && lock(&self.chat_words).words.is_empty() {
+                return (Ok(()), None);
+            }
+            let saved = self.without_history_untold(|tx| taken.save(tx.conn, self.now(), None));
             match saved {
                 Ok(((), news)) => (Ok(()), news),
                 Err(error) => (Err(error), None),
@@ -378,12 +399,14 @@ impl Store {
                 if !tx.conn.query_row(sql, [said], |r| r.get(0))? {
                     return Ok(false);
                 }
-                taken.save(tx.conn, tx.now)?;
+                taken.save(tx.conn, tx.now, Some(said))?;
                 end_answer(tx, said, state, why.as_deref(), false)
             })
         })?;
         // Whoever wrote it has said how it ended, so nothing more of it comes.
-        lock(&self.chat_words).closed.remove(&said);
+        if ended {
+            lock(&self.chat_words).closed.remove(&said);
+        }
         Ok(ended)
     }
 
@@ -761,6 +784,7 @@ fn so_far(conn: &Connection, chat: i64, most: usize) -> Result<String, CoreError
         let who = match (&*by, &*state) {
             ("owner", _) => "The owner",
             (_, "whole") => "The model",
+            (_, "failed") => "The model, whose answer failed here",
             _ => "The model, which was stopped here",
         };
         let block = format!("{who}:\n{}", indented(&words, usize::MAX));

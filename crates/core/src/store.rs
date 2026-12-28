@@ -222,13 +222,13 @@ impl Store {
     ///
     /// A save that is under way gets through first, so this waits for it. Those that wait
     /// for their turn are refused, as all that come later.
-    pub fn stop_saving(&self) {
+    /// Even if the last words of a chat couldn't be saved, still fold in the log.
+    pub fn stop_saving(&self) -> Result<(), CoreError> {
         self.stop_chat_input();
-        // The words of answers that have come and still wait. If that fails, there is
-        // nothing more to do about it here: what was saved before is there.
-        let _ = self.chat_save();
+        let saved = self.chat_save();
         self.stopping.store(true, Ordering::SeqCst);
         drop(lock(&self.writer));
+        saved.map(drop)
     }
 
     /// The writer, for a change.

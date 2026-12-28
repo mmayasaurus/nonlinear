@@ -2427,7 +2427,7 @@ async fn a_call_that_comes_after_the_last_step_hears_that_it_stops() {
     let id = s.issue("one").await;
     let a = s.agent("agent-a").await;
     s.call(&a, json!({ "sign_on": {} })).await.ok();
-    s.store.stop_saving();
+    s.store.stop_saving().unwrap();
     let comment = json!({ "comment": { "id": id, "body": "Hello." } });
     let team = json!({ "owner": { "add_team": { "prefix": "NEW", "name": "New" } } });
     for (who, op) in [

@@ -207,6 +207,7 @@ fn an_answer_that_was_coming_when_the_app_ended_is_stopped_after_the_start() {
     assert_eq!(store.chat_take(coming - 1).unwrap(), None);
     assert_eq!(add(&store, &[(coming, " more")]), [coming]);
     assert!(!store.chat_said(coming, SaidState::Whole).unwrap());
+    assert_eq!(add(&store, &[(coming, " still more")]), [coming]);
     assert_eq!(store.chats_were_cut_off().unwrap(), 0);
     // What was never sent still waits. Nobody sends it by itself.
     assert_eq!(
@@ -295,7 +296,7 @@ fn words_that_wait_are_saved_by_the_housekeeping_and_before_a_stop() {
     assert_eq!(said(&b.store, chat)[1].1, "One two");
     add(&b.store, &[(coming, " three")]);
     assert_eq!(said(&b.store, chat)[1].1, "One two");
-    b.store.stop_saving();
+    b.store.stop_saving().unwrap();
     assert_eq!(said(&b.store, chat)[1].1, "One two three");
 }
 
@@ -319,6 +320,31 @@ fn hold_word_save(store: &Store) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
 }
 
 #[test]
+fn an_answer_takes_no_more_words_while_its_end_is_being_saved() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let coming = take(&b, say(&b, chat, "Go."));
+    let other_chat = new_chat(&b);
+    let other = take(&b, say(&b, other_chat, "Go."));
+    add(&b.store, &[(coming, "One")]);
+    add(&b.store, &[(coming, " two")]);
+
+    let (taken, go_on) = hold_word_save(&b.store);
+    let refused = thread::scope(|scope| {
+        let ending = scope.spawn(|| b.store.chat_said(coming, SaidState::Whole));
+        taken.recv_timeout(Duration::from_secs(60)).unwrap();
+        let refused = add(&b.store, &[(coming, " three"), (other, "More")]);
+        drop(go_on);
+        assert!(ending.join().unwrap().unwrap());
+        refused
+    });
+    assert_eq!(refused, [coming]);
+    assert!(b.store.chat_save().unwrap().is_empty());
+    assert_eq!(said(&b.store, chat)[1].1, "One two");
+    assert_eq!(said(&b.store, other_chat)[1].1, "More");
+}
+
+#[test]
 fn no_more_words_are_taken_once_the_last_save_begins() {
     let b = Bench::new();
     let chat = new_chat(&b);
@@ -328,7 +354,7 @@ fn no_more_words_are_taken_once_the_last_save_begins() {
 
     let (is_taken, go_on) = hold_word_save(&b.store);
     let during = thread::scope(|scope| {
-        scope.spawn(|| b.store.stop_saving());
+        scope.spawn(|| b.store.stop_saving().unwrap());
         is_taken.recv_timeout(Duration::from_secs(60)).unwrap();
         let during = b.store.chat_add(&[(coming, " three".into())]);
         drop(go_on);
@@ -382,6 +408,73 @@ fn no_room(store: &Store, on: bool) {
     store
         .with_writer(|c| Ok(c.query_row(&set, [], |r| r.get::<_, i64>(0))?))
         .unwrap();
+}
+
+#[test]
+fn a_stop_reports_a_failed_last_save_and_still_stops_writes() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let coming = take(&b, say(&b, chat, "Go."));
+    add(&b.store, &[(coming, "One")]);
+    add(&b.store, &[(coming, &"x".repeat(400_000))]);
+    no_room(&b.store, true);
+    let stopped = b.store.stop_saving();
+    assert!(stopped.unwrap_err().to_string().contains("disk is full"));
+    assert!(matches!(b.store.tick(), Err(CoreError::Stopping)));
+    b.store.fold_in_the_log().unwrap();
+    assert_eq!(said(&b.store, chat)[1].1, "One");
+}
+
+#[test]
+fn a_stop_waits_for_words_that_a_failed_save_puts_back() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let coming = take(&b, say(&b, chat, "Go."));
+    add(&b.store, &[(coming, "One")]);
+    add(&b.store, &[(coming, &"x".repeat(400_000))]);
+    no_room(&b.store, true);
+    let (taken, go_on) = hold_word_save(&b.store);
+    let stopped = thread::scope(|scope| {
+        let saving = scope.spawn(|| b.store.chat_save());
+        taken.recv_timeout(Duration::from_secs(60)).unwrap();
+        let stopping = scope.spawn(|| b.store.stop_saving());
+        let since = Instant::now();
+        while b.store.chat_add(&[]).is_ok() {
+            assert!(since.elapsed() < Duration::from_secs(60));
+            thread::yield_now();
+        }
+        drop(go_on);
+        assert!(saving.join().unwrap().is_err());
+        stopping.join().unwrap()
+    });
+    assert!(stopped.unwrap_err().to_string().contains("disk is full"));
+}
+
+#[test]
+fn the_next_piece_retries_a_failed_save_at_once() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let coming = take(&b, say(&b, chat, "Go."));
+    let words = "x".repeat(400_000);
+    no_room(&b.store, true);
+    assert!(b.store.chat_add(&[(coming, words.clone())]).is_err());
+    no_room(&b.store, false);
+    add(&b.store, &[(coming, " done")]);
+    assert!(said(&b.store, chat)[1].1 == format!("{words} done"));
+}
+
+#[test]
+fn retry_after_a_failed_save_does_not_double_the_words() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let coming = take(&b, say(&b, chat, "Go."));
+    let pieces = [(coming, "x".repeat(400_000))];
+    no_room(&b.store, true);
+    assert!(b.store.chat_add(&pieces).is_err());
+    no_room(&b.store, false);
+    // The pieces were taken. Retry only the save.
+    b.store.chat_save().unwrap();
+    assert_eq!(said(&b.store, chat)[1].1.len(), 400_000);
 }
 
 #[test]
@@ -473,9 +566,10 @@ fn words_of_a_change_that_failed_are_back_before_anybody_is_told() {
         assert_eq!(told.load(Ordering::SeqCst), 1);
         store.chat_save().unwrap();
         assert_eq!(said(&store, other)[1].1, "One two three ");
-        // And the answer that couldn't end got its words, and ends now.
+        // The answer that couldn't end still takes words.
+        assert!(add(&store, &[(ending, " more")]).is_empty());
         assert!(store.chat_said(ending, SaidState::Whole).unwrap());
-        assert_eq!(said(&store, one)[1].1, long.repeat(2));
+        assert_eq!(said(&store, one)[1].1, long.repeat(2) + " more");
     });
 }
 
@@ -1182,6 +1276,22 @@ fn a_page_holds_only_so_many_words() {
 
 fn so_far(b: &Bench, chat: i64, most: usize) -> String {
     b.store.chat_so_far(chat, most).unwrap()
+}
+
+#[test]
+fn so_far_says_when_an_answer_failed_without_giving_the_reason() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let coming = take(&b, say(&b, chat, "Go."));
+    add(&b.store, &[(coming, "Part")]);
+    let failed = SaidState::Failed(WORD.into());
+    assert!(b.store.chat_said(coming, failed).unwrap());
+    let text = so_far(&b, chat, 1000);
+    assert!(
+        text.ends_with("The model, whose answer failed here:\n  Part"),
+        "{text}"
+    );
+    assert!(!text.contains(WORD));
 }
 
 #[test]

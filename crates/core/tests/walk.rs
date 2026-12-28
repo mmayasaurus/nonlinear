@@ -729,8 +729,8 @@ impl Chats {
                     // What still waited of all answers is saved with the end of this one.
                     self.save();
                     self.coming(answer).unwrap().state = state.clone();
+                    self.closed.remove(&answer);
                 }
-                self.closed.remove(&answer);
                 assert_eq!(self.b.store.chat_said(answer, state).unwrap(), ends);
             }
             ChatStep::Start => {
