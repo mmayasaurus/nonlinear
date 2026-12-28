@@ -317,6 +317,11 @@ fn whatever_way_somebody_writes_it_a_description_counts() {
         ("in a cell", "| What | |\n|---|---|\n| Closes TST-1 | yes |"),
         ("less than", "2 < 3, and a <b. Fixes TST-1"),
         ("with a line break", "Hello.<br>Fixes TST-1"),
+        ("with a letter in bold", "Fi<b>x</b>es TST-1"),
+        (
+            "with tags around both",
+            "<b>Fixes</b> <a href='/a'>TST-1</a>",
+        ),
         ("with other ends of lines", "Hello.\r\n\r\nFixes TST-1\r\n"),
         ("with a character that nobody sees", "Fixes T\u{200b}ST-1"),
     ] {
@@ -347,6 +352,17 @@ fn three_ordinary_pull_requests_each_name_their_issue() {
 #[test]
 fn a_description_only_counts_where_it_is_in_sight() {
     for (what, hidden) in [
+        (
+            "half in each of two blocks",
+            "<div>Fi</div><div>xes TST-1</div>",
+        ),
+        ("the ID in the next one", "<p>Fixes </p><p>TST-1</p>"),
+        (
+            "half in each part of a list",
+            "<ul><li>Fi<li>xes TST-1</ul>",
+        ),
+        ("a picture in the word", "Fi<img src='/a'>xes TST-1"),
+        ("a tag in it that nobody knows", "Fi<abc>xes TST-1"),
         ("a comment", "<!-- fixes TST-1 fixes TST-2 -->"),
         ("one on some lines", "<!--\n\nfixes TST-1\n-->"),
         ("one in a line", "Hello <!-- fixes TST-1 --> there"),

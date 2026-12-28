@@ -18,6 +18,14 @@ const HIDING: [&str; 2] = ["details", "blockquote"];
 const BLOCKS: [&str; 5] = ["details", "summary", "blockquote", "div", "p"];
 /// And those that go on until their own end.
 const LONG: [&str; 4] = ["pre", "script", "style", "textarea"];
+/// Those that can stand in the middle of a word. Any other begins or ends something of its own,
+/// is something to look at, or isn't known. So what stands before it and behind it is no
+/// sentence.
+const IN_WORDS: [&str; 28] = [
+    "a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "del", "dfn", "em", "font", "i", "ins",
+    "kbd", "mark", "q", "s", "samp", "small", "span", "strike", "strong", "sub", "sup", "tt", "u",
+    "var",
+];
 /// Stands for code that was taken out, so that the words around it are no sentence.
 const GAP: &str = "\u{fffd}";
 const COMMENT: &str = "<!--";
@@ -366,7 +374,7 @@ impl<'a> Reader<'a> {
         // What a table has too much of on a line is gone, and its tags too.
         let is_behind_a_sign = above.ends_with('\\') || above.contains('|');
         self.at += end + 1;
-        if name.eq_ignore_ascii_case("br") {
+        if !is_in(name, &IN_WORDS) {
             self.say("\n");
         }
         match hides {
