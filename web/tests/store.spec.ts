@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test'
+import type { Store } from '../src/store/store.ts'
 import { expect, test, type Asks } from './nonlinear.ts'
 
 const title = (id: string) => ({ name: `The title of ${id}`, exact: true })
@@ -123,6 +124,61 @@ test('two windows begin a comment in the same field while Nonlinear is away: bot
   const [draft] = await nonlinear.call({ window: 'drafts' })
   const text = (draft?.value as { text?: string } | undefined)?.text ?? ''
   expect(text.split('\n\n').sort()).toEqual(['What I began in the first window', 'What I began in the second window'])
+})
+
+test('an issue goes to another team: a screen with its old ID keeps its draft, and a field saved from there lets go of its own', async ({ nonlinear, openWindow }) => {
+  await twoIssues(nonlinear.call)
+  await nonlinear.call({ owner: { add_team: { prefix: 'NEW', name: 'New' } } })
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await expect(page.getByRole('status').first()).toHaveText('here')
+  const keys = async () => (await nonlinear.call({ window: 'drafts' })).map(({ key, value }) => `${key}: ${(value as { text?: string }).text ?? ''}`)
+  const shown = (name: string) =>
+    page.evaluate((field) => (window as unknown as { store: Store }).store.drafts('TST-2').drafts[field]?.text ?? null, name)
+  // The page of TST-2 is open, with half a comment in it.
+  await page.evaluate(() => {
+    const { store } = window as unknown as { store: Store }
+    store.watch({ view: { id: 'TST-2' } }, { issues: ['TST-2'] })
+    store.write('TST-2', 'comment', 'Half a comment')
+  })
+  await expect.poll(keys).toEqual(['draft.TST-2.comment: Half a comment'])
+  // The owner moves it from there. That page still says TST-2.
+  const [moved] = await page.evaluate(() => (window as unknown as { store: Store }).store.call({ owner: { move_to_team: { ids: ['TST-2'], team: 'NEW' } } }))
+  const now = moved?.to ?? ''
+  expect(now).toMatch(/^NEW-/)
+  await expect.poll(keys).toEqual([`draft.${now}.comment: Half a comment`])
+  await expect.poll(() => shown('comment')).toBe('Half a comment')
+  // Something happens to the issue: an agent comments on it, under the ID that it has now.
+  const agent = await nonlinear.asAgent('agent-a')
+  await agent.call({ comment: { id: now, body: 'By an agent, after the move' } })
+  await expect.poll(() => page.evaluate((id) => (window as unknown as { store: Store }).store.row(id)?.comments, now)).toBe(1)
+  await expect.poll(() => shown('comment')).toBe('Half a comment')
+  // What is written on goes to the same draft, and not to a second one under the old ID.
+  await page.evaluate(() => {
+    ;(window as unknown as { store: Store }).store.write('TST-2', 'comment', 'Half a comment, and more')
+  })
+  await expect.poll(keys).toEqual([`draft.${now}.comment: Half a comment, and more`])
+  await expect.poll(() => shown('comment')).toBe('Half a comment, and more')
+
+  // The owner changes the title on that page, and leaves the field.
+  const { title } = await nonlinear.call({ view: { id: now } })
+  await page.evaluate((was) => {
+    const { store } = window as unknown as { store: Store }
+    store.write('TST-2', 'title', 'A title from the old page', was)
+    store.saveField({ issue: 'TST-2' }, 'title', 'typed')?.catch(() => undefined)
+  }, title)
+  await expect.poll(async () => (await nonlinear.call({ view: { id: now } })).title).toBe('A title from the old page')
+  // The server has it, so the field's draft has done its work, here and there.
+  await expect.poll(() => shown('title')).toBeNull()
+  await expect.poll(keys).toEqual([`draft.${now}.comment: Half a comment, and more`])
+  await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.unsaved().length)).toBe(0)
+  // Leaving the field once more, or Enter in it, sends nothing.
+  const sent = await page.evaluate(() => {
+    const { store } = window as unknown as { store: Store }
+    return [store.saveField({ issue: 'TST-2' }, 'title', 'typed'), store.saveField({ issue: 'TST-2' }, 'title', 'shown')].map((one) => one !== undefined)
+  })
+  expect(sent).toEqual([false, false])
+  const history = await nonlinear.call({ window: { history: { issue: now, before: null, limit: 50 } } })
+  expect(history.filter(({ what }) => what === 'issue.title')).toHaveLength(1)
 })
 
 test('a file goes there and says how far it is, and only the beginning of it comes back', async ({ openWindow }) => {

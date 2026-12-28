@@ -1130,10 +1130,67 @@ test('a screen that still has the old ID keeps its drafts when something happens
   await until('the window to ask', () => server.held.some(({ name }) => name === 'view'))
   server.goAway()
   await until('the window to notice', () => store.standing().is === 'away')
-  expect(store.drafts('TST-1').drafts['comment']).toBeUndefined()
+  // Meanwhile it goes on by what it knew: the draft doesn't leave the screen.
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Half a comment, and more')
+  // The move was taken back by then.
+  server.answers['view'] = () => ({ id: 'TST-1', title: 'Back again', comments: [] })
   server.byHand.clear()
+  const asked = server.names().filter((name) => name === 'view').length
   server.comeBack()
-  await until('the draft to be in the screen again', () => store.drafts('TST-1').drafts['comment']?.text === 'Half a comment, and more')
+  await until('the window to ask again', () => server.names().filter((name) => name === 'view').length > asked)
+  await until('the window to be here', () => store.standing().is === 'here')
+  // So what is written now is kept under the ID that the issue has again.
+  store.write('TST-1', 'comment', 'Under the old ID again')
+  await until('the draft under the old ID', () => draftOn(server, 'draft.TST-1.comment') === 'Under the old ID again')
+})
+
+test('while the window asks what an issue is called now, it takes no draft along to the ID that it knew', async () => {
+  const server = one()
+  const store = await open(server)
+  const close = await learnsTheNewId(server, store)
+  close()
+  // The move is taken back, and the answer about the issue's ID takes its time.
+  server.answers['view'] = () => ({ id: 'TST-1', title: 'Back again', comments: [] })
+  server.byHand.add('view')
+  server.change('TST-1', { title: 'Back again' })
+  await until('the window to ask', () => server.held.some(({ name }) => name === 'view'))
+  // The server has put a draft back under the old ID, which another window does here.
+  const other = await open(server)
+  other.write('TST-1', 'comment', 'Back under the old one')
+  await until('this window to have loaded it', () => store.allDrafts().some(({ about, at }) => about === 'TST-1' && at !== null))
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  expect([...server.drafts.keys()]).toEqual(['draft.TST-1.comment'])
+  server.byHand.clear()
+  for (const one of [...server.held]) one.answer()
+  await until('the window to read it under the old ID', () => store.drafts('TST-1').drafts['comment']?.text === 'Back under the old one')
+  expect([...server.drafts.keys()]).toEqual(['draft.TST-1.comment'])
+})
+
+test('the draft of a field is put away also when the news of the save comes before its answer', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  server.answers['move_to_team'] = () => [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }]
+  server.answers['view'] = () => ({ id: 'OTH-1', title: server.rows.get('TST-1')?.title ?? '', comments: [] })
+  await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH' } } })
+  store.write('TST-1', 'title', 'Mine', 'As it was')
+  await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.title'))
+  server.byHand.add('edit').add('view')
+  store.saveField({ issue: 'TST-1' }, 'title', 'typed')?.catch(() => undefined)
+  await until('the edit to be on its way', () => server.held.length === 1)
+  // The real server tells of a change over the stream before it answers the call: here the
+  // news that something happened to the issue is there first, under the ID that it has now.
+  // The window asks what the issue is called, and the answer to the edit is here before that.
+  server.change('OTH-1', { updated_at: 5 })
+  await until('the window to ask what it is called', () => server.held.some(({ name }) => name === 'view'))
+  server.held.find(({ name }) => name === 'edit')?.answer()
+  await until('the edit to be saved', () => !store.unsaved().some(({ op }) => typeof op === 'object' && 'edit' in op))
+  server.byHand.clear()
+  for (const one of [...server.held]) one.answer()
+  await until('all to be saved', () => !store.hasUnsaved())
+  expect(store.drafts('TST-1').drafts['title']).toBeUndefined()
+  expect(store.drafts('OTH-1').drafts['title']).toBeUndefined()
+  expect(server.drafts.has('draft.OTH-1.title')).toBe(false)
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'shown')).toBeUndefined()
 })
 
 test('a field that is saved from a screen with the old ID lets go of its draft', async () => {

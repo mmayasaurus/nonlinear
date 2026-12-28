@@ -178,8 +178,10 @@ export class Store {
   #renamed = new Map<string, string>()
   /** Files that are on their way to the server. */
   #files = 0
-  /** IDs that an issue had, of which the window still has to hear what the issue is called now. */
-  readonly #unnamed = new Set<string>()
+  /** IDs that an issue had, of which the window has to hear anew what the issue is called
+      now, each with the number of the last time that it asked. */
+  readonly #unnamed = new Map<string, number>()
+  #namings = 0
   /** Nonlinear has other data, and this window still shows what it had loaded before. */
   #showsWhatIsGone = false
   #lastHeard = Date.now()
@@ -519,7 +521,7 @@ export class Store {
       this.#isSure = true
       this.#set({ is: 'here' })
       this.#line.send()
-      for (const old of [...this.#unnamed]) this.#askWhatItIsCalled(old)
+      for (const old of [...this.#unnamed.keys()]) this.#askWhatItIsCalled(old)
     }
     let last = Promise.resolve()
     const breaks = (why: unknown) => {
@@ -1001,30 +1003,36 @@ export class Store {
   }
 
   /** Something happened to these issues, and it may be that one of them has another ID again:
-      a move can be taken back. What the window knew of their IDs counts no more, until the
-      page of an issue says it anew. Else it would go on taking drafts along to an ID that
-      the issue no longer has. So the window asks at once: a screen that still has the old ID
-      goes by that one only, and no word of the stream would bring its page anew. */
+      a move can be taken back. So the window asks at once what each is called now: a screen
+      that still has the old ID goes by that one only, and no word of the stream would bring
+      its page anew. Until the answer is here the window goes on by what it knew, or a field
+      would lose its draft for a moment at each thing that happens to its issue. Only it takes
+      no draft along meanwhile: that would write to an ID that the issue may no longer have. */
   #mayBeCalledAnew(issues: readonly string[]) {
     for (const [old, now] of [...this.#renamed]) {
-      if (!issues.includes(old) && !issues.includes(now)) continue
-      this.#renamed.delete(old)
-      this.#askWhatItIsCalled(old)
+      if (issues.includes(old) || issues.includes(now)) this.#askWhatItIsCalled(old)
     }
   }
 
   /** Asks for the page of an issue by an ID that it had, to hear which one it has now. If
       Nonlinear doesn't answer, that is asked again when it is back. */
   #askWhatItIsCalled(old: string) {
-    this.#unnamed.add(old)
+    const number = ++this.#namings
+    this.#unnamed.set(old, number)
+    // Only the last answer counts: an older one is from before something else happened.
+    const isLast = () => this.#unnamed.get(old) === number
     this.#look({ view: { id: old } }).then(
       () => {
+        if (!isLast()) return
         this.#unnamed.delete(old)
+        this.#takeAlong()
         this.#draw()
       },
       (why: unknown) => {
-        // There is no such issue any more. Nothing is left to ask.
-        if (why instanceof Refused && why.status !== 503) this.#unnamed.delete(old)
+        // There is no such issue any more. Nothing is left to ask, or to go by.
+        if (!isLast() || !(why instanceof Refused) || why.status === 503 || why.status === 401) return
+        this.#unnamed.delete(old)
+        if (this.#renamed.delete(old)) this.#draw()
       },
     )
   }
@@ -1038,6 +1046,8 @@ export class Store {
       if (!isDraftKey(key)) return undefined
       const end = key.lastIndexOf('.')
       const [about, name] = [key.slice(DRAFT.length, end), key.slice(end + 1)]
+      // Not while the window isn't sure what it is called now.
+      if (this.#unnamed.has(about)) return undefined
       const now = this.#calledNow(about)
       return now === about ? undefined : { about: now, name }
     }
