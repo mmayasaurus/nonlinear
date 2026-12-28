@@ -370,7 +370,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "issues 2: area description emptied_at parent_id project_id title touches trashed_at type",
             "issues 3: parent_id",
             "relations 1 2 blocks, 2 4 blocks: gone",
-            "search comment 10, comment 6, comment 7, comment 8, comment 9, issue 2: gone",
+            "search comment 10, comment 6, comment 7, comment 8, comment 9, file 2, file 4, issue 2: gone",
         ],
     ),
     (
@@ -386,6 +386,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
         &[
             "attachment_versions 2: sha size",
             "attachments 2: emptied_at name trashed_at",
+            "search file 2: gone",
         ],
     ),
     (
@@ -409,7 +410,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "project_labels 1: gone",
             "projects 1: emptied_at goal name trashed_at",
             "relations 1 2 blocks, 1 4 blocks, 2 4 blocks: gone",
-            "search comment 1, comment 10, comment 2, comment 3, comment 4, comment 5, comment 6, comment 7, comment 8, comment 9, decision 4, decision 5, issue 2, issue 4, rule 2: gone",
+            "search comment 1, comment 10, comment 2, comment 3, comment 4, comment 5, comment 6, comment 7, comment 8, comment 9, decision 4, decision 5, file 1, file 2, file 3, file 4, issue 2, issue 4, rule 2: gone",
         ],
     ),
     (
@@ -447,7 +448,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "project_labels 1: gone",
             "projects 1: emptied_at goal name trashed_at",
             "relations 1 2 blocks, 1 4 blocks, 2 4 blocks: gone",
-            "search comment 1, comment 10, comment 2, comment 3, comment 4, comment 5, comment 6, comment 7, comment 8, comment 9, decision 4, decision 5, issue 1, issue 2, issue 3, issue 4, rule 2: gone",
+            "search comment 1, comment 10, comment 2, comment 3, comment 4, comment 5, comment 6, comment 7, comment 8, comment 9, decision 4, decision 5, file 1, file 2, file 3, file 4, issue 1, issue 2, issue 3, issue 4, rule 2: gone",
             "statuses 10, 11, 12, 13, 14, 15, 16, 17, 18: name",
             "teams 2: emptied_at name proof_rules trashed_at",
         ],

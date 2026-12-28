@@ -8,7 +8,6 @@ use std::path::Path;
 
 use nonlinear_wire::{Change, Field, IssueView, Op, Reply, name_key, plain, quoted, quoted_from};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 use crate::args::{Clear, Command, Edits, ForTheOwner};
 use crate::client::{ClientError, WAIT};
@@ -16,18 +15,9 @@ use crate::commands::{Ready, found};
 use crate::ending::{Done, Failed};
 use crate::words::failed;
 
-/// The number of a title and a description. The same texts always have the same one, and
-/// others have another: that two of them share one is as likely as 1 in 4 billion.
-pub(crate) fn number_of(title: &str, description: &str) -> u32 {
-    let mut hash = Sha256::new();
-    // So that no word can go from the one to the other unnoticed.
-    hash.update(title.len().to_le_bytes());
-    hash.update(title);
-    hash.update(description);
-    let mut number = [0; 4];
-    number.copy_from_slice(&hash.finalize()[..4]);
-    u32::from_be_bytes(number)
-}
+/// The number of a title and a description. It is beside the text of an issue, which shows
+/// it, so that both always mean the same number.
+pub(crate) use nonlinear_wire::number_of;
 
 impl Ready {
     pub(crate) fn edit(

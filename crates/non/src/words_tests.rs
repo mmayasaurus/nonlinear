@@ -6,7 +6,7 @@ use serde_json::Value;
 use super::{failed, not_saved, summed_up, whoami};
 use crate::args::Command;
 use crate::client::{ClientError, PATIENCE};
-use crate::show::Show;
+use nonlinear_wire::Show;
 
 #[test]
 fn a_word_stays_one_word_in_a_shell() {

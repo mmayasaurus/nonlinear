@@ -11,9 +11,9 @@ use crate::{AiProgram, CrewView, IssueRow, Ms};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct CrewMember {
+    /// Whether it is on shift is in here, as everywhere that somebody of the crew is shown:
+    /// `crew.on_shift`.
     pub crew: CrewView,
-    /// One of its sessions is open and was heard from not long ago.
-    pub on_shift: bool,
     /// It is on shift and has an issue there, to work on it or to check it. The app counts
     /// by the same.
     pub working: bool,

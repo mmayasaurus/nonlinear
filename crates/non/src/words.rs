@@ -10,7 +10,7 @@ use crate::client::ClientError;
 use crate::commands::changes;
 use crate::ending::Failed;
 use crate::identity::{Named, Source};
-use crate::show::Show;
+use nonlinear_wire::Show;
 
 /// Exactly this is what agents know.
 pub(crate) const NOT_RUNNING: &str =

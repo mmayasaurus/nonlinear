@@ -21,7 +21,7 @@ use crate::issues::{find_issue, issue_name, one_line, touch};
 use crate::sent::is_attached;
 use crate::sizes::{PATH, at_most_if_any};
 use crate::store::sync_folder;
-use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, Store, Tx};
+use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, Store, Tx, search};
 
 /// In bytes, which is what disks count in.
 const NAME_LIMIT: usize = 255;
@@ -695,7 +695,10 @@ fn add_version(
                 "INSERT INTO attachments(issue_id, name) VALUES(?1, ?2)",
                 params![issue, name],
             )?;
-            (tx.conn.last_insert_rowid(), name.to_owned(), 1)
+            let id = tx.conn.last_insert_rowid();
+            // A file is found by its name, which stays as it was first spelled.
+            search::add_file(tx.conn, id, name)?;
+            (id, name.to_owned(), 1)
         }
     };
     let size = size_column(saved.size);

@@ -57,6 +57,7 @@ mod prefs;
 mod project_lines;
 mod projects;
 mod proof;
+mod reads;
 mod relations;
 mod remains;
 mod replies;
@@ -112,6 +113,8 @@ pub use nonlinear_wire::{
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
+// What the screens read beside the rows.
+pub use nonlinear_wire::{BrainPage, FactAsk, FactView, HistoryBy, Spent};
 pub use remains::{FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};

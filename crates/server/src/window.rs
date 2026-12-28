@@ -74,14 +74,42 @@ pub(crate) async fn answer(
             issue,
             before,
             limit,
+            by,
         } => {
             at_the_store(app, move |app| {
-                value(app.store.history(issue.as_deref(), before, limit))
+                value(app.store.history_by(issue.as_deref(), before, limit, by))
             })
             .await
         }
         WindowOp::ChangesSince { at } => {
             at_the_store(app, move |app| value(app.live.since(&app.store, at))).await
+        }
+        // ---- What the screens read beside the rows ----
+        WindowOp::Brain {
+            project,
+            before,
+            limit,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.brain(project, before, limit))
+            })
+            .await
+        }
+        WindowOp::Alike {
+            team,
+            title,
+            parent,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.alike(&team, &title, parent.as_deref()))
+            })
+            .await
+        }
+        WindowOp::TimeSpent { id } => {
+            at_the_store(app, move |app| value(app.store.spent(&id))).await
+        }
+        WindowOp::AsText { id } => {
+            at_the_store(app, move |app| value(app.store.as_text(&id))).await
         }
         WindowOp::Trash => at_the_store(app, move |app| value(app.store.trashed())).await,
         WindowOp::BeforeTrash(one) => {

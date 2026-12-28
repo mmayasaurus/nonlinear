@@ -5,7 +5,7 @@ use std::path::Path;
 
 use nonlinear_server::Places;
 use nonlinear_wire::{
-    AiProgram, HookDoes, NewAccount, Rows, SignInTo, TrashId, TrashKind, WindowOp,
+    AiProgram, HistoryBy, HookDoes, NewAccount, Rows, SignInTo, TrashId, TrashKind, WindowOp,
 };
 use serde_json::json;
 
@@ -20,6 +20,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             issue: None,
             before: None,
             limit: 10,
+            by: HistoryBy::Agents,
         },
         WindowOp::ChangesSince { at: 0 },
         WindowOp::SetPref {
@@ -84,6 +85,19 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::MacShows,
         WindowOp::AskForNotices,
         WindowOp::OpenNoticeSettings,
+        // ---- What the screens read beside the rows ----
+        WindowOp::Alike {
+            team: "TST".into(),
+            title: word.into(),
+            parent: Some("TST-1".into()),
+        },
+        WindowOp::TimeSpent { id: "TST-1".into() },
+        WindowOp::AsText { id: "TST-1".into() },
+        WindowOp::Brain {
+            project: None,
+            before: None,
+            limit: 10,
+        },
     ]
 }
 
@@ -122,6 +136,10 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::MacShows => 24,
         WindowOp::AskForNotices => 25,
         WindowOp::OpenNoticeSettings => 26,
+        WindowOp::Alike { .. } => 27,
+        WindowOp::TimeSpent { .. } => 28,
+        WindowOp::AsText { .. } => 29,
+        WindowOp::Brain { .. } => 30,
     }
 }
 

@@ -17,9 +17,9 @@ use crate::history_fields::{comment_is_outside, field_words};
 use crate::issues::{OUTSIDE, breaks_line, find_issue};
 use crate::label_names::in_group;
 use crate::sizes::at_once;
-use crate::undo_rules::Verdict;
+use crate::undo_rules::{Verdict, why_not};
 use crate::views::{Text, file_is_outside, shown};
-use crate::{CoreError, Field, HistoryLine, Ms, Store};
+use crate::{CoreError, Field, HistoryBy, HistoryLine, Ms, Store};
 
 /// What can be read, and whether somebody outside wrote any of it.
 type Said = (Option<String>, bool);
@@ -40,7 +40,24 @@ impl Store {
         before: Option<i64>,
         limit: u32,
     ) -> Result<Vec<HistoryLine>, CoreError> {
+        self.history_by(issue, before, limit, HistoryBy::Everyone)
+    }
+
+    /// The same, of the lines that these wrote. `limit` counts those only.
+    pub fn history_by(
+        &self,
+        issue: Option<&str>,
+        before: Option<i64>,
+        limit: u32,
+        by: HistoryBy,
+    ) -> Result<Vec<HistoryLine>, CoreError> {
         at_once(limit as usize, "lines of the history")?;
+        // Who did something is kept as a comment's author is.
+        let theirs = match by {
+            HistoryBy::Everyone => "",
+            HistoryBy::Agents => "AND actor LIKE 'crew:%'",
+            HistoryBy::Owner => "AND actor = 'owner'",
+        };
         self.read(|conn| {
             let before = before.unwrap_or(i64::MAX);
             let columns = "SELECT events.id, at, actor, kind, before, after,
@@ -48,7 +65,7 @@ impl Store {
                            FROM events
                            LEFT JOIN issues ON issues.id = issue_id
                            LEFT JOIN teams ON teams.id = team_id";
-            let last = "ORDER BY events.id DESC LIMIT";
+            let last = format!("{theirs} ORDER BY events.id DESC LIMIT");
             match issue {
                 Some(issue) => {
                     let issue = find_issue(conn, issue)?.id;
@@ -85,6 +102,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         let (before, after) = (side(row.get(4)?), side(row.get(5)?));
         let issue_is_outside: bool = row.get(6)?;
         let of_the_trash = trashed_words(conn, &what, &before, row.get(9)?, issue_is_outside)?;
+        let why_not = why_not(verdict.as_deref(), event);
         let [(before, was_outside), (after, is_outside)] = match of_the_trash {
             Some(sides) => sides,
             None => [
@@ -102,10 +120,9 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             what,
             before: before.map(|text| given_back(&text)),
             after: after.map(|text| given_back(&text)),
-            can_undo: verdict
-                .as_ref()
-                .is_some_and(|verdict| verdict.why_not(event).is_none()),
+            can_undo: why_not.is_none(),
             undone: verdict.is_some_and(|verdict| verdict.undone),
+            why_not: why_not.map(str::to_owned),
         });
     }
     Ok(lines)

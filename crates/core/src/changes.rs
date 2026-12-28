@@ -95,13 +95,14 @@ enum Others {
     /// Those that somebody works on and that touch the same files.
     SameFiles,
     /// All that somebody works on: nobody can tell any more which of them it touched the
-    /// files of.
+    /// files of. And the clock jumped for all of them alike.
     AtWork,
     /// All that have its ID in them: what is below it, those that it blocks, and those that
     /// somebody works on, where it may stand among the ones with the same files. And its
     /// parent, because a move that is taken back can finish it or open it.
     Naming,
-    /// Those with the name of a crew member in them, by the crew member's number.
+    /// Those with the name of a crew member in them, by the crew member's number: what they
+    /// have, own or filed.
     Named,
     /// Those of a team that wait to be checked, by the team's number.
     ToCheck,
@@ -183,9 +184,13 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "pref.set" => (&[Part::Prefs], Others::None),
         // Nothing of these is shown.
-        "claim.ask_handoff" | "claim.told" | "clock.gap" | "requests.forget" | "session.watch" => {
+        "claim.ask_handoff" | "claim.told" | "requests.forget" | "session.watch" => {
             (&[], Others::None)
         }
+        // The Mac slept, or its clock was set. For whoever works on something the time stood
+        // still meanwhile: what was spent on it isn't what the clock says, and the claim
+        // ends later.
+        "clock.gap" => (&[], Others::AtWork),
         // The questions on it don't show without it either.
         "issue.put_back" | "issue.trash" => (&[Part::Trash, Part::Asks], Others::Around),
         "attachment.put_back"
@@ -208,6 +213,19 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     })
 }
 
+/// What an event of this kind changes besides, for what the screens read beside the rows.
+/// It stands apart from the list above, which several branches change at the same time.
+fn also_changed_by(kind: &str) -> &'static [Part] {
+    match kind {
+        // Whoever came on shift by itself counts as being there only while it has something.
+        "claim.end" | "claim.start" => &[Part::Crew],
+        // A decision says on which issue its question was asked, by the ID of today, and not
+        // while that issue is in the trash.
+        "issue.put_back" | "issue.team" | "issue.trash" => &[Part::Brain],
+        _ => &[],
+    }
+}
+
 /// Each kind of event since one, with its issue and the numbers that `Others` go by. Last
 /// the ID that an issue had until it went to another team.
 const SINCE: &str = "
@@ -222,6 +240,8 @@ const SINCE: &str = "
             WHEN 'team.put_back' THEN after ->> 'team'
             WHEN 'label.trash' THEN after ->> 'label'
             WHEN 'label.put_back' THEN after ->> 'label'
+            -- It is about no issue, and all that somebody works on go by it.
+            WHEN 'clock.gap' THEN 0
             ELSE issue_id
         END,
         iif(kind = 'issue.parent', before ->> 'parent', NULL),
@@ -233,7 +253,8 @@ impl Store {
     /// may look different now, so sometimes one that doesn't.
     ///
     /// What changes by the clock alone isn't in here: when an agent was last heard
-    /// from, that its program only runs, and that an issue was finished long ago.
+    /// from, when its claim would end, that its program only runs, that the session of
+    /// somebody on shift ran out, and that an issue was finished long ago.
     pub fn changes_since(&self, at: i64) -> Result<Changes, CoreError> {
         self.read(|conn| {
             let newest = newest_event(conn)?;
@@ -261,6 +282,7 @@ impl Store {
                     Some(known) => known,
                 };
                 parts.extend(changed);
+                parts.extend(also_changed_by(&kind));
                 issues.extend(issue);
                 let by = others.entry(which).or_default();
                 by.extend(row.get::<_, Option<i64>>(2)?);
@@ -331,7 +353,10 @@ impl Others {
                  CROSS JOIN claims ON claims.session_id = sessions.id AND claims.ended_at IS NULL
                  UNION
                  SELECT issue_id FROM issue_owners
-                 WHERE crew_id IN (SELECT value FROM json_each(?1))"
+                 WHERE crew_id IN (SELECT value FROM json_each(?1))
+                 UNION
+                 SELECT id FROM issues
+                 WHERE created_by IN (SELECT 'crew:' || value FROM json_each(?1))"
             }
             Others::AtWork => {
                 "SELECT issue_id FROM claims

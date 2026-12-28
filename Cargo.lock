@@ -2434,6 +2434,7 @@ name = "nonlinear-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "heck",
  "jiff",
  "nonlinear-core",
  "nonlinear-wire",
@@ -2514,6 +2515,7 @@ dependencies = [
 name = "nonlinear-wire"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "rand",
  "serde",
  "serde_json",

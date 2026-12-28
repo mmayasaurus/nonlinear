@@ -102,6 +102,31 @@ fn the_numbers_fit_into_the_window() {
     assert!(i64::try_from(MAX_FILE).unwrap() < MOST);
 }
 
+/// "Filed by" in a list goes by this, and it is a name that can change.
+#[test]
+fn a_row_says_who_filed_it_by_the_name_of_today() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let own = b.issue("The owner's");
+    let theirs = b
+        .store
+        .create_issue(&a.ctx(), new_issue("An agent's"), true)
+        .unwrap();
+    assert_eq!(row(&b, &own).created_by, "owner");
+    assert_eq!(row(&b, &theirs).created_by, "agent-a");
+    assert_eq!(
+        row(&b, &theirs).created_by,
+        b.store.view_issue(&theirs).unwrap().created_by
+    );
+
+    // Whoever holds the row hears that it says another name now.
+    let at = newest_event(&b);
+    b.store.rename_crew(&owner_ctx(), a.id, "agent-z").unwrap();
+    let changes = b.store.changes_since(at).unwrap();
+    assert_eq!(changes.issues, std::slice::from_ref(&theirs));
+    assert_eq!(row(&b, &theirs).created_by, "agent-z");
+}
+
 // ---- How long it takes ----
 
 /// As long as the window may take to show a board. By far the most of it is
@@ -362,6 +387,7 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             due_on: view.due_on.clone(),
             order: row.order,
             outside: view.outside,
+            created_by: view.created_by.clone(),
             created_at: view.created_at,
             updated_at: view.updated_at,
             finished_at: view.finished_at,
@@ -854,6 +880,7 @@ fn the_basics_have_everything_that_rows_name_and_no_trash() {
             "id": crew[0], "name": "agent-b", "family": "one", "portrait": "cat",
             "strengths": "Tests", "account": "work", "teams": ["OTH", "TST"],
             "teams_in_trash": ["BIN"],
+            "on_shift": false,
         })
     );
 }

@@ -249,7 +249,7 @@ fn live_claim(
     Ok(conn
         .query_row(
             "SELECT crew.name, claims.kind, claims.started_at, claims.last_heard,
-                 claims.last_moved < ?2
+                 claims.last_moved < ?2, claims.expires_at
              FROM claims JOIN crew ON crew.id = claims.crew_id
              WHERE claims.issue_id = ?1 AND claims.ended_at IS NULL",
             [issue, quiet_before],
@@ -260,6 +260,7 @@ fn live_claim(
                     since: r.get(2)?,
                     last_heard: r.get(3)?,
                     running_quiet: r.get(4)?,
+                    ends_at: r.get(5)?,
                 })
             },
         )

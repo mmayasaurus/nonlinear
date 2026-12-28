@@ -18,6 +18,7 @@ testing = []
 [dependencies]
 nonlinear-wire = { path = "../wire" }
 base64 = { workspace = true }
+heck = { workspace = true }
 jiff = { workspace = true }
 rand = { workspace = true }
 sha2 = { workspace = true }

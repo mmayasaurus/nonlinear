@@ -534,6 +534,7 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
         (TrashKind::Issue, "issue"),
         (TrashKind::Comment, "comment"),
         (TrashKind::Fact, "learned"),
+        (TrashKind::File, search::FILE),
     ] {
         for id in going.of(kind) {
             search::take_out(tx.conn, of, id)?;

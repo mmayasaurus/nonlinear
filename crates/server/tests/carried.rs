@@ -16,13 +16,14 @@ use common::{Agent, Server, request};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
-    Accounts, AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
-    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, CrewMember, Edit, Emptied, Field,
-    HeldIssue, HistoryLine, Hit, HookChange, HookDoes, HookPlace, IssueView, ListFilter, MacShows,
-    Me, MovedToTeam, NewAccount, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
-    NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, ProjectLine, ProofFile, Report,
-    Reported, Role, Rows, RowsPage, RunsOn, Saved, ShownInTrash, Sign, SignInTo, Start, ToTrash,
-    Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
+    Accounts, AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, BrainPage,
+    Change, ChangedSince, Changes, ClaimReply, CommentView, CopyKind, CrewMember, Edit, Emptied,
+    Field, HeldIssue, HistoryBy, HistoryLine, Hit, HookChange, HookDoes, HookPlace, IssueRow,
+    IssueView, ListFilter, MacShows, Me, MovedToTeam, NewAccount, NewAsk, NewCrew, NewHandoff,
+    NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
+    ProjectLine, ProofFile, Report, Reported, Role, Rows, RowsPage, RunsOn, Saved, ShownInTrash,
+    Sign, SignInTo, Spent, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What,
+    WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -87,6 +88,10 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::HookChange { .. }
             | WindowOp::ChangeHooks { .. } => which_account_and_which_hooks,
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
+            WindowOp::Brain { .. }
+            | WindowOp::Alike { .. }
+            | WindowOp::TimeSpent { .. }
+            | WindowOp::AsText { .. } => what_the_screens_read,
             WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
@@ -1417,9 +1422,31 @@ async fn what_the_window_shows() {
             issue,
             before,
             limit,
+            by: HistoryBy::Everyone,
         };
         ask(&s, &window, Op::Window(history)).await
     };
+    // Whose lines are wanted goes along, and so does why a line can't be taken back.
+    let by = async |by: HistoryBy| -> Vec<HistoryLine> {
+        let history = WindowOp::History {
+            issue: None,
+            before: None,
+            limit: 100,
+            by,
+        };
+        ask(&s, &window, Op::Window(history)).await
+    };
+    assert_eq!(by(HistoryBy::Agents).await, []);
+    let mine = by(HistoryBy::Owner).await;
+    assert!(!mine.is_empty() && mine.iter().all(|line| line.by == "owner"));
+    let new = mine
+        .iter()
+        .find(|line| line.what == "issue.create")
+        .unwrap();
+    assert_eq!(
+        new.why_not.as_deref(),
+        Some("Something new can't be taken back. Put it in the trash instead.")
+    );
     let all = history(None, None, 100).await;
     assert_eq!(all[0].event, basics.at);
     assert_eq!(history(None, None, 2).await, all[..2]);
@@ -1535,6 +1562,140 @@ async fn what_the_window_asks_of_the_mac() {
     }
     let expected = (Value::Null, AskedOfMac::OpenNoticeSettings);
     assert_eq!(asks(WindowOp::OpenNoticeSettings).await, expected);
+}
+
+#[tokio::test]
+async fn what_the_screens_read() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let agent = s.agent("agent-a").await;
+    let mut ids = Vec::new();
+    for title in ["Fix the login page", "Fix the login page on phones"] {
+        let issue = plain(title);
+        let anyway = true;
+        let create = Op::Create {
+            issue,
+            anyway,
+            blocked_by: Vec::new(),
+        };
+        let id: String = ask(&s, &window, create).await;
+        ids.push(id);
+    }
+
+    // What a new issue would likely be a copy of, without its own parent.
+    let alike = async |title: &str, parent: Option<&str>| -> Vec<String> {
+        let op = WindowOp::Alike {
+            team: "TST".into(),
+            title: title.into(),
+            parent: parent.map(str::to_owned),
+        };
+        let rows: Vec<IssueRow> = ask(&s, &window, Op::Window(op)).await;
+        rows.into_iter().map(|row| row.id).collect()
+    };
+    assert_eq!(alike("Fix the login page", None).await, ids);
+    assert_eq!(alike("Fix the login page", Some(&ids[0])).await, ids[1..]);
+    assert_eq!(alike("Water the plants", None).await, [""; 0]);
+
+    // How long somebody has worked on it.
+    let spent = async || -> Spent {
+        let id = ids[0].clone();
+        ask(&s, &window, Op::Window(WindowOp::TimeSpent { id })).await
+    };
+    let nothing = Spent {
+        ms: 0,
+        counting: false,
+    };
+    assert_eq!(spent().await, nothing);
+    let _: ClaimReply = ask(&s, &agent, claim(&ids[0])).await;
+    s.clock.advance(60_000);
+    let now = Spent {
+        ms: 60_000,
+        counting: true,
+    };
+    assert_eq!(spent().await, now);
+
+    // The whole issue as a text to copy.
+    let id = ids[0].clone();
+    let text: String = ask(&s, &window, Op::Window(WindowOp::AsText { id })).await;
+    let expected = format!("{}: In progress. \"agent-a\" has it, since ", ids[0]);
+    assert!(text.starts_with(&expected), "{text}");
+    assert!(text.contains("\n> Fix the login page\n"), "{text}");
+
+    // The shared brain of a project, a page at a time.
+    let project = OwnerOp::AddProject(NewProject {
+        team: "TST".into(),
+        name: "A project".into(),
+        goal: String::new(),
+        color: None,
+        state: None,
+        priority: 0,
+        lead: None,
+        starts_on: None,
+        due_on: None,
+    });
+    let project: i64 = ask(&s, &window, Op::Owner(project)).await;
+    let mut facts = Vec::new();
+    for (text, project) in [("Be kind.", Some(project)), ("Be honest.", None)] {
+        let learn = Op::Learn {
+            kind: "rule".into(),
+            text: text.into(),
+            source: Some("The owner said so.".into()),
+            project,
+        };
+        let fact: i64 = ask(&s, &window, learn).await;
+        facts.push(fact);
+    }
+    let brain = async |project: Option<i64>, before: Option<i64>, limit: u32| -> BrainPage {
+        let op = WindowOp::Brain {
+            project,
+            before,
+            limit,
+        };
+        ask(&s, &window, Op::Window(op)).await
+    };
+    let page = brain(Some(project), None, 10).await;
+    assert!(!page.more);
+    let lines = page.lines;
+    let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(texts, ["Be honest.", "Be kind."]);
+    assert_eq!(lines[1].project, Some(project));
+    assert_eq!(lines[1].source.as_deref(), Some("The owner said so."));
+    // A page says whether there are older lines, and those come with `before`.
+    let first = brain(Some(project), None, 1).await;
+    assert_eq!((&first.lines[..], first.more), (&lines[..1], true));
+    let rest = brain(Some(project), Some(facts[1]), 10).await;
+    assert_eq!((&rest.lines[..], rest.more), (&lines[1..], false));
+    assert_eq!(brain(None, None, 10).await.lines, lines);
+
+    // Nobody but the window may ask any of these: not an agent, and not a key that only looks.
+    let id = || ids[0].clone();
+    let only_the_windows = [
+        WindowOp::Brain {
+            project: None,
+            before: None,
+            limit: 10,
+        },
+        WindowOp::Alike {
+            team: "TST".into(),
+            title: "Fix the login page".into(),
+            parent: None,
+        },
+        WindowOp::TimeSpent { id: id() },
+        WindowOp::AsText { id: id() },
+        WindowOp::History {
+            issue: None,
+            before: None,
+            limit: 10,
+            by: HistoryBy::Agents,
+        },
+    ];
+    for op in only_the_windows {
+        let op = serde_json::to_value(Op::Window(op)).unwrap();
+        for who in [&agent, &s.reader()] {
+            let why = s.call(who, op.clone()).await.refused(403);
+            let only = "Only Nonlinear's own window can do that.";
+            assert!(why.starts_with(only), "{op}: {why}");
+        }
+    }
 }
 
 /// What is in these is tried in `tests/programs.rs` and `tests/hooks.rs`.

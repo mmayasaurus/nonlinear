@@ -20,12 +20,12 @@ use crate::identity::{self, Named, Source};
 use crate::output::{To, What, print};
 use crate::place;
 use crate::run::Run;
-use crate::show::{Show, size};
 use crate::words::{
     SPELLING, WHO, checked, claimed, failed, finished, hint, nobody, not_saved, nothing_next,
     open_questions, summed_up, unknown, whoami, with_option,
 };
 use crate::{from_where, input, mcp, save};
+use nonlinear_wire::{Show, size};
 
 /// Runs a command line and gives back the exit code.
 pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
