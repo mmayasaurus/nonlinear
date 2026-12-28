@@ -1,0 +1,8 @@
+query ProjectLinks($first: Int!, $after: String, $id: String!) {
+  project(id: $id) {
+    externalLinks(first: $first, after: $after, includeArchived: true) {
+      nodes { id label url sortOrder createdAt updatedAt archivedAt creator { id } project { id } }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

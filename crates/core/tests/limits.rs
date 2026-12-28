@@ -201,6 +201,30 @@ fn readings_are_kept_without_an_event_and_each_account_has_its_own() {
 }
 
 #[test]
+fn a_reading_from_ahead_of_the_clock_cant_hide_the_latest_limits() {
+    let b = Bench::quick();
+    let save = |limits: &[Limit]| b.store.save_limits(AiProgram::Codex, None, limits).unwrap();
+    let known = || b.store.known_limits(AiProgram::Codex, None).unwrap();
+    save(&[limit("5 hours", 50.0), limit("This week", 12.0)]);
+    b.clock.advance(-HOUR);
+    let only_future = known();
+    let again = b.clock.now() + 2 * HOUR;
+    save(&[Limit {
+        full_again: Some(again),
+        ..limit("5 hours", 60.0)
+    }]);
+    let now = known().unwrap();
+    assert_eq!(now.at, b.clock.now());
+    assert_eq!(now.limits.len(), 1);
+    let one = &now.limits[0];
+    assert_eq!(
+        (&*one.name, one.used, one.full_again),
+        ("5 hours", 60.0, Some(again))
+    );
+    assert_eq!(only_future, None);
+}
+
+#[test]
 fn a_limit_that_the_program_no_longer_names_is_gone() {
     let b = Bench::quick();
     let save = |limits: &[Limit]| b.store.save_limits(AiProgram::Codex, None, limits).unwrap();

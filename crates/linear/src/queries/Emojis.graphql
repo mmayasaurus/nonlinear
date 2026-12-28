@@ -1,0 +1,8 @@
+query Emojis($first: Int!, $after: String) {
+  emojis(first: $first, after: $after, includeArchived: true) {
+    nodes {
+      id createdAt updatedAt archivedAt name source url creator { id } organization { id }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

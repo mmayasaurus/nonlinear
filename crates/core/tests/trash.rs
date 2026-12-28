@@ -1351,6 +1351,11 @@ fn retiring_somebody_with_work_ends_its_claims() {
         .collect();
     assert_eq!(has, [("TST-1", false), ("TST-2", true)]);
 
+    let (_, unseen) = held(
+        b.store
+            .trash(&owner_ctx(), TrashKind::Crew, &a.id.to_string()),
+    );
+    assert_eq!(unseen, before.held);
     let mut retire = common::bin::seen(
         &b,
         TrashId {
