@@ -411,10 +411,12 @@ export class Store {
   }
 
   #lastWords(): Leaving {
-    for (const { op } of this.#line.unsaved()) {
-      if (prefOf(op)) continue
+    for (const { op, says } of this.#line.unsaved()) {
+      // A last chance to save mustn't send words held for another database.
+      if (prefOf(op) || says === words.otherData) continue
       for (const { about, name, draft } of draftsOf(op)) this.#keepDraft(about, name, draft)
     }
+    this.#line.keepReasons()
     this.saveDrafts()
     this.#line.send()
     const isDraft = (op: Op) => isDraftKey(prefOf(op)?.key ?? '')
@@ -661,9 +663,9 @@ export class Store {
       this.saveDrafts()
       this.#typedHere.clear()
       this.#joined.clear()
+      this.#showsWhatIsGone = true
       this.#line.hold(words.otherData)
       this.#newest = undefined
-      this.#showsWhatIsGone = true
       // The same ID can be another issue there.
       this.#renamed.clear()
       this.#unnamed.clear()
@@ -1030,15 +1032,19 @@ export class Store {
   }
 
   /** A text that lost goes below what somebody has written there since, never in its place. */
-  readonly #keepDraft = (about: string, name: string, draft: Draft) => {
+  readonly #keepDraft = (about: string, name: string, draft: Draft, request?: { held?: string }) => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
     const there = this.#draftNow(key)
     if (!there || there.text.trim() === '') this.#setDraft(key, draft)
-    else if (!isKeptIn(there.text, draft.text, name)) {
+    else if (isKeptIn(there.text, draft.text, name)) return
+    else {
       const text = bothTexts(there.text, draft.text, name)
       this.#setDraft(key, { from: there.from, text })
       this.#joined.set(key, { text, mine: draft.text, theirs: there.text })
     }
+    // A replaced request can lose its reply while the window is closing.
+    // Its draft goes at once, or stays held with the original request.
+    if (request) this.#saveDraft(key, request.held)
   }
 
   /** Somebody answered the question about two texts of a field. The text that was asked about
@@ -1052,11 +1058,13 @@ export class Store {
     this.#typedHere.delete(key)
     const there = this.#draftNow(key)
     const joined = this.#joined.get(key)
-    const onlyTheseTwo = kept && joined?.mine === asked && joined.theirs === shown && joined.text === there?.text
-    const hasNewer = there !== undefined && !onlyTheseTwo && there.text !== asked && there.text.trim() !== ''
-    // The store had put my text below the draft of another window. Only mine was asked about.
-    if (kept && !onlyTheseTwo && joined?.mine === asked && joined.text === there?.text) {
-      this.#setDraft(key, { from: shown, text: joined.theirs })
+    // A late draft can follow mine under the new ID. Either half can be mine.
+    const other = kept && joined && joined.text === there?.text
+      ? joined.mine === asked ? joined.theirs : joined.theirs === asked ? joined.mine : undefined
+      : undefined
+    const hasNewer = there !== undefined && other !== shown && there.text !== asked && there.text.trim() !== ''
+    if (other !== undefined && other !== shown) {
+      this.#setDraft(key, { from: shown, text: other })
       this.#saveDraft(key)
       this.#joined.delete(key)
     } else if (hasNewer && there.from !== shown) this.#setDraft(key, { from: shown, text: there.text })
@@ -1273,8 +1281,8 @@ export class Store {
 
   // ---- Choices and drafts ----
 
-  readonly setPref = (key: string, value: JsonValue) => {
-    this.#line.add(keeps(key, value, this.#believed(key))).answer.catch(() => {
+  readonly setPref = (key: string, value: JsonValue, held?: string) => {
+    this.#line.add(keeps(key, value, this.#believed(key)), [], undefined, held).answer.catch(() => {
       // It is in the list of what isn't saved, with the reason.
     })
   }
@@ -1396,12 +1404,12 @@ export class Store {
     for (const key of [...this.#typing.keys()]) this.#saveDraft(key)
   }
 
-  #saveDraft(key: string) {
+  #saveDraft(key: string, held?: string) {
     const typing = this.#typing.get(key)
     if (!typing) return
     clearTimeout(typing.timer)
     this.#typing.delete(key)
-    this.setPref(key, typing.value)
+    this.setPref(key, typing.value, held)
   }
 
   /** The drafts of one thing. The same object as long as they say the same. */

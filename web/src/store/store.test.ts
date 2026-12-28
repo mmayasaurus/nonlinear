@@ -4372,3 +4372,152 @@ test('a late yes after the key expires never asks for the moved issue again', as
   await outcome(store.call('whoami'))
   expect(server.names()).toHaveLength(before)
 })
+
+test.each(['Other', 'Theirs'])('a draft arriving under the old ID joins after mine and stays only if different from the title (%s)', async (late) => {
+  const server = one()
+  const store = await open(server)
+  const notices = putAwayIn(store)
+  const asked = await asksAboutTheTitle(server, store)
+  store.saveDrafts()
+  await until('my draft', () => draftOn(server, 'draft.TST-1.title') === 'Mine')
+  await learnsTheNewId(server, store)
+  await until('my draft to move', () => draftOn(server, 'draft.OTH-1.title') === 'Mine' && !server.drafts.has('draft.TST-1.title'))
+  await store.call({ window: { set_draft: { key: 'draft.TST-1.title', there: null, value: { from: '', text: late } } } })
+  await until('the late draft to move', () => draftOn(server, 'draft.OTH-1.title') === `Mine ${late}` && !server.drafts.has('draft.TST-1.title'))
+  asked.answer('theirs', 'Theirs')
+  expect(store.drafts('OTH-1').drafts['title']?.text).toBe(late === 'Theirs' ? undefined : late)
+  expect(notices).toMatchObject([{ text: 'Mine' }])
+})
+
+const withWords: [string, Op, Op][] = [
+  ['check', verdict(false, 'My reason'), verdict(true, '')],
+  ['prove', { prove: { id: 'TST-1', line: 1, text: 'My reason', attachment: null } },
+    { prove: { id: 'TST-1', line: 1, text: 'Later proof', attachment: null } }],
+]
+
+for (const [name, old, last] of withWords) {
+  test.each(['backup', 'new key', 'Undo', 'Undo after backup'])('the words of a replaced ' + name + ' stay as a draft (%s)', async (how) => {
+    const { store, server, first } = await hidden([old, last], name)
+    const undo = how.startsWith('Undo') ? store.unsaved().find(({ op }) => same(op, last))?.drop() : undefined
+    if (how === 'Undo') {
+      server.comeBack()
+      await until('the first to go again', () => server.held.length > 0)
+      held(server).refuse(400, 'Try again.')
+      await first
+    } else if (how === 'new key') {
+      server.isOver = true
+      server.comeBack()
+      await until('the key to expire', () => store.standing().is === 'over')
+    } else {
+      server.comeBack('two', { rows: [row('TST-1')], at: 1 })
+      await until('the backup', () => store.standing().is === 'here')
+    }
+    expect(undo?.()).toBeUndefined()
+    store.saveDrafts()
+    expect(store.drafts('TST-1').drafts[name]?.text).toBe('My reason')
+    if (how !== 'Undo') {
+      expect(server.names()).not.toContain('set_draft')
+      expect(store.drafts('TST-1').states[name]?.state).toBe('only_here')
+    }
+  })
+}
+
+test.each(['backup', 'new key'])('Undo after a restart holds the restored answer (%s)', async (how) => {
+  const { store, server } = await hidden([replyTo('First'), replyTo('Last')], 'answer')
+  const undo = store.unsaved()[0]?.drop()
+  if (how === 'new key') {
+    server.isOver = true
+    server.comeBack()
+    await until('the key to expire', () => store.standing().is === 'over')
+  } else {
+    server.comeBack('two', { rows: [row('TST-1')], at: 1 })
+    await until('the backup', () => store.standing().is === 'here')
+  }
+  expect(undo?.()).toBeUndefined()
+  expect(server.names().filter((name) => name === 'answer')).toHaveLength(1)
+  expect(store.unsaved()).toMatchObject([{ op: replyTo('Last'), needsYou: true, says: how === 'new key' ? words.overOlder : words.otherData }])
+})
+
+test('a refusal about the title no longer describes the remaining description', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit')
+  const first = outcome(store.edit([{ what: { issue: 'TST-1' }, changes: [
+    { field: 'title', from: 'Before', to: 'Too long' }, { field: 'description', from: '', to: 'Details' },
+  ] }]))
+  held(server).refuse(400, 'A title has 1 to 200 characters.')
+  await first
+  store.call(change('title', 'Before', 'Short')).catch(() => undefined)
+  expect(store.unsaved()[0]).toMatchObject({ op: change('description', '', 'Details'), says: words.restLeft })
+})
+
+test('extending a refused title puts no words away', async () => {
+  const server = one()
+  const store = await open(server)
+  const notices = putAwayIn(store)
+  server.byHand.add('edit')
+  const first = outcome(store.call(change('title', 'Before', 'My title')))
+  held(server).refuse(400, 'Try again.')
+  await first
+  store.call(change('title', 'Before', 'My title continued')).catch(() => undefined)
+  expect(notices).toEqual([])
+})
+
+test('a second Undo cannot put a saved comment back into the line', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('comment')
+  store.call({ comment: { id: 'TST-1', body: 'Words' } }).catch(() => undefined)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  const undo = store.unsaved()[0]?.drop()
+  expect(undo?.()).toBeUndefined()
+  server.comeBack()
+  await until('the comment to go', () => server.held.length > 0)
+  held(server).answer(1)
+  await until('the comment to load', () => store.unsaved().length === 0)
+  undo?.()
+  expect(store.unsaved()).toEqual([])
+})
+
+test.each(withWords)('throwing the page away sends a draft of the earlier %s text', async (name, old, last) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add(name)
+  store.call(old).catch(() => undefined)
+  store.call(last).catch(() => undefined)
+  store.close()
+  expect(server.sent.some(({ op }) => prefOf(op)?.key === `draft.TST-1.${name}` && JSON.stringify(op).includes('My reason'))).toBe(true)
+})
+
+test('a different reason for a check keeps the refused words in a draft', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('check')
+  const first = outcome(store.call(verdict(false, 'My reason')))
+  held(server).refuse(400, 'Try again.')
+  await first
+  store.call(verdict(true, 'Changed since')).catch(() => undefined)
+  expect(store.drafts('TST-1').drafts['check']?.text).toBe('My reason')
+})
+
+test('leaving all the same cannot send a held proof or its recovered draft to a backup', async () => {
+  const prove = (text: string) => ({ prove: { id: 'TST-1', line: 1, text, attachment: null } })
+  const { store, server } = await hidden([prove('Earlier words'), prove('Later words')], 'prove')
+  server.comeBack('two', { rows: [row('TST-1')], at: 1 })
+  await until('the backup', () => store.standing().is === 'here')
+  store.leave('last')
+  store.close()
+  expect(server.names()).not.toContain('set_draft')
+})
+
+test.each(withWords)('leaving all the same saves the earlier %s words before the window goes', async (name, old, last) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add(name)
+  store.call(old).catch(() => undefined)
+  store.call(last).catch(() => undefined)
+  store.leave('last')
+  await until('the last drafts to save', () => store.leave('last') === 'done')
+  expect(draftOn(server, `draft.TST-1.${name}`)).toContain('My reason')
+})
