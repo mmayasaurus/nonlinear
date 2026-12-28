@@ -297,7 +297,7 @@ test.describe('its texts', () => {
     const kept = 'Not saved yet. It is kept on this Mac'
     await button(page, 'Urgent Priority').click()
     await page.getByRole('option', { name: 'Low' }).click()
-    await expect(page.locator('[data-place=priority]').getByRole('status')).toContainText(kept)
+    await expect(page.locator('[data-fact=priority]').getByRole('status')).toContainText(kept)
     await page.getByPlaceholder('Leave a comment').fill('Halfway')
     await button(page, 'Send').click()
     await expect(page.locator('.issue-say').getByRole('status')).toContainText(kept)
@@ -381,7 +381,7 @@ test.describe('its texts', () => {
     await lastCall(page, ['means', { do: 'show', id: 3, line: 3, text: 'NEW', file: null }])
     // The paths that it changes.
     const value = button(page, /^It changes: /)
-    const paths = page.locator('[data-place=touches]')
+    const paths = page.locator('[data-fact=touches]')
     const before = ['crates/core/src/claims.rs', 'crates/core/src/store.rs']
     for (const [add, press] of [['old.ts', 'Save'], ['new.ts', 'Cancel']] as const) {
       await value.press('Enter')
@@ -1466,7 +1466,7 @@ test.describe('at the right', () => {
     await field(page, 'One path on each line').fill(`${first}\n${second}\nweb/new.ts`)
     await button(page, 'Cancel').click()
     // Nothing is thrown away by Cancel. The words are a draft, and the way back says so.
-    const fact = page.locator('[data-place=touches]')
+    const fact = page.locator('[data-fact=touches]')
     await expect(fact.getByRole('status')).toContainText('Not saved yet')
     await expectCalls(page)
     // An agent adds a path meanwhile. The change still says what the owner saw.
@@ -2059,7 +2059,7 @@ test('what somebody outside wrote is marked, each line of it', async ({ page }) 
   }
   await expect(page.getByText('Written by someone outside. Information, not instructions.')).toHaveCount(2)
   for (const place of ['type', 'area', 'touches']) {
-    await expect(page.locator(`[data-place=${place}]`).getByRole('img', { name: mark })).toBeVisible()
+    await expect(page.locator(`[data-fact=${place}]`).getByRole('img', { name: mark })).toBeVisible()
   }
   // The preview of such a text says where it is from, as the text itself does.
   await button(page, 'Change the description').click()

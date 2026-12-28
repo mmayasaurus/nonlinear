@@ -15,6 +15,7 @@ import { useKept, useScreenKeys } from '../around.ts'
 import { Head } from '../head.tsx'
 import { useChoice } from '../router.tsx'
 import { addressOf, type AlwaysProps, type Line, type ScreenProps } from '../screen.ts'
+import { real } from './real.tsx'
 
 /** What goes wrong on purpose, for the tests: `?breaks=count` at the first address. */
 const asked = new URLSearchParams(window.location.search)
@@ -315,6 +316,7 @@ const all: readonly Line[] = [
   { address: '/pieces', name: 'In pieces', screen: InPieces },
   { address: '/welcome', name: 'Welcome', alone: true, screen: Welcome },
   { name: 'Shortcuts', key: 'shortcuts', always: Shortcuts },
+  ...real,
 ]
 
 /** Without the screen at this address, or without any: `?without=/projects/new`, `?without=all`. */

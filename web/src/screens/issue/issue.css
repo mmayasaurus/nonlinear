@@ -163,7 +163,7 @@
     font-size: 13px;
 
     .link {
-      padding-block: 2px;
+      padding-block: 4px;
     }
     .icon-button {
       margin-block: -5px;
@@ -362,8 +362,12 @@
     > .issue-note .outside-mark {
       margin-left: 10px;
     }
+    /* These words are low, and just as easy to press as others. The words of the line are right
+       above them, so there is more room for it below. It moves nothing. */
     .link {
-      padding-block: 0;
+      display: inline-block;
+      margin-block: 0 -8px;
+      padding-block: 0 8px;
     }
     > .field {
       width: 100%;
@@ -371,7 +375,13 @@
     }
   }
   .issue-line-text {
+    margin-block: -6px 0;
+    padding-block: 6px 0;
     font-weight: 600;
+
+    &[data-focus-visible] {
+      outline-offset: 0;
+    }
   }
   .issue-line-field {
     width: 100%;
@@ -732,7 +742,7 @@
     font-weight: 500;
   }
   /* Who checks it can be a whole sentence, and goes over two lines then. */
-  .issue-about[data-place='proof_level'] .picker-button {
+  .issue-about[data-fact='proof_level'] .picker-button {
     height: auto;
     min-height: 28px;
     padding-block: 4px;
@@ -818,7 +828,7 @@
       }
     }
     /* Its name needs all the room. */
-    .issue-about[data-place='project'] .picker-button > .mark {
+    .issue-about[data-fact='project'] .picker-button > .mark {
       display: none;
     }
     .issue-facts {

@@ -224,7 +224,7 @@ function OneIssue(props: IssuePageProps) {
                 shown={rows}
                 known={known}
                 off={off}
-                returnTo={() => aside.current?.querySelector<HTMLElement>('[data-place=status] button')}
+                returnTo={() => aside.current?.querySelector<HTMLElement>('[data-fact=status] button')}
                 onEdit={(edits) => {
                   for (const { changes } of edits) for (const change of changes) onEdit(change, nothing)
                 }}

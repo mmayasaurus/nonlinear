@@ -287,7 +287,7 @@ interface FactProps {
 
 function Fact({ name, place, writing, outside = false, at, isWriting = false, onGoOn, onAgain, children }: FactProps) {
   return (
-    <div ref={at} className="issue-about" data-place={place}>
+    <div ref={at} className="issue-about" data-fact={place}>
       <dt>{name}</dt>
       <dd>
         {children}

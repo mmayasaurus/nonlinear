@@ -1,0 +1,164 @@
+import { join } from 'node:path'
+import type { Page } from '@playwright/test'
+import { expect, expectBigEnough, expectNoBarriers, expectWellMade, looks, picture, test } from './nonlinear.ts'
+
+// The real page of an issue and two real lists inside the window: what the screens and the frame
+// around them do to each other. They are in src/screens/shell/made-up/real.tsx.
+
+test.use({ issues: 60 })
+
+const path = (page: Page) => new URL(page.url()).pathname
+/** As the app leads the window somewhere. */
+const lead = (page: Page, address: string) =>
+  page.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })), address)
+const fact = (page: Page, name: string) => page.locator(`[data-fact=${name}] .picker-button`)
+/** Keys can rest for 0.4 seconds after something moved. */
+const rested = (page: Page) => page.waitForTimeout(450)
+
+/** The keys that got past everything in the page, where the shortcut "Close, or go back" listens. */
+const hears = (page: Page) =>
+  page.evaluate(() => {
+    const heard: string[] = []
+    Object.assign(window, { heard })
+    window.addEventListener('keydown', ({ key, defaultPrevented }) => {
+      if (!defaultPrevented) heard.push(key)
+    })
+  })
+const heard = (page: Page) => page.evaluate(() => (window as unknown as { heard: string[] }).heard)
+
+test('at a value of an issue a letter is a shortcut first, and changes nothing', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'shell', path: '/real/issue' })
+  const status = fact(page, 'status')
+  await expect(status).toHaveText('In progress')
+  await status.focus()
+  // Not "Canceled", which begins with it.
+  await page.keyboard.press('c')
+  await expect(page.getByRole('dialog', { name: 'New issue' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(status).toHaveText('In progress')
+  // A letter that is no shortcut there still picks. "High" comes after "Urgent".
+  await fact(page, 'priority').focus()
+  await page.keyboard.press('h')
+  await expect(fact(page, 'priority')).toHaveText('High')
+  await status.focus()
+  await page.keyboard.press('g')
+  await page.keyboard.press('i')
+  await expect.poll(() => path(page)).toBe('/inbox')
+})
+
+test('on a line of the real lists C and G are the window’s', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'shell', path: '/real/list' })
+  for (const [address, role] of [['/real/list', 'row'], ['/real/panes', 'option']] as const) {
+    await lead(page, address)
+    const line = page.locator(`[role=${role}]:not([aria-disabled=true])`).nth(1)
+    await line.focus()
+    await rested(page)
+    await page.keyboard.press('c')
+    await expect(page.getByRole('dialog', { name: 'New issue' }), address).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(path(page)).toBe(address)
+    // Its own keys have A for the owner of an issue. After G it leads to all issues.
+    await line.focus()
+    await rested(page)
+    await page.keyboard.press('g')
+    await page.keyboard.press('a')
+    await expect.poll(() => path(page), address).toBe('/team/TST/issues')
+    await expect(page.locator('.pop')).toHaveCount(0)
+  }
+})
+
+test('Esc on the page of an issue closes what is open there, and doesn’t also go back', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'shell', path: '/real/issue' })
+  await hears(page)
+  const button = (name: string | RegExp) => page.getByRole('button', { name }).first()
+  for (const [what, opens] of [
+    ['the title', button(/^Two agents can/)],
+    ['the description', button('Change the description')],
+    ['a new line', button('Add a line')],
+    ['a tick', button(/isn’t shown yet\. Tick it/)],
+    ['the menu', button(/^More about TST/)],
+    ['a value', fact(page, 'status')],
+  ] as const) {
+    await opens.click()
+    await expect(page.locator('.pop, .issue-page input:focus, .issue-page textarea:focus').first(), what).toBeVisible()
+    await rested(page)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.pop'), what).toHaveCount(0)
+    await expect(opens, what).toBeFocused()
+    expect(await heard(page), what).toEqual([])
+  }
+  await page.getByRole('main').focus()
+  await page.keyboard.press('Escape')
+  expect(await heard(page)).toEqual(['Escape'])
+})
+
+test('a menu that is open while the window goes elsewhere closes, and leaves the focus on the screen', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'shell', path: '/team/TST/issues' })
+  const hasFocus = () => page.evaluate(() => document.activeElement?.id === 'content' || document.activeElement?.closest('main') !== null)
+  for (const opens of ['.issue-head-more button', '[data-fact=status] .picker-button', '[data-fact=labels] button']) {
+    const line = page.locator('[role=row][data-key=TST-3]')
+    await line.focus()
+    await lead(page, '/real/issue')
+    await expect(page.getByRole('main')).toBeFocused()
+    await rested(page)
+    await page.locator(opens).first().focus()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.pop'), opens).toBeVisible()
+    await page.keyboard.press('Meta+[')
+    await expect.poll(() => path(page)).toBe('/team/TST/issues')
+    await expect(page.locator('.pop'), opens).toHaveCount(0)
+    await expect(line, opens).toBeFocused()
+  }
+  await lead(page, '/real/list')
+  await page.locator('.issue-row').nth(1).focus()
+  await rested(page)
+  await page.keyboard.press('s')
+  await expect(page.locator('.pop')).toBeVisible()
+  await lead(page, '/inbox')
+  await expect(page.locator('.pop')).toHaveCount(0)
+  await expect.poll(hasFocus).toBe(true)
+})
+
+test('only what scrolls has a place that the window keeps, and no two have the same name', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'shell', path: '/real/issue' })
+  for (const address of ['/real/issue', '/real/list', '/real/panes', '/team/TST/issues']) {
+    await lead(page, address)
+    await expect.poll(() => path(page)).toBe(address)
+    await expect(page.locator('main [role=row], main [role=option], main .issue-page').first()).toBeVisible()
+    const places = await page.locator('main [data-place]').evaluateAll((all) =>
+      all.map((one) => ({ name: (one as HTMLElement).dataset['place'], scrolls: /auto|scroll/.test(getComputedStyle(one).overflowY) })))
+    expect(places.filter(({ scrolls }) => !scrolls), address).toEqual([])
+    expect(new Set(places.map(({ name }) => name)).size, address).toBe(places.length)
+  }
+})
+
+const shots = process.env['SHOTS']
+for (const { name, ...look } of looks) {
+  for (const [what, address] of [['issue', '/real/issue'], ['list', '/real/list'], ['panes', '/real/panes']] as const) {
+    test(`${what} inside the window: ${name}`, async ({ openWindow }) => {
+      const page = await openWindow({ shows: 'shell', path: address, ...look })
+      await expect(page.locator('main [role=row], main [role=option], main .issue-page').first()).toBeVisible()
+      if (shots !== undefined) {
+        // Before the checks, which scroll in it.
+        await picture(page, join(shots, `${what}-${name.replaceAll(/\W+/g, '-')}.png`))
+        if (look.size === 'usual') {
+          await page.setViewportSize({ width: 1000, height: 700 })
+          await rested(page)
+          await picture(page, join(shots, `${what}-${name.replaceAll(/\W+/g, '-')}-1000.png`))
+        }
+      }
+      if (what === 'issue') {
+        // Its buttons reach over their part by a few pixels, so that their words end where the
+        // others do. Nothing is cut off by that, but `expectNothingCutOff` can't tell.
+        await expectNoBarriers(page)
+        await expectBigEnough(page)
+        expect(await page.locator('.issue-page').evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0)
+      } else {
+        await expectWellMade(page)
+      }
+    })
+  }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { draftAfter, restAfter, type Draft } from '../parts/drafts.ts'
 import { LinksProvider } from '../parts/link.tsx'
 import { answerDraft } from '../parts/question.tsx'
@@ -64,13 +64,20 @@ export interface MadeUp {
 export function IssueGallery() {
   const [worn, setWorn] = useState<Look>(look)
   useLook(worn)
-  return <One onLook={setWorn} />
+  return <OneIssue onLook={setWorn} />
 }
+
+interface OneIssueProps {
+  onLook?: (look: Look) => void
+  /** What stands around the page. Without it that is the gallery's own window. */
+  around?: (page: ReactNode) => ReactNode
+}
+const noLook = () => undefined
 
 type Drafts = Readonly<Record<string, Draft>>
 const without = <T,>(all: Readonly<Record<string, T>>, name: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([key]) => key !== name))
 
-function One({ onLook }: { onLook: (look: Look) => void }) {
+export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
   const [show, setShow] = useState<string | null>(samples[first] ? first : 'page')
   const [issues, setIssues] = useState<Record<string, IssueView>>(() => Object.fromEntries(Object.entries(samples).map(([name, { issue }]) => [name, issue])))
   const [flagsOf, setFlagsOf] = useState<Record<string, Flag[]>>(() => Object.fromEntries(Object.entries(samples).map(([name, { flags }]) => [name, flags])))
@@ -334,6 +341,7 @@ function One({ onLook }: { onLook: (look: Look) => void }) {
       setTwo(null)
     },
   }
+  if (around) return around(<IssuePage {...props} />)
   return (
     <LinksProvider
       openLink={(address) => {
