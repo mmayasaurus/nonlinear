@@ -1074,11 +1074,12 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
 }
 
 /// Saved replies are only copies, for a request that is repeated. Nobody can tell which of
-/// them has something of this in it, so all go that have any words. Whoever repeats such a
-/// request hears that it was done, and it isn't done again.
+/// them has something of this in it, so all go that have any words. A filing keeps only
+/// the issue ID and the event number. Neither gives away what was removed.
 fn blank_the_replies(conn: &Connection) -> Result<(), CoreError> {
     conn.execute(
         "UPDATE requests SET reply = ?1 WHERE reply <> ?1 AND json_type(reply) IN ('object', 'array')
+             AND op <> 'create_issue'
              AND EXISTS(SELECT 1 FROM json_tree(reply) WHERE type = 'text')",
         [GONE],
     )?;

@@ -659,3 +659,22 @@ fn two_files_with_one_name_are_two_versions() {
     };
     assert_eq!((file.name.as_str(), file.versions.len()), ("plan.md", 2));
 }
+
+#[test]
+fn a_filing_keeps_its_answer_after_emptying_the_trash() {
+    let b = Bench::quick();
+    let agent = b.agent("agent-a", "one").ctx();
+    let owner = owner_ctx();
+    let create = || b.store.create_issue(&agent, new_issue("One"), true);
+    let file = || b.store.file(&owner, new_issue("Two"), true, &[]);
+    let id = create().unwrap();
+    let filed = file().unwrap();
+    let other = b.issue("Another");
+    common::bin::trash(&b, TrashKind::Issue, &other);
+    common::bin::empty(&b, &[(TrashKind::Issue, &other)]);
+    let before = counts(&b);
+    let again = (create(), file());
+    assert_eq!(again.0.unwrap(), id);
+    assert_eq!(again.1.unwrap(), filed);
+    assert_eq!(counts(&b), before);
+}
