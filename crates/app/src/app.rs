@@ -9,14 +9,15 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_core::{Clock, CoreError, Remains, SystemClock, what_remains};
-use nonlinear_server::{Desk, Log, quiet_crashes};
+use nonlinear_core::{Clock, CoreError, GoingBack, Remains, SystemClock, what_remains};
+use nonlinear_server::{Desk, Log, Opened, quiet_crashes};
 use serde_json::json;
 use tauri::{AppHandle, CloseRequestApi, Manager, RunEvent, WebviewWindow, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::address::Ours;
 use crate::desk::{Front, Mac};
 use crate::given::{Given, Wrong};
 use crate::leaving::{self, All, HeldUp, How, Said};
@@ -44,6 +45,8 @@ use crate::{notice_center::NoticeCenter, notices::NoCenter};
 /// What the labels of the other windows begin with.
 const PROBLEM: &str = "problem-";
 const LICENSES: &str = "licenses";
+/// The window on a copy of a backup that is looked into. The port of its server follows.
+const COPY: &str = "copy-";
 
 /// What the Mac says to the app when it starts it at login, and nobody else does. Then no window
 /// comes into sight by itself: whoever starts the Mac wants to do something else first.
@@ -99,6 +102,8 @@ pub struct Nonlinear {
     bar: OnceLock<Bar>,
     /// The labels of windows that leave the full screen and hide after that.
     about_to_hide: Mutex<BTreeSet<String>>,
+    /// The windows on copies of backups, by their labels, and whom to tell when one is gone.
+    copies: Mutex<BTreeMap<String, Gone>>,
     /// The labels of windows whose pages are asked whether they may go.
     asked: Mutex<BTreeSet<String>>,
     /// When each page last said nothing at all. If it stays silent on a second try within
@@ -117,6 +122,9 @@ enum Left {
     /// The page said nothing.
     Silent,
 }
+
+/// Told once, when the window on a copy is gone. The copy's server and folder go then.
+type Gone = Arc<dyn Fn() + Send + Sync>;
 
 /// Runs the app until it is quit.
 pub fn run() -> ExitCode {
@@ -184,7 +192,7 @@ pub fn run() -> ExitCode {
             let center = Arc::clone(&outside) as _;
             let to = (Arc::clone(&outside) as _, center);
             let me = Nonlinear::set_up(app, given, to, setup_log, turn)?;
-            me.start(!at_login, false);
+            me.start(!at_login, false, None);
             #[cfg(feature = "trial")]
             crate::trial::listen(
                 app,
@@ -329,6 +337,7 @@ impl Nonlinear {
             clicks: AtomicU64::new(0),
             bar: OnceLock::new(),
             about_to_hide: Mutex::default(),
+            copies: Mutex::default(),
             asked: Mutex::default(),
             silent: Mutex::default(),
             held_up: Mutex::default(),
@@ -415,7 +424,7 @@ impl Nonlinear {
     /// Starts the server, if it doesn't run. The first window follows when it answers. It is made
     /// in any case. If it isn't `in_sight`, it is as after a click on the red button. `anew` says
     /// that the owner has been asked, and wants an empty database although there was another.
-    fn start(self: &Arc<Self>, in_sight: bool, anew: bool) {
+    fn start(self: &Arc<Self>, in_sight: bool, anew: bool, failed_exchange: Option<String>) {
         let Some(number) = self.life().start(in_sight) else {
             return;
         };
@@ -438,6 +447,18 @@ impl Nonlinear {
             // to see that it is gone.
             me.show_at(&address, in_sight || is_new);
             me.end_the_turn();
+            if let Some(why) = failed_exchange {
+                let running = {
+                    let life = me.life();
+                    life.number == number && matches!(life.now, Now::Running(_))
+                };
+                let what_now = reasons::after_failed_exchange(running);
+                me.log.line("didn't go back to the backup");
+                me.say(
+                    "Nonlinear didn’t go back to the backup",
+                    format!("{why}\n\n{what_now}"),
+                );
+            }
             if is_new {
                 me.offer_the_link(false);
             }
@@ -587,9 +608,9 @@ impl Nonlinear {
     fn may_end(&self) -> bool {
         let now = Instant::now();
         if lock(&self.held_up).was_right_before(now) {
-            let said = self.pages_say(How::Begin, leaving::LONGEST);
+            let said = self.pages_say(How::Begin, leaving::LONGEST, leaving::said);
             if leaving::all(said.values().copied()) != All::Done {
-                self.pages_say(How::Last, leaving::LAST);
+                self.pages_say(How::Last, leaving::LAST, leaving::said);
             }
             return true;
         }
@@ -601,7 +622,7 @@ impl Nonlinear {
         if !may {
             return false;
         }
-        let said = self.pages_say(How::Begin, leaving::LONGEST);
+        let said = self.pages_say(How::Begin, leaving::LONGEST, leaving::said);
         if leaving::all(said.values().copied()) == All::Done {
             return true;
         }
@@ -626,10 +647,51 @@ impl Nonlinear {
         all.filter(|(label, _)| is_page(label)).collect()
     }
 
+    /// The server can still answer a page while the main thread asks it to save.
+    fn check_pages(self: &Arc<Self>, allowed: Vec<String>) -> Result<Vec<String>, String> {
+        let (say, said) = mpsc::channel();
+        let me = Arc::clone(self);
+        let began = Instant::now();
+        mac::later(move || {
+            if began.elapsed() + leaving::LONGEST >= A_WINDOW {
+                return;
+            }
+            let answers = me.pages_say(How::Begin, leaving::LONGEST, leaving::from_store);
+            let saved = leaving::before_going_back(
+                &answers,
+                &mut lock(&me.silent),
+                &allowed,
+                Instant::now(),
+            );
+            if saved.is_err() {
+                let needs = leaving::all(answers.values().copied()) == All::NeedsYou;
+                for (label, answer) in &answers {
+                    if let Some(window) = me.app.get_webview_window(label) {
+                        let _ = window.eval(leaving::script(How::Stayed));
+                        if *answer == Some(Said::NeedsYou)
+                            || (!needs && *answer != Some(Said::Done))
+                        {
+                            let _ = me.bring_into_sight(&window);
+                        }
+                    }
+                }
+            }
+            let _ = say.send(saved);
+        });
+        said.recv_timeout(A_WINDOW).unwrap_or_else(|_| {
+            Err("Nonlinear couldn't check the windows in time. Try again in a moment.".into())
+        })
+    }
+
     /// Tells each page, and asks until all are done, one needs somebody, or it took too long.
     /// The Mac's own loop runs meanwhile, as it does while a question is open, so the answers
     /// can arrive. Gives back what each one said last. Only on the main thread.
-    fn pages_say(&self, first: How, longest: Duration) -> BTreeMap<String, Option<Said>> {
+    fn pages_say(
+        &self,
+        first: How,
+        longest: Duration,
+        read: fn(&str) -> Option<Said>,
+    ) -> BTreeMap<String, Option<Said>> {
         let pages = self.pages();
         let said: Arc<Mutex<BTreeMap<String, Said>>> = Arc::default();
         let now = |said: &Mutex<BTreeMap<String, Said>>| -> BTreeMap<String, Option<Said>> {
@@ -647,7 +709,7 @@ impl Nonlinear {
                 }
                 let (said, label) = (Arc::clone(&said), label.clone());
                 let _ = window.eval_with_callback(leaving::script(how), move |answer| {
-                    if let Some(answer) = leaving::said(&answer) {
+                    if let Some(answer) = read(&answer) {
                         lock(&said).insert(label.clone(), answer);
                     }
                 });
@@ -838,6 +900,111 @@ impl Nonlinear {
         windows::build(&self.app, &label, shows, &self.log)
             .and_then(|window| self.bring_into_sight(&window))
             .map_err(|error| format!("The window couldn't be opened. Try again. Details: {error}"))
+    }
+
+    /// A window on a copy of a backup, which a server of its own shows. Only on the main
+    /// thread.
+    fn look_into(self: &Arc<Self>, copy: Opened) -> Result<(), String> {
+        let ours = Ours::on(copy.port);
+        let label = format!("{COPY}{}", copy.port);
+        let shows = ours.page("/").map(|url| Shows::Page {
+            ours,
+            key: copy.key,
+            region: self.region.clone(),
+            url,
+        });
+        let shows = shows.ok_or("The copy has no page to show, so no window was opened.")?;
+        // Before the window is there, so that one that goes at once is noticed too.
+        self.copies().insert(label.clone(), copy.closed);
+        let built = windows::build(&self.app, &label, shows, &self.log)
+            .and_then(|window| self.bring_into_sight(&window));
+        built.map_err(|error| {
+            // Whoever asked for it hears that there is none, and ends the copy.
+            self.copies().remove(&label);
+            if let Some(window) = self.app.get_webview_window(&label) {
+                let _ = window.destroy();
+            }
+            format!("The window couldn't be opened. Try again. Details: {error}")
+        })
+    }
+
+    /// Closes the window on the copy that the server at this port shows.
+    fn close_the_copy(&self, port: u16) {
+        let label = format!("{COPY}{port}");
+        if let Some(window) = self.app.get_webview_window(&label) {
+            let _ = window.destroy();
+        }
+        // If the window says nothing when it goes like this.
+        self.copy_is_gone(&label);
+    }
+
+    /// Goes back to a backup, for which everything is ready: stops the server of this start,
+    /// puts the copy in the place of the data folder, and starts again, whatever came of
+    /// that. Never on the main thread.
+    fn go_back_to(self: &Arc<Self>, number: u64, ready: GoingBack, silent: Vec<String>) {
+        // Somebody may have typed while the copy was being made.
+        if let Err(why) = self.check_pages(silent) {
+            ready.give_up();
+            self.say("Nonlinear didn’t go back to the backup", why);
+            return;
+        }
+        let running = self.life().take_to_start_again(number);
+        let Some(running) = running else {
+            // Another start counts by now, and this one's folder isn't ours to change.
+            ready.give_up();
+            return;
+        };
+        let stopped = running.stop();
+        let went = self.change_places(ready, stopped);
+        // The windows of the server that has stopped show what is no longer so.
+        self.on_main(move |me| me.close_the_windows_of(number));
+        self.start(true, false, went.err());
+    }
+
+    /// Puts the copy that is ready in the place of the data folder, once nothing of the
+    /// server holds that any more. In words for the owner, if nothing came of it.
+    fn change_places(&self, ready: GoingBack, stopped: bool) -> Result<(), String> {
+        let unchanged = "Nothing was changed.";
+        let held = stopped.then(|| self.hold.take(TO_LET_GO)).flatten();
+        let (Some(held), Ok(given)) = (held, &self.given) else {
+            ready.give_up();
+            return Err(format!(
+                "Nonlinear didn’t stop in time, so it couldn’t go back to the backup. \
+                 {unchanged} Try again."
+            ));
+        };
+        let went = match given.data.open() {
+            Ok(home) => nonlinear_core::go_back(ready, home).map_err(|why| why.to_string()),
+            Err(why) => {
+                ready.give_up();
+                Err(format!("{why}\n\n{unchanged}"))
+            }
+        };
+        // Only now may the next start have the folder.
+        drop(held);
+        went.map(drop)
+    }
+
+    /// Closes the windows that show the page of a server that has stopped for good.
+    fn close_the_windows_of(&self, number: u64) {
+        let first = format!("{PAGE}{number}");
+        for (label, window) in self.app.webview_windows() {
+            if label == first || label.starts_with(MORE) {
+                let _ = window.destroy();
+            }
+        }
+    }
+
+    /// The window with this label is gone. If it was one on a copy, that copy goes too.
+    fn copy_is_gone(&self, label: &str) {
+        let gone = self.copies().remove(label);
+        if let Some(gone) = gone {
+            gone();
+        }
+    }
+
+    fn copies(&self) -> MutexGuard<'_, BTreeMap<String, Gone>> {
+        self.copies.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn show_licenses(self: &Arc<Self>) {
@@ -1060,6 +1227,11 @@ impl Nonlinear {
             } => self.close_requested(&label, &api),
             RunEvent::WindowEvent {
                 label,
+                event: WindowEvent::Destroyed,
+                ..
+            } => self.copy_is_gone(&label),
+            RunEvent::WindowEvent {
+                label,
                 event: WindowEvent::Focused(true),
                 ..
             } if pages::is_ours(&label) => {
@@ -1101,7 +1273,7 @@ impl Nonlinear {
             return;
         }
         match way {
-            WayOut::TryAgain => self.start(true, false),
+            WayOut::TryAgain => self.start(true, false, None),
             WayOut::BeginAnew => {
                 let me = Arc::clone(self);
                 thread::spawn(move || {
@@ -1111,7 +1283,7 @@ impl Nonlinear {
                     if me.ask(question) == Some(Answer::Second)
                         && me.is_offered(number, WayOut::BeginAnew)
                     {
-                        me.start(true, true);
+                        me.start(true, true, None);
                     }
                 });
             }
@@ -1277,6 +1449,38 @@ impl Front for Windows {
 
     fn quit(&self) {
         mac::quit();
+    }
+
+    fn look_inside(&self, copy: Opened) -> Result<(), String> {
+        let (say, said) = mpsc::channel();
+        Nonlinear::of(&self.app).on_main(move |me| {
+            let _ = say.send(me.look_into(copy));
+        });
+        said.recv_timeout(A_WINDOW)
+            .unwrap_or_else(|_| Err("The window didn't open in time. Try again.".into()))
+    }
+
+    fn close_copy(&self, port: u16) {
+        Nonlinear::of(&self.app).on_main(move |me| me.close_the_copy(port));
+    }
+
+    fn before_going_back(&self) -> Result<Vec<String>, String> {
+        Nonlinear::of(&self.app).check_pages(Vec::new())
+    }
+
+    fn go_back(&self, ready: GoingBack, silent: Vec<String>) -> Result<(), String> {
+        let (me, number) = (Nonlinear::of(&self.app), self.number);
+        // The disk may take long, and the server that asked is the one that stops.
+        let begun = thread::Builder::new()
+            .name("go-back".into())
+            .spawn(move || me.go_back_to(number, ready, silent));
+        // Whatever was prepared went with the thread that never began, and the next start
+        // says that it is there.
+        begun.map(drop).map_err(|error| {
+            format!(
+                "Nonlinear couldn't begin to go back, and nothing was changed. Details: {error}"
+            )
+        })
     }
 }
 

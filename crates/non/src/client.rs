@@ -151,6 +151,10 @@ pub(crate) struct Client {
     pub(crate) crew: Option<RunCrew>,
     /// A run can still check its own retirement if its key is refused mid-command.
     inherited: bool,
+    /// For the lifetime of a run, even if somebody else gets the name.
+    pub(crate) run_key: Option<String>,
+    /// Never repeat a request in the database that replaced this one.
+    pub(crate) folder: Option<FolderId>,
     open: Option<Open>,
 }
 
@@ -214,6 +218,8 @@ impl Client {
             current: None,
             crew: None,
             inherited: false,
+            run_key: None,
+            folder: None,
             open: None,
         }
     }
@@ -264,12 +270,6 @@ impl Client {
         Ok(())
     }
 
-    /// Remember the number even when the server is closed or slow to answer.
-    pub(crate) fn for_run(&mut self, name: &str) {
-        self.name = Some(name_key(name));
-        let _ = self.key();
-    }
-
     /// Finds the server and the key of whoever this is. `wait` is how long to wait
     /// for a server that isn't there.
     pub(crate) fn sign_in(
@@ -289,6 +289,21 @@ impl Client {
             .filter(|name| **name != name_key(&given))
             .cloned()
             .unwrap_or(given)
+    }
+
+    /// Even while the server is away the agent can still have a key here.
+    pub(crate) fn local_crew_key(&mut self, name: &str) -> Option<String> {
+        self.name = Some(name_key(name));
+        let (key, who) = self.key().ok()?;
+        (who == SignedIn::Crew).then_some(key)
+    }
+
+    /// The companion keeps the very key that signed this run on.
+    pub(crate) fn signed_key(&self) -> Option<String> {
+        self.open
+            .as_ref()
+            .filter(|open| open.signed_in == SignedIn::Crew)
+            .map(|open| open.key.clone())
     }
 
     /// Asks for something. If the connection breaks before there is an answer, it is
@@ -367,6 +382,15 @@ impl Client {
             can_retry = false;
             self.open = None;
         }
+    }
+
+    /// What somebody has to hear whose name the crew doesn't have, if that is because
+    /// Nonlinear went back to a backup from before they were added. Nothing otherwise, and
+    /// nothing if it can't be asked: then the usual words are right enough.
+    pub(crate) fn left_out(&mut self, place: &Place, name: &str) -> Option<String> {
+        let op = Op::LeftOut { name: name.into() };
+        let reply = self.call(place, op, Duration::ZERO).ok()?;
+        reply.ok.as_str().map(str::to_owned)
     }
 
     /// The retired member's current name. A run can still know the number
@@ -574,6 +598,14 @@ impl Client {
             }
             Err(NoServer::Unclear(why)) => return Err(ClientError::Words(why)),
         };
+        if self.folder.is_some_and(|folder| folder != there.folder) {
+            return Err(ClientError::Words(
+                "Nonlinear's data folder changed. If Nonlinear went back to a backup, look at \
+                 what is there before you go on."
+                    .into(),
+            ));
+        }
+        self.folder = Some(there.folder);
         // Only now, and each time: another server may have made new ones.
         let (key, signed_in) = self.key()?;
         self.open = Some(Open {
@@ -586,6 +618,9 @@ impl Client {
 
     /// The key to use, and whose it is.
     fn key(&mut self) -> Result<(String, SignedIn), ClientError> {
+        if let Some(key) = &self.run_key {
+            return Ok((key.clone(), SignedIn::Crew));
+        }
         let read = |file: &str| {
             let path = self.home.join(file);
             // A link could lead to somebody else's.
@@ -602,6 +637,7 @@ impl Client {
         self.current = None;
         if let Some(name) = &self.name {
             let folder = FolderId::of(&self.home).ok();
+            self.folder = self.folder.or(folder);
             if let Some((original, _, started)) = &self.crew
                 && (Some(*original) != folder || started != name)
             {

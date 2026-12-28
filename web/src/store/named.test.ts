@@ -124,3 +124,17 @@ test('a value as a person calls it', () => {
   expect(value('area', '')).toBe('none')
   expect(value('pick_one', { issues: 2, projects: 0 })).toBeUndefined()
 })
+
+test('a question, a reported answer and a check are named even after they go', () => {
+  expect(name({ owner: { answer: { ask: 7, answer: 'Yes' } } })).toBe('Your answer to question 7')
+  expect(name({ owner: { reject_report: { ask: 8 } } })).toBe('Turning down the reported answer to question 8')
+  expect(name({ check: { id: 'TST-1', pass: false, text: 'Again' } })).toBe('The check of TST-1')
+})
+
+test('the two issues of a tie, the proof line and a change of hooks have names', () => {
+  const tie = { from: 'TST-1', to: 'TST-2', kind: 'blocks' }
+  expect(name({ relate: tie })).toBe('Linking TST-1 and TST-2')
+  expect(name({ unrelate: tie })).toBe('Removing the link between TST-1 and TST-2')
+  expect(name({ prove: { id: 'TST-1', line: 2, text: 'Done', attachment: null } })).toBe('The proof for line 2 of TST-1')
+  expect(name({ window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } })).toBe('Adding hooks')
+})

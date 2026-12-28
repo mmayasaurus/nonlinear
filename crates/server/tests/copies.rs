@@ -316,7 +316,7 @@ fn a_folder_of_the_owners_stays_whatever_it_is_called() {
 }
 
 #[test]
-fn what_the_finder_leaves_goes_with_a_copy_and_stays_with_work() {
+fn a_finder_name_is_not_proof_that_a_file_can_go() {
     const VIEW: &str = ".DS_Store";
     let mut s = open();
     let copies = s.store.dir().join("copies");
@@ -324,14 +324,9 @@ fn what_the_finder_leaves_goes_with_a_copy_and_stays_with_work() {
     fs::write(untouched.with_file_name(VIEW), "how it is shown").unwrap();
     fs::write(copies.join(VIEW), "how it is shown").unwrap();
     s.stop();
-    // With nothing else in it, the folder of all copies goes too.
-    assert!(!copies.exists());
-    assert!(
-        !s.lines
-            .all()
-            .join("\n")
-            .contains("in the folder \"copies\"")
-    );
+    assert!(!untouched.exists());
+    assert!(untouched.with_file_name(VIEW).exists());
+    assert!(copies.join(VIEW).exists());
 
     let mut s = Open::on(s.leave(), CopyKind::Test, |_| ());
     let untouched = shown(&s, attached(&s, "b.zip", b"PK\x03\x04 another one"));
@@ -351,13 +346,13 @@ fn what_the_finder_leaves_goes_with_a_copy_and_stays_with_work() {
         fs::write(view, "how it is shown").unwrap();
     }
     s.stop();
-    assert!(!untouched.parent().unwrap().exists());
+    assert!(!untouched.exists());
     assert!(chapter.exists() && named.is_dir());
-    assert_eq!(views.map(|view| view.exists()), [false, true, true]);
-    // What the Mac itself has put there isn't counted.
+    assert_eq!(views.map(|view| view.exists()), [true, true, true]);
+    // Four folders still hold files.
     let log = s.lines.all().join("\n");
     assert!(
-        log.contains("2 things stay in the folder \"copies\""),
+        log.contains("4 things stay in the folder \"copies\""),
         "{log}"
     );
 }
@@ -365,7 +360,7 @@ fn what_the_finder_leaves_goes_with_a_copy_and_stays_with_work() {
 #[test]
 fn the_next_start_takes_away_what_a_hard_end_has_left() {
     let mut s = open();
-    let work = Work::on(&s);
+    let mut work = Work::on(&s);
     let (one, two) = (attached(&s, "a.txt", LETTERS), attached(&s, "b", SCRIPT));
     let copies = s.store.dir().join("copies");
     let untouched = [opened(&s, one), shown(&s, two)];
@@ -375,11 +370,12 @@ fn the_next_start_takes_away_what_a_hard_end_has_left() {
     s.stop();
     fs::rename(&copies, s.dir.path().join("stopped")).unwrap();
     fs::rename(&left, &copies).unwrap();
-    // One that isn't whole was never given to anybody.
+    // A name alone cannot tell who put this here.
     let hash = untouched[0].parent().unwrap().file_name().unwrap();
     let unfinished = copies.join(format!(".unfinished-{}", hash.to_str().unwrap()));
     fs::create_dir(&unfinished).unwrap();
     fs::write(unfinished.join("half.txt"), "Some pla").unwrap();
+    work.0.push((unfinished.join("half.txt"), b"Some pla"));
     for copy in &untouched {
         assert!(copy.exists());
     }
@@ -390,7 +386,6 @@ fn the_next_start_takes_away_what_a_hard_end_has_left() {
         s.lines.all().join("\n").contains("things stay")
     });
     work.is_there(&s);
-    assert!(!unfinished.exists());
 }
 
 /// It can lie there after a hard end, and somebody can ask for the same file before the start
@@ -409,9 +404,10 @@ fn half_a_copy_that_is_still_there_holds_up_nobody_who_asks_for_the_file() {
         fs::write(unfinished.join(name), "Some pla").unwrap();
     }
     assert_eq!(opened(&s, id), copy);
-    let copies = s.store.dir().join("copies");
-    assert_eq!(files_in(&copies), [(copy, LETTERS.to_vec())]);
-    assert!(!unfinished.exists());
+    assert_eq!(fs::read(copy).unwrap(), LETTERS);
+    for name in ["a.txt", "half.txt"] {
+        assert_eq!(fs::read(unfinished.join(name)).unwrap(), b"Some pla");
+    }
 }
 
 #[test]

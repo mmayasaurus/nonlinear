@@ -12,7 +12,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::fake::{Answer, Fake, Seen};
-use common::{NOT_RUNNING, Said, Server, Team, non, run};
+use common::{NOT_RUNNING, Said, Server, Team, non, run, when_no_backup_runs};
+use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::{Home, Store, SystemClock, go_back};
 use nonlinear_wire::SERVER_FILE;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -199,6 +201,180 @@ fn a_server_that_is_stopping_does_nothing_more_and_says_so() {
         (&issue["claim"], &issue["comments"]),
         (&Value::Null, &json!([]))
     );
+}
+
+#[test]
+fn going_back_keeps_unread_answers_and_a_lost_reply_in_the_folder_from_before() {
+    let server = Arc::new(Server::start());
+    let (home, id, ask, comment, view, snapshot) = {
+        let team = Team::on(Arc::clone(&server));
+        let a = team.agent("agent-a");
+        let id = team.issue("Choose");
+        let ask = a.ok(&["ask", &id, "Which?"]);
+        let answer = |words| team.owner(json!({"owner":{"answer":{"ask":ask,"answer":words}}}));
+        answer("In the backup");
+        let snapshot = when_no_backup_runs(|| server.store.back_up());
+        answer("After the backup");
+        let comment = a.command(&["comment", "--outside", &id, "From the report"]);
+        let view = a.command(&["view", &id]);
+        (
+            server.home.clone(),
+            team.real(&id),
+            ask.as_i64().unwrap(),
+            comment,
+            view,
+            snapshot,
+        )
+    };
+    // The comment arrived and its reply (with the notice) didn't. By the
+    // time the connection breaks the server has gone back.
+    let real = server.file();
+    let mut before = Arc::into_inner(server);
+    let (send, receive) = std::sync::mpsc::channel();
+    let lost = Fake::on(&home, move |seen| {
+        let server = before.take().unwrap();
+        common::fake::write_server_file(&server.home, &real);
+        let reply = common::fake::handed_on(real.port, seen);
+        assert!(matches!(reply, Answer::Json(200, ref body) if body["notice"].is_object()));
+        let ready = when_no_backup_runs(|| server.store.get_ready_to_go_back(&snapshot.dir));
+        let dir = server.stop();
+        let data = dir.path().canonicalize().unwrap().join("data");
+        let went = go_back(ready, Home::open(&data).unwrap()).unwrap();
+        send.send((Server::on(dir), went.kept_as)).unwrap();
+        Answer::HangUp
+    });
+    let said = run(comment, None);
+    assert_eq!(lost.asked().len(), 1, "{said:?}");
+    let (_server, kept) = receive
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap_or_else(|e| panic!("{e}: {said:?}"));
+    let old = Store::open(
+        Home::open(&kept).unwrap().only_what_is_there(),
+        Arc::new(SystemClock),
+    )
+    .unwrap();
+    let issue = old.view_issue(&id).unwrap();
+    assert_eq!(issue.comments[0].body, "From the report");
+    assert!(issue.comments[0].outside);
+    let waiting: String = old
+        .read(|conn| {
+            Ok(conn.query_row(
+                "SELECT answer FROM asks WHERE id = ?1 AND told_at IS NULL",
+                [ask],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(waiting, "After the backup");
+    let now = run(view, None);
+    assert!(
+        !now.out.contains("After the backup") && !now.out.contains("From the report"),
+        "{now:?}"
+    );
+    assert!(
+        now.out.contains("In the backup") && now.out.contains("Answered:"),
+        "{now:?}"
+    );
+    assert_eq!(said.code, Some(1), "{said:?}");
+    assert!(
+        said.err.contains("went back to a backup") && said.err.contains("non view"),
+        "{said:?}"
+    );
+}
+
+/// Nonlinear went back to a backup. An agent whose claim is from after the backup hears at
+/// its next word on the issue what became of it. An agent that was added after the backup
+/// isn't in the crew any more, and hears that, and not that its name may be spelled wrong.
+#[test]
+fn after_nonlinear_went_back_to_a_backup_each_agent_hears_what_became_of_it() {
+    const SPELLING: &str = "Check how it is spelled, or ask the owner to add it to the crew.";
+    let server = Server::start();
+    let says = |server: &Server, name: &str, words: &[&str]| {
+        let mut command = non(&server.home, &server.folder(name));
+        command.env("NONLINEAR_AGENT", name).args(words);
+        let said = run(command, None);
+        (said.code, format!("{}{}", said.out, said.err))
+    };
+    let add = |name: &str| {
+        server.owner(json!({ "owner": { "add_crew": { "name": name, "family": "one" } } }));
+    };
+    server.store.add_team(&owner_ctx(), "BAK", "Back").unwrap();
+    let issue = json!({ "title": "One", "team": "BAK" });
+    let id = server.owner(json!({ "create": { "issue": issue, "anyway": true } }));
+    assert_eq!(id, "BAK-1");
+    server
+        .store
+        .set_status(&owner_ctx(), "BAK-1", "todo")
+        .unwrap();
+    add("agent-a");
+    assert_eq!(says(&server, "agent-a", &["sign-on"]).0, Some(0));
+    let snapshot = when_no_backup_runs(|| server.store.back_up());
+    // After the backup: a claim, and a new agent.
+    assert_eq!(says(&server, "agent-a", &["claim", "BAK-1"]).0, Some(0));
+    add("agent-b");
+    assert_eq!(says(&server, "agent-b", &["sign-on"]).0, Some(0));
+
+    // What the app does: get ready, stop, change the folders, start again.
+    let ready = when_no_backup_runs(|| server.store.get_ready_to_go_back(&snapshot.dir));
+    let dir = server.stop();
+    let data = dir.path().canonicalize().unwrap().join("data");
+    go_back(ready, Home::open(&data).unwrap()).unwrap();
+    let server = Server::on(dir);
+
+    let (code, said) = says(&server, "agent-a", &["comment", "BAK-1", "I go on"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains(
+            "Your claim on BAK-1 ended less than a minute ago: Nonlinear went back to a backup. \
+             Nobody has it now. If you're still working on it, claim it again."
+        ),
+        "{said}"
+    );
+    for words in [&["mine"][..], &["comment", "BAK-1", "And me"], &["sign-on"]] {
+        let (code, said) = says(&server, "agent-b", words);
+        assert_eq!(code, Some(1), "{said}");
+        assert!(
+            said.contains("Nobody in the crew has this name, which NONLINEAR_AGENT gives:"),
+            "{said}"
+        );
+        assert!(
+            said.contains("Nonlinear went back to a backup from today at "),
+            "{said}"
+        );
+        assert!(
+            said.ends_with(
+                "That backup's crew doesn't have you, so you aren't in the crew now. Ask the \
+                 owner to add you again.\n"
+            ),
+            "{said}"
+        );
+        assert!(!said.contains(SPELLING), "{said}");
+    }
+    // A program that is to be started for them isn't, and they hear the same.
+    let mark = server.folder("agent-b").join("started");
+    let start = ["run", "--", "/usr/bin/touch", mark.to_str().unwrap()];
+    let (code, said) = says(&server, "agent-b", &start);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.ends_with(
+            "That backup's crew doesn't have you, so you aren't in the crew now. Ask the owner \
+             to add you again.\nNothing was started.\n"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains(SPELLING) && !mark.exists(), "{said}");
+    let (_, said) = says(&server, "agent-z", &start);
+    assert!(
+        said.ends_with(&format!("{SPELLING}\nNothing was started.\n")),
+        "{said}"
+    );
+    // Somebody who never was in the crew hears what such a one always heard.
+    let (code, said) = says(&server, "agent-z", &["mine"]);
+    assert_eq!(code, Some(1));
+    assert!(said.ends_with(&format!("{SPELLING}\n")), "{said}");
+    // And the one who is added again is in the crew like anybody.
+    server.owner(json!({ "owner": { "add_crew": { "name": "agent-b", "family": "one" } } }));
+    assert_eq!(says(&server, "agent-b", &["mine"]).0, Some(0));
 }
 
 #[test]

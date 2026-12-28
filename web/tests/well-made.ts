@@ -160,7 +160,9 @@ export async function expectRefusalIsSaid(page: Page, change: () => Promise<unkn
       await expect(line).toHaveCount(0)
     }
     // The list closes by itself with its last line. If others are left in it, they stay there.
-    await list.getByRole('button', { name: 'Close, and keep them' }).click({ timeout: 1_000 }).catch(() => undefined)
+    if ((await list.getByRole('listitem').count()) > 0) {
+      await list.getByRole('button', { name: 'Close, and keep them' }).click({ timeout: 1_000 }).catch(() => undefined)
+    }
     await expect(list).toHaveCount(0)
     const message = page.locator('.toast[data-stays]').filter({ hasText: says })
     if ((await message.count()) > 0) await message.getByRole('button', { name: 'Close' }).click()

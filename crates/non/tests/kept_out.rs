@@ -10,7 +10,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
 use common::events::{Session, claude, codex};
-use common::{Agent, Team};
+use common::{Agent, Team, program};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{Change, Edit, Field, PullState, RepoFacts, RepoSeen, SeenPull, What};
 use serde_json::{Value, json};
@@ -163,7 +163,13 @@ fn non_run_says_what_to_do_after_a_claim_by_hand() {
     // What it is told to type.
     a.does(&["sign-off"]);
     assert_eq!(who_has(&a, &id), Value::Null);
-    assert_eq!(a.does(&run), "");
+    let said = a.non(&run);
+    assert_eq!((said.code, said.out.as_str()), (Some(0), ""));
+    assert_eq!(
+        said.err,
+        "This agent has no AI account, so claude starts on the usual sign-in of Claude. The owner \
+         can choose an account for it on the page of the crew.\n"
+    );
     assert!(mark.exists());
 }
 
@@ -258,7 +264,7 @@ fn an_agent_inside_non_run_reads_that_it_can_be_either_way_round() {
     let id = team.issue("One");
     let start = claude("helper").starts(&a.folder, "startup").to_string();
     fs::write(a.folder.join("start.json"), start).unwrap();
-    let non = env!("CARGO_BIN_EXE_non");
+    let non = program();
     let script = team.real(&format!(
         "unset CLAUDE_CODE_SESSION_ID; '{non}' claim {id} > claimed.txt 2>&1; \
          '{non}' hook --program claude < start.json > helper.txt 2>&1; \

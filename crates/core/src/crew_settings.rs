@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
+use crate::accounts;
 use crate::claims::team_prefix;
 use crate::crew::{clean_name, set_name, teams_once};
 use crate::edit::{Purpose, nobody_knows};
@@ -83,7 +84,7 @@ pub(crate) fn set(
         }
         Field::Account => {
             fits_account(text)?;
-            "account_label"
+            return accounts::set(tx, crew, to, None);
         }
         _ => return Err(nobody_knows(crew, *field)),
     };

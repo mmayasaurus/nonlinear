@@ -368,7 +368,7 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
         (Field::Portrait, null(), json!("cat"), "crew.portrait", "", "cat"),
         (Field::Family, json!("one"), json!("three"), "crew.family", "one", "three"),
         (Field::Strengths, json!(""), json!("Tests"), "crew.strengths", "", "Tests"),
-        (Field::Account, null(), json!("work"), "crew.account", "", "work"),
+        (Field::Account, null(), json!("Claude"), "crew.account", "", "Claude"),
         (Field::Teams, json!([]), json!(["TST"]), "crew.teams", "Every team", "TST"),
     ];
     change_each(b, &What::Crew(crew), member, says);

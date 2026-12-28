@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Field, Moved, Ms};
+use crate::{CrewName, Field, Moved, Ms};
 
 /// What was done to take something back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +19,8 @@ pub struct Undone {
     /// Issues that somebody had until the change ended their claim, or until taking it back
     /// did. The issue is back, and the claim isn't.
     pub had: Vec<HadIt>,
+    /// Those who are back in the crew and have no AI account. The owner has to choose one.
+    pub needs_account: Vec<CrewName>,
     /// Issues that went back to another team, and what they are called now.
     pub moved: Vec<Moved>,
 }
@@ -32,7 +34,7 @@ pub struct ChangedSince {
     pub what: String,
     /// `null` for the team of an issue, for a claim that began since and would end, and for what
     /// came into a project or a team since and would go into the trash with it. `called` is
-    /// `claim` or `contents` then.
+    /// `claim` or `contents` then. Also for an account, whose `called` is `name`.
     pub field: Option<Field>,
     /// What a sentence calls it, after "the".
     pub called: String,

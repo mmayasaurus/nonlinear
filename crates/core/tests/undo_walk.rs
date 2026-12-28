@@ -1850,7 +1850,9 @@ impl Walk {
                             kind: TrashKind::Issue,
                             id,
                         };
-                        b.store.put_all_back(&owner_ctx(), &[one])
+                        b.store
+                            .put_all_back(&owner_ctx(), &[one])
+                            .map(|back| back.events)
                     }
                 };
             }

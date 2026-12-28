@@ -2,6 +2,7 @@
 //! and everything the server writes down.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
+pub mod ai;
 pub mod open;
 pub mod window_ops;
 
@@ -146,6 +147,8 @@ impl Server {
         let lines = Lines::default();
         let mut settings = Settings {
             log: lines.log(),
+            // Never the owner's own iCloud Drive.
+            cloud: None,
             ..Settings::default()
         };
         change(&mut settings);

@@ -14,6 +14,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::accounts::{name_back, todays_names, without_account};
 use crate::board::place_in_words;
 use crate::claims::holder;
 use crate::crew_settings::teams_in_words;
@@ -118,7 +119,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let marks = Marks::of(tx.conn, &step)?;
     let since = RefCell::default();
     let mut said = Told::default();
-    let mut went_too = Vec::new();
+    let (mut went_too, mut came_back) = (Vec::new(), Vec::new());
     let mut warnings = BTreeMap::new();
     let mut join_mark = None;
     for (id, way) in &verdict.ways {
@@ -199,9 +200,17 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             }
             Way::Untie => tie_again(tx, &event.after, false)?,
             Way::Tie => tie_again(tx, &event.before, true)?,
+            Way::Account => {
+                let (so, more) = name_back(tx, &event, at)?;
+                said.also.push((None, so));
+                went_too.extend(more);
+            }
             Way::Team => said.moving(move_back(tx, &event)?),
             Way::PutBack | Way::Trash => {
                 let back = *way == Way::PutBack;
+                if back && event.kind == "crew.retire" {
+                    came_back.extend(event.before["crew"].as_i64());
+                }
                 let (so, more) = turn_around(tx, &event, &step, back)?;
                 let issue = event.issue.filter(|_| event.kind.starts_with("issue."));
                 let issue = issue.map(|issue| issue_name(tx.conn, issue)).transpose()?;
@@ -294,6 +303,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     };
     Ok(Undone {
         events,
+        needs_account: without_account(tx.conn, &came_back)?,
         message,
         over,
         had,
@@ -362,15 +372,14 @@ fn way_back(conn: &Connection, kind: Kind, event: &Event) -> Result<Edit, CoreEr
     let mut changes = Vec::new();
     for (name, from) in fields {
         let field: Field = serde_json::from_value(json!(name))?;
-        let mut to = event.before["fields"][name].clone();
+        let (mut from, mut to) = (from.clone(), event.before["fields"][name].clone());
         if field == Field::DoneMeans {
             with_their_words(conn, event.issue.unwrap_or_default(), &mut to)?;
         }
-        changes.push(Change {
-            field,
-            from: from.clone(),
-            to,
-        });
+        if field == Field::Account {
+            todays_names(conn, event, &mut from, &mut to)?;
+        }
+        changes.push(Change { field, from, to });
     }
     Ok(Edit { what, changes })
 }

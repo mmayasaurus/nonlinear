@@ -55,13 +55,15 @@ const show = (page: Page, place: string, texts: string[]) =>
     [place, texts, PIECE] as const,
   )
 
-test('every place in every part puts a text that somebody wrote into `Words`', async ({ page }) => {
+// Only the page knows the places, so each test takes every third one from its list.
+const PARTS = 3
+for (let part = 0; part < PARTS; part++) test(`every place in every part puts a text that somebody wrote into \`Words\`, ${String(part + 1)} of ${String(PARTS)}`, async ({ page }) => {
   test.slow()
   await openGallery(page, { only: 'parts' })
   const places = JSON.parse((await page.locator('main').getAttribute('data-places')) ?? '[]') as string[]
   expect(places.length).toBeGreaterThan(50)
   const slowest: [number, string][] = []
-  for (const place of places) {
+  for (const place of places.filter((_, i) => i % PARTS === part)) {
     for (const [i, kind] of HARDEST.entries()) {
       const { isOver, isThere, tooLong, apart } = await show(page, place, [hard(kind, i)])
       expect.soft({ isThere, tooLong, apart }, `${place}: ${kind}`).toEqual({ isThere: true, tooLong: 0, apart: 0 })

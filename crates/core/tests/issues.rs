@@ -1181,6 +1181,8 @@ fn what_each_reply_looks_up_about_questions_uses_an_index() {
 /// The index for the one thing asked about claims that have ended, how a crew
 /// member's last claim on an issue went, used to look at that issue's only.
 const PAST: &str = "claims_by_issue (issue_id=?)";
+/// Of a program whose companion may still report.
+const COMPANIONS: &str = "open_companions";
 
 /// The indexes that hold only what hasn't ended.
 const LIVE: [&str; 4] = [
@@ -1350,6 +1352,9 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
             // What asks for live claims must not go through the ended ones too.
             let indexes = if sql.contains("ended_at IS NULL") {
                 &LIVE[..]
+            } else if sql.contains("companion_heard IS NOT NULL") {
+                // A companion can go on after its shift. This index holds only those.
+                &[COMPANIONS]
             } else {
                 &[PAST]
             };
@@ -1360,7 +1365,7 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
             assert!(index.is_some() || one_row, "{step}\n{sql}");
         }
     }
-    let all = LIVE.iter().chain([&PAST]);
+    let all = LIVE.iter().chain([&PAST, &COMPANIONS]);
     assert_eq!(used, all.collect(), "all of them are needed");
     for index in LIVE {
         let made: String = b

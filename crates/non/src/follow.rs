@@ -24,10 +24,10 @@ use std::time::Duration;
 
 use nix::errno::Errno;
 use nix::unistd::{Pid, close, setsid};
-use nonlinear_wire::{Op, Place, Report};
+use nonlinear_wire::{FolderId, Op, Place, Report, SettingsOf};
 use serde::{Deserialize, Serialize};
 
-use crate::client::{Client, ClientError, SignedIn, WAIT, named_home};
+use crate::client::{Client, ClientError, WAIT, named_home};
 use crate::hook::within;
 use crate::output::{To, What, print};
 
@@ -54,31 +54,27 @@ const PATIENCE: Duration = Duration::from_secs(10);
 const OVER: Duration = Duration::from_secs(1);
 
 /// What it has to know.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Follow {
-    /// The agent's name.
-    name: String,
-    crew: Option<crate::client::RunCrew>,
+    /// A key is good only for the data folder it came from.
+    pub(crate) folder: Option<FolderId>,
+    /// Passed only on the pipe with the place. Never look up a new owner of the old name.
+    pub(crate) key: Option<String>,
     /// Where the run is, and what it is called.
-    place: Place,
+    pub(crate) place: Place,
     /// Whether `non run` could sign on. If not, this does once it can.
-    signed_on: bool,
+    pub(crate) signed_on: bool,
     /// How often it says that the program runs, in milliseconds.
     every: u64,
 }
 
 impl Follow {
-    pub(crate) fn new(
-        name: &str,
-        crew: Option<crate::client::RunCrew>,
-        place: &Place,
-        signed_on: bool,
-    ) -> Follow {
+    pub(crate) fn new(place: &Place) -> Follow {
         Follow {
-            name: name.into(),
-            crew,
+            folder: None,
+            key: None,
             place: place.clone(),
-            signed_on,
+            signed_on: false,
             every: u64::try_from(EVERY.as_millis()).unwrap_or(60_000),
         }
     }
@@ -116,12 +112,18 @@ impl Follow {
     }
 
     fn say_to(&mut self, mut client: Client, op: Op, wait: Duration) -> Result<(), ClientError> {
-        client.crew = self.crew.clone();
-        if client.sign_in(Some(&self.name), wait)? != SignedIn::Crew {
-            return Err(ClientError::NotRunning);
+        // Only the launcher can look up a key by name. By now that name may be taken.
+        client.run_key = Some(self.key.clone().ok_or(ClientError::NotRunning)?);
+        client.folder = self.folder;
+        let mut place = self.place.clone();
+        if matches!(op, Op::SignOn { .. }) {
+            // The launcher may have learned the account before sign-on timed out.
+            place.settings.get_or_insert(SettingsOf::Usual);
+        } else {
+            // A report from a revoked key names just the run.
+            place.settings = None;
         }
-        self.crew = client.crew.clone();
-        client.call(&self.place, op, wait).map(drop)
+        client.call(&place, op, wait).map(drop)
     }
 
     /// Goes on until the program has ended.
