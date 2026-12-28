@@ -11,11 +11,9 @@ import type { HookAnswer } from './types.ts'
 
 // The page "Hooks" with what the store has.
 
-/** Each question is a new one, also about the same place: `at` is its number. */
 interface Open {
   does: HookDoes
   place: HookPlace
-  at: number
 }
 
 export function LiveHooks() {
@@ -29,7 +27,7 @@ export function LiveHooks() {
   useAskedEvery(HOOKS, waits ? 10_000 : 60_000)
   useAskedOnReturn(HOOKS)
   const [open, setOpen] = useState<Open | null>(null)
-  const ask = (does: HookDoes) => (place: HookPlace) => { setOpen((now) => ({ does, place, at: (now?.at ?? 0) + 1 })) }
+  const ask = (does: HookDoes) => (place: HookPlace) => { setOpen({ does, place }) }
   const lookAgain = () => {
     store.askAgain(HOOKS).catch(() => {
       // It is asked again with everything else, once Nonlinear answers.
@@ -47,7 +45,6 @@ export function LiveHooks() {
       <HooksPage places={places} links={links} off={off} onAdd={ask('add')} onTakeAway={ask('take_away')} onLookAgain={lookAgain} />
       {open && (
         <Asking
-          key={open.at}
           does={open.does}
           place={places.find(({ id }) => id === open.place.id) ?? open.place}
           off={off}
@@ -69,7 +66,8 @@ interface AskingProps {
 }
 
 /** The question about one place. The lines that it shows are what the owner says yes to, so they
-    are asked for once, and don't change while somebody reads them. */
+    are asked for once, and don't change while somebody reads them. They go with the question: the
+    next one looks anew, also about the same place. */
 function Asking({ does, place, off, onLook, onClose }: AskingProps) {
   const store = useStore()
   const { id } = place

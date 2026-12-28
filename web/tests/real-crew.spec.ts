@@ -155,7 +155,8 @@ test.describe('the crew', () => {
   test('only what was changed is sent, and what somebody else changed is asked about', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
     const { id = 0, strengths = '' } = (await agentNamed(nonlinear, 'agent-a')) ?? {}
-    const page = await openWindow({ path: '/crew', mayComplain: true })
+    const page = await openWindow({ path: '/crew/hooks', mayComplain: true })
+    await page.getByRole('link', { name: 'Crew', exact: true }).click()
     const another = (from: string, to: string) => nonlinear.call({ edit: [{ what: { crew: id }, changes: [{ field: 'strengths', from, to }] }] })
     await menu(page, 'agent-a', 'Change it')
     await goodAt(page).fill('Mine')
@@ -183,7 +184,12 @@ test.describe('the crew', () => {
     await both.getByRole('button', { name: /^Keep “Theirs again”/ }).click()
     await expect(both).toHaveCount(0)
     await expect(goodAt(page)).toHaveValue('Theirs again')
-    await button(page, 'Cancel').click()
+    // That question is over, also for a window whose form is gone.
+    await page.goBack()
+    await expect(page.getByRole('list', { name: 'Hooks' })).toBeVisible()
+    await rested(page)
+    await expect(page.locator('.not-saved-bar, .dialog-frame')).toHaveCount(0)
+    await page.goForward()
     await expect(row(page, 'agent-a')).toContainText('Theirs again')
     await button(page, 'More about agent-a').click()
     await expect(page.getByRole('menuitem', { name: 'Change it' })).toBeVisible()
@@ -272,6 +278,7 @@ test.describe('the crew', () => {
   })
 
   test('bringing back is one call, its no stands on that line, and somebody else can be first', async ({ nonlinear, openWindow }) => {
+    programs(nonlinear)
     for (const name of ['agent-c', 'agent-d']) {
       const id = await nonlinear.call({ owner: { add_crew: { name, family: '', portrait: null, strengths: '', account_label: null, teams: [] } } })
       await nonlinear.call({ owner: { trash: [{ kind: 'crew', id: String(id) }] } })
@@ -299,8 +306,14 @@ test.describe('the crew', () => {
     await expect(page.locator('.not-saved-bar, .toast')).toHaveCount(0)
     await button(page, 'Bring back agent-d').focus()
     await rested(page)
+    // The two lists come with two answers. Here the one with the retired comes late.
+    const slow = await hold(page, 'basics')
     await page.keyboard.press('Enter')
+    await expect(row(page, 'agent-d')).toBeVisible()
+    await expect(gone('agent-d')).toHaveCount(0)
     await expect(row(page, 'agent-d').getByRole('link')).toBeFocused()
+    await slow.go()
+    await slow.end()
     await expect(gone('agent-d')).toHaveCount(0)
     expect(sent.count('put_back')).toBe(2)
   })
@@ -426,12 +439,26 @@ test.describe('AI accounts', () => {
     await button(page, 'Sign in… Codex').click()
     // The owner has signed in, and comes back to the window.
     nonlinear.program('codex', planCodex)
+    const asked = sent.count('accounts')
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect.poll(() => sent.count('accounts'), { timeout: 2_000 }).toBeGreaterThan(asked)
     await expect(line(page, 'Codex')).toContainText('Signed in with a plan')
     // Somebody signs out elsewhere: "Ask again" finds out.
     nonlinear.program('claude', noPlan)
     await page.locator('.settings-asked').getByRole('button', { name: 'Ask again' }).click()
     await expect(line(page, 'Claude')).toContainText('Not signed in')
+  })
+
+  test('whoever stays in the window sees by itself that a sign-in is done', async ({ nonlinear, openWindow }) => {
+    programs(nonlinear)
+    const page = await openWindow({ path: '/crew/accounts' })
+    const sent = sentBy(page)
+    await expect(line(page, 'Codex')).toContainText('Runs on a paid key')
+    // Nothing is asked by the clock before that.
+    expect(sent.count('accounts')).toBeLessThan(2)
+    await button(page, 'Sign in… Codex').click()
+    nonlinear.program('codex', planCodex)
+    await expect(line(page, 'Codex')).toContainText('Signed in with a plan', { timeout: 30_000 })
   })
 
   test('another account: a folder of its own, its sign-in at once, and in the other window too', async ({ nonlinear, openWindow }) => {
