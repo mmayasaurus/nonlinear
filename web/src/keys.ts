@@ -144,8 +144,8 @@ export interface KeyRead {
   does?: Does
   /** To hand in with the next key. */
   begun?: number | undefined
-  /** It came after G and leads nowhere. It is used up all the same: whoever meant to go
-      somewhere doesn't want to change an issue. */
+  /** It came after G, so it belongs to G and to nobody else. If it leads nowhere it is used up
+      all the same: whoever meant to go somewhere doesn't want to change an issue. */
   took?: true
 }
 
@@ -190,7 +190,7 @@ export function readKey(press: KeyPress, { where, isTyping, begun, now }: Situat
   if (mayGo && key === GO) return { begun: now }
   if (mayGo && begun !== undefined && now - begun <= LINGERS && !press.metaKey) {
     const place = bindings.find(({ area, keys }) => area === 'go' && keys.includes(key))
-    if (place) return { does: place.id }
+    if (place) return { does: place.id, took: true }
     // Only a letter or a sign is used up, and Esc, which takes the G back. An arrow, F5 or a
     // key with ⌃ or ⌥ was never meant as the second half, and does what it always does.
     const isLetter = press.key.length === 1 && press.key !== ' ' && !press.ctrlKey && !press.altKey

@@ -67,11 +67,11 @@ test('G and then a letter goes somewhere, and that letter means nothing else', (
   expect(first).toBeUndefined()
   expect(begun).toBe(1_000)
   const after = (key: string, ms = 300) => readKey(press(key), at('list', { begun, now: 1_000 + ms }))
-  expect(after('w')).toEqual({ does: 'waiting' })
-  expect(after('i')).toEqual({ does: 'inbox' })
-  expect(after('m')).toEqual({ does: 'mine' })
-  expect(after('a')).toEqual({ does: 'all' })
-  expect(after('c')).toEqual({ does: 'crew' })
+  expect(after('w')).toEqual({ does: 'waiting', took: true })
+  expect(after('i')).toEqual({ does: 'inbox', took: true })
+  expect(after('m')).toEqual({ does: 'mine', took: true })
+  expect(after('a')).toEqual({ does: 'all', took: true })
+  expect(after('c')).toEqual({ does: 'crew', took: true })
   // Not "select it", and not "status".
   for (const key of ['x', 's', 'p', 'j', '/', 'Escape']) expect(after(key), key).toEqual({ took: true })
   // A second G begins anew.
@@ -188,7 +188,7 @@ test('every line of the list says something, once, and each of its keys works', 
       const said = sign + (names[cap] ?? (cap.length === 1 ? cap.toLowerCase() : cap))
       const where = area === 'anywhere' || area === 'go' ? 'page' : area
       const begun = area === 'go' ? 900 : undefined
-      expect(readKey(press(said), at(where, { begun })), `${id}: ${key}`).toEqual({ does: id })
+      expect(readKey(press(said), at(where, { begun })), `${id}: ${key}`).toEqual(area === 'go' ? { does: id, took: true } : { does: id })
     }
   }
 })

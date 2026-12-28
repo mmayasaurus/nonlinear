@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef } from 'react'
 import { readKey, type Does, type Where } from '../../keys.ts'
+import { isComposing } from '../../parts/composing.ts'
 
 /** Something to write in. A box to tick is an `input` too, but nobody types there. */
 const WRITING =
@@ -15,31 +16,48 @@ const WRITING =
     arrows, J, K and X would act from every button and choice on that page.
 
     It hears a key last. What a part has used itself, and what `restKeys` holds back, doesn't
-    get here. */
+    get here. Only what comes after G it hears first: a row would take some of those letters for
+    itself, and whoever pressed G wants to go somewhere and not to change an issue. */
 export function useShortcuts(where: () => Exclude<Where, 'dialog'>, act: (does: Does) => boolean) {
   const begun = useRef<number>(undefined)
-  const onKey = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented) {
-      begun.current = undefined
-      return
-    }
-    const isOpen = document.querySelector('.veil, .pop') !== null
-    const read = readKey(event, {
-      where: isOpen ? 'dialog' : where(),
+  const read = (event: KeyboardEvent) =>
+    readKey(event, {
+      where: document.querySelector('.veil, .pop') !== null ? 'dialog' : where(),
       isTyping: event.target instanceof Element && event.target.closest(WRITING) !== null,
       begun: begun.current,
       now: event.timeStamp,
     })
-    begun.current = read.begun
-    if (read.took || (read.does && act(read.does))) event.preventDefault()
+  const onFirst = useEffectEvent((event: KeyboardEvent) => {
+    if (begun.current === undefined || isComposing(event)) return
+    const { does, took } = read(event)
+    // Anything else goes its usual way, and comes back here at the end of it.
+    if (!took) return
+    begun.current = undefined
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    if (does) act(does)
+  })
+  const onLast = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented) {
+      begun.current = undefined
+      return
+    }
+    const { does, begun: since } = read(event)
+    begun.current = since
+    if (does && act(does)) event.preventDefault()
   })
   useEffect(() => {
-    const listen = (event: KeyboardEvent) => {
-      onKey(event)
+    const first = (event: KeyboardEvent) => {
+      onFirst(event)
     }
-    window.addEventListener('keydown', listen)
+    const last = (event: KeyboardEvent) => {
+      onLast(event)
+    }
+    window.addEventListener('keydown', first, true)
+    window.addEventListener('keydown', last)
     return () => {
-      window.removeEventListener('keydown', listen)
+      window.removeEventListener('keydown', first, true)
+      window.removeEventListener('keydown', last)
     }
   }, [])
 }

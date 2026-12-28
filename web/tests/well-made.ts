@@ -102,7 +102,8 @@ export async function expectBigEnough(page: Page, inside = 'body'): Promise<numb
       // Links within a line of text may be as low as the line.
       if (one.closest('.markdown p, .markdown li')) continue
       const target = one.closest('label') ?? one
-      if (target.closest('[aria-hidden=true], [hidden]') || !target.checkVisibility()) continue
+      // What only the keyboard reaches isn't in sight until it has the focus, and counts then.
+      if (target.closest('[aria-hidden=true], [hidden], .unseen:not(:focus-within)') || !target.checkVisibility()) continue
       target.scrollIntoView({ block: 'center' })
       const { x, y, width, height } = target.getBoundingClientRect()
       seen++
