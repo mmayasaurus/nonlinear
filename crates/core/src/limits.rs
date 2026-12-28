@@ -125,7 +125,7 @@ impl Store {
         })
     }
 
-    /// What an account's program said last, whenever that was. Nothing if it never did.
+    /// What an account's program said last up to now. The clock may have run ahead.
     pub fn known_limits(
         &self,
         program: AiProgram,
@@ -133,8 +133,10 @@ impl Store {
     ) -> Result<Option<KnownLimits>, CoreError> {
         let (account, now) = (key(program, account), self.now());
         self.read(|conn| {
-            let sql = "SELECT max(at) FROM limit_readings WHERE account = ?1";
-            let Some(at) = conn.query_row(sql, [&account], |r| r.get::<_, Option<Ms>>(0))? else {
+            let sql = "SELECT max(at) FROM limit_readings WHERE account = ?1 AND at <= ?2";
+            let Some(at) =
+                conn.query_row(sql, params![account, now], |r| r.get::<_, Option<Ms>>(0))?
+            else {
                 return Ok(None);
             };
             let mut names = conn.prepare(
@@ -145,8 +147,8 @@ impl Store {
                 .collect::<Result<_, _>>()?;
             let mut limits = Vec::new();
             for name in names {
-                let readings = readings(conn, &account, &name, at - LOOK_BACK)?;
-                let newest = readings.iter().find(|one| one.at == at);
+                let readings = readings(conn, &account, &name, at)?;
+                let newest = readings.last();
                 limits.extend(newest.map(|one| LimitView {
                     name,
                     used: one.used,
@@ -193,14 +195,14 @@ fn readings(
     conn: &Connection,
     account: &str,
     name: &str,
-    from: Ms,
+    at: Ms,
 ) -> Result<Vec<Reading>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT used, full_again, at FROM limit_readings
-         WHERE account = ?1 AND name = ?2 AND at >= ?3 ORDER BY at",
+         WHERE account = ?1 AND name = ?2 AND at BETWEEN ?3 AND ?4 ORDER BY at",
     )?;
     let readings = statement
-        .query_map(params![account, name, from], |r| {
+        .query_map(params![account, name, at - LOOK_BACK, at], |r| {
             Ok(Reading {
                 used: r.get(0)?,
                 full_again: r.get(1)?,

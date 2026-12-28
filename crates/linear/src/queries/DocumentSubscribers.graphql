@@ -1,0 +1,8 @@
+query DocumentSubscribers($first: Int!, $after: String, $id: String!) {
+  document(id: $id) {
+    subscribers(first: $first, after: $after, includeArchived: true, includeDisabled: true) {
+      nodes { id }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

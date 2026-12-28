@@ -33,8 +33,8 @@ impl Store {
     /// Puts something into the trash. Owner only, as everything here.
     ///
     /// An issue that somebody works on doesn't go there like this, and neither does a project
-    /// or a team with one: the refusal names everybody. A crew member is retired: its work ends
-    /// as if it had let go, and its key stops working at once.
+    /// or a team with one. To retire somebody with claims, use `trash_all` and set `had`
+    /// to the claims the owner saw in `before_trash`.
     pub fn trash(&self, ctx: &Ctx, kind: TrashKind, id: &str) -> Result<(), CoreError> {
         let one = ToTrash {
             kind,

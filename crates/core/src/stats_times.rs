@@ -1,8 +1,11 @@
 //! How long things took: work, questions, and being stuck.
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, params};
 
 use crate::edit_events::name_of;
+use crate::undo_rules::held_after;
 use crate::{CoreError, Field, Ms};
 
 /// From one moment to another.
@@ -155,16 +158,6 @@ pub(crate) fn answered(conn: &Connection) -> Result<Vec<Answered>, CoreError> {
 
 // ---- Stuck ----
 
-/// One time that an issue was stuck.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Stay {
-    from: Ms,
-    to: Option<Ms>,
-    /// The calls that began and ended it.
-    began: Option<i64>,
-    ended: Option<i64>,
-}
-
 /// When an issue was stuck, each time once, in order. The last one goes on until `now` if it
 /// still is. Another reason is no other time. A mark that was taken back was never there, and
 /// one whose end was taken back goes on.
@@ -177,44 +170,38 @@ pub(crate) fn stuck_times(conn: &Connection, issue: i64, now: Ms) -> Result<Vec<
          ORDER BY id",
     )?;
     let mut rows = statement.query(params![issue, mark])?;
-    let mut stays: Vec<Stay> = Vec::new();
-    // The last one that was taken back, and by which call.
-    let mut never: Option<(Option<i64>, Stay)> = None;
+    let mut changes = HashSet::new();
+    let mut times = Vec::new();
+    let mut began = None;
     while let Some(row) = rows.next()? {
-        let (at, step): (Ms, Option<i64>) = (row.get(0)?, row.get(1)?);
-        let undoes: Option<i64> = row.get(2)?;
-        let last_ended = stays.last().and_then(|stay| stay.ended);
-        match (row.get(3)?, row.get(4)?) {
-            (false, true) => match never.take() {
-                Some((by, stay)) if undoes.is_some() && undoes == by => stays.push(stay),
-                _ if undoes.is_some() && undoes == last_ended => {
-                    if let Some(stay) = stays.last_mut() {
-                        (stay.to, stay.ended) = (None, None);
-                    }
-                }
-                _ => stays.push(Stay {
-                    from: at,
-                    to: None,
-                    began: step,
-                    ended: None,
-                }),
-            },
-            (true, false) => {
-                let Some(mut stay) = stays.pop() else {
-                    continue;
-                };
-                if undoes.is_some() && undoes == stay.began {
-                    never = Some((step, stay));
-                } else {
-                    (stay.to, stay.ended) = (Some(at), step);
-                    stays.push(stay);
-                }
+        let (was, is): (bool, bool) = (row.get(3)?, row.get(4)?);
+        if was == is {
+            continue;
+        }
+        if let Some(step) = row.get::<_, Option<i64>>(1)? {
+            changes.insert(step);
+            let undoes: Option<i64> = row.get(2)?;
+            // Count a change at its original time, however often it was taken back.
+            if undoes.is_some_and(|other| changes.contains(&other)) {
+                continue;
             }
-            _ => {}
+            // Taking back a status can itself be the first time a mark was cleared.
+            let then = undoes.is_none() || held_after(conn, step, step)?;
+            if held_after(conn, step, i64::MAX)? != then {
+                continue;
+            }
+        }
+        let at: Ms = row.get(0)?;
+        if is {
+            began = Some(at);
+        } else if let Some(from) = began.take() {
+            times.push((from, at.max(from)));
         }
     }
-    let time = |stay: Stay| (stay.from, stay.to.unwrap_or(now).max(stay.from));
-    Ok(stays.into_iter().map(time).collect())
+    if let Some(from) = began {
+        times.push((from, now.max(from)));
+    }
+    Ok(times)
 }
 
 /// The issues that ever were stuck.
