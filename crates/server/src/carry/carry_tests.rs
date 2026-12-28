@@ -129,7 +129,7 @@ fn we_count_only_where_the_carrier_doesnt_and_anew_each_month() {
 }
 
 /// What comes of an address where this is said to everything.
-fn call(answer: &'static str) -> (CarryError, Vec<String>) {
+fn answering(answer: String) -> (OverHttp, thread::JoinHandle<Vec<String>>) {
     let there = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", there.local_addr().unwrap());
     let said = thread::spawn(move || {
@@ -152,6 +152,11 @@ fn call(answer: &'static str) -> (CarryError, Vec<String>) {
             .collect()
     });
     let carrier = OverHttp::new(&address, Some(PATIENCE)).unwrap();
+    (carrier, said)
+}
+
+fn call(answer: &'static str) -> (CarryError, Vec<String>) {
+    let (carrier, said) = answering(answer.into());
     let error = carrier.about(&DoorKey::random().unwrap()).unwrap_err();
     (error, said.join().unwrap())
 }
@@ -365,13 +370,71 @@ fn one_wrong_now_cannot_spend_a_day_twice() {
     assert_eq!(used.fill_in(&limits).allowance[0].used, Some(60_006));
 }
 
-#[test]
-fn an_allowance_no_longer_named_loses_its_count() {
+fn about_with(limits: &CarrierLimits) -> OverHttp {
+    let body = serde_json::json!({
+        "speaks":[1], "program":"test", "version":"1", "parts":[], "limits":limits
+    })
+    .to_string();
+    answering(format!(
+        "HTTP/1.1 200 OK\r\nnonlinear: 1\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    ))
+    .0
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_day_ahead_for_both_now_and_about_keeps_the_count() {
+    check_wrong_day(86_400_000, 60_000, 3600).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_day_back_in_about_keeps_the_count() {
+    check_wrong_day(-86_400_000, 40_000, 5).await;
+}
+
+async fn check_wrong_day(offset: Ms, count: u64, seconds: u64) {
+    let home = DoorKey::random().unwrap();
+    let now = SystemClock.now();
+    let mut today = month(None);
+    today.allowance.truncate(1);
+    today.allowance[0].ends_at = now + 7_200_000;
+    let mut wrong = today.clone();
+    wrong.allowance[0].ends_at += offset;
     let mut used = Used::default();
-    let limits = month(None);
-    used.count(Of::Messages, 12, &limits, &reply_at(NOW));
-    used.count(Of::Out, 1, &CarrierLimits::default(), &reply_at(NOW));
-    assert_eq!(used.fill_in(&limits).allowance[0].used, Some(0));
+    let mut limits = today.clone();
+    used.count(Of::Messages, count, &limits, &reply_at(now));
+    let when = if offset > 0 {
+        now + offset
+    } else {
+        today.allowance[0].ends_at
+    };
+    used.refresh(&about_with(&wrong), &home, &mut limits, &reply_at(when))
+        .unwrap();
+    assert_eq!(limits, wrong);
+    used.count(Of::Messages, 1, &limits, &reply_at(now));
+    assert_eq!(used.fill_in(&today).allowance[0].used, Some(count));
+    tokio::time::advance(Duration::from_secs(seconds)).await;
+    used.refresh(&about_with(&today), &home, &mut limits, &reply_at(now))
+        .unwrap();
+    assert_eq!(limits, today);
+    used.count(Of::Messages, 1, &limits, &reply_at(now));
+    assert_eq!(used.fill_in(&limits).allowance[0].used, Some(count + 1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn about_is_checked_hourly_even_without_an_end() {
+    let mut used = Used::default();
+    let home = DoorKey::random().unwrap();
+    let mut empty = CarrierLimits::default();
+    let carrier = about_with(&month(None));
+    let reply = reply_at(0);
+    used.refresh(&carrier, &home, &mut empty, &reply).unwrap();
+    tokio::time::advance(Duration::from_secs(3599)).await;
+    used.refresh(&carrier, &home, &mut empty, &reply).unwrap();
+    assert!(empty.allowance.is_empty());
+    tokio::time::advance(Duration::from_secs(1)).await;
+    used.refresh(&carrier, &home, &mut empty, &reply).unwrap();
+    assert_eq!(empty, month(None));
 }
 
 #[test]

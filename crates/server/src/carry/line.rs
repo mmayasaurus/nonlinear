@@ -1,7 +1,10 @@
 //! A line to the same checked address as the short calls. No redirect or proxy.
 use super::{CarryError, Line, over_http::response};
 use futures_util::{SinkExt, StreamExt};
-use nonlinear_wire::carry::{ANSWER_MOST, AtDoor, Frame, News, Say, bundle, unbundle};
+use nonlinear_wire::carry::{
+    ANSWER_MOST, AtDoor, Frame, MESSAGE_HEADER, MESSAGE_SECONDS, News, Say, bundle, message_time,
+    unbundle,
+};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -23,7 +26,7 @@ use tokio_tungstenite::{
 };
 
 type Packet = (News, Vec<Frame>);
-type Out = (Message, mpsc::SyncSender<()>);
+type Out = (Message, bool, mpsc::SyncSender<()>);
 
 struct Connection {
     stop: Arc<Notify>,
@@ -112,8 +115,19 @@ pub(super) fn open(
                             Err(_) => return Err(CarryError::NotThere),
                         };
                     response(101, reply.headers(), Vec::new(), true)?;
+                    let mut times = reply.headers().get_all(MESSAGE_HEADER).iter();
+                    let limit = match times.next() {
+                        Some(h) if times.next().is_none() => h
+                            .to_str()
+                            .ok()
+                            .and_then(message_time)
+                            .ok_or(CarryError::NotThere)?,
+                        // Earlier carriers used an hour without naming it.
+                        None => Duration::from_secs(MESSAGE_SECONDS),
+                        _ => return Err(CarryError::NotThere),
+                    };
                     socket.send(Message::text(first)).await.map_err(gone)?;
-                    serve(socket, out, &answer, &bytes, &heard).await
+                    serve(socket, out, &answer, &bytes, &heard, limit).await
                 };
                 tokio::select! {
                     _ = stop.notified() => (),
@@ -150,12 +164,19 @@ async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     answer: &mpsc::SyncSender<Result<Packet, CarryError>>,
     bytes: &AtomicUsize,
     heard: &Notify,
+    limit: Duration,
 ) -> Result<(), CarryError> {
+    let pending = AtomicUsize::new(0);
     let (mut writer, mut reader) = socket.split();
     let sending = async {
         loop {
             tokio::select! {
-                Some((message, sent)) = out.recv() => {
+                Some((message, piece, sent)) = out.recv() => {
+                    // The next "here" has to wait behind this write. Finishing
+                    // the write only tells us the local system took the bytes.
+                    if piece && pending.fetch_add(1, Ordering::Relaxed) == 0 {
+                        heard.notify_one();
+                    }
                     writer.send(message).await.map_err(gone)?;
                     sent.send(()).map_err(gone)?;
                 }
@@ -181,6 +202,18 @@ async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
                     if let News::UsedUp { until } = news {
                         return Err(CarryError::UsedUp { until: Some(until) });
                     }
+                    if matches!(
+                        news,
+                        News::Posted(_)
+                            | News::Full
+                            | News::Pace { .. }
+                            | News::Wait { .. }
+                            | News::TooBig { .. }
+                    ) && pending.load(Ordering::Relaxed) > 0
+                        && pending.fetch_sub(1, Ordering::Relaxed) == 1
+                    {
+                        heard.notify_one();
+                    }
                     let size = frames.iter().map(|f| f.0.len()).sum::<usize>();
                     if bytes.fetch_add(size, Ordering::Relaxed) + size > ANSWER_MOST as usize {
                         return Err(CarryError::NotThere);
@@ -201,11 +234,16 @@ async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
         }
     };
     let silence = async {
-        while timeout(Duration::from_secs(90), heard.notified())
-            .await
-            .is_ok()
-        {}
-        Err(CarryError::NotThere)
+        loop {
+            let wait = if pending.load(Ordering::Relaxed) == 0 {
+                Duration::from_secs(90)
+            } else {
+                limit
+            };
+            if timeout(wait, heard.notified()).await.is_err() {
+                return Err(CarryError::NotThere);
+            }
+        }
     };
     let result = tokio::select! {
         result = silence => result,
@@ -254,7 +292,7 @@ impl Line for Connection {
             bundle(what, frame.map(std::slice::from_ref).unwrap_or_default()).map_err(gone)?;
         let (done, ack) = mpsc::sync_channel(1);
         self.send
-            .try_send((Message::binary(bytes), done))
+            .try_send((Message::binary(bytes), frame.is_some(), done))
             .map_err(gone)?;
         match self.patience {
             Some(t) => ack
@@ -275,22 +313,40 @@ mod tests {
     use super::*;
     use tokio_tungstenite::{WebSocketStream, tungstenite::protocol::Role};
 
+    struct TestLine {
+        peer: WebSocketStream<tokio::io::DuplexStream>,
+        send: queue::Sender<Out>,
+        answers: mpsc::Receiver<Result<Packet, CarryError>>,
+        run: tokio::task::JoinHandle<Result<(), CarryError>>,
+    }
+
+    async fn connected(seconds: &str) -> TestLine {
+        let (a, b) = tokio::io::duplex(4096);
+        let peer = WebSocketStream::from_raw_socket(b, Role::Server, None).await;
+        let (send, recv) = queue::channel(1);
+        let (tx, answers) = mpsc::sync_channel(4);
+        let limit = message_time(seconds).unwrap();
+        let run = tokio::spawn(async move {
+            let heard = Notify::new();
+            let socket =
+                WebSocketStream::from_raw_socket(watch_reads(a, &heard), Role::Client, None).await;
+            serve(socket, recv, &tx, &AtomicUsize::new(0), &heard, limit).await
+        });
+        TestLine {
+            peer,
+            send,
+            answers,
+            run,
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_slow_message_keeps_the_client_listening() {
         use tokio_tungstenite::tungstenite::protocol::frame::{
             Frame,
             coding::{Data, OpCode},
         };
-        let (a, b) = tokio::io::duplex(4096);
-        let mut peer = WebSocketStream::from_raw_socket(b, Role::Server, None).await;
-        let (_send, recv) = queue::channel(1);
-        let (tx, rx) = mpsc::sync_channel(1);
-        let run = tokio::spawn(async move {
-            let heard = Notify::new();
-            let socket =
-                WebSocketStream::from_raw_socket(watch_reads(a, &heard), Role::Client, None).await;
-            serve(socket, recv, &tx, &AtomicUsize::new(0), &heard).await
-        });
+        let mut line = connected("3600").await;
         let bytes = bundle(&News::Looking, &[]).unwrap();
         for i in 0..4 {
             let part = if i == 3 {
@@ -299,37 +355,92 @@ mod tests {
                 &bytes[i..i + 1]
             };
             let kind = if i == 0 { Data::Binary } else { Data::Continue };
-            peer.send(Message::Frame(Frame::message(
-                part.to_vec(),
-                OpCode::Data(kind),
-                i == 3,
-            )))
-            .await
-            .unwrap();
+            line.peer
+                .send(Message::Frame(Frame::message(
+                    part.to_vec(),
+                    OpCode::Data(kind),
+                    i == 3,
+                )))
+                .await
+                .unwrap();
             sleep(Duration::from_secs(40)).await;
         }
-        assert_eq!(rx.try_recv().unwrap().unwrap(), (News::Looking, vec![]));
-        run.abort();
+        assert_eq!(
+            line.answers.try_recv().unwrap().unwrap(),
+            (News::Looking, vec![])
+        );
+        line.run.abort();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_upload_gets_its_receipt_then_silence_ends_the_line() {
+        let mut line = connected("3600").await;
+        let (done, _sent) = mpsc::sync_channel(1);
+        let piece = Message::binary(vec![1; 8192]);
+        line.send.send((piece.clone(), true, done)).await.unwrap();
+        sleep(Duration::from_secs(100)).await;
+        assert!(!line.run.is_finished(), "the upload is still in progress");
+        assert_eq!(line.peer.next().await.unwrap().unwrap(), piece);
+        line.peer
+            .send(Message::binary(bundle(&News::Looking, &[]).unwrap()))
+            .await
+            .unwrap();
+        sleep(Duration::from_secs(110)).await;
+        assert!(
+            !line.run.is_finished(),
+            "looking is not a receipt for the piece"
+        );
+        let posted = News::Posted(nonlinear_wire::carry::Taken::New);
+        line.peer
+            .send(Message::binary(bundle(&posted, &[]).unwrap()))
+            .await
+            .unwrap();
+        let start = tokio::time::Instant::now();
+        assert_eq!(line.run.await.unwrap(), Err(CarryError::NotThere));
+        assert_eq!(start.elapsed().as_secs(), 90);
+        assert_eq!(line.answers.try_recv().unwrap().unwrap().0, News::Looking);
+        assert_eq!(line.answers.try_recv().unwrap().unwrap().0, posted);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unanswered_piece_gets_the_carriers_message_time() {
+        for seconds in ["124", "none"] {
+            let mut line = connected(seconds).await;
+            let (done, _sent) = mpsc::sync_channel(1);
+            let start = tokio::time::Instant::now();
+            line.send
+                .send((Message::binary(vec![1]), true, done))
+                .await
+                .unwrap();
+            assert!(matches!(
+                line.peer.next().await,
+                Some(Ok(Message::Binary(_)))
+            ));
+            if seconds == "none" {
+                sleep(Duration::from_secs(7200)).await;
+                assert!(!line.run.is_finished());
+                drop(line.peer);
+            }
+            assert_eq!(line.run.await.unwrap(), Err(CarryError::NotThere));
+            assert_eq!(
+                start.elapsed().as_secs(),
+                if seconds == "none" { 7200 } else { 124 }
+            );
+        }
     }
 
     #[tokio::test(start_paused = true)]
     async fn the_client_says_here_and_notices_a_silent_carrier() {
-        let (a, b) = tokio::io::duplex(4096);
-        let mut peer = WebSocketStream::from_raw_socket(b, Role::Server, None).await;
-        let (_send, recv) = queue::channel(1);
-        let (tx, _rx) = mpsc::sync_channel(1);
+        let mut line = connected("3600").await;
         let start = tokio::time::Instant::now();
-        let run = tokio::spawn(async move {
-            let heard = Notify::new();
-            let socket =
-                WebSocketStream::from_raw_socket(watch_reads(a, &heard), Role::Client, None).await;
-            serve(socket, recv, &tx, &AtomicUsize::new(0), &heard).await
-        });
         for n in [30, 60] {
-            assert_eq!(peer.next().await.unwrap().unwrap(), Message::text("here"));
+            assert_eq!(
+                line.peer.next().await.unwrap().unwrap(),
+                Message::text("here")
+            );
             assert_eq!(start.elapsed().as_secs(), n);
         }
-        assert_eq!(run.await.unwrap(), Err(CarryError::NotThere));
+        assert_eq!(line.run.await.unwrap(), Err(CarryError::NotThere));
         assert_eq!(start.elapsed().as_secs(), 90);
     }
 }

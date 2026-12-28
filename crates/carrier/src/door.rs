@@ -238,6 +238,16 @@ pub(crate) async fn door(State(app): State<Arc<App>>, request: Request) -> Respo
     {
         let headers = reply.headers_mut();
         headers.insert(CARRY_HEADER, HeaderValue::from(CARRY));
+        let seconds = app
+            .settings
+            .message
+            .map_or(HeaderValue::from_static("none"), |time| {
+                HeaderValue::from(
+                    time.as_secs()
+                        .saturating_add(u64::from(time.subsec_nanos() != 0)),
+                )
+            });
+        headers.insert(nonlinear_wire::carry::MESSAGE_HEADER, seconds);
         headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
         return reply;
     }

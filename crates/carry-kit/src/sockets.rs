@@ -39,6 +39,19 @@ fn connect(kit: &Kit) -> Result<Socket, Stop> {
     {
         return wrong("the upgrade is missing the carrier headers");
     }
+    let mut times = reply
+        .headers()
+        .get_all(nonlinear_wire::carry::MESSAGE_HEADER)
+        .iter();
+    if times
+        .next()
+        .and_then(|h| h.to_str().ok())
+        .and_then(nonlinear_wire::carry::message_time)
+        .is_none()
+        || times.next().is_some()
+    {
+        return wrong("the upgrade needs one message time in seconds or none");
+    }
     Ok(socket)
 }
 

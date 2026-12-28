@@ -56,7 +56,9 @@ impl Settings {
             },
             queue: 32,
             patience: Some(std::time::Duration::from_secs(10)),
-            message: Some(std::time::Duration::from_secs(3600)),
+            message: Some(std::time::Duration::from_secs(
+                nonlinear_wire::carry::MESSAGE_SECONDS,
+            )),
             slow: Some(std::time::Duration::from_secs(10)),
             quiet: Some(std::time::Duration::from_secs(90)),
             requests_a_day: None,

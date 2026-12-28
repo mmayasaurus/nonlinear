@@ -223,12 +223,17 @@ person across all its rooms since midnight UTC). Omit both for a door. Set every
 `used` to `null` for a door, even one that may write.
 
 Once the day runs out, pause sending. The home counts use and sets its pace by
-`now` in the latest exchange. Whatever end the carrier names, check again
-within an hour. When `now` reaches or passes any `ends_at`, ask `about` once
+`now` in the latest exchange. Ask `about` again within an hour even if no
+allowance ends. When `now` reaches or passes any `ends_at`, ask `about` once
 for all the limits. If the dates stay old or the call fails, wait at least
 five seconds by the home's own timer before asking again. Keep counting meanwhile.
-Drop a count only when the limits no longer name it or both clocks are at
-least a day past its end. Where you can, still let the home call
+An answer to `about` can have the same wrong date. Keep a count even when
+it disappears from the list. Drop it only when both clocks are at least a
+day past its end. The Rust client keeps 4,096 separate counts per carrier
+unless the home sets another number with `Used::with_limit`. If dates keep
+changing and no more fit, it treats the extra allowances as spent.
+
+Where you can, still let the home call
 `about`, `PUT` and `DELETE` and count them as usual. That way it can find the busy place
 and shut the door. The Rust carrier does this. The kit doesn't ask for it.
 
@@ -386,7 +391,12 @@ makes it safe to give somebody old text. The home seals the right history for th
 ## Open lines
 
 Upgrade **GET `/v1/line`** to WebSocket version 13 with the usual response headers
-for `carry/1`. No query, key, cookie or subprotocol is needed. Send no place or key
+for `carry/1`. In the 101 reply add one `Nonlinear-Message` header. Give the
+seconds allowed for a message as a positive whole number, or `none`. Rust
+takes this from `CARRIER_MESSAGE`. The client assumes 3,600 seconds if an
+older carrier omits it.
+
+No query, key, cookie or subprotocol is needed. Send no place or key
 in the address or headers. The first message is a JSON **text** array, at most
 1,048,576 bytes. Use a distinct place for each entry, all of one home.
 
@@ -411,15 +421,23 @@ no room, answer `"full"` and keep the old lines. Replace them only on admission.
 **A sign of life.** After 30 seconds without sending anything the device
 sends the text `here`. Answer with the same text. These are the only text
 messages after the list. Neither spends a call or a live turn. The client
-ends a line after 90 seconds without a byte. The Rust carrier does
-the same unless `CARRIER_QUIET` says otherwise. Remove the line from `looking`
+normally ends a line after 90 seconds without a byte. The Rust carrier
+uses 90 seconds unless `CARRIER_QUIET` says otherwise. Remove the line from `looking`
 as soon as it ends. WebSocket pings and pongs still work. A page needs none.
+
+While a piece goes out, `here` may have to wait behind it. From the start
+of the write until the last receipt, the client waits `Nonlinear-Message`
+seconds for a sign of life. A step from another place isn't a receipt.
+After the last receipt the wait is 90 seconds again. With `none`, silence
+alone cannot end a pending upload. A broken socket or the deadline of a
+blocked send still ends the line.
 
 Every incoming byte counts on both sides. A slow piece may take more than
 90 seconds. The first list still has to arrive within `CARRIER_PATIENCE`.
 After admission, give an unfinished message that long to make progress and
-at most `CARRIER_MESSAGE` in all. A ping between fragments doesn't restart
-that hour. Keep a finite deadline so a trickle can't hold a place forever.
+at most `CARRIER_MESSAGE` in all. A ping on its own leaves no message open.
+A ping between fragments doesn't restart the hour. Keep a finite deadline
+so a trickle can't hold a place forever.
 
 Every other message after the list is a **binary WebSocket message** with one bundle.
 The table gives its JSON part. Only rows that say “frame” carry a second part,

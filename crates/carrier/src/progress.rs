@@ -15,8 +15,16 @@ use tokio::{
     time::{Instant, sleep_until},
 };
 
+use tungstenite::protocol::frame::{FrameHeader, coding::OpCode};
+
 pub struct Listening(pub TcpListener);
-pub struct Stream(TcpStream, Progress);
+pub struct Stream {
+    tcp: TcpStream,
+    progress: Progress,
+    header: Vec<u8>,
+    left: u64,
+    fragmented: bool,
+}
 
 #[derive(Clone)]
 pub struct Progress {
@@ -35,15 +43,18 @@ impl Listener for Listening {
     async fn accept(&mut self) -> (Stream, SocketAddr) {
         let (tcp, addr) = Listener::accept(&mut self.0).await;
         (
-            Stream(
+            Stream {
                 tcp,
-                Progress {
+                header: Vec::new(),
+                left: 0,
+                fragmented: false,
+                progress: Progress {
                     heard: watch::Sender::new(None),
                     began: watch::Sender::new(None),
                     read: watch::Sender::new(None),
                     wrote: watch::Sender::new(None),
                 },
-            ),
+            },
             addr,
         )
     }
@@ -51,7 +62,49 @@ impl Listener for Listening {
 
 impl Connected<IncomingStream<'_, Listening>> for Progress {
     fn connect_info(stream: IncomingStream<'_, Listening>) -> Self {
-        stream.io().1.clone()
+        stream.io().progress.clone()
+    }
+}
+
+impl Stream {
+    // Axum hands us a ping either way. Ask tungstenite where each frame
+    // ends so we know whether the ping interrupted a longer message.
+    fn incoming(&mut self, mut data: &[u8]) -> io::Result<()> {
+        let now = Instant::now();
+        let mut began = *self.progress.began.borrow();
+        while !data.is_empty() {
+            began.get_or_insert(now);
+            if self.left == 0 {
+                // Even a split header fits in 14 bytes. Skip the payload.
+                let before = self.header.len();
+                let take = data.len().min(14 - before);
+                self.header.extend_from_slice(&data[..take]);
+                let mut cursor = io::Cursor::new(&self.header);
+                let Some((head, size)) =
+                    FrameHeader::parse(&mut cursor).map_err(io::Error::other)?
+                else {
+                    break;
+                };
+                data = &data[cursor.position() as usize - before..];
+                self.header.clear();
+                self.left = size;
+                if matches!(head.opcode, OpCode::Data(_)) {
+                    self.fragmented = !head.is_final;
+                }
+            }
+            let skip = self.left.min(data.len() as u64);
+            data = &data[skip as usize..];
+            self.left -= skip;
+            if self.left == 0 && !self.fragmented {
+                began = None;
+            }
+        }
+        self.progress.heard.send_replace(Some(now));
+        self.progress.read.send_replace(began.map(|_| now));
+        if *self.progress.began.borrow() != began {
+            self.progress.began.send_replace(began);
+        }
+        Ok(())
     }
 }
 
@@ -62,14 +115,10 @@ impl AsyncRead for Stream {
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
         let before = buf.filled().len();
-        let result = Pin::new(&mut self.0).poll_read(cx, buf);
-        if buf.filled().len() > before {
-            let now = Some(Instant::now());
-            self.1.heard.send_replace(now);
-            self.1.read.send_replace(now);
-            if self.1.began.borrow().is_none() {
-                self.1.began.send_replace(now);
-            }
+        let result = Pin::new(&mut self.tcp).poll_read(cx, buf);
+        // Only the WebSocket upgrade starts the clock.
+        if buf.filled().len() > before && self.progress.heard.borrow().is_some() {
+            self.incoming(&buf.filled()[before..])?;
         }
         result
     }
@@ -81,17 +130,17 @@ impl AsyncWrite for Stream {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let result = Pin::new(&mut self.0).poll_write(cx, buf);
-        if matches!(result, Poll::Ready(Ok(1..))) && self.1.wrote.borrow().is_some() {
-            self.1.wrote.send_replace(Some(Instant::now()));
+        let result = Pin::new(&mut self.tcp).poll_write(cx, buf);
+        if matches!(result, Poll::Ready(Ok(1..))) && self.progress.wrote.borrow().is_some() {
+            self.progress.wrote.send_replace(Some(Instant::now()));
         }
         result
     }
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.0).poll_flush(cx)
+        Pin::new(&mut self.tcp).poll_flush(cx)
     }
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.0).poll_shutdown(cx)
+        Pin::new(&mut self.tcp).poll_shutdown(cx)
     }
 }
 

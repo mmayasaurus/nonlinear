@@ -238,3 +238,60 @@ fn a_trickle_cannot_keep_an_unfinished_message_forever() {
         .unwrap();
     ended(&mut line);
 }
+
+#[test]
+fn a_ping_on_its_own_leaves_no_message_open() {
+    let ours = Ours::with_limits(None, |s| s.message = Some(Duration::from_millis(350)));
+    let (mut line, _) = opened(&ours);
+    for n in 0..5 {
+        let body = vec![n; 17];
+        line.send(Message::Ping(body.clone().into())).unwrap();
+        assert_eq!(line.read().unwrap(), Message::Pong(body.into()));
+        std::thread::sleep(Duration::from_millis(120));
+    }
+    line.send(Message::text("here")).unwrap();
+    assert_eq!(line.read().unwrap(), Message::text("here"));
+}
+
+#[test]
+fn a_ping_between_fragments_does_not_restart_the_message_clock() {
+    let ours = Ours::with_limits(None, |s| s.message = Some(Duration::from_millis(600)));
+    let (mut line, _) = opened(&ours);
+    line.send(Message::Frame(Frame::message(
+        vec![1],
+        OpCode::Data(Data::Binary),
+        false,
+    )))
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    line.send(Message::Ping(vec![7].into())).unwrap();
+    assert_eq!(line.read().unwrap(), Message::Pong(vec![7].into()));
+    line.send(Message::Frame(Frame::message(
+        vec![2],
+        OpCode::Data(Data::Continue),
+        false,
+    )))
+    .unwrap();
+    // A restarted clock would let the line live another 300 ms.
+    line.get_mut()
+        .set_read_timeout(Some(Duration::from_millis(480)))
+        .unwrap();
+    ended(&mut line);
+}
+
+#[test]
+fn a_line_names_the_message_time_even_without_a_limit() {
+    for (seconds, expected) in [(Some(3600), "3600"), (Some(124), "124"), (None, "none")] {
+        let ours = Ours::with_limits(None, |s| s.message = seconds.map(Duration::from_secs));
+        let host = ours.address.strip_prefix("http://").unwrap();
+        let stream = TcpStream::connect(host).unwrap();
+        let (_, reply) = tungstenite::client(format!("ws://{host}/v1/line"), stream).unwrap();
+        assert_eq!(
+            reply
+                .headers()
+                .get("nonlinear-message")
+                .and_then(|v| v.to_str().ok()),
+            Some(expected)
+        );
+    }
+}

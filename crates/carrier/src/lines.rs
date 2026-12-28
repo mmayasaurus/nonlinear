@@ -432,6 +432,7 @@ async fn run(
     progress: Progress,
 ) -> io::Result<()> {
     let patience = app.settings.patience;
+    progress.heard.send_replace(Some(Instant::now()));
     let first = match patience.into_iter().chain(app.settings.message).min() {
         Some(d) => timeout(d, read(&mut stream))
             .await
@@ -491,17 +492,12 @@ async fn run(
     let (mut writer, mut reader) = stream.split();
     let (receipts, mut replies) = mpsc::channel(app.settings.queue);
     progress.heard.send_replace(Some(Instant::now()));
-    progress.began.send_replace(None);
-    progress.read.send_replace(None);
     let incoming = async {
         while let Some(packet) = reader.next().await {
             let packet = packet.map_err(io::Error::other)?;
-            progress.read.send_replace(None);
             if matches!(packet, Message::Ping(_) | Message::Pong(_)) {
                 continue;
             }
-            // A ping can come between fragments. It doesn't finish the message.
-            progress.began.send_replace(None);
             // Reserve space before doing anything that needs a receipt.
             let slot = receipts.reserve().await.map_err(io::Error::other)?;
             let (message, last) = match packet {
