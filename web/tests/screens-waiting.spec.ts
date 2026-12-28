@@ -746,6 +746,42 @@ test('My issues has each issue once, and Enter opens one', async ({ page }) => {
   await expect(page).toHaveURL(/#TST-21$/)
 })
 
+test('an agent takes the issue away that has the focus in My issues: the next one gets it, and the Enter for the old one opens nothing', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'MyIssues')
+  await page.clock.pauseAt(Date.now() + 60_000)
+  const issue = (id: string) => page.getByRole('grid', { name: 'My issues' }).getByRole('row', { name: new RegExp(id) })
+  await issue('TST-18').focus()
+  await page.clock.runFor(1000)
+  await meanwhile(page, 'mine-gone')
+  await until(page, () => expect(issue('TST-18')).toHaveCount(0, { timeout: 100 }))
+  await until(page, () => expect(page.locator('[data-issue]:focus')).toHaveCount(1, { timeout: 100 }))
+  const next = await page.locator('[data-issue]:focus').getAttribute('data-issue')
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(100)
+  expect(new URL(page.url()).hash).toBe('')
+  // After a pause the keys are the owner's again.
+  await page.clock.runFor(500)
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`#${next ?? 'none'}$`))
+})
+
+test('whoever takes the last flag off an issue in My issues goes on at the next one', async ({ page }) => {
+  await open(page, 'MyIssues')
+  const issue = (id: string) => page.getByRole('grid', { name: 'My issues' }).getByRole('row', { name: new RegExp(id) })
+  await issue('TST-21').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(issue('TST-21').getByRole('button', { name: /more, show all/ })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Take it off' }).press('Enter')
+  await expect(issue('TST-21')).toHaveCount(0)
+  await expect(page.locator('[data-issue]:focus')).toHaveCount(1)
+  // Their own press took it away, so the next key is heard at once.
+  const next = await page.locator('[data-issue]:focus').getAttribute('data-issue')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`#${next ?? 'none'}$`))
+})
+
 test('how to work here is changed in its place, Cancel keeps the words, and nothing of an agent’s is written over', async ({ page }) => {
   await open(page, 'BrainPage')
   const was = 'No two agents ever do the same work, and the owner can always see who has what. Write in plain English. If you need a technical word, explain it.'
