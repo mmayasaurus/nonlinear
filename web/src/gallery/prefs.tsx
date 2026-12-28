@@ -659,7 +659,27 @@ function Back({ closed = false, ...props }: Pick<GoBackProps, 'since'> & Partial
 
 function General({ mac }: { mac: MacNotices }) {
   const off = useAway()
+  // As the store keeps a field: what is written is a draft until the server has taken it.
   const [name, setName] = useState('Fred')
+  const [draft, setDraft] = useState<string | null>(null)
+  const [refused, setRefused] = useState<string | null>(null)
+  const save = () => {
+    if (draft === null || isAway) return
+    if (draft.trim() === name) {
+      setDraft(null)
+      return
+    }
+    note('name', draft)
+    setRefused(null)
+    server(() => {
+      if (asked.has('refuses')) {
+        setRefused('An agent is called that already. Take another name.')
+        return
+      }
+      setName(draft.trim())
+      setDraft((now) => (now === draft ? null : now))
+    })
+  }
   const [atLogin, setAtLogin] = useState(false)
   const [tells, setTells] = useState<Telling[]>(tellings.filter(({ usual }) => usual).map(({ id }) => id))
   return (
@@ -667,8 +687,18 @@ function General({ mac }: { mac: MacNotices }) {
       <Preferences
         pages={pages}
         saving="saved"
-        name={name}
-        onName={setName}
+        name={{
+          value: draft ?? name,
+          onChange: setDraft,
+          saveTyped: save,
+          saveShown: save,
+          reset: () => {
+            setDraft(null)
+            setRefused(null)
+          },
+          isWritten: draft !== null,
+        }}
+        nameRefused={refused}
         atLogin={atLogin}
         onAtLogin={setAtLogin}
         non={{ path: '~/.local/bin/non', works: true }}

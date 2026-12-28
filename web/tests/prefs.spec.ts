@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { usualLook } from '../src/theme/look.ts'
 import { expectNoBarriers, heldIn, palettes, pointAt, press, sayHeld, twice } from './gallery.ts'
 
@@ -100,17 +100,58 @@ for (const { theme, mode } of looks) {
   })
 }
 
-test('a name is saved when its field is left, and an empty one never', async ({ page }) => {
+/** A key as an input method leaves it: the Enter that takes a word, the Esc that takes a
+    proposal back. */
+const played = (one: Locator, key: string, more: { keyCode: number; isComposing?: boolean }) =>
+  one.evaluate((at, [name, init]) => at.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init })), [key, more] as const)
+
+test('a name is a draft until the server has it: a no, an empty name and a server that is away lose nothing', async ({ page }) => {
   await open(page, 'Preferences')
   const name = page.getByRole('textbox', { name: 'Your name' })
+  const saved = page.locator('.prefs-saved')
+  await expect(saved).toHaveText('Everything is saved')
+  // An empty name is never sent, and "saved" isn't said beside it.
   await name.fill('   ')
   await name.press('Tab')
   await expect(page.getByText('Your agents have to call you something. Write a name.')).toBeVisible()
+  await expect(saved).toHaveText('Your name isn’t saved yet')
+  await name.press('Enter')
+  expect(await asked(page)).toEqual([])
   await name.press('Escape')
   await expect(name).toHaveValue('Fred')
-  await name.fill('Fred B ')
+  await expect(saved).toHaveText('Everything is saved')
+
+  // The Enter that takes a word of an input method saves no half name, and its Esc throws nothing away.
+  await name.fill('ふれ')
+  await played(name, 'Enter', { keyCode: 229 })
+  await played(name, 'Enter', { keyCode: 13, isComposing: true })
+  await played(name, 'Escape', { keyCode: 229 })
+  await expect(name).toHaveValue('ふれ')
+  expect(await asked(page)).toEqual([])
+
+  // Enter saves, and so does leaving the field.
+  await name.fill('Fred B')
+  await name.press('Enter')
+  await expect(saved).toHaveText('Everything is saved')
+  await name.fill('Fred C')
   await name.press('Tab')
-  await expect(name).toHaveValue('Fred B')
+  await expect(name).toHaveValue('Fred C')
+  expect(await asked(page)).toEqual(['name "Fred B"', 'name "Fred C"'])
+
+  // Nonlinear goes away while somebody types: what was typed stays, and nothing says "saved".
+  await name.fill('Fred D')
+  await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
+  await name.press('Tab')
+  await expect(name).toHaveValue('Fred D')
+  await expect(saved).toHaveText('Your name isn’t saved yet')
+
+  // The server says no: the name that was typed is still there, with the server's words.
+  await open(page, 'Preferences', { refuses: '' })
+  await name.fill('agent-a')
+  await name.press('Enter')
+  await expect(name).toHaveValue('agent-a')
+  await expect(page.getByText('It wasn’t saved. An agent is called that already. Take another name.')).toBeVisible()
+  await expect(saved).toHaveText('Your name wasn’t saved')
 })
 
 test('what the Mac tells is chosen by the keyboard, and is off while nothing answers', async ({ page }) => {

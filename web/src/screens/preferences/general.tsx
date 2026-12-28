@@ -1,7 +1,8 @@
-import { useState } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
+import type { DraftState } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { About } from '../said/about.tsx'
 import { PreferencesColumn, PreferencesHead, Setting, type PreferencesPages, type Saving } from './head.tsx'
@@ -10,14 +11,35 @@ import { tellings, type Telling } from './telling.ts'
 /** What the Mac says about notices of Nonlinear. `unasked`: it hasn't asked the owner yet. */
 export type MacNotices = 'allowed' | 'unasked' | 'off'
 
+/** A field of something that is there, as `useField` of the store gives it: hand that on as it
+    is. What is written is a draft until the server has it, and the store keeps the draft. So
+    it is still there after a no, after the page was left, and while Nonlinear doesn't answer. */
+export interface Writing {
+  /** What the field shows: what somebody is writing, or else what is there. */
+  value: string
+  /** Each letter. */
+  onChange: (text: string) => void
+  /** For a field that is left: sends what was typed in this window. */
+  saveTyped: () => void
+  /** For Enter: sends what the field shows, whenever it was written. */
+  saveShown: () => void
+  /** Throws away what was written, and shows what is there: for Esc. */
+  reset: () => void
+  /** Somebody has written something here that the server doesn't have as the field's value. */
+  isWritten: boolean
+  /** Whether the server has what is being written, as a draft. */
+  state?: DraftState | undefined
+}
+
 export interface PreferencesProps {
   pages: PreferencesPages
+  /** Whether the switches of this page have arrived. The name says for itself whether it has. */
   saving: Saving
-  /** What the agents call the owner. */
-  name: string
-  /** When the field is left, or Enter is pressed. Give the new name back at once. It is
-      never empty, and never the one that is there. */
-  onName: (name: string) => void
+  /** What the agents call the owner: `useField` of the store for it. An empty name is never
+      sent from here. */
+  name: Writing
+  /** Why the server didn't take the name that is written, in its words. */
+  nameRefused?: string | null
   /** `null`: the Mac hasn't said yet. */
   atLogin: boolean | null
   onAtLogin: (on: boolean) => void
@@ -36,14 +58,19 @@ export interface PreferencesProps {
 
 /** Preferences, the first page. */
 export function Preferences({
-  pages, saving, name, onName, atLogin, onAtLogin, non, onMoveNon, tells, onTell, mac, onMac, off,
+  pages, saving, name, nameRefused = null, atLogin, onAtLogin, non, onMoveNon, tells, onTell, mac, onMac, off,
 }: PreferencesProps) {
   return (
     <div className="prefs">
-      <PreferencesHead on="general" pages={pages} saving={saving} />
+      <PreferencesHead
+        on="general"
+        pages={pages}
+        saving={saving}
+        written={name.isWritten ? { what: 'Your name', wasRefused: nameRefused !== null } : undefined}
+      />
       <PreferencesColumn label="Preferences, General">
         <Setting name="Your name" hint="Your agents call you this.">
-          <Name name={name} onName={onName} off={off} />
+          <Name name={name} refused={nameRefused} off={off} />
         </Setting>
         <Setting name="Start by itself" hint="Then your agents can use it before you open it.">
           <div className="prefs-switches">
@@ -95,29 +122,34 @@ export function Preferences({
   )
 }
 
-function Name({ name, onName, off }: { name: string; onName: (name: string) => void; off: string | undefined }) {
-  // Nothing while nobody writes: then it is the name that is saved.
-  const [draft, setDraft] = useState<string | null>(null)
-  const written = draft?.trim()
-  const save = () => {
-    if (written === '') return
-    if (written !== undefined && written !== name) onName(written)
-    setDraft(null)
-  }
+function Name({ name, refused, off }: { name: Writing; refused: string | null; off: string | undefined }) {
+  // The draft is the store's, so nothing of it is kept here.
+  const isEmpty = name.value.trim() === ''
   return (
     <Field
       label="Your name"
       hideLabel
       look="medium"
       width={300}
-      value={draft ?? name}
-      onChange={setDraft}
-      onBlur={save}
-      onKeyDown={({ key }) => {
-        if (key === 'Enter') save()
-        if (key === 'Escape') setDraft(null)
+      value={name.value}
+      onChange={name.onChange}
+      onBlur={() => {
+        if (!isEmpty) name.saveTyped()
       }}
-      error={written === '' ? 'Your agents have to call you something. Write a name.' : undefined}
+      // A key that an input method takes never gets here.
+      onKeyDown={({ key }) => {
+        if (key === 'Enter' && !isEmpty) name.saveShown()
+        if (key === 'Escape') name.reset()
+      }}
+      error={
+        isEmpty && name.isWritten ? (
+          'Your agents have to call you something. Write a name.'
+        ) : refused !== null && name.isWritten ? (
+          <>
+            It wasn’t saved. <Words>{refused}</Words>
+          </>
+        ) : undefined
+      }
       off={off}
     />
   )

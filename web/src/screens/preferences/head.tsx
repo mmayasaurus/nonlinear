@@ -18,31 +18,41 @@ interface PreferencesHeadProps {
   on: PreferencesPage
   pages: PreferencesPages
   saving?: Saving | undefined
+  /** Something that is written on this page and that the server doesn't have, by its name:
+      "Your name". "Everything is saved" isn't true beside it. */
+  written?: { what: string; wasRefused: boolean } | undefined
 }
 
 /** The head of Preferences, with its three pages. */
-export function PreferencesHead({ on, pages, saving }: PreferencesHeadProps) {
+export function PreferencesHead({ on, pages, saving, written }: PreferencesHeadProps) {
   const tabs: PageTab<PreferencesPage>[] = (Object.keys(names) as PreferencesPage[]).map((id) => ({
     id,
     name: names[id],
     href: pages[id],
   }))
+  const failed = (words: string) => (
+    <strong>
+      <StatusMark kind="stuck" size={15} silent />
+      {words}
+    </strong>
+  )
   return (
     <PageHead title="Preferences" tabs={tabs} page={on}>
-      {saving && (
+      {(saving ?? written) && (
         <span className="prefs-saved" role="status">
-          {saving === 'saved' && (
+          {written ? (
+            written.wasRefused ? failed(`${written.what} wasn’t saved`) : `${written.what} isn’t saved yet`
+          ) : (
             <>
-              <Icon name="check" size={15} />
-              Everything is saved
+              {saving === 'saved' && (
+                <>
+                  <Icon name="check" size={15} />
+                  Everything is saved
+                </>
+              )}
+              {saving === 'saving' && 'Saving…'}
+              {saving === 'failed' && failed('The last change wasn’t saved')}
             </>
-          )}
-          {saving === 'saving' && 'Saving…'}
-          {saving === 'failed' && (
-            <strong>
-              <StatusMark kind="stuck" size={15} silent />
-              The last change wasn’t saved
-            </strong>
           )}
         </span>
       )}
