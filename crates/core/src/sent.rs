@@ -11,6 +11,10 @@
 //! An older database can have the note too: the file was sent before it was put aside, and
 //! attached after that. So a file gets another time on the disk in the change that begins to
 //! name it, and no older note fits it any more. The note goes by that time.
+//!
+//! And if somebody sends a file that is there already, and nothing in this database says why it
+//! is there, it is such a file of another one. It stays as it is and gets no note. At worst a
+//! file stays that nobody needs.
 
 use std::collections::BTreeSet;
 use std::fs::{File, FileTimes};
@@ -25,6 +29,7 @@ use serde::de::DeserializeOwned;
 
 use crate::crew::still_here;
 use crate::disk::wait_for_the_disk;
+use crate::emptying::is_about_to_go;
 use crate::files::{files_in_use, kept_at, take_away, write_failed, written_at};
 use crate::{CoreError, Ctx, FilesThatStay, Ms, Store, Tx};
 
@@ -34,16 +39,27 @@ const UNATTACHED: Ms = 24 * 60 * 60_000;
 impl Store {
     /// Notes that a file was sent. Before it has its name, so that none is ever there without
     /// a note. `written` says which one it is: if the same is sent again, that is another.
-    pub(crate) fn note_sent(&self, ctx: &Ctx, sha: &str, written: i64) -> Result<(), CoreError> {
+    ///
+    /// If the file is there and belongs to another database, it gets no note. Then this gives
+    /// back the time that it has, and has to keep.
+    pub(crate) fn note_sent(
+        &self,
+        ctx: &Ctx,
+        sha: &str,
+        written: i64,
+    ) -> Result<Option<SystemTime>, CoreError> {
         // Nothing that anybody would look for in the history.
         self.without_history(|tx| {
             still_here(tx.conn, ctx.actor)?;
+            if let Some(there) = of_another_database(tx.conn, self.dir(), sha)? {
+                return Ok(Some(there));
+            }
             tx.conn.execute(
                 "INSERT INTO sent_files(sha, at, written) VALUES(?1, ?2, ?3)
                  ON CONFLICT(sha) DO UPDATE SET at = excluded.at, written = excluded.written",
                 params![sha, tx.now, written],
             )?;
-            Ok(())
+            Ok(None)
         })
     }
 
@@ -70,7 +86,8 @@ impl Store {
         let (result, news) = self.write_untold(ctx, op, input, f);
         if result.is_err() {
             for (sha, before) in files.iter().zip(before) {
-                // If that fails too, the file stays for good. That costs room and loses nothing.
+                // If that fails too, the file stays for good, and so it does if Nonlinear is
+                // stopped before this. That costs room and loses nothing.
                 let _ = self.is_as_it_was(sha, before);
             }
         }
@@ -190,10 +207,31 @@ fn gets_another_time(path: &Path) -> io::Result<()> {
 }
 
 /// It is on the disk when this returns: the database may only name the file after that.
-fn set_time(path: &Path, to: SystemTime) -> io::Result<()> {
+pub(crate) fn set_time(path: &Path, to: SystemTime) -> io::Result<()> {
     let file = File::open(path)?;
     file.set_times(FileTimes::new().set_modified(to))?;
     wait_for_the_disk(&file)
+}
+
+/// When the file with this hash was changed last, if there is one and nothing in this database
+/// says why: nothing names it, and no note is about the file as it is now.
+fn of_another_database(
+    conn: &Connection,
+    dir: &Path,
+    sha: &str,
+) -> Result<Option<SystemTime>, CoreError> {
+    let (Some(path), Some(written)) = (kept_at(dir, sha), written_at(dir, sha)) else {
+        return Ok(None);
+    };
+    let sql = format!(
+        "SELECT {IS_NAMED} OR EXISTS(SELECT 1 FROM sent_files WHERE sha = ?1 AND written = ?2)"
+    );
+    let is_known: bool = conn.query_row(&sql, params![sha, written], |r| r.get(0))?;
+    if is_known || is_about_to_go(conn, sha, written)? {
+        return Ok(None);
+    }
+    let changed = path.metadata().and_then(|found| found.modified());
+    changed.map(Some).map_err(|error| write_failed(dir, error))
 }
 
 fn is_named(conn: &Connection, sha: &str) -> rusqlite::Result<bool> {

@@ -45,19 +45,27 @@ fn tries_the_older_one(b: Bench, older: &[u8]) -> (Store, tempfile::TempDir) {
     store.fold_in_the_log().unwrap();
     drop(store);
     let newer = database(dir.path());
-    put(dir.path(), older);
+    works_with(dir.path(), older, 3, |_| ());
+    put(dir.path(), &newer);
+    (open(dir.path()), dir)
+}
+
+/// Puts a database there, does this in it, and lets it run for so many days, as the server
+/// does. Gives back what it is like after that.
+fn works_with(dir: &Path, bytes: &[u8], days: i64, does: impl FnOnce(&Store)) -> Vec<u8> {
+    put(dir, bytes);
     let clock = Arc::new(TestClock::new());
-    let store = Store::open(Home::open(dir.path()).unwrap(), clock.clone()).unwrap();
+    let store = Store::open(Home::open(dir).unwrap(), clock.clone()).unwrap();
     store.start_worked().unwrap();
-    for _ in 0..3 {
+    does(&store);
+    for _ in 0..days {
         clock.advance(DAY);
         store.forget_unattached().unwrap();
         store.finish_emptying().unwrap();
     }
     store.fold_in_the_log().unwrap();
     drop(store);
-    put(dir.path(), &newer);
-    (open(dir.path()), dir)
+    database(dir)
 }
 
 /// The older database knows only that the file was sent. Nobody sent it again after that: it
@@ -99,6 +107,15 @@ fn an_older_database_takes_no_file_that_was_attached_since() {
     }
 }
 
+/// Nobody can take anything out of the folder meanwhile.
+fn cant_change(folder: &Path, meanwhile: impl FnOnce()) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |mode| fs::set_permissions(folder, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o500);
+    meanwhile();
+    mode(0o700);
+}
+
 /// The older one was in the middle of emptying its trash. The file was still there then, and
 /// somebody attached it to something else without sending it again.
 #[test]
@@ -110,16 +127,11 @@ fn an_older_database_that_goes_on_emptying_takes_no_file_that_was_attached_since
     trash(&b, TrashKind::Issue, &goes);
     // Without its file going. That is what a cut in the middle leaves.
     let file = b.store.blob_path(&sha).unwrap();
-    let folder = file.parent().unwrap().to_owned();
-    let locked = |mode| {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
-    };
     let reader = reads_on(&b);
-    locked(0o500);
-    let one = shown(&b.store, &these(&[(TrashKind::Issue, &goes)]));
-    assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
-    locked(0o700);
+    cant_change(file.parent().unwrap(), || {
+        let one = shown(&b.store, &these(&[(TrashKind::Issue, &goes)]));
+        assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    });
     drop(reader);
     b.store.fold_in_the_log().unwrap();
     let older = database(b.dir.path());
@@ -128,6 +140,109 @@ fn an_older_database_that_goes_on_emptying_takes_no_file_that_was_attached_since
     let (store, dir) = tries_the_older_one(b, &older);
     assert_eq!(files(dir.path()), ["Both"]);
     store.blob_path(&sha).unwrap();
+}
+
+/// Two databases on one folder of files. In one of them the file is attached. In the other one
+/// somebody sends the same file and can't attach it, as when the issue isn't there. That one
+/// doesn't know whose the file is, so it leaves it alone. It makes no difference which of them
+/// was there first, or whether both know that it was sent once.
+#[test]
+fn a_file_of_another_database_stays_if_it_is_sent_again() {
+    let send = |store: &Store| {
+        store
+            .save_blob(&owner_ctx(), &b"The only one"[..])
+            .unwrap()
+            .0
+    };
+    let sends = |store: &Store| {
+        let sha = send(store);
+        let refused = store.attach(&owner_ctx(), "TST-99", "a.csv", &sha);
+        refused.unwrap_err();
+    };
+    for sent_before in [false, true] {
+        for attached_first in [true, false] {
+            let b = Bench::quick();
+            let id = b.issue("In both");
+            if sent_before {
+                send(&b.store);
+            }
+            b.store.fold_in_the_log().unwrap();
+            let Bench { store, dir, .. } = b;
+            drop(store);
+            let dir = dir.path();
+            let attaches = |store: &Store| {
+                let sha = send(store);
+                store.attach(&owner_ctx(), &id, "a.csv", &sha).unwrap();
+            };
+            let both = database(dir);
+            let has_it = if attached_first {
+                let has_it = works_with(dir, &both, 0, attaches);
+                works_with(dir, &both, 3, sends);
+                has_it
+            } else {
+                let only_sent = works_with(dir, &both, 0, sends);
+                let has_it = works_with(dir, &both, 0, attaches);
+                works_with(dir, &only_sent, 3, |_| ());
+                has_it
+            };
+            let which = format!("sent before: {sent_before}, attached first: {attached_first}");
+            assert_eq!(files(dir), ["The only one"], "{which}");
+            put(dir, &has_it);
+            let file = open(dir).attached_file(1, None).unwrap();
+            assert_eq!(file.name, "a.csv");
+        }
+    }
+}
+
+/// Nobody attaches it in either of the two. The one that it was sent to first still takes it
+/// away, because the other one leaves the file as it was.
+#[test]
+fn a_file_that_two_databases_were_sent_goes_with_the_first() {
+    let b = Bench::quick();
+    b.store.fold_in_the_log().unwrap();
+    let Bench { store, dir, .. } = b;
+    drop(store);
+    let dir = dir.path();
+    let sends = |store: &Store| {
+        store.save_blob(&owner_ctx(), &b"Nobody's"[..]).unwrap();
+    };
+    let both = database(dir);
+    let first = works_with(dir, &both, 0, sends);
+    works_with(dir, &both, 3, sends);
+    assert_eq!(files(dir), ["Nobody's"]);
+    works_with(dir, &first, 3, |_| ());
+    assert_eq!(files(dir), [""; 0]);
+}
+
+/// Emptying the trash can leave a file for later, and that is a note too: it is this
+/// database's own file. If it is sent again, it is as new, and goes if nobody attaches it.
+#[test]
+fn a_file_that_is_about_to_go_and_is_sent_again_is_as_new() {
+    for attaches in [true, false] {
+        let b = Bench::quick();
+        let (goes, stays) = (b.issue("Goes"), b.issue("Stays"));
+        let send = || b.store.save_blob(&owner_ctx(), &b"Both"[..]).unwrap().0;
+        let sha = send();
+        b.store.attach(&owner_ctx(), &goes, "a.csv", &sha).unwrap();
+        trash(&b, TrashKind::Issue, &goes);
+        let reader = reads_on(&b);
+        let file = b.store.blob_path(&sha).unwrap();
+        cant_change(file.parent().unwrap(), || {
+            let one = shown(&b.store, &these(&[(TrashKind::Issue, &goes)]));
+            assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+        });
+        drop(reader);
+        send();
+        b.store.finish_emptying().unwrap();
+        if attaches {
+            b.store.attach(&owner_ctx(), &stays, "b.csv", &sha).unwrap();
+        }
+        b.clock.advance(3 * DAY);
+        b.store.forget_unattached().unwrap();
+        b.store.finish_emptying().unwrap();
+        let left: &[&str] = if attaches { &["Both"] } else { &[] };
+        assert_eq!(files(b.dir.path()), left);
+    }
 }
 
 /// A file that nobody attached still goes, also if somebody tried to attach it and couldn't.

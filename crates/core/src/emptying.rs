@@ -116,6 +116,16 @@ impl Unfinished {
     }
 }
 
+/// Whether an emptying still has to take this very file away.
+pub(crate) fn is_about_to_go(
+    conn: &Connection,
+    sha: &str,
+    written: i64,
+) -> Result<bool, CoreError> {
+    let todo = Unfinished::of(conn)?;
+    Ok(todo.is_some_and(|todo| todo.files.get(sha) == Some(&written)))
+}
+
 /// Files of what was removed that are still there, and why.
 pub(crate) fn files_that_stay(conn: &Connection, dir: &Path) -> Result<FilesThatStay, CoreError> {
     let todo = Unfinished::of(conn)?.unwrap_or_default();
