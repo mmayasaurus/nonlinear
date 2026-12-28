@@ -544,6 +544,13 @@ pub(crate) fn current_join(
 ) -> Result<(i64, bool), CoreError> {
     let first = original_step(conn, event.id)?
         .ok_or_else(|| CoreError::Invalid("This join can't be found.".into()))?;
+    let Some((latest, holds)) =
+        last_about(conn, first, at, None)?.filter(|(_, holds)| *holds == (event.kind == JOIN))
+    else {
+        return Err(CoreError::Invalid(
+            "This was taken back already, so nothing changed.".into(),
+        ));
+    };
     let from = event.before["label"].as_i64();
     let into = event.after["into"].as_i64();
     let label = |id: Option<i64>| -> Result<_, CoreError> {
@@ -556,7 +563,7 @@ pub(crate) fn current_join(
         Ok((in_group(group.as_deref(), &name), trashed, gone))
     };
     // A group that allows one label can cost an issue or project a third label.
-    // A repeat join can take off different labels, so look at its latest step only.
+    // A repeat can take off different labels. Order joins by when they were last applied.
     let mut later = conn.prepare(
         "SELECT step, before ->> 'label', after ->> 'into' FROM events
          WHERE kind = ?1 AND step > ?2
@@ -566,13 +573,13 @@ pub(crate) fn current_join(
                            AND value IN (?3, ?4)))
          ORDER BY step DESC",
     )?;
-    let mut rows = later.query(params![JOIN, first, from, into])?;
+    let mut rows = later.query(params![JOIN, latest, from, into])?;
     while let Some(row) = rows.next()? {
         let step = row.get(0)?;
         let Some(original) = original_step(conn, step)? else {
             continue;
         };
-        if original <= first || last_about(conn, original, at, None)? != Some((step, true)) {
+        if last_about(conn, original, at, None)? != Some((step, true)) {
             continue;
         }
         let (left, in_trash, left_gone) = label(row.get(1)?)?;
@@ -591,13 +598,6 @@ pub(crate) fn current_join(
             "The label \"{left}\" was joined into \"{right}\" since then. {next}"
         )));
     }
-    let Some((latest, holds)) =
-        last_about(conn, first, at, None)?.filter(|(_, holds)| *holds == (event.kind == JOIN))
-    else {
-        return Err(CoreError::Invalid(
-            "This was taken back already, so nothing changed.".into(),
-        ));
-    };
     if holds {
         let (second, trashed, gone) = label(into)?;
         if gone {
