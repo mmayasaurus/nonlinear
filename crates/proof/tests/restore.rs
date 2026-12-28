@@ -657,7 +657,7 @@ fn is_the_same(old: &Look, new: &Look) {
     };
     let columns = |table: &str| {
         let names = old.conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
-        let names = names.column_names().into_iter().map(str::to_owned);
+        let names = names.column_names().map(str::to_owned);
         names.collect::<Vec<String>>()
     };
     // What ends in a row, and how the old one shows that it was going on.
