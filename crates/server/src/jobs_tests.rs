@@ -53,3 +53,63 @@ fn a_crash_while_forgetting_what_was_told_is_one_line_and_nothing_else() {
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].ends_with(words), "{lines:?}");
 }
+
+#[test]
+fn a_pause_while_emptying_keeps_the_wait_and_the_open_notice() {
+    use nonlinear_core::Trouble;
+    use nonlinear_core::testing::owner_ctx;
+    use serde_json::Value;
+    use std::time::{Duration, Instant};
+
+    let (_dir, app, _lines) = with_log();
+    let store = app.store.clone();
+    let backup = store.back_up().unwrap();
+    store
+        .write(&owner_ctx(), "empty", &(), |tx| {
+            tx.conn.execute(
+                "INSERT INTO settings VALUES('emptying', ?1)",
+                [r#"{"only_files":true,"written_anew":true}"#],
+            )?;
+            tx.event("empty", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    store.tell_trouble(Trouble::Emptying, true).unwrap();
+    let open = store.open_asks().unwrap();
+    assert!(!open.is_empty());
+    let mut jobs = super::Jobs::new(Arc::new(app));
+    let now = store.now();
+    jobs.emptying.failed_at(now);
+    // Stop the retry just as it takes the writer to record that it finished.
+    let (send, wait) = std::sync::mpsc::channel();
+    let mut once = Some(send);
+    let weak = Arc::downgrade(&store);
+    store
+        .with_writer(|c| {
+            c.progress_handler(
+                1,
+                Some(move || {
+                    if let Some(send) = once.take() {
+                        let store = weak.upgrade().unwrap();
+                        send.send(()).unwrap();
+                        let since = Instant::now();
+                        while !store.is_going_back() && since.elapsed() < Duration::from_secs(10) {
+                            std::thread::yield_now();
+                        }
+                    }
+                    false
+                }),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let retry = std::thread::spawn(move || {
+        jobs.finish_emptying(now + super::MINUTE);
+        jobs.emptying
+    });
+    wait.recv_timeout(Duration::from_secs(10)).unwrap();
+    let ready = store.get_ready_to_go_back(&backup.dir).unwrap();
+    let pause = retry.join().unwrap();
+    ready.give_up();
+    assert_eq!((pause.failed, pause.last), (1, Some(now)));
+    assert_eq!(store.open_asks().unwrap(), open);
+}

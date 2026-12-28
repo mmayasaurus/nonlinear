@@ -200,9 +200,7 @@ impl Store {
     /// at work in.
     pub fn finish_emptying(&self) -> Result<bool, CoreError> {
         // Even a saved reply can bring us here again.
-        if self.is_going_back() {
-            return Ok(false);
-        }
+        self.takes_changes()?;
         let Some(todo) = self.read(Unfinished::of)? else {
             return Ok(true);
         };
@@ -210,19 +208,17 @@ impl Store {
         if !self.is_in_place() {
             return Ok(false);
         }
-        let todo = match self.forget_folders(todo) {
-            Err(CoreError::GoingBack) => return Ok(false),
-            Ok(None) => return Ok(true),
-            Ok(Some(todo)) => todo,
-            Err(error) => return Err(error),
+        let Some(todo) = self.forget_folders(todo)? else {
+            return Ok(true);
         };
+        self.takes_changes()?;
         if todo.only_folders {
             return Ok(true);
         }
         // Whatever comes of the files: one that is locked holds up nothing else.
         let files = self.take_files_away(&todo);
         if matches!(files, Err(CoreError::GoingBack)) {
-            return Ok(false);
+            return Err(CoreError::GoingBack);
         }
         if !todo.only_files {
             if !todo.written_anew && !self.leaves_no_words(&todo)? {
@@ -247,6 +243,7 @@ impl Store {
                     now.gone += all - now.files.len();
                 })?;
             }
+            self.takes_changes()?;
             return files.map(|()| false);
         }
         // Before the change, because it looks at the disk.
@@ -255,9 +252,7 @@ impl Store {
         // only a note of the program's own. Whatever changes either of the two has another round.
         let is_said = !(todo.told && !todo.sessions.is_empty());
         let finish = |tx: &Tx| {
-            if self.is_going_back() {
-                return Ok(false);
-            }
+            self.takes_changes()?;
             // Somebody may have emptied more of it meanwhile, and finishes that.
             let now = Unfinished::of(tx.conn)?.filter(|now| now.round == todo.round);
             let Some(mut now) = now else {
@@ -348,7 +343,7 @@ impl Store {
         }
         if let Err(error) = self.write_anew() {
             if matches!(error, CoreError::GoingBack) {
-                return Ok(false);
+                return Err(error);
             }
             // The log can have grown to the size of the database until then, and would stay
             // that large.
@@ -367,9 +362,7 @@ impl Store {
         // It changes nothing that anybody would look for in the history.
         self.without_history(|tx| {
             // The pause can have begun while SQLite was writing the database anew.
-            if self.is_going_back() {
-                return Ok(false);
-            }
+            self.takes_changes()?;
             let now = Unfinished::of(tx.conn)?.filter(|now| now.round == todo.round);
             let Some(mut now) = now else {
                 return Ok(false);

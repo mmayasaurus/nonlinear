@@ -514,6 +514,11 @@ impl Store {
         self.clock.now()
     }
 
+    /// Time awake and time including sleep. Neither clock can be set.
+    pub fn elapsed(&self) -> (Ms, Ms) {
+        self.clock.elapsed()
+    }
+
     /// The store's clock, for another store that has to tell the same time.
     pub(crate) fn clock(&self) -> Arc<dyn Clock> {
         Arc::clone(&self.clock)

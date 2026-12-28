@@ -331,15 +331,24 @@ impl GitHub {
             waits: self.asking.patience,
             gives_up: self.asking.gives_up,
         };
-        let (asked_at, began) = (app.store.now(), Instant::now());
+        let began = app.store.elapsed();
         let asked = gate.ask(&self.asking.gh, question, patience).await;
-        let worked = began.elapsed();
+        let (awake, elapsed) = app.store.elapsed();
+        let passed = elapsed - began.1;
+        if let Ok(answer) = &asked {
+            if is_stale(passed, awake - began.0, patience.waits) {
+                // Its turn is again at once. That says nothing about how GitHub is.
+                return Err(No::Answer);
+            }
+            if question.is_about_one()
+                && matches!(answer.status, 200 | 304)
+                && let Some(date) = date_of(answer)
+            {
+                app.store.measured_github_time(date, began);
+            }
+        }
         drop(gate);
         let now = app.store.now();
-        if asked.is_ok() && is_stale(now - asked_at, worked, patience.waits) {
-            // Its turn is again at once. That says nothing about how GitHub is.
-            return Err(No::Answer);
-        }
         let away = Went::Away { since: now };
         let answer = match asked {
             Ok(answer) => answer,
@@ -392,7 +401,8 @@ impl GitHub {
                 .line("GitHub wants to be left alone for a while");
             app.live.name(Part::Teams);
         }
-        no.map_or(Ok((answer, asked_at)), Err)
+        // Only local changes, such as moving an issue by hand, need the Mac's time.
+        no.map_or(Ok((answer, now.saturating_sub(passed))), Err)
     }
 
     // ---- For the window ----
@@ -867,11 +877,9 @@ impl GitHub {
     }
 }
 
-/// Whether too much time has passed since GitHub was asked to tell when it answered. The Mac's
-/// clock goes on while the Mac sleeps, and the one that counts the work stands still.
-fn is_stale(passed: Ms, worked: Duration, patience: Duration) -> bool {
-    let in_ms = |time: Duration| Ms::try_from(time.as_millis()).unwrap_or(Ms::MAX);
-    passed > in_ms(patience) || passed.saturating_sub(in_ms(worked)) > NAP
+/// An answer that took too long, including a nap, has to be asked for again.
+fn is_stale(passed: Ms, awake: Ms, patience: Duration) -> bool {
+    passed > Ms::try_from(patience.as_millis()).unwrap_or(Ms::MAX) || passed - awake > NAP
 }
 
 /// Follows the linked repositories until the server stops. If `gh` is at work then, nobody

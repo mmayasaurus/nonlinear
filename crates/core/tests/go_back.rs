@@ -3352,6 +3352,12 @@ fn going_back_replays_the_saved_answers_for_filing_and_joining() {
     assert_eq!(titles(&p.store), "first, second");
 }
 
+fn dated_look(p: &Place, repo: &nonlinear_core::RepoSeen) {
+    p.store
+        .measured_github_time(repo.answered_at, p.clock.elapsed());
+    p.store.saw_pulls(repo, &[]).unwrap();
+}
+
 fn linked(p: &Place) -> (nonlinear_core::RepoSeen, nonlinear_core::SeenPull) {
     use nonlinear_core::{Field, PullState, RepoFacts, RepoSeen, SeenPull, What};
     let name = "somebody/something";
@@ -3375,7 +3381,7 @@ fn linked(p: &Place) -> (nonlinear_core::RepoSeen, nonlinear_core::SeenPull) {
             default_branch: "main".into(),
         }),
     };
-    p.store.saw_pulls(&repo, &[]).unwrap();
+    dated_look(p, &repo);
     let id = issue(&p.store, "first");
     let later = p.clock.now() + 1000;
     let pull = SeenPull {
@@ -3521,7 +3527,7 @@ fn github_waits_for_the_exchange_even_the_second_time() {
     p.clock.advance(61_000);
     // The backup has the first mark. The live store has a fresh measurement.
     repo.answered_at = p.clock.now();
-    p.store.saw_pulls(&repo, &[]).unwrap();
+    dated_look(&p, &repo);
     let next = p.store.back_up().unwrap();
     let ready = p.store.get_ready_to_go_back(&next.dir).unwrap();
     p.clock.advance(2000);
@@ -3653,7 +3659,7 @@ fn github_can_finish_an_issue_filed_while_the_clock_was_ahead() {
     p.store.tick().unwrap();
     // The look from a day ago is too old to tell when the exchange was.
     repo.answered_at = p.clock.now();
-    p.store.saw_pulls(&repo, &[]).unwrap();
+    dated_look(&p, &repo);
     p.clock.advance(2000);
     repo.answered_at = p.clock.now();
     pull.state = nonlinear_core::PullState::Merged;
@@ -3690,7 +3696,7 @@ fn github_uses_the_live_look_even_when_nothing_changed() {
         p.clock.advance(noon - p.clock.now());
         repo.ahead = Some(0);
         repo.answered_at = noon;
-        p.store.saw_pulls(&repo, &[]).unwrap();
+        dated_look(&p, &repo);
         goes_back(&mut p, &old);
         p.clock.advance((11 + after) * MINUTE);
         repo.answered_at = noon + 11 * MINUTE;
@@ -3712,7 +3718,7 @@ fn github_never_counts_a_merge_again_when_another_pull_closes() {
     p.clock.advance(70 * MINUTE);
     repo.ahead = Some(60 * MINUTE - 1000);
     repo.answered_at = noon + 10 * MINUTE;
-    p.store.saw_pulls(&repo, &[]).unwrap();
+    dated_look(&p, &repo);
     goes_back(&mut p, &old);
     merge_at(&mut pull, noon + 5 * MINUTE);
     assert!(
@@ -3769,9 +3775,9 @@ fn github_uses_the_exchange_or_the_first_dated_answer() {
         (0, 59, "never", true),
         (60, 5, "never", true),
         (-10, 5, "never", true),
-        (60, 5, "before", false),
-        (60, 5, "during", false),
-        (-10, 5, "during", false),
+        (60, 5, "before", true),
+        (60, 5, "during", true),
+        (-10, 5, "during", true),
         (0, 59, "sleep", true),
         (60, 5, "after", true),
         (-10, 5, "after", true),
@@ -3786,7 +3792,7 @@ fn github_uses_the_exchange_or_the_first_dated_answer() {
         repo.ahead = Some(ahead * MINUTE);
         repo.answered_at = noon;
         p.clock.advance(noon + ahead * MINUTE - p.clock.now());
-        p.store.saw_pulls(&repo, &[]).unwrap();
+        dated_look(&p, &repo);
         p.clock.advance(age * MINUTE);
         let sleep = if set == "sleep" { 120 * MINUTE } else { 0 };
         p.clock.sleep(sleep);
@@ -3800,7 +3806,7 @@ fn github_uses_the_exchange_or_the_first_dated_answer() {
         correct("during");
         if set == "late look" {
             repo.answered_at = p.clock.now();
-            p.store.saw_pulls(&repo, &[]).unwrap();
+            dated_look(&p, &repo);
         }
         p.close();
         go_back(ready, Home::open(&p.data).unwrap()).unwrap();

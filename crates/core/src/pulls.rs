@@ -45,7 +45,6 @@ pub(crate) struct GitHubTime {
     at: Ms,
     awake: Ms,
     elapsed: Ms,
-    ahead: Ms,
 }
 
 impl std::fmt::Debug for GitHubTime {
@@ -58,12 +57,9 @@ impl std::fmt::Debug for GitHubTime {
 
 impl GitHubTime {
     pub(crate) fn now(&self) -> Option<Ms> {
-        let now = self.clock.now();
         let (awake, elapsed) = self.clock.elapsed();
-        // Sleep ages neither the measurement nor the difference between the clocks.
-        // Allow for reading the clocks one after the other.
-        let changed = now.saturating_sub(self.at).abs_diff(elapsed - self.elapsed) > 10;
-        (awake - self.awake < 3_600_000 && !changed).then(|| now.saturating_sub(self.ahead))
+        // GitHub's clock keeps going during sleep. Only awake time ages the reading.
+        (awake - self.awake < 3_600_000).then(|| self.at.saturating_add(elapsed - self.elapsed))
     }
 }
 
@@ -192,16 +188,14 @@ impl Store {
         })
     }
 
-    /// Even an unchanged answer can tell the time.
-    fn measured_github_time(&self, ahead: Ms) {
-        let clock = self.clock();
-        let (awake, elapsed) = clock.elapsed();
+    /// Pair even an unchanged answer's date with the clocks from before the question.
+    pub fn measured_github_time(&self, date: Ms, (awake, elapsed): (Ms, Ms)) {
         let reading = GitHubTime {
-            clock,
-            at: self.now(),
+            clock: self.clock(),
+            // GitHub gives whole seconds. Err on the late side so old news stays old.
+            at: date.saturating_add(1000),
             awake,
             elapsed,
-            ahead,
         };
         *self
             .github_time
@@ -223,9 +217,6 @@ impl Store {
         repo: &RepoSeen,
         seen: &[SeenPull],
     ) -> Result<Vec<Followed>, CoreError> {
-        if let Some(ahead) = repo.ahead {
-            self.measured_github_time(ahead);
-        }
         loop {
             // Nearly always there is nothing new, and then nothing is written.
             let look = self.read(|conn| Look::at(conn, repo, seen))?;

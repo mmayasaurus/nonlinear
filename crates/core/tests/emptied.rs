@@ -1660,7 +1660,7 @@ fn neither_a_repeat_nor_a_round_finishes_emptying_during_the_pause() {
     let repeated = store.empty_trash(&ctx, &one).unwrap();
     assert_eq!(repeated.removed, 1);
     assert!(!repeated.finished);
-    assert!(!store.finish_emptying().unwrap());
+    assert!(matches!(store.finish_emptying(), Err(CoreError::GoingBack)));
     assert!(store.has_traces().unwrap());
     assert!(
         !heard
@@ -1752,7 +1752,7 @@ fn pause_after_reading_what_is_left(b: Bench, backup: &Path) {
         .unwrap();
     let ready = store.get_ready_to_go_back(backup).unwrap();
     let result = finish.join().unwrap();
-    assert!(matches!(result, Ok(false)), "{result:?}");
+    assert!(matches!(result, Err(CoreError::GoingBack)), "{result:?}");
     assert!(store.has_traces().unwrap());
     ready.give_up();
     drop(wait);
