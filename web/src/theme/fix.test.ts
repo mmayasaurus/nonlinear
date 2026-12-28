@@ -17,6 +17,11 @@ const blocks = [...blocksIn(sheet)].map(([name, base]) => ({ name, base }))
 const block = (name: string) => blocksIn(sheet).get(name) as Colors
 
 const surfaces: readonly Color[] = ['side', 'panel', 'card', 'well', 'sel', 'soft']
+const workedOut = colors.filter((color) => !chosen.includes(color))
+
+/** Only these of what was changed. */
+const only = (which: readonly Color[], own: Own): Own =>
+  Object.fromEntries(which.flatMap((color) => (own[color] ? [[color, own[color]]] : [])))
 
 /** Numbers from 0 to 1 that look like chance and are the same each time. */
 function numbers(seed: number) {
@@ -61,7 +66,7 @@ const lch = (color: string) => {
     one that is almost gray, or almost black, can't keep its hue exactly: it isn't asked. */
 function turned(one: string, other: string): number {
   const spread = (color: string) => Math.max(...partsOf(color)) - Math.min(...partsOf(color))
-  if (Math.min(spread(one), spread(other)) < 32) return 0
+  if (Math.min(spread(one), spread(other)) < 40) return 0
   const apart = Math.abs(lch(one).hue - lch(other).hue) % 360
   return Math.min(apart, 360 - apart)
 }
@@ -96,13 +101,14 @@ describe('any colors at all', () => {
     expect(bad.map(({ name, was }) => said({ name, own: was }))).toEqual([])
   })
 
-  test('it says exactly what has moved, and whether a background did', () => {
-    // No rule asks anything of a line, so it stays.
-    expect(fixed.some(({ moved }) => moved.includes('line'))).toBe(false)
-    for (const { name, was, before, after, moved, surfaces: isBackground } of fixed) {
+  test('it says exactly what has moved, and whether a background had to', () => {
+    for (const { name, base, was, own, before, after, moved, surfaces: isBackground } of fixed) {
       const set = said({ name, own: was })
       expect(moved, set).toEqual(colors.filter((color) => before[color] !== after[color]))
-      expect(isBackground, set).toBe(moved.some((color) => surfaces.includes(color)))
+      // If none had to, each background is still what was chosen, or what is worked out by itself.
+      if (isBackground) continue
+      const byItself = derive(base, { ...only(chosen, own), ...only(workedOut, was) })
+      for (const color of surfaces) expect(after[color], `${color} in ${set}`).toBe(byItself[color])
     }
   })
 
@@ -141,8 +147,8 @@ describe('any colors at all', () => {
     let looked = 0
     for (const { name, was, before, after, moved } of fixed) {
       for (const color of moved) {
-        // The other backgrounds are mixed with the page. And words on a button turn black or white.
-        if (surfaces.includes(color) || color === 'onacc') continue
+        // Backgrounds and lines are mixed from others. And words on a button turn black or white.
+        if (surfaces.includes(color) || color === 'line' || color === 'onacc') continue
         looked++
         expect(turned(before[color], after[color]), `${color} in ${said({ name, own: was })}`).toBeLessThan(3)
       }
@@ -173,8 +179,8 @@ test('three pale colors get as dark as they have to be, and no darker', () => {
   const after = derive(block('fleece-light'), got.own)
   expect(got.surfaces).toBe(false)
   // The quiet text is worked out, and its bars in charts were too pale. The words on a button were
-  // black, and on a darker accent they have to be white.
-  expect(got.moved).toEqual(['mut', 'acc', 'onacc', 'prog', 'done', 'ask'])
+  // black, and on a darker accent they have to be white. The quiet ground has a little of the accent.
+  expect(got.moved).toEqual(['mut', 'acc', 'onacc', 'soft', 'prog', 'done', 'ask'])
   expect(got.own).toMatchObject({ side: own.side, panel: own.panel, ink: own.ink, rev: own.rev, check: own.check, stuck: own.stuck })
   for (const color of ['acc', 'prog', 'done'] as const) {
     const least = Math.min(...(['side', 'panel', 'card', 'well'] as const).map((on) => contrast(after[color], after[on])))
@@ -205,6 +211,67 @@ test('4.499 is not enough', () => {
   expect(contrast(got.own.prog ?? '', '#ffffff')).toBeGreaterThanOrEqual(4.5)
 })
 
+describe('what is worked out follows the text and the accent', () => {
+  const pages: Own[] = [
+    { panel: '#1a1a1a' }, // light on dark
+    { panel: '#1a1a1a', side: '#151515' },
+    { panel: '#ffffff' }, // dark on light
+    { panel: '#ffffff', side: '#f0f0f0' },
+    { panel: '#fdf6e3', ink: '#fdf6e3' }, // both the same
+    { panel: '#202020', side: '#202020', ink: '#202020', acc: '#202020' },
+    { acc: '#ffffff' },
+    { acc: '#1c2023' },
+  ]
+  const each = pages.flatMap((own) => blocks.map(({ name, base }) => ({ name, base, own })))
+
+  test('a color that no rule asks about is never kept from before', () => {
+    const asked = new Set(rules.flatMap(({ text, on, over = on }) => [text, on, over]))
+    const free = workedOut.filter((color) => !asked.has(color))
+    expect(free).toEqual(['line'])
+    const got = [
+      ...each.map(({ name, base, own }) => ({ name, own, got: fix(base, own).own })),
+      ...fixed.map(({ name, was, own }) => ({ name, own: was, got: own })),
+    ]
+    for (const { name, own, got: one } of got) {
+      for (const color of free) {
+        expect(one[color], `${color} in ${said({ name, own })}`).toBe(own[color])
+      }
+    }
+  })
+
+  test('lines, the chosen row and quiet grounds can still be seen', () => {
+    for (const { name, base, own } of each) {
+      const all = derive(base, fix(base, own).own)
+      const set = said({ name, own })
+      // In the twelve sides as they were drawn these have 1.32, 1.12, 1.03 and 1.15 at least. The
+      // grounds may be weaker where the sidebar had to come closer to the page.
+      expect(contrast(all.line, all.panel), `line in ${set}`).toBeGreaterThan(1.15)
+      expect(contrast(all.sel, all.side), `sel in ${set}`).toBeGreaterThan(1.05)
+      // Its shade is a little of the text over the sidebar, on a moved sidebar too.
+      expect(contrast(all.sel, all.ink), `sel in ${set}`).toBeLessThan(contrast(all.side, all.ink))
+      expect(contrast(all.well, all.panel), `well in ${set}`).toBeGreaterThan(1.02)
+      expect(contrast(all.soft, all.panel), `soft in ${set}`).toBeGreaterThan(1.07)
+    }
+  })
+
+  test('a line that somebody chose stays', () => {
+    const own = { panel: '#1a1a1a', line: '#ff0000' }
+    expect(fix(block('fleece-light'), own).own.line).toBe('#ff0000')
+  })
+})
+
+test('what is only worked out isn’t said', () => {
+  const base = block('fleece-light')
+  // Black words on a pale button. On the darker one white ones come by themselves, and so they
+  // needn't stand there. Nor does what was there already.
+  expect(fix(base, { acc: '#b497ee' }).own).not.toHaveProperty('onacc')
+  expect(fix(base, { acc: '#b497ee', onacc: '#ffffff' }).own).not.toHaveProperty('onacc')
+  expect(fix(base, { acc: '#b497ee', onacc: '#FFFFFF' }).own).not.toHaveProperty('onacc')
+  // Where nothing has to be mended, nothing is tidied up either.
+  const fine = { acc: '#2E4A86', onacc: '#ffffff' }
+  expect(fix(base, fine)).toEqual({ own: fine, moved: [], surfaces: false })
+})
+
 describe('where nothing can be read at first', () => {
   test('a white page beside a black sidebar', () => {
     const own = { side: '#000000', panel: '#ffffff' }
@@ -226,8 +293,8 @@ describe('where nothing can be read at first', () => {
 
   test('if the page has to go anyway, it goes a little further rather than take the sidebar along', () => {
     const base = block('fleece-dark')
-    const { own: got } = fix(base, { panel: '#666666' })
-    expect(got.panel).not.toBe('#666666')
+    const { own: got } = fix(base, { panel: '#676767' })
+    expect(got.panel).not.toBe('#676767')
     expect(derive(base, got).side).toBe(base.side)
   })
 

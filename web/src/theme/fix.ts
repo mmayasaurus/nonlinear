@@ -2,7 +2,7 @@ import { inGamut, OKLCH, sRGB, to } from 'colorjs.io/fn'
 import { hexOf, mixed, partsOf } from './contrast.ts'
 import { chosen, derive, isDark, wordsOn, type Own } from './derive.ts'
 import { colors, type Color, type Colors } from './palettes.ts'
-import { has, rules, type Rule } from './rules.ts'
+import { has, rules, under, type Rule } from './rules.ts'
 
 // "Fix it for me": what can't be read gets lighter or darker, by as little as will do, and keeps
 // its hue. Lightness is that of OKLCH, where two colors of the same lightness also look alike.
@@ -126,16 +126,30 @@ function mend(from: Colors, shades: Shades): Colors | undefined {
   return all
 }
 
-/** The other backgrounds so many tenths of the way to the page. */
-function nearer(all: Colors, tenths: number): Colors {
-  if (tenths === 0) return all
-  const moved = surfaces.map((color) => [color, mixed(all.panel, all[color], tenths / 10)])
-  return { ...all, ...(Object.fromEntries(moved) as Partial<Colors>) }
+/** What can be moved behind words and marks: the page, and the other backgrounds so many tenths of
+    the way toward it. */
+interface Moved {
+  panel: string
+  tenths: number
 }
 
-/** These colors, moved until everything can be read. */
-function mended(before: Colors): Colors {
-  const shades = shadesOf()
+/** The backgrounds after such a move. Those that nobody chose are worked out from the ones that have
+    moved, and are as much weaker: half way, a chosen row has half of its shade. */
+function behind(base: Colors, own: Own, { panel, tenths }: Moved): Colors {
+  const still = derive(base, own)
+  if (tenths === 0 && panel === still.panel) return still
+  const share = tenths / 10
+  const side = mixed(panel, still.side, share)
+  const all = derive(base, { ...own, panel, side })
+  for (const color of surfaces) {
+    if (!chosen.includes(color)) all[color] = mixed(color === 'sel' ? side : panel, all[color], share)
+  }
+  return all
+}
+
+/** These colors, moved until everything can be read. `own` says what the backgrounds are worked out
+    from, and `before` which words and marks there were. */
+function mended(base: Colors, own: Own, before: Colors, shades: Shades): Colors {
   const page = shadeOf(before.panel)
   const away = (isDark(before.panel) ? -1 : 1) * 0.01
   let best: { all: Colors; steps: number } | undefined
@@ -147,13 +161,18 @@ function mended(before: Colors): Colors {
   // and what is close to it black can be read everywhere, and on a black one white.
   for (let gone = 0; gone <= 100 && (!best || gone < best.steps); gone++) {
     const panel = gone === 0 ? before.panel : shown({ ...page, lightness: page.lightness + away * gone })
-    const from = { ...before, panel }
+    const at = (tenths: number) => {
+      const from = { ...before }
+      const all = behind(base, own, { panel, tenths })
+      for (const color of surfaces) from[color] = all[color]
+      return mend(from, shades)
+    }
     // If it can't be read even where all backgrounds are the page, the rest needn't be tried.
-    if (!mend(nearer(from, 10), shades)) continue
+    if (!at(10)) continue
     for (let tenths = 0; tenths < 10; tenths++) {
       // One step more of the page can save most of the other backgrounds. So the fewest steps win.
       if (best && gone + tenths >= best.steps) break
-      const all = mend(nearer(from, tenths), shades)
+      const all = at(tenths)
       if (all) best = { all, steps: gone + tenths }
     }
     if (gone === 0 && best) break
@@ -162,27 +181,59 @@ function mended(before: Colors): Colors {
   return best.all
 }
 
+/** The same, and what is worked out from the text and the accent follows them. Otherwise a chosen row
+    would keep the shade that it got from a text that nobody could read, and that is none. */
+function followed(base: Colors, own: Own, before: Colors): Colors {
+  const shades = shadesOf()
+  let all = mended(base, own, before, shades)
+  // With other grounds the text can have to move a little further. That gets less each time, and
+  // what comes out can be read in any case. So a few rounds are enough.
+  for (let round = 0, last = before; round < 6; round++) {
+    if (all.ink === last.ink && all.acc === last.acc) break
+    last = all
+    const words: Own = {}
+    for (const color of ['ink', 'acc'] as const) if (all[color] !== before[color]) words[color] = all[color]
+    all = mended(base, { ...own, ...words }, before, shades)
+  }
+  return all
+}
+
 export interface Fixed {
   /** What was changed, with what had to move. */
   own: Own
   /** Every color that looks different now. */
   moved: Color[]
-  /** Whether a background is among them. */
+  /** Whether a background had to move for it. One that is worked out from the text or the
+      accent and only followed them doesn't count. */
   surfaces: boolean
 }
+
+/** Whether a rule asks anything of this color. Of a line none does. */
+const isAsked = (color: Color) => rules.some(({ text, on, over }) => [text, on, over].includes(color))
 
 /** Makes everything readable. `base` is the theme's own side, `own` what was changed in it. */
 export function fix(base: Colors, own: Own): Fixed {
   const before = derive(base, own)
-  const all = mended(before)
+  if (under(before).length === 0) return { own, moved: [], surfaces: false }
+  const all = followed(base, own, before)
+  const now: Own = {}
   // The nine first, because the others are worked out from them. Of those only what is different
-  // from that has to be said.
-  const now: Own = { ...own }
-  for (const color of [...chosen, ...colors]) {
-    if (derive(base, now)[color] !== all[color]) now[color] = all[color]
+  // from that has to be said. A color that no rule asks about never is, unless somebody chose it: it
+  // would keep what it was beside the old text.
+  for (const color of [...chosen, ...colors.filter((one) => !chosen.includes(one))]) {
+    const mine = own[color]
+    if (mine === undefined && !isAsked(color)) continue
+    const isSaid = mine !== undefined && chosen.includes(color)
+    if (isSaid || derive(base, now)[color] !== all[color]) {
+      now[color] = mine?.toLowerCase() === all[color] ? mine : all[color]
+    }
   }
-  const moved = colors.filter((color) => all[color] !== before[color])
-  return { own: now, moved, surfaces: moved.some((color) => surfaces.includes(color)) }
+  const after = derive(base, now)
+  return {
+    own: now,
+    moved: colors.filter((color) => after[color] !== before[color]),
+    surfaces: surfaces.some((color) => now[color] !== undefined && now[color] !== own[color]),
+  }
 }
 
 /** The dark side for a light one, or the other way round: the same hues, each as light as that color

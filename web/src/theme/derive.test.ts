@@ -111,3 +111,9 @@ test('when somebody changes a color, what was worked out from the old one goes a
   expect(left('prog')).toEqual([])
   expect(changed(own, 'prog', '#123456')).toEqual({ ...own, prog: '#123456' })
 })
+
+test('a color that is there without a value isn’t there', () => {
+  const own: Own = { panel: '#767676', card: undefined }
+  expect(derive(fleece, own)).toEqual(derive(fleece, { panel: '#767676' }))
+  expect(Object.keys(changed(own, 'acc', '#2e4a86')).sort()).toEqual(['acc', 'panel'])
+})

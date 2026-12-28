@@ -48,6 +48,6 @@ export function derive(base: Colors, own: Own): Colors {
 /** Somebody chooses a color. What was worked out from the old one goes away, or old cards would
     stay behind on a new page. */
 export function changed(own: Own, color: Color, to: string): Own {
-  const kept = colors.filter((one) => one in own && !workedOut[one]?.from.includes(color))
+  const kept = colors.filter((one) => own[one] !== undefined && !workedOut[one]?.from.includes(color))
   return { ...Object.fromEntries(kept.map((one) => [one, own[one]])), [color]: to }
 }
