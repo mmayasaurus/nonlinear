@@ -440,6 +440,9 @@ fn nothing_lost_doubled_or_mixed(
             say()
         );
     }
+    for place in &joined.places {
+        assert_ne!(place.first, place.second, "nothing to ask about\n{}", say());
+    }
     nothing_mixed(base, first, second, joined);
 }
 

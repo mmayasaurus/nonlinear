@@ -320,7 +320,18 @@ impl<'s, 't> Four<'s, 't> {
                         let at = &self.places[key];
                         at[side].len() > at[BASE].len() && self.other_ticks(key) == 0
                     });
+                // Both wrote the same here, one of them a little further down.
+                let is_shared =
+                    [(first, SECOND), (second, FIRST)]
+                        .into_iter()
+                        .any(|(key, other)| {
+                            says_enough(self.part(key))
+                                && self.places[key][other]
+                                    .iter()
+                                    .any(|at| ranges[other].contains(at))
+                        });
                 if is_clash
+                    && !is_shared
                     && is_gone
                     && are_new
                     && named.first[second] + named.second[second] == 0

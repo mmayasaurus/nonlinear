@@ -661,17 +661,138 @@ fn a_moved_piece_takes_the_others_words_along() {
 /// The words of a sentence are back in another piece, though the first one took them out.
 #[test]
 fn half_a_sentence_doesnt_come_back_unasked() {
-    let base = "> The first line of it says this.\n> The second one says a lot more.\n";
-    let without = "> The first line of it says this.\n";
-    let cut = "> The first line of it says this.\n\n# New\n\n\
-               > But then: the second one says a lot more.\n";
-    let joined = join(base, without, cut);
-    assert!(!joined.text.contains("a lot more"), "{joined:?}");
+    let line = "> The first line of it says this.\n";
+    let base = format!("{line}> The second one names the price of all.\n");
+    let cut = format!(
+        "{line}# New\n> But then, the second one names the price\n\
+         and goes on about many other things that nobody asked about.\n"
+    );
+    let joined = join(&base, line, &cut);
+    assert!(!joined.text.contains("names the price"), "{joined:?}");
     let named = joined
         .places
         .iter()
         .filter_map(|place| place.second.as_deref());
-    assert!(named.into_iter().any(|words| words.contains("a lot more")));
+    assert!(
+        named
+            .into_iter()
+            .any(|words| words.contains("names the price"))
+    );
+}
+
+/// Each side set another one to the same long sentence.
+#[test]
+fn the_same_long_sentence_in_the_stead_of_two_is_there_twice() {
+    let long = "We don't know this yet, so we ask everybody who was there on that day.";
+    let page = |a: &str, c: &str| format!("{a}\n\nThis stays as it is.\n\n{c}\n");
+    let (a, c) = ("Who opened the door?", "When was it closed?");
+    joins(
+        &page(a, c),
+        &page(long, c),
+        &page(a, long),
+        &page(long, long),
+    );
+}
+
+/// "no" went and "no" came, so counting says nothing. Where each stands does.
+#[test]
+fn short_words_that_change_places_are_no_question() {
+    joins(
+        "# A\n\n- done\n- no\n- done\n\nThe end of it.\n",
+        "# A\n\n- no\n- no\n- done\n\nThe end of it.\n",
+        "# A\n\n- no\n- done\n- done\n\nThe end of it.\n",
+        "# A\n\n- no\n- done\n- done\n\nThe end of it.\n",
+    );
+}
+
+/// Two were written anew, and the other side changed one of them. Only that one is a place.
+#[test]
+fn as_many_as_went_came_in_their_stead_one_by_one() {
+    let page = |a: &str, b: &str| format!("top\n\n{a}\n\n{b}\n\nThis is the end.\n");
+    let (one, two) = (
+        "The owner decides that alone.",
+        "Claims end after half an hour.",
+    );
+    let (anew, also) = (
+        "Whoever is awake may choose.",
+        "Nothing lasts longer than lunch.",
+    );
+    let changed = "Claims end after one hour.";
+    asks(
+        [&page(one, two), &page(one, changed), &page(anew, also)],
+        &page(anew, changed),
+        [Some(two), Some(changed), Some(also)],
+    );
+}
+
+/// The first one moved a sentence to where one stood that is much like it.
+#[test]
+fn a_sentence_that_was_moved_isnt_taken_for_another() {
+    let [one, two, three] = [
+        "Ask Anna about the first door.",
+        "Nobody waits here for long.",
+        "Ask Anna about the last door.",
+    ];
+    let page = |parts: [&str; 3]| parts.join("\n\n") + "\n";
+    joins(
+        &page([one, two, three]),
+        &page([three, "Something new stands here.", two]),
+        &page([one, two, "Ask Anna about the last door today."]),
+        &page([
+            "Ask Anna about the last door today.",
+            "Something new stands here.",
+            two,
+        ]),
+    );
+}
+
+/// "open" that went and "open" that came in the stead of "dropped" are no halves of one.
+#[test]
+fn single_words_have_no_halves() {
+    let page = |lines: &str| format!("- done\n{lines}\nThe end of it.\n");
+    let joined = join(
+        &page("- open\n- ask everybody about it\n- no\n- dropped\n"),
+        &page("- open\n- ask everybody about it\n- write it all down\n- no\n"),
+        &page("- ask everybody about it\n- no\n- open\n"),
+    );
+    assert_eq!(joined.places.len(), 1, "{joined:?}");
+}
+
+/// It may be another one. So the tick doesn't go there by itself.
+#[test]
+fn a_box_that_was_moved_and_reworded_gets_no_tick_unasked() {
+    let rest = "- [ ] close the windows\n- [ ] lock the front door\n";
+    let base = format!("- [ ] ask Anna about it\n{rest}");
+    let moved = format!("{rest}- [ ] ask Bert about it\n");
+    let ticked = base.replacen("[ ]", "[x]", 1);
+    asks(
+        [&base, &moved, &ticked],
+        &moved,
+        [
+            Some("- [ ] ask Anna about it"),
+            Some("- [ ] ask Bert about it"),
+            Some("- [x] ask Anna about it"),
+        ],
+    );
+}
+
+/// Most of it stands somewhere else now, and both changed words in it.
+#[test]
+fn a_page_turned_around_isnt_given_up() {
+    let page = |order: &dyn Fn(usize) -> usize, more: &dyn Fn(usize) -> &'static str| {
+        let all = (0..200).map(order);
+        all.map(|i| format!("Text {i} is here now{}{}.\n\n", i * 3, more(i)))
+            .collect::<String>()
+    };
+    let as_is = |i: usize| i;
+    let base = page(&as_is, &|_| "");
+    let first = page(&as_is, &|i| if i % 2 == 0 { " mine" } else { "" });
+    let mixed = |i: usize| (i * 7_919) % 200;
+    let second = page(&mixed, &|i| if i % 4 == 0 { " theirs" } else { "" });
+    let joined = join(&base, &first, &second);
+    assert!(joined.places.len() > 1);
+    let named = |place: &Place| place.first.as_ref().map_or(0, String::len);
+    assert!(joined.places.iter().all(|place| named(place) < 200));
 }
 
 /// An open box "no" at another spot isn't the one that was there, if there is another "no".
@@ -842,6 +963,25 @@ fn a_place_never_has_the_same_words_twice() {
     let more = format!("{cut}\nmore\n");
     joins(base, cut, &more, &more);
     joins(base, &more, cut, &more);
+}
+
+/// Both made one of two. One wrote something in front of it, the other one behind it. So the
+/// same words are the second of two here and the first of two there.
+#[test]
+fn the_same_words_a_little_further_down_are_no_clash() {
+    let (one, two) = (
+        "Anna quiet door has everybody ends price",
+        "Bert all yes yes claim there",
+    );
+    let point = "  - Cleo door owner so door has was\n\n## The end\n";
+    let base = format!("{one}\n\n{two}\n\n{point}");
+    let new = "  - they all so what price before claim read it they all\n";
+    joins(
+        &base,
+        &format!("Dora waits until minutes\n\n{one} {two}\n\n{point}"),
+        &format!("{one} {two}\n\n{new}{point}"),
+        &format!("Dora waits until minutes\n\n{one} {two}\n\n{new}{point}"),
+    );
 }
 
 /// The words are the same, so it is what the first one took out, and not something new.
