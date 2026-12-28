@@ -1591,10 +1591,17 @@ struct Program {
     port: u16,
 }
 
-impl Drop for Program {
-    fn drop(&mut self) {
+impl Program {
+    /// Ends it hard, as a crash would. Doing it again does nothing.
+    fn end(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        self.end();
     }
 }
 
@@ -1691,17 +1698,29 @@ fn the_real_program_sees_files_that_change_also_after_a_crash() {
         }
         command.env("GIT_TRACE", place.top.join("trace"));
     };
-    let program = place.program("", |command| {
-        lead_astray(command);
-        // The one here first, which writes down what it is asked.
-        command.env("PATH", format!("{}:/usr/bin:/bin", place.top.display()));
-    });
+    let start = || {
+        place.program("", |command| {
+            lead_astray(command);
+            // The one here first, which writes down what it is asked.
+            command.env("PATH", format!("{}:/usr/bin:/bin", place.top.display()));
+        })
+    };
+    let mut program = start();
     // By another name of the same folder.
     let link = place.top.join("link");
     symlink(place.top.join("work"), &link).unwrap();
     program.at_work(&place, &[link.join("one")]);
     let watched = "SELECT sum(watched) FROM sessions";
-    until("the watch to begin", || place.number(watched) == 1);
+    // If git says nothing within its 10 seconds, the server tries again only after five
+    // minutes. Nothing makes it look sooner, but a person can quit Nonlinear and start it again.
+    until("the watch to begin", || {
+        if !place.log("isn't watched: git isn't there").is_empty() {
+            // The old one first: two of them don't run on one data folder.
+            program.end();
+            program = start();
+        }
+        place.number(watched) == 1
+    });
     let heard = "SELECT max(last_heard) FROM sessions";
     let before = place.number(heard);
     let since = Instant::now();
@@ -1710,11 +1729,11 @@ fn the_real_program_sees_files_that_change_also_after_a_crash() {
     assert!(since.elapsed() < Duration::from_secs(35));
     // What git says about this one has its name in it, and goes nowhere. Once it has
     // refused, it is asked whether it answers at all, as at the start.
+    let there = |one: &str| place.asked().iter().filter(|name| *name == one).count();
+    let asked_at_the_start = there("./a");
     fs::write(odd, "").unwrap();
     until("git to refuse", || {
-        let asked = place.asked();
-        let there = |one: &str| asked.iter().filter(|name| *name == one).count();
-        there("./vendor/x.log") > 0 && there("./a") > 1
+        there("./vendor/x.log") > 0 && there("./a") > asked_at_the_start
     });
     assert!(!ran.exists(), "git started what the repository told it to");
     assert!(!place.top.join("trace").exists());
