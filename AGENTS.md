@@ -298,26 +298,174 @@ When you build a screen:
   `anchor` and `isOpen`. For a status or an owner that is a `Menu` with a
   `MenuSection`, because a `Picker` always shows its button. Agents go on working
   meanwhile. If the card goes, `onClose` or `onOpenChange` tells you, and `returnTo`
-  says who has the focus then. Without it that is the page: its `<main>` needs
-  `tabIndex={-1}`. A question names its issue. Its `onClose` says that it is closed, not
-  that nobody answered. Menus and questions stand beside the list, one for all its rows,
-  and not in each row: one that goes away with its row looks as if it had closed by itself.
+  says who has the focus then. If it only goes out of sight, below the edge of its list for
+  example, that is the same: nobody may change what isn't seen. A small window in which
+  somebody has written something is the exception. It stays, and its card comes back into
+  sight. For that take the `line` of `useLines` as its `anchor`. Without `returnTo` the
+  page has the focus: its `<main>` needs `tabIndex={-1}`. A question names its issue. Its
+  `onClose` says that it is closed, not that nobody answered. Menus and questions stand beside
+  the list, one for all its rows, and not in each row: one that goes away with its row
+  looks as if it had closed by itself.
 - **The keys of a card or a row:** what is typed in something that hangs on it comes to
   its `onKeyDown` as well. So that begins with
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
   something calls `preventDefault`, or its letter is written into the line to search
   with.
-- **While somebody types,** a menu or a small window can close by itself. After that all
-  keys but Tab and Esc do nothing until there is a pause of 0.4 seconds, or the rest of a
-  word would change the next card. They don't rest if an answer inside of it took its card
-  away in the same moment: a press with the pointer, or Enter or Space on a button. A
-  letter is never an answer. A screen that closes something of its own while somebody may
-  be typing calls `restKeys` from `web/src/parts/hanging.ts` first.
+- **Agents change the lists while somebody uses the keyboard in them.** So the focus can
+  stand on another line than a moment ago, and the next key would change an issue that
+  nobody meant. One rule holds that: **a key that does something does nothing if the focus
+  came to this line less than 0.4 seconds ago, and somebody else changed the lists that
+  this is about less than 0.4 seconds before it came, or since.** Whoever has had the
+  focus on a line for longer has seen it, and every key goes through. `useLines` from
+  `web/src/parts/lines.ts` asks the rule when a key is pressed, for every list and every
+  board: give it what shows now, and nothing that is folded or filtered away. The rule
+  itself is `isUnseen` in `web/src/parts/seen.ts`. Don't add a way of your own for one
+  kind of arrival.
+  - *Came:* in any way. An arrow, Tab, Esc from a search or from a bar, the list itself
+    handing the focus on when a line goes. An arrow counts as coming anew also if it leads
+    nowhere. Only the line that had the focus and gets it back didn't come: a card that an
+    agent moved, or the way back from a menu. And a line that was pressed with the pointer
+    was seen.
+  - *The lists that this is about:* the one that the focus left, the one that it came to,
+    and those between them. From outside the lists, all of them.
+  - *Changed:* a line came, went or has another place. A board also says what each card
+    shows that can make it higher (`looks`), because the arrows to the left and right lead
+    to the card at the same height. No times and no signs of life. What was changed here
+    doesn't count: the `isOwn` that a screen gives has to say yes also for what a filter,
+    a fold or a search from here took out of sight or brought.
+  - Once a key was held back, what follows is held back too, until there is a pause of 0.4
+    seconds.
+  - **These always go through:** the arrows, Home, End and the page keys inside a list,
+    with Shift too; Tab and Esc; keys with ⌘ or Control; Shift, Alt and Caps Lock by
+    themselves; a key that an input method takes; and what is typed into a field. Enter in a field of one line is the
+    exception: it chooses a line of a menu, or leads to a card, so it waits. `keepBack`
+    in `web/src/parts/hanging.ts` is the one place that says which keys these are.
+  - A screen that leads to a line by something of its own, as the first hit of a search
+    or a column that opens, calls `focusOn` of `useLines`.
+  - `web/tests/ways.spec.ts` tries every way to come to a line, with an agent's change a
+    moment before. As it is usually run, it tries each way once, in a minute. After a
+    change to `web/src/parts/lines.ts`, `seen.ts`, `chosen.ts`, `hanging.ts` or to a menu,
+    run all of it, every way with every kind of change. That takes five minutes of one
+    worker: `WAYS=all npx playwright test tests/ways.spec.ts`.
+  - What a key means can also change without the focus going anywhere. While several are
+    chosen, a key is for those, and when the last of them goes by itself it would be for
+    the line with the focus. So a screen with a bar for several keeps what is chosen in
+    `useChosen` from `web/src/parts/chosen.ts`, which gets the same lines, lets go of what
+    can't be seen, and rests the keys then.
+- **While somebody types,** a menu or a small window can close by itself. After that the
+  keys that do something rest until there is a pause of 0.4 seconds, or the rest of a
+  word would change the next card. The same keys go through as above. They don't rest if
+  an answer inside of it took its card away in the same moment: a press with the pointer,
+  or Enter or Space on a button. A letter is never an answer. The parts see to all of
+  that. A screen only calls `restKeys` from `web/src/parts/hanging.ts` itself, where it
+  closes or takes away something of its own while somebody may be typing and none of the
+  hooks below is on it. A key that goes along the lines of a list changes nothing, and
+  whoever goes through a list while agents work would lose keys all the time. But the
+  pause begins again with it, as with a key that is held back.
+- **A press on what has just come up** comes by itself, for everything that takes a
+  press: what came to lie under a pointer that hasn't moved takes no press until the pointer
+  has moved by 10 pixels or 1.5 seconds have gone by, and the second half of a double press
+  does nothing, wherever it lands. The keyboard and VoiceOver are never held back. What was
+  pressed shows a press that was held back for a moment, with the ring that the focus has.
+  `web/src/parts/press.ts` says how. Seven things are left to you:
+  - A button that is meant to be pressed again and again, such as "Show 20 more", gets
+    `again`.
+  - A button with a number that changes by itself is another thing with each number, and
+    takes no press right after it changed. That is right for "Stop run 3", which becomes
+    "Stop run 4". A button that does the same whatever its number says, such as "Stuck 3"
+    that shows only what is stuck, gets `again`. A link needs nothing: it is the same link
+    as long as it leads to the same place.
+  - The guard knows buttons, links, lines of lists and menus, tabs, boxes to tick, and the
+    ground around a dialog. Anything else of your own that does something when it is
+    pressed gets `data-takes-press`, or it has no guard.
+  - What takes the place of something else is new on the page: a step of several gets
+    `key={step}`, and a line of a list gets its `key` and the same as `data-key`. Where the
+    same buttons stay and mean something else now, call `restPresses()` at that moment.
+  - Where you draw the ring of the focus inside of something, as a row of a list does
+    (`outline-offset` below zero), name `[data-press-held]` in the same rule, beside
+    `[data-focus-visible]`. Else the ring of a held press stands outside and is cut off.
+  - Show what a pointer brings up, such as the buttons of a row, with `opacity`. Then it is
+    there all the time, and Tab gets to it.
+  - In a test, a press at the same place again is held back like a hand's, also if the
+    test's own scrolling brought something there. Move the pointer first with
+    `page.mouse.move`, or let `page.clock.runFor(1500)` go by. Every press that was held
+    back is printed, so look for "A press was held back". `pointAt`, `press` and `twice` in
+    `web/tests/gallery.ts` press as a hand does.
+- **Keys that an input method takes,** such as the Enter that takes a Japanese word,
+  never reach a part or a screen. There is nothing to do. Only what listens at the window
+  before everything else asks `isComposing(event)` from `web/src/parts/composing.ts`.
+- **Another thing in the same place:** a page that shows one issue, project or agent gives
+  its inside `key={issue.id}` itself. Nothing is ever carried over to another one: not an
+  open field, not a question, not what was typed.
+- **What somebody writes** is a draft until the server has it. `web/src/parts/drafts.ts`
+  has the types that `useDrafts` and `useSend` of the store give, so hand those on as they
+  are. For the field of something new, such as a comment: `value={textOf(writing, name)}`
+  and `onChange={(text) => writing.write(name, text)}`. For a field of something that is
+  there, such as a title, the store has `useField`. A draft goes only in the `then` of the
+  call that sent it, with the text as it stood in the field then:
+  `send(op, () => writing.putAway(name, text))`. It stays if somebody has written on since.
+  "Cancel" keeps a draft, and the button that opens it again says "Go on writing". A field
+  takes letters while something is on its way.
+- **Words whose place has gone:** put `YouWereWriting` once on every page that has drafts,
+  with all drafts of what the page is about. It is always there, never behind a condition
+  of the page: it shows nothing by itself while nothing is lost, and the Undo of "Throw
+  mine away" goes when it leaves. `gone(name)` says where a draft was written
+  if that place isn't on the page any more, such as "in a line that was taken away
+  since", and nothing otherwise. `askOfDraft` and `checkOfDraft` tell which question or
+  check a draft belonged to.
+- **A message with something to press,** such as "Undo it", is not pushed out by later
+  ones in its first five seconds. After that the oldest go as soon as there are more than
+  three. So what a message offers has to be somewhere else too: the undo of a change is in
+  the history of its issue. Where it is nowhere else, as with words that were thrown away,
+  the message gets `onlyWayBack`. Then it stays its whole time, and there is only ever one
+  of it, which counts what comes after. `YouWereWriting` does that by itself.
+- **A question and a check** are `Question` and `Verdict` (with `OnlyYou`) from
+  `web/src/parts/`, on every page. Each one stands in a small component of its own, which
+  calls `useSend()` for it alone, and which gets a `key` where it is used:
+  `<Asking key={askKey(ask)} ask={ask} />` and
+  `<Checking key={checkKey(issue.id, finishedAt)} issue={issue} finishedAt={finishedAt} />`.
+  Never one `useSend()` for the page: the server's no to one answer would stand at the next
+  question, and two questions would turn each other off. Inside, both parts take `writing`
+  and that `sending`, and give `then` to what sends:
+  `onAnswer={(answer, then) => sending.send({ owner: { answer: { ask: ask.id, answer } } }, then)}`,
+  and for a check `sending.send({ check: { id, pass, text } }, then)`. Call `then` only
+  after the server's yes. The drafts of a check go by `finishedAt`, so that words about one
+  piece of work never stand at the next. A notice of Nonlinear's own is a question about no
+  issue: `ask.issue` is `null`. Its drafts go under the question itself, named in the way
+  the store names everything that is no issue: ``useDrafts(ask.issue ?? `ask-${ask.id}`)``.
+  `Asking` and `Checking` in `web/src/gallery/shared.tsx` show all of it.
+- **Where the focus goes when something goes away:** never to `<body>`. For a plain list
+  whose lines go, `<ul ref={useNextLine()}>` with `data-key` on each line: the next line,
+  else the one before, else the list, and never a button in a line. For lists of React
+  Aria and for boards there is `useLines`. For anything else that goes with the focus in
+  it, `useGoesAway(returnTo)` gives the `ref`, and `returnTo` says where, such as the button
+  that opens it again. All three know whether whoever sits here pressed something in it.
+  Then the keys go on at once. If it went by itself, the keys rest. A press says nothing if
+  the server can say no to it. So a box that sends something says itself whose doing it
+  was, with `useSentIt` as the second argument of `useGoesAway`, as `Question` does. A
+  button that turns into another one loses the focus too: keep one button and change its
+  words.
+- **The head of a screen** is `PageHead`, with its pages as `tabs`. A page of settings is
+  `Settings` with a `SettingsLine` for each thing. Whatever leads to the page that is open
+  says so with `current` on `Leads`. A title in a row, a line or a card goes into `Title`,
+  which ends it after two lines, or as many as it is told. `flagWords` says "Blocked by
+  TST-21" and "Same files as 3 issues".
 - **A row that goes to another group** keeps the focus only if it stays the same element.
   So make one flat list, with the ID of the issue as the `key` and the titles of the
-  groups as lines in it. In the columns of a board it can't stay. There the screen has to
-  remember which issue has the focus and give it back, and `returnTo` finds the issue by
-  its ID. A menu that is open on it closes.
+  groups as lines in it. In the columns of a board it can't stay, and neither can it far
+  down in a long list. `useLines` remembers which line has the focus and gives it back, and
+  its `returnTo` is for what hangs on a line. A menu that is open on it closes. Never ask
+  whether an element is still on the page: a list that draws only what is in sight uses it
+  again for another line. Go by the key of the line. And don't count on being asked where
+  the focus goes: a list of React Aria takes the focus that comes back from a menu for
+  the line that had it last, and if an agent took that line away or moved it in the same
+  moment, it hands the focus to the next one by itself. `useLines` sees that too: a line
+  that only moved gets the focus where it stands now. One that is gone leaves the focus on
+  the next one, and the keys rest at once: nobody pressed anything for that. Tests with a clock that stands still never see this, because the page has always
+  drawn the agent's change first. `web/tests/real-clock.spec.ts` lets the two race. For a
+  picture or two after somebody closed a menu, nothing has the focus. A key in that
+  moment is lost, so the keys rest then as well. They don't rest whenever nothing has the
+  focus, as after the page opens: a key is for the whole window then.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that
@@ -343,8 +491,8 @@ When you build a screen:
 - **A title that somebody else wrote,** and anything else of theirs that isn't a
   `Markdown`, goes into `Words` from `web/src/parts/long-words.tsx`, or into `Found`.
   WebKit takes long for some words of 500 letters, and a board has many titles. `check`
-  refuses `{title}` and `{issue.title}` anywhere else. It can't see a title that has
-  another name, or that is a part of a longer text.
+  refuses `{title}` and `{issue.title}` anywhere else but in `Title`. It can't see a title
+  that has another name, or that is a part of a longer text.
 - **A part puts what it is given to show into `AnyWords`,** from
   `web/src/parts/any-words.tsx`: only text goes into `Words` there, and anything else stays
   as it is. So whoever hands a part more than text, such as a name in bold, puts `Words`
