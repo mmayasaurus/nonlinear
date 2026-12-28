@@ -140,7 +140,7 @@
     flex: 0 0 100%;
     order: -1;
 
-    .refused {
+    .refused-box {
       margin-top: 0;
     }
   }

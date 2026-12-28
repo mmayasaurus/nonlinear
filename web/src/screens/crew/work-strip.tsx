@@ -47,7 +47,7 @@ function Strip({ member, links, pulls = () => [], statusName, onClose }: WorkStr
   // As the list says it: what it only owns, it doesn't have now.
   const isIdle = work.has.length + work.checks.length === 0
   return (
-    <aside className="work" aria-label={`What ${crew.name} is working on`}>
+    <aside className="work-strip" aria-label={`What ${crew.name} is working on`}>
       <Scroller className="work-all" label={`What ${crew.name} is working on`}>
         <header className="work-head">
           <Portrait name={crew.name} face={crew.portrait} size={40} silent />

@@ -170,7 +170,8 @@ test('an agent’s work opens beside the list with Enter, and the focus comes ba
 
 test('the strip says what there is, is 320 pixels wide everywhere, and each line opens what it names', async ({ page }) => {
   await open(page, 'strips')
-  for (const box of await page.locator('.work').evaluateAll((all) => all.map((one) => one.getBoundingClientRect().width))) {
+  await expect(page.locator('.work-strip')).toHaveCount(4)
+  for (const box of await page.locator('.work-strip').evaluateAll((all) => all.map((one) => one.getBoundingClientRect().width))) {
     expect(box).toBe(320)
   }
   const [a, b, c, h] = ['agent-a', 'agent-b', 'agent-c', 'agent-h'].map((name) => strip(page, name))

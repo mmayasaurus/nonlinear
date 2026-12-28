@@ -1,6 +1,6 @@
 /* What an agent is working on. 320 pixels wide, wherever it stands. */
 @layer screens {
-  .work {
+  .work-strip {
     flex: none;
     display: flex;
     width: 320px;
@@ -210,7 +210,7 @@
     }
   }
 
-  .work :is(.work-asks, .work-issue, .work-pull, .work-pull-over)[data-focus-visible] {
+  .work-strip :is(.work-asks, .work-issue, .work-pull, .work-pull-over)[data-focus-visible] {
     border-radius: 6px;
     outline: 2px solid var(--acc);
     outline-offset: 2px;

@@ -13,7 +13,7 @@ interface RefusedProps {
 /** A no, right where the yes was asked for. What somebody chose or wrote there stays. */
 export function Refused({ what, children }: RefusedProps) {
   return (
-    <p className="refused" role="alert">
+    <p className="refused-box" role="alert">
       <StatusMark kind="stuck" silent />
       <span>
         {what !== undefined && <strong>{what} </strong>}

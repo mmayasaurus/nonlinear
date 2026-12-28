@@ -1,6 +1,6 @@
 /* A no from the server, where the yes was asked for. */
 @layer screens {
-  .refused {
+  .refused-box {
     display: flex;
     gap: 11px;
     margin-top: 8px;
