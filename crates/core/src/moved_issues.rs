@@ -18,6 +18,7 @@ use crate::labels::{Labels, On, Worn, put_on, take_off, those_that_show};
 use crate::retired::owned_by_somebody_here;
 use crate::sizes::changed_at_once;
 use crate::store::newest_event;
+use crate::stuck::set_stuck;
 use crate::teams::{finishes, first_status, status_numbered, team_id};
 use crate::things::Thing;
 use crate::undo::{Event, value_words};
@@ -247,12 +248,16 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
     };
     let had = numbers(&then["labels"]);
     let labels = put_back_labels(tx, &issue, team, &had)?;
+    if finishes(&status.kind) {
+        // A finished issue isn't stuck. That has an event of its own, so that whoever takes this
+        // back has the reason again. It comes first, because on the way there the issue has to
+        // be open again before it can be stuck.
+        set_stuck(tx, issue.id, None)?;
+    }
     put_there(tx, &issue, &place, [&labels.before, &labels.after])?;
     // It may have been finished there, or taken up again.
     conn.execute(
-        "UPDATE issues SET finished_at = iif(?1, coalesce(finished_at, ?2), NULL),
-             stuck_reason = iif(?1, NULL, stuck_reason), stuck_at = iif(?1, NULL, stuck_at),
-             stuck_by = iif(?1, NULL, stuck_by) WHERE id = ?3",
+        "UPDATE issues SET finished_at = iif(?1, coalesce(finished_at, ?2), NULL) WHERE id = ?3",
         params![finishes(&status.kind), tx.now, issue.id],
     )?;
     Ok(Moving {

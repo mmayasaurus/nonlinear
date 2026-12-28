@@ -109,6 +109,7 @@ fn tries(
         worktree: Some(tree.into()),
         session: Some(run.0.into()),
         program_run: run.1.map(Into::into),
+        settings: None,
     });
     let said = b
         .store
@@ -1037,6 +1038,7 @@ impl Goes {
             worktree: worktree.map(Into::into),
             session: run.map(Into::into),
             program_run: None,
+            settings: None,
         });
         let spot = spot.unwrap();
         let session = self.b.store.session_for(self.agent.crew, &spot).unwrap();
@@ -1059,6 +1061,7 @@ impl Goes {
             worktree: worktree.map(Into::into),
             session: self.run.clone(),
             program_run: None,
+            settings: None,
         });
         let spot = spot.unwrap();
         let session = self.b.store.session_for(self.agent.crew, &spot).unwrap();
@@ -1211,6 +1214,7 @@ fn an_agent_whose_commands_name_no_run_has_two_hours_somewhere_else() {
                 worktree: Some(main.clone()),
                 session: run.map(Into::into),
                 program_run: None,
+                settings: None,
             })
         };
         b.store
@@ -1271,6 +1275,7 @@ fn a_second_program_with_the_same_name_keeps_no_claim_going() {
         worktree: Some(main),
         session: Some("run-1".into()),
         program_run: None,
+        settings: None,
     });
     goes.b
         .store
@@ -1440,6 +1445,7 @@ fn a_command_moves_no_session_that_has_ended() {
         worktree: Some(tree),
         session: Some("run-1".into()),
         program_run: None,
+        settings: None,
     });
     let (was, events) = (goes.is_in(), goes.events());
     b.store

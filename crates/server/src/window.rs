@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::http::{StatusCode, Uri};
 use nonlinear_core::{CoreError, Ctx, new_key};
@@ -14,7 +15,9 @@ use crate::copies::{For, plain_name};
 use crate::desk::{AtIt, Desk};
 use crate::door::{App, blocking};
 use crate::listen::Link;
+use crate::programs::Places;
 use crate::refusal::Refusal;
+use crate::{accounts, hooks};
 
 /// What the window's key starts with.
 pub(crate) const STARTS: &str = "nlw_";
@@ -94,6 +97,55 @@ pub(crate) async fn answer(
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }
 
+        WindowOp::Crew => at_the_store(app, |app| value(app.store.crew_at_work())).await,
+        WindowOp::WorkOf { crew } => {
+            at_the_store(app, move |app| value(app.store.member_at_work(crew))).await
+        }
+        WindowOp::Accounts => {
+            // This takes no place among the calls that are worked on: a program can take its
+            // time.
+            let (ask, asked) = (Arc::clone(&app), Instant::now());
+            let look = blocking(move || {
+                ask.in_place()?;
+                Ok(json!(accounts::ask(&ask, asked)?))
+            });
+            tokio::select! {
+                answer = look => answer?,
+                () = app.live.over() => Err(CoreError::Stopping.into()),
+            }
+        }
+        WindowOp::AddAccount(new) => {
+            at_the_store(app, move |app| Ok(json!(accounts::add(app, &ctx, &new)?))).await
+        }
+        WindowOp::Hooks => {
+            at_the_store(app, |app| {
+                let Some(places) = &app.settings.places else {
+                    return Ok(json!([]));
+                };
+                value(hooks::list(places, &app.store, data(app)?.as_deref()))
+            })
+            .await
+        }
+        WindowOp::HookChange { place, does } => {
+            at_the_store(app, move |app| {
+                let places = places(app)?;
+                let change = hooks::show(places, &app.store, data(app)?.as_deref(), &place, does)?;
+                Ok(json!(change))
+            })
+            .await
+        }
+        WindowOp::ChangeHooks { place, does, seen } => {
+            // One at a time, also in another window.
+            let turn = app.busy.with("change hooks")?;
+            at_the_store(app, move |app| {
+                let what = (place.as_str(), does, seen.as_str());
+                hooks::change(places(app)?, &app.store, data(app)?.as_deref(), &ctx, what)?;
+                drop(turn);
+                Ok(Value::Null)
+            })
+            .await
+        }
+
         WindowOp::PickFolder { why } => {
             let fits = !why.trim().is_empty() && why.chars().count() <= WHY;
             if !fits || !is_readable_line(&why) {
@@ -155,8 +207,9 @@ pub(crate) async fn answer(
         }
         WindowOp::SignIn { to } => {
             let turn = app.busy.with("sign in")?;
-            ask(&app, window, turn, nothing_first, move |desk, ()| {
-                desk.sign_in(to).map(|()| Value::Null)
+            let folder = move |app: &App| accounts::folder_to_sign_in(app, to);
+            ask(&app, window, turn, folder, move |desk, folder| {
+                desk.sign_in(to, folder.as_deref()).map(|()| Value::Null)
             })
             .await
         }
@@ -194,6 +247,29 @@ pub(crate) async fn answer(
             .await
         }
     }
+}
+
+/// Where the AI programs and their settings are, for whoever changes something there.
+fn places(app: &App) -> Result<&Places, Refusal> {
+    let places = app.settings.places.as_ref();
+    places.ok_or_else(|| Refusal::invalid(accounts::NOT_HERE))
+}
+
+/// The data folder, if the `non` that hooks run doesn't find it by itself. The one that
+/// comes with the app goes to the everyday folder.
+fn data(app: &App) -> Result<Option<String>, Refusal> {
+    let window = app.settings.window.as_ref();
+    if window.is_some_and(|window| window.copy == CopyKind::Everyday) {
+        return Ok(None);
+    }
+    let folder = app.store.dir().to_str().map(str::to_owned);
+    let folder = folder.filter(|folder| is_readable_line(folder));
+    folder.map(Some).ok_or_else(|| {
+        Refusal::invalid(
+            "The path of the data folder has characters in it that can't stand in a command. Use \
+             another folder.",
+        )
+    })
 }
 
 /// Does something with the store, as one of the calls that are worked on.

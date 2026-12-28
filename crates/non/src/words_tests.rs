@@ -1,8 +1,9 @@
 use std::time::Duration;
 
-use nonlinear_wire::{Me, Role};
+use nonlinear_wire::{CRASHED, ErrorBody, Me, Role, for_a_shell};
+use serde_json::Value;
 
-use super::{failed, for_a_shell, summed_up, whoami};
+use super::{failed, not_saved, summed_up, whoami};
 use crate::args::Command;
 use crate::client::{ClientError, PATIENCE};
 use crate::show::Show;
@@ -101,6 +102,38 @@ fn an_agent_hears_what_the_owner_is_called() {
          aren't on shift. To start: non sign-on"
     );
     assert!(!said(None).contains("The owner is called"));
+}
+
+#[test]
+fn a_report_is_only_said_to_be_lost_if_that_is_known() {
+    let done = Command::Done {
+        id: "TST-1".into(),
+        text: vec!["It works".into()],
+    };
+    let refused = |message: &str| {
+        ClientError::Refused(Box::new(ErrorBody {
+            stand_down: None,
+            message: message.into(),
+            detail: Value::Null,
+            notice: None,
+            life: None,
+        }))
+    };
+    let keep = "Your report wasn't saved, so keep it.";
+    assert_eq!(not_saved(&refused("No."), &done).as_deref(), Some(keep));
+    // It may have been saved before the crash, or by the try whose answer was lost.
+    assert_eq!(not_saved(&refused(CRASHED), &done), None);
+    let later = ClientError::Later(Box::new(refused("No.")));
+    assert_eq!(not_saved(&later, &done), None);
+    assert_eq!(not_saved(&ClientError::Late(PATIENCE), &done), None);
+    let view = Command::View { id: "TST-1".into() };
+    assert_eq!(not_saved(&refused("No."), &view), None);
+    // Without a word there is nothing to keep.
+    let bare = Command::Done {
+        id: "TST-1".into(),
+        text: vec![" ".into()],
+    };
+    assert_eq!(not_saved(&refused("Say what you did."), &bare), None);
 }
 
 /// No team at all means every team, so this has to be told apart from it.

@@ -522,6 +522,7 @@ fn place(b: &Bench, folder: &str) -> Spot {
         program: "test".into(),
         worktree: None,
         program_run: None,
+        settings: None,
     };
     Spot::look_up(&place).unwrap()
 }
@@ -629,6 +630,42 @@ fn a_folder_that_is_called_like_the_branch_goes_once_nobody_is_there() {
         })
         .unwrap();
     assert_eq!(gone, 33);
+}
+
+/// The history keeps where a file was that somebody took from elsewhere. That can be the
+/// folder of another issue, and is called like it.
+#[test]
+fn where_a_file_was_goes_with_the_issue_that_the_folder_is_called_like() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let gone = b.issue("Find the zyrkonflux");
+    let stays = b.issue("Another one");
+    let branch = b.store.view_issue(&gone).unwrap().branch_name;
+    for (name, folder) in [("a.png", &*branch), ("b.png", "elsewhere")] {
+        let (sha, _) = b.store.save_blob(&a.ctx(), name.as_bytes()).unwrap();
+        let from = format!("/work/{folder}/{name}");
+        let from = Some(&*from);
+        b.store
+            .attach_from(&a.ctx(), &stays, name, &sha, from)
+            .unwrap();
+    }
+    let said = || -> Vec<Option<String>> {
+        let lines = b
+            .store
+            .history(Some(&stays), None, 100)
+            .unwrap()
+            .into_iter();
+        let lines = lines.filter(|line| line.what == "attachment.add");
+        lines.map(|line| line.after).collect()
+    };
+    let other = Some("b.png (from /work/elsewhere/b.png)".to_owned());
+    let its = Some(format!("a.png (from /work/{branch}/a.png)"));
+    assert_eq!(said(), [other.clone(), its]);
+    trash(&b, TrashKind::Issue, &gone);
+    empty(&b, &[(TrashKind::Issue, &gone)]);
+    // Who added something and when is still there, and so are both files.
+    assert_eq!(said(), [other, None]);
+    assert_eq!(b.store.view_issue(&stays).unwrap().attachments.len(), 2);
 }
 
 /// The owner was told "for good". An agent can be at work in a folder that is called like the

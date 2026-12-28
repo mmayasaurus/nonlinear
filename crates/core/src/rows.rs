@@ -32,6 +32,9 @@ const LINGERS: Ms = 14 * 24 * 60 * 60_000;
 /// As long as it is told what somebody who is retired finished.
 const MONTH: Ms = 30 * 24 * 60 * 60_000;
 
+/// Holds for the issues `i` whose numbers are in the list `:these`.
+const LISTED: &str = "i.id IN (SELECT value FROM json_each(:these))";
+
 impl Store {
     /// The rows of these issues, as they all were at one moment.
     pub fn rows(&self, which: Rows) -> Result<RowsPage, CoreError> {
@@ -73,8 +76,7 @@ impl Store {
                     }
                     let these = serde_json::to_string(&found)?;
                     let values = named_params! { ":these": these };
-                    let listed = "i.id IN (SELECT value FROM json_each(:these))";
-                    rows_where(conn, listed, values, quiet_before)?
+                    rows_where(conn, LISTED, values, quiet_before)?
                 }
                 Rows::Finished { before, limit } => {
                     let values = named_params! {
@@ -138,6 +140,33 @@ fn rows_where(
     values: impl Params,
     quiet_before: Ms,
 ) -> Result<Vec<IssueRow>, CoreError> {
+    let found = numbered_where(conn, condition, values, quiet_before)?;
+    Ok(found.into_iter().map(|(_, row)| row).collect())
+}
+
+/// The rows of the issues with these numbers in the database, by that number.
+pub(crate) fn rows_of(
+    conn: &Connection,
+    issues: &[i64],
+    quiet_before: Ms,
+) -> Result<HashMap<i64, IssueRow>, CoreError> {
+    let these = serde_json::to_string(issues)?;
+    let found = numbered_where(
+        conn,
+        LISTED,
+        named_params! { ":these": these },
+        quiet_before,
+    )?;
+    Ok(found.into_iter().collect())
+}
+
+/// The same, each with its issue's number in the database.
+fn numbered_where(
+    conn: &Connection,
+    condition: &str,
+    values: impl Params,
+    quiet_before: Ms,
+) -> Result<Vec<(i64, IssueRow)>, CoreError> {
     let child = "FROM issues c JOIN statuses cs ON cs.id = c.status_id
                  JOIN teams ct ON ct.id = c.team_id
                  WHERE c.parent_id = i.id AND c.trashed_at IS NULL AND ct.trashed_at IS NULL";
@@ -182,7 +211,7 @@ fn rows_where(
         let by = blockers.remove(&id).unwrap_or_default();
         let with = same_files.remove(&id).unwrap_or_default();
         one.row.flags = flags(&one, by, with);
-        one.row
+        (id, one.row)
     });
     Ok(finished.collect())
 }
@@ -451,7 +480,7 @@ fn labels(conn: &Connection) -> Result<Vec<LabelView>, CoreError> {
     Ok(labels)
 }
 
-fn crew(conn: &Connection) -> Result<Vec<CrewView>, CoreError> {
+pub(crate) fn crew(conn: &Connection) -> Result<Vec<CrewView>, CoreError> {
     let teams = |in_the_trash: &str| -> Result<Hangs<String>, CoreError> {
         let sql = format!(
             "SELECT crew_id, prefix FROM crew_teams JOIN teams ON teams.id = team_id

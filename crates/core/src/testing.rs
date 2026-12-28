@@ -355,6 +355,7 @@ fn spot(on: &SignOn) -> Result<Spot, CoreError> {
         worktree: on.worktree.clone(),
         session: on.external_id.clone(),
         program_run: None,
+        settings: None,
     })
 }
 

@@ -6,6 +6,7 @@
 //! whoever asks has seen that.
 
 use std::cell::RefCell;
+use std::slice;
 
 use nonlinear_wire::hex;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -123,8 +124,12 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         match way {
             Way::Edit(kind) => {
                 let back = way_back(tx.conn, *kind, &event)?;
-                said.edited(&back, &event);
-                edit_in(tx, &[back], purpose)?;
+                let before = newest_event(tx.conn)?;
+                edit_in(tx, slice::from_ref(&back), purpose)?;
+                // One that was as wanted already isn't spoken of.
+                if newest_event(tx.conn)? > before {
+                    said.edited(&back, &event);
+                }
             }
             Way::Worn(kind) => {
                 let done = if lies_in_the_trash(tx.conn, &event)? {

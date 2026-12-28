@@ -98,7 +98,7 @@ fn everything_works_in_a_data_folder_with_the_longest_path() {
 
 #[test]
 fn everything_works_in_a_backup_folder_with_the_longest_path() {
-    const MOST: usize = 432;
+    const MOST: usize = 411;
     let b = Bench::new();
     let top = TempDir::new().unwrap();
     let choose = |path: &Path| {
