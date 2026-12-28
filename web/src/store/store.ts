@@ -221,6 +221,8 @@ export class Store {
   /** The ID that an issue has now, by each one that it had before, as far as this window was
       told. What somebody writes for an issue is kept under the ID that it has now. */
   #renamed = new Map<string, string>()
+  /** How often the server came back with other data than this window knew. */
+  #otherData = 0
   /** Files that are on their way to the server. */
   #files = 0
   /** What isn't saved and isn't in the line, by numbers that no call of the line has. */
@@ -679,6 +681,7 @@ export class Store {
       this.#previous ??= this.#line
       this.#line = this.#newLine()
       this.#noesBefore = undefined
+      this.#otherData++
       this.#draw()
       this.#newest = undefined
       // The same ID can be another issue there.
@@ -1172,6 +1175,11 @@ export class Store {
       for (const moved of (ok as unknown as Partial<MovedToTeam>).issues ?? []) this.#isCalled(moved.from, moved.to, asked)
     }
   }
+
+  /** Which data the window works with: another number once the owner has gone back to a backup.
+      The number of an event is only good for the data that it came from, as another event can have
+      the same one elsewhere. */
+  readonly whichData = (): number => this.#otherData
 
   /** The ID that an issue has now, by one that it had, as far as this window was told. */
   readonly calledNow = (id: string): string => this.#calledNow(id)

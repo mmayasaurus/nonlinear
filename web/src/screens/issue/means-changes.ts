@@ -113,16 +113,16 @@ export interface MeansOf {
 type Then = (events: readonly number[]) => void
 
 /** Changes one line, after the changes before it. `then` comes once the server has it, with the
-    numbers of what it did. */
-export function changeMeans(of: MeansOf, change: MeansChange, then: Then) {
+    numbers of what it did. The `answer` fails if it isn't done. Nobody has to look at that one. */
+export function changeMeans(of: MeansOf, change: MeansChange, then: Then): { answer: Promise<void> } {
   const { shown } = of
   const line = change.do === 'add' ? undefined : shown.find(({ id }) => id === change.id)
   const seen = seenIn(line)
   // The words that the page says it saw count: the field can be older than what shows.
-  go(of, change, change.do === 'reword' && seen ? { ...seen, text: change.from } : seen, then)
+  return go(of, change, change.do === 'reword' && seen ? { ...seen, text: change.from } : seen, then)
 }
 
-function go(of: MeansOf, change: MeansChange, seen: Seen | null, then: Then) {
+function go(of: MeansOf, change: MeansChange, seen: Seen | null, then: Then): { answer: Promise<void> } {
   const { store, issue, shown, attach } = of
   /** What the owner has read about since, if this wasn't done. */
   let known = seen
@@ -168,26 +168,25 @@ function go(of: MeansOf, change: MeansChange, seen: Seen | null, then: Then) {
     }
     throw new Error('The lines changed again and again meanwhile.')
   }
-  const mine = (before ?? Promise.resolve()).then(doIt).then(
-    (events) => {
-      note({ is: 'saved' })
-      then(events)
-    },
-    (why: unknown) => {
-      if (why instanceof Outdated) known = why.now
-      const says = why instanceof Error ? why.message : String(why)
-      if (!(why instanceof Outdated && why.asks)) {
-        note({ is: 'refused', says, mayBeDone: why instanceof Unsure })
-        return
-      }
-      // The words stay a draft, and saving that asks what has to be asked.
-      note(null)
-      if (!isOnScreen(store, issue)) saysOnce(store, asCall(issue, change, false), `${says} ${KEPT}`)
-    },
-  )
+  const done = (before ?? Promise.resolve()).then(doIt).then((events) => {
+    note({ is: 'saved' })
+    then(events)
+  })
+  const mine = done.catch((why: unknown) => {
+    if (why instanceof Outdated) known = why.now
+    const says = why instanceof Error ? why.message : String(why)
+    if (!(why instanceof Outdated && why.asks)) {
+      note({ is: 'refused', says, mayBeDone: why instanceof Unsure })
+      return
+    }
+    // The words stay a draft, and saving that asks what has to be asked.
+    note(null)
+    if (!isOnScreen(store, issue)) saysOnce(store, asCall(issue, change, false), `${says} ${KEPT}`)
+  })
   const one = { store, issue, isOver: mine }
   queue = [...queue, one]
   mine.finally(() => {
     queue = queue.filter((other) => other !== one)
   }).catch(() => undefined)
+  return { answer: done }
 }

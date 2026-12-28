@@ -141,8 +141,9 @@ export function savingOf(one: Sent, unsaved: readonly Unsaved[]): Saving | undef
 export interface SendsFrom {
   saving: Readonly<Partial<Record<Place, Saving>>>
   /** Sends something from a place. `then` comes once the server has it, also after a later "Try
-      again", and also if the page is gone by then. A no shows at the place. */
-  send: <O extends Op>(place: Place, words: string | null, op: O, then?: (answer: AnswerTo<O> | undefined) => void) => void
+      again", and also if the page is gone by then. A no shows at the place, and
+      fails the `answer`. Nobody has to look at that one. */
+  send: <O extends Op>(place: Place, words: string | null, op: O, then?: (answer: AnswerTo<O> | undefined) => void) => { answer: Promise<AnswerTo<O>> }
   onAgain: (place: Place) => void
   onLeave: (place: Place) => void
 }
@@ -195,6 +196,7 @@ export function useSendsFrom(issue: string): SendsFrom {
     })
     note({ is: 'sent', key })
     answer.catch(() => undefined)
+    return { answer }
   }, [store, issue])
   const at = (place: Place) => all.find(isAt(store, issue, place))
   return {

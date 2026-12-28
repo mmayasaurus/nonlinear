@@ -112,6 +112,7 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
       },
       () => undefined,
     )
+    undoing.sent(answer)
     return answer
   }
   const onEdit = (edits: Edit[]) => said(store.edit(edits), `${nameOfChange({ edit: edits }, basics)} was changed.`, edits.flatMap(({ what }) => ('issue' in what ? [what.issue] : [])))

@@ -350,3 +350,74 @@ test.describe('the trash, from the page of an issue that an agent has', () => {
     await has(nonlinear, id).toBe({ claim: expect.objectContaining({ crew: 'agent-b' }) as never })
   })
 })
+
+test.describe('⌘Z', () => {
+  const undo = async (page: Page) => {
+    await page.locator('main').focus()
+    await page.keyboard.press('Meta+z')
+  }
+  const priority = async (page: Page, name: string) => {
+    await fact(page, 'priority').getByRole('button').click()
+    await page.getByRole('option', { name }).click()
+  }
+
+  test('while the last change is on its way it waits for that one, and never takes back the one before', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    await priority(page, 'High')
+    await has(nonlinear, id).toBe({ priority: 2 })
+    const title = await hold(page, '"field":"title"')
+    await button(page, 'Dye the wool').click()
+    await field(page, 'Title').fill('Dye it twice')
+    await page.keyboard.press('Enter')
+    await title.isHeld()
+    await undo(page)
+    title.go('on')
+    await expect(page.locator('.toast')).toContainText('Took back')
+    await has(nonlinear, id).toBe({ title: 'Dye the wool', priority: 2 })
+    await undo(page)
+    await has(nonlinear, id).toBe({ title: 'Dye the wool', priority: 0 })
+  })
+
+  test('if the server says no to the last change, it takes back nothing instead', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened(nonlinear, openWindow)
+    await priority(page, 'High')
+    await has(nonlinear, id).toBe({ priority: 2 })
+    const title = await hold(page, '"field":"title"')
+    await button(page, 'Dye the wool').click()
+    await field(page, 'Title').fill('Dye it twice')
+    await page.keyboard.press('Enter')
+    await title.isHeld()
+    await undo(page)
+    title.go('no')
+    await expect(page.locator('.issue-top')).toContainText('The test said no.')
+    await has(nonlinear, id).toBe({ priority: 2 })
+    await expect(page.locator('.toast')).toHaveCount(0)
+  })
+
+  test('after going back to a backup it touches nothing that this window didn’t change there', async ({ nonlinear, openWindow }) => {
+    const others: string[] = []
+    for (let i = 0; i < 6; i++) others.push(await file(nonlinear.call, `Card fleece ${String(i)}`))
+    const { id, page } = await opened(nonlinear, openWindow)
+    const before = await nonlinear.copyData()
+    const heard = page.waitForResponse((one) => (one.request().postData() ?? '').includes('"field":"priority"'))
+    await priority(page, 'High')
+    await (await heard).finished()
+    await nonlinear.stop()
+    await nonlinear.startAgain({ folder: before })
+    for (const one of others) await nonlinear.call({ edit: [{ what: { issue: one }, changes: [{ field: 'priority', from: 0, to: 1 }] }] })
+    await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'title', from: 'Dye the wool', to: 'Dye the old wool' }] }] })
+    // The window has all of the other data.
+    await expect(heading(page, 'Dye the old wool')).toBeVisible()
+    await expect(fact(page, 'priority')).toContainText('No priority')
+    const priorities = () => Promise.all([id, ...others].map(async (one) => (await there(nonlinear, one)).priority))
+    await undo(page)
+    // What this window changes since then can go back, and only that.
+    await priority(page, 'Low')
+    await expect.poll(priorities).toEqual([4, 1, 1, 1, 1, 1, 1])
+    await undo(page)
+    await expect.poll(priorities).toEqual([0, 1, 1, 1, 1, 1, 1])
+    await undo(page)
+    await expect(page.locator('.toast')).toHaveCount(1)
+    expect(await priorities()).toEqual([0, 1, 1, 1, 1, 1, 1])
+  })
+})

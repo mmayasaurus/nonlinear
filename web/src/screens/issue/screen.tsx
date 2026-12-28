@@ -205,7 +205,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     then()
   }
   const edit = (change: Change, then: () => void) => {
-    send(change.field, wordsOf(change), { edit: [{ what: { issue: id }, changes: [withSeen(change, issue, choices)] }] }, saved(then))
+    undoing.sent(send(change.field, wordsOf(change), { edit: [{ what: { issue: id }, changes: [withSeen(change, issue, choices)] }] }, saved(then)).answer)
   }
   const had = hadOf(issue.claim)
   /** Whose claim it was when the owner was asked. Of somebody else the server hears a time that
@@ -261,7 +261,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         owner={owner ?? 'You'}
         onEdit={edit}
         onMeans={(change, then) => {
-          changeMeans({ store, issue: id, shown: issue.done_means, attach }, change, saved(then))
+          undoing.sent(changeMeans({ store, issue: id, shown: issue.done_means, attach }, change, saved(then)).answer)
         }}
         onAnswer={(ask, answer, then) => {
           send(answerDraft(ask), answer, { owner: { answer: { ask, answer } } }, then)
@@ -279,12 +279,12 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           send('comment', text, { comment: { id, body: text } }, then)
         }}
         onEditComment={(comment, from, now, then) => {
-          send(placeOf('comment', comment), now, { edit: [{ what: { comment }, changes: [{ field: 'body', from, to: now }] }] }, saved(then))
+          undoing.sent(send(placeOf('comment', comment), now, { edit: [{ what: { comment }, changes: [{ field: 'body', from, to: now }] }] }, saved(then)).answer)
         }}
         onTrashComment={(comment) => {
-          send(placeOf('comment', comment), null, { owner: { trash: [{ kind: 'comment', id: String(comment) }] } }, (events) => {
+          undoing.sent(send(placeOf('comment', comment), null, { owner: { trash: [{ kind: 'comment', id: String(comment) }] } }, (events) => {
             if (events) undoing.changed('The comment is in the trash.', events, [id])
-          })
+          }).answer)
         }}
         onEndClaim={(whose) => {
           endClaim(whose, null)
@@ -311,12 +311,12 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           copyLater('The name of its branch', Promise.resolve(issue.branch_name))
         }}
         onTrash={() => {
-          send('trash', null, { owner: { trash: [{ kind: 'issue', id, held_by: had }] } }, (events) => {
+          undoing.sent(send('trash', null, { owner: { trash: [{ kind: 'issue', id, held_by: had }] } }, (events) => {
             const now = store.calledNow(id)
             if (events) undoing.changed(`${now} is in the trash.`, events, [now])
             // Its page would only say that there is no such issue. Whoever has gone on stays there.
             if (window.location.pathname === addressOf('/issue/:issue', { issue: now })) go.to(addressOf('/team/:team/issues', { team: issue.team }), { instead: true })
-          })
+          }).answer)
         }}
       />
       {isMoving && <MovingTeam rows={[row]} onClose={() => { setMoving(false) }} />}
