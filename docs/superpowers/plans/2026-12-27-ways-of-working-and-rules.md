@@ -694,7 +694,7 @@ an_account_without_a_tick_gets_none_from_here()        // `first` says it, "Do i
 
 ## What changes in other papers, and when
 
-These plans change none of them themselves. "With" says which task brings the change.
+These plans change none of them themselves. "With" says which task brings the change. **On 2026-12-27 the rows for the design, `docs/linear-parity.md`, the plans' `README.md`, stage 6's own settings and numbers, and 9c's `review_rules` were brought into those files.** What has a task behind it still waits for that task.
 
 | File | Place | What changes | With |
 |---|---|---|---|

@@ -931,7 +931,7 @@ ps -axo comm= | wc -l
 
 ## What this changes in other papers, and when
 
-This plan changes none of them. Whoever builds a part changes its lines then.
+Whoever builds a part changes its lines then. What says "When this plan is in main" or "The same" stands there since 2026-12-27, also the rows for the design, `docs/linear-parity.md` and the README.
 
 | Paper | What | When |
 |---|---|---|

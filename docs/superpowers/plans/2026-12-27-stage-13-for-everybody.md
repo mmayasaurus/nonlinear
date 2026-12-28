@@ -151,7 +151,7 @@ Read on 2026-12-27. The addresses are at the end.
 | What another Mac may do that is connected to your board | What a phone may, because it can be lost like one | Everything that you can do here | "Whoever has that Mac unlocked can then empty the trash and add accounts here." |
 | What stays when you take Nonlinear off | Issues, files, backups, account folders | Each with a tick, into the Mac's trash | "It is gone when you empty the Mac’s trash." |
 
-**Four things always take one press of the owner's each,** whatever else was given away: adding a key or a sign-in; turning on something that costs money, or changing a limit of it; a choice that puts an account at risk with its company; and giving one of these rights away. Money and an account are the owner's own risk, so nobody else takes it. And an agent that has one right could otherwise give itself all the others.
+**Four things always take one press of the owner's each,** whatever else was given away: adding a key or an account; turning on something that costs money, or changing a limit of it; a choice that puts an account at risk with its company; and giving one of these rights away. Money and an account are the owner's own risk, so nobody else takes it. And an agent that has one right could otherwise give itself all the others.
 
 **What stays without a choice, and why:**
 
@@ -834,7 +834,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 ## What changes in other papers, and when
 
-This plan changes none of them itself.
+This plan changes none of them itself. The rows for the design and the README, and those that say "With the yes" there, stand in those files since 2026-12-27.
 
 | File | Place | What changes | When |
 |---|---|---|---|

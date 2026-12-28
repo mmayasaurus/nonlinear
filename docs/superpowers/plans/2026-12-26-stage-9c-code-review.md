@@ -50,7 +50,7 @@
 
 **1. A guide is tied to the change, or it is refused.** A model that explains code can be wrong in a friendly voice. So the core takes a guide only if each part names real files and lines of that commit. Then the core itself, not the model, adds what is missing: "Nobody explains these 3 files", and for each line of "Done means" the part that claims it, or "Nobody says where this was done". A guide belongs to one commit. After a push, parts whose lines didn't change stay, the others say "Changed since", and the head of the page says how old it is.
 
-**2. What a part says:** what you will notice, why it is there, what could go wrong, how to see it yourself (steps to press, or the preview link), and the code, folded. Words of the trade are explained in the sentence where they first appear. If a part does something that the issue didn't ask for, it says so, and those parts come first.
+**2. What a part says:** what you will notice, why it is there, what could go wrong, how to see it yourself (steps to press, or the preview link), and the code, folded. Words of the trade have the little "i" of stage 13 where they first appear. If a part does something that the issue didn't ask for, it says so, and those parts come first.
 
 **3. Risk has four steps, in words:** small, usual, look closer, be careful. Rules of ours give the first estimate, for free: does it change the tables of a database, sign-in or keys, the removal of something, the packages of others, what runs by itself, or a part that you named; how big it is; does a test change with it; how many other issues touch the same files. A reviewer can raise it and say why. **At first nobody can lower it but the owner.**
 

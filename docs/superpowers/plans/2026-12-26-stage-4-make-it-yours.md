@@ -47,7 +47,7 @@ Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on 
 2. **The readability check.** It uses the international rules: text has a contrast of at least 4.5 to 1, marks and edges that say something at least 3 to 1, neither rounded (WCAG 2.2, 1.4.3 and 1.4.11, `w3.org/TR/WCAG22`). It goes by the same list of rules as the test for the built-in themes, `theme/rules.ts`. The first drawing looks at 14 pairs only. "Fix it for me" changes only the text and marks that can't be read, keeps their hue, and moves them as little as possible. Only if that isn't enough does it move the backgrounds, and then it says so. "Keep them" is there too.
 3. **Four more layouts** beside list and board: calendar, table, timeline, map. Filter, grouping and sorting stay as they are when you switch.
 4. **Own fields.** Text, number, date, yes or no, one choice, several choices, link. They show on the issue, in filters, in the table, in briefs and in `non`.
-5. **Snooze.** An issue is out of sight until a date, or until something happens on it. Its status stays what it was.
+5. **Snooze.** An issue is out of sight until a date, until something happens on it, or until you bring it back ("No date"). Its status stays what it was.
 6. **Saved views and favorites** in the sidebar, favorites in folders. **Tabs** in the window, each with its own way back. **Reactions** on issues and comments.
 7. **On the Mac:** the menu bar icon lists what waits for you, and a key combination opens the small window over any app.
 

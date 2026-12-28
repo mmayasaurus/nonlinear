@@ -108,6 +108,7 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 | This ticket is good for | **7 days** / another number / No end | "Whoever gets hold of the ticket can act as this agent until it ends." In sight | 3 |
 | How much it may do in a day | **300 changes, 20 new issues, 20 files, 30 claims,** each any number or "No limit" | "A misled agent can make a bigger mess before you see it." | 3 |
 | Containers at once | **2** / another number | | 3 |
+| A stay ends after its last sign | **After 12 hours** / another number / Never by itself | "One that is gone keeps its issues until you end it." | 3 |
 | May check others' work | **No** / Yes | "Nobody on this Mac has seen what it ran." In sight | 3 |
 | Facts for the shared brain | **After my yes** / At once | "Every agent reads them before it starts." In sight | 3, 6 |
 | Past a blocking issue, with a word why | **No** / Yes | "It may build on something that isn't done." | 3 |
@@ -252,7 +253,7 @@ the_non_for_the_mac_has_no_way_to_the_internet()         // looks into the built
 **Files:** Create: `crates/core/src/from_the_cloud.rs`. Modify: `views.rs`, `brief_parts.rs`, `brain.rs` (`brain.waits`), `asks.rs`, `files.rs`, `crates/server/src/downloaded.rs`, `crates/non/src/show.rs`. Test: `crates/core/tests/from_the_cloud.rs`. **Interfaces, produces:** `outside` holds for what was written in a stay, with the reason `FromTheCloud`; `WindowOp::Suggestions`, `Op::TakeSuggestion { id }` for local crew.
 
 - [ ] **Step 1: Write the failing tests:** title, text, comment, handoff, question, proof, branch, file name and suggestion of a cloud agent are marked in every place where an agent on the Mac reads them (`view`, `comments`, `brief`, `search`, `next`, the line at the end of a reply); the owner sees the small cloud; a suggestion is in no brief before its yes, and says afterwards who gave it; a local agent can say yes to it, one in the cloud can't; a change by the owner to such a text takes the mark away only from what the owner wrote; a file from there has the Mac's download mark when it is opened or saved; an issue filed in the cloud isn't offered by `non next` on the Mac before the owner or a local agent has looked, if the team wants that (usual: yes).
-- [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "core, non: mark what agents in the cloud write"`
+- [ ] **Step 2: Run, implement, run.** A file that was made in the cloud comes home first, marked, and goes from there to the project's place, if it has one ([Where work is saved](2026-12-27-where-work-is-saved.md)). An agent in the cloud never gets a key to a place. **Commit:** `git commit -m "core, non: mark what agents in the cloud write"`
 
 ### Task 7: The Mac's side
 **Files:** Create: `crates/server/src/cloud/{hello,calls}.rs`. Modify: `crates/server/src/phone/{post,safe}.rs`, `crates/wire/src/window.rs`. Test: `crates/server/tests/cloud.rs`, with the online copy of stage 2 that can be told to lie. **Interfaces, produces:** `WindowOp::{CloudAgents, MakeTicket(NewTicket), YesThatsMyAgent, NoItIsnt, EndTicket, EndStay}`; `post::pace` takes the stays along: 5 seconds while one was heard of in the last 15 minutes.
