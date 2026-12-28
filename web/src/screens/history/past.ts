@@ -1,0 +1,190 @@
+import { dayAt } from '../../parts/days.ts'
+import type { HistoryLine } from '../../wire/HistoryLine.ts'
+
+/** A line of the history, with what the core's `HistoryLine` has by now and `web/src/wire/`
+    doesn't yet: `step` and `undone`. And with what the core doesn't say yet: `together` and
+    `undone_by`. */
+export type PastLine = HistoryLine & {
+  /** The number of the first event of the same call. All that one call did has the same, and
+      goes back as a whole. `null` if nobody asked for it. */
+  step?: number | null
+  /** It was taken back, and that still holds. */
+  undone?: boolean
+  /** Who took it back, as in `by`. */
+  undone_by?: string
+  /** How many changes the same call made, this one among them. An undo takes back all of
+      them, also those that aren't on this page. */
+  together?: number
+}
+
+/** How many other changes go back with this one. */
+export function othersOf({ together = 1 }: Pick<PastLine, 'together'>): number {
+  return Math.max(together - 1, 0)
+}
+
+/** What to say when somebody else has taken it back while the owner was asked about it. */
+export function takenBackBy({ undone_by: by, together = 1 }: Pick<PastLine, 'undone_by' | 'together'>): string {
+  const these = `these ${String(together)} changes`
+  return by === undefined ? `T${these.slice(1)} were taken back already.` : `${whoDid(by)} took ${these} back already.`
+}
+
+/** The lines of each day together, in their order. A clock that goes back over midnight and on
+    again brings a day twice, so the `key` says how often it came before, counted from the
+    oldest line: what is new on top changes no other key. */
+export function inDays<L extends { at: number }>(lines: readonly L[]): { key: string; lines: L[] }[] {
+  const days: { day: string; lines: L[] }[] = []
+  for (const line of lines) {
+    // The day itself, which stays the same one when "Today" becomes "Yesterday".
+    const day = dayAt(line.at)
+    const last = days.at(-1)
+    if (last?.day === day) last.lines.push(line)
+    else days.push({ day, lines: [line] })
+  }
+  return days.map(({ day, lines: its }, i) => {
+    const before = days.slice(i + 1).filter((one) => one.day === day).length
+    return { key: before === 0 ? day : `${day} ${String(before)}`, lines: its }
+  })
+}
+
+/** Whose lines are shown. */
+export type Whose = 'everyone' | 'agents' | 'you'
+
+export function isOf(whose: Whose, { by }: HistoryLine): boolean {
+  if (whose === 'everyone') return true
+  return whose === 'you' ? by === 'owner' : by !== 'owner' && by !== 'system'
+}
+
+/** Who did it, at the start of a sentence. */
+export function whoDid(by: string): string {
+  return by === 'owner' ? 'You' : by === 'system' ? 'Nonlinear' : by
+}
+
+/** Fields that are called what they are, after "changed the". */
+const plain = [
+  'title', 'description', 'type', 'area', 'status', 'priority', 'estimate', 'project', 'owners', 'labels', 'name',
+  'goal', 'color', 'lead', 'health', 'agreement', 'orchestrator', 'state', 'group', 'label', 'strengths', 'account',
+  'teams',
+]
+/** Those that are called something else. */
+const others: Record<string, string> = {
+  due_on: 'due date', parent: 'issue above it', proof_level: 'proof it needs', touches: 'files it touches',
+  done_means: 'lines of “Done means”', order: 'place in the column', position: 'place', starts_on: 'first day',
+  shown_name: 'name', rename: 'name', repos: 'repositories', portrait: 'face', family: 'AI', text: 'words',
+  body: 'words',
+}
+
+/** What isn't an issue, as it is called after "of" or before "in the trash". */
+const things: Record<string, string> = {
+  project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
+  brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
+  attachment: 'a file',
+}
+
+const deeds: Record<string, string> = {
+  'issue.create': 'filed it',
+  'issue.relate': 'tied it to another issue',
+  'issue.unrelate': 'untied it from another issue',
+  'issue.team': 'moved it to another team',
+  'claim.start': 'claimed it',
+  'claim.end': 'let it go',
+  'claim.override': 'claimed it although it is blocked',
+  'comment.add': 'wrote a comment',
+  'check.pass': 'checked it, and it works',
+  'check.fail': 'sent it back',
+  'proof.add': 'showed that this works',
+  'handoff.add': 'handed it off',
+  'ask.new': 'asked something',
+  'ask.answer': 'answered',
+  'ask.report': 'passed on an answer',
+  'ask.reopen': 'opened the question again',
+  'ask.over': 'closed the question',
+  'attachment.add': 'added a file',
+  'brain.add': 'added to the shared brain',
+  'project.add': 'made a project',
+  'status.add': 'made a status',
+  'label.create': 'made a label',
+  'team.add': 'made a team',
+  'crew.add': 'added an agent',
+  'crew.rename': 'gave an agent another name',
+  'crew.key': 'gave an agent a new key',
+  'crew.retire': 'retired an agent',
+  'crew.bring_back': 'brought an agent back',
+  'pref.set': 'changed a setting',
+  'backup.made': 'made a backup',
+  'backup.failed': 'couldn’t make a backup',
+  'backup.not_copied': 'couldn’t copy a backup to the second folder',
+  'backup.second_folder': 'chose the second backup folder',
+  'trash.empty': 'emptied things out of the trash for good',
+  'session.start': 'signed on',
+  'session.continue': 'came back',
+  'session.end': 'signed off',
+  'clock.gap': 'saw the clock of this Mac jump',
+  'requests.forget': 'cleared away its copies of old replies',
+  // What is set on something that is no issue, where "the … of a …" would be no sentence.
+  'status.hidden': 'changed whether a status is shown',
+  'label.pick_one': 'changed how many labels of a group an issue can have',
+  'brain.check_again_on': 'changed the day on which an entry of the shared brain is checked again',
+  'brain.checked_by': 'changed who checks an entry of the shared brain',
+  'team.agents_check': 'changed how the work of a team is checked',
+  'team.proof_rules': 'changed the proof that the work of a team needs',
+}
+
+/** What happened, as a sentence without its end: "You changed the priority". */
+export function pastInWords({ what, by, before, after }: Pick<PastLine, 'what' | 'by' | 'before' | 'after'>): string {
+  const who = whoDid(by)
+  const [thing = '', deed = ''] = what.split('.')
+  if (what === 'claim.end' && (by === 'owner' || by === 'system')) return `${who} ended the claim`
+  const known = deeds[what]
+  if (known !== undefined) return `${who} ${known}`
+  const it = thing === 'issue' ? 'it' : things[thing]
+  if (it !== undefined && deed === 'trash') return `${who} put ${it} in the trash`
+  if (it !== undefined && deed === 'put_back') return `${who} took ${it} out of the trash`
+  if (what === 'issue.flag') return after === null ? `${who} took the flag off` : `${who} flagged it`
+  if (what === 'issue.stuck') return after === null ? `${who} said that it isn’t stuck any more` : `${who} said that it is stuck`
+  if (what === 'issue.project') {
+    if (after === null) return `${who} took it out of its project`
+    return before === null ? `${who} put it into a project` : `${who} moved it to another project`
+  }
+  if (what === 'issue.label' && (before === null) !== (after === null)) {
+    const several = (after ?? before ?? '').includes(', ')
+    return after === null
+      ? `${who} took off ${several ? 'labels' : 'a label'}`
+      : `${who} added ${several ? 'labels' : 'a label'}`
+  }
+  const field = plain.includes(deed) ? deed : others[deed]
+  // A newer server may know more. It is better to say little than something wrong.
+  if (field === undefined || it === undefined) return `${who} changed something`
+  return thing === 'issue' ? `${who} changed the ${field}` : `${who} changed the ${field} of ${it}`
+}
+
+/** Whether a line shows what was there and what is there since. Where something went into the
+    trash or came out of it, its words say all of it: "nothing" isn't what is there since. */
+export function hasValues({ what, before, after }: Pick<PastLine, 'what' | 'before' | 'after'>): boolean {
+  const deed = what.split('.')[1] ?? ''
+  return deed !== 'trash' && deed !== 'put_back' && (before !== null || after !== null)
+}
+
+/** Texts of several sentences. They stand below their line, and not in it. */
+export function isLong({ what, after }: PastLine): boolean {
+  const deed = what.split('.')[1] ?? ''
+  return after !== null && (['description', 'body', 'goal', 'agreement', 'text'].includes(deed) || after.length > 120)
+}
+
+const wentOn = 'Claims, answers, checks and what was shown to work can’t be undone, because an agent went on from there.'
+const isNew = 'What is new can’t be undone. Put it in the trash instead.'
+const settings = 'Settings can’t be undone here. Set them back in Preferences.'
+const gone = 'What was emptied out of the trash for good can’t be undone.'
+const reasons: [RegExp, string][] = [
+  [/^(?:claim|ask|check|proof|handoff)\./, wentOn],
+  [/^(?:issue|label)\.create$|^(?:comment|attachment|brain|project|team)\.add$/, isNew],
+  [/^pref\.|^backup\.second_folder$/, settings],
+  [/^trash\.empty$/, gone],
+]
+
+/** Why some of these can't be undone, each reason once. */
+export function whyNotUndone(lines: readonly PastLine[]): string[] {
+  const said = lines
+    .filter((line) => !line.can_undo && line.undone !== true)
+    .flatMap(({ what }) => reasons.find(([kind]) => kind.test(what))?.[1] ?? [])
+  return [...new Set(said)]
+}

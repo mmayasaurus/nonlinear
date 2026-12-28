@@ -8,6 +8,7 @@ import { CrewScreens } from './crew.tsx'
 import { Gallery } from './gallery.tsx'
 import { Issues } from './issues.tsx'
 import { Lines } from './lines.tsx'
+import { PrefsScreens } from './prefs.tsx'
 import { Presses } from './presses.tsx'
 import { Shared } from './shared.tsx'
 import { Screens as UsageAndFiles } from './usage.tsx'
@@ -27,6 +28,8 @@ createRoot(root).render(
       <Issues />
     ) : only === 'lines' ? (
       <Lines />
+    ) : only === 'prefs' ? (
+      <PrefsScreens />
     ) : only === 'press' ? (
       <Presses />
     ) : only === 'shared' ? (
