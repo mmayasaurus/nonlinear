@@ -23,6 +23,10 @@ const keys = async (page: Page, ...all: string[]) => {
   for (const key of all) await page.keyboard.press(key)
 }
 
+/** For a look that opens a whole window each time: one window alone can take longer than the usual
+    wait on a busy computer, and then the look would end before its first answer. */
+const ANOTHER_WINDOW = { timeout: 90_000 }
+
 // ---- How it looks, and what is in it ----
 
 for (const { name, ...look } of looks) {
@@ -287,6 +291,7 @@ test('what a screen keeps for its place in the history is there again, and a new
 })
 
 test('an address that leads nowhere says so in plain words, with a way on', async ({ openWindow }) => {
+  test.slow() // eight windows in turn, and on a busy computer each takes long to open
   for (const [address, title, says] of [
     ['/nothing-here', 'Nothing is at this address', 'Nonlinear has no screen at /nothing-here.'],
     ['/waiting/more', 'Nothing is at this address', 'Nonlinear has no screen at /waiting/more.'],
@@ -558,6 +563,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
 })
 
 test('the sidebar gets wider and narrower by the keyboard and by the pointer, and stays so', async ({ openWindow }) => {
+  test.slow() // it opens more windows to see what was kept, and on a busy computer each takes long
   const page = await openWindow({ ...shell, path: '/waiting' })
   const side = page.getByRole('navigation', { name: 'Main' })
   const edge = page.getByRole('separator', { name: 'Width of the sidebar' })
@@ -595,7 +601,7 @@ test('the sidebar gets wider and narrower by the keyboard and by the pointer, an
     const wide = await other.getByRole('navigation', { name: 'Main' }).evaluate((nav) => nav.getBoundingClientRect().width)
     await other.context().close()
     return wide
-  }).toBe(320)
+  }, ANOTHER_WINDOW).toBe(320)
 
   // Enter gives the usual width back, and a double press does too.
   await edge.focus()
@@ -629,6 +635,7 @@ test('in the smallest window nothing is cut off, however wide the sidebar is', a
 // ---- The team ----
 
 test('the team’s menu leads to another team, and the sidebar shows what that one has', async ({ nonlinear, openWindow }) => {
+  test.slow() // it opens more windows to see what was kept, and on a busy computer each takes long
   await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
   await nonlinear.call({ create: { issue: { team: 'WEB', title: 'A page about us', description: '', kind: 'feature', area: null, priority: 0, project: null, parent: null, labels: [], done_means: [], touches: [], outside: false }, anyway: true } })
   const page = await openWindow({ ...shell, path: '/team/TST/issues' })
@@ -673,7 +680,7 @@ test('the team’s menu leads to another team, and the sidebar shows what that o
     const named = await other.getByRole('button', { name: /go to another team$/ }).textContent()
     await other.context().close()
     return named
-  }).toBe('Website')
+  }, ANOTHER_WINDOW).toBe('Website')
   await page.goBack()
   await expect(heading(page, 'All issues of Test')).toBeVisible()
 
@@ -693,6 +700,9 @@ test('a link pressed with ⌘, or with the middle button, opens the same screen 
   for (const how of [{ modifiers: ['Meta' as const] }, { button: 'middle' as const }]) {
     const [request] = await Promise.all([asked(), entry(page, 'Preferences').click(how)])
     expect((request.postDataJSON() as { op: unknown }).op).toEqual({ window: { new_window: { address: '/preferences' } } })
+    // The server takes one of these at a time and refuses a second one meanwhile, so the next
+    // press waits for the answer to this one.
+    expect((await request.response())?.ok()).toBe(true)
   }
   await page.getByRole('main').focus()
   // This window stays where it is.
@@ -771,6 +781,7 @@ test('an error in one screen takes down that screen and not the window, and noth
 })
 
 test('what a screen gives the window can break too, and takes nothing else down', async ({ openWindow }) => {
+  test.slow() // four windows in turn, and on a busy computer each takes long to open
   const messages = (page: Page) => page.getByRole('region', { name: 'Messages' })
   // The number beside an entry, which is a hook of the screen's.
   const count = await openWindow({ ...shell, path: '/waiting?breaks=count' })
