@@ -9,6 +9,7 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use common::fake::{Answer, Fake, Seen};
@@ -117,15 +118,45 @@ fn a_server_is_asked_for_every_quarter_of_a_second_for_five_seconds() {
         asked.lock().unwrap().push(Instant::now());
         Answer::HangUp
     });
-    let said = says(&dir, &["list"]);
+    let (pause, wait) = (Duration::from_millis(250), Duration::from_secs(5));
+    // How long such a pause takes on this Mac just now.
+    let pauses = thread::spawn(move || {
+        let took = |_| {
+            let since = Instant::now();
+            thread::sleep(pause);
+            since.elapsed()
+        };
+        (0..20).map(took).collect()
+    });
+    let command = typed(&dir, &["list"]);
+    let begun = Instant::now();
+    let said = run(command, None);
+    let took = begun.elapsed();
     assert_eq!(plain(1, &said), NOT_RUNNING);
+    // Each of these is so however busy the Mac is.
+    assert!(took >= wait, "{took:?}");
     let times = times.lock().unwrap();
-    // From the first try to the last, so that starting the program doesn't count.
-    let took = *times.last().unwrap() - times[0];
-    assert!(took > Duration::from_millis(4500), "{took:?}");
-    assert!(took < Duration::from_secs(7), "{took:?}");
     let tries = times.len();
-    assert!((10..=21).contains(&tries), "{tries}");
+    assert!((3..=21).contains(&tries), "{tries}");
+    // The second try comes a pause after the first one ended. Five seconds later there may only be
+    // one more. So this doesn't count how long it takes to start the program.
+    let since = |nth: usize| times[nth] - times[0];
+    let (second, last_but_one) = (since(1), since(tries - 2));
+    assert!(
+        last_but_one <= second - pause + wait,
+        "{last_but_one:?} and {second:?}"
+    );
+    // Most of the pauses are as long as they should be.
+    let middle = |mut all: Vec<Duration>| {
+        all.sort();
+        all[all.len() / 2]
+    };
+    let between = times.windows(2).map(|two| two[1] - two[0]).collect();
+    let (between, usual) = (middle(between), middle(pauses.join().unwrap()));
+    assert!(
+        between < usual * 2,
+        "{between:?}, where a pause takes {usual:?}"
+    );
     assert!(fake.asked().is_empty());
 }
 

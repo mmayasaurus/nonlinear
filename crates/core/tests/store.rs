@@ -98,7 +98,8 @@ fn a_folder_that_is_let_go_in_a_moment_is_opened() {
     let dir = TempDir::new().unwrap();
     drop(Home::open(dir.path()).unwrap());
     let lock = File::open(dir.path().join("nonlinear.lock")).unwrap();
-    lock.try_lock().unwrap();
+    // Another test may just start a program, and that holds a copy of the first one for a moment.
+    lock.lock().unwrap();
     thread::scope(|threads| {
         threads.spawn(|| {
             thread::sleep(Duration::from_millis(200));

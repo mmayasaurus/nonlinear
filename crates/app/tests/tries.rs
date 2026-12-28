@@ -1508,10 +1508,11 @@ fn quit_and_opened_again_at_once_there_is_a_nonlinear() {
         old.key(&old.page())
     )
     .unwrap();
+    // How long the new one takes to get that far is up to this Mac. The old one is in the middle
+    // of its end until then.
+    assert_eq!(old.send(json!({ "hold_the_end": true })), true);
     old.tell(&json!({ "do": "quit" }));
-    until("the end to begin", || {
-        old.log().contains("stopping").then_some(())
-    });
+    old.asked("an_end_that_waits");
     let new = mac.start();
     // It is told to wait, or it has waited long enough by itself.
     let first = until("a window", || {
@@ -1523,6 +1524,7 @@ fn quit_and_opened_again_at_once_there_is_a_nonlinear() {
     new.loaded(&first);
     let shown = new.js(&first, "document.body.innerText");
     assert!(shown.as_str().unwrap().contains("already open"), "{shown}");
+    old.tell(&json!({ "hold_the_end": false }));
     assert!(old.ended().success());
     new.js(&first, "document.querySelector('button').click()");
     let page = new.page();

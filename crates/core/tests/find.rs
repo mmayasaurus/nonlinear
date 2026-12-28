@@ -8,6 +8,7 @@ use nonlinear_core::{
     Actor, Change, CoreError, Ctx, Edit, Field, Hit, IssueView, NewAsk, NewHandoff, NewIssue,
     NextItem, NextKind, ProofFile, StandDownCode, TrashKind, What,
 };
+use rusqlite::Connection;
 use serde_json::{Value, json};
 
 const MINUTE: i64 = 60_000;
@@ -496,6 +497,10 @@ fn a_snippet_of_a_long_text_is_like_any_other() {
     assert!(both.contains("w899 raven w900"), "{both}");
 }
 
+/// SQLite's own way to show where a word is takes the square of how often it is in a text, and
+/// that was a minute for these 20 MB. Whoever only reads them, letter by letter, takes as long as
+/// they are. A search takes hardly longer. That is held against each other here, on the same Mac
+/// at the same time, because nobody can say how busy that is.
 #[test]
 fn a_word_on_every_line_of_long_logs_is_found_at_once() {
     let b = Bench::new();
@@ -504,16 +509,37 @@ fn a_word_on_every_line_of_long_logs_is_found_at_once() {
     for _ in 0..10 {
         b.store.comment(&owner_ctx(), &id, &log).unwrap();
     }
-    for limit in [1, 0] {
+    let only_reads = || {
         let since = Instant::now();
-        let hits = b.store.search("error", limit).unwrap();
-        let took = since.elapsed();
-        assert_eq!(hits.len(), if limit == 0 { 10 } else { limit });
-        for hit in hits {
-            assert!(hit.snippet.starts_with("12:00:01 error 17"), "{hit:?}");
-            assert!(hit.snippet.ends_with('…'), "{hit:?}");
-        }
-        assert!(took < Duration::from_secs(2), "limit {limit}: {took:?}");
+        let read = |c: &Connection| {
+            let mut texts = c.prepare("SELECT body FROM comments")?;
+            let texts = texts.query_map([], |r| r.get::<_, String>(0))?;
+            let mut lines = 0;
+            for text in texts {
+                lines += text?.to_lowercase().matches("error").count();
+            }
+            Ok(lines)
+        };
+        assert_eq!(b.store.read(read).unwrap(), 830_000);
+        since.elapsed()
+    };
+    for limit in [1, 0] {
+        // The best of a few, because whatever else this computer does takes time too.
+        let took = (0..5).map(|_| {
+            let since = Instant::now();
+            let hits = b.store.search("error", limit).unwrap();
+            let took = since.elapsed();
+            assert_eq!(hits.len(), if limit == 0 { 10 } else { limit });
+            for hit in hits {
+                assert!(hit.snippet.starts_with("12:00:01 error 17"), "{hit:?}");
+                assert!(hit.snippet.ends_with('…'), "{hit:?}");
+            }
+            (took, only_reads())
+        });
+        let (took, reads): (Vec<Duration>, Vec<Duration>) = took.collect();
+        println!("limit {limit}: {took:?}, and only to read all of it: {reads:?}");
+        let (took, reads) = (took.iter().min().unwrap(), reads.iter().min().unwrap());
+        assert!(*took < *reads * 10, "limit {limit}: {took:?} and {reads:?}");
     }
 }
 

@@ -59,8 +59,16 @@ fn everything_that_a_real_one_makes_says_that_there_was_a_database() {
         .ok();
     let data = window.store.dir().to_owned();
     until("a backup", || has_a_backup(&data.join("backups")));
+    // Copied once nothing in there changes any more. Only these two go when a server stops in
+    // good order. Without that they are still there, and so they are here.
+    let runs = window.file("server.json");
+    let copies = TempDir::new().unwrap();
+    copy_folder(&data.join("copies"), &copies.path().join("copies"));
+    let left = window.leave();
     copy_folder(&data, &place.data);
-    drop(window);
+    drop(left);
+    copy_folder(&copies.path().join("copies"), &place.data.join("copies"));
+    fs::write(place.data.join("server.json"), runs).unwrap();
     // As from the version before this one, so that the next start keeps a copy before the upgrade.
     // Whether the upgrade itself can be done again is of no matter here. As long as there is only
     // one version, `upgrade_tests.rs` in the core holds this.

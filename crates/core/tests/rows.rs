@@ -18,6 +18,7 @@ use nonlinear_core::{
     NewCrew, PullMark, QUIET_UNSEEN, Rows, RowsPage, Sign, Store, TrashKind,
 };
 use proptest::prelude::*;
+use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::json;
 use tempfile::TempDir;
@@ -104,13 +105,33 @@ fn the_numbers_fit_into_the_window() {
 
 // ---- How long it takes ----
 
-/// As long as the window may take to show a board. By far the most of it is
-/// SQLite, which isn't made fast in a debug build.
+/// As long as the window may take to show a board: 150 ms, in the program that the owner has. In a
+/// debug build, and while other work goes on, nobody can say how long that is. So it is also held
+/// against something that takes this Mac about a fifth as long, right after it: three small
+/// questions about each of these issues.
 #[test]
 fn five_thousand_rows_come_in_under_150_ms() {
     let b = Bench::quick();
     b.fill(5000);
-    let limit = Duration::from_millis(if cfg!(debug_assertions) { 2000 } else { 150 });
+    let small_questions = || {
+        let questions = [
+            "SELECT count(*) FROM issues WHERE id = ?1 AND description LIKE '%nothing%'",
+            "SELECT count(*) FROM issue_labels WHERE issue_id = ?1",
+            "SELECT count(*) FROM comments WHERE issue_id = ?1",
+        ];
+        let since = Instant::now();
+        let ask = |c: &Connection| {
+            for question in questions {
+                let mut question = c.prepare(question)?;
+                for issue in 1..=5000 {
+                    question.query_row([issue], |r| r.get::<_, i64>(0))?;
+                }
+            }
+            Ok(())
+        };
+        b.store.read(ask).unwrap();
+        since.elapsed()
+    };
     // The best of a few, because whatever else this computer does takes time too.
     let took = (0..5).map(|_| {
         let since = Instant::now();
@@ -122,10 +143,15 @@ fn five_thousand_rows_come_in_under_150_ms() {
         assert!(has(|flag| matches!(flag, Flag::Blocked { .. })));
         assert_eq!(page.rows[4].comments, 4);
         assert_eq!(page.rows[4].pulls.len(), 2);
-        took
+        (took, small_questions())
     });
-    let took: Vec<Duration> = took.collect();
-    assert!(took.iter().min().unwrap() < &limit, "{took:?}");
+    let (took, small): (Vec<Duration>, Vec<Duration>) = took.collect();
+    println!("5,000 rows: {took:?}, and 15,000 small questions: {small:?}");
+    let (took, small) = (took.iter().min().unwrap(), small.iter().min().unwrap());
+    assert!(*took < *small * 20, "{took:?} and {small:?}");
+    if !cfg!(debug_assertions) {
+        assert!(*took < Duration::from_millis(150), "{took:?}");
+    }
 }
 
 /// What may be read from one end to the other, as SQLite calls it: a list that came

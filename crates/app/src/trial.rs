@@ -145,6 +145,20 @@ fn wait_for_the_mac() {
     }
 }
 
+/// While this is so, the end of the app goes no further than to where its server is told to stop.
+static END_WAITS: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+/// The app calls this in the middle of its end. The next one that somebody opens can't have the
+/// folder until this lets go, however long it takes to start.
+pub fn wait_at_the_end() {
+    let (waits, told) = &END_WAITS;
+    let waits = waits.lock().unwrap_or_else(PoisonError::into_inner);
+    if *waits {
+        say(&json!({ "asked": { "an_end_that_waits": null } }));
+        drop(told.wait_while(waits, |waits| *waits));
+    }
+}
+
 /// What takes long comes so many times sooner, if `NONLINEAR_TRIAL_SOONER` says so.
 pub fn sooner(long: Duration) -> Duration {
     let named = env::var("NONLINEAR_TRIAL_SOONER").ok();
@@ -319,6 +333,10 @@ pub fn listen(
             } else if let Some(hangs) = order["mac_hangs"].as_bool() {
                 *MAC_HANGS.0.lock().unwrap_or_else(PoisonError::into_inner) = hangs;
                 MAC_HANGS.1.notify_all();
+                json!(true)
+            } else if let Some(waits) = order["hold_the_end"].as_bool() {
+                *END_WAITS.0.lock().unwrap_or_else(PoisonError::into_inner) = waits;
+                END_WAITS.1.notify_all();
                 json!(true)
             } else if let Some(lines) = order.get("over") {
                 notices

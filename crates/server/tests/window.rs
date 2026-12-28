@@ -227,53 +227,58 @@ fn opened_for_a_while(dir: TempDir, copy: CopyKind) -> Open {
     s
 }
 
-/// The same copy as another kind, so that it is the kind that decides.
-const LOOKED_INTO: [(CopyKind, bool); 2] =
-    [(CopyKind::Backup { of: 1 }, true), (CopyKind::Test, false)];
-
 /// Whatever is saved is in the log first. A start saves that it is there, before anything
 /// says so, and so does each round.
 #[test]
 fn a_backup_that_is_looked_into_gets_no_sign_of_life() {
-    for (copy, only_looks) in LOOKED_INTO {
-        let (dir, back) = a_copy_to_look_into();
-        let s = opened_for_a_while(dir, copy);
-        let log = fs::metadata(back.join("nonlinear.db-wal")).unwrap().len();
-        assert_eq!(log == 0, only_looks, "{copy:?}: {log}");
-        s.leave();
-    }
+    let [(dir, back), (other_dir, other)] = [(); 2].map(|()| a_copy_to_look_into());
+    let log = |of: &Path| fs::metadata(of.join("nonlinear.db-wal")).unwrap().len();
+    let s = opened_for_a_while(dir, CopyKind::Backup { of: 1 });
+    // The same copy as another kind, so that it is the kind that decides. The backup has been
+    // open for all of the time that this one needs, however busy the Mac is.
+    let test = opened_for_a_while(other_dir, CopyKind::Test);
+    until("a sign of life in the other copy", || log(&other) > 0);
+    assert_eq!(log(&back), 0);
+    test.leave();
+    s.leave();
 }
 
 /// As when the data folder that the backup is from had something to tell. It isn't about this
 /// one, and nobody could close a notice in here.
 #[test]
 fn nothing_is_told_or_forgotten_in_a_backup_that_is_looked_into() {
-    for (copy, only_looks) in LOOKED_INTO {
+    let missing = ToTell {
+        log: LastLog::Gone,
+        copy: Kept::No,
+        at: 5,
+    };
+    let missing = serde_json::to_string(&[missing]).unwrap();
+    let [(dir, back), (other_dir, other)] = [(); 2].map(|()| {
         let (dir, back) = a_copy_to_look_into();
-        let missing = ToTell {
-            log: LastLog::Gone,
-            copy: Kept::No,
-            at: 5,
-        };
-        let missing = serde_json::to_string(&[missing]).unwrap();
-        let note = back.join("before-start/to-tell.json");
         fs::create_dir(back.join("before-start")).unwrap();
-        fs::write(&note, &missing).unwrap();
-        let s = opened_for_a_while(dir, copy);
+        fs::write(back.join("before-start/to-tell.json"), &missing).unwrap();
+        (dir, back)
+    });
+    // How often it was told, whether the log has it too, and what is still to be told.
+    let found = |s: &Open, back: &Path| {
         let told = "SELECT count(*) FROM asks WHERE question LIKE '%work may be missing%'";
         let told = common::one::<i64>(&s.store, told);
-        assert_eq!(told, i64::from(!only_looks), "{copy:?}");
-        let lines = s.lines.all();
-        let said = lines.iter().any(|line| line.contains("may be missing"));
-        assert_eq!(said, !only_looks, "{lines:?}");
-        let left = fs::read_to_string(&note).ok();
-        assert_eq!(left, only_looks.then_some(missing), "{copy:?}");
-        assert_eq!(
-            names_in(&back.join("before-start")).len(),
-            usize::from(only_looks)
-        );
-        s.leave();
-    }
+        let mut lines = s.lines.all().into_iter();
+        let said = lines.any(|line| line.contains("may be missing"));
+        let left = names_in(&back.join("before-start")).len();
+        let note = fs::read_to_string(back.join("before-start/to-tell.json"));
+        (told, said, left, note.ok())
+    };
+    let s = opened_for_a_while(dir, CopyKind::Backup { of: 1 });
+    // The same copy as another kind tells it, and forgets it then. The backup has been open for
+    // all of the time that this takes, however busy the Mac is.
+    let test = opened_for_a_while(other_dir, CopyKind::Test);
+    until("the other copy to tell it", || {
+        found(&test, &other) == (1, true, 0, None)
+    });
+    assert_eq!(found(&s, &back), (0, false, 1, Some(missing)));
+    test.leave();
+    s.leave();
 }
 
 /// The start looks before anybody can say what kind of copy it is. But a copy that was made to
