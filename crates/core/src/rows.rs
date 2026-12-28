@@ -14,7 +14,7 @@ use rusqlite::types::FromSql;
 use rusqlite::{Connection, Params, Row, named_params};
 
 use crate::claims::{NEEDS_CHECK, quiet_before};
-use crate::issues::{find_issue, level_of};
+use crate::issues::{PROOF_LEVEL, find_issue, level_of};
 use crate::overlaps::same_files_now;
 use crate::owner_name::owner_name;
 use crate::prefs::all_prefs;
@@ -178,7 +178,7 @@ fn numbered_where(
         "SELECT i.id, t.prefix, i.number, i.title, i.status_id, s.kind, i.priority, i.type, i.area,
              i.project_id, pt.prefix || '-' || p.number, i.due_on, i.board_order, i.outside,
              i.created_at, i.updated_at, i.finished_at, i.stuck_reason IS NOT NULL,
-             i.flagged_at IS NOT NULL, i.proof_level, t.proof_rules, t.agents_check,
+             i.flagged_at IS NOT NULL, {PROOF_LEVEL}, t.proof_rules, t.agents_check,
              EXISTS(SELECT 1 FROM asks WHERE issue_id = i.id AND closed_at IS NULL),
              (SELECT count(met_at) FROM done_means WHERE issue_id = i.id),
              (SELECT count(*) FROM done_means WHERE issue_id = i.id),

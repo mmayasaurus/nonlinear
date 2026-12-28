@@ -251,13 +251,38 @@ pub(crate) fn issue_name(conn: &Connection, issue: i64) -> Result<String, CoreEr
     )?)
 }
 
-/// The level of proof that applies to an issue: its own if it has one,
-/// otherwise what its team's rules say for its type today.
+// Only a deciding check or a new submission ends the wait for good.
+// A move by hand can be reversed, and emptying can take the comment's words.
+pub(crate) const PROOF_LEVEL: &str = concat!(
+    "CASE WHEN s.kind = 'needs_check' AND EXISTS(
+         SELECT 1 FROM events pass WHERE pass.issue_id = i.id AND pass.kind = 'check.pass'
+           AND pass.step IS NOT NULL AND NOT EXISTS(
+               SELECT 1 FROM events moved WHERE moved.issue_id = i.id AND moved.id > pass.id
+                 AND moved.kind = 'issue.status' AND (moved.op = 'check'
+                   OR (moved.op = 'done' AND moved.actor != 'owner')
+                   OR (moved.op = 'saw_pulls' AND moved.after ->> 'kind' IN ('needs_check','done'))))
+           AND (NOT EXISTS(SELECT 1 FROM events WHERE undoes = pass.step)
+                OR (", crate::undo_rules::about_it!("pass.step"),
+    "SELECT holds FROM about_it ORDER BY step DESC LIMIT 1)))
+     THEN 'owner' ELSE i.proof_level END"
+);
+
 pub(crate) fn proof_level(conn: &Connection, issue: i64) -> Result<String, CoreError> {
+    read_level(conn, issue, PROOF_LEVEL)
+}
+
+/// What was chosen for the issue or, failing that, for its type on the team.
+pub(crate) fn chosen_level(conn: &Connection, issue: i64) -> Result<String, CoreError> {
+    read_level(conn, issue, "i.proof_level")
+}
+
+fn read_level(conn: &Connection, issue: i64, level: &str) -> Result<String, CoreError> {
     let (own, rules, kind): (Option<String>, String, Option<String>) = conn.query_row(
-        "SELECT issues.proof_level, teams.proof_rules, issues.type
-         FROM issues JOIN teams ON teams.id = issues.team_id
-         WHERE issues.id = ?1",
+        &format!(
+            "SELECT {level}, t.proof_rules, i.type FROM issues i
+                  JOIN teams t ON t.id = i.team_id JOIN statuses s ON s.id = i.status_id
+                  WHERE i.id = ?1"
+        ),
         [issue],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;

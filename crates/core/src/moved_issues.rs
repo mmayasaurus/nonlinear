@@ -260,7 +260,6 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
     }
     end_by_a_move(tx, issue.id, &status)?;
     let kind = status_kind(conn, issue.id)?;
-    crate::proof::leaving_check(tx, issue.id, &kind, &status.kind)?;
     if finishes(&kind) && !finishes(&status.kind) {
         owned_by_somebody_here(tx, issue.id)?;
     }

@@ -23,7 +23,7 @@ use crate::edit_rules::{Kind, changed_by};
 use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
-use crate::issues::{is_there, issue_name, proof_level};
+use crate::issues::{is_there, issue_name};
 use crate::label_join::{current_join, held_up_by, lies_in_the_trash, turned_around, worn_again};
 use crate::label_names::OWNER_CHECKS;
 use crate::labels::{level_since, one_shows, own_level, own_looks};
@@ -35,7 +35,7 @@ use crate::store::{Call, newest_event};
 use crate::things::{Thing, begin};
 use crate::trash::{Binned, let_go_first, put_in, turn_around};
 use crate::undo_ends::{Marks, claims_over, is_a_claim};
-use crate::undo_rules::{Way, events_of_step, held_after, verdict_on, was_check};
+use crate::undo_rules::{Way, events_of_step, verdict_on};
 use crate::views::shown;
 use crate::{
     Actor, Change, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, MovedIssue, Ms, Store, Tx,
@@ -124,7 +124,6 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             let_go_first(tx, &Event::read(tx.conn, *id)?)?;
         }
     }
-    let mut keep_level = false;
     for (id, way) in verdict.ways.iter().rev() {
         let event = Event::read(tx.conn, *id)?;
         let purpose = Purpose::TakeBack {
@@ -132,21 +131,12 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             since: Some(&since),
         };
         match way {
-            Way::Edit(_) if keep_level && event.kind == "issue.proof_level" => {}
             Way::Edit(kind) => {
                 let mut back = way_back(tx.conn, *kind, &event)?;
                 let level = back
                     .changes
                     .iter_mut()
                     .find(|one| one.field == Field::ProofLevel);
-                // Putting the verdict back can restore its comment after the wait ended.
-                if let (Some(level), Some(issue)) = (level.as_ref(), event.issue)
-                    && level.to == "owner"
-                    && was_check(tx.conn, event.id)?
-                    && status_kind(tx.conn, issue)? != NEEDS_CHECK
-                {
-                    continue;
-                }
                 if let (Some(level), Some(issue)) = (level, event.issue)
                     && level.to != "owner"
                     && stays_for_the_owner(tx.conn, issue, &event)?
@@ -167,16 +157,20 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 }
             }
             Way::Verdict => {
-                // The owner may have chosen the same level since. Look before
-                // hiding the comment, when the verdict still stands.
-                if let Some(issue) = event.issue {
-                    keep_level = proof_level(tx.conn, issue)? == "owner"
-                        && crate::proof::before_wait(tx.conn, issue, i64::MAX)?.is_none();
-                }
-                let comment = event.after["comment"].as_i64().unwrap_or_default();
-                let one = Binned::numbered(tx.conn, crate::TrashKind::Comment, comment)?;
-                if one.since.is_none() {
+                if let Some(comment) = event.after["comment"].as_i64()
+                    && let one = Binned::numbered(tx.conn, crate::TrashKind::Comment, comment)?
+                    && one.since.is_none()
+                {
                     put_in(tx, &one.outside(tx.conn)?, None)?;
+                } else {
+                    // The comment was already in the trash. Only the verdict changes.
+                    let waits = event.after["waits"] == true;
+                    tx.event(
+                        "check.wait",
+                        event.issue,
+                        json!({"waits": waits}),
+                        json!({"waits": !waits}),
+                    )?;
                 }
             }
             // A repeat join works out all the changes together, just like a new join.
@@ -242,19 +236,6 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 }
             }
             Way::Never => {}
-        }
-        // A different step may have returned the level while the verdict
-        // was away. Putting it back then has no level change to replay.
-        if let Some(issue) = event.issue
-            && (matches!(
-                event.kind.as_str(),
-                "issue.status" | "issue.team" | "issue.proof_level"
-            ) || event.kind == "comment.trash" && was_check(tx.conn, event.id)?)
-            && status_kind(tx.conn, issue)? == NEEDS_CHECK
-            && let Some((_, prior)) = crate::proof::before_wait(tx.conn, issue, i64::MAX)?
-            && own_level(tx.conn, issue)? == prior
-        {
-            set_proof_level(tx, issue, &json!("owner"))?;
         }
         if let (Way::Untie | Way::Tie, side) = (way, [&event.before, &event.after]) {
             said.tied(side, *way == Way::Tie);
@@ -326,20 +307,6 @@ fn way_back(conn: &Connection, kind: Kind, event: &Event) -> Result<Edit, CoreEr
     for (name, from) in fields {
         let field: Field = serde_json::from_value(json!(name))?;
         let mut to = event.before["fields"][name].clone();
-        // Neither a move nor an explicit choice can bring back a loan
-        // after the verdict that made it was taken back.
-        if field == Field::ProofLevel
-            && to == "owner"
-            && !was_check(conn, event.id)?
-            && let Some(issue) = event.issue
-            && let Some((pass, prior)) = crate::proof::before_wait(conn, issue, event.id - 1)?
-            && (!held_after(conn, pass, i64::MAX)? || status_kind(conn, issue)? != NEEDS_CHECK)
-        {
-            to = json!(prior);
-            if *from == to {
-                continue;
-            }
-        }
         if field == Field::DoneMeans {
             with_their_words(conn, event.issue.unwrap_or_default(), &mut to)?;
         }
@@ -690,7 +657,6 @@ impl Told {
             ));
         }
         // The verdict changed neither the status nor who has the issue now.
-        // Its undo may have changed only the level if the comment was gone.
         let check: Option<(String, i64, bool)> = conn
             .query_row(
                 "WITH RECURSIVE back(step, undoes, again) AS (

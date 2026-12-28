@@ -252,6 +252,10 @@ fn words(
             let by: Vec<&str> = by.iter().filter_map(Value::as_str).collect();
             (!by.is_empty()).then(|| by.join(", "))
         }),
+        "check.wait" => side["waits"].as_bool().map(|waits| match waits {
+            true => "Waiting for the owner".into(),
+            false => "Check taken back".into(),
+        }),
         "comment.add" | "check.fail" | "check.pass" => {
             return comment(conn, number("comment"));
         }

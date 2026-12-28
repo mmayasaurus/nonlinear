@@ -2680,7 +2680,17 @@ fn choosing_owner_during_the_loan_keeps_that_level() {
         let (b, id, a, z) = two();
         let z = same_run(&b, &id, &a, &z);
         b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
-        let owner = || set(&b, &id, Field::ProofLevel, "owner".into(), "owner".into()).unwrap();
+        let owner = || {
+            let from = view(&b, &id).own_proof_level;
+            set(
+                &b,
+                &id,
+                Field::ProofLevel,
+                serde_json::json!(from),
+                "owner".into(),
+            )
+            .unwrap()
+        };
         let mut events = owner();
         assert_eq!(events.len(), 1);
         assert!(owner().is_empty());
@@ -2699,7 +2709,7 @@ fn taking_back_the_verdict_leaves_the_owners_later_choice() {
     let z = same_run(&b, &id, &a, &z);
     b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
     let pass = one(&b, "SELECT id FROM events WHERE kind = 'check.pass'");
-    set(&b, &id, Field::ProofLevel, "owner".into(), "owner".into()).unwrap();
+    set(&b, &id, Field::ProofLevel, Value::Null, "owner".into()).unwrap();
     let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
     let v = view(&b, &id);
     assert!(mark(&v).is_none());
@@ -2740,12 +2750,13 @@ fn sending_work_back_ends_only_the_wait_for_that_verdict() {
                     level.map(|_| "agent"),
                     "{again} {by_hand}"
                 );
-                assert!(
+                assert_eq!(
                     b.store
                         .history(Some(&id), None, 20)
                         .unwrap()
                         .iter()
-                        .any(|l| l.event > at && l.what == "issue.proof_level")
+                        .any(|l| l.event > at && l.what == "issue.proof_level"),
+                    by_hand && level == Some("checks")
                 );
                 let a = sign_in(&b, &a, b.dir.path(), Some("two"));
                 work(&b, &id, &a);
@@ -2868,7 +2879,7 @@ fn taking_back_both_the_verdict_and_the_choice_restores_the_old_level() {
     let z = same_run(&b, &id, &a, &z);
     b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
     let pass = common::newest_event(&b);
-    let choice = set(&b, &id, Field::ProofLevel, "owner".into(), "owner".into()).unwrap();
+    let choice = set(&b, &id, Field::ProofLevel, Value::Null, "owner".into()).unwrap();
     b.store.undo(&owner_ctx(), pass, None).unwrap();
     assert!(view(&b, &id).owner_accepts);
     let back = b.store.undo(&owner_ctx(), choice[0], None).unwrap();
@@ -2929,4 +2940,37 @@ fn unclaimed_proof_from_somebody_else_is_not_work() {
         b.store.check(&z.ctx(), &id, true, "Good.").unwrap(),
         Outcome::Done
     );
+}
+
+#[test]
+fn a_waiting_verdict_leaves_the_chosen_level_alone() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let v = view(&b, &id);
+    assert!(v.owner_accepts);
+    assert_eq!(v.own_proof_level, None);
+    assert!(history(&b, "issue.proof_level").is_empty());
+    set(&b, &id, Field::ProofLevel, Value::Null, "agent".into()).unwrap();
+    let v = view(&b, &id);
+    assert_eq!(v.own_proof_level.as_deref(), Some("agent"));
+    assert_eq!(v.proof_level, "owner");
+    assert!(v.owner_accepts);
+    assert_eq!(history(&b, "issue.proof_level").len(), 1);
+}
+
+#[test]
+fn moving_back_by_hand_restores_a_waiting_verdict() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    for kind in ["todo", "done"] {
+        set_status(&b, &id, kind);
+        assert!(!view(&b, &id).owner_accepts);
+        set_status(&b, &id, "needs_check");
+        assert!(view(&b, &id).owner_accepts);
+    }
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    set_status(&b, &id, "needs_check");
+    assert!(!view(&b, &id).owner_accepts);
 }

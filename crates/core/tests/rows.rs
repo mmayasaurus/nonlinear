@@ -131,7 +131,10 @@ fn five_thousand_rows_come_in_under_150_ms() {
 /// What may be read from one end to the other, as SQLite calls it: a list that came
 /// with the question, the claims that haven't ended, and the few rows that a team
 /// has of these.
-const SHORT: [&str; 12] = [
+const SHORT: [&str; 14] = [
+    // A verdict and the steps that took it back or put it back.
+    "SCAN CONSTANT ROW",
+    "SCAN about_it",
     "SCAN these VIRTUAL TABLE",
     "SCAN json_each VIRTUAL TABLE",
     "SCAN claims USING INDEX live_claims_by_expiry",
@@ -181,15 +184,18 @@ fn what_the_window_asks_reads_no_long_table_through() {
     let heard = std::mem::take(&mut *heard.lock().unwrap());
     assert!(heard.len() > 30, "it was listened to");
     let mut counted = false;
+    let mut indexed_pass = false;
     let with_values = |sql| [plan(&b, sql, None), plan(&b, sql, Some(1))].concat();
     for sql in &heard {
         for step in with_values(sql) {
+            indexed_pass |= step.contains("SEARCH pass USING COVERING INDEX passes_by_issue");
             let short = SHORT.iter().any(|short| step.starts_with(short));
             assert!(short || !step.starts_with("SCAN"), "{step}\n{sql}");
             // An index that is made for one look reads all of it too.
             assert!(!step.contains("AUTOMATIC"), "{step}\n{sql}");
             // So does looking for one issue's events from the newest event on.
-            let of_one = sql.contains("FROM events") && sql.contains("WHERE issue_id =");
+            let of_one =
+                sql.contains("FROM events") && sql.contains("WHERE issue_id = ?1 AND events.id <");
             let by_issue = step.contains("events_by_issue (issue_id=? AND rowid<?)");
             assert!(!of_one || by_issue || !step.contains("events"), "{step}");
             // An issue's comments are only counted, which takes none of their text.
@@ -199,6 +205,7 @@ fn what_the_window_asks_reads_no_long_table_through() {
         }
     }
     assert!(counted, "nobody counted the comments");
+    assert!(indexed_pass, "the list must find passes by issue");
 }
 
 /// Nor does whoever opens the trash, though it is looked for in everything.

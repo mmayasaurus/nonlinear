@@ -16,15 +16,13 @@ use crate::claims::{
     self, Ending, Held, NEEDS_CHECK, ON_SHIFT, awake_until, free_or_mine, holder, may_work_in,
     not_finished, status_kind, wrong_team,
 };
-use crate::edit_issue::set_proof_level;
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
-use crate::labels::{one_shows, own_looks};
 use crate::sizes::{ATTACH, LONG, PATH, SHORTER, at_most, at_most_if_any};
 use crate::stats_times::{self, Jumps};
 use crate::store::newest_event;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
 use crate::teams::{Way, first_status, hand_to_checkers, move_to};
-use crate::undo_rules::{events_of_step, held_after};
+use crate::undo_rules::events_of_step;
 use crate::views::shown;
 use crate::{
     Actor, CoreError, Ctx, Had, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx,
@@ -294,7 +292,6 @@ impl Store {
                 if pass && mark == SAME_RUN && !own_checks(tx.conn, issue.team)? {
                     // The owner still has to look. Leave every unproven line for them.
                     claims::end(tx, claim, Ending::Checked, None)?;
-                    set_proof_level(tx, issue.id, &json!("owner"))?;
                     tx.event(
                         "check.pass",
                         Some(issue.id),
@@ -460,52 +457,6 @@ fn may_leave_a_note(tx: &Tx, issue: &Found, instead: &str) -> Result<(), CoreErr
         )));
     }
     Ok(())
-}
-
-/// A verdict lends its level only for the time the issue waits for a check.
-pub(crate) fn leaving_check(tx: &Tx, issue: i64, from: &str, to: &str) -> Result<(), CoreError> {
-    if from == NEEDS_CHECK
-        && to != NEEDS_CHECK
-        && let Some((_, own)) = before_wait(tx.conn, issue, i64::MAX)?
-        && proof_level(tx.conn, issue)? == "owner"
-    {
-        set_proof_level(tx, issue, &json!(own))?;
-    }
-    Ok(())
-}
-
-/// The verdict still in force at that point and the level it replaced.
-/// A later choice stands unless taken back.
-pub(crate) fn before_wait(
-    conn: &Connection,
-    issue: i64,
-    at: i64,
-) -> Result<Option<(i64, Option<String>)>, CoreError> {
-    let mut changes = conn.prepare(
-        "SELECT step, op IS 'check' AND after ->> '$.fields.proof_level' IS 'owner',
-                before ->> '$.fields.proof_level', before ->> 'own_look' IS 1 FROM events
-         WHERE issue_id = ?1 AND kind = 'issue.proof_level' AND undoes IS NULL AND id <= ?2
-         ORDER BY id DESC",
-    )?;
-    let mut rows = changes.query([issue, at])?;
-    while let Some(row) = rows.next()? {
-        let Some(step) = row.get::<_, Option<i64>>(0)? else {
-            break;
-        };
-        if !held_after(conn, step, at)? {
-            continue;
-        }
-        // A failed check can also have a line here. It gave the level back.
-        if row.get::<_, bool>(1)? {
-            // Adding the owner's label while the level was lent left the value unchanged.
-            if !row.get::<_, bool>(3)? && one_shows(&own_looks(conn, issue)?) {
-                break;
-            }
-            return Ok(Some((step, row.get(2)?)));
-        }
-        break;
-    }
-    Ok(None)
 }
 
 /// Refuses an agent to take off or replace what somebody else said about why an issue is

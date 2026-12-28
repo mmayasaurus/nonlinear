@@ -316,13 +316,12 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
     if to.id == from {
         return Ok(());
     }
-    crate::proof::leaving_check(tx, issue, &from_kind, &to.kind)?;
-    // Return a temporary level first, then record the failed check before the move.
+    // Moving work back by hand counts as a failed check.
     if way.by_hand
         && from_kind == claims::NEEDS_CHECK
         && to.kind != claims::NEEDS_CHECK
         && !finishes(&to.kind)
-        && crate::issues::proof_level(tx.conn, issue)? == "checks"
+        && crate::issues::chosen_level(tx.conn, issue)? == "checks"
     {
         crate::edit_issue::set_proof_level(tx, issue, &json!("agent"))?;
     }

@@ -123,8 +123,8 @@ enum Others {
 /// one, always counts as changed. Nothing if the kind isn't known.
 fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     Some(match kind {
-        "attachment.add" | "check.fail" | "check.pass" | "claim.override" | "comment.add"
-        | "comment.body" | "handoff.add" | "issue.area" | "issue.description"
+        "attachment.add" | "check.fail" | "check.pass" | "check.wait" | "claim.override"
+        | "comment.add" | "comment.body" | "handoff.add" | "issue.area" | "issue.description"
         | "issue.done_means" | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.label"
         | "issue.order" | "issue.owners" | "issue.priority" | "issue.project"
         | "issue.proof_level" | "issue.relate" | "issue.stuck" | "issue.title" | "issue.type"

@@ -320,7 +320,6 @@ impl Verdict {
         let mut ways = Vec::new();
         // Where the status of an issue changed, and which issues went into the trash or came
         // back by themselves.
-        let mut level = None;
         let (mut moved, mut binned) = (Vec::new(), HashSet::new());
         let (mut refused, mut of_the_crew, mut filed) = (None, false, false);
         // Of each event, whether it changed the labels of something.
@@ -335,9 +334,9 @@ impl Verdict {
             let call = CALLS.iter().find(|(name, _)| op.as_deref() == Some(*name));
             of_the_crew |= kind.starts_with("crew.");
             let along = row.get::<_, bool>(5)?;
-            // A verdict that left the issue waiting changed only the level and added a
-            // comment. A pass or failure that moved the work on still stands.
+            // A deciding verdict moved the issue on and still stands.
             let way = match (op.as_deref(), kind.as_str()) {
+                (Some("undo"), "check.wait") => Way::Verdict,
                 (Some("check"), "comment.add") => Way::None,
                 (Some("check"), "check.pass") if row.get(8)? => Way::Verdict,
                 _ if along => Way::None,
@@ -364,7 +363,6 @@ impl Verdict {
             }
             match kind.as_str() {
                 "issue.status" => moved.push((id, issue)),
-                "issue.proof_level" => level = Some(id),
                 "issue.trash" | "issue.put_back" if !along => {
                     binned.insert(issue);
                 }
@@ -372,13 +370,8 @@ impl Verdict {
             }
             ways.push((id, way));
         }
-        // A verdict going back or forth takes its level along. An issue that lost its
-        // claim to the trash gets its status back. The rest follows the trash itself.
+        // An issue that lost its claim to the trash gets its status back.
         if is_of_the_trash(&ways) {
-            // A label takes its levels back itself, including on issues in the trash.
-            if level.is_some() && !was_check(conn, step)? {
-                level = None;
-            }
             moved.retain(|(_, issue)| binned.contains(issue));
             for ((id, way), worn) in ways.iter_mut().zip(worn) {
                 // Where two labels were joined, the one that went into the trash had nothing
@@ -387,7 +380,6 @@ impl Verdict {
                     *way = Way::Worn(kind);
                 } else if *way != Way::Joined
                     && !way.is_of_the_trash()
-                    && Some(*id) != level
                     && !moved.iter().any(|(moved, _)| moved == id)
                 {
                     *way = Way::None;
@@ -467,15 +459,6 @@ pub(crate) fn original_step(conn: &Connection, event: i64) -> Result<Option<i64>
     Ok(conn.prepare_cached(sql)?.query_row([event], |r| r.get(0))?)
 }
 
-/// Whether this step gave a verdict or took one back or put it back.
-pub(crate) fn was_check(conn: &Connection, step: i64) -> Result<bool, CoreError> {
-    Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM events WHERE id = ?1 AND op = 'check')",
-        [original_step(conn, step)?],
-        |r| r.get(0),
-    )?)
-}
-
 /// Whether the decision that a step is about held right after the step `at`. The step can have
 /// made it, taken it back or done it again: all of those are about the same decision, and the
 /// last one of them says whether it holds. One that was made later didn't hold then.
@@ -489,18 +472,31 @@ pub(crate) fn held_after(conn: &Connection, step: i64, at: i64) -> Result<bool, 
     Ok(last_about(conn, first, at)?.is_some_and(|(_, holds)| holds))
 }
 
+// The list and a single undo follow the same chain, starting at different steps.
+macro_rules! about_it {
+    ($first:literal) => {
+        concat!(
+            "WITH RECURSIVE about_it(step, holds) AS (
+                   SELECT ",
+            $first,
+            ", 1
+                   UNION SELECT it.step, NOT holds FROM about_it
+                   JOIN events it ON it.undoes = about_it.step) "
+        )
+    };
+}
+pub(crate) use about_it;
+
 /// The last step about a decision and whether it left that decision in force.
 pub(crate) fn last_about(
     conn: &Connection,
     first: i64,
     at: i64,
 ) -> Result<Option<(i64, bool)>, CoreError> {
-    let sql = "WITH RECURSIVE
-                 about_it(step, holds) AS (
-                   SELECT ?1, 1
-                   UNION SELECT it.step, NOT holds FROM about_it
-                   JOIN events it ON it.undoes = about_it.step)
-               SELECT step, holds FROM about_it WHERE step <= ?2 ORDER BY step DESC LIMIT 1";
+    let sql = concat!(
+        about_it!("?1"),
+        "SELECT step, holds FROM about_it WHERE step <= ?2 ORDER BY step DESC LIMIT 1"
+    );
     let mut statement = conn.prepare_cached(sql)?;
     Ok(statement
         .query_row([first, at], |r| Ok((r.get(0)?, r.get(1)?)))

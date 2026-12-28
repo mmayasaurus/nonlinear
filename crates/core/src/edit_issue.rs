@@ -10,8 +10,8 @@ use crate::edit_events::Said;
 use crate::edit_forms::{Diff, flag, flag_value, had, lines, object, status, status_seen, texts};
 use crate::edit_rules::Rule;
 use crate::issues::{
-    clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description, is_there,
-    issue_name, proof_level, same_issue, touch,
+    chosen_level, clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description,
+    is_there, issue_name, same_issue, touch,
 };
 use crate::label_names::own_look;
 use crate::labels::{
@@ -194,24 +194,7 @@ pub(crate) fn set(
         Field::Priority => ("priority", to.clone()),
         Field::Estimate => ("estimate", to.clone()),
         Field::DueOn => ("due_on", to.clone()),
-        Field::ProofLevel => {
-            // Choosing the level a verdict lent makes it the owner's own.
-            // Its history line has the same value on both sides, even on undo.
-            let choice = to == "owner"
-                && match purpose {
-                    Purpose::Change => {
-                        crate::proof::before_wait(tx.conn, issue.id, i64::MAX)?.is_some()
-                    }
-                    // A label can also keep the level at owner during undo. Only
-                    // repeat a choice if the original line already said owner twice.
-                    Purpose::TakeBack { event, .. } => {
-                        change.from == *to
-                            && Event::read(tx.conn, event)?.before["fields"]["proof_level"]
-                                == "owner"
-                    }
-                };
-            return write_level(tx, issue.id, to, choice);
-        }
+        Field::ProofLevel => return set_proof_level(tx, issue.id, to),
         Field::Project => {
             if let Some(project) = to.as_i64() {
                 in_this_team(tx.conn, project, issue.team, &issue.name)?;
@@ -265,25 +248,21 @@ pub(crate) fn set(
     Ok(())
 }
 
-/// The history says which level counted before and which does now. Without one of its own
+/// History records the choice even when a verdict waits. Without one of its own
 /// that is what the team's rules say. It also says whether a label for the owner's own look was
 /// there to see, for whoever takes this back.
 pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), CoreError> {
-    write_level(tx, issue, to, false)
-}
-
-fn write_level(tx: &Tx, issue: i64, to: &Value, choice: bool) -> Result<(), CoreError> {
     let own = json!(own_level(tx.conn, issue)?);
-    if own == *to && !choice {
+    if own == *to {
         return Ok(());
     }
-    let before = proof_level(tx.conn, issue)?;
+    let before = chosen_level(tx.conn, issue)?;
     tx.conn.execute(
         "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
         params![to.as_str(), issue],
     )?;
     touch(tx, issue)?;
-    let after = proof_level(tx.conn, issue)?;
+    let after = chosen_level(tx.conn, issue)?;
     let looks = own_looks(tx.conn, issue)?;
     let was_there = one_was_there(tx, issue, &looks)?;
     Said::of_issue(issue)

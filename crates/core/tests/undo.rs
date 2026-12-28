@@ -137,7 +137,7 @@ const NOT_OFFERED: &str = "issue.create";
 /// And every kind that can't, or only goes along with another one.
 const STAY: &str = "account.add ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
     backup.not_copied backup.second_folder board.renumber brain.add check.fail
-    check.pass claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
+    check.pass check.wait claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
     crew.key draft.set handoff.add hooks.add hooks.take_away issue.create label.create pref.set project.add
     proof.add pull.change pull.new repo.name
     requests.forget session.clear session.continue session.end session.lapse session.run

@@ -2335,22 +2335,53 @@ mod joins;
 #[test]
 fn a_waiting_verdict_and_the_owners_choice_are_independent() {
     let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let verify = |id: &str, held, needs_check, chosen: Option<&str>| {
+        let issue = b.store.view_issue(id).unwrap();
+        let owner = chosen == Some("owner") || needs_check && held;
+        assert_eq!(issue.status_kind == "needs_check", needs_check);
+        assert_eq!(issue.own_proof_level.as_deref(), chosen);
+        assert_eq!(
+            issue.proof_level,
+            if owner {
+                "owner"
+            } else {
+                chosen.unwrap_or("agent")
+            }
+        );
+        assert_eq!(
+            issue.owner_accepts, owner,
+            "{id} {held} {needs_check} {chosen:?}"
+        );
+        assert_eq!(
+            row(&b, id)
+                .flags
+                .contains(&nonlinear_core::Flag::NeedsYourCheck),
+            needs_check && owner
+        );
+    };
     let a = b.agent("agent-a", "one");
     let z = b.agent("agent-b", "two");
     common::seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
-    for mut seed in [7_u64, 31, 101] {
-        let id = b.issue(&format!("Issue {seed}"));
+    // In the last walk the verdict is still undone when its comment is emptied.
+    for mut seed in [7_u64, 31, 101, 103] {
+        let mut id = b.issue(&format!("Issue {seed}"));
         b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         b.store.done(&a.ctx(), &id, "Built.").unwrap();
         b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
         b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
         let mut verdict = newest_event(&b);
+        let comment = b.store.view_issue(&id).unwrap().comments.last().unwrap().id;
+        verify(&id, true, true, None);
         let (mut held, mut needs_check, mut chosen) = (true, true, false);
         let (mut moved, mut choice) = (None, None);
         // Take the three decisions back and put them back in different orders.
-        for _ in 0..12 {
+        let mut next = || {
             seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-            match (seed >> 32) % 3 {
+            (seed >> 32) as usize
+        };
+        for _ in 0..12 {
+            match next() % 3 {
                 0 => {
                     verdict = undo(&b, verdict).unwrap().events[0];
                     held = !held;
@@ -2373,19 +2404,54 @@ fn a_waiting_verdict_and_the_owners_choice_are_independent() {
                     chosen = !chosen;
                 }
             }
-            let issue = b.store.view_issue(&id).unwrap();
-            let owner = chosen || needs_check && held;
-            assert_eq!(issue.status_kind == "needs_check", needs_check);
-            assert_eq!(
-                issue.owner_accepts, owner,
-                "{seed} {held} {needs_check} {chosen}"
-            );
-            assert_eq!(
-                row(&b, &id)
-                    .flags
-                    .contains(&nonlinear_core::Flag::NeedsYourCheck),
-                needs_check && owner
-            );
+            verify(&id, held, needs_check, chosen.then_some("owner"));
+        }
+
+        // Fresh moves get no help from the history of the previous move.
+        let mut level = chosen.then_some("owner");
+        for action in [
+            "todo",
+            "needs_check",
+            "finish",
+            "needs_check",
+            "OTH",
+            "TST",
+            "trash",
+            "empty",
+            "todo",
+            "needs_check",
+        ] {
+            match action {
+                "OTH" | "TST" => {
+                    let ids = std::slice::from_ref(&id);
+                    let moved = b
+                        .store
+                        .move_to_team(&owner_ctx(), ids, action, &b.shown_all(ids))
+                        .unwrap();
+                    id = moved.issues[0].to.clone();
+                }
+                "trash" if !held => continue, // Undo already put it there.
+                "trash" => common::bin::trash(&b, TrashKind::Comment, comment),
+                "empty" => common::bin::empty(&b, &[(TrashKind::Comment, &comment)]),
+                "finish" => {
+                    b.store
+                        .mark_done(&owner_ctx(), &id, "Finished.", None)
+                        .unwrap();
+                    needs_check = false;
+                }
+                kind => {
+                    b.store.set_status(&owner_ctx(), &id, kind).unwrap();
+                    needs_check = kind == "needs_check";
+                    if !needs_check && level == Some("checks") {
+                        level = Some("agent");
+                    }
+                }
+            }
+            verify(&id, held, needs_check, level);
+            let to = [None, Some("agent"), Some("owner"), Some("checks")][next() % 4];
+            set(&b, &id, Field::ProofLevel, json!(level), json!(to)).unwrap();
+            level = to;
+            verify(&id, held, needs_check, level);
         }
     }
 }
