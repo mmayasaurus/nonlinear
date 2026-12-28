@@ -10,7 +10,7 @@ import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
-import { Part, useNeighbor } from './pieces.tsx'
+import { Part, useNeighbor, useOwnDoing } from './pieces.tsx'
 import type { FoundIssue, TieKind, To, Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
 
@@ -55,17 +55,21 @@ function kindOf({ status, open }: Link, statuses: readonly StatusView[]): string
 }
 
 /** What it is a part of, above its title. */
-export function BelongsTo({ issue, statuses, to, onUntie }: Pick<TiesProps, 'issue' | 'statuses' | 'to' | 'onUntie'>) {
+export function BelongsTo({ issue, statuses, to, writing, onUntie }: Pick<TiesProps, 'issue' | 'statuses' | 'to' | 'writing' | 'onUntie'>) {
   const parent = issue.links.find(({ kind }) => kind === 'parent')
   if (!parent) return null
-  return <Parent parent={parent} statuses={statuses} to={to} onUntie={onUntie} />
+  return <Parent parent={parent} statuses={statuses} to={to} writing={writing} onUntie={onUntie} />
 }
 
-function Parent({ parent, statuses, to, onUntie }: Pick<TiesProps, 'statuses' | 'to' | 'onUntie'> & { parent: Link }) {
-  const untied = useRef(false)
+/** A tie by its kind and its other issue. */
+const keyOf = ({ kind, issue }: Link) => `${kind} ${issue}`
+
+function Parent({ parent, statuses, to, writing, onUntie }: Pick<TiesProps, 'statuses' | 'to' | 'writing' | 'onUntie'> & { parent: Link }) {
+  /** Whether it was taken away from here. Then the keys go on at once. */
+  const { did, isMine } = useOwnDoing(writing)
   // It goes with its menu. The title below it is the nearest thing that stays.
   const title = () => document.querySelector<HTMLElement>('.issue-title-words, .issue-title input')
-  const box = useGoesAway<HTMLDivElement>(title, () => untied.current)
+  const box = useGoesAway<HTMLDivElement>(title, () => isMine(keyOf(parent)))
   return (
     <div ref={box} className="issue-parent">
       <span>Belongs to</span>
@@ -78,7 +82,7 @@ function Parent({ parent, statuses, to, onUntie }: Pick<TiesProps, 'statuses' | 
         link={parent}
         returnTo={title}
         onUntie={(link) => {
-          untied.current = true
+          did('ties', keyOf(link))
           onUntie(link)
         }}
       />
@@ -152,11 +156,10 @@ export function FirstTies(props: TiesProps) {
   )
 }
 
-function Rows({ links, named = false, statuses, to, onUntie }: TiesProps & { links: readonly Link[]; named?: boolean }) {
-  /** The tie that was taken away from here. Then the keys go on at once. */
-  const untied = useRef<string | null>(null)
-  const list = useNextLine((key) => untied.current === key)
-  const keyOf = (link: Link) => `${link.kind} ${link.issue}`
+function Rows({ links, named = false, statuses, to, writing, onUntie }: TiesProps & { links: readonly Link[]; named?: boolean }) {
+  /** Whether a tie was taken away from here. Then the keys go on at once. */
+  const { did, isMine } = useOwnDoing(writing)
+  const list = useNextLine(isMine)
   return (
     <ul ref={list} className="issue-lines">
       {links.map((link) => (
@@ -168,7 +171,7 @@ function Rows({ links, named = false, statuses, to, onUntie }: TiesProps & { lin
           statuses={statuses}
           to={to}
           onUntie={(one) => {
-            untied.current = keyOf(one)
+            did('ties', keyOf(one))
             onUntie(one)
           }}
         />

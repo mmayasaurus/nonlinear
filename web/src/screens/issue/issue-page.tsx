@@ -126,7 +126,7 @@ function OneIssue(props: IssuePageProps) {
             <div className="issue-main">
               <article ref={page} className="issue-page" aria-label={issue.id}>
                 <div className="issue-top" ref={top}>
-                  <BelongsTo issue={issue} statuses={choices.statuses} to={to} onUntie={props.onUntie} />
+                  <BelongsTo issue={issue} statuses={choices.statuses} to={to} writing={writing} onUntie={props.onUntie} />
                   <TitleInPlace
                     title={issue.title}
                     outside={issue.outside}

@@ -63,6 +63,7 @@ interface Issue {
   done_means: { id: number; text: string; met_at: number | null; proof: string | null; by: string | null; attachment: null }[]
   priority: number
   comments: { id: number; author: string; kind: string; body: string; outside: boolean; at: number; attachment: null }[]
+  links: { kind: string; issue: string }[]
   claim: { crew: string; kind: string; since: number; last_heard: number; running_quiet: boolean } | null
 }
 declare global {
@@ -1610,6 +1611,18 @@ test('after a no, what an agent does later counts as the agent’s doing, and th
       window.madeUp.change(({ comments }) => ({ comments: comments.filter(({ id }) => id !== 2) }))
     }),
   )
+  // A tie, a sub-issue, and what it belongs to.
+  for (const id of ['TST-35', 'TST-5', 'TST-2']) {
+    await button(page, `More about the tie to ${id}`).press('Enter')
+    await page.getByRole('menuitem', { name: 'Take it away' }).press('Enter')
+    await refuse(page)
+    await expect(button(page, `More about the tie to ${id}`)).toBeFocused()
+    await rest(() =>
+      page.evaluate((gone) => {
+        window.madeUp.change(({ links }) => ({ links: links.filter(({ issue }) => issue !== gone) }))
+      }, id),
+    )
+  }
 })
 
 test('what is open on a line closes when the line goes out of sight, and takes no key there', async ({ page }) => {
