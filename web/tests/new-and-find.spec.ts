@@ -875,6 +875,25 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   const trash = line(page, 'Put it in the trash')
   const history = line(page, 'Show the history')
 
+  // It opens over a pointer that rests. Going along a line that isn't marked marks it, but not
+  // by the first few pixels.
+  await enter(page, 'Find or do something')
+  const over = await middle(trash)
+  await page.keyboard.press('Escape')
+  await isGone(page, menu(page))
+  await page.mouse.move(over.x - 60, over.y - 60)
+  await page.mouse.move(over.x, over.y)
+  await enter(page, 'Find or do something')
+  await expect(trash).toHaveAttribute('data-hovered', 'true')
+  await page.mouse.move(over.x + 1, over.y)
+  await page.mouse.move(over.x + 9, over.y)
+  await expect(marked(page)).toHaveText([/^Change the status/])
+  await page.mouse.move(over.x + 11, over.y)
+  await expect(marked(page)).toHaveText(['Put it in the trash'])
+  await page.keyboard.press('Enter')
+  await expect(did(page)).toHaveText(['It would do this with TST-14: trash'])
+  await isGone(page, menu(page))
+
   // A line above goes, and the hand still moves in that moment.
   await enter(page, 'Find or do something')
   let { x, y } = await rest(page, copy)
@@ -887,10 +906,51 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await page.keyboard.press('Enter')
   await expect(did(page).last()).toHaveText('It would do this with TST-14: copy')
   await isGone(page, menu(page))
-  // A note goes: the server is back.
+  // Whoever goes on goes to what lies there now, and to another line at once.
+  await tryThis(page, { row: {} })
+  await enter(page, 'Find or do something')
+  ;({ x, y } = await rest(page, copy))
+  await tryThis(page, { row: { claim: null } })
+  await expect(line(page, /^End agent/)).toHaveCount(0)
+  await page.mouse.move(x + 1, y)
+  await page.mouse.move(x + 12, y)
+  await expect(marked(page)).toHaveText(['Put it in the trash'])
+  await page.mouse.move(x + 12, y - 34)
+  await expect(marked(page)).toHaveText(['Copy as Markdown'])
+
+  // An arrow leads away from the line under the pointer.
+  await again(page)
+  ;({ x, y } = await rest(page, trash))
+  await page.keyboard.press('ArrowUp')
+  await expect(marked(page)).toHaveText(['Copy as Markdown'])
+  await page.mouse.move(x + 1, y)
+  await page.mouse.move(x + 9, y)
+  await expect(marked(page)).toHaveText(['Copy as Markdown'])
+  // A letter begins anew, also if the same lines stay.
+  const end = line(page, /^End agent-a’s claim/)
+  await page.keyboard.type('clai')
+  ;({ x, y } = await middle(end))
+  await page.mouse.move(x - 30, y)
+  await page.mouse.move(x, y)
+  await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
+  await page.keyboard.type('m')
+  await expect(marked(page)).toHaveCount(0)
+  await page.mouse.move(x + 1, y)
+  await page.mouse.move(x + 9, y)
+  await expect(end).toHaveAttribute('data-hovered', 'true')
+  await expect(marked(page)).toHaveCount(0)
+  // The first Esc empties the line.
+  await page.keyboard.press('Escape')
+
+  // A note goes: the server is back. A line that is off is never marked.
   await again(page)
   await answers(page)
   await expect(line(page, /^Change the status/)).toContainText('Not while Nonlinear doesn’t answer')
+  const off = await middle(line(page, /^Change the priority/))
+  await rest(page, history)
+  await page.mouse.move(off.x, off.y)
+  await page.mouse.move(off.x + 30, off.y)
+  await expect(marked(page)).toHaveText(['Show the history'])
   ;({ x, y } = await rest(page, history))
   await answers(page)
   await expect(line(page, /^Change the status/)).not.toContainText('Not while Nonlinear doesn’t answer')
@@ -900,7 +960,7 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await page.mouse.move(x + 9, y)
   await expect(marked(page)).toHaveText(['Show the history'])
 
-  // The page scrolls them.
+  // The page scrolls them, and then the hand does. That one looks at what it moves.
   await page.setViewportSize(SMALL)
   await again(page)
   ;({ x, y } = await rest(page, line(page, 'Change the priority')))
@@ -915,6 +975,11 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await expect(line(page, 'Change the priority')).not.toHaveAttribute('data-hovered')
   await page.mouse.move(x + 9, y)
   await expect(marked(page)).toHaveText([/^Change the priority/])
+  await expect(line(page, 'Change the owner')).toHaveAttribute('data-hovered', 'true')
+  await page.mouse.wheel(0, 34)
+  await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
+  await page.mouse.move(x + 8, y)
+  await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
 })
 
 test('a line that means something else by now is gone, and several issues have their own lines', async ({ page }) => {

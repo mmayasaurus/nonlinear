@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { use, useLayoutEffect, useRef, useState, type ContextType, type ReactNode, type RefObject } from 'react'
+import { MenuStateContext } from 'react-aria-components/Menu'
 import { setInteractionModality } from 'react-aria/useFocusVisible'
 import { Flag, flagKind, FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -61,6 +62,9 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
   /** Where it was when the lines moved. Until it is away from there, it went nowhere: a hand
       that slows down on a line still moves a little, and another line lies there by now. */
   const slidAt = useRef<{ x: number; y: number }>(undefined)
+  /** The lines as React Aria has them. */
+  const list = useRef<ListState>(null)
+  const isMarked = (id: string) => box.current?.querySelector<HTMLElement>('[role=menuitem][data-focused]')?.dataset['key'] === id
   /** The line that is marked because somebody went to it. */
   const chosen = useRef<string>(undefined)
   /** The line that VoiceOver has just pressed, or a pointer. */
@@ -73,13 +77,23 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
     setInteractionModality('keyboard')
     const look = ({ type, clientX: x, clientY: y, target }: PointerEvent) => {
       const before = pointer.current
+      // The first word of it since this opened: whatever lies there came up under it.
+      if (!before) slidAt.current = pointer.current = { x, y }
       const slid = slidAt.current
       if (slid && Math.hypot(slid.x - x, slid.y - y) >= MOVED) slidAt.current = undefined
       const hasMoved = before !== undefined && (before.x !== x || before.y !== y) && slidAt.current === undefined
       if (type === 'pointermove') pointer.current = { x, y }
       isLed.current = hasMoved
       setInteractionModality(hasMoved ? 'pointer' : 'keyboard')
-      if (hasMoved && target instanceof Node && box.current?.contains(target)) setWent(true)
+      if (!hasMoved || !(target instanceof Node) || !box.current?.contains(target)) return
+      setWent(true)
+      // React Aria marks a line only when the pointer comes to it, and not for a move within
+      // it. So this does then what React Aria does.
+      const line = lineAt(target)
+      const manager = list.current?.selectionManager
+      if (type !== 'pointermove' || line === undefined || isMarked(line) || !manager || manager.isDisabled(line)) return
+      manager.setFocused(true)
+      manager.setFocusedKey(line)
     }
     // Before React Aria hears of it.
     const kinds = ['pointerout', 'pointerover', 'pointermove'] as const
@@ -128,7 +142,7 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
   const stand = JSON.stringify(sections.map(({ title, lines }) => [title, lines.map(({ id, command, issue }) => [id, command?.off ?? command?.note, issue?.title])]))
   useLayoutEffect(() => {
     slidAt.current = pointer.current
-  }, [stand])
+  }, [stand, typed])
 
   /** What a line does, if it is there now and not off. */
   const does = (id: string): (() => void) | undefined => {
@@ -148,7 +162,6 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
     doIt()
   }
   const { around, mayDo, isOn } = useSteadyPress((id) => does(id) !== undefined, act)
-  const isMarked = (id: string) => box.current?.querySelector<HTMLElement>('[role=menuitem][data-focused]')?.dataset['key'] === id
   const choose = (id: string) => () => {
     const line = lineOf(id)
     if (!line || !mayDo(id)) return
@@ -164,6 +177,8 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
       onKeyDownCapture={({ key }) => {
         if (!MOVES.includes(key)) return
         isLed.current = true
+        // It leads away from the line under the pointer. A hand that only shakes stays there.
+        slidAt.current = pointer.current
         setWent(true)
       }}
       onFocusCapture={({ target }) => {
@@ -228,9 +243,9 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
                   id={id}
                   text={`${issue.id} ${issue.title}`}
                   icon={
-                    <span className="command-lead">
+                    <LineLead listRef={list}>
                       <StatusMark kind={issue.status_kind} size={17} />
-                    </span>
+                    </LineLead>
                   }
                   right={<About issue={issue} crew={crew} />}
                   onAction={choose(id)}
@@ -247,7 +262,7 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
                   key={id}
                   id={id}
                   text={one.words}
-                  icon={<span className="command-lead"><Lead icon={one.icon} size={17} /></span>}
+                  icon={<LineLead listRef={list}><Lead icon={one.icon} size={17} /></LineLead>}
                   off={one.off}
                   note={one.note}
                   right={one.id === 'search-everything' ? 'Comments, files, shared brain' : one.caps && <Keys press={one.caps} />}
@@ -262,6 +277,18 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
       </MenuLines>
     </div>
   )
+}
+
+type ListState = NonNullable<ContextType<typeof MenuStateContext>>
+
+/** What goes before the words of a line. It stands in the list, so it can hand out what React
+    Aria knows of the lines. */
+function LineLead({ listRef, children }: { listRef: RefObject<ListState | null>; children: ReactNode }) {
+  const state = use(MenuStateContext)
+  useLayoutEffect(() => {
+    listRef.current = state
+  }, [listRef, state])
+  return <span className="command-lead">{children}</span>
 }
 
 /** That somebody outside wrote it, the first flag, and who has it. */
