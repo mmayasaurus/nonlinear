@@ -726,6 +726,33 @@ fn an_issue_goes_together_with_whoever_has_it() {
     assert_eq!([is(&id), is(&other)], ["In progress", "To do"]);
 }
 
+/// Whoever retires somebody has read which of their work ends by that. What came since stops it.
+#[test]
+fn whoever_took_another_issue_since_isnt_retired() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let (first, second) = (b.issue("Was shown"), b.issue("Came since"));
+    b.store.claim(&a.ctx(), &first, false, &[]).unwrap();
+    let shown = common::bin::seen(
+        &b,
+        TrashId {
+            kind: TrashKind::Crew,
+            id: a.id.to_string(),
+        },
+    );
+    b.store.claim(&a.ctx(), &second, false, &[]).unwrap();
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| {
+        b.store.trash_all(ctx, std::slice::from_ref(&shown))
+    });
+    let (message, held) = held::<()>(Err(e));
+    assert_eq!(
+        message,
+        "\"agent-a\" wasn't retired, because its work has changed since you looked. It has TST-2 \
+         now. Look at what it has, then retire it."
+    );
+    assert_eq!(held[0].id, second);
+}
+
 /// Only an issue goes with a claim on it. Whoever puts away a whole project looks first.
 #[test]
 fn a_project_or_a_team_that_somebody_works_in_stays_whatever_is_said() {

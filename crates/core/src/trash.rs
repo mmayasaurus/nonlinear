@@ -431,10 +431,22 @@ fn nobody_works_there(
     if held.is_empty() {
         return Ok(());
     }
-    Err(CoreError::Held {
-        message: held_words(&what, &held),
-        held,
-    })
+    let message = match these {
+        [one] if one.kind == TrashKind::Crew => retired_words(&one.name, &held),
+        _ => held_words(&what, &held),
+    };
+    Err(CoreError::Held { message, held })
+}
+
+/// The owner said yes to other claims than the ones that would end now.
+fn retired_words(name: &str, held: &[HeldIssue]) -> String {
+    let ids: Vec<&str> = held.iter().map(|one| one.id.as_str()).collect();
+    format!(
+        "{} wasn't retired, because its work has changed since you looked. It has {} now. Look at \
+         what it has, then retire it.",
+        begin(name),
+        ids.join(", ")
+    )
 }
 
 fn held_words(what: &[String], held: &[HeldIssue]) -> String {
