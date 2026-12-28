@@ -5,7 +5,7 @@ import { Menu, MenuItem } from '../parts/menu.tsx'
 import { toast } from '../parts/toast.tsx'
 import { CommandMenu } from '../screens/command/command-menu.tsx'
 import { anywhere, hasWords, onIssue, onSeveral } from '../screens/command/commands.tsx'
-import { titleOf } from '../screens/find/hits.ts'
+import { titleOf, type SearchHit } from '../screens/find/hits.ts'
 import { Search } from '../screens/find/search.tsx'
 import { emptyDraft, isEmpty, type DraftLine, type IssueDraft } from '../screens/new/draft.ts'
 import { NewIssue } from '../screens/new/new-issue.tsx'
@@ -133,6 +133,12 @@ interface Tried {
   refuse?: boolean
   /** Where the keyboard is, for the shortcuts. */
   where?: 'page' | 'list' | 'issue' | 'moving'
+  /** Search has no answer yet for what is typed from now on. */
+  late?: boolean
+  /** Search finds so many. */
+  many?: number
+  /** The last thing that Search finds is one that an agent passed on. */
+  reported?: boolean
 }
 
 function useTried(): Tried {
@@ -147,6 +153,13 @@ function useTried(): Tried {
     }
   }, [])
   return tried
+}
+
+/** What Search finds for these words. */
+function foundFor(words: string, { many, reported = false }: Tried): SearchHit[] {
+  const fit = hits.filter((hit) => hasWords(`${titleOf(hit)} ${hit.snippet}`, words))
+  const all = many === undefined ? fit : Array.from({ length: many }, (_, i) => ({ ...hits[0], kind: 'issue', id: `TST-${String(100 + i)}`, row: undefined }) as SearchHit)
+  return all.map((hit, i) => (i === all.length - 1 ? { ...hit, reported } : hit))
 }
 
 /** New issue, the command menu, search, and the list of shortcuts, with made-up issues. */
@@ -165,6 +178,8 @@ export function NewAndFind() {
   const drafts = useDrafts()
   const { found, ask } = useFound()
   const [asked, setAsked] = useState('')
+  /** The words that Search has an answer for. */
+  const [answered, setAnswered] = useState('')
   const off = isAway ? AWAY : undefined
   const close = () => {
     setOpen(null)
@@ -328,6 +343,7 @@ export function NewAndFind() {
         onOpenIssue={wouldOpen}
         onSearchEverything={(typed) => {
           setAsked(typed)
+          setAnswered(typed)
           setOpen('search')
         }}
         onNewIssue={(title) => {
@@ -343,9 +359,11 @@ export function NewAndFind() {
         <div style={{ position: 'fixed', inset: 0, zIndex: 50, padding: '8px 8px 8px 238px', background: 'var(--side)' }}>
           <Search
             words={asked}
-            onWords={setAsked}
-            hits={hits.filter((hit) => hasWords(`${titleOf(hit)} ${hit.snippet}`, asked))}
-            isSearching={false}
+            onWords={(now) => {
+              setAsked(now)
+              if (!tried.late) setAnswered(now)
+            }}
+            found={{ words: answered, hits: foundFor(answered, tried) }}
             crew={basics.crew}
             onOpen={(hit) => {
               wouldOpen(titleOf(hit))

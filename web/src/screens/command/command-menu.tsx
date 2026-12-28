@@ -12,7 +12,7 @@ import { MenuItem, MenuLines, MenuSection } from '../../parts/menu.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { arrange, hasWords, marksFirst, mayChoose, stillTrue, type Command, type CommandGroup } from './commands.tsx'
+import { arrange, canDo, hasWords, marksFirst, mayChoose, stillTrue, type Command, type CommandGroup } from './commands.tsx'
 import { lineAt, useSteadyPress } from './steady-press.ts'
 import './command-menu.css'
 
@@ -94,13 +94,12 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
   /** What a line does, if it is there now and not off. */
   const does = (id: string): (() => void) | undefined => {
     const line = lineOf(id)
-    if (line?.issue) {
-      const { issue } = line
-      return () => {
-        onOpenIssue(issue.id)
-      }
+    if (!canDo(line)) return undefined
+    const { issue, command } = line
+    if (!issue) return command.onDo
+    return () => {
+      onOpenIssue(issue.id)
     }
-    return line?.command.off === undefined ? line?.command.onDo : undefined
   }
   const act = (id: string) => {
     const doIt = does(id)

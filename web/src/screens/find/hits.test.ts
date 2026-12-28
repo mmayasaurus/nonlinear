@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { countOf, inGroups, titleOf, type SearchHit } from './hits.ts'
+import { countOf, inGroups, MOST, titleOf, whatShows, whoOf, type SearchHit } from './hits.ts'
 
 const hit = (kind: string, id: string, more: Partial<SearchHit> = {}): SearchHit => ({
   kind, id, title: `Title of ${id}`, snippet: 'the marker', outside: false, by: 'agent-a', reported: false, ...more,
@@ -35,4 +35,31 @@ test('the first line says what it is', () => {
   expect(titleOf(hit('comment', 'TST-21', { by: 'owner' }))).toBe('You on TST-21')
   expect(titleOf(hit('file', '9', { title: 'marker.csv' }))).toBe('marker.csv')
   expect(titleOf(hit('learned', '4', { title: 'Use the marker' }))).toBe('Use the marker')
+})
+
+test('while the answer for the typed words isn’t there, only what fits them stays, and nothing says that nothing was found', () => {
+  const found = { words: 'marker', hits: [hit('issue', 'TST-21'), hit('issue', 'TST-35', { snippet: 'the marker of each page' })] }
+  expect(whatShows(found, ' marker ')).toMatchObject({ hits: found.hits, isSearching: false, isNothing: false, isMore: false })
+  expect(whatShows(found, 'marker page')).toMatchObject({ hits: [found.hits[1]], isSearching: true, isNothing: false })
+  expect(whatShows(found, 'markr')).toMatchObject({ hits: [], isSearching: true, isNothing: false })
+  expect(whatShows({ words: 'markr', hits: [] }, 'markr')).toMatchObject({ hits: [], isSearching: false, isNothing: true })
+  expect(whatShows(found, '  ')).toMatchObject({ hits: [], isSearching: false, isNothing: false })
+})
+
+test('at most 200 are shown, and it is said that there are more', () => {
+  const many = Array.from({ length: MOST + 50 }, (_, i) => hit('issue', `TST-${String(i)}`))
+  const shown = whatShows({ words: 'marker', hits: many }, 'marker')
+  expect(shown.hits).toHaveLength(200)
+  expect(shown.isMore).toBe(true)
+  expect(whatShows({ words: 'marker', hits: many.slice(0, 200) }, 'marker').isMore).toBe(false)
+  // The server sent 200 and says that it has more.
+  expect(whatShows({ words: 'marker', hits: many.slice(0, 200), more: true }, 'marker').isMore).toBe(true)
+})
+
+test('an issue shows who has it now, and everything else who wrote it', () => {
+  const claim = { crew: 'agent-b', kind: 'work', since: 0, last_heard: 0, running_quiet: false }
+  const row = { claim } as SearchHit['row']
+  expect(whoOf(hit('issue', 'TST-21', { by: 'owner', row }))).toBe('agent-b')
+  expect(whoOf(hit('issue', 'TST-21', { by: 'owner' }))).toBeUndefined()
+  expect(whoOf(hit('comment', 'TST-21', { by: 'owner', row }))).toBe('owner')
 })

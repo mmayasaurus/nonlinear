@@ -675,9 +675,16 @@ test('a line that means something else by now is gone, and several issues have t
 })
 
 test('a press counts for the line on which it began, or for none', async ({ page }) => {
-  await openGallery(page)
+  await openStill(page)
   await press(page, 'Find or do something')
   await page.keyboard.type('tracker')
+  await page.clock.runFor(150)
+  await expect(menu(page).getByRole('menuitem')).toHaveCount(5)
+  // Until the server has answered for more words, only what fits them stays.
+  await page.keyboard.type(' first')
+  await expect(menu(page).getByRole('menuitem')).toHaveText([/^TST-32/, /^Search everything/, /^New issue called/])
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Backspace')
+  await page.clock.runFor(150)
   const second = line(page, /TST-34/)
   const down = async () => {
     await expect(second).toBeVisible()
@@ -713,7 +720,25 @@ test('a press counts for the line on which it began, or for none', async ({ page
   await page.mouse.up()
   await expect(page.getByText('This would open TST-34')).toBeVisible()
   await expect(page.getByText(/^This would open/)).toHaveCount(1)
-  await expect(menu(page)).toHaveCount(0)
+  await isGone(page, menu(page))
+})
+
+test('the word of a flag can be read on the marked line', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await openGallery(page, { theme: 'madder' })
+  await enter(page, 'Find or do something')
+  await page.keyboard.type('tracker')
+  // "Stuck", and then "Quiet".
+  await expect(marked(page)).toHaveText(/^TST-21/)
+  await expectNoBarriers(page, '.dialog-frame')
+  await page.keyboard.press('ArrowDown')
+  await expect(marked(page)).toHaveText(/^TST-34/)
+  await expectNoBarriers(page, '.dialog-frame')
+  await line(page, /^Search everything for/).click()
+  await expect(hits(page)).toHaveCount(3)
+  await page.keyboard.press('ArrowDown')
+  await expect(hits(page).first()).toHaveAttribute('data-focused', 'true')
+  await expectNoBarriers(page, '.search')
 })
 
 test('while the server is away the menu says what can’t be done, and does the rest', async ({ page }) => {
@@ -753,11 +778,20 @@ for (const [size, mode, name] of [[BIG, 'light', 'Search'], [SMALL, 'light', 'Se
 test('Search by keyboard alone: the arrows go through what was found, and Esc goes back', async ({ page }) => {
   await openGallery(page)
   await press(page, 'Go to the search page')
+  await tryThis(page, { reported: true })
   await page.keyboard.type('marker')
   await expect(hits(page)).toHaveCount(8)
+  // An issue shows who has it now, and not who wrote it.
+  await expect(hits(page).first().locator('.search-who')).toHaveText('agent-b')
   await page.keyboard.press('ArrowUp')
   await expect(hits(page).last()).toHaveAttribute('data-focused', 'true')
   await expect(hits(page).last()).toBeInViewport({ ratio: 0.95 })
+  await expect(hits(page).last()).toContainText('An agent passed this on, and you haven’t confirmed it.')
+  // Backspace takes a letter away, and doesn't go to the list, where it means "one page back".
+  await page.keyboard.press('Backspace')
+  await expect(search(page)).toHaveValue('marke')
+  await page.keyboard.type('r')
+  await page.keyboard.press('ArrowUp')
   await page.keyboard.press('Enter')
   await expect(page.getByText('This would open The other tracker sends issues')).toBeVisible()
   // Only the comments.
@@ -771,6 +805,23 @@ test('Search by keyboard alone: the arrows go through what was found, and Esc go
   // What was typed is still there.
   await press(page, 'Go to the search page')
   await expect(search(page)).toHaveValue('marker')
+
+  // While the server hasn't answered for the new words, it says so. What it found before
+  // stays only as far as it fits, and nothing says that nothing was found.
+  await tryThis(page, { late: true })
+  await page.keyboard.type(' page')
+  await expect(page.getByRole('status').getByText('Searching…')).toBeVisible()
+  await expect(hits(page)).toHaveCount(5)
+  await page.keyboard.type('zz')
+  await expect(hits(page)).toHaveCount(0)
+  await expect(page.getByRole('status').getByText('Searching…')).toBeVisible()
+  await expect(page.getByRole('heading', { name: /^Nothing found/ })).toHaveCount(0)
+  // Of very many, the first 200 are shown, and it says that there are more.
+  await tryThis(page, { late: false, many: 250 })
+  await page.keyboard.type('z')
+  await expect(hits(page)).toHaveCount(200)
+  await expect(page.getByText('These are the first 200. Add a word to find the others.')).toBeVisible()
+  await expect(page.getByRole('status').getByText('More than 200 found')).toHaveCount(1)
 })
 
 for (const [size, name] of [[BIG, 'SearchEmpty'], [SMALL, 'SearchEmptySmall']] as const) {

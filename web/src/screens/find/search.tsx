@@ -12,18 +12,21 @@ import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Found } from '../../parts/found.tsx'
 import { Keys } from '../../parts/keys.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
-import { countOf, hitChoices, inGroups, nameOf, saidBy, titleOf, type HitChoice, type SearchHit } from './hits.ts'
+import { countOf, hitChoices, inGroups, MOST, nameOf, saidBy, titleOf, whatShows, whoOf, type Found as FoundHits, type HitChoice, type SearchHit } from './hits.ts'
 import './search.css'
 
 export interface SearchProps {
   /** What is typed. It is kept outside, so it is still there after a look at an issue. */
   words: string
   onWords: (words: string) => void
-  /** What was found for `words`, the best first. While `isSearching`: for what was typed before. */
-  hits: readonly SearchHit[]
-  isSearching: boolean
+  /** What was found, the best first, and for which words. Ask the server for one more than
+      `MOST`, or let it say `more`. Until the answer for `words` is there, the page says that
+      it is searching, and shows of the old answer only what fits the new words. */
+  found: FoundHits
   crew: readonly CrewView[]
   onOpen: (hit: SearchHit) => void
   onNewIssue: (title: string) => void
@@ -32,11 +35,11 @@ export interface SearchProps {
 }
 
 /** Search, as a whole page. */
-export function Search({ words, onWords, hits, isSearching, crew, onOpen, onNewIssue, onLeave }: SearchProps) {
+export function Search({ words, onWords, found, crew, onOpen, onNewIssue, onLeave }: SearchProps) {
   const [choice, setChoice] = useState<HitChoice>('all')
   const typed = words.trim()
-  const groups = typed === '' ? [] : inGroups(hits, choice)
-  const isNothing = typed !== '' && !isSearching && hits.length === 0
+  const { hits, isSearching, isNothing, isMore } = whatShows(found, words)
+  const groups = inGroups(hits, choice)
   return (
     <div className="search">
       <h1 className="unseen">Search</h1>
@@ -50,7 +53,7 @@ export function Search({ words, onWords, hits, isSearching, crew, onOpen, onNewI
               // back" to WebKit.
               if (event.key === 'Backspace') event.stopPropagation()
               // By itself the first Esc would only empty the line.
-              if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+              if (event.key !== 'Escape') return
               event.preventDefault()
               event.stopPropagation()
               onLeave()
@@ -69,8 +72,8 @@ export function Search({ words, onWords, hits, isSearching, crew, onOpen, onNewI
             />
           </div>
         )}
-        <p className="unseen" role="status">
-          {typed !== '' && !isSearching && hits.length > 0 && `${String(hits.length)} found`}
+        <p className={isSearching ? 'search-looking' : 'unseen'} role="status">
+          {isSearching ? 'Searching…' : hits.length > 0 && `${isMore ? 'More than ' : ''}${String(hits.length)} found`}
         </p>
         {groups.length > 0 && (
           <ListBox aria-label="What was found" className="search-hits" shouldFocusWrap>
@@ -98,6 +101,7 @@ export function Search({ words, onWords, hits, isSearching, crew, onOpen, onNewI
           </ListBox>
         )}
       </Autocomplete>
+      {isMore && groups.length > 0 && <p className="search-more">These are the first {MOST}. Add a word to find the others.</p>}
       {groups.length === 0 && (
         <div className="search-nothing">
           {isNothing ? (
@@ -111,14 +115,14 @@ export function Search({ words, onWords, hits, isSearching, crew, onOpen, onNewI
                     onNewIssue(typed)
                   }}
                 >
-                  New issue called “{typed}”
+                  <Words>{`New issue called “${typed}”`}</Words>
                 </Button>
               }
             >
               Check how it is spelled, or try one word less. {PLACES} It doesn’t look inside files or in the trash.
             </Empty>
           ) : (
-            <p>{typed === '' ? PLACES : isSearching ? 'Searching…' : 'Nothing of this kind has these words.'}</p>
+            <p>{typed === '' ? PLACES : isSearching ? null : 'Nothing of this kind has these words.'}</p>
           )}
         </div>
       )}
@@ -132,9 +136,8 @@ const PLACES = 'Search looks in issues, comments, the names of files and the sha
 const leads: Record<string, IconName | undefined> = { issue: 'todo', comment: 'comment', file: 'file' }
 
 function Line({ hit, words, crew }: { hit: SearchHit; words: string; crew: readonly CrewView[] }) {
-  const { kind, row, where, snippet, by, at, outside, reported } = hit
-  // An issue shows who has it now, and everything else who wrote it.
-  const who = kind === 'issue' ? row?.claim?.crew : by
+  const { kind, row, where, snippet, at, outside, reported } = hit
+  const who = whoOf(hit)
   const said = where ?? saidBy(hit)
   const [flag] = row?.flags ?? []
   return (
@@ -144,7 +147,7 @@ function Line({ hit, words, crew }: { hit: SearchHit; words: string; crew: reado
       </span>
       <span className="search-words">
         <span className="search-title">
-          <Found words={words}>{titleOf(hit)}</Found>
+          <Title found={words}>{titleOf(hit)}</Title>
         </span>
         <span className="search-where">
           {said !== undefined && `${said}: `}
@@ -158,7 +161,7 @@ function Line({ hit, words, crew }: { hit: SearchHit; words: string; crew: reado
         {who !== undefined && (
           <>
             <Portrait name={nameOf(who)} face={crew.find(({ name }) => name === who)?.portrait} owner={who === 'owner'} size={20} />
-            <span aria-hidden="true">{nameOf(who)}</span>
+            <span aria-hidden="true"><Words>{nameOf(who)}</Words></span>
           </>
         )}
       </span>

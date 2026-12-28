@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { anywhere, arrange, hasWords, lineOfIssue, marksFirst, mayChoose, onIssue, onSeveral, stillTrue, type Line, type OnIssue } from './commands.tsx'
+import { anywhere, arrange, canDo, hasWords, lineOfIssue, marksFirst, mayChoose, onIssue, onSeveral, stillTrue, type Line, type OnIssue } from './commands.tsx'
 
 const row = (id: string, title: string, more: Partial<IssueRow> = {}): IssueRow => ({
   id, team: 'TST', title, status: 11, status_kind: 'progress', priority: 3, type: null, area: null, project: 1, parent: null,
@@ -114,6 +114,10 @@ test('Enter does the marked line only, and one that changes something only after
   expect(mayChoose(status, { ...enter, isMarked: false, went: true })).toBe(false)
   // A press of the pointer was aimed.
   expect(mayChoose(end, { byPointer: true, isMarked: false, went: false })).toBe(true)
+  // A line that is off does nothing, however it is chosen.
+  const [off] = arrange(all(undefined, claimed, 'Not now'), [], '')[0]?.lines ?? []
+  expect(off?.command?.off).toBe('Not now')
+  expect([canDo(off), canDo(status), canDo(issue), canDo(undefined)]).toEqual([false, true, true, false])
 })
 
 test('for several selected issues it offers what their bar offers, and says who is asked about', () => {

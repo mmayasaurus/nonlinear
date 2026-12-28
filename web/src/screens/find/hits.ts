@@ -1,5 +1,6 @@
 import type { Hit } from '../../wire/Hit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { hasWords } from '../command/commands.tsx'
 
 /** What was found, and what the window knows about it besides. `file` is a kind too, with the
     file's name as its `title`. The server doesn't find files yet. */
@@ -57,4 +58,34 @@ export function titleOf(hit: Hit): string {
 export function saidBy({ kind, by }: Hit): string | undefined {
   const verb = ({ learned: 'Learned', decision: 'Decided', rule: 'A rule' } as Record<string, string>)[kind]
   return verb && `${verb} by ${by === 'owner' ? 'you' : by}`
+}
+
+/** What was found, and for which words: an answer can come late, and after a newer one. `more`:
+    the server has more than it sent. */
+export interface Found {
+  words: string
+  hits: readonly SearchHit[]
+  more?: boolean
+}
+
+/** So many are shown at most. A list of thousands is slow, and nobody reads it. */
+export const MOST = 200
+
+/** What the page shows for the typed words. While the answer for them isn't there, what was
+    found before stays as far as it fits them, and nothing says "Nothing found". */
+export function whatShows(found: Found, words: string) {
+  const typed = words.trim()
+  const isNow = found.words.trim() === typed
+  const fit = typed === '' ? [] : isNow ? found.hits : found.hits.filter((hit) => hasWords(`${titleOf(hit)} ${hit.snippet}`, typed))
+  return {
+    hits: fit.slice(0, MOST),
+    isSearching: typed !== '' && !isNow,
+    isNothing: typed !== '' && isNow && fit.length === 0,
+    isMore: isNow && (found.more === true || fit.length > MOST),
+  }
+}
+
+/** Whose portrait stands beside it: an issue shows who has it now, everything else who wrote it. */
+export function whoOf({ kind, row, by }: SearchHit): string | undefined {
+  return kind === 'issue' ? row?.claim?.crew : by
 }

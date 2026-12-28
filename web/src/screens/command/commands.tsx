@@ -244,6 +244,11 @@ export function marksFirst(sections: readonly Section[]): boolean {
   return first !== undefined && first.command?.changes !== true
 }
 
+/** Whether a line does anything now. One that is off doesn't, however it is chosen. */
+export function canDo(line: Line | undefined): line is Line {
+  return line !== undefined && (line.issue !== undefined || line.command.off === undefined)
+}
+
 /** How somebody got to a line. `pointer`: a press on it, or VoiceOver's. `marked`: Enter, and
     it is the line that is marked. `went`: an arrow or the pointer went somewhere since the
     last letter was typed. */
