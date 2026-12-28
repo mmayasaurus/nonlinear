@@ -716,13 +716,18 @@ fn a_run_after_the_quiet_limit_doesnt_take_a_removed_account() {
 }
 
 fn usual_hook(b: &Bench, one: &Agent, name: &str) {
+    hook_on(b, one, name, SettingsOf::Usual);
+}
+
+/// The first hook of a program that somebody started without `non run`.
+fn hook_on(b: &Bench, one: &Agent, name: &str, settings: SettingsOf) {
     let place = nonlinear_wire::Place {
         program: "claude".into(),
         folder: b.dir.path().join(format!("crew-{}", one.id)),
         worktree: None,
         session: Some(name.into()),
         program_run: None,
-        settings: Some(SettingsOf::Usual),
+        settings: Some(settings),
     };
     let spot = Spot::look_up(&place).unwrap();
     says(b, one, &spot, Report::Started(nonlinear_wire::Start::New));
@@ -748,6 +753,41 @@ fn a_hook_on_the_usual_sign_in_holds_it_even_with_another_account_assigned() {
     usual_hook(&b, &one, "run-1");
     assert_eq!(open_on(&b), [(CLAUDE, true)]);
     assert!(invalid(remove(&b, CLAUDE, &[])).contains("still at work"));
+    remove(&b, second, &[(&one, CLAUDE)]).unwrap();
+}
+
+/// Whoever starts a program in the folder of an account runs on that one, whatever the owner has
+/// chosen for the agent. A folder of no account is where the owner has the usual sign-in.
+#[test]
+fn a_hook_in_an_accounts_folder_holds_that_account_and_not_the_agents_own() {
+    let b = Bench::quick();
+    let [one, two, ..] = agents(&b);
+    let (second, third) = (add(&b, "Second"), add(&b, "Third"));
+    let folder_of = |account| {
+        move_to(&b, &[&two], account).unwrap();
+        let (_, selected) = b.store.account_of(two.id).unwrap();
+        let folder = b.dir.path().join(selected.unwrap().folder.unwrap());
+        move_to(&b, &[&two], CLAUDE).unwrap();
+        SettingsOf::Folder(folder)
+    };
+    let (in_second, in_third) = (folder_of(second), folder_of(third));
+    for agent in [&one, &two] {
+        b.store.sign_off(&agent.ctx()).unwrap();
+    }
+    move_to(&b, &[&one], second).unwrap();
+    hook_on(&b, &one, "run-1", in_third);
+    assert_eq!(open_on(&b), [(third, true)]);
+    assert!(invalid(remove(&b, third, &[])).contains("still at work"));
+    // The same run stays on it, whatever a later hook says.
+    hook_on(&b, &one, "run-1", in_second);
+    assert_eq!(open_on(&b), [(third, true)]);
+    let at_home = SettingsOf::Folder(b.dir.path().join("settings of my own"));
+    hook_on(&b, &two, "run-2", at_home);
+    assert!(
+        at_work_on(&b)
+            .iter()
+            .any(|(on, who)| *on == CLAUDE && who == "agent-b")
+    );
     remove(&b, second, &[(&one, CLAUDE)]).unwrap();
 }
 

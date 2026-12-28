@@ -456,13 +456,12 @@ fn key(which: WhichAccount) -> String {
 pub(crate) fn key_for_folder(
     conn: &Connection,
     folder: &std::path::Path,
-) -> Result<String, CoreError> {
+) -> Result<Option<String>, CoreError> {
     let name = folder.file_name().and_then(|name| name.to_str());
-    all(conn)?
+    let account = all(conn)?
         .into_iter()
-        .find(|one| name.is_some() && one.folder.as_deref() == name)
-        .map(|one| key(one.which()))
-        .ok_or_else(|| CoreError::Invalid("That account is no longer listed. Try again.".into()))
+        .find(|one| name.is_some() && one.folder.as_deref() == name);
+    Ok(account.map(|one| key(one.which())))
 }
 
 /// The account that one of the crew has now, as a session notes it when a run begins.
