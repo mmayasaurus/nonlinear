@@ -168,7 +168,12 @@ test('a button that is pressed by keyboard never leaves the focus on nothing', a
   // One button that changes its words keeps the focus.
   await enter('Answer it again')
   await expect(button(page, 'Leave it as it is')).toBeFocused()
-  await page.keyboard.press('Enter')
+  // What has opened comes next, and not the way out of the page.
+  await page.keyboard.press('Tab')
+  await expect(page.locator('.question').getByRole('link')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(field(page, 'Your answer')).toBeFocused()
+  await enter('Leave it as it is')
   await expect(button(page, 'Answer it again')).toBeFocused()
 
   await open(page, 'WaitingNotice')
@@ -348,8 +353,12 @@ test('a new question at the top leaves what is open where it is, and one that go
   await title(page, question)
   await expect(field(page, own)).toHaveValue('Only for an hour')
   // Its issue goes into the trash. The words are still on the page.
+  // As long as the page doesn't know all questions, it doesn't say of any that it is gone.
+  await meanwhile(page, 'knows-less')
   await meanwhile(page, 'ask-gone')
   await expect(page.getByText('This doesn’t wait for you any more.')).toBeVisible()
+  await expect(lost(page)).toHaveCount(0)
+  await meanwhile(page, 'knows-all')
   await expect(lost(page)).toContainText('Only for an hour')
   await expect(lost(page)).toContainText('as an answer to a question about TST-15 that isn’t here any more')
   await expect(page.locator('body')).not.toBeFocused()
@@ -379,6 +388,14 @@ test('an own answer can be given again, and nothing says that it can’t be undo
   await button(page, 'Answer it again').click()
   await expect(button(page, /^Keep them for a day/)).toContainText('Agent-b’s pick, and your answer so far')
   await expect(page.getByText('It takes the place of your answer so far')).toBeVisible()
+  // What is written there has its place, so it doesn't show a second time. Without its field it does.
+  await field(page, own).fill('Only for an hour')
+  await expect(lost(page)).toHaveCount(0)
+  await button(page, 'Leave it as it is').click()
+  await expect(lost(page)).toContainText('Only for an hour')
+  await button(page, 'Answer it again').click()
+  await expect(field(page, own)).toHaveValue('Only for an hour')
+  await expect(lost(page)).toHaveCount(0)
   await button(page, /^Remove them right away/).click()
   await expect(sent(page)).toHaveText([answer(15, 'Keep them for a day'), answer(15, 'Remove them right away')])
   await expect(page.locator('.passed-on')).toContainText('Remove them right away')
@@ -411,6 +428,17 @@ test('accepting needs no words, takes the owner’s along, and says what it does
   await button(page, 'Accept').click()
   await expect(sent(page)).toHaveText([verdict(true, 'Accepted.'), verdict(true, 'The undo works on both')])
   await expect(lost(page)).toHaveCount(0)
+
+  await expect(page.getByText('This doesn’t wait for you any more.')).toBeVisible()
+  // It is finished anew while the owner writes about it. It still waits, so its own line has
+  // the focus, and not another question.
+  await meanwhile(page, 'check-anew')
+  await option(page, /Undo anything/).click()
+  await field(page, 'What you saw').click()
+  await page.keyboard.type('Half of it')
+  await meanwhile(page, 'check-anew')
+  await expect(lost(page)).toContainText('Half of it')
+  await expect(option(page, /Undo anything/)).toBeFocused()
 })
 
 test('sending back needs words, Cancel keeps them, and words about one check never stand at the next', async ({ page }) => {

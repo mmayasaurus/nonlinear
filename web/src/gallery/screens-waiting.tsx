@@ -162,6 +162,7 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
   const [all, setAll] = useState(from)
   const [checks, setChecks] = useState(first)
   const [open, setOpen] = useState(opened)
+  const [knowsAll, setKnowsAll] = useState(true)
   const change = (id: number, more: Partial<AskView>) => {
     setAll((before) => before.map((one) => (one.id === id ? { ...one, ...more } : one)))
   }
@@ -203,6 +204,12 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
     'ask-gone': () => {
       setAll((before) => before.filter(({ id }) => id !== 15))
     },
+    'knows-less': () => {
+      setKnowsAll(false)
+    },
+    'knows-all': () => {
+      setKnowsAll(true)
+    },
     'check-over': () => {
       setChecks([])
     },
@@ -220,6 +227,7 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
       off={off}
       asks={all}
       checks={checks}
+      knowsAll={knowsAll}
       crew={crew}
       teams={teams}
       about={about}

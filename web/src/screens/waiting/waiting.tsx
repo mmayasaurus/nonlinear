@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
@@ -43,6 +43,9 @@ export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
   asks: readonly AskView[]
   /** The issues that need the owner's check. */
   checks: readonly IssueView[]
+  /** Whether `asks` and `checks` have everything there is, of all teams. Until then nothing says
+      of a question or a check that it is over: it may only not be here yet. */
+  knowsAll: boolean
   crew: readonly CrewView[]
   teams: readonly TeamView[]
   about: (issue: string) => AboutIssue | undefined
@@ -77,7 +80,10 @@ export function Waiting(props: WaitingProps) {
   const shown = all.find(({ key }) => key === isOpen)
   const count = countWaiting(asks, checks)
   const since = waitingSince(asks, checks)
-  const lost = <Lost {...props} />
+  /** The answered question that is open for another answer, by its `askKey`. */
+  const [again, setAgain] = useState<string | null>(null)
+  const isAgain = shown?.kind === 'over' && askKey(shown.ask) === again
+  const lost = <Lost {...props} again={isAgain ? shown.ask.id : null} />
   const list = useRef<PaneListRef>(null)
   /** Where the focus goes when what is open goes away with the focus in it: to the next one
       that waits. It isn't opened by that. The last way out is the page. */
@@ -98,6 +104,13 @@ export function Waiting(props: WaitingProps) {
     const has = document.activeElement
     return has instanceof HTMLElement && has.dataset['key'] === shown.key ? has : null
   }
+  /** What waits at the moment when somebody asks, which is after this was drawn. */
+  const now = useRef(all)
+  useLayoutEffect(() => {
+    now.current = all
+  })
+  /** For a check: finished anew it still waits, and else the next one comes. */
+  const stayOrGoOn: ReturnTo = () => (now.current.some(({ key }) => key === shown?.key) ? stay() : goOn())
 
   if (all.length === 0) {
     return (
@@ -122,8 +135,11 @@ export function Waiting(props: WaitingProps) {
     <Screen title="Waiting on you" sub={<HowMany count={count} since={since} />}>
       {lost}
       <Panes>
-        <PaneList ref={list} label="What waits for you" groups={groups} open={shown?.key ?? null} onOpen={onOpen} />
-        {shown ? <Shown {...props} key={shown.key} thing={shown} returnTo={goOn} ownLine={stay} /> : <Gone />}
+        <PaneList ref={list} label="What waits for you" groups={groups} open={shown?.key ?? null} onOpen={(key) => {
+          setAgain(null)
+          onOpen(key)
+        }} />
+        {shown ? <Shown {...props} key={shown.key} thing={shown} returnTo={goOn} ownLine={stay} stayOrGoOn={stayOrGoOn} isAgain={isAgain} setAgain={setAgain} /> : <Gone />}
       </Panes>
     </Screen>
   )
@@ -159,16 +175,18 @@ const lostKey = (about: string, name: string) => JSON.stringify([about, name])
 /** Every answer and every word about a check whose place isn't on the page any more: the
     question was answered by somebody else or is gone, the check is over. A draft is only ever
     shown by its own field, so without this nobody could read such words again. */
-function Lost({ asks, checks, useAllDrafts, write }: WaitingProps) {
+function Lost({ asks, checks, knowsAll, again, useAllDrafts, write }: WaitingProps & { again: number | null }) {
   const all = useAllDrafts()
   const drafts: Record<string, Draft> = Object.fromEntries(all.map(({ about, name, from, text }) => [lostKey(about, name), { from, text }]))
   const gone = (key: string) => {
+    if (!knowsAll) return null
     const [about = '', name = ''] = JSON.parse(key) as string[]
     const id = askOfDraft(name)
     if (id !== null) {
       const ask = asks.find((one) => one.id === id)
-      // An open one has its field. So has one that an agent answered without saying how.
-      if (ask && (ask.answered_at === null || saidNothing(ask))) return null
+      // An open one has its field. So has one that an agent answered without saying how, and
+      // one that is being answered again.
+      if (ask && (id === again || ask.answered_at === null || saidNothing(ask))) return null
       return ask ? `as an answer to “${questionOf(ask.question).asked}”, which is over` : `as an answer to a question about ${about} that isn’t here any more`
     }
     const check = checkOfDraft(name)
@@ -247,6 +265,11 @@ function Since({ thing }: { thing: WaitingThing }) {
 interface Ways {
   returnTo: ReturnTo
   ownLine: ReturnTo
+  /** The line of this one if it still waits, and else the next one. */
+  stayOrGoOn: ReturnTo
+  /** It is over, and open for another answer. */
+  isAgain: boolean
+  setAgain: (key: string | null) => void
 }
 
 function Shown(props: WaitingProps & { thing: WaitingThing } & Ways) {
@@ -352,7 +375,7 @@ function Check(props: WaitingProps & { issue: IssueView } & Ways) {
       face={<Face crew={crew} name={who} />}
       who={<Words>{`${who} finished this`}</Words>}
       about={<IssueLink id={issue.id} about={props.about} more={more ?? 'open the whole issue'} />}
-      foot={<Checking {...props} key={checkKey(issue.id, at)} at={at} />}
+      foot={<Checking {...props} key={checkKey(issue.id, at)} at={at} returnTo={props.stayOrGoOn} />}
     >
       <div className="opened-main">
         <h2><Words>{issue.title}</Words></h2>
@@ -563,12 +586,11 @@ function Notice({ ask, helpWith, off, returnTo, useSend, useUnsaved }: WaitingPr
 /** It doesn't wait any more: how it ended. An answer of the owner's own can be given again:
     the server takes another one at any time, and tells the agent anew. */
 function Over(props: WaitingProps & { ask: AskView } & Ways) {
-  const { ask, crew, about } = props
+  const { ask, crew, about, isAgain, setAgain } = props
   const isNotice = ask.issue === null
   const who = ask.crew ?? 'An agent'
   const { what } = noticeOf(ask.question)
   const { asked, more } = questionOf(ask.question)
-  const [isAgain, setAgain] = useState(false)
   return (
     <Opened
       {...(!isAgain && {
@@ -577,9 +599,7 @@ function Over(props: WaitingProps & { ask: AskView } & Ways) {
         about: <IssueLink id={ask.issue} about={about} />,
       })}
     >
-      {isAgain ? (
-        <Asking {...props} was={ask.answer} />
-      ) : (
+      {!isAgain && (
         <>
           <div className="opened-main">
             <h2><Words>{isNotice ? what : asked}</Words></h2>
@@ -596,18 +616,20 @@ function Over(props: WaitingProps & { ask: AskView } & Ways) {
       )}
       {!isNotice && (
         <div className="opened-acts">
-          {/* One button that changes its words: two that take each other's place would lose the focus. */}
+          {/* One button that changes its words: two that take each other's place would lose the
+              focus. The box opens below it, so that Tab leads into it. */}
           <Button
             look="quiet"
             off={props.off}
             onPress={() => {
-              setAgain(!isAgain)
+              setAgain(isAgain ? null : askKey(ask))
             }}
           >
             {isAgain ? 'Leave it as it is' : 'Answer it again'}
           </Button>
         </div>
       )}
+      {isAgain && <Asking {...props} was={ask.answer} />}
     </Opened>
   )
 }
