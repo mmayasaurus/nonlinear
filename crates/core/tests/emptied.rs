@@ -1294,6 +1294,43 @@ fn a_file_that_couldnt_be_attached_goes_a_day_later() {
     assert_eq!(left, 0);
 }
 
+/// Somebody writes a new issue, puts a file on it, and files it weeks later.
+#[test]
+fn a_file_that_a_draft_names_stays_until_the_draft_goes() {
+    let b = Bench::quick();
+    let send = |words: &str| b.store.save_blob(&owner_ctx(), words.as_bytes()).unwrap().0;
+    let (named, _) = (send("Named"), send("Not named"));
+    let key = "draft.new-1.picks";
+    let text = format!("file {named} a.csv\nteam TST");
+    let draft = json!({ "from": "", "text": text });
+    b.store
+        .set_draft(&owner_ctx(), key, None, draft, None)
+        .unwrap();
+    // A choice of the owner's is no draft, whatever it says.
+    let other = send("In a choice");
+    b.store
+        .set_pref(&owner_ctx(), "view.team-1", json!(other))
+        .unwrap();
+    b.clock.advance(30 * DAY);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), ["Named"]);
+
+    // The same if something with the same content is removed for good meanwhile.
+    let id = b.issue("One");
+    let removed = attach(&b, &owner_ctx(), &id, "b.csv", b"Named");
+    trash(&b, TrashKind::File, removed);
+    empty(&b, &[(TrashKind::File, &removed)]);
+    assert_eq!(files(b.dir.path()), ["Named"]);
+
+    b.store
+        .set_draft(&owner_ctx(), key, Some(&text), Value::Null, None)
+        .unwrap();
+    b.store.save_blob(&owner_ctx(), &b"Named"[..]).unwrap();
+    b.clock.advance(DAY);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), [""; 0]);
+}
+
 /// The text beside the copies from before a start tells people to put an older database back,
 /// and maybe the newer one again. The older one knows nothing of what was attached since.
 #[test]

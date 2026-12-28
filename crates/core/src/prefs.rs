@@ -14,7 +14,7 @@ use crate::{Actor, CoreError, Ctx, DraftView, Store, Tx};
 const DRAFT: &str = "draft.";
 /// The names of all drafts and nothing else, in a way that finds them by the index: `/` is
 /// the sign that comes after `.`.
-const DRAFTS: &str = "key >= 'draft.' AND key < 'draft/'";
+pub(crate) const DRAFTS: &str = "key >= 'draft.' AND key < 'draft/'";
 
 impl Store {
     /// Keeps what the owner chose. `null` is nothing, so it takes away what was there. Owner

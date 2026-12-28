@@ -15,6 +15,7 @@ use rusqlite::{Connection, params};
 
 use crate::crew::still_here;
 use crate::files::{files_in_use, take_away, written_at};
+use crate::prefs::DRAFTS;
 use crate::{CoreError, Ctx, FilesThatStay, Ms, Store, Tx};
 
 /// How long a file is kept that was sent and isn't attached.
@@ -115,16 +116,24 @@ fn sent_before(conn: &Connection, then: Ms) -> Result<Vec<(String, i64)>, CoreEr
 }
 
 /// Every file that has to stay: those that are attached or went along in a chat, in the trash
-/// or not, and those that somebody has just sent and may be about to attach.
+/// or not, those that somebody has just sent and may be about to attach, and those that a
+/// draft names, because it can take somebody weeks to finish one.
 ///
-/// Whoever lets something else name a file that isn't attached has to add it here, such as a
-/// text that somebody hasn't finished yet. It can take them weeks.
+/// Whoever lets something else name a file that isn't attached has to add it here.
 pub(crate) fn needed(conn: &Connection, now: Ms) -> Result<BTreeSet<String>, CoreError> {
     let attached = files_in_use(conn)?.into_iter().map(|file| file.sha);
     let mut needed: BTreeSet<String> = attached.collect();
     let mut statement = conn.prepare("SELECT sha FROM sent_files WHERE at > ?1")?;
     for sha in statement.query_map([now - UNATTACHED], |r| r.get(0))? {
         needed.insert(sha?);
+    }
+    // Only the window knows the form of a draft. So whatever looks like the hash of a file
+    // counts, wherever it stands in one.
+    let mut statement = conn.prepare(&format!("SELECT value FROM prefs WHERE {DRAFTS}"))?;
+    for draft in statement.query_map([], |r| r.get::<_, String>(0))? {
+        let draft = draft?;
+        let hashes = draft.split(|c: char| !c.is_ascii_hexdigit());
+        needed.extend(hashes.filter(|word| word.len() == 64).map(str::to_owned));
     }
     Ok(needed)
 }
