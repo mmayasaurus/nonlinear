@@ -18,8 +18,8 @@ export interface PlansProps {
   /** The IDs of those that are being asked just now. */
   asking: readonly string[]
   /** Asks one again, or all of them. All: every one that can be asked, but not one that
-      Nonlinear has stopped asking. */
-  onAsk: (account?: string) => void
+      Nonlinear has stopped asking. Without it there is no button: nobody can be asked yet. */
+  onAsk?: ((account?: string) => void) | undefined
   /** Leads to "AI accounts". */
   accountsHref: string
   /** Opens a list with these issues. `title` says what they have in common. */
@@ -63,14 +63,16 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
         </p>
         <span className="usage-asked">
           {isTogether && <span>Asked <Ago at={oldest} />.</span>}
-          <Button
-            look="text"
-            off={off ?? (early === '' ? undefined : early)}
-            isPending={asked.length > 0 && asked.every(({ id }) => asking.includes(id))}
-            onPress={() => { onAsk() }}
-          >
-            Ask again
-          </Button>
+          {onAsk && (
+            <Button
+              look="text"
+              off={off ?? (early === '' ? undefined : early)}
+              isPending={asked.length > 0 && asked.every(({ id }) => asking.includes(id))}
+              onPress={() => { onAsk() }}
+            >
+              Ask again
+            </Button>
+          )}
         </span>
       </div>
       <ul className="plans">
@@ -80,7 +82,7 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
             account={account}
             isAsking={asking.includes(account.id)}
             saysWhen={!isTogether}
-            onAsk={() => { onAsk(account.id) }}
+            onAsk={onAsk && (() => { onAsk(account.id) })}
             accountsHref={accountsHref}
             onShowIssues={onShowIssues}
             off={off}
@@ -104,7 +106,7 @@ interface AccountProps extends Pick<PlansProps, 'accountsHref' | 'onShowIssues' 
   isAsking: boolean
   /** Its own time stands at it, because the accounts didn't answer together. */
   saysWhen: boolean
-  onAsk: () => void
+  onAsk: (() => void) | undefined
 }
 
 function Account({ account, isAsking, saysWhen, onAsk, accountsHref, onShowIssues, off }: AccountProps) {
@@ -114,7 +116,7 @@ function Account({ account, isAsking, saysWhen, onAsk, accountsHref, onShowIssue
   const early = useClock((now) => tooEarly([account], now))
   // It goes when the account answers. Then its line has the focus. With another kind of answer it
   // is another button: after one that used a model, it takes from the plan.
-  const again = (
+  const again = onAsk && (
     <Goes key={answer.kind} to={line}>
       <Button look="text" off={off ?? (early === '' ? undefined : early)} isPending={isAsking} label={`Ask again: ${name}`} onPress={onAsk}>Ask again</Button>
     </Goes>

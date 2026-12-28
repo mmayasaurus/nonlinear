@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { Counts, NotCounting, Span, Tokens as Counted } from '../usage-and-files.ts'
-import { Tokens } from './tokens.tsx'
+import { Tokens, type Way } from './tokens.tsx'
 
 const now = new Date(2026, 11, 26, 14, 46).getTime()
 beforeAll(() => {
@@ -19,6 +19,8 @@ const some: Counted = {
   days: [100, 200, 300, 400, 500, 600, 700].map((much, i) => day(i, much * K)),
   agents: [{ name: 'agent-a', portrait: null, model: 'Opus', counts: counts(2000, 800, 5_000_000, 9) }],
   programs: [{ name: 'Claude', counts: counts(2000, 800) }, { name: 'Gemini', counts: null }, { name: 'GLM', counts: null }],
+  no_agent: null,
+  accounts: [{ key: '1', name: 'Claude', counts: counts(2000, 800) }, { key: '2', name: 'For work', counts: counts(0, 0, 0, 0) }, { key: '3', name: 'Gemini', counts: null }],
   models: [{ name: 'Opus', counts: counts(2000, 800) }],
   issues: [],
   other_issues: null,
@@ -27,11 +29,13 @@ const some: Counted = {
   would_have_cost: 198,
   paid_in_span: [],
   is_reading: false,
+  files: null,
+  missing: [],
 }
 const nothing = () => undefined
-const says = (tokens: Counted | NotCounting | null, span: Span = '7', shownAbove: string[] = [], off?: string) =>
+const says = (tokens: Counted | NotCounting | null, span: Span = '7', shownAbove: string[] = [], off?: string, by: Way = 'agent') =>
   renderToStaticMarkup(
-    <Tokens tokens={tokens} span={span} onSpan={nothing} onCount={nothing} onStopCounting={nothing} issueHref={() => '#'} shownAbove={shownAbove} off={off} />,
+    <Tokens tokens={tokens} span={span} onSpan={nothing} by={by} onBy={nothing} asTable={false} onAsTable={nothing} onCount={nothing} onStopCounting={nothing} issueHref={() => '#'} shownAbove={shownAbove} off={off} />,
   )
     .replace(/<svg.*?<\/svg>/g, '')
     .replace(/<[^>]+>/g, ' ')
@@ -79,6 +83,7 @@ test('read stands under Read and written under Written, and what is still coming
   expect(says(some)).toContain('Agent Model Read Written Read again Sessions agent-a Opus 2.0M 800K 5.0M 9')
   expect(says(some)).not.toContain('still being read')
   expect(says({ ...some, is_reading: true })).toContain('Older files are still being read, so these numbers will grow.')
+  expect(says({ ...some, is_reading: true, files: { read: 1200, of: 4300 } })).toContain('will grow. 1,200 of 4,300 files are read.')
 })
 
 test('which plans stand above is said only of those that do', () => {
@@ -102,13 +107,34 @@ test('counting that was turned off again says that the numbers are kept', () => 
   const off = says({ folders, counted_before: true })
   expect(off).toContain('Counting is off')
   expect(off).toContain('What was counted until now is kept, and shows again when you turn it on.')
-  expect(says(some)).toContain('Turn it off again')
+  expect(says(some)).toContain('Stop counting')
 })
 
 test('if the days and a table add up to different sums, the page says by how much', () => {
   expect(says(some)).not.toContain('add up')
   const less = { ...some, agents: some.agents.map((agent) => ({ ...agent, counts: counts(1500, 800) })) }
   expect(says(less)).toContain('The days add up to 2.8 million and this table to 2.3 million: 500,000 less.')
+})
+
+test('what nobody in the crew read stands in its own line, so the table comes to the same as the days', () => {
+  const agents = some.agents.map((agent) => ({ ...agent, counts: counts(1500, 800) }))
+  const page = says({ ...some, agents, no_agent: counts(400, 100, 7_000, 2) })
+  expect(page).toContain('Nobody in the crew 400K 100K 7K 2')
+  expect(page).not.toContain('add up')
+})
+
+test('by account: one with nothing says so, and one that nobody reads isn’t counted', () => {
+  const page = says(some, '7', ['Gemini'], undefined, 'account')
+  expect(page).toContain('Account Read Written Read again Sessions Claude 2.0M 800K 0 1 For work Nothing in these 7 days Gemini Not counted')
+  expect(page).toContain('Not counted: only the files of Claude and Codex are read. The plan of Gemini is shown above.')
+  expect(says({ ...some, span: 'all' }, 'all', [], undefined, 'account')).toContain('For work Nothing until now')
+})
+
+test('what couldn’t be read is said, and of which program', () => {
+  const missing = [{ program: 'Claude', not_read: 2, not_understood: 1 }, { program: 'Codex', not_read: 0, not_understood: 3 }]
+  const page = says({ ...some, missing })
+  expect(page).toContain('2 files or folders and 1 line of Claude couldn’t be read, so its numbers can be too low.')
+  expect(page).toContain('3 lines of Codex couldn’t be read')
 })
 
 test('no word is explained in the open', () => {

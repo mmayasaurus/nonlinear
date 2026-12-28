@@ -382,6 +382,24 @@
     }
   }
 
+  /* The issues behind a number, in a small window. */
+  .behind li {
+    padding: 5px 0;
+
+    + li {
+      border-top: 1px solid var(--line);
+    }
+  }
+
+  .behind-says {
+    color: var(--mut);
+    font-size: 13px;
+
+    .behind + & {
+      margin-top: 10px;
+    }
+  }
+
   .token-much {
     display: flex;
     align-items: center;

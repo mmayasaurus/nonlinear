@@ -1,4 +1,5 @@
 import type { Line } from './shell/screen.ts'
+import { UsageScreen } from './usage/live.tsx'
 
 // Every screen of the window, in one list: its address, its name, where its entry stands in the
 // sidebar, the key that leads to it, and the screen itself.
@@ -42,7 +43,7 @@ export const screens: readonly Line[] = [
   { address: '/issue/:issue/file/:file', name: ({ issue }) => `A file of ${issue ?? 'an issue'}` },
 
   // At the bottom.
-  { address: '/usage/:page?', name: 'Usage and stats', place: 'foot', icon: 'stats', pages: { plans: 'AI plans', work: 'Work' } },
+  { address: '/usage/:page?', name: 'Usage and stats', place: 'foot', icon: 'stats', pages: { plans: 'AI plans', work: 'Work' }, screen: UsageScreen },
   {
     address: '/crew/:page?',
     name: 'Crew and accounts',

@@ -1,6 +1,6 @@
-import { use, useState, type ReactNode } from 'react'
+import { use, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
-import { ProjectMark, StatusMark, type PickedColor } from '../../icons/marks.tsx'
+import { ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { useClock, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
@@ -18,14 +18,17 @@ import { UsageFrame, type UsageLinks } from './usage.tsx'
 import { hours, inBars, many, took } from './words.ts'
 
 export interface UsageWorkProps extends UsageLinks {
-  now: WorkNow
-  /** Nothing while it comes. */
+  /** Nothing while it comes, as with `stats`. */
+  now: WorkNow | null
   stats: WorkStats | null
   span: Span
   onSpan: (span: Span) => void
+  /** The days as a table, or else as a chart. */
+  asTable: boolean
+  onAsTable: (asTable: boolean) => void
   issueHref: (id: string) => string
-  /** Leads to "Waiting on you". */
-  waitingHref: string
+  /** Leads to "Waiting on you". Without it there is no button. */
+  waitingHref: string | undefined
   /** Opens a list with these issues. `title` says what they have in common. */
   onShowIssues: (issues: string[], title: string) => void
   /** Why nothing can come from the server now. */
@@ -33,16 +36,14 @@ export interface UsageWorkProps extends UsageLinks {
 }
 
 /** "Usage and stats: Work". What waits for the owner stands at the top, then what was done. */
-export function UsageWork({ now, stats: given, span, onSpan, issueHref, waitingHref, onShowIssues, off, ...links }: UsageWorkProps) {
-  // Kept here, so that it holds while the numbers of another span come.
-  const [asTable, setAsTable] = useState(false)
+export function UsageWork({ now, stats: given, span, onSpan, asTable, onAsTable, issueHref, waitingHref, onShowIssues, off, ...links }: UsageWorkProps) {
   const name = span === 'all' ? 'From the beginning' : `The last ${span} days`
   // Numbers for another span than the one that is chosen would stand under the wrong name.
   const stats = given?.span === span ? given : null
   const isNothing = stats !== null && stats.finished.count === 0 && stats.opened.count === 0
   return (
     <UsageFrame page="work" {...links}>
-      <Now now={now} issueHref={issueHref} waitingHref={waitingHref} />
+      {now ? <Now now={now} issueHref={issueHref} waitingHref={waitingHref} /> : <div className="usage-now" />}
       <section aria-label={name} className="work-span">
         <div className="usage-head">
           <h2>{name}</h2>
@@ -54,7 +55,7 @@ export function UsageWork({ now, stats: given, span, onSpan, issueHref, waitingH
             <div className="work-left">
               {isNothing
                 ? <Empty title="No issue was made or finished in this time">As soon as one is, it shows here day by day.</Empty>
-                : <Pile stats={stats} asTable={asTable} onAsTable={setAsTable} onShowIssues={onShowIssues} />}
+                : <Pile stats={stats} asTable={asTable} onAsTable={onAsTable} onShowIssues={onShowIssues} />}
               <Facts stats={stats} issueHref={issueHref} onShowIssues={onShowIssues} />
             </div>
             <div className="work-right">
@@ -79,7 +80,7 @@ function pile(before: number | null, after: number | null): string {
   return `The pile got ${more < 0 ? 'smaller' : 'bigger'}: ${issues} ${Math.abs(more) === 1 ? 'is' : 'are'} open`
 }
 
-function Now({ now, issueHref, waitingHref }: { now: WorkNow; issueHref: (id: string) => string; waitingHref: string }) {
+function Now({ now, issueHref, waitingHref }: { now: WorkNow } & Pick<UsageWorkProps, 'issueHref' | 'waitingHref'>) {
   const { waiting, oldest, stuck } = now
   return (
     <div className="usage-now">
@@ -96,7 +97,7 @@ function Now({ now, issueHref, waitingHref }: { now: WorkNow; issueHref: (id: st
         ))}
         {stuck.length > 2 && `${String(stuck.length - 2)} more ${stuck.length === 3 ? 'is' : 'are'} stuck.`}
       </p>
-      {waiting > 0 && <Button href={waitingHref}>{waiting === 1 ? 'Answer it' : 'Answer them'}</Button>}
+      {waiting > 0 && waitingHref !== undefined && <Button href={waitingHref}>{waiting === 1 ? 'Answer it' : 'Answer them'}</Button>}
     </div>
   )
 }
@@ -139,7 +140,7 @@ function Pile({ stats, asTable, onAsTable, onShowIssues }: { stats: WorkStats; a
         <Button look="text" onPress={() => { onAsTable(!asTable) }}>{asTable ? 'Show as a chart' : 'Show as a table'}</Button>
       </div>
       {asTable ? (
-        <Scroller label={label} className="by-day-table">
+        <Scroller label={label} className="by-day-table" place="work-days">
           <Numbers label={label} heads={[{ name: isWeeks ? 'Week' : 'Day' }, { name: 'Finished', width: 90, isNumber: true }, { name: 'New', width: 70, isNumber: true }]}>
             {bars.map(({ to, finished, opened }, i) => (
               <tr key={to}>
@@ -276,9 +277,9 @@ function ByProject({ stats, onShowIssues }: { stats: WorkStats } & Show) {
   if (stats.projects.length === 0) return null
   return (
     <Numbers look="high" label="Work, by project" heads={[{ name: 'By project' }, { name: 'Open', width: 72, isNumber: true }, { name: 'Finished', width: 72, isNumber: true }, { name: 'Overdue', width: 80, isNumber: true }, HOURS]}>
-      {stats.projects.map(({ name, color, open, finished, overdue, at_work }) => (
-        <tr key={name}>
-          <th scope="row"><span className="person"><ProjectMark color={color as PickedColor} size={18} /><strong><Words>{name}</Words></strong></span></th>
+      {stats.projects.map(({ id, name, color, open, finished, overdue, at_work }) => (
+        <tr key={id}>
+          <th scope="row"><span className="person"><ProjectMark color={color} size={18} /><strong><Words>{name}</Words></strong></span></th>
           <td data-number><Count behind={open} what={`open in ${name}`} onShowIssues={onShowIssues} /></td>
           <td data-number><Count behind={finished} what={`finished in ${name}`} onShowIssues={onShowIssues} /></td>
           <td data-number>
