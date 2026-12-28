@@ -9,7 +9,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
-use std::fs::{self, File, Metadata};
+use std::fs::{self, DirEntry, File, Metadata};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
@@ -35,6 +35,9 @@ const BYTES: u64 = 64 << 20;
 /// The longest line that is looked at. One with an answer is far below that, and what somebody
 /// pasted into a conversation can be anything.
 const LINE: u64 = 64 << 20;
+
+/// After so much of a longer one it is asked again whether to stop.
+const ASK: u64 = 8 << 20;
 
 /// How much is taken from the disk at once.
 const AT_ONCE: usize = 1 << 20;
@@ -191,14 +194,17 @@ struct Found {
 struct Shared {
     /// Where each of them really is.
     all: Vec<PathBuf>,
-    /// Those that were looked into already: the disk, and the number on it.
-    seen: HashSet<(u64, u64)>,
+    /// Those that were looked into already: for which program, the disk, and the number on it. Two
+    /// programs can have the same one, and each reads only its own lines.
+    seen: HashSet<(&'static str, u64, u64)>,
 }
 
 impl Shared {
     /// Whether nobody has looked into this folder yet. One that isn't there is new too.
-    fn is_new(&mut self, folder: &Path) -> bool {
-        fs::metadata(folder).map_or(true, |about| self.seen.insert((about.dev(), about.ino())))
+    fn is_new(&mut self, program: AiProgram, folder: &Path) -> bool {
+        fs::metadata(folder).map_or(true, |about| {
+            self.seen.insert((program.word(), about.dev(), about.ino()))
+        })
     }
 }
 
@@ -280,7 +286,7 @@ impl<'a> Look<'a> {
             || (folders.iter()).any(|folder| !folder.is_dir() && had_files(folder));
         for folder in folders {
             // What two accounts share was read for the first one.
-            if shared.is_new(&folder) {
+            if shared.is_new(self.source.program, &folder) {
                 there.look_into(self.source, &shared.all, &folder, 0);
             }
         }
@@ -299,20 +305,20 @@ impl<'a> Look<'a> {
                 return Ok(None);
             }
         }
-        for key in there.closed {
+        for missing in there.closed {
             self.settles = false;
-            self.cant_read(&key, &mut keys);
+            self.cant_read(missing, &mut keys);
         }
         // Nobody waits for these: they stay as they are.
-        for key in there.passed_by {
-            self.cant_read(&key, &mut keys);
+        for missing in there.passed_by {
+            self.cant_read(missing, &mut keys);
         }
-        for key in there.packed {
+        for Packed { packed, unpacked } in there.packed {
             // Its answers were counted when it wasn't packed yet, if it is known by that name.
-            if self.known.contains_key(&key.unpacked) {
-                keys.push(key.unpacked);
+            if self.known.contains_key(&unpacked) {
+                keys.push(unpacked);
             } else {
-                self.cant_read(&key.packed, &mut keys);
+                self.cant_read(packed, &mut keys);
             }
         }
         // Whoever wants it to stop waits for this much. Otherwise a look that is always stopped
@@ -325,14 +331,19 @@ impl<'a> Look<'a> {
         }))
     }
 
-    fn cant_read(&mut self, key: &str, keys: &mut Vec<String>) {
-        keys.push(key.to_owned());
-        if !self.known.get(key).is_some_and(|mark| mark.not_read) {
-            let mark = Mark {
-                not_read: true,
-                ..Mark::default()
-            };
-            self.part(key, mark);
+    fn cant_read(&mut self, missing: Missing, keys: &mut Vec<String>) {
+        let known = self.known.get(&missing.key).cloned().unwrap_or_default();
+        self.not_read(&missing.key, known, missing.until);
+        keys.push(missing.key);
+    }
+
+    /// Notes that a file couldn't be read, which can have something in it up to this moment. What
+    /// is known of it stays, and what was counted in it, and the next look tries again from there.
+    fn not_read(&mut self, key: &str, known: Mark, until: Ms) {
+        // Nothing can be from later than now.
+        let unread_to = Some(until.min(self.now));
+        if known.unread_to != unread_to {
+            self.part(key, Mark { unread_to, ..known });
         }
     }
 
@@ -368,31 +379,39 @@ impl<'a> Look<'a> {
             let is_all = u64::try_from(mark.read_to).is_ok_and(|to| to >= file.about.len());
             !is_all && self.is_quiet(&file.about)
         };
-        let is_known = |mark: &Mark| mark.changed_at == changed_at && !mark.not_read;
+        let is_known = |mark: &Mark| mark.changed_at == changed_at && mark.unread_to.is_none();
         if known.is_some_and(|mark| is_known(mark) && !has_more(mark)) {
             return Ok(true);
         }
         let known = known.cloned().unwrap_or_default();
         let Ok((mut from, mark, mut lines)) = self.open(file, &known) else {
             self.settles = false;
-            // What was counted in it stays, and the next look tries again.
-            if !known.not_read {
-                let mark = Mark {
-                    not_read: true,
-                    ..known
-                };
-                self.part(&file.key, mark);
-            }
+            self.not_read(&file.key, known, written_until(Some(&file.about)));
             return Ok(true);
         };
-        self.counted.files += 1;
+        // Everything from before then was read.
+        let read_until = if mark.read_to > 0 {
+            known.changed_at
+        } else {
+            0
+        };
         self.part(&file.key, mark);
+        let mut is_new = false;
         let mut line = Vec::new();
         loop {
-            let next = match next_line(&mut from, &mut line) {
+            let next = match next_line(&mut from, &mut line, self.stop) {
                 Ok(next) if !next.is_whole() && !self.is_quiet_now(&from) => Ok(Next::End),
                 next => next,
             };
+            if !is_new
+                && matches!(
+                    next,
+                    Ok(Next::Line(_) | Next::Rest(_) | Next::TooLong { .. })
+                )
+            {
+                is_new = true;
+                self.counted.files += 1;
+            }
             let last = self.parts.len() - 1;
             let part = &mut self.parts[last];
             match next {
@@ -414,6 +433,12 @@ impl<'a> Look<'a> {
                     part.odd.push(stands_for);
                     self.goes_on(long);
                 }
+                // The next look begins this line anew.
+                Ok(Next::Stopped) => {
+                    read_so_far(&mut part.mark, &*lines, &from);
+                    self.save()?;
+                    return Ok(false);
+                }
                 Ok(Next::End) => {
                     read_so_far(&mut part.mark, &*lines, &from);
                     part.mark.changed_at = changed_at;
@@ -421,7 +446,8 @@ impl<'a> Look<'a> {
                 }
                 Err(_) => {
                     read_so_far(&mut part.mark, &*lines, &from);
-                    part.mark.not_read = true;
+                    part.mark.changed_at = read_until;
+                    part.mark.unread_to = Some(written_until(Some(&file.about)).min(self.now));
                     self.settles = false;
                     return Ok(true);
                 }
@@ -487,7 +513,7 @@ impl<'a> Look<'a> {
             from.seek(SeekFrom::Start(read_to))?;
             let mark = Mark {
                 changed_at: 0,
-                not_read: false,
+                unread_to: None,
                 ..known.clone()
             };
             return Ok((BufReader::with_capacity(AT_ONCE, from), mark, lines));
@@ -534,19 +560,26 @@ enum Next {
         is_whole: bool,
     },
     End,
+    /// It was told to stop in the middle of such a line.
+    Stopped,
 }
 
 impl Next {
     fn is_whole(&self) -> bool {
         match self {
-            Next::Line(_) | Next::End => true,
+            Next::Line(_) | Next::End | Next::Stopped => true,
             Next::Rest(_) => false,
             Next::TooLong { is_whole, .. } => *is_whole,
         }
     }
 }
 
-fn next_line(from: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Next> {
+/// `stop` is asked while the end of a line is looked for that is too long.
+fn next_line(
+    from: &mut impl BufRead,
+    line: &mut Vec<u8>,
+    stop: &dyn Fn() -> bool,
+) -> io::Result<Next> {
     line.clear();
     let long = from.by_ref().take(LINE).read_until(b'\n', line)?;
     let mut long = u64::try_from(long).unwrap_or(LINE);
@@ -561,7 +594,14 @@ fn next_line(from: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Next> {
     }
     let stands_for = number_of(line);
     line.clear();
+    let mut asked_at = long;
     loop {
+        if long - asked_at >= ASK {
+            if stop() {
+                return Ok(Next::Stopped);
+            }
+            asked_at = long;
+        }
         let more = from.fill_buf()?;
         let is_over = more.is_empty();
         let end = more.iter().position(|b| *b == b'\n');
@@ -578,6 +618,20 @@ fn next_line(from: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Next> {
     }
 }
 
+/// Up to when something can have been written to what isn't read: when that file was changed the
+/// last time. Of a folder, and if nobody can tell, that is always.
+fn written_until(about: Option<&Metadata>) -> Ms {
+    let of_a_file = about.filter(|about| about.is_file());
+    of_a_file.map_or(Ms::MAX, |about| changed_at(about) / 1_000_000)
+}
+
+fn missing(source: &Source, path: &Path, about: Option<&Metadata>) -> Missing {
+    Missing {
+        key: key_of(source, path),
+        until: written_until(about),
+    }
+}
+
 /// When a file was changed the last time, in nanoseconds.
 fn changed_at(about: &Metadata) -> i64 {
     let at = about.modified().unwrap_or(SystemTime::UNIX_EPOCH);
@@ -591,18 +645,26 @@ fn changed_at(about: &Metadata) -> i64 {
 /// Nonlinear can't unpack it. Whoever changes that has to let its old answers in: by then the
 /// folder counts as settled.
 struct Packed {
-    packed: String,
+    packed: Missing,
     unpacked: String,
+}
+
+/// Something that isn't read and can have sessions in it.
+struct Missing {
+    key: String,
+    /// When it was changed the last time. Whatever is in it is from before that. Of a folder
+    /// nobody knows.
+    until: Ms,
 }
 
 #[derive(Default)]
 struct There {
     files: Vec<Found>,
     /// Files and folders that couldn't be looked at.
-    closed: Vec<String>,
+    closed: Vec<Missing>,
     /// What can have sessions in it and isn't looked at: links to somewhere else, folders that
     /// are too deep, and names that aren't text. No program makes the last two by itself.
-    passed_by: Vec<String>,
+    passed_by: Vec<Missing>,
     packed: Vec<Packed>,
 }
 
@@ -611,27 +673,42 @@ impl There {
     /// is followed: somebody keeps all of it on another disk. Links in it aren't, because they
     /// can go in a circle, or anywhere. A folder that isn't there has nothing in it.
     fn look_into(&mut self, source: &Source, all: &[PathBuf], folder: &Path, deep: usize) {
-        let key = |path: &Path| key_of(source, path);
         let entries = match fs::read_dir(folder) {
             Ok(entries) => entries,
             Err(why) if why.kind() == io::ErrorKind::NotFound => return,
-            Err(_) => return self.closed.push(key(folder)),
+            Err(_) => return self.closed.push(missing(source, folder, None)),
         };
+        self.take_in(source, all, folder, deep, entries);
+    }
+
+    /// The same with what the Mac says is in that folder. It can also say, in the middle, that it
+    /// can't go on.
+    fn take_in(
+        &mut self,
+        source: &Source,
+        all: &[PathBuf],
+        folder: &Path,
+        deep: usize,
+        entries: impl Iterator<Item = io::Result<DirEntry>>,
+    ) {
+        let key = |path: &Path| key_of(source, path);
         for entry in entries {
             let Ok(entry) = entry else {
-                self.closed.push(key(folder));
-                return;
+                self.closed.push(missing(source, folder, None));
+                break;
             };
             let (path, plain) = (entry.path(), entry.file_name());
             let (is_text, name) = (plain.to_str().is_some(), plain.to_string_lossy());
             let name = &*name;
+            let missing = |about: Option<&Metadata>| missing(source, &path, about);
             let Ok(kind) = entry.file_type() else {
-                self.closed.push(key(&path));
+                self.closed.push(missing(None));
                 continue;
             };
             if kind.is_symlink() {
                 if leads_to_sessions(source, all, deep, name, &path) {
-                    self.passed_by.push(key(&path));
+                    self.passed_by
+                        .push(missing(fs::metadata(&path).ok().as_ref()));
                 }
             } else if kind.is_dir() {
                 if !may_have_sessions(source.program, deep, name, &path) {
@@ -640,17 +717,17 @@ impl There {
                 if deep < DEEP && is_text {
                     self.look_into(source, all, &path, deep + 1);
                 } else {
-                    self.passed_by.push(key(&path));
+                    self.passed_by.push(missing(None));
                 }
             } else if !kind.is_file() {
                 continue;
             } else if is_no_text_but_a_session(&plain) {
-                self.passed_by.push(key(&path));
+                self.passed_by.push(missing(entry.metadata().ok().as_ref()));
             } else if let Some(unpacked) = name.strip_suffix(".zst") {
                 if is_a_session(unpacked) {
                     self.packed.push(Packed {
                         unpacked: key(&path.with_file_name(unpacked)),
-                        packed: key(&path),
+                        packed: missing(entry.metadata().ok().as_ref()),
                     });
                 }
             } else if is_a_session(name) {
@@ -662,10 +739,11 @@ impl There {
                     }),
                     // It has just gone.
                     Err(why) if why.kind() == io::ErrorKind::NotFound => {}
-                    Err(_) => self.closed.push(key(&path)),
+                    Err(_) => self.closed.push(missing(None)),
                 }
             }
         }
+        // Also if it broke off.
         let there: HashSet<&str> = self.files.iter().map(|file| &*file.key).collect();
         self.packed.retain(|one| !there.contains(&*one.unpacked));
     }

@@ -187,8 +187,23 @@ impl Folder {
     }
 }
 
+/// The days on which there can be something in a file that couldn't be read: from the one on which
+/// it was read the last time to the one on which it was changed.
+fn unread(conn: &Connection, span: &Span) -> Result<Vec<(String, String)>, CoreError> {
+    let sql = "SELECT changed_at / 1000000, unread_to FROM token_files WHERE unread_to IS NOT NULL";
+    let times = conn
+        .prepare(sql)?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<Vec<(Ms, Ms)>, _>>()?;
+    let day = |at| span.day_of(at).map(|day| day.to_string());
+    let days = times.into_iter();
+    Ok(days
+        .filter_map(|(from, to)| Some((day(from)?, day(to)?)))
+        .collect())
+}
+
 /// The sum of each day. One that something was left out of isn't known. One without a number had
-/// nothing only if every folder says so.
+/// nothing only if every folder says so, and no file is missing that could be about it.
 fn by_day(
     conn: &Connection,
     span: &Span,
@@ -202,8 +217,12 @@ fn by_day(
     let folders = Folder::all(conn, span)?;
     let is_looked_at = folders.iter().any(|folder| folder.left_on.is_none());
     let today = span.day_of(span.now).map(|day| day.to_string());
+    let unread = unread(conn, span)?;
     let known = |day: &String| {
-        is_looked_at && (folders.iter()).all(|folder| folder.knows(day, today.as_deref()))
+        let is_unread = unread.iter().any(|(from, to)| (from..=to).contains(&day));
+        is_looked_at
+            && !is_unread
+            && (folders.iter()).all(|folder| folder.knows(day, today.as_deref()))
     };
     let gaps: HashSet<String> = conn
         .prepare("SELECT day FROM token_gaps")?
@@ -252,7 +271,7 @@ fn by_program(conn: &Connection, rows: &[Row]) -> Result<Vec<ProgramTokens>, Cor
         let sql = "SELECT
                  (SELECT count(*) FROM token_odd JOIN token_folders ON token_folders.id = folder_id
                   WHERE program = ?1),
-                 (SELECT coalesce(sum(not_read), 0) FROM token_files
+                 (SELECT count(unread_to) FROM token_files
                   JOIN token_folders ON token_folders.id = folder_id WHERE program = ?1)
                  + (SELECT count(*) FROM token_folders WHERE program = ?1 AND is_away AND left_at IS NULL)";
         let missing = |r: &rusqlite::Row| Ok((r.get(0)?, r.get(1)?));

@@ -76,13 +76,14 @@ pub struct Mark {
     pub read_to: i64,
     /// Stands for the last bytes before that. If they are others, it is another file.
     pub tail: i64,
-    /// When the file was changed the last time, as it was then.
+    /// When the file was changed the last time, as it was when all of it was read. In nanoseconds.
     pub changed_at: i64,
     /// What the lines after that go by. Whoever reads the files writes it, and only names of
     /// runs and models, and numbers, may be in it.
     pub state: String,
-    /// It, or the rest of it, couldn't be read.
-    pub not_read: bool,
+    /// It, or the rest of it, couldn't be read. What is missing is from before this moment, and
+    /// after `changed_at`.
+    pub unread_to: Option<Ms>,
 }
 
 /// A folder in which an AI program keeps its session files.
@@ -171,7 +172,7 @@ impl Store {
     pub fn token_marks(&self, folder: &str) -> Result<HashMap<String, Mark>, CoreError> {
         self.read(|conn| {
             let mut statement = conn.prepare(
-                "SELECT file, read_to, tail, changed_at, state, not_read
+                "SELECT file, read_to, tail, changed_at, state, unread_to
                  FROM token_files JOIN token_folders ON token_folders.id = folder_id
                  WHERE key = ?1",
             )?;
@@ -182,7 +183,7 @@ impl Store {
                         tail: r.get(2)?,
                         changed_at: r.get(3)?,
                         state: r.get(4)?,
-                        not_read: r.get(5)?,
+                        unread_to: r.get(5)?,
                     };
                     Ok((r.get(0)?, mark))
                 })?
@@ -225,11 +226,11 @@ impl Store {
             }
             let mut save = tx.conn.prepare(
                 "INSERT INTO token_files(folder_id, file, read_to, tail, changed_at, state,
-                     not_read)
+                     unread_to)
                  VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)
                  ON CONFLICT DO UPDATE SET read_to = excluded.read_to, tail = excluded.tail,
                      changed_at = excluded.changed_at, state = excluded.state,
-                     not_read = excluded.not_read",
+                     unread_to = excluded.unread_to",
             )?;
             for FilePart { file, mark, .. } in parts {
                 save.execute(params![
@@ -239,7 +240,7 @@ impl Store {
                     mark.tail,
                     mark.changed_at,
                     mark.state,
-                    mark.not_read
+                    mark.unread_to
                 ])?;
             }
             Ok(too_old)

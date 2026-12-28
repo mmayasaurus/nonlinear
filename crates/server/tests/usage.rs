@@ -390,6 +390,7 @@ fn a_folder_that_two_accounts_share_counts_once() {
     let usual = w.claude("one.jsonl");
     write(&usual, &line("msg_1", 1));
     fs::write(w.claude("two.jsonl.zst"), "packed").unwrap();
+    changed(&w.claude("two.jsonl.zst"), w.b.clock.now());
     // All of it, and one project of it.
     let project = usual.parent().unwrap();
     symlink(project.parent().unwrap(), own.join("projects")).unwrap();
@@ -423,6 +424,21 @@ fn a_folder_that_two_accounts_share_counts_once() {
     w.look();
     assert_eq!((w.by_account(0), not_read()), (read(300).into(), 1));
     assert_eq!(on(&w, 0), Some(0));
+}
+
+#[test]
+fn two_programs_can_have_the_same_folder() {
+    let w = World::new();
+    let shared = w.claude("one.jsonl");
+    write(&shared, &[w.answer(RUN, "msg_1", [1, 0, 0, 0])]);
+    let lines = [meta(T1), turn(None), w.count([20, 0, 0], [20, 0, 0])];
+    write(&w.claude("two.jsonl"), &lines);
+    fs::create_dir_all(w.home.path().join(".codex")).unwrap();
+    let folder = shared.parent().unwrap().parent().unwrap();
+    symlink(folder, w.home.path().join(".codex/sessions")).unwrap();
+    w.look();
+    assert_eq!(w.of(AiProgram::Claude).read, 1);
+    assert_eq!(w.of(AiProgram::Codex).read, 20);
 }
 
 #[test]
@@ -1826,6 +1842,109 @@ fn a_file_that_cant_be_read_is_said_and_tried_again() {
     assert_eq!((codex.counts.read, codex.not_read), (10, 0));
 }
 
+/// The file was changed the last time at this moment of the test's clock.
+fn changed(path: &Path, at: Ms) {
+    let at = SystemTime::UNIX_EPOCH + Duration::from_millis(u64::try_from(at).unwrap());
+    File::options()
+        .append(true)
+        .open(path)
+        .unwrap()
+        .set_modified(at)
+        .unwrap();
+}
+
+#[test]
+fn a_day_isnt_known_as_long_as_a_file_of_that_day_cant_be_read() {
+    let w = World::new();
+    let began = w.b.clock.now();
+    let (one, two) = (w.claude("one.jsonl"), w.claude("two.jsonl"));
+    let lock = |mode| fs::set_permissions(&one, Permissions::from_mode(mode)).unwrap();
+    let days = |w: &World, back: std::ops::Range<usize>| -> Vec<Option<i64>> {
+        back.map(|back| on(w, back)).collect()
+    };
+    write(&two, &[w.answer(RUN, "msg_1", [1, 0, 0, 0])]);
+    w.b.clock.advance(2 * DAY);
+    write(&one, &[w.answer(RUN, "msg_2", [20, 0, 0, 0])]);
+    changed(&one, began + 2 * DAY);
+    lock(0o000);
+    w.b.clock.advance(2 * DAY);
+    w.look();
+    // Whatever is in it is from before the last time that it was changed.
+    assert_eq!(days(&w, 0..5), [Some(0), Some(0), None, None, Some(1)]);
+    assert!(!w.tokens().is_reading);
+    lock(0o600);
+    w.look();
+    assert_eq!(
+        days(&w, 0..5),
+        [Some(0), Some(0), Some(20), Some(0), Some(1)]
+    );
+
+    // What is new in it can't be read. What was before that is as sure as it was.
+    w.b.clock.advance(DAY);
+    write(&one, &[w.answer(RUN, "msg_3", [300, 0, 0, 0])]);
+    changed(&one, began + 5 * DAY);
+    lock(0o000);
+    w.b.clock.advance(DAY);
+    w.look();
+    let locked = [Some(0), None, None, None, Some(20), Some(0), Some(1)];
+    assert_eq!(days(&w, 0..7), locked);
+    w.look();
+    assert_eq!(days(&w, 0..7), locked);
+    // It goes, and nobody can wait for it any more.
+    fs::remove_file(&one).unwrap();
+    w.look();
+    let gone = [
+        Some(0),
+        Some(0),
+        Some(0),
+        Some(0),
+        Some(20),
+        Some(0),
+        Some(1),
+    ];
+    assert_eq!(days(&w, 0..7), gone);
+
+    // Of a whole folder nobody knows how new it is.
+    let folder = w.codex("");
+    fs::create_dir_all(&folder).unwrap();
+    fs::set_permissions(&folder, Permissions::from_mode(0o000)).unwrap();
+    w.look();
+    assert_eq!(days(&w, 0..2), [None, None]);
+    fs::set_permissions(&folder, Permissions::from_mode(0o700)).unwrap();
+    w.look();
+    assert_eq!(days(&w, 0..2), [Some(0), Some(0)]);
+    // One that was packed can have something from before that.
+    let packed = w.codex("two.jsonl.zst");
+    fs::write(&packed, "packed").unwrap();
+    changed(&packed, w.b.clock.now() - DAY);
+    w.look();
+    assert_eq!(days(&w, 0..2), [Some(0), None]);
+}
+
+#[test]
+fn a_file_that_is_out_of_reach_for_a_while_is_read_on_and_not_anew() {
+    let w = World::new();
+    let one = w.claude("one.jsonl");
+    write(&one, &[w.answer(RUN, "msg_1", [1, 0, 0, 0])]);
+    let look = w.look();
+    assert!(look.files == 1 && look.bytes > 0);
+    // Its name can be seen, and nothing else about it.
+    let folder = one.parent().unwrap();
+    fs::set_permissions(folder, Permissions::from_mode(0o400)).unwrap();
+    w.look();
+    assert_eq!(w.tokens().programs[0].not_read, 1);
+    fs::set_permissions(folder, Permissions::from_mode(0o700)).unwrap();
+    let look = w.look();
+    assert_eq!((look.files, look.bytes), (0, 0));
+    assert_eq!(w.tokens().programs[0].not_read, 0);
+    // One that was only touched has nothing new in it.
+    changed(&one, w.b.clock.now());
+    assert_eq!(w.look().files, 0);
+    write(&one, &[w.answer(RUN, "msg_2", [1, 0, 0, 0])]);
+    assert_eq!(w.look().files, 1);
+    assert_eq!(w.of(AiProgram::Claude).read, 2);
+}
+
 /// What was read and written on the day that was so many days ago.
 fn on(w: &World, back: usize) -> Option<i64> {
     let days = w.tokens().days;
@@ -2043,6 +2162,35 @@ fn old_work_that_comes_too_late_is_said_and_its_days_arent_nothing() {
     // It stays like that.
     assert_eq!(w.look().too_old, 0);
     assert_eq!(on(&w, 12), None);
+}
+
+#[test]
+fn in_a_line_that_is_far_too_long_it_can_be_told_to_stop() {
+    let w = World::new();
+    let one = w.claude("one.jsonl");
+    write(&one, &[w.answer(RUN, "msg_1", [1, 0, 0, 0])]);
+    let first = fs::metadata(&one).unwrap().len();
+    // Nothing is written there, so it takes no room on the disk.
+    let end = first + (200 << 20);
+    let file = File::options().write(true).open(&one).unwrap();
+    file.set_len(end).unwrap();
+    append(&one, "\n");
+    write(&one, &[w.answer(RUN, "msg_2", [20, 0, 0, 0])]);
+    let asked = Cell::new(0);
+    // Yes right after the first line would be too early to see anything.
+    let stop = || {
+        asked.set(asked.get() + 1);
+        asked.get() == 3
+    };
+    let look = read_session_files(&w.b.store, &w.sources(), &TimeZone::UTC, &stop).unwrap();
+    assert_eq!((look.is_done, look.bytes), (false, first));
+    assert_eq!((w.of(AiProgram::Claude).read, w.not_understood(0)), (1, 0));
+    // The next look begins that line anew, and it is said once.
+    asked.set(3);
+    let look = read_session_files(&w.b.store, &w.sources(), &TimeZone::UTC, &stop).unwrap();
+    assert!(look.is_done);
+    assert!(asked.get() >= 3 + 200 / 8 - 64 / 8, "{}", asked.get());
+    assert_eq!((w.of(AiProgram::Claude).read, w.not_understood(0)), (21, 1));
 }
 
 #[test]

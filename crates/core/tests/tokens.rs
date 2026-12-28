@@ -302,7 +302,7 @@ fn as_long_as_a_file_cant_be_read_nothing_is_settled() {
     let b = counting();
     let now = b.clock.now();
     let mark = Mark {
-        not_read: true,
+        unread_to: Some(now),
         ..Mark::default()
     };
     keep(&b, "locked", &mark, &[]).unwrap();
@@ -964,7 +964,7 @@ fn a_mark_comes_back_as_it_was_and_goes_with_its_file() {
         tail: -9,
         changed_at,
         state: "state".into(),
-        not_read: false,
+        unread_to: None,
     };
     let save = |file: &str, mark: &Mark, odd: &[i64]| {
         let part = FilePart {
