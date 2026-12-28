@@ -830,10 +830,19 @@ export class Store {
   }
 
   /** The same, for whoever shows by themselves what becomes of it: `key` finds it in `unsaved`.
-      What changes nothing, or can't be sent twice, is never in there and has none. */
-  readonly send = <O extends Op>(op: O): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
-    const sent = kindOf(op) === 'changes' ? this.#line.add(op) : { key: undefined, answer: this.#askOnce(op) }
-    return sent as { key: number | undefined; answer: Promise<AnswerTo<O>> }
+      What changes nothing, or can't be sent twice, is never in there and has none.
+
+      `then` is what is to happen once the server has it: a comment that was posted is no draft
+      any more. `answer` ends with the first no, and somebody can still say "Save it again" in
+      the list long after. `then` happens then too, and never after "Let it go". So it has to be
+      right also when whoever sent it is gone. */
+  readonly send = <O extends Op>(op: O, then?: (said: AnswerTo<O>) => void): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
+    const after = then as ((said: JsonValue) => void) | undefined
+    if (kindOf(op) === 'changes') return this.#line.add(op, after ? [after] : []) as { key: number; answer: Promise<AnswerTo<O>> }
+    // Nothing keeps this one: it is answered once, or not at all.
+    const answer = this.#askOnce(op)
+    if (after) answer.then(after, () => undefined)
+    return { key: undefined, answer: answer as Promise<AnswerTo<O>> }
   }
 
   async #askOnce(op: Op): Promise<JsonValue> {

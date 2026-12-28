@@ -142,9 +142,9 @@ function Dev() {
           <Typed id={first.id} field="title" shown={first.title} />
           <Typed id={first.id} field="area" shown={first.area ?? ''} />
           <NotSavedOf id={first.id} />
+          <Comment id={first.id} />
         </>
       )}
-      {first && <Comment id={first.id} />}
       <ul aria-label="Not saved">
         {unsaved.map((one) => (
           <li key={one.key}>

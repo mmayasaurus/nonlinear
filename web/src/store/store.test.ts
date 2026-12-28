@@ -2033,6 +2033,104 @@ test('saving a list of lines again asks first which lines are there, and goes by
   expect(server.names().filter((name) => name === 'view')).toHaveLength(looks)
 })
 
+/** A comment is sent as a form sends it: once the server has it, its draft is put away. */
+async function sendsAComment(server: Listed, store: Store) {
+  store.write('TST-1', 'comment', 'Only once')
+  await until('the draft to be saved', () => server.drafts.has('draft.TST-1.comment'))
+  server.byHand.add('comment')
+  const kept: JsonValue[] = []
+  const { answer } = store.send({ comment: { id: 'TST-1', body: 'Only once' } }, (said) => {
+    kept.push(said)
+    store.putAway('TST-1', 'comment', 'Only once')
+  })
+  return { kept, said: outcome(answer) }
+}
+
+for (const status of [400, 500]) {
+  test(`what was to happen once a change is kept happens also after “Save it again”, when whoever sent it is long gone (refused with ${String(status)})`, async () => {
+    const server = one()
+    const store = await open(server)
+    const { kept, said } = await sendsAComment(server, store)
+    held(server).refuse(status, 'Not this time.')
+    // Whoever sent it hears the no, and goes. Nothing has happened yet.
+    expect(await said).toBeInstanceOf(Refused)
+    expect(kept).toEqual([])
+    expect(server.drafts.has('draft.TST-1.comment')).toBe(true)
+    // From the list of what isn't saved.
+    store.unsaved()[0]?.again()
+    await until('it to be sent again', () => server.held.length === 1)
+    held(server).answer(7)
+    await until('the draft to be put away', () => !server.drafts.has('draft.TST-1.comment'))
+    expect(kept).toEqual([7])
+    expect(store.drafts('TST-1').drafts['comment']).toBeUndefined()
+    await until('all to be saved', () => !store.hasUnsaved())
+    expect(kept).toEqual([7])
+  })
+}
+
+test('what was to happen once a change is kept never happens after “Let it go”, unless that is taken back and it is saved after all', async () => {
+  const server = one()
+  const store = await open(server)
+  const { kept, said } = await sendsAComment(server, store)
+  held(server).refuse(400, 'Not this time.')
+  await said
+  const back = store.unsaved()[0]?.drop()
+  expect(store.unsaved()).toEqual([])
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(kept).toEqual([])
+  expect(server.drafts.has('draft.TST-1.comment')).toBe(true)
+  // Undo, and then it is saved after all.
+  back?.()
+  store.unsaved()[0]?.again()
+  await until('it to be sent again', () => server.held.length === 1)
+  held(server).answer(7)
+  await until('the draft to be put away', () => !server.drafts.has('draft.TST-1.comment'))
+  expect(kept).toEqual([7])
+})
+
+test('what was to happen once a change is kept happens once the owner’s own value won a conflict, and never if the other one stays', async () => {
+  for (const which of ['mine', 'theirs'] as const) {
+    const server = new Listed([row('TST-1', { title: 'As it was' })])
+    const store = await open(server)
+    server.change('TST-1', { title: 'Theirs' })
+    const kept: JsonValue[] = []
+    const { answer } = store.send({ edit: edit('TST-1', 'title', 'As it was', 'Mine') }, (said) => kept.push(said))
+    expect(await outcome(answer)).toBeInstanceOf(Refused)
+    store.unsaved()[0]?.answer(which, 'Theirs')
+    await until('nothing to be left', () => !store.hasUnsaved())
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(server.rows.get('TST-1')?.title).toBe(which === 'mine' ? 'Mine' : 'Theirs')
+    expect(kept).toHaveLength(which === 'mine' ? 1 : 0)
+  }
+})
+
+test('of a choice only the last one is sent, and what was to happen once an older one is kept happens when the last one is', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const kept: string[] = []
+  const choice = (value: number): Op => ({ window: { set_pref: { key: 'list.height', value } } })
+  for (const [value, name] of [[1, 'the first'], [2, 'the last']] as const) {
+    store.send(choice(value), () => kept.push(name)).answer.catch(() => undefined)
+  }
+  server.comeBack()
+  await until('both to have happened', () => kept.length === 2 && !store.hasUnsaved())
+  expect(server.names().filter((name) => name === 'set_pref')).toHaveLength(1)
+  expect(server.basics.prefs['list.height']).toBe(2)
+})
+
+test('what was to happen once the server has answered happens also for a call that changes nothing', async () => {
+  const server = one()
+  const store = await open(server)
+  server.answers['whoami'] = () => 'the owner'
+  const kept: JsonValue[] = []
+  const { key, answer } = store.send('whoami', (said) => kept.push(said))
+  expect(key).toBeUndefined()
+  expect(await answer).toBe('the owner')
+  expect(kept).toEqual(['the owner'])
+})
+
 test('after a fault of the server nobody knows whether it was done: trying again is the same request, never a new one', async () => {
   const server = one()
   const store = await open(server)

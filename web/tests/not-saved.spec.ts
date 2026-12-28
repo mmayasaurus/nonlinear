@@ -877,6 +877,39 @@ test('a comment that is sent twice before the answer is there is one comment, an
   expect(comments.filter(({ body }) => body === 'Said once')).toHaveLength(1)
 })
 
+test('a comment that is saved again from the list, when its form is long gone, is no draft any more', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  // The first try runs into a fault on its way: nobody knows whether it was done.
+  let faults = 1
+  await page.route('**/v1/call', (route) => {
+    if (faults === 0 || !JSON.stringify(route.request().postDataJSON()).includes('"comment":{"id"')) return route.continue()
+    faults -= 1
+    const message = 'Nonlinear ran into a fault. Look whether what you asked for was done before you ask again.'
+    return route.fulfill({ status: 500, json: { message, detail: null } })
+  })
+  const field = page.getByRole('textbox', { name: 'A comment' })
+  await field.fill('Said after all')
+  await expect(page.getByLabel('The draft')).toHaveText('saved')
+  await page.getByRole('button', { name: 'Send the comment' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Nonlinear ran into a fault.' })).toBeVisible()
+  // The words are still a draft, and the form goes. From now on the window has the change.
+  expect(await nonlinear.call({ window: 'drafts' })).toHaveLength(1)
+  await page.getByRole('button', { name: 'Go elsewhere' }).click()
+  await expect(field).toHaveCount(0)
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  await list(page).getByRole('button', { name: 'Save it again' }).click()
+  const posted = async () => (await nonlinear.call({ comments: { id: 'TST-1' } })).filter(({ body }) => body === 'Said after all').length
+  await expect.poll(posted).toBe(1)
+  // What was to happen once the comment is posted happens now: the words are no draft any more.
+  await expect.poll(() => nonlinear.call({ window: 'drafts' })).toEqual([])
+  await expect.poll(() => hasUnsaved(page)).toBe(false)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Go elsewhere' }).click()
+  await expect(field).toHaveValue('')
+  expect(await posted()).toBe(1)
+})
+
 test('a screen that shows what isn’t saved of its thing shows each of them, and the window says none of them twice', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)

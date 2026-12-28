@@ -75,8 +75,14 @@ interface Waiting {
   mayBeDone?: true
   /** It went out once as it is. The same request can't say another thing the next time. */
   wasSent?: true
+  /** Who waits for its answer. Each of them hears the first thing that becomes of it. */
   tell: Tell[]
+  /** What is to happen once the server has it, whenever that is: it stays with the change for
+      as long as that can still be saved, also when nobody waits for an answer any more. */
+  then: Then[]
 }
+
+type Then = (answer: JsonValue) => void
 
 interface Tell {
   kept: (answer: JsonValue) => void
@@ -144,13 +150,18 @@ export class Line {
     this.#around = around
   }
 
-  /** Puts a change in line. `answer` comes once the server has it. */
-  add(op: Op): { key: number; answer: Promise<JsonValue> } {
+  /** Puts a change in line. `answer` comes once the server has it, or with the first no.
+      `then` happens once the server has it, also if that is after a no and "Save it again". */
+  add(op: Op, then: readonly Then[] = []): { key: number; answer: Promise<JsonValue> } {
     const key = ++this.#count
     const answer = new Promise<JsonValue>((kept, broken) => {
       const tell: Tell[] = [{ kept, broken }]
+      const after = [...then]
       const pref = prefOf(op)
-      if (pref) tell.push(...this.#passed(prefThing(pref.key)))
+      for (const passed of pref ? this.#passed(prefThing(pref.key)) : []) {
+        tell.push(...passed.tell)
+        after.push(...passed.then)
+      }
       const one: Waiting = {
         key,
         id: crypto.randomUUID(),
@@ -163,6 +174,7 @@ export class Line {
         untilLoad: 0,
         sentAt: 0,
         tell,
+        then: after,
       }
       this.#all.push(one)
       // Nothing goes any more, or what the window shows is of data that is gone.
@@ -175,7 +187,7 @@ export class Line {
   }
 
   /** Of a choice, and of a draft, only the last one counts. Takes out those before it that
-      nobody has been asked about, and gives back who waits for them. One that is held back
+      nobody has been asked about, and gives them back. One that is held back
       goes too, also if it may have been done: else somebody could save the older text again,
       over the newer one. */
   #passed(thing: string) {
@@ -183,7 +195,7 @@ export class Line {
       one.things.includes(thing) && one.state !== 'said' && one.state !== 'sending' && (!one.unsure || one.held !== undefined)
     const gone = this.#all.filter(isPassed)
     this.#all = this.#all.filter((one) => !isPassed(one))
-    return gone.flatMap(({ tell }) => tell)
+    return gone
   }
 
   /** Sends whatever can go. Of those that change the same thing the first one goes, and the
@@ -305,6 +317,12 @@ export class Line {
     one.untilLoad = this.#around.askFor(one.op)
     if (one.untilLoad === 0) this.#take(one)
     for (const { kept } of one.tell.splice(0)) kept(answer)
+    // After whoever waits for the answer has heard it, as it was when this hung on the answer.
+    for (const then of one.then.splice(0)) {
+      queueMicrotask(() => {
+        then(answer)
+      })
+    }
     this.#around.draw()
     this.send()
   }
@@ -378,7 +396,10 @@ export class Line {
       next.op = eachChange(next.op, (other, about) =>
         other.field === change.field && same(about, what) && same(other.from, change.to) ? { ...other, from: change.from } : other,
       )
-      if (how === 'all or nothing') next.tell.push(...one.tell.splice(0))
+      if (how === 'all or nothing') {
+        next.tell.push(...one.tell.splice(0))
+        next.then.push(...one.then.splice(0))
+      }
     }
     return isPassed
   }
@@ -417,7 +438,9 @@ export class Line {
       return
     }
     this.#take(one)
-    this.add(op).answer.catch(() => {
+    // What was to happen once it is saved goes along: it hangs on the change, and whoever sent
+    // it has heard a no long ago.
+    this.add(op, one.then.splice(0)).answer.catch(() => {
       // It is in the line again, with the new reason.
     })
   }
@@ -556,7 +579,7 @@ export class Line {
   /** Takes out what waits of a choice or a draft and was never sent: something else counts by
       now. Whoever waited for it hears that it was let go. */
   passed(key: string) {
-    for (const { broken } of this.#passed(prefThing(key))) broken(new Lost(words.letGo))
+    for (const { tell } of this.#passed(prefThing(key))) for (const { broken } of tell) broken(new Lost(words.letGo))
   }
 
   /** Whether the last value of a choice or a draft isn't sent by itself any more. */
