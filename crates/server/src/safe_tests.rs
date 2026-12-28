@@ -109,59 +109,53 @@ fn another_data_folder_never_reaches_these_keys() {
     assert_eq!(names, [format!("{WORD}.a")]);
 }
 
+/// Whoever tries out a finished app gives it a home of its own. Making a `Keychain` asks the Mac
+/// nothing.
 #[test]
-fn only_the_everyday_folder_gets_the_real_keychain() {
-    // Making one asks the Mac nothing.
-    let quiet = Log::new(|_| ());
-    let made = real(true, Ok(()), &quiet, || Ok(WORD.into()));
-    let made = made.unwrap().unwrap();
-    assert_eq!(format!("{made:?}"), "Keychain");
-    // With this database's word in every name, and 10 seconds for each call.
-    assert_eq!(made.word, WORD);
-    assert_eq!(made.patience, Duration::from_secs(10));
-    assert_eq!(format!("{:?}", made.items), "Mac");
-    let test = real(false, Ok(()), &quiet, || panic!("nobody needs its word"));
-    assert!(test.unwrap().is_none());
-}
-
-/// Whoever tries out a finished app gives it a home of its own.
-#[test]
-fn with_an_invented_home_the_everyday_keys_are_in_memory_too() {
+fn only_the_everyday_folder_in_its_own_home_gets_the_real_keychain() {
     const WHOSE: &str = "NONLINEAR_TEST_WHOSE_HOME";
-    if let Ok(whose) = env::var(WHOSE) {
-        // Started again, with this home.
-        assert_eq!(at_home().is_ok(), whose == "the account's", "{whose}");
-        return;
-    }
-    let account = home_by_account().unwrap();
-    let invented = TempDir::new().unwrap();
-    let invented = invented.path();
-    for (whose, home) in [("the account's", &*account), ("invented", invented)] {
-        let test = "with_an_invented_home_the_everyday_keys_are_in_memory_too";
-        let ran = Command::new(env::current_exe().unwrap())
-            .args(["--exact", &format!("safe::safe_tests::{test}")])
-            .env("HOME", home)
-            .env(WHOSE, whose)
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&ran.stdout);
-        assert!(ran.status.success() && said.contains("1 passed"), "{said}");
-    }
-
     let lines = Arc::new(Mutex::new(Vec::new()));
     let log = {
         let lines = Arc::clone(&lines);
         Log::new(move |line| lock(&lines).push(line.to_owned()))
     };
-    for (account, why) in [(Some(&*account), "HOME"), (None, "didn't say")] {
-        let at_home = is_at_home(Some(invented), account);
-        let none = real(true, at_home, &log, || panic!("nobody needs its word"));
-        assert!(none.unwrap().is_none());
+    let Ok(whose) = env::var(WHOSE) else {
+        let account = home_by_account().unwrap();
+        let invented = TempDir::new().unwrap();
+        for (whose, home) in [("the account's", &*account), ("invented", invented.path())] {
+            let test = "only_the_everyday_folder_in_its_own_home_gets_the_real_keychain";
+            let ran = Command::new(env::current_exe().unwrap())
+                .args(["--exact", &format!("safe::safe_tests::{test}")])
+                .env("HOME", home)
+                .env(WHOSE, whose)
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&ran.stdout);
+            assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+        }
+        let unknown = is_at_home(Some(&account), None).unwrap_err();
+        assert!(unknown.contains("didn't say"), "{unknown}");
+        return;
+    };
+    // Started again, with this home.
+    let test = real(false, &log, || panic!("nobody needs its word"));
+    assert!(test.unwrap().is_none());
+    assert!(lock(&lines).is_empty());
+    let made = real(true, &log, || Ok(WORD.into())).unwrap();
+    if whose == "invented" {
+        assert!(made.is_none());
         let line = lock(&lines).pop().unwrap();
-        assert!(line.contains("memory") && line.contains(why), "{line}");
+        assert!(line.contains("memory") && line.contains("HOME"), "{line}");
         // No folder in it.
         assert!(!line.contains('/'), "{line}");
+        return;
     }
+    let made = made.unwrap();
+    assert_eq!(format!("{made:?}"), "Keychain");
+    // With this database's word in every name, and 10 seconds for each call.
+    assert_eq!(made.word, WORD);
+    assert_eq!(made.patience, Duration::from_secs(10));
+    assert_eq!(format!("{:?}", made.items), "Mac");
 }
 
 /// Waiting for the one before and the call itself have 10 seconds together, not each.

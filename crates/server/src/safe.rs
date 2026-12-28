@@ -74,7 +74,7 @@ pub trait Safe: fmt::Debug + Send + Sync {
 /// `HOME` is the account's own: whoever tries out a finished app gives it another one.
 pub fn safe_for(store: &Store, log: &Log) -> Result<Arc<dyn Safe>, CoreError> {
     let word = || store.word_for_names();
-    Ok(match real(store.is_everyday(), at_home(), log, word)? {
+    Ok(match real(store.is_everyday(), log, word)? {
         Some(keychain) => Arc::new(keychain),
         None => Arc::new(InMemory::default()),
     })
@@ -83,14 +83,13 @@ pub fn safe_for(store: &Store, log: &Log) -> Result<Arc<dyn Safe>, CoreError> {
 /// The real one, and only for the owner's own data in the owner's own home.
 fn real(
     is_everyday: bool,
-    at_home: Result<(), &str>,
     log: &Log,
     word: impl FnOnce() -> Result<String, CoreError>,
 ) -> Result<Option<Keychain>, CoreError> {
     if !is_everyday {
         return Ok(None);
     }
-    if let Err(why) = at_home {
+    if let Err(why) = at_home() {
         log.line(format!(
             "keys are only kept in memory, and gone when Nonlinear stops: {why}"
         ));
