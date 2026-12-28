@@ -533,6 +533,9 @@ test('a press on what has just come up under the pointer does nothing', async ({
   await open(page, 'crew')
   await press(page, 'Add an agent')
   await dialog(page).getByRole('textbox', { name: 'Name' }).fill('agent-k')
+  // A press beside the form doesn't close it.
+  await page.mouse.click(8, 300)
+  await expect(dialog(page)).toBeVisible()
   await pointAt(page, button(page, 'Add agent-k'))
   await twice(page, 300)
   await page.clock.runFor(300)
@@ -654,6 +657,8 @@ test('adding an account: its name goes along with the program until somebody wri
 
   // A no is about anything, such as the disk. It stands at the foot, and the same name can go again.
   await press(page, 'Add and sign in…')
+  await page.keyboard.press('Escape')
+  await expect(dialog(page)).toBeVisible()
   await answer(page, 'Its folder couldn’t be made: the disk is full.')
   await expect(dialog(page).locator('.dialog-foot').getByRole('alert')).toHaveText('Its folder couldn’t be made: the disk is full.')
   await press(page, 'Add and sign in…')
@@ -674,6 +679,8 @@ test('hooks: the file and the exact lines first, and nothing before a yes', asyn
   await expect(dialog(page).locator('.hooks-line')).toHaveCount(4)
   await expect(dialog(page).locator('.hooks-line').first()).toContainText('"command": "non hook --program codex"')
   await expect(dialog(page)).toContainText('type /hooks in Codex and approve them')
+  // How many lines there are is counted. The moments are listed, and not counted.
+  await expect(dialog(page)).toContainText('one small command of Nonlinear at these moments:')
   await press(page, 'Not now')
   await expect(codex).toContainText('No hooks yet')
   await expect(button(page, 'Add hooks… Codex, in Terminal')).toBeFocused()
