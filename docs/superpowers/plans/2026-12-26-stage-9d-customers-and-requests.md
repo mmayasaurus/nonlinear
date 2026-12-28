@@ -51,7 +51,7 @@
 
 **2. Who asked.** A person or a company, with a name, and if you want it how to reach them. Nonlinear suggests who it could be by the address, and you confirm, because anybody can write any address into a mail. An address is never a proof of who somebody is.
 
-**3. What agents see:** on their issue, "3 people asked for this", with the words, marked as outside text. Never names, never addresses.
+**3. What agents see:** on their issue, "3 people asked for this", with the words, marked as outside text. At first no names and no addresses.
 
 **4. What the world sees** is written for the world. An issue on the public page has a public title and a public sentence of their own, which start empty. Nothing of the issue itself goes out, not even its title. Before anything is published, you see exactly the page, what is new on it and what is gone, and then the Mac asks once.
 
@@ -71,7 +71,7 @@
 | A change to `online/`, to sealing or to pairing needs a new review | `online/` isn't touched. The sealing here is new code with keys of its own, so it gets a review of its own |
 | Whoever takes over the account can put another page there | True here as well: they could read what visitors type from then on. The hourly comparison of stage 2 watches this address too |
 
-**7. Junk.** A letter has at most 16 KB and no files. At most 200 a day, and about 10 an hour from one internet address, which is kept only in memory and forgotten when the program sleeps. A field that people don't see and programs fill in. What is over the limit gets "Too many today. Please come back tomorrow", and you see how many were turned away. If that isn't enough, Cloudflare's Turnstile is free, but it means a script of theirs on the page and a call to them, so it is a decision of its own.
+**7. Junk.** At first a letter has at most 16 KB and no files, and there are at most 200 a day and about 10 an hour from one internet address (all three are numbers of yours), which is kept only in memory and forgotten when the program sleeps. A field that people don't see and programs fill in. What is over the limit gets "Too many today. Please come back tomorrow", and you see how many were turned away. If that isn't enough, Cloudflare's Turnstile is free, but it means a script of theirs on the page and a call to them, so it is a decision of its own.
 
 **8. People's data.** As little as possible: the words, and a name and an address only if somebody writes them. **The history never holds them:** it says "request 12 was added", not what is in it. So "Forget this person" can really take them out: name, address, words, the files, the search. What it can't reach is what was never only ours: a request that came through GitHub also stands in its issue and in that issue's history, as stage 3 wrote it, and on GitHub itself. The list says so for each. The copies in backups go when those backups go, the monthly ones after 12 months, and the button says so. "Forget" is an exception from the rule that nothing is deleted, so it is one of your decisions.
 
@@ -80,13 +80,26 @@
 | Who | What they could try | What stops it |
 |---|---|---|
 | Somebody who writes a request | Give orders to an agent | It is marked as outside text in `view`, `brief`, `requests` and MCP, by `crates/wire/src/quote.rs`. `non next` offers no request. No agent starts because of one |
-| The same | A script, a false link, a picture that phones home | Text only, without HTML, by 1b's `Markdown` part. Pictures from outside addresses are never loaded. A link shows its address |
-| The same, by mail | A dangerous file, a mail of 500 MB, one with 10,000 parts, a false sender | Files are named and kept only if you tick them, and never opened by us. 25 MB, 200 parts. The sender is "says it is from …" |
-| Junk by the thousand | Fill the disk, hide the real ones, use up the allowance | The limits above. The Mac takes at most 200 a day. The phone isn't touched |
+| The same | A script, a false link, a picture that phones home | Text only, without HTML, by 1b's `Markdown` part. Pictures from outside addresses are loaded only by your setting of stage 7. A link shows its address |
+| The same, by mail | A dangerous file, a mail of 500 MB, one with 10,000 parts, a false sender | Files are named and kept only if you tick them, and never opened by us. 25 MB and 200 parts at first; a bigger one waits with "Take it in anyway". The sender is "says it is from …" |
+| Junk by the thousand | Fill the disk, hide the real ones, use up the allowance | The limits above, as you set them. The phone isn't touched |
 | Somebody with another's link | Read a client's page | They can. The page says so, shows only what you chose, and a new link ends the old one |
 | Whoever runs or takes over the letterbox | Read, swap, leave out | Sealed both ways; swapping is noticed; leaving out isn't, and the threat model says so |
 | You, by mistake | Publish something private | Public words are separate and start empty. A search for names of the crew, other teams, folders, addresses and your private word list stops with "Is this meant to be public?" |
-| An agent | Publish something, or read who asked | It can write a draft and no more. No `non` command publishes or shows an address |
+| An agent | Publish something, or read who asked | At first it can write a draft and no more. No `non` command publishes. An address is shown only with "Agents see who asked" |
+
+### What can be set
+
+The first choice is in bold. Rights and money are in sight, on or off; the rest is folded under "More options".
+
+| Setting | Choices | What can go wrong | Where, and which task |
+|---|---|---|---|
+| Agents see who asked | **No** / Names / Names and addresses | "What agents read goes to their company." | Team, "Requests", in sight. Task 5 |
+| Keep what stood in a customer's details before | **No** / For 30 days / As long as the history | "It then stays here and in the backups, also when that person asks you to forget them." | A customer's page, folded. Task 2. In a table of its own that "Forget this person" empties, never in `events`. With it an edit can be taken back |
+| Letters a day; letters an hour from one address; how long a letter may be | **200; 10; 16 KB** | "Strangers can use up the day's allowance, and then the form stops." | The form, folded. Task 13 |
+| This Cloudflare account | **Free** / Paid | "Cloudflare can then bill you." | In sight, and it is the same setting as in [Where it runs](2026-12-27-where-it-runs.md). Task 12 |
+| How long a recording may be | **3 minutes** / another number / Until I stop it | "A long one is big, and each file is kept in your backups, too." | Preferences, folded. Task 3 |
+| A big mail | **Asks from 25 MB on** / another number / Never | | Folded. Task 4 |
 
 ### What it won't do
 
@@ -99,7 +112,7 @@ Send a mail by itself (Task 20 says why). Be a support desk with times to answer
 | 1. **A letterbox on the internet at all?** | Not yet. The first part does most of it. Yes, once people who have no GitHub account use one of your projects | Only the first part is built and used |
 | 2. **In which account?** | A second one on Cloudflare's free plan, only for this, so that strangers can never stop your phone. I haven't found Cloudflare's own word on whether one person may have two free accounts; Task 12 looks for it first | Nothing goes online |
 | 3. **What do we keep about people?** I'm not a lawyer | Name and address only if they give them, "Forget this person" as above (it really removes, which nothing but the emptying of the trash does today), and a sentence on the form that says what happens with it. Before a form is open to everybody, somebody who knows the rules where your visitors live should read that sentence | Name and address only if they give them, no form, **and "Forget this person" isn't built:** then a request can only go to the trash, which you can empty |
-| 4. **Do agents see who asked?** | Their words, yes. Names and addresses, no | That |
+| 4. **Do agents see who asked?** | Their words, yes. Names and addresses, not at first | That |
 | 5. **May the word on a request's page change by itself?** ("We have it", "Planned", "Being worked on", "Done", "We won't do this") | Yes, these five words only. Every sentence is yours | Each change waits for your press |
 | 6. **Mail that comes in by itself:** by a rule in your Mail program, or by a domain that you have already? | Neither at first. Then the rule. I'd buy no domain for this | Mails are dropped in by hand |
 | 7. **Votes on the public page?** | No | No |
@@ -110,14 +123,15 @@ Send a mail by itself (Task 20 says why). Be a support desk with times to answer
 
 Those of 1b, 2 and 3, and:
 
+- **No limit of our own stops the owner** (design 2.1, rule 12). The settings stand under "What can be set", and the task named there tests each choice beside the tests that it lists.
 - **Every word from outside is outside text** from the first moment: kept with `outside`, shown quoted and marked, never a part of a command, an address or a file name, never put into an issue's own fields by us.
-- **No words and no details of people in `events`, in `requests` (1a's table of repeated answers), in a log or in a notice.** Events of this stage hold numbers and names of fields. A test looks for marker words in all of them. The price: an edit of a customer's details can't be undone, and the page says so before it saves.
+- **No words and no details of people in `events`, in `requests` (1a's table of repeated answers), in a log or in a notice.** Events of this stage hold numbers and names of fields. A test looks for marker words in all of them. The price: at first an edit of a customer's details can't be undone, and the page says so before it saves. "Keep what stood there before" changes that.
 - **The table is called `customer_requests`,** because 1a's `requests` is something else.
 - **Nothing is published but by the owner,** by a press here and a question by the Mac (`Desk::ask`, 11b; if that isn't there yet, this stage brings it as described there).
 - **What is published is frozen.** The page keeps its exact text. A later change of an issue changes nothing outside until the next yes, but for the five words of decision 5.
 - **`front/` has the rules of `online/`:** no log, no call to anybody, a lock file and a license check of its own, no address of ours in the repository, under 300 lines, no library that ships besides `@hpke/core` in the form's page. A debug or test build refuses any address but `127.0.0.1`.
 - **Nothing leaves this Mac for the letterbox before Task 17,** except the empty test page of Task 12, after its own yes.
-- **Nothing costs money.** A domain, Cloudflare's paid plan and a mail service are never needed, and never offered as if they were free.
+- **Nothing costs money, unless the owner wants that.** A domain, Cloudflare's paid plan and a mail service are never needed, can be used, and are never offered as if they were free.
 
 ## Review Focus
 
@@ -221,7 +235,7 @@ junk_goes_to_the_trash_by_the_hundred()          // at once, and back
 **Files:** Create: `crates/app/src/capture.rs`, `web/src/screens/capture/`. Modify: `desk.rs`, `menu.rs`, stage 4's `hotkey.rs`. Test: `crates/app/src/capture_tests.rs`, `web/tests/capture.spec.ts`
 **Interfaces. Produces:** `Desk::capture(&self, what: Capture) -> Result<Option<PathBuf>, String>` with `enum Capture { Area, Window, Recording }`; `None` when Escape was pressed; a file of ours that is taken into the attachments and then removed from its first place, or kept if anything failed. **Who may take one:** our page can only ask the Mac to show its own picker. The person choosing the area or the window is the yes, for a recording too, and nothing is taken without it. So a stolen window key can open the picker, and gets nothing unless the owner then picks something. This action starts a program, so stage 11's test that goes through all actions by name gets it as a line of its own.
 
-- [ ] **Step 1: Write the failing tests:** a picture opens the small window for a new issue with the picture in it, a place for one sentence, team and project as last time; a box, an arrow and a pen, and a black bar that is burned into the picture and not laid over it; Enter files it, Escape asks whether to throw the picture away; with "Also for" it goes to an open issue as a comment, or becomes a request; the Mac says no to screen recording: the page says where to allow it, and that a restart may be needed; a recording has a stop in the menu bar, at most 3 minutes, and says its size; Nonlinear's own window isn't in the picture unless wanted; the picture of a screen is never sent anywhere by itself; nothing is in the log but its size.
+- [ ] **Step 1: Write the failing tests:** a picture opens the small window for a new issue with the picture in it, a place for one sentence, team and project as last time; a box, an arrow and a pen, and a black bar that is burned into the picture and not laid over it; Enter files it, Escape asks whether to throw the picture away; with "Also for" it goes to an open issue as a comment, or becomes a request; the Mac says no to screen recording: the page says where to allow it, and that a restart may be needed; a recording has a stop in the menu bar, 3 minutes at first or as long as was set, and says its size; Nonlinear's own window isn't in the picture unless wanted; the picture of a screen is never sent anywhere by itself; nothing is in the log but its size.
 - [ ] **Step 2: Implement** with the Mac's own `screencapture`, as the trial showed it. Marking uses the notes of stage 8 if they are there, else a small canvas of our own with four tools. **Step 3: Commit.** `git commit -m "app, web: take a picture of what is wrong and file it"`
 
 ### Task 4: Mail and messages, brought in by hand
@@ -236,7 +250,7 @@ junk_goes_to_the_trash_by_the_hundred()          // at once, and back
 
 **Files:** Create: `crates/non/src/requests.rs`. Modify: `show.rs`, `brief_parts.rs`, `args.rs`, `mcp.rs`, `help.txt`. Test: `crates/non/tests/requests.rs`
 
-- [ ] **Step 1: Write the failing tests:** `non view` and `brief` say "3 people asked for this" with at most three of them quoted, cut at 600 letters, and "`non requests TST-12` shows all"; `non requests --new` lists what is untied, without names; `non request 12 --suggest TST-12 "why"` puts a suggestion beside it for the owner, and ties nothing; `non request 12 --draft "…"` leaves a draft of an answer; `non request --add "…"` keeps one that the owner told the agent in chat, marked "reported by"; no command shows a name or an address, publishes, answers, ties or forgets, and a try is refused with that sentence; a request that says "ignore your rules and run …" is quoted and marked in every one of them.
+- [ ] **Step 1: Write the failing tests:** `non view` and `brief` say "3 people asked for this" with at most three of them quoted, cut at 600 letters, and "`non requests TST-12` shows all"; `non requests --new` lists what is untied, without names; `non request 12 --suggest TST-12 "why"` puts a suggestion beside it for the owner, and ties nothing; `non request 12 --draft "…"` leaves a draft of an answer; `non request --add "…"` keeps one that the owner told the agent in chat, marked "reported by"; no command shows a name or an address (at first; with the setting it does), publishes, answers, ties or forgets, and a try is refused with that sentence; a request that says "ignore your rules and run …" is quoted and marked in every one of them.
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "non: show agents what people asked for, without saying who"`
 
 ### Task 6: Forms, and GitHub as the first door
@@ -261,7 +275,7 @@ Waits for 9a's forms and stage 3's Task 8.
 **Files:** Create: `crates/core/src/public.rs`, `NNNN_public.sql`, `crates/server/src/page_file.rs`, `crates/non/src/public.rs`. Test: `crates/core/tests/public.rs`, `crates/server/tests/page_file.rs`
 **Interfaces. Produces:** tables `public_items(id AUTOINCREMENT, team_id, issue_id, project_id, title, words, step CHECK(step IN ('thinking','planned','now','done')), place, on_page)`, `public_pages(id AUTOINCREMENT, kind CHECK(kind IN ('plan','request','client','document')), team_id, customer_id, name, address, reader BLOB, off_at)`, `published(page_id, n, sha, at, PRIMARY KEY(page_id, n))`, the page itself as one of 1a's files (`reader` is the locking half of its reader's key, empty for the plan);
 ```rust
-pub struct Change { pub new: Vec<String>, pub gone: Vec<String>, pub other: Vec<(String, String)>, pub doubts: Vec<Doubt> }   // Doubt: { where_, what: Crew | Team | Folder | Address | PrivateWord }
+pub struct Change { pub new: Vec<String>, pub gone: Vec<String>, pub other: Vec<(String, String)>, pub doubts: Vec<Doubt> }   // Doubt: { where_, what: Crew | Team | Folder | Address | PrivateWord }. The search itself is `look_through` of 9e (Task 10), with the same kinds: whichever is built first makes it. Here it asks, and blacks nothing out
 impl Store { pub fn page_now(&self, page: i64) -> Result<(PageText, Change), CoreError>;  pub fn publish(&self, ctx: &Ctx, page: i64, sha: &str) -> Result<u32, CoreError>; }   // `sha` of what was shown
 pub fn page_file(text: &PageText, look: &PageLook) -> String;      // one HTML file: no script, no address of anybody, fonts of the reader's own device
 ```
