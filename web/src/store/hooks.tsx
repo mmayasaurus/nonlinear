@@ -175,11 +175,11 @@ export function useAllDrafts(): readonly DraftLine[] {
   return useSeen((store) => store.allDrafts())
 }
 
-/** Everything that isn't saved, or only what is about one thing. */
+/** Only this data. The same ID can belong to something else in the earlier data. */
 export function useUnsaved(about?: What): readonly Unsaved[] {
   const all = useSeen((store) => store.unsaved())
   const named = about && JSON.stringify(about)
-  return useMemo(() => (named === undefined ? all : all.filter(({ op }) => isAbout(op, named))), [all, named])
+  return useMemo(() => all.filter(({ before, op }) => before === undefined && (named === undefined || isAbout(op, named))), [all, named])
 }
 
 /** The same of one thing, for a screen that shows all of it by itself: what it is, why, and what
@@ -228,10 +228,10 @@ export function useSend(): Sending {
   useLayoutEffect(() => {
     if (sent?.retry && !retrying) isOnItsWay.current = false
   }, [sent, retrying])
-  // A refusal goes away if somebody decided about it elsewhere.
+  // An expired reply counts as saved. The window already says when it was saved.
   const refused = sent?.retry
     ? (one?.needsYou ? one.says : undefined)
-    : one || sent?.key === undefined ? sent?.refused : undefined
+    : one?.needsYou || sent?.key === undefined ? sent?.refused : undefined
   const forget = () => {
     if (one?.needsYou === true) one.drop()
     setSent(undefined)

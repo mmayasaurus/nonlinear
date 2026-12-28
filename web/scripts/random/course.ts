@@ -105,6 +105,9 @@ interface Win {
   closedAt: number
   /** The texts that it has held back because Nonlinear had other data. */
   heldBack: Set<string>
+  /** Letting go removes a text from the list, but still doesn't let it go to the server. */
+  notTaken: Set<string>
+  checked: number
   /** What it has held back for that, each by its key in the window, and after which starts. */
   held: Set<string>
   saidAfter: Set<number>
@@ -146,6 +149,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
   let step = 0
   /** The last step at which the server came back with older data. */
   let olderAt = 0
+  let restored = new Set<string>()
   const say = (text: string) => {
     if (how.trace) console.log(`${String(step).padStart(4)} ${String(clock.now() % 10_000_000).padStart(8)} ${text}`)
   }
@@ -160,7 +164,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     store.start()
     const putAway: string[] = []
     store.onPutAway(({ text }) => putAway.push(text))
-    const win: Win = { name, net, store, isOpen: true, watches: false, putAway, shownAtClose: new Map(), closedHere: false, closedAt: 0, heldBack: new Set(), held: new Set(), saidAfter: new Set(), toldBefore: [], waitedBefore: new Set(), lost: [] }
+    const win: Win = { name, net, store, isOpen: true, watches: false, putAway, shownAtClose: new Map(), closedHere: false, closedAt: 0, heldBack: new Set(), notTaken: new Set(), checked: 0, held: new Set(), saidAfter: new Set(), toldBefore: [], waitedBefore: new Set(), lost: [] }
     wins.push(win)
     say(`${name} opens`)
     return win
@@ -272,13 +276,23 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
   /** Notes what each window holds back because Nonlinear has other data. */
   const noteHeld = () => {
     for (const win of wins) {
-      if (!win.isOpen) continue
-      const held = win.store.unsaved().filter(({ says }) => says === words.otherData)
-      for (const token of tokensOf(held.map(({ op }) => op))) win.heldBack.add(token)
-      for (const { about, name: part, text } of win.store.allDrafts()) {
-        const state = win.store.drafts(about).states[part]
-        if (state && 'says' in state && state.says === words.otherData) for (const token of tokensIn(text)) win.heldBack.add(token)
+      // Check requests too, even ones the server never heard or refused.
+      const earlier = win.store.unsaved().filter(({ says }) => says === words.otherData)
+      for (const { op, key } of earlier) {
+        if (!win.held.has(String(key))) for (const token of writtenBy(op)) win.notTaken.add(token)
       }
+      const here = new Set(earlier.flatMap(({ op }) => writtenBy(op)))
+      for (const token of win.heldBack) {
+        if (!here.has(token)) breaks('lost', `${win.name}: ${token} disappeared from Not saved`)
+      }
+      win.heldBack = here
+      if (win.notTaken.size) for (const { op } of win.net.sent.slice(win.checked)) {
+        for (const token of writtenBy(op)) {
+          if (win.notTaken.has(token) && !restored.has(token)) breaks('held back and sent all the same', `${win.name}: ${token} went without a decision`)
+        }
+      }
+      win.checked = win.net.sent.length
+      if (!win.isOpen) continue
       // What it took for other data at this start is what waited in it before the start. What
       // somebody types later into what the window still shows is held back too, and is no
       // judgement of its own. Once for each start, however much it is.
@@ -377,7 +391,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       const again = win.store.saveField(what, field, 'shown')
       if (again && !back) follow(next, again)
       else again?.catch(() => undefined)
-      const last = win.store.unsaved().flatMap(({ op }) => changesOf(op)).findLast((one) => same(one.what, what) && one.change.field === field)
+      const last = win.store.unsaved().filter(({ before }) => before === undefined).flatMap(({ op }) => changesOf(op)).findLast((one) => same(one.what, what) && one.change.field === field)
       if (last?.change.from !== token || last.change.to !== next) breaks('saved over the wrong text', `${id}.${field} should go from ${token} to ${next}`)
     } else if (a < 0.14 && f < 0.3 && ids.length > 1) {
       // The titles of two issues in one call. Either can be the one that somebody else changed.
@@ -451,7 +465,8 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
         if (writesOn) old.anew = true
         else if (old.letGo === undefined) old.letGo = `taken out of its field by ${win.name}`
       }
-      const token = type(win, 'draft', `draft.${id}.${name}`, !writesOn)
+      // Only the words the window actually showed were taken out, including in a backup.
+      const token = type(win, 'draft', `draft.${id}.${name}`, false)
       const text = writesOn ? `${shown} ${token}` : token
       say(`${win.name} ${writesOn ? 'writes on in' : 'writes'} the draft ${id}.${name}: ${text}`)
       // Whether the window has heard all that there is to hear about what this issue is called.
@@ -577,7 +592,12 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       // Nobody puts a backup back within a millisecond.
       await advance(1_500)
       world.start({ ...(backup !== undefined && { backup }), newKey })
-      if (backup !== undefined) olderAt = step
+      if (backup !== undefined) {
+        olderAt = step
+        // Include drafts in the backup. A change that the owner made over a
+        // draft they saw can still go through if the backup has that same draft.
+        restored = new Set(writtenBy([...world.data.drafts.values()]))
+      }
       for (const one of wins) {
         const waits = (about: string, name: string) => {
           const state = one.store.drafts(about).states[name]
@@ -670,6 +690,8 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     } else if (d < 0.8) {
       say(`${win.name} sends again: ${one.state}, ${one.says.slice(0, 60)}`)
       one.again()
+      // A shorter version with some of the same words can still be in the list.
+      if (one.before !== undefined && !stillThere()) for (const token of inIt) win.notTaken.delete(token)
       // After a fault the same request stays in line, now on its way again.
       if (!win.store.unsaved().some((now) => now.key === one.key && now.needsYou)) {
         for (const token of inIt) Object.assign(typed.get(token) ?? {}, { again: true })
@@ -679,6 +701,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       one.drop()
       if (!stillThere()) for (const token of inIt) Object.assign(typed.get(token) ?? {}, { letGo: 'let go' })
     }
+    if (one.before !== undefined && !stillThere()) for (const token of inIt) win.heldBack.delete(token)
   }
 
   // ---- The course ----
@@ -755,7 +778,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     const kept = JSON.stringify([[...world.data.drafts.values()], world.data.comments])
     for (const one of typed.values()) {
       // What older data doesn't have went with the backup, and whoever went back knows that.
-      if (one.how !== 'draft' || one.letGo !== undefined || one.step <= olderAt || kept.includes(one.token)) continue
+      if (one.how !== 'draft' || one.letGo !== undefined || (one.step <= olderAt && !restored.has(one.token)) || kept.includes(one.token)) continue
       if (wins.some((win) => win.isOpen && shows(win, one.token))) continue
       // Of a window that is gone and never got it to the server, the rules about closing judge.
       if (!heldBy(world, one.token) && wins.find(({ name }) => name === one.win)?.isOpen !== true) continue
@@ -790,7 +813,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
         }
       }
       if (standing !== 'here') continue
-      const mine = new Set(store.unsaved().flatMap(({ op }) => tokensOf(op)))
+      const mine = new Set(store.unsaved().filter(({ before }) => before === undefined).flatMap(({ op }) => tokensOf(op)))
       // What it shows is what is there, but for what it says isn't saved.
       const there = [...world.data.rows.values()]
       const shown = store.rows()
@@ -815,8 +838,8 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
         const { about, name: part } = draftPlace(key)
         const seen = store.allDrafts().find((line) => line.about === about && line.name === part)?.text
         // Not if the window says that something about this draft isn't saved, such as putting it away.
-        const isListed = store.unsaved().some(({ op }) => JSON.stringify(op).includes(JSON.stringify(key)))
-        if (seen !== text && !isListed && !tokensIn(seen).some((token) => shows(win, token))) {
+        const isListed = store.unsaved().some(({ op, before }) => before === undefined && JSON.stringify(op).includes(JSON.stringify(key)))
+        if (seen !== text && !isListed && !tokensIn(seen).some((token) => !win.heldBack.has(token) && shows(win, token))) {
           breaks('shown is not what is there', `${name} shows the draft ${key} as ${JSON.stringify(seen)}, there is ${JSON.stringify(text)}`)
         }
       }
@@ -1095,11 +1118,15 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     // The same names in a backup can belong to a different issue.
     if (how.backups && !how.alwaysNewKey && how.closes && pick < 0.25) {
       const issue = world.agentCreates()
+      const win = open()
+      const { store, net } = win
+      await calm(6, 250)
+      store.write(issue, 'comment', 'Backup draft')
+      store.saveDrafts()
+      await calm(6, 250)
       const backup = world.backups.length
       world.backUp()
       world.agentEdits(issue, 'title', 'Different title')
-      const win = open()
-      const { store, net } = win
       await calm(6, 250)
       const refuse = async () => {
         const sent = world.flights.find((one) => one.net === net && isWrite(one))
@@ -1135,6 +1162,11 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       const before = net.sent.length
       world.start({ backup })
       await calm(22, 500)
+      const draft = () => store.drafts(issue).drafts['comment']?.text
+      if (draft() !== 'Backup draft') breaks('shown is not what is there', 'The earlier draft hid the backup draft.')
+      const earlierDraft = store.unsaved().find(({ op }) => textOf(prefOf(op)?.value) === 'Old comment')
+      const back = earlierDraft?.drop()
+      if (!back || back() || draft() !== 'Backup draft') breaks('lost', 'Undo of the earlier comment draft.')
       const newTitle = title(world.view(issue)?.title ?? '', 'New title')
       const newCheck = check('New reason')
       await calm(8, 250)
@@ -1152,7 +1184,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
         if (sent.includes(text)) breaks('other data', text)
         if (!kept.includes(text)) breaks('lost', text)
       }
-      if (textOf(world.data.drafts.get(`draft.${issue}.comment`)?.value) !== 'New comment' ||
+      if (textOf(world.data.drafts.get(`draft.${issue}.comment`)?.value) !== 'Backup draft\n\nNew comment' ||
           world.view(issue)?.title !== 'New title' || world.data.checks.get(issue) !== false || !sent.includes('New reason')) breaks('lost', 'The new words did not reach the backup.')
     }
   } catch (why) {

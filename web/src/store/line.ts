@@ -5,7 +5,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asDraft, asFrom, bothTexts, changedIn, changesBlockers, changesOf, choiceOf, claimIn, draftAbout, draftPlace, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withClaim, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesBlockers, changesOf, choiceOf, claimIn, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withClaim, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -25,6 +25,8 @@ export type Winner = 'mine' | 'theirs' | 'both'
 export interface Unsaved {
   key: number
   op: Op
+  /** When this was written, if it belongs to earlier data. */
+  before?: number
   state: 'said' | 'saving' | 'only_here' | 'refused' | 'changed'
   says: string
   /** It doesn't go by itself any more. Somebody has to decide what becomes of it. */
@@ -50,14 +52,23 @@ export interface Unsaved {
   answer: (which: Winner, shown?: JsonValue) => void
 }
 
+/** Just the change, with no promise, callback or request id from the old data. */
+export interface Before {
+  key: number
+  data: number
+  before: number
+  op: Op
+  mayBeDone: boolean
+}
+
 interface Waiting {
   key: number
+  at: number
   /** Retrying an older edit never makes it newer than another refusal. */
   first: number
   /** Repeating a call under the same id never does it twice. */
   id: string
   op: Op
-  /** A draft kept apart in Not saved no longer occupies its field. */
   things: readonly string[]
   choice: string | undefined
   /** `said`: the server has it, and the screen doesn't show yet what it says about it. */
@@ -104,9 +115,7 @@ export interface Around {
   wasJustSure: () => boolean
   /** Why nothing can ever be sent from this window again. */
   forGood: () => string | undefined
-  /** Nonlinear has other data now, and the window hasn't loaded it yet: what somebody types is
-      typed into what is gone. */
-  showsWhatIsGone: () => boolean
+  nextKey: () => number
   /** Asks for whatever a call changed. Gives the number of the load that will bring it, or 0
       if nothing on a screen can be another now. */
   askFor: (op: Op) => number
@@ -116,7 +125,7 @@ export interface Around {
   valueNow: (what: What, field: Field) => JsonValue | undefined
   /** The same of a list of lines, which has to be asked for. Nothing if it isn't one. */
   listNow: (what: What, field: Field) => Promise<JsonValue> | undefined
-  keepDraft: (about: string, name: string, draft: { from: string; text: string }, request?: { held?: string }) => void
+  keepDraft: (about: string, name: string, draft: { from: string; text: string }, now?: boolean) => void
   /** Somebody answered the question about two texts of a field. `asked` is the owner's text
       that it was about, `shown` what it showed as being there. `kept`: that one stays. */
   isAnswered: (what: What, field: Field, texts: { asked: string; shown: string }, kept: boolean) => void
@@ -157,9 +166,8 @@ const choicesOf = ({ choice, op }: Waiting) => choice === undefined
 export class Line {
   readonly #around: Around
   #all: Waiting[] = []
-  #count = 0
-  // Undo can bring back a request that was out of the line during a restart.
-  #heldThrough = 0
+  readonly #data: number
+  #before: Before[] | undefined
   // A newer save can rule out an Undo even after the save has left the line.
   readonly #dropped = new Map<string, Set<number>>()
   #noes = 0
@@ -167,12 +175,20 @@ export class Line {
 
   constructor(around: Around) {
     this.#around = around
+    this.#data = around.nextKey()
   }
 
   /** Puts a change in line. `answer` comes once the server has it, or with the first no.
       `then` happens once the server has it, also if that is after a no and "Save it again". */
-  add(op: Op, then: readonly Then[] = [], { first, held, apart }: { first?: number; held?: string; apart?: boolean } = {}): { key: number; answer: Promise<JsonValue> } {
-    const key = ++this.#count
+  add(op: Op, then: readonly Then[] = [], first?: number): { key: number; answer: Promise<JsonValue> } {
+    const key = this.#around.nextKey()
+    const at = Date.now()
+    if (this.#before) {
+      // The window still shows the old board while the new one loads.
+      this.#remember(this.#before, { key, data: this.#data, before: at, op, mayBeDone: false })
+      this.#around.draw()
+      return { key, answer: Promise.reject(new Lost(words.otherData)) }
+    }
     const answer = new Promise<JsonValue>((kept, broken) => {
       const tell: Tell[] = [{ kept, broken }]
       const after = [...then]
@@ -180,12 +196,12 @@ export class Line {
       const choice = choiceOf(op)
       for (const { what, change } of changesOf(op)) this.#passedBy(what, change, first ?? key)
       const one: Waiting = {
-        key,
+        key, at,
         first: first ?? key,
         id: crypto.randomUUID(),
         op,
         choice,
-        things: apart ? [] : thingsOf(op, choice),
+        things: thingsOf(op, choice),
         state: 'waiting',
         unsure: false,
         tries: 0,
@@ -195,7 +211,7 @@ export class Line {
         tell,
         then: after,
       }
-      const replaces = apart ? undefined : pref ? prefThing(pref.key) : choice
+      const replaces = pref ? prefThing(pref.key) : choice
       for (const passed of replaces === undefined ? [] : this.#passed(replaces, one)) {
         if (pref) {
           tell.push(...passed.tell)
@@ -206,9 +222,7 @@ export class Line {
         }
       }
       this.#all.push(one)
-      // Nothing goes any more, or what the window shows is of data that is gone.
-      const forGood = this.#around.forGood() ?? held ?? (this.#around.showsWhatIsGone() ? words.otherData : undefined)
-      if (forGood !== undefined) this.#hold(one, forGood)
+      if (this.#around.forGood()) this.#hold(one)
       this.#around.draw()
       this.send()
     })
@@ -229,15 +243,20 @@ export class Line {
 
   // A proof's line number can mean another line by now. A new check
   // replaces the decision, but its reason can be different.
-  #keepReason(one: Waiting, next: Op) {
-    const old = one.op
+  #reason(old: Op, next: Op) {
     if (typeof old !== 'object' || typeof next !== 'object') return
     if ('prove' in old && 'prove' in next && old.prove.text && old.prove.text !== next.prove.text) {
-      this.#around.keepDraft(old.prove.id, 'prove', { from: '', text: old.prove.text }, one)
+      return { id: old.prove.id, name: 'prove', text: old.prove.text }
     }
     if ('check' in old && 'check' in next && !isKeptIn(next.check.text, old.check.text)) {
-      this.#around.keepDraft(old.check.id, 'check', { from: '', text: old.check.text }, one)
+      return { id: old.check.id, name: 'check', text: old.check.text }
     }
+    return undefined
+  }
+
+  #keepReason(one: Waiting, next: Op) {
+    const reason = this.#reason(one.op, next)
+    if (reason) this.#around.keepDraft(reason.id, reason.name, { from: '', text: reason.text }, true)
   }
 
   #newer(one: Waiting) {
@@ -325,15 +344,12 @@ export class Line {
     one.state = 'sending'
     one.sentAt = Date.now()
     this.#lookLater()
-    // The window has gone over to other data since. A late answer is about what is gone: the
-    // data that is there now doesn't have this, whatever it says, so it stays held back.
-    const isLate = () => one.held === words.otherData
     this.#around.send(one.op, one.id).then(
       ({ ok }) => {
-        if (!isLate()) this.#isKept(one, ok)
+        if (!this.#before) this.#isKept(one, ok)
       },
       (why: unknown) => {
-        if (isLate()) return
+        if (this.#before) return
         if (why instanceof Refused && why.status === 401) this.#around.isOver(why)
         // It is stopping, or its folder has moved. Nothing was done.
         else if (why instanceof Refused && why.status !== 503) this.#isRefused(one, why)
@@ -397,7 +413,7 @@ export class Line {
     // After whoever waits for the answer has heard it, as it was when this hung on the answer.
     for (const then of one.then.splice(0)) {
       queueMicrotask(() => {
-        then(expired ? undefined : answer, one.op)
+        if (!this.#before) then(expired ? undefined : answer, one.op)
       })
     }
     this.#around.draw()
@@ -449,6 +465,7 @@ export class Line {
     one.says = why.message
     this.#noes += 1
     if (why.status === 409 && field !== undefined && now !== undefined) {
+      delete one.mayBeDone
       one.state = 'changed'
       const mine = changedIn(one.op, field, changed, what)
       const issue = field === 'status' && claimIn(now) ? (changed as { issue?: string } | null)?.issue ?? what : undefined
@@ -519,29 +536,62 @@ export class Line {
     return true
   }
 
-  /** Nothing of all this is sent by itself from now on. */
-  hold(says: string) {
-    this.#heldThrough = this.#count
-    for (const one of this.#all) this.#hold(one, says)
-    // Keeping the words can itself add a draft to the line.
+  /** Put the whole line aside. Late replies and old buttons can no longer change anything. */
+  retire(before: Before[]) {
+    this.#before = before
+    clearTimeout(this.#later)
+    const drafts = new Map<string, Waiting>()
+    for (const one of this.#all.splice(0)) {
+      if (one.state === 'said') continue
+      for (const { broken } of one.tell.splice(0)) broken(new Lost(words.otherData))
+      const pref = prefOf(one.op)
+      if (pref && isDraftKey(pref.key)) drafts.set(pref.key, one)
+      else this.#remember(before, this.#snapshot(one))
+    }
+    for (const one of drafts.values()) this.#remember(before, this.#snapshot(one))
+  }
+
+  #snapshot(one: Waiting): Before {
+    return { key: one.key, data: this.#data, before: one.at, op: one.op, mayBeDone: one.unsure || one.state === 'sending' || !!one.mayBeDone }
+  }
+
+  // Undo can restore a choice that was out of the line at the restart.
+  #remember(before: Before[], entry: Before) {
+    // A submitted text can still have a draft while it waits for its answer.
+    const pref = prefOf(entry.op)
+    if (pref && isDraftKey(pref.key) && before.some(({ data, op }) => {
+      if (data !== this.#data) return false
+      const old = prefOf(op)
+      if (old) return old.key === pref.key && textOf(old.value) === textOf(pref.value)
+      return draftsOf(op).some(({ about, name, draft }) => pref.key === `${DRAFT}${about}.${name}` && draft.text === textOf(pref.value))
+    })) return
+    const choice = choiceOf(entry.op)
+    if (choice !== undefined) {
+      const i = before.findIndex(({ data, key, op }) => data === this.#data && key < entry.key && choiceOf(op) === choice)
+      const old = before[i]
+      if (old) {
+        const reason = this.#reason(old.op, entry.op)
+        if (reason) before[i] = { ...old, op: keeps(`${DRAFT}${reason.id}.${reason.name}`, { from: '', text: reason.text }, null) }
+        else before.splice(i, 1)
+      }
+    }
+    before.push(entry)
+  }
+
+  /** This window's key expired. What it shows still belongs to the same data. */
+  hold() {
+    for (const one of this.#all) this.#hold(one)
     for (const one of this.#all) {
       const next = this.#newer(one)
       if (next) this.#take(one, next)
-      else if (prefOf(one.op) && one.held && one.things.length > 0) {
-        if (this.#all.some((other) => other.key > one.key && other.things[0] === one.things[0])) this.#take(one)
-      }
+      else if (prefOf(one.op) && one.held && this.#all.some((other) => other.key > one.key && other.things[0] === one.things[0])) this.#take(one)
     }
   }
 
-  #hold(one: Waiting, says: string) {
-    // Refusals and open questions can also give their words to a draft later.
-    if (!isOnItsWay(one)) {
-      if (says === words.otherData && one.state !== 'said') one.held = says
-      return
-    }
+  #hold(one: Waiting) {
+    if (!isOnItsWay(one)) return
     this.#noes += 1
-    const mayBeDone = one.unsure || one.state === 'sending'
-    one.held = mayBeDone && says === words.over ? words.overUnsure : says
+    one.held = one.unsure || one.state === 'sending' ? words.overUnsure : words.over
     one.state = 'waiting'
     for (const { broken } of one.tell.splice(0)) broken(new Lost(one.held))
   }
@@ -555,7 +605,6 @@ export class Line {
     if (one.mayBeDone) {
       // The same request once more, as it was: if the server did it, it says so, and does
       // nothing twice.
-      delete one.held
       one.state = 'waiting'
       one.unsure = true
       this.#around.draw()
@@ -563,20 +612,9 @@ export class Line {
       return
     }
     this.#take(one)
-    // Only now did the owner ask to bring these words into the current draft.
-    const pref = prefOf(op)
-    if (one.held === words.otherData && pref && isDraftKey(pref.key)) {
-      const draft = asDraft(pref.value)
-      if (draft) {
-        const { about, name } = draftPlace(pref.key)
-        this.#around.keepDraft(about, name, draft, {})
-        this.#around.draw()
-        return
-      }
-    }
     // What was to happen once it is saved goes along: it hangs on the change, and whoever sent
     // it has heard a no long ago.
-    this.add(op, one.then.splice(0), { first: one.first }).answer.catch(() => {
+    this.add(op, one.then.splice(0), one.first).answer.catch(() => {
       // It is in the line again, with the new reason.
     })
   }
@@ -604,15 +642,21 @@ export class Line {
     let used = false
     return () => {
       if (used || one.state === 'said') return undefined
+      if (things.some((thing) => !this.#dropped.get(thing)?.has(one.key))) return words.newerChoice
+      if (this.#before) {
+        used = true
+        this.#remember(this.#before, this.#snapshot(one))
+        this.#around.draw()
+        return undefined
+      }
       const pref = prefOf(one.op)
       // A newer draft may have left the line already. The first send would take its text
       // as what this older draft was written over.
       if (pref && 'there' in pref && pref.there !== this.#around.believed(pref.key)) return words.newerChoice
       if (pref && this.#all.some(({ key, op }) => key > one.key && prefOf(op)?.key === pref.key)) return words.newerChoice
-      if (things.some((thing) => !this.#dropped.get(thing)?.has(one.key))) return words.newerChoice
       if (this.#all.some((other) => other.key > one.key && choicesOf(other).some((thing) => things.includes(thing)))) return words.newerChoice
       for (const thing of things) this.#dropped.get(thing)?.delete(one.key)
-      if (one.key <= this.#heldThrough) this.#hold(one, this.#around.forGood() ?? words.otherData)
+      if (this.#around.forGood()) this.#hold(one)
       if (one.choice !== undefined) {
         for (const old of this.#passed(one.choice, one)) for (const { broken } of old.tell) broken(new Lost(words.newerChoice))
       }
@@ -627,7 +671,7 @@ export class Line {
 
   #answer(one: Waiting, which: Winner, shown?: JsonValue) {
     const { clash } = one
-    if (one.state !== 'changed' || !clash) return
+    if (one.state !== 'changed' || !clash || !this.#all.includes(one)) return
     const { field } = clash
     const now = shown === undefined ? clash.now : shown
     const mine = this.#mineIn(one)
@@ -645,16 +689,12 @@ export class Line {
       // draft. Of what was only picked, nothing.
       const written = mine && !typed ? writtenIn({ edit: [{ what: mine.what, changes: [mine.change] }] }) : []
       const lines = written.map(({ text }) => text).join('\n')
-      if (mine && lines !== '') this.#around.keepDraft(draftAbout(mine.what), field, { from: '', text: lines }, one.held ? one : undefined)
+      if (mine && lines !== '') this.#around.keepDraft(draftAbout(mine.what), field, { from: '', text: lines })
       // The question was about one field of one thing. What else the call changes was never
       // in question, so it goes on without this one.
       const rest = mine && withoutChange(one.op, mine.what, field)
-      if (!rest) this.#drop(one)
-      else if (one.held === words.otherData) {
-        // Keeping this field is no decision about sending the rest to a backup.
-        this.#keepRest(one, mine.what, field)
-        this.#around.draw()
-      } else this.#again(one, rest)
+      if (rest) this.#again(one, rest)
+      else this.#drop(one)
       return
     }
     if (!mine && field === 'status' && clash.what && 'issue' in clash.what) {
@@ -709,21 +749,17 @@ export class Line {
     for (const one of this.#all) if (one.state !== 'said') one.untilLoad = 0
   }
 
-  /** What shows on top of what the server said, the last one last. Not what was meant for other
-      data: the same ID can be another issue there. */
+  /** What shows on top of what the server said, the last one last. */
   onTop(): Op[] {
-    const isOnTop = (one: Waiting) =>
-      isDraft(one) ? one.things.length > 0 :
-      one.untilLoad > 0 ||
-      (one.state !== 'refused' && one.state !== 'changed' && one.held !== words.otherData)
-    return this.#all.filter(isOnTop).map(({ op }) => op)
+    return this.#all.filter((one) => isDraft(one) || one.untilLoad > 0 ||
+      (one.state !== 'refused' && one.state !== 'changed')).map(({ op }) => op)
   }
 
   hasUnsaved(): boolean {
     return this.#all.some(({ state }) => state !== 'said')
   }
 
-  /** How many changes got a no, or were held back, since the window opened. */
+  /** How many changes in this line got a no or were held back. */
   noes(): number {
     return this.#noes
   }
@@ -739,7 +775,7 @@ export class Line {
     const { field } = newer
     if (inPieces(field)) return
     this.#all = this.#all.filter((one) => {
-      if (one.held === words.otherData || one.first >= before || (one.state !== 'refused' && one.state !== 'changed')) return true
+      if (one.first >= before || (one.state !== 'refused' && one.state !== 'changed')) return true
       const old = changedIn(one.op, field, what)?.change
       if (!old || (isWritten(field) && one.clash?.field === field && same(one.clash.what, what))) return true
       const rest = this.#keepRest(one, what, field)
@@ -782,17 +818,6 @@ export class Line {
     for (const { tell } of this.#passed(prefThing(key))) for (const { broken } of tell) broken(new Lost(words.letGo))
   }
 
-  /** Keep the old draft in Not saved, without letting it replace the new field. */
-  separateDraft(key: string) {
-    const one = this.#all.findLast(({ things }) => things.includes(prefThing(key)))
-    if (one?.held === words.otherData) one.things = []
-  }
-
-  /** Whether the last value of a choice or a draft isn't sent by itself any more. */
-  isHeldBack(key: string): boolean {
-    return this.#all.findLast(({ things }) => things.includes(prefThing(key)))?.held !== undefined
-  }
-
   /** How far the last value of a choice or a draft has come. Nothing if the server has it. */
   stateOf(key: string): Pick<Unsaved, 'state' | 'says'> | undefined {
     const one = this.#all.findLast(({ things }) => things.includes(prefThing(key)))
@@ -801,7 +826,7 @@ export class Line {
 
   #stateOf(one: Waiting): Pick<Unsaved, 'state' | 'says'> {
     if (one.state === 'said') return { state: 'said', says: words.savedThere }
-    if (one.state === 'refused' || one.state === 'changed') return { state: one.state, says: one.held ?? one.says }
+    if (one.state === 'refused' || one.state === 'changed') return { state: one.state, says: one.says }
     if (one.held !== undefined) return { state: 'only_here', says: one.held }
     if (!this.#around.isHere()) return { state: 'only_here', says: words.onlyHere }
     return this.#isSlow(one) ? { state: 'only_here', says: words.notTakenYet } : { state: 'saving', says: words.saving }

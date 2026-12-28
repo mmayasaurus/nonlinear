@@ -798,7 +798,39 @@ test('after going back to a backup nothing typed goes there by itself', async ({
   await expect(list(page)).toContainText('such as from a backup')
   await expect(list(page)).toContainText('Typed meanwhile')
   await list(page).getByRole('button', { name: 'Save it again' }).click()
+  const question = page.getByRole('alertdialog')
+  const look = bar(page).getByRole('button', { name: 'Look at it' })
+  await expect(question.or(look)).toBeVisible()
+  if (await look.isVisible()) await look.click()
+  await expect(question.getByRole('region', { name: 'There now' })).toContainText(title)
+  await question.getByRole('button', { name: 'Use mine' }).click()
   await expect.poll(async () => (await issue(nonlinear)).title).toBe('Typed meanwhile')
+})
+
+test('an earlier comment stays in Not saved beside the backup draft, also after Undo', async ({ nonlinear, openWindow }) => {
+  const key = 'draft.TST-1.comment'
+  await nonlinear.call({ window: { set_draft: { key, there: null, value: { from: '', text: 'From the backup' } } } })
+  const before = await nonlinear.copyData()
+  await nonlinear.call({ window: { set_draft: { key, there: 'From the backup', value: null } } })
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  await nonlinear.stop()
+  await expect(page.getByText('away', { exact: true })).toBeVisible()
+  const field = page.getByLabel('A comment')
+  await field.fill('Written while away')
+  await nonlinear.startAgain({ folder: before })
+  await here(page)
+  await expect(field).toHaveValue('From the backup')
+  const look = bar(page).getByRole('button', { name: 'Look at it' })
+  await look.click()
+  await expect(list(page)).toContainText('Written while away')
+  await expect(list(page).locator('time')).toBeVisible()
+  await list(page).getByRole('button', { name: 'Let it go' }).click()
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click()
+  await look.click()
+  await expect(list(page)).toContainText('Written while away')
+  await list(page).getByRole('button', { name: 'Save it again' }).click()
+  await expect.poll(() => nonlinear.call({ window: 'drafts' })).toMatchObject([{ key, value: { text: 'From the backup\n\nWritten while away' } }])
 })
 
 test('a window that is over keeps what is only in it, to be copied', async ({ nonlinear, openWindow }) => {
@@ -992,8 +1024,12 @@ test('a comment whose answer expired is put away with one notice', async ({ nonl
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)
   const message = 'That was done on Monday. The answer is no longer kept. Look at what is there now.'
+  // Keep the saved comment in the store until the form and the notice have both drawn.
+  let letGo: () => void = () => undefined
+  const held = new Promise<void>((resolve) => { letGo = resolve })
   await page.route('**/v1/call', async (route) => {
     const { op } = route.request().postDataJSON() as { op: unknown }
+    if (JSON.stringify(op).includes('"rows"')) await held
     if (!op || typeof op !== 'object' || !('comment' in op)) return route.continue()
     await route.fetch()
     await route.fulfill({ status: 400, json: { message, detail: { done: true } } })
@@ -1001,8 +1037,13 @@ test('a comment whose answer expired is put away with one notice', async ({ nonl
   const field = page.getByLabel('A comment')
   await field.fill('Only once')
   await page.getByRole('button', { name: 'Send the comment' }).click()
-  await expect(field).toHaveValue('')
-  await expect(page.getByText(message, { exact: true })).toBeVisible()
+  try {
+    await expect(field).toHaveValue('')
+    await expect(page.locator('.toast')).toContainText(message)
+    await expect(page.getByText(message, { exact: true })).toHaveCount(1)
+  } finally {
+    letGo()
+  }
   await expect(page.getByText(/isn.t saved|Save it again/)).toHaveCount(0)
   expect((await nonlinear.call({ comments: { id: 'TST-1' } })).filter(({ body }) => body === 'Only once')).toHaveLength(1)
 })

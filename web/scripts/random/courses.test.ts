@@ -6,7 +6,7 @@ import { run, tapeOf, usual, type How, type Tape } from './course.ts'
 
 /** Each kind of run, with seeds that once found something and some that never did. */
 const kinds: [name: string, how: Partial<How>, steps: number, seeds: number[]][] = [
-  ['as usual', {}, 150, [1, 7, 13, 37, 42, 44, 47, 76, 118, 131, 460, 993, 1300, 1435, 2963, 7161, 8845, 700349]],
+  ['as usual', {}, 150, [1, 7, 13, 37, 42, 44, 47, 76, 118, 131, 460, 635, 773, 839, 993, 1300, 1435, 2963, 7161, 8845, 700349]],
   ['as in the app, where each start has a new key', { alwaysNewKey: true }, 150, [1, 2, 37, 47, 1001]],
   ['no window closes', { closes: false }, 200, [1, 2, 3, 460, 525, 581, 635, 1304, 3156]],
   ['a draft is put away as AGENTS.md says', { plainThen: true, closes: false, backups: false, newKeys: false }, 120, [5000, 5012, 5022, 5033]],

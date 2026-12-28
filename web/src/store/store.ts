@@ -19,8 +19,8 @@ import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { kindOf, takesItsTime, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
-import { Line, type Unsaved } from './line.ts'
-import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
+import { Line, type Before, type Unsaved } from './line.ts'
+import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf, writtenIn } from './ops.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
 import { plain, same, thingOf } from './shown.ts'
 import { words } from './words.ts'
@@ -199,7 +199,11 @@ const issueValues = {
 export class Store {
   readonly #carrier: Carrier
   readonly #patience: Patience
-  readonly #line: Line
+  #line: Line
+  #keys = 0
+  readonly #before: Before[] = []
+  /** Until the new board is visible, letters still belong to the old one. */
+  #previous: Line | undefined
   readonly #listeners = new Set<() => void>()
 
   #standing: Standing = { is: 'starting' }
@@ -232,8 +236,6 @@ export class Store {
   /** Moves that were sent and have no answer yet, by their request. One that is sent again is
       answered as it was the first time, whenever that was. */
   readonly #moves = new Set<string>()
-  /** Nonlinear has other data, and this window still shows what it had loaded before. */
-  #showsWhatIsGone = false
   #lastHeard = Date.now()
   /** Why the server couldn't give something, in its own words. */
   #trouble: string | undefined
@@ -296,14 +298,18 @@ export class Store {
   constructor(carrier: Carrier, patience: Partial<Patience> = {}) {
     this.#carrier = carrier
     this.#patience = { ...usual, ...patience }
-    this.#line = new Line(
+    this.#line = this.#newLine()
+  }
+
+  #newLine() {
+    return new Line(
       {
         send: (op, id) => this.#once(op, id),
         canSend: this.#canSend,
         isHere: () => this.#standing.is === 'here',
         wasJustSure: () => Math.abs(Date.now() - this.#sureUntil) < A_MOMENT,
         forGood: () => (this.#standing.is === 'over' ? words.over : undefined),
-        showsWhatIsGone: () => this.#showsWhatIsGone,
+        nextKey: () => ++this.#keys,
         askFor: this.#askFor,
         isOver: ({ message }) => {
           this.#isOver(message)
@@ -405,15 +411,14 @@ export class Store {
       this.#draw()
     }
     if (!this.hasUnsaved() && this.#line.noes() === this.#noesBefore) return 'done'
-    const cantNow = this.#standing.is !== 'here' || this.#line.unsaved().some(({ needsYou }) => needsYou)
+    const cantNow = this.#hasEarlierWords() || this.#standing.is !== 'here' || this.#line.unsaved().some(({ needsYou }) => needsYou)
     // A no that came since, also if it was said once and is gone: nobody has read it yet.
     return cantNow || this.#line.noes() !== this.#noesBefore ? 'needs_you' : 'saving'
   }
 
   #lastWords(): Leaving {
-    for (const { op, says } of this.#line.unsaved()) {
-      // A last chance to save mustn't send words held for another database.
-      if (prefOf(op) || says === words.otherData) continue
+    for (const { op } of this.#line.unsaved()) {
+      if (prefOf(op)) continue
       for (const { about, name, draft } of draftsOf(op)) this.#keepDraft(about, name, draft)
     }
     this.#line.keepReasons()
@@ -580,7 +585,6 @@ export class Store {
       if (isLoaded === 'over') return
       if (!isLoaded) throw new Lost(words.notThereYet)
       // All of it was loaded anew since.
-      this.#showsWhatIsGone = false
       if (this.#isSure || stream.signal.aborted) return
       this.#isSure = true
       this.#set({ is: 'here' })
@@ -660,12 +664,12 @@ export class Store {
     // The stream ended before it was known. Nothing is taken from it: the next one says it anew.
     if (isSame === 'over') return 'over'
     if (!isSame) {
-      this.saveDrafts()
-      this.#typedHere.clear()
-      this.#joined.clear()
-      this.#over.clear()
-      this.#showsWhatIsGone = true
-      this.#line.hold(words.otherData)
+      this.#finishDrafts()
+      this.#line.retire(this.#before)
+      this.#previous ??= this.#line
+      this.#line = this.#newLine()
+      this.#noesBefore = undefined
+      this.#draw()
       this.#newest = undefined
       // The same ID can be another issue there.
       this.#renamed.clear()
@@ -778,6 +782,10 @@ export class Store {
       stream?.abort()
       return false
     }
+    if (all && this.#previous) {
+      this.#finishDrafts()
+      this.#previous = undefined
+    }
     // A temporary fault leaves the old answer visible until that particular read succeeds.
     const failed = [...this.#asked.values()].filter((one) => one.watchers.size > 0 && one.retry !== undefined)
     this.#line.loaded(number, (op) => {
@@ -829,9 +837,11 @@ export class Store {
     // What an answer says about the ID of an issue is no older than its call. Only a move that
     // was sent before can have been answered long ago: then nobody knows how old it is.
     const asked = this.#moves.has(id) ? undefined : ++this.#moments
+    const line = this.#line
     if (isMove(op)) this.#moves.add(id)
     try {
       const reply = await this.#carrier.call({ request_id: id, place, op }, until.signal)
+      if (line !== this.#line && kindOf(op) === 'changes') throw new Lost(words.otherData)
       this.#saw(reply)
       this.#moves.delete(id)
       this.#namesNow(op, reply.ok, asked)
@@ -933,7 +943,7 @@ export class Store {
       right also when whoever sent it is gone. */
   readonly send = <O extends Op>(op: O, then?: (said: AnswerTo<O> | undefined) => void): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
     const after = then as ((said: JsonValue | undefined) => void) | undefined
-    if (kindOf(op) === 'changes') return this.#line.add(op, after ? [(value) => { after(value) }] : []) as { key: number; answer: Promise<AnswerTo<O>> }
+    if (kindOf(op) === 'changes') return (this.#previous ?? this.#line).add(op, after ? [(value) => { after(value) }] : []) as { key: number; answer: Promise<AnswerTo<O>> }
     // Nothing keeps this one: it is answered once, or not at all.
     const answer = this.#askOnce(op)
     if (after) answer.then(after, () => undefined)
@@ -1033,17 +1043,8 @@ export class Store {
   }
 
   /** A text that lost goes below what somebody has written there since, never in its place. */
-  readonly #keepDraft = (about: string, name: string, draft: Draft, request?: { held?: string }) => {
+  readonly #keepDraft = (about: string, name: string, draft: Draft, now = false) => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
-    if (request?.held === words.otherData) {
-      // The backup may already have a draft or somebody may be typing into it.
-      const apart = !!this.#draftNow(key)
-      this.#line.add(keeps(key, { ...draft }, null), [], { held: words.otherData, apart }).answer.catch(() => {
-        // Kept in Not saved until the owner decides.
-      })
-      return
-    }
-    if (!this.#showsWhatIsGone) this.#line.separateDraft(key)
     const there = this.#draftNow(key)
     if (!there || there.text.trim() === '') this.#setDraft(key, draft)
     else if (isKeptIn(there.text, draft.text, name)) return
@@ -1053,8 +1054,7 @@ export class Store {
       this.#joined.set(key, { text, mine: draft.text, theirs: there.text })
     }
     // A replaced request can lose its reply while the window is closing.
-    // Its draft goes at once, or stays held with the original request.
-    if (request) this.#saveDraft(key)
+    if (now) this.#saveDraft(key)
   }
 
   /** Somebody answered the question about two texts of a field. The text that was asked about
@@ -1067,12 +1067,6 @@ export class Store {
     // Whatever is in the field was typed before this answer.
     this.#typedHere.delete(key)
     const there = this.#draftNow(key)
-    if (this.#line.isHeldBack(key)) {
-      // A decision about the field mustn't send a later draft to another database.
-      if (kept && there?.text === asked) this.#line.passed(key)
-      if (kept) this.#putAside(what, field, asked, shown)
-      return
-    }
     const joined = this.#joined.get(key)
     // A late draft can follow mine under the new ID. Either half can be mine.
     const other = kept && joined && joined.text === there?.text
@@ -1088,7 +1082,7 @@ export class Store {
     if (there && !hasNewer) this.#putAway(key)
     // A late draft under the old ID could otherwise bring the discarded words back.
     const old = `${DRAFT}${about}.${field}`
-    if (old !== key && this.#draftNow(old)?.text === asked && !this.#line.isHeldBack(old)) this.#putAway(old)
+    if (old !== key && this.#draftNow(old)?.text === asked) this.#putAway(old)
     // Still in the field, as a part of what was written since.
     if (hasNewer && isKeptIn(this.#draftNow(key)?.text ?? '', asked)) return
     this.#putAside(what, field, asked, shown)
@@ -1147,7 +1141,6 @@ export class Store {
     if (typeof to !== 'string') return
     // Under the ID that the issue has now: that is where `write` keeps it.
     const key = `${DRAFT}${this.#calledNow(draftAbout(what))}.${field}`
-    if (this.#line.isHeldBack(key)) return
     const draft = this.#draftNow(key)
     if (draft?.text === to) this.#putAway(key)
     else if (draft && draft.from === from) {
@@ -1249,8 +1242,7 @@ export class Store {
       // Not while the window isn't sure what it is called now.
       if (this.#unnamed.has(about)) return undefined
       const now = this.#calledNow(about)
-      // Combining with a draft held for another database would send its words too.
-      if (now === about || this.#line.isHeldBack(`${DRAFT}${now}.${name}`)) return undefined
+      if (now === about) return undefined
       return { about: now, name }
     }
     for (const [key, draft] of [...this.#typedHere]) {
@@ -1298,7 +1290,8 @@ export class Store {
   // ---- Choices and drafts ----
 
   readonly setPref = (key: string, value: JsonValue) => {
-    this.#line.add(keeps(key, value, this.#believed(key))).answer.catch(() => {
+    const line = this.#previous ?? this.#line
+    line.add(keeps(key, value, this.#believed(key))).answer.catch(() => {
       // It is in the list of what isn't saved, with the reason.
     })
   }
@@ -1351,7 +1344,6 @@ export class Store {
   readonly write = (about: string, name: string, text: string | null, shown = '') => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
     this.#joined.delete(key)
-    if (!this.#showsWhatIsGone) this.#line.separateDraft(key)
     const draft = text === null ? null : { from: this.#draftNow(key)?.from ?? shown, text }
     if (draft) this.#typedHere.set(key, draft)
     else this.#typedHere.delete(key)
@@ -1382,7 +1374,7 @@ export class Store {
     const key = `${DRAFT}${this.#calledNow(draftAbout(what))}.${field}`
     const draft = this.#draftNow(key)
     const mine = this.#typedHere.delete(key)
-    if (which === 'typed' && (!mine || this.#line.isHeldBack(key))) return undefined
+    if (which === 'typed' && !mine) return undefined
     if (!draft) return undefined
     const isOfIt = (op: Op) => {
       const [one, ...more] = changesOf(op)
@@ -1409,11 +1401,15 @@ export class Store {
     if (!this.#over.has(key)) this.#over.set(key, textOf(this.#saidDraft(key)))
     // Not the object itself: the next letter would change what a screen holds.
     this.#typing.set(key, { value: value && { from: value.from, text: value.text }, timer: setTimeout(save, this.#patience.typing) })
-    // Hold these letters while the old board is visible. A timer could run on the new one.
-    if (this.#showsWhatIsGone) {
-      this.#typedHere.delete(key)
-      this.#saveDraft(key)
-    } else this.#draw()
+    this.#draw()
+  }
+
+  // Include the last letters typed while the window still showed the old board.
+  #finishDrafts() {
+    for (const key of [...this.#typing.keys()]) this.#saveDraft(key, true)
+    this.#typedHere.clear()
+    this.#joined.clear()
+    this.#over.clear()
   }
 
   /** Saves at once what is still being typed. */
@@ -1421,9 +1417,9 @@ export class Store {
     for (const key of [...this.#typing.keys()]) this.#saveDraft(key)
   }
 
-  #saveDraft(key: string) {
+  #saveDraft(key: string, finishing = false) {
     const typing = this.#typing.get(key)
-    if (!typing) return
+    if (!typing || (this.#previous && !finishing)) return
     clearTimeout(typing.timer)
     this.#typing.delete(key)
     this.setPref(key, typing.value)
@@ -1494,6 +1490,48 @@ export class Store {
   /** Also what the server has just saved, until the screen has loaded it. */
   readonly unsaved = (): readonly Unsaved[] => this.#seen.unsaved
 
+  /** Nothing here is sent, retried or put on a field until the owner takes it along. */
+  #fromBefore(entry: Before): Unsaved {
+    const { op } = entry
+    const remove = () => {
+      const i = this.#before.indexOf(entry)
+      if (i < 0) return false
+      this.#before.splice(i, 1)
+      return true
+    }
+    return {
+      ...entry, state: 'only_here', says: words.otherData, needsYou: true, canDrop: true,
+      answer: () => undefined,
+      again: () => {
+        if (this.#previous || this.#standing.is === 'over' || !remove()) return
+        const pref = prefOf(op)
+        const draft = pref && isDraftKey(pref.key) && asDraft(pref.value)
+        if (pref && draft) {
+          const { about, name } = draftPlace(pref.key)
+          this.#keepDraft(about, name, draft, true)
+          this.#draw()
+        } else {
+          // Use the original expectations. If the field has changed, ask first.
+          this.#line.add(op, [], entry.key).answer.catch(() => {
+            // The new request has its own place in Not saved.
+          })
+        }
+      },
+      drop: () => {
+        if (!remove()) return () => undefined
+        this.#draw()
+        let used = false
+        return () => {
+          if (used) return undefined
+          used = true
+          this.#before.push(entry)
+          this.#draw()
+          return undefined
+        }
+      },
+    }
+  }
+
   /** Some part of the window shows these by itself, until what comes back is called. */
   readonly showsItself = (which: (one: Unsaved) => boolean): (() => void) => {
     const mine = { which }
@@ -1508,8 +1546,12 @@ export class Store {
   /** What isn't saved, and nobody else shows. */
   readonly unshown = (): readonly Unsaved[] => this.#unshown
 
+  #hasEarlierWords() {
+    return this.#before.some(({ op }) => writtenIn(op).length > 0)
+  }
+
   /** Whether closing the window now would lose something, also a letter that was just typed. */
-  readonly hasUnsaved = (): boolean => this.#typing.size > 0 || this.#files > 0 || this.#line.hasUnsaved()
+  readonly hasUnsaved = (): boolean => this.#typing.size > 0 || this.#files > 0 || this.#line.hasUnsaved() || this.#hasEarlierWords()
 
   /** Why nothing can be changed now. */
   readonly notNow = (): string | undefined => {
@@ -1544,7 +1586,7 @@ export class Store {
     this.#isSure = false
     this.#standing = { is: 'over', asOf: this.#lastHeard, says }
     this.saveDrafts()
-    this.#line.hold(words.over)
+    this.#line.hold()
     this.#stream?.abort()
     this.#wake?.()
     this.#draw()
@@ -1567,7 +1609,7 @@ export class Store {
       drafts: this.#draftsSaid,
       onTop: this.#line.onTop(),
       typing: [...this.#typing].map(([key, { value }]) => [key, value] as const),
-      unsaved: this.#line.unsaved(true),
+      unsaved: [...this.#line.unsaved(true), ...this.#before.map((entry) => this.#fromBefore(entry))],
     }
     this.#seen = see(there, this.#seen)
     for (const [key, { text }] of this.#joined) {
@@ -1579,7 +1621,7 @@ export class Store {
       if (shown && (shown.text !== mine.text || shown.from !== mine.from)) this.#typedHere.delete(key)
     }
     const isShown = (one: Unsaved) => [...this.#showers].some(({ which }) => which(one))
-    this.#unshown = this.#seen.unsaved.filter((one) => one.state !== 'said' && !isShown(one))
+    this.#unshown = this.#seen.unsaved.filter((one) => one.state !== 'said' && (one.before !== undefined || !isShown(one)))
     this.#draftsBefore = new Map([...this.#draftsBefore, ...this.#drafts].slice(-KEPT * 10))
     this.#drafts = new Map()
     this.#draftLines = undefined
