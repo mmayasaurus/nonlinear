@@ -495,6 +495,20 @@ test('the old ID of an issue that went to another team leads to the new one', as
   await expect(heading(page, 'Inbox')).toBeVisible()
 })
 
+test('an issue that comes back from the trash has its name again', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/issue/TST-7', mayComplain: true })
+  await expect(page).toHaveTitle(/^TST-7, /)
+  const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
+  const held_by = rows.find(({ id }) => id === 'TST-7')?.claim?.crew ?? null
+  await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: 'TST-7', held_by }] } })
+  await expect(page.getByRole('heading', { name: 'There is no issue TST-7' })).toBeVisible()
+  await expect(page).toHaveTitle('Nothing here')
+  await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id: 'TST-7' }] } })
+  await expect(heading(page, 'TST-7')).toBeVisible()
+  await expect(page).toHaveTitle(/^TST-7, /)
+  await expect(page.getByRole('main')).toHaveAccessibleName(/^TST-7, /)
+})
+
 test('the server takes every address that the window has for a screen, and the window answers at each of them', async ({ nonlinear, openWindow }) => {
   const all = readFileSync(join(import.meta.dirname, '../src/screens/addresses.txt'), 'utf8').trim().split('\n')
   expect(all.length).toBeGreaterThan(40)
@@ -926,11 +940,14 @@ test('an error in one screen takes down that screen and not the window, and noth
   // It still has its name, and the window around it is as it was.
   await expect(heading(page, 'Waiting on you')).toBeVisible()
   await expect(page.getByRole('status', { name: 'About this copy' })).toBeVisible()
+  // The button that was pressed is gone. By keyboard one goes on in the screen, not at the top.
+  expect(await focused(page)).toBe('the screen')
   await expectWellMade(page)
 
   await said.getByRole('button', { name: 'Try again' }).click()
   await expect(note).toHaveValue('What I was writing')
   await expect(said).toHaveCount(0)
+  expect(await focused(page)).toBe('the screen')
 
   // The sidebar goes on working, and another screen is whole.
   await page.getByRole('button', { name: 'Break this screen' }).click()

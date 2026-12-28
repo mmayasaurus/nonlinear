@@ -213,6 +213,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
   const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, takeKeys: () => () => undefined }), [address.entry])
   const isAlone = shown.to === 'screen' && shown.screen.alone === true
+  /** What had the focus is gone. Without this one would begin at the top of the window again. */
+  const onTurned = () => {
+    if (document.activeElement === document.body) main.current?.focus()
+  }
   const close = () => {
     // Opened in this window: back to where it was opened. Whoever came to it by a step back or
     // forward goes to the entry of the screen below, so that one isn't in the history twice.
@@ -263,7 +267,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
               }}
             >
               <ChoicesBelow value={isOver ? under.choices : undefined}>
-                <Shown key={shownPath} leads={shown} path={shownPath} choices={below.choices} home={homeNamed} close={close} onGone={setGone} />
+                <Shown key={shownPath} leads={shown} path={shownPath} choices={below.choices} home={homeNamed} close={close} onGone={setGone} onTurned={onTurned} />
               </ChoicesBelow>
             </main>
           </div>
@@ -295,21 +299,26 @@ interface ShownProps {
   choices: string
   home: { address: string; name: string } | undefined
   close: () => void
-  /** There is no such issue, the server says. */
-  onGone: (id: string) => void
+  /** There is no such issue, the server says. Nothing: there is one, or nobody knows yet. */
+  onGone: (id: string | undefined) => void
+  /** For a screen in its place: it broke, or it is there again. */
+  onTurned?: () => void
   /** It stands over another screen. */
   isOver?: boolean
 }
 
 /** What an address leads to, drawn. */
-function Shown({ leads, path, choices, home, close, onGone, isOver = false }: ShownProps) {
+function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = false }: ShownProps) {
   const go = useGo()
   if (leads.to === 'elsewhere') return <Elsewhere address={leads.address + choices} />
   if (leads.to === 'nowhere') return <Nowhere nothing={leads} path={path} home={home} />
   const { screen, at, parts } = leads
+  const onAgain = () => {
+    go.to(path + choices)
+  }
   const drawn = (
     // What stands over the page goes if it breaks, and the screen below is there again.
-    <Broke name={nameOf(screen, at)} {...(isOver && { as: 'piece', onBroke: close, onAgain: () => { go.to(path + choices) } })}>
+    <Broke name={nameOf(screen, at)} onTurned={onTurned} {...(isOver && { as: 'piece', onBroke: close, onAgain })}>
       <screen.screen {...at} close={close} />
     </Broke>
   )
@@ -341,7 +350,7 @@ interface ForAnIssueProps {
   now: (id: string) => string
   /** What to say if there is no such issue. */
   gone: ReactNode
-  onGone: (id: string) => void
+  onGone: (id: string | undefined) => void
   children: ReactNode
 }
 
@@ -351,7 +360,8 @@ function ForAnIssue({ id, now, gone, onGone, children }: ForAnIssueProps) {
   const { issue, isGone } = useIssue(id)
   const called = issue?.id
   useEffect(() => {
-    if (isGone) onGone(id)
+    // One can come back from the trash.
+    onGone(isGone ? id : undefined)
   }, [isGone, id, onGone])
   if (isGone) return gone
   if (called !== undefined && called !== id) return <Elsewhere address={now(called)} />

@@ -17,6 +17,8 @@ interface BrokeProps {
   onBroke?: () => void
   /** For a piece that `onBroke` took away with everything around it: opens it again. */
   onAgain?: () => void
+  /** For a screen: it broke, or it is there again. What had the focus can be gone with it. */
+  onTurned?: (() => void) | undefined
   children: ReactNode
 }
 
@@ -35,7 +37,8 @@ export class Broke extends Component<BrokeProps, { wrong: string | undefined }> 
   }
 
   override componentDidCatch(error: unknown) {
-    const { name, as, onBroke } = this.props
+    const { name, as, onBroke, onTurned } = this.props
+    onTurned?.()
     if (as !== 'piece') return
     toast({
       text: `${name} stopped working.`,
@@ -45,6 +48,10 @@ export class Broke extends Component<BrokeProps, { wrong: string | undefined }> 
       action: { name: 'Try again', onPress: this.again },
     })
     onBroke?.()
+  }
+
+  override componentDidUpdate(_: BrokeProps, before: { wrong: string | undefined }) {
+    if (before.wrong !== undefined && this.state.wrong === undefined) this.props.onTurned?.()
   }
 
   again = () => {
