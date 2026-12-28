@@ -108,3 +108,60 @@ impl Session<'_> {
         self.event(folder, "SessionEnd", json!({ "reason": reason }))
     }
 }
+
+/// Every kind of event that Grok Build writes to these hooks in one session, because it also
+/// runs those that are set up in Claude Code. No trial showed this. It is what its source does,
+/// read on 2026-12-28 (`xai-grok-hooks/src/event.rs` in github.com/xai-org/grok-build, commit
+/// 2bdd1d6a): it has names of its own, and writes most of them a second time as Claude Code does.
+pub fn a_grok_session(name: &str, folder: &Path) -> Vec<Value> {
+    let tool = json!({
+        "toolName": "run_terminal_command",
+        "tool_name": "run_terminal_command",
+        "toolUseId": "tool-1",
+        "tool_use_id": "tool-1",
+        "toolInput": { "command": "ls" },
+        "tool_input": { "command": "ls" },
+        "toolInputTruncated": false,
+    });
+    let own = [
+        (
+            "session_start",
+            "SessionStart",
+            json!({ "source": "startup" }),
+        ),
+        (
+            "user_prompt_submit",
+            "UserPromptSubmit",
+            json!({ "prompt": "Go on" }),
+        ),
+        ("pre_tool_use", "PreToolUse", tool.clone()),
+        ("post_tool_use", "PostToolUse", tool),
+        (
+            "stop",
+            "Stop",
+            json!({ "reason": "end_turn", "stopHookActive": false }),
+        ),
+        ("session_end", "SessionEnd", json!({ "reason": "other" })),
+    ];
+    let transcript = format!("/transcripts/{name}.jsonl");
+    let event = |(own, claudes, more): (&str, &str, Value)| {
+        let mut all = json!({
+            "hookEventName": own,
+            "hook_event_name": claudes,
+            "sessionId": name,
+            "session_id": name,
+            "transcriptPath": transcript,
+            "transcript_path": transcript,
+            "cwd": folder,
+            "workspaceRoot": folder,
+            "timestamp": "2026-12-28T12:00:00Z",
+            "permissionMode": "default",
+            "permission_mode": "default",
+        });
+        for (name, value) in more.as_object().unwrap() {
+            all[name] = value.clone();
+        }
+        all
+    };
+    own.into_iter().map(event).collect()
+}
