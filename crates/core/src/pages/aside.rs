@@ -4,11 +4,10 @@
 //! lies a stretch. Where something is wrong, the first one's stretch stays as it is, the second
 //! one's lies beside it as one place, and all the rest is joined.
 
-use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 
 use super::check::Wrong;
-use super::compare::{Compared, Part, Side, in_order, only_line_end, plain_ends, says, with_ends};
+use super::compare::{Compared, Part, Side, in_order, plain_ends};
 use super::draft::spoken;
 use super::join::{Joined, Place, Sides, numbers_of, version};
 use super::pieces::{PieceKind, pieces};
@@ -117,18 +116,8 @@ impl<'s, 't> Stretches<'s, 't> {
         self.posts.partition_point(|post| post[text] <= at)
     }
 
-    /// Between which stretches something was moved, by one of both. A sentence can have other words
-    /// now, and only the comparison knows it. Of a short word that only knows that it went here and
-    /// came there.
+    /// Between which stretches something was moved, by one of both. It can have other words now.
     fn moves(&self, compared: [&Compared; 2]) -> Vec<BTreeSet<usize>> {
-        let mut homes: HashMap<Cow<str>, [Vec<usize>; 3]> = HashMap::new();
-        for text in [BASE, FIRST, SECOND] {
-            for stretch in 0..=self.posts.len() {
-                for part in &self.side(text).parts[self.range(text, stretch)] {
-                    homes.entry(says(part)).or_default()[text].push(stretch);
-                }
-            }
-        }
         let mut moves = Vec::new();
         for (text, compared) in [FIRST, SECOND].into_iter().zip(compared) {
             for was in 0..compared.fates.len() {
@@ -139,26 +128,6 @@ impl<'s, 't> Stretches<'s, 't> {
                 if all.iter().any(|&other| other != home) {
                     all.insert(home);
                     moves.push(all);
-                }
-            }
-        }
-        for [base, first, second] in homes.into_values() {
-            for side in [first, second] {
-                // Both are in order.
-                let more_in = |one: &[usize], other: &[usize]| -> BTreeSet<usize> {
-                    let here = one.chunk_by(|a, b| a == b).filter(|here| {
-                        let from = other.partition_point(|&at| at < here[0]);
-                        let to = other.partition_point(|&at| at <= here[0]);
-                        here.len() > to - from
-                    });
-                    here.map(|here| here[0]).collect()
-                };
-                if base == side {
-                    continue;
-                }
-                let (from, to) = (more_in(&base, &side), more_in(&side, &base));
-                if !from.is_empty() && !to.is_empty() {
-                    moves.push(&from | &to);
                 }
             }
         }
@@ -233,8 +202,7 @@ impl<'s, 't> Stretches<'s, 't> {
                 });
             }
         }
-        let own = self.sides.second.gaps.concat();
-        (with_ends(&text, only_line_end(&own)).into_owned(), all)
+        (text, all)
     }
 }
 

@@ -1119,6 +1119,49 @@ fn a_moved_and_changed_sentence_keeps_two_stretches_together() {
     assert_eq!(joined.places.len(), 2, "{joined:?}");
 }
 
+/// A short word that went from one stretch to the other keeps them together too.
+#[test]
+fn a_short_word_isnt_there_twice_if_a_stretch_is_set_aside() {
+    let page = |buy: &str, bring: &str, end: &str| {
+        format!("# Buy\n\n{buy}\n\n# Bring\n\n{bring}\n\n# Day\n\n{end}\n")
+    };
+    let (bread, bus) = ("- Bread for all of us", "- The card for the bus");
+    let base = page(&format!("{bread}\n- Milk"), bus, "The end.");
+    let first = base.replace("The end.", "The very end.");
+    let second = page(
+        "- Cheese for all of us",
+        &format!("{bus}\n- Milk"),
+        "The end.",
+    );
+    let joined = join_if(&base, &first, &second, |_, joined, _| {
+        let is_wrong = joined.text.contains("Cheese")
+            || joined
+                .places
+                .iter()
+                .any(|place| place.was.as_deref() == Some(bread));
+        is_wrong.then_some(Wrong::OfSecond(1)).into_iter().collect()
+    });
+    assert_eq!(joined.text, first);
+    assert_eq!(joined.places.len(), 2, "{joined:?}");
+}
+
+/// Both took the same stretch out, or wrote the same there. That is nothing to ask about.
+#[test]
+fn a_stretch_that_both_made_the_same_is_no_place() {
+    let page = |bus: &str, end: &str| format!("# Costs\n\n{bus}# Day\n\n{end}\n");
+    let base = page("Anna pays.\n\nBert too.\n\n", "The end.");
+    let first = page("", "The end.\n\nMore.");
+    let second = page("", "The very end.");
+    let is_first_look = std::cell::Cell::new(true);
+    let joined = join_if(&base, &first, &second, |_, _, _| {
+        let is_wrong = is_first_look.replace(false);
+        is_wrong.then_some(Wrong::OfFirst(0)).into_iter().collect()
+    });
+    assert!(!is_first_look.get());
+    assert_eq!(joined.text, page("", "The very end.\n\nMore."));
+    assert_eq!(joined.places, []);
+}
+
 /// The same at the top of a page with Windows line ends.
 #[test]
 fn a_stretch_at_the_top_is_set_aside_too() {
@@ -1692,6 +1735,16 @@ fn pages_that_are_hard_to_compare_dont_take_long() {
             .map(|i| format!("new {i}\n\n"))
             .collect::<String>()
     );
+    let around = |list: [&str; 3], tick: char| {
+        let list =
+            list.map(|name| format!("- [{}] {name}\n", if name == "Milk" { tick } else { ' ' }));
+        let end = if tick == 'x' { "The end." } else { "" };
+        format!(
+            "{numbers}\n# List\n\n{}\n# More\n\n{others}\n{end}{}\n",
+            list.concat(),
+            list[0]
+        )
+    };
     for [base, first, second] in [
         ["", &same, &same.replace("same", "other")],
         [&same, "a\n", &same.replace("same\n- the", "same\n- a")],
@@ -1710,6 +1763,12 @@ fn pages_that_are_hard_to_compare_dont_take_long() {
             &equal,
             &format!("Mine.\n\n{}", third(0)),
             &format!("{}\nYours.\n", third(1).replacen("the same", "another", 9)),
+        ],
+        // It can't be joined at the first try.
+        [
+            &around(["Milk", "Bread", "Eggs"], ' '),
+            &around(["Milk", "Bread", "Eggs"], 'x'),
+            &around(["Eggs", "Bread", "Milk"], ' '),
         ],
         [&table, &words, &table.replace("9 |", "ten |")],
     ] {
