@@ -16,7 +16,8 @@ export interface AgentRetireProps {
   /** What it has now. That goes on changing while the question is open. */
   work: Pick<AgentWork, 'has' | 'checks' | 'owns'>
   /** Why the server said no, in its own words: it has other issues than those that were shown,
-      for example. */
+      for example. It belongs to this question: drop it when the question closes and when it
+      sends again, or it stands in the next one. */
   refused?: string | undefined
   /** Set it in the same moment as `onRetire` is called. */
   isSaving?: boolean

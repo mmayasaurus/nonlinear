@@ -18,7 +18,8 @@ export interface HooksChangeProps {
       was asked about before. */
   change: HookChange | null
   /** Why it didn't work, in the server's own words: the file can't be read, or it changed
-      since the lines were shown. */
+      since the lines were shown. It belongs to those lines: drop it when this closes, when it
+      sends again, and at "Look again", or it stands in red beside new lines. */
   refused?: string | undefined
   /** Set it in the same moment as `onYes` is called. */
   isSaving?: boolean

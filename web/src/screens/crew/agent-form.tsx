@@ -23,6 +23,11 @@ import './agent.css'
 /** Somebody else changed what this form was about to change: what stands there now, as the
     server says it. */
 export interface ChangedMeanwhile {
+  /** The number of the agent that this is about. The form about another one doesn't show it. */
+  agent: number
+  /** Another number for each answer, also if it says the same as the last one: whoever sends
+      again and is told the same again has to see it again. */
+  answer: number
   field: 'name' | 'family' | 'portrait' | 'strengths' | 'account' | 'teams'
   there: string | readonly string[] | null
 }
@@ -37,10 +42,13 @@ interface Common {
   /** The drafts of the page. Everything that is written or chosen here is kept in them, under
       the names that `agentDraft` gives, also after "Cancel" and after a link in here. */
   writing: Drafting
-  /** What the server said against it, in its own words. It may be about anything. */
+  /** What the server said against it, in its own words. It may be about anything. It belongs to
+      what this window sent: drop it when the window closes and when it sends again, or it stands
+      in the next one. A sender for each window, which goes with it, does that by itself. */
   refused?: string | undefined
   /** The server found another value than the one that this form began with, and changed
-      nothing. Both are shown, and neither goes without a word. */
+      nothing. Both are shown, and neither goes without a word. Drop it like `refused`. If it
+      comes when the form is closed already, keep it: the form about that agent shows it. */
   changed?: ChangedMeanwhile | undefined
   /** It is on its way to the server. Set it in the same moment as `onAdd` or `onChange` is
       called: a second press that comes before it would send it twice. */
@@ -73,10 +81,12 @@ export function AgentForm(props: AgentFormProps) {
 }
 
 function Form(props: AgentFormProps) {
-  const { crew, retired, accounts, teams, accountsHref, writing, refused, changed, isSaving = false, off, onClose } = props
+  const { crew, retired, accounts, teams, accountsHref, writing, refused, changed: given, isSaving = false, off, onClose } = props
   // As it was when the form opened. The one that is given goes on changing while it is open.
   const [opened] = useState(props.was)
   const id = opened?.id
+  // What the server found at another agent isn't said here.
+  const changed = given?.agent === id ? given : undefined
   const draft = (part: FormPart) => agentDraft(id, part)
   // If the writing began earlier, as it was then. What goes to the server says what stood
   // there when the writing began, so that the server can tell if somebody changed it since.
@@ -119,8 +129,15 @@ function Form(props: AgentFormProps) {
       onClose()
     } else props.onChange(changes, then)
   }
+  const canSend = !waits && !isSaving && off === undefined && lacks === undefined
+  /** Somebody chose one of two values while nothing could be sent. Until it goes, that is said. */
+  const [isHeld, setIsHeld] = useState(false)
+  const sendIfItCan = (from: CrewView | undefined) => {
+    setIsHeld(!canSend)
+    if (canSend) send(from)
+  }
   const save = () => {
-    if (!waits && !isSaving && off === undefined && lacks === undefined) send(was)
+    if (canSend) sendIfItCan(was)
   }
   /** From now on the form goes on from what is there. `isKept`: something is still written
       about it, so that is kept for the next time too. */
@@ -140,6 +157,8 @@ function Form(props: AgentFormProps) {
     <No>{`${was.name} was retired meanwhile. What you wrote is kept.`}</No>
   ) : refused !== undefined && !isSaving ? (
     <No>{refused}</No>
+  ) : isHeld && off !== undefined ? (
+    <span role="status">Nothing was sent. What you chose is kept, so save it when Nonlinear answers again.</span>
   ) : was ? undefined : (
     'You can change all of this later.'
   )
@@ -238,7 +257,7 @@ function Form(props: AgentFormProps) {
       </form>
       {was && changed && (
         <Meanwhile
-          key={JSON.stringify(changed)}
+          key={changed.answer}
           was={was}
           changed={changed}
           mine={toSend(shown, was, accounts).changes?.find(({ field }) => field === changed.field)?.to as ChangedMeanwhile['there']}
@@ -247,15 +266,15 @@ function Form(props: AgentFormProps) {
             goOnFrom(changed, WRITTEN.some((part) => part !== field && writing.drafts[draft(part)] !== undefined))
             if (field !== 'family') writing.throwAway(draft(field))
           }}
-          onMine={() => { send(goOnFrom(changed)) }}
+          onMine={() => { sendIfItCan(goOnFrom(changed)) }}
         />
       )}
     </Dialog>
   )
 }
 
-const called: Record<ChangedMeanwhile['field'], string> = {
-  name: 'the name', family: 'the family', portrait: 'the face', strengths: 'what it is good at', account: 'the account', teams: 'the teams',
+const called: Record<Exclude<ChangedMeanwhile['field'], 'strengths'>, string> = {
+  name: 'the name', family: 'the family', portrait: 'the face', account: 'the account', teams: 'the teams',
 }
 
 /** A value in words: a text, a list of teams, or none. */
@@ -287,7 +306,9 @@ function Meanwhile({ was, changed: { field, there }, mine, onTheirs, onMine }: M
   }
   return (
     <BothValues
-      title={`Somebody changed ${called[field]} of ${was.name} just before you`}
+      title={field === 'strengths'
+        ? `Somebody changed what ${was.name} is good at`
+        : `Somebody changed ${called[field]} of ${was.name} just before you`}
       sub={`It was ${say(field, was[field])} when you began. Nothing is changed until you choose.`}
       isOpen={isOpen}
       onClose={() => { setIsOpen(false) }}

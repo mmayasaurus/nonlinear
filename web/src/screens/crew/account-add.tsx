@@ -27,7 +27,8 @@ export interface AccountAddProps {
   /** Set it in the same moment as `onAdd` is called. */
   isSaving?: boolean
   off?: string | undefined
-  /** What the server said against it, in its own words. It may be about anything. */
+  /** What the server said against it, in its own words. It may be about anything. Drop it when
+      this closes and when it sends again. */
   refused?: string | undefined
   /** Makes its folder. For one with a sign-in, the program's own then opens in Terminal. Call
       `then` after the server's yes: it puts away what was written. */

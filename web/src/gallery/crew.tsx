@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { draftAfter, type Draft, type Drafting, type Sending } from '../parts/drafts.ts'
 import type { ReturnTo } from '../parts/hanging.ts'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { AccountAdd } from '../screens/crew/account-add.tsx'
 import { AccountsPage } from '../screens/crew/accounts-page.tsx'
-import { AgentForm, type ChangedMeanwhile } from '../screens/crew/agent-form.tsx'
+import { AgentForm, type AgentFormProps, type ChangedMeanwhile } from '../screens/crew/agent-form.tsx'
 import { AgentRetire } from '../screens/crew/agent-retire.tsx'
 import { AgentSignOn } from '../screens/crew/agent-sign-on.tsx'
 import { agentLine, CrewPage, lineOrNext } from '../screens/crew/crew-page.tsx'
@@ -35,40 +35,56 @@ function did(what: string, given?: unknown) {
   there.did = [...(there.did ?? []), given === undefined ? what : [what, given]]
 }
 
-/** A server that isn't there. It says yes at once. With `&wait=1` it says nothing until
-    `gallery-answer` comes: without words that is a yes, and with words those are its no. */
-function useMadeUp(): Sending & { send: (then: () => void) => void; stop: () => void } {
+/** What the made-up server can say to one thing that was sent. */
+interface Answers {
+  yes: () => void
+  no: (why: string) => void
+  /** It found another value there than the one that the form began with, and changed nothing. */
+  other?: ((there: string) => void) | undefined
+}
+const waiting: Answers[] = []
+
+/** A server that isn't there. It says yes at once. With `&wait=1` it says nothing until it is
+    told to, to what was sent first: `gallery-answer` without words is a yes, and with words
+    those are its no. `gallery-changed` is the value that it found instead. It answers also if
+    whoever asked has gone meanwhile. */
+function ask(answers: Answers) {
+  if (asked.has('wait')) waiting.push(answers)
+  else answers.yes()
+}
+window.addEventListener('gallery-answer', (event) => {
+  const no = (event as CustomEvent<string | null>).detail ?? ''
+  const one = waiting.shift()
+  if (no === '') one?.yes()
+  else one?.no(no)
+})
+window.addEventListener('gallery-changed', (event) => {
+  waiting.shift()?.other?.((event as CustomEvent<string>).detail)
+})
+
+/** How far the one thing has come that a small window sends. */
+function useMadeUp() {
   const [state, setState] = useState<Sending>({ isSaving: false, refused: undefined })
-  const waits = useRef<(() => void) | null>(null)
-  const [stop] = useState(() => () => {
-    waits.current = null
-    setState({ isSaving: false, refused: undefined })
-  })
-  useEffect(() => {
-    const onAnswer = (event: Event) => {
-      const no = (event as CustomEvent<string | null>).detail ?? ''
-      const then = waits.current
-      if (!then) return
-      waits.current = null
-      setState({ isSaving: false, refused: no === '' ? undefined : no })
-      if (no === '') then()
-    }
-    window.addEventListener('gallery-answer', onAnswer)
-    return () => { window.removeEventListener('gallery-answer', onAnswer) }
-  }, [])
+  const drop = () => { setState({ isSaving: false, refused: undefined }) }
   return {
     ...state,
-    /** An answer that is neither a yes nor a no: two values, for example. */
-    stop,
-    send: (then) => {
-      if (!asked.has('wait')) {
-        then()
-        return
-      }
-      waits.current = then
+    /** Forgets the last no, when the window looks again for example. */
+    drop,
+    send: (then: () => void, onOther?: (there: string) => void) => {
       setState({ isSaving: true, refused: undefined })
+      ask({
+        yes: () => { drop(); then() },
+        no: (refused) => { setState({ isSaving: false, refused }) },
+        other: onOther && ((there) => { drop(); onOther(there) }),
+      })
     },
   }
+}
+
+/** Every small window has a server of its own, and it goes when the window goes. So the no to
+    one thing never stands in the window about another. */
+function OwnServer({ children }: { children: (server: ReturnType<typeof useMadeUp>) => ReactNode }) {
+  return children(useMadeUp())
 }
 
 /** Drafts as the store of the window keeps them, for as long as the page is open. */
@@ -94,8 +110,9 @@ function useMadeUpDrafts(): Drafting {
     `&unknown=1` (Codex doesn't say), `&missing=1` (Antigravity isn't on this Mac),
     `&lost=1` (the account of agent-g isn't known), `&many=1` (two agents own 80 issues each),
     `&retired=1`, `&off=1`, `&empty=1`, `&long=1`, `&asking=1`, `&trouble=1`, `&looking=1`,
-    `&oldsign=1`, `&moves=1`, and `&wait=1` for a server that takes its time. `gallery-off` is the
-    moment in which Nonlinear stops answering. What the page was asked to do is in `window.did`. And `&theme=sheep&mode=dark`, as in the gallery. */
+    `&oldsign=1`, `&moves=1`, `&wait=1` for a server that takes its time, and `&careless=1` for a
+    page that doesn't drop the last answer when its window closes or sends again. `gallery-off` is the moment in which
+    Nonlinear stops answering. What the page was asked to do is in `window.did`. And `&theme=sheep&mode=dark`, as in the gallery. */
 export function CrewScreens() {
   const [place, setPlace] = useState(() => window.location.hash.slice(1))
   const mode = asked.get('mode')
@@ -181,8 +198,6 @@ function Window({ place }: { place: string }) {
   const [open, setOpen] = useState<Open | null>(null)
   const [changed, setChanged] = useState<ChangedMeanwhile>()
   const writing = useMadeUpDrafts()
-  const server = useMadeUp()
-  const { stop } = server
   useEffect(() => {
     const listening = new AbortController()
     const on = (name: string, then: (detail: string) => void) => {
@@ -223,21 +238,23 @@ function Window({ place }: { place: string }) {
         retired,
       }))
     })
-    // The server found another value there than the form began with, and changed nothing.
-    on('gallery-changed', (there) => {
-      stop()
-      setChanged({ field: 'strengths', there })
-    })
     return () => { listening.abort() }
-  }, [stop])
+  }, [])
+  /** An answer is over when its window closes, or sends again. */
+  const dropChanged = () => { if (!asked.has('careless')) setChanged(undefined) }
   const [page, id] = place.split('/')
   // As in the window: whoever goes to another page leaves the small windows of this one.
   const [shownPage, setShownPage] = useState(page)
   if (shownPage !== page) {
     setShownPage(page)
     setOpen(null)
+    dropChanged()
   }
-  const close = () => { setOpen(null) }
+  // Only this window. A yes may come when it is gone, and another one is open.
+  const close = () => {
+    setOpen((now) => (now === open ? null : now))
+    dropChanged()
+  }
   const of = (one: CrewView) => crew.members.find((member) => member.crew.id === one.id)
   const chosen = page === 'crew' ? crew.members.find((one) => String(one.crew.id) === id) : undefined
   const back = (gone: CrewView) => {
@@ -247,15 +264,12 @@ function Window({ place }: { place: string }) {
       retired: retired.filter((one) => one.crew.id !== gone.id),
     }))
   }
-  const retire = (gone: CrewView, seen: string[]) => {
-    did('retire', { name: gone.name, seen })
-    server.send(() => {
-      setCrew(({ members, retired }) => ({
-        members: members.filter((one) => one.crew.id !== gone.id),
-        retired: [{ crew: gone, retired_at: Date.now(), finished: 2 }, ...retired],
-      }))
-      close()
-    })
+  const retire = (gone: CrewView) => {
+    setCrew(({ members, retired }) => ({
+      members: members.filter((one) => one.crew.id !== gone.id),
+      retired: [{ crew: gone, retired_at: Date.now(), finished: 2 }, ...retired],
+    }))
+    close()
   }
   if (page === 'hooks') return <Frame><Hooks off={off} /></Frame>
   if (page === 'accounts') {
@@ -269,8 +283,6 @@ function Window({ place }: { place: string }) {
     accountsHref: links.accounts,
     writing,
     off,
-    isSaving: server.isSaving,
-    refused: server.refused,
     onClose: close,
   }
   return (
@@ -292,38 +304,42 @@ function Window({ place }: { place: string }) {
           onBringBack={back}
         />
         {open?.what === 'form' && !open.crew && (
-          <AgentForm
-            {...form}
-            onAdd={({ account_label: account, ...agent }, then) => {
-              did('add', { ...agent, account })
-              server.send(() => {
-                const saved = { ...agent, account, id: 100 + crew.members.length }
-                setCrew(({ members, retired }) => ({ members: [...members, fresh(saved)], retired }))
-                then()
-                // Asked at that moment: the new agent has its line by then.
-                setOpen({ what: 'sign-on', crew: saved, isNew: true, returnTo: () => agentLine(saved.id) })
-              })
-            }}
-          />
+          <OwnServer key="new">
+            {({ isSaving, refused, send }) => (
+              <AgentForm
+                {...form}
+                isSaving={isSaving}
+                refused={refused}
+                onAdd={({ account_label: account, ...agent }, then) => {
+                  did('add', { ...agent, account })
+                  send(() => {
+                    const saved = { ...agent, account, id: 100 + crew.members.length }
+                    setCrew(({ members, retired }) => ({ members: [...members, fresh(saved)], retired }))
+                    then()
+                    // Asked at that moment: the new agent has its line by then.
+                    const next: Open = { what: 'sign-on', crew: saved, isNew: true, returnTo: () => agentLine(saved.id) }
+                    setOpen((now) => (now === open ? next : now))
+                  })
+                }}
+              />
+            )}
+          </OwnServer>
         )}
         {open?.what === 'form' && open.crew && (
-          <AgentForm
+          <Changing
+            key={open.crew.id}
             {...form}
             was={of(open.crew)?.crew ?? open.crew}
             changed={changed}
-            onChange={(changes, then) => {
-              did('change', changes)
-              const { id: number } = open.crew ?? { id: 0 }
-              server.send(() => {
-                const to = Object.fromEntries(changes.map(({ field, to: value }) => [field, value])) as Partial<CrewView>
-                setCrew(({ members, retired }) => ({
-                  members: members.map((one) => (one.crew.id === number ? { ...one, crew: { ...one.crew, ...to } } : one)),
-                  retired,
-                }))
-                setChanged(undefined)
-                then()
-                close()
-              })
+            onSend={dropChanged}
+            onChanged={setChanged}
+            onSaved={(id, to) => {
+              setCrew(({ members, retired }) => ({
+                members: members.map((one) => (one.crew.id === id ? { ...one, crew: { ...one.crew, ...to } } : one)),
+                retired,
+              }))
+              setChanged(undefined)
+              close()
             }}
           />
         )}
@@ -338,18 +354,60 @@ function Window({ place }: { place: string }) {
           />
         )}
         {open?.what === 'retire' && (
-          <AgentRetire
-            crew={open.crew}
-            work={of(open.crew)?.work ?? fresh(open.crew).work}
-            off={off}
-            isSaving={server.isSaving}
-            refused={server.refused}
-            onRetire={(seen) => { retire(open.crew, seen) }}
-            onClose={close}
-            returnTo={open.returnTo}
-          />
+          <OwnServer key={open.crew.id}>
+            {({ isSaving, refused, send }) => (
+              <AgentRetire
+                crew={open.crew}
+                work={of(open.crew)?.work ?? fresh(open.crew).work}
+                off={off}
+                isSaving={isSaving}
+                refused={refused}
+                onRetire={(seen) => {
+                  did('retire', { name: open.crew.name, seen })
+                  send(() => { retire(open.crew) })
+                }}
+                onClose={close}
+                returnTo={open.returnTo}
+              />
+            )}
+          </OwnServer>
         )}
     </Frame>
+  )
+}
+
+/** The number of the last answer that found another value. */
+let lastAnswer = 0
+
+type ChangingProps = Omit<AgentFormProps, 'was' | 'onAdd' | 'onChange'> & {
+  was: CrewView
+  /** The page keeps this answer: it can come when this window is closed. */
+  onChanged: (changed: ChangedMeanwhile) => void
+  onSend: () => void
+  onSaved: (id: number, to: Partial<CrewView>) => void
+}
+
+function Changing({ was, onSend, onChanged, onSaved, ...form }: ChangingProps) {
+  const { isSaving, refused, send } = useMadeUp()
+  return (
+    <AgentForm
+      {...form}
+      was={was}
+      isSaving={isSaving}
+      refused={refused}
+      onChange={(changes, then) => {
+        did('change', changes)
+        onSend()
+        send(
+          () => {
+            then()
+            onSaved(was.id, Object.fromEntries(changes.map(({ field, to }) => [field, to])))
+          },
+          // It says which agent it is about, and each answer has a number of its own.
+          (there) => { onChanged({ agent: was.id, answer: ++lastAnswer, field: 'strengths', there }) },
+        )
+      }}
+    />
   )
 }
 
@@ -376,7 +434,6 @@ function Accounts({ accounts, setAccounts, crew, writing, off }: AccountsProps) 
   const [signingIn, setSigningIn] = useState<string[]>(asked.has('asking') ? ['Gemini, in Antigravity'] : [])
   const [isAdding, setIsAdding] = useState(false)
   const [askedAt, setAskedAt] = useState(() => Date.now())
-  const server = useMadeUp()
   useEffect(() => {
     const onSignedIn = (event: Event) => {
       const { detail } = event as CustomEvent<string>
@@ -419,26 +476,30 @@ function Accounts({ accounts, setAccounts, crew, writing, off }: AccountsProps) 
         }}
       />
       {isAdding && (
-        <AccountAdd
-          accounts={accounts}
-          writing={writing}
-          off={off}
-          isSaving={server.isSaving}
-          refused={server.refused}
-          onAdd={({ label, program, own_key }, then) => {
-            did('add an account', { label, program, own_key })
-            server.send(() => {
-              const family = own_key ? 'GLM' : 'Claude'
-              const guide = own_key ? 'https://example.com/guide' : null
-              const added: Account = { label, program, own_key, family, signed_in: 'no', installed: true, own_folder: true, guide }
-              setAccounts((now) => [...now, added])
-              if (!own_key) setSigningIn((now) => [...now, label])
-              then()
-              setIsAdding(false)
-            })
-          }}
-          onClose={() => { setIsAdding(false) }}
-        />
+        <OwnServer>
+          {({ isSaving, refused, send }) => (
+            <AccountAdd
+              accounts={accounts}
+              writing={writing}
+              off={off}
+              isSaving={isSaving}
+              refused={refused}
+              onAdd={({ label, program, own_key }, then) => {
+                did('add an account', { label, program, own_key })
+                send(() => {
+                  const family = own_key ? 'GLM' : 'Claude'
+                  const guide = own_key ? 'https://example.com/guide' : null
+                  const added: Account = { label, program, own_key, family, signed_in: 'no', installed: true, own_folder: true, guide }
+                  setAccounts((now) => [...now, added])
+                  if (!own_key) setSigningIn((now) => [...now, label])
+                  then()
+                  setIsAdding(false)
+                })
+              }}
+              onClose={() => { setIsAdding(false) }}
+            />
+          )}
+        </OwnServer>
       )}
     </>
   )
@@ -456,7 +517,6 @@ function Hooks({ off }: { off: string | undefined }) {
   }))
   const [open, setOpen] = useState<{ does: 'add' | 'take_away'; place: HookPlace } | null>(null)
   const [change, setChange] = useState<HookChange | null>(null)
-  const server = useMadeUp()
   /** The server's answer about a place. It says itself which file it means: `codex@~/x.json`. */
   const linesFor = (about: string): HookChange | null => {
     const [id = '', file] = about.split('@')
@@ -488,27 +548,33 @@ function Hooks({ off }: { off: string | undefined }) {
         }}
       />
       {open && (
-        <HooksChange
-          {...open}
-          change={change}
-          off={off}
-          isSaving={server.isSaving}
-          refused={server.refused}
-          onYes={(place, given) => {
-            did(open.does, { place: place.id, file: given.file, lines: given.lines })
-            server.send(() => {
-              const added = open.does === 'add'
-              // Only the place that the yes was about.
-              setPlaces((now) => now.map((one) => (one.id === place.id ? { ...one, added, last_sign: null } : one)))
-              close()
-            })
-          }}
-          onLookAgain={() => {
-            did('look at the settings again', open.place.id)
-            setChange(linesFor(open.place.id))
-          }}
-          onClose={close}
-        />
+        <OwnServer key={open.place.id}>
+          {({ isSaving, refused, send, drop }) => (
+            <HooksChange
+              {...open}
+              change={change}
+              off={off}
+              isSaving={isSaving}
+              refused={refused}
+              onYes={(place, given) => {
+                did(open.does, { place: place.id, file: given.file, lines: given.lines })
+                send(() => {
+                  const added = open.does === 'add'
+                  // Only the place that the yes was about.
+                  setPlaces((now) => now.map((one) => (one.id === place.id ? { ...one, added, last_sign: null } : one)))
+                  close()
+                })
+              }}
+              onLookAgain={() => {
+                did('look at the settings again', open.place.id)
+                // The last no was about the lines as they were.
+                drop()
+                setChange(linesFor(open.place.id))
+              }}
+              onClose={close}
+            />
+          )}
+        </OwnServer>
       )}
     </>
   )

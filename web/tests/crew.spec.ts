@@ -351,6 +351,15 @@ test('a form that the server says no to stays as it is, and can be sent again', 
   // A no can be about anything. It stands at the foot, and the button stays on.
   await answer(page, 'There is no team WEB any more.')
   await expect(dialog(page).locator('.dialog-foot').getByRole('alert')).toHaveText('There is no team WEB any more.')
+  // It is about this form, as it was sent: not about another question, and not about the next try.
+  await press(page, 'Cancel')
+  await choose(page, 'agent-b', 'Retire…')
+  await expect(dialog(page)).toContainText('agent-b is working on TST-21.')
+  await expect(dialog(page).getByRole('alert')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await press(page, 'Go on writing about a new agent')
+  await expect(name).toHaveValue('agent-k')
+  await expect(dialog(page).getByRole('alert')).toHaveCount(0)
   await name.fill('agent-m')
   await expect(button(page, 'Add agent-m')).toBeEnabled()
   await press(page, 'Add agent-m')
@@ -365,7 +374,9 @@ test('a form that the server says no to stays as it is, and can be sent again', 
 })
 
 test('changing an agent asks only for what was changed here, and says so if somebody else was faster', async ({ page }) => {
-  await open(page, 'crew', { wait: '1' })
+  // A page that doesn't drop the last answer when its window closes or sends again. The form has to know by itself
+  // what an answer is about.
+  await open(page, 'crew', { wait: '1', careless: '1' })
   await choose(page, 'agent-a', 'Change it')
   await expect(page.getByRole('dialog', { name: 'Change agent-a' })).toBeVisible()
   const name = dialog(page).getByRole('textbox', { name: 'Name' })
@@ -388,8 +399,14 @@ test('changing an agent asks only for what was changed here, and says so if some
   await good.fill('Quiet work')
   await good.press('Enter')
   await tell(page, 'gallery-changed', 'Loud work')
-  const both = page.getByRole('alertdialog', { name: 'Somebody changed what it is good at of agent-n just before you' })
+  const both = page.getByRole('alertdialog', { name: 'Somebody changed what agent-n is good at', exact: true })
   await expect(both).toContainText('It was “Whatever comes” when you began.')
+  // Closed without an answer, and sent again: the same answer is shown again.
+  await page.keyboard.press('Escape')
+  await expect(both).toHaveCount(0)
+  await good.press('Enter')
+  await tell(page, 'gallery-changed', 'Loud work')
+  await expect(both).toBeVisible()
   await both.getByRole('button', { name: 'Use “Quiet work”' }).press('Enter')
   expect((await did(page)).at(-1)).toEqual(['change', [{ field: 'strengths', from: 'Loud work', to: 'Quiet work' }]])
   await answer(page)
@@ -404,6 +421,11 @@ test('changing an agent asks only for what was changed here, and says so if some
   await expect(line(page, 'Codex')).toBeVisible()
   await tell(page, 'gallery-changed', 'Fast work')
   await page.goBack()
+  // It is about agent-n, and about nobody else.
+  await choose(page, 'agent-b', 'Change it')
+  await expect(good).toHaveValue('Imports, data clean-up')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await choose(page, 'agent-n', 'Go on writing')
   await expect(both).toBeFocused()
   await page.keyboard.press('Escape')
@@ -416,7 +438,16 @@ test('changing an agent asks only for what was changed here, and says so if some
   // It is retired while its form is open: the form says so, and the words have a place afterwards.
   await choose(page, 'agent-n', 'Change it')
   await name.fill('agent-o')
+  await good.fill('Any work')
+  await good.press('Enter')
+  await tell(page, 'gallery-changed', 'Old work')
+  await expect(both).toBeVisible()
+  const sent = (await didOnly(page, 'change')).length
   await tell(page, 'gallery-retires', 'agent-n')
+  // Whoever chooses now is told why nothing is sent.
+  await both.getByRole('button', { name: 'Use “Any work”' }).press('Enter')
+  await expect(both).toHaveCount(0)
+  expect(await didOnly(page, 'change')).toHaveLength(sent)
   await expect(dialog(page).getByRole('alert')).toHaveText('agent-n was retired meanwhile. What you wrote is kept.')
   await press(page, 'Save')
   await expect(page.getByRole('tooltip')).toHaveText('Not while it is retired')
@@ -429,8 +460,23 @@ test('changing an agent asks only for what was changed here, and says so if some
   // When it is back, its menu leads to those words again.
   await press(page, 'Bring back agent-n')
   await expect(lost).toHaveCount(0)
-  await press(page, 'More about agent-n')
-  await expect(page.getByRole('menuitem', { name: 'Go on writing' })).toBeVisible()
+  await choose(page, 'agent-n', 'Go on writing')
+  await expect(name).toHaveValue('agent-o')
+  await expect(both).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(both).toHaveCount(0)
+  // Nonlinear stops answering while two values are shown. What is chosen is kept, and not sent.
+  await name.press('Enter')
+  expect((await did(page)).at(-1)).toEqual(['change', [
+    { field: 'name', from: 'agent-n', to: 'agent-o' }, { field: 'strengths', from: 'Old work', to: 'Any work' },
+  ]])
+  await tell(page, 'gallery-changed', 'New work')
+  await expect(both).toBeVisible()
+  await tell(page, 'gallery-off')
+  await both.getByRole('button', { name: 'Use “Any work”' }).press('Enter')
+  await expect(dialog(page).getByRole('status')).toHaveText('Nothing was sent. What you chose is kept, so save it when Nonlinear answers again.')
+  expect(await didOnly(page, 'change')).toHaveLength(sent + 1)
+  await expect(good).toHaveValue('Any work')
 })
 
 test('how to sign on: one text to paste, or a command first if the account has a folder of its own', async ({ page }) => {
