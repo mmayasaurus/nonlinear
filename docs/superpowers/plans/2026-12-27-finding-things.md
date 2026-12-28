@@ -54,7 +54,7 @@ We found no trial that shows that meaning search makes agents *finish* more work
 ## How a search goes
 
 1. **What may this one see?** That is asked first, and everything after it looks only there. Today every agent sees every issue, and `Store::search` doesn't know who asks. So the plan takes `Ctx`, `Reach` and `seen` from 9e's Task 2, builds that task first if it isn't there, and adds the rules for pages and folders of stage 7.
-2. **By words:** SQLite finds them as today. **The order is worked out anew from what this one may see.** FTS5's own order (`bm25`) counts how rare a word is in *all* rows, also in those that are filtered out. Tried on 2026-12-27: two hidden rows turned the order of two visible ones around. So the numbers that go into the order (how many texts, how many have the word, how long they are) come only from the texts that the asker may see.
+2. **By words:** SQLite finds them as today. **The order is worked out anew from what this one may see.** FTS5's own order (`bm25`) counts how rare a word is in *all* rows, also in those that are filtered out. Tried on 2026-12-27 with SQLite 3 on this Mac: two hidden rows turned the order of two visible ones around. So the numbers that go into the order (how many texts, how many have the word, how long they are) come only from the texts that the asker may see. The server counts them for each question. They are stored nowhere, and `finder` has no part in it.
 3. **By meaning:** the question becomes numbers, and they are compared with those of every passage that this one may see. 50,000 passages of 256 numbers are 13 MB with one byte for each number, 51 MB with four. Either way all of them can be looked at each time, and nothing cleverer is needed.
 4. **Exact ones first.** A hit that has the asked name, ID or whole phrase stands above all others.
 5. **The rest is joined by place, not by points:** a passage gets `1 / (60 + its place)` from each list that it is in, and the sum decides. That is the usual way ("reciprocal rank fusion"), and it needs no weights.
@@ -236,6 +236,8 @@ below_the_bar_is_no_hit()    two_equal_ones_keep_their_order()    // the same qu
 
 ### Task 4: `finder`, and when it works
 
+**`finding.db` knows nothing about who may see what.** That is asked anew for each question, so a page that becomes private is gone from the next answer, though its numbers are still there. Its places are swapped as a whole with each new version of a text, in one change, and numbers that no place names any more go in the same change. **Two texts with the same paragraph share its numbers, and nobody can tell:** a new passage is found by meaning only after its turn, also when its numbers are there already. Else an agent could write a guess on a page of its own, and see by the time it takes whether a hidden page says the same.
+
 **Files:** Create: `crates/finder/`, `crates/server/src/find/{work,finder,engine}.rs`, `crates/core/src/find/meaning.rs`. Modify: `emptying.rs`, `remains.rs`, `AGENTS.md`, `scripts/` for the release, the list of licenses. Test: `crates/server/tests/{finder,left}.rs`, `crates/core/tests/meaning.rs`, `crates/finder/tests/rules.rs`
 
 **Interfaces — Produces:** `finding.db` with `models(id, name, version, size, bytes, made_at)`, `numbers(print, model, numbers BLOB, PRIMARY KEY(print, model))` and `places(kind, id, version, from_byte, to_byte, print, PRIMARY KEY(kind, id, from_byte))`; then
@@ -262,6 +264,8 @@ if_it_cant_be_shut_in_it_stays_off()             // and words go on, with the re
 another_model_makes_everything_anew()            // and never compares numbers of two models
 emptied_is_gone_here_too()                       // a marker's numbers and place: not in the file, its log or its free pages. A hard stop at each step, two emptyings at once, and an answer of `finder` that comes after it
 the_same_text_somewhere_else_keeps_its_numbers() // two pages with one paragraph, one is emptied
+a_passage_taken_out_in_a_new_version_is_no_hit() // and its numbers go, if nobody else has them. One that only moved is there once
+shared_numbers_dont_show_by_the_time_they_take() // a guess on a page of one's own, with and without a hidden page that says it
 finding_db_can_be_thrown_away()                  // while it runs, too
 finding_db_alone_never_starts_an_empty_nonlinear()   // in `left.rs`, with a real server
 it_is_in_no_backup_no_export_and_no_log()
@@ -269,7 +273,7 @@ nothing_is_fetched_before_get_it_ready()         // and "Get it ready" says wher
 only_an_engine_on_this_mac_is_offered()          // `RunsWhere::MaybeElsewhere` isn't one
 switched_off_nothing_of_it_runs()                // no `finder`, no new numbers, and search answers as before this plan
 ```
-- [ ] **Step 2: Run them, implement, run.** Expected: 18 passed. `finder` runs with the lowest priority, takes 32 passages at a time and ends after 2 quiet minutes.
+- [ ] **Step 2: Run them, implement, run.** Expected: 20 passed. `finder` runs with the lowest priority, takes 32 passages at a time and ends after 2 quiet minutes.
 - [ ] **Step 3 (real Mac): once with Apple's model** and this project's docs. Commit. `git commit -m "finder, server: work out what texts mean, on this Mac"`
 
 ### Task 5: One search
@@ -284,6 +288,7 @@ switched_off_nothing_of_it_runs()                // no `finder`, no new numbers,
 ```rust
 refunds_finds_giving_money_back()   an_id_a_name_and_a_whole_phrase_stand_first()
 hidden_texts_change_nothing()                    // private, closed folder, other team, trash: with rows made to turn FTS5's order around, search and the briefing's decisions are the same byte for byte
+a_text_hidden_after_it_was_read_is_gone_at_once()   // made private, moved to another team, its folder closed: from hits, order, counts and "nothing fits", by words and by meaning. Back again, it is found again
 a_reader_that_nobody_knows_sees_the_least()      // a call of `non mcp` without an agent
 a_hit_opens_the_very_paragraph()                 // with two equal headings and two equal paragraphs; changed since: "This was changed since"
 an_old_page_says_so_in_its_hit()                 // never checked, due, changed since. With 7a
@@ -295,7 +300,7 @@ a_folder_only_looked_at_leaves_nothing()         // and is found by its files' n
 an_older_non_still_searches()                    // a real one of the last release against the new server, and the other way round
 ten_searches_a_second_with_50000_passages()      // each within 100 ms, not counting the wait for the question's own numbers
 ```
-- [ ] **Step 2: Run them, implement, run, commit.** Expected: 13 passed. `git commit -m "core: search by words and by meaning, within what one may see"`
+- [ ] **Step 2: Run them, implement, run, commit.** Expected: 14 passed. `git commit -m "core: search by words and by meaning, within what one may see"`
 
 ### Task 6: `non`, MCP, and the briefing
 
