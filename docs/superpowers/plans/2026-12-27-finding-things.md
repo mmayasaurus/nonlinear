@@ -102,7 +102,7 @@ The first choice is in bold. Rights and money are in sight, the rest is folded u
 
 | Setting | Choices | What can go wrong | Task |
 |---|---|---|---|
-| **Finding** | **On** / Only by words, as before. Then no map, no page that is named because it fits, no numbers, and `finder` never starts | | 4 |
+| **Finding** | **On** / Only by words, as before. Then no map, no page that is named because it fits, no numbers, no `non code`, and `finder` never starts | | 4 |
 | Find by meaning | **On, once you pressed "Get it ready"** / off | "The Mac fetches a small model from Apple once." Only if it isn't there | 4, 7 |
 | Who works out the meaning | **What the Mac brings,** or what Task 1 finds better / an engine of mine on this Mac. Later: on another computer of mine / a service, with my key | At those two: "Each text goes there." At the service: "And it costs." | 4 |
 | When | **Whenever the Mac isn't busy** / only on power / only when I press | "Until then new texts are found by words only." | 4 |
@@ -194,11 +194,11 @@ B   (after 4)  9 the map of the code ─ 10 non, MCP, ⌘K ─ 11 code by meanin
 **Files:** Create: `docs/notes/finding-trial.md`. The code stays in the scratch folder.
 
 - [ ] **Step 1: Make the library and the questions.** The library: this project's own public docs, cut as above, and 300 made-up pages of a small shop, in English, with 40 in German and 20 in Japanese. 60 questions with their right passages, written before anything is measured, and 20 more only for finding the bar for "too weak", so that nothing is set by the questions that it is judged with. The 60: 20 with the page's words, 20 in other words, 10 in another language than the page, 10 that nothing answers. 30 more about the code of this repository: 15 with a name, 15 without.
-- [ ] **Step 2: Write down first what counts:** a question is right if one of its passages is among the first five; by words and meaning together, at least 10 more of the 60 are right among the first five than by words alone; none of the 20 with the page's words gets worse; at least 8 of the 10 without an answer say "Nothing fits".
+- [ ] **Step 2: Write down first what counts:** a question is right if one of its passages is among the first five; by words and meaning together, at least 10 more of the 60 are right among the first five than by words alone; none of the 20 with the page's words gets worse; at least 8 of the 10 without an answer say "Nothing fits". **Code has a bar of its own:** by meaning at least 5 more of the 15 without a name are right than by words and the map.
 - [ ] **Step 3: Measure,** each by itself and joined: words; Apple's model; EmbeddingGemma 2 (text) with 256 and with 768 numbers, in an engine that is on this Mac already, or after the owner's yes to load it. Also: the map alone, by a script that takes the three pages whose lines have the most words of the question.
 - [ ] **Step 4: Measure what it costs:** time for 5,000 pages, memory, warmth of the Mac by `powermetrics` if it can be read without a password, size of the file with one and with four bytes for each number, and whether one byte finds less; time for one question when the model is warm and when it has to be started; 200,000 passages compared in a plain table; tags for a repository of 50,000 files; claims and saves with and without all this going on.
 - [ ] **Step 5: Try the parts:** a crash of `finder` in the middle, Apple's model on a Mac where it isn't there yet, Apple's model and tree-sitter with everything shut but reading their input (`sandbox-exec`, as for the engines of stage 12): if one of them can't live there, that one isn't built. tree-sitter's tags for Rust, TypeScript, Python, Go, Swift and Java: which bring `queries/tags.scm`, with which license, and what do they miss? The Mac's PDFKit for the text of a PDF.
-- [ ] **Step 6: Write what came out, pick, commit.** If the bar isn't reached: take meaning out of this plan, keep words, the map and Part B, and of Task 4 what Part B needs: `finder`, shut in, and its file. `git commit -m "docs: try finding by meaning before building it"`
+- [ ] **Step 6: Write what came out, pick, commit.** If the bar isn't reached: take meaning out of this plan, keep words, the map and Part B, and of Task 4 what Part B needs: `finder`, shut in, and its file. Task 11 goes by the bar for code alone: if that isn't reached, Task 11 isn't built either. `git commit -m "docs: try finding by meaning before building it"`
 
 ### Task 2: Drawings
 
@@ -237,7 +237,7 @@ below_the_bar_is_no_hit()    two_equal_ones_keep_their_order()    // the same qu
 
 ### Task 4: `finder`, and when it works
 
-**`finding.db` knows nothing about who may see what.** That is asked anew for each question, so a page that becomes private is gone from the next answer, though its numbers are still there. Its places are swapped as a whole with each new version of a text, in one change, and numbers that no place names any more go in the same change. **Two passages share their numbers only if name, headings and words are the same, and nobody can tell:** a new passage is found by meaning only after its turn, also when its numbers are there already. Else an agent could write a guess on a page of its own, and see by the time it takes whether a hidden page says the same.
+**`finding.db` knows nothing about who may see what.** That is asked anew for each question, so a page that becomes private is gone from the next answer, though its numbers are still there. Its places are swapped as a whole with each new version of a text, in one change, and numbers that no place names any more go in the same change. So only the newest version of a text is in there, and `version` says which. **What comes late is thrown away:** each batch carries the number of its round. Switching off, "Make it all anew", another model and emptying begin a new round, and an answer of an old one is not kept. **The file has one number for its form and no numbered steps like the main database:** if the number isn't the one that this version of Nonlinear knows, the file is made anew, since nothing in it is the truth. **Two passages share their numbers only if name, headings and words are the same, and nobody can tell:** a new passage is found by meaning only after its turn, also when its numbers are there already. Else an agent could write a guess on a page of its own, and see by the time it takes whether a hidden page says the same.
 
 **Files:** Create: `crates/finder/`, `crates/server/src/find/{work,finder,engine}.rs`, `crates/core/src/find/meaning.rs`. Modify: `emptying.rs`, `remains.rs`, `AGENTS.md`, `scripts/` for the release, the list of licenses. Test: `crates/server/tests/{finder,left}.rs`, `crates/core/tests/meaning.rs`, `crates/finder/tests/rules.rs`
 
@@ -267,14 +267,16 @@ emptied_is_gone_here_too()                       // a marker's numbers and place
 the_same_text_somewhere_else_keeps_its_numbers() // two pages of one name with one paragraph, one is emptied
 a_passage_taken_out_in_a_new_version_is_no_hit() // and its numbers go, if nobody else has them. One that only moved is there once
 shared_numbers_dont_show_by_the_time_they_take() // a guess on a page of one's own, with and without a hidden page that says it
+an_answer_of_an_old_round_is_not_kept()          // switched off, made anew, or another model while a batch is out
 finding_db_can_be_thrown_away()                  // while it runs, too
+another_form_of_the_file_is_made_anew()          // older and newer; search goes on by words meanwhile
 finding_db_alone_never_starts_an_empty_nonlinear()   // in `left.rs`, with a real server
 it_is_in_no_backup_no_export_and_no_log()
 nothing_is_fetched_before_get_it_ready()         // and "Get it ready" says where from and how much
 only_an_engine_on_this_mac_is_offered()          // `RunsWhere::MaybeElsewhere` isn't one
 switched_off_nothing_of_it_runs()                // no `finder`, no new numbers, and search answers as before this plan
 ```
-- [ ] **Step 2: Run them, implement, run.** Expected: 20 passed. `finder` runs with the lowest priority, takes 32 passages at a time and ends after 2 quiet minutes.
+- [ ] **Step 2: Run them, implement, run.** Expected: 22 passed. `finder` runs with the lowest priority, takes 32 passages at a time and ends after 2 quiet minutes.
 - [ ] **Step 3 (real Mac): once with Apple's model** and this project's docs. Commit. `git commit -m "finder, server: work out what texts mean, on this Mac"`
 
 ### Task 5: One search
@@ -338,7 +340,7 @@ Commands: `non search "…" [--words] [--limit 20]`; `non map [NAME] [--all]`. A
 
 **Files:** Create: `crates/finder/src/tags.rs`, `crates/core/src/find/code_map.rs`. Modify: `finding.db`, `emptying.rs`. Test: `crates/finder/tests/tags.rs`, `crates/server/tests/code_map.rs`
 
-**Interfaces — Consumes:** stage 11's fence (Task 3) and watcher (Task 4), `touches` of an issue, the live claims. **Produces:** the tables `made(content, language, name, kind, line, said)` and `used(content, language, name, line)`, by git's hash of the content, and `at(folder, path, content, PRIMARY KEY(folder, path))` for each worktree; then
+**Interfaces — Consumes:** stage 11's fence (Task 3) and watcher (Task 4), `touches` of an issue, the live claims. **Produces:** the tables `made(content, reader, name, kind, line, said)` and `used(content, reader, name, line)`, by git's hash of the content and by who read it (the language, with the version of its package and of our own list of what counts), and `at(folder, path, content, PRIMARY KEY(folder, path))` for each worktree; then
 ```rust
 pub struct Made { pub name: String, pub kind: String, pub line: u32, pub said: String }     // `said`: the line that makes it, as somebody's words
 pub struct FileLine { pub path: String, pub makes: Vec<Made>, pub used_by: u32, pub now: Vec<WhoNow>, pub issues: Vec<String>, pub decisions: Vec<i64> }
@@ -351,6 +353,8 @@ CodeMap::of(ctx: &Ctx, folder: i64, size: Size, near: &[String]) -> Result<Vec<F
 ```rust
 each_language_names_what_a_file_makes_and_uses()   // small files written for this, one for each language of Task 1
 one_content_is_read_once_for_ten_worktrees()       a_changed_file_is_there_within_a_second()
+a_slow_look_never_overwrites_a_newer_one()       // the file is looked at once more before its place is written: another content by now, and nothing is kept
+another_reader_reads_everything_anew()           // a new version of a language's package, or of our list
 two_worktrees_keep_their_own_names_and_unsaved_work()   // one renames a file, one has a file that git doesn't know yet
 files_that_others_use_come_first()                 // and those near the issue's files before them
 who_works_in_a_file_stands_beside_it()             // for an agent only names and issues that it may see, and nothing else about them
@@ -361,17 +365,17 @@ a_language_nobody_knows_is_named_and_found_by_words()
 nothing_of_the_project_runs()                      // a repository whose every setting would start a program
 a_text_in_the_code_is_somebodys_words()            // names and comments are quoted in the map
 ```
-- [ ] **Step 2: Run them, implement, run, commit.** Expected: 12 passed. `git commit -m "finder: know what each file of code makes and uses"`
+- [ ] **Step 2: Run them, implement, run, commit.** Expected: 14 passed. `git commit -m "finder: know what each file of code makes and uses"`
 
 ### Task 10: `non code`, MCP, and `⌘K`
 
-- [ ] **Step 1: Write the failing tests:** `non code map [PATH] [--all]`, `non code find NAME`, `non code search "…" [--in PATH]`, all as MCP tools, with the size of the map as set; `find` names where it is made first, then where it is used, by file and line; two things of one name are both there; with a language server on, its answer comes first and is called "exact"; `code search` finds any text, also in a language that nobody knows, a settings file and a file that git doesn't know yet, by stage 11's `CodeFind` and its fence, with "Code by meaning" off; an agent gets only the repositories of its project, by all three; the briefing of an issue that names files says what they make and who uses them, in at most 10 lines or as set; `⌘K` finds a name from the code and opens its line in stage 11's editor; the map beside the Code tab, by keyboard.
+- [ ] **Step 1: Write the failing tests:** `non code map [PATH] [--all]`, `non code find NAME`, `non code search "…" [--in PATH]`, all as MCP tools, with the size of the map as set; `find` names where it is made first, then where it is used, by file and line; two things of one name are both there; with a language server on, its answer comes first and is called "exact"; `code search` finds any text, also in a language that nobody knows, a settings file and a file that git doesn't know yet, by stage 11's `CodeFind` and its fence, with "Code by meaning" off; with "Finding" off all three say so and answer nothing, while the owner's own search over files (stage 11) goes on; an agent gets only the repositories of its project, by all three; the briefing of an issue that names files says what they make and who uses them, in at most 10 lines or as set; `⌘K` finds a name from the code and opens its line in stage 11's editor; the map beside the Code tab, by keyboard.
 - [ ] **Step 2: Implement, commit.** `git commit -m "non, web: find your way in the code"`
 
 ### Task 11: Code by meaning, as a switch
 
 - [ ] **Step 1: Write the failing tests:** off at first, and nothing of the code is worked on then; on for one worktree or folder and off for another with the same content, each finds only what it should; a passage is one function or one type with its name and file before it; generated, ignored and password files never; a question without a name finds the function, with why; `code find` with words that are no name uses it, and says so; off again: its numbers are gone; ten worktrees cost little more than one.
-- [ ] **Step 2: Implement, measure with Task 1's 30 questions, commit.** If it brings less than 5 more of the 15 without a name, the switch says so in its sentence. `git commit -m "finder: find code by meaning, where the owner wants it"`
+- [ ] **Step 2: Implement, measure with Task 1's 30 questions, commit.** If it brings less than in the trial, the switch says so in its sentence. `git commit -m "finder: find code by meaning, where the owner wants it"`
 
 ### Task 12: Prove Part B
 
