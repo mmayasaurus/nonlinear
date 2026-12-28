@@ -4,6 +4,7 @@ import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import { callName } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
 import { asFrom, bothTexts, changedIn, changesBlockers, changesOf, choiceOf, claimIn, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withClaim, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
@@ -461,11 +462,14 @@ export class Line {
       this.send()
       return
     }
+    // A core conflict comes after the check for a saved reply. A 400 can
+    // come from an incomplete call, and hooks check the file first.
+    if (why.status === 409 && callName(one.op) !== 'change_hooks') delete one.mayBeDone
+    else if (why.status >= 500 || one.unsure) one.mayBeDone = true
     one.unsure = false
     one.says = why.message
     this.#noes += 1
     if (why.status === 409 && field !== undefined && now !== undefined) {
-      delete one.mayBeDone
       one.state = 'changed'
       const mine = changedIn(one.op, field, changed, what)
       const issue = field === 'status' && claimIn(now) ? (changed as { issue?: string } | null)?.issue ?? what : undefined
@@ -473,7 +477,6 @@ export class Line {
       one.clash = { about: what ?? '', ...(asked && { what: asked }), field, now: field === 'labels' || field === 'owners' ? now : asFrom(field, now) }
     } else {
       one.state = 'refused'
-      if (why.status >= 500) one.mayBeDone = true
     }
     // Whoever changed it once more meanwhile wants that, and not this one.
     one.untilLoad = this.#around.askFor(one.op)
@@ -559,6 +562,8 @@ export class Line {
   #remember(before: Before[], entry: Before) {
     // A submitted text can still have a draft while it waits for its answer.
     const pref = prefOf(entry.op)
+    // A removal has no words to keep. The same key can name another draft now.
+    if (pref && isDraftKey(pref.key) && pref.value === null) return
     if (pref && isDraftKey(pref.key) && before.some(({ data, op }) => {
       if (data !== this.#data) return false
       const old = prefOf(op)

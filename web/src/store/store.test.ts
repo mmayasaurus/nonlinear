@@ -7,7 +7,7 @@ import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { fewBasics, filing, Listed, row, type Held } from './listed.ts'
-import { asKept, isKeptIn, prefOf } from './ops.ts'
+import { asKept, isKeptIn, prefOf, textOf } from './ops.ts'
 import { same } from './shown.ts'
 import { Store, type Patience, type PutAway } from './store.ts'
 import { words } from './words.ts'
@@ -4162,9 +4162,10 @@ test('a check without a text and one with it', async () => {
   expect(store.drafts('TST-1').drafts['check']?.text).toBe('A long reason')
 })
 
-test.each([1, 2])('saving an older edit again leaves a newer refusal in the list after %i tries', async (tries) => {
+test.each([1, 2])('taking an earlier title along leaves the displaced words in a notice after %i tries', async (tries) => {
   const server = one()
   const store = await open(server)
+  const notices = putAwayIn(store)
   server.byHand.add('edit')
   store.call(change('title', 'The issue TST-1', 'Older')).catch(() => undefined)
   server.goAway()
@@ -4184,7 +4185,10 @@ test.each([1, 2])('saving an older edit again leaves a newer refusal in the list
   }
   held(server).answer([1])
   await until('the older edit to save', () => !JSON.stringify(opsOf(store)).includes('Older'))
-  expect(JSON.stringify(opsOf(store))).toContain('Newer, and long')
+  expect(store.unsaved()).toEqual([])
+  expect(notices).toMatchObject([{ text: 'Newer, and long' }])
+  notices[0]?.undo()
+  await until('the refused words to come back', () => store.drafts('TST-1').drafts['title']?.text === 'Newer, and long')
 })
 
 test('a question about a label stays open when another label is saved', async () => {
@@ -4959,4 +4963,136 @@ test('separate queue keeps an old priority visible without holding up closing', 
   await loadBackup(server, store)
   expect(store.unsaved()).toMatchObject([{ says: words.otherData }])
   expect(store.leave()).toBe('done')
+})
+
+test.each(['clear', 'put away', 'move', 'while loading'])('an earlier removal leaves the backup draft alone (%s)', async (how) => {
+  const server = one()
+  const store = await open(server)
+  const key = 'draft.TST-1.comment'
+  store.write('TST-1', 'comment', 'Earlier')
+  store.saveDrafts()
+  await until('saved', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  const sent = { comment: { id: 'TST-1', body: 'Earlier' } }
+  store.call(sent).catch(() => undefined)
+  if (how === 'move') {
+    store.call({ window: { set_draft: { key, value: null, there: 'Earlier', copied_to: ['draft.OTH-1.comment', 'Earlier'] } } }).catch(() => undefined)
+  } else if (how === 'put away') store.putAway('TST-1', 'comment', 'Earlier')
+  else if (how === 'clear') store.write('TST-1', 'comment', null)
+  server.byHand.add('rows')
+  server.comeBack('two', { rows: [row('TST-1')], at: 1 })
+  server.drafts.set(key, { key, at: 1, value: { from: '', text: 'Backup draft' } })
+  await until('loading', () => server.held.length > 0)
+  if (how === 'while loading') store.write('TST-1', 'comment', null)
+  server.byHand.clear()
+  held(server).answer()
+  await until('back', () => store.standing().is === 'here')
+  const removal = store.unsaved().find(({ op }) => prefOf(op)?.key === key)
+  removal?.again()
+  expect(draftOn(server, key)).toBe('Backup draft')
+  expect(removal).toBeUndefined()
+  expect(opsOf(store)).toEqual([sent])
+})
+
+test.each(['key', 'failed load', 'close', 'last', 'page gone'])('typing on an unfinished board stays in Not saved (%s)', async (how) => {
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  server.byHand.add('rows')
+  server.comeBack('two', { rows: [row('TST-1')], at: 1 })
+  await until('loading', () => server.held.length > 0)
+  store.write('TST-1', 'comment', 'While loading')
+  if (how === 'key') {
+    held(server).refuse(401, 'Open a new window.')
+    await until('over', () => store.standing().is === 'over')
+  } else if (how === 'failed load') {
+    held(server).refuse(500, 'Try again.')
+    await until('the failure', () => server.streams === 0)
+  } else if (how === 'close') expect(store.leave()).toBe('needs_you')
+  else if (how === 'last') store.leave('last')
+  else store.close()
+  expect(store.unshown()).toMatchObject([{ needsYou: true, says: how === 'key' ? words.over : words.otherData }])
+  expect(store.unshown().map(({ op }) => textOf(prefOf(op)?.value))).toEqual(['While loading'])
+  expect(store.drafts('TST-1').states['comment']).toBeUndefined()
+  expect(server.names()).not.toContain('set_draft')
+  if (how === 'key') {
+    store.write('TST-1', 'comment', 'Afterwards')
+    expect(store.drafts('TST-1').states['comment']).toMatchObject({ says: words.over })
+    store.saveDrafts()
+    expect(store.unshown().map(({ says }) => says)).toEqual([words.over, words.over])
+  }
+})
+
+test('taking an earlier priority along replaces a refusal on the new board', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  const earlier = change('priority', 0, 3)
+  store.call(earlier).catch(() => undefined)
+  await loadBackup(server, store)
+  const take = store.unsaved()[0]
+  server.byHand.add('edit')
+  const current = outcome(store.call(change('priority', 0, 2)))
+  held(server).refuse(400, 'Try again.')
+  await current
+  const refused = store.unsaved().find(({ state }) => state === 'refused')
+  take?.again()
+  expect(opsOf(store)).toEqual([earlier])
+  held(server).refuse(400, 'Try later.')
+  await until('the new refusal', () => store.unsaved()[0]?.says === 'Try later.')
+  refused?.again()
+  expect(server.held).toHaveLength(0)
+  expect(opsOf(store)).toEqual([earlier])
+})
+
+test.each([400, 401, 403, 404, 408, 409, 413, 429, 500])('after an uncertain edit only a core conflict settles the warning (%i)', async (status) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit')
+  const first = outcome(store.call(change('priority', 0, 2)))
+  const id = held(server).call.request_id
+  held(server).refuse(500, 'Check first.')
+  await first
+  store.unsaved()[0]?.again()
+  held(server).refuse(status, 'Try later.')
+  if (status === 401) {
+    await until('the key to expire', () => store.standing().is === 'over')
+    expect(store.unsaved()).toMatchObject([{ mayBeDone: true, says: words.overUnsure }])
+    return
+  }
+  await until('the refusal', () => store.unsaved()[0]?.says === 'Try later.')
+  expect(store.unsaved()[0]?.mayBeDone).toBe(status !== 409)
+  store.unsaved()[0]?.again()
+  expect(held(server).call.request_id === id).toBe(status !== 409)
+})
+
+test('after a lost reply an early refusal still leaves the request in doubt', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('comment')
+  const first = outcome(store.call({ comment: { id: 'TST-1', body: 'Only once' } }))
+  const id = held(server).call.request_id
+  held(server).lose({ done: true })
+  await until('retry', () => server.held.length > 0)
+  held(server).refuse(400, 'Not all of it arrived.')
+  await first
+  expect(store.unsaved()[0]?.mayBeDone).toBe(true)
+  store.unsaved()[0]?.again()
+  expect(held(server).call.request_id).toBe(id)
+})
+
+test('after an uncertain change a conflict on the hook file gives no proof about the first try', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('change_hooks')
+  const first = outcome(store.call({ window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } }))
+  held(server).refuse(500, 'Check first.')
+  await first
+  store.unsaved()[0]?.again()
+  held(server).refuse(409, 'The file changed.')
+  await until('the conflict', () => store.unsaved()[0]?.says === 'The file changed.')
+  expect(store.unsaved()[0]?.mayBeDone).toBe(true)
 })

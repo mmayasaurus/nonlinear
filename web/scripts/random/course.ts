@@ -7,7 +7,7 @@
 
 import { advance, clock, jump, settle } from './clock.ts'
 import { Refused } from '../../src/store/carrier.ts'
-import { kindOf } from '../../src/store/calls.ts'
+import { callName, kindOf } from '../../src/store/calls.ts'
 import { changesOf, draftPlace, hadOf, prefOf, textOf } from '../../src/store/ops.ts'
 import { same } from '../../src/store/shown.ts'
 import { Store, type Unsaved } from '../../src/store/store.ts'
@@ -277,7 +277,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
   const noteHeld = () => {
     for (const win of wins) {
       // Check requests too, even ones the server never heard or refused.
-      const earlier = win.store.unsaved().filter(({ says }) => says === words.otherData)
+      const earlier = win.store.unsaved().filter(({ before }) => before !== undefined)
       for (const { op, key } of earlier) {
         if (!win.held.has(String(key))) for (const token of writtenBy(op)) win.notTaken.add(token)
       }
@@ -1122,6 +1122,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       const { store, net } = win
       await calm(6, 250)
       store.write(issue, 'comment', 'Backup draft')
+      store.write(issue, 'description', 'Backup description')
       store.saveDrafts()
       await calm(6, 250)
       const backup = world.backups.length
@@ -1158,15 +1159,31 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       world.kill(() => false)
       await advance(2500)
       store.write(issue, 'comment', 'Old comment')
+      store.write(issue, 'description', null)
       store.saveDrafts()
+      const priority = (to: number) => store.edit([{ what: { issue }, changes: [{ field: 'priority', from: 0, to }] }]).catch(() => undefined)
+      const earlierPriority = priority(3)
       const before = net.sent.length
       world.start({ backup })
       await calm(22, 500)
+      await earlierPriority
       const draft = () => store.drafts(issue).drafts['comment']?.text
       if (draft() !== 'Backup draft') breaks('shown is not what is there', 'The earlier draft hid the backup draft.')
       const earlierDraft = store.unsaved().find(({ op }) => textOf(prefOf(op)?.value) === 'Old comment')
       const back = earlierDraft?.drop()
       if (!back || back() || draft() !== 'Backup draft') breaks('lost', 'Undo of the earlier comment draft.')
+      const removal = store.unsaved().find(({ op }) => prefOf(op)?.key === `draft.${issue}.description`)
+      removal?.again()
+      await calm(5, 250)
+      if (removal || store.drafts(issue).drafts['description']?.text !== 'Backup description') breaks('other data', 'An earlier removal could clear the backup draft.')
+      const refusedPriority = priority(2)
+      await refuse()
+      await refusedPriority
+      store.unsaved().find(({ before, op }) => before !== undefined && changesOf(op).some(({ change }) => change.field === 'priority'))?.again()
+      await calm(5, 250)
+      if (world.view(issue)?.priority !== 3 || store.unsaved().some(({ op }) => changesOf(op).some(({ change }) => change.field === 'priority'))) {
+        breaks('replaced choice', 'Taking the earlier priority along left the refused priority in the list.')
+      }
       const newTitle = title(world.view(issue)?.title ?? '', 'New title')
       const newCheck = check('New reason')
       await calm(8, 250)
@@ -1186,6 +1203,28 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       }
       if (textOf(world.data.drafts.get(`draft.${issue}.comment`)?.value) !== 'Backup draft\n\nNew comment' ||
           world.view(issue)?.title !== 'New title' || world.data.checks.get(issue) !== false || !sent.includes('New reason')) breaks('lost', 'The new words did not reach the backup.')
+
+      if (how.newKeys) {
+        // Lose the key after the window recognises the backup, before the rows arrive.
+        const loading = open()
+        await calm(6, 250)
+        world.kill(() => false)
+        await advance(2500)
+        world.start({ backup })
+        const rows = () => world.flights.find((one) => one.net === loading.net && callName(one.call.op) === 'rows')
+        for (let n = 0; n < 22 && !rows(); n++) {
+          world.pump()
+          await advance(500)
+        }
+        const read = rows()
+        if (!read) throw new Error('The backup was never asked for.')
+        loading.store.write(issue, 'comment', 'While loading')
+        read.said = new Refused(401, { message: 'Open a new window.', detail: null })
+        world.deliver(read)
+        await settle()
+        const kept = loading.store.unshown().find(({ op }) => textOf(prefOf(op)?.value) === 'While loading')
+        if (loading.store.standing().is !== 'over' || kept?.says !== words.over) breaks('lost', 'Words typed while the backup loaded were not kept for copying.')
+      }
     }
   } catch (why) {
     breaks('threw', why instanceof Error ? `${why.message}\n${why.stack ?? ''}` : String(why))

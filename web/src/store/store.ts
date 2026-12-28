@@ -402,7 +402,7 @@ export class Store {
   readonly leave = (how: 'begin' | 'ask' | 'stayed' | 'last' = 'begin'): Leaving => {
     if (how === 'last') return this.#lastWords()
     if (how === 'begin' || this.#noesBefore === undefined) {
-      this.saveDrafts()
+      this.#saveForClose()
       this.#noesBefore = this.#line.noes()
       this.#line.send()
     }
@@ -422,7 +422,7 @@ export class Store {
       for (const { about, name, draft } of draftsOf(op)) this.#keepDraft(about, name, draft)
     }
     this.#line.keepReasons()
-    this.saveDrafts()
+    this.#saveForClose()
     this.#line.send()
     const isDraft = (op: Op) => isDraftKey(prefOf(op)?.key ?? '')
     return this.#canSend() && this.#line.hasOnItsWay(isDraft) ? 'saving' : 'done'
@@ -442,7 +442,7 @@ export class Store {
     if (this.#isSure) this.#sureUntil = Date.now()
     // Else some would go twice, and all together may only have 64 KB.
     this.#isGoing = true
-    this.saveDrafts()
+    this.#saveForClose()
     this.#line.sendLast()
     this.#isGoing = false
   }
@@ -777,6 +777,7 @@ export class Store {
       for (const one of asked) one.isOld = true
       if (why instanceof Refused) this.#trouble = why.message
       if (why instanceof Refused && why.status === 401) this.#isOver(why.message)
+      else if (this.#previous) this.#finishDrafts()
       // Whoever follows the changes finds out what is wrong, and tries again. Not a stream
       // that began since: that one loads all of it for itself.
       stream?.abort()
@@ -1412,6 +1413,11 @@ export class Store {
     this.#over.clear()
   }
 
+  #saveForClose() {
+    if (this.#previous) this.#finishDrafts()
+    else this.saveDrafts()
+  }
+
   /** Saves at once what is still being typed. */
   readonly saveDrafts = () => {
     for (const key of [...this.#typing.keys()]) this.#saveDraft(key)
@@ -1419,7 +1425,7 @@ export class Store {
 
   #saveDraft(key: string, finishing = false) {
     const typing = this.#typing.get(key)
-    if (!typing || (this.#previous && !finishing)) return
+    if (!typing || (this.#previous && this.#loading && !finishing)) return
     clearTimeout(typing.timer)
     this.#typing.delete(key)
     this.setPref(key, typing.value)
@@ -1471,6 +1477,8 @@ export class Store {
     if (state === 'refused' || state === 'changed') return { state: 'refused', says }
     if (state === 'only_here') return { state, says }
     if (state === undefined && !this.#typing.has(key)) return { state: 'saved' }
+    if (this.#standing.is === 'over') return { state: 'only_here', says: words.over }
+    if (this.#previous) return { state: 'only_here', says: words.otherData }
     return this.#standing.is === 'here' ? { state: 'saving' } : { state: 'only_here', says: words.onlyHere }
   }
 
@@ -1500,7 +1508,7 @@ export class Store {
       return true
     }
     return {
-      ...entry, state: 'only_here', says: words.otherData, needsYou: true, canDrop: true,
+      ...entry, state: 'only_here', says: this.#standing.is === 'over' ? words.over : words.otherData, needsYou: true, canDrop: true,
       answer: () => undefined,
       again: () => {
         if (this.#previous || this.#standing.is === 'over' || !remove()) return
@@ -1512,7 +1520,7 @@ export class Store {
           this.#draw()
         } else {
           // Use the original expectations. If the field has changed, ask first.
-          this.#line.add(op, [], entry.key).answer.catch(() => {
+          this.#line.add(op).answer.catch(() => {
             // The new request has its own place in Not saved.
           })
         }
@@ -1585,7 +1593,8 @@ export class Store {
     if (this.#standing.is === 'over') return
     this.#isSure = false
     this.#standing = { is: 'over', asOf: this.#lastHeard, says }
-    this.saveDrafts()
+    this.#saveForClose()
+    this.#previous = undefined
     this.#line.hold()
     this.#stream?.abort()
     this.#wake?.()
