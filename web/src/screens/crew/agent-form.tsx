@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { faceName, faceNames, Portrait, type FaceName } from '../../icons/portraits.tsx'
 import { BothValues } from '../../parts/both-values.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -93,6 +93,14 @@ function Form(props: AgentFormProps) {
   // If the writing began earlier, as it was then. What goes to the server says what stood
   // there when the writing began, so that the server can tell if somebody changed it since.
   const [was, setWas] = useState(() => (opened ? asItWas(writing.drafts, opened) : undefined))
+  // The answer can come after more typing, even after the form has closed.
+  const latest = useRef(writing.drafts)
+  useLayoutEffect(() => { latest.current = writing.drafts }, [writing.drafts])
+  const keepBase = (next: CrewView, isKept: boolean) => {
+    setWas(next)
+    if (isKept) writing.write(draft('was'), JSON.stringify(next))
+    else writing.throwAway(draft('was'))
+  }
   const form = useId()
 
   const taken = [...crew, ...retired].filter((one) => one.id !== id).map(({ portrait }) => portrait)
@@ -125,8 +133,16 @@ function Form(props: AgentFormProps) {
     const { agent, changes } = toSend(shown, from, accounts)
     const sent = WRITTEN.map((part) => [part, writing.drafts[draft(part)]?.text] as const)
     const then = () => {
+      const hasMore = sent.some(([part, text]) => {
+        const now = latest.current[draft(part)]
+        return now !== undefined && now.text !== text
+      })
       for (const [part, text] of sent) if (text !== undefined) writing.putAway(draft(part), text)
-      writing.throwAway(draft('was'))
+      if (from && changes) {
+        // Only what we sent is known. Other fields may have changed in another window.
+        const next = { ...from, ...Object.fromEntries(changes.map(({ field, to }) => [field, to])) }
+        keepBase(next, hasMore)
+      }
     }
     if (props.was === undefined) props.onAdd(agent, then)
     else if (changes === null || changes.length === 0) {
@@ -151,9 +167,7 @@ function Form(props: AgentFormProps) {
   const goOnFrom = ({ field, there }: ChangedMeanwhile, isKept = true): CrewView | undefined => {
     if (!was) return undefined
     const next = { ...was, [field]: there, ...(field === 'teams' && { teams_in_trash: inTrashNow }) }
-    setWas(next)
-    if (isKept) writing.write(draft('was'), JSON.stringify(next))
-    else writing.throwAway(draft('was'))
+    keepBase(next, isKept)
     return next
   }
   // While it is being saved nobody would hear whether it worked.

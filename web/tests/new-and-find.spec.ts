@@ -1107,6 +1107,24 @@ test('a line that means something else by now is gone, and several issues have t
   await expect(did(page)).toHaveText(['It would do this with TST-14, TST-21, TST-34: trash'])
 })
 
+test('Enter waits when another issue takes the mark in the command menu', async ({ page }) => {
+  await openStill(page)
+  await press(page, 'Find or do something')
+  await page.keyboard.type('tracker')
+  await page.clock.runFor(150)
+  await expect(marked(page)).toHaveText(/^TST-21/)
+  // Before an arrow or the pointer has chosen a line, the mark follows the first result.
+  await nowFound(page, 'TST-32')
+  await expect(marked(page)).toHaveText(/^TST-32/)
+  await expect(menu(page).getByRole('searchbox')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(menu(page)).toBeVisible()
+  await expect(did(page)).toHaveCount(0)
+  await page.clock.runFor(450)
+  await page.keyboard.press('Enter')
+  await expect(did(page)).toHaveText('This would open TST-32')
+})
+
 test('a press counts for the line on which it began, or for none', async ({ page }) => {
   await openStill(page)
   await press(page, 'Find or do something')
@@ -1208,6 +1226,25 @@ for (const [size, mode, name] of [[BIG, 'light', 'Search'], [SMALL, 'light', 'Se
     await picture(page, name)
   })
 }
+
+test('Enter waits when the last search hit goes and the one above it gets the mark', async ({ page }) => {
+  await openStill(page)
+  await press(page, 'Go to the search page')
+  await tryThis(page, { many: 3 })
+  await page.keyboard.type('marker')
+  await expect(hits(page)).toHaveCount(3)
+  await page.keyboard.press('ArrowUp')
+  await expect(hits(page).nth(2)).toHaveAttribute('data-focused', 'true')
+  await tryThis(page, { many: 2 })
+  await expect(hits(page)).toHaveCount(2)
+  await expect(hits(page).nth(1)).toHaveAttribute('data-focused', 'true')
+  await expect(search(page)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(did(page)).toHaveCount(0)
+  await page.clock.runFor(450)
+  await page.keyboard.press('Enter')
+  await expect(did(page)).toHaveText(/^This would open TST-101,/)
+})
 
 test('Search by keyboard alone: the arrows go through what was found, and Esc goes back', async ({ page }) => {
   await openGallery(page)
