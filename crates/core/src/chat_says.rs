@@ -41,6 +41,8 @@ const WORDS_AT_ONCE: usize = 1_000_000;
 /// that at first.
 const NAME_SHOWN: usize = 60;
 const BEGINNING: usize = 2000;
+/// How often `shown` looks for what means nothing before it leaves out everything invisible.
+const ROUNDS: usize = 4;
 /// The answers that are still coming, the oldest first. An index has the same condition.
 const COMING: &str = "SELECT id FROM chat_said WHERE state = 'coming' ORDER BY id";
 
@@ -479,10 +481,17 @@ fn fits(words: &str, files: &[NewChatFile]) -> Result<Vec<String>, CoreError> {
 /// What of a text shows, on one line. Line breaks and tabs are spaces, and what the name of
 /// a chat refuses is left out: control characters, what turns the text around it, and what
 /// can't be seen.
+///
+/// The time it takes grows with the length of the text and no faster, whatever the text is.
+/// It can be a model's, and everybody who saves may be waiting.
 pub(crate) fn shown(text: &str) -> String {
+    if says_nothing(text) {
+        return String::new();
+    }
     let space = |c: char| if c.is_whitespace() { ' ' } else { c };
     let mut text: String = text.chars().map(space).collect();
-    // Until nothing more goes: without one of them, the next can stand where it means nothing.
+    let mut rounds = 0;
+    // Again, because without one of them the next can stand where it means nothing.
     loop {
         let marked = hidden_in(&text).into_iter();
         let seen = marked.filter(|(c, why)| why.is_none() && !is_hidden(*c));
@@ -491,16 +500,24 @@ pub(crate) fn shown(text: &str) -> String {
             return one_line(&text);
         }
         text = seen;
+        rounds += 1;
+        if rounds == ROUNDS {
+            // Invisible ones that hang on one another, each kept by the one before it. A
+            // text can be made so that every round takes away one. None of them is worth
+            // that, so all of them go, and nothing is left that another round could mark.
+            text.retain(|c| !is_invisible(c));
+        }
     }
 }
 
-/// Whether nothing of a text shows. Everything that asks whether a message has words asks
-/// this, or whether the words are `''`, which such a message is saved with.
+/// Whether nothing of a text shows: no character of it is anything but a space, a control
+/// character or one that can't be seen. Everything that asks whether a message has words
+/// asks this, or whether the words are `''`, which such a message is saved with.
+///
+/// It stops at the first character that shows, which nearly every text begins with.
 pub(crate) fn says_nothing(words: &str) -> bool {
-    // A letter or a digit that can be seen always shows, and nearly every text has one near
-    // its beginning. So a long text isn't read to its end for this, inside a change.
-    let plain = |c: char| c.is_alphanumeric() && !is_invisible(c);
-    !words.chars().any(plain) && shown(words).is_empty()
+    let shows = |c: char| !c.is_whitespace() && !c.is_control() && !is_invisible(c);
+    !words.chars().any(shows)
 }
 
 /// How a chat is called until the owner names it: by how its first message begins, or by

@@ -667,6 +667,10 @@ fn a_message_that_says_nothing_is_called_by_its_file_or_refused() {
         "\0",
         "\u{202e}",
         " \t\r\n\u{85}",
+        // A joiner or a selector alone, which a name may have between other things.
+        "\u{200d}",
+        "\u{fe0f}",
+        "\u{200c}\u{fe01} \u{200d}\u{fe0f}",
     ];
     for words in nothing {
         let chat = new_chat(&b);
@@ -693,6 +697,98 @@ fn a_message_that_says_nothing_is_called_by_its_file_or_refused() {
         assert_eq!(said(&b.store, chat)[1].1, "", "{words:?}");
         assert_eq!(so_far(&b, chat, 1000), "", "{words:?}");
     }
+}
+
+/// Runs something that has to be over within a second, and gives back what came of it.
+fn within_a_second<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> T {
+    let (send, done) = mpsc::channel();
+    thread::spawn(move || send.send(run()));
+    let came = done.recv_timeout(Duration::from_secs(1));
+    came.expect("it took longer than a second")
+}
+
+/// A text that a model can write: a dash, and then so many pairs of a selector and a joiner,
+/// each of which means nothing where it stands only once the one before it is gone.
+fn hidden(pairs: usize) -> String {
+    format!("-{}", "\u{fe01}\u{200d}".repeat(pairs))
+}
+
+/// The words of an answer are a model's, and they can be anything. Whatever they are, the
+/// end of the answer takes no time that grows faster than they do, because everybody else
+/// who saves waits for it.
+#[test]
+fn an_answer_of_hidden_characters_ends_within_a_second_while_somebody_else_saves() {
+    let b = Bench::quick();
+    let (one, other, third) = (new_chat(&b), new_chat(&b), new_chat(&b));
+    let with_a_dash = take(&b, say(&b, one, "Go."));
+    let all_hidden = take(&b, say(&b, other, "Go."));
+    let long = hidden(50_000);
+    assert_eq!(
+        add(&b.store, &[(with_a_dash, &long), (all_hidden, &long[1..])]),
+        [0; 0]
+    );
+    let Bench {
+        store, dir: _dir, ..
+    } = b;
+    let store = Arc::new(store);
+    let (ends, says) = (Arc::clone(&store), Arc::clone(&store));
+    let began = Instant::now();
+    let ended = thread::spawn(move || {
+        let first = ends.chat_said(with_a_dash, SaidState::Whole).unwrap();
+        first && ends.chat_said(all_hidden, SaidState::Stopped).unwrap()
+    });
+    // Somebody else says something meanwhile, and waits no longer than that.
+    let waited = within_a_second(move || {
+        says.chat_say(&owner_ctx(), third, "Meanwhile.", &[])
+            .unwrap();
+        ended.join().unwrap()
+    });
+    assert!(waited, "both answers end");
+    assert!(began.elapsed() < Duration::from_secs(1));
+    // The one with a dash says something, so it is kept as it came. The other says nothing.
+    assert!(said(&store, one)[1].1 == long);
+    assert_eq!(said(&store, other)[1].1, "");
+    // A message of the owner's that is made like that is named as fast, also when nothing
+    // shows at its beginning, so that all of it is read for the name.
+    let named = Arc::clone(&store);
+    let late = format!("{}{}", "\u{200b}".repeat(3000), hidden(50_000));
+    let name = within_a_second(move || {
+        let chat = named
+            .chat_new(
+                &owner_ctx(),
+                &NewChat {
+                    place: ON_AN_ACCOUNT,
+                    model: "model-a".into(),
+                },
+            )
+            .unwrap();
+        named.chat_say(&owner_ctx(), chat, &late, &[]).unwrap();
+        named.chat(chat, None).unwrap().chat.name
+    });
+    assert_eq!(name, "-");
+}
+
+/// A start after a hard stop ends the answers that were coming, in the same way. So an answer
+/// that hung there would hang every start.
+#[test]
+fn the_start_after_a_hard_stop_in_an_answer_of_hidden_characters_takes_no_longer() {
+    let b = Bench::quick();
+    let (one, other) = (new_chat(&b), new_chat(&b));
+    let with_a_dash = take(&b, say(&b, one, "Go."));
+    let all_hidden = take(&b, say(&b, other, "Go."));
+    let long = hidden(50_000);
+    add(&b.store, &[(with_a_dash, &long), (all_hidden, &long[1..])]);
+    let dir = stopped_hard(&b);
+    let store = Arc::new(open(dir.path()));
+    let starts = Arc::clone(&store);
+    let stopped = within_a_second(move || starts.chats_were_cut_off().unwrap());
+    assert_eq!(stopped, 2);
+    let now = said(&store, one);
+    assert!(now[1].1 == long && now[1].2 == SaidState::Stopped);
+    assert_eq!(
+        said(&store, other)[1],
+        (SaidBy::Model, String::new(), SaidState::Stopped)
+    );
 }
 
 #[test]

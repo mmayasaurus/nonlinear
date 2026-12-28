@@ -103,6 +103,11 @@ fn whether_a_text_says_nothing_is_the_same_by_the_short_way() {
         "\u{202e}\u{200b}",
         "\u{200b}7",
         "\0",
+        "\u{200d}",
+        "\u{fe0f}",
+        "\u{200d}\u{fe0f}",
+        "-\u{fe01}\u{200d}\u{fe01}\u{200d}",
+        "a\u{fe01}\u{200d}\u{fe01}\u{200d}\u{fe01}\u{200d}\u{fe01}\u{200d}\u{fe01}\u{200d}\u{fe01}\u{200d}b",
     ];
     for text in texts {
         let nothing = super::shown(text).is_empty();
@@ -110,6 +115,12 @@ fn whether_a_text_says_nothing_is_the_same_by_the_short_way() {
     }
     assert!(super::says_nothing("\u{3164}"));
     assert!(!super::says_nothing("?"));
+    // A joiner or a selector alone is nothing, and hidden ones that hang on one another all
+    // go, however many there are.
+    assert!(super::says_nothing("\u{200d}") && super::says_nothing("\u{fe0f}"));
+    assert_eq!(super::shown("-\u{fe01}\u{200d}\u{fe01}\u{200d}"), "-");
+    let many = format!("a{}b", "\u{fe01}\u{200d}".repeat(1000));
+    assert_eq!(super::shown(&many), "ab");
     // The name of a chat comes from the beginning of a long message, or from further on if
     // nothing shows there.
     let b = Bench::quick();
