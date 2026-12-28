@@ -16,6 +16,10 @@
   .account-does {
     display: contents;
   }
+  .hooks-both {
+    display: flex;
+    gap: 4px;
+  }
 
   .settings-asked {
     display: flex;

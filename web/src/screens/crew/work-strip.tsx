@@ -15,12 +15,15 @@ import type { Flag as FlagOfRow } from '../../wire/Flag.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Lately } from '../../wire/Lately.ts'
 import type { PullMark } from '../../wire/PullMark.ts'
+import { counted } from '../said/said.ts'
 import { HeardAt } from './heard.tsx'
 import type { CrewLinks, PullSaid } from './types.ts'
 import { doingNow } from './words.ts'
 import './work-strip.css'
 
 interface WorkStripProps {
+  /** The crew list brings about 20 issues of each agent. `WindowOp::WorkOf` brings all of them, so
+      ask that for the one whose strip is open. As long as some are missing, the strip says so. */
   member: CrewMember
   links: Pick<CrewLinks, 'issue' | 'pull' | 'questions'>
   /** What GitHub says about a pull request. Without it only how far along it is shows. A pull
@@ -49,6 +52,7 @@ function Strip({ member, links, saidOf, statusName, onClose }: WorkStripProps) {
   const since = ({ claim }: IssueRow) => claim && <>for <Lasting since={claim.since} /></>
   // As the list says it: what it only owns, it doesn't have now.
   const isIdle = work.has.length + work.checks.length === 0
+  const shown = work.has.length + work.checks.length + work.owns.length + work.lately.length
   return (
     <aside className="work-strip" aria-label={`What ${crew.name} is working on`}>
       <Scroller className="work-all" label={`What ${crew.name} is working on`}>
@@ -94,6 +98,7 @@ function Strip({ member, links, saidOf, statusName, onClose }: WorkStripProps) {
             <Fragment key={`${row.id} ${what} ${String(at)}`}>{line(row, <Became what={what} at={at} />, { isOver: true })}</Fragment>
           ))}
         </Part>
+        {work.all > shown && <p className="work-rest">Only {shown} of {work.all} issues are shown here.</p>}
       </Scroller>
     </aside>
   )
@@ -173,6 +178,9 @@ function Line({ row, note, href, pullHref, saidOf, statusName, showsProof = fals
         {row.pulls.map((pull) => (
           <Pull key={`${pull.repo} ${String(pull.number)}`} pull={pull} href={pullHref(pull)} said={saidOf?.(pull)} isOver={isOver} />
         ))}
+        {row.pulls_in_all > row.pulls.length && (
+          <p className="work-rest">And {counted(row.pulls_in_all - row.pulls.length, 'more pull request')}</p>
+        )}
       </div>
     </li>
   )

@@ -65,6 +65,7 @@ export function HooksChange({ does, place, answer, refused, isSaving = false, of
       title={isAdd ? `Add hooks to ${name}?` : `Take the hooks away from ${name}?`}
       sub={isAdd
         ? `${where} will then run one small command of Nonlinear at these moments:`
+        : place.outdated ? 'This takes out the hooks of every Nonlinear, the old ones too. You can add the right ones after that.'
         : `${where} then doesn’t tell Nonlinear any more that an agent is busy. After a while without a sign, somebody else may be given its issue.`}
       note={hasNo ? <No>{refused}</No> : 'A copy of the file as it is now is kept beside it.'}
       actions={
@@ -97,6 +98,15 @@ export function HooksChange({ does, place, answer, refused, isSaving = false, of
             <When at="The session ends">Nonlinear knows that it has left{place.program === 'codex' && ', if Codex says so'}</When>
           </dl>
         )}
+        {isAdd && place.outdated && (
+          <p className="hooks-left">
+            <StatusMark kind="todo" silent />
+            <span>
+              <strong>Old hooks are in its settings.</strong> They are of another Nonlinear, or of this one from before it was moved.
+              Adding these writes over them.
+            </span>
+          </p>
+        )}
         {change && count === 0 ? (
           <p>{isAdd ? 'They are all in its settings already' : 'None of them is in its settings'}: <code><Words>{change.file}</Words></code></p>
         ) : change ? (
@@ -106,7 +116,7 @@ export function HooksChange({ does, place, answer, refused, isSaving = false, of
               <p>
                 <Icon name="file" size={16} />
                 <code><Words>{change.file}</Words></code>
-                <span>Everything else in it stays as it is</span>
+                <span>{isAdd && place.outdated ? 'Only the old hooks go. Everything else in it stays' : 'Everything else in it stays as it is'}</span>
               </p>
               <code>
                 {change.lines.map((line, i) => (

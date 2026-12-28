@@ -74,6 +74,7 @@ const sayHeld = (page: Page) =>
 const places: [hash: string, more: Record<string, string>][] = [
   ['crew/1', { retired: '1' }], ['crew/2', { paid: '1' }], ['crew/7', { off: '1' }], ['crew', { empty: '1' }], ['strips', {}],
   ['accounts', { paid: '1', asking: '1' }], ['accounts', { unknown: '1', missing: '1' }], ['hooks', { trouble: '1', oldsign: '1' }],
+  ['hooks', { old: '1' }], ['crew/1', { first: '1' }],
 ]
 /** What opens each small window. */
 const windows: [name: string, hash: string, open: (page: Page) => Promise<void>, more?: Record<string, string>][] = [
@@ -84,6 +85,7 @@ const windows: [name: string, hash: string, open: (page: Page) => Promise<void>,
   ['signing on with a folder of its own', 'crew', (page) => choose(page, 'agent-g', 'Show how to sign on')],
   ['adding an account', 'accounts', (page) => press(page, 'Add an account')],
   ['adding hooks', 'hooks', (page) => press(page, 'Add hooks… Codex, in Terminal')],
+  ['adding hooks over old ones', 'hooks', (page) => press(page, 'Add hooks… Codex, in Terminal'), { old: '1' }],
   ['taking hooks away', 'hooks', (page) => press(page, 'Take away GLM')],
   ['a no of the server', 'accounts', async (page) => {
     await press(page, 'Add an account')
@@ -901,8 +903,9 @@ test('hooks: the file and the exact lines first, and nothing before a yes', asyn
   await expect(codex).toContainText('No sign from Codex yet')
   await expect(dialog(page)).toHaveCount(0)
   // The yes carries what was shown: the place, its file, and those lines.
-  const [[, yes]] = (await did(page)) as [[string, { place: string; file: string; lines: string[] }]]
-  expect(yes).toMatchObject({ place: 'codex', file: '~/.codex/hooks.json' })
+  const [[, yes]] = (await did(page)) as [[string, { place: string; file: string; lines: string[]; seen: string }]]
+  // And by `seen` the server can tell whether the file is still the one that was looked at.
+  expect(yes).toMatchObject({ place: 'codex', file: '~/.codex/hooks.json', seen: 'codex as it was looked at' })
   expect(yes.lines).toHaveLength(4)
   expect(yes.lines[0]).toContain('"SessionStart"')
   await expect(codex.getByRole('listitem').first()).toHaveText('In Codex, type /hooks.')
@@ -926,6 +929,48 @@ test('hooks: the file and the exact lines first, and nothing before a yes', asyn
   await press(page, 'Look again GLM')
   expect((await did(page)).at(-1)).toEqual(['look again', 'glm'])
   await expect(dialog(page)).toHaveCount(0)
+})
+
+test('hooks of another Nonlinear are never “No hooks yet”, and nothing writes over them without a word', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'hooks', { old: '1' })
+  const codex = line(page, 'Codex, in Terminal')
+  await expect(codex).toContainText('Old hooks are in its settings')
+  await expect(codex).toContainText('They are of another Nonlinear, or of this one from before it was moved. Adding the right ones writes over them.')
+  await expect(codex).not.toContainText('No hooks yet')
+  // If they can't be written over, the server says so. Then they have to go first.
+  await expect(codex.getByRole('button')).toHaveText(['Take away', 'Add hooks…'])
+  await press(page, 'Add hooks… Codex, in Terminal')
+  await expect(dialog(page)).toContainText('Old hooks are in its settings. They are of another Nonlinear, or of this one from before it was moved. Adding these writes over them.')
+  await expect(dialog(page)).toContainText('Only the old hooks go. Everything else in it stays')
+  await expect(dialog(page)).not.toContainText('stays as it is')
+  await press(page, 'Add the four lines')
+  await expect(codex).toContainText('No sign from Codex yet')
+  await expect(codex).not.toContainText('Old hooks')
+
+  // The right ones are there too, and some old ones beside them: no "Works" without a word.
+  await rested(page)
+  const glm = line(page, 'GLM')
+  await expect(glm).toContainText('The right ones are there as well. Take all of them away, and then add them again.')
+  await expect(glm.getByRole('button')).toHaveText(['Take away'])
+  await press(page, 'Take away GLM')
+  await expect(dialog(page)).toContainText('This takes out the hooks of every Nonlinear, the old ones too. You can add the right ones after that.')
+  await expect(dialog(page)).not.toContainText('Adding these writes over them')
+  await press(page, 'Take away the four lines')
+  await expect(glm).toContainText('No hooks yet')
+})
+
+test('a strip that has only the first issues of an agent says so', async ({ page }) => {
+  await open(page, 'crew/1', { first: '1' })
+  const work = strip(page, 'agent-a')
+  await expect(work.locator('.work-line')).toHaveCount(20)
+  await expect(work).toContainText('Only 20 of 83 issues are shown here.')
+  await expect(work.locator('.work-line').first()).toContainText('And 3 more pull requests')
+  // With all of them there it says nothing.
+  await open(page, 'crew/1', { many: '1' })
+  await expect(work.locator('.work-line')).toHaveCount(83)
+  await expect(work).not.toContainText('are shown here')
+  await expect(work).not.toContainText('more pull request')
 })
 
 test('the question about hooks shows only the lines of the place that it asks about, and has a way on after a no', async ({ page }) => {

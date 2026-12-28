@@ -49,9 +49,9 @@ export function HooksPage({ places, links, onAdd, onTakeAway, onLookAgain, off }
 const DAY = 24 * 3_600_000
 
 function Place({ place, takeAway, add, again }: { place: HookPlace; takeAway: ReactNode; add: ReactNode; again: ReactNode }) {
-  const { name, program, added, last_sign, trouble, file } = place
+  const { name, program, added, outdated, last_sign, trouble, file } = place
   const by = programs[program].name
-  useRestsWhenItChanges(`${String(trouble !== null)} ${String(added)}`)
+  useRestsWhenItChanges(`${String(trouble !== null)} ${String(outdated)} ${String(added)}`)
   // A sign from yesterday doesn't say that it works today.
   const isOld = useClock((now) => last_sign !== null && now - last_sign > DAY)
   if (trouble !== null) {
@@ -59,6 +59,22 @@ function Place({ place, takeAway, add, again }: { place: HookPlace; takeAway: Re
       <SettingsLine mark={<StatusMark kind="stuck" silent />} name={name} state="Its settings can’t be read" tone="stuck" action={again}>
         <p><Words>{trouble}</Words></p>
         <p>The file is <code><Words>{file}</Words></code>. Nonlinear has changed nothing in it.</p>
+      </SettingsLine>
+    )
+  }
+  if (outdated) {
+    return (
+      <SettingsLine
+        mark={<StatusMark kind="todo" silent />}
+        name={name}
+        state="Old hooks are in its settings"
+        tone="prog"
+        action={added ? takeAway : <span className="hooks-both">{takeAway}{add}</span>}
+      >
+        <p>
+          They are of another Nonlinear, or of this one from before it was moved.{' '}
+          {added ? 'The right ones are there as well. Take all of them away, and then add them again.' : 'Adding the right ones writes over them.'}
+        </p>
       </SettingsLine>
     )
   }

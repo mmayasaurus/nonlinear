@@ -20,7 +20,7 @@ import type { CrewView } from '../wire/CrewView.ts'
 import type { HookDoes } from '../wire/HookDoes.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
 import type { RetiredView } from '../wire/RetiredView.ts'
-import { accounts as allAccounts, hookPlaces, isRetired, linesOf, longMembers, manyIssues, members as allMembers, retired as allRetired, saidOf, trashedTeams, wereThere } from './crew-samples.ts'
+import { accounts as allAccounts, hookPlaces, isRetired, linesOf, longMembers, manyIssues, members as allMembers, onlyFirst, retired as allRetired, saidOf, trashedTeams, wereThere } from './crew-samples.ts'
 import './crew.css'
 
 const links: CrewLinks = {
@@ -116,7 +116,7 @@ function useMadeUpDrafts(): Drafting {
     `&unknown=1` (Codex doesn't say), `&missing=1` (Antigravity isn't on this Mac),
     `&lost=1` (the account of agent-g isn't known), `&many=1` (two agents own 80 issues each),
     `&trashed=1` (teams of two agents are in the trash), `&retired=1`, `&off=1`, `&empty=1`, `&long=1`, `&asking=1`, `&trouble=1`, `&looking=1`,
-    `&oldsign=1`, `&moves=1`, `&wait=1` for a server that takes its time, and `&careless=1` for a
+    `&oldsign=1`, `&old=1` (hooks of another Nonlinear), `&first=1` (the list has only the first 20 issues of an agent), `&moves=1`, `&wait=1` for a server that takes its time, and `&careless=1` for a
     page that doesn't drop the last answer when its window closes or sends again. `gallery-off` is the moment in which
     Nonlinear stops answering. What the page was asked to do is in `window.did`. And `&theme=sheep&mode=dark`, as in the gallery. */
 export function CrewScreens() {
@@ -208,7 +208,7 @@ function madeUpAccounts(): AccountView[] {
 function Window({ place }: { place: string }) {
   const off = useOff()
   const [crew, setCrew] = useState(() => ({
-    members: asked.has('empty') ? [] : asked.has('long') ? longMembers : asked.has('many') ? manyIssues(allMembers) : asked.has('trashed') ? trashedTeams(allMembers) : allMembers,
+    members: asked.has('empty') ? [] : asked.has('long') ? longMembers : asked.has('first') ? onlyFirst(allMembers) : asked.has('many') ? manyIssues(allMembers) : asked.has('trashed') ? trashedTeams(allMembers) : allMembers,
     retired: asked.has('retired') ? allRetired : [],
   }))
   const [accounts, setAccounts] = useState<AccountView[]>(madeUpAccounts)
@@ -560,6 +560,8 @@ function linesFor(about: string, does: HookDoes): HookAnswer | null {
 function Hooks({ off }: { off: string | undefined }) {
   const [places, setPlaces] = useState<HookPlace[]>(() => hookPlaces.map((one) => {
     if (asked.has('trouble') && one.id === 'glm') return { ...one, trouble: 'It isn’t valid JSON: a comma is missing in line 12.' }
+    // In the one all are old, and in the other there are old ones beside the right ones.
+    if (asked.has('old') && (one.id === 'codex' || one.id === 'glm')) return { ...one, outdated: true }
     if (asked.has('oldsign') && one.id === 'claude-2') return { ...one, last_sign: Date.now() - 21 * DAYS }
     return one
   }))
@@ -609,7 +611,7 @@ function Hooks({ off }: { off: string | undefined }) {
                 send(() => {
                   const added = open.does === 'add'
                   // Only the place that the yes was about.
-                  setPlaces((now) => now.map((one) => (one.id === place.id ? { ...one, added, last_sign: null } : one)))
+                  setPlaces((now) => now.map((one) => (one.id === place.id ? { ...one, added, outdated: false, last_sign: null } : one)))
                   close()
                 })
               }}

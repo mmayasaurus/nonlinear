@@ -127,6 +127,7 @@
     }
   }
   .work-note,
+  .work-rest,
   .work-proof {
     color: var(--mut);
     font-size: 13px;

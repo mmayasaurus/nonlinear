@@ -116,6 +116,16 @@ export const manyIssues = (all: CrewMember[]) => all.map((one, i): CrewMember =>
   ...one, work: { ...one.work, all: one.work.all - one.work.owns.length + 80, owns: Array.from({ length: 80 }, (_, n) => row(100 + 100 * i + n, `Issue ${String(n + 1)} of many`, 'todo')) },
 }))
 
+/** As the crew list brings them: only the first 20 issues of each agent, and of an issue only the
+    first of its pull requests. */
+export const onlyFirst = (all: CrewMember[]) => manyIssues(all).map((one, i): CrewMember => (i > 0 ? one : {
+  ...one, work: {
+    ...one.work,
+    has: one.work.has.map((has) => ({ ...has, pulls_in_all: has.pulls.length + 3 })),
+    owns: one.work.owns.slice(0, 20 - one.work.has.length - one.work.checks.length - one.work.lately.length),
+  },
+}))
+
 /** The first agent may work in one more team, which is in the trash. All teams of the second one are. */
 export const trashedTeams = (all: CrewMember[]) => all.map((one, i): CrewMember => (i > 1 ? one : {
   ...one, crew: { ...one.crew, teams: i === 0 ? ['TST'] : [], teams_in_trash: i === 0 ? ['OLD'] : ['OLD', 'BIN'] },
