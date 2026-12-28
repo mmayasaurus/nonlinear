@@ -69,8 +69,8 @@ const DAY: Ms = 24 * HOUR;
 pub struct Asking {
     /// Where GitHub's own program can be. The first one that is there counts, and each time
     /// anew. Usually there is no place at all, and then nobody ever asks GitHub: the real
-    /// program has the owner's sign-in. Only the finished app gives the places of
-    /// `gh_on_this_mac`.
+    /// program has the owner's sign-in. Only the finished app gives those of
+    /// `Places::gh`.
     pub gh: Vec<PathBuf>,
     /// How long one answer may take.
     pub patience: Duration,

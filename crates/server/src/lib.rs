@@ -50,7 +50,6 @@ use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 pub use desk::{Answers, AskedOfMac, Desk, MacNotice, NoticeKind, StandIn, Told};
 pub use door::{App, Settings};
 pub use downloaded::mark_as_downloaded;
-pub use gh::gh_on_this_mac;
 pub use github::Asking;
 pub use jobs::{Folder, Jobs};
 pub use listen::{STRANGE, listen};

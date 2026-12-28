@@ -1310,6 +1310,36 @@ fn a_backup_that_is_looked_into_asks_nobody() {
 }
 
 /// Whoever starts a server without saying where the program is, such as every other test here.
+/// With the times of the finished app.
+#[test]
+fn nobody_is_asked_before_somebody_wants_to_know() {
+    let starts = |gh: &Gh| {
+        let gh = vec![gh.path()];
+        Open::with(|settings| {
+            settings.github = Asking {
+                gh,
+                ..Asking::default()
+            }
+        })
+    };
+    // A page is opened.
+    let gh = Gh::new();
+    let s = starts(&gh);
+    s.issue("One");
+    thread::sleep(A_WHILE);
+    assert_eq!(gh.calls().len(), 0);
+    assert_eq!(now(&s)["gh"], "fine");
+    assert_eq!(gh.calls().len(), 1);
+    // Or a repository is linked.
+    let gh = Gh::new();
+    let s = starts(&gh);
+    s.issue("One");
+    thread::sleep(A_WHILE);
+    assert_eq!(gh.calls().len(), 0);
+    link(&s, &[], &[REPO]);
+    until("it to be asked for", || gh.asked("repos/") > 0);
+}
+
 #[test]
 fn nobody_is_asked_unless_somebody_says_so() {
     assert!(Settings::default().github.gh.is_empty());

@@ -3,7 +3,7 @@ use std::path::Path;
 
 use rustix::process::{Pid, getpgid};
 
-use super::{Answer, NoAnswer, Question, TAKEN_OUT, gh_on_this_mac, read, start};
+use super::{Answer, NoAnswer, Question, TAKEN_OUT, read, start};
 
 #[test]
 fn only_three_addresses_are_known() {
@@ -95,15 +95,9 @@ fn the_next_page_is_only_followed_to_where_it_may_lead() {
     }
 }
 
+/// It would go before the sign-in that `gh` has.
 #[test]
-fn the_real_one_is_looked_for_in_whole_folders_only() {
-    let places = gh_on_this_mac();
-    assert!(
-        places
-            .iter()
-            .all(|place| place.is_absolute() && place.ends_with("gh"))
-    );
-    assert!(places.contains(&"/opt/homebrew/bin/gh".into()));
+fn no_token_of_the_environment_goes_along() {
     assert!(TAKEN_OUT.contains(&"GH_TOKEN"));
 }
 

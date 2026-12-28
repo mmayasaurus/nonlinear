@@ -10,7 +10,6 @@
 //! end. When Nonlinear stops, it is left alone. What it prints goes into a file that has no
 //! name, so it never waits for a reader either.
 
-use std::env;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::PermissionsExt;
@@ -57,26 +56,6 @@ const PUT_IN: [(&str, &str); 4] = [
     ("GH_TELEMETRY", "false"),
     ("NO_COLOR", "1"),
 ];
-
-/// Where `gh` can be on this Mac: where the owner's programs are, and where Homebrew and
-/// GitHub's own installer put it. An app that was opened from the Dock doesn't have the
-/// owner's `PATH`.
-///
-/// Only the finished app may ask for this, because the real one has the owner's sign-in. It is
-/// small so that it can give way to whatever finds the other programs.
-pub fn gh_on_this_mac() -> Vec<PathBuf> {
-    let path = env::var_os("PATH").unwrap_or_default();
-    let own = env::home_dir().map(|home| home.join(".local/bin"));
-    let usual = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from);
-    let mut all: Vec<PathBuf> = Vec::new();
-    for folder in env::split_paths(&path).chain(own).chain(usual) {
-        let program = folder.join("gh");
-        if folder.is_absolute() && !all.contains(&program) {
-            all.push(program);
-        }
-    }
-    all
-}
 
 /// The first of these that can be started.
 pub(crate) fn find(places: &[PathBuf]) -> Option<&Path> {
