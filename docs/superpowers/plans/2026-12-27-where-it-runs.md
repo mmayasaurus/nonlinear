@@ -79,11 +79,10 @@
 4. **A log and its doors.** Only the home writes there. Each person has a door key of their own to read it. To take somebody out, the home removes that door and makes a new key for the thing. The carrier doesn't note who has read how far, so a reader costs no row. Sealing and signing a log is 9f's.
 5. **Everything of one home is one:** boxes, logs, lines and rooms share one object at Cloudflare, one project at Supabase, one file on a server, because the free time awake at Cloudflare is only enough for one (9f).
 6. **Boxes stay** for the owner's phones, for mail to the home, and for cloud agents.
-7. **Our own program** keeps places in an SQLite file of its own. On a server it has one folder, in the app a port of its own that can be turned on.
-8. **Lock on the way** (`https`). Without it a phone has no camera, no app that opens without internet, and no notices. Cloudflare has it. A server gets it from a program in front that fetches certificates, such as Caddy, or from Tailscale. Between two Nonlinears one made at home is enough, because the invitation holds its fingerprint.
-9. **Moving to another carrier.** The new one is tried first, then both work side by side. Each one who takes part gets a sealed "We have moved" with the new address and door key. A Nonlinear goes there by itself. The page counts them, and the old place is emptied after a yes.
+7. **Lock on the way** (`https`). Without it a phone has no camera, no app that opens without internet, and no notices. Cloudflare has it. A server gets it from a program in front that fetches certificates, such as Caddy, or from Tailscale. Between two Nonlinears one made at home is enough, because the invitation holds its fingerprint.
+8. **Moving to another carrier.** The new one is tried first, then both work side by side. Each one who takes part gets a sealed "We have moved" with the new address and door key. A Nonlinear goes there by itself. The page counts them, and the old place is emptied after a yes.
    **Phones and browsers can't follow by themselves.** Their key can't be copied out, and belongs to the address that the app came from. So each scans once at the new address, after it has sent what still waits. **Two ways around it:** a domain of one's own, which costs money, or an app that lies at a second place, as with Supabase. Then the address stays, and what is behind it changes.
-10. **One home at a time,** or two agents could have the same issue. Moving the home is a handing over: the old one stops and makes a last backup, the new one checks it, and only then says that it is the home. The old folder opens to be read only.
+9. **One home at a time,** or two agents could have the same issue. Moving the home is a handing over: the old one stops and makes a last backup, the new one checks it, and only then says that it is the home. The old folder opens to be read only.
 
 ## Supabase, in full
 
@@ -101,12 +100,7 @@
 
 **How a device shows who it is.** Three things, as at every carrier: the project's public key, which is no secret and only leads to the door; its *door key*, handed over inside each call and never in an address, of which the database has only the hash. The function puts it where the rules on rows read it, for this one call; and the sealing and signing inside, which only the home and the others judge. **Nobody signs in at Supabase,** and Nonlinear never has the project's secret key.
 
-| Way | For | Against | |
-|---|---|---|---|
-| **The door key inside the call** *(my pick)* | The same as at every carrier. Taken away, it is shut at once. Works from a page, too | Live channels can't see it, so there the secret name decides | **Yes** |
-| The door key in a header | Supabase describes how a rule reads one | A page may only send the headers that a list allows, and by PostgREST's own page ours isn't on it | No |
-| Supabase's sign-in without a name (`anonymous`) | Made for it, also for live channels | A second kind of account beside ours, 30 an hour from one internet address, and they pile up | No |
-| Passes that the home signs with a key of its own | One proof for tables and channels | That key opens the whole project, and whoever is taken out stays in until their pass ends | No |
+Not in a header: a page may only send those that a list allows, and by PostgREST's own page ours isn't on it. Not by Supabase's sign-in without a name: that is a second kind of account, and they pile up. Not by passes that the home signs: their key would open the whole project.
 
 **Open lines and live rooms.** One line for each device, joined to a channel for itself and one for each log and room that it may see. The messages go through and are kept nowhere. **Supabase asks its rules only when somebody joins.** Whoever is taken out would go on hearing, so the thing gets a new channel, and the others get its name, sealed. "Allow public access" is off, so only names that stand in our table open. *If such a channel doesn't open without a sign-in (Task 3),* it stays on, and the secret name alone does it. One press less, but whoever has the public key could then use up the month with channels of their own. A line ends after a day and begins again by itself.
 
@@ -139,40 +133,17 @@
 
 ## Choices
 
-**Supabase's own client, or ours?** On the page `@supabase/realtime-js` for the open line (MIT, Supabase's own), and nothing for the seven functions: they are plain calls. *My pick,* because the line's language is Supabase's to change. For Rust its pages name no client of its own. So there a small one over `tokio-tungstenite`, by the page that describes the language: join, send, get, a sign of life every 25 seconds. The whole of `supabase-js` isn't taken: its sign-in and storage aren't needed.
+**Supabase's own client, or ours?** On the page Supabase's own `@supabase/realtime-js` for the open line (MIT), because that language is theirs to change. The seven functions are plain calls. For Rust its pages name no client, so there a small one of ours over `tokio-tungstenite`.
 
-**One program for Cloudflare and for a server, or two?** Cloudflare's own runtime `workerd` is open (Apache-2.0) and can, by its makers' pages, host Durable Objects on one's own machine. So stage 2's program could very likely run there. The same pages speak against shipping it that way today:
+**One program for Cloudflare and for a server, or two? Two.** Cloudflare's own runtime `workerd` is open (Apache-2.0) and could very likely run stage 2's program on a server. But by its makers' pages keeping data on the local disk is "EXPERIMENTAL; SUBJECT TO BACKWARDS-INCOMPATIBLE CHANGE", and so is handing out files. And "Straight to this Mac" and the home on a server need a carrier inside our program anyway. So a small one of our own in Rust does all three, and the kit holds it, Cloudflare's and Supabase to the same behavior. `workerd` stays in the guide with "Not tried yet. It may not work"; Task 3 tries it.
 
-| | `workerd` with stage 2's program | A small one of our own in Rust *(my pick)* |
-|---|---|---|
-| How finished | Keeping objects on the local disk is marked "EXPERIMENTAL; SUBJECT TO BACKWARDS-INCOMPATIBLE CHANGE". So is handing out files. On open lines that sleep, its page says nothing | Ours to keep |
-| Is it needed anyway? | No | **Yes.** "Straight to this Mac" and the home on a server need a carrier inside our program |
-
-So there are two programs, and the Rust one does three jobs. The kit holds them and Supabase to the same behavior. **`workerd` isn't ruled out:** the guide names it with "Not tried yet. It may not work", and Task 3 lets the kit loose on it.
-
-**Others,** for whoever writes a carrier with the kit
-
-| Service | What fits | What it lacks | Verdict |
-|---|---|---|---|
-| **Deno Deploy** | 1 million requests a month | **It closes six months after 9 October 2026,** by Deno's own post | Out |
-| **Firebase (Firestore)** | Its 20,000 writes a day are enough for two phones | Whether door keys can be checked there without a paid program: not looked at | For the kit |
-| **Render** | Runs our own program | Free, it sleeps after 15 minutes and its files don't stay | Only paid, as a server of yours |
+**Others,** by the kit: Firebase's free numbers are enough for two phones, but whether door keys can be checked there wasn't looked at. Render sleeps after 15 minutes on its free plan. Deno Deploy closes six months after 9 October 2026.
 
 **A phone straight to the Mac: how the lock gets there**
 
-| Way | For | Against | |
-|---|---|---|---|
-| **Tailscale's `serve`** *(my pick, first)* | A real certificate. It hands on to a port on `127.0.0.1`, so nothing of ours listens on a network | An app on each device. Its free plan is for up to 6 users and "only suitable for non-commercial use". The Mac's name there gets into a public list | **Yes** |
-| A certificate made at home, in one's own network | Nobody else is needed | An iPhone has to be told in its settings to trust it. Not tried yet. Between two Nonlinears it works without that | "More options" |
-| A tunnel, such as Tailscale's Funnel | Works from everywhere | Everybody can try this door | "More options" |
+First **Tailscale's `serve`:** a real certificate, and it hands on to a port on `127.0.0.1`, so nothing of ours listens on a network. It takes its app on each device, its free plan is for up to 6 users and "only suitable for non-commercial use", and the Mac's name gets into a public list. Under "More options": **a certificate made at home,** which works between two Nonlinears, and for an iPhone only if the trial says so; and **a tunnel,** such as Tailscale's Funnel, where everybody can try the door.
 
-**Putting it up at Cloudflare without Terminal**
-
-| Way | For | Against | |
-|---|---|---|---|
-| **A key that the owner makes at Cloudflare,** pasted once *(decided)* | No Terminal, nothing to install. Cloudflare describes each call. The files come from this Mac, not from us | For that moment Nonlinear holds a key that may change every program in that account. Cloudflare's list has no narrower one. So: an account with nothing else in it, the shortest time, used once, never saved, and a link to delete it | **At first** |
-| Cloudflare's own tool in Terminal, as stage 2 has it | Nonlinear sees no key at all | Terminal, and Node has to be there | "Do it yourself in Terminal", beside it |
-| Cloudflare's "Deploy" button | A few presses | Builds from *our* repository, and needs an account at GitHub | No |
+**Cloudflare without Terminal** *(decided)*. The owner makes a key there and pastes it once. For that moment Nonlinear holds a key that may change every program in that account, because Cloudflare has no narrower one. So: an account with nothing else in it, the shortest time, used once, never saved, and a link to delete it. Terminal stays beside it. Not Cloudflare's "Deploy" button: it builds from *our* repository.
 
 ## What hangs on the makers
 
@@ -206,7 +177,7 @@ So there are two programs, and the Rust one does three jobs. The kit holds them 
 | The home on a server | A stage of its own, after 10 and the first half of 9f. The check on Linux comes earlier |
 | A finished container | Yes, in this project's name, with the guide to build it beside it |
 
-**What only the owner does:** a yes for each way by itself, with what its attack found (Tasks 9 and 20). Until then that way says "Not yet".
+**What only the owner does:** a yes for each way by itself, with what its attack found (Tasks 9 and 20), and one to the design of the home on a server (Task 14). Until then that way says "Not yet".
 
 # What can be set
 
@@ -225,7 +196,7 @@ The first choice is in bold. "Folded" means under "More options". **What costs m
 
 ## The walks
 
-The form and the page are stage 2's Task 10b. A step has a check that changes nothing and costs nothing, and a green tick only after it worked. The last way to fail is always "other", with the service's own words. **`Connection` gets `Carrier(CarrierKind)` and `PhoneApp`.** The phone's walk gets these ways as other choices in `first`: `[["cloudflare", "cloudflare-terminal", "server", "straight-tailscale", "straight-home", "phone-app"]]`. `phone-app` has `first: [["supabase"]]`.
+The form and the page are stage 2's Task 10b. A step has a check that changes nothing and costs nothing, and a green tick only after it worked. The last way to fail is always "other", with the service's own words. All walks here stand in the chapter "Your phone". **`Connection::OnlineCopy` of stage 2 becomes `Carrier(CarrierKind)`,** with Cloudflare as its first kind, so each connection is there once; `PhoneApp` is new. The phone's walk gets these ways as other choices in `first`: `[["cloudflare", "cloudflare-terminal", "server", "straight-tailscale", "straight-home", "phone-app"]]`. `phone-app` has `first: [["supabase"]]`.
 
 **`cloudflare` and `cloudflare-terminal`** (brought by stage 2's Task 10c, with the checks of Task 4 here):
 
@@ -237,7 +208,10 @@ The form and the page are stage 2's Task 10b. A step has a check that changes no
 | "Put it up" | Each call's answer | The account has no address yet. Nonlinear makes one |
 | Nothing: looked at from outside | No answer without a key, the headers, the files byte for byte, a piece there and back | A new address isn't there at once. It goes on looking |
 | Delete the key | You say so | Forgotten. It ends by itself on the day that was chosen |
-| *In Terminal, in place of the key:* sign in with Cloudflare's tool; look whose account it is; put it up; paste the address; sign out | The address: as from outside above. The rest you say | Node isn't there, or the tool is signed in to another account. It says which one |
+| *Terminal, 2.* Forget other sign-ins, then sign in with Cloudflare's tool | You say so | Node isn't there. The button leads to it |
+| *Terminal, 3.* Ask the tool whose account it is | You say so | It is another account. Sign out, and once more |
+| *Terminal, 4.* Put it up, with the two values that Nonlinear shows | You say so | The account has no address yet. The tool asks for a name |
+| *Terminal, 5.* Paste the address, sign out | The address, from outside as above | The address of the page was pasted. The right one ends in `workers.dev` |
 
 **`supabase`** (Tasks 4b and 4c):
 
@@ -297,6 +271,18 @@ Those of 1b and stage 2 hold, and:
 - **What a word means** stands behind the little "i", never in the open.
 - A task that makes a setting brings its row for the table of stage 13. A new package gets its license and documentation read first.
 
+**Taking it away again** (`away` of each walk):
+
+| Walk | What ends | What stays there, and how it goes |
+|---|---|---|
+| `cloudflare`, `cloudflare-terminal` | Phones and people hear nothing new. They keep what they had | The program, until a new key takes it down, or you delete it on Cloudflare's page. The account stays |
+| `supabase` | The same | **The tables: Nonlinear has no key that could remove them.** The page gives a second text to paste, which takes away only what the first one made. Or you delete the whole project there |
+| `phone-app` | Phones open what they have, and get no new version | The files, wherever you put them |
+| `server` | The same as at Cloudflare | The program and its folder. The page shows the two lines that stop and remove it |
+| `straight-tailscale`, `straight-home` | The second port closes at once | Nothing at Tailscale but its app. Certificates that were trusted on a phone: taken out in its settings |
+
+Before each of them the page offers to move first (Task 7), and names who still uses it.
+
 ## Review Focus
 
 1. **A carrier that passes the kit and still loses a piece.** Pinned in Tasks 1 and 5.
@@ -329,16 +315,16 @@ deploy/                           Dockerfile compose.yml nonlinear-carrier.servi
 ## What can run side by side
 
 ```
-first of all       4 Cloudflare without Terminal: needs nothing else of this plan, only stage 2's Task 6 ─ stage 2's Task 10c (the first two walks)
 before stage 2     1 the interface and the kit ─┬─ stage 2, in its new words ─┐
                    2 what hangs on the makers   └─ 3 trials                   │
+in stage 2         its Task 6 ─ 4 Cloudflare without Terminal ─ its Task 10c (the first two walks)
 right after it     1b logs, lines and rooms ─┬─ 4b Supabase: tables ─ 4c its lines and rooms ─ 4d the phone's app elsewhere ─┐
                                              └─ 5 a server of yours ─ 6 straight to this Mac ────────────────────────────────┴─ 7 moving ─ 8 the page ─ 9 attack, the yes
 after 9f           21 new homes ─ 22 a model over the same line
 a stage of its own 13 Linux (with stage 10) ┊ 14 a design first ─ 15 the owner ─ 16 the ways in ─ 17 agents ─ 18 people ─ 19 handing over ─ 20 attack, the yes
 ```
 
-**Task 4 comes before stage 2's Task 10c.** Tasks 1 to 3 needn't be there for it. **If the work stops anywhere,** what is done is of use by itself: after stage 2 the phone works over Cloudflare, after 4c people can share over Supabase, after 6 nobody in between is needed. Each way can be taken away again by its walk, and "Only on this Mac" is always there.
+**Task 4 comes after stage 2's Task 6 and before its Task 10c.** It puts up what stage 2's Task 6 has built, whatever that is, and needs nothing of `carry/1`. So no other task of this plan has to be there for it. **If the work stops anywhere,** what is done is of use by itself: after stage 2 the phone works over Cloudflare, after 4c people can share over Supabase, after 6 nobody in between is needed. Each way can be taken away again by its walk, and "Only on this Mac" is always there.
 
 ---
 
@@ -439,7 +425,7 @@ nothing_it_answers_says_what_kind_of_piece_it_was()
 
 ### Task 4: Cloudflare without Terminal
 
-**Comes before stage 2's Task 10c,** which makes the walk from it. **Waits for** stage 2's Task 6 (the program in `online/`) and nothing else of this plan. **Files:** Create: `crates/server/src/put_up.rs`, `docs/notes/put-up-trial.md`. Test: `crates/server/tests/put_up.rs` against a stand-in for Cloudflare's calls. **Interfaces, produces:** `OnceKey`, a type that can't be printed or saved, typed in the pane that the app draws; `put_up::{accounts(&OnceKey) -> Vec<Account>, there_already(&OnceKey, &Account) -> Vec<String>, up(&OnceKey, &Account, What) -> Result<Address, PutUpError>, down(..)}`, `enum What { Carrier, FilesOnly }`; `PutUpError`, one for each answer that the walk has words for.
+**After stage 2's Task 6 and before its Task 10c,** which makes the walk from it. It puts up what stage 2's Task 6 has built, whatever that is, and needs nothing of `carry/1`. **Files:** Create: `crates/server/src/put_up.rs`, `docs/notes/put-up-trial.md`. Test: `crates/server/tests/put_up.rs` against a stand-in for Cloudflare's calls. **Interfaces, produces:** `OnceKey`, a type that can't be printed or saved, typed in the pane that the app draws; `put_up::{accounts(&OnceKey) -> Vec<Account>, there_already(&OnceKey, &Account) -> Vec<String>, up(&OnceKey, &Account, What) -> Result<Address, PutUpError>, down(..)}`, `enum What { Carrier, FilesOnly }`; `PutUpError`, one for each answer that the walk has words for.
 
 - [ ] **Step 1 (owner): The trial,** once, with an empty account and an empty program:
 
@@ -466,6 +452,7 @@ a_door_that_was_taken_away_is_shut_at_the_next_call
 a_wrong_door_and_a_place_that_isnt_there_answer_the_same
 a_function_does_nothing_with_a_strange_search_path     -- names in the script are whole
 the_text_pasted_twice_changes_nothing_and_a_newer_one_keeps_every_frame
+the_text_for_taking_it_away_takes_only_what_is_ours    -- and leaves a project as it was before
 it_touches_nothing_else_in_that_project                -- a project with tables of its own, compared before and after
 ```
 Then in Rust and on the page: the whole kit for `box` and `log`; two exchanges at once are one after the other; a key that opens everything is refused before it is saved or sent; a paused project, an answer 402 (above the month) and a database that takes nothing any more each have their sentence; what was taken away makes room again within a day (Postgres clears up by itself, set to do it early for `frames`); what waits there stays below three fifths of what `about` names (300 MB on the free plan); the home gives a sign of life a few times each day, also on a day without changes.

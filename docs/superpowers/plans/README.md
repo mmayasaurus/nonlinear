@@ -40,7 +40,7 @@ lane C     the canvas, first part, after 1b's 3 to 6, 8, 14 and 18 (its tables c
 first      12a, chats: just talk, after 1b ▸ 12b, chats that work in a project (moves 11c forward)
 lane D     3, GitHub in full
 lane E     4, make it yours
-lane F     "Where it runs" 1 to 4 ▸ 2, the phone ▸ "Where it runs" 1b, 4b to 9 (its 4 before 2's 10c)
+lane F     "Where it runs" 1 to 3 ▸ 2, the phone, with "Where it runs" 4 between its 6 and 10c ▸ "Where it runs" 1b, 4b to 9
 lane H     "Where work is saved": 10a to 11e after 1b and 2's 5 and 10b;  12 after 9e
 lane G     11a, watching agents work, after 3 ▸ 11b, working by hand ▸ 11d, knowing the code
 later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each other;  10

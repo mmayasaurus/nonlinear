@@ -119,7 +119,7 @@ Those of [Where it runs](2026-12-27-where-it-runs.md) hold, above all: every len
 
 ## The walks
 
-`Connection` gets `Place(PlaceKind)`, `BackupPlace` and `DatabaseCopy`. GitHub and connected services as places use the walks of stage 3 and of the plan for tools.
+`Connection` gets `Place(PlaceKind)`, `BackupPlace` and `DatabaseCopy`. Chapters of the setup: "Backups" for `backup-place`, "Where your work is saved" for all others. GitHub and connected services as places use the walks of stage 3 and of the plan for tools.
 
 **`place-cloud-app`** (Task 11d), one for iCloud Drive, Google Drive, Dropbox, OneDrive and Box:
 
@@ -138,7 +138,14 @@ Those of [Where it runs](2026-12-27-where-it-runs.md) hold, above all: every len
 | 3. Make a key for this bucket; paste address, region, name and key | It answers, and names what the key opens | The address is that of the page and not that of the storage. The page shows how the right one looks |
 | 4. Nothing: a small file up, down, compared, taken away | The four calls | The key may only read. Make one that may write, too |
 
-**`place-rclone`** (Task 11d): 1. rclone is on this Mac (its version answers; not installed: how to get it). 2. Set up the cloud in rclone itself, in Terminal (you say so). 3. Pick it from the list (rclone names it; none there: step 2 isn't finished). 4. A small file up, down and compared (its sign-in has ended: renew it in rclone).
+**`place-rclone`** (Task 11d):
+
+| Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|
+| 1. Get rclone, if it isn't there | It answers with its version | It lies where Nonlinear doesn't look. Show it the file |
+| 2. Set up the cloud in rclone itself, in Terminal | You say so | |
+| 3. Pick it from the list | rclone names it | The list is empty: step 2 wasn't finished |
+| 4. Nothing: a small file up, down, compared, taken away | The four runs | Its sign-in has ended. Renew it in rclone |
 
 **`backup-place`** (Task 11):
 
@@ -192,17 +199,19 @@ and stage 2's 5     (sealing)   ├─ 11 backups at a place ─ 11b places ─ 
 after 9e            ─ 12 the copy ─ 12c      when somebody asks: 12b what comes back
 ```
 
-Walks wait for stage 2's Task 10b, connected services for the plan for tools, GitHub for stage 3. Nothing here waits for "Where it runs", nor that for this.
+Walks wait for stage 2's Task 10b, connected services for the plan for tools, GitHub for stage 3. Nothing here waits for "Where it runs", nor that for this. Only one test of Task 12, carrier and copy in one project, comes when both are there.
 
 ## The way out
+
+The middle column is `away` of each walk.
 
 | What | How one gets out again | If the trial says no, or the work stops here |
 |---|---|---|
 | Another folder | "Bring it back to this Mac", by the same checked copy | The folder stays where it is today |
-| Backups at a place | "Stop": what lies there stays, and still opens with the page | The second folder of 1b is there |
-| A place | "Take this place away": files stay there, new ones are saved here | After 11c folders work, and with them every cloud that has an app |
+| Backups at a place | "Stop": what lies there stays until you delete it there, and still opens with the page | The second folder of 1b is there |
+| A place | "Take this place away": files stay there, new ones are saved here, its key goes from the Keychain, and the page leads to where you delete it at the service | After 11c folders work, and with them every cloud that has an app |
 | Only in the cloud | "Bring them all back", with how much room that takes | Never on by itself |
-| The copy in a database | "Stop": it stays as of that day, and the page shows the one line that takes it away there | The board isn't touched by it |
+| The copy in a database | "Stop": it stays as of that day, and the page shows the text to paste that takes it and its user away | The board isn't touched by it |
 | Changes that come back | Off: from then on it is a copy to read | It isn't built until somebody asks |
 
 ---
