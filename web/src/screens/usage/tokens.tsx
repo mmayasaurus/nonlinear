@@ -36,6 +36,8 @@ export interface TokensProps {
   isTurningOn?: boolean
   /** The owner turns counting off again. What was counted stays. */
   onStopCounting: () => void
+  /** It is being turned off. */
+  isTurningOff?: boolean
   /** Leads to an issue. */
   issueHref: (id: string) => string
   /** The programs whose plans stand above with their limits. */
@@ -44,7 +46,7 @@ export interface TokensProps {
 }
 
 /** What the agents read and wrote. */
-export function Tokens({ tokens, span, onSpan, onCount, isTurningOn = false, onStopCounting, issueHref, shownAbove = [], off }: TokensProps) {
+export function Tokens({ tokens, span, onSpan, onCount, isTurningOn = false, onStopCounting, isTurningOff = false, issueHref, shownAbove = [], off }: TokensProps) {
   // The section stays whatever is in it, and has the focus when a button in it goes. How the
   // numbers are put together is kept here, so that it holds while other numbers come.
   const section = useRef<HTMLElement>(null)
@@ -62,14 +64,16 @@ export function Tokens({ tokens, span, onSpan, onCount, isTurningOn = false, onS
           <p><strong>Read again</strong> is text that a program kept from a moment before, so that it didn’t have to be read anew.</p>
         </Explained>
         <p className="usage-sub">{counted ? inAll(counted) : notCounting && 'Read and written by your agents'}</p>
+        {/* Quiet, beside what is read, and it costs no line. What was counted stays. */}
+        {counted && <Goes to={section}><Button look="text" off={off} isPending={isTurningOff} onPress={() => { onStopCounting() }}>Turn it off again</Button></Goes>}
         {!notCounting && <Segments label="How far back" choices={spans} value={span} onChange={onSpan} />}
       </div>
-      {notCounting ? <NotCounted {...notCounting} onCount={onCount} isTurningOn={isTurningOn} off={off} section={section} /> : !counted ? <p className="muted">Counting…</p> : (
+      {notCounting ? <NotCounted {...notCounting} onCount={onCount} isTurningOn={isTurningOn} off={off} section={section} /> : !counted ? <NotYet off={off} /> : (
         <>
           {counted.is_reading && <p className="muted" role="status">Older files are still being read, so these numbers will grow.</p>}
           <div className="tokens">
             <ByDay days={counted.days} asTable={asTable} onAsTable={setAsTable} />
-            <ByWhat tokens={counted} by={by} onBy={setBy} issueHref={issueHref} shownAbove={shownAbove} onStopCounting={onStopCounting} off={off} section={section} />
+            <ByWhat tokens={counted} by={by} onBy={setBy} issueHref={issueHref} shownAbove={shownAbove} />
           </div>
           <p className="usage-foot">
             The days leave out what was read again.
@@ -182,12 +186,11 @@ const counted = [
   { name: 'Sessions', width: 72, isNumber: true },
 ]
 
-interface ByWhatProps extends Pick<TokensProps, 'issueHref' | 'onStopCounting' | 'off'> {
+interface ByWhatProps extends Pick<TokensProps, 'issueHref'> {
   tokens: Counted
   by: Way
   onBy: (by: Way) => void
   shownAbove: readonly string[]
-  section: RefObject<HTMLElement | null>
 }
 
 /** What the rows of a table add up to, to hold against the days. */
@@ -206,7 +209,7 @@ function apart(tokens: Counted, by: Way): string {
   return `The days add up to ${bigInWords(days)} and this table to ${bigInWords(table)}: ${bigInWords(Math.abs(days - table))} ${table < days ? 'less' : 'more'}.`
 }
 
-function ByWhat({ tokens, by, onBy, issueHref, shownAbove, onStopCounting, off, section }: ByWhatProps) {
+function ByWhat({ tokens, by, onBy, issueHref, shownAbove }: ByWhatProps) {
   const rows = { agent: tokens.agents, program: tokens.programs, model: tokens.models, issue: [] }[by]
   const isLeftOut = by !== 'issue' && rows.some(({ counts }) => counts === null)
   const name = ways.find(({ id }) => id === by)?.name ?? ''
@@ -240,9 +243,7 @@ function ByWhat({ tokens, by, onBy, issueHref, shownAbove, onStopCounting, off, 
         {tokens.counted_programs.length === 0 ? 'No program’s files are read now.'
           : `${isLeftOut ? 'Not counted: only' : 'Only'} the files of ${listed(tokens.counted_programs)} are read.`}
         {above.length > 0 && ` The ${above.length === 1 ? 'plan' : 'plans'} of ${listed(above)} ${above.length === 1 ? 'is' : 'are'} shown above.`}
-        {differs !== '' && ` ${differs}`}{' '}
-        {/* Quiet, where it says what is read. What was counted stays. */}
-        <Goes to={section}><Button look="text" off={off} onPress={() => { onStopCounting() }}>Turn it off again</Button></Goes>
+        {differs !== '' && ` ${differs}`}
       </p>
     </div>
   )
@@ -327,7 +328,7 @@ function NotCounted({ folders, counted_before, onCount, isTurningOn, off, sectio
             and nothing leaves this Mac.
           </p>
         )}
-        <Goes to={section}><Button look="primary" off={off} isPending={isTurningOn} onPress={onCount}>Turn on counting tokens</Button></Goes>
+        <Goes to={section}><Button look="primary" off={off} isPending={isTurningOn} onPress={() => { onCount() }}>Turn on counting tokens</Button></Goes>
       </div>
       {folders.length > 0 && (
         <div>

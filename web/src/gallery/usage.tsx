@@ -1,4 +1,4 @@
-import { use, useEffect, useRef, useState, type ReactNode } from 'react'
+import { use, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { dayAt } from '../parts/days.ts'
 import { TextLink } from '../parts/link.tsx'
 import { Toasts } from '../parts/toast.tsx'
@@ -150,22 +150,31 @@ const long: Tokens = {
   days: Array.from({ length: 1096 }, (_, i) => ({ day: dayBefore(1095 - i), tokens: i % 90 < 14 ? null : ((i * 7919) % 900) * K })),
 }
 
-function Plans({ of, with: counted, asking = [] }: { of: PlanAccount[]; with: Tokens | NotCounting | null; asking?: string[] }) {
+/** `then`: what the accounts answer when a test says that the server says something new. */
+function Plans({ of, with: counted, asking = [], then = of }: { of: PlanAccount[]; with: Tokens | NotCounting | null; asking?: string[]; then?: PlanAccount[] }) {
   const [span, setSpan] = useState<Span>('30')
   const [now, setNow] = useState(counted)
   const [accounts, setAccounts] = useState(of)
+  const [isTurningOff, setTurningOff] = useState(false)
   // The numbers for another span come a moment later, as from the server. With `&hold=1` they
   // come when a test says so.
   const holds = new URLSearchParams(window.location.search).has('hold')
   const chosen = useRef(span)
   const [come] = useState(() => () => { setNow((had) => (had && 'days' in had ? { ...had, span: chosen.current } : had)) })
+  const turnOff = () => { setTurningOff(false); setNow({ folders, counted_before: true }) }
+  const goOn = useEffectEvent(() => {
+    come()
+    setAccounts(then)
+    if (isTurningOff) turnOff()
+  })
   useEffect(() => {
     chosen.current = span
   }, [span])
   useEffect(() => {
-    window.addEventListener('gallery-next', come)
-    return () => { window.removeEventListener('gallery-next', come) }
-  }, [come])
+    const go = () => { goOn() }
+    window.addEventListener('gallery-next', go)
+    return () => { window.removeEventListener('gallery-next', go) }
+  }, [])
   const off = use(ServerAway)
   // An account that is asked by itself answers at once, with limits.
   const ask = (id?: string) => {
@@ -185,8 +194,9 @@ function Plans({ of, with: counted, asking = [] }: { of: PlanAccount[]; with: To
       tokens={now}
       span={span}
       onSpan={(to) => { setSpan(to); if (!holds) setTimeout(come, 300) }}
-      onCount={() => { called('onCount'); setNow({ ...tokens, span }) }}
-      onStopCounting={() => { called('onStopCounting'); setNow({ folders, counted_before: true }) }}
+      onCount={(...given: unknown[]) => { called('onCount', given.length); setNow({ ...tokens, span }) }}
+      onStopCounting={() => { called('onStopCounting'); if (holds) setTurningOff(true); else turnOff() }}
+      isTurningOff={isTurningOff}
       off={off}
     />
   )
@@ -206,6 +216,7 @@ function Work({ of, waiting, stuck }: { of: WorkStats | null; waiting: number; s
     window.addEventListener('gallery-next', come)
     return () => { window.removeEventListener('gallery-next', come) }
   }, [come])
+  const off = use(ServerAway)
   return (
     <UsageWork
       now={{ waiting, oldest: waiting > 0 ? clock(-1, 16) : null, stuck: stuck ?? (waiting > 0 ? [{ agent: 'agent-e', issue: 'TST-21' }] : []) }}
@@ -217,6 +228,7 @@ function Work({ of, waiting, stuck }: { of: WorkStats | null; waiting: number; s
       plansHref="/gallery.html?only=usage&show=Usage"
       workHref="/gallery.html?only=usage&show=UsageWork"
       onShowIssues={(issues, title) => { called('onShowIssues', `${title}: ${issues.join(', ')}`) }}
+      off={off}
     />
   )
 }
@@ -246,7 +258,7 @@ const longStats: WorkStats = {
 /** By the names of the drawings. Those with others have no drawing. */
 const states: Record<string, ReactNode> = {
   Usage: <Plans of={accounts} with={tokens} />,
-  UsageTrouble: <Plans of={troubled} with={{ ...tokens, paid_in_span: ['Codex'] }} />,
+  UsageTrouble: <Plans of={troubled} then={troubled.map((one) => (one.id === '2' ? { ...one, answer: { kind: 'used_model', at: START, shows: '/usage', last: null } } : one))} with={{ ...tokens, paid_in_span: ['Codex'] }} />,
   UsageEmpty: <Plans of={accounts} with={notCounting} />,
   UsageOdd: <Plans of={odd} with={tokens} />,
   UsageLong: <Plans of={[one, { ...two, answer: { kind: 'limits', at: ASKED, limits: [limit('A limit that nobody knew before', 104.4, null), limit('5 hours', 0.4, START - HOUR)] } }, { ...gemini, answer: { kind: 'asking' } }]} with={{ ...long, is_reading: true, would_have_cost: null }} />,

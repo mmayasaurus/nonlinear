@@ -12,7 +12,7 @@ import type { Behind, Span, WorkDay, WorkNow, WorkStats } from '../usage-and-fil
 import { DayChart } from './day-chart.tsx'
 import { dayNames } from './days.ts'
 import { Narrow } from './narrow.ts'
-import { Count, Numbers } from './numbers.tsx'
+import { Count, NotYet, Numbers } from './numbers.tsx'
 import { Person, spans } from './tokens.tsx'
 import { UsageFrame, type UsageLinks } from './usage.tsx'
 import { hours, inBars, many, took } from './words.ts'
@@ -28,10 +28,12 @@ export interface UsageWorkProps extends UsageLinks {
   waitingHref: string
   /** Opens a list with these issues. `title` says what they have in common. */
   onShowIssues: (issues: string[], title: string) => void
+  /** Why nothing can come from the server now. */
+  off?: string | undefined
 }
 
 /** "Usage and stats: Work". What waits for the owner stands at the top, then what was done. */
-export function UsageWork({ now, stats: given, span, onSpan, issueHref, waitingHref, onShowIssues, ...links }: UsageWorkProps) {
+export function UsageWork({ now, stats: given, span, onSpan, issueHref, waitingHref, onShowIssues, off, ...links }: UsageWorkProps) {
   // Kept here, so that it holds while the numbers of another span come.
   const [asTable, setAsTable] = useState(false)
   const name = span === 'all' ? 'From the beginning' : `The last ${span} days`
@@ -47,7 +49,7 @@ export function UsageWork({ now, stats: given, span, onSpan, issueHref, waitingH
           <p className="usage-sub">{stats && !isNothing && pile(stats.open_before, stats.open_now)}</p>
           <Segments label="How far back" choices={spans} value={span} onChange={onSpan} />
         </div>
-        {!stats ? <p className="muted">Counting…</p> : (
+        {!stats ? <NotYet off={off} /> : (
           <div className="work">
             <div className="work-left">
               {isNothing

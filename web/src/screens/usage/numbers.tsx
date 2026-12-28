@@ -28,6 +28,11 @@ export function Numbers({ label, heads, children, look = 'low' }: NumbersProps) 
   )
 }
 
+/** Instead of numbers that aren't here: they come, or why they can't. */
+export function NotYet({ off }: { off: string | undefined }) {
+  return <p className="muted">{off === undefined ? 'Counting…' : 'Nonlinear doesn’t answer, so these numbers can’t come now. They come once it does.'}</p>
+}
+
 interface CountProps {
   behind: Behind
   /** What was counted: "finished by agent-a". */

@@ -112,9 +112,10 @@ function Account({ account, isAsking, saysWhen, onAsk, accountsHref, onShowIssue
   const line = useRef<HTMLLIElement>(null)
   const at = answeredAt(account)
   const early = useClock((now) => tooEarly([account], now))
-  // It goes when the account answers. Then its line has the focus.
+  // It goes when the account answers. Then its line has the focus. With another kind of answer it
+  // is another button: after one that used a model, it takes from the plan.
   const again = (
-    <Goes to={line}>
+    <Goes key={answer.kind} to={line}>
       <Button look="text" off={off ?? (early === '' ? undefined : early)} isPending={isAsking} label={`Ask again: ${name}`} onPress={onAsk}>Ask again</Button>
     </Goes>
   )

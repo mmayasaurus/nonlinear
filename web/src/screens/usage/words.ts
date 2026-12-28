@@ -93,7 +93,8 @@ export function isUsedUp(limit: Limit, now: Ms): boolean {
   return isKnown(limit, now) && limit.used >= 100
 }
 
-/** From here on a limit is nearly full, and nobody says that there is room. */
+/** From here on a limit is nearly full, and nobody says that there is room. It goes by the
+    number that is shown. */
 export const NEARLY_FULL = 90
 
 /** A limit by its name, which is the program's and can have a comma in it. */

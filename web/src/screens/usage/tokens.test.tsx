@@ -29,9 +29,9 @@ const some: Counted = {
   is_reading: false,
 }
 const nothing = () => undefined
-const says = (tokens: Counted | NotCounting | null, span: Span = '7', shownAbove: string[] = []) =>
+const says = (tokens: Counted | NotCounting | null, span: Span = '7', shownAbove: string[] = [], off?: string) =>
   renderToStaticMarkup(
-    <Tokens tokens={tokens} span={span} onSpan={nothing} onCount={nothing} onStopCounting={nothing} issueHref={() => '#'} shownAbove={shownAbove} />,
+    <Tokens tokens={tokens} span={span} onSpan={nothing} onCount={nothing} onStopCounting={nothing} issueHref={() => '#'} shownAbove={shownAbove} off={off} />,
   )
     .replace(/<svg.*?<\/svg>/g, '')
     .replace(/<[^>]+>/g, ' ')
@@ -56,6 +56,13 @@ test('numbers for another span than the one that is chosen are never shown under
   // "How far back" stays meanwhile, and also while nothing has come yet.
   expect(page).toContain('90 days All All Counting…')
   expect(says(null)).toContain('90 days All All Counting…')
+})
+
+test('while Nonlinear doesn’t answer, numbers that aren’t here say so, and those that are stay', () => {
+  const away = says(some, '30', [], 'Not now')
+  expect(away).toContain('Nonlinear doesn’t answer, so these numbers can’t come now. They come once it does.')
+  expect(away).not.toContain('Counting…')
+  expect(says(some, '7', [], 'Not now')).toContain('2.8 million in 7 days')
 })
 
 test('what it would have cost: who was paid for at any time in the span, not who is now', () => {

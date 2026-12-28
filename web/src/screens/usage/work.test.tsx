@@ -34,9 +34,9 @@ const stats: WorkStats = {
 }
 const nothing = () => undefined
 const quiet: WorkNow = { waiting: 0, oldest: null, stuck: [] }
-const drawn = (of: WorkStats | null, span: Span = '7', at: WorkNow = quiet) =>
+const drawn = (of: WorkStats | null, span: Span = '7', at: WorkNow = quiet, off?: string) =>
   renderToStaticMarkup(
-    <UsageWork now={at} stats={of} span={span} onSpan={nothing} issueHref={(id) => `#${id}`} waitingHref="#waiting" onShowIssues={nothing} plansHref="#plans" workHref="#work" />,
+    <UsageWork now={at} stats={of} span={span} onSpan={nothing} issueHref={(id) => `#${id}`} waitingHref="#waiting" onShowIssues={nothing} plansHref="#plans" workHref="#work" off={off} />,
   )
 const says = (...given: Parameters<typeof drawn>) =>
   drawn(...given).replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, '’').replace(/\s+/g, ' ')
@@ -92,4 +92,11 @@ test('numbers for another span than the one that is chosen are never shown under
   expect(page).toContain('Counting…')
   expect(page).not.toContain('41 finished')
   expect(page).not.toContain('pile')
+})
+
+test('while Nonlinear doesn’t answer, numbers that aren’t here say so, and those that are stay', () => {
+  const away = says(stats, '30', quiet, 'Not now')
+  expect(away).toContain('Nonlinear doesn’t answer, so these numbers can’t come now. They come once it does.')
+  expect(away).not.toContain('Counting…')
+  expect(says(stats, '7', quiet, 'Not now')).toContain('41 finished')
 })

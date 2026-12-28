@@ -29,6 +29,9 @@ for (const [theme, mode] of [['fleece', 'light'], ['black-sheep', 'dark']] as co
         const wide = await page.locator('.usage-body').evaluate((box) => box.scrollWidth - box.clientWidth)
         expect(wide, `${show} is wider than its place`).toBe(0)
         expect(complaints, show).toEqual([])
+        // What it would have cost, and who paid, is the last line. It is in sight without scrolling.
+        const isAllShown = size === large && ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageOdd'].includes(show)
+        if (isAllShown) await expect(page.locator('.tokens-all > .usage-foot'), show).toBeInViewport({ ratio: 1 })
       }
     })
   }
@@ -65,6 +68,16 @@ test('an account without an answer says what to do, and never shows a number as 
   await expect(second).toBeFocused()
   expect(await pressAll(page, ['Ask again'])).toEqual(['onAsk 2', 'onAsk'])
   await expect(tokens(page)).toContainText('Codex ran on a paid key in this time, so that part was paid. The rest is in your plans.')
+
+  // The next answer comes while the focus is on "Ask again", and says that it used a model. An
+  // Enter that was meant for "Didn't answer" doesn't take from the plan once more.
+  await open(page, 'UsageTrouble')
+  await button(page, 'Ask again: Claude, account 2').focus()
+  await goOn(page)
+  await expect(second).toContainText('Claude used a model to answer that')
+  await page.keyboard.press('Enter')
+  expect(await called(page)).toEqual([])
+  await expect(second).toBeFocused()
 
   await open(page, 'UsageOdd')
   const first = page.locator('.plan').first()
@@ -229,11 +242,20 @@ test('another span: how far back stays where it is, and so does how the numbers 
   await expect(tokens(page)).toContainText('Counting…')
   await expect(tokens(page)).not.toContainText('16.6 million')
   await expect(page.getByRole('radio', { name: '90 days' })).toBeFocused()
-  await page.evaluate(() => { window.dispatchEvent(new Event('gallery-next')) })
+  await goOn(page)
   await expect(tokens(page).locator('.usage-sub')).toContainText('16.6 million in 90 days')
   await expect(page.getByRole('radio', { name: '90 days' })).toBeFocused()
   await expect(page.getByRole('radio', { name: 'By issue' })).toBeChecked()
   await expect(button(page, 'Show as a chart')).toBeVisible()
+  // While counting is being turned off, the button says so and sends nothing twice.
+  const off = button(page, 'Turn it off again')
+  await off.focus()
+  await page.keyboard.press('Enter')
+  await expect(off).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Enter')
+  expect(await called(page)).toEqual(['onStopCounting'])
+  await goOn(page)
+  await expect(tokens(page)).toContainText('Counting is off')
 })
 
 test('counting is off until the owner turns it on, and the page says what is read', async ({ page }) => {
@@ -254,7 +276,7 @@ test('counting is off until the owner turns it on, and the page says what is rea
   await expect(tokens(page)).toContainText('Counting is off')
   await expect(tokens(page)).toContainText('What was counted until now is kept, and shows again when you turn it on.')
   await expect(tokens(page)).toBeFocused()
-  expect(await called(page)).toEqual(['onCount', 'onStopCounting'])
+  expect(await called(page)).toEqual(['onCount 0', 'onStopCounting'])
 
   // Neither while Nonlinear doesn't answer.
   await open(page, 'UsageEmpty', { off: '1' })
@@ -315,7 +337,7 @@ test('each number of "Work" opens the issues behind it', async ({ page }) => {
   await page.keyboard.press('Space')
   await expect(page.locator('.work-span')).toContainText('Counting…')
   await expect(page.getByRole('heading', { name: 'The last 7 days' })).toBeVisible()
-  await page.evaluate(() => { window.dispatchEvent(new Event('gallery-next')) })
+  await goOn(page)
   await expect(today).toBeVisible()
   await expect(page.getByRole('radio', { name: '7 days' })).toBeFocused()
 
