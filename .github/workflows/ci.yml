@@ -8,6 +8,13 @@ on:
 permissions:
   contents: read
 
+# Of a pull request only the newest version is worth running, so a newer one cancels the run of the
+# one before. What is pushed to main has a group of its own each time: in a shared group a newer run
+# would also cancel one that still waits.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   checks:
     runs-on: macos-latest
