@@ -87,6 +87,7 @@ mod rows;
 mod runs;
 mod search;
 mod sent;
+mod shape;
 mod sizes;
 mod snippets;
 mod stats;

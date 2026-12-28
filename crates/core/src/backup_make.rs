@@ -190,6 +190,12 @@ impl Checked {
         Some(Checked { conn, version })
     }
 
+    /// Whether it is built as this version of Nonlinear builds a database with its number.
+    pub(crate) fn is_as_made(&self) -> Result<bool, CoreError> {
+        let version = usize::try_from(self.version).unwrap_or(0);
+        crate::shape::is_as_made(&self.conn, version, crate::store::MIGRATIONS)
+    }
+
     /// Every version of every attachment, in the trash or not.
     pub(crate) fn files(&self) -> rusqlite::Result<Vec<StoredFile>> {
         files_in_use(&self.conn)

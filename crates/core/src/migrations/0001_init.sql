@@ -1,5 +1,6 @@
 -- Nothing has been released yet, so this file is still changed in place. A test database made by an older version
--- won't work: start a new one. From the first release on, this file never changes: add a new numbered file instead.
+-- won't work, and Nonlinear refuses it: start a new one. From the first release on, this file never changes: add a new
+-- numbered file instead. crates/core/src/shape.rs says how that is held.
 --
 -- AUTOINCREMENT is on the tables whose numbers stand in other places too, such as the history. Without it SQLite gives
 -- the number of the newest row out again once that row is gone. It keeps the highest ones in sqlite_sequence.
@@ -148,7 +149,9 @@ CREATE INDEX attachments_by_issue ON attachments(issue_id);   -- also looked up 
 CREATE INDEX versions_by_sha ON attachment_versions(sha);      -- every attach asks what size a hash has
 CREATE TABLE sent_files(sha TEXT PRIMARY KEY,                  -- sent, and not attached yet
   at INTEGER NOT NULL, written INTEGER NOT NULL) STRICT;       -- written: when the file was, in nanoseconds
-CREATE TABLE events(id INTEGER PRIMARY KEY CHECK(id > 0), at INTEGER NOT NULL, actor TEXT NOT NULL, session_id TEXT, request_id TEXT,
+-- No number is above 2 to the power of 53, because the page can't tell two such numbers apart. SQLite would give the one
+-- after the highest number that there is to nobody.
+CREATE TABLE events(id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 9007199254740991), at INTEGER NOT NULL, actor TEXT NOT NULL, session_id TEXT, request_id TEXT,
   op TEXT,                                                    -- the call that it belongs to, or nothing for the housekeeping
   step INTEGER,                                               -- the first event of the same call: they are taken back together
   undoes INTEGER,                                             -- the step that this one takes back

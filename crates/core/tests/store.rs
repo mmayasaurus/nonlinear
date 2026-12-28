@@ -1166,6 +1166,32 @@ fn a_read_only_visitor_cannot_change_anything() {
     assert_eq!(count(&b, "brain"), 0);
 }
 
+/// The page gets each number exactly only up to 2 to the power of 53. And after the highest one
+/// that SQLite knows, it would give out any other.
+#[test]
+fn no_line_of_the_history_has_a_number_that_the_page_cant_tell_apart() {
+    let b = Bench::empty();
+    let line = |id: i64| {
+        let sql = "INSERT INTO events(id, at, actor, kind, before, after)
+                   VALUES(?1, 0, 'owner', 'x', 'null', 'null')";
+        let added = |conn: &mut Connection| {
+            let transaction = conn.transaction()?;
+            Ok(transaction.execute(sql, [id]).is_ok())
+        };
+        b.store.with_writer(added).unwrap()
+    };
+    let last = (1 << 53) - 1;
+    for (id, fits) in [
+        (1, true),
+        (last, true),
+        (last + 1, false),
+        (i64::MAX, false),
+        (0, false),
+    ] {
+        assert_eq!(line(id), fits, "{id}");
+    }
+}
+
 #[test]
 fn history_cannot_be_edited_or_removed() {
     let b = Bench::empty();
@@ -1601,7 +1627,10 @@ fn history_cannot_be_replaced_even_with_recursive_triggers_off() {
     // there would get every ordinary event refused, so there can't be one.
     for (id, refused_as) in [
         (1, "history can not be changed"),
-        (-1, "CHECK constraint failed: id > 0"),
+        (
+            -1,
+            "CHECK constraint failed: id BETWEEN 1 AND 9007199254740991",
+        ),
     ] {
         let refusal = b
             .store

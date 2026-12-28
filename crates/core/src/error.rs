@@ -484,6 +484,12 @@ impl From<rusqlite_migration::Error> for CoreError {
     fn from(error: rusqlite_migration::Error) -> Self {
         match error {
             rusqlite_migration::Error::RusqliteError { err, .. } => err.into(),
+            rusqlite_migration::Error::ForeignKeyCheck(_) => CoreError::Internal(
+                "Nonlinear couldn't bring its database up to date: something in it would have \
+                 pointed to nothing after that. So nothing was changed. This is a bug in \
+                 Nonlinear. Go on with the version that you had before."
+                    .into(),
+            ),
             other => bug(other),
         }
     }

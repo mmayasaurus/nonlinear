@@ -1,0 +1,281 @@
+//! What only the inside of the store can reach about the shape of a database, and about what an
+//! upgrade may do to it.
+
+use std::fs;
+use std::sync::Arc;
+
+use rusqlite::Connection;
+use rusqlite_migration::M;
+use tempfile::TempDir;
+
+use crate::store::{MIGRATIONS, Store};
+use crate::testing::{Bench, owner_ctx};
+use crate::{CantUse, CoreError, Home, Limits, SystemClock};
+
+const DATABASE: &str = "nonlinear.db";
+
+fn open(dir: &TempDir, steps: &[M]) -> Store {
+    try_to_open(dir, steps).unwrap()
+}
+
+fn try_to_open(dir: &TempDir, steps: &[M]) -> Result<Store, CoreError> {
+    let home = Home::open(dir.path()).unwrap();
+    Store::open_with(home, Arc::new(SystemClock), Limits::default(), steps)
+}
+
+fn refused(dir: &TempDir, steps: &[M]) -> CoreError {
+    try_to_open(dir, steps).err().expect("a refusal")
+}
+
+/// Every step that there is, and this one after them.
+fn with(step: M<'static>) -> Vec<M<'static>> {
+    let mut steps = MIGRATIONS.to_vec();
+    steps.push(step);
+    steps
+}
+
+/// Changes a database that nobody has open, with plain SQLite, as an earlier build of
+/// Nonlinear would have made it.
+fn change(dir: &TempDir, sql: &str) {
+    let c = Connection::open(dir.path().join(DATABASE)).unwrap();
+    c.execute_batch(sql).unwrap();
+}
+
+/// A data folder with one issue in it. Everything is in the database itself.
+fn with_an_issue() -> TempDir {
+    let Bench { store, dir, .. } = {
+        let b = Bench::new();
+        b.issue("One");
+        b
+    };
+    assert!(store.close().is_some());
+    dir
+}
+
+fn version(dir: &TempDir) -> usize {
+    let c = Connection::open(dir.path().join(DATABASE)).unwrap();
+    let version: i64 = c
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    usize::try_from(version).unwrap()
+}
+
+/// The copies from before an upgrade.
+fn copies(dir: &TempDir) -> Vec<String> {
+    let names = fs::read_dir(dir.path()).unwrap();
+    let names = names.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    let mut names: Vec<_> = names.filter(|n| n.starts_with("before-upgrade")).collect();
+    names.sort();
+    names
+}
+
+// ---- The shape ----
+
+/// While the table files are still changed in place, a database can have the same number and
+/// another shape. Nobody saves anything in one.
+#[test]
+fn a_database_of_another_shape_is_refused_before_anything_is_written() {
+    for (what, sql) in [
+        (
+            "a column is missing",
+            "ALTER TABLE issues DROP COLUMN flagged_at",
+        ),
+        ("a column more", "ALTER TABLE issues ADD COLUMN more TEXT"),
+        ("a table is missing", "DROP TABLE prefs"),
+        ("an index is missing", "DROP INDEX events_by_issue"),
+        ("a guard is missing", "DROP TRIGGER events_no_delete"),
+    ] {
+        let dir = with_an_issue();
+        change(&dir, sql);
+        let before = fs::read(dir.path().join(DATABASE)).unwrap();
+        let (why, message) = match refused(&dir, MIGRATIONS) {
+            CoreError::CantUse { why, message } => (why, message),
+            other => panic!("{what}: {other:?}"),
+        };
+        assert_eq!(why, CantUse::OtherShape, "{what}");
+        assert!(message.contains("nothing was changed"), "{what}: {message}");
+        let after = fs::read(dir.path().join(DATABASE)).unwrap();
+        assert!(after == before, "{what}");
+        // Nor is it upgraded.
+        let more = with(M::up("CREATE TABLE extra(x TEXT) STRICT"));
+        refused(&dir, &more);
+        assert_eq!(version(&dir), MIGRATIONS.len(), "{what}");
+        assert_eq!(copies(&dir), [""; 0], "{what}");
+    }
+}
+
+/// The files that built it had one more table, which can be one that names files. Nothing that
+/// belongs here is missing or different, so only the mark in the database says so. But a table
+/// that somebody else put in there is theirs.
+#[test]
+fn a_table_that_other_files_made_is_another_shape_and_somebody_elses_is_not() {
+    let more = "CREATE TABLE more(sha TEXT NOT NULL) STRICT;";
+    let first = include_str!("migrations/0001_init.sql");
+    let mut other = MIGRATIONS.to_vec();
+    other[0] = M::up(format!("{first}\n{more}").leak());
+    let dir = TempDir::new().unwrap();
+    drop(open(&dir, &other));
+    let why = refused(&dir, MIGRATIONS);
+    assert!(matches!(why, CoreError::CantUse { .. }), "{why:?}");
+    drop(open(&dir, &other));
+
+    let dir = with_an_issue();
+    change(&dir, more);
+    drop(open(&dir, MIGRATIONS));
+    // One from before there was such a mark gets it.
+    let mark = || {
+        let c = Connection::open(dir.path().join(DATABASE)).unwrap();
+        super::noted(&c).unwrap()
+    };
+    let noted = mark();
+    assert!(noted.is_some());
+    change(
+        &dir,
+        "UPDATE settings SET key = 'other' WHERE key = 'shape'",
+    );
+    assert_eq!(mark(), None);
+    drop(open(&dir, MIGRATIONS));
+    assert_eq!(mark(), noted);
+}
+
+/// What SQLite keeps for itself, a comment or another way to write the same is no other shape.
+#[test]
+fn what_says_nothing_about_the_shape_is_no_reason() {
+    let dir = with_an_issue();
+    change(&dir, "ANALYZE");
+    drop(open(&dir, MIGRATIONS));
+
+    let dir = TempDir::new().unwrap();
+    let steps = |settings: &str, words: &str| {
+        let events =
+            format!("CREATE TABLE events(id INTEGER PRIMARY KEY, what TEXT DEFAULT '{words}')");
+        [M::up(format!("{settings};\n{events};").leak())]
+    };
+    let plain = "CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)";
+    drop(open(&dir, &steps(plain, " -- no comment ")));
+    let commented = "CREATE TABLE settings(key TEXT PRIMARY KEY,   -- a word about it
+                         value TEXT NOT NULL /* and more */)";
+    drop(open(&dir, &steps(commented, " -- no comment ")));
+    let why = refused(&dir, &steps(plain, " -- another "));
+    assert!(matches!(why, CoreError::CantUse { .. }), "{why:?}");
+}
+
+/// The same for a backup, before anything is made of it.
+#[test]
+fn a_backup_of_another_shape_is_not_put_back() {
+    let dir = with_an_issue();
+    let store = Arc::new(open(&dir, MIGRATIONS));
+    store.start_worked().unwrap();
+    let snapshot = store.back_up().unwrap();
+    let c = Connection::open(snapshot.dir.join(DATABASE)).unwrap();
+    c.execute_batch("ALTER TABLE issues DROP COLUMN flagged_at")
+        .unwrap();
+    drop(c);
+    let elsewhere = TempDir::new().unwrap();
+    let home = elsewhere.path().join("restored");
+    let why = crate::restore_into(&snapshot.dir, &home).unwrap_err();
+    assert!(why.to_string().contains("nothing was restored"), "{why}");
+    assert!(!home.exists());
+    let why = store.get_ready_to_go_back(&snapshot.dir).unwrap_err();
+    assert!(why.to_string().contains("nothing was changed"), "{why}");
+}
+
+/// The table files that never change any more. On the day of the first release each of them
+/// gets its line in `FROZEN`. From then on this fails if one of them is changed.
+#[test]
+fn a_frozen_table_file_never_changes() {
+    let now = super::fingerprints(MIGRATIONS).unwrap();
+    for (at, frozen) in super::FROZEN.iter().enumerate() {
+        let number = at + 1;
+        assert_eq!(
+            now.get(at).map(String::as_str),
+            Some(*frozen),
+            "Table file number {number} was released, and it makes another database now. Put it \
+             back as it was, and add a new numbered file with the change."
+        );
+    }
+    // It would notice.
+    let other = [M::up("CREATE TABLE settings(key TEXT PRIMARY KEY)")];
+    assert_ne!(super::fingerprints(&other).unwrap()[0], now[0]);
+    // And it says the same each time.
+    assert_eq!(super::fingerprints(MIGRATIONS).unwrap(), now);
+}
+
+// ---- What an upgrade may do ----
+
+/// The usual way to change a column: a new table takes the place of the old one. Everything
+/// that points to the old one stays.
+#[test]
+fn an_upgrade_can_build_a_table_anew() {
+    let dir = with_an_issue();
+    let c = Connection::open(dir.path().join(DATABASE)).unwrap();
+    let sql = "SELECT sql FROM sqlite_schema WHERE name = 'teams'";
+    let sql: String = c.query_row(sql, [], |r| r.get(0)).unwrap();
+    drop(c);
+    let anew = sql.replacen(
+        "CREATE TABLE teams(",
+        "CREATE TABLE teams_new(more TEXT, ",
+        1,
+    );
+    assert_ne!(anew, sql);
+    let columns = "id, prefix, name, next_number, proof_rules, agents_check, repos, trashed_at, \
+                   emptied_at";
+    let step = format!(
+        "{anew};
+         INSERT INTO teams_new({columns}) SELECT {columns} FROM teams;
+         DROP TABLE teams;
+         ALTER TABLE teams_new RENAME TO teams;"
+    );
+    let steps = with(M::up(step.leak()));
+    let store = open(&dir, &steps);
+    let count = |table: &str| -> i64 {
+        let sql = format!("SELECT count(*) FROM {table} JOIN teams ON teams.id = team_id");
+        let count = store.read(|c| Ok(c.query_row(&sql, [], |r| r.get(0))?));
+        count.unwrap()
+    };
+    assert_eq!(count("issues"), 1);
+    assert!(count("statuses") > 5);
+    // And from then on SQLite watches the ties again.
+    let on =
+        store.with_writer(|c| Ok(c.query_row("PRAGMA foreign_keys", [], |r| r.get::<_, bool>(0))?));
+    assert!(on.unwrap());
+    // The next start finds the shape that this one made.
+    drop(store);
+    drop(open(&dir, &steps));
+}
+
+/// An upgrade that leaves something pointing to nothing is refused, and all is as it was.
+#[test]
+fn an_upgrade_that_would_break_a_tie_changes_nothing() {
+    let dir = with_an_issue();
+    let steps = with(M::up("DELETE FROM teams;"));
+    let why = refused(&dir, &steps).to_string();
+    assert!(why.contains("nothing was changed"), "{why}");
+    assert_eq!(version(&dir), MIGRATIONS.len());
+    let store = open(&dir, MIGRATIONS);
+    assert_eq!(store.view_issue("TST-1").unwrap().title, "One");
+}
+
+/// Somebody starts it again and again, and each try finds the same database.
+#[test]
+fn an_upgrade_that_is_tried_again_makes_one_copy() {
+    let dir = with_an_issue();
+    let fails = with(M::up("CREATE TABLE"));
+    let first = format!("before-upgrade-{}.db", MIGRATIONS.len());
+    let second = format!("before-upgrade-{}-2.db", MIGRATIONS.len());
+    for _ in 0..3 {
+        refused(&dir, &fails);
+        assert_eq!(copies(&dir), [first.clone()]);
+    }
+    // Something was saved since. That needs another copy, and the first one stays.
+    let store = open(&dir, MIGRATIONS);
+    store.start_worked().unwrap();
+    store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    assert!(store.close().is_some());
+    let kept = fs::read(dir.path().join(&first)).unwrap();
+    for _ in 0..2 {
+        refused(&dir, &fails);
+        assert_eq!(copies(&dir), [second.clone(), first.clone()]);
+    }
+    assert!(fs::read(dir.path().join(&first)).unwrap() == kept);
+}

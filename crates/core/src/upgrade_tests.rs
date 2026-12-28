@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
-use rusqlite::Connection;
-use rusqlite_migration::M;
+use rusqlite::{Connection, Transaction};
+use rusqlite_migration::{HookResult, M};
 use tempfile::TempDir;
 
 use super::{MIGRATIONS, Store};
@@ -117,6 +117,19 @@ fn cut_off() -> (TempDir, Vec<u8>, Vec<u8>) {
     (dir, database, log)
 }
 
+/// A step that does this too. Not in the database in memory that the start compares with: see
+/// `shape.rs`.
+fn in_the_folder(
+    what: impl Fn() + Clone + Send + Sync + 'static,
+) -> impl Fn(&Transaction) -> HookResult + Clone + Send + Sync + 'static {
+    move |tx| {
+        if tx.path().is_some_and(|path| !path.is_empty()) {
+            what();
+        }
+        Ok(())
+    }
+}
+
 /// Every way out once the database is open, as far as one can be brought about.
 /// Whatever is wrong, nothing goes from the log into a database that may be the wrong
 /// one. If an unfinished copy could be cleared away, opening is tried a second time.
@@ -137,27 +150,33 @@ fn a_start_that_is_refused_folds_nothing_in() {
         }),
         ("the upgrade", 2, false, |_, _| M::up("CREATE TABLE")),
         ("the readers", 1, true, |folder, aside| {
-            M::up_with_hook(SECOND, move |_: &_| {
-                fs::hard_link(folder.join("nonlinear.db"), &aside).unwrap();
-                Ok(())
-            })
+            M::up_with_hook(
+                SECOND,
+                in_the_folder(move || {
+                    fs::hard_link(folder.join("nonlinear.db"), &aside).unwrap();
+                }),
+            )
         }),
         (
             "the readers, after a long upgrade",
             1,
             true,
             |folder, aside| {
-                M::up_with_hook(LONG, move |_: &_| {
-                    fs::hard_link(folder.join("nonlinear.db"), &aside).unwrap();
-                    Ok(())
-                })
+                M::up_with_hook(
+                    LONG,
+                    in_the_folder(move || {
+                        fs::hard_link(folder.join("nonlinear.db"), &aside).unwrap();
+                    }),
+                )
             },
         ),
         ("which files they are", 1, true, |folder, aside| {
-            M::up_with_hook(SECOND, move |_: &_| {
-                fs::rename(folder.join("nonlinear.db-wal"), &aside).unwrap();
-                Ok(())
-            })
+            M::up_with_hook(
+                SECOND,
+                in_the_folder(move || {
+                    fs::rename(folder.join("nonlinear.db-wal"), &aside).unwrap();
+                }),
+            )
         }),
     ];
     for (what, tries, upgraded, step) in ways {

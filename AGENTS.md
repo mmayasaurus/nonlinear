@@ -26,6 +26,13 @@ Read these before you change anything. The project owner is "the owner".
   way, changes that file too.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
+- **The table files** in `crates/core/src/migrations/` are still changed in place, and a start
+  refuses a database that other files built, before it writes anything. On the day of the first
+  release each file gets its line in `FROZEN` in `crates/core/src/shape.rs`: the test
+  `a_frozen_table_file_never_changes` holds it from then on, and every change is a new numbered
+  file. Such a file may build a table anew. SQLite doesn't watch what points to it meanwhile, and
+  all of that is looked at before anything is saved. A step in Rust does nothing but use the
+  connection that it is given, because it is also run on a database in memory.
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
   says what to do by hand after a file of the database was swapped. Whoever
   changes what a start does or keeps, or how Nonlinear is stopped, changes it

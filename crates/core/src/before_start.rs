@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime};
 
 use nonlinear_wire::SERVER_FILE;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
+use rusqlite_migration::M;
 use tempfile::NamedTempFile;
 
 use crate::backup_keep::take_away_copy;
@@ -76,11 +77,10 @@ enum Step {
 /// If it goes on although the log is gone, there is one of the database: should that log
 /// turn up, it fits only the database as it is now.
 ///
-/// `newest` is the newest version that a database can have here, and `now` is what the
-/// store's clock says.
-pub(crate) fn look(home: &Home, newest: usize, now: Ms) -> Result<Found, CoreError> {
+/// `steps` are the upgrades that there are here, and `now` is what the store's clock says.
+pub(crate) fn look(home: &Home, steps: &[M], now: Ms) -> Result<Found, CoreError> {
     clear_what_was_left(home);
-    look_and(home, newest, now, &|_| ()).map_err(|error| {
+    look_and(home, steps, now, &|_| ()).map_err(|error| {
         // SQLite can say so at any step, not only once it has looked through everything.
         if is_damaged(&error) {
             damaged_before_start(&home.dir)
@@ -91,7 +91,7 @@ pub(crate) fn look(home: &Home, newest: usize, now: Ms) -> Result<Found, CoreErr
 }
 
 /// `look`, which says how far it has come.
-fn look_and(home: &Home, newest: usize, now: Ms, at: &dyn Fn(Step)) -> Result<Found, CoreError> {
+fn look_and(home: &Home, steps: &[M], now: Ms, at: &dyn Fn(Step)) -> Result<Found, CoreError> {
     let database = home.database()?;
     let left = Left::by_the_last_run(home)?;
     let earlier = left_to_tell(home, now);
@@ -109,7 +109,7 @@ fn look_and(home: &Home, newest: usize, now: Ms, at: &dyn Fn(Step)) -> Result<Fo
     at(Step::Opened);
     let log = match &conn {
         Some(conn) => what_there_is_of_it(conn, &left),
-        None if lacks_its_log(home, &database, &left, newest)? => Ok(LastLog::Gone),
+        None if lacks_its_log(home, &database, &left, steps)? => Ok(LastLog::Gone),
         None => return Ok(nothing),
     };
     // Before anything else can refuse the start: SQLite has begun the index anew by now, so
@@ -129,7 +129,7 @@ fn look_and(home: &Home, newest: usize, now: Ms, at: &dyn Fn(Step)) -> Result<Fo
     }
     at(Step::Counted);
     if let Some(conn) = conn {
-        look_through(&conn, home, newest)?;
+        look_through(&conn, home, steps)?;
     }
     // What was in the way of counting is gone again then. That is no reason to refuse it.
     let log = log.unwrap_or(LastLog::NotCounted);
@@ -175,7 +175,7 @@ fn lacks_its_log(
     home: &Home,
     database: &Path,
     left: &Left,
-    newest: usize,
+    steps: &[M],
 ) -> Result<bool, CoreError> {
     // First comes what the index says, because whoever opens the database may begin that
     // anew. The next start couldn't see any more then that something is missing.
@@ -195,15 +195,15 @@ fn lacks_its_log(
         None => beside_others(database)?,
     };
     if was_cut_off {
-        look_through(&conn, home, newest)?;
+        look_through(&conn, home, steps)?;
     }
     Ok(was_cut_off)
 }
 
-/// Refuses a newer version's database, and one in which SQLite finds anything that isn't
-/// in order. This reads all of it.
-fn look_through(conn: &Connection, home: &Home, newest: usize) -> Result<(), CoreError> {
-    known_version(conn, home, newest)?;
+/// Refuses a newer version's database, one of another shape, and one in which SQLite finds
+/// anything that isn't in order. This reads all of it.
+fn look_through(conn: &Connection, home: &Home, steps: &[M]) -> Result<(), CoreError> {
+    known_version(conn, home, steps)?;
     if is_sound(conn)? {
         Ok(())
     } else {
@@ -512,10 +512,14 @@ fn is_newer(made: SystemTime, began: Option<SystemTime>, now: SystemTime) -> boo
 /// isn't. One that isn't there is as good as an empty one: a start that goes on without a
 /// log leaves an empty one if it is refused later.
 fn same_in(one: &Path, other: &Path, name: &str) -> bool {
-    let (one, other) = (one.join(name), other.join(name));
+    is_the_same(&one.join(name), &other.join(name))
+}
+
+/// The same of any two files.
+pub(crate) fn is_the_same(one: &Path, other: &Path) -> bool {
     let same = || {
-        let long = length(&one)?;
-        Ok::<_, io::Error>(long == length(&other)? && (long == 0 || begins_the_same(&one, &other)?))
+        let long = length(one)?;
+        Ok::<_, io::Error>(long == length(other)? && (long == 0 || begins_the_same(one, other)?))
     };
     same().unwrap_or(false)
 }

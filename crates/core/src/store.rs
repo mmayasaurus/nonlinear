@@ -28,7 +28,7 @@ use crate::remains::BEFORE_UPGRADE;
 use crate::undo_rules::GONE;
 use crate::{
     Actor, CantUse, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims,
-    crew, files, guarded,
+    crew, files, guarded, shape,
 };
 
 pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
@@ -46,7 +46,7 @@ const LONG_LOG: i64 = 1000;
 const TEMPORARY: &str = "MEMORY";
 
 /// The upgrades, in order. The database's version is how many it has had.
-const MIGRATIONS: &[M] = &[
+pub(crate) const MIGRATIONS: &[M] = &[
     M::up(include_str!("migrations/0001_init.sql")),
     M::up(include_str!("migrations/0002_chats.sql")),
 ];
@@ -175,7 +175,7 @@ impl Store {
         Store::open_with(home, clock, limits, MIGRATIONS)
     }
 
-    fn open_with(
+    pub(crate) fn open_with(
         mut home: Home,
         clock: Arc<dyn Clock>,
         limits: Limits,
@@ -188,7 +188,7 @@ impl Store {
         let unchanged = crate::backup_opened::before_opening(&home.dir);
         let open = || {
             if found.is_none() {
-                found = Some(before_start::look(&home, migrations.len(), clock.now())?);
+                found = Some(before_start::look(&home, migrations, clock.now())?);
             }
             let mut writer = open_database(&home, migrations)?;
             let allowed = Arc::clone(&may_commit);
@@ -909,8 +909,9 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     conn.busy_timeout(BUSY_TIMEOUT)?;
     fold_in_by_itself(&conn, false)?;
 
-    // Look before writing anything: a newer database is left exactly as it is.
-    let version = known_version(&conn, home, migrations.len())?;
+    // Look before writing anything: a newer database, or one of another shape, is left exactly
+    // as it is.
+    let version = known_version(&conn, home, migrations)?;
     if version == 0 {
         // Nonlinear gives it a number together with its first table.
         home.may_begin()?;
@@ -922,7 +923,13 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     if version > 0 && version < migrations.len() {
         copy_aside(&conn, home, version)?;
     }
-    Migrations::from_slice(migrations).to_latest(&mut conn)?;
+    // The usual way to change a table is to build it anew. SQLite would take that for the end
+    // of everything that points to it (sqlite.org: lang_altertable.html, 7). So it doesn't watch
+    // the ties meanwhile, and all of them are looked at before anything of it is saved.
+    conn.pragma_update(None, "foreign_keys", false)?;
+    let checked = migrations.iter().cloned().map(M::foreign_key_check);
+    Migrations::from_iter(checked).to_latest(&mut conn)?;
+    shape::note(&conn, migrations)?;
 
     let journal: String =
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
@@ -946,18 +953,27 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
 }
 
 /// The version of the database, which is refused if it is newer than the newest that is
-/// known here.
+/// known here, or if there is something else in it than the steps up to there have made.
 pub(crate) fn known_version(
     conn: &Connection,
     home: &Home,
-    newest: usize,
+    steps: &[M],
 ) -> Result<usize, CoreError> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let version = usize::try_from(version).unwrap_or(0);
-    if version > newest {
+    if version > steps.len() {
         return Err(CantUse::Newer.because(about_path(
             "The data in the folder below was saved by a newer version of Nonlinear. \
              Update Nonlinear to open it.",
+            &home.dir,
+        )));
+    }
+    if !shape::is_as_made(conn, version, steps)? {
+        return Err(CantUse::OtherShape.because(about_path(
+            "The database in the folder below isn't built the way this version of Nonlinear \
+             builds it, so Nonlinear doesn't start, and nothing was changed. A version from \
+             before the first release made it, or another program changed it. Start the \
+             Nonlinear that used it last, or put back a backup from before the change.",
             &home.dir,
         )));
     }
@@ -992,7 +1008,8 @@ fn open_reader(home: &Home) -> Result<Connection, CoreError> {
 }
 
 /// Keeps a copy of the database as it was before an upgrade. An earlier copy is
-/// never written over.
+/// never written over. If one of them has the same in it, that one is enough: an upgrade that
+/// fails is tried again at every start, and would fill the disk.
 fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), CoreError> {
     let failed = |error: io::Error| CoreError::Internal(disk_words(&home.dir, &error));
     let mut copy = home.dir.join(format!("{BEFORE_UPGRADE}-{version}.db"));
@@ -1006,6 +1023,9 @@ fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), Core
     // A file left under the old temporary name may belong to somebody else.
     let partial = before_start::unfinished(&home.dir, &[]).map_err(failed)?;
     copy_database(conn, partial.path(), &home.dir)?;
+    if has_the_same(home, version, partial.path()).map_err(failed)? {
+        return Ok(());
+    }
     partial
         .persist_noclobber(&copy)
         .map_err(|error| failed(error.error))?;
@@ -1014,6 +1034,24 @@ fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), Core
         crate::backup_opened::note_upgrade(&home.dir, name).map_err(failed)?;
     }
     Ok(())
+}
+
+/// Whether one of the copies from before an upgrade from this version is the same as this new
+/// one, to the last byte.
+fn has_the_same(home: &Home, version: usize, new: &Path) -> io::Result<bool> {
+    let first = format!("{BEFORE_UPGRADE}-{version}.db");
+    let more = format!("{BEFORE_UPGRADE}-{version}-");
+    for entry in fs::read_dir(&home.dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let is_one = name
+            .to_str()
+            .is_some_and(|name| name == first || name.starts_with(&more) && name.ends_with(".db"));
+        if is_one && entry.file_type()?.is_file() && before_start::is_the_same(&entry.path(), new) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// How many such copies there are in a data folder. One that the owner made of a copy counts
