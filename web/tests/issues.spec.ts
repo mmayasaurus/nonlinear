@@ -295,6 +295,50 @@ test('one’s own change and an agent’s that come in one step aren’t one’s
   await typesOn(page)
 })
 
+/** TST-23 used to be next. The arrow goes on, but a word meant for it must wait. */
+async function past23(page: Page) {
+  await page.clock.runFor(50)
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'TST-19')
+  await typesOn(page)
+  await pause(page)
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menu', { name: 'Status of TST-19' }))
+}
+
+test('an agent moves a row just as another is finished by hand', async ({ page }) => {
+  await still(page, { slow: '', finished: 'none' })
+  await row(page, 'TST-36').focus()
+  await page.keyboard.press('s')
+  const done = page.getByRole('menuitemradio', { name: 'Done' })
+  await isThere(page, done)
+  await done.click()
+  await isFocused(page, 'TST-36')
+  expect(await sent(page)).toEqual([['TST-36 status 7']])
+  await row(page, 'TST-17').focus()
+  await page.evaluate(() => {
+    const moved = { what: { issue: 'TST-23' }, changes: [{ field: 'status', from: 3, to: 4 }] }
+    window.dispatchEvent(new CustomEvent('gallery-edit', { detail: [...window.gallery.sent.flat(), moved] }))
+  })
+  await past23(page)
+})
+
+test('an agent adds a label that hides the row just as another label is taken off by hand', async ({ page }) => {
+  await still(page, { slow: '' })
+  await give(page, { filter: [{ by: 'label', is: false, any: [4] }] })
+  await looksAt(page, 'TST-23')
+  await page.keyboard.press('l')
+  const screens = page.getByRole('menuitemcheckbox', { name: 'Screens', exact: true })
+  await isThere(page, screens)
+  await screens.click()
+  await page.keyboard.press('Escape')
+  await isFocused(page, 'TST-23')
+  expect(await sent(page)).toEqual([['TST-23 labels {"add":[],"remove":[3]}']])
+  await row(page, 'TST-17').focus()
+  await others(page, 'TST-23', 'labels', { add: [4], remove: [3] })
+  await past23(page)
+})
+
 test('two changes of one’s own on one issue, the second sent before the first is answered, are both one’s own', async ({ page }) => {
   await still(page, { layout: 'board', slow: '' })
   await row(page, 'TST-17').focus()
@@ -1522,14 +1566,31 @@ test('the question says why the claim ends, and only what is true', async ({ pag
 })
 
 /** Asks before TST-14 goes to To do. agent-a has it. */
-async function asks(page: Page) {
-  await still(page)
+async function asks(page: Page, layout = 'list') {
+  await still(page, { layout })
   await row(page, 'TST-14').focus()
   await page.keyboard.press('s')
   await isThere(page, page.getByRole('menuitemradio', { name: 'To do', exact: true }))
   await page.getByRole('menuitemradio', { name: 'To do', exact: true }).click()
   await until(page, () => expect(question(page, /^agent-a has this/)).toBeFocused({ timeout: 100 }))
 }
+
+test('Enter on the question itself is no answer when an agent moves the card', async ({ page }) => {
+  await asks(page, 'board')
+  await pause(page)
+  // In review the claim stays. Only the card that the question hung on goes away.
+  await page.evaluate(() => {
+    window.addEventListener('keydown', () => {
+      const moved = { what: { issue: 'TST-14' }, changes: [{ field: 'status', from: 4, to: 5 }] }
+      window.dispatchEvent(new CustomEvent('gallery-edit', { detail: [moved] }))
+    }, { capture: true, once: true })
+  })
+  await page.keyboard.press('Enter')
+  await isFocused(page, 'TST-14')
+  await expect(column(page, 'In review').locator('[data-issue="TST-14"]')).toBeFocused()
+  expect(await sent(page)).toEqual([])
+  await typesOn(page)
+})
 
 test('if somebody else has it by now, it is asked anew, and the keys rest', async ({ page }) => {
   await asks(page)

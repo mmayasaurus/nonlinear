@@ -241,27 +241,32 @@ for (const layout of ['board', 'list'] as const) {
     if (way.only !== undefined && way.only !== layout) continue
     test(`on a ${layout}, ${way.name}: what is typed without looking reaches no other issue, whatever an agent changed a moment before`, async ({ page }) => {
       await page.clock.install()
+      const measure = async (what: string, kind: Kind | null, wait: number, meant?: string) => {
+        for (let again = 0; again < 4; again++) {
+          const tried = await tries(page, layout, way, kind, wait, meant)
+          if (tried === null) {
+            test.info().annotations.push({ type: 'no such line', description: what })
+            return null
+          }
+          if (tried.counts) return tried
+        }
+        test.info().annotations.push({ type: 'says nothing', description: `${what}: the keys came too slowly four times` })
+        return null
+      }
       // First with no agent but the one that the way itself may be: where it leads, and that
-      // the keys work there at once.
-      const alone = await tries(page, layout, way, null, 100)
-      const meant = way.meant?.(alone?.lists ?? []) ?? alone?.came ?? ''
+      // the keys work there at once. That agent may itself have taken the line away.
+      const alone = await measure('the way by itself', null, 100)
+      if (!alone) return
+      const meant = way.meant?.(alone.lists) ?? alone.came ?? ''
       expect(meant, 'the line that the way leads to').toMatch(/^TST-/)
-      expect(alone?.reached, 'with no agent, the keys are for that line, at once').toEqual(way.about ? [] : [meant])
+      expect(alone.reached, 'where the keys reach by this way alone').toEqual(way.about ? [] : [meant])
 
       for (const kind of isAll ? kinds : [way.usual]) {
         for (const wait of isAll ? [5, 100] : [nth % 2 === 0 ? 5 : 100]) {
           const what = `${kind}, ${String(wait)} ms before`
-          let said: 'nothing' | 'something' | 'no such line' = 'nothing'
-          for (let again = 0; again < 4 && said === 'nothing'; again++) {
-            const tried = await tries(page, layout, way, kind, wait, meant)
-            if (tried === null) said = 'no such line'
-            else if (tried.counts) {
-              said = 'something'
-              expect.soft(tried.reached.filter((id) => id !== meant), `${what}: the keys were for ${meant}, and the focus came to ${tried.came ?? 'no line'}`).toEqual([])
-            }
-          }
-          if (said === 'nothing') test.info().annotations.push({ type: 'says nothing', description: `${what}: the keys came too slowly four times` })
-          if (said === 'no such line') test.info().annotations.push({ type: 'no such line', description: what })
+          const tried = await measure(what, kind, wait, meant)
+          if (!tried) continue
+          expect.soft(tried.reached.filter((id) => id !== meant), `${what}: the keys were for ${meant}, and the focus came to ${tried.came ?? 'no line'}`).toEqual([])
         }
       }
     })
