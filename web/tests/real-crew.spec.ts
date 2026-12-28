@@ -698,7 +698,8 @@ test.describe('the crew', () => {
     await page.getByRole('option', { name: 'Claude, account 2' }).click()
     await button(page, 'Save').click()
     await expect(row(page, 'agent-a')).toContainText('Claude, account 2')
-    expect(await agentNamed(nonlinear, 'agent-a')).toMatchObject({ account: 'Claude, account 2', family: 'Claude' })
+    // The list shows it before the server has it.
+    await expect.poll(() => agentNamed(nonlinear, 'agent-a')).toMatchObject({ account: 'Claude, account 2', family: 'Claude' })
     await menu(page, 'agent-a', 'Show how to sign on')
     await expect(dialog(page)).toContainText('non --agent=agent-a run -- claude')
   })
