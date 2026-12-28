@@ -211,7 +211,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | Top switch & Wish box | `Rules` / `Instructions` · `What should be different?` | 6c (29), 6d (54b) | In sight |
 | What protects you (Rules view) | `Somebody else reviews` · `No force on GitHub` · `Also for agents I open myself` · `Automatic reviews` (link per repo) · links to `Proof` and `What agents may change` | 6d (51, 52, 53) | In sight (rights, never folded) |
 | Your rules (Rules view) | List of rules (`Nonlinear makes sure` / `Every agent is told` / stronger offers) · `New rule...` | 6d (50, 51) | In sight |
-| Numbers behind rules (Rules view) | Review rounds (`3` / `Other...` / `No limit`), daily review cap (`10` / `Other...` / `No limit`), plan-full threshold (`80%` / `Other...`), quiet hours threshold | 6d (51, 52) | Under "More options" |
+| Numbers behind rules (Rules view) | Review rounds (`3` / `Other...` / `No limit`), daily review cap (`10` / `Other...` / `No limit`), how much of an allowance goals may use (`80%` / `Other...`), when a run rests (`95%` used / `Never by itself`), after how long it counts as hanging (`10 minutes` / `Other...` / `Never by itself`), and the other numbers of that plan's table (none of them has to do with **Quiet hours**) | 6d (51, 52) | Under "More options" |
 | Instructions (Instructions view) | `What agents are told before they begin` (Everybody, Company, Account, Model, Job, Team, Project, Agent) · `Revise company text` · `What an agent really gets` | 6c (29, 30, 31) | In sight (company-text overrides under "More options") |
 
 ### Group 2: Accounts
