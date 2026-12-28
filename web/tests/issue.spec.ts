@@ -821,6 +821,37 @@ test('after something is done by the keys, the focus stays near it', async ({ pa
   await expect(part(page, 'agent-b has this')).toBeFocused()
 })
 
+test('what is open on a line closes when the line goes out of sight, and takes no key there', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.clock.install()
+  await open(page)
+  const grows = (lines: number) =>
+    page.evaluate((count) => {
+      window.madeUp.change(() => ({ description: Array.from({ length: count }, (_, i) => `Step ${String(i + 1)} of what agent-a found out.`).join('\n\n') }))
+    }, lines)
+  // The menu of a line, and an agent writes a much longer description above it.
+  await button(page, 'More about line 3').press('Enter')
+  await expect(page.getByRole('menu')).toBeVisible()
+  await grows(40)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Enter')
+  // The question whether a proof still counts goes the same way. The keys rest for a moment
+  // after something closed by itself, so that moment goes by first.
+  await page.clock.runFor(500)
+  await grows(1)
+  await button(page, 'A claim is saved even if the app closes mid-way').click()
+  await page.keyboard.type(' twice')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: /still count/ })).toBeVisible()
+  await grows(40)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expectCalls(page)
+  expect(await drafts(page)).toMatchObject({ 'line 2': { text: 'A claim is saved even if the app closes mid-way twice' } })
+})
+
 test.describe('words whose place goes away', () => {
   const lost = (page: Page) => part(page, 'You were writing')
 
