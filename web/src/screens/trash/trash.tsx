@@ -78,7 +78,7 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, error = null, of
           What you put in the trash stands here, and can be put back.
         </Empty>
       ) : (
-        <Scroller label="What is in the trash" className="thrown-scroll">
+        <Scroller label="What is in the trash" className="thrown-scroll" place="trash">
           <ul ref={list}>
             {items.map((item) => (
               <li key={keyOf(item)} data-key={keyOf(item)} className="thrown-line">
@@ -146,6 +146,8 @@ export interface TrashEmptyProps {
   /** Why it was refused and what to do, in the server's words: a thing is another one by now,
       or there is no room. The question stays, with what was ticked. */
   error?: string | null
+  /** Something else was ticked or typed. The no was about what stood there before. */
+  onChange?: () => void
   off?: string | undefined
 }
 
@@ -156,7 +158,7 @@ export function TrashEmpty(props: TrashEmptyProps) {
   return props.isOpen ? <Emptying {...props} /> : null
 }
 
-function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: TrashEmptyProps) {
+function Emptying({ trash, onClose, onRemove, isRemoving, error = null, onChange, off }: TrashEmptyProps) {
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
   const [typed, setTyped] = useState('')
   const { items, in_backups_until: until, other_copies: copies } = trash
@@ -190,7 +192,10 @@ function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: T
             hideLabel
             look="medium"
             value={typed}
-            onChange={setTyped}
+            onChange={(text) => {
+              setTyped(text)
+              onChange?.()
+            }}
             autoComplete="off"
             spellCheck="false"
             off={busy}
@@ -232,6 +237,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: T
           look="text"
           onPress={() => {
             setTicked(new Set(isAll ? [] : items.map(keyOf)))
+            onChange?.()
           }}
           off={busy}
         >
@@ -253,6 +259,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, error = null, off }: T
                     if (on) now.add(key)
                     else now.delete(key)
                     setTicked(now)
+                    onChange?.()
                   }}
                   off={busy}
                 />
