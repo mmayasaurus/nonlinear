@@ -9,6 +9,7 @@ export const words = {
   notInThisWindow: 'Not in this window. Open a new one',
   notYet: 'Not before everything is here',
 
+  mayAlready: 'The earlier change may already be saved. Check first, then press again to send the new one.',
   onlyHere: 'Kept only in this window until Nonlinear answers.',
   saving: 'Saving…',
   /** Nonlinear is there, and has given no answer about this one. */
@@ -45,6 +46,8 @@ export const words = {
   putAway: 'Your text was put away.',
   itWas: (what: string) => `${what}.`,
   undo: 'Undo',
+  newerChoice: 'You chose something else since then. The newer choice stays.',
+  met: (line: string) => `${line} (met)`,
   windowStays: 'This window stays as it is, because something in it isn’t saved yet.',
   /** The two values of a field that somebody else changed first. `name` is the field's. */
   anotherByNow: (name: string) => `The ${name} is another one by now`,

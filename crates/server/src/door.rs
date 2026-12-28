@@ -32,6 +32,7 @@ use crate::auth::{self, Address, Caller, No, Source, judge};
 use crate::call::{Arrived, allowed, can_change};
 use crate::copies::{Copies, When};
 use crate::desk::Busy;
+use crate::github::{Asking, GitHub};
 use crate::keyring::KeyRing;
 use crate::listen::Link;
 use crate::live::Live;
@@ -81,6 +82,8 @@ pub struct Settings {
     pub watching: Watching,
     /// Nonlinear's own window. Without one there is no page, and no key for it.
     pub window: Option<Window>,
+    /// How GitHub is asked. Usually nobody asks it.
+    pub github: Asking,
     /// Where the AI programs and their settings are. Without it, no program is started and no
     /// settings are opened: only the finished app gets the real ones.
     pub places: Option<Places>,
@@ -101,6 +104,7 @@ impl Default for Settings {
             look_up: Spot::look_up,
             watching: Watching::default(),
             window: None,
+            github: Asking::default(),
             places: None,
         }
     }
@@ -133,6 +137,8 @@ pub struct App {
     pub(crate) busy: Busy,
     /// Copies of attachments, for other programs.
     pub(crate) copies: Copies,
+    /// The link to GitHub.
+    pub(crate) github: GitHub,
     /// What the AI programs said last.
     pub(crate) asked: Asked,
 }
@@ -147,7 +153,7 @@ struct Seen {
 pub(crate) enum Good {
     /// Goes into a `Reply`, which carries a notice for an agent. With it, what else the
     /// agent has to hear because of this answer.
-    Answer(Value, Option<String>),
+    Answer(Value, Option<String>, Option<Newest>),
     /// As it is.
     Whole(Response),
 }
@@ -168,6 +174,7 @@ impl App {
         let live = Arc::new(Live::new()?);
         live.hear(&store);
         Ok(App {
+            github: GitHub::new(settings.github.clone(), settings.window.as_ref()),
             keys,
             store,
             settings,
@@ -323,12 +330,12 @@ impl App {
             }
             (Address::Asset(name), _) => pages::asset(name).map(Good::Whole),
             (Address::Call, Some(caller)) => {
-                let bytes = self.whole_call(headers, body).await?;
+                let bytes = self.whole_call(headers, body, caller).await?;
                 let call = blocking(move || Arrived::read(&bytes)).await?;
                 // Before anything can go wrong with it.
                 seen.name = call.as_ref().map_or(call::UNREADABLE, |call| call.name);
                 let answer = call::answer(self, caller, call?, link).await;
-                answer.map(|(ok, also)| Good::Answer(ok, also))
+                answer.map(|(ok, also, at)| Good::Answer(ok, also, at))
             }
             (Address::SaveFile, Some(caller)) => blobs::save(self, caller, headers, body).await,
             (Address::FetchFile(sha), Some(caller)) => {
@@ -369,8 +376,19 @@ impl App {
     }
 
     /// The whole body of a call, if it isn't too long and arrives in time.
-    async fn whole_call(&self, headers: &HeaderMap, body: &mut Body) -> Result<Bytes, Refusal> {
-        let max = self.settings.max_call;
+    async fn whole_call(
+        &self,
+        headers: &HeaderMap,
+        body: &mut Body,
+        caller: Caller,
+    ) -> Result<Bytes, Refusal> {
+        // A draft carries the starting text, the previous draft and the new text.
+        // JSON.stringify can use six bytes for one character, plus the key and envelope.
+        let max = if caller == Caller::Window && self.settings.max_call == MAX_CALL {
+            3 * 6 * nonlinear_wire::MAX_TEXT + 4096
+        } else {
+            self.settings.max_call
+        };
         let too_large = || {
             Refusal::too_large(format!(
                 "That is too long, so nothing was done. A call can be {} MB at most. Send a long \
@@ -461,10 +479,11 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
     let mut trouble = String::new();
     let response = match answer {
         Ok(Good::Whole(response)) => response,
-        Ok(Good::Answer(ok, also)) => {
+        Ok(Good::Answer(ok, also, at)) => {
             let notice = and_also(also, app.notice(seen.caller).await);
-            // After it was answered, so it is never older than what the answer says.
+            // A view and its history each name the event they actually saw.
             let newest = match life {
+                Some(_) if at.is_some() || seen.name == "view" => at,
                 Some(_) => newest_of(app).await,
                 None => None,
             };

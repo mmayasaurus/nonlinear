@@ -1489,12 +1489,14 @@ fn history_keeps_the_level_of_proof_from_before() {
         history(&b, "issue.label"),
         [(
             Some(row(&b, 1)),
-            json!({ "fields": {
-                "labels": { "add": [], "remove": [label] }, "proof_level": null
-            } }),
-            json!({ "fields": {
-                "labels": { "add": [label], "remove": [] }, "proof_level": "owner"
-            } })
+            json!({
+                "fields": { "labels": { "add": [], "remove": [label] }, "proof_level": null },
+                "own_look": false
+            }),
+            json!({
+                "fields": { "labels": { "add": [label], "remove": [] }, "proof_level": "owner" },
+                "own_look": true
+            })
         )]
     );
 }

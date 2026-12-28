@@ -52,7 +52,7 @@
 | The same: both add a paragraph at the same place | A clash, though both could stay |
 | Joining by pieces, a rough version of the rules in Task 3: 30,000 random rounds with short pages and up to 8 changes | It asked in 5,910 rounds, and each time both had touched the same piece. In 1 round a piece was lost, in 5 one was in twice. So the join has to check its own result, and does (Task 3) |
 
-Nothing here is a fault of these programs. A CRDT is right when several people type, offline too, and each key press is known. We have one person who types, and agents that send whole texts. There are three more reasons. It would be a second truth beside the Markdown. Milkdown's way of leaving untouched text alone is meant to stay off with it, or needs the same start in every window (its source, `markdown-source.ts`). And its history grows with each letter. If several people ever write here (9f), this choice is looked at again. Pages stay Markdown, so nothing would have to be thrown away.
+Nothing here is a fault of these programs. A CRDT is right when several people type, offline too, and each key press is known. We have one person who types, and agents that send whole texts. There are three more reasons. It would be a second truth beside the Markdown. Milkdown's way of leaving untouched text alone is meant to stay off with it, or needs the same start in every window (its source, `markdown-source.ts`). And its history grows with each letter. If several people write at the same moment, stage 9g puts such a text beside the page for as long as they are there (its Task 3). The rules below stay for everything that arrives as a whole text. Pages stay Markdown, so nothing has to be thrown away.
 
 **The rules,** the same as for the canvas (stage 8):
 
@@ -130,11 +130,25 @@ Looked at on 2026-12-26: npm registry, the projects' own pages and sources. The 
 
 ### What it won't do
 - It is no spreadsheet: a grid holds texts and never works anything out. Excel, Word and PDF are looked at, not edited.
-- It doesn't show two cursors. You see who is reading or writing, and what they changed.
-- It doesn't run Obsidian's add-ons, and shows their blocks as text. The folder `.obsidian` and everything with a dot in front is never shown and never written.
+- It doesn't show two cursors. You see who is reading or writing, and what they changed. Several people at the same moment, with their cursors, come with stage 9g (its Tasks 3 and 5).
+- It doesn't run Obsidian's add-ons, and shows their blocks as text. At first the folder `.obsidian` and everything with a dot in front isn't shown and isn't written ("Hidden files" at the folder).
 - It doesn't rename links in your other notes when you rename a note. It says how many point there.
 - It can't keep an agent that runs outside a sandbox away from your folder. The switch for agents says what *Nonlinear* gives them.
-- On the phone: pages can be read and written, a repository's files only read.
+- On the phone: pages can be read and written, a repository's files only read. That is what is built here, and no rule about phones: what a phone may do is set at each phone (stage 2).
+
+### What can be set
+
+The first choice is in bold. Rights are in sight, on or off; the rest is folded under "More options".
+
+| Setting | Choices | What can go wrong | Where, and which task |
+|---|---|---|---|
+| Hidden files of a folder | **Hide** / Show | "Some of them steer other programs." | At the folder, folded. Task 14 |
+| Pictures from the internet | **Only when I press** / Show them | "Whoever put it there sees when you look, and from where." | Preferences, General, folded. Task 12. The server fetches them, so the page stays shut |
+| Films | **A card** / Play them here | The same, and "Its code runs in a window beside your work." | The same place, folded. Playing waits for stage 11b's view for the running app, which is shut off from everything else |
+| "Only I write here" | **Off** / On, for each page | | On the page. Task 5 |
+| May agents see a folder that I add? | **No** / Read / Read and write | "What agents read goes to their company." | At the folder, in sight. Task 14 |
+
+**"Add it anyway"** stands at a folder that Nonlinear advises against, and is saved nowhere: "Nonlinear then sees all that is in there, and it can be slow." A page, a table or a folder that is bigger than the numbers below opens whole after one press, "This can get slow".
 
 ## What only the owner can decide
 1. **The drawings** of what isn't drawn yet (Task 2). Each is built only after your yes.
@@ -142,21 +156,23 @@ Looked at on 2026-12-26: npm registry, the projects' own pages and sources. The 
 3. **May agents change a page of yours at once,** or does each change wait for your yes? *I recommend at once, with "Take back", and a switch "Only I write here" on each page.* *If you say nothing: that.*
 4. **May agents see the folders you add?** Your notes can be private. *I recommend: no, until you turn it on for that folder, first reading, then writing.* *If you say nothing: no.*
 5. **May Nonlinear write in a folder you add?** Then it keeps the text of your notes as it last saw them, and the files as they were, also in your backups, so also in the second folder off your Mac. *I recommend yes for your notes; that is what makes the way back.* *If you say nothing: a folder is only looked at, and nothing of it is kept.*
-6. **Films and drawings from elsewhere** (Loom, YouTube, Figma): *I recommend a card that opens your browser.* Playing them here would let their code run in the app and tell them what you look at. *If you say nothing: the card.*
+6. **Films and drawings from elsewhere** (Loom, YouTube, Figma): *I recommend a card that opens your browser.* Playing them here would let their code run in the app and tell them what you look at. *If you say nothing: the card.* Since 2026-12-27 it is a setting, see above.
 7. **A button that makes a pull request in your name.** *I recommend yes, with a question by the Mac each time that names the repository, the file, and whether everybody can see it.* *If you say nothing: the button makes an issue with your changed text, and an agent does the rest.*
 
 Nothing in this stage costs anything or starts an agent. 7a and 7b open no way to the internet. 7c uses the GitHub sign-in that is on this Mac.
 
 ## Global Constraints
 Those of 1b, 8 and 11, and:
+- **No limit of our own stops the owner** (design 2.1, rule 12). The settings stand under "What can be set", and the task named there tests each choice beside the tests that it lists.
+- **"Only me" is the word for whatever nobody else sees,** a page too. It then also says "and no agent". 9f uses the same word for everything that can be shared.
 - **No function writes, moves or removes a file outside our own folder except `outside::put`, `outside::rename` and `outside::to_trash`.** A test reads the source of `crates/` for every other call of its kind and knows each by name.
 - **A path outside goes through stage 11's fence.** `Fenced` is the only thing that `outside` takes. Files that usually hold passwords, and files that start programs by themselves, are treated as there.
-- **Folders that can't be added:** the whole disk, the home folder itself, `~/Library`, our own folder, one inside another added one, one inside a repository (that is 7c), the folder of another program's settings. A link inside a folder is shown and never followed.
+- **Folders that are asked about once more** ("Add it anyway"): the whole disk, the home folder itself, `~/Library`, the folder of another program's settings, one inside a repository (7c is the better way for it). **Folders that can't be added,** because a file would then have two truths: our own data folder, and one inside another added one. A link inside a folder is shown and never followed.
 - **The text is the truth.** No block has a number, a color or a state that isn't in the Markdown.
 - **Text on a page is somebody's words.** Agents get it quoted, with who wrote it. What came from outside is marked.
 - **A folder gets more rights only by a yes in a window of the Mac** (`Desk::ask`), not by the page alone: a script on our page could otherwise open private notes to agents.
-- **The window joins nothing.** It sends its text and where it started, and shows what comes back.
-- **Limits:** a page or note up to 1 MB and 20,000 pieces, a table up to 20,000 rows to edit, a folder up to 50,000 files. Above that it is shown in part and says so.
+- **The window joins nothing.** It sends its text and where it started, and shows what comes back. (Only while several people are in a page at the same moment does the live text of 9g, Task 3, join in the window.)
+- **Up to here it is quick, as far as the trial shows:** a page or note of 1 MB and 20,000 pieces, a table of 20,000 rows to edit, a folder of 50,000 files. Above that it is shown in part, says so, and has "Open all of it. This can get slow". Task 1 writes the measure beside each number.
 - **Oldest git:** 2.36, as in stages 3 and 11, called only through `worktrees/git.rs`.
 - **Tables change only by new numbered files,** called `NNNN_….sql` below. The number is given when the pull request is merged.
 - New pinned versions, read 2026-12-26: @milkdown/kit `7.27.0`, mermaid `13.0.0`, @codemirror/lang-markdown `6.5.3`, trash `5.4.2` (MIT), csv `1.4.0` (MIT by choice), comrak `1.4.0` (BSD-2-Clause), similar `3.3.0` (Apache-2.0). The other CodeMirror packages as in stage 11. `kit` brings 183 packages with it (Vue among them, for the part that we leave out), all on 1b's list. The check has to read `(MPL-2.0 OR Apache-2.0)` (dompurify) and the old form of `format`, which is MIT.
@@ -315,8 +331,10 @@ events_name_versions_and_never_texts()   a_text_nobody_names_goes_after_a_day() 
 
 ### Task 5: Core: the tree, who looks after it, links, search, trash
 **Files:** Create: `crates/core/src/pages/{tree,checked,links}.rs`. Modify: `edit.rs`, `search.rs`, `trash.rs`, `brief_parts.rs`, `brief_warnings.rs`, `inbox.rs`. Test: `crates/core/tests/pages.rs`
-**Interfaces — Produces:** `What::Page(i64)` with `Field::{Name, Icon, Project, Parent, Position, PageOwner, Private, OnlyOwnerWrites}`; `Op::{Pages { project, words }, Page { page, version }, NewPage(NewPage), CheckPage { page, until, how }}`; `PageLine { id, name, icon, parent, owner, checked: Checked, writer, at, inside: u32 }`; `enum Checked { No, Until(String), Due(String), ChangedSince { by: String } }`; `page_links(page_id, to_page, to_issue, name)`, made anew at each version; `TrashKind::Page`; `InboxKind::PageDue`; `Part::Pages`.
+**Interfaces — Produces:** `What::Page(i64)` with `Field::{Name, Icon, Project, Parent, Position, PageOwner, Private, OnlyOwnerWrites}`; `Op::{Pages { project, words }, Page { page, version }, NewPage(NewPage), CheckPage { page, until, how }}`; `PageLine { id, name, icon, parent, owner, checked: Checked, writer, at, inside: u32 }`; `enum Checked { No, Until(String), Due(String), ChangedSince { by: String } }`; `page_links(page_id, to_page, to_issue, name)`, made anew at each version; `TrashKind::Page`; `InboxKind::PageDue`; `Part::Pages`, one more name in the list of what the live stream tells (`crates/wire/src/rows.rs`); the part `pages` of a briefing.
 **The search index has names and texts apart,** so that a new name doesn't index the text again. Measured in 1b with 1,000 issues of 20 KB each, changed in one request: another status took 0.3 seconds, another title 1.5, and 0.45 of that is left if the index has them apart. A search for one word of the name and one of the text still finds the page.
+
+**[Finding things](2026-12-27-finding-things.md)** uses the pieces of Task 3 here for passages of about 300 words. Its Tasks 3 and 4 use the [trial](../../notes/finding-trial.md)'s two rules. While meaning is off or a passage waits, any word is enough if the matches weigh enough. As soon as a passage is ready, use every word with EmbeddingGemma 2. A new name leaves the word index of the text alone but changes the title sent with each passage, so make its numbers anew. Its Tasks 5 and 6 bring this search, the map of all pages and pages that a briefing names because they fit.
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 a_page_cant_lie_inside_itself()                  // also over five steps, and when two moves meet
@@ -385,7 +403,7 @@ The slash menu: text, three headings, list, numbered list, boxes, quote, callout
 
 ### Task 9: Web: Docs, the tree, a page's side, versions
 **Files:** Create: `web/src/screens/docs/{Home,Tree,Page,Side,Versions}.tsx`. Modify: `screens/shell/`, the project page. Test: `web/tests/docs.spec.ts`
-- [ ] **Step 1: Write the failing tests:** Docs lists everything, by kind, yours, and what needs a check; a page is made, named, moved in the tree by mouse and by keyboard, given an owner and a date; "Checked, good until" is one press, and says how it was checked; a private page says so and becomes open after one question; `⌘K` and search find pages and jump to the piece; "Pages that link here"; versions with who wrote what, two side by side, words marked, "Put this one back"; moving a page to the trash says what goes along; a project has its pages under "Docs"; 5,000 pages scroll without a frame over 32 ms.
+- [ ] **Step 1: Write the failing tests:** Docs lists everything, by kind, yours, and what needs a check; a page is made, named, moved in the tree by mouse and by keyboard, given an owner and a date; "Checked, good until" is one press, and says how it was checked; a private page says "Only me" and "no agent either", and becomes open after one question; `⌘K` and search find pages and jump to the piece; "Pages that link here"; versions with who wrote what, two side by side, words marked, "Put this one back"; moving a page to the trash says what goes along; a project has its pages under "Docs"; 5,000 pages scroll without a frame over 32 ms.
 - [ ] **Step 2: Implement** as drawn. **Commit.** `git commit -m "web: add Docs with its pages"`
 
 ### Task 10: Export as Markdown, always
@@ -402,7 +420,7 @@ The slash menu: text, three headings, list, numbered list, boxes, quote, callout
 ### Task 12: Web: issues from the board, and diagrams
 **Files:** Create: `web/src/parts/page/blocks/{issues,diagram,card}.tsx`, `web/diagram/` (a page of its own), `crates/server/src/diagram.rs`. Test: `blocks/issues.test.ts`, `web/tests/page-blocks.spec.ts`
 **Interfaces — Produces:** `readIssuesBlock(text): { filter: Filter, view?: string, unknown: string[] }`, pure, with 1b's `Filter` and, from stage 4 on, its saved views; `non page … --live` puts the rows under the block.
-- [ ] **Step 1: Write the failing tests:** the block shows rows as the list does, at most 50 and then the number of the rest, and changes within a second; it is built with menus, not by typing; an unknown line is shown and kept; an agent sees only issues it may see; a link to Loom, YouTube, Descript or Figma is a card, and nothing is asked of the internet; a diagram is drawn in a frame without the key, comes back as a picture, and a broken one shows its text with the reason; a diagram with a script in it runs nothing; Mermaid is loaded only on a page that has one.
+- [ ] **Step 1: Write the failing tests:** the block shows rows as the list does, at most 50 and then the number of the rest, and changes within a second; it is built with menus, not by typing; an unknown line is shown and kept; an agent sees only issues it may see; a link to Loom, YouTube, Descript or Figma is a card, a picture from the internet is a link with "Show it", and as it is at first nothing is asked of the internet; a diagram is drawn in a frame without the key, comes back as a picture, and a broken one shows its text with the reason; a diagram with a script in it runs nothing; Mermaid is loaded only on a page that has one.
 - [ ] **Step 2: Implement.** The frame has an address and a policy of its own, as stage 8's `/frame`, but may run our one script. 1b's `frame-src` names exactly that address. If Task 1 said no, diagrams stay text, and this part is left out and named. **Commit.** `git commit -m "web: show issues and diagrams on a page"`
 
 ### Task 13: Attack and prove 7a
@@ -446,7 +464,7 @@ a_new_name_never_lands_on_a_file()                 // also with other capitals, 
 delete_goes_to_the_macs_trash_and_our_copy_stays()
 putting_back_a_file_that_moved_on_shows_both()
 a_backup_holds_the_way_back()   the_sweep_never_takes_it()
-folders_that_cant_be_added_say_why()               // table of the constraint above; through a link too
+folders_that_cant_be_added_say_why()               // table of the constraint above; through a link too; those that are asked about go in after the second press, and never by an agent
 a_folder_only_looked_at_keeps_nothing_and_writes_nothing()
 more_rights_for_a_folder_need_the_macs_yes()       // writing, agents, the phone: `Desk::ask`; fewer rights don't
 an_agent_gets_only_what_the_switch_says()          // No: the same answer as for a folder that doesn't exist
@@ -472,15 +490,27 @@ lines_that_another_program_took_back_are_noticed()
 the_disk_is_away_and_back()   the_mac_slept_and_a_hundred_notes_changed()   a_lost_event_brings_a_fresh_look()
 fifty_thousand_files_dont_slow_a_claim()           // within 20 ms, as in 1b
 links_find_notes_as_obsidian_does()                // by name, by path, with a heading, with another word shown; two of one name: the nearest
-dot_folders_are_never_read_or_written()            // checked by times and by a marker word
+dot_folders_are_never_read_or_written()            // with "Hidden files" at "Hide", as at first; checked by times and by a marker word
 a_note_in_another_encoding_is_only_shown()
 ```
 - [ ] **Step 2: Implement, run, commit.** Expected: 15 passed. `git commit -m "server: read and write a folder of notes both ways"`
 
 ### Task 16: Web: looking through folders, and files as text
 **Files:** Create: `web/src/screens/folders/{Folder,File}.tsx`. Modify: `web/src/parts/text/`, `screens/docs/Tree.tsx`, `keys.ts`. Test: `web/tests/folders.spec.ts`
-- [ ] **Step 1: Write the failing tests:** adding a folder asks two things, may Nonlinear write there and may agents see it, with "no" chosen; the tree opens folder by folder, by keyboard too, and finds by name; a note opens in the page editor, a code file in CodeMirror with its colors, a picture, PDF, film and sound as in 1b; a file is made, renamed and put in the Mac's trash; `⌘S` saves a text file, a draft survives a hard stop; both texts are shown if both changed the same lines; "Versions" and "What Nonlinear changed here" put back one file, or those that are ticked; "Show in Finder" and "Open in…"; a password file is a name and nothing else; a folder that is away, only looked at or closed to agents says so in one line; 50,000 files.
+- [ ] **Step 1: Write the failing tests:** adding a folder asks two things, may Nonlinear write there and may agents see it, with "no" chosen; the tree opens folder by folder, by keyboard too, and finds by name; a note opens in the page editor, a code file in CodeMirror with its colors, a picture, PDF, film and sound as in 1b; a file is made, renamed and put in the Mac's trash; `⌘S` saves a text file, a draft survives a hard stop; both texts are shown if both changed the same lines; "Versions" and "What Nonlinear changed here" put back one file, or those that are ticked; "Show in Finder" and "Open in…"; a password file is a name and nothing else, with "Show it once" as in stage 11; a folder that is away, only looked at or closed to agents says so in one line; 50,000 files.
 - [ ] **Step 2: Implement** as drawn. A file in a worktree of an issue opens stage 11b's screen. **Commit.** `git commit -m "web: look through folders and edit files"`
+
+**The walks `folder` and `notes`,** in the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter `Projects`. If that part isn't there yet, the page shows the same steps as one plain list. `Connection` gets `Folder`; `notes` is the same connection with one step more. For a folder of notes Task 15 comes first.
+
+| Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|
+| 1. Choose the folder, in the Mac's own window | It can be read | The Mac asks whether Nonlinear may look in there, and somebody said no. The button opens the right page of System Settings |
+| 2. Which project it belongs to, or none | The choice | |
+| 3. May Nonlinear write there? "Only look" is set | One file of ours there and back, after a yes | The disk can only be read, or it is a folder in a cloud whose files aren't here. It stays at "only look", and says why |
+| 4. May agents see it? "No" is set | The choice, in the Mac's window | |
+| 5. *Notes:* one note is opened, changed by one letter and put back | It is byte for byte as before | Obsidian has it open and saves in between. It is tried again when that program is quiet |
+
+**Taking it away** ends the looking. No file there is touched, and what Nonlinear changed can still be put back.
 
 ### Task 17: Tables
 **Files:** Create: `crates/core/src/table.rs`, `web/src/screens/folders/Grid.tsx`. Test: `table_tests.rs`, `web/tests/grid.spec.ts`
@@ -556,4 +586,4 @@ a_hard_stop_between_push_and_pull_request_is_finished_or_named()
 **Three places differ from the design,** and need its text changed after the owner's word: the editor (2.3 and 2.14 name BlockNote), a repository's file without a worktree (2.1, 6 asks for one for each piece of work: here no file on the disk changes, so there is nothing to keep apart), and embeds as cards. The design's "Which code editor" (2.15) is answered by stage 11: CodeMirror.
 
 ## What this plan leaves for later
-Asking an agent from the slash menu, and rooms on a page (5, 6a). A canvas as a block (8). Sharing a page with somebody outside, templates and pages that change by themselves (9b, 9d). Databases with columns of one's own, as Notion has: when somebody misses them; own fields (4) and live issues may be enough. Bringing in an export from Notion, two cursors, formulas, Excel files. A CRDT, if several people ever write here (9f).
+**Sharing a folder of notes** (after 9f, Task 7b): a note then counts as a page. It is a choice at the folder, "Not shared" at first, with "What they change is changed in the files on your Mac." Asking an agent from the slash menu, and rooms on a page (5, 6a). A canvas as a block (8). Sharing a page with somebody outside, templates and pages that change by themselves (9b, 9d). Databases with columns of one's own, as Notion has: when somebody misses them; own fields (4) and live issues may be enough. Bringing in an export from Notion, formulas, Excel files. Several people in one page at the same moment, with cursors: stage 9g, Task 3. There a live text (Yjs) stands beside the Markdown while they are in it.

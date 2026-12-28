@@ -1,0 +1,9 @@
+query InitiativeProjects($first: Int!, $after: String) {
+  initiativeToProjects(first: $first, after: $after, includeArchived: true) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      initiative { id } project { id } sortOrder
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

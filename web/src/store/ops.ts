@@ -1,7 +1,9 @@
 import type { Change } from '../wire/Change.ts'
+import type { DoneMeans } from '../wire/DoneMeans.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
+import type { WindowOp } from '../wire/WindowOp.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
 
@@ -13,8 +15,11 @@ function placeOf(op: Op) {
     : undefined
 }
 
+type Choice = Extract<WindowOp, { set_pref: unknown }>['set_pref']
+type DraftChange = Extract<WindowOp, { set_draft: unknown }>['set_draft']
+
 /** What a call keeps for the owner, and under which name: a choice, or a draft. */
-export function prefOf(op: Op) {
+export function prefOf(op: Op): Choice | DraftChange | undefined {
   if (typeof op !== 'object' || !('window' in op) || typeof op.window !== 'object') return undefined
   if ('set_pref' in op.window) return op.window.set_pref
   return 'set_draft' in op.window ? op.window.set_draft : undefined
@@ -24,6 +29,12 @@ export function prefOf(op: Op) {
 export const DRAFT = 'draft.'
 export const isDraftKey = (key: string) => key.startsWith(DRAFT)
 
+/** The name itself may have dots in it. */
+export function draftPlace(key: string) {
+  const end = key.indexOf('.', DRAFT.length)
+  return { about: key.slice(DRAFT.length, end), name: key.slice(end + 1) }
+}
+
 /** What a draft for one thing is about: `TST-14`, and of anything else `project-7`. */
 export function draftAbout(what: What): string {
   const [[kind, name] = ['', '']] = Object.entries(what)
@@ -31,6 +42,19 @@ export function draftAbout(what: What): string {
 }
 
 export const prefThing = (key: string) => `pref ${key}`
+
+/** Blockers belong to the edit too, but aren't fields in changesOf. */
+export function changesBlockers(op: Op): boolean {
+  return typeof op === 'object' && 'edit_issue' in op && op.edit_issue.blocked_by.length + op.edit_issue.not_blocked_by.length > 0
+}
+
+// A missing met would let a later proof disappear without another question.
+export function linesShown(lines: readonly DoneMeans[]): JsonValue {
+  return lines.map(({ id, text, met_at, proof, attachment, gone_file }) => {
+    const met: JsonValue = met_at === null ? null : attachment || gone_file || !proof ? {} : { proof }
+    return { id, text, met }
+  })
+}
 
 /** The text of a draft as it is kept. `null` if it is none: nothing is there. */
 export function textOf(value: JsonValue | undefined): string | null {
@@ -92,6 +116,34 @@ export function eachChange(op: Op, make: (change: Change, what: What) => Change)
   return { edit: op.edit.map(({ what, changes }) => ({ what, changes: changes.map((one) => make(one, what)) })) }
 }
 
+const isIt = (one: What, other: unknown) => JSON.stringify(one) === JSON.stringify(other)
+
+/** The change that a refusal is about. One call can change the same field of many things, so
+    the field alone doesn't say it. `named` is the thing as the server names it in the words of
+    the call. A server that names none: then the one whose ID its sentence has (`about`), or the
+    only one that changes this field. Nothing if that can't be told. */
+export function changedIn(op: Op, field: Field, named: unknown, about?: string): { what: What; change: Change } | undefined {
+  const all = changesOf(op).filter(({ change }) => change.field === field)
+  if (named !== undefined && named !== null) return all.find(({ what }) => isIt(what, named))
+  return all.find(({ what }) => 'issue' in what && what.issue === about) ?? (all.length === 1 ? all[0] : undefined)
+}
+
+/** The same call without its change of one field of one thing. Nothing if it changes nothing
+    else. A card that is dragged is one change. */
+export function withoutChange(op: Op, about: What, field: Field): Op | undefined {
+  if (typeof op === 'string') return undefined
+  if ('edit_issue' in op) {
+    const { id, changes, blocked_by, not_blocked_by } = op.edit_issue
+    const left = isIt({ issue: id }, about) ? changes.filter((one) => one.field !== field) : changes
+    return left.length + blocked_by.length + not_blocked_by.length > 0 ? { edit_issue: { ...op.edit_issue, changes: left } } : undefined
+  }
+  if (!('edit' in op)) return undefined
+  const edits = op.edit.map(({ what, changes }) => ({ what, changes: isIt(what, about) ? changes.filter((one) => one.field !== field) : changes }))
+  // What named a thing without changing it stays. What changes nothing any more goes.
+  const edit = edits.filter(({ changes }, i) => changes.length > 0 || op.edit[i]?.changes.length === 0)
+  return edit.some(({ changes }) => changes.length > 0) ? { edit } : undefined
+}
+
 /** Fields in which somebody writes sentences. Such a value is worth keeping. */
 const typed: ReadonlySet<Field> = new Set<Field>(['title', 'description', 'goal', 'agreement', 'strengths', 'text', 'body'])
 export const isTyped = (field: Field) => typed.has(field)
@@ -111,6 +163,25 @@ export function asFrom(field: Field, now: JsonValue): JsonValue {
     default:
       return now
   }
+}
+
+/** Whether nothing of a text is lost if only the other one is kept. Each of its lines stands in
+    there as a line of its own, as the core looks at it, or somebody went on writing behind it.
+    A word that is only a piece of another one there was never written there. */
+export function isKeptIn(kept: string, text: string, field?: string): boolean {
+  // Two titles are joined on one line. A second window can find them joined already.
+  if (field === 'title' && kept.endsWith(` ${text}`)) return true
+  const there = new Map<string, number>()
+  for (const line of kept.split('\n')) there.set(line.trim(), (there.get(line.trim()) ?? 0) + 1)
+  if (text.split('\n').every((line) => {
+    const word = line.trim()
+    if (!word) return true
+    const left = there.get(word) ?? 0
+    there.set(word, left - 1)
+    return left > 0
+  })) return true
+  const [all, said] = [kept.trimStart(), text.trim()]
+  return all.startsWith(said) && !(/[\p{L}\p{N}]$/u.test(said) && /^[\p{L}\p{N}]/u.test(all.slice(said.length)))
 }
 
 /** One below the other. Those of one line stay one line. */
@@ -135,6 +206,8 @@ export interface Written {
 
 /** Fields besides the long texts into which somebody writes words of their own. */
 const alsoWritten: ReadonlySet<Field> = new Set<Field>(['name', 'shown_name', 'area', 'family', 'account', 'touches', 'done_means'])
+/** Whether somebody types this field, sentences or a word. */
+export const isWritten = (field: Field) => typed.has(field) || alsoWritten.has(field)
 /** Where a call has something that was picked and not written. Whatever isn't in here counts as
     written: rather a word too many than one that is lost. */
 const picked: ReadonlySet<string> = new Set([

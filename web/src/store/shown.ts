@@ -5,6 +5,7 @@ import type { Edit } from '../wire/Edit.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Op } from '../wire/Op.ts'
+import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 
 // What an issue looks like with a change that the server doesn't have yet. What isn't known
@@ -107,11 +108,14 @@ export const plain = {
   parent: 'parent',
 } as const
 
-function changedRow(row: IssueRow, { field, to }: Change, rows: Rows, basics: Named, now: number): IssueRow {
+function changedRow(row: IssueRow, { field, to }: Change, rows: Rows, basics: Named, now: number, tops: Map<JsonValue, number>): IssueRow {
   if (field in plain) return { ...row, [plain[field as keyof typeof plain]]: to }
   switch (field) {
-    case 'status':
-      return inStatus(row, to, top(to, rows), basics, now)
+    case 'status': {
+      const order = tops.get(to) ?? top(to, rows)
+      tops.set(to, order - 1)
+      return inStatus(row, to, order, basics, now)
+    }
     case 'order':
       return typeof to === 'number' ? { ...row, order: to } : row
     case 'labels':
@@ -132,19 +136,70 @@ function changedRow(row: IssueRow, { field, to }: Change, rows: Rows, basics: Na
 const isAbout = ({ what }: Edit, id: string) => 'issue' in what && what.issue === id
 
 /** A row with a change on top. The phone needs this one too (stage 2), so it stays exported. */
-export function rowWith(row: IssueRow, op: Op, rows: Rows, basics: Named, now: number): IssueRow {
+export function rowWith(row: IssueRow, op: Op, rows: Rows, basics: Named, now: number, tops = new Map<JsonValue, number>()): IssueRow {
   if (typeof op === 'string') return row
   if ('edit' in op) {
     return op.edit
       .filter((edit) => isAbout(edit, row.id))
       .flatMap(({ changes }) => changes)
-      .reduce((so, change) => changedRow(so, change, rows, basics, now), row)
+      .reduce((so, change) => changedRow(so, change, rows, basics, now, tops), row)
   }
   if ('owner' in op && typeof op.owner === 'object' && 'place' in op.owner && op.owner.place.id === row.id) {
     const { status, after } = op.owner.place
     return inStatus(row, status, below(after, status, row.id, rows), basics, now)
   }
   return row
+}
+
+/** What an edit names, as basics has it. */
+export function thingOf({ projects, crew, labels, teams }: Basics, what: What): object | undefined {
+  if ('project' in what) return projects.find(({ id }) => id === what.project)
+  if ('crew' in what) return crew.find(({ id }) => id === what.crew)
+  if ('team' in what) return teams.find(({ prefix }) => prefix === what.team)
+  if ('label' in what) return labels.find(({ id }) => id === what.label)
+  if ('status' in what) return teams.flatMap(({ statuses }) => statuses).find(({ id }) => id === what.status)
+  return undefined
+}
+
+// The same edits that the server will put into basics. Leave the server's copy untouched
+// so a refusal shows it again, including any changes that came while we waited.
+export function basicsWith(basics: Basics, { what, changes }: Edit): Basics {
+  const withChanges = <T extends object>(item: T) => {
+    const next = { ...item }
+    for (const { field, to } of changes) {
+      if (!(field in item)) continue
+      if (field === 'orchestrator') Object.assign(next, { shown_name: null })
+      Object.assign(next, { [field]: field === 'labels' && 'labels' in next ? labels(next.labels as number[], to, basics) : to })
+    }
+    return next
+  }
+  const { projects, crew, labels: all, teams } = basics
+  if ('project' in what) return { ...basics, projects: projects.map((one) => one.id === what.project ? withChanges(one) : one) }
+  if ('crew' in what) return { ...basics, crew: crew.map((one) => one.id === what.crew ? withChanges(one) : one) }
+  if ('team' in what) return { ...basics, teams: teams.map((one) => one.prefix === what.team ? withChanges(one) : one) }
+  if ('label' in what) {
+    const edited = all.find(({ id }) => id === what.label)
+    if (!edited) return basics
+    const next = withChanges(edited)
+    const group = changes.some(({ field }) => field === 'pick_one') && next.group !== null
+    return { ...basics, labels: all.map((one) => {
+      if (one === edited) return next
+      return group && one.team === next.team && one.group === next.group ? { ...one, pick_one: next.pick_one } : one
+    }) }
+  }
+  if ('status' in what) {
+    return { ...basics, teams: teams.map((team) => {
+      const index = team.statuses.findIndex(({ id }) => id === what.status)
+      const old = team.statuses[index]
+      if (!old) return team
+      const statuses = [...team.statuses]
+      const position = changes.find(({ field }) => field === 'position')?.to
+      statuses.splice(index, 1)
+      statuses.splice(typeof position === 'number' ? position : index, 0, withChanges(old))
+      return { ...team, statuses }
+    }) }
+  }
+  return basics
 }
 
 /** The lines of "Done means" as an edit names them. A new one has no number yet, so it gets

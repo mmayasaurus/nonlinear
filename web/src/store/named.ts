@@ -5,7 +5,7 @@ import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
-import { changesOf, DRAFT, insideOf, isDraftKey, prefOf } from './ops.ts'
+import { changesOf, draftPlace, insideOf, isDraftKey, prefOf } from './ops.ts'
 import type { SharedBasics } from './seen.ts'
 
 // A change in words, for whoever has to decide about one that isn't saved.
@@ -105,7 +105,7 @@ export function nameOfChange(op: Op, basics: Named): string {
   const pref = prefOf(op)
   if (pref) {
     if (!isDraftKey(pref.key)) return 'One of your settings'
-    const [about = ''] = pref.key.slice(DRAFT.length).split('.')
+    const { about } = draftPlace(pref.key)
     const what = /^[A-Z][A-Z0-9]*-\d+$/.test(about) ? `what you began to write for ${about}` : 'what you began to write'
     return pref.value === null ? `Putting away ${what}` : begin(what)
   }

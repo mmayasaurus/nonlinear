@@ -181,6 +181,54 @@ test('an issue goes to another team: a screen with its old ID keeps its draft, a
   expect(history.filter(({ what }) => what === 'issue.title')).toHaveLength(1)
 })
 
+test('the page of an issue that was asked for before a move and comes after it takes no draft out of its field', async ({ nonlinear, openWindow }) => {
+  await twoIssues(nonlinear.call)
+  await nonlinear.call({ owner: { add_team: { prefix: 'NEW', name: 'New' } } })
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await expect(page.getByRole('status').first()).toHaveText('here')
+  const keys = async () => (await nonlinear.call({ window: 'drafts' })).map(({ key, value }) => `${key}: ${(value as { text?: string }).text ?? ''}`)
+  const shown = () => page.evaluate(() => (window as unknown as { store: Store }).store.drafts('TST-2').drafts['comment']?.text ?? null)
+  // Every answer about the page of TST-2 is taken from the server at once, as it is at that
+  // moment, and reaches the window only when the test lets it.
+  const late: (() => Promise<void>)[] = []
+  let holds = true
+  await page.route('**/v1/call', async (route) => {
+    const { op } = route.request().postDataJSON() as { op: { view?: { id: string } } }
+    if (!holds || typeof op !== 'object' || op.view?.id !== 'TST-2') return route.continue()
+    const response = await route.fetch()
+    late.push(() => route.fulfill({ response }))
+  })
+  await page.evaluate(() => {
+    const { store } = window as unknown as { store: Store }
+    store.watch({ view: { id: 'TST-2' } }, { issues: ['TST-2'] })
+    store.write('TST-2', 'comment', 'Half a comment')
+  })
+  await expect.poll(() => late.length).toBe(1)
+  await expect.poll(keys).toEqual(['draft.TST-2.comment: Half a comment'])
+  // The owner moves the issue. The window hears its new ID from the answer to that.
+  const { issues: [moved] } = await page.evaluate(() => (window as unknown as { store: Store }).store.call({ owner: { move_to_team: { ids: ['TST-2'], team: 'NEW' } } }))
+  const now = moved?.to ?? ''
+  expect(now).toMatch(/^NEW-/)
+  await expect.poll(keys).toEqual([`draft.${now}.comment: Half a comment`])
+  await expect.poll(shown).toBe('Half a comment')
+  // Now the page from before the move arrives: it still says TST-2. The window can't tell from
+  // it which of the two is the newer one, so it asks once more, and changes nothing meanwhile.
+  const asked = late.length
+  await late[0]?.()
+  await expect.poll(() => late.length).toBeGreaterThan(asked)
+  expect(await shown()).toBe('Half a comment')
+  await page.evaluate(() => {
+    ;(window as unknown as { store: Store }).store.write('TST-2', 'comment', 'Half a comment, and more')
+  })
+  await expect.poll(keys).toEqual([`draft.${now}.comment: Half a comment, and more`])
+  // The later answers come, and say what the window knew.
+  holds = false
+  for (const arrives of late.slice(1)) await arrives()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.hasUnsaved())).toBe(false)
+  expect(await shown()).toBe('Half a comment, and more')
+  expect(await keys()).toEqual([`draft.${now}.comment: Half a comment, and more`])
+})
+
 test('a file goes there and says how far it is, and only the beginning of it comes back', async ({ openWindow }) => {
   // WebKit calls a request failed that the page itself has ended. That the connection ends is
   // in src/store/carrier.test.ts.
@@ -375,6 +423,8 @@ test('a comment that is sent takes only its own words out of the field', async (
   await expect(page.getByLabel('The draft')).toHaveText('saved')
   await expect(field).toHaveValue('Half of the second')
   // The second one goes, and then the field is empty.
+  // A press at the same place would count as the second half of a double one.
+  await page.mouse.move(5, 5)
   await page.getByRole('button', { name: 'Send the comment' }).click()
   await expect(field).toHaveValue('')
   await expect.poll(() => nonlinear.call({ window: 'drafts' })).toEqual([])

@@ -27,8 +27,8 @@ use common::{DAY, MINUTE, create, new_issue, newest_event, question, seed};
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, shown};
 use nonlinear_core::{
     Actor, AskView, BeforeTrash, CoreError, Ctx, Field, GoneFile, HeldIssue, Holds, Home,
-    ListFilter, NewHandoff, NewLabel, Outcome, ProofFile, Rows, StandDownCode, Store, ToTrash,
-    TrashId, TrashItem, TrashKind, UNKNOWN_KEY, What, restore_into,
+    ListFilter, NewHandoff, NewLabel, Outcome, ProofFile, PullState, Rows, StandDownCode, Store,
+    ToTrash, TrashId, TrashItem, TrashKind, UNKNOWN_KEY, What, restore_into,
 };
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -1749,6 +1749,9 @@ fn every_column_with_a_text_is_thought_of() {
             "name goal color starts_on due_on health agreement",
             "",
         ),
+        // All of these go with the team, if no issue that stays needs them.
+        ("pull_requests", "title branch commit_id", ""),
+        ("repos", "name default_branch", ""),
         ("statuses", "name", ""),
         ("teams", "name", "repos proof_rules"),
     ];
@@ -1767,6 +1770,8 @@ fn every_column_with_a_text_is_thought_of() {
         ("issue_aliases", "old"),
         ("issues", "created_by proof_level"),
         // Which of a few known ones it is.
+        ("issue_pulls", "by kind"),
+        ("pull_requests", "state"),
         ("projects", "state"),
         ("project_roles", "role"),
         ("relations", "kind"),
@@ -1836,6 +1841,8 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .learn(&owner_ctx(), "rule", "Be kind.", None, Some(project))
         .unwrap();
+    common::link(&b, "TST", &["a/b"]);
+    common::see_a_pull(&b, "a/b", 1, &id, PullState::Open);
     for (table, texts, lists) in GOES {
         let count: i64 = b
             .store

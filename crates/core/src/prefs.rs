@@ -27,7 +27,7 @@ impl Store {
                     .into(),
             ));
         }
-        self.keep(ctx, key, None, value)
+        self.keep(ctx, key, None, value, None)
     }
 
     /// Keeps a draft of the owner's, or with `null` puts it away. `there` is the text of the
@@ -42,6 +42,7 @@ impl Store {
         key: &str,
         there: Option<&str>,
         value: Value,
+        copied_to: Option<&(String, String)>,
     ) -> Result<(), CoreError> {
         if !key.starts_with(DRAFT) {
             return Err(CoreError::Invalid(
@@ -50,7 +51,14 @@ impl Store {
                     .into(),
             ));
         }
-        self.keep(ctx, key, Some(there), value)
+        if let Some((copy, _)) = copied_to
+            && (!value.is_null() || copy == key || !copy.starts_with(DRAFT))
+        {
+            return Err(CoreError::Invalid(
+                "Only put a draft away after copying it to another draft.".into(),
+            ));
+        }
+        self.keep(ctx, key, Some(there), value, copied_to)
     }
 
     /// `believed`: only of a draft, what is said to be there.
@@ -60,6 +68,7 @@ impl Store {
         key: &str,
         believed: Option<Option<&str>>,
         value: Value,
+        copied_to: Option<&(String, String)>,
     ) -> Result<(), CoreError> {
         // Checked here because a repeated request never reaches the change.
         if ctx.actor != Actor::Owner {
@@ -76,6 +85,7 @@ impl Store {
         };
         // A choice is remembered as it was before drafts said what is there.
         let asked = match believed {
+            Some(there) if copied_to.is_some() => json!([key, there, value, copied_to]),
             Some(there) => json!([key, there, value]),
             None => json!([key, value]),
         };
@@ -95,7 +105,17 @@ impl Store {
                 // As a window is shown it.
                 let now = stored.map(stored_draft);
                 let text_now = now.as_ref().and_then(as_draft).map(|(_, text)| text);
-                if text_now != believed {
+                // The issue can have moved back since the window saw the copy.
+                // Check both texts in the transaction that puts the old one away.
+                let copied = match copied_to {
+                    Some((copy, expected)) => {
+                        let saved = stored_now(tx.conn, copy)?.map(stored_draft);
+                        saved.as_ref().and_then(as_draft).map(|(_, text)| text)
+                            == Some(expected.as_str())
+                    }
+                    None => true,
+                };
+                if text_now != believed || !copied {
                     return Err(CoreError::OtherDraft {
                         key: key.to_owned(),
                         now: now.unwrap_or(Value::Null),
@@ -207,9 +227,11 @@ fn as_draft(value: &Value) -> Option<(&str, &str)> {
 }
 
 /// What the owner has begun to write for an issue goes with it when it gets another ID,
-/// in the same step, and back with it too. Nothing is written over: where a draft of that
+/// in the same step, and back with it too. Nothing is written over. Where a draft of that
 /// name is there already, the text that comes is added below it, and to a title behind
-/// it. What is no draft by its form stays where it is.
+/// it. Where something is there that is no draft, or can't be read any more, that stays
+/// as it is, and the draft that comes is kept beside it under a name of its own: it may be
+/// somebody's words all the same. What is no draft by its form stays where it is.
 pub(crate) fn take_drafts_along(tx: &Tx, old: &str, new: &str) -> Result<(), CoreError> {
     let (from, end) = (format!("{DRAFT}{old}."), format!("{DRAFT}{old}/"));
     let mut statement = tx
@@ -225,49 +247,99 @@ pub(crate) fn take_drafts_along(tx: &Tx, old: &str, new: &str) -> Result<(), Cor
         let Some((_, text)) = coming.as_ref().and_then(as_draft) else {
             continue;
         };
-        let kept = pref(tx.conn, &there)?;
-        let both = match kept.as_ref().map(as_draft) {
-            // Only an empty place is simply filled.
-            None => None,
-            Some(Some((_, kept))) if kept.trim().is_empty() => None,
-            Some(Some((_, kept))) if kept.contains(text) => Some(None),
-            Some(Some((before, kept))) => {
-                let both = match name {
-                    "title" => format!("{kept} {text}"),
-                    _ => format!("{}\n\n{text}", kept.trim_end()),
-                };
-                Some(Some(json!({ "from": before, "text": both })))
-            }
-            // Something else is kept under that name. Then this one stays where it is.
-            Some(None) => continue,
-        };
-        match both {
-            None => {
+        // As it is kept, and not as far as it can be read: what can't be read is there too.
+        let kept = stored_now(tx.conn, &there)?;
+        let kept: Option<Option<Value>> = kept.map(|kept| serde_json::from_str(&kept).ok());
+        let goes_to = match kept.as_ref().map(|kept| kept.as_ref().and_then(as_draft)) {
+            None => Some(there),
+            // A draft with nothing in it has nothing to lose. It makes room.
+            Some(Some((_, kept))) if kept.trim().is_empty() => {
                 tx.conn
                     .execute("DELETE FROM prefs WHERE key = ?1", [&there])?;
-                tx.conn.execute(
-                    "UPDATE prefs SET key = ?1, updated_at = ?2 WHERE key = ?3",
-                    params![there, tx.now, key],
-                )?;
+                Some(there)
             }
-            Some(both) => {
-                if let Some(both) = both {
+            Some(Some((before, kept))) => {
+                if !has_each_line(kept, text) {
+                    let both = match name {
+                        "title" => format!("{kept} {text}"),
+                        _ => format!("{}\n\n{text}", kept.trim_end()),
+                    };
                     tx.conn.execute(
                         "UPDATE prefs SET value = ?1, updated_at = ?2 WHERE key = ?3",
-                        params![both.to_string(), tx.now, there],
+                        params![
+                            json!({ "from": before, "text": both }).to_string(),
+                            tx.now,
+                            there
+                        ],
                     )?;
                 }
                 tx.conn
                     .execute("DELETE FROM prefs WHERE key = ?1", [&key])?;
+                tx.event("draft.set", None, Value::Null, json!({ "pref": there }))?;
+                None
             }
+            // Something else is kept under that name. If no name is free beside it, the draft
+            // stays where it is: the list of all drafts has it there too.
+            Some(None) => match free_beside(tx.conn, &there)? {
+                Some(beside) => Some(beside),
+                None => continue,
+            },
+        };
+        if let Some(goes_to) = goes_to {
+            tx.conn.execute(
+                "UPDATE prefs SET key = ?1, updated_at = ?2 WHERE key = ?3",
+                params![goes_to, tx.now, key],
+            )?;
+            tx.event("draft.set", None, Value::Null, json!({ "pref": goes_to }))?;
         }
         // Both names: a window takes the one off and asks for the other.
-        for told in [&key, &there] {
-            tx.event("draft.set", None, Value::Null, json!({ "pref": told }))?;
-        }
+        tx.event("draft.set", None, Value::Null, json!({ "pref": key }))?;
     }
     Ok(())
 }
+
+/// What is kept under a name, as it was written there.
+fn stored_now(conn: &Connection, key: &str) -> Result<Option<String>, CoreError> {
+    let sql = "SELECT value FROM prefs WHERE key = ?1";
+    Ok(conn.query_row(sql, [key], |r| r.get(0)).optional()?)
+}
+
+/// Whether each line of `text` that has something in it stands in `kept` as a line of its
+/// own. A word that is only a piece of another one there was never written there.
+fn has_each_line(kept: &str, text: &str) -> bool {
+    let mut there = BTreeMap::<&str, usize>::new();
+    for line in kept.lines().map(str::trim) {
+        *there.entry(line).or_default() += 1;
+    }
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    lines.all(|line| {
+        let left = there.entry(line).or_default();
+        if *left == 0 {
+            return false;
+        }
+        *left -= 1;
+        true
+    })
+}
+
+/// A name beside one that is taken, for a draft that can't go there: `comment-2`, or the
+/// next number that is free. It has no dot in it, so it is still read as one name of a draft
+/// of the same thing. Nothing if it would be too long to be kept, or none of them is free.
+fn free_beside(conn: &Connection, taken: &str) -> Result<Option<String>, CoreError> {
+    for number in 2..=BESIDE_AT_MOST {
+        let beside = format!("{taken}-{number}");
+        if beside.len() > PREF_KEY {
+            break;
+        }
+        if stored_now(conn, &beside)?.is_none() {
+            return Ok(Some(beside));
+        }
+    }
+    Ok(None)
+}
+
+/// How many names are tried beside one that is taken.
+const BESIDE_AT_MOST: u32 = 50;
 
 /// How many drafts there can be. Each is a text of the owner's, and the window keeps all
 /// that it has in its memory.

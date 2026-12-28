@@ -23,8 +23,8 @@ export function row(id: string, more: Partial<IssueRow> = {}): IssueRow {
   return {
     id, team: id.replace(/-\d+$/, ''), title: `The issue ${id}`, status: 1, status_kind: 'todo',
     priority: 0, type: 'feature', area: null, project: null, parent: null, labels: [], owners: [],
-    claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, due_on: null,
-    order: Number(id.replace(/^.*-/, '')), outside: false, created_at: 0, updated_at: 0,
+    claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, pulls: [], pulls_in_all: 0,
+    comments: 0, due_on: null, order: Number(id.replace(/^.*-/, '')), outside: false, created_at: 0, updated_at: 0,
     finished_at: null, ...more,
   }
 }
@@ -285,11 +285,11 @@ export class Listed implements Carrier {
         return this.#remember(call, null)
       }
       if ('set_draft' in op.window) {
-        const { key, there, value } = op.window.set_draft
+        const { key, there, value, copied_to } = op.window.set_draft
         const now = this.drafts.get(key)?.value ?? null
         // What is there already is no change, whatever anybody believes.
         if (JSON.stringify(now) === JSON.stringify(value)) return this.#remember(call, null)
-        if (textOf(now) !== there) {
+        if (textOf(now) !== there || (copied_to && textOf(this.drafts.get(copied_to[0])?.value) !== copied_to[1])) {
           throw this.#no(409, 'That draft says something else by now, so nothing was saved. Look at what is there now, then decide.', { draft: key, now })
         }
         if (value === null) this.drafts.delete(key)
@@ -329,9 +329,12 @@ export class Listed implements Carrier {
       for (const { field, from, to } of changes) {
         const has = one as unknown as Record<string, JsonValue>
         const now: JsonValue = has[field] ?? null
-        if (now !== from && now !== to) {
+        // As the core has it: an empty text and none look the same.
+        const nothing = (value: JsonValue) => value === null || value === ''
+        const same = (value: JsonValue) => now === value || (nothing(now) && nothing(value))
+        if (!same(from) && !same(to)) {
           const message = `${id} has another ${field} by now, so nothing was saved.`
-          throw new Refused(409, { message, detail: { what: id, field, now }, life: this.life })
+          throw new Refused(409, { message, detail: { what: id, field, now, changed: what }, life: this.life })
         }
         one = { ...one, [field]: to }
       }

@@ -1,0 +1,8 @@
+query InitiativeLinks($first: Int!, $after: String, $id: String!) {
+  initiative(id: $id) {
+    links(first: $first, after: $after, includeArchived: true) {
+      nodes { id createdAt updatedAt archivedAt label sortOrder url creator { id } }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

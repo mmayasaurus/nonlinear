@@ -74,6 +74,8 @@ test('a text that is refused stays, until it is saved or let go', async ({ nonli
   await page.keyboard.press('Escape')
   await expect(list(page)).toHaveCount(0)
   await expect(bar(page)).toContainText('1 change isn’t saved')
+  // So soon after the first, a press at the same place is the second half of a double one.
+  await page.mouse.move(5, 5)
   await bar(page).getByRole('button', { name: 'Look at it' }).click()
   await list(page).getByRole('button', { name: 'Save it again' }).click()
   // It is refused again, and is still there.
@@ -294,6 +296,50 @@ for (const saves of ['Enter', 'leaving'] as const) {
     })
   }
 }
+
+test('after “Keep what’s there” a field for one word shows what is there too, Enter sends nothing, and Undo brings the word back', async ({ nonlinear, openWindow }) => {
+  const savedArea = async () => (await nonlinear.call({ view: { id: 'TST-1' } })).area
+  // An issue without an area: its field shows nothing, and the owner writes into that.
+  await nonlinear.call({ edit: [{ what: { issue: 'TST-1' }, changes: [{ field: 'area', from: await savedArea(), to: null }] }] })
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const field = page.getByRole('textbox', { name: 'The area of TST-1' })
+  await expect(field).toHaveValue('')
+  await field.fill('mine')
+  await nonlinear.call({ edit: [{ what: { issue: 'TST-1' }, changes: [{ field: 'area', from: null, to: 'theirs' }] }] })
+  await field.press('Enter')
+  await expect(page.getByLabel('What isn’t saved of TST-1')).toContainText('changed:')
+  // The screen goes, the window asks, and the owner keeps what is there. Two words are never
+  // put into one, so the question has the two buttons that every other value has.
+  await page.getByRole('button', { name: 'Go elsewhere' }).click()
+  const asks = page.getByRole('alertdialog')
+  await expect(asks.getByRole('button')).toHaveCount(2)
+  await asks.getByRole('button', { name: /^Keep theirs/ }).click()
+  await expect(asks).toHaveCount(0)
+  await page.getByRole('button', { name: 'Go elsewhere' }).click()
+  await expect(field).toHaveValue('theirs')
+  const said = page.locator('.toast[data-stays]')
+  await expect(said).toContainText('Your text was put away.')
+  await expect(said).toContainText('The area of TST-1.')
+  await expect.poll(() => hasUnsaved(page)).toBe(false)
+  // Enter in the field, and leaving it: nothing is written in it, so nothing is sent.
+  await field.press('Enter')
+  await page.getByRole('textbox', { name: 'A comment' }).focus()
+  expect(await hasUnsaved(page)).toBe(false)
+  await expect(page.getByLabel('What isn’t saved of TST-1')).toHaveText('')
+  expect(await nonlinear.call({ window: 'drafts' })).toEqual([])
+  expect(await savedArea()).toBe('theirs')
+  // Somebody takes the area away again. Then the owner takes their word back and saves it over
+  // the nothing that is there, and nobody is asked a second time.
+  await nonlinear.call({ edit: [{ what: { issue: 'TST-1' }, changes: [{ field: 'area', from: 'theirs', to: null }] }] })
+  await expect(field).toHaveValue('')
+  await said.getByRole('button', { name: 'Undo' }).click()
+  await expect(field).toHaveValue('mine')
+  await field.press('Enter')
+  await expect.poll(savedArea).toBe('mine')
+  await expect(page.getByLabel('What isn’t saved of TST-1')).toHaveText('')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+})
 
 test('a draft of another day isn’t saved because somebody clicks through its field, and Enter saves it', async ({ nonlinear, openWindow }) => {
   const before = await savedTitle(nonlinear)
@@ -560,6 +606,88 @@ test('a question shows what is there now also where that is nothing, and for wha
   await both.getByRole('button').last().click()
   await expect.poll(async () => (await issue(nonlinear)).estimate).toBe(5)
   await expect(bar(page)).toHaveCount(0)
+})
+
+test('the proof level changes again while the question is open', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  await nonlinear.call({ edit: change('proof_level', null, 'agent') })
+  await edit(page, change('proof_level', null, 'owner'))
+  const both = page.getByRole('alertdialog')
+  await expect(both.getByRole('button', { name: /^Keep agent/ })).toBeVisible()
+  // The issue goes back to the team's rules. The level of its own is now empty.
+  await nonlinear.call({ edit: change('proof_level', 'agent', null) })
+  await expect(both.getByRole('button', { name: /^Keep none/ })).toBeVisible()
+  await expect(both).toContainText('It was changed again while you were looking.')
+  await both.getByRole('button', { name: /^Change it to owner/ }).click()
+  await expect.poll(async () => (await issue(nonlinear)).own_proof_level).toBe('owner')
+  await expect(bar(page)).toHaveCount(0)
+})
+
+test('retrying the blockers leaves the later title alone', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { title } = await issue(nonlinear)
+  let refused = false
+  await page.route('**/v1/call', (route) => {
+    if (refused || !JSON.stringify(route.request().postDataJSON()).includes('"edit_issue"')) return route.continue()
+    refused = true
+    return route.fulfill({ status: 400, json: { message: 'Try again.', detail: null } })
+  })
+  await page.evaluate(({ id, title }) => {
+    const { store } = window as unknown as { store: Store }
+    const changes = [{ field: 'title' as const, from: title, to: 'First' }]
+    store.call({ edit_issue: { id, changes, blocked_by: ['TST-2'], not_blocked_by: [] } }).catch(() => undefined)
+    store.edit([{ what: { issue: id }, changes: [{ field: 'title', from: 'First', to: 'Second' }] }]).catch(() => undefined)
+  }, { id: free, title })
+  await expect.poll(async () => (await issue(nonlinear)).title).toBe('Second')
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  await list(page).getByRole('button', { name: 'Save it again' }).click()
+  await expect(bar(page)).toHaveCount(0)
+  await expect.poll(async () => (await issue(nonlinear)).blocked_by).toContain('TST-2')
+  expect((await issue(nonlinear)).title).toBe('Second')
+})
+
+test('Save it again uses the new list of files for edit_issue', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { touches } = await issue(nonlinear)
+  let refused = false
+  await page.route('**/v1/call', (route) => {
+    if (refused || !JSON.stringify(route.request().postDataJSON()).includes('"edit_issue"')) return route.continue()
+    refused = true
+    return route.fulfill({ status: 400, json: { message: 'Try again.', detail: null } })
+  })
+  await page.evaluate(({ id, from }) => {
+    const { store } = window as unknown as { store: Store }
+    store.call({ edit_issue: { id, changes: [{ field: 'touches', from, to: ['mine.rs'] }], blocked_by: [], not_blocked_by: [] } }).catch(() => undefined)
+  }, { id: free, from: touches })
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  await nonlinear.call({ edit: change('touches', touches, ['other.rs']) })
+  await list(page).getByRole('button', { name: 'Save it again' }).click()
+  await expect.poll(async () => (await issue(nonlinear)).touches).toEqual(['mine.rs'])
+  await expect(bar(page)).toHaveCount(0)
+})
+
+test('a question about a project shows what is there now, also if that changes while it is open', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const project = { team: 'TST', name: 'A project', goal: 'Old', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null }
+  const id = await nonlinear.call({ owner: { add_project: project } })
+  const goal = (from: string, to: string): Edit[] => [{ what: { project: id }, changes: [{ field: 'goal', from, to }] }]
+  await nonlinear.call({ edit: goal('Old', 'First') })
+  await edit(page, goal('Old', 'Mine'))
+  const both = page.getByRole('alertdialog')
+  await expect(both).toContainText('First')
+  await expect(both).not.toContainText('while you were looking')
+  await nonlinear.call({ edit: goal('First', 'Latest') })
+  await expect(both).toContainText('Latest')
+  await expect(both).not.toContainText('First')
+  await expect(both).toContainText('It was changed again while you were looking.')
+  await both.getByRole('button', { name: 'Use mine' }).click()
+  // It goes by what was shown, so nobody is asked a second time.
+  await expect(bar(page)).toHaveCount(0)
+  await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).projects.find((one) => one.id === id)?.goal).toBe('Mine')
 })
 
 test('no question comes up over something else that is open', async ({ nonlinear, openWindow }) => {
@@ -833,6 +961,87 @@ test('a comment that is sent twice before the answer is there is one comment, an
   expect(comments.filter(({ body }) => body === 'Said once')).toHaveLength(1)
 })
 
+test('a comment whose answer expired is put away with one notice', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const message = 'That was done on Monday. The answer is no longer kept. Look at what is there now.'
+  await page.route('**/v1/call', async (route) => {
+    const { op } = route.request().postDataJSON() as { op: unknown }
+    if (!op || typeof op !== 'object' || !('comment' in op)) return route.continue()
+    await route.fetch()
+    await route.fulfill({ status: 400, json: { message, detail: { done: true } } })
+  })
+  const field = page.getByLabel('A comment')
+  await field.fill('Only once')
+  await page.getByRole('button', { name: 'Send the comment' }).click()
+  await expect(field).toHaveValue('')
+  await expect(page.getByText(message, { exact: true })).toBeVisible()
+  await expect(page.getByText(/isn.t saved|Save it again/)).toHaveCount(0)
+  expect((await nonlinear.call({ comments: { id: 'TST-1' } })).filter(({ body }) => body === 'Only once')).toHaveLength(1)
+})
+
+test('a second press after a fault posts the comment only once', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const requests: string[] = []
+  await page.route('**/v1/call', async (route) => {
+    const call = route.request().postDataJSON() as { request_id: string; op: unknown }
+    if (!call.op || typeof call.op !== 'object' || !('comment' in call.op)) return route.continue()
+    requests.push(call.request_id)
+    if (requests.length > 1) return route.continue()
+    await route.fetch()
+    await route.fulfill({ status: 500, json: { message: 'A fault.', detail: null } })
+  })
+  const field = page.getByLabel('A comment')
+  const send = page.getByRole('button', { name: 'Send the comment' })
+  await field.fill('Only once')
+  await send.click()
+  await expect(page.getByText('A fault.', { exact: true })).toBeVisible()
+  await field.fill('More words')
+  await send.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'may already' })).toBeVisible()
+  expect(requests).toHaveLength(1)
+  await field.fill('Only once')
+  await send.click()
+  await expect(field).toHaveValue('')
+  expect(requests).toHaveLength(2)
+  expect(requests[1]).toBe(requests[0])
+  expect((await nonlinear.call({ comments: { id: 'TST-1' } })).filter(({ body }) => body === 'Only once')).toHaveLength(1)
+})
+
+test('a comment that is saved again from the list, when its form is long gone, is no draft any more', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  // The first try runs into a fault on its way: nobody knows whether it was done.
+  let faults = 1
+  await page.route('**/v1/call', (route) => {
+    if (faults === 0 || !JSON.stringify(route.request().postDataJSON()).includes('"comment":{"id"')) return route.continue()
+    faults -= 1
+    const message = 'Nonlinear ran into a fault. Look whether what you asked for was done before you ask again.'
+    return route.fulfill({ status: 500, json: { message, detail: null } })
+  })
+  const field = page.getByRole('textbox', { name: 'A comment' })
+  await field.fill('Said after all')
+  await expect(page.getByLabel('The draft')).toHaveText('saved')
+  await page.getByRole('button', { name: 'Send the comment' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Nonlinear ran into a fault.' })).toBeVisible()
+  // The words are still a draft, and the form goes. From now on the window has the change.
+  expect(await nonlinear.call({ window: 'drafts' })).toHaveLength(1)
+  await page.getByRole('button', { name: 'Go elsewhere' }).click()
+  await expect(field).toHaveCount(0)
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  await list(page).getByRole('button', { name: 'Save it again' }).click()
+  const posted = async () => (await nonlinear.call({ comments: { id: 'TST-1' } })).filter(({ body }) => body === 'Said after all').length
+  await expect.poll(posted).toBe(1)
+  // What was to happen once the comment is posted happens now: the words are no draft any more.
+  await expect.poll(() => nonlinear.call({ window: 'drafts' })).toEqual([])
+  await expect.poll(() => hasUnsaved(page)).toBe(false)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Go elsewhere' }).click()
+  await expect(field).toHaveValue('')
+  expect(await posted()).toBe(1)
+})
+
 test('a screen that shows what isn’t saved of its thing shows each of them, and the window says none of them twice', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)
@@ -877,3 +1086,71 @@ test('“There now” is what the server has, also while another change of the o
   await expect(page.getByRole('alertdialog').getByRole('region', { name: 'There now' })).toContainText('Mine, another way.')
 })
 
+test('a question about one of several issues that were changed together is about that one, and the others are saved', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const [other, { title }] = [await nonlinear.call({ view: { id: 'TST-4' } }), await issue(nonlinear)]
+  await changedBy(nonlinear, 'agent-a', 'title', title, 'Written by agent-a.')
+  // Two titles in one call. The one that the agent changed is the second of them.
+  await edit(page, [
+    { what: { issue: 'TST-4' }, changes: [{ field: 'title', from: other.title, to: 'Mine for the other one.' }] },
+    { what: { issue: free }, changes: [{ field: 'title', from: title, to: 'Mine.' }] },
+  ])
+  const both = page.getByRole('alertdialog', { name: 'agent-a changed the title before you' })
+  // It names that issue, and shows that issue's two titles.
+  await expect(both).toContainText('TST-3, Written by agent-a.')
+  await expect(both.getByRole('region', { name: 'There now' })).toContainText('Written by agent-a.')
+  await expect(both.getByRole('region', { name: 'Yours' })).toContainText('Mine.')
+  await expect(both).not.toContainText('Mine for the other one.')
+  await expect(both).not.toContainText(other.title)
+  await both.getByRole('button', { name: 'Keep what’s there' }).click()
+  const said = page.locator('.toast[data-stays]')
+  await expect(said).toContainText('Your text was put away.')
+  await expect(said).toContainText('The title of TST-3.')
+  // Nobody asked about the other issue: its title is saved.
+  await expect.poll(async () => (await nonlinear.call({ view: { id: 'TST-4' } })).title).toBe('Mine for the other one.')
+  expect((await issue(nonlinear)).title).toBe('Written by agent-a.')
+  await expect(bar(page)).toHaveCount(0)
+})
+
+test('a proof after the question makes Use mine ask again', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const lines = (await issue(nonlinear)).done_means.map(({ id, text }) => ({ id, text }))
+  await nonlinear.call({ edit: change('done_means', lines, [{ text: 'It holds' }, { text: 'It runs' }]) })
+  await edit(page, change('done_means', lines, [{ text: 'It runs' }]))
+  const question = page.getByRole('alertdialog')
+  await expect(question).toContainText('It holds')
+  const agent = await nonlinear.asAgent('agent-a')
+  await agent.call({ claim: { id: free, anyway: true, with: [] } })
+  // The proof arrives after the press but before the edit reaches the server.
+  let proved = false
+  await page.route('**/v1/call', async (route) => {
+    if (!proved && JSON.stringify(route.request().postDataJSON()).includes('"field":"done_means"')) {
+      proved = true
+      await agent.call({ prove: { id: free, line: 1, text: 'Checked', attachment: null } })
+      await nonlinear.call({ owner: { end_claim: { id: free, move_to: null } } })
+    }
+    await route.continue()
+  })
+  await question.getByRole('button', { name: 'Use mine' }).click()
+  await expect(question).toContainText('It holds (met)')
+  expect((await issue(nonlinear)).done_means[0]?.proof).toBe('Checked')
+})
+
+test('two missing event numbers cannot identify an author', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { description } = await issue(nonlinear)
+  await changedBy(nonlinear, 'agent-a', 'description', description, 'By the agent.')
+  await page.route('**/v1/call', async (route) => {
+    const response = await route.fetch()
+    const json = await response.json() as { newest?: unknown }
+    delete json.newest
+    await route.fulfill({ response, json })
+  })
+  await edit(page, change('description', description, 'Mine.'))
+  const question = page.getByRole('alertdialog')
+  await expect(question).toContainText('By the agent.')
+  await expect(question).not.toContainText('agent-a')
+})

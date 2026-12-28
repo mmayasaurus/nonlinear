@@ -31,26 +31,28 @@ const Row = memo(function Row({ id }: { id: string }) {
   )
 })
 
-/** `title`: what the server says is there. The field is drawn only once that is here. */
-function Title({ id, title }: { id: string; title: string }) {
-  const left = useUnsavedHere({ issue: id })
-  const { value, onChange, saveTyped, saveShown, reset } = useField({ issue: id }, 'title', title)
+/** A field of an issue that somebody types in. `shown`: what the server says is there. The field
+    is drawn only once that is here. */
+function Typed({ id, field, shown }: { id: string; field: 'title' | 'area'; shown: string }) {
+  const { value, onChange, saveTyped, saveShown, reset } = useField({ issue: id }, field, shown)
   return (
-    <>
-      <Field
-        label={`The title of ${id}`}
-        value={value}
-        onChange={onChange}
-        onBlur={saveTyped}
-        onKeyDown={({ key }) => {
-          if (key === 'Enter') saveShown()
-          if (key === 'Escape') reset()
-        }}
-      />
-      {/* Every one of them: the window leaves all of this issue's to this screen. */}
-      <output aria-label={`What isn’t saved of ${id}`}>{left.map((one) => `${one.state}: ${one.says}`).join(' ')}</output>
-    </>
+    <Field
+      label={`The ${field} of ${id}`}
+      value={value}
+      onChange={onChange}
+      onBlur={saveTyped}
+      onKeyDown={({ key }) => {
+        if (key === 'Enter') saveShown()
+        if (key === 'Escape') reset()
+      }}
+    />
   )
+}
+
+/** Every one of them: the window leaves all of this issue's to this screen. */
+function NotSavedOf({ id }: { id: string }) {
+  const left = useUnsavedHere({ issue: id })
+  return <output aria-label={`What isn’t saved of ${id}`}>{left.map((one) => `${one.state}: ${one.says}`).join(' ')}</output>
 }
 
 function NewTeam({ onClose }: { onClose: () => void }) {
@@ -135,8 +137,14 @@ function Dev() {
       {adds && <NewTeam onClose={() => { setAdds(false) }} />}
       <Button onPress={() => { setForm(true) }}>A long form</Button>
       {hasForm && <LongForm onClose={() => { setForm(false) }} />}
-      {first && !isElsewhere && <Title id={first.id} title={first.title} />}
-      {first && <Comment id={first.id} />}
+      {first && !isElsewhere && (
+        <>
+          <Typed id={first.id} field="title" shown={first.title} />
+          <Typed id={first.id} field="area" shown={first.area ?? ''} />
+          <NotSavedOf id={first.id} />
+          <Comment id={first.id} />
+        </>
+      )}
       <ul aria-label="Not saved">
         {unsaved.map((one) => (
           <li key={one.key}>

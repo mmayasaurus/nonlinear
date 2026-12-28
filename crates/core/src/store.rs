@@ -512,10 +512,10 @@ impl Store {
         let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         // Before anything of theirs is saved or answered.
         crew::still_here(&outer, ctx.actor)?;
-        if let Some(reply) = earlier_reply(&outer, ctx, asked)? {
+        let now = self.now();
+        if let Some(reply) = earlier_reply(&outer, ctx, asked, now)? {
             return Ok(serde_json::from_str(&reply)?);
         }
-        let now = self.now();
         // Housekeeping is Nonlinear's own doing, whoever's request set it off.
         housekeeping(&Tx::new(&outer, &SYSTEM, now, self.limits))?;
         // Asking is a sign of life, whatever the answer turns out to be.
@@ -621,25 +621,35 @@ fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
     claims::end_quiet(tx)
 }
 
-fn earlier_reply(conn: &Connection, ctx: &Ctx, asked: &Asked) -> Result<Option<String>, CoreError> {
+fn earlier_reply(
+    conn: &Connection,
+    ctx: &Ctx,
+    asked: &Asked,
+    now: Ms,
+) -> Result<Option<String>, CoreError> {
     let Some(id) = ctx.request_id else {
         return Ok(None);
     };
-    let found: Option<(bool, String)> = conn
+    let found: Option<(bool, Option<String>, Ms)> = conn
         .query_row(
-            "SELECT op = ?2 AND actor = ?3 AND input_hash = ?4, reply FROM requests WHERE id = ?1",
+            "SELECT actor = ?3 AND (reply IS NULL OR (op = ?2 AND input_hash = ?4)), reply, at
+               FROM requests WHERE id = ?1",
             params![id.to_string(), asked.op, asked.actor, asked.input_hash],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
     match found {
         None => Ok(None),
-        Some((true, reply)) if reply == GONE => Err(CoreError::Invalid(
+        Some((true, None, at)) => Err(CoreError::AlreadyDone(format!(
+            "That was done on {}. The answer is no longer kept. Look at what is there now.",
+            crate::from_when(at, now)
+        ))),
+        Some((true, Some(reply), _)) if reply == GONE => Err(CoreError::Invalid(
             "That was done already, and it isn't done again. What was said about it then was \
              removed when the trash was emptied, so look at what is there now."
                 .into(),
         )),
-        Some((true, reply)) => Ok(Some(reply)),
+        Some((true, Some(reply), _)) => Ok(Some(reply)),
         Some(_) => Err(CoreError::Invalid(
             "That request id was already used for a different request.".into(),
         )),

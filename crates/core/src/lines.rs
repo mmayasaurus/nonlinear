@@ -263,6 +263,7 @@ fn wanted_line(
             what: issue.name.clone(),
             field: Field::DoneMeans,
             now: lines_now(tx.conn, issue.id)?,
+            asked: None,
         })
     };
     let text = line.text.clone().unwrap_or_else(|| there.text.clone());

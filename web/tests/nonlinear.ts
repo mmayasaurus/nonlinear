@@ -323,12 +323,12 @@ export const test = base.extend<Tools, Shared>({
       open.push(page)
       return page
     })
-    // As it was before the windows close, because that breaks what is on its way. They close also
-    // when this fails the test: a window that stays goes on asking a server that is gone, and
-    // every later test in the same browser waits for that.
-    const all = [...complaints]
+    // Before the windows close, because that breaks what is on its way.
+    const said = [...complaints]
+    // They close whatever was said. A test that is meant to fail doesn't end its browser, so each
+    // window that stayed open there went on looking for its server, and made the next tests slower.
     for (const page of open) await page.context().close()
-    expect(all, 'what the windows complained about').toEqual([])
+    expect(said, 'what the windows complained about').toEqual([])
   },
 })
 

@@ -15,7 +15,7 @@ use common::{
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, Basics, Clock, CopyKind, CoreError, Ctx, Flag, Home, IssueRow, IssueView, MAX_FILE,
-    NewCrew, QUIET_UNSEEN, Rows, RowsPage, Sign, Store, TrashKind,
+    NewCrew, PullMark, QUIET_UNSEEN, Rows, RowsPage, Sign, Store, TrashKind,
 };
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -121,6 +121,7 @@ fn five_thousand_rows_come_in_under_150_ms() {
         assert!(has(|flag| matches!(flag, Flag::SameFiles { .. })));
         assert!(has(|flag| matches!(flag, Flag::Blocked { .. })));
         assert_eq!(page.rows[4].comments, 4);
+        assert_eq!(page.rows[4].pulls.len(), 2);
         took
     });
     let took: Vec<Duration> = took.collect();
@@ -341,6 +342,13 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
         let (open, over): (Vec<_>, Vec<_>) = children.partition(|link| link.open);
         let met = view.done_means.iter().filter(|line| line.met_at.is_some());
         let with = warned.remove(id).unwrap_or_default();
+        let marks = view.pulls.iter().map(|pull| PullMark {
+            repo: pull.repo.clone(),
+            number: pull.number,
+            state: pull.state,
+            from_outside: pull.from_outside,
+        });
+        let marks = marks.take(10).collect();
         let same = IssueRow {
             id: view.id.clone(),
             team: view.team.clone(),
@@ -360,6 +368,8 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             children: (count(over.len()), count(open.len() + over.len())),
             files: count(view.attachments.len()),
             comments: count(view.comments.len()),
+            pulls: marks,
+            pulls_in_all: count(view.pulls.len()),
             due_on: view.due_on.clone(),
             order: row.order,
             outside: view.outside,
@@ -991,7 +1001,7 @@ fn a_draft_is_saved_only_over_the_text_that_its_window_believes_is_there() {
     let b = Bench::quick();
     let key = "draft.TST-1.comment";
     let text = |text: &str| json!({ "from": "", "text": text });
-    let set = |there: Option<&str>, value| b.store.set_draft(&owner_ctx(), key, there, value);
+    let set = |there: Option<&str>, value| b.store.set_draft(&owner_ctx(), key, there, value, None);
     let other = |result: Result<(), CoreError>| match result {
         Err(CoreError::OtherDraft { key: named, now }) => {
             assert_eq!(named, key);
@@ -1054,12 +1064,14 @@ fn a_draft_is_saved_only_over_the_text_that_its_window_believes_is_there() {
     assert_eq!(
         invalid(
             b.store
-                .set_draft(&owner_ctx(), "list.height", None, json!("tall"))
+                .set_draft(&owner_ctx(), "list.height", None, json!("tall"), None)
         ),
         "The name of a draft begins with `draft.`. Anything else is kept with `set_pref`."
     );
     let agent = b.agent("agent-a", "one");
-    let refused = b.store.set_draft(&agent.ctx(), key, None, text("Not mine"));
+    let refused = b
+        .store
+        .set_draft(&agent.ctx(), key, None, text("Not mine"), None);
     assert!(
         matches!(refused, Err(CoreError::Forbidden(_))),
         "{refused:?}"
@@ -1078,7 +1090,7 @@ fn a_draft_that_is_no_json_is_written_over_by_who_has_seen_its_text() {
     let set = |there: Option<&str>| {
         let value = json!({ "from": "", "text": "only words, and more" });
         b.store
-            .set_draft(&owner_ctx(), "draft.TST-1.comment", there, value)
+            .set_draft(&owner_ctx(), "draft.TST-1.comment", there, value, None)
     };
     let refused = set(None);
     let Err(CoreError::OtherDraft { now, .. }) = refused else {

@@ -19,9 +19,10 @@ use crate::issues::{Found, find_issue, is_there, issue_name, optional, shown_id}
 use crate::moved_issues::old_ids;
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
+use crate::pull_moves::MOVED;
 use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::store::SYSTEM;
-use crate::teams::{Status, finishes, move_to};
+use crate::teams::{Status, Way, finishes, move_issue, move_to};
 use crate::views::{blockers, branch_name, handoffs};
 use crate::{
     Actor, ClaimReply, CoreError, Ctx, HeldIssue, Limits, Ms, Sign, Spot, StandDownCode, Store,
@@ -120,6 +121,8 @@ endings! {
     Moved: "moved", Lost,
     /// The issue was finished.
     Finished: "finished", Own,
+    /// A pull request that finishes the issue was merged.
+    Merged: "merged", Lost,
     /// The agent claimed something else while its question here was open.
     Waiting: "waiting", Own,
     /// The check gave its verdict: it failed.
@@ -157,6 +160,7 @@ fn what_happened(reason: Option<&str>) -> &'static str {
         Some("owner") => "the owner ended it",
         Some("moved") => "the owner gave the issue to someone else",
         Some("finished") => "the issue was finished",
+        Some("merged") => "its pull request was merged",
         Some("waiting") => "you claimed something else while it waited for an answer",
         Some("checked") => "the check got its verdict",
         Some("new status") => "the issue was given another status",
@@ -216,7 +220,7 @@ impl Store {
             // An issue that needs a check is claimed for that.
             let needs_check = status_kind(tx.conn, issue.id)? == NEEDS_CHECK;
             if !needs_check {
-                can_be_worked_on(tx.conn, &issue)?;
+                can_be_worked_on(tx, &issue)?;
             }
             let reply = |claim, check: bool, already_yours, let_go| {
                 let handoffs = handoffs(tx.conn, issue.id)?;
@@ -313,7 +317,7 @@ impl Store {
             if claim.as_ref().is_some_and(|claim| claim.crew == crew) {
                 return Ok(());
             }
-            can_be_worked_on(tx.conn, &issue)?;
+            can_be_worked_on(tx, &issue)?;
             let session = ready_to_take(tx, crew, &issue)?;
             if let Some(claim) = claim {
                 end(tx, &claim, Ending::Moved, None)?;
@@ -935,6 +939,8 @@ struct Ended {
     to_go_on: &'static str,
     /// It ended without the agent's doing.
     lost: bool,
+    /// A merge ended it, and the issue is still where that put it.
+    as_it_was: bool,
     detail: Value,
 }
 
@@ -969,6 +975,28 @@ fn how_it_ended(
         return Ok(None);
     };
     let status = status_kind(conn, issue)?;
+    let pull = merged_with(conn, issue, claim)?;
+    let as_it_was = pull.is_some() && !moved_since(conn, issue, claim)?;
+    // Then there is nothing to go on with, whoever is asked about it.
+    let is_over = as_it_was && holder.is_none() && (status == NEEDS_CHECK || status == "done");
+    if let Some(pull) = pull.filter(|_| is_over) {
+        return Ok(Some(Ended {
+            message: format!(
+                "Pull request {pull} was merged, so {} {}. Your claim ended. Stop working on it. \
+                 If something is still missing, say so on the issue, or file a new one.",
+                issue_name(conn, issue)?,
+                once_merged(&status),
+            ),
+            to_go_on: "",
+            lost: true,
+            as_it_was,
+            detail: json!({
+                "claim": claim, "reason": reason, "ended_at": at, "in_the_trash": false,
+                "is_over": true,
+            }),
+        }));
+    }
+    let merged = pull.map(|pull| format!("pull request {pull} was merged"));
     let happened = match reason.as_deref() {
         // `done` ends a claim as finished, though the issue may only need a check,
         // or be open again after a check that failed.
@@ -979,7 +1007,7 @@ fn how_it_ended(
             "the run that had it ended, and nobody went on there in time. That can have been a \
              program that you started, which had your place"
         }
-        reason => what_happened(reason),
+        reason => merged.as_deref().unwrap_or(what_happened(reason)),
     };
     let in_the_trash = !is_there(conn, issue)?;
     // Somebody else may have it by now. Then two could be at work on it, and there is
@@ -1016,10 +1044,37 @@ fn how_it_ended(
         message,
         to_go_on,
         lost: Ending::lost(reason.as_deref()),
+        as_it_was,
         detail: json!({
             "claim": claim, "reason": reason, "ended_at": at, "in_the_trash": in_the_trash,
         }),
     }))
+}
+
+/// The number of the pull request that ended a claim, if one did. The history has it.
+fn merged_with(conn: &Connection, issue: i64, claim: i64) -> Result<Option<i64>, CoreError> {
+    let sql = "SELECT after ->> 'pull' FROM events
+               WHERE issue_id = ?1 AND kind = 'claim.end' AND before ->> 'claim' = ?2";
+    let pull = conn.query_row(sql, [issue, claim], |r| r.get(0));
+    Ok(pull.optional()?.flatten())
+}
+
+/// Whether something has moved the issue since the merge that ended this claim. What the merge
+/// did itself comes right after the end.
+fn moved_since(conn: &Connection, issue: i64, claim: i64) -> Result<bool, CoreError> {
+    let sql = format!(
+        "SELECT count(*) > 1 FROM events WHERE issue_id = ?1 AND {MOVED}
+             AND id > (SELECT ended_event FROM claims WHERE claims.id = ?2)"
+    );
+    Ok(conn.query_row(&sql, [issue, claim], |r| r.get(0))?)
+}
+
+/// What an issue with this kind of status is, now that its pull request was merged.
+fn once_merged(kind: &str) -> &'static str {
+    match kind {
+        NEEDS_CHECK => "needs a check now",
+        _ => "is done now",
+    }
 }
 
 impl Store {
@@ -1093,17 +1148,19 @@ pub(crate) fn end(
 ) -> Result<(), CoreError> {
     // Whoever takes over has to know that nobody can be asked.
     let note = (ending == Ending::Retired).then_some("The owner retired its agent.");
-    end_with(tx, claim, ending, words, note)
+    end_with(tx, claim, ending, words, note, None)
 }
 
 /// Ends a claim. Nothing else does. `note` is what Nonlinear says about it in the
-/// handoff, which there always is then.
+/// handoff, which there always is then. `pull` is the pull request that was merged, if that is
+/// why.
 fn end_with(
     tx: &Tx,
     claim: &Held,
     ending: Ending,
     words: Option<&str>,
     note: Option<&str>,
+    pull: Option<u32>,
 ) -> Result<(), CoreError> {
     tx.conn.execute(
         "UPDATE claims SET ended_at = ?1, end_reason = ?2,
@@ -1118,20 +1175,28 @@ fn end_with(
         let words = words.map(|words| format!("{of_what}{words}"));
         hand_on(tx, claim, words.as_deref().or(note))?;
     }
+    let mut after = json!({ "reason": ending.reason(), "words": words });
+    if let Some(pull) = pull {
+        after["pull"] = json!(pull);
+    }
     tx.event(
         "claim.end",
         Some(claim.issue),
         json!({ "claim": claim.id, "crew": claim.crew, "session": claim.session }),
-        json!({ "reason": ending.reason(), "words": words }),
+        after,
     )?;
     // One that is moved goes straight to whoever has it next. A status that somebody
     // chose stands, and one that is finished doesn't come back.
     let stays = matches!(
         ending,
-        Ending::Moved | Ending::Overruled | Ending::NewStatus | Ending::Finished
+        Ending::Moved | Ending::Overruled | Ending::NewStatus | Ending::Finished | Ending::Merged
     );
     if !claim.check && !stays && status_kind(tx.conn, claim.issue)? == "progress" {
-        move_to(tx, claim.issue, "todo")?;
+        let way = Way {
+            let_go: true,
+            ..Way::default()
+        };
+        move_issue(tx, claim.issue, "todo", way)?;
     }
     crew::end_with_last_claim(tx, &claim.session)
 }
@@ -1292,7 +1357,17 @@ pub(crate) fn end_by_a_move(tx: &Tx, issue: i64, to: &Status) -> Result<(), Core
         _ => "Nonlinear",
     };
     let note = format!("{who} moved it to \"{}\".", to.name);
-    end_with(tx, &claim, ending, None, Some(&note))
+    end_with(tx, &claim, ending, None, Some(&note), None)
+}
+
+/// Ends the claim on an issue whose pull request was merged, whoever has it. It is about to
+/// be moved to a status of this kind.
+pub(crate) fn end_by_a_merge(tx: &Tx, issue: i64, pull: u32, to: &str) -> Result<(), CoreError> {
+    let Some(claim) = holder(tx.conn, issue)? else {
+        return Ok(());
+    };
+    let note = format!("Pull request {pull} was merged, so it {}.", once_merged(to));
+    end_with(tx, &claim, Ending::Merged, None, Some(&note), Some(pull))
 }
 
 /// Ends the claim on an issue that is about to go to another team, unless its agent may
@@ -1311,7 +1386,7 @@ pub(crate) fn end_in_another_team(
     }
     let team = team_prefix(tx.conn, team)?;
     let note = format!("The owner moved it to the team {team}, where it is {id} now.");
-    end_with(tx, &claim, Ending::AnotherTeam, None, Some(&note))
+    end_with(tx, &claim, Ending::AnotherTeam, None, Some(&note), None)
 }
 
 /// Ends the claim on an issue that is about to go into the trash, if somebody has it.
@@ -1320,19 +1395,31 @@ pub(crate) fn end_in_the_trash(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         return Ok(());
     };
     let note = "The owner put it in the trash.";
-    end_with(tx, &claim, Ending::Trashed, None, Some(note))
+    end_with(tx, &claim, Ending::Trashed, None, Some(note), None)
 }
 
 /// What an agent hears about an issue in the trash that was its own until it went there. For
 /// anybody else there is nothing more to say than where it is.
 pub(crate) fn ended_in_the_trash(tx: &Tx, issue: &Found) -> Result<Option<CoreError>, CoreError> {
+    let ended = how_mine_ended(tx, issue)?;
+    let ended = ended.filter(|ended| ended.detail["reason"] == Ending::Trashed.reason());
+    Ok(ended.map(Ended::refusal))
+}
+
+/// The same about one that was finished by a merge, or that needs a check since. Not if
+/// something else has moved it after that.
+pub(crate) fn ended_by_a_merge(tx: &Tx, issue: &Found) -> Result<Option<CoreError>, CoreError> {
+    let ended = how_mine_ended(tx, issue)?.filter(|ended| ended.as_it_was);
+    Ok(ended.map(Ended::refusal))
+}
+
+/// What became of the last claim that whoever asks had on it.
+fn how_mine_ended(tx: &Tx, issue: &Found) -> Result<Option<Ended>, CoreError> {
     let Actor::Crew(crew) = tx.ctx.actor else {
         return Ok(None);
     };
-    let when = (tx.now, tx.limits);
-    let ended = how_it_ended(tx.conn, when, issue.id, crew, None)?;
-    let ended = ended.filter(|ended| ended.detail["reason"] == Ending::Trashed.reason());
-    Ok(ended.map(Ended::refusal))
+    let (when, holder) = ((tx.now, tx.limits), holder(tx.conn, issue.id)?);
+    how_it_ended(tx.conn, when, issue.id, crew, holder.as_ref())
 }
 
 /// The other issues of one command, each once, however it is written. What isn't
@@ -1461,9 +1548,15 @@ pub(crate) fn wrong_team(
 }
 
 /// Refuses an issue that is finished.
-pub(crate) fn not_finished(conn: &Connection, issue: &Found) -> Result<(), CoreError> {
-    let why = match status_kind(conn, issue.id)?.as_str() {
-        "done" => "is already done",
+pub(crate) fn not_finished(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
+    let why = match status_kind(tx.conn, issue.id)?.as_str() {
+        "done" => {
+            // Whoever had it until then has said nothing of the kind.
+            if let Some(ended) = ended_by_a_merge(tx, issue)? {
+                return Err(ended);
+            }
+            "is already done"
+        }
         "canceled" => "is already canceled",
         "duplicate" => "is already marked as a duplicate",
         _ => return Ok(()),
@@ -1472,9 +1565,9 @@ pub(crate) fn not_finished(conn: &Connection, issue: &Found) -> Result<(), CoreE
 }
 
 /// Refuses an issue that is finished, or that only needs a check.
-fn can_be_worked_on(conn: &Connection, issue: &Found) -> Result<(), CoreError> {
-    not_finished(conn, issue)?;
-    if status_kind(conn, issue.id)? == NEEDS_CHECK {
+fn can_be_worked_on(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
+    not_finished(tx, issue)?;
+    if status_kind(tx.conn, issue.id)? == NEEDS_CHECK {
         return Err(CoreError::Invalid(format!(
             "The work on {} is finished and only needs a check.",
             issue.name
