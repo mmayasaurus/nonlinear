@@ -5,7 +5,7 @@ from accounts_more import AWAY, CODEX, GEMINI, GLM, KEY, LINK, ONE, TWO, swap, t
 from chats import SMALL, UL, purpose
 from daily import DOWN, page
 from issue import prop, value
-from routing import B, INFO, RUNS, card, changed, column, far, flip, fold, info, intro, issue38, named, radios
+from routing import B, INFO, RUNS, card, changed, column, far, flip, fold, info, intro, issue38, named, radios, told
 from screens import MUT
 from teams import adding
 
@@ -255,3 +255,5 @@ T = [
  [("Tools", "Tools and skills", Tools, False), ("ToolsMore", "Tools and skills, with all options", lambda: Tools(more=True), False), ("ToolOpen", "A tool, opened", ToolOpen, False), ("ToolEverywhere", "Use a tool everywhere", ToolEverywhere, False), ("ToolEverywhereEach", "Use a tool everywhere, with the other way", lambda: ToolEverywhere(True), False), ("ToolKey", "A key that is made by hand", ToolKey, False), ("ToolAdd", "A suggestion, before it is added", ToolAdd, False), ("ToolsDark", "Tools and skills, dark", lambda: Tools(mode="Dark"), False), ("ToolsSmall", "Tools and skills, small window", lambda: Tools(True), True)],
  [("SkillsFirst", "Skills, at the first look", SkillsFirst, False), ("Skills", "Skills", Skills, False), ("SkillsMore", "Skills, with all options", lambda: Skills(True, HOWMANY[1]), False), ("IssueSkills", "The skills that an issue got", IssueSkills, False)],
 ]
+# Every drawing here goes through `told`, which gives the little i what it needs to stay closed until somebody asks.
+T = [[(name, title_, told(draw), small) for name, title_, draw, small in row] for row in T]

@@ -24,6 +24,10 @@ body{margin:0}
 .nl ::placeholder{color:var(--mut);opacity:1}
 .nl :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
+.i{anchor-scope:--i}.i>button{anchor-name:--i}
+.i>.tip{display:none;position:fixed;z-index:7;margin:4px 0;position-anchor:--i;top:anchor(bottom);left:8px;right:8px;justify-self:anchor-center;position-try-fallbacks:flip-block;position-visibility:always}
+.i>.tip::before{content:"";position:absolute;inset:-4px;z-index:-1}
+.i:hover>.tip,.i>button:focus+.tip{display:block}
 </style>
 </helmet>
 <div class="nl {{t}}" style="font-family: 'Atkinson Hyperlegible Next', 'Segoe UI', system-ui, sans-serif; font-size: 14px; line-height: 1.4; color: var(--ink); background: var(--side); box-sizing: border-box; position: relative; height: 100vh; overflow: hidden; display: flex">

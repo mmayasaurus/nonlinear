@@ -4,7 +4,7 @@ from accounts import MONO
 from chats import SMALL
 from daily import CARET, boardmain, page, switch
 from rest import column, prefhead, saved
-from routing import B, changed, fold, info
+from routing import B, changed, fold, info, told
 from screens import MUT
 from teams import form, write
 
@@ -62,3 +62,5 @@ def CommandSetting():
 # name: (title on the canvas, how it is drawn, small)
 V = [[("PreferencesEasy", "Preferences, easy first", PreferencesEasy, False), ("PreferencesEasyOpen", "Preferences, with what is folded open", lambda: PreferencesEasy(open_=True), False), ("PreferencesEasyChanged", "Preferences, with 2 changed in what is folded", lambda: PreferencesEasy(flipped=FLIPPED), False),
       ("CommandSetting", "The command menu finds a folded setting", CommandSetting, False), ("PreferencesEasyDark", "Preferences, easy first, dark", lambda: PreferencesEasy(mode="Dark"), False), ("PreferencesEasySmall", "Preferences, easy first, small window", lambda: PreferencesEasy(True), True)]]
+# Every drawing here goes through `told`, which gives the little i what it needs to stay closed until somebody asks.
+V = [[(name, title_, told(draw), small) for name, title_, draw, small in row] for row in V]
