@@ -24,13 +24,11 @@ use common::edits::{
     nothing_changes, row, set, status,
 };
 use common::{DAY, MINUTE, create, new_issue, newest_event, question, seed};
-use nonlinear_core::testing::{
-    Agent, Bench, TestClock, nothing_waits_for_the_disk, owner_ctx, shown,
-};
+use nonlinear_core::testing::{Bench, TestClock, owner_ctx, shown};
 use nonlinear_core::{
     Actor, AskView, BeforeTrash, CoreError, Ctx, Field, GoneFile, Had, HeldIssue, Holds, Home,
-    ListFilter, NewHandoff, NewLabel, Outcome, ProofFile, PullState, Rows, SignOn, StandDownCode,
-    Store, ToTrash, TrashId, TrashItem, TrashKind, UNKNOWN_KEY, What, restore_into,
+    ListFilter, NewHandoff, NewLabel, Outcome, ProofFile, PullState, Rows, StandDownCode, Store,
+    ToTrash, TrashId, TrashItem, TrashKind, UNKNOWN_KEY, What, restore_into,
 };
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::{Connection, OptionalExtension};
@@ -2687,7 +2685,7 @@ fn with_files(b: &Bench) -> (Vec<TrashId>, String) {
 /// real program at any moment.
 #[test]
 fn an_emptying_goes_on_from_each_of_its_steps() {
-    nothing_waits_for_the_disk();
+    nonlinear_core::testing::nothing_waits_for_the_disk();
     let b = Bench::quick();
     let (chosen, _) = with_files(&b);
     b.store.fold_in_the_log().unwrap();
@@ -2781,7 +2779,7 @@ fn an_emptying_goes_on_from_each_of_its_steps() {
 /// waits for the same, and is finished once both are over.
 #[test]
 fn an_emptying_that_waits_goes_on_from_each_of_its_steps() {
-    nothing_waits_for_the_disk();
+    nonlinear_core::testing::nothing_waits_for_the_disk();
     let b = Bench::quick();
     let (chosen, branch) = with_files(&b);
     let work = TempDir::new().unwrap();
@@ -2793,7 +2791,7 @@ fn an_emptying_that_waits_goes_on_from_each_of_its_steps() {
         session: None,
         ..agent.ctx()
     };
-    let on = SignOn {
+    let on = nonlinear_core::SignOn {
         program: "test".into(),
         folder,
         worktree: None,
@@ -2803,7 +2801,7 @@ fn an_emptying_that_waits_goes_on_from_each_of_its_steps() {
         take_over: false,
     };
     let session = b.store.sign_on(&nowhere, on).unwrap();
-    let agent = Agent { session, ..agent };
+    let agent = nonlinear_core::testing::Agent { session, ..agent };
     b.store
         .save_blob(&agent.ctx(), format!("{WORD} 1").as_bytes())
         .unwrap();
@@ -2891,7 +2889,7 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
         return;
     }
     // But for the one that is stopped, which takes as long as it does.
-    nothing_waits_for_the_disk();
+    nonlinear_core::testing::nothing_waits_for_the_disk();
     let b = Bench::quick();
     let chosen = fill_with_the_word(&b);
     b.store.trash_all(&owner_ctx(), &to_trash(&chosen)).unwrap();
