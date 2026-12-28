@@ -54,7 +54,9 @@
     cursor: default;
     user-select: none;
 
-    &[data-focus-visible] {
+    /* And for a moment a press that was held back: see parts/press.ts. */
+    &[data-focus-visible],
+    &[data-press-held] {
       outline: 2px solid var(--acc);
       outline-offset: -2px;
     }
@@ -91,20 +93,6 @@
     flex: 1 1 200px;
     min-width: 0;
     font-weight: 500;
-  }
-  /* Two lines, or three on a card. All of it is in the small label. */
-  .issue-title {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
-    overflow-wrap: anywhere;
-
-    .issue-card & {
-      -webkit-line-clamp: 3;
-      line-clamp: 3;
-    }
   }
   .issue-row-facts {
     display: flex;

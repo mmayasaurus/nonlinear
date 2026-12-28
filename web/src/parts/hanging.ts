@@ -1,5 +1,9 @@
-import { use, useEffect, useEffectEvent, useRef, useState, type ReactElement, type RefObject } from 'react'
+import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react'
+import { isComposing } from './composing.ts'
 import { AllOff, type CanBeOff } from './off.tsx'
+import { lineOf, wasPressedIn } from './press.ts'
+
+export { lineOf }
 
 /** Where the focus goes when what had it before is gone: the next card, for example. It is
     asked at that moment. */
@@ -16,11 +20,6 @@ export interface Anchor extends RefObject<Element | null> {
     whoever had the focus on a line for that long has seen it. */
 export const PAUSE = 400
 let resting: ReturnType<typeof setTimeout> | undefined
-
-/** The line of a list that this is, or that it stands in. React Aria writes it there. */
-export function lineOf(one: Element | null | undefined): string | null {
-  return one?.closest<HTMLElement>('[data-key]')?.dataset['key'] ?? null
-}
 
 /** Gives this back as long as it is what it is now. A list that draws only what is in sight
     uses the element of a line again for another one. So it isn't enough that it is still on
@@ -46,8 +45,9 @@ export function restKeys() {
     comes in a moment in which nobody can have seen what it is for: `restKeys` alone would
     only hear the next one. */
 export function keepBack(event: KeyboardEvent) {
-  // These are no part of a word, and are meant for what is on the screen now.
-  if (event.key === 'Escape' || event.key === 'Tab' || event.metaKey || event.ctrlKey) return
+  // These are no part of a word, and are meant for what is on the screen now. And a key that
+  // an input method takes has to get there.
+  if (event.key === 'Escape' || event.key === 'Tab' || event.metaKey || event.ctrlKey || isComposing(event)) return
   // A key that is only held does nothing by itself.
   if (['Shift', 'Alt', 'CapsLock'].includes(event.key)) return
   // Whoever went to a field meanwhile writes there, and changes nothing else.
@@ -121,8 +121,10 @@ function listenForPresses() {
 /** Whether what closes now does so because of an answer inside of something that hangs: one
     that takes its own card away, for example. Then nobody is in the middle of a word. What
     another one does, an agent or the server, mostly comes in a turn of its own. If it comes
-    right behind a key, that key was a letter or it was not: only this tells them apart. */
-const isOwnDoing = () => answered instanceof Element && answered.closest('.pop') !== null
+    right behind a key, that key was a letter or it was not: only this tells them apart.
+
+    This is one of three measures of whose doing something was: press.ts says which is for what. */
+const isAnswerInThisTurn = () => answered instanceof Element && answered.closest('.pop') !== null
 
 interface HangingProps {
   /** What it hangs on, as it is on the page now. */
@@ -166,7 +168,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   const place = useEffectEvent(() => on()?.getBoundingClientRect())
   const isStillOpen = useEffectEvent(() => isOpen)
   const close = useEffectEvent(() => {
-    if (!isOwnDoing()) restKeys()
+    if (!isAnswerInThisTurn()) restKeys()
     change(false)
   })
   const tell = useEffectEvent(change)
@@ -282,4 +284,67 @@ export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElemen
     const beside = defaultTarget instanceof HTMLElement ? defaultTarget : null
     return had() ?? (returnTo ? returnTo() : beside) ?? document.querySelector('main')
   }
+}
+
+/** For what can go away while the focus is in it: a question that an agent passes an answer
+    on to, a check that is over, a field that closes. The focus goes where `returnTo` says,
+    such as the button that opens it again, or else to the page. If it went because whoever sits here
+    pressed something in it, that is all. If it went by itself, the keys rest: the rest of a
+    word would be keys of the page otherwise.
+
+    `isOwn` is for a part that knows better whose doing it was: one that sent something
+    knows whether the server took it. It is asked in the moment in which the part goes.
+
+    It gives back the `ref` for what goes away. */
+export function useGoesAway<E extends HTMLElement>(returnTo?: ReturnTo, isOwn?: () => boolean): RefObject<E | null> {
+  const given = useRef(isOwn)
+  useLayoutEffect(() => {
+    given.current = isOwn
+  })
+  const box = useRef<E>(null)
+  const where = useEffectEvent(() => returnTo?.())
+  useLayoutEffect(() => {
+    const it = box.current
+    return () => {
+      if (!it?.contains(document.activeElement)) return
+      const isTheirs = given.current ? given.current() : wasPressedIn(it)
+      // Only now it is known whether it went: React's strict mode only tries this out.
+      queueMicrotask(() => {
+        if (it.isConnected) return
+        if (!isTheirs) restKeys()
+        const has = document.activeElement
+        if (!has || has === document.body) (where() ?? document.querySelector('main'))?.focus()
+      })
+    }
+  }, [])
+  return box
+}
+
+/** For a box that sends something, such as a question or a check: whether it went away
+    because of what its owner sent. `sent()` right where something is sent, `taken()` in the
+    `then` of that call, `typed()` where a field of the box changes, and `isOwn` as the second
+    argument of `useGoesAway`.
+
+    It was the owner's doing if the server took what they sent, or still has it on its way,
+    and they wrote nothing since. A press alone says nothing: the server may have said no. And
+    whoever writes on after sending is in the middle of a word when the box goes. */
+export function useSentIt(isSaving: boolean) {
+  const now = useRef({ isSaving, isTaken: false, hasTyped: false })
+  useLayoutEffect(() => {
+    now.current.isSaving = isSaving
+  })
+  const [say] = useState(() => ({
+    sent: () => {
+      now.current.hasTyped = false
+    },
+    // Noted here, and not when the box is drawn next: it may go in this very turn.
+    taken: () => {
+      now.current.isTaken = true
+    },
+    typed: () => {
+      now.current.hasTyped = true
+    },
+    isOwn: () => (now.current.isTaken || now.current.isSaving) && !now.current.hasTyped,
+  }))
+  return say
 }

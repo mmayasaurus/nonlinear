@@ -72,13 +72,19 @@ export function Popup({
     stays: () => dialog.current?.querySelector('.field-box') !== null,
     bring: anchor?.bring,
   })
+  const closeHere = () => {
+    open.onOpenChange(false)
+  }
   const { height, hold } = useHeld()
   // It can hang in another small window, and then what is off there is off here too.
   const around = use(AllOff)
   const inside = (
     <AllOff value={reasonOf(button) ?? around}>
       <Dialog ref={dialog} className="popup" aria-label={label}>
-        {({ close }) => <AnyWords>{typeof children === 'function' ? children(close) : children}</AnyWords>}
+        {({ close }) => (
+          // Without a button, React Aria gives a `close` that does nothing.
+          <AnyWords>{typeof children === 'function' ? children(anchor ? closeHere : close) : children}</AnyWords>
+        )}
       </Dialog>
     </AllOff>
   )

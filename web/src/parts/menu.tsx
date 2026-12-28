@@ -3,6 +3,7 @@ import {
   useEffect,
   useEffectEvent,
   useRef,
+  useState,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -32,6 +33,7 @@ import { useLinks, whereTo } from './link.tsx'
 import { Words } from './long-words.tsx'
 import type { CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
+import './press.ts'
 import './pop.css'
 
 interface Place {
@@ -181,13 +183,42 @@ export function Searched({
       {search ? (
         <Autocomplete {...(filter && { filter: contains })} {...(onSearch && { onInputChange: onSearch })}>
           <SearchLine words={search} note={searchNote} />
-          {children}
+          <Reached>{children}</Reached>
         </Autocomplete>
       ) : (
         children
       )}
       {foot && <div className="pop-foot"><AnyWords>{foot}</AnyWords></div>}
     </>
+  )
+}
+
+/** Below a line to search with, the keys stay in that line, and no line of the list ever has
+    the focus. So if the list scrolls, nothing in it could be reached without the pointer.
+    Then Tab gets to the list itself, and the arrow keys and Enter go on there. React Aria
+    takes the list out of the way of Tab, and says so anew when it draws. */
+function Reached({ children }: { children: ReactNode }) {
+  const [watch] = useState(() => (box: HTMLDivElement | null) => {
+    const list = box?.querySelector<HTMLElement>('.pop-lines')
+    if (!list) return
+    const look = () => {
+      const reach = list.scrollHeight > list.clientHeight ? 0 : -1
+      if (list.tabIndex !== reach) list.tabIndex = reach
+    }
+    const sizes = new ResizeObserver(look)
+    sizes.observe(list)
+    const changes = new MutationObserver(look)
+    changes.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ['tabindex'] })
+    look()
+    return () => {
+      sizes.disconnect()
+      changes.disconnect()
+    }
+  })
+  return (
+    <div ref={watch} className="pop-reached">
+      {children}
+    </div>
   )
 }
 
@@ -282,6 +313,8 @@ export function Chosen() {
 interface SectionBase {
   children: ReactNode
   title?: string
+  /** Before the title: the mark of the issue that the lines are about, for example. */
+  icon?: IconName | ReactElement
   /** For VoiceOver, if it has no title. */
   label?: string
 }
@@ -311,6 +344,7 @@ export function MenuSection(props: SectionBase): ReactElement
 export function MenuSection({
   children,
   title,
+  icon,
   label,
   ...chosen
 }: SomeOf<Id> | OneOf<Id> | (SectionBase & { value?: undefined })) {
@@ -332,7 +366,12 @@ export function MenuSection({
   }
   return (
     <Section {...chooses} aria-label={title ? undefined : label}>
-      {title && <Header className="pop-title"><Words>{title}</Words></Header>}
+      {title && (
+        <Header className={icon ? 'pop-title pop-title-marked' : 'pop-title'}>
+          <Lead icon={icon} size={15} />
+          <span><Words>{title}</Words></span>
+        </Header>
+      )}
       {children}
     </Section>
   )

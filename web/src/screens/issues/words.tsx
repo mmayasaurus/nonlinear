@@ -1,8 +1,9 @@
 import type { ReactElement } from 'react'
 import { Icon } from '../../icons/icon.tsx'
-import { flagName, LabelDot, PriorityMark, priorityName, ProjectMark, StatusMark, statusName, type FlagKind } from '../../icons/marks.tsx'
+import { flagKind, flagName, LabelDot, PriorityMark, priorityName, ProjectMark, StatusMark, statusName, type FlagKind } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { dayInWords, Lasting, Overdue } from '../../parts/ago.tsx'
+import { flagOthers, flagWords } from '../../parts/flag-words.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { GroupOf } from './arrange.ts'
 import { flagsOf } from './flags.ts'
@@ -64,18 +65,14 @@ export function groupHead(of: GroupOf, known: Known, size = 18): { title: string
 
 // ---------- Flags ----------
 
-function others(row: IssueRow, kind: 'blocked' | 'same_files'): string[] {
-  for (const flag of row.flags) {
-    if (typeof flag === 'object') {
-      if (kind === 'blocked' && 'blocked' in flag) return flag.blocked.by
-      if (kind === 'same_files' && 'same_files' in flag) return flag.same_files.with
-    }
-  }
-  return []
+/** The flag of this kind as the server sent it. Nothing for the one that the page adds itself. */
+function sent(row: IssueRow, kind: FlagKind) {
+  return row.flags.find((flag) => flagKind(flag) === kind)
 }
 
-function beside(first: string, ids: readonly string[]): string {
-  return ids.length === 1 && ids[0] !== undefined ? `${first} ${ids[0]}` : `${first} ${issues(ids.length)}`
+function others(row: IssueRow, kind: 'blocked' | 'same_files'): readonly string[] {
+  const flag = sent(row, kind)
+  return flag === undefined ? [] : flagOthers(flag)
 }
 
 /** What a flag says on a row or a card: "Blocked by TST-21", "Quiet for 2 hr". */
@@ -87,9 +84,8 @@ export function FlagWords({ kind, row }: { kind: FlagKind; row: IssueRow }) {
 
 /** The same without what changes by the minute, for VoiceOver. */
 export function flagSaid(kind: FlagKind, row: IssueRow): string {
-  if (kind === 'blocked') return beside('Blocked by', others(row, kind))
-  if (kind === 'same_files') return beside('Same files as', others(row, kind))
-  return flagName(kind)
+  const flag = sent(row, kind)
+  return flag === undefined ? flagName(kind) : flagWords(flag)
 }
 
 /** One sentence about a flag, as far as the row alone knows. */

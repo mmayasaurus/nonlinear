@@ -10,11 +10,17 @@ import { Found } from '../parts/found.tsx'
 import { Keys } from '../parts/keys.tsx'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { Menu, MenuItem, MenuLines, MenuSection, SubMenu } from '../parts/menu.tsx'
+import { PageHead } from '../parts/page-head.tsx'
 import { Picker, type PickerChoice } from '../parts/picker.tsx'
 import { Ask, Popup } from '../parts/popup.tsx'
+import { Question, type QuestionProps } from '../parts/question.tsx'
 import { Segments } from '../parts/segments.tsx'
+import { Settings, SettingsLine } from '../parts/settings.tsx'
 import { Chip, Switch, Tick } from '../parts/tick.tsx'
 import { toast, Toasts, type ToastWords } from '../parts/toast.tsx'
+import { Verdict } from '../parts/verdict.tsx'
+import { YouWereWriting } from '../parts/you-were-writing.tsx'
+import type { AskView } from '../wire/AskView.ts'
 import { usualLook, useLook } from '../theme/look.ts'
 
 const nothing = () => undefined
@@ -116,6 +122,36 @@ const choices = (look: 'cards' | 'lines', more: { name?: string; note?: string; 
 
 /** Every place in a part where a text can stand that somebody may have written, each one by
     itself. A test puts words in there for which the browser takes long. */
+const asked: AskView = {
+  id: 12, issue: 'TST-14', crew: 'agent-a', question: 'Which one?', choices: ['One'], pick: null, reason: null, meanwhile: null,
+  asked_at: 1_766_000_000_000, answer: null, answered_at: null, reported_by: null, reopened_at: null,
+}
+const question = (ask: Partial<AskView>, more: Partial<QuestionProps> = {}) => (
+  <Question
+    ask={{ ...asked, ...ask }}
+    writing={{ drafts: {}, write: nothing, putAway: nothing, throwAway: nothing }}
+    sending={{ isSaving: false, refused: undefined }}
+    onAnswer={nothing}
+    {...more}
+  />
+)
+const verdict = (refused: string | undefined, names = {}) => (
+  <Verdict
+    issue={{ id: 'TST-14', done_means: [] }}
+    finishedAt={1_766_000_000_000}
+    writing={{ drafts: {}, write: nothing, putAway: nothing, throwAway: nothing }}
+    sending={{ isSaving: false, refused }}
+    names={names}
+    onAccept={nothing}
+    onSendBack={nothing}
+  />
+)
+const settings = (line: ReactNode, more: { intro?: string; foot?: string } = {}) => (
+  <Settings label="Settings" {...more}>
+    {line}
+  </Settings>
+)
+
 export const places: Record<string, Words> = {
   'Button': (text) => <Button>{text}</Button>,
   'Button, in pieces': (text) => <Button>Show {text} again</Button>,
@@ -195,11 +231,33 @@ export const places: Record<string, Words> = {
   'Ask, before the title': (text) => ask({ lead: text }),
   'Ask, answers': (text) => ask({ answers: text }),
   'Ask, words': (text) => ask({ children: text }),
+  'PageHead, title': (text) => <PageHead title={text} />,
+  'PageHead, a page': (text) => <PageHead title="Usage" tabs={[{ id: 'one', name: text, href: '#one' }]} page="one" />,
+  'PageHead, at the right': (text) => <PageHead title="Usage">{text}</PageHead>,
+  'Question, what is asked': (text) => question({ question: text }),
+  'Question, who asks': (text) => question({ crew: text }),
+  'Question, a choice': (text) => question({ choices: [text] }),
+  'Question, why a choice': (text) => question({ choices: [`One\n${text}`] }),
+  'Question, what its agent would choose': (text) => question({ choices: [], pick: text }),
+  'Question, meanwhile': (text) => question({ meanwhile: text }),
+  'Question, the answer so far': (text) => question({}, { was: text }),
+  'Question, about': (text) => question({}, { about: text }),
+  'Question, why it was not sent': (text) => question({}, { sending: { isSaving: false, refused: text } }),
+  'Settings, what it is for': (text) => settings(<SettingsLine name="One" />, { intro: text }),
+  'Settings, foot': (text) => settings(<SettingsLine name="One" />, { foot: text }),
+  'SettingsLine, name': (text) => settings(<SettingsLine name={text} />),
+  'SettingsLine, how it is': (text) => settings(<SettingsLine name="One" state={text} />),
+  'SettingsLine, words': (text) => settings(<SettingsLine name="One">{text}</SettingsLine>),
+  'SettingsLine, what to do': (text) => settings(<SettingsLine name="One" action={text} />),
   'Segments': (text) => <Segments label="View" choices={[{ id: 'one', name: text }]} value="one" onChange={nothing} />,
   'TextLink': (text) => <TextLink href="/issue/TST-1">{text}</TextLink>,
   'TextLink, to the internet': (text) => <TextLink href="https://example.com/">{text}</TextLink>,
   'TextLink, that can’t lead there': (text) => <TextLink href="nowhere">{text}</TextLink>,
   'Tick': (text) => <Tick label={text} />,
+  'Verdict, why it was not sent': (text) => verdict(text),
+  'Verdict, the name of a status': (text) => verdict(undefined, { done: text }),
+  'YouWereWriting, where': (text) => <YouWereWriting drafts={{ one: { from: '', text: 'Words' } }} write={nothing} throwAway={nothing} gone={() => text} />,
+  'YouWereWriting, the words': (text) => <YouWereWriting drafts={{ one: { from: '', text } }} write={nothing} throwAway={nothing} gone={() => 'in a line'} />,
   'Switch': (text) => <Switch label={text} />,
   'Switch, beside it': (text) => <Switch label="Pause">{text}</Switch>,
   'Chip': (text) => <Chip isOn onChange={nothing}>{text}</Chip>,

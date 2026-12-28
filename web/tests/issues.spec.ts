@@ -2073,7 +2073,7 @@ test('a long title is cut after two lines, or three on a card, and many labels a
   }, title)
   for (const [layout, lines] of [['list', 2], ['board', 3]] as const) {
     await give(page, { layout })
-    const words = row(page, 'TST-14').locator('.issue-title')
+    const words = row(page, 'TST-14').locator('.title')
     // Of 560 letters, which are many more lines.
     const tall = await words.evaluate((one) => one.clientHeight / parseFloat(getComputedStyle(one).lineHeight))
     expect(Math.round(tall), layout).toBe(lines)
@@ -2084,8 +2084,8 @@ test('a long title is cut after two lines, or three on a card, and many labels a
     await expect(row(page, 'TST-14')).toContainText('Label 2')
     await expect(row(page, 'TST-14')).not.toContainText('Label 3')
     await expect(row(page, 'TST-14').getByText('+37')).toBeVisible()
-    await row(page, 'TST-15').locator('.issue-title').hover()
-    await expect(row(page, 'TST-15').locator('.issue-title')).not.toHaveAttribute('title')
+    await row(page, 'TST-15').locator('.title').hover()
+    await expect(row(page, 'TST-15').locator('.title')).not.toHaveAttribute('title')
   }
 })
 
