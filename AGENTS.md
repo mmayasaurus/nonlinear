@@ -24,7 +24,7 @@ Read these before you change anything. The project owner is "the owner".
   changes what a start does or keeps, or how Nonlinear is stopped, changes it
   too, and `crates/server/tests/read_me.rs`, which does what it says. Nobody can
   restore a backup but by hand yet, so no message says to. Once the app can,
-  change `go_on_from` and `DAMAGED` in `error.rs`, `damaged` in
+  change `go_on_from`, `DAMAGED` and `WRONG_WORD` in `error.rs`, `damaged` in
   `backup_notices.rs`, and the text.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
@@ -32,9 +32,10 @@ Read these before you change anything. The project owner is "the owner".
   "last heard from" times, readings of usage (how much of an AI plan is used,
   and tokens by day), and what the program notes for itself: which files were
   sent, how far the emptying of the trash has come, that the name of a folder
-  goes with that once its agent has left, and what it knows of a repository on
-  GitHub that nobody is shown, such as the newest commit of a pull request. They
-  are saved in such a transaction too. Nobody decides them, so there is nothing to undo.
+  goes with that once its agent has left, what it knows of a repository on
+  GitHub that nobody is shown, such as the newest commit of a pull request, and the
+  word for names in the Keychain if a database has none. They are saved in such a
+  transaction too. Nobody decides them, so there is nothing to undo.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data
@@ -127,6 +128,34 @@ have been asked for. It asks no AI program and opens no settings of one, unless
 your own go into `.local/bin` in there, called `claude`, `codex` or `agy`, with a `non`
 beside them for the hooks. It refuses your real home folder. If you changed something about the page's files, also run
 `cargo test -p nonlinear-server --features pages --test pages`.
+
+## Keys of other services
+
+A key or a sign-in for something outside of Nonlinear is kept by `crates/server/src/safe.rs`, and
+nowhere else: in no file, database, log, answer or message.
+
+- `safe_for(&store, &log)` gives the place: the Mac's Keychain for the owner's own data, and memory
+  for every other folder. Make one for each database when the server starts, and share it.
+  An isolated test can have its own. Only `safe_for` chooses where keys go. A test that starts
+  its server twice hands the same `InMemory` to both, or the keys are gone with the first one.
+- A key is a `Secret` from the moment it arrives. Hand `open()` straight to whoever needs the
+  bytes. What you copy from there isn't overwritten.
+- Name an item by a random word that its row keeps, such as `key.` and 16 hex letters. Not by the
+  row's number: numbers come again after a backup is put back, and the word of the database stays
+  the same. Never take an item for yours because it is there: put first. Other programs may be
+  able to read the names, so put no person, address or project into one.
+- Each call can take 10 seconds, because the Mac may ask the owner. Use `spawn_blocking`, and
+  hold neither the database nor anything else that others wait for.
+- Ask for several keys one after another, never at once. And never rely on the order of two calls
+  that run at the same time.
+- After `NoSafe::Silent` nobody knows whether it was done. Do the same again, or ask with `get`.
+  After `NoSafe::NotDone` it certainly wasn't. The words of a `NoSafe` are for the owner: show them
+  as they are.
+- Never ask the real Keychain in a test, and never run `security`. The one test that does is
+  `the_real_keychain`. It is ignored by default, and only the owner runs it by hand.
+- A finished app that is tried out with a `HOME` that isn't the account's own keeps its keys in
+  memory, and says so in the log. The same if `HOME` is empty or the Mac doesn't say which
+  folder the account has.
 
 ## The owner's AI programs
 
