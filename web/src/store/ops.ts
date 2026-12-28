@@ -7,6 +7,7 @@ import type { What } from '../wire/What.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
+import type { Draft } from './store.ts'
 
 // What a call is about, and what of it can be changed before it is sent.
 
@@ -132,8 +133,16 @@ export function linesShown(lines: readonly DoneMeans[]): JsonValue {
 /** A draft as it is kept. One that was kept without what stood there before began from nothing. */
 export function asDraft(value: JsonValue | undefined) {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-  const { from, text } = value
-  return typeof text === 'string' ? { from: typeof from === 'string' ? from : '', text } : undefined
+  const { from, text, chosen } = value
+  if (typeof text !== 'string') return undefined
+  return { from: typeof from === 'string' ? from : '', text, ...(typeof chosen === 'number' && { chosen }) }
+}
+
+/** Whether nothing is lost of a draft if only the other one is kept. Of two choices only the
+    newer one counts, and half of each would be no choice at all. Words go by `isKeptIn`. */
+export function isDraftKept(kept: Draft, draft: Draft, name?: string): boolean {
+  if (kept.chosen === undefined && draft.chosen === undefined) return isKeptIn(kept.text, draft.text, name)
+  return (kept.chosen ?? 0) >= (draft.chosen ?? 0)
 }
 
 /** The text of a draft as it is kept. `null` if it is none: nothing is there. */

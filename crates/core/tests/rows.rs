@@ -1255,6 +1255,9 @@ fn a_draft_is_a_text_with_what_stood_there_before_and_nothing_else() {
         json!({ "from": null, "text": "x" }),
         json!({ "from": "", "text": 1 }),
         json!({ "from": "", "text": "x", "more": true }),
+        json!({ "from": "", "text": "x", "chosen": "yes" }),
+        json!({ "from": "", "text": "x", "chosen": null }),
+        json!({ "from": "", "text": "x", "chosen": 1, "more": true }),
     ] {
         assert_eq!(
             invalid(set("draft.TST-1.comment", other.clone())),
@@ -1266,6 +1269,10 @@ fn a_draft_is_a_text_with_what_stood_there_before_and_nothing_else() {
     assert_eq!(b.store.drafts().unwrap().len(), 0);
     set("draft.TST-1.comment", json!({ "from": "", "text": "x" })).unwrap();
     set("draft.TST-1.comment", json!(null)).unwrap();
+    // What was picked and not written also says when.
+    let picked = json!({ "from": "", "text": "Codex", "chosen": 1_798_000_000_000_i64 });
+    set("draft.crew.new account", picked.clone()).unwrap();
+    assert_eq!(b.store.drafts().unwrap()[0].value, picked);
     // What the owner chose can have any form.
     set("list", json!(["a", 1, { "more": true }])).unwrap();
 }

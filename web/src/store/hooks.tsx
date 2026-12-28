@@ -1,4 +1,5 @@
 import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import type { DraftKind } from '../parts/drafts.ts'
 import type { Field } from '../wire/Field.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
@@ -89,11 +90,12 @@ export function usePref<T extends JsonValue>(key: string, fallback: T, isIt?: (v
 }
 
 export interface Drafting extends Drafts {
-  /** Keeps what somebody writes. Give it each letter. */
-  write: (name: string, text: string) => void
+  /** Keeps what somebody writes. Give it each letter. For what is there already, `from` is what
+      the field shows of it. For what is picked, `kind` is `'choice'`: see `Store.write`. */
+  write: (name: string, text: string, from?: string, kind?: DraftKind) => void
   /** Puts a draft away once the text that it had was sent and saved. It stays if somebody has
-      written on since. */
-  putAway: (name: string, sent: string) => void
+      written on since. `saved`: for something that is there already, how it stands there now. */
+  putAway: (name: string, sent: string, saved?: string) => void
   /** Throws a draft away, whatever it says: for "Cancel". */
   throwAway: (name: string) => void
 }
@@ -106,11 +108,11 @@ export function useDrafts(about: string): Drafting {
   return useMemo(
     () => ({
       ...drafts,
-      write: (name, text) => {
-        store.write(about, name, text)
+      write: (name, text, from, kind) => {
+        store.write(about, name, text, from, kind)
       },
-      putAway: (name, sent) => {
-        store.putAway(about, name, sent)
+      putAway: (name, sent, saved) => {
+        store.putAway(about, name, sent, saved)
       },
       throwAway: (name) => {
         store.write(about, name, null)

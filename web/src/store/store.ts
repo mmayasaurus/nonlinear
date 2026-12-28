@@ -1,4 +1,5 @@
 import { onClock } from '../parts/clock.ts'
+import type { DraftKind } from '../parts/drafts.ts'
 import type { Basics } from '../wire/Basics.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Changes } from '../wire/Changes.ts'
@@ -19,7 +20,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { asksOthers, kindOf, takesItsTime, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
-import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
+import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKept, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
 import { plain, same, thingOf } from './shown.ts'
 import { words } from './words.ts'
@@ -76,6 +77,9 @@ const nothingYet: Answered<JsonValue> = { answer: undefined, problem: undefined,
 export interface Draft {
   from: string
   text: string
+  /** When it was chosen, for what is picked and not written. Of two choices for one thing the
+      newer one stays. Two texts go below each other, so that no words are lost. */
+  chosen?: number
 }
 /** A text of the owner's that the window put away, because they chose to keep what somebody
     else wrote into the field. */
@@ -1069,12 +1073,14 @@ export class Store {
     })
   }
 
-  /** A text that lost goes below what somebody has written there since, never in its place. */
+  /** A text that lost goes below what somebody has written there since, never in its place.
+      Of two choices the newer one stays. */
   readonly #keepDraft = (about: string, name: string, draft: Draft, now = false) => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
     const there = this.#draftNow(key)
     if (!there || there.text.trim() === '') this.#setDraft(key, draft)
-    else if (isKeptIn(there.text, draft.text, name)) return
+    else if (isDraftKept(there, draft, name)) return
+    else if (there.chosen !== undefined || draft.chosen !== undefined) this.#setDraft(key, draft)
     else {
       const text = bothTexts(there.text, draft.text, name)
       this.#setDraft(key, { from: there.from, text })
@@ -1104,7 +1110,7 @@ export class Store {
       this.#setDraft(key, { from: shown, text: other })
       this.#saveDraft(key)
       this.#joined.delete(key)
-    } else if (hasNewer && there.from !== shown) this.#setDraft(key, { from: shown, text: there.text })
+    } else if (hasNewer && there.from !== shown) this.#setDraft(key, { ...there, from: shown })
     if (!kept) return
     if (there && !hasNewer) this.#putAway(key)
     // A late draft under the old ID could otherwise bring the discarded words back.
@@ -1170,11 +1176,13 @@ export class Store {
     const key = `${DRAFT}${this.#calledNow(draftAbout(what))}.${field}`
     const draft = this.#draftNow(key)
     if (draft?.text === to) this.#putAway(key)
-    else if (draft && draft.from === from) {
-      const next = { from: to, text: draft.text }
-      if (this.#typedHere.has(key)) this.#typedHere.set(key, next)
-      this.#setDraft(key, next)
-    }
+    else if (draft && draft.from === from) this.#goesOnFrom(key, draft, to)
+  }
+
+  #goesOnFrom(key: string, draft: Draft, from: string) {
+    const next = { ...draft, from }
+    if (this.#typedHere.has(key)) this.#typedHere.set(key, next)
+    this.#setDraft(key, next)
   }
 
   // ---- An issue that has another ID by now ----
@@ -1293,7 +1301,7 @@ export class Store {
       // The save asks for this draft again. Only the copy read back from the server
       // lets us put the old one away, even if another window made the copy.
       const saved = asDraft(this.#saidDraft(to))
-      if (saved && isKeptIn(saved.text, draft.text, place.name)) {
+      if (saved && isDraftKept(saved, draft, place.name)) {
         if (!this.#line.newestOf(to)) {
           this.call({ window: { set_draft: { key, there: draft.text, value: null, copied_to: [to, saved.text] } } }).catch(() => {
             // A changed copy is read again. Other refusals stay in the line.
@@ -1332,7 +1340,8 @@ export class Store {
 
   /** Another window wrote something else into a draft before this one's text got there, so
       this one wasn't saved. Nothing is written over and nobody is asked: theirs stays, and
-      what this window has by now comes below it, as one draft. If this window wanted to put
+      what this window has by now comes below it, as one draft. Of two choices the newer one
+      stays, with what stood there when it was chosen. If this window wanted to put
       the draft away, it stays as the other window left it. */
   readonly #isOtherDraft = (key: string, mine: JsonValue, now: JsonValue, copiedTo?: string) => {
     // What the server says is there is newer than anything that was loaded.
@@ -1348,8 +1357,8 @@ export class Store {
     const [here, theirs] = [asDraft(typing ? typing.value : mine), asDraft(now)]
     const both = (): Draft | undefined => {
       if (!here || !theirs || theirs.text.trim() === '') return here
-      if (isKeptIn(theirs.text, here.text)) return undefined
-      if (isKeptIn(here.text, theirs.text)) return here
+      if (isDraftKept(theirs, here)) return undefined
+      if (isDraftKept(here, theirs)) return here
       return { from: theirs.from, text: bothTexts(theirs.text, here.text, draftPlace(key).name) }
     }
     const kept = both()
@@ -1367,21 +1376,28 @@ export class Store {
   /** Keeps what somebody writes, from the first letter on. `shown` is what the field showed
       before that: it is noted at the first letter and kept, and an edit goes by it later. So
       what somebody else changes while the owner types is never written over without a question.
-      `null` throws the draft away, whatever it says. After a send, use `putAway`. */
-  readonly write = (about: string, name: string, text: string | null, shown = '') => {
+      `null` throws the draft away, whatever it says. After a send, use `putAway`.
+
+      `kind`: whether somebody writes words here or picks something. Two windows can each have
+      another one while Nonlinear is away. Two texts are joined then, and of two choices the
+      newer one stays. */
+  readonly write = (about: string, name: string, text: string | null, shown = '', kind: DraftKind = 'words') => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
     this.#joined.delete(key)
-    const draft = text === null ? null : { from: this.#draftNow(key)?.from ?? shown, text }
+    const draft: Draft | null = text === null ? null : { from: this.#draftNow(key)?.from ?? shown, text, ...(kind === 'choice' && { chosen: Date.now() }) }
     if (draft) this.#typedHere.set(key, draft)
     else this.#typedHere.delete(key)
     this.#setDraft(key, draft)
   }
 
   /** Puts a draft away once the text that it had was sent and saved. If it says something else
-      by now, somebody has gone on writing, and it stays. */
-  readonly putAway = (about: string, name: string, sent: string) => {
+      by now, somebody has gone on writing, and it stays. `saved`: for something that is there already,
+      how it stands there now. What was written on is written over that. */
+  readonly putAway = (about: string, name: string, sent: string, saved?: string) => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
-    if (this.#draftNow(key)?.text === sent) this.#putAway(key)
+    const draft = this.#draftNow(key)
+    if (draft?.text === sent) this.#putAway(key)
+    else if (draft && saved !== undefined && draft.from !== saved) this.#goesOnFrom(key, draft, saved)
   }
 
   /** Nobody is writing it any more, so there is no pause to wait for. */
@@ -1427,7 +1443,7 @@ export class Store {
     // What this text is written over, as far as this window knows.
     if (!this.#over.has(key)) this.#over.set(key, textOf(this.#saidDraft(key)))
     // Not the object itself: the next letter would change what a screen holds.
-    this.#typing.set(key, { value: value && { from: value.from, text: value.text }, timer: setTimeout(save, this.#patience.typing) })
+    this.#typing.set(key, { value: value && { ...value }, timer: setTimeout(save, this.#patience.typing) })
     this.#draw()
   }
 

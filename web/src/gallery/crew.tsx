@@ -104,8 +104,8 @@ function useMadeUpDrafts(): Drafting {
   }
   return {
     drafts,
-    write: (name, text) => { keep(name, (now) => ({ from: now?.from ?? '', text })) },
-    putAway: (name, sent) => { keep(name, (now) => draftAfter(now, sent)) },
+    write: (name, text, from = '') => { keep(name, (now) => ({ from: now?.from ?? from, text })) },
+    putAway: (name, sent, saved) => { keep(name, (now) => draftAfter(now, sent, saved)) },
     throwAway: (name) => { keep(name, () => null) },
   }
 }

@@ -807,6 +807,40 @@ fn a_draft_that_comes_with_an_issue_writes_over_nothing() {
 }
 
 /// "cat" stands in "concatenate", and nobody wrote it there.
+/// Half of one choice and half of another is no choice: the newer one stays.
+#[test]
+fn of_two_choices_the_newer_one_stays_when_an_issue_moves() {
+    let b = two_teams();
+    b.issue("Elephants");
+    let chosen =
+        |from: &str, text: &str, at: i64| json!({ "from": from, "text": text, "chosen": at });
+    // The one that comes is newer, the one that is there is newer, and one is only words.
+    for (name, comes, there) in [
+        (
+            "one",
+            chosen("a", "Codex", 2),
+            chosen("b", "Codex, account 2", 1),
+        ),
+        ("two", chosen("a", "Codex", 1), chosen("b", "Claude", 2)),
+        ("three", chosen("a", "Codex", 1), draft("b", "Claude")),
+    ] {
+        set_draft(&b, &format!("draft.TST-1.{name}"), comes);
+        set_draft(&b, &format!("draft.OTH-1.{name}"), there);
+    }
+    let ids = ["TST-1".to_owned()];
+    b.store
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+        .unwrap();
+    assert_eq!(
+        drafts(&b),
+        [
+            ("draft.OTH-1.one".to_owned(), chosen("a", "Codex", 2)),
+            ("draft.OTH-1.three".to_owned(), chosen("a", "Codex", 1)),
+            ("draft.OTH-1.two".to_owned(), chosen("b", "Claude", 2)),
+        ]
+    );
+}
+
 #[test]
 fn a_draft_that_comes_is_left_out_only_if_each_of_its_lines_is_there_as_a_whole_line() {
     let b = two_teams();

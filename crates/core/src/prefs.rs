@@ -104,13 +104,13 @@ impl Store {
             if let Some(believed) = believed {
                 // As a window is shown it.
                 let now = stored.map(stored_draft);
-                let text_now = now.as_ref().and_then(as_draft).map(|(_, text)| text);
+                let text_now = now.as_ref().and_then(as_draft).map(|draft| draft.text);
                 // The issue can have moved back since the window saw the copy.
                 // Check both texts in the transaction that puts the old one away.
                 let copied = match copied_to {
                     Some((copy, expected)) => {
                         let saved = stored_now(tx.conn, copy)?.map(stored_draft);
-                        saved.as_ref().and_then(as_draft).map(|(_, text)| text)
+                        saved.as_ref().and_then(as_draft).map(|draft| draft.text)
                             == Some(expected.as_str())
                     }
                     None => true,
@@ -220,16 +220,28 @@ fn stored_draft(stored: String) -> Value {
 
 /// What a draft is: the text that somebody began to write, and the text that stood there
 /// before, so that an edit can say later what it expects to find.
-fn as_draft(value: &Value) -> Option<(&str, &str)> {
+struct Draft<'a> {
+    from: &'a str,
+    text: &'a str,
+    /// When it was chosen, for what is picked and not written. Of two choices for one thing the
+    /// newer one stays, where two texts are joined.
+    chosen: Option<i64>,
+}
+
+fn as_draft(value: &Value) -> Option<Draft<'_>> {
     let all = value.as_object()?;
     let (from, text) = (all.get("from")?.as_str()?, all.get("text")?.as_str()?);
-    (all.len() == 2).then_some((from, text))
+    let chosen = match all.get("chosen") {
+        Some(at) => Some(at.as_i64()?),
+        None => None,
+    };
+    (all.len() == 2 + usize::from(chosen.is_some())).then_some(Draft { from, text, chosen })
 }
 
 /// What the owner has begun to write for an issue goes with it when it gets another ID,
 /// in the same step, and back with it too. Nothing is written over. Where a draft of that
 /// name is there already, the text that comes is added below it, and to a title behind
-/// it. Where something is there that is no draft, or can't be read any more, that stays
+/// it. Of two choices the newer one stays. Where something is there that is no draft, or can't be read any more, that stays
 /// as it is, and the draft that comes is kept beside it under a name of its own: it may be
 /// somebody's words all the same. What is no draft by its form stays where it is.
 pub(crate) fn take_drafts_along(tx: &Tx, old: &str, new: &str) -> Result<(), CoreError> {
@@ -244,7 +256,7 @@ pub(crate) fn take_drafts_along(tx: &Tx, old: &str, new: &str) -> Result<(), Cor
         let name = &key[from.len()..];
         let there = format!("{DRAFT}{new}.{name}");
         let coming: Option<Value> = serde_json::from_str(&stored).ok();
-        let Some((_, text)) = coming.as_ref().and_then(as_draft) else {
+        let Some(Draft { text, chosen, .. }) = coming.as_ref().and_then(as_draft) else {
             continue;
         };
         // As it is kept, and not as far as it can be read: what can't be read is there too.
@@ -252,14 +264,19 @@ pub(crate) fn take_drafts_along(tx: &Tx, old: &str, new: &str) -> Result<(), Cor
         let kept: Option<Option<Value>> = kept.map(|kept| serde_json::from_str(&kept).ok());
         let goes_to = match kept.as_ref().map(|kept| kept.as_ref().and_then(as_draft)) {
             None => Some(there),
-            // A draft with nothing in it has nothing to lose. It makes room.
-            Some(Some((_, kept))) if kept.trim().is_empty() => {
+            // A draft with nothing in it has nothing to lose. It makes room, and so does an
+            // older choice for a newer one.
+            Some(Some(kept)) if kept.text.trim().is_empty() || chosen > kept.chosen => {
                 tx.conn
                     .execute("DELETE FROM prefs WHERE key = ?1", [&there])?;
                 Some(there)
             }
-            Some(Some((before, kept))) => {
-                if !has_each_line(kept, text) {
+            Some(Some(Draft {
+                from: before,
+                text: kept,
+                chosen: there_since,
+            })) => {
+                if there_since.is_none() && !has_each_line(kept, text) {
                     let both = match name {
                         "title" => format!("{kept} {text}"),
                         _ => format!("{}\n\n{text}", kept.trim_end()),
