@@ -4,9 +4,9 @@ import { bothTexts, draftPlace, isDraftKey, isKeptIn, prefOf } from '../../store
 import { same } from '../../store/shown.ts'
 import type { DraftLine as Kept, Store, Unsaved } from '../../store/store.ts'
 import type { Filed } from '../../wire/Filed.ts'
-import { isEmpty, toNewIssue, UNCLEAR, type IssueDraft } from './draft.ts'
+import { emptyDraft, isEmpty, toNewIssue, UNCLEAR, type IssueDraft } from './draft.ts'
 import { notesOfThisWindow, type Note, type Notes } from './notes.ts'
-import { aboutNew, draftIn, isNothing, isSameText, parts, textsIn, textsOf, type Begins, type Texts } from './kept.ts'
+import { aboutNew, draftIn, idOfNew, isNothing, isSameText, parts, textsIn, textsOf, type Begins, type Part, type Texts } from './kept.ts'
 
 // What the window knows about new issues, beside their drafts, which are the store's: which one
 // is open, which are on their way to the server, and what it said to them. New issue can be
@@ -185,12 +185,27 @@ export class NewIssues {
   }
 
   /** "New issue" was asked for, or a sub-issue of `parent`. What is on its way isn't what somebody
-      goes on writing, and neither is a draft that belongs somewhere else. */
+      goes on writing, and neither is a draft that belongs somewhere else. A sub-issue in which
+      somebody has written or picked something stays: they go on with it. */
   readonly opens = (parent: string | null = null) => {
-    if (parent !== null && this.draft(this.#now.open).parent !== parent) {
-      const row = this.#store.row(parent)
-      this.begin('', { ...this.#last(), ...(row && { team: row.team, project: row.project }), parent })
-    } else if (this.#sent.some(({ id }) => id === this.#now.open)) this.begin()
+    const { parent: its } = this.draft(this.#now.open)
+    if (parent !== null && its !== parent) this.begin('', this.#partOf(parent))
+    else if (this.#sent.some(({ id }) => id === this.#now.open) || (parent === null && its !== null && this.#isAsBegun(its))) this.begin()
+  }
+
+  /** What a sub-issue has before anybody writes. */
+  #partOf(parent: string): Begins {
+    const row = this.#store.row(parent)
+    return { ...this.#last(), ...(row && { team: row.team, project: row.project }), parent }
+  }
+
+  /** Whether the open sub-issue has only what it began with. After the page was loaded anew nobody
+      knows that any more, but for what its issue gives it. */
+  #isAsBegun(parent: string): boolean {
+    const { open, begins, coming } = this.#now
+    const draft = this.draft(open)
+    const picks = [begins, this.#partOf(parent)].map((one) => textsOf(emptyDraft(open, one)).picks)
+    return isEmpty(draft) && coming[open] === undefined && picks.includes(textsOf(draft).picks)
   }
 
   readonly openDraft = (id: string) => {
@@ -409,6 +424,23 @@ export class NewIssues {
       if (filed.events.length > 0) this.#tells(text, filed.events, [filed.id], note)
       else this.#tell(text, note)
     }
+  }
+
+  /** Whether this change only comes along with something else that isn't saved, or with nothing that
+      anybody wrote: where New issue was, and what a draft has beside its words. It is said by
+      itself as soon as somebody has to decide about it alone. */
+  readonly isBeside = ({ key, op, needsYou }: Pick<Unsaved, 'key' | 'op' | 'needsYou'>) => {
+    const pref = prefOf(op)?.key
+    if (pref === prefs.open || pref === prefs.last) return !needsYou
+    if (pref === undefined || !isDraftKey(pref)) return false
+    const { about, name } = draftPlace(pref)
+    const id = idOfNew(about)
+    if (id === undefined || name !== ('picks' satisfies Part)) return false
+    const isWithWords = this.#store.unsaved().some((other) => {
+      const its = prefOf(other.op)?.key
+      return other.key !== key && its !== undefined && isDraftKey(its) && draftPlace(its).about === about && (other.needsYou || !needsYou)
+    })
+    return isWithWords || (!needsYou && isEmpty(this.draft(id)))
   }
 
   /** Whether New issue shows by itself what the store says of this change: of the draft that is

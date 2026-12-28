@@ -30,7 +30,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
   const isBuilt = useIsBuilt()
 
   /** From the page of an issue: what is written belongs to it. */
-  const [parent] = useWords('parent')
+  const [parent, setParent] = useWords('parent')
 
   // It closes once: whoever presses Esc just when the answer comes isn't led back two steps.
   const [isOpen, setIsOpen] = useState(true)
@@ -99,7 +99,11 @@ export function LiveNewIssue({ close }: ScreenProps) {
       onOpenDraft={(one) => {
         const about = thing(one)?.about
         if (about !== undefined && idOfNew(about) === undefined) go.to(addressOf('/issue/:issue', { issue: about }))
-        else its.openDraft(one)
+        else {
+          its.openDraft(one)
+          // The address goes along, or it would begin a sub-issue again when the page is loaded anew.
+          if (parent !== '') setParent('')
+        }
       }}
       {...throwing(its, all)}
       alike={found}
@@ -147,9 +151,11 @@ function stateOf(states: readonly DraftState[]): DraftState {
 }
 
 /** Always there, and shows nothing: says that an issue is filed, with its Undo, wherever
-    somebody is by then. */
+    somebody is by then. And of a draft that isn't saved only the words are named, each once. */
 export function SaysFiled() {
+  const store = useStore()
   const its = useNewIssues()
+  useLayoutEffect(() => store.showsItself(its.isBeside), [its, store])
   const { changed } = useUndoing()
   useLayoutEffect(() => its.onFiled(changed), [its, changed])
   return null

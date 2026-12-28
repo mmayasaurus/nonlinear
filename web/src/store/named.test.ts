@@ -51,6 +51,12 @@ test('what a change is about, in words', () => {
     'The stuck mark of TST-14',
   )
   expect(name({ window: { set_pref: { key: 'look.theme', value: 'indigo' } } })).toBe('One of your settings')
+  const ofNew = (part: string, text: string | null) =>
+    name({ window: { set_draft: { key: `draft.new-1.${part}`, there: null, value: text === null ? null : { from: '', text } } } })
+  expect(['title', 'description', 'done_means', 'picks'].map((part) => ofNew(part, 'x'))).toEqual([
+    'The title of a new issue', 'The description of a new issue', 'What done means for a new issue', 'What you picked for a new issue',
+  ])
+  expect(ofNew('title', null)).toBe('Putting away the title of a new issue')
 })
 
 test('whatever somebody wrote is found in a call, and nothing else is', () => {

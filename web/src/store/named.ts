@@ -102,13 +102,21 @@ const calls: Record<string, (id: string) => string> = {
   set_second_backup_folder: () => 'The second folder for backups',
 }
 
+/** The parts of a new issue that isn't filed yet, by the names of their drafts. */
+const ofNew: Partial<Record<string, string>> = {
+  title: 'the title of a new issue',
+  description: 'the description of a new issue',
+  done_means: 'what done means for a new issue',
+  picks: 'what you picked for a new issue',
+}
+
 /** What a change is about, as a sentence begins: "The priority of TST-14". */
 export function nameOfChange(op: Op, basics: Named): string {
   const pref = prefOf(op)
   if (pref) {
     if (!isDraftKey(pref.key)) return 'One of your settings'
-    const { about } = draftPlace(pref.key)
-    const what = /^[A-Z][A-Z0-9]*-\d+$/.test(about) ? `what you began to write for ${about}` : 'what you began to write'
+    const { about, name } = draftPlace(pref.key)
+    const what = about.startsWith('new-') && ofNew[name] !== undefined ? ofNew[name] : /^[A-Z][A-Z0-9]*-\d+$/.test(about) ? `what you began to write for ${about}` : 'what you began to write'
     return pref.value === null ? `Putting away ${what}` : begin(what)
   }
   const changes = changesOf(op)
