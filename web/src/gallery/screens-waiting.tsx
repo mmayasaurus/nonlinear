@@ -104,7 +104,7 @@ const check: IssueView = {
     { id: 3, text: 'If it has changed since, both values are shown', met_at: yesterday, proof: null, by: 'agent-a', attachment: both },
   ],
   comments: [{
-    id: 1, author: 'agent-a', kind: 'proof', outside: false, at: yesterday, attachment: null,
+    id: 1, author: 'agent-a', kind: 'resolution', outside: false, at: yesterday, attachment: null,
     body: 'Every change in the history has an Undo now. Claims and answers don’t, because an agent went on from there.',
   }],
 }

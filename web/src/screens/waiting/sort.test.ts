@@ -19,7 +19,7 @@ const answered = ask(4, { answer: 'No', answered_at: 8 })
 const notice = ask(5, { issue: null, crew: null })
 const itself = ask(6, { issue: null, crew: null, answer: 'This works again.', answered_at: 9 })
 const all = [open, passedOn, itself, answered, notice, newer]
-const checks = [issue('TST-6', [said('proof', 20)]), issue('TST-7', [said('proof', 30)])]
+const checks = [issue('TST-6', [said('resolution', 20)]), issue('TST-7', [said('resolution', 30)])]
 
 const keys = (things: { key: string }[]) => things.map(({ key }) => key)
 
@@ -39,9 +39,12 @@ test('the number leaves out what needs no answer', () => {
   expect(waitingSince([passedOn], [])).toBeUndefined()
 })
 
-test('who finished an issue is whoever proved it last', () => {
-  const one = issue('TST-6', [said('proof', 20), said('proof', 30), said('comment', 40)])
-  expect(finished(one)).toEqual({ by: 'agent-b', said: 'At 30', at: 30, outside: false })
+test('who finished an issue is whoever said so last, and what a check or a proof left is no finish', () => {
+  // Finished, accepted by the owner, opened again, shown, and finished once more.
+  const again = issue('TST-6', [said('resolution', 20), said('proof', 30), said('proof', 35), said('resolution', 40), said('comment', 50)])
+  expect(finished(again)).toEqual({ by: 'agent-b', said: 'At 40', at: 40, outside: false })
+  // What the owner's Accept left behind says nothing about the work that waits now.
+  expect(finished(issue('TST-6', [said('proof', 30)]))).toEqual({ by: null, said: '', at: 99, outside: false })
   expect(finished(issue('TST-6', []))).toEqual({ by: null, said: '', at: 99, outside: false })
 })
 

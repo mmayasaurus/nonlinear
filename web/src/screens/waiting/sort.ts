@@ -55,9 +55,11 @@ export function waitingSince(asks: readonly AskView[], checks: readonly IssueVie
 }
 
 /** Who finished an issue, what they said about it, and when. The core writes that down as a
-    comment of the kind `proof`. */
-export function finished(issue: IssueView): { by: string | null; said: string; at: number; outside: boolean } {
-  const last = issue.comments.findLast(({ kind }) => kind === 'proof')
+    comment of the kind `resolution`, each time that it is finished. So the last one is about
+    the work that waits for a check now. A comment of the kind `proof` is none: that is what
+    showing something leaves, and what an earlier check of the owner's left. */
+export function finished(issue: Pick<IssueView, 'comments' | 'updated_at'>): { by: string | null; said: string; at: number; outside: boolean } {
+  const last = issue.comments.findLast(({ kind }) => kind === 'resolution')
   return last
     ? { by: last.author, said: last.body, at: last.at, outside: last.outside }
     : { by: null, said: '', at: issue.updated_at, outside: false }
