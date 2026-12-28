@@ -62,9 +62,9 @@ pub(crate) struct Session {
     /// The run's name: what `non run` called it, or else the agent program's own.
     pub external_id: Option<String>,
     /// If `non run` named it, the own name of the program that was last at work in it.
-    /// Only a hook of the program says that.
+    /// A command can name it too.
     pub program_run: Option<String>,
-    /// When a hook of that program last said something, or of the one whose run this is.
+    /// When that program first named itself or its hooks last said something.
     /// Nothing once it has said that the program ended.
     pub program_heard: Option<Ms>,
     cleared_at: Option<Ms>,
@@ -442,7 +442,12 @@ impl Store {
         let Some(session) = self.find_session(crew, from)? else {
             return Ok(None);
         };
-        if session.external_id.is_some() || (run.is_none() && session.run_ended_at.is_none()) {
+        // A script can sign on before the program it starts names itself.
+        let names_program =
+            |s: &Session| run.is_some() && from.program_run.is_some() && s.program_run.is_none();
+        if (session.external_id.is_some() && !names_program(&session))
+            || (run.is_none() && session.run_ended_at.is_none())
+        {
             return Ok(Some(session.id));
         }
         // From no session: it may turn out to be another run's request, which is
@@ -464,8 +469,16 @@ impl Store {
                 }
                 return another_run(tx.conn, crew, tx.now, tx.limits, session, from);
             }
-            take_run(tx, session, run)?;
-            shares_its_run(tx, crew, run)?;
+            if session.external_id.is_some() {
+                if !names_program(session) {
+                    return Ok(Some(session.id.clone()));
+                }
+                let after = json!({ "session": session.id, "run": from.program_run });
+                tx.event("session.run", None, Value::Null, after)?;
+            } else {
+                take_run(tx, session, run)?;
+            }
+            shares_its_run(tx, crew, from)?;
             Ok(Some(session.id.clone()))
         })
     }
@@ -941,7 +954,7 @@ pub(crate) fn come_on_shift(
         }
         if !on.hooked {
             claims::its_own_command(tx, &session.id)?;
-            shares_its_run(tx, crew, at.run.as_deref())?;
+            shares_its_run(tx, crew, at)?;
         }
         return Ok(session.id.clone());
     }
@@ -955,7 +968,7 @@ pub(crate) fn come_on_shift(
     let id = start(tx, crew, on, at, by_itself)?;
     // A hook doesn't know better than whoever is there. It was asked whose run this is.
     if !on.hooked {
-        shares_its_run(tx, crew, at.run.as_deref())?;
+        shares_its_run(tx, crew, at)?;
     }
     Ok(id)
 }
@@ -974,20 +987,30 @@ pub(crate) fn come_on_shift(
 /// ends.
 ///
 /// In a run that `non run` named, the program's own name still tells two apart.
-pub(crate) fn shares_its_run(tx: &Tx, crew: i64, run: Option<&str>) -> Result<(), CoreError> {
-    let Some(run) = run else {
+pub(crate) fn shares_its_run(tx: &Tx, crew: i64, at: &Spot) -> Result<(), CoreError> {
+    let Some(run) = at.run.as_deref() else {
         return Ok(());
     };
+    // A helper's command can name the program before any hook speaks for it.
+    // That tells us which end to listen for, but not that it has working hooks.
+    if let Some(program) = &at.program_run {
+        tx.conn.execute(
+            "UPDATE sessions SET program_run = ?1, program_heard = ?2
+             WHERE crew_id = ?3 AND external_id = ?4 AND ended_at IS NULL AND program_run IS NULL",
+            params![program, tx.now, crew, run],
+        )?;
+    }
     type Other = (String, Option<Ms>, bool, bool, Ms);
     let mut others = tx.conn.prepare(
         "SELECT id, run_by_hook, hooked, EXISTS(SELECT 1 FROM claims
              WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL), started_at
          FROM sessions
          WHERE external_id = ?1 AND crew_id != ?2 AND ended_at IS NULL AND NOT wrapped
+           AND (?3 IS NULL OR program_run = ?3)
          ORDER BY rowid",
     )?;
     let others = others
-        .query_map(params![run, crew], |r| {
+        .query_map(params![run, crew, at.program_run], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
         })?
         .collect::<Result<Vec<Other>, _>>()?;
