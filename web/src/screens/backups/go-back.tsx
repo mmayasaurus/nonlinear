@@ -21,16 +21,20 @@ export interface GoBackProps {
   isOpen: boolean
   /** When the backup was made. */
   to: number
-  /** `null` while it is being counted. Until then nobody can go back. */
+  /** `null` while it is being counted. Until then nobody can go back. Agents go on working
+      while the question is open, so give the newest numbers each time they change. */
   since: Since | null
   /** What the folder with everything as it is now will be called. */
   keptAs: string
   /** How many agents are working now. */
   working: number
-  /** `failed`: nothing was changed. Why, in the server's words. */
-  state: 'asks' | 'goes' | { failed: string }
+  /** Set `goes` in the same moment in which `onGoBack` is called. `failed`: why, in the
+      server's words. With `changed` it failed after something was changed already, and the
+      window doesn't promise that nothing was. */
+  state: 'asks' | 'goes' | { failed: string; changed?: boolean }
   onClose: () => void
-  onGoBack: () => void
+  /** With the numbers that the question showed when somebody said yes. */
+  onGoBack: (since: Since) => void
   off?: string | undefined
 }
 
@@ -55,7 +59,15 @@ export function GoBack({ isOpen, to, since, keptAs, working, state, onClose, onG
           <Button onPress={onClose} isDisabled={isGoing}>
             Cancel
           </Button>
-          <Button look="primary" onPress={onGoBack} isPending={isGoing} isDisabled={since === null} off={off}>
+          <Button
+            look="primary"
+            onPress={() => {
+              if (since !== null) onGoBack(since)
+            }}
+            isPending={isGoing}
+            isDisabled={since === null}
+            off={off}
+          >
             {isGoing ? 'Going back…' : `Go back to ${at}`}
           </Button>
         </>
@@ -85,7 +97,11 @@ export function GoBack({ isOpen, to, since, keptAs, working, state, onClose, onG
           </Line>
         )}
       </ul>
-      {typeof state === 'object' && <Refused what="It didn’t work, and nothing was changed.">{state.failed}</Refused>}
+      {typeof state === 'object' && (
+        <Refused what={state.changed === true ? 'It didn’t work, and it had begun already.' : 'It didn’t work, and nothing was changed.'}>
+          {state.failed}
+        </Refused>
+      )}
     </Dialog>
   )
 }

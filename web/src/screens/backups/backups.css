@@ -24,6 +24,10 @@
   .backups-left {
     margin-top: 26px;
   }
+  .backups-box:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
+  }
 
   .backups-place {
     display: flex;

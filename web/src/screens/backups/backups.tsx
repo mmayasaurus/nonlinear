@@ -1,8 +1,9 @@
-import { useState, type ReactElement, type ReactNode } from 'react'
+import { useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { useClock, When, when } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import type { Snapshot } from '../../wire/Snapshot.ts'
 import { PreferencesColumn, PreferencesHead, type PreferencesPages } from '../preferences/head.tsx'
@@ -42,6 +43,8 @@ export interface BackupsProps {
   /** Opens the Mac's window to choose a folder. */
   onChooseSecond: () => void
   onTakeAway: () => void
+  /** What is left over is being taken away now. */
+  isTakingAway?: boolean
   /** Opens a copy of it in a window of its own. The backup stays as it is. */
   onLookInside: (snapshot: Snapshot) => void
   /** The one that is being opened. It takes a moment. */
@@ -54,34 +57,41 @@ const DAY = 24 * 60 * 60_000
 /** Preferences, the page of the backups. */
 export function Backups({
   pages, snapshots, bytes, failed, second, leftover, isRunning,
-  onBackUp, onShowInFinder, onChooseSecond, onTakeAway, onLookInside, opening = null, off,
+  onBackUp, onShowInFinder, onChooseSecond, onTakeAway, isTakingAway = false, onLookInside, opening = null, off,
 }: BackupsProps) {
   const times = snapshots.map(({ at }) => at)
   const newest = times.length === 0 ? null : Math.max(...times)
   const oldest = times.length === 0 ? null : Math.min(...times)
   const groups = useGroups(snapshots)
+  const places = useRef<HTMLUListElement>(null)
+  // The backups are made, but something about the second place is wrong.
+  const warned = failed === null && newest !== null && (second?.state === 'same_disk' || second?.state === 'failed')
+  const state = failed !== null ? 'trouble' : newest === null ? 'none' : warned ? 'warned' : 'fine'
   return (
     <div className="prefs">
       <PreferencesHead on="backups" pages={pages} />
       <PreferencesColumn label="Preferences, Backups">
-        <div className="backups-now">
-          <StatusMark kind={failed !== null ? 'stuck' : newest === null ? 'todo' : 'done'} size={22} silent />
+        <div className="backups-now" data-state={state}>
+          {/* Not the mark of "all is well" beside a "but". */}
+          <StatusMark kind={{ trouble: 'stuck', none: 'todo', warned: 'progress', fine: 'done' }[state]} size={22} silent />
           <p role="status">
             <strong>
               {failed !== null
                 ? 'The last backup didn’t work.'
                 : newest === null
                   ? 'There is no backup yet.'
-                  : 'Backups are working.'}
+                  : warned
+                    ? 'Backups on this Mac are working.'
+                    : 'Backups are working.'}
             </strong>{' '}
             {failed !== null ? (
               newest === null ? 'There is no earlier one either.' : 'Your earlier ones are still there.'
             ) : newest === null ? (
               'The first one is made within the hour.'
             ) : second?.state === 'same_disk' ? (
-              'But both places are on the same disk.'
+              'But the second folder is on the same disk.'
             ) : second?.state === 'failed' ? (
-              'But the copy in the second folder didn’t.'
+              'But the last copy in the second folder didn’t work.'
             ) : (
               <>
                 The last one is from <When at={newest} form="at" />.
@@ -93,7 +103,8 @@ export function Backups({
           </Button>
         </div>
 
-        <ul className="backups-box">
+        {/* It can have the focus, for the moment after what is left over went. */}
+        <ul className="backups-box" ref={places} tabIndex={-1} aria-label="Where your backups are">
           <Place
             mark={<StatusMark kind={failed === null ? 'done' : 'stuck'} silent />}
             name="On this Mac"
@@ -126,24 +137,13 @@ export function Backups({
         </ul>
 
         {leftover && (
-          <ul className="backups-box backups-left">
-            <Place
-              mark={<Icon name="folder" size={20} color="mut" />}
-              name="Something is left over"
-              says={sizeInWords(leftover.bytes)}
-              tone="quiet"
-              because={
-                <>
-                  Nonlinear was cut off on <When at={leftover.at} form="plain" /> while it put a backup back. What it
-                  had begun is of no use any more. You lose nothing if you take it away.
-                </>
-              }
-            >
-              <Button onPress={onTakeAway} off={off}>
-                Take it away
-              </Button>
-            </Place>
-          </ul>
+          <Leftover
+            {...leftover}
+            onTakeAway={onTakeAway}
+            isTakingAway={isTakingAway}
+            returnTo={() => places.current}
+            off={off}
+          />
         )}
 
         {groups.length > 0 && (
@@ -159,6 +159,41 @@ export function Backups({
         )}
       </PreferencesColumn>
     </div>
+  )
+}
+
+interface LeftoverProps {
+  bytes: number
+  at: number
+  onTakeAway: () => void
+  isTakingAway: boolean
+  returnTo: ReturnTo
+  off: string | undefined
+}
+
+/** What a backup that was being put back left behind. When it is taken away, this box goes
+    with the focus in it, and the list of the places above has it then. */
+function Leftover({ bytes, at, onTakeAway, isTakingAway, returnTo, off }: LeftoverProps) {
+  const box = useGoesAway<HTMLUListElement>(returnTo)
+  return (
+    <ul className="backups-box backups-left" ref={box}>
+      <Place
+        mark={<Icon name="folder" size={20} color="mut" />}
+        name="Something is left over"
+        says={sizeInWords(bytes)}
+        tone="quiet"
+        because={
+          <>
+            Nonlinear was cut off on <When at={at} form="plain" /> while it put a backup back. What it had begun is of
+            no use any more. You lose nothing if you take it away.
+          </>
+        }
+      >
+        <Button onPress={onTakeAway} isPending={isTakingAway} off={off}>
+          Take it away
+        </Button>
+      </Place>
+    </ul>
   )
 }
 

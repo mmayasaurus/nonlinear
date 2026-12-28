@@ -66,7 +66,7 @@ async function expectNotSaid(page: Page, words: string | RegExp) {
 
 const pages = [
   'Preferences', 'PreferencesOff', 'PreferencesUnasked', 'PreferencesLook',
-  'Backups', 'BackupsTrouble', 'BackupsSame', 'BackupsNone', 'BackupsFewHours', 'LookInside', 'BarTest', 'BarPractice',
+  'Backups', 'BackupsTrouble', 'BackupsSame', 'BackupsNone', 'BackupsFewHours', 'BackupsCopyFailed', 'LookInside', 'BarTest', 'BarPractice',
   'History', 'HistoryAll', 'HistoryLoading', 'Trash', 'TrashNothing',
   'StartYou', 'StartTeam', 'StartTeamRefused', 'StartBackup', 'StartBackupFolder', 'StartAgent', 'StartNon',
 ]
@@ -178,36 +178,108 @@ test('the Mac isn’t asked before a yes, and Esc is no yes', async ({ page }) =
   await expectNotSaid(page, 'The Mac would ask now.')
 })
 
-test('going back says what is lost and what is kept, before anything can happen', async ({ page }) => {
+test('going back says what is lost and what is kept, and nothing can stop or repeat it halfway', async ({ page }) => {
   await open(page, 'GoBackCounting')
   const ask = page.getByRole('dialog', { name: /^Go back to / })
+  const go = ask.getByRole('button', { name: /^Go back to / })
   await expect(ask).toContainText('Counting what happened since then…')
-  await expect(ask.getByRole('button', { name: /^Go back to / })).toBeDisabled()
+  await expect(go).toBeDisabled()
 
-  await open(page, 'GoBack')
+  await openStill(page, 'GoBack', { wait: '200' })
   await expect(ask).toContainText('What happened since then isn’t in it: 2 new issues, 9 comments and 31 other changes.')
   await expect(ask).toContainText('You can come back. Nonlinear first makes a backup of how it is now.')
   await expect(ask).toContainText('“Nonlinear before December 26”')
   await expect(ask).toContainText('7 agents are working now. Their claims end, and Nonlinear tells them why.')
+  // A press beside it is no answer, and Esc is a no.
+  await page.mouse.click(8, 8)
+  await page.clock.runFor(50)
+  await expect(ask).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(ask).toHaveCount(0)
-  await expectNotSaid(page, 'It would go back now.')
+  expect(await asked(page)).toEqual([])
 
+  // The yes says which numbers it was for. While it goes back, nothing closes it or sends it again.
+  await openStill(page, 'GoBack', { wait: '200' })
+  await go.focus()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(210)
+  const going = ask.getByRole('button', { name: 'Going back…' })
+  await expect(going).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(ask.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  await expect(ask).toBeVisible()
+  expect(await asked(page)).toEqual(['go back {"issues":2,"comments":9,"others":31}'])
+
+  // Why it failed is said in the server's words, and whether something was changed.
+  await open(page, 'GoBackFailed')
+  await expect(ask.getByRole('alert')).toHaveText(
+    'It didn’t work, and nothing was changed. There is no room on the disk for another backup. Free up some space, then try again.',
+  )
+  await open(page, 'GoBackHalfway')
+  await expect(ask.getByRole('alert')).toContainText('It didn’t work, and it had begun already. Start Nonlinear again.')
+
+  // While Nonlinear doesn't answer, no yes is sent.
   await open(page, 'GoBack')
-  await ask.getByRole('button', { name: /^Go back to / }).click()
-  await expect(page.getByText('It would go back now.')).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
+  await go.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  expect(await asked(page)).toEqual([])
 })
 
-test('only the window of a backup leads back to it', async ({ page }) => {
+test('only the window of a backup leads back to it, and closing it is no going back', async ({ page }) => {
   const back = page.getByRole('button', { name: 'Go back to this backup…' })
   await open(page, 'LookInside')
   await expect(page.getByText('You can look at everything in it, and change nothing.')).toBeVisible()
   await expect(back).toBeVisible()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  expect(await asked(page)).toEqual(['close window'])
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   for (const show of ['BarTest', 'BarPractice']) {
     await open(page, show)
     await expect(page.getByRole('region', { name: 'Which copy this is' })).toBeVisible()
     await expect(back).toHaveCount(0)
   }
+})
+
+test('the page of the backups says what is wrong and what each button does, and keeps the focus when something goes', async ({ page }) => {
+  // A second folder on the same disk, and something that is left over.
+  await openStill(page, 'BackupsSame', { wait: '50' })
+  const now = page.locator('.backups-now')
+  await expect(now).toHaveAttribute('data-state', 'warned')
+  await expect(now).toContainText('Backups on this Mac are working. But the second folder is on the same disk.')
+  await button(page, 'Take it away').focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(60)
+  await expect(page.getByText('Something is left over')).toHaveCount(0)
+  expect(await asked(page)).toEqual(['take away'])
+  // The box is gone. The list above it has the focus, and no button.
+  await expect(page.getByRole('list', { name: 'Where your backups are' })).toBeFocused()
+  await button(page, 'Choose…').click()
+  await button(page, 'Show in Finder').click()
+  expect(await asked(page)).toEqual(['take away', 'choose second', 'show in Finder'])
+
+  // The last backup failed: no green mark, the server's words, and a way to try again.
+  await open(page, 'BackupsTrouble')
+  await expect(now).toHaveAttribute('data-state', 'trouble')
+  await expect(now).toContainText('The last backup didn’t work. Your earlier ones are still there.')
+  await expect(page.getByText('Free up some space on the disk, and check that you’re allowed to change the folder “backups”')).toBeVisible()
+  // A disk that has been away for two days is trouble. One that was there yesterday isn't.
+  await expect(page.getByText('It can’t be reached')).toBeVisible()
+  await button(page, 'Try again').click()
+  expect(await asked(page)).toEqual(['back up'])
+  await open(page, 'BackupsAwayToday')
+  await expect(page.getByText('It isn’t connected now.')).toBeVisible()
+  await expectNotSaid(page, 'It can’t be reached')
+  await expect(now).toHaveAttribute('data-state', 'fine')
+
+  // The copy to the second folder failed: "working" doesn't stand beside a green mark.
+  await open(page, 'BackupsCopyFailed')
+  await expect(now).toHaveAttribute('data-state', 'warned')
+  await expect(now).toContainText('Backups on this Mac are working. But the last copy in the second folder didn’t work.')
+  await expect(page.getByText('The disk “Old photos” is full.')).toBeVisible()
 })
 
 test('all backups can be seen and told apart, and the one that is pressed is the one that opens', async ({ page }) => {
@@ -627,14 +699,18 @@ test('the first agent has a name before it is added, and the link for non can be
   await expect(page.getByText('"program":"claude","linkNon":false')).toBeVisible()
 })
 
-test('what somebody changed in the copies of a backup is named before its window closes', async ({ page }) => {
+test('what somebody changed in the copies of a backup is named before its window closes, and each answer does what it says', async ({ page }) => {
   await open(page, 'KeptCopies')
   const ask = page.getByRole('dialog', { name: 'What you changed here is kept' })
   await expect(ask).toContainText('You unpacked or changed 3 files')
   await expect(ask).toContainText('/tmp/nonlinear-looked/copies')
+  await ask.getByRole('button', { name: 'Show in Finder' }).click()
   await page.keyboard.press('Escape')
   await expect(ask).toHaveCount(0)
-  await expectNotSaid(page, 'This window would close.')
+  expect(await asked(page)).toEqual(['show in Finder', 'stay'])
+  await open(page, 'KeptCopies')
+  await ask.getByRole('button', { name: 'Close the window' }).click()
+  expect(await asked(page)).toEqual(['close window'])
 })
 
 for (const gap of gaps) {
@@ -737,7 +813,7 @@ test('a second press closes no question again, sends nothing twice, and ticks no
   await twice(page, 30)
   await page.clock.runFor(250)
   await expect(back.getByRole('button', { name: 'Going back…' })).toBeVisible()
-  expect(await asked(page)).toEqual(['go back'])
+  expect(await asked(page)).toEqual(['go back {"issues":2,"comments":9,"others":31}'])
 
   await openStill(page, 'TrashEmpty', { wait: '200' })
   const empty = page.getByRole('dialog', { name: 'Remove these for good?' })

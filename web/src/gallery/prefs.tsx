@@ -207,6 +207,22 @@ const screens: Record<string, () => ReactElement> = {
     />
   ),
   BackupsNone: () => <Kept snapshots={[]} bytes={0} second={null} />,
+  BackupsCopyFailed: () => (
+    <Kept
+      second={{
+        kind: 'disk', name: 'Old photos', lastCopy: now - 2 * DAY, state: 'failed',
+        why: 'The disk “Old photos” is full. Free up some space on it, or choose another folder.',
+      }}
+    />
+  ),
+  // A disk that is unplugged every evening: its newest copy is under a day old.
+  BackupsAwayToday: () => <Kept second={{ kind: 'disk', name: 'Old photos', lastCopy: now - 23 * HOUR, state: 'away' }} />,
+  GoBackHalfway: () => (
+    <Back
+      since={{ issues: 0, comments: 0, others: 0 }}
+      state={{ failed: 'Start Nonlinear again. It goes on from the backup that it made first.', changed: true }}
+    />
+  ),
   BackupsFewHours: () => <Kept snapshots={fewHours} />,
   LookInside: () => <Back since={{ issues: 2, comments: 9, others: 31 }} closed />,
   GoBack: () => <Back since={{ issues: 2, comments: 9, others: 31 }} />,
@@ -224,9 +240,17 @@ const screens: Record<string, () => ReactElement> = {
           isOpen={isOpen}
           folder="/tmp/nonlinear-looked/copies"
           files={3}
-          onShow={say('The Finder would open.')}
-          onCloseWindow={say('This window would close.')}
-          onStay={close}
+          onShow={() => {
+            note('show in Finder')
+          }}
+          onCloseWindow={() => {
+            note('close window')
+            say('This window would close.')()
+          }}
+          onStay={() => {
+            note('stay')
+            close()
+          }}
         />
       )}
     </Over>
@@ -354,6 +378,13 @@ function Over({ page, children }: { page?: ReactNode; children: (isOpen: boolean
 function Kept(props: Partial<BackupsProps>) {
   const off = useAway()
   const [opening, setOpening] = useState<Snapshot | null>(null)
+  const [leftover, setLeftover] = useState(props.leftover ?? null)
+  const [isTakingAway, setIsTakingAway] = useState(false)
+  const [isRunning, setIsRunning] = useState(false)
+  const does = (what: string, words: string) => () => {
+    note(what)
+    say(words)()
+  }
   return (
     <Around>
       <Backups
@@ -362,12 +393,16 @@ function Kept(props: Partial<BackupsProps>) {
         bytes={2_100_000_000}
         failed={null}
         second={{ kind: 'cloud', name: 'iCloud Drive', lastCopy: minusMinutes(20), state: 'works' }}
-        leftover={null}
-        isRunning={false}
-        onBackUp={say('It would make a backup now.')}
-        onShowInFinder={say('The Finder would open.')}
-        onChooseSecond={say('The Mac would ask for a folder.')}
-        onTakeAway={say('What is left over would go.')}
+        isRunning={isRunning}
+        onBackUp={() => {
+          note('back up')
+          setIsRunning(true)
+          server(() => {
+            setIsRunning(false)
+          })
+        }}
+        onShowInFinder={does('show in Finder', 'The Finder would open.')}
+        onChooseSecond={does('choose second', 'The Mac would ask for a folder.')}
         onLookInside={(one) => {
           note(`look inside ${String(Math.round((one.at - now) / MINUTE))}`)
           setOpening(one)
@@ -375,6 +410,16 @@ function Kept(props: Partial<BackupsProps>) {
         opening={opening}
         off={off}
         {...props}
+        leftover={leftover}
+        onTakeAway={() => {
+          note('take away')
+          setIsTakingAway(true)
+          server(() => {
+            setIsTakingAway(false)
+            setLeftover(null)
+          })
+        }}
+        isTakingAway={isTakingAway}
       />
     </Around>
   )
@@ -669,7 +714,10 @@ function Back({ closed = false, ...props }: Pick<GoBackProps, 'since'> & Partial
           onGoBack={() => {
             setIsOpen(true)
           }}
-          onClose={say('This window would close.')}
+          onClose={() => {
+            note('close window')
+            say('This window would close.')()
+          }}
           off={off}
         />
         <Around />
@@ -683,8 +731,8 @@ function Back({ closed = false, ...props }: Pick<GoBackProps, 'since'> & Partial
         onClose={() => {
           setIsOpen(false)
         }}
-        onGoBack={() => {
-          note('go back')
+        onGoBack={(since) => {
+          note('go back', since)
           say('It would go back now.')()
           // The page hears only a moment later that it has begun.
           if (wait > 0) server(() => { setState('goes') })
