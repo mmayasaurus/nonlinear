@@ -108,12 +108,13 @@ export function LiveCrew() {
   )
 }
 
-/** The work of one agent, all of it: the list has only the first twenty lines of each. */
+/** The work of one agent, all of it: the list has only the first twenty lines of each. Who that is,
+    and when they were last heard from, is as the list has it, so the two never disagree. */
 function Beside({ member, onClose }: { member: CrewMember; onClose: () => void }) {
   const { teams } = useBasics()
   const { answer } = useAnswer({ window: { work_of: { crew: member.crew.id } } }, byWork)
   const names = useMemo(() => new Map(teams.flatMap(({ statuses }) => statuses).map(({ id, name }) => [id, name])), [teams])
-  return <WorkStrip member={answer ?? member} links={useCrewLinks()} statusName={({ status }) => names.get(status)} onClose={onClose} place="crew-work" />
+  return <WorkStrip member={{ ...member, work: answer?.work ?? member.work }} links={useCrewLinks()} statusName={({ status }) => names.get(status)} onClose={onClose} place="crew-work" />
 }
 
 interface FormProps {
