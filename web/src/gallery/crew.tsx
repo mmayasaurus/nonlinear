@@ -226,7 +226,13 @@ function Window({ place }: { place: string }) {
         if (!one || !two) return { members: [], retired }
         const [gives, ...keeps] = one.work.has
         const has = gives ? [{ ...gives, status_kind: 'review', flags: ['stuck' as const] }, ...two.work.has] : two.work.has
-        return { members: [{ ...one, work: { ...one.work, has: keeps } }, { ...two, work: { ...two.work, has } }, ...others], retired }
+        return {
+          members: [
+            { ...one, work: { ...one.work, has: keeps, all: one.work.all - (gives ? 1 : 0) } },
+            { ...two, work: { ...two.work, has, all: two.work.all + (gives ? 1 : 0) } }, ...others,
+          ],
+          retired,
+        }
       })
     })
     // Everything that an agent works on goes to review, and stays its own.

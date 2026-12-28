@@ -210,6 +210,7 @@ test('what changes meanwhile shows: an issue goes to somebody else, in another s
   await expect(row(page, 'agent-a')).toContainText('Has nothing now')
   await expect(strip(page, 'agent-a')).toContainText('agent-a has nothing now')
   await expect(strip(page, 'agent-a').locator('h3').first()).toHaveText('Also owns')
+  await expect(strip(page, 'agent-a')).not.toContainText('are shown here')
   await expect(row(page, 'agent-b')).toContainText('Stuck on TST-14')
   await row(page, 'agent-b').getByRole('link').press('Enter')
   await expect(strip(page, 'agent-b').getByRole('img', { name: 'In review' })).toBeVisible()
