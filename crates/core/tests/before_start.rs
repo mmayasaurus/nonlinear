@@ -290,7 +290,6 @@ fn only_the_newest_20_copies_stay() {
 /// The owner still has to be told that work may be missing, and that a copy has the database
 /// as it was. Starts that come after it make copies too, and none of them pushes that one out.
 #[test]
-#[ignore = "not mended yet"]
 fn a_copy_that_the_owner_has_to_be_told_of_stays() {
     let (_dir, folder) = cut_off();
     let copies = folder.join("before-start");

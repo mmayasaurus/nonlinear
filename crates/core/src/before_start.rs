@@ -137,7 +137,7 @@ fn look_and(home: &Home, steps: &[M], now: Ms, at: &dyn Fn(Step)) -> Result<Foun
     // program has on it (sqlite.org: howtocorrupt.html, 2.2).
     at(Step::LookedThrough);
     // Without a copy, the start goes on all the same, and without the text too.
-    let copy = keep(home, at);
+    let copy = keep(home, &earlier, at);
     let kept = copy.as_ref().map_or(Kept::No, |number| Kept::As(*number));
     let to_tell = together(earlier, missing, kept);
     if to_tell != written {
@@ -227,10 +227,11 @@ fn open(database: &Path) -> rusqlite::Result<Connection> {
 }
 
 /// Keeps a copy of the database as it is now, and of the log if that has something in it.
-/// Gives back its number, or why there can't be one, for a log.
+/// Gives back its number, or why there can't be one, for a log. `untold` is what the owner
+/// still has to hear of earlier starts.
 ///
 /// Only for while this program has no connection to the database.
-fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
+fn keep(home: &Home, untold: &[ToTell], at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
     // Again, because it refuses links, and none of them is followed here either.
     home.database()?;
     let copies = home.dir.join(COPIES);
@@ -272,7 +273,9 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
     made?;
     numbers.push(number);
     numbers.sort_unstable_by_key(|number| Reverse(*number));
-    for old in numbers.iter().skip(STAY) {
+    // One that the owner still has to be told of isn't taken away before they could look at it.
+    let named = |number: u64| untold.iter().any(|one| one.copy == Kept::As(number));
+    for old in numbers.iter().skip(STAY).filter(|old| !named(**old)) {
         // Nothing to do about a failure but to leave it.
         let _ = take_away_old(&copies, *old, at);
     }
