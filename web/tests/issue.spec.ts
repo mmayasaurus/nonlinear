@@ -1552,7 +1552,7 @@ test.describe('at the right', () => {
     await page.getByRole('option', { name: 'Done' }).click()
     await button(page, 'Move it, end the claim').click()
     // It says whose claim the question was about, so that nobody else's ends.
-    const from = { status: 3, had: { crew: 'agent-a', since: expect.any(Number) as number } }
+    const from = { status: 3, had: { crew: 'agent-a', since: expect.any(Number) as unknown } }
     await expectCalls(page, ['edit', { field: 'status', from, to: 6 }])
   })
 
