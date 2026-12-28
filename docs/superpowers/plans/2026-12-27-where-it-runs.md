@@ -492,7 +492,7 @@ Then in Rust and on the page: the whole kit for `box` and `log`; two exchanges a
 
 **Waits for** Tasks 4 and 4b, and the trial in Task 3. **Files:** Create: `crates/server/src/app_files.rs`. Modify: `web/phone.html`, `crates/server/src/phone/watch.rs`. Test: `crates/server/tests/app_files.rs`. **Interfaces, produces:** `app_files::folder(for_carrier: &Address) -> PathBuf`: the phone's files, with the list of allowed addresses inside the page, for places that can't send one along. Where the app lies is kept in `prefs`, until Task 7's table has a column for it.
 
-- [ ] **Step 1: Write the failing tests:** the page may speak to this one carrier and to nothing else; each hour the files there are compared as at Cloudflare, and a changed one stops the sending; the carrier changes and the app's address stays: a phone needs no new scan, only the new files; a place that adds or changes a letter is named with the file; it isn't there: phones keep what they have, and the page says which of the two places is missing.
+- [ ] **Step 1: Write the failing tests:** the page may speak to this one carrier and to nothing else; each hour the files there are compared as at Cloudflare, and a changed one stops the sending and the taking; the carrier changes and the app's address stays: a phone needs no new scan, only the new files; a place that adds or changes a letter is named with the file; it isn't there: phones keep what they have, and the page says which of the two places is missing.
 - [ ] **Step 2: Run, implement, run.** Brings the walk `phone-app`. **Commit:** `git commit -m "server, web: let the phone's app lie at a second place"`
 
 ### Task 5: A server of yours
@@ -531,7 +531,7 @@ a_moved_message_counts_once_and_only_from_the_home()     // repeated, old, and b
 a_private_address_waits_for_a_press_on_the_other_side()  // and an address of clouds' sign-ins is never called
 a_phone_says_scan_once_and_sends_what_waits_first()      // its old copy can be read until then. With its app at a second place that stays, it follows by itself
 from_cloudflare_to_supabase_and_back()                   // other limits: pieces are cut anew, and nobody notices but for the pace
-the_old_one_is_emptied_only_after_a_yes_that_names_who_hasnt_moved()
+the_old_one_is_emptied_only_after_a_yes_that_names_who_hasnt_moved()   // canceled phones that haven't cleared themselves, too: whoever gets the old address next could read them
 the_old_one_is_gone_already()                            // nobody can be told: the page says so, and makes invitations anew for all with one press
 a_project_with_a_carrier_of_its_own_stays_when_the_main_one_moves()
 two_homes_with_different_carriers_share_both_ways()      // ten things, broken off at random
