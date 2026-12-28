@@ -298,6 +298,20 @@ fn old_names_go_and_still_nothing_counts_twice() {
 }
 
 #[test]
+fn letting_go_of_old_names_doesnt_scan_every_answer() {
+    let b = counting();
+    let asked = common::listen_to_writing(&b);
+    read_all(&b, &[]);
+    let asked = asked.lock().unwrap();
+    let sql = asked
+        .iter()
+        .find(|sql| sql.contains("DELETE FROM token_answers"))
+        .unwrap();
+    let plan = common::plan(&b, sql, Some(1)).join("\n");
+    assert!(!plan.contains("SCAN token_answers"), "{sql}\n{plan}");
+}
+
+#[test]
 fn as_long_as_a_file_cant_be_read_nothing_is_settled() {
     let b = counting();
     let now = b.clock.now();

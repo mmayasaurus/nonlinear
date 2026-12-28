@@ -223,3 +223,4 @@ CREATE TABLE token_gaps(day TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
 CREATE TABLE token_answers(id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES token_folders, at INTEGER NOT NULL,
   counted_in INTEGER NOT NULL REFERENCES token_days, input INTEGER NOT NULL, output INTEGER NOT NULL,
   cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL) STRICT;
+CREATE INDEX answers_by_folder_and_time ON token_answers(folder_id, at);  -- old names go one folder at a time
