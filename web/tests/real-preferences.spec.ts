@@ -67,9 +67,13 @@ async function slowFrom(page: Page, name: string) {
   const gone = new Promise<void>((resolve) => { letGo = resolve })
   await page.route('**/v1/call', async (route) => {
     if (inside(route).name !== name || !isSlow) return route.fallback()
-    const response = await route.fetch()
-    await gone
-    await route.fulfill({ response })
+    try {
+      const response = await route.fetch()
+      await gone
+      await route.fulfill({ response })
+    } catch {
+      // The test is over, and its window is gone.
+    }
   })
   return { begin: () => { isSlow = true }, letGo }
 }
@@ -240,6 +244,41 @@ test.describe('Preferences', () => {
     await expect(name(page)).toHaveValue('Sammy')
     await name(page).press('Enter')
     await owner(nonlinear).toBe('Sammy')
+  })
+
+  test('a step back while the name was changed elsewhere: the question comes on the page that is shown then', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ path: '/trash', mayComplain: true })
+    await page.getByRole('link', { name: 'Preferences' }).click()
+    await name(page).pressSequentially('Sam')
+    await nonlinear.call({ owner: { call_owner: { name: 'Kim' } } })
+    await aMoment(page)
+    await page.goBack()
+    await expect(heading(page, 'Trash')).toBeVisible()
+    const ask = page.getByRole('alertdialog', { name: 'Your name is another one by now' })
+    await expect(ask).toBeVisible()
+    await expect(page.locator('.not-saved-bar')).toHaveCount(0)
+    await ask.getByRole('button', { name: 'Keep Kim' }).click()
+    await expect(ask).toHaveCount(0)
+    await owner(nonlinear).toBe('Kim')
+    await expect.poll(() => nonlinear.call({ window: 'drafts' })).toEqual([])
+    await expect(page.locator('.toast')).toContainText('Your text was put away.')
+  })
+
+  test('a name that is changed elsewhere in the moment in which this one is saved is asked about too', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ path: '/preferences', mayComplain: true })
+    // It waits before it reaches the server, and the other one is there first.
+    const first = await holdFirst(page, 'call_owner', { reaches: false })
+    await name(page).pressSequentially('Sam')
+    await name(page).press('Enter')
+    await expect.poll(first.asked).toBe(1)
+    await nonlinear.call({ owner: { call_owner: { name: 'Kim' } } })
+    first.go('answer')
+    const ask = page.getByRole('alertdialog', { name: 'Your name is another one by now' })
+    await expect(ask).toBeVisible()
+    await owner(nonlinear).toBe('Kim')
+    await ask.getByRole('button', { name: 'Change it to Sam' }).click()
+    await owner(nonlinear).toBe('Sam')
+    await expect(saved(page)).toHaveText('Everything is saved')
   })
 
   test('a name that an agent has is refused beside the field, and the no goes with the next letter', async ({ nonlinear, openWindow }) => {
@@ -478,7 +517,7 @@ test.describe('Preferences', () => {
   for (const { name: called, ...look } of looks) {
     test(`it is well made: ${called}`, async ({ nonlinear, openWindow }, testInfo) => {
       for (const at of ['/preferences/look', '/preferences']) {
-        const page = await openWindow({ path: at, ...look })
+        const page = await openWindow({ path: at, mayComplain: true, ...look })
         await expect(heading(page, 'Preferences')).toBeVisible()
         await expectWellMade(page)
         await picture(page, testInfo.outputPath(`${at.replaceAll('/', '-')}.png`))
@@ -779,6 +818,50 @@ test.describe('the trash', () => {
     await expect(no).toHaveCount(0)
     await expect(page.locator('main')).toBeFocused()
     expect(await leaves()).toBe('done')
+  })
+
+  test('a no that was read in the trash isn’t said again when somebody goes on', async ({ nonlinear, openWindow }) => {
+    await throwAway(nonlinear, await file(nonlinear.call, 'Dye the wool'))
+    const page = await openWindow({ path: '/trash', mayComplain: true })
+    await page.route('**/v1/call', (route) => (inside(route).name === 'put_back' ? route.fulfill(refusal('It is too late for that.')) : route.fallback()))
+    const no = page.locator('.thrown-error')
+    await page.getByRole('button', { name: /^Put back/ }).press('Enter')
+    await expect(no).toContainText('It is too late for that.')
+    // Long enough to read it.
+    await page.waitForTimeout(2_200)
+    await page.getByRole('link', { name: 'Preferences' }).click()
+    await expect(heading(page, 'Preferences')).toBeVisible()
+    await aMoment(page)
+    await expect(page.locator('.toast, .not-saved-bar')).toHaveCount(0)
+    // Whoever goes on at once may not have seen it. Then the window says it.
+    await page.goBack()
+    await page.getByRole('button', { name: /^Put back/ }).press('Enter')
+    await expect(no).toBeVisible()
+    await page.getByRole('link', { name: 'Preferences' }).click()
+    await expect(page.locator('.toast')).toContainText('It is too late for that.')
+  })
+
+  test('from any screen one press on its entry leads there, and by keyboard it is the one before Preferences', async ({ openWindow }) => {
+    const page = await openWindow({ path: '/history' })
+    const side = page.getByRole('navigation', { name: 'Main' })
+    const [entry, preferences] = [side.getByRole('link', { name: 'Trash', exact: true }), side.getByRole('link', { name: 'Preferences', exact: true })]
+    for (const from of ['History', 'Preferences']) {
+      await expect(heading(page, from)).toBeVisible()
+      await expect(entry).not.toHaveAttribute('aria-current')
+      await entry.click()
+      await expect(heading(page, 'Trash')).toBeVisible()
+      await expect(entry).toHaveAttribute('aria-current', 'page')
+      await expect(side.locator('[aria-current]')).toHaveCount(1)
+      await preferences.click()
+    }
+    await expect(side.getByRole('link').last()).toHaveText('Preferences')
+    await entry.focus()
+    await page.keyboard.press('Tab')
+    await expect(preferences).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(entry).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(heading(page, 'Trash')).toBeVisible()
   })
 
   test('a second press after the yes, while the list is still the old one, does nothing', async ({ nonlinear, openWindow }) => {

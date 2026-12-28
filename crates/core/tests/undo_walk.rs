@@ -474,7 +474,7 @@ impl Walk {
             }
             Call::OwnerNamed(name) => {
                 let name = [None, Some("Skipper"), Some("Captain")][*name];
-                let _ = b.store.call_owner(&owner, name);
+                let _ = b.store.call_owner(&owner, name, None);
             }
         }
     }

@@ -55,6 +55,7 @@ export const screens: readonly Line[] = [
     key: 'crew',
     pages: { crew: 'Crew', accounts: 'AI accounts', hooks: 'Hooks' },
   },
+  { address: '/trash', name: 'Trash', place: 'foot', icon: 'trash', screen: TrashScreen },
   {
     address: '/preferences/:page?',
     name: 'Preferences',
@@ -65,9 +66,8 @@ export const screens: readonly Line[] = [
     screen: PreferencesScreen,
   },
 
-  // Reached from a menu or from another screen. The trash has no entry in the sidebar.
+  // Reached from a menu or from another screen.
   { address: '/history', name: 'History', screen: AllHistory },
-  { address: '/trash', name: 'Trash', screen: TrashScreen },
   { address: '/drafts', name: 'Drafts' },
   { address: '/welcome', is: 'first-start', name: 'Welcome to Nonlinear', alone: true, screen: Welcome },
 ]

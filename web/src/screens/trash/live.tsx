@@ -28,6 +28,9 @@ const needsAccount = (who: readonly CrewName[]) =>
   who.length === 0 ? undefined : `${listed(who.map(({ name }) => name))} ${who.length === 1 ? 'has' : 'have'} no AI account. Choose one under Crew and accounts.`
 const isSame = (one: TrashId, other: TrashId) => one.kind === other.kind && one.id === other.id
 
+/** In milliseconds: long enough to read why something wasn't put back. */
+const READ = 2_000
+
 export function TrashScreen() {
   const store = useStore()
   const off = useNotNow()
@@ -37,8 +40,21 @@ export function TrashScreen() {
   const [isOpen, setIsOpen] = useState(false)
   const removing = useSend()
   const isBack = useUntilShown<TrashItem>(at)
-  // The page says these, whoever sent them and whenever the answer comes.
-  useLayoutEffect(() => store.showsItself(wasRefused), [store])
+  // The page says these, whoever sent them and whenever the answer comes. One that stood here long
+  // enough to be read is over when somebody goes on. The others the window says then.
+  useLayoutEffect(() => {
+    const since = new Map<number, number>()
+    const see = () => {
+      for (const { key } of store.unsaved().filter(wasRefused)) if (!since.has(key)) since.set(key, performance.now())
+    }
+    see()
+    const ends = [store.subscribe(see), store.showsItself(wasRefused)]
+    return () => {
+      const isRead = ({ key }: Unsaved) => performance.now() - (since.get(key) ?? Infinity) >= READ
+      for (const one of store.unsaved().filter(wasRefused)) if (isRead(one) && one.canDrop) one.drop()
+      for (const end of ends) end()
+    }
+  }, [store])
 
   if (!trash) {
     return problem === undefined ? null : (

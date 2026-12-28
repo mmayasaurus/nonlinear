@@ -6,7 +6,7 @@ import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesBlockers, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesBlockers, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -777,6 +777,7 @@ export class Line {
   #take(one: Waiting, next?: Waiting) {
     if (next && one.state !== 'said') {
       this.#keepReason(one, next.op)
+      next.op = nameAfter(next.op, one.op)
       if ((one.held === words.overUnsure || one.held === words.overOlder) && next.held === words.over) next.held = words.overOlder
     }
     this.#all = this.#all.filter((other) => other !== one)

@@ -1,34 +1,33 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { toast } from '../../parts/toast.tsx'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useBasics, useDrafts, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { ownerName } from '../../store/ops.ts'
 import type { Store, Unsaved } from '../../store/store.ts'
-import { words } from '../../store/words.ts'
 import type { Writing } from './general.tsx'
 
 // What the agents call the owner is no field of a thing that is edited: a call of its own sets
 // it. So `useField` of the store can't serve it, and this gives the same.
 
-const [ABOUT, NAME] = ['owner', 'name']
+export const [ABOUT, NAME] = ['owner', 'name']
 
-const isIt = ({ op, before }: Unsaved) => before === undefined && ownerName(op) !== undefined
+export const isIt = ({ op, before }: Unsaved) => before === undefined && ownerName(op) !== undefined
 /** The server said no, and has said why. */
 const wasRefused = (one: Unsaved) => isIt(one) && one.state === 'refused'
 const isOnItsWay = (one: Unsaved) => isIt(one) && !one.needsYou && one.state !== 'said'
 
-/** Lets go of a name that was refused: somebody writes another one. */
+/** Lets go of a name that the server didn't take: somebody writes another one. */
 function forget(store: Store) {
-  for (const one of store.unsaved().filter(wasRefused)) one.drop()
+  for (const one of store.unsaved()) if (isIt(one) && one.needsYou) one.drop()
 }
 
 /** `then` comes once the server has the name, also if the screen is gone by then. */
 type Then = (() => void) | undefined
 
-/** Sends a name. If one is on its way, the store sends this one after it. */
-function send(store: Store, name: string, then: Then) {
+/** Sends a name. `from` is the one that it was written over: if that isn't there any more, the
+    server says so, and `NameChanged` asks. If a name is on its way, this one goes after it. */
+function send(store: Store, name: string, from: string | null, then: Then) {
   forget(store)
   const typed = store.drafts(ABOUT).drafts[NAME]?.text
-  store.send({ owner: { call_owner: { name } } }, () => {
+  store.send({ owner: { call_owner: { name, from } } }, () => {
     const left = store.drafts(ABOUT).drafts[NAME]
     if (left && left.text === typed) store.putAway(ABOUT, NAME, left.text)
     else if (left) {
@@ -42,27 +41,13 @@ function send(store: Store, name: string, then: Then) {
   })
 }
 
-/** The question about two names, for `NameChanged`. */
-export interface NameChanged {
-  isOpen: boolean
-  now: string
-  mine: string
-  /** It was changed once more while the question was open. */
-  isAnother: boolean
-  onKeep: () => void
-  onChange: () => void
-  onClose: () => void
-}
-
 export interface OwnersName {
   writing: Writing
   /** The last name that the server didn't take, and why. */
   refused: { name: string; why: string } | null
   isSaving: boolean
-  /** Give it to `NameChanged`, wherever the field is. */
-  changed: NameChanged
-  /** Sends what the field shows. If the name was changed elsewhere since the first letter, it
-      asks first. `then` comes once the server has it, also if nothing had to be changed for that. */
+  /** Sends what the field shows. `then` comes once the server has it, also if nothing had to be
+      changed for that. */
   save: (then?: () => void) => void
   /** For when the page is left with the field: the same as `saveTyped`. It stays the same one. */
   leave: () => void
@@ -84,8 +69,6 @@ export function useOwnersName(isShown: boolean): OwnersName {
 
   /** Typed in this window, and not sent since. A draft from another day waits for Enter. */
   const isTyped = useRef(false)
-  /** The question is open: what it first showed as being there, and what comes after a yes. */
-  const [asking, setAsking] = useState<{ now: string; then: Then }>()
 
   const save = useMemo(
     () => (then?: () => void) => {
@@ -101,8 +84,7 @@ export function useOwnersName(isShown: boolean): OwnersName {
         forget(store)
         if (written) store.putAway(ABOUT, NAME, written.text)
         then?.()
-      } else if (!before && written && written.from !== now) setAsking({ now, then })
-      else send(store, name, then)
+      } else send(store, name, before ? (ownerName(before.op) ?? null) : (written?.from ?? now) || null, then)
     },
     [store],
   )
@@ -136,41 +118,5 @@ export function useOwnersName(isShown: boolean): OwnersName {
     [store, shown, draft, state, save, leave],
   )
 
-  const mine = draft?.text.trim() ?? ''
-  // The other window took it back, or wrote the same: there is nothing left to ask.
-  const isOver = asking !== undefined && (draft === undefined || mine === shown || draft.from === shown)
-  if (isOver) setAsking(undefined)
-  const close = () => {
-    setAsking(undefined)
-  }
-  const changed: NameChanged = {
-    isOpen: asking !== undefined && !isOver,
-    now: shown,
-    mine,
-    isAnother: asking !== undefined && asking.now !== shown,
-    onKeep: () => {
-      close()
-      const text = draft?.text
-      store.write(ABOUT, NAME, null)
-      if (text === undefined) return
-      toast({
-        text: words.putAway,
-        note: words.itWas('Your name'),
-        stays: true,
-        action: {
-          name: words.undo,
-          icon: 'undo',
-          onPress: () => {
-            store.write(ABOUT, NAME, text, store.basics()?.owner_name ?? '')
-          },
-        },
-      })
-    },
-    onChange: () => {
-      close()
-      send(store, mine, asking?.then)
-    },
-    onClose: close,
-  }
-  return { writing, refused: no && named !== undefined ? { name: named, why: no.says } : null, isSaving, changed, save, leave }
+  return { writing, refused: no && named !== undefined ? { name: named, why: no.says } : null, isSaving, save, leave }
 }

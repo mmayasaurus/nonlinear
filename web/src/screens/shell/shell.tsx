@@ -7,6 +7,7 @@ import { useBasics, useIssue, useNotNow, usePref, useRow, useRows, useStanding, 
 import { useChosenLook } from '../../theme/chosen-look.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 import { useShortcuts } from '../shortcuts/use-shortcuts.ts'
+import { NameChanged } from '../preferences/name-changed.tsx'
 import { useIsStarting } from '../welcome/how-far.ts'
 import { Around, type AroundAScreen, type ScreenKeys } from './around.ts'
 import { AwayBar, CopyBar } from './bars.tsx'
@@ -309,6 +310,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
         })}
       </Around>
       </UndoingProvider>
+      <NameChanged />
       <Toasts>
         <NotSaved />
       </Toasts>

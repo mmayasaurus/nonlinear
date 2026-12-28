@@ -73,6 +73,8 @@ fn a_call_reads_as_it_is_written() {
         } } } }),
         json!({ "owner": { "call_owner": { "name": "Skipper" } } }),
         json!({ "owner": { "call_owner": { "name": null } } }),
+        json!({ "owner": { "call_owner": { "name": "Skipper", "from": null } } }),
+        json!({ "owner": { "call_owner": { "name": null, "from": "Skipper" } } }),
         json!({ "window": { "before_join": { "from": 1, "into": 2 } } }),
         json!({ "create": { "anyway": false, "issue": {
             "team": "TST", "title": "All at once", "description": "", "kind": null,

@@ -4,7 +4,6 @@ import { same } from '../../store/shown.ts'
 import type { SharedBasics, Store } from '../../store/store.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
 import type { Op } from '../../wire/Op.ts'
-import { NameChanged } from '../preferences/name-changed.tsx'
 import { useOwnersName } from '../preferences/owners-name.ts'
 import { useGo } from '../shell/router.tsx'
 import { goOn, leaveForLater, useHowFar, useLeft, type HowFar } from './how-far.ts'
@@ -67,22 +66,19 @@ function You({ onNext, ...shared }: Shared) {
   const name = useOwnersName(true)
   const off = useNotNow()
   return (
-    <>
-      <StartYou
-        {...shared}
-        isGoing={name.isSaving}
-        error={name.refused?.name === name.writing.value.trim() ? name.refused.why : null}
-        off={off}
-        name={name.writing.value}
-        onName={name.writing.onChange}
-        onGo={() => {
-          name.save(() => {
-            onNext('you', 'team')
-          })
-        }}
-      />
-      <NameChanged changed={name.changed} />
-    </>
+    <StartYou
+      {...shared}
+      isGoing={name.isSaving}
+      error={name.refused?.name === name.writing.value.trim() ? name.refused.why : null}
+      off={off}
+      name={name.writing.value}
+      onName={name.writing.onChange}
+      onGo={() => {
+        name.save(() => {
+          onNext('you', 'team')
+        })
+      }}
+    />
   )
 }
 

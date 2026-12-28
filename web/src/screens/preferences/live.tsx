@@ -8,7 +8,6 @@ import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { Preferences } from './general.tsx'
 import type { PreferencesPages, Saving, Written } from './head.tsx'
 import { PreferencesLook } from './look.tsx'
-import { NameChanged } from './name-changed.tsx'
 import { useOwnersName, type OwnersName } from './owners-name.ts'
 import { TellMe, TellMeOff } from './tell-me.tsx'
 import { tellings, type Telling } from './telling.ts'
@@ -127,7 +126,6 @@ function General() {
         }}
         off={off}
       />
-      <NameChanged changed={name.changed} />
       <TellMe
         isOpen={asks}
         happened={null}

@@ -305,6 +305,7 @@ const all: readonly Line[] = [
     pages: ofCrew,
     screen: withPages('/crew/:page?', 'Crew and accounts', ofCrew),
   },
+  { address: '/trash', name: 'Trash', place: 'foot', icon: 'trash', screen: withPages('/trash', 'Trash', {}) },
   {
     address: '/preferences/:page?',
     name: 'Preferences',
