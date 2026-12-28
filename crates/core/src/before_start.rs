@@ -79,6 +79,7 @@ enum Step {
 /// `newest` is the newest version that a database can have here, and `now` is what the
 /// store's clock says.
 pub(crate) fn look(home: &Home, newest: usize, now: Ms) -> Result<Found, CoreError> {
+    clear_what_was_left(home);
     look_and(home, newest, now, &|_| ()).map_err(|error| {
         // SQLite can say so at any step, not only once it has looked through everything.
         if is_damaged(&error) {
@@ -236,7 +237,7 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
     make_folder(&home.dir, &copies)?;
     // Its name is only safe from a power cut once the folder it is in is synced.
     sync_folder(&home.dir)?;
-    take_away_unfinished(&copies);
+    take_away_unfinished(&copies, true);
     let (highest, mut numbers) = numbered(&copies, is_only_ours)?;
     if let Some(newest) = numbers.iter().max() {
         // A start that is refused later, as when its port is taken, leaves both files as
@@ -300,7 +301,7 @@ fn take_away_old(copies: &Path, number: u64, at: &dyn Fn(Step)) -> io::Result<()
 }
 
 /// A new folder beside the copies for the owner alone, under a name for what isn't finished.
-fn unfinished_folder(copies: &Path) -> io::Result<PathBuf> {
+pub(crate) fn unfinished_folder(copies: &Path) -> io::Result<PathBuf> {
     let begun = tempfile::Builder::new()
         .prefix(BEGUN)
         .rand_bytes(RANDOM)
@@ -310,23 +311,40 @@ fn unfinished_folder(copies: &Path) -> io::Result<PathBuf> {
     Ok(begun.keep())
 }
 
-/// Takes away what a start has left that was itself cut off, which can be a copy or a file.
-/// If anything else is in such a folder, it stays.
-pub(crate) fn take_away_unfinished(copies: &Path) {
-    let begun = |name: &str| {
-        let random = name.strip_prefix(BEGUN);
-        random.is_some_and(|random| {
-            random.len() == RANDOM && random.bytes().all(|b| b.is_ascii_alphanumeric())
-        })
-    };
-    for entry in fs::read_dir(copies).into_iter().flatten().flatten() {
-        if !entry.file_name().to_str().is_some_and(begun) {
+/// Whether something beside the copies has the name of what isn't finished, to the letter.
+/// Such a thing is never a copy, whatever is in it.
+pub(crate) fn is_unfinished(name: &str) -> bool {
+    let random = name.strip_prefix(BEGUN);
+    random.is_some_and(|random| {
+        random.len() == RANDOM && random.bytes().all(|b| b.is_ascii_alphanumeric())
+    })
+}
+
+/// Clears what was left unfinished beside the copies, at every start, before anything else
+/// looks there. A start that was cut off leaves such a thing, and so does a look at the files
+/// of the backups: it copies a copy there to read it, and nothing waits for a backup when
+/// Nonlinear quits. Without this, only a start after a hard stop would clear it.
+///
+/// Only for while this program has the data folder's lock and no backup runs yet.
+fn clear_what_was_left(home: &Home) {
+    let copies = home.dir.join(COPIES);
+    // No link is followed.
+    if fs::symlink_metadata(&copies).is_ok_and(|found| found.is_dir()) {
+        take_away_unfinished(&copies, true);
+    }
+}
+
+/// Only in before-start can an unfinished copy have such a name. In the second backup
+/// folder only the text can, and a folder with that name may be a backup kept by hand.
+pub(crate) fn take_away_unfinished(folder: &Path, also_copies: bool) {
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        if !entry.file_name().to_str().is_some_and(is_unfinished) {
             continue;
         }
         // Says what the entry itself is, so no link is followed. There is nothing to do
         // about a failure but to leave it.
         let _ = match entry.file_type() {
-            Ok(kind) if kind.is_dir() => take_away_copy(&entry.path()),
+            Ok(kind) if also_copies && kind.is_dir() => take_away_copy(&entry.path()),
             Ok(kind) if kind.is_file() => fs::remove_file(entry.path()),
             _ => Ok(()),
         };

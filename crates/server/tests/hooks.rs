@@ -498,6 +498,12 @@ fn every_folder_of_settings_has_a_line_of_its_own() {
         .refused(404);
     // Starting the program once wouldn't bring this one back.
     let all = b.home.join(PathBuf::from_iter(ACCOUNTS_FOLDER));
+    let name = b.s.store.accounts().unwrap()[3].folder.clone().unwrap();
+    let folder = all.join(name);
+    let other = b.home.join("other");
+    fs::rename(&folder, &other).unwrap();
+    std::os::unix::fs::symlink(&other, &folder).unwrap();
+    assert!(b.place("account-1").trouble.unwrap().contains("link"));
     fs::rename(&all, b.home.join("away")).unwrap();
     let trouble = b.place("account-1").trouble.unwrap();
     assert!(trouble.contains("Put it back"), "{trouble}");

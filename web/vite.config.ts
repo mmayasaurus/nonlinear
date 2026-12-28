@@ -59,5 +59,7 @@ export default defineConfig(({ mode }) => ({
   test: {
     // The files in tests/ belong to Playwright.
     include: ['{src,scripts}/**/*.test.{ts,tsx}'],
+    // Vitest hands out empty style sheets, also where the page takes one as a text.
+    css: { include: [/\.css\?raw$/] },
   },
 }))

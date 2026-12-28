@@ -35,8 +35,8 @@ fn a_wait_never_outlives_a_clock_that_was_set_back() {
 /// Its times go by when it was asked for. If the Mac slept since then, that is hours too early.
 #[test]
 fn an_answer_is_worth_something_only_right_after_it_was_asked_for() {
-    let second = Duration::from_secs(1);
-    let is_stale = |passed: Ms, worked: Duration| is_stale(passed, worked, 30 * second);
+    let second = 1000;
+    let is_stale = |passed, awake| is_stale(passed, awake, Duration::from_secs(30));
     assert!(!is_stale(1_000, second));
     assert!(!is_stale(29_000, 28 * second));
     // The Mac slept, also if that was short.
@@ -44,8 +44,6 @@ fn an_answer_is_worth_something_only_right_after_it_was_asked_for() {
     assert!(is_stale(6_000, second));
     // Nobody waits longer, whatever took so long.
     assert!(is_stale(31_000, 31 * second));
-    // A clock that was set back is another matter.
-    assert!(!is_stale(-HOUR, second));
 }
 
 /// However odd what GitHub says is, and whatever the clocks say.
@@ -80,4 +78,115 @@ fn no_answer_can_ask_for_more_than_a_day() {
         assert_eq!(limits.until(NOW), Some(NOW + DAY), "{seconds}");
         assert_eq!(limits.until(NOW + DAY), None);
     }
+}
+
+fn unchanged(dir: &std::path::Path) -> super::GitHub {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let program = dir.join("answer");
+    fs::write(&program, "#!/bin/sh\nprintf 'HTTP/2.0 304 Not Modified\\r\\nDate: Sun, 27 Dec 2026 01:00:00 GMT\\r\\n\\r\\n'\nexit 1\n").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    super::GitHub::new(
+        super::Asking {
+            gh: vec![program],
+            ..Default::default()
+        },
+        None,
+    )
+}
+
+#[tokio::test]
+async fn an_unchanged_answer_still_gives_the_time_on_github() {
+    use crate::door::{App, Settings};
+    use nonlinear_core::testing::Bench;
+    use std::sync::Arc;
+
+    let b = Bench::quick();
+    let github = unchanged(b.dir.path());
+    let app = App::new(Arc::new(b.store), 0, Settings::default()).unwrap();
+    let mut answer = super::Pulls::default();
+    let changed = github
+        .read(
+            &app,
+            "repos/somebody/something/pulls?state=all&sort=updated&direction=desc&per_page=50"
+                .into(),
+            Some("\"one\"".into()),
+            None,
+            &mut answer,
+        )
+        .await;
+    assert!(matches!(changed, Ok(false)));
+    assert_eq!(answer.answered_at, Some(1_798_333_200_000));
+    assert_eq!(answer.ahead.len(), 1);
+}
+
+#[tokio::test]
+async fn setting_the_clock_during_or_after_a_question_keeps_the_time_of_the_exchange() {
+    use crate::door::{App, Settings};
+    use nonlinear_core::testing::TestClock;
+    use nonlinear_core::{Clock, Home, RepoSeen, Store, go_back};
+    use std::sync::Arc;
+    use tempfile::TempDir;
+
+    let date = 1_798_333_200_000;
+    let mut marks = Vec::new();
+    let program = TempDir::new().unwrap();
+    let github = unchanged(program.path());
+    for (during, jump) in [(true, -HOUR), (true, HOUR), (false, -HOUR), (false, HOUR)] {
+        let dir = TempDir::new().unwrap();
+        let data = dir.path().join("data");
+        let clock = Arc::new(TestClock::new());
+        clock.set(date - jump);
+        let open = || Store::open(Home::open(&data).unwrap(), clock.clone()).unwrap();
+        let store = Arc::new(open());
+        store.start_worked().unwrap();
+        let backup = store.back_up().unwrap();
+        let app = App::new(store, 0, Settings::default()).unwrap();
+        let mut page = super::Pulls::default();
+        let read = github.read(
+            &app,
+            "repos/somebody/something/pulls".into(),
+            None,
+            None,
+            &mut page,
+        );
+        // Poll the question first. While it waits for the program, change the clock.
+        let change = async {
+            clock.advance(1000);
+            if during {
+                clock.set(clock.now() + jump);
+            }
+        };
+        let (answer, ()) = tokio::join!(biased; read, change);
+        if !during {
+            clock.set(clock.now() + jump);
+        }
+        clock.advance(2000);
+        assert_eq!(answer, Ok(false), "during {during}, jump {jump}");
+        let repo = RepoSeen {
+            linked_as: "somebody/something".into(),
+            answered_at: page.answered_at.unwrap(),
+            ahead: page.ahead[0],
+            last_look: None,
+            whole: false,
+            facts: None,
+        };
+        app.store.saw_pulls(&repo, &[]).unwrap();
+        clock.advance(5 * MINUTE);
+        let ready = app.store.get_ready_to_go_back(&backup.dir).unwrap();
+        drop(app);
+        go_back(ready, Home::open(&data).unwrap()).unwrap();
+        let store = open();
+        store.start_worked().unwrap();
+        store.after_going_back().unwrap();
+        let sql = "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'pulls.github'";
+        marks.push(
+            store
+                .read(|c| Ok(c.query_row(sql, [], |r| r.get::<_, Ms>(0))?))
+                .unwrap(),
+        );
+    }
+    // GitHub gives whole seconds. Include the time the question and the save took.
+    assert_eq!(marks, [date + 1000 + 3000 + 5 * MINUTE; 4]);
 }

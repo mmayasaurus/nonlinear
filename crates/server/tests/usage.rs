@@ -48,12 +48,13 @@ impl World {
         let new = NewAccount {
             label: label.into(),
             program,
+            usual: false,
             own_key: false,
         };
         let added = self.b.store.add_account(&owner_ctx(), &new, label);
         let folder = Places::under(self.home.path()).accounts.join(label);
         fs::create_dir_all(&folder).unwrap();
-        (added.unwrap(), folder)
+        (added.unwrap().unwrap(), folder)
     }
 
     /// What was read on each account of a program, in the order of the list.
@@ -2577,4 +2578,42 @@ fn much_of_it_is_counted_while_others_go_on() {
     println!("the second time: {:?}", began.elapsed());
     // Far less than anybody would notice as a window that hangs. Mostly it is a few hundredths.
     assert!(longest < Duration::from_secs(5), "{longest:?}");
+}
+
+#[test]
+fn going_back_reads_the_rest_of_the_file_again_and_counts_each_answer_once() {
+    use nonlinear_core::{Home, Store, go_back};
+    let mut w = World::new();
+    let data = w.b.dir.path().join("data");
+    let open = || Store::open(Home::open(&data).unwrap(), w.b.clock.clone()).unwrap();
+    w.b.store = open();
+    w.b.store.start_worked().unwrap();
+    w.b.store.count_tokens(&owner_ctx(), true).unwrap();
+    let path = w.claude("one.jsonl");
+    write(&path, &[w.answer(RUN, "msg_1", [10, 1, 0, 0])]);
+    assert!(w.look().is_done);
+    assert_eq!(on(&w, 0), Some(11));
+    let old = w.b.store.back_up().unwrap();
+    w.b.clock.advance(61_000);
+    append(
+        &path,
+        &format!("{}\n", w.answer(RUN, "msg_2", [20, 2, 0, 0])),
+    );
+    assert!(w.look().is_done);
+    assert_eq!(on(&w, 0), Some(33));
+    let store = std::sync::Arc::new(w.b.store);
+    let ready = store.get_ready_to_go_back(&old.dir).unwrap();
+    go_back(
+        ready,
+        std::sync::Arc::into_inner(store).unwrap().close().unwrap(),
+    )
+    .unwrap();
+    w.b.store = open();
+    w.b.store.start_worked().unwrap();
+    w.b.store.after_going_back().unwrap();
+    assert_eq!(on(&w, 0), Some(11));
+    for _ in 0..2 {
+        assert!(w.look().is_done);
+        assert_eq!(on(&w, 0), Some(33));
+    }
 }

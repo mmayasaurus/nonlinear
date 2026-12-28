@@ -140,6 +140,8 @@ pub(crate) struct Client {
     until: Option<Instant>,
     /// The name in the form that names are compared in.
     name: Option<String>,
+    /// For the lifetime of a run, even if somebody else gets the name.
+    run_key: Option<String>,
     open: Option<Open>,
 }
 
@@ -200,6 +202,7 @@ impl Client {
             last_look: PAUSE,
             until: None,
             name: None,
+            run_key: None,
             open: None,
         }
     }
@@ -245,6 +248,30 @@ impl Client {
         self.again(wait, |_, open, _| Ok(Some(open.signed_in)))
     }
 
+    /// Even while the server is away the agent can still have a key here.
+    pub(crate) fn local_crew_key(&mut self, name: &str) -> Option<String> {
+        self.name = Some(name_key(name));
+        let (key, who) = self.key().ok()?;
+        (who == SignedIn::Crew).then_some(key)
+    }
+
+    /// The launcher looks up the key once. Keep it even after a new connection.
+    pub(crate) fn for_run(
+        &mut self,
+        name: &str,
+        key: &mut Option<String>,
+        wait: Duration,
+    ) -> Result<bool, ClientError> {
+        if key.is_none() {
+            if self.sign_in(Some(name), wait)? != SignedIn::Crew {
+                return Ok(false);
+            }
+            *key = self.open.as_ref().map(|open| open.key.clone());
+        }
+        self.run_key.clone_from(key);
+        Ok(true)
+    }
+
     /// Asks for something. If the connection breaks before there is an answer, it is
     /// sent again as the same request, which never does it twice.
     pub(crate) fn call(
@@ -265,6 +292,15 @@ impl Client {
                 .send(&call[..]);
             reply(answer, patience)
         })
+    }
+
+    /// What somebody has to hear whose name the crew doesn't have, if that is because
+    /// Nonlinear went back to a backup from before they were added. Nothing otherwise, and
+    /// nothing if it can't be asked: then the usual words are right enough.
+    pub(crate) fn left_out(&mut self, place: &Place, name: &str) -> Option<String> {
+        let op = Op::LeftOut { name: name.into() };
+        let reply = self.call(place, op, Duration::ZERO).ok()?;
+        reply.ok.as_str().map(str::to_owned)
     }
 
     /// The name of whoever the owner has retired under this name, as it is kept. Nothing if
@@ -458,6 +494,9 @@ impl Client {
 
     /// The key to use, and whose it is.
     fn key(&self) -> Result<(String, SignedIn), ClientError> {
+        if let Some(key) = &self.run_key {
+            return Ok((key.clone(), SignedIn::Crew));
+        }
         let read = |file: &str| {
             let path = self.home.join(file);
             // A link could lead to somebody else's.

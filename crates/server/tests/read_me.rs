@@ -872,6 +872,10 @@ fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
     server.say(&id, "the last before the backup", 10);
     server.stops();
     attaches_a_file(&old, &id);
+    let sha = {
+        let store = Store::open(Home::open(&old.data).unwrap(), Arc::new(SystemClock)).unwrap();
+        nonlinear_core::testing::chat_with_file(&store, b"from the chat").1
+    };
     // Without one, the next start makes a backup right away.
     old.takes_away("backups");
     let mut server = Running::start(&old.top);
@@ -974,6 +978,10 @@ fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
     assert_eq!(file.name, "notes.txt");
     let kept = store.blob_path(&file.sha).unwrap();
     assert_eq!(fs::read(kept).unwrap(), b"some text");
+    assert_eq!(
+        fs::read(store.blob_path(&sha).unwrap()).unwrap(),
+        b"from the chat"
+    );
     says("Leave the backups where they are.");
     assert_eq!(content(&backups), before);
 }
@@ -997,6 +1005,7 @@ fn the_page_of_the_project_says_the_same_about_a_new_folder() {
         "if they aren't, do this again with the backup before, or with an older folder: somebody \
          may have begun with an empty database first.",
         "copy the whole folder files too, which is beside the backups.",
+        "it has the files of chats too.",
         "says that there is no second backup folder, choose it again.",
         "leave the backups where they are.",
     ] {

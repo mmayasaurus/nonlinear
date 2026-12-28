@@ -1300,7 +1300,7 @@ fn second_at(b: &Bench, at: Ms) {
 /// A look that goes by what the last one saw, `at` seconds after the link.
 fn look_after(b: &Bench, last: Ms, seen: &[SeenPull]) -> Vec<Followed> {
     let repo = RepoSeen {
-        last_look: Some(LINKED + last * 1000 + AHEAD),
+        last_look: Some((LINKED + last * 1000 + AHEAD, Some(LINKED + last * 1000))),
         ..seen_as(REPO, Some(facts(5, REPO)))
     };
     b.store.saw_pulls(&repo, seen).unwrap()
@@ -1581,7 +1581,7 @@ fn a_merge_never_takes_an_issue_back() {
     let one = pull(1, &id, later(&b));
     look(&b, slice::from_ref(&one));
     assert_eq!(status(&b, &id), "review");
-    let last_look = Some(b.store.now());
+    let last_look = Some((b.store.now(), None));
     // The Mac takes this answer for hours older than it is.
     let hour = 3600;
     let merged = now(&one, Merged, later(&b) + 5 * hour);

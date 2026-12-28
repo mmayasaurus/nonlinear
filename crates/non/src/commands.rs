@@ -247,14 +247,18 @@ impl Ready {
                 return Err(retired(&name));
             }
             let who = unknown(named);
+            // If Nonlinear went back to a backup that doesn't have them, the spelling isn't
+            // what is wrong.
+            let left_out = client.left_out(&place, &named.name);
+            let advice = left_out.as_deref().unwrap_or(SPELLING);
             if needs_somebody(command) {
-                return Err(Failed::new(format!("{WHO}\n{who}\n{SPELLING}")));
+                return Err(Failed::new(format!("{WHO}\n{who}\n{advice}")));
             }
             // It was said in so many words, so it isn't passed over.
             if named.source == Source::Option {
-                return Err(Failed::new(format!("{who}\n{SPELLING}")));
+                return Err(Failed::new(format!("{who}\n{advice}")));
             }
-            only_reads = Some(format!("{who}\nSo this only reads. {SPELLING}\n"));
+            only_reads = Some(format!("{who}\nSo this only reads. {advice}\n"));
         }
         let name = named
             .filter(|_| signed_in == SignedIn::Crew)
