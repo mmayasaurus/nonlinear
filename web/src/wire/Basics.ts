@@ -22,7 +22,16 @@ crew: Array<CrewView>,
 /**
  * Those who aren't in the crew any more, whoever retired last first.
  */
-retired: Array<RetiredView>, prefs: { [key in string]: JsonValue }, 
+retired: Array<RetiredView>, 
+/**
+ * Without the drafts: see `WindowOp::Drafts`.
+ */
+prefs: { [key in string]: JsonValue }, 
+/**
+ * The names of what the owner chose and can't be read any more: Nonlinear only
+ * writes JSON there. They are left out of `prefs`, and the window says so.
+ */
+unread: Array<string>, 
 /**
  * What the agents call the owner, if the owner has said so. It stands in the owner's
  * own line of the crew. `owner` still means the owner wherever somebody is named.

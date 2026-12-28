@@ -116,6 +116,9 @@ test('where the browser takes long for each letter, all of it comes in several p
     expect(parts).toBeLessThan(10)
     // The last thing that is said is how much is left.
     const before = await more.textContent()
+    // The button comes back to where the pointer rests, and nobody turned a wheel: a hand has
+    // to move for that too.
+    await page.mouse.move(0, 0)
     const began = await page.evaluate(() => performance.now())
     await more.click()
     if (parts > 1) expect((await page.evaluate(() => performance.now())) - began).toBeLessThan(3 * MOST)

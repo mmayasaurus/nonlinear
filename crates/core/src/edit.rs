@@ -85,29 +85,50 @@ impl Store {
 /// last one first. One edit for all of them wouldn't do: what an event says was there is
 /// what the one before it left, and one request can change a field twice.
 pub(crate) fn edit_in(tx: &Tx, edits: &[Edit], purpose: Purpose) -> Result<(), CoreError> {
-    edit_these(tx, &plan(tx, edits, false)?, purpose)
+    edit_these(tx, edits, false, purpose)
 }
 
 /// The same for an issue that is being filed in this very step. Whoever may file it may say
 /// what it has from the start, also in a team where they don't work themselves. Which fields
 /// are the owner's to say is as ever.
 pub(crate) fn edit_new(tx: &Tx, edit: Edit) -> Result<(), CoreError> {
-    let edits = [edit];
-    edit_these(tx, &plan(tx, &edits, true)?, Purpose::Change)
+    edit_these(tx, &[edit], true, Purpose::Change)
 }
 
-fn edit_these(tx: &Tx, planned: &[Planned], purpose: Purpose) -> Result<(), CoreError> {
-    for one in planned {
+fn edit_these(tx: &Tx, edits: &[Edit], is_new: bool, purpose: Purpose) -> Result<(), CoreError> {
+    let planned = plan(tx, edits, is_new)?;
+    // One for each edit, in their order: so a refusal can say which of them it was about.
+    let each = || planned.iter().zip(edits);
+    for (one, edit) in each() {
         for (_, change) in &one.changes {
             if !goes_by_others(one.thing.kind, change.field) {
-                compare(tx, &one.thing, change, Comes::With(None), purpose)?;
+                compare(tx, &one.thing, change, Comes::With(None), purpose)
+                    .map_err(|error| asked_as(error, &edit.what))?;
             }
         }
     }
-    for one in planned {
-        make(tx, one, purpose)?;
+    for (one, edit) in each() {
+        make(tx, one, purpose).map_err(|error| asked_as(error, &edit.what))?;
     }
     Ok(())
+}
+
+/// Says in a refusal which thing somebody else changed first, as the call named it.
+fn asked_as(error: CoreError, what: &What) -> CoreError {
+    match error {
+        CoreError::Changed {
+            what: name,
+            field,
+            now,
+            asked: None,
+        } => CoreError::Changed {
+            what: name,
+            field,
+            now,
+            asked: Some(what.clone()),
+        },
+        other => other,
+    }
 }
 
 /// Finds what each edit is about, and refuses what can't be asked for or may not be.
@@ -146,6 +167,13 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit], is_new: bool) -> Result<Vec<Planned<'a>>
         for (_, change) in &mut changes {
             if let Some(tidy) = tidied(kind, change.field, &change.to)? {
                 change.to_mut().to = tidy;
+            }
+            // A window that goes on from what it saved a moment ago knows only what was written.
+            // What can't be kept was never there, and is compared as it is.
+            if !change.from.is_null()
+                && let Ok(Some(tidy)) = tidied(kind, change.field, &change.from)
+            {
+                change.to_mut().from = tidy;
             }
             if !named.insert((kind, thing.id, change.field)) {
                 return Err(CoreError::Invalid(format!(
@@ -274,7 +302,12 @@ fn ruled_since(tx: &Tx, thing: &Thing, field: Field, purpose: Purpose) -> Result
 }
 
 /// Refuses it, or only notes it for whoever takes something back.
-fn changed(thing: &Thing, field: Field, now: Value, purpose: Purpose) -> Result<(), CoreError> {
+pub(crate) fn changed(
+    thing: &Thing,
+    field: Field,
+    now: Value,
+    purpose: Purpose,
+) -> Result<(), CoreError> {
     if let Purpose::TakeBack {
         event,
         since: Some(since),
@@ -292,6 +325,7 @@ fn changed(thing: &Thing, field: Field, now: Value, purpose: Purpose) -> Result<
         what: thing.name.clone(),
         field,
         now,
+        asked: None,
     })
 }
 

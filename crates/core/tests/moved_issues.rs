@@ -619,3 +619,309 @@ fn all_of_them_move_or_none() {
     assert_eq!(done.len(), 1);
     assert_eq!(done[0].to, "OTH-2");
 }
+
+// ---- What the owner began to write ----
+
+fn draft(from: &str, text: &str) -> serde_json::Value {
+    json!({ "from": from, "text": text })
+}
+
+fn set_draft(b: &Bench, key: &str, value: serde_json::Value) {
+    common::keep(b, key, value).unwrap();
+}
+
+/// Each draft by its name, in the order of the names.
+fn drafts(b: &Bench) -> Vec<(String, serde_json::Value)> {
+    let mut all: Vec<_> = b
+        .store
+        .drafts()
+        .unwrap()
+        .into_iter()
+        .map(|one| (one.key, one.value))
+        .collect();
+    all.sort_by(|one, other| one.0.cmp(&other.0));
+    all
+}
+
+/// Taking a move back with undo is a move as well: the drafts are under the old ID again, and
+/// a window is told both names.
+#[test]
+fn what_the_owner_began_to_write_comes_back_with_an_issue_whose_move_is_undone() {
+    let b = two_teams();
+    b.issue("The first");
+    set_draft(&b, "draft.TST-1.comment", draft("", "About the first"));
+    let ids = ["TST-1".to_owned()];
+    let there = b
+        .store
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+        .unwrap();
+    let keys = || {
+        drafts(&b)
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(), ["draft.OTH-1.comment"]);
+    // Written there since.
+    set_draft(&b, "draft.OTH-1.description", draft("", "Begun over there"));
+    let at = newest_event(&b);
+    b.store.undo(&owner_ctx(), there.events[0], None).unwrap();
+    assert_eq!(keys(), ["draft.TST-1.comment", "draft.TST-1.description"]);
+    let mut named = b.store.changes_since(at).unwrap().drafts;
+    named.sort();
+    assert_eq!(
+        named,
+        [
+            "draft.OTH-1.comment",
+            "draft.OTH-1.description",
+            "draft.TST-1.comment",
+            "draft.TST-1.description",
+        ]
+    );
+}
+
+#[test]
+fn what_the_owner_began_to_write_for_an_issue_goes_with_it_to_its_new_id() {
+    let b = two_teams();
+    for n in 1..=10 {
+        b.issue(&format!("Number {n}"));
+    }
+    set_draft(&b, "draft.TST-1.comment", draft("", "About the first"));
+    set_draft(
+        &b,
+        "draft.TST-1.description",
+        draft("Was there", "Is there"),
+    );
+    // Not its own: one whose ID only begins the same, a new issue, and a choice.
+    set_draft(&b, "draft.TST-10.comment", draft("", "About the tenth"));
+    set_draft(&b, "draft.new.1", draft("", "A new one"));
+    set_draft(&b, "TST-1", json!("no draft"));
+    let at = newest_event(&b);
+
+    let new = moved(&b, "TST-1", "OTH");
+    assert_eq!(new, "OTH-1");
+    let there = [
+        (
+            "draft.OTH-1.comment".to_string(),
+            draft("", "About the first"),
+        ),
+        (
+            "draft.OTH-1.description".to_string(),
+            draft("Was there", "Is there"),
+        ),
+        (
+            "draft.TST-10.comment".to_string(),
+            draft("", "About the tenth"),
+        ),
+        ("draft.new.1".to_string(), draft("", "A new one")),
+    ];
+    assert_eq!(drafts(&b), there);
+    assert_eq!(basics(&b).prefs["TST-1"], json!("no draft"));
+    // A window is told both names of each: the one that is gone, and the one that is there.
+    let told = b.store.changes_since(at).unwrap();
+    assert!(told.parts.contains(&Part::Drafts), "{told:?}");
+    let mut named = told.drafts.clone();
+    named.sort();
+    assert_eq!(
+        named,
+        [
+            "draft.OTH-1.comment",
+            "draft.OTH-1.description",
+            "draft.TST-1.comment",
+            "draft.TST-1.description",
+        ]
+    );
+
+    // And back with it, when the move is taken back.
+    assert_eq!(moved(&b, &new, "TST"), "TST-1");
+    let back: Vec<_> = drafts(&b).into_iter().map(|(key, _)| key).collect();
+    assert_eq!(
+        back,
+        [
+            "draft.TST-1.comment",
+            "draft.TST-1.description",
+            "draft.TST-10.comment",
+            "draft.new.1",
+        ]
+    );
+    assert_eq!(drafts(&b)[1].1, draft("Was there", "Is there"));
+
+    // An issue without drafts tells of none.
+    let at = newest_event(&b);
+    moved(&b, "TST-2", "OTH");
+    assert_eq!(b.store.changes_since(at).unwrap().drafts, [""; 0]);
+}
+
+#[test]
+fn a_draft_that_comes_with_an_issue_writes_over_nothing() {
+    let b = two_teams();
+    b.issue("Elephants");
+    // A window that knew the new ID before this one wrote under it already.
+    set_draft(
+        &b,
+        "draft.TST-1.comment",
+        draft("", "Written under the old ID"),
+    );
+    set_draft(
+        &b,
+        "draft.OTH-1.comment",
+        draft("", "Written under the new ID"),
+    );
+    set_draft(&b, "draft.TST-1.title", draft("Elephants", "Big elephants"));
+    set_draft(
+        &b,
+        "draft.OTH-1.title",
+        draft("Elephants now", "Grey elephants"),
+    );
+    // Where only blanks are, the one that comes is all there is.
+    set_draft(&b, "draft.TST-1.description", draft("Was", "About them"));
+    set_draft(&b, "draft.OTH-1.description", draft("", "  \n"));
+    // What is there already, line for line, isn't said twice.
+    set_draft(&b, "draft.TST-1.proof", draft("", "the same words\nmore"));
+    set_draft(
+        &b,
+        "draft.OTH-1.proof",
+        draft("", "Here are\nthe same words\nand\nmore"),
+    );
+
+    assert_eq!(moved(&b, "TST-1", "OTH"), "OTH-1");
+    let there = [
+        (
+            "draft.OTH-1.comment".to_string(),
+            draft("", "Written under the new ID\n\nWritten under the old ID"),
+        ),
+        (
+            "draft.OTH-1.description".to_string(),
+            draft("Was", "About them"),
+        ),
+        (
+            "draft.OTH-1.proof".to_string(),
+            draft("", "Here are\nthe same words\nand\nmore"),
+        ),
+        (
+            "draft.OTH-1.title".to_string(),
+            draft("Elephants now", "Grey elephants Big elephants"),
+        ),
+    ];
+    assert_eq!(drafts(&b), there);
+}
+
+/// "cat" stands in "concatenate", and nobody wrote it there.
+#[test]
+fn a_draft_that_comes_is_left_out_only_if_each_of_its_lines_is_there_as_a_whole_line() {
+    let b = two_teams();
+    b.issue("Words");
+    let both = |name: &str, comes: &str, there: &str| {
+        set_draft(&b, &format!("draft.TST-1.{name}"), draft("", comes));
+        set_draft(&b, &format!("draft.OTH-1.{name}"), draft("", there));
+    };
+    both("a-word", "cat", "concatenate");
+    both(
+        "a-piece",
+        "the same words",
+        "Here are the same words, and more",
+    );
+    both("one-line", "three", "one\ntwo\nthree, and four");
+    both("some-lines", "one\nfour", "one\ntwo");
+    both("all-lines", "three\n\none  ", "one\ntwo\nthree\r\n");
+    both("nothing", " \n", "Something");
+    assert_eq!(moved(&b, "TST-1", "OTH"), "OTH-1");
+    let texts: Vec<(String, String)> = drafts(&b)
+        .into_iter()
+        .map(|(key, value)| (key, value["text"].as_str().unwrap().to_owned()))
+        .collect();
+    let there = [
+        ("all-lines", "one\ntwo\nthree\r\n"),
+        (
+            "a-piece",
+            "Here are the same words, and more\n\nthe same words",
+        ),
+        ("a-word", "concatenate\n\ncat"),
+        ("nothing", "Something"),
+        ("one-line", "one\ntwo\nthree, and four\n\nthree"),
+        ("some-lines", "one\ntwo\n\none\nfour"),
+    ];
+    let mut there: Vec<(String, String)> = there
+        .iter()
+        .map(|(name, text)| (format!("draft.OTH-1.{name}"), (*text).to_owned()))
+        .collect();
+    there.sort();
+    assert_eq!(texts, there);
+}
+
+/// Puts something under the name of a draft that Nonlinear itself would never write there.
+fn put_there(b: &Bench, key: &str, stored: &str) {
+    let sql = format!("INSERT INTO prefs(key, value, updated_at) VALUES('{key}', '{stored}', 1)");
+    seed(b, "seed", &sql);
+}
+
+/// What can't be read any more may be somebody's words all the same.
+#[test]
+fn a_draft_at_the_new_id_that_cant_be_read_stays_and_the_one_that_comes_stays_too() {
+    let b = two_teams();
+    b.issue("Words");
+    // Not JSON, and JSON that is no draft.
+    put_there(&b, "draft.OTH-1.comment", "half a {");
+    put_there(&b, "draft.OTH-1.title", r#"{"text":"only a text"}"#);
+    // A name that is taken already.
+    put_there(&b, "draft.OTH-1.proof", "[1");
+    set_draft(&b, "draft.OTH-1.proof-2", draft("", "Of another day"));
+    for name in ["comment", "title", "proof"] {
+        let key = format!("draft.TST-1.{name}");
+        set_draft(&b, &key, draft("Was", &format!("My {name}")));
+    }
+    let at = newest_event(&b);
+    let ids = ["TST-1".to_owned()];
+    let there = b
+        .store
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+        .unwrap();
+    // As a window is shown them: what can't be read is shown as it is.
+    let after = [
+        ("draft.OTH-1.comment", draft("", "half a {")),
+        ("draft.OTH-1.comment-2", draft("Was", "My comment")),
+        ("draft.OTH-1.proof", draft("", "[1")),
+        ("draft.OTH-1.proof-2", draft("", "Of another day")),
+        ("draft.OTH-1.proof-3", draft("Was", "My proof")),
+        ("draft.OTH-1.title", json!({ "text": "only a text" })),
+        ("draft.OTH-1.title-2", draft("Was", "My title")),
+    ];
+    let after: Vec<_> = after
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect();
+    assert_eq!(drafts(&b), after);
+    // A window hears each name that went and each that came.
+    let mut named = b.store.changes_since(at).unwrap().drafts;
+    named.sort();
+    assert_eq!(
+        named,
+        [
+            "draft.OTH-1.comment-2",
+            "draft.OTH-1.proof-3",
+            "draft.OTH-1.title-2",
+            "draft.TST-1.comment",
+            "draft.TST-1.proof",
+            "draft.TST-1.title",
+        ]
+    );
+    // And back: what was there before the move is there still, and nothing of the owner's is gone.
+    b.store.undo(&owner_ctx(), there.events[0], None).unwrap();
+    let back: Vec<(String, serde_json::Value)> = drafts(&b);
+    let back: Vec<(&str, &str)> = back
+        .iter()
+        .map(|(key, value)| (key.as_str(), value["text"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        back,
+        [
+            ("draft.OTH-1.comment", "half a {"),
+            ("draft.OTH-1.proof", "[1"),
+            ("draft.OTH-1.title", "only a text"),
+            ("draft.TST-1.comment-2", "My comment"),
+            ("draft.TST-1.proof-2", "Of another day"),
+            ("draft.TST-1.proof-3", "My proof"),
+            ("draft.TST-1.title-2", "My title"),
+        ]
+    );
+}

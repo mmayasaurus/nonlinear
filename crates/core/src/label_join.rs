@@ -69,6 +69,7 @@ impl Store {
                     what: plan.into.called,
                     field: Field::Labels,
                     now: json!({ "issues": issues, "projects": projects, "mark": now.mark }),
+                    asked: None,
                 });
             }
             // The one that goes stands before, and the one that everything has instead after.

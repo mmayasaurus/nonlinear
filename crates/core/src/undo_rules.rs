@@ -134,6 +134,13 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
              the issue to somebody instead.",
         ),
     ),
+    (
+        "saw_pulls",
+        Err(
+            "This can't be taken back, because it came from GitHub. Give the issue another status \
+             instead.",
+        ),
+    ),
     // ---- What is new ----
     (
         "add_crew",
@@ -225,10 +232,11 @@ fn way(kind: &str) -> Way {
         | "team.put_back" => Way::Trash,
         // The claim that a drag ended, and what its session did then. A label that was made
         // on the way stays, and a column that was numbered anew has the same order. A file
-        // that a new issue was filed with goes where the issue goes.
-        "attachment.add" | "board.renumber" | "claim.end" | "label.create" | "session.end" => {
-            Way::None
-        }
+        // that a new issue was filed with goes where the issue goes. What the owner began to
+        // write for an issue went with it to another team, and goes back with it: the move
+        // itself does that.
+        "attachment.add" | "board.renumber" | "claim.end" | "draft.set" | "label.create"
+        | "session.end" => Way::None,
         _ => Way::Never,
     }
 }

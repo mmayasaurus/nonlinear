@@ -137,7 +137,9 @@ pub fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
 /// What a refusal says that somebody was quicker with.
 pub fn changed<T: std::fmt::Debug>(result: Result<T, CoreError>) -> (String, Field, Value) {
     match result {
-        Err(CoreError::Changed { what, field, now }) => (what, field, now),
+        Err(CoreError::Changed {
+            what, field, now, ..
+        }) => (what, field, now),
         other => panic!("not refused because of a change: {other:?}"),
     }
 }

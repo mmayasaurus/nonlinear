@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::board::{by_hand, place_before, set_order, stands_there};
 use crate::claims::{as_it_was_shown, status_kind};
-use crate::edit::{Purpose, nobody_knows};
+use crate::edit::{Purpose, changed, nobody_knows};
 use crate::edit_events::Said;
 use crate::edit_forms::{Diff, flag, flag_value, had, lines, object, status, status_seen, texts};
 use crate::edit_rules::Rule;
@@ -13,7 +13,8 @@ use crate::issues::{
     clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description, is_there,
     issue_name, proof_level, same_issue, touch,
 };
-use crate::labels::{Labels, On, shown_now};
+use crate::label_names::own_look;
+use crate::labels::{Labels, On, Worn, one_shows, own_level, own_looks, shown_now};
 use crate::lines::{as_seen as lines_as_seen, as_wanted as lines_as_wanted, lines_now, set_lines};
 use crate::people::{Person, person};
 use crate::projects::in_this_team;
@@ -21,6 +22,7 @@ use crate::search;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
 use crate::teams::{Way, finishes, status_to_choose, status_value};
 use crate::things::{Thing, same};
+use crate::undo::Event;
 use crate::{Change, CoreError, Field, Tx};
 
 /// What is there, written as an edit takes it.
@@ -125,6 +127,7 @@ pub(crate) fn as_seen(
             }
             Ok(true)
         }
+        Field::ProofLevel if stays_for_the_owner(tx, issue.id, to, purpose)? => Ok(true),
         // Two who change different ones don't undo each other.
         Field::Owners => Ok(true),
         Field::Labels => labels(tx, issue)?.as_seen(change, purpose),
@@ -184,7 +187,8 @@ pub(crate) fn set(
         Field::Priority => ("priority", to.clone()),
         Field::Estimate => ("estimate", to.clone()),
         Field::DueOn => ("due_on", to.clone()),
-        Field::ProofLevel => return set_proof_level(tx, issue, rule, to),
+        Field::ProofLevel if stays_for_the_owner(tx, issue.id, to, purpose)? => return Ok(()),
+        Field::ProofLevel => return set_proof_level(tx, issue.id, to),
         Field::Project => {
             if let Some(project) = to.as_i64() {
                 in_this_team(tx.conn, project, issue.team, &issue.name)?;
@@ -210,8 +214,15 @@ pub(crate) fn set(
             let diff: Diff = object(to).unwrap_or_default();
             let mut labels = labels(tx, issue)?;
             let swap = labels.asked(&diff)?;
+            let level = now(tx.conn, issue, Field::ProofLevel)?;
             if labels.swap_on_issue(tx, &issue.as_issue(), swap, purpose)? {
                 touch(tx, issue.id)?;
+            }
+            // By hand it comes with the label. On the way back somebody has set it since.
+            if matches!(purpose, Purpose::TakeBack { .. })
+                && level != now(tx.conn, issue, Field::ProofLevel)?
+            {
+                changed(issue, Field::ProofLevel, level, purpose)?;
             }
             return Ok(());
         }
@@ -232,21 +243,89 @@ pub(crate) fn set(
 }
 
 /// The history says which level counted before and which does now. Without one of its own
-/// that is what the team's rules say.
-fn set_proof_level(tx: &Tx, issue: &Thing, rule: &Rule, to: &Value) -> Result<(), CoreError> {
-    let own = issue.column(tx.conn, "proof_level")?;
+/// that is what the team's rules say. It also says whether a label for the owner's own look was
+/// there to see, for whoever takes this back.
+pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), CoreError> {
+    let own = json!(own_level(tx.conn, issue)?);
     if own == *to {
         return Ok(());
     }
-    let before = proof_level(tx.conn, issue.id)?;
-    issue.store(tx, "proof_level", to)?;
-    touch(tx, issue.id)?;
-    let after = proof_level(tx.conn, issue.id)?;
-    issue
-        .said()
+    let before = proof_level(tx.conn, issue)?;
+    tx.conn.execute(
+        "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
+        params![to.as_str(), issue],
+    )?;
+    touch(tx, issue)?;
+    let after = proof_level(tx.conn, issue)?;
+    let looks = own_looks(tx.conn, issue)?;
+    let was_there = one_was_there(tx, issue, &looks)?;
+    Said::of_issue(issue)
         .note("proof_level", json!(before), json!(after))
+        .note("own_look", json!(was_there), json!(one_shows(&looks)))
         .field(Field::ProofLevel, own, to.clone())
-        .save(tx, rule.event)
+        .save(tx, "issue.proof_level")
+}
+
+/// Whether an issue keeps the owner's level although what gave it that is taken back, because a
+/// label for the owner's own look is on that didn't come with the same step. One in the trash
+/// doesn't count.
+///
+/// That goes by how it was when this line was written, and not by when the label came on: if one
+/// was there to see before that step, somebody had chosen the other level beside it, and gets
+/// that back.
+pub(crate) fn stays_for_the_owner(
+    tx: &Tx,
+    issue: i64,
+    to: &Value,
+    purpose: Purpose,
+) -> Result<bool, CoreError> {
+    let Purpose::TakeBack { event, .. } = purpose else {
+        return Ok(false);
+    };
+    if to == "owner" || own_level(tx.conn, issue)?.as_deref() != Some("owner") {
+        return Ok(false);
+    }
+    let looks = own_looks(tx.conn, issue)?;
+    let came = came_in_this_step(tx.conn, issue, event)?;
+    // Those that come off again with the same step don't count.
+    let mut looks = looks.iter().filter(|look| look.shows);
+    let stays = looks.any(|look| !came.contains(&look.id));
+    let was_there = Event::read(tx.conn, event)?.before["own_look"] == true;
+    Ok(stays && !was_there)
+}
+
+/// Whether one of these labels for the owner's own look was there to see before this step.
+pub(crate) fn one_was_there(tx: &Tx, issue: i64, looks: &[Worn]) -> Result<bool, CoreError> {
+    let came = match tx.call {
+        // A step has the number of its first event.
+        Some(call) => came_in_this_step(tx.conn, issue, call.step)?,
+        None => Vec::new(),
+    };
+    let mut looks = looks.iter().filter(|look| look.shows);
+    Ok(looks.any(|look| !came.contains(&look.id)))
+}
+
+/// The labels for the owner's own look that an issue got in the same step as this event.
+fn came_in_this_step(conn: &Connection, issue: i64, event: i64) -> Result<Vec<i64>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT DISTINCT label.value, labels.grp, labels.name
+         FROM events it JOIN events made ON made.issue_id = ?1 AND made.id >= it.step
+             AND made.step = it.step
+         JOIN json_each(coalesce(made.after -> 'fields' -> 'labels' -> 'add',
+                                 made.after -> 'labels')) label
+         JOIN labels ON labels.id = label.value
+         WHERE it.id = ?2 AND made.kind IN ('issue.label', 'issue.team')
+           AND label.value NOT IN (SELECT value FROM json_each(coalesce(made.before -> 'labels', '[]')))",
+    )?;
+    let mut rows = statement.query([issue, event])?;
+    let mut came = Vec::new();
+    while let Some(row) = rows.next()? {
+        let (group, name): (Option<String>, String) = (row.get(1)?, row.get(2)?);
+        if own_look(group.as_deref(), &name) {
+            came.push(row.get(0)?);
+        }
+    }
+    Ok(came)
 }
 
 fn set_status(

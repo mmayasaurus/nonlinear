@@ -16,6 +16,7 @@ use crate::error::given_back;
 use crate::history_fields::{comment_is_outside, field_words};
 use crate::issues::{OUTSIDE, breaks_line, find_issue};
 use crate::label_names::in_group;
+use crate::pulls::about_a_pull;
 use crate::sizes::at_once;
 use crate::undo_rules::Verdict;
 use crate::views::{Text, file_is_outside, shown};
@@ -40,6 +41,17 @@ impl Store {
         before: Option<i64>,
         limit: u32,
     ) -> Result<Vec<HistoryLine>, CoreError> {
+        self.history_at(issue, before, limit)
+            .map(|(lines, _)| lines)
+    }
+
+    /// The newest event in the same snapshot, even for the history of just one issue.
+    pub fn history_at(
+        &self,
+        issue: Option<&str>,
+        before: Option<i64>,
+        limit: u32,
+    ) -> Result<(Vec<HistoryLine>, crate::Newest), CoreError> {
         at_once(limit as usize, "lines of the history")?;
         self.read(|conn| {
             let before = before.unwrap_or(i64::MAX);
@@ -49,7 +61,7 @@ impl Store {
                            LEFT JOIN issues ON issues.id = issue_id
                            LEFT JOIN teams ON teams.id = team_id";
             let last = "ORDER BY events.id DESC LIMIT";
-            match issue {
+            let history = match issue {
                 Some(issue) => {
                     let issue = find_issue(conn, issue)?.id;
                     let sql = format!("{columns} WHERE issue_id = ?1 AND events.id < ?2 {last} ?3");
@@ -59,7 +71,8 @@ impl Store {
                     let sql = format!("{columns} WHERE events.id < ?1 {last} ?2");
                     lines(conn, &sql, params![before, limit])
                 }
-            }
+            }?;
+            Ok((history, crate::changes::newest(conn)?))
         })
     }
 }
@@ -203,10 +216,13 @@ fn words(
         }
         "account.add" | "project.add" | "status.add" | "crew.add" => text("name"),
         "hooks.add" | "hooks.take_away" => text("place"),
-        "issue.status" => text("status").map(|status| match stuck(side) {
-            Some(why) => format!("{status}, stuck: {why}"),
-            None => status,
+        "issue.status" => text("status").map(|status| match (stuck(side), number("pull")) {
+            (Some(why), _) => format!("{status}, stuck: {why}"),
+            (None, Some(pull)) => format!("{status}, because of pull request {pull}"),
+            (None, None) => status,
         }),
+        "pull.change" | "pull.new" => about_a_pull(conn, side)?,
+        "repo.name" => text("name"),
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
         "issue.relate" | "issue.unrelate" => relation(side),
@@ -278,7 +294,7 @@ fn words(
             1 => "1 reply older than 7 days".into(),
             _ => format!("{replies} replies older than 7 days"),
         }),
-        "pref.set" => text("pref"),
+        "draft.set" | "pref.set" => text("pref"),
         "owner.name" => text("name"),
         // Before it the one that went, and after it the one that everything has instead.
         "label.join" | "label.unjoin" => {
@@ -426,6 +442,7 @@ fn ending(reason: &str, said: Option<String>) -> String {
         "owner" => "The owner ended it",
         "moved" => "The owner gave the issue to someone else",
         "finished" => "It was done",
+        "merged" => "A pull request was merged",
         "waiting" => "Took something else while this waited for an answer",
         "checked" => "The check was over",
         "new status" => "It was given another status",

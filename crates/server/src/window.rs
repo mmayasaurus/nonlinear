@@ -14,6 +14,7 @@ use crate::auth::Address;
 use crate::copies::{For, plain_name};
 use crate::desk::{AtIt, Desk};
 use crate::door::{App, blocking};
+use crate::github;
 use crate::listen::Link;
 use crate::programs::Places;
 use crate::refusal::Refusal;
@@ -62,6 +63,7 @@ pub(crate) async fn answer(
     op: WindowOp,
     ctx: Ctx,
     link: Option<&Link>,
+    newest: &mut Option<nonlinear_wire::Newest>,
 ) -> Result<Value, Refusal> {
     let app = Arc::clone(app);
     match op {
@@ -75,10 +77,12 @@ pub(crate) async fn answer(
             before,
             limit,
         } => {
-            at_the_store(app, move |app| {
-                value(app.store.history(issue.as_deref(), before, limit))
+            let (lines, at) = at_the_store(app, move |app| {
+                Ok(app.store.history_at(issue.as_deref(), before, limit)?)
             })
-            .await
+            .await?;
+            *newest = Some(at);
+            value(Ok(lines))
         }
         WindowOp::ChangesSince { at } => {
             at_the_store(app, move |app| value(app.live.since(&app.store, at))).await
@@ -96,7 +100,26 @@ pub(crate) async fn answer(
         WindowOp::SetPref { key, value: to } => {
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }
+        WindowOp::SetDraft {
+            key,
+            there,
+            value: to,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.set_draft(&ctx, &key, there.as_deref(), to))
+            })
+            .await
+        }
+        WindowOp::Drafts => at_the_store(app, |app| value(app.store.drafts())).await,
+        WindowOp::DraftsNamed { keys } => {
+            at_the_store(app, move |app| value(app.store.drafts_named(&keys))).await
+        }
 
+        WindowOp::GitHub => value(Ok(app.github.now(&app).await?)),
+        WindowOp::ReposToChoose => {
+            takes_its_time(link);
+            value(Ok(github::to_choose(&app).await?))
+        }
         WindowOp::Crew => at_the_store(app, |app| value(app.store.crew_at_work())).await,
         WindowOp::WorkOf { crew } => {
             at_the_store(app, move |app| value(app.store.member_at_work(crew))).await
@@ -273,10 +296,10 @@ fn data(app: &App) -> Result<Option<String>, Refusal> {
 }
 
 /// Does something with the store, as one of the calls that are worked on.
-async fn at_the_store(
+async fn at_the_store<T: Send + 'static>(
     app: Arc<App>,
-    work: impl FnOnce(&App) -> Result<Value, Refusal> + Send + 'static,
-) -> Result<Value, Refusal> {
+    work: impl FnOnce(&App) -> Result<T, Refusal> + Send + 'static,
+) -> Result<T, Refusal> {
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     blocking(move || {
         app.in_place()?;

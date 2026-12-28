@@ -301,6 +301,10 @@ fn the_real_places_are_made_from_the_environment() {
         "/usr/local/bin",
     ];
     assert_eq!(places.search, search.map(PathBuf::from));
+    assert_eq!(
+        places.gh(),
+        search.map(|folder| Path::new(folder).join("gh"))
+    );
     assert_eq!(places.home, Path::new("/h"));
     let accounts = "/h/Library/Application Support/Nonlinear Accounts";
     assert_eq!(places.accounts, Path::new(accounts));
@@ -330,6 +334,7 @@ fn the_real_places_are_made_from_the_environment() {
     ])
     .unwrap();
     assert_eq!(places.search, [PathBuf::from("/tried/.local/bin")]);
+    assert_eq!(places.gh(), [PathBuf::from("/tried/.local/bin/gh")]);
     assert_eq!(places.claude, None);
     assert!(!places.tokens);
     assert_eq!(places.non.as_deref(), Some(Path::new(non)));

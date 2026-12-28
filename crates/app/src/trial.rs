@@ -49,6 +49,23 @@ const LONG: Duration = Duration::from_secs(100);
 /// stand in no other file here.
 const FOR_TRIES: &str = "This copy of Nonlinear takes orders from tries.";
 
+/// The page takes its key and the region before anybody else can. This notes down for a try what
+/// it took, and how often: `keptKey`, `keptRegion` and `taken`. It runs after the app has put them
+/// there, and changes nothing about how they are taken.
+pub const WHAT_THE_PAGE_TAKES: &str = "\
+window.taken = { givenKey: 0, givenRegion: 0 }
+for (const [name, kept] of [['givenKey', 'keptKey'], ['givenRegion', 'keptRegion']]) {
+  const given = Object.getOwnPropertyDescriptor(window, name)
+  if (given) Object.defineProperty(window, name, {
+    configurable: true,
+    get() {
+      window.taken[name] += 1
+      return (window[kept] = given.get.call(window))
+    },
+  })
+}
+";
+
 /// Whether the folder for test data is treated as the everyday one.
 pub fn as_everyday() -> bool {
     env::var_os("NONLINEAR_TRIAL_KIND").is_some_and(|kind| kind == "everyday")

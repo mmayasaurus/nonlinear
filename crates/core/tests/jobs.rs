@@ -46,7 +46,14 @@ fn replies_go_after_seven_days_and_nothing_else_does() {
 
     b.clock.advance(1);
     b.store.forget_old_replies().unwrap();
-    assert!(!b.store.has_answered(&old).unwrap());
+    let when = nonlinear_core::from_when(b.store.now() - 7 * DAY - 1, b.store.now());
+    let again = b.store.comment(&old, &id, "First.").unwrap_err();
+    assert!(again.to_string().contains(&when), "{again}");
+    assert!(b.store.has_answered(&old).unwrap());
+    assert_eq!(
+        count(&b, "SELECT count(*) FROM requests WHERE reply IS NOT NULL"),
+        1
+    );
     assert!(b.store.has_answered(&fresh).unwrap());
     assert_eq!(b.store.view_issue(&id).unwrap().comments.len(), 2);
     let said = "SELECT count(*) FROM events WHERE kind = 'requests.forget'";
@@ -81,7 +88,7 @@ fn only_whoever_asked_has_an_answer() {
 
 // ---- Trouble ----
 
-const ALL: [Trouble; 7] = [
+const ALL: [Trouble; 9] = [
     Trouble::LateBackup,
     Trouble::Backup,
     Trouble::Housekeeping,
@@ -89,6 +96,8 @@ const ALL: [Trouble; 7] = [
     Trouble::AgentKeys,
     Trouble::Watching,
     Trouble::Emptying,
+    Trouble::GitHubSignIn,
+    Trouble::GitHubProgram,
 ];
 
 #[test]

@@ -23,6 +23,8 @@ use crate::{Actor, CoreError, Ctx, IssueView, Ms, Overlap};
 const NEARBY: usize = 10;
 /// How many of an issue's files are named.
 const FILES_NAMED: i64 = 10;
+/// How many of its pull requests are. Strangers can open many that name it.
+const PULLS_NAMED: usize = 5;
 /// How many handoffs are never left out.
 const HANDOFFS_WHOLE: usize = 2;
 /// How many accounts of how it was resolved a checker reads.
@@ -224,6 +226,7 @@ impl About<'_> {
             lines.push(field_by("Description", &view.description, outside, by));
         }
         lines.extend(self.files()?);
+        lines.extend(self.pulls());
         let comments = view.comments.len();
         if comments > 0 {
             let s = if comments == 1 { "" } else { "s" };
@@ -276,6 +279,25 @@ impl About<'_> {
             ));
         }
         Ok(lines)
+    }
+
+    /// The first few pull requests, and how many others there are. Whoever wrote their titles,
+    /// each counts as from outside.
+    fn pulls(&self) -> Vec<String> {
+        let all = &self.view.pulls;
+        let named = all.iter().take(PULLS_NAMED);
+        let mut lines: Vec<String> = named
+            .map(|pull| field(&pull.label(), &pull.title, true))
+            .collect();
+        let more = all.len().saturating_sub(PULLS_NAMED);
+        if more > 0 {
+            let s = if more == 1 { "" } else { "s" };
+            lines.push(format!(
+                "{more} more pull request{s}. To see them all: non view {}",
+                self.view.id
+            ));
+        }
+        lines
     }
 
     /// Who added a version of a file, if it wasn't whoever proved with it: a

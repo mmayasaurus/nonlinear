@@ -65,7 +65,8 @@ pub(crate) const SECOND_FOLDER: usize =
 pub(crate) const ONE_BACKUP: usize = DATABASE_PATH - "/nonlinear.db".len();
 
 /// How many bytes the name of something that the owner chose can have, and what is kept
-/// for it. In bytes, because only programs write and read them.
+/// for it. In bytes, because only programs write and read them. A draft is somebody's own
+/// words, and can be as long as a description: `WHOLE`.
 pub(crate) const PREF_KEY: usize = 200;
 pub(crate) const PREF: usize = 200 * 1024;
 

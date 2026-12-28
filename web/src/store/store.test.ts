@@ -1,0 +1,3288 @@
+import { afterEach, expect, test, vi } from 'vitest'
+import type { IssueView } from '../wire/IssueView.ts'
+import type { Edit } from '../wire/Edit.ts'
+import type { Field } from '../wire/Field.ts'
+import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import type { Op } from '../wire/Op.ts'
+import type { Reply } from '../wire/Reply.ts'
+import { Lost, Refused, type Carrier } from './carrier.ts'
+import { fewBasics, Listed, row, type Held } from './listed.ts'
+import { asKept, isKeptIn } from './ops.ts'
+import { same } from './shown.ts'
+import { Store, type Patience, type PutAway } from './store.ts'
+import { words } from './words.ts'
+
+/** Waits for something, and never for a time. */
+async function until(what: string, so: () => boolean) {
+  const began = Date.now()
+  while (!so()) {
+    if (Date.now() - began > 10_000) throw new Error(`waited too long for: ${what}`)
+    await new Promise((resolve) => setTimeout(resolve, 1))
+  }
+}
+
+const stores: Store[] = []
+afterEach(() => {
+  for (const store of stores.splice(0)) store.close()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+async function open(server: Carrier, patience: Partial<Patience> = {}) {
+  const store = new Store(server, { first: 2, longest: 5, typing: 5, ...patience })
+  stores.push(store)
+  store.start()
+  await until('the store to be there', () => store.standing().is === 'here')
+  return store
+}
+
+const one = () => new Listed([row('TST-1'), row('TST-2')])
+
+/** One window's own way to the server. It can be cut for this window alone, and its stream can
+    be held up, as when the news of a change is still on its way to it. */
+function wayOf(server: Listed) {
+  let isGone = false
+  let isDeaf = false
+  const waiting: (() => void)[] = []
+  const streams = new Set<AbortController>()
+  const carrier: Carrier = {
+    call: (call, ends) => (isGone ? Promise.reject(new Lost('gone')) : server.call(call, ends)),
+    changes: (at, heard, ends) => {
+      if (isGone) return Promise.reject(new Lost('gone'))
+      const mine = new AbortController()
+      ends.addEventListener('abort', () => { mine.abort() })
+      streams.add(mine)
+      const hears = (said: Reply | null) => {
+        if (isDeaf) waiting.push(() => { heard(said) })
+        else heard(said)
+      }
+      return server.changes(at, hears, mine.signal)
+    },
+    file: server.file,
+  }
+  return {
+    carrier,
+    away: () => {
+      isGone = true
+      for (const stream of streams) stream.abort()
+      streams.clear()
+    },
+    back: () => { isGone = false },
+    deaf: () => { isDeaf = true },
+    hears: () => {
+      isDeaf = false
+      for (const tell of waiting.splice(0)) tell()
+    },
+  }
+}
+
+const draftOn = (server: Listed, key: string) => (server.drafts.get(key)?.value as { text?: string } | undefined)?.text
+
+const edit = (id: string, field: Field, from: JsonValue, to: JsonValue): Edit[] => [
+  { what: { issue: id }, changes: [{ field, from, to }] },
+]
+
+/** Every title that a screen gets to see. */
+function titles(store: Store, id = 'TST-1'): (string | undefined)[] {
+  const seen = [store.row(id)?.title]
+  store.subscribe(() => {
+    const now = store.row(id)?.title
+    if (now !== seen.at(-1)) seen.push(now)
+  })
+  return seen
+}
+
+const held = (server: Listed): Held => {
+  const [first] = server.held
+  if (!first) throw new Error('nothing waits')
+  return first
+}
+
+const outcome = (promise: Promise<unknown>) => promise.then(() => 'kept', (why: unknown) => why)
+
+/** Each text that the window says it put away, as `<NotSaved />` hears of it. */
+function putAwayIn(store: Store): PutAway[] {
+  const all: PutAway[] = []
+  store.onPutAway((one) => all.push(one))
+  return all
+}
+
+/** The owner types a title and presses Enter. Somebody else was first, so the window asks. */
+async function asksAboutTheTitle(server: Listed, store: Store, field: 'title' | 'area' = 'title') {
+  store.write('TST-1', field, 'Mine', 'As it was')
+  server.change('TST-1', { [field]: 'Theirs' })
+  await until('their text', () => store.row('TST-1')?.[field] === 'Theirs')
+  store.saveField({ issue: 'TST-1' }, field, 'shown')?.catch(() => undefined)
+  await until('the question', () => store.unsaved().some(({ state }) => state === 'changed'))
+  const asked = store.unsaved().find(({ state }) => state === 'changed')
+  if (!asked) throw new Error('nothing is asked')
+  return asked
+}
+
+test('a change by an agent shows without a reload', async () => {
+  const server = one()
+  const store = await open(server)
+  const [, second] = store.rows()
+  server.change('TST-1', { title: 'By an agent' })
+  await until('the title', () => store.row('TST-1')?.title === 'By an agent')
+  expect(store.rows().map(({ title }) => title)).toEqual(['By an agent', 'The issue TST-2'])
+  // What didn't change is the same object, so it isn't drawn again.
+  expect(store.rows()[1]).toBe(second)
+  // Also if it was named, and came again as it was.
+  server.change('TST-2', {})
+  server.change('TST-3', {})
+  await until('the new one', () => store.rows().length === 3)
+  expect(store.rows()[1]).toBe(second)
+  server.change('TST-1', null)
+  await until('it to go', () => store.row('TST-1') === undefined)
+})
+
+test('an edit shows at once, and stays without a jump when the server has it', async () => {
+  const server = one()
+  const store = await open(server)
+  const seen = titles(store)
+  const saved = store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine'))
+  expect(store.row('TST-1')?.title).toBe('Mine')
+  expect(store.unsaved()).toMatchObject([{ state: 'saving' }])
+  await saved
+  await until('all to be here', () => store.unsaved().length === 0)
+  server.change('TST-2', { title: 'x' })
+  await until('the next change', () => store.row('TST-2')?.title === 'x')
+  expect(seen).toEqual(['The issue TST-1', 'Mine'])
+})
+
+test('an edit that is refused is taken back with the server’s own sentence', async () => {
+  const server = one()
+  server.byHand.add('edit')
+  const store = await open(server)
+  const seen = titles(store)
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  held(server).refuse(400, 'A title can have 200 characters at most.')
+  expect(await saved).toBeInstanceOf(Refused)
+  await until('it to be taken back', () => store.row('TST-1')?.title === 'The issue TST-1')
+  expect(seen).toEqual(['The issue TST-1', 'Mine', 'The issue TST-1'])
+  // And what was typed is still there, until somebody lets it go.
+  const [left] = store.unsaved()
+  expect(left).toMatchObject({ state: 'refused', says: 'A title can have 200 characters at most.' })
+  expect(left?.op).toEqual({ edit: edit('TST-1', 'title', 'The issue TST-1', 'Mine') })
+  left?.drop()
+  expect(store.unsaved()).toEqual([])
+})
+
+test('both values are there when the field has moved on, and either can win', async () => {
+  for (const which of ['mine', 'theirs'] as const) {
+    const server = one()
+    const store = await open(server)
+    const said = putAwayIn(store)
+    server.byHand.add('edit')
+    const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+    server.change('TST-1', { title: 'Theirs' })
+    held(server).answer()
+    expect(await saved).toBeInstanceOf(Refused)
+    await until('theirs to show', () => store.row('TST-1')?.title === 'Theirs')
+    const [changed] = store.unsaved()
+    expect(changed).toMatchObject({
+      state: 'changed',
+      both: { about: 'TST-1', field: 'title', now: 'Theirs', mine: 'Mine' },
+    })
+    server.byHand.clear()
+    changed?.answer(which)
+    await until('it to be over', () => store.unsaved().length === 0)
+    expect(server.rows.get('TST-1')?.title).toBe(which === 'mine' ? 'Mine' : 'Theirs')
+    // The text that lost is put away, and the window says so. It is no draft of the field.
+    expect(said).toMatchObject(which === 'theirs' ? [{ what: { issue: 'TST-1' }, field: 'title', text: 'Mine' }] : [])
+    expect(store.drafts('TST-1').drafts).toEqual({})
+    expect(server.drafts.has('draft.TST-1.title')).toBe(false)
+  }
+})
+
+/** Two issues get a new title in one call, and somebody else changes one of them first. */
+async function oneOfTwoClashes(which: 'TST-1' | 'TST-2') {
+  const server = new Listed([row('TST-1', { title: 'One' }), row('TST-2', { title: 'Two' })])
+  const store = await open(server)
+  const said = putAwayIn(store)
+  server.byHand.add('edit')
+  const saved = outcome(
+    store.edit([
+      { what: { issue: 'TST-1' }, changes: [{ field: 'title', from: 'One', to: 'Mine for TST-1' }] },
+      { what: { issue: 'TST-2' }, changes: [{ field: 'title', from: 'Two', to: 'Mine for TST-2' }] },
+    ]),
+  )
+  server.change(which, { title: 'Theirs' })
+  held(server).answer()
+  expect(await saved).toBeInstanceOf(Refused)
+  await until('theirs to show', () => store.row(which)?.title === 'Theirs')
+  server.byHand.clear()
+  const [asked] = store.unsaved()
+  const edits = () => server.sent.flatMap(({ op }) => (typeof op === 'object' && 'edit' in op ? [op.edit] : []))
+  return { server, store, said, asked, edits }
+}
+
+for (const which of ['TST-1', 'TST-2'] as const) {
+  const other = which === 'TST-1' ? 'TST-2' : 'TST-1'
+  test(`a conflict in an edit of several issues is about the one that somebody else changed: ${which}`, async () => {
+    // What is shown is that issue's, and not the first one's that has such a field.
+    const { asked } = await oneOfTwoClashes(which)
+    expect(asked).toMatchObject({
+      state: 'changed',
+      both: { about: which, what: { issue: which }, field: 'title', now: 'Theirs', mine: `Mine for ${which}` },
+    })
+
+    // "Mine" expects what was shown of that issue. Of the other one, what it expected before.
+    const mine = await oneOfTwoClashes(which)
+    mine.asked?.answer('mine', 'Theirs')
+    await until('it to be saved', () => mine.store.unsaved().length === 0)
+    expect([mine.server.rows.get(which)?.title, mine.server.rows.get(other)?.title]).toEqual([`Mine for ${which}`, `Mine for ${other}`])
+    const from = (id: string) => mine.edits().at(-1)?.find(({ what }) => same(what, { issue: id }))?.changes[0]?.from
+    expect([from(which), from(other)]).toEqual(['Theirs', other === 'TST-1' ? 'One' : 'Two'])
+    expect(mine.said).toEqual([])
+
+    // "Both" is made of that issue's two texts.
+    const both = await oneOfTwoClashes(which)
+    both.asked?.answer('both', 'Theirs')
+    await until('it to be saved', () => both.store.unsaved().length === 0)
+    expect([both.server.rows.get(which)?.title, both.server.rows.get(other)?.title]).toEqual([`Theirs Mine for ${which}`, `Mine for ${other}`])
+
+    // "Theirs" puts that issue's text away, and says so. Nobody asked about the other issue:
+    // its title is saved.
+    const theirs = await oneOfTwoClashes(which)
+    theirs.asked?.answer('theirs', 'Theirs')
+    await until('the rest to be saved', () => theirs.store.unsaved().length === 0 && theirs.server.rows.get(other)?.title === `Mine for ${other}`)
+    expect(theirs.server.rows.get(which)?.title).toBe('Theirs')
+    expect(theirs.said).toMatchObject([{ what: { issue: which }, field: 'title', text: `Mine for ${which}` }])
+    expect(theirs.said).toHaveLength(1)
+    expect(theirs.edits().at(-1)).toEqual([{ what: { issue: other }, changes: [{ field: 'title', from: other === 'TST-1' ? 'One' : 'Two', to: `Mine for ${other}` }] }])
+  })
+}
+
+test('which thing a conflict is about is what the server says, in the words of the call', async () => {
+  const server = one()
+  server.byHand.add('edit')
+  const store = await open(server)
+  const refusedWith = async (edits: Edit[], detail: JsonValue) => {
+    const saved = outcome(store.edit(edits))
+    held(server).refuse(409, 'Another one by now.', detail)
+    await saved
+    const asked = store.unsaved().at(-1)
+    return asked?.both
+  }
+  const goals: Edit[] = [
+    { what: { project: 7 }, changes: [{ field: 'goal', from: 'Old', to: 'Mine for 7' }] },
+    { what: { project: 8 }, changes: [{ field: 'goal', from: 'Old', to: 'Mine for 8' }] },
+  ]
+  // A project is called by its name in a sentence. Only `changed` says which one it is.
+  expect(await refusedWith(goals, { what: 'the project "Eight"', field: 'goal', now: 'Theirs', changed: { project: 8 } })).toMatchObject({
+    what: { project: 8 }, mine: 'Mine for 8',
+  })
+  // An issue that has another ID by now is named as the call named it.
+  const titles: Edit[] = [edit('TST-1', 'title', 'a', 'Mine for TST-1')[0], edit('TST-2', 'title', 'a', 'Mine for TST-2')[0]].flatMap((one) => one ?? [])
+  expect(await refusedWith(titles, { what: 'OTH-1', field: 'title', now: 'Theirs', changed: { issue: 'TST-2' } })).toMatchObject({
+    what: { issue: 'TST-2' }, mine: 'Mine for TST-2',
+  })
+  // A server that doesn't say it: then by the ID in its sentence, if the call has that.
+  expect(await refusedWith(titles, { what: 'TST-2', field: 'title', now: 'Theirs' })).toMatchObject({ what: { issue: 'TST-2' }, mine: 'Mine for TST-2' })
+  // And a field of another thing in the same call is never taken for it.
+  const mixed: Edit[] = [
+    { what: { issue: 'TST-1' }, changes: [{ field: 'title', from: 'a', to: 'A title' }, { field: 'priority', from: 0, to: 1 }] },
+    { what: { issue: 'TST-2' }, changes: [{ field: 'priority', from: 0, to: 2 }] },
+  ]
+  expect(await refusedWith(mixed, { what: 'TST-2', field: 'priority', now: 3, changed: { issue: 'TST-2' } })).toMatchObject({ what: { issue: 'TST-2' }, mine: 2 })
+})
+
+test('a conflict about a project, a team or a comment shows what is there now, and not only what was there at the refusal', async () => {
+  const project = { id: 7, team: 'TST', name: 'Seven', goal: 'Old', color: null, state: 'planned', priority: 0, labels: [], lead: null, starts_on: null, due_on: null, health: null, agreement: '', orchestrator: null, shown_name: null }
+  const team = fewBasics.teams[0]
+  if (!team) throw new Error('There is no team.')
+  const cases = [
+    { what: { project: 7 }, field: 'goal', part: 'projects', now: (goal: string) => ({ projects: [{ ...project, goal }] }) },
+    { what: { team: 'TST' }, field: 'name', part: 'teams', now: (name: string) => ({ teams: [{ ...team, name }] }) },
+  ] as const
+  for (const { what, field, part, now } of cases) {
+    const server = new Listed([row('TST-1')], now('Old'))
+    const store = await open(server)
+    server.byHand.add('edit')
+    const saved = outcome(store.edit([{ what, changes: [{ field, from: 'Old', to: 'Mine' }] }]))
+    server.changePart(part, now('First'))
+    held(server).refuse(409, 'Another one by now.', { what: 'it', field, now: 'First', changed: what })
+    await saved
+    expect(store.unsaved()[0]?.both).toMatchObject({ what, now: 'First', mine: 'Mine' })
+    server.changePart(part, now('Latest'))
+    await until('the latest to be known', () => store.unsaved()[0]?.both?.now === 'Latest')
+    // "Mine" expects what is there, so it isn't refused a second time for that.
+    server.byHand.clear()
+    server.answers = { edit: () => [1] }
+    store.unsaved()[0]?.answer('mine', store.unsaved()[0]?.both?.now)
+    await until('it to be saved', () => store.unsaved().length === 0)
+    const last = server.sent.flatMap(({ op }) => (typeof op === 'object' && 'edit' in op ? [op.edit] : [])).at(-1)
+    expect(last).toEqual([{ what, changes: [{ field, from: 'Latest', to: 'Mine' }] }])
+  }
+
+  // A comment is on the page of its issue, if a screen shows that.
+  const server = new Listed([row('TST-1')])
+  let body = 'Old'
+  server.answers = { view: () => ({ id: 'TST-1', title: 'The issue TST-1', comments: [{ id: 5, body }] }) }
+  const store = await open(server)
+  store.watch({ view: { id: 'TST-1' } }, { issues: ['TST-1'] })
+  server.byHand.add('edit')
+  const saved = outcome(store.edit([{ what: { comment: 5 }, changes: [{ field: 'body', from: 'Old', to: 'Mine' }] }]))
+  body = 'First'
+  held(server).refuse(409, 'Another one by now.', { what: 'the comment', field: 'body', now: 'First', changed: { comment: 5 } })
+  await saved
+  expect(store.unsaved()[0]?.both).toMatchObject({ now: 'First', mine: 'Mine' })
+  body = 'Latest'
+  server.change('TST-1', {})
+  await until('the latest to be known', () => store.unsaved()[0]?.both?.now === 'Latest')
+})
+
+test('of two edits to one field the last one counts, also if the first is slow or refused', async () => {
+  for (const first of ['answered late', 'refused', 'changed'] as const) {
+    const server = one()
+    const store = await open(server)
+    server.byHand.add('edit')
+    const seen = titles(store)
+    const both = [
+      outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'First'))),
+      outcome(store.edit(edit('TST-1', 'title', 'First', 'Second'))),
+    ]
+    // The second waits, so no two answers can overtake each other.
+    expect(server.held).toHaveLength(1)
+    if (first === 'refused') held(server).refuse(400, 'No.')
+    else {
+      if (first === 'changed') server.change('TST-1', { title: 'Theirs' })
+      held(server).answer()
+    }
+    await until('the second to be sent', () => server.held.length === 1)
+    held(server).answer()
+    await Promise.all(both)
+    if (first === 'changed') {
+      await until('both values', () => store.unsaved()[0]?.state === 'changed')
+      expect(store.unsaved()).toHaveLength(1)
+      expect(store.unsaved()[0]?.both).toMatchObject({ now: 'Theirs', mine: 'Second' })
+      continue
+    }
+    await until('all to be here', () => store.unsaved().length === 0)
+    expect(server.rows.get('TST-1')?.title).toBe('Second')
+    expect(store.row('TST-1')?.title).toBe('Second')
+    expect(seen).toEqual(['The issue TST-1', 'First', 'Second'])
+  }
+})
+
+test('nothing jumps while somebody else changes the same row', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit')
+  const seen = titles(store)
+  const saved = store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine'))
+  for (const priority of [1, 2, 3]) {
+    server.change('TST-1', { priority })
+    await until('the priority', () => store.row('TST-1')?.priority === priority)
+  }
+  held(server).answer()
+  await saved
+  await until('all to be here', () => store.unsaved().length === 0)
+  expect(store.row('TST-1')).toMatchObject({ title: 'Mine', priority: 3 })
+  expect(seen).toEqual(['The issue TST-1', 'Mine'])
+})
+
+test('an answer that got lost: it is sent again as the same request, and done once', async () => {
+  for (const done of [true, false]) {
+    const server = one()
+    const store = await open(server)
+    server.byHand.add('comment')
+    const saved = store.call({ comment: { id: 'TST-1', body: 'Some words' } })
+    let count = 0
+    server.answers = { comment: () => ++count }
+    held(server).lose({ done })
+    server.goAway()
+    await until('the window to notice', () => store.standing().is === 'away')
+    expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.onlyHere }])
+    server.byHand.clear()
+    server.comeBack('two')
+    expect(await saved).toBe(1)
+    expect(count).toBe(1)
+    const ids = server.sent.filter(({ op }) => typeof op === 'object' && 'comment' in op).map(({ request_id }) => request_id)
+    // It may go more than once before the window notices that nobody is there.
+    expect(ids.length).toBeGreaterThan(1)
+    expect(new Set(ids).size).toBe(1)
+    expect(store.unsaved()).toEqual([])
+  }
+})
+
+test('what opens something on the Mac is never asked for twice', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('pick_folder')
+  const picked = outcome(store.call({ window: { pick_folder: { why: 'Where to' } } }))
+  held(server).lose()
+  expect(await picked).toEqual(new Lost(words.unsureOnce))
+  expect(server.names().filter((name) => name === 'pick_folder')).toHaveLength(1)
+})
+
+test('while the server is away everything stays, and it comes back by itself', async () => {
+  const server = one()
+  const store = await open(server)
+  const before = store.rows()
+  expect(store.notNow()).toBeUndefined()
+  const left = Date.now()
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const standing = store.standing()
+  expect(standing.is === 'away' && standing.asOf).toBeGreaterThanOrEqual(left - 1000)
+  expect(store.rows()).toBe(before)
+  expect(store.notNow()).toBe(words.notWhileAway)
+  expect(await outcome(store.call({ search: { words: 'x', limit: 5 } }))).toEqual(new Lost(words.away))
+  server.change('TST-1', { title: 'Meanwhile' })
+  server.comeBack()
+  await until('it to be back', () => store.standing().is === 'here')
+  expect(store.row('TST-1')?.title).toBe('Meanwhile')
+  expect(store.notNow()).toBeUndefined()
+})
+
+test('what was typed while the server was away is saved as soon as it is back', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  store.write('TST-1', 'comment', 'Half a sentence')
+  const saved = store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine'))
+  const { drafts, states } = store.drafts('TST-1')
+  expect(drafts).toEqual({ comment: { from: '', text: 'Half a sentence' } })
+  expect(states).toEqual({ comment: { state: 'only_here', says: words.onlyHere } })
+  server.comeBack('two')
+  await saved
+  await until('the draft', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  expect(server.drafts.get('draft.TST-1.comment')?.value).toEqual({ from: '', text: 'Half a sentence' })
+  expect(server.rows.get('TST-1')?.title).toBe('Mine')
+})
+
+test('a server with other data: all is loaded anew, and nothing typed goes there by itself', async () => {
+  const server = one()
+  const store = await open(server)
+  for (let i = 0; i < 5; i++) server.change('TST-2', { priority: i })
+  await until('the priority', () => store.row('TST-2')?.priority === 4)
+  for (const at of [2, 40]) {
+    // An older one, and one that has gone further than this window had seen.
+    server.goAway()
+    await until('the window to notice', () => store.standing().is === 'away')
+    const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', `Mine ${String(at)}`)))
+    store.write('TST-1', 'comment', 'Half a sentence')
+    const other = `Of the backup ${String(at)}`
+    server.comeBack(`life ${String(at)}`, { rows: [row('TST-1', { title: other })], at })
+    await until('the other data', () => store.standing().is === 'here')
+    expect(await saved).toEqual(new Lost(words.otherData))
+    expect(store.rows()).toHaveLength(1)
+    expect(server.rows.get('TST-1')?.title).toBe(other)
+    // Nor does the row say so: in the other data it can be another issue.
+    expect(store.row('TST-1')?.title).toBe(other)
+    expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
+    expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Half a sentence')
+    expect(store.drafts('TST-1').states['comment']).toEqual({ state: 'only_here', says: words.otherData })
+    // Whoever looks at it can still save it, for what is there now.
+    const mine = store.unsaved().find(({ op }) => typeof op === 'object' && 'edit' in op)
+    expect(mine).toMatchObject({ state: 'only_here', says: words.otherData, needsYou: true })
+    mine?.again()
+    await until('it to be saved', () => server.rows.get('TST-1')?.title === `Mine ${String(at)}`)
+    // Typing on saves it in the usual way.
+    store.write('TST-1', 'comment', 'A whole sentence.')
+    await until('the draft', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+    store.write('TST-1', 'comment', null)
+    await until('no draft', () => !server.drafts.has('draft.TST-1.comment'))
+    await until('all to be here', () => store.unsaved().length === 0)
+    server.change('TST-1', { title: 'The issue TST-1' })
+    await until('the old title', () => store.row('TST-1')?.title === 'The issue TST-1')
+  }
+})
+
+test('Nonlinear was started again: this window says so, and keeps what is only here', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('comment')
+  const comment = outcome(store.call({ comment: { id: 'TST-1', body: 'Some words' } }))
+  store.write('TST-1', 'description', 'A long text')
+  server.isOver = true
+  server.goAway()
+  server.isGone = false
+  await until('the window to notice', () => store.standing().is === 'over')
+  expect(store.standing()).toMatchObject({ is: 'over', says: 'Nonlinear was started again.' })
+  expect(await comment).toEqual(new Lost(words.overUnsure))
+  expect(store.notNow()).toBe(words.notInThisWindow)
+  expect(store.drafts('TST-1').drafts['description']?.text).toBe('A long text')
+  expect(store.drafts('TST-1').states['description']).toEqual({ state: 'only_here', says: words.over })
+  expect(store.unsaved().map(({ says }) => says).sort()).toEqual([words.over, words.overUnsure].sort())
+  // What is typed after that is kept, and called by its name too.
+  store.write('TST-1', 'description', 'A longer text')
+  await until('it to be in the list', () => JSON.stringify(store.unsaved()).includes('A longer text'))
+  expect(store.rows()).toHaveLength(2)
+})
+
+test('after a break the window asks from the last number it saw, and misses nothing', async () => {
+  const server = one()
+  const store = await open(server)
+  for (let i = 1; i <= 500; i++) {
+    server.change(`TST-${String((i % 40) + 1)}`, i % 7 === 0 ? null : { title: `Title ${String(i)}` })
+    if (i % 25 === 0) server.cut()
+    if (i % 10 === 0) await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+  const fresh = await open(server)
+  await until('the same as a fresh load', () => JSON.stringify(store.rows()) === JSON.stringify(fresh.rows()))
+  // It never loaded everything again.
+  const all = server.sent.filter(({ op }) => JSON.stringify(op).includes('"current"'))
+  expect(all).toHaveLength(2)
+})
+
+test('after too many changes it loads everything anew', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  server.rows = new Map([['TST-9', row('TST-9')]])
+  server.at = 0
+  server.comeBack()
+  await until('it to be back', () => store.standing().is === 'here')
+  expect(store.rows().map(({ id }) => id)).toEqual(['TST-9'])
+})
+
+test('a choice shows at once, and the last one counts', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_pref')
+  for (const value of ['one', 'two', 'three']) {
+    store.setPref('list.height', value)
+    expect(store.pref('list.height')).toBe(value)
+  }
+  held(server).answer()
+  await until('the last one to be sent', () => server.held.length === 1)
+  held(server).answer()
+  await until('all to be here', () => store.unsaved().length === 0)
+  expect(server.basics.prefs['list.height']).toBe('three')
+  expect(store.pref('list.height')).toBe('three')
+  expect(server.names().filter((name) => name === 'set_pref')).toHaveLength(2)
+  // One that is refused is taken back.
+  store.setPref('list.height', 'too long')
+  held(server).refuse(400, 'Make it shorter.')
+  await until('it to be taken back', () => store.pref('list.height') === 'three')
+  expect(store.unsaved()).toMatchObject([{ state: 'refused', says: 'Make it shorter.' }])
+})
+
+test('a draft that is refused stays in its field', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_draft')
+  store.write('TST-1', 'description', 'Much too long')
+  await until('it to be sent', () => server.held.length === 1)
+  held(server).refuse(400, 'Make it shorter.')
+  await until('the answer', () => store.drafts('TST-1').states['description']?.state === 'refused')
+  expect(store.drafts('TST-1').drafts['description']?.text).toBe('Much too long')
+  expect(store.unsaved()).toHaveLength(1)
+})
+
+test('what a screen watches is asked for again when what it goes by changes', async () => {
+  const server = one()
+  let count = 0
+  server.answers = { ask_list: () => ++count, view: () => ({ id: 'TST-1', title: `View ${String(++count)}`, comments: [] }) }
+  const store = await open(server)
+  const stop = store.watch('ask_list', { parts: ['asks'] })
+  await until('an answer', () => store.answered('ask_list').answer === 1)
+  server.change('TST-1', { priority: 1 })
+  await until('the row', () => store.row('TST-1')?.priority === 1)
+  expect(store.answered('ask_list').answer).toBe(1)
+  server.changePart('asks', {})
+  await until('the next answer', () => store.answered('ask_list').answer === 2)
+  stop()
+  server.changePart('asks', {})
+  server.change('TST-1', { priority: 2 })
+  await until('the row', () => store.row('TST-1')?.priority === 2)
+  expect(server.names().filter((name) => name === 'ask_list')).toHaveLength(2)
+  // Whoever comes back to it gets what is so now, and not what was.
+  store.watch('ask_list', { parts: ['asks'] })
+  await until('a new answer', () => store.answered('ask_list').answer === 3)
+})
+
+test('a window in which nobody does anything notices too that Nonlinear was started again', async () => {
+  const server = one()
+  const store = await open(server)
+  server.isOver = true
+  server.cut()
+  await until('the window to notice', () => store.standing().is === 'over')
+})
+
+test('what was heard of just before a break is asked for after it', async () => {
+  const server = one()
+  const [store, other] = [await open(server), await open(server)]
+  const breaks = async (name: string, change: () => void) => {
+    server.byHand.add(name)
+    change()
+    await until(`${name} to be asked for`, () => server.held.length === 2)
+    server.goAway()
+    await until('the windows to notice', () => store.standing().is === 'away' && other.standing().is === 'away')
+    server.byHand.clear()
+    server.comeBack()
+    await until('all to be here', () => store.standing().is === 'here' && other.standing().is === 'here')
+  }
+  await breaks('rows', () => { server.change('TST-1', { title: 'By an agent' }) })
+  expect(store.row('TST-1')?.title).toBe('By an agent')
+  const [team] = server.basics.teams
+  await breaks('basics', () => { server.changePart('teams', { teams: team ? [{ ...team, name: 'Another name' }] : [] }) })
+  expect(store.basics()?.teams[0]?.name).toBe('Another name')
+  await breaks('drafts_named', () => { other.write('TST-1', 'comment', 'Hm') })
+  expect(store.drafts('TST-1').drafts).toEqual({ comment: { from: '', text: 'Hm' } })
+})
+
+test('a backup that ends just before what this window has heard of is other data', async () => {
+  const server = one()
+  const store = await open(server)
+  // It hears of an event, and is cut off before it has loaded anything for it.
+  server.byHand.add('rows')
+  server.change('TST-2', { priority: 1 })
+  await until('the rows to be asked for', () => server.held.length === 1)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  server.byHand.clear()
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  // Up to there the backup is the same.
+  server.comeBack('two', { rows: [row('TST-1'), row('TST-2')], at: 1, aBackup: true })
+  expect(await saved).toEqual(new Lost(words.otherData))
+})
+
+test('a server that stops just after this window has heard of something is the same one when it is back', async () => {
+  const server = one()
+  const store = await open(server)
+  // It hears of an event, and is cut off before anything that it asks because of it is answered.
+  server.byHand.add('rows').add('history')
+  server.change('TST-2', { priority: 1 })
+  await until('the rows to be asked for', () => server.held.some(({ name }) => name === 'rows'))
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  server.byHand.clear()
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  server.comeBack('two')
+  // Nobody has to save it again.
+  expect(await saved).toBe('kept')
+  expect(store.unsaved()).toEqual([])
+  expect(store.row('TST-2')?.priority).toBe(1)
+})
+
+test('data without an event that this window was only shown, and never told of, is other data', async () => {
+  const server = one()
+  const store = await open(server)
+  // An agent changes something, and the stream says nothing, as after the Mac has slept. A
+  // screen asks for the issue meanwhile, and so the window shows what the agent did.
+  server.isSilent = true
+  server.change('TST-2', { title: 'By an agent' })
+  const seen: unknown[] = []
+  store.watch({ view: { id: 'TST-2' } }, { issues: ['TST-2'] })
+  server.answers['view'] = () => ({ id: 'TST-2', title: 'By an agent' })
+  store.subscribe(() => seen.push(store.answered({ view: { id: 'TST-2' } }).answer))
+  await until('the issue to be shown', () => seen.some((one) => one !== undefined))
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  // A backup from before the agent's change, in which something else has happened since: it
+  // has as many events as the window was shown.
+  server.isSilent = false
+  server.comeBack('two', { rows: [row('TST-1'), row('TST-2')], at: 1, aBackup: true })
+  server.change('TST-1', { priority: 4 })
+  expect(await saved).toEqual(new Lost(words.otherData))
+  expect(server.rows.get('TST-1')?.title).toBe('The issue TST-1')
+})
+
+test('what is typed while the window still shows the data that is gone is held back as well', async () => {
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  store.write('TST-1', 'title', 'Before the backup', 'The issue TST-1')
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  // Another day's data. The window finds that out, and what it loads of it doesn't come yet.
+  server.byHand.add('rows')
+  server.comeBack('two', { rows: [row('TST-1', { title: 'Of another day' })], at: 40 })
+  await until('the rows to be asked for', () => server.held.some(({ name }) => name === 'rows'))
+  expect(store.row('TST-1')?.title).toBe('The issue TST-1')
+  // Somebody types into what they still see.
+  store.write('TST-1', 'comment', 'For the old board')
+  const saved = outcome(store.call({ comment: { id: 'TST-2', body: 'About the second one' } }))
+  expect(await saved).toEqual(new Lost(words.otherData))
+  server.byHand.clear()
+  held(server).answer()
+  await until('the window to be here', () => store.standing().is === 'here')
+  store.saveDrafts()
+  expect(store.drafts('TST-1').states['comment']).toEqual({ state: 'only_here', says: words.otherData })
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'typed')).toBeUndefined()
+  expect(server.names()).not.toContain('comment')
+  // What is typed into what the window shows of the new data goes.
+  expect(await outcome(store.edit(edit('TST-1', 'title', 'Of another day', 'Mine')))).toBe('kept')
+})
+
+test('older data that has grown again past what this window had only heard of is other data too', async () => {
+  const server = one()
+  const store = await open(server)
+  // It hears of an event, and is cut off before it has loaded anything for it.
+  server.byHand.add('rows')
+  server.change('TST-2', { priority: 1 })
+  await until('the rows to be asked for', () => server.held.length === 1)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  server.byHand.clear()
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  // Up to there the backup is the same. And something else has happened in it since, so it has
+  // as many events as the window had heard of.
+  server.comeBack('two', { rows: [row('TST-1'), row('TST-2')], at: 1, aBackup: true })
+  server.change('TST-2', { priority: 4 })
+  expect(await saved).toEqual(new Lost(words.otherData))
+  expect(server.rows.get('TST-1')?.title).toBe('The issue TST-1')
+})
+
+test('an event that changes nothing on a screen is no reason to take the same data for other data', async () => {
+  const server = one()
+  const store = await open(server)
+  // Such as a sign that an agent was told something.
+  server.changePart('inbox', {})
+  // One turn of the clock: the window has heard of it by then.
+  await new Promise((resolve) => setTimeout(resolve, 1))
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  server.comeBack('two')
+  expect(await saved).toBe('kept')
+})
+
+test('once its stream has ended, a window sends nothing more on its word, also while it still waits for something', async () => {
+  const server = one()
+  const store = await open(server)
+  // Something changes, and the rows that the window asks for because of it don't come.
+  server.byHand.add('rows')
+  server.change('TST-2', { priority: 1 })
+  await until('the rows to be asked for', () => server.held.length === 1)
+  const first = held(server)
+  const sent = () => server.names().filter((name) => name === 'edit').length
+  server.cut()
+  // One turn of the clock: the window has heard of the end of its stream by then.
+  await new Promise((resolve) => setTimeout(resolve, 1))
+  // Who answers at that address from now on is not known: it could be a server with other
+  // data. So what is typed now is not sent.
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  expect(sent()).toBe(0)
+  // It gives up what it had asked, finds the server again, and asks for the rows anew. They
+  // still don't come, and it still sends nothing.
+  await until('the rows to be asked for again', () => server.streams === 1 && server.held.length === 1 && server.held[0] !== first)
+  expect(sent()).toBe(0)
+  // The rows come at last, and with the same data it sends.
+  server.byHand.clear()
+  held(server).answer()
+  expect(await saved).toBe('kept')
+  expect(sent()).toBe(1)
+})
+
+test('a window whose stream has ended doesn’t wait for what it had asked before it looks for the server again', async () => {
+  const server = one()
+  const store = await open(server)
+  // Something changes, and the rows that the window asks for because of it don't come.
+  server.byHand.add('rows')
+  server.change('TST-2', { priority: 1 })
+  await until('the rows to be asked for', () => server.held.length === 1)
+  // The stream ends, and the server is gone. What was asked stays without an answer.
+  server.cut()
+  server.isGone = true
+  expect(server.held).toHaveLength(1)
+  // It says that Nonlinear is away, and not for a minute more that all is well.
+  await until('the window to notice', () => store.standing().is === 'away')
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  expect(store.unsaved()[0]).toMatchObject({ state: 'only_here', says: words.onlyHere })
+  // The server is back, and the old question still has no answer.
+  server.byHand.clear()
+  server.isGone = false
+  expect(await saved).toBe('kept')
+  expect(store.standing().is).toBe('here')
+  expect(store.row('TST-2')?.priority).toBe(1)
+})
+
+test('a server that is just stopping says no to nothing: it is saved by the next one', async () => {
+  const server = one()
+  server.byHand.add('edit')
+  const store = await open(server)
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  held(server).refuse(503, 'Nonlinear is stopping, so nothing was saved.')
+  await until('the next try', () => server.held.length === 1)
+  // It goes by itself, and the window says that it isn't there yet.
+  expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.notTakenYet, needsYou: false }])
+  held(server).answer()
+  expect(await saved).toBe('kept')
+})
+
+test('what was refused just before a break doesn’t stay on the screen', async () => {
+  const server = one()
+  server.byHand.add('edit').add('rows')
+  const opened = open(server)
+  await until('the rows to be asked for', () => server.held.length === 1)
+  held(server).answer()
+  const store = await opened
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  held(server).refuse(400, 'No.')
+  expect(await saved).toBeInstanceOf(Refused)
+  expect(store.row('TST-1')?.title).toBe('Mine')
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  expect(store.row('TST-1')?.title).toBe('The issue TST-1')
+})
+
+test('drafts of the last time are there from the start', async () => {
+  const server = one()
+  server.drafts.set('draft.TST-1.comment', { key: 'draft.TST-1.comment', value: { from: '', text: 'Hm' }, at: 5 })
+  const store = await open(server)
+  expect(store.drafts('TST-1')).toEqual({ drafts: { comment: { from: '', text: 'Hm' } }, states: { comment: { state: 'saved' } } })
+  expect(store.allDrafts()).toEqual([{ about: 'TST-1', name: 'comment', from: '', text: 'Hm', at: 5 }])
+})
+
+test('an answer that is a no says why, and only what isn’t there is gone', async () => {
+  const server = one()
+  server.byHand.add('view')
+  const store = await open(server)
+  for (const [id, status, isGone] of [['TST-1', 400, false], ['TST-9', 404, true]] as const) {
+    const op = { view: { id } }
+    store.watch(op, { issues: [id] })
+    held(server).refuse(status, 'The reason.')
+    await until('the reason', () => store.answered(op).problem !== undefined)
+    expect(store.answered(op)).toEqual({ answer: undefined, problem: 'The reason.', isGone })
+  }
+})
+
+test('nothing is asked of the Mac while the server is away, and it says so', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  expect(await outcome(store.call({ window: { pick_folder: { why: 'Where to' } } }))).toEqual(new Lost(words.away))
+  expect(server.names()).not.toContain('pick_folder')
+})
+
+test('an answer that never comes is no reason to wait for ever', async () => {
+  const server = one()
+  const store = await open(server, { answer: 20 })
+  server.byHand.add('edit')
+  const saved = store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine'))
+  await until('it to be sent again', () => server.names().filter((name) => name === 'edit').length > 1)
+  server.byHand.clear()
+  await saved
+  expect(server.rows.get('TST-1')?.title).toBe('Mine')
+})
+
+test('of two answers to one question the newer one counts', async () => {
+  const server = one()
+  let count = 0
+  server.answers = { ask_list: () => ++count }
+  const store = await open(server)
+  server.byHand.add('ask_list')
+  store.watch('ask_list', { parts: ['asks'] })
+  server.changePart('asks', {})
+  await until('it to be asked again', () => server.held.length === 2)
+  const [first, second] = server.held
+  second?.answer('new')
+  await until('the new answer', () => store.answered('ask_list').answer === 'new')
+  first?.answer('old')
+  server.change('TST-1', { priority: 1 })
+  await until('the next change', () => store.row('TST-1')?.priority === 1)
+  expect(store.answered('ask_list').answer).toBe('new')
+})
+
+test('whoever wants to close the window hears of each letter that isn’t saved', async () => {
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  expect(store.hasUnsaved()).toBe(false)
+  store.write('TST-1', 'comment', 'x')
+  expect(store.hasUnsaved()).toBe(true)
+  // The window goes out of sight, or is closed: then it is saved without a pause.
+  store.saveDrafts()
+  await until('the draft', () => !store.hasUnsaved())
+  expect(server.drafts.get('draft.TST-1.comment')?.value).toEqual({ from: '', text: 'x' })
+  store.write('TST-1', 'comment', 'xy')
+  store.close()
+  expect(server.drafts.get('draft.TST-1.comment')?.value).toEqual({ from: '', text: 'xy' })
+})
+
+test('a server whose stream ends at once isn’t asked without a pause', async () => {
+  const server = one()
+  const store = await open(server, { first: 60_000, longest: 60_000 })
+  let asked = 0
+  const { changes } = server
+  server.changes = async (at, heard, stop) => {
+    asked += 1
+    const ends = changes(at, heard, stop)
+    setTimeout(() => { server.cut() }, 5)
+    await ends
+  }
+  server.cut()
+  // There is nothing to wait for: it is about what doesn't happen.
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(asked).toBeLessThan(2)
+  expect(store.rows()).toHaveLength(2)
+})
+
+/** Moves the clock on, and has the page look at it. Everything else goes on as usual. */
+function onAClock() {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  return (ms: number) => { vi.advanceTimersByTime(ms) }
+}
+const settled = () => new Promise((resolve) => setTimeout(resolve, 5))
+
+test('a connection that has died without a word is noticed by the clock', async () => {
+  const pass = onAClock()
+  const server = one()
+  await open(server)
+  const count = () => server.names().filter((name) => name === 'rows').length
+  // With a sign of life every 15 seconds nothing happens.
+  let asked = 0
+  const { changes } = server
+  server.changes = (...all) => {
+    asked += 1
+    return changes(...all)
+  }
+  for (let i = 0; i < 6; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(asked).toBe(0)
+  expect(count()).toBe(1)
+  pass(60_000)
+  await until('it to ask again', () => asked === 1)
+})
+
+test('when an agent was last heard comes without an event, once a minute', async () => {
+  const pass = onAClock()
+  const claim = { crew: 'agent-a', kind: 'work', since: 0, last_heard: 1, running_quiet: false }
+  const server = new Listed([row('TST-1', { claim }), row('TST-2')])
+  const store = await open(server)
+  server.rows.set('TST-1', row('TST-1', { claim: { ...claim, last_heard: 2 } }))
+  for (let i = 0; i < 5; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await until('the time', () => store.row('TST-1')?.claim?.last_heard === 2)
+  const named = server.sent.filter(({ op }) => JSON.stringify(op).includes('"these"'))
+  expect(JSON.stringify(named.map(({ op }) => op))).not.toContain('TST-2')
+})
+
+test('both texts can go into one, one below the other', async () => {
+  const server = one()
+  const store = await open(server)
+  const add = (text: string) => { server.rows.set('TST-1', { ...row('TST-1'), description: text } as never) }
+  for (const [field, there, both] of [
+    ['description', 'Theirs.\n', 'Theirs.\n\nMine.'],
+    ['title', 'Theirs', 'Theirs Mine.'],
+  ] as const) {
+    if (field === 'description') add(there)
+    else server.change('TST-1', { title: there })
+    await outcome(store.edit(edit('TST-1', field, 'What I saw', 'Mine.')))
+    const [changed] = store.unsaved()
+    expect(changed?.both).toMatchObject({ now: there, mine: 'Mine.' })
+    changed?.answer('both')
+    await until('it to be over', () => store.unsaved().length === 0)
+    expect((server.rows.get('TST-1') as unknown as Record<string, unknown>)[field]).toBe(both)
+  }
+})
+
+test('two values that are no texts can’t be put into one, and nothing is lost by asking', async () => {
+  const server = one()
+  const store = await open(server)
+  server.change('TST-1', { priority: 3 })
+  await outcome(store.edit(edit('TST-1', 'priority', 0, 1)))
+  store.unsaved()[0]?.answer('both')
+  expect(store.unsaved()).toMatchObject([{ state: 'changed', both: { now: 3, mine: 1 } }])
+  expect(server.rows.get('TST-1')?.priority).toBe(3)
+})
+
+test('an answer can go by any issue, and two who watch the same go each by their own', async () => {
+  const server = one()
+  let count = 0
+  server.answers = { ask_list: () => ++count }
+  const store = await open(server)
+  const answer = () => store.answered('ask_list').answer
+  store.watch('ask_list', { issues: ['TST-1'] })
+  const stop = store.watch('ask_list', { issues: ['TST-2'] })
+  await until('an answer', () => answer() === 1)
+  server.change('TST-2', { priority: 1 })
+  await until('the answer for the second', () => answer() === 2)
+  stop()
+  server.change('TST-2', { priority: 2 })
+  await until('the row', () => store.row('TST-2')?.priority === 2)
+  expect(answer()).toBe(2)
+  store.watch('ask_list', { anyIssue: true })
+  server.change('TST-77', {})
+  await until('the answer for any issue', () => answer() === 3)
+})
+
+test('a call without an answer is never sent as a new one, whatever somebody presses', async () => {
+  const server = one()
+  let count = 0
+  server.answers = { comment: () => ++count }
+  const store = await open(server)
+  server.byHand.add('comment')
+  const saved = store.call({ comment: { id: 'TST-1', body: 'Some words' } })
+  held(server).lose({ done: true })
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  store.unsaved()[0]?.again()
+  expect(store.unsaved()).toHaveLength(1)
+  server.byHand.clear()
+  server.comeBack('two')
+  expect(await saved).toBe(1)
+  expect(count).toBe(1)
+})
+
+test('what only waits because Nonlinear is away can be let go, so that the window can be closed, and taken back', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  store.edit(edit('TST-1', 'priority', 0, 2)).catch(() => undefined)
+  store.write('TST-1', 'comment', 'Half a')
+  store.saveDrafts()
+  // The window stays for them, and would for as long as Nonlinear is away.
+  expect(store.leave()).toBe('needs_you')
+  const left = store.unsaved()
+  expect(left).toMatchObject([
+    { state: 'only_here', needsYou: false, canDrop: true, mayBeDone: false },
+    { state: 'only_here', needsYou: false, canDrop: true, mayBeDone: false },
+  ])
+  const undo = left.map((one) => one.drop())
+  expect(store.unsaved()).toEqual([])
+  expect(store.row('TST-1')?.priority).toBe(0)
+  expect(store.drafts('TST-1').drafts).toEqual({})
+  expect(store.leave()).toBe('done')
+  // Whoever takes that back has them again, and they go once Nonlinear is back.
+  for (const back of undo) back()
+  expect(store.unsaved()).toHaveLength(2)
+  expect(store.leave()).toBe('needs_you')
+  server.comeBack()
+  await until('both to be saved', () => server.rows.get('TST-1')?.priority === 2 && draftOn(server, 'draft.TST-1.comment') === 'Half a')
+})
+
+test('what was sent and has no answer can be let go while Nonlinear is away, and says that it may have been done', async () => {
+  const server = one()
+  let count = 0
+  server.answers = { comment: () => ++count }
+  const store = await open(server)
+  server.byHand.add('comment')
+  store.call({ comment: { id: 'TST-1', body: 'Some words' } }).catch(() => undefined)
+  // While it is on its way and Nonlinear is there, its answer comes: nothing to let go.
+  expect(store.unsaved()).toMatchObject([{ state: 'saving', canDrop: false, mayBeDone: false }])
+  store.unsaved()[0]?.drop()
+  expect(store.unsaved()).toHaveLength(1)
+  // The server does it, and stops before it says so.
+  held(server).lose({ done: true })
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const [left] = store.unsaved()
+  expect(left).toMatchObject({ state: 'only_here', canDrop: true, mayBeDone: true })
+  const undo = left?.drop()
+  expect(store.unsaved()).toEqual([])
+  expect(store.leave()).toBe('done')
+  // Taken back, it goes as the same request, and isn't done a second time.
+  undo?.()
+  server.byHand.clear()
+  server.comeBack()
+  await until('it to be saved', () => store.standing().is === 'here' && store.unsaved().length === 0)
+  expect(count).toBe(1)
+})
+
+test('whoever waits for a change that is let go hears of it', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  store.unsaved()[0]?.drop()
+  expect(await saved).toEqual(new Lost(words.letGo))
+  expect(store.row('TST-1')?.title).toBe('The issue TST-1')
+})
+
+test.each([
+  ['a yes', (late: Held) => { late.answer([2]) }],
+  ['a no', (late: Held) => { late.refuse(409, 'It is something else now.', { draft: 'draft.TST-1.comment', now: null }) }],
+])('%s that comes from the old data once there is other data changes nothing about a draft', async (_, says) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_draft')
+  store.write('TST-1', 'comment', 'Half a sentence')
+  store.saveDrafts()
+  await until('the draft to be on its way', () => server.held.length === 1)
+  // The connection breaks, and this one answer is still on its way.
+  const [late] = server.held.splice(0)
+  if (!late) throw new Error('nothing was sent')
+  server.byHand.clear()
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  server.comeBack('two', { rows: [row('TST-1', { title: 'Of the backup' })], at: 40 })
+  await until('the other data', () => store.standing().is === 'here')
+  const isHeld = () => {
+    expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Half a sentence')
+    expect(store.drafts('TST-1').states['comment']).toEqual({ state: 'only_here', says: words.otherData })
+    expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.otherData, needsYou: true }])
+  }
+  isHeld()
+  says(late)
+  // And all is loaded once more after it.
+  server.change('TST-1', { priority: 3 })
+  await until('the priority', () => store.row('TST-1')?.priority === 3)
+  isHeld()
+  expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
+  // Typing on saves it there in the usual way.
+  store.write('TST-1', 'comment', 'A whole sentence.')
+  await until('the draft', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  expect(store.unsaved()).toEqual([])
+})
+
+test('a change that is held back doesn’t hold up the next one', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const old = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  server.comeBack('two', { rows: [row('TST-1', { title: 'Of the backup' })], at: 40 })
+  expect(await old).toEqual(new Lost(words.otherData))
+  await until('the other data', () => store.standing().is === 'here')
+  await store.edit(edit('TST-1', 'priority', 0, 2))
+  expect(server.rows.get('TST-1')).toMatchObject({ title: 'Of the backup', priority: 2 })
+  expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.otherData }])
+})
+
+const move = (from: number, status: number) => ({ id: 'TST-1', from, status, after: null, had: null })
+
+test('a dragged card: the second drag expects what the first one found, and either can win', async () => {
+  // The first is refused, and the second goes on from where the card really is.
+  const server = one()
+  const places: JsonValue[] = []
+  const answers = {
+    place: (op: unknown) => {
+      const { place } = (op as { owner: { place: { id: string; from: number; status: number } } }).owner
+      places.push([place.from, place.status])
+      const now = server.rows.get('TST-1')?.status ?? 0
+      if (now !== place.from && now !== place.status) {
+        throw new Refused(409, { message: 'It is in another column.', life: 'one', detail: { what: 'TST-1', field: 'status', now: { status: now, finished_at: 5 } } })
+      }
+      server.change('TST-1', { status: place.status })
+      return [server.at]
+    },
+  }
+  server.answers = answers
+  const store = await open(server)
+  server.byHand.add('place')
+  const [first, second] = [outcome(store.place(move(1, 2))), outcome(store.place(move(2, 3)))]
+  expect(store.row('TST-1')?.status).toBe(3)
+  held(server).refuse(400, 'Not now.')
+  await first
+  await until('the second', () => server.held.length === 1)
+  held(server).answer()
+  await second
+  expect(places).toEqual([[1, 3]])
+
+  // Somebody else moved it. What is there now has more in it than what is asked for.
+  server.change('TST-1', { status: 4 })
+  await until('the column', () => store.row('TST-1')?.status === 4)
+  server.byHand.clear()
+  server.change('TST-1', { status: 2 })
+  await outcome(store.place(move(4, 1)))
+  const [changed] = store.unsaved()
+  expect(changed).toMatchObject({ state: 'changed', both: { field: 'status', now: 2, mine: 1 } })
+  changed?.answer('mine')
+  await until('it to be over', () => store.unsaved().length === 0)
+  expect(places.at(-1)).toEqual([2, 1])
+})
+
+for (const [field, from, mine, refused, now] of [
+  ['proof_level', 'checks', 'owner', 'agent', null],
+  ['proof_level', null, 'checks', 'agent', 'owner'],
+  ['area', null, 'Mine', 'First', 'Second'],
+  ['priority', 0, 1, 2, 3],
+  ['status', 1, 2, 3, 4],
+] as const) {
+  test(`a question about ${field} uses the newer value ${String(now)} even without a row`, async () => {
+    const id = 'TST-1'
+    const server = new Listed([row(id, { finished_at: 1, status: 4, status_kind: 'done' })])
+    server.byHand.add('edit')
+    const store = await open(server)
+    expect(store.row(id)).toBeUndefined()
+    const saved = outcome(store.edit(edit(id, field, from, mine)))
+    held(server).refuse(409, 'Another one by now.', { what: id, field, now: refused, changed: { issue: id } })
+    await saved
+    const [one] = store.unsaved()
+    expect(one?.both?.now).toEqual(refused)
+    // Another window has changed it once more. The team's level still applies if ours was cleared.
+    const level = field === 'proof_level' ? now : null
+    server.answers['view'] = () => ({
+      id, team: 'TST', comments: [], status: 'Status done', area: 'Second', priority: 3, proof_level: level ?? 'checks', own_proof_level: level,
+    })
+    const op = { view: { id } }
+    store.watch(op, { issues: [id] })
+    await until('the new value', () => store.said(op).answer !== undefined)
+    const shown = store.issueValue(field, store.said(op).answer as IssueView)
+    one?.answer('mine', shown)
+    expect(held(server).call.op).toEqual({ edit: edit(id, field, now, mine) })
+  })
+}
+
+test('an answer is for the value that the question showed, and for no other', async () => {
+  const server = one()
+  const store = await open(server)
+  const sent = () => server.sent.flatMap(({ op }) => (typeof op === 'object' && 'edit' in op ? [op.edit[0]?.changes[0]] : []))
+  const clash = async (mine: string, id = 'TST-1') => {
+    // Somebody else was first, and the window hasn't loaded that yet when it sends.
+    server.isSilent = true
+    const there = server.rows.get(id)?.title ?? ''
+    server.change(id, { title: 'Of the refusal' })
+    await outcome(store.edit(edit(id, 'title', there, mine)))
+    server.isSilent = false
+    const [changed] = store.unsaved()
+    expect(changed).toMatchObject({ state: 'changed', both: { field: 'title', now: 'Of the refusal', mine } })
+    // And once more, before anybody looks at the question.
+    server.change(id, { title: 'Shown' })
+    await until('the row to be there', () => store.row(id)?.title === 'Shown')
+    return changed
+  }
+  // Mine: it is saved over what was shown, and not asked a second time.
+  ;(await clash('Mine'))?.answer('mine', 'Shown')
+  await until('it to be saved', () => store.unsaved().length === 0)
+  expect(sent().at(-1)).toEqual({ field: 'title', from: 'Shown', to: 'Mine' })
+  expect(server.rows.get('TST-1')?.title).toBe('Mine')
+  // Both: made of what was shown.
+  ;(await clash('Mine too'))?.answer('both', 'Shown')
+  await until('it to be saved', () => store.unsaved().length === 0)
+  expect(sent().at(-1)).toMatchObject({ from: 'Shown' })
+  expect(server.rows.get('TST-1')?.title).toContain('Shown')
+  expect(server.rows.get('TST-1')?.title).not.toContain('Of the refusal')
+  // Theirs: what was written into the field since counts as written over what was shown.
+  const third = await clash('Mine again')
+  store.write('TST-1', 'title', 'Written since', 'Shown')
+  third?.answer('theirs', 'Shown')
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'Shown', text: 'Written since' })
+  // Without it, it is what the refusal said.
+  const last = await clash('The last one', 'TST-2')
+  store.write('TST-2', 'title', 'Written since too', 'Shown')
+  last?.answer('theirs')
+  expect(store.drafts('TST-2').drafts['title']).toEqual({ from: 'Of the refusal', text: 'Written since too' })
+})
+
+/** A screen has the issue open under the ID that it had, and the answer names the one that it
+    has now. */
+async function learnsTheNewId(server: Listed, store: Store): Promise<() => void> {
+  server.answers['view'] = () => ({ id: 'OTH-1', title: 'In another team now', comments: [] })
+  const close = store.watch({ view: { id: 'TST-1' } }, { issues: ['TST-1'] })
+  let has = false
+  store.subscribe(() => (has ||= store.answered({ view: { id: 'TST-1' } }).answer !== undefined))
+  await until('the issue to be shown', () => has)
+  return close
+}
+
+const movedAway = { events: [9], issues: [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }] }
+const moveAway: Op = { owner: { move_to_team: { ids: ['TST-1'], team: 'OTH', had: {} } } }
+const heldViews = (server: Listed): Held[] => server.held.filter(({ name }) => name === 'view')
+const pageOf = (id: string): JsonValue => ({ id, title: `The page of ${id}`, comments: [] })
+
+test('an answer that was asked for before the window heard what an issue is called now changes no name', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('view')
+  // The page of the issue is asked for, and the answer takes its time.
+  store.watch({ view: { id: 'TST-1' } }, { issues: ['TST-1'] })
+  await until('the page to be asked for', () => heldViews(server).length === 1)
+  const [before] = heldViews(server)
+  // Meanwhile the owner moves the issue to another team, and the window hears its new ID.
+  server.answers['move_to_team'] = () => movedAway
+  await store.call(moveAway)
+  store.write('TST-1', 'comment', 'Hello')
+  await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.comment'))
+  // Now the answer from before the move comes.
+  before?.answer(pageOf('TST-1'))
+  await until('the answer to be here', () => store.answered({ view: { id: 'TST-1' } }).answer !== undefined)
+  // The field still has its draft.
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Hello')
+  // The answer says another ID than the window knows, and nothing in it says which of the two
+  // is the newer one. So the window asks, and goes by what it knew until then.
+  await until('the window to ask', () => heldViews(server).length === 1)
+  store.write('TST-1', 'comment', 'Hello again')
+  await until('the longer draft', () => draftOn(server, 'draft.OTH-1.comment') === 'Hello again')
+  heldViews(server)[0]?.answer(pageOf('OTH-1'))
+  await until('all to be saved', () => !store.hasUnsaved())
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Hello again')
+  expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
+  expect(heldViews(server)).toHaveLength(0)
+})
+
+test('an answer from before an issue came back doesn’t send what is written for it to the ID that it had meanwhile', async () => {
+  const server = one()
+  const store = await open(server)
+  const stop = await learnsTheNewId(server, store)
+  // Only the questions about the name, without the page also asking for its contents.
+  stop()
+  server.byHand.add('view')
+  // Twice something happens to the issue, and each time the window asks what it is called.
+  server.change('OTH-1', { comments: 1 })
+  await until('the first question', () => heldViews(server).length === 1)
+  server.change('OTH-1', { comments: 2 })
+  await until('the second question', () => heldViews(server).length === 2)
+  const [first, second] = heldViews(server)
+  // Between the two the move was taken back. The later answer comes first.
+  second?.answer(pageOf('TST-1'))
+  await until('the window to know', () => store.unsaved().length === 0 && heldViews(server).length === 1)
+  first?.answer(pageOf('OTH-1'))
+  // That one says another ID than the window knows, so the window asks once more.
+  await until('the window to ask', () => heldViews(server).length === 1 && heldViews(server)[0] !== first)
+  heldViews(server)[0]?.answer(pageOf('TST-1'))
+  await until('no question to be open', () => heldViews(server).length === 0)
+  store.write('TST-1', 'comment', 'Under the ID that it has again')
+  await until('the draft to be saved', () => server.drafts.has('draft.TST-1.comment'))
+  expect(server.drafts.has('draft.OTH-1.comment')).toBe(false)
+})
+
+test('the answer to a move that was sent a second time names nothing by itself: the window asks what the issue is called by then', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('move_to_team').add('view')
+  const sent = outcome(store.call(moveAway))
+  held(server).refuse(500, 'Nonlinear ran into a fault. Look whether what you asked for was done before you ask again.')
+  expect(await sent).toBeInstanceOf(Refused)
+  // It was done, and somebody took it back since. Then the owner says "Save it again": the
+  // server knows that request, and answers what it answered then.
+  store.unsaved()[0]?.again()
+  await until('it to be sent again', () => server.held.length === 1)
+  held(server).answer(movedAway)
+  await until('the window to ask', () => heldViews(server).length === 1)
+  heldViews(server)[0]?.answer(pageOf('TST-1'))
+  await until('no question to be open', () => server.held.length === 0)
+  store.write('TST-1', 'comment', 'Hello')
+  await until('the draft to be saved', () => server.drafts.has('draft.TST-1.comment'))
+  expect(server.drafts.has('draft.OTH-1.comment')).toBe(false)
+})
+
+test('an answer from before Nonlinear came back with other data names nothing there', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('view')
+  const close = store.watch({ view: { id: 'TST-1' } }, { issues: ['TST-1'] })
+  await until('the page to be asked for', () => heldViews(server).length === 1)
+  const [before] = heldViews(server)
+  if (!before) throw new Error('nothing was asked')
+  // That answer is on its way, and takes its time. The screen that asked is closed meanwhile.
+  server.held = []
+  close()
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  server.comeBack('two', { rows: [row('TST-1', { title: 'Of the backup' })], at: 40 })
+  await until('the other data', () => store.standing().is === 'here' && store.row('TST-1')?.title === 'Of the backup')
+  // What the data of before said: there the issue had gone to another team.
+  before.answer(pageOf('OTH-1'))
+  // The window asks what it is called in this data.
+  await until('the window to ask', () => heldViews(server).length > 0)
+  // What is written for it is kept under the ID that it was written for.
+  store.write('TST-1', 'comment', 'Hello')
+  expect(store.drafts('OTH-1').drafts['comment']).toBeUndefined()
+  server.byHand.delete('view')
+  for (const one of heldViews(server)) one.answer(pageOf('TST-1'))
+  await until('the draft to be saved', () => server.drafts.size === 1)
+  expect([...server.drafts.keys()]).toEqual(['draft.TST-1.comment'])
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Hello')
+})
+
+test('what is written for an issue that has another ID by now is kept under that ID', async () => {
+  const server = one()
+  const store = await open(server)
+  await learnsTheNewId(server, store)
+  // The screen still says the old ID, as a page does that was open before the move.
+  store.write('TST-1', 'comment', 'Hello')
+  await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.comment'))
+  expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
+  // It is read under either.
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Hello')
+  expect(store.drafts('OTH-1').drafts['comment']?.text).toBe('Hello')
+  store.putAway('TST-1', 'comment', 'Hello')
+  await until('the draft to be put away', () => !server.drafts.has('draft.OTH-1.comment'))
+  expect(store.drafts('TST-1').drafts).toEqual({})
+})
+
+for (const page of ['is still open', 'was closed meanwhile']) {
+  test(`an issue that is back under its old ID has its drafts there again, if its page ${page}`, async () => {
+  const server = one()
+  const store = await open(server)
+  const close = await learnsTheNewId(server, store)
+  if (page === 'was closed meanwhile') close()
+  store.write('TST-1', 'comment', 'Under the new one')
+  await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.comment'))
+  // The move is taken back. The window is told that something happened to the issue, and the
+  // page of the issue names the old ID again. The server has put the draft back under it,
+  // which another window does here in its place.
+  server.answers['view'] = () => ({ id: 'TST-1', title: 'Back again' })
+  server.change('TST-1', { title: 'Back again' })
+  await until('the window to hear of it', () => store.row('TST-1')?.title === 'Back again')
+  const other = await open(server)
+  other.putAway('OTH-1', 'comment', 'Under the new one')
+  other.write('TST-1', 'comment', 'Back under the old one')
+  await until('the draft to be back', () => server.drafts.has('draft.TST-1.comment') && !server.drafts.has('draft.OTH-1.comment'))
+  await until('the window to read it under the old ID', () => store.drafts('TST-1').drafts['comment']?.text === 'Back under the old one')
+  // And it stays there: this window doesn't take it along to the other ID once more.
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(server.drafts.has('draft.OTH-1.comment')).toBe(false)
+  // It stays there, and what is written now goes there too.
+  store.write('TST-1', 'comment', 'Back under the old one, and more')
+  await until('the draft to be saved', () => (server.drafts.get('draft.TST-1.comment')?.value as { text?: string } | undefined)?.text === 'Back under the old one, and more')
+  expect(server.drafts.has('draft.OTH-1.comment')).toBe(false)
+  // Whoever still has the page of the issue open under the ID of the meantime means the same.
+  store.watch({ view: { id: 'OTH-1' } }, { issues: ['OTH-1'] })
+  await until('that page to say what it is called', () => store.drafts('OTH-1').drafts['comment'] !== undefined)
+  expect(store.drafts('OTH-1').drafts['comment']?.text).toBe('Back under the old one, and more')
+  })
+}
+
+test('a screen that still has the old ID keeps its drafts when something happens to the issue', async () => {
+  const server = one()
+  const store = await open(server)
+  await learnsTheNewId(server, store)
+  store.write('TST-1', 'comment', 'Half a comment')
+  await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.comment'))
+  // An agent comments on it, under the ID that it has now. The screen goes by the old one.
+  server.change('OTH-1', { comments: 1 })
+  await until('the window to hear of it', () => store.row('OTH-1')?.comments === 1)
+  await until('the draft to be in the screen', () => store.drafts('TST-1').drafts['comment']?.text === 'Half a comment')
+  // And what is written on goes to the same draft.
+  store.write('TST-1', 'comment', 'Half a comment, and more')
+  await until('the longer draft', () => draftOn(server, 'draft.OTH-1.comment') === 'Half a comment, and more')
+  expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
+
+  // If Nonlinear doesn't answer when the window asks what the issue is called now, it asks
+  // again when it is back.
+  server.byHand.add('view')
+  server.change('OTH-1', { comments: 2 })
+  await until('the window to ask', () => server.held.some(({ name }) => name === 'view'))
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  // Meanwhile it goes on by what it knew: the draft doesn't leave the screen.
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Half a comment, and more')
+  // The move was taken back by then.
+  server.answers['view'] = () => ({ id: 'TST-1', title: 'Back again', comments: [] })
+  server.byHand.clear()
+  const asked = server.names().filter((name) => name === 'view').length
+  server.comeBack()
+  await until('the window to ask again', () => server.names().filter((name) => name === 'view').length > asked)
+  await until('the window to be here', () => store.standing().is === 'here')
+  // So what is written now is kept under the ID that the issue has again.
+  store.write('TST-1', 'comment', 'Under the old ID again')
+  await until('the draft under the old ID', () => draftOn(server, 'draft.TST-1.comment') === 'Under the old ID again')
+})
+
+test('while the window asks what an issue is called now, it takes no draft along to the ID that it knew', async () => {
+  const server = one()
+  const store = await open(server)
+  const close = await learnsTheNewId(server, store)
+  close()
+  // The move is taken back, and the answer about the issue's ID takes its time.
+  server.answers['view'] = () => ({ id: 'TST-1', title: 'Back again', comments: [] })
+  server.byHand.add('view')
+  server.change('TST-1', { title: 'Back again' })
+  await until('the window to ask', () => server.held.some(({ name }) => name === 'view'))
+  // The server has put a draft back under the old ID, which another window does here.
+  const other = await open(server)
+  other.write('TST-1', 'comment', 'Back under the old one')
+  await until('this window to have loaded it', () => store.allDrafts().some(({ about, at }) => about === 'TST-1' && at !== null))
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  expect([...server.drafts.keys()]).toEqual(['draft.TST-1.comment'])
+  server.byHand.clear()
+  for (const one of [...server.held]) one.answer()
+  await until('the window to read it under the old ID', () => store.drafts('TST-1').drafts['comment']?.text === 'Back under the old one')
+  expect([...server.drafts.keys()]).toEqual(['draft.TST-1.comment'])
+})
+
+test('the draft of a field is put away also when the news of the save comes before its answer', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  server.answers['move_to_team'] = () => ({ events: [9], issues: [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }] })
+  server.answers['view'] = () => ({ id: 'OTH-1', title: server.rows.get('TST-1')?.title ?? '', comments: [] })
+  await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH', had: {} } } })
+  store.write('TST-1', 'title', 'Mine', 'As it was')
+  await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.title'))
+  server.byHand.add('edit').add('view')
+  store.saveField({ issue: 'TST-1' }, 'title', 'typed')?.catch(() => undefined)
+  await until('the edit to be on its way', () => server.held.length === 1)
+  // The real server tells of a change over the stream before it answers the call: here the
+  // news that something happened to the issue is there first, under the ID that it has now.
+  // The window asks what the issue is called, and the answer to the edit is here before that.
+  server.change('OTH-1', { updated_at: 5 })
+  await until('the window to ask what it is called', () => server.held.some(({ name }) => name === 'view'))
+  server.held.find(({ name }) => name === 'edit')?.answer()
+  await until('the edit to be saved', () => !store.unsaved().some(({ op }) => typeof op === 'object' && 'edit' in op))
+  server.byHand.clear()
+  for (const one of [...server.held]) one.answer()
+  await until('all to be saved', () => !store.hasUnsaved())
+  expect(store.drafts('TST-1').drafts['title']).toBeUndefined()
+  expect(store.drafts('OTH-1').drafts['title']).toBeUndefined()
+  expect(server.drafts.has('draft.OTH-1.title')).toBe(false)
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'shown')).toBeUndefined()
+})
+
+test('a field that is saved from a screen with the old ID lets go of its draft', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  server.answers['move_to_team'] = () => ({ events: [9], issues: [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }] })
+  server.answers['view'] = () => ({ id: 'OTH-1', title: server.rows.get('TST-1')?.title ?? '', comments: [] })
+  await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH', had: {} } } })
+  // The page of the issue still says TST-1, and the owner changes the title there.
+  store.write('TST-1', 'title', 'Mine', 'As it was')
+  await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.title'))
+  await store.saveField({ issue: 'TST-1' }, 'title', 'typed')
+  await until('all to be saved', () => !store.hasUnsaved())
+  // The server has the title, so the draft has done its work: the field isn't "written" for
+  // good, and leaving it once more sends nothing.
+  expect(store.drafts('TST-1').drafts['title']).toBeUndefined()
+  expect(server.drafts.has('draft.OTH-1.title')).toBe(false)
+  const edits = server.names().filter((name) => name === 'edit').length
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'typed')).toBeUndefined()
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'shown')).toBeUndefined()
+  expect(server.names().filter((name) => name === 'edit')).toHaveLength(edits)
+})
+
+test('the window that moves an issue knows its new ID from the answer', async () => {
+  const server = one()
+  const store = await open(server)
+  server.answers['move_to_team'] = () => ({ events: [9], issues: [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }] })
+  await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH', had: {} } } })
+  store.write('TST-1', 'comment', 'Hello')
+  await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.comment'))
+  expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
+})
+
+test('what was begun under the old ID goes along as soon as the window knows the new one', async () => {
+  const server = one()
+  // One text is still being typed, and one is saved under the old ID: the server has moved
+  // its drafts before that one got there.
+  const store = await open(server, { typing: 60_000 })
+  store.write('TST-1', 'comment', 'Still being typed')
+  store.write('TST-1', 'description', 'Saved too late')
+  store.saveDrafts()
+  await until('the late one', () => server.drafts.has('draft.TST-1.description'))
+  store.write('TST-1', 'comment', 'Still being typed, and more')
+  // Another window wrote under the new ID meanwhile.
+  const other = await open(server)
+  other.write('OTH-1', 'description', 'There already')
+  await until('the other one', () => store.drafts('OTH-1').drafts['description'] !== undefined)
+
+  await learnsTheNewId(server, store)
+  // Nothing is written over: it is added below.
+  const textOf = (key: string) => (server.drafts.get(key)?.value as { text?: string } | undefined)?.text
+  await until('both in one', () => textOf('draft.OTH-1.description') === 'There already\n\nSaved too late')
+  await until('the old one to be gone', () => !server.drafts.has('draft.TST-1.description'))
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Still being typed, and more')
+  store.saveDrafts()
+  await until('what was typed', () => server.drafts.has('draft.OTH-1.comment'))
+  expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
+})
+
+test('a draft that comes along isn’t lost because its word is a piece of another one there', async () => {
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  store.write('TST-1', 'comment', 'cat')
+  store.saveDrafts()
+  await until('the late one', () => server.drafts.has('draft.TST-1.comment'))
+  const other = await open(server)
+  other.write('OTH-1', 'comment', 'concatenate')
+  await until('the other one', () => store.drafts('OTH-1').drafts['comment'] !== undefined)
+  await learnsTheNewId(server, store)
+  await until('both in one', () => draftOn(server, 'draft.OTH-1.comment') === 'concatenate\n\ncat')
+  await until('the old one to be gone', () => !server.drafts.has('draft.TST-1.comment'))
+})
+
+test.each([
+  ['The same', 'The same', true],
+  ['One\n  Two \nThree', 'Three\n\nOne', true],
+  // Somebody went on writing.
+  ['A sentence, and more', 'A sentence', true],
+  ['Done. And more', 'Done. ', true],
+  ['Anything', ' \n', true],
+  // A piece of a word, or of a line.
+  ['concatenate', 'cat', false],
+  ['category', 'cat', false],
+  ['I have no idea', 'no', false],
+  ['A sentence', 'A sentence, and more', false],
+])('in %j nothing of %j is lost: %j', (kept, text, is) => {
+  expect(isKeptIn(kept, text)).toBe(is)
+})
+
+test('nothing is sent while it isn’t known whether the server has other data', async () => {
+  const server = one()
+  const store = await open(server, { first: 1, longest: 1 })
+  server.byHand.add('comment')
+  const saved = outcome(store.call({ comment: { id: 'TST-1', body: 'Some words' } }))
+  // The server is another one within a moment, and the window hears of that late.
+  server.byHand.add('history')
+  held(server).lose()
+  server.comeBack('two', { rows: [row('TST-1')], at: 40 })
+  server.cut()
+  await until('the window to look', () => server.held.some(({ name }) => name === 'history'))
+  await settled()
+  expect(server.names().filter((name) => name === 'comment')).toHaveLength(1)
+  server.byHand.clear()
+  for (const one of [...server.held]) one.answer()
+  expect(await saved).toEqual(new Lost(words.otherData))
+})
+
+test('drafts of a hundred things at once are the same objects until they change', async () => {
+  const store = await open(one())
+  const about = Array.from({ length: 100 }, (_, i) => `TST-${String(i)}`)
+  store.write('TST-7', 'comment', 'x')
+  const first = about.map((id) => store.drafts(id))
+  expect(about.map((id) => store.drafts(id)).every((one, i) => one === first[i])).toBe(true)
+  store.write('TST-8', 'comment', 'x')
+  const then = about.map((id) => store.drafts(id))
+  expect(then.filter((one, i) => one !== first[i])).toEqual([store.drafts('TST-8')])
+})
+
+test('when the server says why it can’t go on, the window has its words', async () => {
+  const server = one()
+  const store = await open(server)
+  server.changes = () => Promise.reject(new Refused(503, { message: '40 windows are open already.', detail: null, life: null }))
+  server.cut()
+  await until('the window to notice', () => store.standing().is === 'away')
+  await until('the words', () => {
+    const now = store.standing()
+    return now.is === 'away' && now.says === '40 windows are open already.'
+  })
+})
+
+test('a draft that is saved makes nobody load anything but the drafts', async () => {
+  const server = one()
+  const [store, other] = [await open(server), await open(server)]
+  const count = (name: string) => server.names().filter((one) => one === name).length
+  const [basics, rows] = [count('basics'), count('rows')]
+  store.write('TST-1', 'comment', 'x')
+  await until('the other window to have it', () => other.drafts('TST-1').states['comment']?.state === 'saved')
+  await until('all to be here', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  expect([count('basics'), count('rows')]).toEqual([basics, rows])
+  expect(other.drafts('TST-1').drafts).toEqual({ comment: { from: '', text: 'x' } })
+  store.write('TST-1', 'comment', null)
+  await until('it to be gone everywhere', () => other.allDrafts().length === 0 && server.drafts.size === 0)
+})
+
+test('with long drafts lying around, a window loads only the one that changed', async () => {
+  const server = one()
+  const long = 'A long text. '.repeat(1_000)
+  for (let i = 0; i < 20; i++) server.drafts.set(`draft.OLD-${String(i)}.description`, { key: `draft.OLD-${String(i)}.description`, value: { from: '', text: long }, at: i })
+  const [store, other] = [await open(server), await open(server)]
+  expect(other.allDrafts()).toHaveLength(20)
+  const before = server.sent.length
+  store.write('TST-1', 'comment', 'A short one')
+  await until('the other window to have it', () => other.drafts('TST-1').states['comment']?.state === 'saved')
+  await until('all to be here', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  // Not all of them once more, for each window.
+  const looks = server.sent.slice(before).map(({ op }) => JSON.stringify(op)).filter((op) => op.includes('drafts'))
+  expect(looks.length).toBeGreaterThan(0)
+  expect(new Set(looks)).toEqual(new Set(['{"window":{"drafts_named":{"keys":["draft.TST-1.comment"]}}}']))
+  expect(other.allDrafts().map(({ about }) => about)).toHaveLength(21)
+  // The newest one is at the top of the list, as when all are loaded.
+  expect(other.allDrafts()[0]).toMatchObject({ about: 'TST-1', name: 'comment', text: 'A short one' })
+  // One that is put away elsewhere goes here too.
+  other.putAway('TST-1', 'comment', 'A short one')
+  await until('it to be gone everywhere', () => store.allDrafts().length === 20 && !server.drafts.has('draft.TST-1.comment'))
+  expect(server.sent.slice(before).map(({ op }) => JSON.stringify(op))).not.toContain('{"window":"drafts"}')
+})
+
+test('all drafts in one list, the last one first, and with those that aren’t saved', async () => {
+  const server = one()
+  const store = await open(server)
+  for (const [about, name] of [['TST-1', 'comment'], ['new', '0b1c'], ['TST-2', 'description']] as const) {
+    store.write(about, name, about)
+    await until('it to be saved', () => store.drafts(about).states[name]?.state === 'saved')
+  }
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  store.write('TST-1', 'title', 'New', 'Old')
+  const lines = store.allDrafts()
+  expect(lines.map(({ about, name, at }) => [about, name, at !== null])).toEqual([
+    ['TST-1', 'title', false],
+    ['TST-2', 'description', true],
+    ['new', '0b1c', true],
+    ['TST-1', 'comment', true],
+  ])
+  expect(store.allDrafts()).toBe(lines)
+})
+
+test('what somebody shows by themselves is left out for the others, as long as they do', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit')
+  for (const id of ['TST-1', 'TST-2']) {
+    const refused = outcome(store.edit(edit(id, 'title', `The issue ${id}`, 'Mine')))
+    held(server).refuse(400, 'No.')
+    expect(await refused).toBeInstanceOf(Refused)
+  }
+  await until('both to be taken back', () => store.rows().every(({ title }) => title !== 'Mine'))
+  const names = () => store.unshown().map(({ op }) => /TST-\d/.exec(JSON.stringify(op))?.[0])
+  expect(names()).toEqual(['TST-1', 'TST-2'])
+  let told = 0
+  const end = store.subscribe(() => told++)
+  const gone = store.showsItself(({ op }) => JSON.stringify(op).includes('TST-1'))
+  expect(names()).toEqual(['TST-2'])
+  // Nothing is forgotten by it.
+  expect(store.unsaved()).toHaveLength(2)
+  expect(store.hasUnsaved()).toBe(true)
+  gone()
+  expect(names()).toEqual(['TST-1', 'TST-2'])
+  expect(told).toBe(2)
+  expect(store.unshown()).toBe(store.unshown())
+  end()
+})
+
+test('whoever sends something can find it among what isn’t saved', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('comment')
+  const { key, answer } = store.send({ comment: { id: 'TST-1', body: ' ' } })
+  expect(store.unsaved().map((it) => [it.key, it.state])).toEqual([[key, 'saving']])
+  held(server).refuse(400, 'A comment needs words.')
+  expect(await outcome(answer)).toBeInstanceOf(Refused)
+  expect(store.unsaved().map((it) => [it.key, it.says])).toEqual([[key, 'A comment needs words.']])
+  // What the server doesn't remember is in no line.
+  expect(store.send({ owner: 'back_up_now' }).key).toBeUndefined()
+})
+
+test('what somebody wrote and then let the other one win: a text is put away with a way back, and lines are kept as a draft', async () => {
+  const [lines] = edit('TST-1', 'done_means', [], [{ id: 1 }, { text: 'It holds' }, { text: 'It is quick' }])
+  const clashes: [Edit | undefined, Field, JsonValue][] = [
+    [{ what: { project: 7 }, changes: [{ field: 'goal', from: 'Old', to: 'My goal' }] }, 'goal', 'Theirs'],
+    [lines, 'done_means', []],
+    [edit('TST-2', 'priority', 1, 2)[0], 'priority', 3],
+  ]
+  const server = one()
+  server.byHand.add('edit')
+  const store = await open(server)
+  const said = putAwayIn(store)
+  for (const [op, field, now] of clashes) {
+    const refused = outcome(store.edit(op ? [op] : []))
+    held(server).refuse(409, 'Another one by now.', { what: 'x', field, now })
+    await refused
+    store.unsaved()[0]?.answer('theirs')
+  }
+  expect(store.drafts('project-7').drafts).toEqual({})
+  expect(said).toMatchObject([{ what: { project: 7 }, field: 'goal', text: 'My goal' }])
+  // No field shows the lines of a list, so those have a draft to be found in.
+  expect(store.drafts('TST-1').drafts).toEqual({ done_means: { from: '', text: 'It holds\nIt is quick' } })
+  expect(store.drafts('TST-2').drafts).toEqual({})
+  // The way back for what has no row and no page to look at: over what the question showed.
+  said[0]?.undo()
+  await until('the goal to be back', () => store.drafts('project-7').drafts['goal'] !== undefined)
+  expect(store.drafts('project-7').drafts).toEqual({ goal: { from: 'Theirs', text: 'My goal' } })
+})
+
+test('when the window goes, all that has no answer is sent once more, and nothing waits', async () => {
+  const server = one()
+  server.byHand.add('set_draft').add('edit')
+  const store = await open(server)
+  store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')).catch(() => undefined)
+  store.write('TST-1', 'comment', 'Half a')
+  await until('both to be on their way', () => server.held.length === 2)
+  store.write('TST-1', 'comment', 'Half a sentence')
+  store.write('TST-2', 'comment', 'Another one')
+  store.close()
+  const [first, , ...last] = server.held.map(({ call }) => call)
+  expect(last.map(({ op }) => JSON.stringify(op))).toEqual([
+    expect.stringContaining('Mine'),
+    // Not what was there before once more. The newer text goes twice: over that one, and over
+    // nothing, in case that one never got there. Only one of the two fits.
+    expect.stringContaining('"there":"Half a","value":{"from":"","text":"Half a sentence"}'),
+    expect.stringContaining('"there":null,"value":{"from":"","text":"Half a sentence"}'),
+    expect.stringContaining('Another one'),
+  ])
+  // The same request, so it isn't done twice.
+  expect(last[0]?.request_id).toBe(first?.request_id)
+})
+
+test('when the window goes, it is no reason to wait that the connection has just ended', async () => {
+  const saved = async (server: Listed, how: { later: number }) => {
+    const store = await open(server)
+    server.goAway()
+    await until('the window to notice', () => store.standing().is === 'away')
+    store.write('TST-1', 'comment', 'Half a sentence')
+    vi.setSystemTime(Date.now() + how.later)
+    server.isGone = false
+    const before = server.names().length
+    store.close()
+    return server.names().slice(before)
+  }
+  expect(await saved(one(), { later: 0 })).toEqual(['set_draft'])
+  // After a longer time it may be another server, with other data.
+  expect(await saved(one(), { later: 60_000 })).toEqual([])
+})
+
+test('when the window goes, nothing is sent to a server that may have other data', async () => {
+  for (const isKnown of [false, true]) {
+    const server = one()
+    const store = await open(server)
+    server.goAway()
+    store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')).catch(() => undefined)
+    server.byHand.add('history').add('basics')
+    server.comeBack('two', { rows: [row('TST-1')], at: 40 })
+    await until('the window to look', () => server.held.length > 0)
+    if (isKnown) {
+      held(server).answer()
+      await until('all to be loaded anew', () => server.held.some(({ name }) => name === 'basics'))
+    }
+    store.write('TST-1', 'comment', 'Half a sentence')
+    const before = server.names().length
+    store.close()
+    expect(server.names().slice(before)).toEqual([])
+  }
+})
+
+test('what was typed after the text that was asked about stays, and the text that lost comes back below it, never in its place', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' }), row('TST-2', { title: 'As it was' })])
+  const store = await open(server)
+  const said = putAwayIn(store)
+  server.byHand.add('edit')
+  // Somebody saves a title, and goes on writing in the same field.
+  store.edit(edit('TST-1', 'title', 'As it was', 'Mine, first')).catch(() => undefined)
+  store.write('TST-1', 'title', 'What I wrote after that', 'As it was')
+  await until('the draft to be saved', () => store.drafts('TST-1').states['title']?.state === 'saved')
+  // Somebody else was first.
+  server.change('TST-1', { title: 'Theirs' })
+  held(server).answer()
+  await until('both values', () => store.unsaved().some(({ state }) => state === 'changed'))
+  await until('their title', () => store.row('TST-1')?.title === 'Theirs')
+  store.unsaved()[0]?.answer('theirs')
+  // Nobody asked about the newer text. It stays, as written over what the question showed.
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'Theirs', text: 'What I wrote after that' })
+  expect(said).toMatchObject([{ field: 'title', text: 'Mine, first' }])
+  // Whoever wants the other one back gets it below that.
+  said[0]?.undo()
+  await until('both in the draft', () => store.drafts('TST-1').drafts['title']?.text === 'What I wrote after that Mine, first')
+  expect(store.drafts('TST-1').drafts['title']?.from).toBe('Theirs')
+  await until('both to be saved as the draft', () =>
+    same(server.drafts.get('draft.TST-1.title')?.value, { from: 'Theirs', text: 'What I wrote after that Mine, first' }),
+  )
+
+  // A longer text goes below, with a line between. And what is there already isn't there twice:
+  // then nothing was put away.
+  for (const [after, back, kept] of [
+    ['And more', true, 'And more\n\nMine, first'],
+    ['Mine, first\nwith a second line', false, 'Mine, first\nwith a second line'],
+  ] as const) {
+    said.length = 0
+    store.write('TST-2', 'description', null)
+    store.edit(edit('TST-2', 'description', '', 'Mine, first')).catch(() => undefined)
+    store.write('TST-2', 'description', after)
+    held(server).refuse(409, 'Another one by now.', { what: 'TST-2', field: 'description', now: 'Theirs' })
+    await until('both values', () => store.unsaved().some(({ state }) => state === 'changed'))
+    store.unsaved().find(({ state }) => state === 'changed')?.answer('theirs')
+    expect(store.drafts('TST-2').drafts['description']).toEqual({ from: 'Theirs', text: after })
+    expect(said).toHaveLength(back ? 1 : 0)
+    said[0]?.undo()
+    await until('the draft as it is kept', () => store.drafts('TST-2').drafts['description']?.text === kept)
+  }
+})
+
+test('a newer text of a draft takes out an older one that is held back, so nobody can save the older one over it', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_draft')
+  store.write('TST-1', 'comment', 'The older text')
+  await until('it to be on its way', () => server.held.length === 1)
+  // Nobody knows whether the server got it.
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  store.write('TST-1', 'comment', 'The newer text')
+  store.saveDrafts()
+  server.byHand.clear()
+  server.comeBack('two', { rows: [row('TST-1')], at: 40 })
+  await until('the other data', () => store.standing().is === 'here')
+  const left = store.unsaved()
+  expect(left.map(({ op }) => JSON.stringify(op))).toEqual([expect.stringContaining('The newer text')])
+  for (const one of left) one.again()
+  await until('it to be saved', () => store.unsaved().length === 0)
+  expect(server.drafts.get('draft.TST-1.comment')?.value).toEqual({ from: '', text: 'The newer text' })
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('The newer text')
+})
+
+test('a change that gets no answer is said after its first try, though everything else works', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  // Each try is given up after 30 ms.
+  const store = await open(server, { answer: 30 })
+  server.byHand.add('edit')
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'As it was', 'Mine')))
+  expect(store.unsaved()[0]).toMatchObject({ state: 'saving', says: words.saving })
+  await until('the first try to be given up', () => store.unsaved()[0]?.state === 'only_here')
+  const [left] = store.unsaved()
+  expect(store.standing().is).toBe('here')
+  expect(left).toMatchObject({ says: words.notTakenYet, needsYou: false })
+  // It may have been done after all, so nobody can throw it away.
+  left?.drop()
+  expect(store.unsaved()).toHaveLength(1)
+  await until('the next try', () => server.held.length > 0)
+  held(server).answer()
+  expect(await saved).toBe('kept')
+  await until('it to be here', () => store.unsaved().length === 0)
+})
+
+test('a change that is on its way for long is said too, and so is what waits behind it', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' }), row('TST-2')])
+  const store = await open(server, { slow: 20 })
+  server.byHand.add('edit')
+  store.edit(edit('TST-1', 'title', 'As it was', 'Mine')).catch(() => undefined)
+  store.edit(edit('TST-1', 'priority', 0, 1)).catch(() => undefined)
+  store.write('TST-1', 'comment', 'Half a sentence')
+  expect(store.unsaved().map(({ state }) => state)).toEqual(['saving', 'saving'])
+  // Nobody has to do anything for it to be said.
+  await new Promise<void>((resolve) => {
+    const end = store.subscribe(() => {
+      if (store.unsaved().some(({ state }) => state === 'saving')) return
+      end()
+      resolve()
+    })
+  })
+  expect(store.unsaved().map(({ state, says, needsYou }) => ({ state, says, needsYou }))).toEqual([
+    { state: 'only_here', says: words.notTakenYet, needsYou: false },
+    { state: 'only_here', says: words.notTakenYet, needsYou: false },
+  ])
+  // Something else is as quick as ever, and isn't spoken of.
+  await until('the draft to be saved', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  held(server).answer()
+  await until('the second one to be on its way', () => server.held.length === 1)
+  held(server).answer()
+  await until('both to be here', () => store.unsaved().length === 0)
+  expect(server.rows.get('TST-1')).toMatchObject({ title: 'Mine', priority: 1 })
+})
+
+const heldEdits = (server: Listed): Held[] => server.held.filter(({ name }) => name === 'edit')
+
+test('whoever closes the window is asked first: the line goes on in its order, and only a window with nothing unsaved is done', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server, { typing: 60_000 })
+  expect(store.leave()).toBe('done')
+  server.byHand.add('edit')
+  store.edit(edit('TST-1', 'title', 'As it was', 'First')).catch(() => undefined)
+  store.edit(edit('TST-1', 'title', 'First', 'Second')).catch(() => undefined)
+  store.write('TST-1', 'comment', 'Half a sentence')
+  expect(store.leave()).toBe('saving')
+  // The last letters go at once. Of the two edits the second still waits for the first one's
+  // answer, so they can't arrive the wrong way round.
+  await until('the draft to be saved', () => server.drafts.has('draft.TST-1.comment'))
+  expect(heldEdits(server).map(({ call }) => JSON.stringify(call.op))).toEqual([expect.stringContaining('"to":"First"')])
+  held(server).answer()
+  await until('the second to be on its way', () => heldEdits(server).some(({ call }) => JSON.stringify(call.op).includes('Second')))
+  expect(store.leave('ask')).toBe('saving')
+  held(server).answer()
+  await until('all of it to be saved', () => store.leave('ask') === 'done')
+  expect(server.rows.get('TST-1')?.title).toBe('Second')
+})
+
+test('a no while the window is about to close is heard, also for something short that is said once and gone', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  server.byHand.add('edit')
+  store.edit(edit('TST-1', 'priority', 0, 9)).catch(() => undefined)
+  expect(store.leave()).toBe('saving')
+  held(server).refuse(400, 'There is no such priority.')
+  await until('the no', () => store.leave('ask') === 'needs_you')
+  // The net of the window says something short once, and lets it go. The window stays this time
+  // all the same: nobody has read it yet.
+  for (const one of store.unsaved()) one.drop()
+  expect(store.hasUnsaved()).toBe(false)
+  expect(store.leave('ask')).toBe('needs_you')
+  // Whoever closes it once more has seen it.
+  expect(store.leave()).toBe('done')
+
+  // Somebody else was first: the question needs an answer.
+  store.edit(edit('TST-1', 'title', 'As it was', 'Mine')).catch(() => undefined)
+  expect(store.leave()).toBe('saving')
+  held(server).refuse(409, 'Another one by now.', { what: 'TST-1', field: 'title', now: 'Theirs' })
+  await until('the question', () => store.leave('ask') === 'needs_you')
+  expect(store.leave()).toBe('needs_you')
+  store.unsaved()[0]?.answer('theirs')
+  await until('the answer to be taken', () => store.leave() === 'done')
+
+  // Nonlinear doesn't answer: nothing can be saved now, and the window says so.
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  expect(store.leave()).toBe('done')
+  store.edit(edit('TST-1', 'title', 'Theirs', 'Mine again')).catch(() => undefined)
+  expect(store.leave()).toBe('needs_you')
+})
+
+test('a window that stays because a change had no answer in time says so in its bar', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  server.byHand.add('edit')
+  store.edit(edit('TST-1', 'title', 'As it was', 'Mine')).catch(() => undefined)
+  expect(store.leave()).toBe('saving')
+  expect(store.unsaved()).toMatchObject([{ state: 'saving' }])
+  expect(store.leave('stayed')).toBe('saving')
+  expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.notTakenYet, needsYou: false }])
+})
+
+test('who leaves all the same has every text that isn’t saved put into its draft first', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' }), row('TST-2')])
+  const store = await open(server, { typing: 60_000 })
+  server.byHand.add('edit').add('comment')
+  store.edit(edit('TST-1', 'title', 'As it was', 'My title')).catch(() => undefined)
+  store.call({ comment: { id: 'TST-1', body: 'My comment' } }).catch(() => undefined)
+  store.edit(edit('TST-2', 'priority', 0, 3)).catch(() => undefined)
+  store.write('TST-2', 'description', 'What I was writing')
+  held(server).refuse(400, 'A title can’t be that.')
+  await until('the no', () => store.unsaved().some(({ state }) => state === 'refused'))
+  expect(store.leave('last')).toBe('saving')
+  await until('the drafts to be saved', () => store.leave('last') === 'done')
+  expect(Object.fromEntries([...server.drafts].map(([key, { value }]) => [key, value]))).toEqual({
+    'draft.TST-1.title': { from: 'As it was', text: 'My title' },
+    'draft.TST-1.comment': { from: '', text: 'My comment' },
+    'draft.TST-2.description': { from: '', text: 'What I was writing' },
+  })
+  // Asked once more, nothing is there twice.
+  expect(store.leave('last')).toBe('done')
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('My comment')
+
+  // If Nonlinear doesn't take them any more, nothing holds anybody up.
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  store.call({ comment: { id: 'TST-2', body: 'Too late' } }).catch(() => undefined)
+  expect(store.leave('last')).toBe('done')
+})
+
+test('when the window is thrown away, of edits that were never sent one request goes: what the first expected, and what the last one wants', async () => {
+  for (const order of ['as sent', 'the other way round'] as const) {
+    const server = new Listed([row('TST-1', { title: 'As it was' })])
+    const store = await open(server)
+    server.byHand.add('edit')
+    store.edit(edit('TST-1', 'priority', 0, 1)).catch(() => undefined)
+    // These wait for the answer to the first, so none of them was ever sent.
+    store.edit(edit('TST-1', 'title', 'As it was', 'First')).catch(() => undefined)
+    store.edit(edit('TST-1', 'title', 'First', 'Second')).catch(() => undefined)
+    store.edit(edit('TST-1', 'title', 'Second', 'Third')).catch(() => undefined)
+    await until('the first to be on its way', () => server.held.length === 1)
+    const [before] = server.held
+    store.close()
+    const last = server.held.slice(1)
+    expect(last.map(({ call }) => JSON.stringify(call.op))).toEqual([
+      expect.stringContaining('priority'),
+      expect.stringContaining('"from":"As it was","to":"Third"'),
+    ])
+    expect(last[0]?.call.request_id).toBe(before?.call.request_id)
+    // WebKit cancels what was on its way.
+    before?.lose({ done: false })
+    for (const one of order === 'as sent' ? last : [...last].reverse()) one.answer()
+    expect(server.rows.get('TST-1'), `arriving ${order}`).toMatchObject({ title: 'Third', priority: 1 })
+  }
+})
+
+test('a window that goes before anything is loaded opens no stream after that', async () => {
+  const server = one()
+  server.byHand.add('basics')
+  const store = new Store(server, { first: 2, longest: 5 })
+  stores.push(store)
+  store.start()
+  await until('the first look', () => server.held.length === 1)
+  store.close()
+  held(server).answer()
+  await until('the rest of the first load', () => server.names().includes('drafts'))
+  // Whatever it does next, it has done by then.
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 1))
+  expect(server.streams).toBe(0)
+  expect(server.names().filter((name) => name === 'basics')).toHaveLength(1)
+})
+
+test('a draft is put away by the text that was sent, so what somebody wrote since stays', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  store.write('TST-2', 'comment', 'The first comment')
+  // It waits until Nonlinear is back, and the next one is written into the same field.
+  const sent = store.call({ comment: { id: 'TST-2', body: 'The first comment' } }).then(() => {
+    store.putAway('TST-2', 'comment', 'The first comment')
+  })
+  store.write('TST-2', 'comment', 'Half of the second')
+  server.comeBack()
+  await sent
+  expect(store.drafts('TST-2').drafts['comment']?.text).toBe('Half of the second')
+  await until('the draft to be saved', () => same(server.drafts.get('draft.TST-2.comment')?.value, { from: '', text: 'Half of the second' }))
+  // If it still says what was sent, it goes.
+  store.putAway('TST-2', 'comment', 'Half of the second')
+  expect(store.drafts('TST-2').drafts['comment']).toBeUndefined()
+  await until('no draft', () => !server.drafts.has('draft.TST-2.comment'))
+})
+
+test('the store keeps what a field showed at the first letter, and the edit goes by that', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  store.write('TST-1', 'title', 'M', 'As it was')
+  // Somebody else changes it meanwhile. A screen gives what it shows with every letter, and
+  // only the first time counts.
+  server.change('TST-1', { title: 'Theirs' })
+  await until('their title', () => store.row('TST-1')?.title === 'Theirs')
+  store.write('TST-1', 'title', 'Mine', 'Theirs')
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'As it was', text: 'Mine' })
+  const saved = store.saveField({ issue: 'TST-1' }, 'title', 'typed')
+  expect(await outcome(saved ?? Promise.resolve())).toBeInstanceOf(Refused)
+  // Nothing was written over, and both values are there to choose from.
+  expect(server.rows.get('TST-1')?.title).toBe('Theirs')
+  expect(store.unsaved()).toMatchObject([{ state: 'changed', both: { field: 'title', now: 'Theirs', mine: 'Mine' } }])
+  store.unsaved()[0]?.answer('mine')
+  await until('mine to be saved', () => server.rows.get('TST-1')?.title === 'Mine')
+  // Whoever sent it: once the server has the text, the draft of it has done its work.
+  await until('no draft', () => store.drafts('TST-1').drafts['title'] === undefined && !server.drafts.has('draft.TST-1.title'))
+})
+
+test('a field is saved once, and whoever goes on writing meanwhile writes on top of what was saved', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  server.byHand.add('edit')
+  // Nothing was written, or nothing else than what was there: nothing is sent.
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'shown')).toBeUndefined()
+  store.write('TST-1', 'title', 'As it was', 'As it was')
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'typed')).toBeUndefined()
+  expect(store.drafts('TST-1').drafts['title']).toBeUndefined()
+
+  store.write('TST-1', 'title', 'Mine', 'As it was')
+  // Enter, and then the field loses the focus. And Enter once more.
+  store.saveField({ issue: 'TST-1' }, 'title', 'shown')?.catch(() => undefined)
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'typed')).toBeUndefined()
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'shown')).toBeUndefined()
+  expect(server.held.map(({ call }) => JSON.stringify(call.op))).toEqual([expect.stringContaining('"from":"As it was","to":"Mine"')])
+  store.write('TST-1', 'title', 'Mine, and more', 'As it was')
+  held(server).answer()
+  await until('the first to be saved', () => store.unsaved().length === 0)
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'Mine', text: 'Mine, and more' })
+  // That was typed after the field was sent, so leaving the field sends it.
+  store.saveField({ issue: 'TST-1' }, 'title', 'typed')?.catch(() => undefined)
+  await until('the second to be on its way', () => server.held.length === 1)
+  expect(JSON.stringify(held(server).call.op)).toContain('"from":"Mine","to":"Mine, and more"')
+  held(server).answer()
+  await until('no draft', () => store.drafts('TST-1').drafts['title'] === undefined)
+  expect(server.rows.get('TST-1')?.title).toBe('Mine, and more')
+  // Whoever throws it away has what is there again.
+  store.write('TST-1', 'title', 'Not this', 'Mine, and more')
+  store.write('TST-1', 'title', null)
+  expect(store.drafts('TST-1').drafts['title']).toBeUndefined()
+})
+
+test('saving a list of lines again asks first which lines are there, and goes by those', async () => {
+  const server = one()
+  server.answers['view'] = () => ({ id: 'TST-1', done_means: [{ id: 7, text: 'It holds', met_at: 1, proof: 'Checked' }, { id: 8, text: 'It runs', met_at: null, proof: null }], touches: ['a.rs'] })
+  const store = await open(server)
+  server.byHand.add('edit')
+  const again = async (field: Field, to: JsonValue) => {
+    // The row has only two numbers of the lines, and nothing of the files.
+    store.edit(edit('TST-1', field, [], to)).catch(() => undefined)
+    held(server).refuse(400, 'Not like this.')
+    await until('the no', () => store.unsaved().some(({ state }) => state === 'refused'))
+    store.unsaved()[0]?.again()
+    await until('it to be sent again', () => server.held.length === 1)
+    const sent = held(server).call.op
+    // The carrier for tests knows nothing of lines: it only says yes.
+    held(server).answer([1])
+    await until('it to be saved', () => store.unsaved().length === 0)
+    return sent
+  }
+  const lines: JsonValue = [{ id: 7, text: 'It holds' }, { text: 'It is quick' }]
+  expect(await again('done_means', lines)).toEqual({ edit: edit('TST-1', 'done_means', [{ id: 7, text: 'It holds', met: { proof: 'Checked' } }, { id: 8, text: 'It runs', met: null }], lines) })
+  expect(await again('touches', ['b.rs'])).toEqual({ edit: edit('TST-1', 'touches', ['a.rs'], ['b.rs']) })
+  // What a row has as an edit names it needs no look.
+  const looks = server.names().filter((name) => name === 'view').length
+  expect(await again('priority', 3)).toEqual({ edit: edit('TST-1', 'priority', 0, 3) })
+  expect(server.names().filter((name) => name === 'view')).toHaveLength(looks)
+})
+
+test('saving edit_issue again uses each list it just read and keeps the other changes', async () => {
+  const server = one()
+  const id = 'TST-1'
+  server.answers['view'] = () => ({ id, touches: ['a.rs'], done_means: [{ id: 7, text: 'It holds', met_at: 1, proof: 'Checked' }] })
+  server.byHand.add('edit_issue')
+  const store = await open(server)
+  const issue = { id, blocked_by: ['TST-2'], not_blocked_by: [] }
+  const files = ['b.rs']
+  const lines = [{ text: 'It runs' }]
+  const saved = outcome(store.call({ edit_issue: { ...issue, changes: [
+    { field: 'touches', from: [], to: files },
+    { field: 'priority', from: 2, to: 1 },
+    { field: 'done_means', from: [], to: lines },
+  ] } }))
+  held(server).refuse(400, 'Not like this.')
+  await saved
+  store.unsaved()[0]?.again()
+  await until('the retry', () => server.held.length === 1)
+  expect(held(server).call.op).toEqual({ edit_issue: { ...issue, changes: [
+    { field: 'touches', from: ['a.rs'], to: files },
+    { field: 'priority', from: 0, to: 1 },
+    { field: 'done_means', from: [{ id: 7, text: 'It holds', met: { proof: 'Checked' } }], to: lines },
+  ] } })
+})
+
+/** A comment is sent as a form sends it: once the server has it, its draft is put away. */
+async function sendsAComment(server: Listed, store: Store) {
+  store.write('TST-1', 'comment', 'Only once')
+  await until('the draft to be saved', () => server.drafts.has('draft.TST-1.comment'))
+  server.byHand.add('comment')
+  const kept: (JsonValue | undefined)[] = []
+  const { answer } = store.send({ comment: { id: 'TST-1', body: 'Only once' } }, (said) => {
+    kept.push(said)
+    store.putAway('TST-1', 'comment', 'Only once')
+  })
+  return { kept, said: outcome(answer) }
+}
+
+test('a repeat after a week puts the comment away and says only when it was saved', async () => {
+  const server = one()
+  const store = await open(server)
+  const { kept, said } = await sendsAComment(server, store)
+  const message = 'That was done on Monday. The answer is no longer kept. Look at what is there now.'
+  held(server).refuse(400, message, { done: true })
+  expect(await said).toBeInstanceOf(Refused)
+  expect(kept).toEqual([undefined])
+  expect(store.drafts('TST-1').drafts['comment']).toBeUndefined()
+  expect(store.unsaved().some(({ op }) => typeof op === 'object' && 'comment' in op)).toBe(false)
+  expect(store.takeDone()).toEqual([message])
+  expect(store.takeDone()).toEqual([])
+  await until('the draft to be put away', () => !server.drafts.has('draft.TST-1.comment'))
+})
+
+for (const status of [400, 500]) {
+  test(`what was to happen once a change is kept happens also after “Save it again”, when whoever sent it is long gone (refused with ${String(status)})`, async () => {
+    const server = one()
+    const store = await open(server)
+    const { kept, said } = await sendsAComment(server, store)
+    held(server).refuse(status, 'Not this time.')
+    // Whoever sent it hears the no, and goes. Nothing has happened yet.
+    expect(await said).toBeInstanceOf(Refused)
+    expect(kept).toEqual([])
+    expect(server.drafts.has('draft.TST-1.comment')).toBe(true)
+    // From the list of what isn't saved.
+    store.unsaved()[0]?.again()
+    await until('it to be sent again', () => server.held.length === 1)
+    held(server).answer(7)
+    await until('the draft to be put away', () => !server.drafts.has('draft.TST-1.comment'))
+    expect(kept).toEqual([7])
+    expect(store.drafts('TST-1').drafts['comment']).toBeUndefined()
+    await until('all to be saved', () => !store.hasUnsaved())
+    expect(kept).toEqual([7])
+  })
+}
+
+test('what was to happen once a change is kept never happens after “Let it go”, unless that is taken back and it is saved after all', async () => {
+  const server = one()
+  const store = await open(server)
+  const { kept, said } = await sendsAComment(server, store)
+  held(server).refuse(400, 'Not this time.')
+  await said
+  const back = store.unsaved()[0]?.drop()
+  expect(store.unsaved()).toEqual([])
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(kept).toEqual([])
+  expect(server.drafts.has('draft.TST-1.comment')).toBe(true)
+  // Undo, and then it is saved after all.
+  back?.()
+  store.unsaved()[0]?.again()
+  await until('it to be sent again', () => server.held.length === 1)
+  held(server).answer(7)
+  await until('the draft to be put away', () => !server.drafts.has('draft.TST-1.comment'))
+  expect(kept).toEqual([7])
+})
+
+test('what was to happen once a change is kept happens once the owner’s own value won a conflict, and never if the other one stays', async () => {
+  for (const which of ['mine', 'theirs'] as const) {
+    const server = new Listed([row('TST-1', { title: 'As it was' })])
+    const store = await open(server)
+    server.change('TST-1', { title: 'Theirs' })
+    const kept: (JsonValue | undefined)[] = []
+    const { answer } = store.send({ edit: edit('TST-1', 'title', 'As it was', 'Mine') }, (said) => kept.push(said))
+    expect(await outcome(answer)).toBeInstanceOf(Refused)
+    store.unsaved()[0]?.answer(which, 'Theirs')
+    await until('nothing to be left', () => !store.hasUnsaved())
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(server.rows.get('TST-1')?.title).toBe(which === 'mine' ? 'Mine' : 'Theirs')
+    expect(kept).toHaveLength(which === 'mine' ? 1 : 0)
+  }
+})
+
+test('of a choice only the last one is sent, and what was to happen once an older one is kept happens when the last one is', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const kept: string[] = []
+  const choice = (value: number): Op => ({ window: { set_pref: { key: 'list.height', value } } })
+  for (const [value, name] of [[1, 'the first'], [2, 'the last']] as const) {
+    store.send(choice(value), () => kept.push(name)).answer.catch(() => undefined)
+  }
+  server.comeBack()
+  await until('both to have happened', () => kept.length === 2 && !store.hasUnsaved())
+  expect(server.names().filter((name) => name === 'set_pref')).toHaveLength(1)
+  expect(server.basics.prefs['list.height']).toBe(2)
+})
+
+test('what was to happen once the server has answered happens also for a call that changes nothing', async () => {
+  const server = one()
+  const store = await open(server)
+  server.answers['whoami'] = () => 'the owner'
+  const kept: (JsonValue | undefined)[] = []
+  const { key, answer } = store.send('whoami', (said) => kept.push(said))
+  expect(key).toBeUndefined()
+  expect(await answer).toBe('the owner')
+  expect(kept).toEqual(['the owner'])
+})
+
+test('after a fault of the server nobody knows whether it was done: trying again is the same request, never a new one', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('comment')
+  const sent = outcome(store.call({ comment: { id: 'TST-1', body: 'Only once' } }))
+  const first = held(server).call.request_id
+  held(server).refuse(500, 'Nonlinear ran into a fault. Look whether what you asked for was done before you ask again.')
+  expect(await sent).toBeInstanceOf(Refused)
+  const [left] = store.unsaved()
+  expect(left).toMatchObject({ state: 'refused', needsYou: true, says: expect.stringContaining('Look whether') as string })
+  left?.again()
+  await until('it to be sent again', () => server.held.length === 1)
+  expect(held(server).call.request_id).toBe(first)
+  held(server).answer(5)
+  await until('it to be saved', () => store.unsaved().length === 0)
+})
+
+test('a field that was refused isn’t sent again as it is, and a newer text takes the place of the refused one', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  server.byHand.add('edit')
+  store.write('TST-1', 'title', 'Too long', 'As it was')
+  store.saveField({ issue: 'TST-1' }, 'title', 'typed')?.catch(() => undefined)
+  held(server).refuse(400, 'A title can’t be that.')
+  await until('the no', () => store.unsaved().some(({ state }) => state === 'refused'))
+  // The field loses the focus, and nothing has changed in it. Or somebody presses Enter.
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'typed')).toBeUndefined()
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'shown')).toBeUndefined()
+  expect(store.unsaved()).toHaveLength(1)
+  expect(server.held).toHaveLength(0)
+  // Somebody mends the text. The one that was refused is of no use any more.
+  store.write('TST-1', 'title', 'Shorter', 'As it was')
+  store.saveField({ issue: 'TST-1' }, 'title', 'typed')?.catch(() => undefined)
+  expect(store.unsaved().map(({ op }) => JSON.stringify(op))).toEqual([expect.stringContaining('"from":"As it was","to":"Shorter"')])
+  held(server).answer()
+  await until('it to be saved', () => store.unsaved().length === 0 && store.drafts('TST-1').drafts['title'] === undefined)
+  expect(server.rows.get('TST-1')?.title).toBe('Shorter')
+})
+
+for (const field of ['title', 'area'] as const) {
+  for (const emptied of [false, true]) {
+    test(`whoever keeps what is there has their own text put away, and no window saves it over that again: ${field}${emptied ? ', also if the field was emptied before the answer' : ''}`, async () => {
+      const server = new Listed([row('TST-1', { [field]: 'As it was' })])
+      const store = await open(server)
+      const said = putAwayIn(store)
+      const what = { issue: 'TST-1' }
+      const asked = await asksAboutTheTitle(server, store, field)
+      await until('the draft to be saved', () => server.drafts.has(`draft.TST-1.${field}`))
+      // Esc: `reset` of `useField`.
+      if (emptied) store.write('TST-1', field, null)
+      asked.answer('theirs', 'Theirs')
+      // The field shows what is there, and the window says what became of the owner's text.
+      expect(store.drafts('TST-1').drafts[field]).toBeUndefined()
+      expect(said).toMatchObject([{ what, field, text: 'Mine' }])
+      await until('all to be saved', () => !store.hasUnsaved())
+      expect(server.drafts.has(`draft.TST-1.${field}`)).toBe(false)
+      expect(store.unsaved()).toEqual([])
+      // The field is left, or somebody presses Enter in it: nothing is sent, and nothing asked.
+      const edits = () => server.names().filter((name) => name === 'edit').length
+      const before = edits()
+      const windows = [store, await open(server)]
+      // And the same window after a new start of its page.
+      store.close()
+      windows.push(await open(server))
+      for (const one of windows) {
+        expect(one.drafts('TST-1').drafts[field]).toBeUndefined()
+        expect(one.saveField(what, field, 'typed')).toBeUndefined()
+        expect(one.saveField(what, field, 'shown')).toBeUndefined()
+        expect(one.unsaved()).toEqual([])
+      }
+      expect(edits()).toBe(before)
+      expect(server.rows.get('TST-1')?.[field]).toBe('Theirs')
+    })
+  }
+}
+
+test('a short text that was put away comes back over what is there, also where nothing was, and Enter saves it', async () => {
+  const server = new Listed([row('TST-1', { area: null })])
+  const store = await open(server)
+  const said = putAwayIn(store)
+  const what = { issue: 'TST-1' }
+  // The field of an issue without an area shows nothing.
+  store.write('TST-1', 'area', 'Mine', '')
+  server.change('TST-1', { area: 'Theirs' })
+  await until('their area', () => store.row('TST-1')?.area === 'Theirs')
+  store.saveField(what, 'area', 'shown')?.catch(() => undefined)
+  await until('the question', () => store.unsaved().some(({ state }) => state === 'changed'))
+  const [asked] = store.unsaved()
+  // Two short texts are never put into one.
+  asked?.answer('both', 'Theirs')
+  expect(store.unsaved()).toMatchObject([{ state: 'changed' }])
+  asked?.answer('theirs', 'Theirs')
+  expect(store.drafts('TST-1').drafts['area']).toBeUndefined()
+  expect(said).toMatchObject([{ what, field: 'area', text: 'Mine' }])
+  // Somebody takes the area away again before the owner takes their text back.
+  server.change('TST-1', { area: null })
+  await until('no area', () => store.row('TST-1')?.area === null)
+  said[0]?.undo()
+  await until('the text to be back', () => store.drafts('TST-1').drafts['area'] !== undefined)
+  expect(store.drafts('TST-1').drafts['area']).toEqual({ from: '', text: 'Mine' })
+  expect(store.saveField(what, 'area', 'typed')).toBeUndefined()
+  await store.saveField(what, 'area', 'shown')
+  expect(server.rows.get('TST-1')?.area).toBe('Mine')
+  expect(store.unsaved()).toEqual([])
+})
+
+test('the name of something without a row is put away as well when what is there is kept', async () => {
+  const server = one()
+  server.byHand.add('edit')
+  const store = await open(server)
+  const said = putAwayIn(store)
+  const what = { project: 7 }
+  store.write('project-7', 'name', 'Mine', 'As it was')
+  const refused = outcome(store.saveField(what, 'name', 'shown') ?? Promise.resolve([]))
+  await until('it to be sent', () => server.held.length === 1)
+  held(server).refuse(409, 'Another one by now.', { what: 'the project "Theirs"', field: 'name', now: 'Theirs', changed: what })
+  await refused
+  store.unsaved()[0]?.answer('theirs')
+  expect(store.drafts('project-7').drafts).toEqual({})
+  expect(said).toMatchObject([{ what, field: 'name', text: 'Mine' }])
+  expect(store.unsaved()).toEqual([])
+  // Enter in the field: there is nothing in it to send.
+  expect(store.saveField(what, 'name', 'shown')).toBeUndefined()
+  expect(server.held).toHaveLength(0)
+  said[0]?.undo()
+  await until('the name to be back', () => store.drafts('project-7').drafts['name'] !== undefined)
+  expect(store.drafts('project-7').drafts).toEqual({ name: { from: 'Theirs', text: 'Mine' } })
+})
+
+test('a text that was put away comes back over what is there by then, and is sent when somebody says so', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  const said = putAwayIn(store)
+  const what = { issue: 'TST-1' }
+  ;(await asksAboutTheTitle(server, store)).answer('theirs', 'Theirs')
+  // Somebody changes it once more before the owner takes their text back.
+  server.change('TST-1', { title: 'Theirs, and newer' })
+  await until('the newer title', () => store.row('TST-1')?.title === 'Theirs, and newer')
+  said[0]?.undo()
+  await until('the text to be back', () => store.drafts('TST-1').drafts['title'] !== undefined)
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'Theirs, and newer', text: 'Mine' })
+  // Leaving the field sends nothing: nothing was typed. Enter sends it, and nobody is asked
+  // again, because whoever took it back wants it after all.
+  expect(store.saveField(what, 'title', 'typed')).toBeUndefined()
+  await store.saveField(what, 'title', 'shown')
+  expect(server.rows.get('TST-1')?.title).toBe('Mine')
+  expect(store.unsaved()).toEqual([])
+})
+
+test('a description that was put away comes back over what the page of its issue says by then', async () => {
+  const server = one()
+  let there = 'Theirs'
+  server.answers['view'] = () => ({ id: 'TST-1', title: 'The issue TST-1', description: there })
+  const store = await open(server)
+  const said = putAwayIn(store)
+  const refused = async () => {
+    server.byHand.add('edit')
+    const saved = outcome(store.edit(edit('TST-1', 'description', 'As it was', 'Mine')))
+    held(server).refuse(409, 'Another one by now.', { what: 'TST-1', field: 'description', now: 'Theirs' })
+    await saved
+    server.byHand.clear()
+    store.unsaved()[0]?.answer('theirs', 'Theirs')
+  }
+  await refused()
+  // A row has no description, so the window looks.
+  there = 'Theirs, and newer'
+  said[0]?.undo()
+  await until('the text to be back', () => store.drafts('TST-1').drafts['description'] !== undefined)
+  expect(store.drafts('TST-1').drafts['description']).toEqual({ from: 'Theirs, and newer', text: 'Mine' })
+  // If Nonlinear doesn't answer, it is what the question showed. Then saving it asks again
+  // if that is another one by now.
+  store.write('TST-1', 'description', null)
+  await refused()
+  server.goAway()
+  said[1]?.undo()
+  await until('the text to be back', () => store.drafts('TST-1').drafts['description'] !== undefined)
+  expect(store.drafts('TST-1').drafts['description']).toEqual({ from: 'Theirs', text: 'Mine' })
+})
+
+test('what was typed after the text that was asked about stays, and leaving the field doesn’t send it over what somebody just chose to keep', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  const said = putAwayIn(store)
+  const what = { issue: 'TST-1' }
+  const asked = await asksAboutTheTitle(server, store)
+  store.write('TST-1', 'title', 'Mine, and more', 'Theirs')
+  asked.answer('theirs', 'Theirs')
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'Theirs', text: 'Mine, and more' })
+  // The text that was asked about is still in the field, as a part of the newer one.
+  expect(said).toEqual([])
+  // It was typed before the answer. So the field can be left, and theirs stays.
+  expect(store.saveField(what, 'title', 'typed')).toBeUndefined()
+  expect(store.unsaved()).toEqual([])
+  expect(server.rows.get('TST-1')?.title).toBe('Theirs')
+  // Enter sends what is there, over what the question showed.
+  await store.saveField(what, 'title', 'shown')
+  expect(server.rows.get('TST-1')?.title).toBe('Mine, and more')
+  expect(store.unsaved()).toEqual([])
+})
+
+test('leaving a field sends only what was typed in this window, and Enter sends what is there', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' }), row('TST-2', { title: 'As it was' })])
+  // Drafts of another day, or of another window.
+  for (const id of ['TST-1', 'TST-2']) {
+    const key = `draft.${id}.title`
+    server.drafts.set(key, { key, value: { from: 'As it was', text: 'From yesterday' }, at: 5 })
+  }
+  const store = await open(server)
+  expect(store.drafts('TST-1').drafts['title']?.text).toBe('From yesterday')
+  // Somebody clicks through the field.
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'typed')).toBeUndefined()
+  expect(server.names()).not.toContain('edit')
+  expect(store.drafts('TST-1').drafts['title']?.text).toBe('From yesterday')
+  // A letter in this window, and leaving the field sends it.
+  store.write('TST-1', 'title', 'From yesterday, and today', 'As it was')
+  await store.saveField({ issue: 'TST-1' }, 'title', 'typed')
+  expect(server.rows.get('TST-1')?.title).toBe('From yesterday, and today')
+  // Enter sends a draft as it is.
+  await store.saveField({ issue: 'TST-2' }, 'title', 'shown')
+  expect(server.rows.get('TST-2')?.title).toBe('From yesterday')
+})
+
+test('what was typed for an issue is still sent when the field is left after the window learned its new ID', async () => {
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  store.write('TST-1', 'title', 'Mine', 'The issue TST-1')
+  await learnsTheNewId(server, store)
+  expect(store.drafts('OTH-1').drafts['title']?.text).toBe('Mine')
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'typed')).toBeDefined()
+})
+
+test('two windows begin the same draft while Nonlinear is away: both texts are in it afterwards', async () => {
+  const server = one()
+  const [wayA, wayB] = [wayOf(server), wayOf(server)]
+  const [a, b] = [await open(wayA.carrier), await open(wayB.carrier)]
+  wayA.away()
+  wayB.away()
+  await until('both to be away', () => a.standing().is === 'away' && b.standing().is === 'away')
+  a.write('TST-1', 'comment', 'Begun in the first window')
+  b.write('TST-1', 'comment', 'Begun in the second window')
+  a.saveDrafts()
+  b.saveDrafts()
+  // The first one's text gets there first.
+  wayA.back()
+  a.tryNow()
+  await until('the first draft', () => draftOn(server, 'draft.TST-1.comment') === 'Begun in the first window')
+  wayB.back()
+  b.tryNow()
+  const both = 'Begun in the first window\n\nBegun in the second window'
+  await until('both in one draft', () => draftOn(server, 'draft.TST-1.comment') === both)
+  await until('both windows to show it', () => [a, b].every((store) => store.drafts('TST-1').drafts['comment']?.text === both && !store.hasUnsaved()))
+  // Nobody was asked anything, and nothing is left to decide: either window may close.
+  expect([a.unsaved(), b.unsaved()]).toEqual([[], []])
+  expect([a.leave(), b.leave()]).toEqual(['done', 'done'])
+  // And it goes on as one draft: whoever writes on next is not refused again.
+  const before = server.names().length
+  b.write('TST-1', 'comment', `${both}, and more`)
+  await until('the longer text', () => draftOn(server, 'draft.TST-1.comment') === `${both}, and more`)
+  expect(server.names().slice(before).filter((name) => name === 'set_draft')).toHaveLength(1)
+})
+
+test('a draft that one window puts away after its send stays if another window has written on in it', async () => {
+  const server = one()
+  const [wayA, wayB] = [wayOf(server), wayOf(server)]
+  const [a, b] = [await open(wayA.carrier), await open(wayB.carrier)]
+  a.write('TST-1', 'comment', 'The first comment')
+  await until('both to have the draft', () => b.drafts('TST-1').drafts['comment']?.text === 'The first comment' && a.drafts('TST-1').states['comment']?.state === 'saved')
+  // The first window sends it. The news of what happens next is still on its way to it.
+  wayA.deaf()
+  const longer = 'The first comment, and the next one that I began here'
+  b.write('TST-1', 'comment', longer)
+  await until('the server to have it', () => draftOn(server, 'draft.TST-1.comment') === longer)
+  await a.call({ comment: { id: 'TST-1', body: 'The first comment' } })
+  a.putAway('TST-1', 'comment', 'The first comment')
+  await until('the first window to be told what is there', () => a.drafts('TST-1').drafts['comment']?.text === longer && !a.hasUnsaved())
+  wayA.hears()
+  await until('nothing on its way', () => !a.hasUnsaved() && !b.hasUnsaved())
+  expect(draftOn(server, 'draft.TST-1.comment')).toBe(longer)
+  expect(b.drafts('TST-1').drafts['comment']?.text).toBe(longer)
+  expect(a.unsaved()).toEqual([])
+  // Once it knows of that text, the same window can put it away.
+  a.putAway('TST-1', 'comment', longer)
+  await until('no draft', () => !server.drafts.has('draft.TST-1.comment'))
+})
+
+test('a window that shows its own typing on top of another window’s newer text doesn’t save over that text', async () => {
+  const server = one()
+  const [a, b] = [await open(server, { typing: 60_000 }), await open(server)]
+  a.write('TST-1', 'comment', 'One')
+  a.saveDrafts()
+  await until('both to have the draft', () => b.drafts('TST-1').drafts['comment']?.text === 'One' && a.drafts('TST-1').states['comment']?.state === 'saved')
+  // The owner types on in the first window, and before its pause ends, in the second one too.
+  a.write('TST-1', 'comment', 'One, and what I add here')
+  b.write('TST-1', 'comment', 'One, and what I add over there')
+  await until('the second window’s text', () => draftOn(server, 'draft.TST-1.comment') === 'One, and what I add over there')
+  // The first window has heard of it, and still shows what is typed in it.
+  await until('the news of it', () => server.names().filter((name) => name === 'drafts_named').length >= 3)
+  expect(a.drafts('TST-1').drafts['comment']?.text).toBe('One, and what I add here')
+  a.saveDrafts()
+  const both = 'One, and what I add over there\n\nOne, and what I add here'
+  await until('both in one draft', () => draftOn(server, 'draft.TST-1.comment') === both)
+  await until('both windows to show it', () => [a, b].every((store) => store.drafts('TST-1').drafts['comment']?.text === both))
+})
+
+test('what somebody types on while their draft is refused comes into the draft with the other window’s text', async () => {
+  const server = one()
+  const [a, b] = [await open(server, { typing: 60_000 }), await open(server)]
+  server.byHand.add('set_draft')
+  a.write('TST-1', 'comment', 'Mine')
+  a.saveDrafts()
+  await until('it to be on its way', () => server.held.length === 1)
+  const [mine] = server.held
+  // Another window's text gets there first, and the owner types on in this one meanwhile.
+  b.write('TST-1', 'comment', 'Theirs')
+  await until('the other one to be on its way', () => server.held.length === 2)
+  server.held[1]?.answer()
+  a.write('TST-1', 'comment', 'Mine, and more')
+  server.byHand.clear()
+  mine?.answer()
+  await until('both in one draft', () => draftOn(server, 'draft.TST-1.comment') === 'Theirs\n\nMine, and more')
+  expect(a.drafts('TST-1').drafts['comment']?.text).toBe('Theirs\n\nMine, and more')
+  // The older text of this window was never asked about and never listed: the newer one has it.
+  await until('nothing on its way', () => !a.hasUnsaved())
+  expect(a.unsaved()).toEqual([])
+  expect(a.leave()).toBe('done')
+})
+
+test('what the other window wrote is not there twice, and a draft that says the same is left alone', async () => {
+  const server = one()
+  const [a, b] = [await open(server, { typing: 60_000 }), await open(server, { typing: 60_000 })]
+  const meet = async (first: string, second: string) => {
+    a.write('TST-1', 'comment', first)
+    b.write('TST-1', 'comment', second)
+    a.saveDrafts()
+    await until('the first one', () => draftOn(server, 'draft.TST-1.comment') === first)
+    b.saveDrafts()
+    await until('nothing on its way', () => !a.hasUnsaved() && !b.hasUnsaved())
+    const kept = draftOn(server, 'draft.TST-1.comment')
+    await until('both windows to show what is kept', () => [a, b].every((store) => store.drafts('TST-1').drafts['comment']?.text === kept))
+    // Both begin anew.
+    a.putAway('TST-1', 'comment', kept ?? '')
+    await until('no draft', () => !server.drafts.has('draft.TST-1.comment') && [a, b].every((store) => store.drafts('TST-1').drafts['comment'] === undefined && !store.hasUnsaved()))
+    return kept
+  }
+  // Theirs has mine in it: nothing is added. Mine has theirs in it: mine is kept.
+  expect(await meet('A sentence, and more', 'A sentence')).toBe('A sentence, and more')
+  expect(await meet('A sentence', 'A sentence, and more')).toBe('A sentence, and more')
+  expect(await meet('The same', 'The same')).toBe('The same')
+  // A piece of a word isn't there.
+  expect(await meet('concatenate', 'cat')).toBe('concatenate\n\ncat')
+  expect(await meet('cat', 'concatenate')).toBe('cat\n\nconcatenate')
+  // A title stays one line.
+  a.write('TST-1', 'title', 'One', 'As it was')
+  b.write('TST-1', 'title', 'Two', 'As it was')
+  a.saveDrafts()
+  await until('the first one', () => draftOn(server, 'draft.TST-1.title') === 'One')
+  b.saveDrafts()
+  await until('both in the title', () => draftOn(server, 'draft.TST-1.title') === 'One Two')
+  expect(server.drafts.get('draft.TST-1.title')?.value).toEqual({ from: 'As it was', text: 'One Two' })
+})
+
+test('a draft that goes again after a lost answer is the same request, and says the same as before', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_draft')
+  store.write('TST-1', 'comment', 'Half a')
+  await until('it to be on its way', () => server.held.length === 1)
+  // The server keeps it, and its answer gets lost.
+  held(server).lose({ done: true })
+  server.byHand.clear()
+  await until('it to be saved', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  const sent = server.sent.filter(({ op }) => JSON.stringify(op).includes('Half a'))
+  expect(sent.length).toBeGreaterThan(1)
+  expect(new Set(sent.map((call) => JSON.stringify(call))).size).toBe(1)
+  // And what is written next goes over that text.
+  store.write('TST-1', 'comment', 'Half a sentence')
+  await until('the longer one', () => draftOn(server, 'draft.TST-1.comment') === 'Half a sentence')
+  expect(JSON.stringify(server.sent.at(-1)?.op ?? server.sent)).toBeDefined()
+  expect(server.sent.findLast(({ op }) => JSON.stringify(op).includes('Half a sentence'))?.op).toEqual({
+    window: { set_draft: { key: 'draft.TST-1.comment', there: 'Half a', value: { from: '', text: 'Half a sentence' } } },
+  })
+})
+
+test('a window that is about to close while its draft meets another window’s text may go once both are saved', async () => {
+  const server = one()
+  const [a, b] = [await open(server, { typing: 60_000 }), await open(server)]
+  server.byHand.add('set_draft')
+  a.write('TST-1', 'comment', 'Mine')
+  // Somebody closes the window. It saves its last letters first.
+  expect(a.leave()).toBe('saving')
+  await until('it to be on its way', () => server.held.length === 1)
+  const [mine] = server.held
+  b.write('TST-1', 'comment', 'Theirs')
+  await until('the other one to be on its way', () => server.held.length === 2)
+  server.held[1]?.answer()
+  server.byHand.clear()
+  mine?.answer()
+  await until('an answer for the app', () => a.leave('ask') !== 'saving')
+  // That was no no to anybody: nothing is left to read or to decide.
+  expect(a.leave('ask')).toBe('done')
+  expect(draftOn(server, 'draft.TST-1.comment')).toBe('Theirs\n\nMine')
+})
+
+test('whoever types on while their draft is saved writes over that text, also once the window has loaded it', async () => {
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  store.write('TST-1', 'comment', 'Half a')
+  // The window asks for the draft anew after it is saved. That answer takes its time.
+  server.byHand.add('drafts_named')
+  store.saveDrafts()
+  await until('the server to have it, and the window to ask', () => server.held.length === 1)
+  store.write('TST-1', 'comment', 'Half a sentence')
+  server.byHand.clear()
+  held(server).answer()
+  await until('the first text to be loaded', () => store.unsaved().length === 0 && server.names().filter((name) => name === 'drafts_named').length >= 1 && server.held.length === 0)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  store.saveDrafts()
+  await until('the longer one', () => draftOn(server, 'draft.TST-1.comment') === 'Half a sentence')
+  // It said at once what was there, and wasn't refused for a text of its own.
+  const sent = server.sent.filter(({ op }) => JSON.stringify(op).includes('Half a sentence')).map(({ op }) => op)
+  expect(sent).toEqual([{ window: { set_draft: { key: 'draft.TST-1.comment', there: 'Half a', value: { from: '', text: 'Half a sentence' } } } }])
+})
+
+for (const arrived of [false, true]) {
+  test(`the last letters of a draft get there when the page is thrown away, ${arrived ? 'also if' : 'also if not even'} the save before them arrived`, async () => {
+    const server = one()
+    const store = await open(server, { typing: 60_000 })
+    server.byHand.add('set_draft')
+    store.write('TST-1', 'comment', 'Half a')
+    store.saveDrafts()
+    await until('it to be on its way', () => server.held.length === 1)
+    const [before] = server.held
+    store.write('TST-1', 'comment', 'Half a sentence')
+    // The page goes. Nobody hears an answer any more, and the browser cuts off what was on its way.
+    store.close()
+    if (arrived) before?.answer()
+    else before?.lose()
+    for (const last of [...server.held]) last.answer()
+    expect(draftOn(server, 'draft.TST-1.comment')).toBe('Half a sentence')
+  })
+}
+
+test('a draft that went out when its page was about to go says the same if the window stays after all', async () => {
+  // A page to stand in, as far as the store listens to one: these tests have none.
+  const page = new EventTarget()
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { documentElement: new EventTarget(), visibilityState: 'visible' }))
+  vi.stubGlobal('window', page)
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  server.byHand.add('set_draft')
+  store.write('TST-1', 'comment', 'Half a')
+  store.saveDrafts()
+  await until('it to be on its way', () => server.held.length === 1)
+  store.write('TST-1', 'comment', 'Half a sentence')
+  // The page is told that it goes: the last letters go at once, over the text that is on its way.
+  page.dispatchEvent(new Event('pagehide'))
+  await until('the last letters to go too', () => server.held.length === 3)
+  const [first, ...last] = server.held
+  // It stays after all. The first text is refused, and the last one never got there.
+  server.byHand.clear()
+  for (const one of last) one.lose()
+  first?.refuse(400, 'Not now.')
+  await until('the last letters to be saved', () => draftOn(server, 'draft.TST-1.comment') === 'Half a sentence')
+  // Under one request ID the same thing was said each time. Else the server refuses it.
+  const byId = new Map<string, Set<string>>()
+  for (const { request_id, op } of server.sent) byId.set(request_id, (byId.get(request_id) ?? new Set()).add(JSON.stringify(op)))
+  expect([...byId.values()].filter((said) => said.size > 1)).toEqual([])
+  expect([...byId.values()].some((said) => [...said].some((op) => op.includes('"there":"Half a"')))).toBe(true)
+})
+
+test('a change without an answer is said after a while, also if the Mac’s clock was set back meanwhile', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server, { slow: 60 })
+  server.byHand.add('edit')
+  const real = Date.now
+  try {
+    store.edit(edit('TST-1', 'title', 'As it was', 'Mine')).catch(() => undefined)
+    await until('it to be on its way', () => server.held.length === 1)
+    expect(store.unsaved()).toMatchObject([{ state: 'saving' }])
+    // The clock is set back by an hour. By it, the change was sent in an hour from now.
+    Date.now = () => real() - 3_600_000
+    const began = real()
+    while (store.unsaved()[0]?.state !== 'only_here' && real() - began < 2_000) await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.notTakenYet }])
+  } finally {
+    Date.now = real
+  }
+})
+
+test('a window with a file on its way doesn’t say that it may go', async () => {
+  const server = one()
+  const arrive: ((how: 'kept' | 'lost') => void)[] = []
+  const send: Carrier['file']['send'] = (file) =>
+    new Promise((kept, lost) => {
+      arrive.push((how) => {
+        if (how === 'kept') kept({ sha: '0'.repeat(64), size: file.size })
+        else lost(new Lost('gone'))
+      })
+    })
+  const store = await open({ call: server.call, changes: server.changes, file: { fetch: server.file.fetch, send } })
+  const sent = store.sendFile(new Blob(['a picture']))
+  // Whoever attaches it does that once it is there. Without the window, that never happens.
+  expect(store.hasUnsaved()).toBe(true)
+  expect(store.leave()).toBe('saving')
+  arrive[0]?.('kept')
+  await sent
+  expect(store.leave()).toBe('done')
+  // One that doesn't get there holds nothing up afterwards.
+  const second = outcome(store.sendFile(new Blob(['another one'])))
+  expect(store.leave()).toBe('saving')
+  arrive[1]?.('lost')
+  expect(await second).toBeInstanceOf(Lost)
+  expect(store.leave()).toBe('done')
+})
+
+test('what a screen asked for before the window had loaded is asked again, so it misses no change from that time', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  server.answers['view'] = () => ({ id: 'TST-1', title: server.rows.get('TST-1')?.title ?? '' })
+  server.byHand.add('basics').add('rows')
+  const store = new Store(server, { first: 2, longest: 5 })
+  stores.push(store)
+  store.start()
+  store.watch({ view: { id: 'TST-1' } }, { issues: ['TST-1'] })
+  await until('the first answer', () => store.answered({ view: { id: 'TST-1' } }).answer !== undefined)
+  // Something changes before the first rows are here. The window follows the changes from after
+  // that, so nobody tells it.
+  server.change('TST-1', { title: 'Changed meanwhile' })
+  for (const one of [...server.held]) one.answer()
+  await until('the window to be there', () => store.standing().is === 'here')
+  await until('the newer answer', () => (store.answered({ view: { id: 'TST-1' } }).answer as { title?: string } | undefined)?.title === 'Changed meanwhile')
+})
+
+test('a window that began again many times has as little to clear away at its end as one that did so once', async () => {
+  /** Breaks so many times, and says how many timers the window stops when it is closed. */
+  const stoppedAtTheEnd = async (breaks: number) => {
+    const server = one()
+    const store = await open(server, { first: 1, longest: 1 })
+    let broke = 0
+    store.subscribe(() => {
+      if (store.standing().is !== 'away') return
+      broke += 1
+      throw new Error('A screen broke.')
+    })
+    server.goAway()
+    await until('so many breaks', () => broke >= breaks)
+    const stopped = vi.spyOn(globalThis, 'clearTimeout')
+    store.close()
+    const calls = stopped.mock.calls.length
+    stopped.mockRestore()
+    return calls
+  }
+  const [many, few] = [await stoppedAtTheEnd(40), await stoppedAtTheEnd(2)]
+  expect(many).toBe(few)
+  // The try that was still to come is stopped.
+  expect(few).toBeGreaterThan(0)
+})
+
+test('if drawing breaks while the changes are followed, the window stays, with what isn’t saved, and goes on by itself', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit')
+  store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')).catch(() => undefined)
+  // Something that draws breaks, such as a screen with a row that it can't show.
+  let isBroken = true
+  store.subscribe(() => {
+    if (isBroken && store.standing().is === 'away') throw new Error('A screen broke.')
+  })
+  server.goAway()
+  await until('the break', () => store.standing().is === 'away')
+  // Not as if nothing had ever been loaded: then everything on the screen would be taken down.
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+  expect(store.standing().is).toBe('away')
+  expect(store.unsaved()).toHaveLength(1)
+  isBroken = false
+  server.byHand.clear()
+  server.comeBack()
+  await until('the window to be back', () => store.standing().is === 'here')
+  await until('what was typed to be saved', () => server.rows.get('TST-1')?.title === 'Mine')
+})
+
+test('a kept choice of another kind than is asked for is not used', () => {
+  expect(asKept('wide', 'usual')).toBe('wide')
+  // After a change of what a choice holds, an old value is of another kind.
+  expect(asKept({ columns: 3 }, 'usual')).toBe('usual')
+  expect(asKept(undefined, 'usual')).toBe('usual')
+  expect(asKept(null, 'usual')).toBe('usual')
+  expect(asKept('3', 3)).toBe(3)
+  expect(asKept(['a'], { a: true })).toEqual({ a: true })
+  expect(asKept({ b: false }, { a: true })).toEqual({ b: false })
+  expect(asKept([1, 2], [] as number[])).toEqual([1, 2])
+  // Whoever knows more says so.
+  const isSize = (value: unknown): value is 'usual' | 'wide' => value === 'usual' || value === 'wide'
+  expect(asKept('huge', 'usual', isSize)).toBe('usual')
+  expect(asKept('wide', 'usual', isSize)).toBe('wide')
+})
+
+test('an answer has to go by something, or it would never be asked again', () => {
+  const store = new Store(one())
+  // @ts-expect-error -- nothing that it goes by
+  store.watch('ask_list', {})
+  store.watch('ask_list', { parts: ['asks'] })
+  store.watch('ask_list', { anyIssue: true })
+  store.watch('ask_list', { issues: ['TST-1'], parts: ['asks'] })
+})
+
+test('a draft that is held back for other data stays held when the field is saved from elsewhere', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  store.write('TST-1', 'title', 'Written for the data of before', 'As it was')
+  store.saveDrafts()
+  server.comeBack('two', { rows: [row('TST-1', { title: 'As it was' })], at: 40 })
+  await until('the other data', () => store.standing().is === 'here')
+  expect(store.drafts('TST-1').states['title']).toEqual({ state: 'only_here', says: words.otherData })
+  // The same field is changed in another way, and that is saved.
+  await store.edit(edit('TST-1', 'title', 'As it was', 'Another title'))
+  await until('it to be here', () => store.row('TST-1')?.title === 'Another title' && store.unsaved().length === 1)
+  // Nothing of the draft went there by itself.
+  expect(server.drafts.size).toBe(0)
+  expect(server.names().filter((name) => name === 'set_draft')).toEqual([])
+  expect(store.drafts('TST-1').states['title']).toEqual({ state: 'only_here', says: words.otherData })
+  // And it is as it was written, with what the field showed then.
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'As it was', text: 'Written for the data of before' })
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 2))
+  expect(server.names().filter((name) => name === 'set_draft')).toEqual([])
+})
+
+for (const last of ['A', 'B C']) {
+  test(`two saves before the first answer end at ${last}`, async () => {
+    const server = new Listed([row('TST-1', { title: 'A' })])
+    const store = await open(server)
+    server.byHand.add('edit')
+    const save = (text: string) => {
+      store.write('TST-1', 'title', text, 'A')
+      return store.saveField({ issue: 'TST-1' }, 'title', 'shown')?.catch(() => undefined)
+    }
+    const first = save('B')
+    const second = save(last)
+    expect(second).toBeDefined()
+    held(server).answer()
+    await first
+    expect(held(server).call.op).toEqual({ edit: edit('TST-1', 'title', 'B', last) })
+    held(server).answer()
+    await second
+    expect(server.rows.get('TST-1')?.title).toBe(last)
+    expect(store.unsaved()).toEqual([])
+  })
+}
+
+test('the second save keeps the first starting value after a refusal', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit')
+  for (const text of ['First', 'Last']) {
+    store.write('TST-1', 'title', text, 'The issue TST-1')
+    store.saveField({ issue: 'TST-1' }, 'title', 'shown')?.catch(() => undefined)
+  }
+  held(server).refuse(400, 'Try again.')
+  await until('the second save', () => server.held.length === 1)
+  expect(held(server).call.op).toEqual({ edit: edit('TST-1', 'title', 'The issue TST-1', 'Last') })
+  held(server).answer()
+  await until('saved', () => store.unsaved().length === 0)
+})
+
+test('leaving a field never submits a replacement from another window', async () => {
+  const server = one()
+  const store = await open(server)
+  const other = await open(server)
+  store.write('TST-1', 'title', 'One', 'The issue TST-1')
+  await until('the first draft', () => other.drafts('TST-1').drafts['title']?.text === 'One')
+  other.write('TST-1', 'title', 'One more')
+  await until('the replacement', () => store.drafts('TST-1').drafts['title']?.text === 'One more')
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'typed')).toBeUndefined()
+  expect(server.names()).not.toContain('edit')
+})
+
+test('the same words over a different starting title are another window’s draft', async () => {
+  const server = one()
+  const store = await open(server)
+  const other = await open(server)
+  const key = 'draft.TST-1.title'
+  store.write('TST-1', 'title', 'One', 'The issue TST-1')
+  await until('the first draft', () => other.drafts('TST-1').drafts['title']?.text === 'One')
+  server.change('TST-1', { title: 'Another' })
+  await other.call({ window: { set_draft: { key, there: 'One', value: { from: 'Another', text: 'One' } } } })
+  await until('the replacement', () => store.drafts('TST-1').drafts['title']?.from === 'Another')
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'typed')).toBeUndefined()
+  expect(server.names()).not.toContain('edit')
+})
+
+test('a refusal cannot bring an older draft back over its correction', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_draft')
+  for (const text of ['Too long', 'Short']) {
+    store.write('TST-1', 'comment', text)
+    store.saveDrafts()
+  }
+  server.byHand.clear()
+  held(server).refuse(400, 'Shorten this.')
+  await until('saved', () => draftOn(server, 'draft.TST-1.comment') === 'Short')
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Short')
+  expect(store.unsaved()).toEqual([])
+})
+
+test('a draft with a dot in its name goes with the issue', async () => {
+  const server = one()
+  const store = await open(server)
+  store.write('TST-1', 'handoff.tried', 'The last words')
+  server.answers['move_to_team'] = () => movedAway
+  await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH', had: {} } } })
+  expect(store.allDrafts()).toMatchObject([{ about: 'OTH-1', name: 'handoff.tried', text: 'The last words' }])
+})
+
+test('new letters have no saved time', async () => {
+  const store = await open(one())
+  store.write('TST-1', 'comment', 'One')
+  await until('saved', () => typeof store.allDrafts()[0]?.at === 'number')
+  store.write('TST-1', 'comment', 'One more')
+  expect(store.allDrafts()[0]?.at).toBeNull()
+})
+
+test('undo of letting go leaves a newer priority alone', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  const pick = (to: number) => store.edit(edit('TST-1', 'priority', 0, to)).catch(() => undefined)
+  const first = pick(1)
+  const undo = store.unsaved()[0]?.drop()
+  const latest = pick(3)
+  expect(undo?.()).toBe(words.newerChoice)
+  await first
+  expect(store.unsaved()).toHaveLength(1)
+  server.comeBack()
+  await latest
+  expect(server.rows.get('TST-1')?.priority).toBe(3)
+})
+
+test('watch refuses writes and Mac actions', async () => {
+  const store = await open(one())
+  // @ts-expect-error A comment changes the issue.
+  expect(() => store.watch({ comment: { id: 'TST-1', body: 'Only once' } }, { issues: ['TST-1'] })).toThrow()
+  // @ts-expect-error This would open a dialog.
+  expect(() => store.watch({ window: { pick_folder: { why: 'Where' } } }, { parts: ['teams'] })).toThrow()
+})
+
+test('a view without an event stays on the page without another request', async () => {
+  const server = one()
+  const store = await open(server, { silence: 300_000 })
+  const call = server.call
+  server.call = (request, until) => call(request, until).then((reply) => ({ ...reply, newest: null }))
+  const op = { view: { id: 'TST-1' } }
+  server.answers['view'] = () => pageOf('TST-1')
+  vi.useFakeTimers()
+  store.watch(op, { issues: ['TST-1'] })
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(store.answered(op).answer).toEqual(pageOf('TST-1'))
+  expect(store.said(op).at).toBeUndefined()
+  expect(server.names().filter((name) => name === 'view')).toHaveLength(1)
+})
+
+test('a broken page waits up to a minute and starts short after an answer', async () => {
+  const server = one()
+  const store = await open(server, { first: 1000, longest: 2000, silence: 300_000 })
+  server.byHand.add('ask_list')
+  vi.useFakeTimers()
+  store.watch('ask_list', { parts: ['asks'] })
+  const fails = async (pause: number) => {
+    held(server).refuse(500, 'Try again.')
+    await vi.advanceTimersByTimeAsync(pause - 1)
+    expect(server.held).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(held(server).name).toBe('ask_list')
+  }
+  for (const pause of [1000, 2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000]) await fails(pause)
+  held(server).answer([])
+  await vi.advanceTimersByTimeAsync(0)
+  server.changePart('asks', {})
+  await vi.advanceTimersByTimeAsync(0)
+  await fails(1000)
+})
+
+test('a fault leaves the last answer in place and tries again', async () => {
+  const server = one()
+  const store = await open(server)
+  let value = 1
+  server.answers['ask_list'] = () => value
+  store.watch('ask_list', { parts: ['asks'] })
+  await until('the answer', () => store.answered('ask_list').answer === 1)
+  server.byHand.add('ask_list')
+  server.changePart('asks', {})
+  await until('asked', () => server.held.length > 0)
+  held(server).refuse(500, 'Try again.')
+  await until('the fault', () => store.answered('ask_list').problem !== undefined)
+  expect(store.answered('ask_list').answer).toBe(1)
+  value = 2
+  await until('asked again', () => server.held.length > 0)
+  held(server).answer()
+  await until('the next answer', () => store.answered('ask_list').answer === 2)
+})
+
+test('a view follows its new ID, its links and the names in it', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { view: { id: 'TST-1' } }
+  let count = 0
+  server.answers['view'] = () => ({ id: 'OTH-1', links: [{ issue: 'TST-2' }], count: ++count })
+  store.watch(op, { issues: ['TST-1'] })
+  await until('the page', () => store.answered(op).answer !== undefined)
+  for (const part of ['OTH-1', 'TST-2', 'teams', 'labels', 'crew'] as const) {
+    const before = store.answered(op).answer
+    if (part === 'OTH-1' || part === 'TST-2') server.change(part, {})
+    else server.changePart(part, {})
+    await until('the next draw', () => store.answered(op).answer !== before || (part === 'OTH-1' && store.row(part) !== undefined))
+    expect(store.answered(op).answer).not.toBe(before)
+  }
+})
+
+test('a waiting edit shows in basics at once', async () => {
+  const server = new Listed([], {
+    projects: [{
+      id: 1, team: 'TST', name: 'Work', goal: 'Old', color: null, state: 'planned', priority: 2, labels: [],
+      lead: null, starts_on: null, due_on: null, health: null, agreement: '', orchestrator: null, shown_name: null,
+    }],
+    labels: [{ id: 1, team: 'TST', name: 'Old', color: null, group: null, pick_one: false }],
+    crew: [{ id: 1, name: 'agent-a', family: 'one', portrait: null, strengths: '', account: null, teams: [], teams_in_trash: [] }],
+  })
+  const store = await open(server)
+  server.byHand.add('edit')
+  const before = store.basics()
+  const saved = outcome(store.edit([
+    { what: { team: 'TST' }, changes: [{ field: 'name', from: 'Test', to: 'New' }] },
+    { what: { project: 1 }, changes: [{ field: 'priority', from: 2, to: 1 }, { field: 'goal', from: 'Old', to: 'New' }] },
+    { what: { status: 2 }, changes: [{ field: 'position', from: 1, to: 0 }] },
+    { what: { label: 1 }, changes: [{ field: 'name', from: 'Old', to: 'New' }] },
+    { what: { crew: 1 }, changes: [{ field: 'strengths', from: '', to: 'Testing' }] },
+  ]))
+  expect(store.basics()?.teams[0]?.name).toBe('New')
+  expect(store.basics()?.teams[0]?.statuses[0]?.id).toBe(2)
+  expect(store.basics()?.projects[0]).toMatchObject({ priority: 1, goal: 'New' })
+  expect(store.basics()?.labels[0]?.name).toBe('New')
+  expect(store.basics()?.crew[0]?.strengths).toBe('Testing')
+  expect(before?.teams[0]?.name).toBe('Test')
+  held(server).refuse(400, 'Choose another name.')
+  await saved
+  await until('the refusal to take the edits back', () => store.basics()?.teams[0]?.name === 'Test')
+  expect(store.basics()).toEqual(before)
+})
+
+test('a letter after a full reload never serializes unchanged rows', async () => {
+  const server = one()
+  const store = await open(server)
+  const before = store.rows()
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  server.comeBack('two', { rows: before.map((item) => ({ ...item })), at: server.at })
+  await until('back', () => store.standing().is === 'here')
+  const stringify = vi.spyOn(JSON, 'stringify')
+  store.write('TST-1', 'comment', 'A')
+  const compared = stringify.mock.calls.some(([value]) => before.includes(value as typeof before[number]))
+  stringify.mockRestore()
+  expect(compared).toBe(false)
+})
+
+test('a group goes to the top with one scan of the column', async () => {
+  let reads = 0
+  const server = new Listed([...Array.from({ length: 20 }, (_, i) => row(`TST-${String(i + 1)}`)), {
+    ...row('TST-21'), get status() { reads++; return 2 },
+  }])
+  const store = await open(server)
+  server.byHand.add('edit')
+  reads = 0
+  const saved = outcome(store.edit(store.rows().slice(0, 20).flatMap(({ id }) => edit(id, 'status', 1, 2))))
+  expect(reads).toBeLessThan(3)
+  expect(store.row('TST-20')?.order).toBe(-20)
+  held(server).answer()
+  await saved
+})
+
+test('a link changes while the first view is on its way', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { view: { id: 'TST-1' } }
+  server.byHand.add('view')
+  store.watch(op, { issues: ['TST-1'] })
+  const first = held(server)
+  server.byHand.clear()
+  const view = (title: string) => ({ id: 'TST-1', links: [{ issue: 'TST-2', title }] })
+  server.answers['view'] = () => view('New')
+  server.change('TST-2', { title: 'New' })
+  await until('the linked row', () => store.row('TST-2')?.title === 'New')
+  first.answer(view('Old'))
+  await until('the answer', () => store.answered(op).answer !== undefined)
+  expect(store.answered(op).answer).toEqual(view('New'))
+})
+
+for (const first of ['description', 'comment'] as const) {
+  test(`leaving fields after a move saves the title alongside a begun ${first}`, async () => {
+    const server = one()
+    const store = await open(server, { typing: 60_000 })
+    server.answers['edit'] = () => [1]
+    store.write('TST-1', first, 'More words')
+    store.write('TST-1', 'title', 'New title', 'Old title')
+    await learnsTheNewId(server, store)
+    const what = { issue: 'OTH-1' }
+    const title = store.saveField(what, 'title', 'typed')
+    const other = first === 'description' && store.saveField(what, first, 'typed')
+    expect(await title).toEqual([1])
+    if (first === 'description') expect(await other).toEqual([1])
+    else expect(store.drafts('OTH-1').drafts['comment']?.text).toBe('More words')
+    const sent = server.sent.flatMap(({ op }) => (typeof op === 'object' && 'edit' in op ? op.edit : []))
+    const expected = edit('OTH-1', 'title', 'Old title', 'New title')
+    if (first === 'description') expected.push(...edit('OTH-1', first, '', 'More words'))
+    expect(sent).toEqual(expected)
+  })
+}
+
+test('moving a late draft respects the destination in the same load', async () => {
+  const server = one()
+  const store = await open(server)
+  await learnsTheNewId(server, store)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  for (const [id, text] of [['TST-1', 'Late'], ['OTH-1', 'Already here']] as const) {
+    const key = `draft.${id}.comment`
+    server.drafts.set(key, { key, value: { from: '', text }, at: 2 })
+  }
+  server.comeBack('two')
+  await until('the move', () => store.standing().is === 'here' && !server.drafts.has('draft.TST-1.comment'))
+  expect(draftOn(server, 'draft.OTH-1.comment')).toBe('Already here\n\nLate')
+})
+
+test('a full load rechecks a move that was undone while this window was away', async () => {
+  const server = one()
+  const store = await open(server)
+  const stop = await learnsTheNewId(server, store)
+  stop()
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  server.answers['view'] = () => pageOf('TST-1')
+  const key = 'draft.TST-1.comment'
+  server.drafts.set(key, { key, value: { from: '', text: 'Back here' }, at: 2 })
+  server.comeBack('two')
+  await until('back', () => store.standing().is === 'here')
+  expect(store.allDrafts()).toMatchObject([{ about: 'TST-1', text: 'Back here' }])
+  expect(server.names()).not.toContain('set_draft')
+})
+
+test('a move never adds a draft held for other data to the one that came along', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  store.write('OTH-1', 'comment', 'Other data')
+  server.comeBack('two', { rows: [row('TST-1')], at: 40 })
+  const key = 'draft.TST-1.comment'
+  server.drafts.set(key, { key, value: { from: '', text: 'Back here' }, at: 2 })
+  await until('back', () => store.standing().is === 'here')
+  await learnsTheNewId(server, store)
+  expect(server.names()).not.toContain('set_draft')
+  expect(store.unsaved().some(({ says }) => says === words.otherData)).toBe(true)
+})

@@ -7,13 +7,15 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::edit::Purpose;
-use crate::edit_events::Said;
+use crate::edit_events::{Said, name_of};
 use crate::edit_forms::{Diff, object};
+use crate::edit_issue::one_was_there;
 use crate::issues::{Found, issue_name};
 use crate::label_names::{Label, LabelKey, OWNER_CHECKS, in_group, label_key, parse_label};
 use crate::sizes::LABELS;
 use crate::things::begin;
 use crate::trash::Binned;
+use crate::undo::Event;
 use crate::{Actor, Change, CoreError, Field, TrashKind, Tx, given_back};
 
 /// The labels that a team's issues can have, and those that one issue or project has.
@@ -153,6 +155,44 @@ pub(crate) fn shown_now(conn: &Connection, on: On) -> Result<Value, CoreError> {
     let mut shown: Vec<i64> = worn.iter().filter(|w| w.shows).map(|w| w.id).collect();
     shown.sort_unstable();
     Ok(json!(shown))
+}
+
+/// The labels for the owner's own look that an issue has, those in the trash too.
+pub(crate) fn own_looks(conn: &Connection, issue: i64) -> Result<Vec<Worn>, CoreError> {
+    let mut looks = worn(conn, On::Issue(issue))?;
+    looks.retain(Worn::is_own_look);
+    Ok(looks)
+}
+
+/// Whether one of these labels is there to see.
+pub(crate) fn one_shows(looks: &[Worn]) -> bool {
+    looks.iter().any(|look| look.shows)
+}
+
+/// The level of proof that an issue has of its own. Nothing while it follows the rules.
+pub(crate) fn own_level(conn: &Connection, issue: i64) -> Result<Option<String>, CoreError> {
+    let sql = "SELECT proof_level FROM issues WHERE id = ?1";
+    Ok(conn.query_row(sql, [issue], |r| r.get(0))?)
+}
+
+/// Whether the owner's level has to come with that label when an undo puts it on again.
+/// `before` is what the history kept from when it was on: if somebody had chosen another level
+/// beside the label, it is as they left it. If the history didn't keep that yet, it comes, or an
+/// agent could pass what the owner wants to see.
+pub(crate) fn owner_comes_along(before: &Value) -> bool {
+    let changed = before["fields"].get(name_of(Field::ProofLevel));
+    let level = changed.or(before.get("own_level"));
+    level.is_none_or(|level| level == "owner")
+}
+
+/// Whether the step of this event has changed the issue's level by a line of its own. Then it
+/// goes back by that one.
+fn level_has_its_own_line(conn: &Connection, event: i64) -> Result<bool, CoreError> {
+    let sql = "SELECT EXISTS(SELECT 1 FROM events it
+                   JOIN events made ON made.issue_id = it.issue_id AND made.id >= it.step
+                       AND made.step = it.step
+                   WHERE it.id = ?1 AND made.kind = 'issue.proof_level')";
+    Ok(conn.query_row(sql, [event], |r| r.get(0))?)
 }
 
 /// Which of these labels aren't in the trash, the lowest first.
@@ -456,8 +496,11 @@ impl Labels {
     }
 
     /// Changes an issue's labels and says so in the history. The label for the owner's
-    /// own look brings its level of proof along, and takes it away again. Not on the way
-    /// back: what became of the level then is in the history too, and goes back by itself.
+    /// own look brings its level of proof along, and the last such label takes it away again.
+    ///
+    /// On the way back, what became of the level then is in the history too, and goes back by
+    /// itself. But the level can be another one since a line that says nothing about it, and the
+    /// label never comes back without it.
     pub(crate) fn swap_on_issue(
         &mut self,
         tx: &Tx,
@@ -470,31 +513,46 @@ impl Labels {
         }
         let own_look = label_key(None, OWNER_CHECKS);
         let comes = swap.on.iter().any(|wanted| wanted.key == own_look);
-        let goes = |worn: &Worn| worn.is_own_look() && swap.off.contains(&worn.id);
-        let goes = self.worn.iter().any(goes);
-        if goes && tx.ctx.actor != Actor::Owner {
+        let one_goes = |worn: &Worn| worn.is_own_look() && swap.off.contains(&worn.id);
+        let one_goes = self.worn.iter().any(one_goes);
+        if one_goes && tx.ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(format!(
                 "Only the owner takes the label \"{OWNER_CHECKS}\" off an issue. Leave a \
                  comment if nobody has to look."
             )));
         }
+        let was_there = one_was_there(tx, issue.id, &own_looks(tx.conn, issue.id)?)?;
         let added = self.do_swap(tx, On::Issue(issue.id), issue.team, &swap)?;
         let mut said = note_swap(Said::of_issue(issue.id), &added, &swap.off);
-        // The issue's own level, which is nothing while it follows the rules.
-        let sql = "SELECT proof_level FROM issues WHERE id = ?1";
-        let own: Option<String> = tx.conn.query_row(sql, [issue.id], |r| r.get(0))?;
-        let level = match own.as_deref() {
-            own if matches!(purpose, Purpose::TakeBack { .. }) => own,
-            _ if comes => Some("owner"),
-            Some("owner") if goes => None,
-            own => own,
+        let all_gone = one_goes && !self.worn.iter().any(Worn::is_own_look);
+        let own = own_level(tx.conn, issue.id)?;
+        let level = match (own.as_deref(), purpose) {
+            (own, Purpose::TakeBack { event, .. }) => {
+                let before = Event::read(tx.conn, event)?.before;
+                let along = comes && owner_comes_along(&before);
+                if along && !level_has_its_own_line(tx.conn, event)? {
+                    Some("owner")
+                } else {
+                    own
+                }
+            }
+            (_, Purpose::Change) if comes => Some("owner"),
+            (Some("owner"), Purpose::Change) if all_gone => None,
+            (own, Purpose::Change) => own,
         };
+        if level == own.as_deref() && (comes || one_goes) {
+            said = said.note("own_level", json!(own), json!(level));
+        }
         if level != own.as_deref() {
             tx.conn.execute(
                 "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
                 params![level, issue.id],
             )?;
-            said = said.field(Field::ProofLevel, json!(own), json!(level));
+            // As with a change of the level itself, for whoever takes this back.
+            let is_there = one_shows(&own_looks(tx.conn, issue.id)?);
+            said = said
+                .note("own_look", json!(was_there), json!(is_there))
+                .field(Field::ProofLevel, json!(own), json!(level));
         }
         said.save(tx, "issue.label")?;
         Ok(true)
