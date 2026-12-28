@@ -23,6 +23,8 @@ export interface ProjectNewProps extends Pick<FromStore, 'useSend' | 'useUnsaved
   crew: readonly CrewView[]
   isOpen: boolean
   onClose: () => void
+  /** Asks the server itself whether it has a project of this number, and not only in the trash. */
+  isThere?: (project: number) => Promise<boolean>
   off?: string | undefined
 }
 
@@ -45,7 +47,7 @@ export function ProjectNew(props: ProjectNewProps) {
   return props.isOpen ? <Making key={props.team} {...props} /> : null
 }
 
-function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: ProjectNewProps) {
+function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDrafts }: ProjectNewProps) {
   const writing = useDrafts(aboutOf({ team }))
   const sending = useSend()
   const allOff = use(AllOff)
@@ -55,10 +57,17 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
   const color = markColors.find((one) => one === mark) ?? markColors[0] ?? null
   // The server has it, and the window is still there. Until then nothing is made twice.
   const [isTaken, setTaken] = useState(false)
+  const [isLooking, setLooking] = useState(false)
   const project: NewProject = { team, name: name.trim(), goal: goal.trim(), color, state: null, priority: 0, lead: lead === '' ? null : lead, starts_on: null, due_on: null }
   const op: Op = { owner: { add_project: project } }
   // Also if it was sent before this window went and came back.
-  const isBusy = isOnItsWay(useUnsaved(), op) || sending.isSaving || isTaken
+  const isBusy = isOnItsWay(useUnsaved(), op) || sending.isSaving || isLooking || isTaken
+  /** Another word makes it another project, also if it is the same again in the end. */
+  const write = (which: string, text: string) => {
+    letGoOfNo(sending)
+    notesOfThisWindow('projects').drop(team)
+    writing.write(which, text)
+  }
   const make = () => {
     if (off !== undefined || allOff !== undefined || isBusy || name.trim() === '') return
     // The same words go out under the same number, also from a page that was loaded anew, or after
@@ -70,7 +79,7 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
     const { request, op: its } = isRepeat ? before : { request: crypto.randomUUID(), op }
     // Before it goes: the page can be loaded anew at any moment.
     notes.put(team, { request, op: its, texts })
-    sending.send(its, () => {
+    const isMade = () => {
       notes.drop(team)
       const isSame = isStill()
       // Each one goes only if it still says what was sent.
@@ -80,6 +89,33 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
       if (!isSame) return
       setTaken(true)
       onClose()
+    }
+    sending.send(its, (made) => {
+      if (isThere === undefined || typeof made !== 'number') {
+        isMade()
+        return
+      }
+      // The same number brings the same answer, however long ago that was. The project can be in the
+      // trash by now, and then it is made anew.
+      setLooking(true)
+      isThere(made)
+        .then(
+          (is) => {
+            if (is) {
+              isMade()
+              return
+            }
+            const next = crypto.randomUUID()
+            notes.put(team, { request: next, op: its, texts })
+            sending.send(its, isMade, { request: next, isRepeat: false })
+          },
+          () => {
+            // Nobody knows. The words and the number stay, and the next press finds out.
+          },
+        )
+        .finally(() => {
+          setLooking(false)
+        })
     }, { request, isRepeat })
   }
   return (
@@ -111,8 +147,7 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
             off={whileAway(off)}
             value={name}
             onChange={(text) => {
-              letGoOfNo(sending)
-              writing.write(NAME, text)
+              write(NAME, text)
             }}
           />
         </div>
@@ -130,8 +165,7 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
             off={whileAway(off)}
             value={goal}
             onChange={(text) => {
-              letGoOfNo(sending)
-              writing.write(GOAL, text)
+              write(GOAL, text)
             }}
           />
         </div>
@@ -141,7 +175,7 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
             <MarkPick
               value={color}
               onChange={(to: PickedColor) => {
-                writing.write(MARK, to)
+                write(MARK, to)
               }}
             />
           </div>
@@ -151,7 +185,7 @@ function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: Pr
               crew={crew}
               value={lead === '' ? null : lead}
               onChange={(to) => {
-                writing.write(LEAD, to ?? '')
+                write(LEAD, to ?? '')
               }}
             />
             <p className="opened-note">You can leave this empty.</p>

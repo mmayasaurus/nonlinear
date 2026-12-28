@@ -45,6 +45,7 @@ export function SettingsOfProject({ project }: ScreenProps) {
 
 /** Over whatever screen was there. */
 export function NewProject({ close }: ScreenProps) {
+  const store = useStore()
   const { crew } = useBasics()
   const off = useNotNow()
   const team = useTeamShown()
@@ -67,5 +68,7 @@ export function NewProject({ close }: ScreenProps) {
       </Dialog>
     )
   }
-  return <ProjectNew {...{ team, crew, off, useSend, useUnsaved, useDrafts }} isOpen onClose={close} />
+  // Not what the window has: that can be from before the answer.
+  const isThere = async (id: number) => (await store.call({ window: 'basics' })).projects.some((one) => one.id === id)
+  return <ProjectNew {...{ team, crew, off, useSend, useUnsaved, useDrafts }} isOpen onClose={close} isThere={isThere} />
 }
