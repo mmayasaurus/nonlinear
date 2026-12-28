@@ -853,6 +853,8 @@ test.describe('the command menu about issues', () => {
     await expect(ask).toHaveCount(0)
     await expect(toast(page)).toContainText(`agent-a doesn’t have ${id} any more, so nothing was changed.`)
     await has(nonlinear, id, { claim: expect.objectContaining({ crew: 'agent-b' }) as never })
+    // The menu keeps the lines with which it opens, so the page has to know it before.
+    await expect(page.getByText('agent-b has this').first()).toBeVisible()
     await openMenu(page)
     await pick(page, 'End agent-b’s claim')
     await press(page, 'End the claim', page.getByRole('dialog', { name: /^End agent-b’s claim/ }))
