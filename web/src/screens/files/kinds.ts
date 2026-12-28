@@ -104,6 +104,20 @@ export function pastedName(name: string, at: number, index: number): string {
   return `Pasted ${day} at ${time}${index === 0 ? '' : ` (${String(index + 1)})`}.${ending.toLowerCase()}`
 }
 
+/** Gives pasted pictures their names. Those of two pastes in the same second count on, or the
+    second one would become a version of the first. */
+export function pasteNamer(): (name: string, at: number) => string {
+  let second = NaN
+  let used = 0
+  return (name, at) => {
+    if (!/^image\.\w+$/i.test(name)) return name
+    const now = Math.floor(at / 1000)
+    if (now !== second) used = 0
+    second = now
+    return pastedName(name, at, used++)
+  }
+}
+
 /** "14 seconds", "2 min 5 sec". Nothing for what has no end, or none that is known. */
 export function playsFor(seconds: number): string | undefined {
   if (!Number.isFinite(seconds) || seconds <= 0) return undefined

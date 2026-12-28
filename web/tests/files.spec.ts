@@ -26,30 +26,73 @@ for (const [theme, mode, size] of [
   })
 }
 
-/** Lets files go over the page, or only holds them there. */
-async function drag(page: Page, names: string[], ...events: string[]) {
-  await page.evaluate(({ names, events }) => {
+/** Lets files go over the page, or only holds them there: at the ground if it shows, else at
+    `at`. A name that ends in a slash is a folder. Gives back which events were taken, which is
+    what keeps the web view from leaving the page and showing the file. */
+async function drag(page: Page, names: string[], events: string[], at = '.gallery-issue') {
+  return page.evaluate(({ names, events, at }) => {
     const data = new DataTransfer()
     for (const name of names) data.items.add(new File(['x'], name))
-    for (const event of events) {
-      const at = document.querySelector('.drop-over') ?? document.querySelector('.gallery-issue')
-      at?.dispatchEvent(new DragEvent(event, { bubbles: true, cancelable: true, dataTransfer: data }))
-    }
-  }, { names, events })
+    return events.map((event) => {
+      const where = document.querySelector('.drop-over') ?? document.querySelector(at)
+      return where?.dispatchEvent(new DragEvent(event, { bubbles: true, cancelable: true, dataTransfer: data })) === false
+    })
+  }, { names, events, at })
 }
 
-test('files are dropped anywhere on the page, several at once', async ({ page }) => {
+/** Pastes files, with words too if there are some. */
+async function paste(page: Page, names: string[], at = 'body', words?: string) {
+  await page.evaluate(({ names, at, words }) => {
+    const data = new DataTransfer()
+    for (const name of names) data.items.add(new File(['x'], name, { type: 'image/png' }))
+    if (words !== undefined) data.setData('text/plain', words)
+    document.querySelector(at)?.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }))
+  }, { names, at, words })
+}
+
+/** The web view tells a folder from a file. Nothing made by hand is one, so here a folder is
+    what is called so. */
+const withFolders = (page: Page) => page.addInitScript(() => {
+  const real = Object.getOwnPropertyDescriptor(DataTransferItem.prototype, 'webkitGetAsEntry')?.value as (this: DataTransferItem) => FileSystemEntry | null
+  DataTransferItem.prototype.webkitGetAsEntry = function (this: DataTransferItem) {
+    return this.getAsFile()?.name === 'A folder' ? ({ isDirectory: true } as FileSystemEntry) : real.call(this)
+  }
+})
+
+test('files are dropped anywhere on the page, several at once, and a folder is told apart', async ({ page }) => {
+  await withFolders(page)
   await open(page, 'Files')
   const over = page.locator('.drop-over')
-  await drag(page, ['a.png', 'b.png', 'c.png', 'd.png'], 'dragenter')
+  await drag(page, ['a.png', 'b.png', 'c.png', 'd.png'], ['dragenter'])
   await expect(over).toContainText('Let go, and 4 files go on TST-14')
-  await drag(page, ['a.png'], 'dragleave')
+  await drag(page, ['a.png'], ['dragleave'])
   await expect(over).toHaveCount(0)
-  await drag(page, ['a.png'], 'dragenter')
+  await drag(page, ['a.png'], ['dragenter'])
   await expect(over).toContainText('Let go, and 1 file goes on TST-14')
-  await drag(page, ['a.png', 'b.csv'], 'dragover', 'drop')
+  await drag(page, ['a.png', 'b.csv'], ['dragover', 'drop'])
   await expect(over).toHaveCount(0)
-  await expect(said(page)).toContainText('onAttach a.png, b.csv')
+  expect(await called(page)).toEqual(['onAttach a.png, b.csv'])
+  // A folder isn't attached. The file beside it is.
+  await drag(page, ['A folder', 'c.txt'], ['dragenter', 'drop'])
+  await expect(said(page)).toContainText('A folder can’t be attached')
+  await paste(page, ['A folder'])
+  expect(await called(page)).toEqual(['onAttach a.png, b.csv', 'onAttach c.txt'])
+})
+
+test('the ground for files never stays: the pointer or Esc takes it away', async ({ page }) => {
+  await open(page, 'Files')
+  const over = page.locator('.drop-over')
+  // The files left, and nobody heard it: no `dragleave` came.
+  await drag(page, ['a.png'], ['dragenter'])
+  await expect(over).toBeVisible()
+  // While files are held, a pointer doesn't move. So one that does says that they are gone.
+  await page.mouse.move(300, 300)
+  await page.mouse.move(320, 310)
+  await expect(over).toHaveCount(0)
+  await drag(page, ['a.png'], ['dragenter'])
+  await expect(over).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(over).toHaveCount(0)
 })
 
 test('a text that is dragged isn’t taken for a file', async ({ page }) => {
@@ -62,14 +105,28 @@ test('a text that is dragged isn’t taken for a file', async ({ page }) => {
   await expect(page.locator('.drop-over')).toHaveCount(0)
 })
 
-test('pasted pictures get names of their own', async ({ page }) => {
+test('pasted pictures get names of their own, and a small window or a field keeps what is meant for it', async ({ page }) => {
+  // Two in the same second.
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 46, 5))
   await open(page, 'Files')
+  await paste(page, ['image.png', 'image.png'])
+  await paste(page, ['image.png'])
+  const named = ['onAttach Pasted 2026-12-26 at 14.46.05.png, Pasted 2026-12-26 at 14.46.05 (2).png', 'onAttach Pasted 2026-12-26 at 14.46.05 (3).png']
+  expect(await called(page)).toEqual(named)
+
+  // A small window that hangs on the page, and a field with words in it.
   await page.evaluate(() => {
-    const data = new DataTransfer()
-    data.items.add(new File(['x'], 'image.png', { type: 'image/png' }))
-    document.body.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }))
+    document.querySelector('.gallery-issue')?.insertAdjacentHTML('beforeend', '<div role="dialog" id="small" aria-label="Small"><input id="inside" aria-label="Inside"></div><input id="field" aria-label="Field">')
   })
-  await expect(said(page)).toContainText(/onAttach Pasted \d{4}-\d\d-\d\d at \d\d\.\d\d\.\d\d\.png/)
+  await paste(page, ['image.png'], '#inside')
+  // Cells of a spreadsheet come as words and as a picture of them. The words are meant.
+  await paste(page, ['image.png'], '#field', 'a\tb')
+  // Files that are held over the small window, and let go there, aren't for the issue behind it.
+  const taken = await drag(page, ['a.png'], ['dragenter', 'dragover', 'drop'], '#small')
+  await expect(page.locator('.drop-over')).toHaveCount(0)
+  expect(await called(page)).toEqual(named)
+  // And the web view doesn't leave the page for the file either.
+  expect(taken).toEqual([true, true, true])
 })
 
 test('files are chosen, several at once', async ({ page }) => {
@@ -85,14 +142,23 @@ test('files are chosen, several at once', async ({ page }) => {
 
 test('while Nonlinear doesn’t answer nothing can be attached, and it says why', async ({ page }) => {
   await open(page, 'FilesOff')
-  await drag(page, ['a.png'], 'dragenter')
+  await drag(page, ['a.png'], ['dragenter'])
   await expect(page.locator('.drop-over')).toContainText('Nothing can go on TST-14 now')
-  await drag(page, ['a.png'], 'drop')
+  await drag(page, ['a.png'], ['drop'])
   await expect(page.locator('.drop-over')).toHaveCount(0)
   // What is attached stands here in the same moment.
   await expect(page.locator('.files-going')).toHaveCount(0)
+  await expect(said(page).getByText('Nothing was attached')).toHaveCount(1)
+  await paste(page, ['image.png'])
+  await expect(said(page).getByText('Nothing was attached')).toHaveCount(2)
   await button(page, 'Attach').hover()
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.getByRole('tooltip')).toHaveText(AWAY)
+  let choosers = 0
+  page.on('filechooser', () => { choosers++ })
+  expect(await pressAll(page, ['Attach', 'Put it back: the file that shows “A claim is saved even if the app closes mid-way”'])).toEqual([])
+  expect(choosers).toBe(0)
+  // A file from outside says so in the list too.
+  await expect(page.getByRole('link', { name: /old-board\.zip/ })).toContainText('from outside')
 })
 
 test('files on their way: how far, a way to stop, and what wasn’t attached stays to be read', async ({ page }) => {

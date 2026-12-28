@@ -212,7 +212,7 @@ const slowText = (text: string) => <OneFile of={file('slow.log', ['agent-b', MIN
 export const fileStates: Record<string, ReactNode> = {
   Files: <OnAnIssue files={[csv, movie, picture]} going={[]} />,
   FilesNone: <OnAnIssue files={[]} going={[]} />,
-  FilesOff: <OnAnIssue files={[csv]} going={[]} trashed off="Not while Nonlinear doesn’t answer" />,
+  FilesOff: <OnAnIssue files={[csv, { ...file('old-board.zip', ['agent-c', 4 * 24 * HOUR, 3 * MB]), outside: true }]} going={[]} trashed off="Not while Nonlinear doesn’t answer" />,
   FilesSending: <OnAnIssue files={[csv, movie]} going={goingNow} />,
   FileTrashed: <OnAnIssue files={[csv, picture]} going={[]} trashed />,
   FilePicture: <Made of={picture} make={sketch} />,

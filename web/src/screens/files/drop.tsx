@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState, type DragEvent, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { pastedName } from './kinds.ts'
+import { pasteNamer } from './kinds.ts'
 import './files.css'
 
 interface DropFilesProps {
@@ -14,35 +14,72 @@ interface DropFilesProps {
   off?: string | undefined
 }
 
+/** A small window has files of its own, and so has the ground around one. What is let go or
+    pasted there isn't for the issue behind it. */
+const inSmallWindow = (at: EventTarget | null) => at instanceof Element && at.closest('[role=dialog], [role=alertdialog], .veil') !== null
+
+/** The files in what was dropped or pasted, and how many folders were among them. */
+function taken(data: DataTransfer): { files: File[]; folders: number } {
+  const items = [...data.items].filter(({ kind }) => kind === 'file')
+  const isFolder = (item: DataTransferItem) => item.webkitGetAsEntry()?.isDirectory === true
+  const folders = items.filter(isFolder).length
+  const files = folders === 0 ? [...data.files] : items.filter((item) => !isFolder(item)).flatMap((item) => item.getAsFile() ?? [])
+  return { files, folders }
+}
+
+/** One for the whole window: two pastes in the same second can be on two pages. */
+const nameIt = pasteNamer()
+
 /** Takes files that are dropped on the page of an issue, or pasted there. */
 export function DropFiles({ issue, children, onAttach, off }: DropFilesProps) {
   /** How many are held over the page. 0 if the web view doesn't say. */
   const [over, setOver] = useState<number | null>(null)
 
-  const paste = useEffectEvent((event: ClipboardEvent) => {
-    const pasted = [...(event.clipboardData?.files ?? [])]
-    if (pasted.length === 0 || event.defaultPrevented) return
-    const at = event.target instanceof Element ? event.target : null
-    // A small window has files of its own. And a text that was copied together with its picture,
-    // as from a spreadsheet, belongs into the field.
-    if (at?.closest('[role=dialog], [role=alertdialog]')) return
-    if (at?.closest('input, textarea') && event.clipboardData?.types.includes('text/plain')) return
-    event.preventDefault()
+  /** The same for a drop and a paste: nothing while the server is away, never a folder. */
+  const attach = ({ files, folders }: ReturnType<typeof taken>, named: (file: File) => File = (file) => file) => {
     if (off !== undefined) {
       toast({ text: 'Nothing was attached', note: off, wrong: true })
       return
     }
+    if (folders > 0) toast({ text: 'A folder can’t be attached', note: 'Attach the files in it, or a .zip of it.', wrong: true })
+    if (files.length > 0) onAttach(files.map(named))
+  }
+
+  const paste = useEffectEvent((event: ClipboardEvent) => {
+    const data = event.clipboardData
+    if (!data || event.defaultPrevented) return
+    const at = event.target instanceof Element ? event.target : null
+    // A text that was copied together with its picture, as from a spreadsheet, belongs into
+    // the field.
+    if (inSmallWindow(at)) return
+    if (at?.closest('input, textarea, [contenteditable]') && data.types.includes('text/plain')) return
+    const pasted = taken(data)
+    if (pasted.files.length === 0 && pasted.folders === 0) return
+    event.preventDefault()
     const now = Date.now()
-    onAttach(pasted.map((file, i) => {
-      const name = pastedName(file.name, now, i)
+    attach(pasted, (file) => {
+      const name = nameIt(file.name, now)
       return name === file.name ? file : new File([file], name, { type: file.type })
-    }))
+    })
   })
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => { paste(event) }
     document.addEventListener('paste', onPaste)
     return () => { document.removeEventListener('paste', onPaste) }
   }, [])
+
+  // If the files leave before the ground lies under them, nobody hears it, and the ground would
+  // cover the page for good. Esc takes it away, and so does a pointer that moves: while files
+  // are held, none does.
+  const isOver = over !== null
+  useEffect(() => {
+    if (!isOver) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOver(null)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('keydown', onKey) }
+  }, [isOver])
 
   // A card or a piece of text that is dragged isn't meant for this.
   const hasFiles = ({ dataTransfer }: DragEvent) => dataTransfer.types.includes('Files')
@@ -51,13 +88,8 @@ export function DropFiles({ issue, children, onAttach, off }: DropFilesProps) {
     // Or the web view would leave the page and open the file.
     event.preventDefault()
     setOver(null)
-    if (off !== undefined) return
-    const items = [...event.dataTransfer.items].filter(({ kind }) => kind === 'file')
-    const isFolder = (item: DataTransferItem) => item.webkitGetAsEntry()?.isDirectory === true
-    const folders = items.filter(isFolder).length
-    const files = folders === 0 ? [...event.dataTransfer.files] : items.filter((item) => !isFolder(item)).flatMap((item) => item.getAsFile() ?? [])
-    if (folders > 0) toast({ text: 'A folder can’t be attached', note: 'Attach the files in it, or a .zip of it.', wrong: true })
-    if (files.length > 0) onAttach(files)
+    if (inSmallWindow(event.target)) return
+    attach(taken(event.dataTransfer))
   }
 
   return (
@@ -66,12 +98,16 @@ export function DropFiles({ issue, children, onAttach, off }: DropFilesProps) {
       onDragEnter={(event) => {
         if (!hasFiles(event)) return
         event.preventDefault()
-        setOver([...event.dataTransfer.items].filter(({ kind }) => kind === 'file').length)
+        setOver(inSmallWindow(event.target) ? null : [...event.dataTransfer.items].filter(({ kind }) => kind === 'file').length)
       }}
       onDragOver={(event) => {
         if (!hasFiles(event)) return
+        // A small window that takes files has said so before this hears of it.
+        const isTaken = event.defaultPrevented
         event.preventDefault()
-        event.dataTransfer.dropEffect = off === undefined ? 'copy' : 'none'
+        if (inSmallWindow(event.target)) {
+          if (!isTaken) event.dataTransfer.dropEffect = 'none'
+        } else event.dataTransfer.dropEffect = off === undefined ? 'copy' : 'none'
       }}
       onDrop={drop}
     >
@@ -79,7 +115,7 @@ export function DropFiles({ issue, children, onAttach, off }: DropFilesProps) {
       {over !== null && (
         // It lies over everything, and nothing in it is in the way of the pointer. So once the
         // files leave it, they have left the page.
-        <div className="drop-over" role="status" onDragLeave={() => { setOver(null) }}>
+        <div className="drop-over" role="status" onDragLeave={() => { setOver(null) }} onPointerMove={() => { setOver(null) }}>
           <div>
             <Icon name="clip" size={36} color="acc" />
             {off === undefined ? (

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
-import { fileKind, LONGEST_LINE, MOST, opensOnMac, pastedName, pieces, plainSize, playsFor, sentOf, textParts, tooBig, typed } from './kinds.ts'
+import { fileKind, LONGEST_LINE, MOST, opensOnMac, pastedName, pasteNamer, pieces, plainSize, playsFor, sentOf, textParts, tooBig, typed } from './kinds.ts'
 
 const MB = 1024 * 1024
 
@@ -49,6 +49,11 @@ test('two pictures that are pasted don’t become versions of each other', () =>
   expect(pastedName('image.png', at, 0)).toBe('Pasted 2026-12-26 at 14.46.05.png')
   expect(pastedName('image.PNG', at, 1)).toBe('Pasted 2026-12-26 at 14.46.05 (2).png')
   expect(pastedName('my image.png', at, 0)).toBe('my image.png')
+  // Two pastes in the same second, and one in the next.
+  const name = pasteNamer()
+  expect([name('image.png', at), name('notes.txt', at), name('image.png', at + 400), name('image.png', at + 1000)]).toEqual([
+    'Pasted 2026-12-26 at 14.46.05.png', 'notes.txt', 'Pasted 2026-12-26 at 14.46.05 (2).png', 'Pasted 2026-12-26 at 14.46.06.png',
+  ])
 })
 
 test('how long it plays', () => {
