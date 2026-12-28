@@ -5,13 +5,15 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { textOf, type Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { AllOff } from '../../parts/off.tsx'
+import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { NewProject } from '../../wire/NewProject.ts'
+import type { Op } from '../../wire/Op.ts'
 import { aboutOf, type FromStore } from '../panes/store.ts'
 import { LeadPick, markColors, MarkPick } from './pieces.tsx'
 
-export interface ProjectNewProps extends Pick<FromStore, 'useSend' | 'useDrafts'> {
+export interface ProjectNewProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts'> {
   /** The prefix of the team that gets it. */
   team: string
   crew: readonly CrewView[]
@@ -39,7 +41,7 @@ export function ProjectNew(props: ProjectNewProps) {
   return props.isOpen ? <Making key={props.team} {...props} /> : null
 }
 
-function Making({ team, crew, onClose, off, useSend, useDrafts }: ProjectNewProps) {
+function Making({ team, crew, onClose, off, useSend, useUnsaved, useDrafts }: ProjectNewProps) {
   const writing = useDrafts(aboutOf({ team }))
   const sending = useSend()
   const allOff = use(AllOff)
@@ -56,11 +58,13 @@ function Making({ team, crew, onClose, off, useSend, useDrafts }: ProjectNewProp
   const color = markColors.find((one) => one === mark) ?? markColors[0] ?? null
   // The server has it, and the window is still there. Until then nothing is made twice.
   const [isTaken, setTaken] = useState(false)
-  const isBusy = sending.isSaving || isTaken
+  const project: NewProject = { team, name: name.trim(), goal: goal.trim(), color, state: null, priority: 0, lead: lead === '' ? null : lead, starts_on: null, due_on: null }
+  const op: Op = { owner: { add_project: project } }
+  // Also if it was sent before this window went and came back.
+  const isBusy = isOnItsWay(useUnsaved(), op) || sending.isSaving || isTaken
   const make = () => {
     if (off !== undefined || allOff !== undefined || isBusy || name.trim() === '') return
-    const project: NewProject = { team, name: name.trim(), goal: goal.trim(), color, state: null, priority: 0, lead: lead === '' ? null : lead, starts_on: null, due_on: null }
-    sending.send({ owner: { add_project: project } }, () => {
+    sending.send(op, () => {
       // Asked before anything is put away, which draws the window anew.
       const isSame = now.current === JSON.stringify(all)
       // Each one goes only if it still says what was sent.

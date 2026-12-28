@@ -510,6 +510,9 @@ function NewNow() {
     'other-team': () => {
       setTeam('WEB')
     },
+    'first-team': () => {
+      setTeam('TST')
+    },
   })
   return (
     <div className="one-screen-alone">
