@@ -140,6 +140,7 @@ checks! {
     pages::the_app_comes_byte_for_byte_with_the_right_headers,
     pages::a_page_from_the_named_address_gets_through_and_from_any_other_gets_the_404,
     limits::what_was_taken_in_is_there_after_a_hard_stop,
+    limits::a_closed_box_stays_closed_after_a_hard_stop,
     // Last, because nothing works after it until the day is over.
     limits::a_day_that_is_used_up_is_said_with_its_end,
 }
@@ -256,7 +257,7 @@ pub(crate) fn as_it_is(doors: &[(&DoorKey, May)]) -> PlaceNow {
     }
 }
 
-/// A place of the kit's own. It is closed when the check is over.
+/// A place of the kit's own. It is removed when the check is over.
 pub(crate) struct Opened<'a> {
     kit: &'a Kit<'a>,
     pub name: PlaceId,

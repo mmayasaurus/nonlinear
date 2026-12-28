@@ -312,7 +312,7 @@ async fn answer(
         Wants::Close(place) => {
             let last = read(body, piece, app).await?;
             let last = (!last.is_empty()).then(|| Frame(last.into()));
-            app.boxes().empty(&key, &place, last, now())?;
+            app.boxes().empty(&key, &place, last)?;
             Ok(nothing())
         }
         Wants::Put(place) => {

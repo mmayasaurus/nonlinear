@@ -107,7 +107,7 @@ macro_rules! passes {
             let seen = ours.try_with(&carrier, &ours.address, stringify!($name));
             // Its boxes are in memory, so nobody can say that they outlast a hard stop.
             let not_looked_at = matches!(seen, Err(Stop::NotLookedAt(_)));
-            let in_memory = stringify!($name) == IN_MEMORY;
+            let in_memory = matches!(stringify!($name), IN_MEMORY | CLOSED);
             assert!(seen.is_ok() && !in_memory || not_looked_at && in_memory, "{seen:?}");
         })*
 
@@ -120,6 +120,7 @@ macro_rules! passes {
 }
 
 const IN_MEMORY: &str = "what_was_taken_in_is_there_after_a_hard_stop";
+const CLOSED: &str = "a_closed_box_stays_closed_after_a_hard_stop";
 const A_DAY: &str = "a_day_that_is_used_up_is_said_with_its_end";
 
 passes! {
@@ -185,6 +186,7 @@ passes! {
     the_app_comes_byte_for_byte_with_the_right_headers,
     a_page_from_the_named_address_gets_through_and_from_any_other_gets_the_404,
     what_was_taken_in_is_there_after_a_hard_stop,
+    a_closed_box_stays_closed_after_a_hard_stop,
     a_day_that_is_used_up_is_said_with_its_end,
 }
 
@@ -239,7 +241,10 @@ fn a_liar_that_only_takes_its_time_or_says_nothing_wrong_passes() {
     };
     for (lies, often) in [(&Lie::ALL[..], 0.0), (&[Lie::Delay], 0.2)] {
         std::thread::scope(|scope| {
-            for (name, _) in CHECKS.iter().filter(|(name, _)| *name != IN_MEMORY) {
+            for (name, _) in CHECKS
+                .iter()
+                .filter(|(name, _)| !matches!(*name, IN_MEMORY | CLOSED))
+            {
                 scope.spawn(|| try_one(lies, often, name));
             }
         });
@@ -271,10 +276,18 @@ fn start(folder: &Path, port: u16) -> (Stopped, String) {
     (Stopped(child), at)
 }
 
-/// The two finished programs. And because boxes in memory don't outlast a hard stop, this is
-/// also how the check for that is seen to fail.
+#[test]
+fn the_kit_says_when_it_cannot_try_a_restart() {
+    run_programs(false);
+}
+
+// Our in-memory carrier forgets both waiting mail and a closed box on a hard stop.
 #[test]
 fn the_programs_work_together_and_a_carrier_that_forgets_is_found_out() {
+    run_programs(true);
+}
+
+fn run_programs(try_restarts: bool) {
     let folder = TempDir::new().unwrap();
     let home = DoorKey::random().unwrap();
     fs::write(
@@ -293,38 +306,54 @@ fn the_programs_work_together_and_a_carrier_that_forgets_is_found_out() {
             .unwrap();
         (ran.status.success(), String::from_utf8(ran.stdout).unwrap())
     };
-    let (fine, said) = kit(&[]);
-    assert!(fine, "{said}");
-    assert!(said.contains("not looked at  what was taken in"), "{said}");
+    if !try_restarts {
+        let (fine, said) = kit(&[]);
+        assert!(fine, "{said}");
+        assert!(said.contains("not looked at  what was taken in"), "{said}");
+        assert!(
+            said.contains("not looked at  a closed box stays closed"),
+            "{said}"
+        );
+        return;
+    }
 
     // It is stopped by the test, as soon as the kit asks for it by making a file.
     let asked = folder.path().join("asked");
-    let back = folder.path().join("back");
-    let quoted = |path: &Path| format!("'{}'", path.display());
     let again = format!(
-        "touch {}; until test -e {}; do sleep 0.05; done",
-        quoted(&asked),
-        quoted(&back)
+        "touch '{0}'; while test -e '{0}'; do sleep 0.05; done",
+        asked.display()
     );
-    let second = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         let restart = scope.spawn(|| {
-            while !asked.exists() {
-                std::thread::sleep(Duration::from_millis(20));
+            let mut running = first;
+            for n in 1..=2 {
+                let start_wait = std::time::Instant::now();
+                while !asked.exists() {
+                    assert!(
+                        start_wait.elapsed() < Duration::from_secs(90),
+                        "no request to restart"
+                    );
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                drop(running);
+                (running, _) = start(folder.path(), port);
+                fs::rename(&asked, folder.path().join(format!("back-{n}"))).unwrap();
             }
-            drop(first);
-            let (second, _) = start(folder.path(), port);
-            fs::write(&back, "").unwrap();
-            second
+            running
         });
         let (fine, said) = kit(&["--again", &again]);
         assert!(
-            !fine && said.contains(&format!("1 of {} are wrong", CHECKS.len())),
+            !fine && said.contains(&format!("2 of {} are wrong", CHECKS.len())),
             "{said}"
         );
         assert!(said.contains("WRONG          what was taken in"), "{said}");
-        restart.join().unwrap()
+        assert!(
+            said.contains("WRONG          a closed box stays closed"),
+            "{said}"
+        );
+        assert!(said.contains("the last frame after a stop"), "{said}");
+        drop(restart.join().unwrap());
     });
-    drop(second);
 }
 
 #[test]
@@ -355,8 +384,7 @@ fn files_with_a_dot_stay_private() {
 }
 
 #[test]
-#[ignore = "waits a minute for the last frame to go"]
-fn the_kit_leaves_no_place_for_thirty_days() {
+fn the_kit_removes_its_closed_place_at_once() {
     let ours = Ours::new();
     let carrier = over_http(&ours.address);
     ours.try_with(
@@ -365,19 +393,6 @@ fn the_kit_leaves_no_place_for_thirty_days() {
         "a_closed_place_gives_only_its_last_frame",
     )
     .unwrap();
-    let now = carrier
-        .exchange(&ours.home, &Default::default())
-        .unwrap()
-        .now;
-    // The carrier uses its own clock. Check again just after the minute is over.
-    std::thread::sleep(Duration::from_secs(61));
-    assert!(
-        carrier
-            .exchange(&ours.home, &Default::default())
-            .unwrap()
-            .now
-            >= now + 60_000
-    );
     let place: nonlinear_wire::carry::PlaceNow =
         serde_json::from_str(r#"{"kind":"box","doors":[]}"#).unwrap();
     for _ in 0..20 {
@@ -516,6 +531,7 @@ fn the_new_checks_respect_small_boxes_and_short_answers() {
                     | "everybody_who_waits_hears_of_a_frame"
                     | "half_a_frame_is_never_kept"
                     | IN_MEMORY
+                    | CLOSED
             ) {
                 continue;
             }
@@ -559,6 +575,32 @@ fn a_missing_place_name_passes_through_the_liar() {
 }
 
 #[test]
+fn the_expiry_check_respects_a_small_piece_limit() {
+    for piece in [256, 32] {
+        let ours = Ours::with_limits(None, |s| s.limits.piece = Some(piece));
+        let carrier = over_http(&ours.address);
+        let seen = ours.try_with(&carrier, &ours.address, "an_unpaired_place_goes_by_itself");
+        if piece == 256 {
+            seen.unwrap();
+        } else {
+            assert!(matches!(seen, Err(Stop::NotLookedAt(_))), "{seen:?}");
+        }
+    }
+}
+
+#[test]
+fn the_kit_uses_the_last_available_place() {
+    let ours = Ours::with_limits(None, |s| s.limits.places = Some(1));
+    let carrier = over_http(&ours.address);
+    for check in [
+        "a_closed_place_gives_only_its_last_frame",
+        "closing_a_log_with_a_last_step_ends_the_line",
+    ] {
+        ours.try_with(&carrier, &ours.address, check).unwrap();
+    }
+}
+
+#[test]
 fn the_limits_can_be_smaller_than_one_another() {
     let mut failures = Vec::new();
     for (waiting, stored, frames) in [
@@ -569,6 +611,7 @@ fn the_limits_can_be_smaller_than_one_another() {
         (4096, 4096, 4),
         (8192, 8704, 4),
         (4096, 10000, 4),
+        (4096, 12288, 4),
     ] {
         let ours = Ours::with_limits(None, |settings| {
             settings.limits.piece = Some(1024);
@@ -582,7 +625,7 @@ fn the_limits_can_be_smaller_than_one_another() {
             &ours.address,
             "it_keeps_to_the_limits_that_it_names",
         );
-        let all_fit = waiting >= 4096 && stored >= 12 * 1024 + 512;
+        let all_fit = waiting >= 4096 && stored >= 12 * 1024;
         match seen {
             Ok(()) if all_fit => (),
             Err(Stop::NotLookedAt(_)) if !all_fit => (),
@@ -593,7 +636,7 @@ fn the_limits_can_be_smaller_than_one_another() {
 }
 
 #[test]
-fn the_kit_leaves_room_for_its_own_last_frame() {
+fn the_next_check_can_use_the_space_of_the_last_frame() {
     let mut failures = Vec::new();
     for (piece, waiting, stored, check) in [
         (1024, 4096, 3072, "a_mark_is_its_series_and_its_number"),

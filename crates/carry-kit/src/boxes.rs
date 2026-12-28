@@ -407,8 +407,7 @@ pub(crate) fn fresh_takes_the_older_ones_away_only_once_its_last_piece_is_there(
 }
 
 pub(crate) fn a_closed_place_gives_only_its_last_frame(kit: &Kit) -> Seen {
-    // This place stays for a minute. Later checks still need two places together.
-    places(&room(kit, 1, 2)?, 3)?;
+    room(kit, 1, 2)?;
     let one = kit.open(May::Both)?;
     let empty = |last| kit.carrier.empty(&kit.home, &one.name, last);
     kit.send(vec![one.step(1, 1)?, one.step(1, 2)?])?;
@@ -421,9 +420,6 @@ pub(crate) fn a_closed_place_gives_only_its_last_frame(kit: &Kit) -> Seen {
         &kit.mail(&one.name)?,
         &vec![waiting],
     )?;
-    let mut now = as_it_is(&[(&one.key, May::Both)]);
-    now.until = Some(kit.exchange(Up::default())?.now + 60_000);
-    kit.carrier.place(&kit.home, &one.name, &now)?;
     let waits = kit.has(CarrierPart::Wait)?;
     thread::scope(|scope| {
         let waiting = scope.spawn(|| {
@@ -455,8 +451,8 @@ pub(crate) fn a_closed_place_gives_only_its_last_frame(kit: &Kit) -> Seen {
         Ok(())
     })?;
     // The home asks again if an answer got lost.
+    empty(Some(&last))?;
     empty(Some(&another))?;
-    empty(None)?;
     for (series, n) in [(0, 0), (1, 3), (9, 9)] {
         let got = one.after(series, n)?.frames;
         same("what a closed place gives", &got, &vec![last.clone()])?;
@@ -493,22 +489,25 @@ pub(crate) fn a_closed_place_gives_only_its_last_frame(kit: &Kit) -> Seen {
     let got = kit.carrier.place(&kit.home, &one.name, &doors);
     misfit("opening it again", got)?;
 
-    let other = kit.open(May::Both)?;
-    kit.carrier.empty(&kit.home, &other.name, None)?;
-    kit.carrier.empty(&kit.home, &other.name, None)?;
-    refused("a place without a last frame", other.after(0, 0), &NOT_OURS)?;
-    // Catch a last frame kept for just a few seconds. Thirty days need a clock
-    // that the carrier's own tests can move.
+    // Catch a carrier that gives up the last frame after only a few seconds.
     thread::sleep(Duration::from_millis(5100));
     same(
         "the last frame after five seconds",
         &one.after(0, 0)?.frames,
-        &vec![last],
-    )
+        &vec![last.clone()],
+    )?;
+    empty(None)?;
+    refused("a place taken away", one.after(0, 0), &NOT_OURS)?;
+    empty(None)?;
+    kit.carrier.place(&kit.home, &one.name, &doors)?;
+    steps_after(&one, Mark::default(), &[], "the box opened again")?;
+    empty(None)?;
+    refused("a place without a last frame", one.after(0, 0), &NOT_OURS)
 }
 
 pub(crate) fn an_unpaired_place_goes_by_itself(kit: &Kit) -> Seen {
-    places(&kit.carrier.about(&kit.home)?.limits, 2)?;
+    let limits = kit.carrier.about(&kit.home)?.limits;
+    places(&limits, 2)?;
     // On a busy computer the time can be over before all is said. Then once more, with longer.
     for soon in [1500, 6000, 24_000] {
         let (goes, stays) = (kit.open(May::Both)?, kit.open(May::Both)?);
@@ -546,7 +545,32 @@ pub(crate) fn an_unpaired_place_goes_by_itself(kit: &Kit) -> Seen {
             got => Ok(got.map(|_| false)?),
         })?;
         stays.after(0, 0)?;
-        return Ok(());
+
+        // Closing a box does not cancel the deadline it already had.
+        let last = frame(&stays.head(Way::ToPhone, 1, 1), 1)?;
+        if limits.piece.is_some_and(|n| n < last.len())
+            || limits.stored.is_some_and(|n| n < last.len())
+        {
+            return not_looked_at("there isn't room for a last frame");
+        }
+        let end = kit.exchange(Up::default())?.now + soon;
+        let mut closes = now;
+        closes.until = Some(end);
+        kit.carrier.place(&kit.home, &stays.name, &closes)?;
+        kit.carrier.empty(&kit.home, &stays.name, Some(&last))?;
+        let before = stays.after(0, 0);
+        let at = kit.exchange(Up::default())?.now;
+        if at >= end {
+            continue;
+        }
+        same("the last frame before expiry", &before?.frames, &vec![last])?;
+        thread::sleep(Duration::from_millis(
+            end.saturating_sub(at).min(soon) as u64
+        ));
+        until("the carrier's clock to reach the end", || {
+            Ok(kit.exchange(Up::default())?.now >= end)
+        })?;
+        return refused("a closed box at its end", stays.after(0, 0), &NOT_OURS);
     }
     not_looked_at("it takes too long to answer")
 }

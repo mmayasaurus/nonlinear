@@ -1,7 +1,7 @@
 //! What a carrier promises with numbers, and what it keeps when it is stopped.
 
 use nonlinear_server::carry::CarryError;
-use nonlinear_wire::carry::{CarrierLimits, Head, May, Of, Taken, Up, Way, WhyNot};
+use nonlinear_wire::carry::{Head, May, Of, Taken, Up, Way, WhyNot};
 
 use crate::{Kit, Opened, Seen, Stop, frame, misfit, not_looked_at, refused, same, until, wrong};
 
@@ -9,13 +9,6 @@ use crate::{Kit, Opened, Seen, Stop, frame, misfit, not_looked_at, refused, same
 pub(crate) const FILL_MOST: u64 = 64 * 1024 * 1024;
 const PLACES_MOST: u64 = 2000;
 const REQUESTS_MOST: u64 = 5000;
-
-/// The closed place from the earlier check can still hold its last frame for a minute.
-pub(crate) fn available(kit: &Kit) -> Result<CarrierLimits, Stop> {
-    let mut limits = kit.carrier.about(&kit.home)?.limits;
-    limits.stored = limits.stored.map(|n| n.saturating_sub(512));
-    Ok(limits)
-}
 
 /// A frame that has exactly so many bytes.
 pub(crate) fn of_size(head: &Head, bytes: u64) -> Result<nonlinear_wire::carry::Frame, Stop> {
@@ -28,7 +21,7 @@ pub(crate) fn of_size(head: &Head, bytes: u64) -> Result<nonlinear_wire::carry::
 }
 
 pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
-    let limits = available(kit)?;
+    let limits = kit.carrier.about(&kit.home)?.limits;
     let room = limits.stored.unwrap_or(u64::MAX);
     let batch = limits.frame_limit().min(4);
     let put = |one: &Opened, n, bytes| {
@@ -202,7 +195,7 @@ pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
         if let Some(piece) = limits.piece.filter(|&p| {
             (200..=bytes).contains(&p)
                 && limits.waiting.is_none_or(|w| w >= 4 * p)
-                && limits.places.is_none_or(|n| n > count)
+                && limits.places.is_none_or(|n| n >= count)
         }) {
             turns(kit, count as usize, piece, batch)?;
         } else {
@@ -235,6 +228,51 @@ pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
     Ok(())
 }
 
+fn restart(kit: &Kit, again: &dyn Fn() -> Result<(), String>) -> Seen {
+    again()?;
+    until("it to come back", || match kit.carrier.about(&kit.home) {
+        Err(CarryError::NotThere) => Ok(false),
+        got => Ok(got.map(|_| true)?),
+    })
+}
+
+pub(crate) fn a_closed_box_stays_closed_after_a_hard_stop(kit: &Kit) -> Seen {
+    let Some(again) = kit.again else {
+        return not_looked_at("the kit wasn't told how to stop it and start it again");
+    };
+    crate::marks::room(kit, 1, 1)?;
+    let one = kit.open(May::Both)?;
+    kit.send(vec![one.step(1, 1)?])?;
+    let mail = one.mail(1)?;
+    kit.carrier.put(&one.key, &one.name, &mail)?;
+    let last = one.step(1, 2)?;
+    kit.carrier.empty(&kit.home, &one.name, Some(&last))?;
+    restart(kit, again)?;
+    same(
+        "the last frame after a stop",
+        &one.after(9, 9).map(|r| r.frames),
+        &Ok(vec![last.clone()]),
+    )?;
+    same("old mail after a stop", &kit.mail(&one.name)?.len(), &0)?;
+    refused(
+        "new mail after a stop",
+        kit.carrier.put(&one.key, &one.name, &mail),
+        &CarryError::NotOurs,
+    )?;
+    kit.carrier.empty(&kit.home, &one.name, Some(&last))?;
+    same(
+        "a repeated close after a stop",
+        &one.after(0, 0)?.frames,
+        &vec![last],
+    )?;
+    kit.carrier.empty(&kit.home, &one.name, None)?;
+    refused(
+        "a closed box taken away after a stop",
+        one.after(0, 0),
+        &CarryError::NotOurs,
+    )
+}
+
 pub(crate) fn what_was_taken_in_is_there_after_a_hard_stop(kit: &Kit) -> Seen {
     let Some(again) = kit.again else {
         return not_looked_at("the kit wasn't told how to stop it and start it again");
@@ -261,11 +299,7 @@ pub(crate) fn what_was_taken_in_is_there_after_a_hard_stop(kit: &Kit) -> Seen {
     })?;
     // Right after this answer.
     kit.carrier.put(&one.key, &one.name, &mail)?;
-    again()?;
-    until("it to come back", || match kit.carrier.about(&kit.home) {
-        Err(CarryError::NotThere) => Ok(false),
-        got => Ok(got.map(|_| true)?),
-    })?;
+    restart(kit, again)?;
     same("the mail", &kit.mail(&one.name)?, &vec![mail])?;
     same("the frames", &one.after(0, 0)?.frames, &vec![step])?;
     let got = kit.carrier.put(&one.key, &one.name, &one.mail(1)?)?;

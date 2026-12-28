@@ -25,6 +25,9 @@ enum Fault {
     ShortSeries,
     OneStep,
     ForgetClose,
+    LoseOnRetry,
+    ReopenAfterStop,
+    IgnoreClosedExpiry,
     FullBeforeDuplicate,
     ShortSteps,
     ShortMail,
@@ -94,6 +97,23 @@ impl Carrier for Broken {
         if self.fault == Fault::ForgetClose {
             return Ok(());
         }
+        if matches!(self.fault, Fault::LoseOnRetry | Fault::IgnoreClosedExpiry)
+            && let Some(frame) = last
+        {
+            let mut marks = self.marks.lock().unwrap();
+            let mark = Mark::from(&frame.head().unwrap());
+            if self.fault == Fault::LoseOnRetry
+                && marks.iter().any(|m| m.place == *place && m.mark == mark)
+            {
+                return Err(CarryError::NotOurs);
+            }
+            self.carrier.empty(home, place, last)?;
+            marks.push(MailMark {
+                place: place.clone(),
+                mark,
+            });
+            return Ok(());
+        }
         self.carrier.empty(home, place, last)
     }
 
@@ -157,7 +177,14 @@ impl Carrier for Broken {
         how: &Asking,
     ) -> Result<Frames, CarryError> {
         use Fault::*;
-        let mut got = self.carrier.after(key, place, from, how)?;
+        let answer = self.carrier.after(key, place, from, how);
+        if self.fault == IgnoreClosedExpiry
+            && matches!(answer, Err(CarryError::NotOurs))
+            && self.marks.lock().unwrap().iter().any(|m| m.place == *place)
+        {
+            return Ok(Frames::default());
+        }
+        let mut got = answer?;
         match self.fault {
             TakeDown | ReleaseDown => {
                 let marks = self.marks.lock().unwrap();
@@ -205,6 +232,9 @@ impl Carrier for Broken {
             return self.carrier.put(key, place, frame);
         };
         let mark = Mark::from(&head);
+        if self.fault == ReopenAfterStop && self.restarted.load(Ordering::Relaxed) {
+            return Ok(Taken::New);
+        }
         let mut marks = self.marks.lock().unwrap();
         let named = marks.iter().any(|it| it.place == *place && it.mark == mark);
         match self.fault {
@@ -268,6 +298,39 @@ fn try_fault(fault: Fault, name: &str) -> Result<(), Stop> {
     };
     let check = CHECKS.iter().find(|(it, _)| *it == name).unwrap().1;
     check(&kit)
+}
+
+#[test]
+fn the_kit_repeats_the_close_after_a_lost_answer() {
+    let result = try_fault(
+        Fault::LoseOnRetry,
+        "a_closed_place_gives_only_its_last_frame",
+    );
+    assert_eq!(result, Err(Stop::from(CarryError::NotOurs)));
+}
+
+#[test]
+fn the_kit_checks_both_the_last_frame_and_the_shut_door_after_a_stop() {
+    let result = try_fault(
+        Fault::ReopenAfterStop,
+        "a_closed_box_stays_closed_after_a_hard_stop",
+    );
+    assert!(
+        matches!(result, Err(Stop::Wrong(ref why)) if why.contains("new mail after a stop")),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn the_kit_checks_the_expiry_of_a_closed_box() {
+    let result = try_fault(
+        Fault::IgnoreClosedExpiry,
+        "an_unpaired_place_goes_by_itself",
+    );
+    assert!(
+        matches!(result, Err(Stop::Wrong(ref why)) if why.contains("a closed box at its end")),
+        "{result:?}"
+    );
 }
 
 const WAIT: &str = "everybody_who_waits_hears_of_a_frame";

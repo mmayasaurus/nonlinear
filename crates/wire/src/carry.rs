@@ -31,8 +31,6 @@ pub const TOGETHER: u64 = 4;
 pub const FRAMES_MOST: usize = 4096;
 /// A place counts as looked at for so long after somebody asked with `looking=1`.
 pub const LOOKED_AT: Ms = 30_000;
-/// What a closed place still gives is kept for so long.
-pub const CLOSED_FOR: Ms = 30 * 24 * 60 * 60 * 1000;
 /// The longest that a request may be held, in seconds.
 pub const WAIT_MOST: u64 = 60;
 

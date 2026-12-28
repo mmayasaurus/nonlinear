@@ -26,7 +26,7 @@ fn need(kit: &Kit, parts: &[CarrierPart], places: u64, lines: u64) -> Seen {
         return not_looked_at("the live frames need a piece of at least 256 bytes");
     }
     if about.limits.lines.is_some_and(|n| n < lines)
-        || about.limits.places.is_some_and(|n| n <= places)
+        || about.limits.places.is_some_and(|n| n < places)
     {
         return not_looked_at("this needs more lines or places than it offers");
     }
@@ -107,7 +107,7 @@ pub(crate) fn one_line_carries_the_log_mail_and_what_is_open(kit: &Kit) -> Seen 
 
 pub(crate) fn a_line_wakes_after_twenty_breaks(kit: &Kit) -> Seen {
     need(kit, &[CarrierPart::Log, CarrierPart::Line], 1, 1)?;
-    let limits = crate::limits::available(kit)?;
+    let limits = kit.carrier.about(&kit.home)?.limits;
     if limits.stored.is_some_and(|n| n < 42 * 512) || limits.piece.is_some_and(|n| n < 512) {
         return not_looked_at("the log needs room for 42 pieces");
     }
@@ -730,7 +730,7 @@ pub(crate) fn four_full_pieces_can_cross_each_way(kit: &Kit) -> Seen {
 
 pub(crate) fn a_full_box_gives_no_receipt(kit: &Kit) -> Seen {
     need(kit, &[CarrierPart::Line], 1, 1)?;
-    let limits = crate::limits::available(kit)?;
+    let limits = kit.carrier.about(&kit.home)?.limits;
     let Some(cap) = limits
         .waiting
         .into_iter()

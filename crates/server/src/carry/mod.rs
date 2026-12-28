@@ -37,7 +37,7 @@ pub trait Carrier: Send + Sync {
     /// Opens a place, or makes one that is there exactly like this.
     fn place(&self, home: &DoorKey, place: &PlaceId, as_it_is: &PlaceNow)
     -> Result<(), CarryError>;
-    /// Closes a place. All that it still gives is this last frame.
+    /// Keep the first closing frame. With `None`, remove even a closed place.
     fn empty(
         &self,
         home: &DoorKey,

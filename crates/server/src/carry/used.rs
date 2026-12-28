@@ -1,7 +1,7 @@
 //! How much of a day or a month is used, for a carrier that can't say it.
 
 use nonlinear_wire::Ms;
-use nonlinear_wire::carry::{Allowance, CarrierLimits, Of};
+use nonlinear_wire::carry::{Allowance, CarrierLimits, Down, Of};
 
 type Period = (Of, u64, usize, Ms);
 
@@ -34,8 +34,9 @@ impl Used {
         (it.of, it.most, before, it.ends_at)
     }
 
-    /// Counts something that was done now.
-    pub fn count(&mut self, of: Of, how_many: u64, limits: &CarrierLimits, now: Ms) {
+    /// Count the work in the day or month of the latest exchange.
+    pub fn count(&mut self, of: Of, how_many: u64, limits: &CarrierLimits, reply: &Down) {
+        let now = reply.now;
         self.counts.retain(|&((_, _, _, end), _)| end > now);
         for (at, allowance) in limits.allowance.iter().enumerate() {
             if allowance.of != of || allowance.ends_at <= now {

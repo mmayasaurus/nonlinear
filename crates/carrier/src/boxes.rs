@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use nonlinear_wire::Ms;
 use nonlinear_wire::carry::{
-    CLOSED_FOR, CarrierLimits, Down, Frame, Frames, Head, KeyHash, LOOKED_AT, Mark, May, NotTaken,
-    PlaceId, PlaceKind, PlaceNow, Taken, Up, Way, WhyNot,
+    CarrierLimits, Down, Frame, Frames, Head, KeyHash, LOOKED_AT, Mark, May, NotTaken, PlaceId,
+    PlaceKind, PlaceNow, Taken, Up, Way, WhyNot,
 };
 use tokio::sync::watch;
 
@@ -93,8 +93,8 @@ struct Place {
     // One shared order of arrival lets a box deliver late steps without a set per reader.
     arrivals: BTreeMap<u64, Mark>,
     arrival: u64,
-    /// When it was closed, and the one frame that it still gives.
-    closed: Option<(Ms, Frame)>,
+    /// A lost phone may ask for the closing frame years later.
+    closed: Option<Frame>,
     /// Each waiting request holds another copy until it ends, even if cut off.
     looking: HashMap<KeyHash, Arc<AtomicI64>>,
     /// The end of the day and the number of calls through its doors.
@@ -105,7 +105,7 @@ struct Place {
 
 impl Place {
     fn bytes(&self) -> u64 {
-        self.mail.bytes + self.down.bytes + self.closed.as_ref().map_or(0, |(_, last)| last.len())
+        self.mail.bytes + self.down.bytes + self.closed.as_ref().map_or(0, Frame::len)
     }
 
     fn may(&self, key: &KeyHash, what: fn(May) -> bool) -> bool {
@@ -114,9 +114,7 @@ impl Place {
     }
 
     fn is_over(&self, now: Ms) -> bool {
-        let closed = self.closed.as_ref();
         self.now.until.is_some_and(|until| until <= now)
-            || closed.is_some_and(|(at, _)| at + CLOSED_FOR <= now)
     }
 }
 
@@ -326,7 +324,6 @@ impl Boxes {
         home: &KeyHash,
         name: &PlaceId,
         last: Option<Frame>,
-        now: Ms,
     ) -> Result<(), No> {
         if let Some(last) = &last {
             if let Some(most) = self.is_too_big(last) {
@@ -344,7 +341,7 @@ impl Boxes {
         if place.home != *home {
             return Err(No::Nobody);
         }
-        if place.closed.is_some() {
+        if place.closed.is_some() && last.is_some() {
             return Ok(());
         }
         if let Some(last) = &last
@@ -364,7 +361,7 @@ impl Boxes {
             Some(last) => {
                 place.arrivals.clear();
                 (place.mail, place.down) = (Lane::default(), Lane::default());
-                place.closed = Some((now, last));
+                place.closed = Some(last);
                 place.changed.send_replace(());
             }
         }
@@ -596,7 +593,7 @@ impl Boxes {
             .and_then(|home| home.at);
         let changed = place.changed.subscribe();
         let (frames, more) = match &place.closed {
-            Some((_, last)) => {
+            Some(last) => {
                 let floor = logs::start(&place.now, key, Mark::default());
                 let visible = last.head().is_some_and(|h| {
                     std::ops::RangeBounds::contains(&(floor, Unbounded), &Mark::from(&h))

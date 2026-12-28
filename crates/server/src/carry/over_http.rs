@@ -59,7 +59,11 @@ impl OverHttp {
             .proxy(None)
             .max_redirects(0)
             .http_status_as_error(false)
-            .user_agent(concat!("Nonlinear/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!(
+                "Nonlinear/",
+                env!("CARGO_PKG_VERSION"),
+                " (+https://github.com/mmayasaurus/nonlinear)"
+            ))
             .build();
         Ok(OverHttp {
             address: address.into(),
