@@ -94,6 +94,8 @@ pub(super) fn open(
                         .await
                         .map_err(gone)?;
                     stream.set_nodelay(true).map_err(gone)?;
+                    let heard = Notify::new();
+                    let stream = watch_reads(stream, &heard);
                     let (mut socket, reply) =
                         match client_async_with_config(request, stream, Some(config)).await {
                             Ok(pair) => pair,
@@ -111,7 +113,7 @@ pub(super) fn open(
                         };
                     response(101, reply.headers(), Vec::new(), true)?;
                     socket.send(Message::text(first)).await.map_err(gone)?;
-                    serve(socket, out, &answer, &bytes).await
+                    serve(socket, out, &answer, &bytes, &heard).await
                 };
                 tokio::select! {
                     _ = stop.notified() => (),
@@ -130,11 +132,24 @@ pub(super) fn open(
     }
 }
 
+// A whole WebSocket message can take longer than the silence limit.
+fn watch_reads<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    stream: S,
+    heard: &Notify,
+) -> impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin {
+    tokio_util::io::InspectReader::new(stream, |bytes| {
+        if !bytes.is_empty() {
+            heard.notify_one();
+        }
+    })
+}
+
 async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     socket: tokio_tungstenite::WebSocketStream<S>,
     mut out: queue::Receiver<Out>,
     answer: &mpsc::SyncSender<Result<Packet, CarryError>>,
     bytes: &AtomicUsize,
+    heard: &Notify,
 ) -> Result<(), CarryError> {
     let (mut writer, mut reader) = socket.split();
     let sending = async {
@@ -150,9 +165,9 @@ async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     };
     let reading = async {
         loop {
-            let packet = timeout(Duration::from_secs(90), reader.next())
+            let packet = reader
+                .next()
                 .await
-                .map_err(gone)?
                 .ok_or(CarryError::NotThere)?
                 .map_err(gone)?;
             match packet {
@@ -185,7 +200,15 @@ async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
             }
         }
     };
+    let silence = async {
+        while timeout(Duration::from_secs(90), heard.notified())
+            .await
+            .is_ok()
+        {}
+        Err(CarryError::NotThere)
+    };
     let result = tokio::select! {
+        result = silence => result,
         result = reading => result,
         result = sending => result,
     };
@@ -253,14 +276,55 @@ mod tests {
     use tokio_tungstenite::{WebSocketStream, tungstenite::protocol::Role};
 
     #[tokio::test(start_paused = true)]
+    async fn a_slow_message_keeps_the_client_listening() {
+        use tokio_tungstenite::tungstenite::protocol::frame::{
+            Frame,
+            coding::{Data, OpCode},
+        };
+        let (a, b) = tokio::io::duplex(4096);
+        let mut peer = WebSocketStream::from_raw_socket(b, Role::Server, None).await;
+        let (_send, recv) = queue::channel(1);
+        let (tx, rx) = mpsc::sync_channel(1);
+        let run = tokio::spawn(async move {
+            let heard = Notify::new();
+            let socket =
+                WebSocketStream::from_raw_socket(watch_reads(a, &heard), Role::Client, None).await;
+            serve(socket, recv, &tx, &AtomicUsize::new(0), &heard).await
+        });
+        let bytes = bundle(&News::Looking, &[]).unwrap();
+        for i in 0..4 {
+            let part = if i == 3 {
+                &bytes[3..]
+            } else {
+                &bytes[i..i + 1]
+            };
+            let kind = if i == 0 { Data::Binary } else { Data::Continue };
+            peer.send(Message::Frame(Frame::message(
+                part.to_vec(),
+                OpCode::Data(kind),
+                i == 3,
+            )))
+            .await
+            .unwrap();
+            sleep(Duration::from_secs(40)).await;
+        }
+        assert_eq!(rx.try_recv().unwrap().unwrap(), (News::Looking, vec![]));
+        run.abort();
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn the_client_says_here_and_notices_a_silent_carrier() {
         let (a, b) = tokio::io::duplex(4096);
-        let socket = WebSocketStream::from_raw_socket(a, Role::Client, None).await;
         let mut peer = WebSocketStream::from_raw_socket(b, Role::Server, None).await;
         let (_send, recv) = queue::channel(1);
         let (tx, _rx) = mpsc::sync_channel(1);
         let start = tokio::time::Instant::now();
-        let run = tokio::spawn(async move { serve(socket, recv, &tx, &AtomicUsize::new(0)).await });
+        let run = tokio::spawn(async move {
+            let heard = Notify::new();
+            let socket =
+                WebSocketStream::from_raw_socket(watch_reads(a, &heard), Role::Client, None).await;
+            serve(socket, recv, &tx, &AtomicUsize::new(0), &heard).await
+        });
         for n in [30, 60] {
             assert_eq!(peer.next().await.unwrap().unwrap(), Message::text("here"));
             assert_eq!(start.elapsed().as_secs(), n);

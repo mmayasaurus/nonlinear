@@ -33,6 +33,9 @@ impl Ours {
     /// The one that this check needs: only the last of them wants a day that ends.
     fn to_check(name: &str) -> Ours {
         Ours::with_limits((name == A_DAY).then_some(200), |s| {
+            if name == "a_removed_closed_box_gives_back_its_bytes" {
+                s.limits.stored = Some(5000);
+            }
             if name == "a_home_cannot_open_more_lines_than_it_names" {
                 s.limits.lines = Some(3);
             }
@@ -181,7 +184,9 @@ passes! {
     half_the_day_slows_the_room,
     changing_limits_keeps_the_day,
     one_door_replaces_its_oldest_line,
+    a_look_does_not_delay_writing,
     a_room_keeps_reading_after_a_large_or_early_look,
+    a_removed_closed_box_gives_back_its_bytes,
     it_keeps_to_the_limits_that_it_names,
     the_app_comes_byte_for_byte_with_the_right_headers,
     a_page_from_the_named_address_gets_through_and_from_any_other_gets_the_404,

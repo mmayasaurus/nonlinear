@@ -20,6 +20,8 @@ pub struct Stream(TcpStream, Progress);
 
 #[derive(Clone)]
 pub struct Progress {
+    pub heard: watch::Sender<Option<Instant>>,
+    pub began: watch::Sender<Option<Instant>>,
     pub read: watch::Sender<Option<Instant>>,
     pub wrote: watch::Sender<Option<Instant>>,
 }
@@ -36,6 +38,8 @@ impl Listener for Listening {
             Stream(
                 tcp,
                 Progress {
+                    heard: watch::Sender::new(None),
+                    began: watch::Sender::new(None),
                     read: watch::Sender::new(None),
                     wrote: watch::Sender::new(None),
                 },
@@ -60,7 +64,12 @@ impl AsyncRead for Stream {
         let before = buf.filled().len();
         let result = Pin::new(&mut self.0).poll_read(cx, buf);
         if buf.filled().len() > before {
-            self.1.read.send_replace(Some(Instant::now()));
+            let now = Some(Instant::now());
+            self.1.heard.send_replace(now);
+            self.1.read.send_replace(now);
+            if self.1.began.borrow().is_none() {
+                self.1.began.send_replace(now);
+            }
         }
         result
     }

@@ -10,7 +10,8 @@ const DAY: Ms = 86_400_000;
 #[derive(Default)]
 struct Person {
     used: u64,
-    next: Ms,
+    next_write: Ms,
+    next_look: Ms,
     wait: Ms,
     early: Option<Ms>,
     out_until: Ms,
@@ -40,7 +41,9 @@ impl Live {
             // Midnight gives a new allowance, not a second burst.
             self.people.retain(|_, p| {
                 p.used = 0;
-                p.next > tick || p.out_until > tick || p.early.is_some_and(|t| tick - t < 300_000)
+                p.next_write.max(p.next_look) > tick
+                    || p.out_until > tick
+                    || p.early.is_some_and(|t| tick - t < 300_000)
             });
         }
     }
@@ -59,7 +62,7 @@ impl Live {
         id: &PlaceId,
         room: &PlaceId,
         turn: &mut Ms,
-        minimum: u64,
+        (look, minimum): (bool, u64),
         now: Ms,
         date: Ms,
     ) -> News {
@@ -94,8 +97,13 @@ impl Live {
             };
         }
         // Another device may have used the person's turn in the meantime.
-        if now < p.next.max(*turn) {
-            *turn = p.next.max(*turn);
+        let next = if look {
+            &mut p.next_look
+        } else {
+            &mut p.next_write
+        };
+        if now < (*next).max(*turn) {
+            *turn = (*next).max(*turn);
             return News::Pace {
                 accepted: false,
                 ms: (*turn - now) as u64,
@@ -136,9 +144,10 @@ impl Live {
             ms = ms.saturating_mul(2);
         }
         ms = ms.min(NUMBER_MOST);
-        p.next = now.saturating_add(ms as Ms);
-        *turn = p.next;
-        self.sending.insert(id.clone(), p.next.max(now + 999) + 1);
+        *next = now.saturating_add(ms as Ms);
+        *turn = *next;
+        let active = p.next_write.max(p.next_look).max(now + 999);
+        self.sending.insert(id.clone(), active + 1);
         News::Pace { ms, accepted }
     }
 }

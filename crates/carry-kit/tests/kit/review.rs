@@ -619,3 +619,28 @@ fn a_malformed_pace_is_not_a_new_kind() {
         Err(CarryError::NotThere)
     );
 }
+
+#[test]
+fn the_home_asks_about_once_when_two_allowances_end_together() {
+    let ours = Ours::with_a_day(Some(100));
+    let carrier = over_http(&ours.address);
+    let mut limits = carrier.about(&ours.home).unwrap().limits;
+    let end = limits.allowance[0].ends_at;
+    limits.allowance.push(limits.allowance[0].clone());
+    let mut used = nonlinear_server::carry::Used::default();
+    for now in [end - 1, end, end + 1, i64::MAX] {
+        let reply = Down {
+            now,
+            ..Default::default()
+        };
+        used.refresh(&carrier, &ours.home, &mut limits, &reply)
+            .unwrap();
+        if now < end {
+            assert_eq!(limits.allowance.len(), 2);
+        } else {
+            assert_eq!(limits.allowance.len(), 1);
+        }
+    }
+    let after = carrier.about(&ours.home).unwrap().limits;
+    assert_eq!(after.allowance[0].used, Some(3));
+}

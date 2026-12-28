@@ -52,6 +52,8 @@ fn run() -> Result<(), String> {
     settings.requests_a_day = limit("CARRIER_REQUESTS_A_DAY", settings.requests_a_day)?;
     settings.quiet = limit("CARRIER_QUIET", settings.quiet.map(|d| d.as_secs()))?
         .map(std::time::Duration::from_secs);
+    settings.message = limit("CARRIER_MESSAGE", settings.message.map(|d| d.as_secs()))?
+        .map(std::time::Duration::from_secs);
     settings.slow = limit("CARRIER_SLOW", settings.slow.map(|d| d.as_secs()))?
         .map(std::time::Duration::from_secs);
     settings.patience = limit("CARRIER_PATIENCE", settings.patience.map(|d| d.as_secs()))?

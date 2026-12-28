@@ -974,6 +974,36 @@ pub(crate) fn one_door_replaces_its_oldest_line(kit: &Kit) -> Seen {
     Ok(())
 }
 
+pub(crate) fn a_look_does_not_delay_writing(kit: &Kit) -> Seen {
+    let limits = LiveLimits {
+        look_ms: Some(5000),
+        ..unlimited()
+    };
+    with_live(kit, limits, || {
+        let one = kit.open_kind(PlaceKind::Room, May::Both)?;
+        let mut line = kit.carrier.line(&[at(&one)], None)?;
+        let look = frame(&one.head(Way::ToAll, 1, 1), 32)?;
+        line.send(&Say::Look, Some(&look))?;
+        same(
+            "the turn for a look",
+            &next(&mut *line)?.0,
+            &News::Pace {
+                accepted: true,
+                ms: 5000,
+            },
+        )?;
+        same("the look", &next(&mut *line)?.1, &vec![look])?;
+        same(
+            "writing just after a look",
+            &live(&mut *line, &one, 2)?,
+            &News::Pace {
+                accepted: true,
+                ms: 0,
+            },
+        )
+    })
+}
+
 pub(crate) fn a_room_keeps_reading_after_a_large_or_early_look(kit: &Kit) -> Seen {
     if kit
         .carrier

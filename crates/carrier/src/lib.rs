@@ -27,6 +27,8 @@ pub struct Settings {
     pub queue: usize,
     /// Time to show a key, or to resume an unfinished message.
     pub patience: Option<std::time::Duration>,
+    /// A trickle of bytes cannot keep a half message forever.
+    pub message: Option<std::time::Duration>,
     /// How long a write may go without progress.
     pub slow: Option<std::time::Duration>,
     /// How long to wait for a sign of life.
@@ -54,6 +56,7 @@ impl Settings {
             },
             queue: 32,
             patience: Some(std::time::Duration::from_secs(10)),
+            message: Some(std::time::Duration::from_secs(3600)),
             slow: Some(std::time::Duration::from_secs(10)),
             quiet: Some(std::time::Duration::from_secs(90)),
             requests_a_day: None,

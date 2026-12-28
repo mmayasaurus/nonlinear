@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::thread;
 
+use nonlinear_core::{Clock, SystemClock};
 use nonlinear_wire::carry::{Allowance, CarrierLimits, Of};
 
 use super::*;
@@ -75,7 +76,7 @@ fn the_carriers_day_counts_even_when_the_mac_is_an_hour_out() {
         used.count(Of::Out, 10, &limits, &reply);
         let filled = used.fill_in(&limits);
         assert_eq!(filled.allowance[0].used, Some(1));
-        assert_eq!(filled.allowance[1].used, Some(0));
+        assert_eq!(filled.allowance[1].used, Some(10));
     }
 }
 
@@ -106,7 +107,7 @@ fn without_an_end_or_with_nobody_there_nothing_is_slowed_down() {
         Duration::ZERO
     );
     let over = step_every(5, 4096, Some(0.5), &month(None), &reply_at(NOW + MONTH));
-    assert_eq!(over, Duration::ZERO);
+    assert_eq!(over, Duration::from_secs(5));
 }
 
 #[test]
@@ -231,12 +232,12 @@ fn a_day_and_a_month_can_end_together() {
 }
 
 #[test]
-fn a_date_long_past_never_slows_a_step() {
+fn even_the_oldest_end_leaves_time_between_checks() {
     let mut limits = month(None);
     for allowance in &mut limits.allowance {
         allowance.ends_at = Ms::MIN;
     }
-    assert_eq!(every(1, &limits), 0.0);
+    assert_eq!(every(1, &limits), 5.0);
 }
 
 #[test]
@@ -332,4 +333,55 @@ async fn a_line_never_holds_up_a_short_call() {
     end.send(()).unwrap();
     task.await.unwrap().unwrap();
     assert_eq!(result.unwrap(), Ok(()));
+}
+
+#[test]
+fn the_end_of_a_day_never_starts_a_busy_loop() {
+    let end = NOW + MONTH;
+    for now in [end, end + 86_400_000, Ms::MAX, 0, end - 86_400_000] {
+        for used in [Some(500_000), Some(1_000_000)] {
+            let wait = step_every(5, 4096, Some(0.5), &month(used), &reply_at(now));
+            assert!(
+                wait > Duration::ZERO && wait <= Duration::from_secs(3600),
+                "{now}: {wait:?}"
+            );
+            if now >= end {
+                assert_eq!(wait, Duration::from_secs(5));
+            }
+        }
+    }
+}
+
+#[test]
+fn one_wrong_now_cannot_spend_a_day_twice() {
+    let mut limits = month(None);
+    let mut used = Used::default();
+    let end = SystemClock.now() + 1000;
+    limits.allowance[0].ends_at = end;
+    used.count(Of::Messages, 60_000, &limits, &reply_at(end - 1));
+    for now in [end + 86_400_000, end - 1, end, 0, Ms::MAX, end - 86_400_000] {
+        used.count(Of::Messages, 1, &limits, &reply_at(now));
+    }
+    assert_eq!(used.fill_in(&limits).allowance[0].used, Some(60_006));
+}
+
+#[test]
+fn an_allowance_no_longer_named_loses_its_count() {
+    let mut used = Used::default();
+    let limits = month(None);
+    used.count(Of::Messages, 12, &limits, &reply_at(NOW));
+    used.count(Of::Out, 1, &CarrierLimits::default(), &reply_at(NOW));
+    assert_eq!(used.fill_in(&limits).allowance[0].used, Some(0));
+}
+
+#[test]
+fn a_day_is_forgotten_only_when_both_clocks_are_a_day_past_it() {
+    let mut limits = month(None);
+    let end = SystemClock.now() - 86_401_000;
+    limits.allowance[0].ends_at = end;
+    let mut used = Used::default();
+    used.count(Of::Messages, 1, &limits, &reply_at(end + 86_399_999));
+    assert_eq!(used.fill_in(&limits).allowance[0].used, Some(1));
+    used.count(Of::Messages, 1, &limits, &reply_at(end + 86_400_000));
+    assert_eq!(used.fill_in(&limits).allowance[0].used, Some(0));
 }

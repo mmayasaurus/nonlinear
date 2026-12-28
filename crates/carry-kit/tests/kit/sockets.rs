@@ -176,3 +176,65 @@ fn a_malformed_known_message_is_not_a_new_kind() {
         .unwrap();
     ended(&mut line);
 }
+
+#[test]
+fn a_slow_message_keeps_the_carrier_listening() {
+    let ours = Ours::with_limits(None, |s| s.quiet = Some(Duration::from_millis(300)));
+    let (mut line, door) = opened(&ours);
+    let bytes = bundle(
+        &Say::Looking {
+            place: door.place,
+            yes: true,
+        },
+        &[],
+    )
+    .unwrap();
+    let parts = bytes.chunks(bytes.len().div_ceil(6));
+    let count = parts.len();
+    for (i, part) in parts.enumerate() {
+        if i != 0 {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let kind = if i == 0 { Data::Binary } else { Data::Continue };
+        line.send(Message::Frame(Frame::message(
+            part.to_vec(),
+            OpCode::Data(kind),
+            i + 1 == count,
+        )))
+        .unwrap();
+    }
+    assert_eq!(
+        line.read().unwrap(),
+        Message::binary(bundle(&News::Looking, &[]).unwrap())
+    );
+}
+
+#[test]
+fn a_trickle_cannot_keep_an_unfinished_message_forever() {
+    let ours = Ours::with_limits(None, |s| {
+        s.quiet = Some(Duration::from_secs(2));
+        s.message = Some(Duration::from_millis(450));
+        s.patience = Some(Duration::from_millis(300));
+    });
+    let (mut line, _) = opened(&ours);
+    for n in 0..8 {
+        let kind = if n == 0 { Data::Binary } else { Data::Continue };
+        if line
+            .send(Message::Frame(Frame::message(
+                vec![1],
+                OpCode::Data(kind),
+                false,
+            )))
+            .is_err()
+        {
+            assert!(n >= 4);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(80));
+    }
+    // With no absolute deadline the last byte bought another 300 ms.
+    line.get_mut()
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    ended(&mut line);
+}

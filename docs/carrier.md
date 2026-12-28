@@ -26,8 +26,9 @@ hand it out too. These settings also work in the Rust program.
 | `CARRIER_DOOR_LINES` | 8 | Open lines per door in a place. Replace the oldest |
 | `CARRIER_QUEUE` | 32 | Room messages waiting for one reader. The separate queue for replies has the same size |
 | `CARRIER_PATIENCE` | 10 | Seconds to show the keys. Also seconds without progress partway through a message |
+| `CARRIER_MESSAGE` | 3600 | Seconds to finish one message, even if bytes keep coming |
 | `CARRIER_SLOW` | 10 | Seconds a write may be blocked since the last byte went out |
-| `CARRIER_QUIET` | 90 | Seconds without a message from the device |
+| `CARRIER_QUIET` | 90 | Seconds without a byte from the device |
 | `CARRIER_PIECE` | 614400 | Bytes per frame, including the head |
 | `CARRIER_WAITING` | 6291456 | Bytes of mail waiting in one place |
 | `CARRIER_STORED` | 268435456 | Bytes stored for one home |
@@ -37,6 +38,9 @@ hand it out too. These settings also work in the Rust program.
 
 Use positive whole numbers. Use `none` to remove a limit. Keep a finite queue
 so one slow reader cannot fill memory. The home sets its live limits in an exchange.
+Leave `CARRIER_LINES` at `none` if possible. A guest who gets `"full"` can
+learn how many other lines are open. If you set it, leave room for well
+over eight lines per door, or more if you raise `CARRIER_DOOR_LINES`.
 
 If the service around the carrier has other allowances, set `CARRIER_ALLOWANCE`
 to the JSON list shown under `about`. By default there are none. The program
@@ -56,10 +60,17 @@ and puts them back. The kit takes away the places it opens, including closed one
 With `--again` it stops the carrier once with mail waiting and once with a box
 closed, before the home takes it away.
 
-The kit samples delays like 50 ms and checks that a last frame stays for more than five seconds.
-It can't rule out smaller differences or wait for weeks. It doesn't inspect a program’s files or fill
-all of `stored`. It skips limits too large to try, and tests pages with HTTP requests.
+The kit samples delays like 50 ms. It can't rule out smaller differences.
+It checks that closing twice keeps the first frame, that it stays for over
+five seconds, and that the home or an agreed end can remove it. Keeping it
+for 30 days and beyond is the carrier's promise. The kit can't wait for weeks.
+It can fill up to 64 MiB of `stored` after removing a closed box.
+It skips limits too large to try, checks pages over HTTP and never inspects files.
 Some checks need room for several frames at once. The kit says when it leaves them out.
+It counts refused lines in `strangers`. It doesn't wait out the deadlines for
+an unfinished message or a quiet line, or check the 60-second ceiling on a wait.
+Four pieces cross each way, but that alone can't show whether the carrier
+keeps reading during a blocked write.
 
 ## The words
 
@@ -124,8 +135,9 @@ and stores nothing.
 | 503 | `{}` | Your program or its database has a fault. The caller keeps its work and asks again later |
 | 507 | `{}` | Nothing more fits |
 
-A 503 may also go to somebody without a key, if the fault keeps you from looking it up. Say
-nothing in it about what went wrong or where. A caller can't tell whether its call was done, so the
+A 503 may also go to somebody without a key, if the fault keeps you from looking it up.
+Then give it to everybody whose key you couldn't look up, whatever place they name.
+Say nothing in it about what went wrong or where. A caller can't tell whether its call was done, so the
 same call twice has to do no harm.
 
 ## A frame
@@ -212,7 +224,11 @@ person across all its rooms since midnight UTC). Omit both for a door. Set every
 
 Once the day runs out, pause sending. The home counts use and sets its pace by
 `now` in the latest exchange. Whatever end the carrier names, check again
-within an hour. Where you can, still let the home call
+within an hour. When `now` reaches or passes any `ends_at`, ask `about` once
+for all the limits. If the dates stay old or the call fails, wait at least
+five seconds by the home's own timer before asking again. Keep counting meanwhile.
+Drop a count only when the limits no longer name it or both clocks are at
+least a day past its end. Where you can, still let the home call
 `about`, `PUT` and `DELETE` and count them as usual. That way it can find the busy place
 and shut the door. The Rust carrier does this. The kit doesn't ask for it.
 
@@ -258,7 +274,9 @@ A call without one takes the place away.
   that can be years: a lost phone may ask late. It counts towards `places` and `stored`.
 
 If the answer gets lost, repeat the same call with the same body. An empty
-body would remove the last frame. On disk, save each change in one transaction
+body would remove the last frame. If a program sits in between, check that
+it passes the body of a `DELETE` through unchanged.
+On disk, save each change in one transaction
 before answering. After a hard stop between the two calls, only the last frame
 may be read. The box must still refuse mail.
 
@@ -295,7 +313,8 @@ Do it in this order:
   "not_taken": [{ "frame": 0, "why": "too_big" }], "more": false }
 ```
 
-- `now`: your clock. `strangers`: how many requests got the 404 since you last started.
+- `now`: your clock. `strangers`: how many requests got the 404 and how many
+  lists got the 1008 since you last started.
 - `looking`: the places at which somebody asked with `looking=1` in the last 30 seconds, or is
   waiting now with it. Count each door separately.
 - `not_taken`: which frame, counted from 0, and why: `no_place` (not there, closed, or not this
@@ -383,6 +402,8 @@ one close with code 1008 and no reason. Treat a missing place, a wrong key, expi
 access and a key still waiting to return alike. Avoid revealing which check failed
 by the time it takes. Rust waits until at least 50 ms from reading a refused list.
 Check access before any limit. Count a refused list in `strangers`.
+After a 1008 ask each box and log with `after`. A closed box gives its last
+frame there. Leave closed places out when opening the line again.
 When a door is at its limit, replace its oldest line. Do this for each
 door in the list. Count each replaced line once. If the home still has
 no room, answer `"full"` and keep the old lines. Replace them only on admission.
@@ -390,9 +411,15 @@ no room, answer `"full"` and keep the old lines. Replace them only on admission.
 **A sign of life.** After 30 seconds without sending anything the device
 sends the text `here`. Answer with the same text. These are the only text
 messages after the list. Neither spends a call or a live turn. The client
-ends a line after 90 seconds without hearing anything. The Rust carrier does
+ends a line after 90 seconds without a byte. The Rust carrier does
 the same unless `CARRIER_QUIET` says otherwise. Remove the line from `looking`
 as soon as it ends. WebSocket pings and pongs still work. A page needs none.
+
+Every incoming byte counts on both sides. A slow piece may take more than
+90 seconds. The first list still has to arrive within `CARRIER_PATIENCE`.
+After admission, give an unfinished message that long to make progress and
+at most `CARRIER_MESSAGE` in all. A ping between fragments doesn't restart
+that hour. Keep a finite deadline so a trickle can't hold a place forever.
 
 Every other message after the list is a **binary WebSocket message** with one bundle.
 The table gives its JSON part. Only rows that say “frame” carry a second part,
@@ -448,7 +475,9 @@ Read and write at the same time. Bound the replies waiting to go out.
 Rust reserves room for a receipt before taking mail. It leaves stored
 steps in place until the writer can take them. The client keeps reading
 during a send. It can hold 512 answers and up to 64 MiB of frame data
-for the next receive calls. On overflow reconnect at the saved mark.
+for the next receive calls. If the next answer won't fit, the client ends
+the line. After the waiting answers it reports `NotThere`. Reconnect at the
+saved mark. Don't increase the wait after each such break while catching up.
 Give each call one deadline. A trickle of bytes never extends it.
 
 Let an idle line sleep. A revoked door must end the **whole** line within one second,
@@ -467,7 +496,7 @@ one room must have the same person and `most`. These are opaque labels, never na
 | Who sends | JSON | What it means |
 |---|---|---|
 | Device | `"live"` or `"look"` | One sealed `to_all` frame. Live needs put. A look needs take and can only carry presence |
-| Carrier | `{"pace":{"ms":100,"accepted":true}}` | Only to the sender. Wait this long before sending again. If false, keep the bundle and retry then |
+| Carrier | `{"pace":{"ms":100,"accepted":true}}` | Only to the sender. Wait this long before sending the same kind again. If false, keep the bundle and retry then |
 | Carrier | `{"live":{"number":17,"look":false}}` | The frame, to each current reader including the sender if it may read |
 | Carrier | `{"wait":{"ms":1000}}` | This line sent early. End it and wait this long |
 | Carrier | `{"wait":{"place":"<room>","ms":1000}}` | Wait before sending here. Reading and other places carry on |
@@ -497,14 +526,16 @@ a positive whole number or `null` for no limit. Changing limits resets no counts
   admit the line. Answer sends with a wait naming the room until midnight UTC.
   Use the date only for days. Measure intervals with a clock that only goes forward.
 - Count people who send, across all their lines and reconnects. Keep a sender active
-  for a second or through their next turn, whichever is longer. At 20 per second
+  for a second or through both next turns, whichever is longer. At 20 per second
   the intervals for up to 2, 4, 6, 10 and 25 senders are 100, 200, 300, 500 and
   1,250 ms. Beyond 25, double with each doubling of the group. Scale by 20 divided
   by `per_second`, rounding up. With no ceiling omit that step.
 - A door's `most` is a further ceiling in bundles per second, or `null` for none.
-  `look_ms` adds a minimum interval after a look. Use the longest interval.
-  Zero in a pace means the next send can go at once.
-- Keep the person's next turn and the turn told to each line for that person.
+  `look_ms` adds a minimum interval between looks. Use the longest interval.
+  Zero in a pace means the same kind can go again at once.
+- Keep separate turns for `look` and `live`, both for the person and for each
+  line of that person. A pace applies to the kind just sent. A look takes
+  no writing turn. Both kinds count toward the same allowances.
   If another device used the turn, reply with the remaining interval and
   `accepted:false`. Only sending before this line's own turn is early.
 - `early_wait` gives the first wait in milliseconds. End the early line.
@@ -527,8 +558,9 @@ senders pace themselves locally. That cannot restrain a changed client.
 ### When a Cloudflare object sleeps
 
 Keep one home in one Durable Object. Keep the sealed logs and mail through
-restarts. Keep each socket's grants, admission order, position, turns and
-last activity through sleep. Save room counters, live budgets and waits.
+restarts. Keep each socket's grants, admission order, position, turns for
+looks and writing, and last activity through sleep. Save both turns for
+each person, room counters, live budgets and waits.
 Check access again on waking before delivery. Keep the deadline for showing
 keys separate. A sign of life never admits a socket.
 

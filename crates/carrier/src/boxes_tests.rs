@@ -385,7 +385,7 @@ fn twenty_in_any_second_and_the_pace_doubles_at_half_a_day() {
             _ => 2500,
         };
         assert_eq!(
-            live.send(person, person, &mut 0, 0, 100, 100),
+            live.send(person, person, &mut 0, (false, 0), 100, 100),
             News::Pace {
                 ms: if i >= 19 { ms * 2 } else { ms },
                 accepted: i < 20
@@ -393,14 +393,14 @@ fn twenty_in_any_second_and_the_pace_doubles_at_half_a_day() {
         );
     }
     assert!(matches!(
-        live.send(&people[0], &people[0], &mut 0, 0, 1099, 1099),
+        live.send(&people[0], &people[0], &mut 0, (false, 0), 1099, 1099),
         News::Pace {
             accepted: false,
             ..
         }
     ));
     assert!(matches!(
-        live.send(&people[1], &people[1], &mut 0, 0, 1100, 1100),
+        live.send(&people[1], &people[1], &mut 0, (false, 0), 1100, 1100),
         News::Pace { accepted: true, .. }
     ));
     assert_eq!(live.today(1101).values().sum::<u64>(), 21);
@@ -415,28 +415,28 @@ fn a_reader_can_only_send_a_look_once_a_second() {
     let mut live = Live::default();
     let mut turn = 0;
     assert_eq!(
-        live.send(&person, &person, &mut turn, 1000, 100, 100),
+        live.send(&person, &person, &mut turn, (true, 1000), 100, 100),
         News::Pace {
             ms: 1000,
             accepted: true
         }
     );
     assert_eq!(
-        live.send(&person, &person, &mut turn, 1000, 1099, 1099),
+        live.send(&person, &person, &mut turn, (true, 1000), 1099, 1099),
         News::Wait {
             ms: 1000,
             place: None
         }
     );
     assert!(matches!(
-        live.send(&person, &person, &mut turn, 1000, 2098, 2098),
+        live.send(&person, &person, &mut turn, (true, 1000), 2098, 2098),
         News::Wait {
             ms: 1,
             place: Some(_)
         }
     ));
     assert!(matches!(
-        live.send(&person, &person, &mut turn, 1000, 2099, 2099),
+        live.send(&person, &person, &mut turn, (true, 1000), 2099, 2099),
         News::Pace { accepted: true, .. }
     ));
 }
@@ -462,9 +462,9 @@ fn setting_the_clock_back_does_not_stop_a_room() {
     use crate::rooms::Live;
     let mut live = Live::default();
     let id = PlaceId::random().unwrap();
-    live.send(&id, &id, &mut 0, 0, 100, 3_600_100);
+    live.send(&id, &id, &mut 0, (false, 0), 100, 3_600_100);
     assert!(matches!(
-        live.send(&id, &id, &mut 0, 0, 200, 200),
+        live.send(&id, &id, &mut 0, (false, 0), 200, 200),
         nonlinear_wire::carry::News::Pace { accepted: true, .. }
     ));
 }
@@ -478,11 +478,11 @@ fn early_wait_has_a_ceiling_and_a_fresh_start() {
     let mut turn = 0;
     for expected in [1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000, 1000] {
         assert!(matches!(
-            live.send(&id, &id, &mut turn, 100, now, now),
+            live.send(&id, &id, &mut turn, (false, 100), now, now),
             News::Pace { accepted: true, .. }
         ));
         assert_eq!(
-            live.send(&id, &id, &mut turn, 100, now, now),
+            live.send(&id, &id, &mut turn, (false, 100), now, now),
             News::Wait {
                 place: None,
                 ms: expected
@@ -494,9 +494,9 @@ fn early_wait_has_a_ceiling_and_a_fresh_start() {
         }
     }
     live.limits.early_wait = None;
-    live.send(&id, &id, &mut turn, 100, now, now);
+    live.send(&id, &id, &mut turn, (false, 100), now, now);
     assert!(matches!(
-        live.send(&id, &id, &mut turn, 100, now, now),
+        live.send(&id, &id, &mut turn, (false, 100), now, now),
         News::Pace {
             accepted: false,
             ..

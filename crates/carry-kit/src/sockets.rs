@@ -194,6 +194,7 @@ pub(crate) fn a_refusal_gives_no_reason(kit: &Kit) -> Seen {
     missing.place = PlaceId::random()?;
     let mut wrong_key = at(&one);
     wrong_key.key = nonlinear_wire::carry::DoorKey::random()?;
+    let before = kit.exchange(Default::default())?.strangers;
     for ask in [vec![], vec![wrong_key], vec![missing]] {
         let mut socket = connect(kit)?;
         socket
@@ -203,6 +204,14 @@ pub(crate) fn a_refusal_gives_no_reason(kit: &Kit) -> Seen {
         {
             return wrong("a refusal must close with 1008 and no reason");
         }
+    }
+    if kit
+        .exchange(Default::default())?
+        .strangers
+        .saturating_sub(before)
+        < 3
+    {
+        return wrong("a refused line was missing from strangers");
     }
     Ok(())
 }

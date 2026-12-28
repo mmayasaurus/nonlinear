@@ -28,6 +28,8 @@ enum Fault {
     LoseOnRetry,
     ReopenAfterStop,
     IgnoreClosedExpiry,
+    KeepBytes,
+    HideRefusedLines,
     FullBeforeDuplicate,
     ShortSteps,
     ShortMail,
@@ -97,8 +99,10 @@ impl Carrier for Broken {
         if self.fault == Fault::ForgetClose {
             return Ok(());
         }
-        if matches!(self.fault, Fault::LoseOnRetry | Fault::IgnoreClosedExpiry)
-            && let Some(frame) = last
+        if matches!(
+            self.fault,
+            Fault::LoseOnRetry | Fault::IgnoreClosedExpiry | Fault::KeepBytes
+        ) && let Some(frame) = last
         {
             let mut marks = self.marks.lock().unwrap();
             let mark = Mark::from(&frame.head().unwrap());
@@ -120,6 +124,18 @@ impl Carrier for Broken {
     fn exchange(&self, home: &DoorKey, up: &Up) -> Result<Down, CarryError> {
         use Fault::*;
         let mut up = up.clone();
+        if self.fault == KeepBytes
+            && !self.marks.lock().unwrap().is_empty()
+            && up.frames.iter().map(Frame::len).sum::<u64>() > 1000
+        {
+            return Ok(Down {
+                not_taken: vec![nonlinear_wire::carry::NotTaken {
+                    frame: 0,
+                    why: nonlinear_wire::carry::WhyNot::Full,
+                }],
+                ..Default::default()
+            });
+        }
         match self.fault {
             ReleaseThrough => up.taken.append(&mut up.send_again),
             ReleaseDown | UndoTaken | ForgetRelease => {
@@ -142,6 +158,9 @@ impl Carrier for Broken {
             _ => (),
         }
         let mut got = self.carrier.exchange(home, &up)?;
+        if self.fault == HideRefusedLines {
+            got.strangers = 0;
+        }
         match self.fault {
             TakeByNumber => got.mail.retain(|frame| {
                 let head = frame.head().unwrap();
@@ -265,6 +284,9 @@ impl Carrier for Broken {
 
 fn try_fault(fault: Fault, name: &str) -> Result<(), Stop> {
     let ours = Ours::with_limits(None, |settings| {
+        if fault == Fault::KeepBytes {
+            settings.limits.stored = Some(5000);
+        }
         if fault == Fault::FullBeforeDuplicate {
             settings.limits.piece = Some(512);
             settings.limits.waiting = Some(1024);
@@ -427,4 +449,25 @@ fn the_kit_catches_a_slower_refusal_for_a_missing_place() {
         "the_first_message_must_fit_every_door_and_origin",
     );
     assert!(matches!(result,Err(Stop::Wrong(why)) if why.contains("time")));
+}
+
+#[test]
+fn the_kit_checks_the_space_of_a_removed_box() {
+    let seen = try_fault(
+        Fault::KeepBytes,
+        "a_removed_closed_box_gives_back_its_bytes",
+    );
+    assert!(
+        matches!(&seen, Err(Stop::Wrong(why)) if why.contains("space after removal")),
+        "{seen:?}"
+    );
+}
+
+#[test]
+fn the_kit_counts_refused_lines_as_strangers() {
+    let seen = try_fault(Fault::HideRefusedLines, "a_refusal_gives_no_reason");
+    assert!(
+        matches!(&seen, Err(Stop::Wrong(why)) if why.contains("strangers")),
+        "{seen:?}"
+    );
 }
