@@ -82,6 +82,9 @@ impl Bench {
             .store
             .with_writer(|c| {
                 c.pragma_update(None, "synchronous", "OFF")?;
+                // Room for all that `fill` writes. Else SQLite puts it into the log bit by bit,
+                // and reads it from there again.
+                c.pragma_update(None, "cache_size", -200_000)?;
                 Ok(c.pragma_update(None, "fullfsync", false)?)
             })
             .expect("the settings");
