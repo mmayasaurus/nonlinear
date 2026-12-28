@@ -212,6 +212,15 @@ function Window({ place }: { place: string }) {
         return { members: [{ ...one, work: { ...one.work, has: keeps } }, { ...two, work: { ...two.work, has } }, ...others], retired }
       })
     })
+    // Everything that an agent works on goes to review, and stays its own.
+    on('gallery-review', (name) => {
+      setCrew(({ members, retired }) => ({
+        members: members.map((one) => one.crew.name !== name ? one : {
+          ...one, work: { ...one.work, has: one.work.has.map((issue) => ({ ...issue, status_kind: 'review' })) },
+        }),
+        retired,
+      }))
+    })
     // Somebody else gives an agent other strengths, or retires it, or brings it back.
     on('gallery-strengths', (name) => {
       setCrew(({ members, retired }) => ({
@@ -257,12 +266,22 @@ function Window({ place }: { place: string }) {
   }
   const of = (one: CrewView) => crew.members.find((member) => member.crew.id === one.id)
   const chosen = page === 'crew' ? crew.members.find((one) => String(one.crew.id) === id) : undefined
+  // Each line has its own: a no to one agent never stands at another.
+  const [bringingBack, setBringingBack] = useState<Record<number, Sending>>({})
   const back = (gone: CrewView) => {
+    const isNow = (sending: Sending) => { setBringingBack((now) => ({ ...now, [gone.id]: sending })) }
     did('bring back', gone.name)
-    setCrew(({ members, retired }) => ({
-      members: [...members, fresh(gone)],
-      retired: retired.filter((one) => one.crew.id !== gone.id),
-    }))
+    isNow({ isSaving: true, refused: undefined })
+    ask({
+      yes: () => {
+        isNow({ isSaving: false, refused: undefined })
+        setCrew(({ members, retired }) => ({
+          members: [...members, fresh(gone)],
+          retired: retired.filter((one) => one.crew.id !== gone.id),
+        }))
+      },
+      no: (refused) => { isNow({ isSaving: false, refused }) },
+    })
   }
   const retire = (gone: CrewView) => {
     setCrew(({ members, retired }) => ({
@@ -302,6 +321,7 @@ function Window({ place }: { place: string }) {
           onShowSignOn={(one) => { setOpen({ what: 'sign-on', crew: one }) }}
           onRetire={(one) => { setOpen({ what: 'retire', crew: one, returnTo: lineOrNext(one.id) }) }}
           onBringBack={back}
+          bringingBack={bringingBack}
         />
         {open?.what === 'form' && !open.crew && (
           <OwnServer key="new">

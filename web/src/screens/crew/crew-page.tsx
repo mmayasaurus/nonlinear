@@ -3,9 +3,9 @@ import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, useClock, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
-import type { Drafting } from '../../parts/drafts.ts'
+import type { Drafting, Sending } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
-import type { ReturnTo } from '../../parts/hanging.ts'
+import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -15,6 +15,7 @@ import { agentOfDraft, isWritingAbout } from './agent-draft.ts'
 import { AgentMenu } from './agent-menu.tsx'
 import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
+import { No } from './no.tsx'
 import type { Account, CrewLinks, CrewMember, RetiredMember } from './types.ts'
 import { doingNow, inARow } from './words.ts'
 
@@ -35,11 +36,14 @@ export interface CrewPageProps {
   onShowSignOn: (crew: CrewView) => void
   onRetire: (crew: CrewView) => void
   onBringBack: (crew: CrewView) => void
+  /** How far that has come, for each agent by its number. `isSaving` is set in the same moment
+      as `onBringBack` is called. A no stands on the line of that agent until it is sent again. */
+  bringingBack?: Readonly<Record<number, Sending>>
   off?: string | undefined
 }
 
 /** The crew: who is on shift, what each one is doing, and what it runs on. */
-export function CrewPage({ members, retired, accounts, links, chosen = null, beside, writing, onAdd, off, ...does }: CrewPageProps) {
+export function CrewPage({ members, retired, accounts, links, chosen = null, beside, writing, onAdd, bringingBack = {}, off, ...does }: CrewPageProps) {
   const paid = accounts.filter(({ signed_in, own_key }) => signed_in === 'paid_key' && !own_key).map(({ label }) => label)
   const isPaid = ({ crew }: CrewMember) => crew.account !== null && paid.includes(crew.account)
   const list = useRef<HTMLElement>(null)
@@ -53,14 +57,17 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
     ;(row ?? list.current)?.focus()
   }, [chosen])
   // Whoever was brought back from here stands in another list now, and the button that had
-  // the focus is gone. The focus goes along, to the line of that agent.
+  // the focus is gone. The focus goes along, to the line of that agent. A second Enter that was
+  // meant for the button would open its work there, so the keys rest.
   const cameBack = useRef<number | null>(null)
   useLayoutEffect(() => {
     const id = cameBack.current
     if (id === null || !members.some(({ crew }) => crew.id === id)) return
     cameBack.current = null
     const has = document.activeElement
-    if (!has || has === document.body || has.tagName === 'MAIN') agentLine(id)?.focus()
+    if (has && has !== document.body && has.tagName !== 'MAIN') return
+    agentLine(id)?.focus()
+    restKeys()
   }, [members])
   const lines = useNextLine()
   const gone = useNextLine()
@@ -137,6 +144,7 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
                   <Retired
                     key={one.crew.id}
                     one={one}
+                    sending={bringingBack[one.crew.id]}
                     off={off}
                     onBringBack={() => {
                       cameBack.current = one.crew.id
@@ -237,7 +245,15 @@ function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, 
   )
 }
 
-function Retired({ one: { crew, retired_at, finished }, onBringBack, off }: { one: RetiredMember; onBringBack: () => void; off: string | undefined }) {
+interface RetiredProps {
+  one: RetiredMember
+  sending: Sending | undefined
+  onBringBack: () => void
+  off: string | undefined
+}
+
+function Retired({ one: { crew, retired_at, finished }, sending, onBringBack, off }: RetiredProps) {
+  const { isSaving = false, refused } = sending ?? {}
   const isNew = useClock((now) => now - retired_at < 60_000)
   return (
     <li className="crew-gone" data-key={`retired ${String(crew.id)}`}>
@@ -250,8 +266,9 @@ function Retired({ one: { crew, retired_at, finished }, onBringBack, off }: { on
           Retired {isNew ? 'just now' : <Ago at={retired_at} />}. It finished {finished}{' '}
           {finished === 1 ? 'issue' : 'issues'} in the last 30 days.
         </small>
+        {refused !== undefined && !isSaving && <small><No>{refused}</No></small>}
       </span>
-      <Button icon="undo" onPress={onBringBack} off={off} label={`Bring back ${crew.name}`}>
+      <Button icon="undo" onPress={onBringBack} isPending={isSaving} off={off} label={`Bring back ${crew.name}`}>
         Bring back
       </Button>
     </li>

@@ -4,9 +4,9 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
-import { restPresses } from '../../parts/press.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { No } from './no.tsx'
+import { useRestsForNewWords } from './rests.ts'
 import type { AgentWork } from './types.ts'
 import { someOf, whenRetired } from './words.ts'
 import './agent.css'
@@ -32,18 +32,11 @@ export interface AgentRetireProps {
 
 /** The question before an agent is retired, with what becomes of its issues. */
 export function AgentRetire({ crew, work, refused, isSaving = false, off, onRetire, onClose, returnTo }: AgentRetireProps) {
-  const { back, stays, checks, owns, seen } = whenRetired(work)
+  const becomes = whenRetired(work)
+  const { back, stays, checks, owns, seen } = becomes
   const { name } = crew
-  // The same button means something else when the question names other issues. So a press or
-  // a key that was on its way when they changed doesn't count.
-  const named = seen.join(' ')
-  const before = useRef(named)
-  useLayoutEffect(() => {
-    if (before.current === named) return
-    before.current = named
-    restPresses()
-    restKeys()
-  }, [named])
+  // The issues that the question names, and what becomes of each.
+  useRestsForNewWords(JSON.stringify(becomes))
   // Once it is retired, the focus stands on the line of another agent. A second Enter that
   // was meant for this question isn't for that one.
   const said = useRef(false)

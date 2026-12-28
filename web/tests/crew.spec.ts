@@ -374,6 +374,7 @@ test('a form that the server says no to stays as it is, and can be sent again', 
 })
 
 test('changing an agent asks only for what was changed here, and says so if somebody else was faster', async ({ page }) => {
+  await page.clock.install()
   // A page that doesn't drop the last answer when its window closes or sends again. The form has to know by itself
   // what an answer is about.
   await open(page, 'crew', { wait: '1', careless: '1' })
@@ -459,7 +460,9 @@ test('changing an agent asks only for what was changed here, and says so if some
   await expect(lost).toContainText('agent-o')
   // When it is back, its menu leads to those words again.
   await press(page, 'Bring back agent-n')
+  await answer(page)
   await expect(lost).toHaveCount(0)
+  await rested(page)
   await choose(page, 'agent-n', 'Go on writing')
   await expect(name).toHaveValue('agent-o')
   await expect(both).toBeFocused()
@@ -527,11 +530,20 @@ test('how to sign on: one text to paste, or a command first if the account has a
 
 test('retiring asks first and says what becomes of its issues, and it can come back', async ({ page }) => {
   await page.clock.install()
-  await open(page, 'crew', { wait: '1' })
+  await open(page, 'crew', { wait: '1', retired: '1' })
   await choose(page, 'agent-a', 'Retire…')
   await expect(dialog(page)).toContainText('agent-a is working on TST-14. It goes back to To do')
   await expect(dialog(page)).toContainText('TST-35 loses its owner.')
   await expect(dialog(page)).toContainText('You can bring it back at any time. Its issues don’t come back with it.')
+  // It still has the same issue, but something else becomes of it. A key that was on its way
+  // then doesn't count.
+  await button(page, 'Retire agent-a').focus()
+  await meanwhile(page, async () => {
+    await tell(page, 'gallery-review', 'agent-a')
+    await page.keyboard.press('Enter')
+    await expect(dialog(page)).toContainText('agent-a has TST-14. That one stays where it is')
+    expect(await did(page)).toEqual([])
+  })
   // "Cancel" retires nobody.
   await press(page, 'Cancel')
   await expect(dialog(page)).toHaveCount(0)
@@ -578,10 +590,28 @@ test('retiring asks first and says what becomes of its issues, and it can come b
   })
   await expect(row(page, 'agent-h').getByRole('link')).toBeFocused()
   await expect(page.getByRole('complementary')).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Retired' })).toContainText('agent-gRetired just now.')
+  const gone = page.getByRole('region', { name: 'Retired' }).getByRole('listitem')
+  await expect(gone.first()).toContainText('agent-gRetired just now.')
+  // Bringing it back takes a while: a second Enter asks for nothing. A no stands on its line,
+  // and on no other one, and the same button asks again.
   await press(page, 'Bring back agent-g')
-  await expect(page.getByRole('region', { name: 'Retired' })).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  expect(await didOnly(page, 'bring back')).toHaveLength(1)
+  await answer(page, 'The disk is full.')
+  await expect(gone.first().getByRole('alert')).toHaveText('The disk is full.')
+  await expect(gone.getByRole('alert')).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  await expect(gone.getByRole('alert')).toHaveCount(0)
+  expect(await didOnly(page, 'bring back')).toHaveLength(2)
+  // It is back, and its line has the focus. One Enter too many doesn't open its work.
+  await meanwhile(page, async () => {
+    await answer(page)
+    await until(page, () => expect(row(page, 'agent-g').getByRole('link')).toBeFocused({ timeout: 100 }))
+    await page.keyboard.press('Enter')
+  })
+  await expect(gone).toHaveCount(2)
   await expect(row(page, 'agent-g').getByRole('link')).toBeFocused()
+  await expect(page.getByRole('complementary')).toHaveCount(0)
 })
 
 test('a press on what has just come up under the pointer does nothing', async ({ page }) => {
