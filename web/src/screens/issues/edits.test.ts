@@ -137,3 +137,52 @@ test('of a thing that was sent twice, only the last one has to have come', () =>
   expect(isOnlyAsSent(free, { ...free, priority: 4, status: 7, status_kind: 'done', finished_at: 1 }, both)).toBe(true)
   expect(isOnlyAsSent(free, { ...free, priority: 4 }, both)).toBe(false)
 })
+
+test('a move explains only a claim that it ends', () => {
+  if (!busy.claim) throw new Error('Nobody has this issue.')
+  const review = { ...busy, status: 5, status_kind: 'review' }
+  const move = toStatus([busy], [5], known)
+  const other = { ...busy.claim, crew: 'agent-b' }
+  expect(isOnlyAsSent(busy, review, move)).toBe(true)
+  const heard = { ...busy.claim, last_heard: busy.claim.last_heard + 1 }
+  expect(isOnlyAsSent(busy, { ...review, claim: heard }, move)).toBe(true)
+  expect(isOnlyAsSent(busy, { ...review, claim: other }, move)).toBe(false)
+  expect(isOnlyAsSent(busy, { ...review, claim: null }, move)).toBe(false)
+  const check = { ...busy, status: 6, status_kind: 'needs_check' }
+  const send = toStatus([busy], [6], known)
+  expect(isOnlyAsSent(busy, { ...check, claim: null }, send)).toBe(true)
+  expect(isOnlyAsSent(busy, { ...check, claim: { ...other, kind: 'check' } }, send)).toBe(false)
+})
+
+test('a new place in the column can come with a status, but not with a priority', () => {
+  const moved = { ...busy, order: 9 }
+  expect(isOnlyAsSent(busy, { ...moved, status: 5, status_kind: 'review' }, toStatus([busy], [5], known))).toBe(true)
+  expect(isOnlyAsSent(busy, { ...moved, priority: 3 }, toPriority([busy], 3))).toBe(false)
+})
+
+test('a flag can be changed here, or hidden and shown by finishing and reopening', () => {
+  const off = { ...free, flags: [] }
+  expect(isOnlyAsSent(free, off, toFlagged([free], false))).toBe(true)
+  expect(isOnlyAsSent(off, free, toFlagged([off], true))).toBe(true)
+  const done = { ...off, status: 7, status_kind: 'done', finished_at: 1 }
+  expect(isOnlyAsSent(done, free, toStatus([done], [free.status], known))).toBe(true)
+  expect(isOnlyAsSent(free, { ...off, status: 4, status_kind: 'progress' }, toStatus([free], [4], known))).toBe(false)
+  expect(isOnlyAsSent(off, { ...free, priority: 4 }, toPriority([off], 4))).toBe(false)
+})
+
+test('each field of a row says whether its change can come with a priority', () => {
+  // A new field needs an example here, even if it is only a time.
+  const changes: { [K in keyof typeof free]-?: [(typeof free)[K], boolean] } = {
+    id: ['TST-18', false], team: ['OTH', false], title: ['New words', false], status: [5, false],
+    status_kind: ['review', false], priority: [4, true], type: ['bug', false], area: ['core', false],
+    project: [2, false], parent: ['TST-14', false], labels: [[1], false], owners: [[], false],
+    claim: [busy.claim, false], flags: [[], false], done_means: [[1, 2], false], children: [[1, 3], false],
+    files: [1, false], comments: [1, false], due_on: ['2026-12-31', false], order: [3, false],
+    outside: [true, false], created_at: [1, false], updated_at: [2, true], finished_at: [1, false],
+  }
+  expect(Object.keys(changes).sort()).toEqual(Object.keys(free).sort())
+  const sent = toPriority([free], 4)
+  for (const [field, [value, own]] of Object.entries(changes)) {
+    expect(isOnlyAsSent(free, { ...free, priority: 4, [field]: value }, sent), field).toBe(own)
+  }
+})

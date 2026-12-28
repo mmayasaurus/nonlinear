@@ -2,6 +2,8 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { endsClaim } from './ends.ts'
+import { finishes } from './flags.ts'
 import type { Known } from './view.ts'
 
 // What is sent when somebody changes one or more issues. Each edit says what the owner saw
@@ -73,9 +75,12 @@ export function isAllAsSent(row: IssueRow, edits: readonly Edit[]): boolean {
   return isAsSent(row, { what: { issue: row.id }, changes: last })
 }
 
-/** What whoever changes an issue names. All else that a row has follows from these, or only
-    counts something. */
-const named = ['title', 'type', 'area', 'status', 'priority', 'due_on', 'project', 'parent', 'owners', 'labels'] as const
+// These have to stay the same unless we asked for them. Even a count can change a card's
+// height. Any edit can change updated_at. A move, a claim and the flags have rules below.
+const named = [
+  'id', 'team', 'title', 'type', 'area', 'status', 'priority', 'due_on', 'project', 'parent', 'owners', 'labels',
+  'done_means', 'children', 'files', 'comments', 'outside', 'created_at',
+] as const
 
 /** Whether an issue is by now as it was sent from here, and nobody else changed it in the same
     step. Only then it was the one who sits here who took it away, if it is gone. `edits` is
@@ -97,7 +102,14 @@ export function isOnlyAsSent(before: IssueRow, row: IssueRow, edits: readonly Ed
     if (expected.size !== row[field].length || row[field].some((one) => !expected.has(one))) return false
   }
   const isSame = (field: (typeof named)[number]) => JSON.stringify(before[field]) === JSON.stringify(row[field])
-  // A move can end a claim. Nothing else that is sent from here gives one or takes one away.
-  const isClaimLeft = sent.has('status') || before.claim?.crew === row.claim?.crew
-  return isClaimLeft && named.every((field) => sent.has(field) || isSame(field))
+  const moved = sent.has('status')
+  if (!moved && (before.status_kind !== row.status_kind || before.finished_at !== row.finished_at)) return false
+  if (!moved && !sent.has('order') && before.order !== row.order) return false
+  // A move can end a claim, but never gives one. Signs of life don't count.
+  const ended = moved && row.claim === null && endsClaim(before.status_kind, row.status_kind)
+  if (!ended && (before.claim?.crew !== row.claim?.crew || before.claim?.kind !== row.claim?.kind)) return false
+  // The core hides every flag on a finished issue. Only "flagged" is set by hand.
+  const hidesOrShows = moved && finishes(before.status_kind) !== finishes(row.status_kind)
+  if (!hidesOrShows && !sent.has('flagged') && before.flags.includes('flagged') !== row.flags.includes('flagged')) return false
+  return named.every((field) => sent.has(field) || isSame(field))
 }
