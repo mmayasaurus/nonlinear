@@ -201,13 +201,23 @@ impl Program {
              The one for \"Bash\" runs beside the agent's commands, so none of them waits for \
              it. They run the `non` that shows this, where it is now. If you put it somewhere \
              else, show this again.{home} Where nobody \
-             has said which agent works in a folder, the hooks do nothing.\n\n2. The commands as \
-             tools (MCP).\n\n{for_the_tools}\n\nThe hooks:\n{settings:#}",
+             has said which agent works in a folder, the hooks do nothing{until}\n\n\
+             If two agents sign on in one conversation, the hooks count for neither. Type a \
+             `non` command at least every 2 hours until the helper has signed off.\n\n\
+             2. The commands as tools (MCP).\n\n{for_the_tools}\n\nThe hooks:\n{settings:#}",
             match self {
                 Program::Claude => "Claude Code",
                 Program::Codex => "Codex",
             },
             name = self.name(),
+            // Only the commands of Claude Code say which conversation they come from.
+            until = match self {
+                Program::Claude => {
+                    " until an agent has signed on from inside its conversation, with this \
+                     command: non sign-on --agent NAME"
+                }
+                Program::Codex => ".",
+            },
         );
         Shown {
             file,

@@ -10,3 +10,9 @@ export function asked(): Look {
     font: from.get('font') ?? usualLook.font,
   }
 }
+
+/** A number in the address mustn't make the gallery fill all the memory it can. */
+export function howMany(asked: string | null): number {
+  const count = Number(asked)
+  return Number.isInteger(count) && count > 0 ? Math.min(count, 20_000) : 0
+}

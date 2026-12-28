@@ -29,6 +29,8 @@ pub struct Show {
     /// named, what a command would give is all there, and what only a command asks for
     /// isn't.
     pasted: bool,
+    /// The reader used a tool of `non mcp`, and typed nothing.
+    pub by_a_tool: bool,
 }
 
 /// Several blocks with an empty line between them.
@@ -66,6 +68,7 @@ impl Show {
             times: Times::here(),
             me: me.map(name_key),
             pasted: false,
+            by_a_tool: false,
         }
     }
 
@@ -76,6 +79,7 @@ impl Show {
             times: Times::new(now, TimeZone::system()),
             me: None,
             pasted: true,
+            by_a_tool: false,
         }
     }
 
@@ -299,6 +303,18 @@ impl Show {
                 })
                 .collect();
             parts.push(format!("## Other issues\n{}", links.join("\n")));
+        }
+        if !issue.pulls.is_empty() {
+            let pulls: Vec<String> = issue
+                .pulls
+                .iter()
+                .map(|pull| {
+                    let title = field(&pull.label(), &pull.title, true);
+                    let branch = field("Its branch", &pull.branch, true);
+                    format!("{title}\n{branch}\nIt is at {}", pull.url)
+                })
+                .collect();
+            parts.push(format!("## Pull requests\n{}", pulls.join("\n")));
         }
         parts.push(self.newest_comments(issue));
         apart(parts)

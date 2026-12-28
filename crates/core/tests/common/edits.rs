@@ -3,8 +3,8 @@
 
 use nonlinear_core::testing::{self, Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, Basics, Change, CopyKind, CoreError, Ctx, Edit, Field, IssueRow, NewCrew, NewProject,
-    ProjectView, Rows, SignOn, What,
+    Actor, Basics, Change, CopyKind, CoreError, Ctx, Edit, Field, Had, IssueRow, NewCrew,
+    NewProject, ProjectView, Rows, SignOn, What,
 };
 use serde_json::{Value, json};
 
@@ -19,7 +19,7 @@ pub fn edit(what: What, field: Field, from: Value, to: Value) -> Edit {
     Edit { what, changes }
 }
 
-/// One change to an issue, by the owner.
+/// One change to an issue, by the owner. A status number alone means nobody had it.
 pub fn set(
     b: &Bench,
     id: &str,
@@ -30,10 +30,31 @@ pub fn set(
     change_it(b, What::Issue(id.into()), field, from, to)
 }
 
-/// Drags a card, as somebody does who sees where it is.
+/// The status and the claim must come from the same look at the card.
+pub fn status_from(card: &IssueRow) -> Value {
+    json!({ "status": card.status, "had": had(card) })
+}
+
+/// Drags a card, as somebody does who sees where it is and who has it.
 pub fn drag(b: &Bench, id: &str, to: i64, after: Option<&str>) -> Result<Vec<i64>, CoreError> {
-    let from = row(b, id).status;
-    b.store.place(&owner_ctx(), id, from, to, after)
+    let card = row(b, id);
+    b.store.place(
+        &owner_ctx(),
+        id,
+        card.status,
+        to,
+        after,
+        had(&card).as_ref(),
+    )
+}
+
+/// Who has an issue, as its card says it.
+fn had(card: &IssueRow) -> Option<Had> {
+    let claim = card.claim.as_ref()?;
+    Some(Had {
+        crew: claim.crew.clone(),
+        since: claim.since,
+    })
 }
 
 /// One change to anything, by the owner.
@@ -123,7 +144,9 @@ pub fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
 /// What a refusal says that somebody was quicker with.
 pub fn changed<T: std::fmt::Debug>(result: Result<T, CoreError>) -> (String, Field, Value) {
     match result {
-        Err(CoreError::Changed { what, field, now }) => (what, field, now),
+        Err(CoreError::Changed {
+            what, field, now, ..
+        }) => (what, field, now),
         other => panic!("not refused because of a change: {other:?}"),
     }
 }
@@ -364,7 +387,13 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("attachments", &[], "id"),
         ("attachment_versions", &[], "id"),
         ("brain", &[], "id"),
+        ("chats", &[], "id"),
+        ("chat_said", &[], "id"),
+        ("chat_files", &[], "id"),
+        ("tuning_usual", &[], "program, model"),
+        ("mac_models", &[], "id"),
         ("search", &[], "rowid"),
+        ("search_chats", &[], "rowid"),
     ] {
         all[name] = table(name, &columns(name, without), order);
     }

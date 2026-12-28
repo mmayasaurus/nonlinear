@@ -45,6 +45,37 @@ fn since(result: Result<Undone, CoreError>) -> Vec<ChangedSince> {
     }
 }
 
+#[test]
+fn one_line_of_one_issue_says_what_else_goes_back_and_who_took_it_back() {
+    let b = Bench::quick();
+    let first = b.issue("First");
+    let other = b.issue("Other");
+    let priority = |id| edit(issue(id), Field::Priority, json!(0), json!(2));
+    let mut second = priority(&other);
+    second
+        .changes
+        .push(change(Field::Title, json!("Other"), json!("Second")));
+    let events = b
+        .store
+        .edit(&owner_ctx(), &[priority(&first), second])
+        .unwrap();
+    let line = || {
+        let lines = b
+            .store
+            .history(Some(&first), Some(events[0] + 1), 1)
+            .unwrap();
+        assert_eq!(lines[0].event, events[0]);
+        lines.into_iter().next().unwrap()
+    };
+    assert_eq!(line().together, 1);
+    assert_eq!(line().undone_by, None);
+    let back = undo(&b, events[0]).unwrap();
+    assert_eq!(line().undone_by.as_deref(), Some("owner"));
+    assert_eq!(line().together, 1);
+    undo(&b, back.events[0]).unwrap();
+    assert_eq!(line().undone_by, None);
+}
+
 // ---- Everything that can be changed ----
 
 /// Each field of each thing once, a move to another team, and what goes by several of
@@ -118,24 +149,32 @@ const GO_BACK: &str = "brain.check_again_on brain.checked_by brain.text comment.
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
     issue.label issue.order issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.status issue.stuck issue.team issue.title
-    issue.touches issue.type issue.unrelate label.color label.group label.name label.pick_one
-    project.agreement project.color project.due_on project.goal project.health project.labels
+    issue.touches issue.type issue.unrelate label.color label.group label.join label.name
+    label.pick_one label.unjoin owner.name project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.name project.orchestrator project.priority project.shown_name
     project.starts_on project.state status.hidden status.position status.rename
     team.agents_check team.name team.proof_rules team.repos";
 
 /// Those of the trash go back too. `trash.rs` holds how.
 const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back brain.trash
-    comment.put_back comment.trash crew.bring_back crew.retire issue.put_back issue.trash
-    label.put_back label.trash project.put_back project.trash team.put_back team.trash";
+    chat.put_back chat.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
+    issue.trash label.put_back label.trash project.put_back project.trash team.put_back
+    team.trash";
+
+/// That an issue was filed has no way back in the history. Whoever has just filed it can
+/// take it back by the event that the filing answered, and `filed.rs` holds that.
+const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
 const STAY: &str = "account.add ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
     backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
-    crew.key handoff.add hooks.add hooks.take_away issue.create label.create pref.set project.add proof.add
+    crew.key draft.set handoff.add hooks.add hooks.take_away issue.create label.create pref.set project.add
+    proof.add pull.change pull.new repo.name
     requests.forget session.clear session.continue session.end session.lapse session.run
-    session.run_end session.start session.take_over session.watch status.add team.add trash.empty trash.finished";
+    session.run_end session.start session.take_over session.watch status.add team.add tokens.count
+    trash.empty trash.finished
+    chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune tuning.usual";
 
 fn can_go_back(kind: &str) -> bool {
     let mut all = [GO_BACK, OF_THE_TRASH]
@@ -147,7 +186,7 @@ fn can_go_back(kind: &str) -> bool {
 /// Whoever adds a kind of event or a call has to say whether it can be taken back.
 #[test]
 fn every_kind_and_every_call_is_thought_of() {
-    let known: BTreeSet<String> = [GO_BACK, OF_THE_TRASH, STAY]
+    let known: BTreeSet<String> = [GO_BACK, OF_THE_TRASH, NOT_OFFERED, STAY]
         .iter()
         .flat_map(|kinds| kinds.split_whitespace())
         .map(Into::into)
@@ -221,7 +260,13 @@ fn a_line_says_why_it_cant_be_taken_back_in_the_words_of_the_refusal() {
         let Some(why) = &line.why_not else {
             continue;
         };
-        assert_eq!(&invalid(undo(&b, line.event)), why, "{line:?}");
+        // Only the filing confirmation offers Undo. The history points to the trash
+        // even before anything else has happened to the issue.
+        if line.what == "issue.create" {
+            assert_eq!(why, "To remove this issue, put it in the trash.");
+        } else {
+            assert_eq!(&invalid(undo(&b, line.event)), why, "{line:?}");
+        }
         sentences.insert(why.clone());
     }
     for said in [
@@ -708,7 +753,11 @@ fn what_an_agent_acted_on_cant_be_undone() {
         "The end of a claim can't be taken back, {on}. Give the issue to somebody instead."
     );
     refused(
-        &|| b.store.end_claim(&owner_ctx(), &other, None).unwrap(),
+        &|| {
+            b.store
+                .end_claim(&owner_ctx(), &other, None, b.shown(&other).as_ref())
+                .unwrap()
+        },
         &ends,
     );
     refused(
@@ -817,7 +866,12 @@ fn a_move_to_another_team_goes_back_with_all_that_it_left_there() {
     let before = all(&b);
     let moved = event_of(&b, || {
         b.store
-            .move_to_team(&owner_ctx(), std::slice::from_ref(&id), "OTH")
+            .move_to_team(
+                &owner_ctx(),
+                std::slice::from_ref(&id),
+                "OTH",
+                &b.shown_all(std::slice::from_ref(&id)),
+            )
             .unwrap()
     });
     let undone = undo(&b, moved).unwrap();
@@ -882,7 +936,11 @@ fn a_move_that_went_on_is_asked_about() {
     let id = b.issue("An issue");
     let go = |to: &str| {
         let ids = [id.clone()];
-        event_of(&b, || b.store.move_to_team(&owner_ctx(), &ids, to).unwrap())
+        event_of(&b, || {
+            b.store
+                .move_to_team(&owner_ctx(), &ids, to, &b.shown_all(&ids))
+                .unwrap()
+        })
     };
     let first = go("OTH");
     go("MOR");

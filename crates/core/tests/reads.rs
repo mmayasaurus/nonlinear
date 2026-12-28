@@ -112,7 +112,10 @@ fn the_crew_says_who_is_on_shift() {
     let b = Bench::quick();
     let (a, c) = (b.agent("agent-a", "one"), b.agent("agent-c", "one"));
     let id = b.issue("An issue");
-    let gives = |to: &Agent| b.store.end_claim(&owner_ctx(), &id, Some(to.id));
+    let gives = |to: &Agent| {
+        b.store
+            .end_claim(&owner_ctx(), &id, Some(to.id), b.shown(&id).as_ref())
+    };
     let told = |change: &dyn Fn()| {
         let at = newest_event(&b);
         change();
@@ -286,6 +289,22 @@ fn what_is_alike_is_what_a_new_issue_would_be_refused_for() {
     assert_eq!(alike(&b, &padded, None), found);
 }
 
+#[test]
+fn alike_marks_an_imported_issue_and_skips_it_in_the_trash() {
+    let b = Bench::quick();
+    let title = "Fix the login page";
+    let mut imported = new_issue(title);
+    imported.outside = true;
+    let id = create(&b, imported);
+    let found = b.store.alike("TST", title, None).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id, id);
+    assert!(found[0].outside);
+    assert_eq!(refused_for(&b, title), slice::from_ref(&id));
+    b.store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
+    assert!(alike(&b, title, None).is_empty());
+}
+
 /// Nothing of the trash is in it, and whoever holds the list hears when it is another.
 #[test]
 fn what_is_alike_leaves_out_the_trash_and_is_told_when_it_changes() {
@@ -412,7 +431,9 @@ fn time_spent_is_the_time_of_the_claims_to_work_and_says_whether_it_grows() {
     assert_eq!(spent(), is(10 * MINUTE, false));
 
     // Not of one in the trash, and not of one that never was.
-    b.store.end_claim(&owner_ctx(), &id, None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, None, b.shown(&id).as_ref())
+        .unwrap();
     b.store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
     assert_eq!(
         b.store.spent(&id).unwrap_err().to_string(),
@@ -930,9 +951,12 @@ fn the_shared_brain_leaves_out_the_trash() {
     b.store.add_team(&owner_ctx(), "OTH", "Others").unwrap();
     let moved = RefCell::new(String::new());
     told(&|| {
-        let to = b
-            .store
-            .move_to_team(&owner_ctx(), slice::from_ref(&issue), "OTH");
+        let to = b.store.move_to_team(
+            &owner_ctx(),
+            slice::from_ref(&issue),
+            "OTH",
+            &b.shown_all(slice::from_ref(&issue)),
+        );
         *moved.borrow_mut() = to.unwrap().issues[0].to.clone();
     });
     let moved = moved.into_inner();

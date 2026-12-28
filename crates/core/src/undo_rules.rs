@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use crate::CoreError;
 use crate::edit_rules::{Kind, changed_by};
+use crate::label_join::{is_of_a_join, wears};
 
 /// The way back from an event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +27,14 @@ pub(crate) enum Way {
     PutBack,
     /// Or goes there again.
     Trash,
+    /// The owner is called again what they were called before.
+    Called,
+    /// The labels of something that had them changed when two labels were joined, or when
+    /// that was taken back. As an edit, unless it is in the trash by now.
+    Worn(Kind),
+    /// Two labels that were joined are two again, or the other way round. All that changed
+    /// goes back by its own events, and this only says so.
+    Joined,
     /// Nothing has to be done: it only came with what is taken back.
     None,
     /// There is none.
@@ -41,6 +50,10 @@ impl Way {
 /// The calls whose changes can be taken back, and for all others why they can't.
 const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_label", Ok(())),
+    ("call_owner", Ok(())),
+    ("join_labels", Ok(())),
+    // Only by the owner who has just filed it, see `Verdict::filed`.
+    ("create_issue", Ok(())),
     ("edit", Ok(())),
     ("move_to_team", Ok(())),
     ("place", Ok(())),
@@ -121,6 +134,13 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
              the issue to somebody instead.",
         ),
     ),
+    (
+        "saw_pulls",
+        Err(
+            "This can't be taken back, because it came from GitHub. Give the issue another status \
+             instead.",
+        ),
+    ),
     // ---- What is new ----
     (
         "add_crew",
@@ -136,15 +156,37 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_team", Err(NEW)),
     ("attach", Err(NEW)),
     ("comment", Err(NEW)),
-    ("create_issue", Err(NEW)),
     ("learn", Err(NEW)),
     ("resolve", Err(NEW)),
+    // ---- Chats with AI models ----
+    ("chat_new", Err(NEW)),
+    (
+        "chat_say",
+        Err(
+            "What was said in a chat can't be taken back, because a model may have read it. \
+             Put the chat in the trash if it should go.",
+        ),
+    ),
+    (
+        "chat_again",
+        Err(
+            "Asking again can't be taken back, because a model may have begun to answer. Stop \
+             the answer if it shouldn't come.",
+        ),
+    ),
+    ("chat_rename", Err(OF_A_CHAT)),
+    ("chat_set_model", Err(OF_A_CHAT)),
+    ("chat_tune", Err(OF_A_CHAT)),
+    ("set_tuning_usual", Err(SETTING)),
+    ("chat_said", Err(OWN)),
+    ("chats_were_cut_off", Err(OWN)),
     // ---- What is gone ----
     (
         "empty_trash",
         Err("What was removed for good can't be taken back."),
     ),
     // ---- Settings ----
+    ("count_tokens", Err(SETTING)),
     ("set_pref", Err(SETTING)),
     ("set_second_backup_folder", Err(SETTING)),
     // ---- What agents and Nonlinear do for themselves ----
@@ -163,6 +205,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("run_ended", Err(OWN)),
     ("run_heard", Err(OWN)),
     ("run_started", Err(OWN)),
+    ("run_wrapped", Err(OWN)),
     ("session_run", Err(OWN)),
     ("sign_off", Err(OWN)),
     ("sign_on", Err(OWN)),
@@ -178,6 +221,8 @@ const ACCOUNT: &str = "A new account can't be taken back. It stays in the list, 
 const HOOKS: &str = "This can't be taken back here, because it is in the settings of another program. Add or take \
      away the hooks on the page about the crew instead.";
 const SETTING: &str = "A setting can't be taken back. Set it to what it was instead.";
+const OF_A_CHAT: &str = "This can't be taken back, because the history keeps no word of a chat, and so \
+                         not how it was called or set before. Set it to what it was instead.";
 const OWN: &str = "This can't be taken back, because it wasn't a change to anything of yours.";
 const UNKNOWN: &str = "This can't be taken back.";
 const REMOVED: &str = "This can't be taken back, because what it was about was removed for good.";
@@ -197,10 +242,16 @@ fn way(kind: &str) -> Way {
         "issue.relate" => Way::Untie,
         "issue.unrelate" => Way::Tie,
         "issue.team" => Way::Team,
-        "attachment.trash" | "brain.trash" | "comment.trash" | "crew.retire" | "issue.trash"
-        | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
+        "owner.name" => Way::Called,
+        "label.join" | "label.unjoin" => Way::Joined,
+        // Taking back that an issue was filed puts it into the trash, as long as nothing has
+        // happened to it. Nothing else is new in a way that the trash can take.
+        "issue.create" => Way::Trash,
+        "attachment.trash" | "brain.trash" | "chat.trash" | "comment.trash" | "crew.retire"
+        | "issue.trash" | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
         "attachment.put_back"
         | "brain.put_back"
+        | "chat.put_back"
         | "comment.put_back"
         | "crew.bring_back"
         | "issue.put_back"
@@ -208,8 +259,12 @@ fn way(kind: &str) -> Way {
         | "project.put_back"
         | "team.put_back" => Way::Trash,
         // The claim that a drag ended, and what its session did then. A label that was made
-        // on the way stays, and a column that was numbered anew has the same order.
-        "board.renumber" | "claim.end" | "label.create" | "session.end" => Way::None,
+        // on the way stays, and a column that was numbered anew has the same order. A file
+        // that a new issue was filed with goes where the issue goes. What the owner began to
+        // write for an issue went with it to another team, and goes back with it: the move
+        // itself does that.
+        "attachment.add" | "board.renumber" | "claim.end" | "draft.set" | "label.create"
+        | "session.end" => Way::None,
         _ => Way::Never,
     }
 }
@@ -223,10 +278,15 @@ fn is_of_the_trash(ways: &[(i64, Way)]) -> bool {
 pub(crate) struct Verdict {
     /// Each event and the way back from it, the first one first.
     pub ways: Vec<(i64, Way)>,
-    /// All of it was taken back, and that still holds.
-    pub undone: bool,
+    /// Distinct issues in the whole step, including those on other pages.
+    pub issues: usize,
+    pub undone_by: Option<String>,
     /// Something about somebody of the crew is among them.
     pub of_the_crew: bool,
+    /// An issue was filed by this. The history offers no way back from that: the trash is
+    /// for it, and shows first what goes along. Whoever has just filed it can still take it
+    /// back, by the event that the filing answered.
+    filed: bool,
     refused: Option<&'static str>,
 }
 
@@ -251,6 +311,7 @@ impl Verdict {
         let mut statement = conn.prepare(
             "SELECT id, kind, op, step IS ?1, before = ?2,
                  iif(json_valid(before), before -> 'with' IS NOT NULL, 0), issue_id,
+                 actor = 'owner',
                  iif(kind = 'ask.answer' AND json_valid(after),
                      ifnull((SELECT crew_id IS NULL FROM asks WHERE id = events.after ->> 'ask'),
                             0), 0)
@@ -258,15 +319,20 @@ impl Verdict {
         )?;
         let mut rows = statement.query((step, GONE))?;
         let mut ways = Vec::new();
+        let mut issues = HashSet::new();
         // Where the status of an issue changed, and which issues went into the trash or came
         // back by themselves.
         let (mut moved, mut binned) = (Vec::new(), HashSet::new());
-        let (mut refused, mut of_the_crew) = (None, false);
+        let (mut refused, mut of_the_crew, mut filed) = (None, false, false);
+        // Of each event, whether it changed the labels of something.
+        let (mut worn, mut joined) = (Vec::new(), false);
         while let Some(row) = rows.next()? {
             if !row.get::<_, bool>(3)? {
                 break;
             }
             let (kind, op): (String, Option<String>) = (row.get(1)?, row.get(2)?);
+            worn.push(wears(&kind));
+            joined |= is_of_a_join(&kind);
             let call = CALLS.iter().find(|(name, _)| op.as_deref() == Some(*name));
             of_the_crew |= kind.starts_with("crew.");
             let along = row.get::<_, bool>(5)?;
@@ -277,13 +343,21 @@ impl Verdict {
                 match call {
                     None => Some(UNKNOWN),
                     // Nobody asked it, so nobody went on from the answer.
-                    Some((_, Err(_))) if row.get(7)? => Some(CLOSED),
+                    Some((_, Err(_))) if row.get(8)? => Some(CLOSED),
                     Some((_, Err(why))) => Some(*why),
                     Some(_) if way == Way::Never => Some(UNKNOWN),
                     Some(_) => None,
                 }
             });
             let (id, issue): (i64, Option<i64>) = (row.get(0)?, row.get(6)?);
+            issues.extend(issue);
+            if kind == "issue.create" {
+                filed = true;
+                // What somebody else filed isn't the owner's to take back like this.
+                if !row.get::<_, bool>(7)? {
+                    refused = refused.or(Some(NEW));
+                }
+            }
             match kind.as_str() {
                 "issue.status" => moved.push((id, issue)),
                 "issue.trash" | "issue.put_back" if !along => {
@@ -297,18 +371,25 @@ impl Verdict {
         // issue that lost its claim by that has another status since then, and gets it back.
         if is_of_the_trash(&ways) {
             moved.retain(|(_, issue)| binned.contains(issue));
-            for (id, way) in &mut ways {
-                if !way.is_of_the_trash() && !moved.iter().any(|(moved, _)| moved == id) {
+            for ((id, way), worn) in ways.iter_mut().zip(worn) {
+                // Where two labels were joined, the one that went into the trash had nothing
+                // on it any more. What had it goes back by itself.
+                if let (true, Some(kind)) = (joined, worn) {
+                    *way = Way::Worn(kind);
+                } else if *way == Way::Joined {
+                } else if !way.is_of_the_trash() && !moved.iter().any(|(moved, _)| moved == id) {
                     *way = Way::None;
                 }
             }
         }
-        let undone = refused.is_none() && is_undone(conn, step)?;
+        let undone_by = undone_by(conn, step)?;
         Ok(Verdict {
             ways,
-            undone,
+            issues: issues.len(),
             of_the_crew,
-            refused: refused.or(undone.then_some(UNDONE)),
+            filed,
+            refused: refused.or(undone_by.is_some().then_some(UNDONE)),
+            undone_by,
         })
     }
 }
@@ -333,13 +414,15 @@ pub(crate) fn step_of(conn: &Connection, event: i64) -> Result<Option<Option<i64
     Ok(conn.query_row(sql, [event], |r| r.get(0)).optional()?)
 }
 
-/// Why an event can't be taken back, going by what is known of its step. Nothing if it can.
-/// An event without a step is one that nobody asked for.
-pub(crate) fn why_not(verdict: Option<&Verdict>, event: i64) -> Option<&'static str> {
-    match verdict {
-        Some(verdict) => verdict.why_not(event),
-        None => Some(OWN),
-    }
+/// The history sends the owner to the trash so they can see what goes with the issue.
+/// The Undo shown just after filing still works by the event the owner got back.
+pub(crate) fn why_not_in_history(verdict: Option<&Verdict>, event: i64) -> Option<&'static str> {
+    let Some(verdict) = verdict else {
+        return Some(OWN);
+    };
+    verdict.why_not(event).or(verdict
+        .filed
+        .then_some("To remove this issue, put it in the trash."))
 }
 
 /// What can be done about an event, or why nothing can.
@@ -350,49 +433,72 @@ pub(crate) fn verdict_on(
     let step = step_of(conn, event)?.ok_or_else(|| {
         CoreError::NotFound(format!("There is no line number {event} in the history."))
     })?;
-    let verdict = step.map(|step| Verdict::of(conn, step)).transpose()?;
-    Ok(match (why_not(verdict.as_ref(), event), verdict) {
-        (None, Some(verdict)) => Ok(verdict),
-        (why, _) => Err(why.unwrap_or(OWN)),
+    let Some(step) = step else {
+        return Ok(Err(OWN));
+    };
+    let verdict = Verdict::of(conn, step)?;
+    Ok(match verdict.why_not(event) {
+        Some(why) => Err(why),
+        None => Ok(verdict),
     })
 }
 
-/// Whether a step was taken back, and nobody took that back since. The last one who did
-/// either decides. A step is only ever taken back by a later one, so this comes to an end
-/// whatever a damaged database says.
-fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError> {
-    let mut statement =
-        conn.prepare("SELECT max(step) FROM events WHERE undoes = ?1 AND step > ?1")?;
-    let (mut at, mut undone) = (step, false);
-    while let Some(by) = statement.query_row([at], |r| r.get::<_, Option<i64>>(0))? {
-        at = by;
-        undone = !undone;
+/// Who took a step back, if that still holds. Following only later steps makes
+/// this stop even if a damaged database says a step took itself back.
+fn undone_by(conn: &Connection, step: i64) -> Result<Option<String>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT step, actor FROM events WHERE undoes = ?1 AND step > ?1 ORDER BY step DESC LIMIT 1",
+    )?;
+    let (mut at, mut by) = (step, None);
+    while let Some((next, actor)) = statement
+        .query_row([at], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?
+    {
+        at = next;
+        by = if by.is_none() { Some(actor) } else { None };
     }
-    Ok(undone)
+    Ok(by)
+}
+
+/// Follow an undo back to the decision it belongs to. UNION stops even on a loop.
+pub(crate) fn original_step(conn: &Connection, event: i64) -> Result<Option<i64>, CoreError> {
+    let sql = "WITH RECURSIVE up(step, undoes) AS (
+                   SELECT step, undoes FROM events WHERE id = ?1
+                   UNION SELECT it.step, it.undoes FROM up
+                   JOIN events it ON it.id = up.undoes)
+               SELECT min(step) FROM up";
+    Ok(conn.prepare_cached(sql)?.query_row([event], |r| r.get(0))?)
 }
 
 /// Whether the decision that a step is about held right after the step `at`. The step can have
 /// made it, taken it back or done it again: all of those are about the same decision, and the
 /// last one of them says whether it holds. One that was made later didn't hold then.
 ///
-/// `is_undone` can't say that. It only knows what came of one step, and somebody can take back
+/// `undone_by` can't say that. It only knows what came of one step, and somebody can take back
 /// a decision by its own line although another step has done it again.
 pub(crate) fn held_after(conn: &Connection, step: i64, at: i64) -> Result<bool, CoreError> {
-    // Up to the step that made it, and from there down to all that are about it. `UNION` leaves
-    // out what was found already, so both come to an end in a damaged database too.
+    let Some(first) = original_step(conn, step)? else {
+        return Ok(false);
+    };
+    Ok(last_about(conn, first, at)?.is_some_and(|(_, holds)| holds))
+}
+
+/// The last step about a decision and whether it left that decision in force.
+pub(crate) fn last_about(
+    conn: &Connection,
+    first: i64,
+    at: i64,
+) -> Result<Option<(i64, bool)>, CoreError> {
     let sql = "WITH RECURSIVE
-                 up(step, undoes) AS (
-                   SELECT step, undoes FROM events WHERE id = ?1
-                   UNION SELECT it.step, it.undoes FROM up
-                   JOIN events it ON it.id = up.undoes),
                  about_it(step, holds) AS (
-                   SELECT min(step), 1 FROM up
+                   SELECT ?1, 1
                    UNION SELECT it.step, NOT holds FROM about_it
                    JOIN events it ON it.undoes = about_it.step)
-               SELECT holds FROM about_it WHERE step <= ?2 ORDER BY step DESC LIMIT 1";
+               SELECT step, holds FROM about_it WHERE step <= ?2 ORDER BY step DESC LIMIT 1";
     let mut statement = conn.prepare_cached(sql)?;
-    let held = statement.query_row([step, at], |r| r.get(0)).optional()?;
-    Ok(held.unwrap_or(false))
+    Ok(statement
+        .query_row([first, at], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?)
 }
 
 #[cfg(test)]

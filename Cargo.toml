@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# The Claude app can leave an empty folder of its own there, and Cargo would take it for a crate.
+exclude = ["crates/.claude"]
 
 [workspace.package]
 version = "0.1.0"
@@ -28,8 +30,14 @@ clap = { version = "4.6", default-features = false, features = [
     "suggestions",
     "usage",
 ] }
-# Only ever talks to this Mac, so without TLS.
-ureq = { version = "3.6", default-features = false }
+# Only Linear turns on TLS. Its native-tls-no-default feature needs this exact version.
+ureq = { version = "=3.6.0", default-features = false }
+keyring-core = "1.1"
+apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
+# Already used by ureq. Its trace output includes the bytes on the wire.
+log = "0.4"
+# Already used by the server. Read the HTTP Date when the clocks disagree.
+httpdate = "1"
 notify = "9.0"
 # The official kit for MCP. Only what a server over standard input and output needs: the
 # tools are made from the list of commands, so its macros stay out.
@@ -39,6 +47,10 @@ nix = { version = "0.31", default-features = false, features = ["event", "signal
 # Comes with tempfile. Marks a file as downloaded, and says how many files a program may
 # have open, and what disk a folder is on.
 rustix = { version = "1.1", features = ["fs", "process"] }
+# The Mac's Keychain, by the calls that Apple recommends (SecItem).
+security-framework = { version = "3.7", default-features = false }
+# Overwrites a key in memory once nobody needs it any more.
+zeroize = "1.9"
 # The window's files, inside the program. In a debug build too, so that both hand out the
 # same, and neither ever looks for one on the disk.
 rust-embed = { version = "8.14", features = ["debug-embed"] }
@@ -80,6 +92,7 @@ jiff = "1.1"
 tempfile = "3.27"
 
 # For tests. tower comes with axum too.
+graphql-parser = "0.4"
 tower = { version = "0.5", default-features = false, features = ["util"] }
 proptest = "1.12"
 

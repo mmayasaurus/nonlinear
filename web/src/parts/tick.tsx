@@ -9,6 +9,7 @@ import { ToggleButton } from 'react-aria-components/ToggleButton'
 import { Icon } from '../icons/icon.tsx'
 import { AnyWords } from './any-words.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
+import './press.ts'
 import './tick.css'
 
 interface TickProps extends Omit<CheckboxFieldProps, 'className' | 'style' | 'children' | 'aria-label'>, CanBeOff {

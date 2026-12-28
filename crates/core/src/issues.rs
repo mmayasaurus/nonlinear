@@ -11,15 +11,19 @@ use serde_json::{Value, json};
 use crate::access::{find_to_change, may_change};
 use crate::board::{by_hand, top_of};
 use crate::duplicates::refuse_copy;
+use crate::edit::edit_new;
+use crate::files::Brought;
 use crate::label_names::{Label, parse_label, parse_labels};
 use crate::labels::{Labels, On};
 use crate::moved_issues::once_called;
 use crate::projects::in_this_team;
 use crate::relations::set_blockers;
 use crate::search;
-use crate::sizes::{ATTACH, DONE_MEANS, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any};
+use crate::sizes::{
+    ATTACH, DONE_MEANS, FILES, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any,
+};
 use crate::teams::{Way, first_status, only_team, shows, starting_status, team_id};
-use crate::{Actor, CoreError, Ctx, NewIssue, Store, Tx};
+use crate::{Actor, Change, CoreError, Ctx, Edit, Field, Filed, NewIssue, Store, Tx, What};
 
 const TITLE_LIMIT: usize = 500;
 
@@ -52,12 +56,36 @@ impl Store {
         anyway: bool,
         blocked_by: &[String],
     ) -> Result<String, CoreError> {
+        self.file(ctx, new, anyway, blocked_by)
+            .map(|filed| filed.id)
+    }
+
+    /// The same for whoever may want to take it back at once: with the number of the event
+    /// that says so. The same request once more hears the same.
+    pub fn file(
+        &self,
+        ctx: &Ctx,
+        new: NewIssue,
+        anyway: bool,
+        blocked_by: &[String],
+    ) -> Result<Filed, CoreError> {
         // Before the change, which makes everyone else wait.
         let given = Given::read(&new);
+        let given = given.map(|given| given.with(self.brought(ctx, &new.files)));
         self.write(ctx, "create_issue", &(&new, anyway, blocked_by), |tx| {
-            let issue = insert_issue(tx, &new, given?, anyway)?;
+            let (issue, event) = insert_issue(tx, &new, given?, anyway)?;
             set_blockers(tx, &issue, blocked_by, &[])?;
-            Ok(issue.name)
+            // Keep the whole answer with the request. The issue may be in the trash
+            // by the time the window hears it.
+            let events = if ctx.actor == Actor::Owner {
+                vec![event]
+            } else {
+                Vec::new()
+            };
+            Ok(Filed {
+                id: issue.name,
+                events,
+            })
         })
     }
 
@@ -259,6 +287,7 @@ struct Given<'a> {
     labels: Vec<Label<'a>>,
     done_means: Vec<&'a str>,
     touches: Vec<&'a str>,
+    files: Vec<Brought>,
 }
 
 impl Given<'_> {
@@ -266,6 +295,13 @@ impl Given<'_> {
         let title = clean_title(&new.title)?;
         fits_description(&new.description)?;
         fits_priority(new.priority)?;
+        // Before any of them is read.
+        if new.files.len() > FILES {
+            return Err(CoreError::Invalid(format!(
+                "A new issue can come with {FILES} files at most. Attach the others once it is \
+                 filed."
+            )));
+        }
         Ok(Given {
             title,
             kind: clean_type(new.kind.as_deref())?,
@@ -273,7 +309,13 @@ impl Given<'_> {
             labels: parse_labels(&new.labels)?,
             done_means: DONE_MEANS.read(&new.done_means, |line| line)?,
             touches: clean_touches(&new.touches)?,
+            files: Vec::new(),
         })
+    }
+
+    /// With the files that it is to get.
+    fn with(self, files: Vec<Brought>) -> Self {
+        Given { files, ..self }
     }
 }
 
@@ -330,7 +372,12 @@ pub(crate) fn area_key(area: Option<&str>) -> Result<Option<String>, CoreError> 
     Ok(area.map(name_key).filter(|area| !area.is_empty()))
 }
 
-fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<Found, CoreError> {
+fn insert_issue(
+    tx: &Tx,
+    new: &NewIssue,
+    given: Given,
+    anyway: bool,
+) -> Result<(Found, i64), CoreError> {
     let Given {
         title,
         kind,
@@ -338,6 +385,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<F
         labels,
         done_means,
         touches,
+        files,
     } = given;
     let team = match &new.team {
         Some(prefix) => team_id(tx.conn, prefix)?,
@@ -431,10 +479,40 @@ fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<F
         Value::Null,
         json!({ "issue": issue.name, "title": title }),
     )?;
+    let event = tx.conn.last_insert_rowid();
+    // All that it is to have from the start, in the same step: if any of it is refused,
+    // there is no issue, and its number is the next one's.
+    from_the_start(tx, &issue, new, status)?;
+    for file in files {
+        file.attach(tx, issue.id)?;
+    }
     for label in labels {
         team_labels.put(tx, &issue, label)?;
     }
-    Ok(issue)
+    Ok((issue, event))
+}
+
+/// Gives a new issue the status, the owners and the day that it was filed with, each as an
+/// edit does. So the same rules hold: who may say it, what it has to look like, and that the
+/// history says it. `starts_in` is the status that it has.
+fn from_the_start(tx: &Tx, issue: &Found, new: &NewIssue, starts_in: i64) -> Result<(), CoreError> {
+    let mut changes = Vec::new();
+    let mut change = |field, from: Value, to: Value| changes.push(Change { field, from, to });
+    if let Some(status) = new.status {
+        change(Field::Status, json!(starts_in), json!(status));
+    }
+    if !new.owners.is_empty() {
+        let owners = json!({ "add": new.owners, "remove": [] });
+        change(Field::Owners, Value::Null, owners);
+    }
+    if let Some(day) = &new.due_on {
+        change(Field::DueOn, Value::Null, json!(day));
+    }
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let what = What::Issue(issue.name.clone());
+    edit_new(tx, Edit { what, changes })
 }
 
 /// Adds a comment of a kind, by whoever asks, and gives back its id. The text

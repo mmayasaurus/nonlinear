@@ -139,15 +139,15 @@ Whether the Keychain asks again after the app was built anew is tried in Task 5,
 
 ```rust
 pub enum Kind { Team, State, Label, User, ExternalUser, Project, ProjectStatus, ProjectLabel, Milestone, Cycle, Issue, Relation, Comment,
-                Link, History, Document, ProjectUpdate, Initiative, InitiativeProject, Template, View, Customer, CustomerNeed }   // reactions come inside of what they are on
-pub trait Raw { fn keep(&self, page: &Page) -> Result<(), Error>;      // records and how far it has come, in one change: all or nothing
+                Link, History, Document, ProjectUpdate, Initiative, InitiativeProject, Template, View, Customer, CustomerNeed, ProjectLink, ProjectRelation, InitiativeUpdate, InitiativeLabel }   // reactions come inside of what they are on
+pub trait Raw: RawRead { fn keep(&self, page: &Page) -> Result<(), Error>;      // records and how far it has come, in one change: all or nothing
                 fn marks(&self) -> Result<BTreeMap<(Kind, String), Mark>, Error>; }      // by kind and by what it is `of`
-pub struct Page { pub kind: Kind, pub of: Option<String>, pub records: Vec<(String, Value)>, pub cursor: Option<String>, pub done: bool }  // `of`: the team, or the one issue whose longer list this is
+pub struct Page { pub kind: Kind, pub of: Option<String>, pub records: Vec<(String, Value)>, pub cursor: Option<String>, pub done: bool }  // See Page::of in kinds.rs for the owner of each marker.
 pub struct Linear { /* key, addresses, clock */ }
 impl Linear {
-    pub fn who(&self) -> Result<Who, Error>;                       // the account's name and the teams this key can see
+    pub fn who(&self, stop: &Stop) -> Result<Who, Error>;                       // the account's name and the teams this key can see
     pub fn fetch(&self, teams: &[String], raw: &dyn Raw, tell: &dyn Fn(Progress), stop: &Stop) -> Result<Fetched, Error>;
-    pub fn file(&self, url: &str, to: &mut dyn Write) -> Result<u64, Error>;
+    pub fn file(&self, url: &str, to: &mut dyn Write, stop: &Stop) -> Result<u64, Error>;
 }
 ```
 
@@ -174,8 +174,8 @@ stopping_stops_within_two_seconds()
 
 | Query | Page | Points |
 |---|---|---|
-| Issues with what hangs on them: `relations(first: 10)`, `inverseRelations(first: 10)`, `attachments(first: 10)`; labels as `labelIds`, reactions as `reactionData` | 50 | 7,377 |
-| History, which has no list of its own: `issues { id history(first: 15) }` | 35 | 7,275 |
+| Issues with what hangs on them: `relations(first: 10)`, `inverseRelations(first: 10)`, `attachments(first: 10)`; labels as `labelIds`, reactions as `reactionData` | 44 | 7,917 |
+| History, which has no list of its own: `issues { id history(first: 15) }` | 32 | 7,227 |
 | Comments: `comments(filter: { issue: { team: … } })`, with `parentId` and `issueId` | 250 | 2,177 |
 
 A list that has more is followed for that issue alone, 100 at a time. 5,000 issues with 20,000 comments are about 320 requests and 2,000,000 points, before the longer lists, and counting them again (Task 6) is about 100 requests and 600,000 points. Together that is nearly all that Linear gives in an hour. So a big team can take longer than an hour, and the window says so before it starts. `attachments` has no filter for a team, and `issueRelations` has none at all, so both hang on the issue. `templates` comes whole, without pages. Answers come newest first, so what is made meanwhile should come before the first page and move none. That isn't promised anywhere: the trial looks, and Task 6 counts by IDs. The key is sent as `Authorization: <key>`, without `Bearer`. An address other than Linear's own can only be given with the feature `testing`, which no finished app has.

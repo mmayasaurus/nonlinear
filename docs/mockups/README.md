@@ -5,6 +5,7 @@ The approved look, and the scripts that draw it.
 - `kit.py`: palettes for every theme (light and dark), all three icon sets, status marks, crew portraits
 - `board.py`, `screens.py`, `more.py`: the screens
 - `daily.py`: the screens that stage 1b adds for every day: flags, New issue, menus, the bar for several issues, `⌘K`, both values.
+- `waited.py`: how long an issue has been in its status, in the list and on the board, with its switch under Display
 - `needs_you.py`: what needs you: Inbox, a notice on the Mac, My issues, the strip with an agent's work, the history of an issue, the trash, moving a card that an agent has, search, the list of shortcuts
 - `setup.py`: setting up: the first start, the team switcher
 - `accounts.py`: AI accounts, hooks, adding an agent, retiring one
@@ -12,6 +13,7 @@ The approved look, and the scripts that draw it.
 - `teams.py`: a team's settings, a project's settings, linking GitHub
 - `usage.py`: Usage and stats: how full the AI plans are, tokens, and the work that was done
 - `rest.py`: preferences, what the window says before the Mac asks about notifications, backups, looking inside one, the bars of the copies, empty screens, Nonlinear stopped, the menu in the Mac's menu bar
+- `easy.py`: easy first on the page Preferences: what most people set is in sight, each section folds the rest under its own line, and the command menu finds what is folded
 - `issue.py`: the page of an issue: reading it, changing it where it stands, its menu, who has it, an issue that nobody has
 - `issue_states.py`: the page of an issue that is stuck, and of one that needs your check; ticking a line of "Done means"; tying an issue to another one
 - `day.py`: a day to pick, at "Due" of an issue and at "From, to" of a project
@@ -27,6 +29,9 @@ The approved look, and the scripts that draw it.
 - `yours.py`: stage 4, make it yours: Appearance with own colors, fonts and icon sets, two more themes, calendar, table, timeline, map, saved views and favorites, tabs, the menu bar's list, a new issue from any app. The colors of Marigold and Sea Glass, and six icons, are in this file and not in `kit.py` yet
 - `rooms.py`: stages 5 and 6: rooms, who is on shift, stopping everything, and the orchestrator: giving a project one, its chat, a goal that becomes a plan, the plan while it runs
 - `routing.py`: stages 6c and 6d: the page Who does what, choosing the main agent, handing work on in its chat and why, a chat that picks its model itself; the page Ways of working, one way step by step, rules in one's own words, one box for every wish, and an issue on its way; the page Instructions, what one agent really gets, and revising what a company wrote; the little i
+- `tools.py`: tools and skills, the part of stage 9e that moves forward: what the accounts have already and on which of them it works, one tool opened, one sign-in for all accounts, a key that is made by hand, three suggestions and one of them before it is added; skills at the first look, the library, and the skills that one issue got
+- `company.py`: a company's rule, said only where an account is at risk and only when the choice is picked that brings the risk: one part for every company (`companyrule`), while an account is added, at the switch for changing accounts, and a key, where there is none
+- `together.py`: stage 9f, working together, for any number of people: a page and a canvas with several people in them, how much each person gets, and people in rooms
 - `canvas.py`, `canvas_states.py`: stage 8, the canvas: sketching with the agents, marking a spot and writing a note, talking beside it, versions, what changed, issues, "Try it"; and a note whose spot has changed or is gone, everything as a list
 - `workbench.py`, `workbench_more.py`: stage 11, the workbench: the code of an issue, notes on lines, writing by hand, the terminal, the running app, tests, several agents at work, what changed in words and pictures; before a command runs, the main copy, a review, code on the phone
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
@@ -254,13 +259,187 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 | An issue on its way; what it runs on | `IssueSteps`, `IssueRunsOn` |
 
 - "Crew and accounts" gets three more tabs, "Who does what", "Ways of working" and "Instructions". The older drawings of that page don't show them yet.
+- Every account can be the main agent (`MainAgent`), and so can a model of one's own. What to know about one stands at it, as a fact, and the owner chooses. Choosing a model of one's own turns on "It works alone" for it, and the line says so.
+- **No rule of our own is locked.** `JobWho` has "Never whoever built it" as a switch, on at first, with why. On the page Ways of working the folded line is "More options", with four rules of ours as they are at first, each with one sentence (`ATFIRST`): three are on, and "Several agents on one issue" is off, where one has the issue and the others join it. What nobody can turn off is only what the Mac or a company doesn't let anybody do, and that is said where it comes up. A limit on money is set at each key, and "Stop" is a button, so neither is in that list.
+- `JobsTurnOn` says no rule of a company: nothing is ticked or turned on there that puts an account at risk. `HandedWhy` gives the owner's own choice as the reason ("You haven't ticked Gemini").
 - In these drawings Codex has just begun its 30 days (12% used), as in Chats. In the drawings of several accounts it is at 91%, and then nothing would be handed to it.
 - The model stands beside the text box now, in one button with the effort ("Opus 5.6, High"), and at the top of a chat only who it is. `HandedOn`, `HandedWhy` and `ChatAutomatic` show it. It counts for every chat, and the older drawings of Chats still have it at the top.
-- The little i stands only beside an option, a word or a number that stands alone and that somebody new could wonder about. Where a sentence stands beside or under it, that sentence stays and there is no i. Its texts are all in `INFO` in `routing.py`, each at most 240 characters. A text shows while the mouse or the keyboard is at its i; for a screen reader it is always there. Warnings and money never hide in it.
+- The little i stands only beside an option, a word or a number that stands alone and that somebody new could wonder about. Where a sentence stands beside or under it, that sentence stays and there is no i. Its texts are all in `INFO` in `routing.py`, and those of the tools and skills are added to it in `tools.py`, each at most 240 characters. A text shows while the mouse or the keyboard is at its i; for a screen reader it is always there. Warnings and money never hide in it.
 - Easy first: at most about five things are in sight on a page of settings. The rest is behind one folded line (`fold` in `routing.py`) that says how many there are, that nobody needs them, and how many are changed. Each section has its own line, directly under what it belongs to; no page gathers all that is advanced. What costs money, gives rights or is wrong right now is never folded. The steps of a way and the rules that are on always stay in sight.
 - The box "What should be different?" is on top of Ways of working and Instructions.
 - The text in `InstructionsRevise` was written for the drawing. It is not the text of Codex.
 - NON-38 is only in these drawings: the main agent files it in `HandedOn`, and `IssueSteps` shows it 48 minutes later.
+
+### Tools and skills (from stage 9e, moved forward)
+
+The owner hasn't said yes to these yet.
+
+| What | Drawings |
+|---|---|
+| What is connected already, on which accounts it works, and three suggestions; the same with its folded options open | `Tools`, `ToolsMore`, `ToolsDark`, `ToolsSmall` |
+| One tool, opened: a line for each account, what it may do, who may use it | `ToolOpen` |
+| One sign-in for all accounts; the same with the second way open; a key that is made by hand | `ToolEverywhere`, `ToolEverywhereEach`, `ToolKey` |
+| A suggestion, before it is added | `ToolAdd` |
+| Skills at the first look; the library; the same with its folded option open; the skills that one issue got | `SkillsFirst`, `Skills`, `SkillsMore`, `IssueSkills` |
+
+- "Crew and accounts" gets a seventh tab, "Tools and skills", after Instructions. Only these drawings show it. `crewhead` in `kit.py` takes it as an option, so every older drawing is as it was.
+- Seven tabs don't fit the smallest window beside the name of the page. There the name leaves the head, and all tabs stay in sight (`ToolsSmall`): the list at the left says where one is, and a screen reader still gets the name. The two small drawings of who does what and of a way still have six tabs and the name.
+- A tool is something an agent can use. A skill is a guide for one kind of work. A plug-in is a package of both, made for one program. "MCP" stands once, small, on the page of the tools.
+- Tools and skills are two halves of one page, with a switch on top.
+- One row for each thing, and never one for each account. The second line of a row says where it works, always in the same words: "All your agents, through gh on this Mac", "On all your accounts", "On 2 of 6", "Signed out on", "Only on".
+- Opening the page looks at names and addresses only. "Check now" connects to each tool for a moment, and says so.
+- There are three kinds of service. One has a page of its own to sign in (`ToolEverywhere`, Notion). One needs a key that the owner makes there and pastes once (`ToolKey`, GitHub, where `gh` works already). One lets in only apps that it has chosen, so each account connects by itself: that is a fact about the service, and Figma among the suggestions says it.
+- What an account has of its own stays as it is, and is on from the start, also in work that runs by itself. Each such tool has a switch for that (`ToolOpen`).
+- What a tool may do is a choice of the owner's, for reading, changing and sending each: "Asks you first", "May do it by itself", "Never". At first what changes or sends something asks. It counts where the tool comes through Nonlinear. With an account's own tool the program decides, and Nonlinear can't see what is done with it.
+- Before a tool is added, the window says who made it, where it runs, and what it can do. "It can do on this Mac what you can do" stands only at a tool that runs on this Mac. One press adds it.
+- Skills are found in the accounts, and stay there until the owner brings them in (`SkillsFirst`). Then every account gets them, each run only those that fit, and the copy in the account is turned off.
+- How many skills a run gets at most is a setting (8, 20 or all), folded, with the reason beside it. The first sentence of the page follows it (`SkillsMore` has 20).
+- A skill that 20 runs got and none opened is offered for "Only when I say so". "Only when I say so" means that the owner adds it at an issue ("Give it one more…" in `IssueSkills`).
+- The accounts are the six of the page AI accounts. The services and their makers are samples, written as plain words.
+
+### Easy first, on Preferences (stage 13, and from now on for every page of settings)
+
+The owner hasn't said yes to these yet. They change the approved `Preferences`, which stays as it is until then.
+
+| What | Drawings |
+|---|---|
+| Preferences with five settings in sight and seven folded; the same with both lines open; with "2 changed" | `PreferencesEasy`, `PreferencesEasyOpen`, `PreferencesEasyChanged`, `PreferencesEasyDark`, `PreferencesEasySmall` |
+| The command menu finds a folded setting | `CommandSetting` |
+
+- In sight: your name, start by itself, and the three notices that most people want. Folded: the other six notices, and where the command `non` is.
+- Each section has its own line, directly under what it belongs to. So there are two: one under "This Mac" with the command `non`, one under "Tell me on the Mac" with six notices. "Start by itself" and the command `non` are one section now, "This Mac".
+- A setting that is on never hides: the line of the notices names it ("On: Nonlinear itself has trouble"). What isn't as it was at first is counted at the right ("2 changed").
+- The little i stands at the notices, which have no sentence of their own, as in `PreferencesInfo`.
+- Whoever types a word of a folded setting into the command menu finds it. Enter opens its page, with the line open.
+
+### A company's rule (for every stage that has a choice with one)
+
+The owner has seen the first form and changed it: a rule of a company is said only where an account could be limited, suspended or closed, and only when somebody picks the choice that brings that risk.
+
+| What | Drawings |
+|---|---|
+| While an account is added: the careful choice is set, and no word about a rule is there. The other choice picked: one sentence right under it | `RuleKimi`, `RuleKimiPicked`, `RuleKimiDark` |
+| The switch for changing the account by itself: off, and nothing is said. Turned on: one sentence | `RuleSwitch`, `RuleSwitchOn` |
+| A key, public projects only or private ones too: no rule, because no account is at risk. The second choice says what it means in its own line | `RulePrivate`, `RulePrivateSmall` |
+
+- Nonlinear takes nothing away because of a company's rule. The owner chooses, for each account or key.
+- The part is `companyrule` in `company.py`: one quiet sentence right under the choice that was picked, and "Read it at Kimi". No box, no day, no second question, and never "you may not". While the first choice stands, it gives nothing.
+- The table `COMPANIES` says for each company whether the choice puts the account at risk: "yes", "unclear" or "no". Only the first two ever reach the screen.
+- What a company does with what it gets is no rule. Where a choice can't be understood without it, the choice says it in its own second line: "Moonshot may use what you send to improve its services."
+- The careful choice is set at first. One press changes it.
+- `AccountsAuto` has the sentence under "Move them by itself", which is picked there. `AccountsSuggest` and `JobsTurnOn` have none, because nothing is picked there that brings a risk. `RuleSwitch` shows the same choice as one switch: pick one form when it is built.
+- Not rules, and still there: where what you write goes ("Goes to Google"), and what a program or a service can't do ("Google keeps one sign-in for the whole Mac", "Figma only lets in chosen apps").
+- The words of each sentence are short forms of what was read. Read the company's page once more before a sentence goes onto a real screen.
+
+### Working together (stage 9f)
+
+The owner hasn't said yes to these yet. They are for any number of people. No drawing and no sentence counts on two.
+
+| What | Drawings |
+|---|---|
+| A page with several people in it: who is here, where each of them writes, what somebody has selected, and what an agent changed | `PageTogether`, `PageTogetherDark`, `PageTogetherSmall`, `PhonePage` |
+| A canvas with several people in it: pointers, who holds what, who writes in a note, and whose move stands | `CanvasTogether` |
+| The line is gone, and back again | `PageAlone`, `PageBack` |
+| Since you were last here | `PageSince` |
+| The people you share with, and one of them: three easy choices, and the table by kind behind its own line | `People`, `PeopleDark`, `Person`, `PersonMore` |
+| The window as one person gets it | `SeeAsThey` |
+| Who has what in one project, with nine people | `ProjectPeople` |
+| A room with people and agents: somebody asks an agent of the owner's and gets its answer, and somebody answers a question that an agent asked | `RoomPeople`, `RoomPeopleDark` |
+| Adding a person, and bringing in an agent of one's own | `RoomAdd`, `RoomAddAgent` |
+| Who can talk to one agent in a room, and the step of its own that lets others give it work | `RoomRights`, `RoomRightsWork` |
+| A conversation in a shared project that stays with you | `OnlyMe` |
+
+- **A person or an agent.** A person's face is the first letter of their name on a color of their own (`face`). An agent's face is a picture. So the two can't be mixed up at any size, and not without color either. The profiles let a person have a photo or a drawn face, too. What tells the two apart then stands under "Profiles" below.
+- **A person's color** is also the color of their line in the text, of what they have selected, of their pointer and of the frame around what they hold on a canvas (`hue`). It is mixed with the ink of the theme, so the name on it can be read in light and in dark. None is red, amber, blue, purple or green, as the colors of a status are, and each is measurably away from those and from the accent, in light and in dark. Measure again before a color is added or changed.
+- **Somebody else's agent** has its picture, and the small face of its person on the corner (`theirs`). Its line says "an agent of Nora".
+- **A name covers no words.** It stands above the line, in the space before a paragraph, or beside the thing. Keep the place where somebody writes on the first line of its paragraph, or the name falls onto the line above.
+- **What an agent changed** is one line at the top ("Shetland changed 3 places"), with "Show them" and "Take them back". The places have a quiet ground and no name.
+- **Faces fold up.** Four are shown, then "and 5 more". A list of people can be searched.
+- **The people are in one table**, `GETS` in `together.py`. Every drawing takes what somebody gets from it, so the same person gets the same on every page. Fred is the owner. The other eight are not in `AV` of `kit.py`, which holds the agents, so the check of sample names doesn't know them.
+- **Three easy choices** for one person: "Only what I pick", "Whole projects", "My whole board". A new person starts at the first. `Person` shows Nora, who has whole projects. The table by kind is behind "More options". The third choice is the whole board in plain words: "Everything, also new projects, but not what has “Only me”." One line stays in sight under them: "What Nora may ask your agents outside of rooms: Nothing", with "Change".
+- **`SeeAsThey` is that person's view, so the flags are theirs.** What waits on the owner says "Waiting on Fred", in the color of the text. "Flagged by Fred" and "Needs Fred's check" name the owner. One thing waits on Nora, and only that one says "Waiting on you", on the card and in the list at the left.
+- **In a room everybody can talk to every agent there**, whoever's agent it is, from the start. So the people in the list have no line about agents. Each agent says whose it is and what it does now, and an agent of the owner's says "Everybody can talk to it", with "Change". One small line says that answering others uses the owner's plan.
+- **An answer for somebody else** has one quiet line under it ("Jacob answered Tomas."). **A question that an agent asked in the room** and that somebody else answered says "Nora answered for you.", and the answer says whom it answered.
+- **Giving an agent work is a step of its own**, off at first (`whotalks`): for everybody in the room or for the ones that are ticked. What it means stands there while it is off, and "May I?" still comes to the owner. No rule of a company is said there: what the companies say about it is looked up before it is built.
+- **An agent that runs in another app** (Niddy, in Antigravity) has the quiet line "It could tell what it knows from elsewhere."
+- **Whoever brings in an agent** reads right there: "Everybody in this room can talk to it and answer its questions. That uses your plan."
+- `PageTogetherSmall` leaves out the tree of pages and the column at the right. The faces above the text stay.
+- The new tab "People" stands on Preferences (`prefs`) and on a project (`ProjectPeople`). The approved heads don't have it yet.
+
+### How long an issue has waited
+
+The owner hasn't said yes to these yet.
+
+| What | Drawings |
+|---|---|
+| In the list: the last column says how long | `WaitingLine`, `WaitingLineSmall` |
+| On the board: beside the number of the card, and the switch under Display | `WaitingCard` |
+
+- It counts from when the issue came into its status: "Today", "1 day", "3 days", "2 weeks". A small clock stands before it, and it is never a color.
+- In the list it stands where the day stood, and the first group says once what the column is: "In this status for". The smallest window has no day in a row, so there it stands after the face.
+- Under Display it is one more of "Show on each card": "How long it has waited". The sentence under them says from when it counts.
+- The words are in `WAITED` in `waited.py`, one for each issue, so the list and the board say the same.
+
+### Profiles (stage 9f)
+
+The owner hasn't said yes to these yet. All people and agents in them are made up, and the photos are drawn and show nobody.
+
+| What | Drawings |
+|---|---|
+| One's own profile: four things in sight, then each part with who can see it | `ProfileMine` |
+| The page of a person as somebody else gets it, full and with only a name | `ProfileSeen`, `ProfileSeenDark`, `ProfileLittle` |
+| The small card at a face | `ProfileCard` |
+| The page of an agent | `ProfileAgent` |
+| The page of a person on the phone | `ProfilePhone` |
+| Everybody in one list, with 25 people | `PeopleList` |
+| Everything that anybody else can see, in one list | `WhoSeesWhat` |
+
+- **A person or an agent, now that people have pictures.** A person has a photo, one of the drawn faces, or the first letter of their name (`pic`). So the picture alone no longer tells. An agent of one's own has its program after its name where it stands among people, as in a room or in the list of what others can see. Somebody else's agent has the small face of its person on the corner. The page of an agent has its program and the small face of whoever it belongs to. A person never has either. The drawings of rooms and pages from before still show letters.
+- **Nothing that is empty leaves a gap or a title.** A profile is built from a table of parts (`profile`), and a part without anything in it isn't drawn. `ProfileLittle` is the same page for somebody who shows a name and a username only.
+- **Two columns under the head.** The left one is as wide as there is room, up to 640 px, so a title stays on one line. The right one stands beside it, and no hole is between them.
+- **A status with a time says whose time it is,** when the two are in different time zones: "Heads down until 5:00 PM your time", on the page, on the small card and on the phone. If they are in the same time zone, nothing is added.
+- **Who can see a part is a right, so it stays in sight** at each part of `ProfileMine` (`sees`). It names the people or their number, so nobody has to open it. At first others see the picture, the name and the username. The rest is "Only me".
+- **A number on a profile counts what the reader can open.** That is behind the little "i", as is what a username is, and that an address wasn't checked.
+- **The 25 people** are in `EVERYBODY` in `profiles.py`. The first nine are the people of "Working together". No two of them have the same letter on the same color (`hue_of` checks it).
+- **The photos** are drawn in `PHOTO`: a ground, a skin, hair, and how the hair is worn. Nine people have one. The others have a letter.
+- Preferences has seven tabs in these drawings: "You" in front, "Places" after the backups, and "Who can see what" at the end. The approved heads have four.
+
+### OpenRouter, and any other service
+
+The owner hasn't said yes to these yet. The models, their prices and their numbers are samples. Read the service's own page before a number goes onto a real screen.
+
+| What | Drawings |
+|---|---|
+| Adding OpenRouter: sign in there, or paste a key | `AddOpenRouter` |
+| Its models in one list, with "Free" as the first filter | `ModelList`, `ModelListDark` |
+| An agent made of a model | `ModelToAgent` |
+| Any service by its address and a key | `AddAnother` |
+
+- **"Free" is one press away.** It is the first filter, and it says how many there are. It looks like the other filters while it isn't pressed, because models that cost something are in the list then.
+- **A price is said in pages,** and exactly in brackets behind it (`words`, `exact`). A page is taken as 700 tokens, and that stands behind the little "i".
+- **Money stays in sight:** what the key may spend, that the key never ends by itself, and at a free model how many of the day's free requests are used. One sentence in `ModelToAgent` says what they are worth for an agent.
+- **A model that can't use tools** says "Chats only". Why is behind the little "i".
+- **No drawing shows a key.** The field says that it was pasted and where it is kept.
+- `AddAnother` says what was found, form by form, and guesses nothing. The price is typed in, or "I don't know".
+
+### Where work is saved, and how long conversations are kept
+
+The owner hasn't said yes to these yet. The sizes, the places and the free part of a storage are samples.
+
+| What | Drawings |
+|---|---|
+| Every place in one list, "This Mac" first | `Places`, `PlacesDark` |
+| Adding a place | `AddPlace` |
+| What a project saves where | `ProjectSaves` |
+| "Save to" at one issue | `IssueSaveTo` |
+| The quiet line of a file, in its five states | `FileWhere` |
+| How long conversations are kept | `KeepConversations` |
+
+- **What costs money or gives rights stays in sight:** that a company can bill above its free part, whether a place is locked, who can read a folder (once, where the folder is chosen), and that agents may not add places. What a word means is behind the little "i".
+- **One line for a project,** "Files that agents make", and each other kind of work under "More options": "As for all projects" or a place, and "Also a copy in …". `ProjectSaves` is the project's settings scrolled down. The line is an optional part of `projectpage`, and off elsewhere.
+- **"Save to" is one more line in the side of an issue,** an optional part of `facts`. Its first choice is what the project does.
+- **The five states** in `FileWhere` are five files of one issue: "On this Mac", "Going up to Google Drive", "Handed to Google Drive", "In Google Drive", "Couldn't go up: Google Drive is full". Every state but the first names the place. Each has "Show in Finder", and "Open there" once the file is there or handed over.
+- **Conversations are kept "For good" at first.** Every choice of a time has such an end. No choice says just "the company". For all accounts the last choice is "As each program does". At one account it names the program, "As Claude Code does", and says right there what that program does. Each account has one line, and begins with "As for all accounts".
 
 ### Stage 8: the canvas
 

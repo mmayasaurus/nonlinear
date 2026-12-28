@@ -1,0 +1,66 @@
+@layer parts {
+  .were-writing {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--soft);
+    --ko: var(--soft);
+
+    h2 {
+      font-size: 15px;
+    }
+    ul {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    li {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      border-radius: 6px;
+
+      & + li {
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+      }
+      &:focus-visible {
+        outline: 2px solid var(--acc);
+        outline-offset: 4px;
+      }
+    }
+  }
+
+  .were-writing-where {
+    color: var(--mut);
+    font-size: 13px;
+
+    &::first-letter {
+      text-transform: uppercase;
+    }
+  }
+
+  /* As they were written, line by line, and to be marked and copied by hand as well. */
+  .were-writing-words {
+    max-height: 240px;
+    overflow: auto;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--card);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    --ko: var(--card);
+  }
+
+  .were-writing-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
