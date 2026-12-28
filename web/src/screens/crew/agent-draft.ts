@@ -46,7 +46,8 @@ export function asItWas(drafts: Readonly<Record<string, Draft>>, now: CrewView):
   if (text === undefined) return now
   try {
     const one = JSON.parse(text) as Partial<CrewView> | null
-    return one && typeof one.id === 'number' && typeof one.name === 'string' && Array.isArray(one.teams) ? (one as CrewView) : now
+    // What an older page kept doesn't say which teams were in the trash.
+    return one && typeof one.id === 'number' && typeof one.name === 'string' && Array.isArray(one.teams) ? ({ teams_in_trash: [], ...one } as CrewView) : now
   } catch {
     return now
   }
@@ -72,7 +73,12 @@ export interface Shown {
   only: string[]
 }
 
-const teamsText = (teams: readonly string[]) => (teams.length === 0 ? 'every' : `only ${teams.join(' ')}`)
+/** Whether an agent may work in some teams only. If all of those are in the trash, none shows,
+    and it can work nowhere: that isn't the same as everywhere. */
+export const isLimited = ({ teams, teams_in_trash }: Pick<CrewView, 'teams' | 'teams_in_trash'>) => teams.length > 0 || teams_in_trash.length > 0
+
+/** The teams of the form as the text of a draft. */
+export const teamsDraft = (limited: boolean, only: readonly string[]) => (limited ? ['only', ...only].join(' ') : 'every')
 
 /** How each part of the form stands as a text, if nobody has written or chosen anything. */
 export function unwritten(was: CrewView | undefined, { faces, accounts }: { faces: readonly string[]; accounts: readonly Account[] }) {
@@ -81,7 +87,7 @@ export function unwritten(was: CrewView | undefined, { faces, accounts }: { face
     strengths: was?.strengths ?? '',
     portrait: (was ? faces.find((one) => one === was.portrait) : faces[0]) ?? null,
     account: was ? (was.account ?? NO_ACCOUNT) : (firstAccount(accounts)?.label ?? null),
-    teams: teamsText(was?.teams ?? []),
+    teams: was ? teamsDraft(isLimited(was), was.teams) : 'every',
   }
 }
 
@@ -106,9 +112,6 @@ export function shownOf(
   }
 }
 
-/** The teams of the form as the text of a draft. */
-export const teamsDraft = (isLimited: boolean, only: readonly string[]) => (isLimited ? ['only', ...only].join(' ') : 'every')
-
 /** What goes to the server: a new agent as a whole, or for one that is there only what is
     different from `was`, the agent as it stood when the writing began. So nothing is put back
     that somebody else changed meanwhile, and the server can tell if it was the same thing. */
@@ -126,5 +129,5 @@ export function toSend(shown: Shown, was: CrewView | undefined, accounts: readon
     account_label: label,
     teams: shown.isLimited ? [...shown.only] : [],
   }
-  return { agent, changes: was ? agentChanges(was, agent) : null }
+  return { agent, changes: was ? agentChanges(was, agent, !shown.isLimited) : null }
 }

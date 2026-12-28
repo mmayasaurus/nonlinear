@@ -15,7 +15,7 @@ import type { Account, CrewLinks, CrewMember, HookChange, HookPlace } from '../s
 import { WorkStrip } from '../screens/crew/work-strip.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { CrewView } from '../wire/CrewView.ts'
-import { accounts as allAccounts, hookPlaces, linesOf, longMembers, manyIssues, members as allMembers, pullsOf, retired as allRetired } from './crew-samples.ts'
+import { accounts as allAccounts, hookPlaces, linesOf, longMembers, manyIssues, members as allMembers, pullsOf, retired as allRetired, trashedTeams } from './crew-samples.ts'
 import './crew.css'
 
 const links: CrewLinks = {
@@ -109,7 +109,7 @@ function useMadeUpDrafts(): Drafting {
     on a paid key), `&paidfirst=1` (and stands first), `&noplan=1` (no account has a plan),
     `&unknown=1` (Codex doesn't say), `&missing=1` (Antigravity isn't on this Mac),
     `&lost=1` (the account of agent-g isn't known), `&many=1` (two agents own 80 issues each),
-    `&retired=1`, `&off=1`, `&empty=1`, `&long=1`, `&asking=1`, `&trouble=1`, `&looking=1`,
+    `&trashed=1` (teams of two agents are in the trash), `&retired=1`, `&off=1`, `&empty=1`, `&long=1`, `&asking=1`, `&trouble=1`, `&looking=1`,
     `&oldsign=1`, `&moves=1`, `&wait=1` for a server that takes its time, and `&careless=1` for a
     page that doesn't drop the last answer when its window closes or sends again. `gallery-off` is the moment in which
     Nonlinear stops answering. What the page was asked to do is in `window.did`. And `&theme=sheep&mode=dark`, as in the gallery. */
@@ -191,7 +191,7 @@ function madeUpAccounts(): Account[] {
 function Window({ place }: { place: string }) {
   const off = useOff()
   const [crew, setCrew] = useState(() => ({
-    members: asked.has('empty') ? [] : asked.has('long') ? longMembers : asked.has('many') ? manyIssues(allMembers) : allMembers,
+    members: asked.has('empty') ? [] : asked.has('long') ? longMembers : asked.has('many') ? manyIssues(allMembers) : asked.has('trashed') ? trashedTeams(allMembers) : allMembers,
     retired: asked.has('retired') ? allRetired : [],
   }))
   const [accounts, setAccounts] = useState<Account[]>(madeUpAccounts)

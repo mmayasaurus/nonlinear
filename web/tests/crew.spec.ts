@@ -326,6 +326,35 @@ test('an agent that may work in some teams only has to have one', async ({ page 
   ]])
 })
 
+test('an agent whose teams are in the trash is no agent of every team, and can be changed all the same', async ({ page }) => {
+  await open(page, 'crew', { trashed: '1' })
+  const some = dialog(page).getByRole('radio', { name: 'Only some' })
+  // One of its teams is there, and one isn't.
+  await choose(page, 'agent-a', 'Change')
+  await expect(some).toBeChecked()
+  await expect(dialog(page)).toContainText('OLD is in the trash. When it comes back, it may work there too.')
+  await press(page, 'Cancel')
+  await expect(dialog(page)).toHaveCount(0)
+
+  await choose(page, 'agent-b', 'Change')
+  await expect(some).toBeChecked()
+  await expect(dialog(page)).toContainText('It can’t work anywhere now, because OLD and BIN are in the trash. Choose another team.')
+  // Something else about it can be changed, and its teams stay out of that.
+  await dialog(page).getByRole('textbox', { name: 'Good at' }).fill('Quiet work')
+  await press(page, 'Save')
+  await expect(dialog(page)).toHaveCount(0)
+  // "Every team" is a change, although no team shows before it and none after.
+  await choose(page, 'agent-b', 'Change')
+  await dialog(page).getByRole('radio', { name: 'Every team' }).press('Space')
+  await press(page, 'Save')
+  await expect(dialog(page)).toHaveCount(0)
+  const changes = await didOnly(page, 'change')
+  expect(changes).toEqual([
+    ['change', [expect.objectContaining({ field: 'strengths', to: 'Quiet work' })]],
+    ['change', [{ field: 'teams', from: [], to: [] }]],
+  ])
+})
+
 test('a form that the server says no to stays as it is, and can be sent again', async ({ page }) => {
   await open(page, 'crew', { wait: '1' })
   await press(page, 'Add an agent')

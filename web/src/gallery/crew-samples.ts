@@ -93,6 +93,11 @@ export const manyIssues = (all: CrewMember[]) => all.map((one, i): CrewMember =>
   ...one, work: { ...one.work, owns: Array.from({ length: 80 }, (_, n) => row(100 + 100 * i + n, `Issue ${String(n + 1)} of many`, 'todo')) },
 }))
 
+/** The first agent may work in one more team, which is in the trash. All teams of the second one are. */
+export const trashedTeams = (all: CrewMember[]) => all.map((one, i): CrewMember => (i > 1 ? one : {
+  ...one, crew: { ...one.crew, teams: i === 0 ? ['TST'] : [], teams_in_trash: i === 0 ? ['OLD'] : ['OLD', 'BIN'] },
+}))
+
 export const retired: RetiredMember[] = [
   { crew: agent(9, 'i', 'Claude', 'sheep-tan-face', 'Everything small', 'Claude, account 2'), retired_at: before(0.1), finished: 2 },
   { crew: agent(10, 'j', 'Codex', 'sheep-gray', 'Tests', 'Codex'), retired_at: before(300), finished: 0 },

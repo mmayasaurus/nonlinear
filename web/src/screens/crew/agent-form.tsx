@@ -7,6 +7,7 @@ import { Dialog } from '../../parts/dialog.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { TextLink } from '../../parts/link.tsx'
+import { listed } from '../../parts/listed.ts'
 import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { Change } from '../../wire/Change.ts'
@@ -15,7 +16,7 @@ import type { NewCrew } from '../../wire/NewCrew.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { No } from './no.tsx'
 import { HowItRuns, stateOf } from './account-state.tsx'
-import { agentDraft, asItWas, isWritingAbout, NO_ACCOUNT, shownOf, teamsDraft, toSend, unwritten, WRITTEN, type FormPart } from './agent-draft.ts'
+import { agentDraft, asItWas, isLimited, isWritingAbout, NO_ACCOUNT, shownOf, teamsDraft, toSend, unwritten, WRITTEN, type FormPart } from './agent-draft.ts'
 import type { Account } from './types.ts'
 import { nameTrouble } from './words.ts'
 import './agent.css'
@@ -114,7 +115,9 @@ function Form(props: AgentFormProps) {
   const wanted = shown.name.trim()
   // While it is on its way the new agent may arrive in the crew before the answer does.
   const trouble = isSaving ? undefined : nameTrouble(shown.name, { crew, retired, own: id })
-  const waits = wanted === '' || trouble !== undefined || (shown.isLimited && shown.only.length === 0)
+  // All its teams are in the trash. It can stay so while something else about it is changed.
+  const isNowhere = was !== undefined && was.teams.length === 0 && isLimited(was)
+  const waits = wanted === '' || trouble !== undefined || (shown.isLimited && shown.only.length === 0 && !isNowhere)
   const lacks = shown.account === null ? 'Choose what it runs on first' : isGone ? 'Not while it is retired' : undefined
   const send = (from: CrewView | undefined) => {
     const { agent, changes } = toSend(shown, from, accounts)
@@ -139,11 +142,13 @@ function Form(props: AgentFormProps) {
   const save = () => {
     if (canSend) sendIfItCan(was)
   }
+  /** Of its teams, those that are in the trash by now. */
+  const inTrashNow = props.was?.teams_in_trash ?? []
   /** From now on the form goes on from what is there. `isKept`: something is still written
       about it, so that is kept for the next time too. */
   const goOnFrom = ({ field, there }: ChangedMeanwhile, isKept = true): CrewView | undefined => {
     if (!was) return undefined
-    const next = { ...was, [field]: there }
+    const next = { ...was, [field]: there, ...(field === 'teams' && { teams_in_trash: inTrashNow }) }
     setWas(next)
     if (isKept) writing.write(draft('was'), JSON.stringify(next))
     else writing.throwAway(draft('was'))
@@ -251,6 +256,7 @@ function Form(props: AgentFormProps) {
               choices={teams.map(({ prefix, name: team }) => ({ id: prefix, name: team, right: prefix }))}
               value={shown.only}
               onChange={(only) => { write('teams', teamsDraft(true, only)) }}
+              hint={was && was.teams_in_trash.length > 0 ? inTheTrash(was.teams_in_trash, shown.only.length === 0) : undefined}
             />
           )}
         </div>
@@ -260,6 +266,7 @@ function Form(props: AgentFormProps) {
           key={changed.answer}
           was={was}
           changed={changed}
+          inTrashNow={inTrashNow}
           mine={toSend(shown, was, accounts).changes?.find(({ field }) => field === changed.field)?.to as ChangedMeanwhile['there']}
           onTheirs={() => {
             const { field } = changed
@@ -277,9 +284,18 @@ const called: Record<Exclude<ChangedMeanwhile['field'], 'strengths'>, string> = 
   name: 'the name', family: 'the family', portrait: 'the face', account: 'the account', teams: 'the teams',
 }
 
-/** A value in words: a text, a list of teams, or none. */
-function say(field: ChangedMeanwhile['field'], value: ChangedMeanwhile['there'] | undefined): string {
-  if (Array.isArray(value)) return value.length === 0 ? 'every team' : value.join(', ')
+/** What it means for an agent that some of its teams are in the trash. */
+function inTheTrash(gone: readonly string[], isNowhere: boolean): string {
+  const [are, back, there] = gone.length === 1 ? ['is', 'it comes back', 'there'] : ['are', 'they come back', 'in them']
+  return isNowhere
+    ? `It can’t work anywhere now, because ${listed(gone)} ${are} in the trash. Choose another team.`
+    : `${listed(gone)} ${are} in the trash. When ${back}, it may work ${there} too.`
+}
+
+/** A value in words: a text, a list of teams, or none. `inTrash`: its teams that don't show. */
+function say(field: ChangedMeanwhile['field'], value: ChangedMeanwhile['there'] | undefined, inTrash: readonly string[] = []): string {
+  if (Array.isArray(value) && value.length === 0) return inTrash.length === 0 ? 'every team' : `only ${listed(inTrash)} (in the trash)`
+  if (Array.isArray(value)) return value.join(', ')
   if (typeof value !== 'string' || value.trim() === '') return field === 'account' ? 'no account' : 'nothing'
   return field === 'portrait' ? faceName(value as FaceName) : `“${value.trim()}”`
 }
@@ -287,6 +303,8 @@ function say(field: ChangedMeanwhile['field'], value: ChangedMeanwhile['there'] 
 interface MeanwhileProps {
   was: CrewView
   changed: ChangedMeanwhile
+  /** Of its teams, those that are in the trash by now. */
+  inTrashNow: readonly string[]
   /** What this form asks for there. */
   mine: ChangedMeanwhile['there'] | undefined
   onTheirs: () => void
@@ -294,7 +312,7 @@ interface MeanwhileProps {
 }
 
 /** Two values for one thing. Neither goes without a word. It closes with an answer. */
-function Meanwhile({ was, changed: { field, there }, mine, onTheirs, onMine }: MeanwhileProps) {
+function Meanwhile({ was, changed: { field, there }, inTrashNow, mine, onTheirs, onMine }: MeanwhileProps) {
   // It opens a moment after the form. Two dialogs that open at once shut each other off, and
   // nothing on the page could be used any more: that happens if the answer is there already
   // when the form opens.
@@ -309,11 +327,11 @@ function Meanwhile({ was, changed: { field, there }, mine, onTheirs, onMine }: M
       title={field === 'strengths'
         ? `Somebody changed what ${was.name} is good at`
         : `Somebody changed ${called[field]} of ${was.name} just before you`}
-      sub={`It was ${say(field, was[field])} when you began. Nothing is changed until you choose.`}
+      sub={`It was ${say(field, was[field], was.teams_in_trash)} when you began. Nothing is changed until you choose.`}
       isOpen={isOpen}
       onClose={() => { setIsOpen(false) }}
       answers={[
-        { press: `Keep ${say(field, there)}`, note: 'What is there now', onPress: answer(onTheirs) },
+        { press: `Keep ${say(field, there, inTrashNow)}`, note: 'What is there now', onPress: answer(onTheirs) },
         { press: `Use ${say(field, mine)}`, note: 'What you chose', onPress: answer(onMine) },
       ]}
     />

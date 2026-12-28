@@ -105,3 +105,26 @@ test('the agent as it was when the writing began counts only while something is 
   // What can't be read is no agent.
   expect(asItWas(drafts({ 'agent 3 was': '{"id": "3"', 'agent 3 name': 'agent-k' }), was)).toEqual(was)
 })
+
+test('an agent whose only team is in the trash is no agent of every team', () => {
+  const gone = { ...was, teams: [], teams_in_trash: ['OLD'] }
+  const form = { faces, accounts: [plan, paid] }
+  expect(shownOf({}, gone, form)).toMatchObject({ isLimited: true, only: [] })
+  // Other words leave its teams alone. The server would take no team at all as every team.
+  const words = shownOf(drafts({ 'agent 3 strengths': 'More' }), gone, form)
+  expect(toSend(words, gone, form.accounts).changes).toEqual([{ field: 'strengths', from: 'Reviewing', to: 'More' }])
+  // Every team is something to choose then, although the list that shows is as empty as before.
+  const every = shownOf(drafts({ 'agent 3 teams': 'every' }), gone, form)
+  expect(toSend(every, gone, form.accounts).changes).toEqual([{ field: 'teams', from: [], to: [] }])
+  const one = shownOf(drafts({ 'agent 3 teams': 'only TST' }), gone, form)
+  expect(toSend(one, gone, form.accounts).changes).toEqual([{ field: 'teams', from: [], to: ['TST'] }])
+  // One that shows is enough to be limited, and "every team" is a change from there too.
+  const both = { ...gone, teams: ['TST'] }
+  expect(toSend(shownOf({}, both, form), both, form.accounts).changes).toEqual([])
+})
+
+test('what an older page kept of an agent has no teams in the trash', () => {
+  const old = JSON.stringify({ ...was, teams_in_trash: undefined })
+  expect(old).not.toContain('teams_in_trash')
+  expect(asItWas(drafts({ 'agent 3 was': old, 'agent 3 name': 'agent-k' }), was)).toEqual(was)
+})
