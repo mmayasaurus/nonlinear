@@ -312,8 +312,14 @@ runs a small script in the page (`crates/app/src/leaving.js`). The store answers
 front, as does one still saving after two seconds. If a page says nothing at all twice in a
 row within a minute, the window closes on the second try. A second Quit within a minute goes
 through in any case: the pages are asked once more, and then put what still isn't saved into
-drafts. `crates/app/src/leaving.rs`
-says what was looked up about this in tao, Tauri and AppKit. A screen has nothing to do for it.
+drafts.
+
+Going back to a backup asks every page that can save, including hidden ones, before preparing
+the copy and again before stopping the server. Windows looking into a backup don't count.
+If anything isn't saved, the windows stay open and can save again. Only a page that stays
+silent on a second try within a minute can be passed over. It is asked again before the
+server stops, and if it answers, its answer counts. `crates/app/src/leaving.rs` says what was
+looked up about this in tao, Tauri and AppKit. A screen has nothing to do for it.
 
 Nothing that a page saves in `pagehide` gets to the server when the app throws a window away.
 That was tried. So nothing may wait for `pagehide` to be saved in the app.

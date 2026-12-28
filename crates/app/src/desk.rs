@@ -32,9 +32,11 @@ pub trait Front: Send + Sync {
     fn look_inside(&self, copy: Opened) -> Result<(), String>;
     /// Closes the window on the copy at this port.
     fn close_copy(&self, port: u16);
+    /// Asks the pages while they can still save.
+    fn before_going_back(&self) -> Result<Vec<String>, String>;
     /// Stops the server, puts the copy of a backup that is ready in the place of the data
     /// folder, and starts again. Only begins that, and comes back at once.
-    fn go_back(&self, ready: GoingBack) -> Result<(), String>;
+    fn go_back(&self, ready: GoingBack, silent: Vec<String>) -> Result<(), String>;
 }
 
 pub struct Mac {
@@ -252,8 +254,12 @@ impl Desk for Mac {
         self.front.close_copy(port);
     }
 
-    fn go_back(&self, ready: GoingBack) -> Result<(), String> {
-        self.front.go_back(ready)
+    fn before_going_back(&self) -> Result<Vec<String>, String> {
+        self.front.before_going_back()
+    }
+
+    fn go_back(&self, ready: GoingBack, silent: Vec<String>) -> Result<(), String> {
+        self.front.go_back(ready, silent)
     }
 }
 

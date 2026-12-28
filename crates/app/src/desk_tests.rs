@@ -96,7 +96,11 @@ impl Front for Noted {
     fn close_copy(&self, port: u16) {
         self.note(format!("close copy {port}"));
     }
-    fn go_back(&self, ready: GoingBack) -> Result<(), String> {
+    fn before_going_back(&self) -> Result<Vec<String>, String> {
+        self.note("ask the pages");
+        Ok(vec!["more-0".into()])
+    }
+    fn go_back(&self, ready: GoingBack, _: Vec<String>) -> Result<(), String> {
         self.note(format!("go back {}", ready.to));
         ready.give_up();
         Ok(())
@@ -333,17 +337,19 @@ fn what_belongs_to_the_app_goes_to_the_app() {
     b.mac.new_window("/issues/TST-1").unwrap();
     b.mac.badge(3);
     b.mac.quit();
+    assert_eq!(b.mac.before_going_back().unwrap(), ["more-0"]);
     b.mac.open_link("https://example.com/").unwrap();
     let chosen = b.mac.pick_folder("Which one?").unwrap();
     assert_eq!(chosen, b.dir.path().join("chosen"));
     let did = b.did();
-    let (all, last) = did.split_at(4);
+    let (all, last) = did.split_at(5);
     assert_eq!(
         all,
         [
             "window /issues/TST-1",
             "waiting 3",
             "quit",
+            "ask the pages",
             "link https://example.com/"
         ]
     );

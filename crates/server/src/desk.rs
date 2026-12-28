@@ -106,6 +106,9 @@ pub trait Desk: Send + Sync {
     /// Closes the window on the copy that is shown at this port, if there is one. `closed`
     /// is called as for any other way that the window goes.
     fn close_copy(&self, port: u16);
+    /// Asks the pages to save while they still can. Gives back the labels of any that
+    /// stayed silent on a second try, for the last check before the server stops.
+    fn before_going_back(&self) -> Result<Vec<String>, String>;
     /// Goes back to a backup, for which everything is ready: stops this server, waits until
     /// its store is closed, calls `nonlinear_core::go_back` with the data folder, and starts
     /// a server again, whatever came of that. This only begins it and comes back at once,
@@ -113,7 +116,7 @@ pub trait Desk: Send + Sync {
     ///
     /// If it can't even begin, it gives up what was prepared with `GoingBack::give_up`, and
     /// says why. Nothing was changed then.
-    fn go_back(&self, ready: GoingBack) -> Result<(), String>;
+    fn go_back(&self, ready: GoingBack, silent: Vec<String>) -> Result<(), String>;
 }
 
 /// A copy of a backup that a window is wanted for.
@@ -367,6 +370,7 @@ pub enum AskedOfMac {
     CloseCopy {
         port: u16,
     },
+    BeforeGoingBack,
     /// To the backup from this time. The folder with everything from before gets this name.
     GoBack {
         to: Ms,
@@ -578,7 +582,12 @@ impl Desk for StandIn {
         self.close_window_of(port);
     }
 
-    fn go_back(&self, ready: GoingBack) -> Result<(), String> {
+    fn before_going_back(&self) -> Result<Vec<String>, String> {
+        self.done(AskedOfMac::BeforeGoingBack)?;
+        Ok(Vec::new())
+    }
+
+    fn go_back(&self, ready: GoingBack, _: Vec<String>) -> Result<(), String> {
         let (to, kept_as) = (ready.to, ready.kept_as.clone());
         if let Some(why) = self.note(AskedOfMac::GoBack { to, kept_as }).fails {
             ready.give_up();

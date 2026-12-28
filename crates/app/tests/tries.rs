@@ -4135,6 +4135,45 @@ fn a_window_whose_page_said_nothing_once_is_asked_again_at_the_next_try() {
     });
 }
 
+#[test]
+fn going_back_asks_every_window_before_preparing_and_again_before_stopping() {
+    let (mac, backup) = with_a_backup();
+    let app = mac.start();
+    let page = app.page();
+    let new = json!({ "window": { "new_window": { "address": "/" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    app.loaded("more-0");
+    answers(&app, &page, "done");
+    answers(&app, "more-0", "needs_you");
+    let go = json!({ "window": { "go_back": { "backup": backup } } });
+    let refused = app.call(&page, &go);
+    assert_eq!(refused["status"], 502, "{refused}");
+    assert!(refused.to_string().contains("isn't saved yet"), "{refused}");
+    for window in [&*page, "more-0"] {
+        until("the page to hear that it stays", || {
+            hows(&app, window).ends_with("stayed").then_some(())
+        });
+    }
+    // This time the last letters come while the copy is being prepared.
+    app.js(
+        "more-0",
+        "window.hows = [];
+        Object.defineProperty(window, 'says', { configurable: true, get() {
+          return window.hows.filter(h => h === 'begin').length < 2 ? 'done' : 'needs_you'
+        }}); 1",
+    );
+    assert_eq!(app.call(&page, &go)["status"], 200);
+    let texts = app.alert()["texts"].to_string();
+    assert!(texts.contains("isn't saved yet"), "{texts}");
+    app.press("OK");
+    assert!(hows(&app, "more-0").ends_with("stayed"));
+    assert_eq!(beside(&mac, ".restoring-"), [] as [&str; 0]);
+    assert_eq!(titles(&app, &page), ["in the backup", "after it"]);
+    let save = json!({ "window": { "set_pref": { "key": "draft", "value": "more" } } });
+    assert_eq!(app.call("more-0", &save)["status"], 200);
+    app.js("more-0", "delete window.says; window.says = 'done'; 1");
+}
+
 /// The Mac must be able to shut down, and the owner to get out.
 #[test]
 fn quitting_asks_the_pages_first_and_a_second_quit_right_after_goes_through() {

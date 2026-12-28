@@ -1257,8 +1257,11 @@ impl Desk for Waiting {
     fn close_copy(&self, port: u16) {
         self.desk.close_copy(port);
     }
-    fn go_back(&self, ready: GoingBack) -> Result<(), String> {
-        self.desk.go_back(ready)
+    fn before_going_back(&self) -> Result<Vec<String>, String> {
+        self.desk.before_going_back()
+    }
+    fn go_back(&self, ready: GoingBack, silent: Vec<String>) -> Result<(), String> {
+        self.desk.go_back(ready, silent)
     }
 }
 
@@ -1423,7 +1426,10 @@ impl Desk for Held {
         Ok(())
     }
     fn close_copy(&self, _: u16) {}
-    fn go_back(&self, ready: GoingBack) -> Result<(), String> {
+    fn before_going_back(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+    fn go_back(&self, ready: GoingBack, _: Vec<String>) -> Result<(), String> {
         ready.give_up();
         Ok(())
     }

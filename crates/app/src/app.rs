@@ -608,9 +608,9 @@ impl Nonlinear {
     fn may_end(&self) -> bool {
         let now = Instant::now();
         if lock(&self.held_up).was_right_before(now) {
-            let said = self.pages_say(How::Begin, leaving::LONGEST);
+            let said = self.pages_say(How::Begin, leaving::LONGEST, leaving::said);
             if leaving::all(said.values().copied()) != All::Done {
-                self.pages_say(How::Last, leaving::LAST);
+                self.pages_say(How::Last, leaving::LAST, leaving::said);
             }
             return true;
         }
@@ -622,7 +622,7 @@ impl Nonlinear {
         if !may {
             return false;
         }
-        let said = self.pages_say(How::Begin, leaving::LONGEST);
+        let said = self.pages_say(How::Begin, leaving::LONGEST, leaving::said);
         if leaving::all(said.values().copied()) == All::Done {
             return true;
         }
@@ -647,10 +647,51 @@ impl Nonlinear {
         all.filter(|(label, _)| is_page(label)).collect()
     }
 
+    /// The server can still answer a page while the main thread asks it to save.
+    fn check_pages(self: &Arc<Self>, allowed: Vec<String>) -> Result<Vec<String>, String> {
+        let (say, said) = mpsc::channel();
+        let me = Arc::clone(self);
+        let began = Instant::now();
+        mac::later(move || {
+            if began.elapsed() + leaving::LONGEST >= A_WINDOW {
+                return;
+            }
+            let answers = me.pages_say(How::Begin, leaving::LONGEST, leaving::from_store);
+            let saved = leaving::before_going_back(
+                &answers,
+                &mut lock(&me.silent),
+                &allowed,
+                Instant::now(),
+            );
+            if saved.is_err() {
+                let needs = leaving::all(answers.values().copied()) == All::NeedsYou;
+                for (label, answer) in &answers {
+                    if let Some(window) = me.app.get_webview_window(label) {
+                        let _ = window.eval(leaving::script(How::Stayed));
+                        if *answer == Some(Said::NeedsYou)
+                            || (!needs && *answer != Some(Said::Done))
+                        {
+                            let _ = me.bring_into_sight(&window);
+                        }
+                    }
+                }
+            }
+            let _ = say.send(saved);
+        });
+        said.recv_timeout(A_WINDOW).unwrap_or_else(|_| {
+            Err("Nonlinear couldn't check the windows in time. Try again in a moment.".into())
+        })
+    }
+
     /// Tells each page, and asks until all are done, one needs somebody, or it took too long.
     /// The Mac's own loop runs meanwhile, as it does while a question is open, so the answers
     /// can arrive. Gives back what each one said last. Only on the main thread.
-    fn pages_say(&self, first: How, longest: Duration) -> BTreeMap<String, Option<Said>> {
+    fn pages_say(
+        &self,
+        first: How,
+        longest: Duration,
+        read: fn(&str) -> Option<Said>,
+    ) -> BTreeMap<String, Option<Said>> {
         let pages = self.pages();
         let said: Arc<Mutex<BTreeMap<String, Said>>> = Arc::default();
         let now = |said: &Mutex<BTreeMap<String, Said>>| -> BTreeMap<String, Option<Said>> {
@@ -668,7 +709,7 @@ impl Nonlinear {
                 }
                 let (said, label) = (Arc::clone(&said), label.clone());
                 let _ = window.eval_with_callback(leaving::script(how), move |answer| {
-                    if let Some(answer) = leaving::said(&answer) {
+                    if let Some(answer) = read(&answer) {
                         lock(&said).insert(label.clone(), answer);
                     }
                 });
@@ -900,7 +941,13 @@ impl Nonlinear {
     /// Goes back to a backup, for which everything is ready: stops the server of this start,
     /// puts the copy in the place of the data folder, and starts again, whatever came of
     /// that. Never on the main thread.
-    fn go_back_to(self: &Arc<Self>, number: u64, ready: GoingBack) {
+    fn go_back_to(self: &Arc<Self>, number: u64, ready: GoingBack, silent: Vec<String>) {
+        // Somebody may have typed while the copy was being made.
+        if let Err(why) = self.check_pages(silent) {
+            ready.give_up();
+            self.say("Nonlinear didn’t go back to the backup", why);
+            return;
+        }
         let running = self.life().take_to_start_again(number);
         let Some(running) = running else {
             // Another start counts by now, and this one's folder isn't ours to change.
@@ -1417,12 +1464,16 @@ impl Front for Windows {
         Nonlinear::of(&self.app).on_main(move |me| me.close_the_copy(port));
     }
 
-    fn go_back(&self, ready: GoingBack) -> Result<(), String> {
+    fn before_going_back(&self) -> Result<Vec<String>, String> {
+        Nonlinear::of(&self.app).check_pages(Vec::new())
+    }
+
+    fn go_back(&self, ready: GoingBack, silent: Vec<String>) -> Result<(), String> {
         let (me, number) = (Nonlinear::of(&self.app), self.number);
         // The disk may take long, and the server that asked is the one that stops.
         let begun = thread::Builder::new()
             .name("go-back".into())
-            .spawn(move || me.go_back_to(number, ready));
+            .spawn(move || me.go_back_to(number, ready, silent));
         // Whatever was prepared went with the thread that never began, and the next start
         // says that it is there.
         begun.map(drop).map_err(|error| {

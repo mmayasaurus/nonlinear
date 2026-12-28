@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use common::open::{Open, Sender, open, until};
+use common::open::{LONG, Open, Sender, open, until};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{Home, Snapshot, go_back};
 use nonlinear_server::{Answers, AskedOfMac, StandIn};
@@ -400,7 +400,10 @@ fn from_the_press_to_the_stop_nobody_changes_anything_and_everybody_hears_why() 
     let sent = s.page_sends("PUT /v1/blobs", b"a file");
     assert_eq!(sent.refused(503), WAIT);
     assert_eq!(common::one::<i64>(&s.store, events), before);
-    assert_eq!(s.desk.asked().len(), 1, "the Mac was asked once");
+    assert!(matches!(
+        s.desk.asked().as_slice(),
+        [AskedOfMac::BeforeGoingBack, AskedOfMac::GoBack { .. }]
+    ));
 
     // Looking goes on, for all of them. What is ready isn't offered to be taken away.
     assert_eq!(titles(&s), ["one", "two"]);
@@ -423,7 +426,7 @@ fn from_the_press_to_the_stop_nobody_changes_anything_and_everybody_hears_why() 
 
 /// Two can never go back at once. Whoever comes second is refused: with 429 if it meets the
 /// first one at work and has to wait for its turn, with 503 once Nonlinear takes no changes.
-/// Either of the two alone holds this. The Mac is asked once, and one copy is made.
+/// The Mac gets one request to go back, and one copy is made.
 #[test]
 fn of_several_that_want_to_go_back_at_once_one_does() {
     let s = open();
@@ -440,25 +443,86 @@ fn of_several_that_want_to_go_back_at_once_one_does() {
             .all(|status| [200, 429, 503].contains(status)),
         "{answers:?}"
     );
-    assert_eq!(s.desk.asked().len(), 1);
+    assert!(matches!(
+        s.desk.asked().as_slice(),
+        [AskedOfMac::BeforeGoingBack, AskedOfMac::GoBack { .. }]
+    ));
     assert_eq!(beside(&s).len(), 1);
     s.desk.ready_to_go_back().expect("it is ready").give_up();
     assert_eq!(beside(&s), [] as [&str; 0]);
 }
 
-/// The same when the Mac can't even begin.
 #[test]
-fn going_back_that_the_mac_refuses_lets_changes_go_on() {
+fn when_a_window_needs_somebody_nothing_is_prepared_or_paused() {
     let s = open();
     let snapshot = worked(&s);
+    let before = s.store.snapshots().unwrap().len();
+    let why = "Something in a window isn't saved yet. Check that window and try again.";
     s.desk.prepare(Answers {
-        fails: Some("The app is quitting.".into()),
+        fails: Some(why.into()),
         ..Answers::default()
     });
-    let why = s.asks(&json!({ "go_back": { "backup": snapshot.dir } }));
-    assert_eq!(why.refused(502), "The app is quitting.");
+    let gone = s.asks(&json!({ "go_back": { "backup": snapshot.dir } }));
+    assert_eq!(gone.refused(502), why);
+    assert_eq!(s.store.snapshots().unwrap().len(), before);
+    assert_eq!(beside(&s), [] as [&str; 0]);
+    assert!(!s.store.is_going_back());
+    assert_eq!(s.desk.asked(), [AskedOfMac::BeforeGoingBack]);
+    s.asks(&json!({ "set_pref": { "key": "draft", "value": "more" } }))
+        .ok();
+}
+
+/// The Mac can still say no when the copy is ready.
+#[test]
+fn going_back_that_the_mac_refuses_lets_changes_go_on() {
+    use std::sync::mpsc;
+    let (ask, asked) = mpsc::channel();
+    let desk = Arc::new(StandIn::heard_by(move |asked| {
+        if matches!(
+            asked,
+            AskedOfMac::BeforeGoingBack | AskedOfMac::GoBack { .. }
+        ) {
+            let (say, said) = mpsc::channel();
+            if ask.send(say).is_ok() {
+                said.recv_timeout(LONG).unwrap();
+            }
+        }
+    }));
+    let dir = tempfile::TempDir::new().unwrap();
+    let s = Open::at(dir, "data", CopyKind::Test, desk.clone(), desk, |_| ());
+    let snapshot = worked(&s);
+    let go = json!({ "go_back": { "backup": snapshot.dir } });
+    let why = std::thread::scope(|scope| {
+        let gone = scope.spawn(|| s.asks(&go));
+        let first = asked.recv_timeout(LONG).unwrap();
+        // The page can save its last words while the Mac is asking.
+        assert!(!s.store.is_going_back());
+        s.asks(&json!({ "set_pref": { "key": "draft", "value": "first" } }))
+            .ok();
+        first.send(()).unwrap();
+        let second = asked.recv_timeout(LONG).unwrap();
+        assert!(s.store.is_going_back());
+        assert_eq!(beside(&s).len(), 1);
+        s.desk.prepare(Answers {
+            fails: Some("A window still needs you.".into()),
+            ..Answers::default()
+        });
+        second.send(()).unwrap();
+        gone.join().unwrap()
+    });
+    drop(asked);
+    assert_eq!(why.refused(502), "A window still needs you.");
+    assert!(matches!(
+        s.desk.asked().as_slice(),
+        [AskedOfMac::BeforeGoingBack, AskedOfMac::GoBack { .. }]
+    ));
+    assert_eq!(beside(&s), [] as [&str; 0]);
+    assert!(!s.store.is_going_back());
+    s.asks(&json!({ "set_pref": { "key": "draft", "value": "more" } }))
+        .ok();
     let comment = json!({ "comment": { "id": "TST-1", "body": "more" } });
     assert_eq!(s.call(&s.crew_key(), &comment).status, 200);
+    s.desk.prepare(Answers::default());
     let no_backup = s.asks(&json!({ "go_back": { "backup": s.store.dir() } }));
     no_backup.refused(404);
     assert_eq!(s.call(&s.crew_key(), &comment).status, 200);
@@ -479,7 +543,7 @@ fn going_back_that_is_refused_changes_nothing() {
             .refused(404);
         assert!(why.contains("nothing was changed"), "{why}");
     }
-    assert_eq!(s.desk.asked(), []);
+    assert_eq!(s.desk.asked(), vec![AskedOfMac::BeforeGoingBack; 3]);
     // The Mac can't.
     s.desk.prepare(Answers {
         fails: Some("The app is quitting.".into()),
@@ -487,7 +551,7 @@ fn going_back_that_is_refused_changes_nothing() {
     });
     let why = s.asks(&json!({ "go_back": { "backup": snapshot.dir } }));
     assert_eq!(why.refused(502), "The app is quitting.");
-    // What was prepared is taken away again.
+    // The refusal came before anything was prepared.
     assert_eq!(beside(&s), [] as [&str; 0]);
     assert_eq!(titles(&s), ["one", "two"]);
     assert_eq!(backups(&s)["leftover"], Value::Null);

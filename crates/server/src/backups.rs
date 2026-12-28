@@ -242,8 +242,10 @@ pub(crate) fn before_going_back(app: &App, backup: &Path) -> Result<BeforeGoingB
 /// Never where requests are answered: it makes a backup and copies one.
 pub(crate) fn go_back(app: &Arc<App>, desk: &Arc<dyn Desk>, backup: &Path) -> Result<(), Refusal> {
     app.in_place()?;
+    // While the copy is being prepared, even a draft can't be saved.
+    let refused = |why: String| Refusal::new(StatusCode::BAD_GATEWAY, why);
+    let silent = desk.before_going_back().map_err(refused)?;
     let ready = app.store.get_ready_to_go_back(backup)?;
     // In words of the app's, which may name a folder. So the log doesn't get them.
-    desk.go_back(ready)
-        .map_err(|why| Refusal::new(StatusCode::BAD_GATEWAY, why))
+    desk.go_back(ready, silent).map_err(refused)
 }
