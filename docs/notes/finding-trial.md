@@ -1,12 +1,14 @@
 # Finding by meaning: what a trial showed
 
-**For the owner.** Finding by meaning with the model that comes with the Mac is not better: together with words it answered 15 of 50 questions, and words alone answered the same 15. It needed 10 more and won none; without a limit for weak hits it would win 7 at best, and then it never says "Nothing fits". Building it would cost a program of its own, about 300 MB on the disk for that program, and from minutes to hours of work for 5,000 pages. A small change that needs no model brings more: if a search doesn't insist that every typed word is there, 19 of the 50 are answered. So I recommend: don't build finding by meaning with Apple's model, make the search by words more forgiving, build the map and the code part as planned, and try one better model (310 MB, free) on the same questions before the idea is given up.
+**For the owner.** With 768 numbers per passage, the new model took today’s search from 15 right answers to 40 out of 50, and the more forgiving search from 19 to 39. Both kept every answer they already found and said “Nothing fits” for 9 of the 10 questions with no answer. Today’s search also found 10 of 15 pieces of code asked for without a name, up from none. The model takes 310 MB on disk, and the program used up to 713 MB of memory. On this busy Mac, with the load reading blocked, 5,000 short pages would take about 17 minutes to prepare and 5,000 long ones about 30½ hours. I recommend adding the model to today’s search, keeping one byte per number, once we know the program can run with access limited to what it needs.
 
 Tried on 2026-12-27 and 28, on an Apple M5 Pro with macOS 26.4.1, **on a busy Mac**: other work ran all the time. What counts was written down and committed before the first number (`finding-trial/what-counts.md`), and nothing of it, of the library or of the questions was changed after that.
 
 ## The bar
 
-"Together" is words and Apple's model joined as the plan says, with the bar for "too weak" that the 20 other questions gave.
+"Together" joins the first 50 hits from each list as the plan says. The 20 other questions set the limit for "too weak". Each model has to pass against **both** ways of looking for words.
+
+### Apple's model
 
 | | Needed | Words as today | Any word is enough |
 |---|---|---|---|
@@ -16,6 +18,19 @@ Tried on 2026-12-27 and 28, on an Apple M5 Pro with macOS 26.4.1, **on a busy Ma
 | "Nothing fits", of 10 without an answer | at least 8 | 9: holds | 9: holds |
 
 **The bar isn't reached, so by the plan meaning isn't built with this model.**
+
+### EmbeddingGemma 2
+
+**The bar holds both times, at both widths.** With 768 numbers the gain is 15 above the required 10 against today's words and 10 above it against "any word". With 256 it is 13 and 8 above. The 10 questions without an answer count only in the last column.
+
+| Words joined with the model | Right among the first five | Better by at least 10 | Lost of those with the page's words | "Nothing fits", at least 8 of 10 |
+|---|---|---|---|---|
+| As today, 256 | 38 of 50 | 23 more | none | 8 |
+| Any word, 256 | 37 of 50 | 18 more | none | 8 |
+| As today, 768 | 40 of 50 | 25 more | none | 9 |
+| Any word, 768 | 39 of 50 | 20 more | none | 9 |
+
+The limit for "too weak" came from the same 20 other questions each time. At 256 it was 0.717814 (11 of 13 right, 7 of 7 empty), at 768 it was 0.696330 (12 of 13 right, 7 of 7 empty). The counts use the unrounded limits.
 
 ## What was right among the first five
 
@@ -27,14 +42,19 @@ Tried on 2026-12-27 and 28, on an Apple M5 Pro with macOS 26.4.1, **on a busy Ma
 | Apple's model alone, with its bar | 0 | 0 | 0 | 0 | 9 |
 | As today, and Apple's model | 15 | 0 | 0 | 15 | 9 |
 | Any word, and Apple's model | 19 | 0 | 0 | 19 | 9 |
-| EmbeddingGemma 2, 256 numbers | | | | | |
-| EmbeddingGemma 2, 768 numbers | | | | | |
+| EmbeddingGemma 2 alone, 256 numbers | 18 | 11 | 8 | 37 | 8 |
+| As today, and 256 | 19 | 11 | 8 | 38 | 8 |
+| Any word, and 256 | 19 | 10 | 8 | 37 | 8 |
+| EmbeddingGemma 2 alone, 768 numbers | 19 | 13 | 8 | 40 | 9 |
+| As today, and 768 | 19 | 13 | 8 | 40 | 9 |
+| Any word, and 768 | 19 | 12 | 8 | 39 | 9 |
 | The map alone: right page among three | 14 | 1 | 0 | 15 | 0 |
 
-- **Won by meaning:** none. **Lost by meaning:** one, "Wann fährt der Bus zum Flughafen?". Nothing answers it, and meaning offered two pages all the same.
+- **Won by Apple's model:** none. **Lost by Apple's model:** one, "Wann fährt der Bus zum Flughafen?". Nothing answers it, and the model offered two pages all the same.
 - **Won by "any word" over today:** "How many days of holidays does the staff have?", "What does a whole bike cost to send?", "When does the painter fetch the frames?", "How long are gift cards good for?". They use the page's words, but today's search also wants "how", "does" and "the" to be there. Lost: none.
-- **Nobody found, among others:** "burglars got in last night" (the page says "After a break-in"), "can I bring my puppy along" ("Dogs in the shop"), "Was tun, wenn es brennt?" ("Fire"), "who clears the snow from the sidewalk" (a German page). These are what meaning is for.
-- The place of each right passage, for all 90 questions: `finding-trial/results.md`.
+- **Won with either width** were "who clears the snow from the sidewalk" and "what to do in an earthquake". Both found the right page first, in German and Japanese respectively. Only 768 won "burglars got in last night", only 256 "can I bring my puppy along". At both widths "can a worker approve what it made itself" came third with today's words and sixth with "any word".
+- **Lost with either width** was "does the shop repair wheelchairs with a motor". At 256 "Wann fährt der Bus zum Flughafen?" was lost too. The library answers neither.
+- [All 90 questions by name](finding-trial/results.md), with the place of the first right passage and every win and loss marked for each join.
 
 **About the code** (3,524 functions and types):
 
@@ -45,8 +65,14 @@ Tried on 2026-12-27 and 28, on an Apple M5 Pro with macOS 26.4.1, **on a busy Ma
 | Any word, no limit | 13 | 5 |
 | Apple's model, all six ways, no bar | 0 | 0 |
 | As today, and Apple's model | 13 | 0 |
+| EmbeddingGemma 2 alone, 256 numbers | 15 | 10 |
+| As today, and 256 | 15 | 10 |
+| Any word, and 256 | 15 | 9 |
+| EmbeddingGemma 2 alone, 768 numbers | 15 | 10 |
+| As today, and 768 | 15 | 10 |
+| Any word, and 768 | 14 | 9 |
 
-Task 11 of the plan asks for 5 more without a name. Meaning brings none. "Any word" brings 5, but only without its limit, so without "Nothing fits".
+**Task 11 asks for 5 more of the 15 without a name.** Both widths brought 10 more with today's search and 9 more with "any word", clearing the bar by 5 and 4 respectively. Neither join lost a question. With "any word", "is there enough free disk space to copy the database" fell outside the first five at both widths. Apple's model brought none. "Any word" alone brought 5 only without its limit.
 
 ## Why Apple's model fails here
 
@@ -55,7 +81,9 @@ Task 11 of the plan asks for 5 more without a name. Meaning brings none. "Any wo
 - **It reads 256 tokens.** A piece of 120 words was too long in 802 of 5,417 cases (code: 818 of 4,373), and the end was cut off.
 - **The bar had nothing to hold on to.** Right hits and wrong ones have the same likeness. So the best bar on the 20 questions lets nearly nothing through (a likeness of 0.69 in the judged way; that the limit for "any word" is 0.69 too is chance).
 
-**Would another bar or another way have saved it?** Looked at afterwards, so not part of the verdict:
+### Looked at afterwards
+
+Would another bar or another way have saved Apple's model? These numbers have no part in the verdict.
 
 | No bar at all | Alone | With words as today (15) | With any word (20) |
 |---|---|---|---|
@@ -69,6 +97,34 @@ Task 11 of the plan asks for 5 more without a name. Meaning brings none. "Any wo
 The best of them brings 7 more, not 10, and then no question ever gets "Nothing fits". Joined with "any word", every way also lost one or two questions with the page's words. Shorter pieces help: with one sentence at a time, on the shop's pages only, it found 20 of 38 by itself (by passage 14, any word 15). Joined, that was 18 against 10 or 11 by words without a bar, and nothing more with one.
 
 ## What it costs
+
+### EmbeddingGemma 2
+
+Six threads on the processor, one server slot. The command sandbox refused both the change of priority by `nice` and the load reading by `sysctl -n vm.loadavg` with "Operation not permitted". These times include the local request and reply. The 256 numbers come from the same run as the 768.
+
+| Work | Time | Load |
+|---|---|---|
+| First question, from starting the program through the reply, once | 0.79 s | refused |
+| One question with the model warm, middle of 110 asked one at a time | 24 ms | refused |
+| Whole library, 2,517 passages in 5,417 pieces, sent 16 at a time | 1,094 s (18 min 14 s) | refused |
+| Code, 3,524 functions and types in 4,373 pieces | 739 s (12 min 19 s) | refused |
+| 5,000 short pages, one piece each | about 17 minutes | projected from that run, load refused |
+| 5,000 long pages, like the 47 project documents at about 109 pieces each | about 30½ hours | projected from that run, load refused |
+
+The server used **713 MB** of memory at most (peak resident size). It reported no cut-off input. The estimates use the average time per piece across the whole library. The first question includes opening the model but the Mac may already have held the file in memory. Neither question time includes looking through the table.
+
+**One byte or four.** Rounding each row and question to signed bytes and making each have length one again changed no answer on the 60 questions or the 30 about code. This held at both widths, alone and in both joins. The same plain SQLite table as before, with 200,000 rows of test numbers, gave these results after the server stopped. Times cover comparing all rows and picking the first 50.
+
+| Numbers | Bytes each | File | Four scans from SQLite, ms | Three scans held in memory, ms | Load |
+|---|---|---|---|---|---|
+| 256 | 1 | 63 MB | 24, 22, 23, 24 | 2, 1, 1 | refused |
+| 256 | 4 | 274 MB | 68, 70, 76, 85 | 15, 4, 4 | refused |
+| 768 | 1 | 164 MB | 45, 47, 45, 43 | 3, 3, 3 | refused |
+| 768 | 4 | 821 MB | 162, 157, 218, 191 | 14, 12, 12 | refused |
+
+Both widths stayed within 50 ms with one byte. With four bytes neither did in this run. At 768 the slowest one-byte scan had only 3 ms to spare (load refused). I would take 768 with today's words for the two extra answers and one fewer false hit over 256.
+
+### Apple's model
 
 Load is what `sysctl -n vm.loadavg` said first, on 18 cores.
 
@@ -146,25 +202,28 @@ That service belongs to the Mac, and it is the one that fetches models. Whether 
 - **Stopped hard in the middle, twice:** begun anew, all 640 texts had their numbers once, the same as in an undisturbed run.
 - **Where the model isn't there:** loading fails at once with "Failed to locate embedding model", and the Mac fetches nothing by itself. Asked to, it fetched the one for Japanese, Chinese and Korean: **88 MB, on the disk about 7 seconds after the question,** by the time of its folder. The script itself never heard the answer, because it waited on the thread on which the answer comes. Inside a command sandbox the Mac says "not there" of a model that is there.
 
-## EmbeddingGemma 2: what would have to be loaded
+**EmbeddingGemma 2.** Whether it lives in the box is unknown. The proposed rules allowed the program and its libraries, the Mac's libraries, `/dev/null`, `/dev/urandom`, the model file and a listener on one loopback port. The command sandbox stopped the test before the program ran, with `sandbox-exec: sandbox_apply: Operation not permitted`. Even without that extra box, the graphics chip gave `ggml_metal_init: error: failed to create command queue`. Only the processor ran the trial.
 
-It isn't on this Mac, so its columns are empty. LM Studio is here, without this model. `llama-server` is here (Homebrew, 1.2.0). Whether that version knows the model isn't known: Unsloth's guide asks for one with llama.cpp's change 30054.
+## EmbeddingGemma 2: what was loaded
 
-- **For `llama-server`:** `embeddinggemma-2-Q8_0.gguf` from `huggingface.co/unsloth/embeddinggemma-2-GGUF`, **309,855,520 bytes**. The most exact is `…-BF16.gguf` with 557,950,240, the smallest `…-UD-Q4_K_XL.gguf` with 175,673,856. The guide warns of `F16`. The `mmproj` files are for pictures and sound and aren't needed.
-- **Or for Ollama,** which isn't here: `embeddinggemma-2:270m`, 304 to 378 MB.
-- Google's page says Apache 2.0, no sign-in, over 100 languages, 768 numbers that can be cut to 512, 256 or 128, up to 8,192 tokens. A question gets `task: search result | query: ` in front, a passage `title: … | text: `.
+The text model was already here. The file used was `embeddinggemma-2-Q8_0.gguf`, **309,855,456 bytes**. Homebrew's `llama-server` 1.2.0 could read it. Nothing was fetched. No file for pictures or sound was needed.
 
-The questions, the rules and the scripts are ready for it. If it misses the bar too, meaning goes out of the plan.
+One model read all three languages. Each question began with `task: search result | query: `. Each piece began with `title: … | text: `, with the page's name and headings separated by spaces, or `none` for an empty title. For code the title was the file and the name. The pieces and questions matched the first run byte for byte before the change of prefix.
+
+The server took the mean over the tokens. Each row of 768 numbers was made to have length one. The shorter row was its first 256 numbers, made to have length one again. As in way 1, the rows of a passage were averaged and the result made to have length one. Each width had one list and one limit across languages. The code kept the limit from the library.
+
+The server warned about the types of two special tokens on loading. The numbers here are for that file and server as they ran. NumPy warned about arithmetic in the comparisons. A second calculation of the same products at higher precision found no nonfinite score and the same first five in the same order for every question at both widths and byte sizes.
 
 ## How to do it again
 
 1. `python3 docs/notes/finding-trial/cut.py . lib.jsonl code.jsonl` cuts the library (every `.md` at commit 6f20fc5a and the 300 pages of the shop) and the code, and checks that each question has a right passage.
 2. The other scripts are over 300 lines together, so they aren't in the repository. `embed.swift` asks Apple's models; `pieces.py` cuts the pieces; `judge.py` and `show.py` count and compare; `after.py`, `sentence.py` and `sentences.py` are the looks afterwards and `NLEmbedding`; `table.py` writes `results.md`; `bytes.py` compares one byte with four; `kill.py`, `probe.swift` and the `.sb` files are the box and the hard stops; `tags/`, `compare/` and `trial_times.rs` are tree-sitter, the 200,000 rows and the claims.
-3. The rules in `what-counts.md` are enough to write them anew.
+3. For EmbeddingGemma 2 use the same pieces. Start `llama-server` with `--offline --host 127.0.0.1 --port PORT --embedding --model FILE --pooling mean --device none --gpu-layers 0 --no-op-offload --threads 6 --threads-batch 6 --threads-http 1 --parallel 1 --no-webui -c 8192 -b 2048 -ub 2048`, substituting a free port and the local file. Send the prefixed texts in `input` to `/v1/embeddings`. Use the single-list setting of `Meaning` and the same `bar`, `anew`, `join` and `place` as before. Keep both limits fixed when rounding to one byte.
+4. [What counts](finding-trial/what-counts.md) gives the rules as written before the first run.
 
 ## What isn't known
 
-- **Whether a good model reaches the bar.** This trial says that Apple's doesn't, not that meaning is useless.
+- **Whether the same limits will work elsewhere.** The 20 questions set them for one library. At 256, one more false hit on the ten questions without an answer would have missed the bar.
 - **How real people and agents ask.** One writer made the pages and the questions. 14 of the 20 with the page's words are typed like in a search field, which suits today's search. In real life there are more sentences, and "any word" would win more.
 - **How to say "Nothing fits" with "any word".** A limit of 0.69 came from the 20 questions. Looked at afterwards, 0.6 gives the same and 0.5 lets two of ten through. That needs questions of its own.
 - **Questions that turned out weak:** "leasing handover paper" and "winter storage bike 60" are too close to their pages, and "can a worker approve what it made itself" has right passages in four places. They stayed as they were.
