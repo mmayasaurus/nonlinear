@@ -64,7 +64,8 @@ export function AccountAdd({ accounts, writing, isSaving = false, off, refused, 
   const countOf = ({ program, own_key }: Kind) =>
     accounts.filter((one) => one.program === program && one.own_key === own_key).length
   const kind = kinds.find(({ id }) => id === picked) ?? kinds[0]
-  const label = typed ?? freeLabel(kind.name, countOf(kind), accounts)
+  const free = freeLabel(kind.name, countOf(kind), accounts)
+  const label = typed ?? free
   const wanted = label.trim()
   const isTaken = accounts.some((one) => one.label.toLowerCase() === wanted.toLowerCase())
   // While it is on its way the new account may arrive in the list before the answer does.
@@ -135,7 +136,11 @@ export function AccountAdd({ accounts, writing, isSaving = false, off, refused, 
           label="What do you want to call it?"
           width={300}
           value={label}
-          onChange={(text) => { writing.write(NAME, text) }}
+          onChange={(text) => {
+            // Put back by hand to what stood there: then nothing is written.
+            if (text === free) writing.throwAway(NAME)
+            else writing.write(NAME, text)
+          }}
           error={trouble}
           autoComplete="off"
         />

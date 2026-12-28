@@ -1,9 +1,11 @@
+import { useRef, type ReactElement, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
@@ -113,12 +115,22 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
     name: label,
     faces: users.length > 0 && users.map((one) => <Portrait key={one.id} name={one.name} face={one.portrait} size={26} />),
   }
-  const again = <Button onPress={onAskAgain} isPending={isAsking} off={off} label={`Ask again ${label}`}>Ask again</Button>
-  // The words before it name the account for whoever can't see the line.
-  // Always the same button, by its key: it keeps the focus when "Never mind" comes in beside it.
-  const signIn = (look: 'primary' | 'secondary', said: string) => [
-    <Button key="sign-in" look={look} onPress={onSignIn} off={off} label={`${said} ${label}`}>{said}</Button>,
-  ]
+  // The button that had the focus can go: after "Never mind", or when the line changes by
+  // itself. Then the main one that is there now gets it, which is the last.
+  const box = useRef<HTMLSpanElement>(null)
+  const mainOne = () => [...(box.current?.querySelectorAll<HTMLElement>('button, a, [role=link]') ?? [])].at(-1)
+  /** By its `key` a button stays the same one: "Sign in…" keeps the focus when it becomes "Open
+      it again" and "Never mind" comes in before it. */
+  const act = (...buttons: ReactElement[]) => (
+    <span ref={box} className="account-does">
+      {buttons.map((one) => <Goes key={one.key} returnTo={mainOne}>{one}</Goes>)}
+    </span>
+  )
+  // The words before the name of the account are those of the button.
+  const again = act(<Button key="again" onPress={onAskAgain} isPending={isAsking} off={off} label={`Ask again ${label}`}>Ask again</Button>)
+  const signIn = (look: 'primary' | 'secondary', said: string) => (
+    <Button key="sign-in" look={look} onPress={onSignIn} off={off} label={`${said} ${label}`}>{said}</Button>
+  )
 
   if (isOpen) {
     return (
@@ -128,10 +140,10 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
         mark={is === 'paid' ? <KeyMark isPaid /> : <StatusMark kind="progress" silent />}
         state={`${maker}’s own sign-in is open in Terminal`}
         tone="ink"
-        action={[
+        action={act(
           <Button key="never-mind" look="quiet" onPress={onNeverMind} label={`Never mind ${label}`}>Never mind</Button>,
-          ...signIn('secondary', 'Open it again'),
-        ]}
+          signIn('secondary', 'Open it again'),
+        )}
       >
         <p>
           Follow it there. It may send you to your browser. When you are done, this line changes by itself.
@@ -147,14 +159,19 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
           {...line}
           mark={<StatusMark kind="done" silent />}
           state={words}
-          action={
-            <Menu label={label} button={<IconButton icon="more" label={`More about ${label}`} size={32} iconSize={18} />}>
+          action={act(
+            <Menu
+              key="more"
+              label={label}
+              button={<IconButton icon="more" label={`More about ${label}`} size={32} iconSize={18} />}
+              returnTo={mainOne}
+            >
               <MenuItem icon="undo" off={off} onAction={onAskAgain}>Ask again</MenuItem>
               <MenuItem icon="key" off={off} onAction={onSignIn} note={`Opens ${maker}’s own sign-in in Terminal`}>
                 Sign in again…
               </MenuItem>
-            </Menu>
-          }
+            </Menu>,
+          )}
         />
       )
     case 'own':
@@ -163,7 +180,7 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
           {...line}
           mark={<KeyMark />}
           state={words}
-          action={guide !== null && <Button href={guide} icon="link" label={`Its maker’s guide for ${label}`}>Its maker’s guide</Button>}
+          action={guide !== null && act(<Button key="guide" href={guide} icon="link" label={`Its maker’s guide for ${label}`}>Its maker’s guide</Button>)}
         >
           <p>
             The key goes into its own settings, and you put it there yourself. Nonlinear never sees it, so it can’t
@@ -173,13 +190,13 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
       )
     case 'paid':
       return (
-        <SettingsLine {...line} mark={<KeyMark isPaid />} state={words} tone="stuck" action={signIn('primary', 'Sign in…')}>
+        <SettingsLine {...line} mark={<KeyMark isPaid />} state={words} tone="stuck" action={act(signIn('primary', 'Sign in…'))}>
           <p>Each request costs money, and your plan isn’t used. Sign in with your plan instead.</p>
         </SettingsLine>
       )
     case 'out':
       return (
-        <SettingsLine {...line} mark={<StatusMark kind="todo" silent />} state={words} tone="prog" action={signIn('secondary', 'Sign in…')}>
+        <SettingsLine {...line} mark={<StatusMark kind="todo" silent />} state={words} tone="prog" action={act(signIn('secondary', 'Sign in…'))}>
           <p>
             {who && `${who} can’t start until you sign in. `}The sign-in is {maker}’s own and opens in Terminal.
           </p>
@@ -198,6 +215,11 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
         </SettingsLine>
       )
   }
+}
+
+/** Around a button that can go while it has the focus. */
+function Goes({ returnTo, children }: { returnTo: ReturnTo; children: ReactNode }) {
+  return <span ref={useGoesAway<HTMLSpanElement>(returnTo)} className="account-does">{children}</span>
 }
 
 function KeyMark({ isPaid = false }: { isPaid?: boolean }) {

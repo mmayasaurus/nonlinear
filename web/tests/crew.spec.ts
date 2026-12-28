@@ -678,27 +678,49 @@ test('an account counts as signed in only once its program says so', async ({ pa
   await expect(codex).toContainText('Until then each request still costs money.')
   await expect(codex).not.toContainText('Signed in with a plan')
   expect(await did(page)).toEqual([['sign in', 'Codex']])
-  // Whoever gives up sees again how it really is.
-  await press(page, 'Never mind Codex')
+  // Whoever gives up sees again how it really is. The focus goes to the button that is left,
+  // and a second Enter isn't for that one.
+  await button(page, 'Never mind Codex').focus()
+  await meanwhile(page, async () => {
+    await page.keyboard.press('Enter')
+    await until(page, () => expect(button(page, 'Sign in… Codex')).toBeFocused({ timeout: 100 }))
+    await page.keyboard.press('Enter')
+  })
   await expect(codex).toContainText('Runs on a paid key')
   await expect(codex).not.toContainText('open in Terminal')
-  await rested(page)
 
   // The program doesn't say: that is what the line shows, and not a sign-in that came to nothing.
+  // The line changed by itself, and its new button has the focus. A key that was on its way
+  // isn't for that.
   await press(page, 'Sign in… Codex')
   await rested(page)
-  await tell(page, 'gallery-says', 'Codex=unknown')
+  await expect(button(page, 'Open it again Codex')).toBeFocused()
+  await meanwhile(page, async () => {
+    await tell(page, 'gallery-says', 'Codex=unknown')
+    await until(page, () => expect(button(page, 'Ask again Codex')).toBeFocused({ timeout: 100 }))
+    await page.keyboard.press('Enter')
+  })
+  expect(await didOnly(page, 'ask again')).toEqual([])
   await expect(codex).toContainText('Not knownCodex didn’t answer within 10 seconds.')
   await expect(codex).not.toContainText('open in Terminal')
   await expect(codex).not.toContainText('Signed in with a plan')
   await expect(codex.getByRole('button')).toHaveText(['Ask again'])
   await tell(page, 'gallery-signed-in', 'Codex')
   await expect(codex).toContainText('Signed in with a plan')
+  await expect(button(page, 'More about Codex')).toBeFocused()
   await rested(page)
   // "Sign in again…" opens the sign-in, and doesn't only ask.
   await press(page, 'More about Codex')
   await page.getByRole('menuitem', { name: /Sign in again/ }).press('Enter')
   expect(await did(page)).toEqual(Array(3).fill(['sign in', 'Codex']))
+  // The same if its menu is open when the line changes.
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await press(page, 'More about Codex')
+  await expect(page.getByRole('menuitem', { name: 'Ask again' })).toBeFocused()
+  await tell(page, 'gallery-says', 'Codex=unknown')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(button(page, 'Ask again Codex')).toBeFocused()
+  await rested(page)
 
   await expect(line(page, 'Gemini, in Antigravity')).toContainText('Antigravity isn’t on this Mac')
   await expect(line(page, 'Gemini, in Antigravity')).toContainText('agent-e can’t start without it. Install Antigravity first')
@@ -731,6 +753,15 @@ test('adding an account: its name goes along with the program until somebody wri
   await dialog(page).getByRole('radio', { name: 'GLM' }).focus()
   await page.keyboard.press('ArrowUp')
   await expect(name).toHaveValue('For the weekend')
+  // Put back by hand to what stood there, it goes along with the program again, and nothing is
+  // left to go on writing.
+  await dialog(page).getByRole('radio', { name: 'Codex' }).press('ArrowUp')
+  await name.fill('Claude, account 3')
+  await press(page, 'Cancel')
+  await press(page, 'Add an account')
+  await dialog(page).getByRole('radio', { name: 'Claude' }).press('ArrowDown')
+  await expect(name).toHaveValue('Codex, account 2')
+  await name.fill('For the weekend')
   // "Cancel" adds nothing, and keeps the name and the program.
   await press(page, 'Cancel')
   expect(await did(page)).toEqual([])

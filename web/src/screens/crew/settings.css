@@ -12,6 +12,11 @@
     gap: 8px;
   }
 
+  /* Only there to see that a button goes. The buttons stand in the line itself. */
+  .account-does {
+    display: contents;
+  }
+
   .settings-asked {
     display: flex;
     align-items: baseline;
