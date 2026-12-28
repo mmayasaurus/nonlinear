@@ -138,7 +138,7 @@ fn fits(new: &NewAccount) -> Result<(), CoreError> {
     Err(CoreError::Invalid(why.into()))
 }
 
-fn all(conn: &Connection) -> Result<Vec<Account>, CoreError> {
+pub(crate) fn all(conn: &Connection) -> Result<Vec<Account>, CoreError> {
     let kept: Option<String> = conn
         .query_row(
             "SELECT value FROM settings WHERE key = ?1",

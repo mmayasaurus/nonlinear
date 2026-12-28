@@ -245,7 +245,8 @@ fn other_than(field: Field, value: &Value) -> Value {
         (Field::State, _) => json!("paused"),
         (Field::Priority | Field::Position, _) => json!(2),
         (Field::ProofRules, _) => json!({ "*": "checks" }),
-        (Field::Teams | Field::Repos, _) => json!(["OTH"]),
+        (Field::Teams, _) => json!(["OTH"]),
+        (Field::Repos, _) => json!(["other/one"]),
         (Field::StartsOn | Field::DueOn | Field::CheckAgainOn, _) => json!("2030-01-01"),
         _ => json!("Something else"),
     }

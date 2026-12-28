@@ -13,7 +13,10 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{CopyKind, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, What};
+use nonlinear_core::{
+    CopyKind, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, PullState, RepoFacts, RepoSeen,
+    SeenPull, What,
+};
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::types::Value;
@@ -33,6 +36,21 @@ pub fn seed(b: &Bench, kind: &str, sql: &str) {
             tx.event(kind, None, json!(null), json!(null))
         })
         .unwrap();
+}
+
+/// Keeps a choice, or a draft over whatever is there by then: for tests that aren't about
+/// two windows with the same draft.
+pub fn keep(
+    b: &Bench,
+    key: &str,
+    value: serde_json::Value,
+) -> Result<(), nonlinear_core::CoreError> {
+    if !key.starts_with("draft.") {
+        return b.store.set_pref(&owner_ctx(), key, value);
+    }
+    let there = b.store.drafts_named(&[key.to_owned()])?;
+    let text = there.first().and_then(|draft| draft.value["text"].as_str());
+    b.store.set_draft(&owner_ctx(), key, text, value)
 }
 
 pub fn new_issue(title: &str) -> NewIssue {
@@ -121,6 +139,7 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Labels => format!("{:?}", basics.labels),
             Part::Crew => format!("{:?} {:?}", basics.crew, basics.retired),
             Part::Prefs => format!("{:?}", basics.prefs),
+            Part::Drafts => format!("{:?}", b.store.drafts().unwrap()),
             Part::Asks => format!("{:?}", b.store.open_asks().unwrap()),
             // With the names that stand for its numbers.
             Part::Brain => rows(
@@ -152,6 +171,56 @@ pub fn led_by(b: &Bench, crew: i64) {
          INSERT INTO project_roles(project_id, role, crew_id) VALUES(1, 'orchestrator', {crew})"
     );
     seed(b, "seed", &project);
+}
+
+// ---- GitHub ----
+
+/// Links repositories to a team that has none.
+pub fn link(b: &Bench, team: &str, repos: &[&str]) {
+    let team = What::Team(team.into());
+    edits::change_it(b, team, Field::Repos, json!([]), json!(repos)).unwrap();
+}
+
+/// What is told at 2000 by GitHub's clock happened after everything else until now.
+fn seen_as(b: &Bench, repo: &str, name: &str) -> RepoSeen {
+    RepoSeen {
+        linked_as: repo.into(),
+        answered_at: 1000,
+        ahead: Some(b.store.now() - 1999),
+        last_look: None,
+        whole: true,
+        facts: Some(RepoFacts {
+            github_id: 5,
+            name: name.into(),
+            private: false,
+            default_branch: "main".into(),
+        }),
+    }
+}
+
+/// GitHub says that the pull request of this branch is in this state now.
+pub fn see_a_pull(b: &Bench, repo: &str, number: u32, branch: &str, state: PullState) {
+    let pull = SeenPull {
+        number,
+        title: "A title".into(),
+        body: String::new(),
+        branch: branch.into(),
+        base: "main".into(),
+        commit: "1234567".into(),
+        state,
+        from: Some(repo.into()),
+        by_a_person: true,
+        created_at: 2000,
+        merged_at: (state == PullState::Merged).then_some(2000),
+        closed_at: matches!(state, PullState::Merged | PullState::Closed).then_some(2000),
+        updated_at: 2000,
+    };
+    b.store.saw_pulls(&seen_as(b, repo, repo), &[pull]).unwrap();
+}
+
+/// GitHub says that a repository has another name now.
+pub fn see_a_new_name(b: &Bench, repo: &str, name: &str) {
+    b.store.saw_pulls(&seen_as(b, repo, name), &[]).unwrap();
 }
 
 // ---- What can happen ----
@@ -191,6 +260,8 @@ pub enum Step {
     Unrelate(usize, usize),
     MoveToTeam(usize, bool),
     Rename(usize),
+    /// GitHub says how a pull request is: which one, the issue that it names, and its state.
+    Pull(u32, usize, usize),
     /// So many times two minutes, in which nobody says anything.
     Pass(i64),
     /// What no call does yet.
@@ -244,6 +315,8 @@ pub fn step() -> impl Strategy<Value = Step> {
         1 => (issue(), issue()).prop_map(|(a, b)| Step::Unrelate(a, b)),
         1 => (issue(), any::<bool>()).prop_map(|(at, team)| Step::MoveToTeam(at, team)),
         1 => agent().prop_map(Step::Rename),
+        3 => (1..4_u32, issue(), 0..PullState::ALL.len())
+            .prop_map(|(number, at, state)| Step::Pull(number, at, state)),
         2 => (1..25_i64).prop_map(Step::Pass),
     ]
 }
@@ -479,6 +552,17 @@ impl World {
                 let name = format!("agent-{}", self.renamed);
                 let _ = store.rename_crew(&owner, self.agents[*who].id, &name);
             }
+            Step::Pull(number, at, state) => {
+                let teams = edits::basics(&self.b).teams;
+                if teams
+                    .iter()
+                    .any(|one| one.prefix == "TST" && one.repos.is_empty())
+                {
+                    link(&self.b, "TST", &["a/b"]);
+                }
+                let state = PullState::ALL[*state];
+                see_a_pull(&self.b, "a/b", *number, &self.issue(*at), state);
+            }
             Step::Pass(times) => {
                 for _ in 0..*times {
                     // As long as it can be without passing for a sleep.
@@ -586,6 +670,23 @@ pub fn an_edit(b: &Bench, id: &str, which: usize, to: usize, other: &str) -> Opt
 /// Writes down everything that `read` asks from now on. As it is asked, with a `?` for
 /// each value: with the values written in, SQLite can choose another way.
 pub fn listen_to_reading(b: &Bench) -> Arc<Mutex<Vec<String>>> {
+    listen(|write_down| {
+        b.store
+            .with_reader(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?))
+    })
+}
+
+/// The same for everything that is asked in a change.
+pub fn listen_to_writing(b: &Bench) -> Arc<Mutex<Vec<String>>> {
+    listen(|write_down| {
+        b.store
+            .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?))
+    })
+}
+
+fn listen(
+    begin: impl FnOnce(Box<dyn FnMut(TraceEvent<'_>) + Send>) -> Result<(), nonlinear_core::CoreError>,
+) -> Arc<Mutex<Vec<String>>> {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let list = Arc::clone(&heard);
     let write_down = move |event: TraceEvent<'_>| {
@@ -593,9 +694,7 @@ pub fn listen_to_reading(b: &Bench) -> Arc<Mutex<Vec<String>>> {
             list.lock().unwrap().push(statement.sql().into_owned());
         }
     };
-    b.store
-        .with_reader(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?))
-        .unwrap();
+    begin(Box::new(write_down)).unwrap();
     heard
 }
 

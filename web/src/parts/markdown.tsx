@@ -726,7 +726,12 @@ function countAll(watch: Watch) {
     `dir="auto"` means the same, but WebKit looks for that letter anew for everything that is put into the piece. If there
     are only numbers, that is the whole piece each time, and a long one takes seconds. */
 function runs(node: unknown): 'rtl' | 'ltr' {
-  const [first = ''] = /[\p{L}\u200e\u200f\u061c]/u.exec(wordsOf(node)) ?? []
+  return runsOf(wordsOf(node))
+}
+
+/** The same for a text that is shown as it was written, line by line. */
+export function runsOf(text: string): 'rtl' | 'ltr' {
+  const [first = ''] = /[\p{L}\u200e\u200f\u061c]/u.exec(text) ?? []
   return rightToLeft.test(first) || first === '\u200f' || first === '\u061c' ? 'rtl' : 'ltr'
 }
 
