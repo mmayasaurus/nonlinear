@@ -515,7 +515,7 @@ test.describe('the page of an issue', () => {
   })
 
   test('files go on it from the button and by dropping them, one after the other, and a second one with the same name is its next version', async ({ nonlinear, openWindow }) => {
-    const { id, page } = await opened({ nonlinear, openWindow })
+    const { id, page } = await opened({ nonlinear, openWindow }, {}, true)
     const files = part(page, 'Files')
     const buffer = Buffer.from('a,b')
     await files.locator('input[type=file]').setInputFiles([{ name: 'one.csv', mimeType: 'text/csv', buffer }, { name: 'two.txt', mimeType: 'text/plain', buffer }])
@@ -528,6 +528,20 @@ test.describe('the page of an issue', () => {
     })
     await page.locator('.issue-page').dispatchEvent('drop', { dataTransfer: data })
     await expect(files.locator('.file-chip').filter({ hasText: 'one.csv' })).toContainText('Version 2')
+    // As long as a file has no screen, its link opens it on the Mac. That call never gets there, so
+    // that no test starts an app.
+    const asked: unknown[] = []
+    await page.route('**/v1/call', async (route) => {
+      const { op } = route.request().postDataJSON() as { op: { window?: { open_file?: unknown } } }
+      if (!op.window?.open_file) return route.fallback()
+      asked.push(op.window.open_file)
+      await route.fulfill({ status: 500, json: { message: 'Nothing on this Mac opens that.' } })
+    })
+    await page.mouse.move(3, 3)
+    await files.getByRole('link', { name: /one\.csv/ }).click()
+    await expect(page.locator('.toast', { hasText: 'The file wasn’t opened.' })).toBeVisible()
+    expect(asked).toEqual([{ id: (await there(nonlinear, id)).attachments.find(({ name }) => name === 'one.csv')?.id, version: null }])
+    expect(new URL(page.url()).pathname).toBe(`/issue/${id}`)
     expect((await there(nonlinear, id)).attachments.map(({ name, versions }) => [name, versions.length]).sort()).toEqual([['one.csv', 2], ['two.txt', 1]])
   })
 

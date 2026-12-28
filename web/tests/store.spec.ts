@@ -21,7 +21,7 @@ async function twoIssues(call: Asks['call']) {
 
 test('the page takes its key as the app gives it, and keeps it nowhere', async ({ openWindow }) => {
   const page = await openWindow({ region: 'AT' })
-  await expect(page.getByRole('heading', { name: 'Nonlinear' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'All issues' })).toBeVisible()
   await expect(page.locator('main')).not.toHaveAttribute('aria-busy')
   const found = await page.evaluate(() => {
     // WebKit complains about whoever reads this one.
