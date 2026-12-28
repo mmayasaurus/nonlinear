@@ -2461,6 +2461,7 @@ dependencies = [
  "httpdate",
  "keyring-core",
  "log",
+ "nonlinear-core",
  "nonlinear-linear",
  "rand",
  "serde_json",
