@@ -5578,9 +5578,206 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "SignsInForYou.dc.html": {
+   "x": 0,
+   "y": 68260,
+   "w": 1440,
+   "h": 900,
+   "title": "May your agents sign in for you?",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SignedOutAsks.dc.html": {
+   "x": 1520,
+   "y": 68260,
+   "w": 1440,
+   "h": 900,
+   "title": "Signed out: asks you first",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SignedOutAsksDark.dc.html": {
+   "x": 3040,
+   "y": 68260,
+   "w": 1440,
+   "h": 900,
+   "title": "Signed out: asks you first, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "SignedOutWantsYou.dc.html": {
+   "x": 4560,
+   "y": 68260,
+   "w": 1440,
+   "h": 900,
+   "title": "Signed out: Claude wants your password",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SignedOutOther.dc.html": {
+   "x": 6080,
+   "y": 68260,
+   "w": 1440,
+   "h": 900,
+   "title": "Signed out: browser has another account",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SignedOutSame.dc.html": {
+   "x": 7600,
+   "y": 68260,
+   "w": 1440,
+   "h": 900,
+   "title": "Signed out: is it still the same account?",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SignedInNews.dc.html": {
+   "x": 9120,
+   "y": 68260,
+   "w": 1440,
+   "h": 900,
+   "title": "Inbox: Merino signed in to Claude, account 1 for you",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountChoices.dc.html": {
+   "x": 0,
+   "y": 69390,
+   "w": 1440,
+   "h": 900,
+   "title": "Account choices, quiet",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountChoicesSmall.dc.html": {
+   "x": 1520,
+   "y": 69390,
+   "w": 960,
+   "h": 640,
+   "title": "Account choices, quiet, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountMovesItself.dc.html": {
+   "x": 2560,
+   "y": 69390,
+   "w": 1440,
+   "h": 900,
+   "title": "Moving agents between accounts: before and after",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountLimited.dc.html": {
+   "x": 4080,
+   "y": 69390,
+   "w": 1440,
+   "h": 900,
+   "title": "An account limited by its company",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountsMany.dc.html": {
+   "x": 5600,
+   "y": 69390,
+   "w": 1440,
+   "h": 900,
+   "title": "AI accounts: nine accounts of six companies",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountsManyDark.dc.html": {
+   "x": 7120,
+   "y": 69390,
+   "w": 1440,
+   "h": 900,
+   "title": "AI accounts: nine accounts of six companies, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "AccountsManySmall.dc.html": {
+   "x": 8640,
+   "y": 69390,
+   "w": 960,
+   "h": 640,
+   "title": "AI accounts: nine accounts of six companies, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "NightAsk.dc.html": {
+   "x": 0,
+   "y": 70520,
+   "w": 1440,
+   "h": 900,
+   "title": "May this account also work at night?",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "NightAskDark.dc.html": {
+   "x": 1520,
+   "y": 70520,
+   "w": 1440,
+   "h": 900,
+   "title": "May this account also work at night?, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "ChangedMeanwhile.dc.html": {
+   "x": 3040,
+   "y": 70520,
+   "w": 1440,
+   "h": 900,
+   "title": "A setting changed in another window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "HooksMany.dc.html": {
+   "x": 4560,
+   "y": 70520,
+   "w": 1440,
+   "h": 900,
+   "title": "Hooks, with six programs",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AgentRunsOn.dc.html": {
+   "x": 6080,
+   "y": 70520,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding an agent: Runs on, grouped by company",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageNotTold.dc.html": {
+   "x": 7600,
+   "y": 70520,
+   "w": 1440,
+   "h": 900,
+   "title": "Usage and stats: programs that don\u2019t tell",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "CanvasAll.dc.html": {
    "x": 0,
-   "y": 68490,
+   "y": 71880,
    "w": 1440,
    "h": 900,
    "title": "All canvases of a project",
@@ -5590,7 +5787,7 @@
   },
   "CanvasEmpty.dc.html": {
    "x": 1520,
-   "y": 68490,
+   "y": 71880,
    "w": 1440,
    "h": 900,
    "title": "An empty canvas, and how one begins",
@@ -5600,7 +5797,7 @@
   },
   "CanvasSketch.dc.html": {
    "x": 3040,
-   "y": 68490,
+   "y": 71880,
    "w": 1440,
    "h": 900,
    "title": "A sketch by hand, and the screen made from it",
@@ -5610,7 +5807,7 @@
   },
   "CanvasMark.dc.html": {
    "x": 0,
-   "y": 69620,
+   "y": 73010,
    "w": 1440,
    "h": 900,
    "title": "Marking a spot, an area and a part, and writing the note",
@@ -5620,7 +5817,7 @@
   },
   "CanvasThread.dc.html": {
    "x": 1520,
-   "y": 69620,
+   "y": 73010,
    "w": 1440,
    "h": 900,
    "title": "The answer to a note, while the screen changes",
@@ -5630,7 +5827,7 @@
   },
   "CanvasMarkDark.dc.html": {
    "x": 3040,
-   "y": 69620,
+   "y": 73010,
    "w": 1440,
    "h": 900,
    "title": "Marking, dark",
@@ -5639,7 +5836,7 @@
   },
   "CanvasWait.dc.html": {
    "x": 4560,
-   "y": 69620,
+   "y": 73010,
    "w": 960,
    "h": 640,
    "title": "An agent waits for the next note, smallest window",
@@ -5649,7 +5846,7 @@
   },
   "CanvasTalk.dc.html": {
    "x": 0,
-   "y": 70750,
+   "y": 74140,
    "w": 1440,
    "h": 900,
    "title": "Talking beside the canvas, with the agent\u2019s work",
@@ -5659,7 +5856,7 @@
   },
   "CanvasTwo.dc.html": {
    "x": 1520,
-   "y": 70750,
+   "y": 74140,
    "w": 1440,
    "h": 900,
    "title": "Two agents at once",
@@ -5669,7 +5866,7 @@
   },
   "CanvasTalkSmall.dc.html": {
    "x": 3040,
-   "y": 70750,
+   "y": 74140,
    "w": 960,
    "h": 640,
    "title": "Talking beside the canvas, smallest window",
@@ -5679,7 +5876,7 @@
   },
   "CanvasVersions.dc.html": {
    "x": 0,
-   "y": 71880,
+   "y": 75270,
    "w": 1440,
    "h": 900,
    "title": "Several versions, and picking one",
@@ -5689,7 +5886,7 @@
   },
   "CanvasChanged.dc.html": {
    "x": 1520,
-   "y": 71880,
+   "y": 75270,
    "w": 1440,
    "h": 900,
    "title": "What changed between two versions",
@@ -5699,7 +5896,7 @@
   },
   "CanvasIssues.dc.html": {
    "x": 3040,
-   "y": 71880,
+   "y": 75270,
    "w": 1440,
    "h": 900,
    "title": "Turn into issues",
@@ -5709,7 +5906,7 @@
   },
   "CanvasTry.dc.html": {
    "x": 4560,
-   "y": 71880,
+   "y": 75270,
    "w": 1440,
    "h": 900,
    "title": "Try it, in a window of its own",
@@ -5719,7 +5916,7 @@
   },
   "CanvasVersionsDark.dc.html": {
    "x": 6080,
-   "y": 71880,
+   "y": 75270,
    "w": 1440,
    "h": 900,
    "title": "Several versions, dark",
@@ -5728,7 +5925,7 @@
   },
   "CanvasGuess.dc.html": {
    "x": 0,
-   "y": 73010,
+   "y": 76400,
    "w": 1440,
    "h": 900,
    "title": "A note that isn\u2019t sure of its place",
@@ -5738,7 +5935,7 @@
   },
   "CanvasLost.dc.html": {
    "x": 1520,
-   "y": 73010,
+   "y": 76400,
    "w": 1440,
    "h": 900,
    "title": "A note that lost its place",
@@ -5748,7 +5945,7 @@
   },
   "CanvasPlace.dc.html": {
    "x": 3040,
-   "y": 73010,
+   "y": 76400,
    "w": 960,
    "h": 640,
    "title": "Putting a note elsewhere, smallest window",
@@ -5758,7 +5955,7 @@
   },
   "CanvasList.dc.html": {
    "x": 0,
-   "y": 74140,
+   "y": 77530,
    "w": 1440,
    "h": 900,
    "title": "The list of all things, for the keyboard and VoiceOver",
@@ -5768,7 +5965,7 @@
   },
   "CanvasIssue.dc.html": {
    "x": 1520,
-   "y": 74140,
+   "y": 77530,
    "w": 1440,
    "h": 900,
    "title": "A canvas on the page of an issue",
@@ -5778,7 +5975,7 @@
   },
   "CanvasListSmall.dc.html": {
    "x": 3040,
-   "y": 74140,
+   "y": 77530,
    "w": 960,
    "h": 640,
    "title": "The list of all things, smallest window",
@@ -5788,7 +5985,7 @@
   },
   "CanvasNoAnswer.dc.html": {
    "x": 0,
-   "y": 75270,
+   "y": 78660,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer",
@@ -5798,7 +5995,7 @@
   },
   "CanvasNoAnswerDark.dc.html": {
    "x": 1520,
-   "y": 75270,
+   "y": 78660,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer, dark",
@@ -5807,7 +6004,7 @@
   },
   "CanvasNoAnswerClose.dc.html": {
    "x": 3040,
-   "y": 75270,
+   "y": 78660,
    "w": 960,
    "h": 640,
    "title": "Closing the window before it is saved, smallest window",
@@ -5817,7 +6014,7 @@
   },
   "Code.dc.html": {
    "x": 0,
-   "y": 76630,
+   "y": 80020,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, live while an agent works",
@@ -5827,7 +6024,7 @@
   },
   "CodeBeside.dc.html": {
    "x": 1520,
-   "y": 76630,
+   "y": 80020,
    "w": 1440,
    "h": 900,
    "title": "One changed file: old and new beside each other",
@@ -5837,7 +6034,7 @@
   },
   "CodeBelow.dc.html": {
    "x": 3040,
-   "y": 76630,
+   "y": 80020,
    "w": 1440,
    "h": 900,
    "title": "One changed file: one below the other",
@@ -5847,7 +6044,7 @@
   },
   "CodeDark.dc.html": {
    "x": 4560,
-   "y": 76630,
+   "y": 80020,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, dark",
@@ -5856,7 +6053,7 @@
   },
   "CodeSmall.dc.html": {
    "x": 6080,
-   "y": 76630,
+   "y": 80020,
    "w": 960,
    "h": 640,
    "title": "The code of an issue, smallest window",
@@ -5866,7 +6063,7 @@
   },
   "CodeNote.dc.html": {
    "x": 0,
-   "y": 77760,
+   "y": 81150,
    "w": 1440,
    "h": 900,
    "title": "Marking lines and writing a note",
@@ -5876,7 +6073,7 @@
   },
   "CodeNotes.dc.html": {
    "x": 1520,
-   "y": 77760,
+   "y": 81150,
    "w": 1440,
    "h": 900,
    "title": "The agent\u2019s answer, right at the lines",
@@ -5886,7 +6083,7 @@
   },
   "CodeAgents.dc.html": {
    "x": 3040,
-   "y": 77760,
+   "y": 81150,
    "w": 1440,
    "h": 900,
    "title": "Several agents at work, beside each other",
@@ -5896,7 +6093,7 @@
   },
   "CodeChat.dc.html": {
    "x": 4560,
-   "y": 77760,
+   "y": 81150,
    "w": 1440,
    "h": 900,
    "title": "A chat beside the code, with the agent\u2019s issues and pull requests",
@@ -5906,7 +6103,7 @@
   },
   "CodeEdit.dc.html": {
    "x": 0,
-   "y": 78890,
+   "y": 82280,
    "w": 1440,
    "h": 900,
    "title": "Writing by hand, while an agent writes in the same file",
@@ -5916,7 +6113,7 @@
   },
   "CodeBoth.dc.html": {
    "x": 1520,
-   "y": 78890,
+   "y": 82280,
    "w": 1440,
    "h": 900,
    "title": "You both changed the same lines",
@@ -5926,7 +6123,7 @@
   },
   "CodeGone.dc.html": {
    "x": 3040,
-   "y": 78890,
+   "y": 82280,
    "w": 1440,
    "h": 900,
    "title": "An agent\u2019s write took your lines out",
@@ -5936,7 +6133,7 @@
   },
   "CodeFind.dc.html": {
    "x": 0,
-   "y": 80020,
+   "y": 83410,
    "w": 1440,
    "h": 900,
    "title": "Finding a file or a word",
@@ -5946,7 +6143,7 @@
   },
   "CodeError.dc.html": {
    "x": 1520,
-   "y": 80020,
+   "y": 83410,
    "w": 1440,
    "h": 900,
    "title": "An error, with its explanation",
@@ -5956,7 +6153,7 @@
   },
   "CodeTerminal.dc.html": {
    "x": 0,
-   "y": 81150,
+   "y": 84540,
    "w": 1440,
    "h": 900,
    "title": "The terminal below",
@@ -5966,7 +6163,7 @@
   },
   "CodeApp.dc.html": {
    "x": 1520,
-   "y": 81150,
+   "y": 84540,
    "w": 1440,
    "h": 900,
    "title": "The running app beside the code",
@@ -5976,7 +6173,7 @@
   },
   "CodeTests.dc.html": {
    "x": 3040,
-   "y": 81150,
+   "y": 84540,
    "w": 1440,
    "h": 900,
    "title": "Tests that ran, in plain words",
@@ -5986,7 +6183,7 @@
   },
   "ShowMe.dc.html": {
    "x": 0,
-   "y": 82280,
+   "y": 85670,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed: in words and pictures",
@@ -5996,7 +6193,7 @@
   },
   "ShowMeDark.dc.html": {
    "x": 1520,
-   "y": 82280,
+   "y": 85670,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed, dark",
@@ -6005,7 +6202,7 @@
   },
   "ShowMeSmall.dc.html": {
    "x": 3040,
-   "y": 82280,
+   "y": 85670,
    "w": 960,
    "h": 640,
    "title": "Show me what changed, smallest window",
@@ -6015,7 +6212,7 @@
   },
   "AskLook.dc.html": {
    "x": 0,
-   "y": 83410,
+   "y": 86800,
    "w": 1440,
    "h": 900,
    "title": "Before a command that only reads",
@@ -6025,7 +6222,7 @@
   },
   "AskSend.dc.html": {
    "x": 1520,
-   "y": 83410,
+   "y": 86800,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out",
@@ -6035,7 +6232,7 @@
   },
   "AskUnknown.dc.html": {
    "x": 3040,
-   "y": 83410,
+   "y": 86800,
    "w": 1440,
    "h": 900,
    "title": "Before a command that Nonlinear can\u2019t explain",
@@ -6045,7 +6242,7 @@
   },
   "AskChanged.dc.html": {
    "x": 4560,
-   "y": 83410,
+   "y": 86800,
    "w": 1440,
    "h": 900,
    "title": "A command that isn\u2019t what it was",
@@ -6055,7 +6252,7 @@
   },
   "AskSendDark.dc.html": {
    "x": 6080,
-   "y": 83410,
+   "y": 86800,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out, dark",
@@ -6064,7 +6261,7 @@
   },
   "AskSendSmall.dc.html": {
    "x": 7600,
-   "y": 83410,
+   "y": 86800,
    "w": 960,
    "h": 640,
    "title": "The part that sends is ticked, smallest window",
@@ -6074,7 +6271,7 @@
   },
   "CodeMain.dc.html": {
    "x": 0,
-   "y": 84540,
+   "y": 87930,
    "w": 1440,
    "h": 900,
    "title": "The main copy, which can only be read",
@@ -6084,7 +6281,7 @@
   },
   "CodeReview.dc.html": {
    "x": 1520,
-   "y": 84540,
+   "y": 87930,
    "w": 1440,
    "h": 900,
    "title": "Reviewing a pull request, with the talks from GitHub",
@@ -6094,7 +6291,7 @@
   },
   "CodeReviewSend.dc.html": {
    "x": 3040,
-   "y": 84540,
+   "y": 87930,
    "w": 1440,
    "h": 900,
    "title": "Before a review is sent",
@@ -7150,6 +7347,26 @@
   "AddWhichProgram.dc.html",
   "AddWhichSignIn.dc.html",
   "AddNotThere.dc.html",
+  "SignsInForYou.dc.html",
+  "SignedOutAsks.dc.html",
+  "SignedOutAsksDark.dc.html",
+  "SignedOutWantsYou.dc.html",
+  "SignedOutOther.dc.html",
+  "SignedOutSame.dc.html",
+  "SignedInNews.dc.html",
+  "AccountChoices.dc.html",
+  "AccountChoicesSmall.dc.html",
+  "AccountMovesItself.dc.html",
+  "AccountLimited.dc.html",
+  "AccountsMany.dc.html",
+  "AccountsManyDark.dc.html",
+  "AccountsManySmall.dc.html",
+  "NightAsk.dc.html",
+  "NightAskDark.dc.html",
+  "ChangedMeanwhile.dc.html",
+  "HooksMany.dc.html",
+  "AgentRunsOn.dc.html",
+  "UsageNotTold.dc.html",
   "CanvasAll.dc.html",
   "CanvasEmpty.dc.html",
   "CanvasSketch.dc.html",

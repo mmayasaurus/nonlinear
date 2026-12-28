@@ -1,7 +1,10 @@
-"""More AI companies, set companies1: adding accounts of nine companies in two steps,
-a company's rule in its four states, company-specific choices (Kimi, Muse, GLM, OpenAI),
-Sign in with ChatGPT (its account page and when used up), choosing a program for DeepSeek,
-choosing a sign-in, and when a program isn't on this Mac."""
+"""More AI companies: set companies1 (adding accounts of nine companies in two steps,
+a company's rule in its four states, company-specific choices, Sign in with ChatGPT,
+choosing a program or sign-in, program not on this Mac) and set companies2 (living with
+several accounts: signing in for you, signed-out states and news, account choices, moving
+between accounts before and after, limited account, nine accounts of six companies, night
+question, changed in another window, six programs in hooks, grouped Runs on, and Usage
+when a program doesn't tell)."""
 from kit import *
 import tools  # its texts for the little i are numbered before the ones of this file
 import profiles  # and so are those of the profiles
@@ -10,14 +13,20 @@ import places  # and of Places
 import finding  # and of Finding
 import practice  # and of Practice
 import keys  # and of API keys
-from accounts import MONO, accountpage, footer
-from accounts_more import LINK, swap
+import needs_you
+import rooms
+import usage
+import waiting
+from accounts import AgentAdd, MONO, QUIET, accountpage, because, footer, line, says, settings, title
+from accounts_more import CODEX, FULLEST, GEMINI, GLM, LINK, NEARLY, ONE, TWO, WARN, gauge, on, swap, thumb
+from board import ISS, issue_link, link
 from chat_states import halt
-from chats import CHATS, SMALL, chat, purpose, ring, said, tabs
+from chats import CHATS, SMALL, UL, chat, purpose, ring, said, tabs
 from company import choose, companyrule
-from daily import DOWN, page
-from routing import B, INFO, atbox, card, column, flip, fold, info, radios, told
-from screens import MUT
+from daily import DOWN, page, seg
+from needs_you import TICKS, realtick
+from routing import B, INFO, atbox, card, column, far, flip, fold, info, radios, told
+from screens import MUT, top
 from setup import box
 
 INFO.update({  # only added at the end, because each one is numbered by its place
@@ -481,3 +490,695 @@ CO = [
   ("AddNotThere", "Adding an account when the program isn’t on this Mac", AddNotThere, False)],
 ]
 CO = [[(name, title_, told(draw), small) for name, title_, draw, small in row] for row in CO]
+
+# ================================================ Set companies2: living with several accounts
+ANTHROPIC_NIGHT_RULE = "Anthropic’s limits are meant for ordinary use by one person, and it isn’t clear whether work through the night is that."
+OPENAI_MOVE_RULE = "ChatGPT can lock out accounts when too many paid ones are used on one computer."
+SIGN_IN_RIGHT = "They use a sign-in that another app on this Mac has. With it they can do what you can do there."
+
+def acct_crumb(p, name, small=False):
+    step = f'<span style="display: flex; {MUT}">{p.ic("chevron", 13)}</span>'
+    return f'<div style="display: flex; align-items: center; gap: 8px; margin-bottom: {10 if small else 14}px"><a href="AccountsMany.dc.html" style="{MUT}">AI accounts</a>{step}<h2 style="margin: 0; font-size: {16 if small else 17}px; font-weight: 700">{name}</h2></div>'
+
+def acct_more_btn(p, name):
+    return f'<button aria-label="More about {name}" aria-haspopup="menu" style="flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("more", 18)}</button>'
+
+def acct_frame(p, body, small=False, over=""):
+    btn = f'<a href="AddCompany.dc.html" style="{SEC}">{p.ic("plus", 16)}Add an account</a>'
+    return sidebar(p, "crew", small) + main(crewhead("accounts", btn, small=small) + body) + over
+
+# ------------------------------------------------ 1. SignsInForYou
+def SignsInForYou():
+    """The setting at an account with its second line always in sight, and More options open."""
+    p = Page()
+    status = (
+        f'<section aria-label="Account status" style="--ko: var(--card); display: flex; align-items: center; gap: 13px; padding: 12px 14px 13px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card)">'
+        f'{p.st("done", 20)}'
+        f'<div style="flex: 1; min-width: 0; line-height: 1.4">'
+        f'<h3 style="margin: 0; font-size: 16px; font-weight: 700">{ONE}</h3>'
+        f'<p style="margin: 1px 0 0; {SMALL}; {MUT}">Signed in with a plan · Used by Merino and Jacob</p>'
+        f'</div>{acct_more_btn(p, ONE)}</section>'
+    )
+    main_choice = (
+        f'<li style="padding: 15px 16px 15px">'
+        f'<h3 style="margin: 0 0 9px; font-size: 15px; font-weight: 700">If this account gets signed out, may your agents sign in for you?</h3>'
+        f'<div>{rad(p, "May your agents sign in for you", "Ask me each time", "Ask me each time", "Yes, without asking", "No, wait for me")}</div>'
+        f'<p style="margin: 9px 0 0; line-height: 1.5; max-width: 68ch; text-wrap: pretty">{SIGN_IN_RIGHT}</p>'
+        f'<p style="margin: 4px 0 0; {SMALL}; line-height: 1.45; {MUT}">“Yes, without asking” confirms in a small Mac window. Passwords and codes are always typed by you.</p>'
+        f'</li>'
+    )
+    fold_bar = f'<li style="border-top: 1px solid var(--line)">{fold(p, "More options", 2, "Other things and how often it tries. You don’t need these.", open_=True)}</li>'
+    other_row = (
+        f'<li style="padding: 12px 16px 13px 41px; border-top: 1px solid var(--line)">'
+        f'<span style="display: block; margin-bottom: 8px; font-size: 14px; {B}">Also for things that Nonlinear has no way of its own for</span>'
+        f'<div>{rad(p, "Also for other things", "Ask me each time", "Ask me each time", "Yes, without asking", "No, wait for me")}</div>'
+        f'<p style="margin: 7px 0 0; {SMALL}; line-height: 1.45; {MUT}; max-width: 68ch">Such as fetching one old conversation. Every use is recorded in the history.</p>'
+        f'</li>'
+    )
+    tries_row = (
+        f'<li style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 12px 16px 13px 41px; border-top: 1px solid var(--line)">'
+        f'<span style="flex: 1; min-width: 220px; line-height: 1.4">'
+        f'<span style="display: block; font-size: 14px; {B}">How often it tries if it fails</span>'
+        f'<span style="display: block; {SMALL}; {MUT}">Waits a minute between two tries, then waits for you.</span>'
+        f'</span>'
+        f'{rad(p, "How often it tries", "Once", "Once", "3 times", "Other…", "Until it works")}'
+        f'</li>'
+    )
+    hist_row = (
+        f'<li style="display: flex; align-items: center; gap: 11px; padding: 11px 16px 12px">'
+        f'{p.av("Merino", 26)}'
+        f'<span style="flex: 1; min-width: 0; line-height: 1.4">'
+        f'<span style="display: block"><strong style="{B}">Merino</strong> signed in after your yes</span>'
+        f'<span style="display: block; {SMALL}; {MUT}">For NON-14, {ISS[14][2]}</span>'
+        f'</span>'
+        f'<span style="flex: none; {SMALL}; {MUT}; white-space: nowrap">Yesterday, 4:12 PM</span>'
+        f'</li>'
+    )
+    hist_head = (
+        f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 4px 0 7px">'
+        f'<h3 style="margin: 0; font-size: 15px; font-weight: 700">Recent sign-ins</h3>'
+        f'<span style="{SMALL}; {MUT}">Who, for what and when</span>'
+        f'</div>'
+    )
+    hist_foot = f'<p style="margin: 8px 2px 0; {SMALL}; line-height: 1.5; {MUT}">The first sign-in after “Yes, without asking” also leaves one line in your Inbox. Nonlinear runs Claude’s own command in this account’s folder; no sign-in is ever copied or shown to an agent.</p>'
+    inner = (
+        acct_crumb(p, ONE)
+        + f'<div style="display: flex; flex-direction: column; gap: 14px">'
+        + status
+        + card([main_choice, fold_bar, other_row, tries_row], "Signing in for you")
+        + f'<div>{hist_head}{card([hist_row], "Recent sign-ins")}{hist_foot}</div>'
+        + '</div>'
+    )
+    return page("May your agents sign in for you?", p, acct_frame(p, column(inner, wide=820, pad=20)))
+
+# ------------------------------------------------ 2–5. Signed-out states in Waiting on you
+def signed_out_waits(p, who_sub, when, title_, to_name):
+    """Left list of Waiting on you, with this signed-out item selected at the top under From Nonlinear."""
+    av = lambda n: p.av(n, 32)
+    said_ = lambda t: f'<span style="display: block; margin-top: 2px; {SMALL}; {MUT}">{t}</span>'
+    out = [
+        waiting.part("From Nonlinear", [waiting.one(waiting.ours(32), who_sub, when, title_, on=True, to=link(to_name))]),
+        waiting.part("To answer", [
+            waiting.one(av("Jacob"), "Jacob, NON-15", "8 min", "Should answered questions stay in the inbox for a day?", to=link("WaitingAsk")),
+            waiting.one(av("Weld"), "Weld, NON-21", "25 min", "The import failed three times. Keep trying, or hand it over?", to=issue_link(21)),
+            waiting.one(av("Romney"), "Romney, NON-9", "1 hr", "Which pencil line do you like: thin or medium?"),
+        ]),
+        waiting.part("To check", [waiting.one(av("Merino"), "Merino, NON-6", "Yesterday", ISS[6][2], to=link("WaitingCheck"))]),
+        waiting.part("Passed on for you", [waiting.one(av("Merino"), "Merino, NON-6", "20 min", "OK to remove 3 finished worktrees?", more=said_("“Yes, remove them.”"), to=link("WaitingSaid"))], False),
+        waiting.part("Over", [waiting.one(waiting.ours(32), "Nonlinear", "1:12 PM", "The last backup didn’t work", more=said_("It works again."), over=True)], False),
+    ]
+    return f'<section aria-label="What waits for you" style="flex: 0 0 390px; box-sizing: border-box; padding: 14px 10px 0; border-right: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; gap: 14px">{"".join(out)}</section>'
+
+def signed_out_frame(p, page_title, who_sub, when, list_title, to_name, right, mode="Light", resting=""):
+    side = sidebar(p, "waiting").replace('text-align: center">4</span>', 'text-align: center">5</span>', 1)
+    if resting:
+        side = swap(side, f'>{resting}</span><span style="font-size: 13px; color: var(--mut); ">Working</span>', f'>{resting}</span><span style="font-size: 13px; color: var(--mut); ">Resting</span>')
+    head = top("Waiting on you", "5 things, the oldest since yesterday")
+    return page(page_title, p, side + main(head + f'<div style="flex: 1; min-height: 0; display: flex">{signed_out_waits(p, who_sub, when, list_title, to_name)}{right}</div>'), mode=mode)
+
+def step_box(*lines):
+    one = lambda i, t: f'<li style="display: flex; align-items: flex-start; gap: 10px"><span aria-hidden="true" style="flex: none; width: 20px; height: 20px; margin-top: 1px; display: grid; place-items: center; border-radius: 10px; background: var(--card); --ko: var(--card); box-shadow: 0 0 0 1px var(--line); {SMALL}; {B}">{i}</span><span>{t}</span></li>'
+    return f'<ol style="{UL}; max-width: 620px; padding: 13px 16px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--well); --ko: var(--well); display: flex; flex-direction: column; gap: 8px; line-height: 1.45">{"".join(one(i + 1, t) for i, t in enumerate(lines))}</ol>'
+
+def SignedOutAsks(mode="Light"):
+    """An account is signed out and the setting is Ask me each time."""
+    p = Page()
+    how = (
+        f'<div style="max-width: 620px; padding: 13px 16px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--well); --ko: var(--well); line-height: 1.5">'
+        f'<p style="margin: 0; text-wrap: pretty">Signing in starts Claude’s own command in this account’s folder and opens Claude’s page in your browser, where you are signed in already.</p>'
+        f'<p style="margin: 6px 0 0; {SMALL}; {MUT}">This uses the sign-in your browser already has.</p>'
+        f'</div>'
+    )
+    acts = (
+        f'<div style="flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px">'
+        f'<button style="{PRIM}">Sign in now</button>'
+        f'<button style="{SEC}">Not now</button>'
+        f'<a href="SignsInForYou.dc.html" style="{LINK}; padding: 0 4px">Change setting for {ONE}</a>'
+        f'</div>'
+    )
+    right = waiting.opened(
+        p, False, waiting.ours(52), ONE, f"NON-14, {ISS[14][2]}",
+        f"{ONE} is signed out",
+        [waiting.body_("Claude confirmed that this account is signed out. Merino’s work on NON-14 is resting until it is signed in again."),
+         how, acts,
+         waiting.note("Checked with Claude itself before asking you. Your sign-in is never copied or shown to Merino.")],
+    )
+    return signed_out_frame(p, "Signed out: asks you first", ONE, "2 min", f"{ONE} is signed out", "SignedOutAsks", right, mode=mode, resting="Merino")
+
+def SignedOutWantsYou():
+    """The company's page wants a password or one-time code, which Nonlinear never holds."""
+    p = Page()
+    steps_ = step_box(
+        "Claude’s sign-in page opens in your browser.",
+        "Type your password and any sign-in code there yourself.",
+        "Once Claude confirms it, Merino goes on with NON-14.",
+    )
+    acts = (
+        f'<div style="flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px">'
+        f'<button style="{PRIM}">{p.ic("link", 15)}Open Claude’s sign-in page</button>'
+        f'<button style="{SEC}">Leave it resting</button>'
+        f'</div>'
+    )
+    right = waiting.opened(
+        p, False, waiting.ours(52), ONE, f"NON-14, {ISS[14][2]}",
+        "Claude wants your password. Sign in here.",
+        [waiting.body_("Claude’s sign-in page asked for your password before it will let this account back in. Nonlinear never keeps passwords or sign-in codes, so no setting can type them for you."),
+         steps_, acts,
+         waiting.note("Even with “Yes, without asking” turned on, passwords and codes are always typed by you.")],
+    )
+    return signed_out_frame(p, "Signed out: Claude wants your password", ONE, "1 min", "Claude wants your password", "SignedOutWantsYou", right, resting="Merino")
+
+def SignedOutOther():
+    """The browser was signed in to another account, so Nonlinear ended the new sign-in right away."""
+    p = Page()
+    ended = (
+        f'<p style="margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--stuck)">'
+        f'{p.ic("blocked", 17)}The new sign-in was ended right away.</p>'
+    )
+    steps_ = step_box(
+        "Switch to the right account on Claude’s page in your browser.",
+        "Come back here and press “Try signing in again”.",
+    )
+    acts = (
+        f'<div style="flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px">'
+        f'<button style="{PRIM}">Try signing in again</button>'
+        f'<button style="{SEC}">Leave it resting</button>'
+        f'</div>'
+    )
+    right = waiting.opened(
+        p, False, waiting.ours(52), ONE, f"NON-14, {ISS[14][2]}",
+        "Your browser is signed in to another account",
+        [ended + waiting.body_("Claude told Nonlinear that the sign-in from your browser isn’t the same account that “Claude, account 1” used before. Nonlinear signed that session out again so your accounts and plans don’t mix."),
+         steps_, acts,
+         waiting.note("Nonlinear doesn’t show or keep any email address or account number from Claude.")],
+    )
+    return signed_out_frame(p, "Signed out: browser has another account", ONE, "Just now", "Your browser is signed in to another account", "SignedOutOther", right, resting="Merino")
+
+def SignedOutSame():
+    """Kimi can't tell who is signed in, so work rests until you confirm, with Go on without my look beside it."""
+    p = Page()
+    acts = (
+        f'<div style="flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px">'
+        f'<button style="{PRIM}">Yes, go on</button>'
+        f'<button style="{SEC}">No, sign out</button>'
+        f'</div>'
+    )
+    without_look = (
+        f'<section aria-label="Next time Kimi signs in again" style="max-width: 620px; padding: 14px 16px 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">'
+        f'<div style="display: flex; align-items: center; gap: 14px">'
+        f'<div style="flex: 1; min-width: 0; line-height: 1.45">'
+        f'<span style="display: block; font-size: 15px; font-weight: 700">Go on without my look</span>'
+        f'<span style="display: block; margin-top: 2px; {SMALL}; {MUT}; text-wrap: pretty">If your browser had another account, the work goes on there.</span>'
+        f'</div>'
+        f'<span style="flex: none; margin-right: -6px">{flip(False, "Go on without my look")}</span>'
+        f'</div>'
+        f'<p style="margin: 8px 0 0; {SMALL}; {MUT}">Off at first for Kimi, Grok and Muse. You can change this at Kimi any time.</p>'
+        f'</section>'
+    )
+    who_meta = f'<span style="{MUT}">NON-35, Compare both sides and list anything missing</span>'
+    right = waiting.opened(
+        p, False, waiting.ours(52), "Kimi", "",
+        "Kimi is signed in again. Is it still the same account?",
+        [waiting.body_("Kimi Code has no command that tells other programs who is signed in. Because Nonlinear can’t check it, work on NON-35 rests until you confirm, even with “Yes, without asking” turned on."),
+         acts, without_look,
+         waiting.note("Until you press “Yes, go on”, Kimi doesn’t start the next step.")],
+    )
+    right = swap(right, '<div style="font-size: 15px; font-weight: 700">Kimi</div>', f'<div style="font-size: 15px; font-weight: 700">Kimi</div>{who_meta}')
+    return signed_out_frame(p, "Signed out: is it still the same account?", "Kimi", "Just now", "Kimi is signed in again. Same account?", "SignedOutSame", right)
+
+# ------------------------------------------------ 6. SignedInNews (the one line of news in Inbox)
+def SignedInNews():
+    """The first sign-in after Yes, without asking leaves one line of news in Inbox."""
+    def signed_in(p):
+        what = f"Merino signed in to {ONE} for you"
+        dot = '<span role="img" aria-label="New" style="flex: none; width: 8px; height: 8px; border-radius: 4px; background: var(--acc)"></span>'
+        row = (
+            f'<a href="SignedInNews.dc.html" aria-current="true" style="display: flex; gap: 11px; padding: 6px 12px; border-radius: 9px; background: var(--sel); --ko: var(--sel)">'
+            f'<span style="display: flex; padding-top: 1px; color: var(--rev)">{p.ic("key", 17)}</span>'
+            f'<span style="flex: 1; min-width: 0; line-height: 1.4">'
+            f'<span style="display: flex; justify-content: space-between; gap: 10px"><span style="font-weight: 600">{what}</span><span style="flex: none; {SMALL}; {MUT}">2:46 PM</span></span>'
+            f'<span style="display: flex; align-items: center; justify-content: space-between; gap: 10px; {SMALL}; {MUT}"><span>For NON-14 · First use since you turned it on</span>{dot}</span>'
+            f'</span></a>'
+        )
+        fact = lambda k, v, first=False: (
+            f'<div style="display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 12px; padding: 10px 16px{"" if first else "; border-top: 1px solid var(--line)"}">'
+            f'<dt style="{SMALL}; {MUT}">{k}</dt><dd style="margin: 0; line-height: 1.45">{v}</dd></div>'
+        )
+        details = (
+            f'<dl style="margin: 0; max-width: 620px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">'
+            f'{fact("Who", "<strong>Merino</strong>", True)}'
+            f'{fact("Account", ONE)}'
+            f'{fact("For what", f"<a {issue_link(14)} style=\"text-decoration: underline\">NON-14, {ISS[14][2]}</a>")}'
+            f'{fact("When", "Today at 2:46 PM")}'
+            f'{fact("How", "Ran Claude’s own sign-in command in this account’s folder. Your browser was signed in to the same account.")}'
+            f'</dl>'
+        )
+        body_ = (
+            f'<article style="flex: 1; min-width: 0; box-sizing: border-box; padding: 34px 44px; display: flex; flex-direction: column; gap: 20px">'
+            f'<div style="display: flex; align-items: center; gap: 15px">{p.av("Merino", 52)}'
+            f'<div style="min-width: 0"><h2 style="margin: 0; font-size: 25px; line-height: 1.22; font-weight: 700">{what}</h2>'
+            f'<p style="margin: 3px 0 0; {MUT}">Today at 2:46 PM. You chose “Yes, without asking” under <a href="SignsInForYou.dc.html" style="text-decoration: underline">AI accounts</a>.</p></div></div>'
+            f'{details}'
+            f'<p style="margin: 0; max-width: 62ch; font-size: 15px; line-height: 1.55">This notice comes once, the first time an agent signs in after you allowed it. Every later sign-in goes quietly into the account’s history.</p>'
+            f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><button style="{SEC}">Turn back to “Ask me each time”</button><a href="SignsInForYou.dc.html" style="{SEC}">Open {ONE}</a></div>'
+            f'</article>'
+        )
+        return row, body_
+    return needs_you.Inbox(other=signed_in).replace("<title>Inbox</title>", f"<title>Inbox: Merino signed in to {ONE} for you</title>")
+
+# ------------------------------------------------ 7. AccountChoices (+ Small)
+def kimi_choices_body(p, small=False):
+    """Shared body of Kimi's quiet account page (used by AccountChoices and behind ChangedMeanwhile)."""
+    status = (
+        f'<section aria-label="Account status" style="--ko: var(--card); display: flex; align-items: center; gap: 13px; padding: {"10px 12px 11px 14px" if small else "14px 14px 15px 16px"}; border: 1px solid var(--line); border-radius: 10px; background: var(--card)">'
+        f'{p.st("done", 19 if small else 20)}'
+        f'<div style="flex: 1; min-width: 0; line-height: 1.4">'
+        f'<h3 style="margin: 0; font-size: {16 if small else 17}px; font-weight: 700">Kimi</h3>'
+        f'<p style="margin: 1px 0 0; {SMALL if small else ""}; {MUT}">Kimi Code · Included in your plan · Signed in on December 15, as far as Nonlinear knows</p>'
+        f'</div>{acct_more_btn(p, "Kimi")}</section>'
+    )
+    money_text = f'<strong>Extra Usage at Kimi.</strong> Leave Extra Usage off in your Kimi settings. If it is on, Kimi goes on with paid balance when your plan is used up.'
+    money_end = f' {extlink(p, "Kimi settings", icon=False)}' if small else ""
+    money_right = "" if small else extlink(p, "Kimi settings")
+    money = (
+        f'<section aria-label="Extra Usage at Kimi" style="--ko: var(--well); display: flex; align-items: center; gap: 12px; padding: {"9px 13px 10px" if small else "12px 16px 13px"}; border: 1px solid var(--line); border-radius: 10px; background: var(--well)">'
+        f'<span style="display: flex; align-self: flex-start; padding-top: 2px; color: var(--acc)">{p.ic("key", 17 if small else 18)}</span>'
+        f'<p style="margin: 0; flex: 1; min-width: 0; {SMALL if small else ""}; line-height: 1.45; text-wrap: pretty">{money_text}{money_end}</p>'
+        f'{money_right}</section>'
+    )
+    rpad = 7 if small else 9
+    works_row = (
+        f'<li style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: {"10px 14px" if small else "13px 16px"}">'
+        f'<span style="display: inline-flex; align-items: center; gap: 2px; font-size: {14 if small else 15}px; {B}">Works by itself{info("Works by itself, Kimi")}</span>'
+        f'{rad(p, "Works by itself", "Also by itself", "Only what I start and follow", "Also by itself", pad=rpad)}'
+        f'</li>'
+    )
+    night_rad = rad(p, "At night", "Only 7 AM to 11 PM", "Only 7 AM to 11 PM", "Also at night", pad=rpad)
+    if small:
+        night_row = (
+            f'<li style="padding: 10px 14px 11px; border-top: 1px solid var(--line)">'
+            f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 14px; {B}">At night</span>{night_rad}</div>'
+            f'<p style="margin: 5px 0 0; {SMALL}; line-height: 1.45; {MUT}">Night is 11 PM to 7 AM on this Mac. What you start yourself runs at any time.</p>'
+            f'</li>'
+        )
+    else:
+        night_row = (
+            f'<li style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 13px 16px; border-top: 1px solid var(--line)">'
+            f'<span style="flex: 1; min-width: 220px; line-height: 1.4">'
+            f'<span style="display: block; font-size: 15px; {B}">At night</span>'
+            f'<span style="display: block; {SMALL}; {MUT}">Night is 11 PM to 7 AM on this Mac. What you start yourself runs at any time.</span>'
+            f'</span>'
+            f'{night_rad}'
+            f'</li>'
+        )
+    sign_rad = rad(p, "If this account gets signed out", "Ask me each time", "Ask me each time", "Yes, without asking", "No, wait for me", pad=rpad)
+    if small:
+        sign_top = f'<span style="display: block; margin-bottom: 6px; font-size: 14px; {B}">If this account gets signed out</span><div>{sign_rad}</div>'
+    else:
+        sign_top = f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 14px"><span style="font-size: 15px; {B}">If this account gets signed out</span>{sign_rad}</div>'
+    sign_row = (
+        f'<li style="padding: {"10px 14px 11px" if small else "13px 16px 14px"}; border-top: 1px solid var(--line)">'
+        f'{sign_top}'
+        f'<p style="margin: {5 if small else 6}px 0 0; {SMALL}; line-height: 1.45; {MUT}; max-width: 68ch">May your agents sign in for you? {SIGN_IN_RIGHT}</p>'
+        f'</li>'
+    )
+    more_ = fold(p, "More options", 4, "Other things, sign-in tries, night hours, conversations. You don’t need these.", pad=14 if small else 16)
+    if small: more_ = more_.replace("min-height: 43px", "min-height: 36px")
+    more_card = f'<div style="border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{more_}</div>'
+    foot = "" if small else f'<p style="margin: 0 2px; {SMALL}; {MUT}">This account has a settings folder of its own, so no key from elsewhere is used.</p>'
+    inner = acct_crumb(p, "Kimi", small) + f'<div style="display: flex; flex-direction: column; gap: {10 if small else 14}px">{status}{money}{card([works_row, night_row, sign_row], "What this account may do")}{more_card}{foot}</div>'
+    return column(inner, small, wide=680 if small else 820, pad=12 if small else 20)
+
+def AccountChoices(small=False):
+    """The page of one account (Kimi) with all its choices, quiet: Kimi's saved rule sits behind the little i."""
+    p = Page()
+    return page("Account choices, quiet", p, acct_frame(p, kimi_choices_body(p, small), small), small)
+
+# ------------------------------------------------ 8. AccountMovesItself (before and after)
+def move_panel(p, after):
+    """One side of AccountMovesItself: OpenAI with two Codex accounts (plus ChatGPT excluded)."""
+    first = purpose(not after, "Suggest it, and wait for my yes", "You find the suggestion at that account, here and under Usage and stats.")
+    second = purpose(after, "Move them by itself", "Only between accounts that you tick. Your Inbox tells you each time, and you can undo it.", rule_note(p, "OpenAI", after, OPENAI_MOVE_RULE))
+    choices = choose("When an OpenAI account is nearly used up", first, second)
+    extra = ""
+    if after:
+        one_acc = lambda name, pct: (
+            f'<label style="display: flex; align-items: center; gap: 10px; min-height: 34px">'
+            f'{realtick(p, True, name, 17)}'
+            f'<span style="flex: 1; font-size: 15px; font-weight: 500">{name}</span>'
+            f'<span style="{SMALL}; {MUT}">{pct}% of these 30 days</span>'
+            f'</label>'
+        )
+        extra = (
+            f'<fieldset style="margin: 14px 0 0; padding: 0 0 0 16px; border: 0; border-left: 2px solid var(--line)">'
+            f'<legend style="float: left; width: 100%; margin-bottom: 4px; padding: 0; font-size: 14px; font-weight: 700">Agents may be moved here</legend>'
+            f'<div style="clear: both">{one_acc("Codex", 91)}{one_acc("Codex, account 2", 18)}</div>'
+            f'<p style="margin: 4px 0 0; {SMALL}; {MUT}">An account without a tick is left alone.</p>'
+            f'</fieldset>'
+            f'<p style="margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line); {SMALL}; line-height: 1.5; {MUT}; text-wrap: pretty">'
+            f'Codex accounts and keys move by themselves; accounts that signed in with ChatGPT don’t, because OpenAI could shut Nonlinear out for everybody.</p>'
+        )
+    return (
+        f'<div style="--ko: var(--card); padding: 18px 20px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card)">'
+        f'<h3 style="margin: 0; font-size: 17px; font-weight: 700">When an OpenAI account is nearly used up</h3>'
+        f'<p style="margin: 4px 0 14px; {MUT}">That is when {NEARLY}% of one of its limits is used. Every company where you have two accounts has this choice.</p>'
+        f'{choices}{extra}</div>'
+    )
+
+def AccountMovesItself():
+    """Before and after picking Move them by itself, side by side on one sheet."""
+    p = Page()
+    head = (
+        f'<header style="margin-bottom: 20px">'
+        f'<h1 style="margin: 0; font-size: 22px; line-height: 1.2; font-weight: 700">Moving agents between accounts</h1>'
+        f'<p style="margin: 4px 0 0; font-size: 15px; {MUT}">Shown for any company where you have two accounts. Nothing about a company’s rule appears while “Suggest it” is picked.</p>'
+        f'</header>'
+    )
+    col = lambda label, sub, inner: (
+        f'<section style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px">'
+        f'<div style="padding: 0 2px"><h2 style="margin: 0; font-size: 16px; font-weight: 700">{label}</h2>'
+        f'<p style="margin: 2px 0 0; {SMALL}; {MUT}">{sub}</p></div>{inner}</section>'
+    )
+    pair = (
+        f'<div style="display: flex; align-items: flex-start; gap: 28px">'
+        f'{col("Before, at first", "“Suggest it, and wait for my yes” is picked. No rule is shown.", move_panel(p, False))}'
+        f'{col("After picking “Move them by itself”", "One sentence and a link right under it, and you choose which accounts take part.", move_panel(p, True))}'
+        f'</div>'
+    )
+    return wrap("Moving agents between accounts: before and after", f'<main style="flex: 1; display: flex; flex-direction: column; justify-content: center">{head}{pair}</main>', p, 1440, 900, "box-sizing: border-box; min-height: 100vh; padding: 34px 36px; display: flex; flex-direction: column", extra_css=TICKS)
+
+# ------------------------------------------------ 9. AccountLimited
+def AccountLimited():
+    """A company limited the account, shown in its program's words with addresses and numbers removed."""
+    p = Page()
+    quote = (
+        f'<div style="margin-top: 12px; padding: 11px 14px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--well); --ko: var(--well)">'
+        f'<span style="display: block; margin-bottom: 4px; {SMALL}; {MUT}">What Kimi Code answered at 2:18 PM</span>'
+        f'<p style="margin: 0; {MONO}; line-height: 1.55">This account has been temporarily restricted for automated usage. Please review our community guidelines or contact support.</p>'
+        f'</div>'
+    )
+    alert = (
+        f'<section role="alert" style="--ko: var(--card); display: flex; gap: 14px; padding: 17px 18px 18px; border: 1px solid var(--stuck); border-radius: 10px; background: var(--card)">'
+        f'<span style="display: flex; padding-top: 1px">{p.st("stuck", 22)}</span>'
+        f'<div style="flex: 1; min-width: 0; line-height: 1.5">'
+        f'<h3 style="margin: 0; font-size: 17px; font-weight: 700">Kimi says that this account is limited</h3>'
+        f'{quote}'
+        f'<p style="margin: 11px 0 0; font-size: 15px; max-width: 64ch; text-wrap: pretty">Work on Kimi is paused. Your issues, notes and code are untouched. Any email address or account number was taken out of the message above.</p>'
+        f'<div style="display: flex; flex-wrap: wrap; gap: 9px; margin-top: 14px">'
+        f'<a role="link" tabindex="0" style="{PRIM}">{p.ic("link", 15)}Open Kimi’s page</a>'
+        f'<button style="{SEC}">Check again</button>'
+        f'<button style="{SEC}">Move agents to another account…</button>'
+        f'</div></div></section>'
+    )
+    works_row = (
+        f'<li style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 13px 16px">'
+        f'<span style="display: inline-flex; align-items: center; gap: 2px; font-size: 15px; {B}">Works by itself{info("Works by itself, Kimi")}</span>'
+        f'{rad(p, "Works by itself", "Also by itself", "Only what I start and follow", "Also by itself")}'
+        f'</li>'
+    )
+    night_row = (
+        f'<li style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 13px 16px; border-top: 1px solid var(--line)">'
+        f'<span style="flex: 1; min-width: 220px; line-height: 1.4">'
+        f'<span style="display: block; font-size: 15px; {B}">At night</span>'
+        f'<span style="display: block; {SMALL}; {MUT}">Night is 11 PM to 7 AM on this Mac.</span>'
+        f'</span>'
+        f'{rad(p, "At night", "Only 7 AM to 11 PM", "Only 7 AM to 11 PM", "Also at night")}'
+        f'</li>'
+    )
+    note_ = f'<p style="margin: 0 2px; {SMALL}; line-height: 1.5; {MUT}">You can still change these choices, move agents to another account now, or switch Kimi back to “Only what I start and follow” once the limit ends.</p>'
+    inner = acct_crumb(p, "Kimi") + f'<div style="display: flex; flex-direction: column; gap: 16px">{alert}{card([works_row, night_row], "Choices for Kimi")}{note_}</div>'
+    return page("An account limited by its company", p, acct_frame(p, column(inner, wide=820, pad=22)))
+
+# ------------------------------------------------ 10. AccountsMany (+ Dark, + Small)
+def AccountsMany(small=False, mode="Light"):
+    """Nine accounts of six companies, with Not known, money lines always visible, one untried program, and zero marks for company rules."""
+    p = Page()
+    face = lambda a: "".join(p.av(n, 24 if small else 26) for n in on(a))
+    def row_(mark, name, state_html, sub="", faces="", first=False, href=""):
+        pad = "9px 4px 10px 14px" if small else "9px 4px 10px 16px"
+        sub_h = f'<span style="display: block; margin-top: 1px; {SMALL}; line-height: 1.38; {MUT}; text-wrap: pretty">{sub}</span>' if sub else ""
+        faces_h = f'<span style="display: flex; align-items: center; gap: 4px; flex: none">{faces}</span>' if faces else ""
+        body_ = (
+            f'<span style="display: flex; align-self: flex-start; padding-top: 2px">{mark}</span>'
+            f'<span style="flex: 1; min-width: 0; line-height: 1.35">'
+            f'<span style="display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px">'
+            f'<span style="font-size: {14 if small else 15}px; font-weight: 700">{name}</span>'
+            f'<span style="{SMALL}">{state_html}</span>'
+            f'</span>{sub_h}</span>{faces_h}'
+        )
+        end = acct_more_btn(p, name)
+        tag = f'<a href="{href}"' if href else '<div'
+        close_tag = '</a>' if href else '</div>'
+        return f'<li style="display: flex; align-items: center; gap: 8px; padding-right: 10px{"" if first else "; border-top: 1px solid var(--line)"}">{tag} style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: {pad}">{body_}{close_tag}{end}</li>'
+
+    ok = f'<span style="{MUT}">Signed in with a plan</span>'
+    rows = [
+        row_(p.st("done", 18), ONE, ok, faces=face(ONE), first=True, href="SignsInForYou.dc.html"),
+        row_(p.st("done", 18), TWO, ok, faces=face(TWO)),
+        row_(p.st("done", 18), CODEX, ok, faces=face(CODEX)),
+        row_(p.st("done", 18), "ChatGPT", f'<span style="{MUT}">Signed in with ChatGPT · Included in your plan</span>',
+             "If you let apps use credits in ChatGPT, this can go on with them when your plan is used up.", href="ChatGptAccount.dc.html"),
+        row_(p.ic("key", 18, MUT), "OpenAI, work", f'<span style="{B}">API key</span> <span style="{MUT}">· Always real money</span>',
+             "$46.20 of $50 this month · New month on 1 January", href="KeyNoLimit.dc.html"),
+        row_(p.st("done", 18), GEMINI, ok, faces=face(GEMINI)),
+        row_(p.ic("key", 18, MUT), GLM, f'<span style="{MUT}">Uses the key of your GLM plan</span>',
+             "If you bought a Credits Pack, Z.ai uses it when your plan is used up.", faces=face(GLM)),
+        row_(p.st("done", 18), "Kimi", f'<span style="{MUT}">Signed in on December 15, as far as Nonlinear knows</span>',
+             "Leave Extra Usage off in your Kimi settings, or Kimi goes on with paid balance when your plan is used up.", href="AccountChoices.dc.html"),
+        row_(p.ic("away", 18, "color: var(--prog)"), "Grok", f'<span style="{B}">Not known</span> <span style="{MUT}">·</span> <span style="{B}; color: var(--prog)">Not tried yet. It may not work.</span>',
+             "Grok uses credit that you bought once your week is used up. Leave Auto Top-up off."),
+    ]
+    intro_ = f'<p style="margin: 0 0 {10 if small else 12}px; font-size: {14 if small else 15}px; line-height: 1.45; text-wrap: pretty">Your agents run on these. You sign in with each program itself. Nonlinear never sees your password.</p>'
+    foot = f'<p style="margin: {8 if small else 10}px 2px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; {SMALL}; {MUT}"><span>Asked a moment ago.</span><button style="{LINK}">Ask again</button><span>· Only checks accounts whose program can answer.</span></p>'
+    more = f'<div style="margin-top: {18 if small else 12}px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{fold(p, "More options", 3, "When is night (11 PM to 7 AM), moving between accounts, conversations. You don’t need these.", pad=14 if small else 16)}</div>'
+    inner = intro_ + card(rows, "AI accounts") + foot + more
+    return page("AI accounts: nine accounts of six companies", p, acct_frame(p, column(inner, small, wide=680 if small else 840, pad=12 if small else 18), small) + (thumb(78, 280) if small else ""), small, mode=mode)
+
+# ------------------------------------------------ 11. NightAsk (+ Dark)
+def goal_plan_bg(p):
+    """The plan waiting for your yes (from rooms.py), built on the caller's Page so Dark mode works cleanly."""
+    i = 0; out = []
+    for t, sub, rows in rooms.STEPS:
+        ls = ""
+        for name, who, proof in rows:
+            i += 1
+            person_ = f'<button style="flex: none; display: flex; align-items: center; gap: 8px; width: 150px; height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); text-align: left">{p.av(who, 22)}<span style="flex: 1; {B}">{who}</span>{DOWN(p, 11)}</button>'
+            tl = f'<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="font-size: 15px; font-weight: 600">{name}</span><br><span style="{SMALL}; {MUT}">Proven when: {proof[0].lower() + proof[1:]}</span></span>'
+            ls += f'<li style="display: flex; align-items: center; gap: 13px; min-height: 56px; padding: 0 10px 0 14px; {"border-top: 1px solid var(--line)" if ls else ""}"><span style="flex: none; width: 16px; text-align: right; font-weight: 600; {MUT}">{i}</span>{tl}{person_}</li>'
+        out.append(f'<section><h3 style="margin: 0 0 6px; font-size: 14px; font-weight: 700">{t} <span style="font-weight: 400; {MUT}">{sub}</span></h3><ul style="{UL}; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">{ls}</ul></section>')
+    yes = f'<div style="flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 28px; border-top: 1px solid var(--line); background: var(--soft); --ko: var(--soft)"><span style="flex: 1; min-width: 0; line-height: 1.45"><strong>Nothing has started.</strong> With your yes {rooms.LEAD} makes these 6 issues and starts Shetland.<br>It uses your plans, never money. Codex has the least left: 9% of these 30 days.</span><button style="{SEC}">Not now</button><button style="{PRIM}">{p.ic("check", 16)}Yes, start</button></div>'
+    left = f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column"><div style="flex: 1; min-height: 0; overflow: hidden; padding: 22px 28px 0; display: flex; flex-direction: column; gap: 17px">{rooms.goalhead(p, f"{rooms.LEAD}’s plan, 6 steps", rooms.GOAL, "", 52)}{"".join(out)}</div>{yes}</div>'
+    items = [
+        rooms.said(p, "you", "Move everything out of Linear, with nothing lost."),
+        rooms.said(p, "it", "Then it is six steps. The plan is beside this. The copy comes first, so that nothing can get lost."),
+        rooms.said(p, "it", "Weld does the import because it has done two before. Change who does what, or tell me what you’d do otherwise."),
+    ]
+    right = rooms.leadpanel(p, items, foot="Writing “yes” here starts nothing. The button does.")
+    return rooms.side(p, "plan") + main(rooms.head_(p, "plan") + f'<div style="flex: 1; min-height: 0; display: flex">{left}{right}</div>')
+
+def NightAsk(mode="Light"):
+    """Asked once before the first long work on an account that rests at night."""
+    p = Page()
+    opts = choose(
+        "May Claude, account 2 also work at night",
+        purpose(True, "Yes, every night", f"Work that runs by itself goes on overnight on {TWO}.", rule_note(p, "Anthropic", True, ANTHROPIC_NIGHT_RULE)),
+        purpose(False, "Only this time", "Runs tonight for this goal, then rests from 11 PM on other nights."),
+        purpose(False, "No, rest from 11 PM", "Work pauses at 11 PM and goes on at 7 AM. You can always press “Go on now”."),
+    )
+    body = f'<div style="padding: 15px 20px 19px">{opts}</div>'
+    d = dialog(
+        f"May {TWO} also work at night?", 600,
+        title(f"May {TWO} also work at night?", f"This goal is the first work that runs by itself on {TWO}. Right now it rests from 11 PM to 7 AM. What you start yourself runs at any time.")
+        + body
+        + footer(f"You can change this at {TWO}, or set night hours under AI accounts.", "Cancel", f'<button style="{PRIM}">Start the goal</button>'),
+    )
+    return page("May this account also work at night?", p, goal_plan_bg(p) + veil(d, 168), mode=mode)
+
+# ------------------------------------------------ 12. ChangedMeanwhile
+def ChangedMeanwhile():
+    """Two windows changed the same setting: nothing is saved until you choose Save mine or Leave it."""
+    p = Page()
+    def box_side(tag, when, val, desc, extra=""):
+        return (
+            f'<div style="padding: 12px 15px 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--well); --ko: var(--well); line-height: 1.45">'
+            f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px; {SMALL}; {MUT}">'
+            f'<span style="font-weight: 600; color: var(--ink)">{tag}</span><span>{when}</span>'
+            f'</div>'
+            f'<p style="margin: 5px 0 0; font-size: 15px; font-weight: 700">{val}</p>'
+            f'<p style="margin: 2px 0 0; {SMALL}; {MUT}">{desc}</p>'
+            f'{extra}</div>'
+        )
+    compare = (
+        f'<div style="display: flex; flex-direction: column; gap: 10px">'
+        f'{box_side("There now", "Changed 1 minute ago in another window", "Only what I start and follow", "Chats, and work that you start and watch.")}'
+        f'{box_side("What you picked", "Not saved yet", "Also by itself", "Agents may also work on it while you are away.", rule_note(p, "Kimi", True))}'
+        f'</div>'
+    )
+    d = dialog(
+        "This setting changed in another window", 540,
+        title("This setting changed in another window", "While this window was open, “Works by itself” on Kimi changed. Nothing of yours was saved yet.")
+        + f'<div style="padding: 15px 20px 19px">{compare}</div>'
+        + footer("Nothing else on Kimi changed.", "Leave it", f'<button style="{PRIM}">Save mine</button>'),
+    )
+    return page("A setting changed in another window", p, acct_frame(p, kimi_choices_body(p)) + veil(d, 196))
+
+# ------------------------------------------------ 13. HooksMany
+def HooksMany():
+    """The hooks page with six programs: Claude Code, Codex, Kimi Code, Grok Build, Muse Code, Antigravity."""
+    p = Page()
+    away = f'<button style="{QUIET}">Take away</button>'
+    rows = [
+        line(p.st("done"), "Claude Code", says("Works. Last sign 20 seconds ago"),
+             because("Claude, account 1 and account 2."), away, first=True),
+        line(p.st("progress"), "Codex", says("Works in the app. No hooks in Terminal yet", "--prog"),
+             because(f'Terminal has settings of its own, and Codex asks you to approve hooks with <span style="{MONO}">/hooks</span>.'),
+             f'<button style="{SEC}">Add hooks…</button>'),
+        line(p.st("done"), "Kimi Code", says("Works. Last sign 4 minutes ago"),
+             because(f'In <span style="{MONO}">config.toml</span>. Every other line in that file stays untouched.'), away),
+        line(p.ic("away", 18, "color: var(--prog)"), "Grok Build", says("Hooks added · Not tried yet", "--prog"),
+             because(f'In <span style="{MONO}">hooks/</span>. Scanning of Claude’s hooks is off here so nothing runs twice.'), away),
+        line(p.st("todo"), "Muse Code", says("No hooks yet"),
+             because(f'Goes into <span style="{MONO}">settings.json</span>.'),
+             f'<button style="{SEC}">Add hooks…</button>'),
+        line(p.st("todo"), "Antigravity", says("No hooks here"),
+             because("Nonlinear hears of it only by its commands and the files it saves."), ""),
+    ]
+    intro_ = "A hook is a small command that a program runs by itself while an agent works. It tells Nonlinear that the agent is busy, so that nobody else is given its issue."
+    foot = "GLM runs inside Claude Code or Codex and uses that program’s hooks. Hooks never block an agent or stop a command."
+    body = sidebar(p, "crew") + main(crewhead("hooks") + settings(intro_, rows, foot, False))
+    return page("Hooks, with six programs", p, body)
+
+# ------------------------------------------------ 14. AgentRunsOn
+def grouped_account_menu(p):
+    """The Runs on picker grouped by company once there are more than six accounts."""
+    def grp(company, items, first=False):
+        top_b = "" if first else "margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--line); "
+        head = f'<div style="{top_b}padding-left: 10px; padding-right: 10px; padding-bottom: 1px; {SMALL}; font-weight: 600; {MUT}">{company}</div>'
+        rows = []
+        for name, sub_html, extra_line, pct, is_at in items:
+            bg = "background: var(--sel); --ko: var(--sel)" if is_at else "background: none"
+            g = gauge(pct) if pct is not None else ""
+            extra_h = f'<span style="display: block; {SMALL}; {MUT}; line-height: 1.3">{extra_line}</span>' if extra_line else ""
+            rows.append(
+                f'<button role="option" aria-selected="{"true" if is_at else "false"}" style="display: block; width: 100%; box-sizing: border-box; padding: 2px 10px 3px; border: 0; border-radius: 7px; text-align: left; {bg}">'
+                f'<span style="display: flex; align-items: center; gap: 12px">'
+                f'<span style="flex: 1; min-width: 0; line-height: 1.3">'
+                f'<span style="display: block; font-size: 14px; font-weight: 600">{name}</span>'
+                f'<span style="display: block; {SMALL}; {MUT}">{sub_html}</span>'
+                f'</span>{g}</span>{extra_h}</button>'
+            )
+        return head + "".join(rows)
+
+    key_sub = f'<span style="display: inline-flex; align-items: center; gap: 5px; {WARN}">{p.ic("key", 14)}API key · Always real money, $46.20 of $50</span>'
+    codex_sub = f'<span style="{WARN}">Nearly used up:</span> 91% of these 30 days, full again January 9'
+    no_hooks = "Nonlinear hears of it only by its commands and the files it saves."
+    groups = [
+        ("Claude", [
+            (ONE, "62% of this week used, full again Tuesday", "", 62, False),
+            (TWO, "33% of this week used, full again Tuesday", "", 33, True),
+        ]),
+        ("OpenAI", [
+            (CODEX, codex_sub, "", 91, False),
+            ("ChatGPT", "Sign in with ChatGPT · Included in your plan", "", None, False),
+            ("OpenAI, work", key_sub, "", None, False),
+        ]),
+        ("Gemini", [
+            (GEMINI, "40% of these 5 hours, full again today at 6:00 PM", no_hooks, 40, False),
+        ]),
+        ("GLM", [
+            (GLM, "GLM doesn’t tell how much is left", "", None, False),
+        ]),
+        ("Kimi", [
+            ("Kimi", "Kimi doesn’t tell how much is left", "", None, False),
+        ]),
+        ("Grok", [
+            ("Grok", "Not tried yet. It may not work.", no_hooks, None, False),
+        ]),
+    ]
+    inner = "".join(grp(c, xs, i == 0) for i, (c, xs) in enumerate(groups))
+    foot = f'<p style="display: flex; gap: 6px; margin: 3px 4px 0; padding: 5px 6px 2px; border-top: 1px solid var(--line); {SMALL}; {MUT}">Asked 2 minutes ago. <button style="{LINK}">Ask again</button></p>'
+    return f'<div style="{POP}; position: absolute; z-index: 4; right: 0; top: 44px; width: 520px"><div role="listbox" aria-label="Runs on, grouped by company">{inner}</div>{foot}</div>'
+
+def AgentRunsOn():
+    """Adding an agent: Runs on grouped by company once there are more than six accounts."""
+    html = AgentAdd(choosing=grouped_account_menu)
+    html = swap(html, "<title>Adding an agent</title>", "<title>Adding an agent: Runs on, grouped by company</title>")
+    return swap(html, "padding: 150px 24px 24px", "padding: 18px 24px 24px")
+
+# ------------------------------------------------ 15. UsageNotTold
+def UsageNotTold():
+    """Usage and stats when programs like Kimi, Grok and GLM don't tell how much is used, while Muse does."""
+    p = Page()
+    tues = "Tuesday at 7:00 PM"
+    l = lambda *a, **k: usage.limit(*a, False, **k)
+    def not_told(company, page_label):
+        return (
+            f'<p style="margin: 0; display: flex; align-items: center; gap: 12px; line-height: 22px">'
+            f'<span style="{MUT}">{company} doesn’t tell other programs how much is used.</span>'
+            f'{extlink(p, f"Open {page_label}’s page")}</p>'
+        )
+    def compact_row(name, agents, inner, first=False, single=False):
+        return usage.account(p, name, agents, inner, False, first, single).replace("padding: 9px 0", "padding: 5px 0")
+    codex_inner = (
+        l("30 days", 91, "January 9 at 9:00 AM", warn=True)
+        + f'<p style="margin: 0; display: flex; align-items: center; gap: 7px; min-height: 22px"><span style="display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--stuck)">{p.ic("away", 16)}At this speed it runs out today around 5 PM</span></p>'
+    )
+    plan_rows = [
+        (ONE, ["Merino", "Jacob"], l("This week, all models", 62, tues) + l("5 hours", 35, "today at 4:10 PM"), False),
+        (TWO, ["Distaff", "Shetland", "Romney"], l("This week, all models", 33, tues) + l("5 hours", 18, "today at 5:40 PM"), False),
+        (CODEX, ["Weld", "Madder"], codex_inner, False),
+        (GEMINI, ["Niddy"], l("This week", 22, "Thursday at 9:00 AM") + l("5 hours", 40, "today at 6:00 PM"), False),
+        ("Muse", [], l("This week", 14, "Monday at 9:00 AM"), True),
+        ("Kimi", [], not_told("Kimi", "Kimi"), True),
+        ("Grok", [], not_told("Grok", "Grok"), True),
+        (GLM, ["Bobbin"], not_told("GLM", "Z.ai"), True),
+    ]
+    said_ = "<strong>Codex runs out today around 5 PM.</strong> Claude, Gemini and Muse have room; 3 programs don’t tell."
+    ask = f'<span style="{SMALL}; {MUT}">Asked 2 minutes ago. <button style="{LINK}">Ask again</button></span>'
+    plans_sec = f'<section aria-label="How full your plans are">{usage.now(p, "away", "--stuck", said_, ask)}<ul style="{UL}; margin-top: 6px">{"".join(compact_row(n, a, i, k == 0, s) for k, (n, a, i, s) in enumerate(plan_rows))}</ul></section>'
+
+    # Tokens by account, with Not counted for Gemini, Muse, Kimi, Grok and GLM
+    from accounts_more import TOKENS as ACC_TOKENS
+    name_ = lambda t: f'<span style="font-weight: 600">{t}</span>'
+    quiet_ = lambda t: f'<span style="display: block; text-align: right; {MUT}">{t}</span>'
+    tok_rows = [(name_(a), usage.big(r), usage.big(w), usage.big(c), s) for a, (r, w, c, s) in ACC_TOKENS]
+    tok_rows += [(name_(a), quiet_("Not counted")) for a in (GEMINI, "Muse", "Kimi", "Grok", GLM)]
+    tok_table = usage.table([("Account", "auto", 0), ("Read", "72px", 1), ("Written", "78px", 1), ("Read again", "96px", 1), ("Sessions", "80px", 1)], tok_rows, 21)
+    ways = ["By agent", "By program", "By account", "By model", "By issue"]
+    both = (
+        f'<div style="display: flex; gap: 36px; margin-top: 6px">'
+        f'<div style="flex: 1 1 0; min-width: 0">{usage.tokens(p, 158)}</div>'
+        f'<div style="flex: 0 0 590px; min-width: 0">'
+        f'<div style="display: flex; justify-content: flex-end; margin-bottom: 5px">{seg(p, "By account", *ways)}</div>'
+        f'{tok_table}'
+        f'<p style="margin: 4px 0 0; {SMALL}; line-height: 18px; {MUT}">Only Claude and Codex session files are read. Gemini and Muse’s plans are shown above.</p>'
+        f'</div></div>'
+    )
+    tok_sec = f'<section aria-label="Tokens">{usage.head("Tokens", "Pieces of words that your agents on Claude and Codex read and wrote: 16.6 million in 30 days", usage.span(p))}{both}</section>'
+    html = usage.screen(p, "plans", plans_sec + tok_sec, False, "Usage and stats: programs that don’t tell")
+    return swap(html, "padding: 16px 24px 0; display: flex; flex-direction: column; gap: 22px", "padding: 14px 24px 0; display: flex; flex-direction: column; gap: 15px")
+
+# ------------------------------------------------ Export rows for build.py (set companies2)
+CO2 = [
+ [("SignsInForYou", "May your agents sign in for you?", SignsInForYou, False),
+  ("SignedOutAsks", "Signed out: asks you first", SignedOutAsks, False),
+  ("SignedOutAsksDark", "Signed out: asks you first, dark", lambda: SignedOutAsks("Dark"), False),
+  ("SignedOutWantsYou", "Signed out: Claude wants your password", SignedOutWantsYou, False),
+  ("SignedOutOther", "Signed out: browser has another account", SignedOutOther, False),
+  ("SignedOutSame", "Signed out: is it still the same account?", SignedOutSame, False),
+  ("SignedInNews", "Inbox: Merino signed in to Claude, account 1 for you", SignedInNews, False)],
+ [("AccountChoices", "Account choices, quiet", AccountChoices, False),
+  ("AccountChoicesSmall", "Account choices, quiet, small window", lambda: AccountChoices(True), True),
+  ("AccountMovesItself", "Moving agents between accounts: before and after", AccountMovesItself, False),
+  ("AccountLimited", "An account limited by its company", AccountLimited, False),
+  ("AccountsMany", "AI accounts: nine accounts of six companies", AccountsMany, False),
+  ("AccountsManyDark", "AI accounts: nine accounts of six companies, dark", lambda: AccountsMany(mode="Dark"), False),
+  ("AccountsManySmall", "AI accounts: nine accounts of six companies, small window", lambda: AccountsMany(True), True)],
+ [("NightAsk", "May this account also work at night?", NightAsk, False),
+  ("NightAskDark", "May this account also work at night?, dark", lambda: NightAsk("Dark"), False),
+  ("ChangedMeanwhile", "A setting changed in another window", ChangedMeanwhile, False),
+  ("HooksMany", "Hooks, with six programs", HooksMany, False),
+  ("AgentRunsOn", "Adding an agent: Runs on, grouped by company", AgentRunsOn, False),
+  ("UsageNotTold", "Usage and stats: programs that don’t tell", UsageNotTold, False)],
+]
+CO2 = [[(name, title_, told(draw), small) for name, title_, draw, small in row] for row in CO2]
