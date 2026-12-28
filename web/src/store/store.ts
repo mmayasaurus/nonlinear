@@ -799,10 +799,6 @@ export class Store {
         goesBy(one, (id) => issues.some((issue) => this.#calledNow(issue) === this.#calledNow(id)), issues.length > 0, parts))
     })
     if (drafts || keys.length > 0) this.#takeAlong()
-    // Where this window writes nothing of its own any more, what the server says counts again.
-    for (const key of [...this.#over.keys()]) {
-      if (!this.#typing.has(key) && this.#line.newestOf(key) === undefined) this.#over.delete(key)
-    }
     this.#draw()
     return true
   }
@@ -1626,6 +1622,10 @@ export class Store {
 
   /** Works out what the screens see, and tells them. */
   #draw() {
+    // Where this window writes nothing of its own any more, what the server says counts again.
+    for (const key of [...this.#over.keys()]) {
+      if (!this.#typing.has(key) && this.#line.newestOf(key) === undefined) this.#over.delete(key)
+    }
     const there = {
       rows: this.#rows,
       basics: this.#basics,
