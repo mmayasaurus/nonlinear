@@ -265,7 +265,7 @@ fn an_upgrade_that_is_tried_again_makes_one_copy() {
     let second = format!("before-upgrade-{}-2.db", MIGRATIONS.len());
     for _ in 0..3 {
         refused(&dir, &fails);
-        assert_eq!(copies(&dir), [first.clone()]);
+        assert_eq!(copies(&dir), std::slice::from_ref(&first));
     }
     // Something was saved since. That needs another copy, and the first one stays.
     let store = open(&dir, MIGRATIONS);

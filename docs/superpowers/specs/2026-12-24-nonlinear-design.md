@@ -311,7 +311,7 @@ One SQLite database plus a folder of attachments named by their contents, in `~/
 
 **Rules**
 
-- Every change happens in one transaction that updates the records **and** adds a row to `events`: who, which session, what, before, after, when. `events` is never edited. What stood in a line can be emptied: with the trash, and by age in lines on ways in, rights and settings, if the owner chose that. A few things are saved without an event, because they would bury the real history; `AGENTS.md` has the list. Among them are "last heard from" times, readings of usage (how much of an AI plan is used, and tokens by day), and later the copy of what others share. Nobody decides them, so there is nothing to undo. History, undo, "While you were away", time spent, live updates and phone sync all read from it.
+- Every change happens in one transaction that updates the records **and** adds a row to `events`: who, which session, what, before, after, when. `events` is never edited. What stood in a line can be emptied, or the one proof in it that goes: with the trash, and by age in lines on ways in, rights and settings, if the owner chose that. A few things are saved without an event, because they would bury the real history; `AGENTS.md` has the list. Among them are "last heard from" times, readings of usage (how much of an AI plan is used, and tokens by day), and later the copy of what others share. Nobody decides them, so there is nothing to undo. History, undo, "While you were away", time spent, live updates and phone sync all read from it.
 - Changes that must not collide start with `BEGIN IMMEDIATE`. SQLite allows only one writer at a time, so the second waits, then sees the first one's result.
 - Every request that changes something carries its own unique ID. Repeating a request returns the first answer and does nothing new.
 - Nothing is deleted. `trashed_at` hides it. Only the owner can empty the trash, from a list that names each item. *(2026-12-27:)* or the owner lets it empty itself after a time. That is a setting, "Never" at first; turning it on asks once, says that what is in it then goes for good without a press for each, and how much that is now, and each thing in it shows its day.
@@ -450,11 +450,11 @@ Stage 1 has the lists, attached proof and these rules. Stage 3 adds real check r
 
 ## 2.10 Backups
 
-- An hourly snapshot using SQLite's own live-copy feature, plus new attachments. Keep 24 hourly, 30 daily and 12 monthly, at first. How often and how many are settings, also "All of them". One more is made before each update of the app (13).
+- An hourly snapshot using SQLite's own live-copy feature, plus new attachments. Keep 24 hourly, 30 daily and 12 monthly, at first. How often and how many are settings, also "All of them". One more is made before each update of the app (13). No old one goes while the newest are more than a month after those before and don't cover two days yet, because then the clock can be the one that is wrong.
 - A second copy goes to a folder the owner picks at setup, meant to be off the Mac, such as iCloud Drive. A third way is a backup that is locked first and lies at a place in the owner's cloud ([Where work is saved](../plans/2026-12-27-where-work-is-saved.md), Task 11).
 - What other people share (from 9f on) is in no backup. It comes again from its home. Until one is picked, the app shows a reminder. Never put the live database in a synced folder.
 - Each snapshot is opened and checked before it counts. Then it gets its name, and counts from then on, whatever happens to the files in the data folder after that. A failed or late backup shows up in Waiting on you.
-- "Look inside a backup" opens a snapshot as a read-only test copy. Restoring first saves the current state.
+- "Look inside a backup" opens a snapshot as a read-only test copy. Restoring first saves the current state. A database that comes from a backup, also by hand, begins without open claims, sessions and old keys, and one notice says from when it is and what that means. When Nonlinear itself goes back, new numbers go on above those given out until then.
 
 ## 2.11 Look and feel
 
