@@ -977,6 +977,7 @@ fn what_changes_where_a_run_has_ended_is_somebody_elses_work() {
             worktree: Some(tree.clone()),
             session: Some("run-1".into()),
             program_run: None,
+            settings: None,
         });
         let said = s
             .store

@@ -23,8 +23,9 @@ use common::{
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow, NewCrew, NewHandoff, Part,
-    ProofFile, QUIET, Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind, Trouble,
+    Actor, AiProgram, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow, NewAccount, NewCrew,
+    NewHandoff, Part, ProofFile, QUIET, Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind,
+    Trouble,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -720,6 +721,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         worktree: None,
         session: Some("a run".into()),
         program_run: None,
+        settings: None,
     };
     says(
         &|| {
@@ -931,6 +933,19 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| done(file("shot.png")),
         &[("agent-a", "attachment.add", "", "shot.png")],
     );
+    // One that was somewhere else, whatever it is called.
+    let elsewhere = || {
+        let (sha, _) = b.store.save_blob(&ctx(0), &b"a key"[..]).unwrap();
+        // A folder can be called anything, and stays in its line.
+        let from = Some("/tmp/a\n\u{202e}b/a key.txt");
+        done(
+            b.store
+                .attach_from(&ctx(0), two, "notes.txt", &sha, from)
+                .unwrap(),
+        );
+    };
+    let line = "notes.txt (from /tmp/a\u{fffd}\u{fffd}b/a key.txt)";
+    says(&elsewhere, &[("agent-a", "attachment.add", "", line)]);
     let shot = Some(ProofFile {
         id: 1,
         version: None,
@@ -1062,6 +1077,24 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             &[("owner", "draft.set", "", "draft.TST-1.comment")],
         );
     }
+    let account = NewAccount {
+        label: "Second".into(),
+        program: AiProgram::Claude,
+        own_key: false,
+    };
+    says(
+        &|| done(b.store.add_account(&owner(), &account, "x").unwrap()),
+        &[("owner", "account.add", "", "Second")],
+    );
+    let hooks = |added| b.store.note_hooks(&owner(), "claude", "Claude", added);
+    says(
+        &|| hooks(true).unwrap(),
+        &[("owner", "hooks.add", "", "Claude")],
+    );
+    says(
+        &|| hooks(false).unwrap(),
+        &[("owner", "hooks.take_away", "Claude", "")],
+    );
     let choose = |folder| b.store.set_second_backup_folder(&owner(), folder);
     let chosen = each(&|| choose(Some(elsewhere.path())).unwrap());
     let new = chosen[0].3.clone().unwrap();

@@ -2,6 +2,7 @@
 
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Moved, given_back};
+use nonlinear_wire::CRASHED;
 use serde_json::{Value, json};
 
 use crate::auth::{Source, unknown_key};
@@ -60,11 +61,7 @@ impl Refusal {
 
     /// A crash. What it said isn't passed on.
     pub(crate) fn crashed() -> Refusal {
-        Refusal::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Something went wrong inside Nonlinear, and it carries on. Look whether what you \
-             asked for was done before you ask again.",
-        )
+        Refusal::new(StatusCode::INTERNAL_SERVER_ERROR, CRASHED)
     }
 
     /// A call that can't be read, or that this server doesn't know. The reason

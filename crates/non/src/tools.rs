@@ -5,11 +5,11 @@
 use std::any::TypeId;
 
 use clap::{ArgAction, CommandFactory, Parser};
+use nonlinear_wire::for_a_shell;
 use serde_json::{Map, Value, json};
 
 use crate::args::{Cli, Command};
 use crate::commands::changes;
-use crate::words::for_a_shell;
 
 /// What every tool can be given beside its own: the folder that the agent works in.
 pub(crate) const FOLDER: &str = "folder";

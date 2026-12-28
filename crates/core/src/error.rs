@@ -113,6 +113,22 @@ impl CoreError {
         let before_a_start = |why: &CantUse| *why == CantUse::Damaged;
         is_damaged(self) || matches!(self, CoreError::CantUse { why, .. } if before_a_start(why))
     }
+
+    /// The same for whoever starts Nonlinear, who has made no change. Nonlinear puts no rule into
+    /// a database that refuses a start, but somebody else can have.
+    pub fn at_the_start(self, dir: &Path) -> CoreError {
+        match self {
+            CoreError::Internal(message) if message == AGAINST_A_RULE => {
+                CoreError::Internal(about_path(
+                    "The database in the folder below has a rule that refuses what every start \
+                     saves, so Nonlinear doesn't start. Put back a backup from a time when it \
+                     still started, or ask whoever gave you this folder.",
+                    dir,
+                ))
+            }
+            other => other,
+        }
+    }
 }
 
 fn changed_words(what: &str, field: Field, now: &Value) -> String {
@@ -183,6 +199,10 @@ const NOT_SAVED: &str = ", so nothing was saved";
 
 pub(crate) const DISK_FULL: &str =
     "The disk is full, so nothing was saved. Free up some space and try again.";
+
+/// `CoreError::at_the_start` replaces it.
+const AGAINST_A_RULE: &str =
+    "That change breaks one of the database's rules, so nothing was saved.";
 
 /// Used where the folder isn't known. `name_folder` replaces it.
 const CANT_WRITE: &str = "Nonlinear can't write to its data folder, so nothing was saved.";
@@ -396,9 +416,7 @@ impl From<rusqlite::Error> for CoreError {
                 "The database is busy, so nothing was saved. Try again in a moment."
             }
             Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => DAMAGED,
-            Some(ErrorCode::ConstraintViolation) => {
-                "That change breaks one of the database's rules, so nothing was saved."
-            }
+            Some(ErrorCode::ConstraintViolation) => AGAINST_A_RULE,
             // The index for searching has no code for it, only words: what it keeps about
             // itself isn't there.
             _ if error

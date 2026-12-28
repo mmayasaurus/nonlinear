@@ -64,6 +64,21 @@ pub struct Place {
     /// tells the two apart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program_run: Option<String>,
+    /// Which settings the program read that ran a hook. Only a hook says this. It shows
+    /// which of the owner's files works, and is kept nowhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<SettingsOf>,
+}
+
+/// The folder in which a program finds its settings, as its hooks say it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum SettingsOf {
+    /// It was given none, so it is the usual one in the home folder.
+    Usual,
+    /// The one that it was given: see `AiProgram::folder_variable`.
+    Folder(PathBuf),
 }
 
 /// The agent programs whose commands always say which run they come from, by the name
@@ -98,6 +113,8 @@ pub enum Op {
         #[serde(default)]
         take_over: bool,
     },
+    /// Which account the agent that asks runs on. Answers `RunsOn`.
+    RunsOn,
     /// Also fine for an agent that is off shift already. Refused for one that is
     /// still on shift somewhere else.
     SignOff,
@@ -162,11 +179,14 @@ pub enum Op {
         id: String,
         handoff: NewHandoff,
     },
-    /// Puts a file that was sent before on an issue. Answers `Attached`.
+    /// Puts a file that was sent before on an issue. `from` is the path that it had, if that
+    /// wasn't in the folder where the agent works. Answers `Attached`.
     Attach {
         issue: String,
         name: String,
         sha: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
     },
     Prove {
         id: String,
@@ -422,6 +442,10 @@ pub struct Newest {
     /// The kind of event, such as `issue.status`. Empty if there is none.
     pub what: String,
 }
+
+/// What the server says of a crash of its own. Then nobody knows what was done.
+pub const CRASHED: &str = "Something went wrong inside Nonlinear, and it carries on. Look \
+                           whether what you asked for was done before you ask again.";
 
 /// The answer to one that didn't.
 #[derive(Debug, Clone, Serialize, Deserialize)]

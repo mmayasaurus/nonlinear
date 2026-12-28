@@ -27,6 +27,7 @@ use tokio::sync::{Notify, RwLock, Semaphore};
 use tokio::task;
 use tokio::time::timeout;
 
+use crate::accounts::Asked;
 use crate::auth::{self, Address, Caller, No, Source, judge};
 use crate::call::{Arrived, allowed, can_change};
 use crate::copies::{Copies, When};
@@ -36,6 +37,7 @@ use crate::listen::Link;
 use crate::live::Live;
 use crate::log::Log;
 use crate::look::Look;
+use crate::programs::Places;
 use crate::refusal::Refusal;
 use crate::turns::Turns;
 use crate::watch::Watching;
@@ -79,6 +81,9 @@ pub struct Settings {
     pub watching: Watching,
     /// Nonlinear's own window. Without one there is no page, and no key for it.
     pub window: Option<Window>,
+    /// Where the AI programs and their settings are. Without it, no program is started and no
+    /// settings are opened: only the finished app gets the real ones.
+    pub places: Option<Places>,
 }
 
 impl Default for Settings {
@@ -96,6 +101,7 @@ impl Default for Settings {
             look_up: Spot::look_up,
             watching: Watching::default(),
             window: None,
+            places: None,
         }
     }
 }
@@ -127,6 +133,8 @@ pub struct App {
     pub(crate) busy: Busy,
     /// Copies of attachments, for other programs.
     pub(crate) copies: Copies,
+    /// What the AI programs said last.
+    pub(crate) asked: Asked,
 }
 
 /// What the line in the log says about a request.
@@ -174,6 +182,7 @@ impl App {
             live,
             busy: Busy::default(),
             copies: Copies::default(),
+            asked: Asked::default(),
         })
     }
 
@@ -336,7 +345,8 @@ impl App {
     }
 
     /// What this server says about itself. Whoever brings a challenge learns
-    /// whether it is the one that wrote `server.json`, if they can read that.
+    /// whether it is the one that wrote `server.json`, if they can read that. Its
+    /// process number is for them too: whoever only knocks has no use for it.
     fn health(&self, headers: &HeaderMap) -> Result<Health, Refusal> {
         let name = HeaderName::from_static(CHALLENGE_HEADER);
         let proof = if headers.contains_key(&name) {
@@ -353,7 +363,7 @@ impl App {
         Ok(Health {
             name: "nonlinear".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            pid: self.here.pid,
+            pid: proof.is_some().then_some(self.here.pid),
             proof,
         })
     }
