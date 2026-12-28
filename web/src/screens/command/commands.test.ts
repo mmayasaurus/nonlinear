@@ -48,7 +48,7 @@ test('what changes something at once says so, and what only opens a choice doesn
 test('while the server is away, everything that changes an issue is off, and the rest isn’t', () => {
   const away = all(undefined, claimed, 'Not now').flatMap(({ commands }) => commands)
   expect(away.filter(({ off }) => off === undefined).map(({ words }) => words)).toEqual([
-    'Show the history', 'Copy as Markdown', 'New issue', 'Search everything', 'Waiting on you', 'Inbox', 'My issues', 'All issues', 'Crew and accounts', 'Trash',
+    'Show the history', 'Copy as Markdown', 'Copy a name for its branch', 'New issue', 'Search everything', 'Waiting on you', 'Inbox', 'My issues', 'All issues', 'Crew and accounts', 'Trash',
   ])
 })
 
@@ -104,7 +104,7 @@ test('what begins with the typed words stands first, whatever it is', () => {
   expect(marksFirst(arrange(all(), [], 'trash'))).toBe(true)
   // An issue too, once it is found.
   const found = [row('TST-21', 'Bring issues over'), row('TST-7', 'Change the way that claims end')]
-  expect(words(arrange(all(), found, 'change the')).slice(0, 5)).toEqual(['Change the status', 'Change the priority', 'Change the owner', 'TST-7', 'Undo the last change'])
+  expect(words(arrange(all(), found, 'change the')).slice(0, 5)).toEqual(['Change the status', 'Change the priority', 'Change the project', 'Change the owner', 'TST-7'])
   expect(words(arrange(all(), found, 'tst-2'))).toEqual(['TST-21', 'TST-7'])
   // Without anything typed there are no issues, and the order is as it was given.
   expect(arrange(all(), found, '').map(({ title }) => title)).toEqual(['TST-14, Two agents can’t claim the same issue', 'Anywhere', 'Go to'])
@@ -126,7 +126,7 @@ test('typing never marks a line that changes something at once', () => {
 })
 
 test('Enter does the marked line only, and one that changes something only after somebody went to it', () => {
-  const [status, , , , end] = arrange(all(), [], '')[0]?.lines ?? []
+  const [status, , , , , end] = arrange(all(), [], '')[0]?.lines ?? []
   const issue: Line = { id: lineOfIssue('TST-21'), issue: row('TST-21', 'Bring issues over') }
   if (!status || !end) throw new Error('The lines are missing.')
   expect(end.command?.words).toBe('End agent-a’s claim')

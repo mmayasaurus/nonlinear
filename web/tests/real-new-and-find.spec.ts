@@ -1,4 +1,6 @@
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
+import { DatabaseSync } from 'node:sqlite'
+import { join } from 'node:path'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
 
@@ -33,6 +35,8 @@ const pick = async (page: Page, name: string | RegExp) => {
 }
 const toast = (page: Page) => page.locator('.toast')
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, level: 1 })
+/** The bar about what isn’t saved. */
+const notSaved = (page: Page) => page.locator('.not-saved-bar')
 const at = (page: Page) => new URL(page.url())
 /** Whatever has just come up under a pointer that hasn't moved takes no press. */
 const press = async (page: Page, name: string | RegExp, within = page.locator('body')) => {
@@ -52,6 +56,8 @@ async function attach(page: Page, name: string) {
   await press(page, 'Attach', dialog(page))
   await (await chooser).setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(`The words of ${name}`) })
 }
+const UNCLEAR = 'Nonlinear can’t tell yet whether it was filed.'
+const isFiling = (route: Route) => (route.request().postData() ?? '').includes('file_issue')
 /** A window at Drafts, which has nothing that takes a letter. */
 const start = { path: '/drafts' } as const
 
@@ -176,6 +182,146 @@ test.describe('New issue', () => {
     await expect.poll(() => drafts(nonlinear)).toEqual([])
   })
 
+  test('after a fault the next press finds out, and what it filed itself doesn’t count as another one', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ ...start, mayComplain: true, causes: [/./] })
+    await openNew(page)
+    await page.keyboard.type('Dye the wool dark blue')
+    await kept(nonlinear, 'title').toEqual(['Dye the wool dark blue'])
+    // The server files it, and breaks before it says so.
+    let faults = 0
+    await page.route('**/v1/call', async (route) => {
+      if (!isFiling(route) || faults > 0) return route.fallback()
+      faults += 1
+      await route.fetch()
+      await route.fulfill({ status: 500, json: { message: 'It broke.', detail: null, life: null } })
+    })
+    await page.keyboard.press('Meta+Enter')
+    await expect(dialog(page).getByText(UNCLEAR)).toBeVisible()
+    await expect(dialog(page).getByText('It wasn’t filed.')).toHaveCount(0)
+    // By now it stands there as a likely copy of itself.
+    await expect(dialog(page).getByText('This looks like it is filed already')).toBeVisible()
+    await page.keyboard.press('Meta+Enter')
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(toast(page)).toContainText('TST-1 is filed.')
+    expect(await titles(nonlinear)).toEqual(['Dye the wool dark blue'])
+    await expect.poll(() => drafts(nonlinear)).toEqual([])
+  })
+
+  test('loaded anew in the middle, it says so, and the next press files nothing twice', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ ...start, mayComplain: true, causes: [/./] })
+    await openNew(page)
+    await page.keyboard.type('Dye the wool')
+    await kept(nonlinear, 'title').toEqual(['Dye the wool'])
+    // It is filed, and the page is gone before the answer.
+    let isDone = false
+    await page.route('**/v1/call', async (route) => {
+      if (!isFiling(route) || isDone) return route.fallback()
+      await route.fetch()
+      isDone = true
+    })
+    await page.keyboard.press('Meta+Enter')
+    await expect.poll(() => isDone).toBe(true)
+    await page.reload()
+    await expect(title(page)).toHaveValue('Dye the wool')
+    await expect(dialog(page).getByText(UNCLEAR)).toBeVisible()
+    await title(page).focus()
+    await page.keyboard.press('Meta+Enter')
+    await expect(toast(page)).toContainText('TST-1 is filed.')
+    expect(await titles(nonlinear)).toEqual(['Dye the wool'])
+    await expect.poll(() => drafts(nonlinear)).toEqual([])
+  })
+
+  test('two windows press at once: one issue, and the other window hears which one', async ({ nonlinear, openWindow }) => {
+    const mayComplain = true
+    const [one, other] = [await openWindow({ ...start, mayComplain }), await openWindow({ ...start, mayComplain })]
+    await isThere(other)
+    await openNew(one)
+    await one.keyboard.type('Dye the wool')
+    await kept(nonlinear, 'title').toEqual(['Dye the wool'])
+    await press(other, 'Go on writing')
+    await expect(title(other)).toHaveValue('Dye the wool')
+    await Promise.all([one, other].map((page) => page.keyboard.press('Meta+Enter')))
+    const heard = [one, other].map((page) => toast(page).filter({ hasText: 'TST-1 was filed already, from another window.' }))
+    await expect.poll(async () => (await Promise.all(heard.map((said) => said.count()))).reduce((sum, count) => sum + count)).toBe(1)
+    for (const page of [one, other]) await expect(page.getByRole('alert').filter({ hasText: 'It wasn’t filed.' })).toHaveCount(0)
+    expect(await titles(nonlinear)).toEqual(['Dye the wool'])
+  })
+
+  test('a file that comes too late makes no draft that nobody wrote, and says what became of it', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ ...start, mayComplain: true })
+    let come: () => void = () => undefined
+    let isComing = 0
+    await page.route('**/v1/blobs', async (route) => {
+      isComing += 1
+      await new Promise<void>((resolve) => { come = resolve })
+      return route.fallback()
+    })
+    await openNew(page)
+    await page.keyboard.type('Dye the wool')
+    await kept(nonlinear, 'title').toEqual(['Dye the wool'])
+    await attach(page, 'colors.txt')
+    await expect.poll(() => isComing).toBe(1)
+    await title(page).focus()
+    await page.keyboard.press('Escape')
+    await expect(dialog(page)).toHaveCount(0)
+    await press(page, /^Throw this draft away/)
+    await expect.poll(() => drafts(nonlinear)).toEqual([])
+    come()
+    await expect(toast(page).filter({ hasText: 'colors.txt wasn’t attached.' })).toContainText('The draft that it was for isn’t there any more.')
+    await expect(page.getByRole('list', { name: 'Drafts' }).getByRole('listitem')).toHaveCount(0)
+    expect(await drafts(nonlinear)).toEqual([])
+    // And if another window has filed it meanwhile.
+    await openNew(page)
+    await page.keyboard.type('Card the fleece')
+    await kept(nonlinear, 'title').toEqual(['Card the fleece'])
+    await attach(page, 'fleece.txt')
+    await expect.poll(() => isComing).toBe(2)
+    const other = await openWindow(start)
+    await press(other, 'Go on writing')
+    await expect(title(other)).toHaveValue('Card the fleece')
+    await other.keyboard.press('Meta+Enter')
+    await expect(toast(other)).toContainText('TST-1 is filed.')
+    await expect(title(page)).toHaveValue('')
+    come()
+    await expect(toast(page).filter({ hasText: 'fleece.txt wasn’t attached.' })).toContainText('TST-1 was filed meanwhile. Attach it there.')
+    expect(await drafts(nonlinear)).toEqual([])
+  })
+
+  test('without the server New issue says itself that it is only in this window, and nobody says it again', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ ...start, mayComplain: true })
+    await openNew(page)
+    await nonlinear.stop()
+    await page.keyboard.type('Dye the wool')
+    await expect(dialog(page).getByText('Kept only in this window until Nonlinear answers')).toBeVisible()
+    await page.waitForTimeout(1_000)
+    await expect(notSaved(page)).toHaveCount(0)
+    await title(page).focus()
+    await page.keyboard.press('Escape')
+    await expect(dialog(page)).toHaveCount(0)
+    // Nobody else says it now.
+    await expect(notSaved(page)).toHaveCount(1)
+    await nonlinear.startAgain()
+    await kept(nonlinear, 'title').toEqual(['Dye the wool'])
+    await expect(notSaved(page)).toHaveCount(0)
+  })
+
+  test('a sub-issue is begun on the page of its issue, and belongs to it', async ({ nonlinear, openWindow }) => {
+    const parent = await file(nonlinear.call, 'Dye the wool')
+    const page = await openWindow({ path: `/issue/${parent}`, mayComplain: true })
+    await press(page, 'Add a sub-issue')
+    await expect(dialog(page).getByRole('heading', { name: `Sub-issue of ${parent} in` })).toBeVisible()
+    await page.keyboard.type('Buy the dye')
+    await page.keyboard.press('Meta+Enter')
+    await expect(toast(page)).toContainText('TST-2 is filed.')
+    expect(await there(nonlinear, 'TST-2')).toMatchObject({ title: 'Buy the dye', parent })
+    // The next one belongs to nothing.
+    await expect(dialog(page)).toHaveCount(0)
+    // It closed by itself, so the keys rest for a moment.
+    await page.waitForTimeout(500)
+    await page.keyboard.press('c')
+    await expect(dialog(page).getByRole('heading', { name: 'New issue in' })).toBeVisible()
+  })
+
   test('if the server goes away in the middle, the fields wake up, say what is known, and lose nothing', async ({ nonlinear, openWindow }) => {
     const page = await openWindow({ ...start, mayComplain: true, causes: [/^info: Web Inspector blocked /] })
     await isThere(page)
@@ -192,7 +338,7 @@ test.describe('New issue', () => {
     })
     await page.keyboard.press('Meta+Enter')
     await expect.poll(() => isHeld).toBe(true)
-    await expect(dialog(page).getByText('Nobody knows yet whether it is filed.')).toBeVisible()
+    await expect(dialog(page).getByText(UNCLEAR)).toBeVisible()
     await title(page).press('End')
     await page.keyboard.type(' twice')
     await expect(title(page)).toHaveValue('Dye the wool twice')
@@ -324,6 +470,30 @@ test.describe('Search', () => {
     // Esc leads back.
     await page.keyboard.press('Escape')
     await expect(search(page)).toHaveCount(0)
+  })
+
+  test('the last word is there again, also if a key led away right behind it', async ({ nonlinear, openWindow }) => {
+    await words(nonlinear)
+    const page = await openWindow(start)
+    await isThere(page)
+    await page.keyboard.press('/')
+    await page.keyboard.type('dye')
+    await expect.poll(() => at(page).search).toBe('?words=dye')
+    await page.keyboard.type(' wool')
+    await page.keyboard.press('Meta+[')
+    await expect(heading(page, 'Drafts')).toBeVisible()
+    await page.keyboard.press('Meta+]')
+    await expect(search(page)).toHaveValue('dye wool')
+    await expect.poll(() => at(page).search).toBe('?words=dye+wool')
+    // And by the command menu, which leads to other words on the same screen.
+    await page.keyboard.type('s')
+    await page.keyboard.press('Meta+k')
+    await page.keyboard.type('fleece')
+    await line(page, /^Search everything for/).click()
+    await expect(search(page)).toHaveValue('fleece')
+    await page.keyboard.press('Meta+[')
+    await expect(search(page)).toHaveValue('dye wools')
+    await expect.poll(() => at(page).search).toBe('?words=dye+wools')
   })
 
   test('hits that come in leave the mark on its line, and a late answer never takes the place of a newer one', async ({ nonlinear, openWindow }) => {
@@ -498,14 +668,62 @@ test.describe('the command menu', () => {
   })
 })
 
+test.describe('the last change', () => {
+  const edit = (call: Asks['call'], ...of: [id: string, field: 'title' | 'priority', from: string | number, to: string | number][]) =>
+    call({ edit: of.map(([issue, field, from, to]) => ({ what: { issue }, changes: [{ field, from, to }] })) })
+  const undoLine = async (page: Page) => {
+    await expect(page.locator('.veil, .pop')).toHaveCount(0)
+    await page.keyboard.press('Meta+k')
+    return line(page, /^Undo the last change/)
+  }
+
+  test('the command menu names what ⌘Z takes back: first the changes of this window, then the owner’s last one', async ({ nonlinear, openWindow }) => {
+    const [first, second] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the fleece')]
+    const page = await openWindow({ path: `/issue/${first}`, mayComplain: true })
+    await expect(heading(page, 'Dye the wool').or(page.getByRole('heading', { name: /Dye the wool/ })).first()).toBeVisible()
+    await page.keyboard.press('Meta+k')
+    await pick(page, 'Put your flag on it')
+    await expect.poll(async () => (await nonlinear.call({ window: { rows: { these: [first] } } })).rows[0]?.flags).toEqual(['flagged'])
+    // Another window is the last one that changed something.
+    await edit(nonlinear.call, [second, 'title', 'Card the fleece', 'Card the grey fleece'])
+    await expect(toast(page)).toHaveCount(0, { timeout: 20_000 })
+    await expect(await undoLine(page)).toContainText(first)
+    await page.keyboard.press('Escape')
+    await expect(menu(page)).toHaveCount(0)
+    await page.keyboard.press('Meta+z')
+    await expect.poll(async () => (await nonlinear.call({ window: { rows: { these: [first] } } })).rows[0]?.flags).toEqual([])
+    expect((await there(nonlinear, second)).title).toBe('Card the grey fleece')
+    // This window has none left. Now it is the other one, which isn’t on this page.
+    await expect(await undoLine(page)).toContainText(`${second}, you changed the title`)
+    await page.keyboard.press('Escape')
+    await expect(menu(page)).toHaveCount(0)
+    await page.keyboard.press('Meta+z')
+    const ask = page.getByRole('alertdialog', { name: 'Undo a change that isn’t on this page?' })
+    await expect(ask).toContainText(`Your last change was this: ${second}, you changed the title.`)
+    await press(page, 'Undo it', ask)
+    await expect.poll(async () => (await there(nonlinear, second)).title).toBe('Card the fleece')
+  })
+
+  test('what was taken back in between hides no older change', async ({ nonlinear, openWindow }) => {
+    const ids: string[] = []
+    for (let i = 1; i <= 12; i++) ids.push(await file(nonlinear.call, `Dye the wool, bath ${String(i)}`))
+    const [first = ''] = ids
+    await edit(nonlinear.call, [first, 'title', 'Dye the wool, bath 1', 'Dye the wool blue'])
+    const [event = 0] = await edit(nonlinear.call, ...ids.map((id) => [id, 'priority', 0, 2] as [string, 'priority', number, number]))
+    await nonlinear.call({ owner: { undo: { event, anyway: null } } })
+    const page = await openWindow(start)
+    await isThere(page)
+    await expect(await undoLine(page)).toContainText(`${first}, you changed the title`)
+  })
+})
+
 test.describe('the command menu about issues', () => {
   const row = (page: Page, id: string) => page.locator(`[data-issue="${id}"]`)
-  /** The list of issues comes with another piece. Until it is in the window, there is no issue to
-      be at, and these wait. */
   async function openList(openWindow: (how: { path: string; mayComplain: boolean }) => Promise<Page>, path = '/team/TST/issues') {
     const page = await openWindow({ path, mayComplain: true })
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-    test.skip((await page.title()) === 'Nothing here', 'The screens of issues are not in the window yet')
+    // The page has another heading before the window is there, and until then no key counts.
+    const id = /TST-\d+$/.exec(path)?.[0]
+    await expect(id === undefined ? heading(page, 'All issues') : page.getByRole('button', { name: `More about ${id}` })).toBeVisible()
     return page
   }
   /** Keys rest on a line for a moment after somebody else changed the list. */
@@ -608,6 +826,69 @@ test.describe('the command menu about issues', () => {
     await page.getByRole('menuitemradio', { name: 'To do' }).click()
     await press(page, 'Leave it', page.getByRole('dialog', { name: /agent-b has/ }))
     await has(nonlinear, id, { claim: expect.objectContaining({ crew: 'agent-b' }) as never })
+  })
+
+  test('the question about the trash goes if an agent takes the issue meanwhile', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    const agent = await nonlinear.asAgent('agent-a')
+    const page = await openList(openWindow)
+    await seen(page)
+    await row(page, id).focus()
+    await openMenu(page)
+    await pick(page, /^Put it in the trash/)
+    const ask = page.getByRole('dialog', { name: `Put ${id} in the trash?` })
+    await expect(ask).toBeVisible()
+    await agent.call({ claim: { id, anyway: false, with: [] } })
+    await expect(ask).toHaveCount(0)
+    await expect(toast(page)).toContainText('Nothing went to the trash.')
+    await expect(row(page, id)).toBeVisible()
+    // The bar over several asks the same question.
+    await page.mouse.move(3, 3)
+    await row(page, id).click({ modifiers: ['Meta'] })
+    await press(page, 'Trash', page.getByRole('toolbar'))
+    await expect(ask).toContainText(`agent-a has ${id}. Its claim ends`)
+    await agent.call({ unclaim: { id, reason: null } })
+    await expect(ask).toHaveCount(0)
+    await expect(row(page, id)).toBeVisible()
+  })
+
+  test('on the page of an issue the first ⌘K has all that its own menu has, also for one that was finished long ago', async ({ nonlinear, openWindow }) => {
+    await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+    const id = await file(nonlinear.call, 'Dye the wool')
+    const statuses = (await nonlinear.call({ window: 'basics' })).teams.find(({ prefix }) => prefix === 'TST')?.statuses ?? []
+    const [todo, done] = ['todo', 'done'].map((kind) => statuses.find((one) => one.kind === kind)?.id ?? 0)
+    await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'status', from: todo ?? 0, to: done ?? 0 }] }] })
+    // A month ago. Nothing but the database can say so.
+    await nonlinear.stop()
+    const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'))
+    database.prepare('UPDATE issues SET finished_at = finished_at - ?').run(30 * 24 * 60 * 60_000)
+    database.close()
+    await nonlinear.startAgain()
+    const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
+    await expect(page.getByRole('button', { name: `More about ${id}` })).toBeVisible()
+    await page.keyboard.press('Meta+k')
+    await expect(menu(page)).toBeVisible()
+    for (const name of ['Change the status', 'Change the project', 'Move it to another team…', 'Copy a name for its branch', 'Put it in the trash']) await expect(line(page, new RegExp(`^${name}`))).toBeVisible()
+    await pick(page, 'Copy a name for its branch')
+    await expect(toast(page)).toContainText('The name of its branch')
+    await openMenu(page)
+    await pick(page, 'Move it to another team…')
+    await expect(page.getByRole('dialog').filter({ hasText: 'Website' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    // From its line in a list, too. There nobody has asked for it before, and the answer takes a while.
+    const { teams } = await nonlinear.call({ window: 'basics' })
+    await nonlinear.call({ window: { set_pref: { key: `view.team-${String(teams.find(({ prefix }) => prefix === 'TST')?.id)}`, value: { finished: 'all' } } } })
+    const list = await openList(openWindow)
+    await list.route('**/v1/call', async (route) => {
+      if ((route.request().postData() ?? '').includes('"these"')) await new Promise((resolve) => setTimeout(resolve, 400))
+      return route.fallback()
+    })
+    await seen(list)
+    await row(list, id).focus()
+    await openMenu(list)
+    await expect(line(list, /^Change the status/)).toBeVisible()
+    // It is the first line, as always, so it is the one that Enter does.
+    await expect(line(list, /^Change the status/)).toHaveAttribute('data-focused', 'true')
   })
 
   test('several that are selected change together, and in one step back', async ({ nonlinear, openWindow }) => {

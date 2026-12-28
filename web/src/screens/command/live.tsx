@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { IconName } from '../../icons/icons.ts'
 import { hasWords, plain } from '../../parts/plain.ts'
-import { useAnswer, useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
+import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import { nameOfChange } from '../../store/named.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -14,12 +14,11 @@ import { counted } from '../said/said.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useAddress, useGo } from '../shell/router.tsx'
 import { addressOf, type AlwaysProps } from '../shell/screen.ts'
-import { useUndoing } from '../shell/undoing.tsx'
-import { aboutNow, type About } from './about.ts'
+import { useLastChange, useUndoing } from '../shell/undoing.tsx'
+import { aboutNow, issueAt, type About } from './about.ts'
 import { CommandMenu } from './command-menu.tsx'
 import { anywhereAmong, onIssue, onSeveral, type OnIssue, type OnSeveral, type Reached } from './commands.tsx'
 import { Doing, type Do } from './doing.tsx'
-import { lastChangeIn } from './last-change.ts'
 
 /** So many issues at most stand in the menu. For the others there is Search. */
 const MOST = 30
@@ -50,19 +49,29 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach }: AlwaysProps) 
 
   const all = useRows()
   const ids = about === undefined ? [] : 'selected' in about ? about.selected.ids : [about.issue]
-  // One that was finished long ago isn't among those that the window has by itself.
-  const older = ids.filter((id) => store.row(id) === undefined)
+  // One that was finished long ago isn't among those that the window has by itself. If its page is
+  // open it is asked for at once, and not only from ⌘K on.
+  const here = issueAt(path)
+  const older = (isOpen || here === undefined ? ids : [here]).filter((id) => store.row(id) === undefined)
   const asked = useLook(older.length === 0 ? undefined : { window: { rows: { these: older } } }, { issues: older })?.answer
   const rows = ids.flatMap((id) => store.row(id) ?? asked?.rows.find((row) => row.id === id) ?? [])
 
-  // Always here, and not only from the moment when the menu opens: its lines stay as they were
-  // then, and no line comes in under somebody's hands.
-  const { answer: lines } = useAnswer({ window: { history: { issue: null, before: null, limit: 20, by: 'owner' } } }, { anyIssue: true, parts: ['teams', 'projects', 'labels', 'crew', 'brain'] })
-  const last = useMemo(() => lastChangeIn(lines ?? []), [lines])
+  // Its lines stay as they were when it opened, and none comes in under somebody's hands. So it
+  // waits for them. Not for long: the rest of the menu is there without them.
+  const isMissing = isOpen && older.length > 0 && asked === undefined && off === undefined
+  const [isLate, setIsLate] = useState(false)
+  if (isLate && !isOpen) setIsLate(false)
+  useEffect(() => {
+    if (!isMissing) return
+    const timer = setTimeout(() => { setIsLate(true) }, 1_000)
+    return () => { clearTimeout(timer) }
+  }, [isMissing])
+
+  const { last, none } = useLastChange()
 
   const edit = (edits: Edit[]) => {
     store.edit(edits).then(
-      (events) => { undoing.changed(`${nameOfChange({ edit: edits }, basics)} was changed.`, events, ids) },
+      (events) => { undoing.changed(`${nameOfChange({ edit: edits }, basics)} was changed.`, events, edits.flatMap(({ what }) => ('issue' in what ? [what.issue] : []))) },
       () => {
         // The window says that it isn't saved, and why.
       },
@@ -79,6 +88,9 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach }: AlwaysProps) 
         return
       case 'copy':
         copy([row.id])
+        return
+      case 'branch':
+        copyLater('The name of its branch', store.call({ view: { id: row.id } }).then(({ branch_name: name }) => name))
         return
       case 'flag':
         edit(toFlagged([row], does.on))
@@ -101,7 +113,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach }: AlwaysProps) 
   const its = rows.length === 0 ? [] : [
     about && 'selected' in about
       ? onSeveral(rows, withSeveral, off, { canMove: basics.teams.length > 1 })
-      : onIssue(rows[0] as IssueRow, crew, withOne(rows[0] as IssueRow), off, { hasHistory: isBuilt('/issue/:issue/history') }),
+      : onIssue(rows[0] as IssueRow, crew, withOne(rows[0] as IssueRow), off, { hasHistory: isBuilt('/issue/:issue/history'), canMove: basics.teams.length > 1 }),
   ]
 
   const places = reach.map(({ name, address, line }): Reached & { makes: boolean; isSearch: boolean } => ({
@@ -118,12 +130,14 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach }: AlwaysProps) 
       <CommandMenu
         isOpen={isOpen}
         onClose={onClose}
+        isWaiting={isMissing && !isLate}
         groups={[
           ...its,
           ...anywhereAmong({ makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch) }, (does) => {
             if (does.what === 'go') go.to(does.address)
-            else if (does.what === 'undo') undoing.undo(does.event, last?.event === does.event ? last.others : 0)
-          }, last, off),
+            // The line goes as soon as another change is the last one.
+            else if (does.what === 'undo') undoing.undoLast(here)
+          }, last, off, none),
         ]}
         onSearch={setTyped}
         found={{ words: typed, issues }}

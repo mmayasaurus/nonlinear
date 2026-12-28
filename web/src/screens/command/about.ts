@@ -4,12 +4,15 @@ import { selectedNow, type Selected } from './selected.ts'
     somebody is at, or nothing. */
 export type About = { selected: Selected } | { issue: string } | undefined
 
+/** The issue whose page this is, by its address. */
+export const issueAt = (path: string) => /^\/issue\/([A-Za-z][A-Za-z0-9]*-\d+)(?:\/|$)/.exec(path)?.[1]
+
 /** `path`: the address of the screen. */
 export function aboutNow(path: string): About {
   const selected = selectedNow()
   if (selected) return { selected }
   const line = document.activeElement?.closest<HTMLElement>('[data-issue]')?.dataset['issue']
-  const issue = line ?? /^\/issue\/([A-Za-z][A-Za-z0-9]*-\d+)(?:\/|$)/.exec(path)?.[1]
+  const issue = line ?? issueAt(path)
   return issue === undefined ? undefined : { issue }
 }
 

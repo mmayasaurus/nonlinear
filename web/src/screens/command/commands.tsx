@@ -40,12 +40,13 @@ export interface CommandGroup {
 /** What somebody chose to do with one issue. It says whose claim it was and which way the flag
     goes, as the line said it. If that isn't so any more, do nothing. */
 export type OnIssue = { issue: string } & (
-  | { what: 'status' | 'priority' | 'label' | 'owner' | 'history' | 'copy' | 'trash' }
+  | { what: 'status' | 'priority' | 'label' | 'project' | 'owner' | 'history' | 'move' | 'copy' | 'branch' | 'trash' }
   | { what: 'end-claim'; whose: string }
   | { what: 'flag'; on: boolean }
 )
 
-/** What can be done with an issue, on its page or in a list. `off` is for what changes it.
+/** What can be done with an issue, on its page or in a list. Whatever the menu on its page has is
+    here too, in the same words: a test holds the two together. `off` is for what changes it.
     Ending a claim, the flag and the trash change it at once, so they are `changes`. Whoever
     wires this up may still ask first, as the page of an issue does before a claim ends. */
 export function onIssue(
@@ -53,7 +54,7 @@ export function onIssue(
   crew: readonly CrewView[],
   act: (does: OnIssue) => void,
   off?: string,
-  { hasHistory = true }: { hasHistory?: boolean } = {},
+  { hasHistory = true, canMove = true }: { hasHistory?: boolean; canMove?: boolean } = {},
 ): CommandGroup {
   const { id, title, claim, status_kind, priority, flags } = issue
   const one = (does: OnIssue, key: string, words: string, icon: Command['icon'], more: Partial<Command> = {}): Command => ({
@@ -73,6 +74,7 @@ export function onIssue(
       opens('status', 'Change the status', <StatusMark kind={status_kind} size={17} silent />),
       opens('priority', 'Change the priority', <PriorityMark level={priority} silent />),
       opens('label', 'Add a label', 'tag'),
+      one({ what: 'project', issue: id }, 'project', 'Change the project', <ProjectMark color={null} />),
       opens('owner', 'Change the owner', 'person'),
       ...(claim
         ? [
@@ -87,7 +89,9 @@ export function onIssue(
         : []),
       one({ what: 'flag', issue: id, on: !isFlagged }, isFlagged ? 'flag off' : 'flag on', isFlagged ? 'Take your flag off' : 'Put your flag on it', 'flag', { changes: true }),
       ...(hasHistory ? [one({ what: 'history', issue: id }, 'history', 'Show the history', 'away', { off: undefined })] : []),
+      ...(canMove ? [one({ what: 'move', issue: id }, 'move', 'Move it to another team…', 'folder')] : []),
       one({ what: 'copy', issue: id }, 'copy', 'Copy as Markdown', 'docs', { off: undefined }),
+      one({ what: 'branch', issue: id }, 'branch', 'Copy a name for its branch', 'pr', { off: undefined }),
       one({ what: 'trash', issue: id }, 'trash', 'Put it in the trash', 'trash', { changes: true }),
     ],
   }
@@ -186,14 +190,14 @@ const changeInWords = ({ words, values }: LastChange) => (values ? `${words}: ${
 
 /** The same, where only some screens are there: `anywhere` with those that the window can go to,
     in the order in which it lists them. What makes something new stands with "New issue". */
-export function anywhereAmong({ makes, search, places }: { makes: readonly Reached[]; search?: Reached | undefined; places: readonly Reached[] }, act: (does: OnAnywhere) => void, last: LastChange | null, off?: string): CommandGroup[] {
+export function anywhereAmong({ makes, search, places }: { makes: readonly Reached[]; search?: Reached | undefined; places: readonly Reached[] }, act: (does: OnAnywhere) => void, last: LastChange | null, off?: string, none?: string): CommandGroup[] {
   const to = ({ name, address, icon, key }: Reached, words = name): Command => ({
     id: `go to ${address}`, words, icon, ...(key && { caps: capsFor(key) }),
     onDo: () => {
       act({ what: 'go', address })
     },
   })
-  const [first] = anywhere(act, last, off)
+  const [first] = anywhere(act, last, off, none)
   const undo = first?.commands.filter(({ words }) => words === UNDO) ?? []
   return [
     { title: 'Anywhere', commands: [...makes.map((one) => to(one)), ...(search ? [to(search, 'Search everything')] : []), ...undo] },
@@ -203,9 +207,9 @@ export function anywhereAmong({ makes, search, places }: { makes: readonly Reach
 
 const UNDO = 'Undo the last change'
 
-/** What can be done on every screen. `last`: `null` if there is nothing to undo. Another change
+/** What can be done on every screen. `last`: `null` if there is nothing to undo, and `none` says why. Another change
     is another line, so the line goes when a newer one comes while the menu is open. */
-export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | null, off?: string): CommandGroup[] {
+export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | null, off?: string, none = 'There is nothing to undo'): CommandGroup[] {
   const one = (what: Exclude<OnAnywhere, { what: 'undo' | 'go' }>['what'], words: string, icon: IconName): Command => ({
     id: what, words, icon, ...(what !== 'trash' && { caps: capsFor(what) }),
     onDo: () => {
@@ -215,7 +219,7 @@ export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | nul
   const undo: Command = {
     id: `undo of ${String(last?.event)}`, words: UNDO, icon: 'undo', caps: capsFor('undo'), changes: true,
     note: last ? changeInWords(last) : undefined,
-    off: off ?? (last ? undefined : 'There is nothing to undo'),
+    off: off ?? (last ? undefined : none),
     onDo: () => {
       if (last) act({ what: 'undo', event: last.event })
     },
