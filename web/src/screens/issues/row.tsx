@@ -90,13 +90,15 @@ export function RowInside({ row, isChosen }: InsideProps) {
 
 /** What a card shows that can make it higher or lower, for `useLines`: a key leads to the card
     at the same height in the column beside it. Everything that `CardInside` draws in a line
-    of its own or in a line that can break, and only what the view shows. No times and no
-    signs of life. */
-export function cardLook(row: IssueRow, show: readonly Show[], showsProject = false): string {
+    of its own or in a line that can break, and only what the view shows. Labels and the project
+    go by their names, because another window can change those. No times and no signs of life. */
+export function cardLook(row: IssueRow, { show, known, showsProject }: Pick<RowsLook, 'show' | 'known' | 'showsProject'>): string {
   const shown = (what: Show, its: unknown) => (show.includes(what) ? its : null)
-  const { title, project, claim, labels, due_on, done_means, files, comments, outside, flags } = row
+  const { title, claim, due_on, done_means, files, comments, outside, flags } = row
+  const project = showsProject ? known.projects.find(({ id }) => id === row.project)?.name : undefined
+  const labels = labelsOf(row, known).map(({ name }) => name)
   return JSON.stringify([
-    title, showsProject && project, shown('who', [claim?.crew, claim?.kind]), shown('labels', labels), shown('due', due_on),
+    title, project, shown('who', [claim?.crew, claim?.kind]), shown('labels', [labels.slice(0, LABELS), labels.length]), shown('due', due_on),
     shown('done_means', done_means), shown('files', files), shown('comments', comments), outside, flags,
   ])
 }
@@ -186,6 +188,7 @@ function Does({ row }: { row: IssueRow }) {
 
 /** As many labels show as flags do. The others are counted. */
 const LABELS = 2
+const labelsOf = (row: IssueRow, known: Known) => row.labels.flatMap((id) => known.labels.find((one) => one.id === id) ?? [])
 
 /** What the Display menu can add. */
 function Facts({ row, isCard = false }: { row: IssueRow; isCard?: boolean }) {
@@ -197,7 +200,7 @@ function Facts({ row, isCard = false }: { row: IssueRow; isCard?: boolean }) {
     </span>
   )
   const [met, of] = row.done_means
-  const labels = show.includes('labels') ? row.labels.flatMap((id) => known.labels.find((one) => one.id === id) ?? []) : []
+  const labels = show.includes('labels') ? labelsOf(row, known) : []
   const others = labels.slice(LABELS)
   const facts = [
     ...labels.slice(0, LABELS).map(({ id, name, color }) => (

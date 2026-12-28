@@ -810,6 +810,28 @@ test('the arrow to the column beside, where an agent has just finished the card 
   await typesOn(page)
 })
 
+test('the arrow to the column beside, where a label has just got a longer name: what is typed after it does nothing', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await give(page, { show: ['number', 'labels'] })
+  await isThere(page, row(page, 'TST-14').getByText(usuallyKnown.labels[0]?.name ?? '', { exact: true }))
+  await looksAt(page, 'TST-14')
+  const height = () => row(page, 'TST-14').evaluate((one) => one.getBoundingClientRect().height)
+  const before = await height()
+  // Another window gives it that name. No issue changes by it, but the cards that have it get higher.
+  const labels = usuallyKnown.labels.map((one) => ({ ...one, name: `${one.name}, and whatever else belongs to it` }))
+  await page.evaluate((now) => {
+    window.gallery.give({ known: { labels: now } })
+  }, labels)
+  await until(page, async () => {
+    expect(await height()).toBeGreaterThan(before)
+  })
+  await page.keyboard.press('ArrowRight')
+  await until(page, async () => {
+    expect(await page.evaluate(() => document.activeElement?.closest('[data-column]')?.getAttribute('data-column'))).toMatch(/review/)
+  })
+  await typesOn(page)
+})
+
 test('Home, where an agent has just put another card at the top: what is typed after it does nothing', async ({ page }) => {
   await still(page, { layout: 'board' })
   await row(page, 'TST-35').focus()
