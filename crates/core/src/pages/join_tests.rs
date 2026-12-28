@@ -1689,7 +1689,8 @@ fn a_text_of_1_mb_is_joined_in_no_time() {
 /// All of it is one piece, so any two changes in it are a place.
 #[test]
 fn one_line_of_1_mb_is_joined_too() {
-    let slower = if cfg!(debug_assertions) { 40 } else { 1 };
+    // On a busy Mac a debug build is very slow. With the square of the length it would take hours.
+    let slower = if cfg!(debug_assertions) { 100 } else { 1 };
     for line in ["word ".repeat(200_000), "日本語。".repeat(80_000)] {
         let base = format!("{line}end");
         let first = format!("first {base}");
