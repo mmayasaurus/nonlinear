@@ -223,6 +223,72 @@ test.describe('its texts', () => {
     })
   }
 
+  test('what is written while the last change is on its way stays, and says what was sent before it', async ({ page }) => {
+    await open(page, 'stuck', { save: 'saving' })
+    const title = 'Bring issues over from the old tracker'
+    await button(page, title).click()
+    await page.keyboard.type(' one')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.issue-title-place').getByRole('status')).toContainText('Saving…')
+    await button(page, `${title} one`).click()
+    await page.keyboard.type(' two')
+    await lands(page)
+    // The first change is saved. The field is still open, with what was typed since.
+    await expect(field(page, 'Title')).toBeFocused()
+    await expect(field(page, 'Title')).toHaveValue(`${title} one two`)
+    await answers(page, 'yes')
+    await page.keyboard.press('Enter')
+    await expectCalls(page, ['edit', { field: 'title', from: title, to: `${title} one` }], ['edit', { field: 'title', from: `${title} one`, to: `${title} one two` }])
+    await expect(page.getByRole('heading', { name: `${title} one two` })).toBeVisible()
+    expect(await drafts(page)).toEqual({})
+
+    // A comment: whoever writes on after sending keeps that.
+    await answers(page, 'saving')
+    await field(page, 'Comment').fill('First')
+    await page.keyboard.press('Meta+Enter')
+    await page.keyboard.type(' and more')
+    // While it is on its way it isn't sent a second time.
+    await page.keyboard.press('Meta+Enter')
+    await lands(page)
+    await expect(field(page, 'Comment')).toHaveValue('First and more')
+    expect(await drafts(page)).toEqual({ comment: { from: 'First', text: 'First and more' } })
+    expect((await calls(page)).slice(2)).toEqual([['comment', 'First']])
+
+    // An answer: a choice sends only the choice, and words beside it are not lost.
+    await answers(page, 'yes')
+    await field(page, 'Or say it your way').fill('Ask by date')
+    await button(page, /^Keep trying/).click()
+    await expect(part(page, 'You were writing')).toContainText('Ask by date')
+    expect((await calls(page)).at(-1)).toEqual(['answer', 2, 'Keep trying'])
+  })
+
+  test('while Nonlinear doesn’t answer, nothing is sent by a key or by leaving a field, and the words stay', async ({ page }) => {
+    await open(page, 'stuck')
+    await field(page, 'Comment').fill('Halfway')
+    await field(page, 'Or say it your way').fill('Ask by date')
+    await button(page, 'Bring issues over from the old tracker').click()
+    await page.keyboard.type(' soon')
+    await away(page)
+    // The title's field is left, and ⌘ Enter is pressed in the two others.
+    await field(page, 'Or say it your way').focus()
+    await page.keyboard.press('Meta+Enter')
+    await field(page, 'Comment').focus()
+    await page.keyboard.press('Meta+Enter')
+    const data = await page.evaluateHandle(() => {
+      const all = new DataTransfer()
+      all.items.add(new File(['1,2'], 'numbers.csv'))
+      return all
+    })
+    await page.locator('.issue-page').dispatchEvent('drop', { dataTransfer: data })
+    await expect(page.getByText('The file wasn’t added')).toBeVisible()
+    await expectCalls(page)
+    expect(await drafts(page)).toMatchObject({ comment: { text: 'Halfway' }, 'answer 2': { text: 'Ask by date' }, title: { text: 'Bring issues over from the old tracker soon' } })
+    // It answers again: what waits can be saved.
+    await away(page, null)
+    await page.locator('.issue-title-place').getByRole('button', { name: 'Save it' }).click()
+    await expectCalls(page, ['edit', { field: 'title', from: 'Bring issues over from the old tracker', to: 'Bring issues over from the old tracker soon' }])
+  })
+
   test('two people changed the description: both are shown, and Enter alone picks none', async ({ page }) => {
     await open(page, 'page', { two: '1' })
     const both = page.getByRole('alertdialog')

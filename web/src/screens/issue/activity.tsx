@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react'
+import { use, useRef, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside } from '../../icons/marks.tsx'
 import { When } from '../../parts/ago.tsx'
@@ -8,6 +8,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
+import { AllOff } from '../../parts/off.tsx'
 import type { AskView } from '../../wire/AskView.ts'
 import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { CommentView } from '../../wire/CommentView.ts'
@@ -236,9 +237,11 @@ export function OneFile({ file: { name, outside }, note, href }: { file: Pick<At
 function Say({ writing, onComment, onAttach }: Pick<ActivityProps, 'writing' | 'onComment' | 'onAttach'>) {
   const field = useRef<HTMLTextAreaElement>(null)
   const draft = writing.drafts.comment?.text ?? ''
-  const isSaving = writing.saving.comment?.state === 'saving'
+  const isSaving = writing.saving['comment']?.state === 'saving'
+  const off = use(AllOff)
   const send = () => {
-    if (draft.trim() === '' || isSaving) return
+    // A key sends as little as the button does while nothing can be changed.
+    if (draft.trim() === '' || isSaving || off !== undefined) return
     onComment(draft.trim(), () => {
       writing.putAway('comment', draft)
     })
