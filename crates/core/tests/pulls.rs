@@ -2482,6 +2482,20 @@ fn an_issue_in_a_team_that_never_had_the_repository_still_goes_by_its_pull_reque
     assert_eq!(look(&b, &[now(&one, Merged, later(&b))]), done);
 }
 
+/// GitHub makes no difference, so neither does the time since which it is linked.
+#[test]
+fn another_spelling_in_the_list_is_the_same_repository() {
+    let b = bench();
+    let id = b.issue("One");
+    look(&b, &[pull(1, &id, 1)]);
+    let since = "SELECT linked_at FROM repo_teams";
+    let before = count(&b, since);
+    link(&b, "TST", &[REPO], &["Somebody/SomeThing"]);
+    assert_eq!(count(&b, since), before);
+    let ask = b.store.repos_to_ask().unwrap();
+    assert_eq!((ask.len(), ask[0].whole), (1, false));
+}
+
 #[test]
 fn a_repository_that_nobody_has_any_more_holds_up_nothing() {
     let b = bench();
@@ -2558,6 +2572,7 @@ fn a_team_in_the_trash_asks_for_nothing() {
 fn only_the_name_of_a_repository_is_taken_as_one() {
     let b = bench();
     let long = format!("a/{}", "b".repeat(101));
+    let long_owner = format!("{}/b", "a".repeat(40));
     for wrong in [
         "somebody",
         "/",
@@ -2575,13 +2590,15 @@ fn only_the_name_of_a_repository_is_taken_as_one() {
         "é/b",
         "a/b\u{200b}",
         &long,
+        &long_owner,
     ] {
         assert!(!is_repo_name(wrong), "{wrong}");
         let team = What::Team("TST".into());
         let refused = change_it(&b, team, Field::Repos, json!([REPO]), json!([wrong]));
         assert!(matches!(refused, Err(CoreError::Invalid(_))), "{wrong}");
     }
-    for right in ["a/b", "A-1/b_c.d", "a/.github", "a/..."] {
+    let longest = format!("{}/{}", "a".repeat(39), "b".repeat(100));
+    for right in ["a/b", "A-1/b_c.d", "a/.github", "a/...", &longest] {
         assert!(is_repo_name(right), "{right}");
     }
     // Twice the same, for GitHub.

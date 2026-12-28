@@ -27,8 +27,9 @@ use crate::{CoreError, Field, Ms, Store, Tx, What};
 /// How much of a title and of a branch's name is kept, in characters. GitHub allows 256 for a
 /// title.
 const TEXT: usize = 500;
-/// How long each half of a repository's name can be. GitHub allows 39 and 100.
-const HALF: usize = 100;
+/// How long the two halves of a repository's name can be: its owner's and its own. GitHub says 39
+/// for the first, also with everything that a company puts behind it.
+const HALVES: [usize; 2] = [39, 100];
 
 /// How many marks a row has at most.
 const IN_A_ROW: usize = 10;
@@ -114,15 +115,15 @@ pub struct RepoToAsk {
 /// Whether this can be the name of a repository on GitHub, such as `somebody/something`. Only
 /// such a name ever stands in an address.
 pub fn is_repo_name(name: &str) -> bool {
-    let fits = |half: &str| {
-        (1..=HALF).contains(&half.len())
+    let fits = |half: &str, most: usize| {
+        (1..=most).contains(&half.len())
             && !matches!(half, "." | "..")
             && half
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
     };
     name.split_once('/')
-        .is_some_and(|(owner, own)| fits(owner) && fits(own))
+        .is_some_and(|(owner, own)| fits(owner, HALVES[0]) && fits(own, HALVES[1]))
 }
 
 impl Store {
