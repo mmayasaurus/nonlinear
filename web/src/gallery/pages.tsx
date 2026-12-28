@@ -6,6 +6,7 @@ import { AnyTexts } from './any-texts.tsx'
 import { asked } from './asked.ts'
 import { CrewScreens } from './crew.tsx'
 import { Gallery } from './gallery.tsx'
+import { IssueGallery } from './issue.tsx'
 import { Issues } from './issues.tsx'
 import { Lines } from './lines.tsx'
 import { NewAndFindAlone } from './new-and-find.tsx'
@@ -20,6 +21,7 @@ import { Screens as UsageAndFiles } from './usage.tsx'
     one list of them. Whoever adds a page adds its name here. */
 export const pages: Readonly<Record<string, { about: string; show: () => ReactNode }>> = {
   issues: { about: 'All issues: the list and the board', show: () => <Issues /> },
+  issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
   usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },

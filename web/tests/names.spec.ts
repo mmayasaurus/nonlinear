@@ -20,7 +20,7 @@ test('a name that nobody knows says so, and every name in the list leads to a pa
   await expect(page.getByRole('alert')).toHaveText('Nothing here is called “nobody”. These are the names:')
   const all = await names(page).allTextContents()
   // The groups of screens, each with one place.
-  expect(all).toEqual(expect.arrayContaining(['crew', 'usage', 'prefs', 'waiting', 'new', 'issues', 'shared', 'WaitingAsk', 'ProjectSettings']))
+  expect(all).toEqual(expect.arrayContaining(['crew', 'usage', 'prefs', 'waiting', 'new', 'issues', 'issue', 'shared', 'WaitingAsk', 'ProjectSettings']))
   expect(new Set(all).size).toBe(all.length)
   for (const name of all) {
     const said = await open(page, `?only=${name}&mode=light`)

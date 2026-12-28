@@ -6,7 +6,7 @@ import {
   ListBoxItem,
   ListBoxSection,
 } from 'react-aria-components/ListBox'
-import { Popover } from 'react-aria-components/Popover'
+import { Popover, type PopoverProps } from 'react-aria-components/Popover'
 import { FieldError, Label, Select, SelectValue, Text } from 'react-aria-components/Select'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
@@ -66,6 +66,9 @@ interface Common<K extends string | number>
   returnTo?: ReturnTo | undefined
   /** What opens, in pixels. A `field`'s is as wide as the field. */
   width?: number
+  /** Where it opens, seen from its button. Below it, unless the lines below must stay in
+      sight: then `left top`, as in a column of values at the edge of a page. */
+  side?: PopoverProps['placement']
 }
 
 type PickerProps<K extends string | number> = Common<K> &
@@ -79,7 +82,7 @@ type PickerProps<K extends string | number> = Common<K> &
 /** A value that is picked from a list. Something that isn't in the list can't be typed. */
 export function Picker<K extends string | number>(props: PickerProps<K>) {
   const { label, showLabel = false, choices, none, icon, look = 'pill' } = props
-  const { size = 'large', hint, error, isDisabled, isOpen, onOpenChange, returnTo, width = 230 } = props
+  const { size = 'large', hint, error, isDisabled, isOpen, onOpenChange, returnTo, width = 230, side = 'bottom start' } = props
   const button = useRef<HTMLButtonElement>(null)
   const { isOff, whileOff, describedBy, why } = useOff(props.off)
   // The button itself has to tell. While its list is open, React Aria counts the picker as
@@ -181,7 +184,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
         {error && <FieldError className="field-error"><AnyWords inRow>{error}</AnyWords></FieldError>}
         <Popover
           {...pop}
-          placement="bottom start"
+          placement={side}
           offset={6}
           style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)' } : { width }}
         >

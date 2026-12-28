@@ -190,7 +190,13 @@ const deeds: Record<string, string> = {
 }
 
 /** What happened, as a sentence without its end: "You changed the priority". */
-export function pastInWords({ what, by, before, after }: Pick<PastLine, 'what' | 'by' | 'before' | 'after'>): string {
+export function pastInWords(line: Pick<PastLine, 'what' | 'by' | 'before' | 'after'>): string {
+  // A newer server may know more. It is better to say little than something wrong.
+  return knownInWords(line) ?? `${whoDid(line.by)} changed something`
+}
+
+/** The same, and nothing for a kind of change that nobody here has words for. */
+export function knownInWords({ what, by, before, after }: Pick<PastLine, 'what' | 'by' | 'before' | 'after'>): string | undefined {
   const who = whoDid(by)
   const [thing = '', deed = ''] = what.split('.')
   if (what === 'claim.end' && (by === 'owner' || by === 'system')) return `${who} ended the claim`
@@ -212,8 +218,7 @@ export function pastInWords({ what, by, before, after }: Pick<PastLine, 'what' |
       : `${who} added ${several ? 'labels' : 'a label'}`
   }
   const field = plain.includes(deed) ? deed : others[deed]
-  // A newer server may know more. It is better to say little than something wrong.
-  if (field === undefined || it === undefined) return `${who} changed something`
+  if (field === undefined || it === undefined) return undefined
   return thing === 'issue' ? `${who} changed the ${field}` : `${who} changed the ${field} of ${it}`
 }
 

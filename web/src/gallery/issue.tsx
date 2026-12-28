@@ -1,0 +1,397 @@
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { draftAfter, restAfter, type Draft } from '../parts/drafts.ts'
+import { LinksProvider } from '../parts/link.tsx'
+import { answerDraft } from '../parts/question.tsx'
+import { toast, Toasts } from '../parts/toast.tsx'
+import { checkedSince, IssuePage } from '../screens/issue/issue-page.tsx'
+import { checkPlace, placeOf, type IssuePageProps, type MeansChange, type Place, type Saving, type TwoTexts } from '../screens/issue/props.ts'
+import { usualLook, useLook, type Look } from '../theme/look.ts'
+import type { Change } from '../wire/Change.ts'
+import type { Flag } from '../wire/Flag.ts'
+import type { HistoryLine } from '../wire/HistoryLine.ts'
+import type { IssueView } from '../wire/IssueView.ts'
+import type { Op } from '../wire/Op.ts'
+import { choices, crew, found, samples } from './issue-samples.ts'
+import './issue.css'
+
+// The page of an issue with made-up issues: `gallery.html?only=issue&show=stuck`. What it is
+// told to do it does here, and notes it for the tests. `save` says how far a change comes:
+// `saving`, `only_here` or `refused`. `off=1`: the server is away. `two=1`: two people
+// changed the description. `crew=0`: there is no crew yet.
+//
+// What happens meanwhile, an agent that changes the issue or a server that goes away, comes
+// through `window.madeUp`, which is there for the tests.
+
+const from = new URLSearchParams(window.location.search)
+const began = Date.now()
+const refusal = 'agent-a changed the priority just before you. Look at it again.'
+const AWAY = 'Not while Nonlinear doesn’t answer'
+const refused = (sent: string | null): Saving => ({ state: 'refused', sent, says: refusal })
+const stays: Record<string, (sent: string | null) => Saving> = {
+  saving: (sent) => ({ state: 'saving', sent }),
+  only_here: (sent) => ({ state: 'only_here', sent, says: 'Not saved yet. It is kept on this Mac, and saved as soon as Nonlinear answers.' }),
+  refused,
+}
+type How = 'yes' | 'saving' | 'only_here' | 'refused'
+const first = from.get('show') ?? 'page'
+const mode = from.get('mode')
+const look: Look = { theme: from.get('theme') ?? usualLook.theme, mode: mode === 'dark' ? 'dark' : 'light', font: from.get('font') ?? usualLook.font }
+
+/** What the tests do to the made-up server and to the issue, as somebody else would. */
+export interface MadeUp {
+  /** Somebody else changes the issue that shows. */
+  change: (by: (now: IssueView) => Partial<IssueView>) => void
+  /** What the server says to every change from now on. */
+  answers: (how: How) => void
+  /** Whatever is on its way arrives, and the server takes it. */
+  lands: () => void
+  /** Whatever is on its way arrives, and the server says no. */
+  refuse: () => void
+  /** The moment for which "Saved" shows is over. */
+  quiet: () => void
+  /** Why nothing can be changed now, or `null`: it can. */
+  off: (why: string | null) => void
+  /** Another one of the made-up issues shows, or with `null` nothing at all. */
+  show: (sample: string | null) => void
+  /** Two people changed the same text. */
+  two: (two: TwoTexts | null) => void
+  /** Another theme, light or dark. */
+  look: (theme: string, mode: 'light' | 'dark') => void
+  /** The drafts of the issue that shows. */
+  drafts: () => Readonly<Record<string, Draft>>
+}
+
+export function IssueGallery() {
+  const [worn, setWorn] = useState<Look>(look)
+  useLook(worn)
+  return <One onLook={setWorn} />
+}
+
+type Drafts = Readonly<Record<string, Draft>>
+const without = <T,>(all: Readonly<Record<string, T>>, name: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([key]) => key !== name))
+
+function One({ onLook }: { onLook: (look: Look) => void }) {
+  const [show, setShow] = useState<string | null>(samples[first] ? first : 'page')
+  const [issues, setIssues] = useState<Record<string, IssueView>>(() => Object.fromEntries(Object.entries(samples).map(([name, { issue }]) => [name, issue])))
+  const [flagsOf, setFlagsOf] = useState<Record<string, Flag[]>>(() => Object.fromEntries(Object.entries(samples).map(([name, { flags }]) => [name, flags])))
+  /** The agent heard the answer: the event `gallery-agent-hears`. Another one passed on an
+      answer of yours: `gallery-answer-passed-on`. */
+  const [heard, setHeard] = useState<HistoryLine[]>([])
+  /** The drafts of each issue by itself, as the store keeps them. */
+  const [draftsOf, setDraftsOf] = useState<Record<string, Drafts>>({})
+  const [saving, setSaving] = useState<Record<string, Saving>>({})
+  /** What was sent from a place, as the store lists it. Only a question and a check go by it. */
+  const [ops, setOps] = useState<Readonly<Record<Place, Op>>>({})
+  const [calls, setCalls] = useState<unknown[]>([])
+  const [typed, setTyped] = useState('')
+  const [off, setOff] = useState<string | undefined>(from.get('off') === null ? undefined : AWAY)
+  const how = useRef<How>(Object.hasOwn(stays, from.get('save') ?? '') ? (from.get('save') as How) : 'yes')
+  /** What is on its way, by its place: what it does once the server takes it. */
+  const waiting = useRef(new Map<Place, () => void>())
+  const sample = show === null ? undefined : samples[show]
+  const issue = show === null ? undefined : issues[show]
+  const [two, setTwo] = useState<TwoTexts | null>(
+    from.get('two') === null || !issue ? null : { place: 'description', there: `${issue.description} The database decides.`, by: 'agent-a', at: began - 60_000, mine: `${issue.description} The first one wins.` },
+  )
+  const about = issue?.id ?? ''
+  const drafts = draftsOf[about] ?? {}
+  const setIssue = (by: (now: IssueView) => Partial<IssueView>) => {
+    if (show !== null) setIssues((all) => (all[show] ? { ...all, [show]: { ...all[show], ...by(all[show]) } } : all))
+  }
+  const setFlags = (by: (now: Flag[]) => Flag[]) => {
+    if (show !== null) setFlagsOf((all) => ({ ...all, [show]: by(all[show] ?? []) }))
+  }
+  const setDrafts = (by: (now: Drafts) => Drafts) => {
+    setDraftsOf((all) => ({ ...all, [about]: by(all[about] ?? {}) }))
+  }
+
+  const onHears = useEffectEvent(() => {
+    setHeard([{ event: 1_000_000, at: Date.now(), by: 'system', issue: about, what: 'ask.told', before: null, after: 'agent-c', can_undo: false, outside: false, step: null, undone: false }])
+  })
+  const onPassedOn = useEffectEvent(() => {
+    setIssue((now) => ({ asks: now.asks.map((ask) => ({ ...ask, answer: 'Hand it over', answered_at: Date.now(), reported_by: 'agent-b' })) }))
+  })
+  const change = useEffectEvent(setIssue)
+  const draftsNow = useEffectEvent(() => drafts)
+  const wear = useEffectEvent(onLook)
+  useEffect(() => {
+    window.addEventListener('gallery-agent-hears', onHears)
+    window.addEventListener('gallery-answer-passed-on', onPassedOn)
+    const madeUp: MadeUp = {
+      change: (by) => {
+        change(by)
+      },
+      answers: (now) => {
+        how.current = now
+      },
+      lands: () => {
+        const all = [...waiting.current.values()]
+        waiting.current.clear()
+        for (const land of all) land()
+      },
+      refuse: () => {
+        setSaving((now) => Object.fromEntries(Object.entries(now).map(([place, one]) => [place, one.state === 'saving' || one.state === 'only_here' ? refused(one.sent) : one])))
+      },
+      quiet: () => {
+        setSaving((now) => Object.fromEntries(Object.entries(now).filter(([, { state }]) => state !== 'saved')))
+      },
+      off: (why) => {
+        setOff(why ?? undefined)
+      },
+      show: setShow,
+      two: setTwo,
+      look: (theme, mode) => {
+        wear({ ...look, theme, mode })
+      },
+      drafts: () => draftsNow(),
+    }
+    Object.assign(window, { madeUp })
+    return () => {
+      window.removeEventListener('gallery-agent-hears', onHears)
+      window.removeEventListener('gallery-answer-passed-on', onPassedOn)
+    }
+  }, [])
+
+  const note = (...call: unknown[]) => {
+    setCalls((now) => [...now, call.filter((one) => typeof one !== 'function')])
+  }
+  /** Does it, unless the page is to show how it looks when that takes long or fails. The
+      draft goes as the rule has it: only if it still says what was sent. */
+  const does = (place: Place, change?: (now: IssueView) => Partial<IssueView>, then?: () => void, sent: string | null = null) => {
+    const land = () => {
+      if (change) setIssue(change)
+      then?.()
+      setSaving((now) => ({ ...now, [place]: { state: 'saved' } }))
+    }
+    // A newer change of the same place takes the place of the one that waited there.
+    waiting.current.delete(place)
+    const stay = stays[how.current]
+    if (!stay) {
+      land()
+      return
+    }
+    waiting.current.set(place, land)
+    setSaving((now) => ({ ...now, [place]: stay(sent) }))
+  }
+  if (!issue || !sample) {
+    return (
+      <>
+        <main className="gallery-one-issue-page" tabIndex={-1}>
+          <p>Another page shows meanwhile.</p>
+        </main>
+        <Toasts />
+      </>
+    )
+  }
+  const flags = flagsOf[show ?? ''] ?? []
+  const props: IssuePageProps = {
+    issue,
+    flags,
+    history: [...heard, ...sample.history],
+    choices,
+    crew: from.get('crew') === '0' ? [] : crew,
+    owner: 'Owner',
+    spent: sample.spent,
+    two,
+    to: {
+      issue: (id) => `#${id}`,
+      file: (id, version) => `#file-${String(id)}-${String(version ?? 'newest')}`,
+      project: '#project',
+      history: '#history',
+      labels: '#labels',
+    },
+    off,
+    found: found.filter(({ id, title }) => `${id} ${title}`.toLowerCase().includes(typed.toLowerCase())),
+    writing: {
+      drafts,
+      saving,
+      unsaved: Object.entries(ops).flatMap(([place, op]) => {
+        const state = saving[place]?.state
+        return state === undefined || state === 'saved' ? [] : [{ op, needsYou: state === 'refused' }]
+      }),
+      write: (name, text) => {
+        setDrafts((now) => ({ ...now, [name]: { from: now[name]?.from ?? '', text } }))
+      },
+      writeOver: (name, text, shown) => {
+        setDrafts((now) => ({ ...now, [name]: { from: now[name]?.from ?? shown, text } }))
+      },
+      putAway: (name, sent) => {
+        setDrafts((now) => {
+          const left = draftAfter(now[name], sent)
+          return left ? { ...now, [name]: left } : without(now, name)
+        })
+      },
+      takeOut: (name, sent) => {
+        setDrafts((now) => {
+          const left = restAfter(now[name], sent)
+          return left ? { ...now, [name]: left } : without(now, name)
+        })
+      },
+      throwAway: (name) => {
+        setDrafts((now) => without(now, name))
+      },
+      onAgain: (place) => {
+        note('again', place)
+        if (how.current !== 'yes') return
+        waiting.current.get(place)?.()
+        waiting.current.delete(place)
+      },
+      onLeave: (place) => {
+        waiting.current.delete(place)
+        setSaving((now) => without(now, place))
+      },
+    },
+    onEdit: (change, then) => {
+      note('edit', change)
+      if (change.field === 'flagged' && how.current === 'yes') setFlags((now) => (change.to ? [...now, 'flagged'] : now.filter((one) => one !== 'flagged')))
+      does(change.field, (now) => edited(now, change), then, wordsOf(change))
+    },
+    onMeans: (change, then) => {
+      note('means', change.do === 'show' ? { ...change, file: change.file?.name ?? null } : change)
+      const place: Place = change.do === 'add' ? change.place : change.do === 'reword' ? placeOf('line', change.id) : ['show', 'tick', 'untick'].includes(change.do) ? placeOf('tick', change.id) : 'done_means'
+      does(place, (now) => ({ done_means: withLines(now, change) }), then, 'text' in change ? change.text : null)
+    },
+    onAnswer: (id, answer, then) => {
+      note('answer', id, answer)
+      setOps((now) => ({ ...now, [answerDraft(id)]: { owner: { answer: { ask: id, answer } } } }))
+      does(answerDraft(id), (now) => ({ asks: now.asks.map((ask) => (ask.id === id ? { ...ask, answer, answered_at: Date.now() } : ask)) }), then, answer)
+    },
+    onNotStuck: () => {
+      note('not stuck')
+      if (how.current === 'yes') setFlags((now) => now.filter((one) => one !== 'stuck'))
+      does('not_stuck', () => ({ stuck: null, stuck_at: null, stuck_by: null }))
+    },
+    onAccept: (text, then) => {
+      note('accept', text)
+      setOps((now) => ({ ...now, [checkPlace(checkedSince(issue))]: { check: { id: issue.id, pass: true, text } } }))
+      does(checkPlace(checkedSince(issue)), () => ({ status: 'Done', status_kind: 'done', finished_at: Date.now() }), then, text)
+    },
+    onSendBack: (text, then) => {
+      note('send back', text)
+      setOps((now) => ({ ...now, [checkPlace(checkedSince(issue))]: { check: { id: issue.id, pass: false, text } } }))
+      does(checkPlace(checkedSince(issue)), () => ({ status: 'To do', status_kind: 'todo' }), then, text)
+    },
+    onComment: (body, then) => {
+      note('comment', body)
+      does(
+        'comment',
+        ({ comments }) => ({
+          comments: [...comments, { id: 100 + comments.length, author: 'owner', kind: 'comment', body, outside: false, at: Date.now(), attachment: null, gone_file: null }],
+        }),
+        then,
+        body,
+      )
+    },
+    onEditComment: (id, before, body, then) => {
+      note('edit comment', id, before, body)
+      does(placeOf('comment', id), ({ comments }) => ({ comments: comments.map((one) => (one.id === id ? { ...one, body } : one)) }), then, body)
+    },
+    onTrashComment: (id) => {
+      note('trash comment', id)
+      does(placeOf('comment', id), ({ comments }) => ({ comments: comments.filter((one) => one.id !== id) }))
+    },
+    onEndClaim: (whose) => {
+      note('end claim', whose)
+      does('claim', () => ({ claim: null, status: 'To do', status_kind: 'todo' }))
+    },
+    onGive: (to, whose) => {
+      note('give', to, whose)
+      does('claim', () => ({ claim: { crew: to, kind: 'work', since: Date.now(), last_heard: Date.now(), running_quiet: false } }))
+    },
+    onAttach: (files) => {
+      note('attach', files.map(({ name }) => name))
+      does('files')
+    },
+    onAddSubIssue: () => {
+      note('add a sub-issue')
+    },
+    onSearch: setTyped,
+    onTie: (kind, other) => {
+      note('tie', kind, other)
+      const one = found.find(({ id }) => id === other)
+      does('ties', ({ links }) => ({
+        links: [...links, { kind, issue: other, title: one?.title ?? '', status: 'To do', open: true, outside: one?.outside ?? false }],
+      }))
+    },
+    onUntie: (link) => {
+      note('untie', link.kind, link.issue)
+      does('ties', ({ links }) => ({ links: links.filter((one) => one !== link) }))
+    },
+    onMoveTeam: () => {
+      note('move to another team')
+    },
+    onCopyMarkdown: () => {
+      note('copy as Markdown')
+    },
+    onCopyBranch: () => {
+      note('copy the branch')
+    },
+    onTrash: () => {
+      note('trash')
+    },
+    onTwo: (stay) => {
+      note('two', stay)
+      setTwo(null)
+    },
+  }
+  return (
+    <LinksProvider
+      openLink={(address) => {
+        toast({ text: `This would open ${address}`, icon: 'link' })
+      }}
+      issue={() => undefined}
+    >
+      <div className="gallery-one-issue">
+        <nav className="gallery-one-issue-side" aria-label="Made-up issues">
+          {Object.entries(samples).map(([name, { name: says }]) => (
+            <a key={name} href={`?only=issue&show=${name}&mode=${look.mode}&theme=${look.theme}`} aria-current={name === show || undefined}>
+              {says}
+            </a>
+          ))}
+        </nav>
+        <main className="gallery-one-issue-page" tabIndex={-1}>
+          <IssuePage {...props} />
+        </main>
+      </div>
+      <Toasts />
+      <pre hidden data-testid="calls">
+        {JSON.stringify(calls)}
+      </pre>
+    </LinksProvider>
+  )
+}
+
+/** The words of a change, as they were sent. */
+const wordsOf = ({ field, to }: Change) => (field === 'touches' ? (to as string[]).join('\n') : typeof to === 'string' ? to : null)
+
+function edited(issue: IssueView, { field, to }: Change): Partial<IssueView> {
+  const status = choices.statuses.find(({ id }) => field === 'status' && id === to)
+  if (status) return { status: status.name, status_kind: status.kind }
+  if (field === 'owners' || field === 'labels') {
+    const { add, remove } = to as { add: (string | number)[]; remove: (string | number)[] }
+    const name = (one: string | number) => {
+      const label = choices.labels.find(({ id }) => id === one)
+      return label ? (label.group === null ? label.name : `${label.group} › ${label.name}`) : String(one)
+    }
+    return { [field]: [...issue[field].filter((one) => !remove.map(name).includes(one)), ...add.map(name)] }
+  }
+  if (field === 'proof_level') return { own_proof_level: to as string | null }
+  return { [field]: to }
+}
+
+function withLines({ done_means: lines }: IssueView, change: MeansChange) {
+  const unmet = { met_at: null, proof: null, by: null, attachment: null, gone_file: null }
+  if (change.do === 'add') return [...lines, { id: 100 + lines.length, text: change.text, ...unmet }]
+  const line = lines.find(({ id }) => id === change.id)
+  if (!line) return lines
+  const others = lines.filter((one) => one !== line)
+  if (change.do === 'take_away') return others
+  if (change.do === 'move') return [...others.slice(0, change.to), line, ...others.slice(change.to)]
+  const now =
+    change.do === 'reword'
+      ? { ...line, text: change.text, ...(change.stillMet === false && unmet) }
+      : change.do === 'untick'
+        ? { ...line, ...unmet }
+        : { ...line, met_at: Date.now(), by: 'owner', proof: change.do === 'show' && change.text !== '' ? change.text : null }
+  return lines.map((one) => (one === line ? now : one))
+}

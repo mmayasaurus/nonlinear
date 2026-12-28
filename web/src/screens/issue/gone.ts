@@ -1,0 +1,26 @@
+import { askOfDraft } from '../../parts/question.tsx'
+import { checkOfDraft } from '../../parts/verdict.tsx'
+import type { IssueView } from '../../wire/IssueView.ts'
+
+/** Which check waits for the owner now: when the work was finished. `null`: none does. */
+export type CheckNow = number | null
+
+/** Where a draft was written, if that place isn't on the page any more. Nothing for a draft
+    whose place is still there. The words go on from "You were writing", as `YouWereWriting`
+    of the parts wants them. */
+export function goneFrom(issue: Pick<IssueView, 'done_means' | 'comments' | 'asks'>, check: CheckNow, name: string): string | null {
+  const ask = askOfDraft(name)
+  if (ask !== null) return issue.asks.some(({ id, answer }) => id === ask && answer === null) ? null : 'an answer to a question that is answered now'
+  const checked = checkOfDraft(name)
+  if (checked) {
+    if (checked.finishedAt === check) return null
+    return checked.kind === 'check' ? 'what you saw, about a check that is over' : 'what is missing, about a check that is over'
+  }
+  const [, kind, number] = /^(line|tick|comment) (\d+)$/.exec(name) ?? []
+  if (kind === undefined) return null
+  if (kind === 'comment') return issue.comments.some(({ id }) => id === Number(number)) ? null : 'in a comment that was put in the trash since'
+  const line = issue.done_means.find(({ id }) => id === Number(number))
+  if (kind === 'line') return line ? null : 'in a line of Done means that was taken away since'
+  if (!line) return 'what you saw, for a line of Done means that was taken away since'
+  return line.met_at === null ? null : 'what you saw, for a line of Done means that was shown since'
+}
