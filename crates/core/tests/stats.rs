@@ -1041,7 +1041,12 @@ fn taking_back_a_mark_cleared_by_moving_back_ends_the_new_mark() {
     status(&b, &id, "done");
     let moved = b
         .store
-        .move_to_team(&owner_ctx(), std::slice::from_ref(&id), "OTH")
+        .move_to_team(
+            &owner_ctx(),
+            std::slice::from_ref(&id),
+            "OTH",
+            &Default::default(),
+        )
         .unwrap();
     let there = &moved.issues[0].to;
     status(&b, there, "todo");
