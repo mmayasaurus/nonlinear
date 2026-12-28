@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Heading } from 'react-aria-components/Dialog'
+import { AnyWords } from './any-words.tsx'
 import { Words } from './long-words.tsx'
 import { Popup, type Hung } from './popup.tsx'
 import './field-ask.css'
@@ -35,8 +36,12 @@ export function FieldAsk({ title, about, children, answers, ...hung }: FieldAskP
               </span>
             )}
           </Heading>
-          <div className="field-ask">{children}</div>
-          <div className="ask-answers">{answers(close)}</div>
+          <div className="field-ask">
+            <AnyWords>{children}</AnyWords>
+          </div>
+          <div className="ask-answers">
+            <AnyWords inRow>{answers(close)}</AnyWords>
+          </div>
         </div>
       )}
     </Popup>

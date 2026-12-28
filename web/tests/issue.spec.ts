@@ -573,6 +573,8 @@ test.describe('Done means', () => {
     await button(page, 'More about line 1').click()
     await page.getByRole('menuitem', { name: 'It has to be shown again' }).click()
     await lastCall(page, ['means', { do: 'untick', id: 1 }])
+    // That menu is still closing. With the next one open there would be two of each line.
+    await expect(page.getByRole('menu')).toHaveCount(0)
     // The menu of a line begins the writing too.
     await button(page, 'More about line 3').focus()
     await page.keyboard.press('Enter')
@@ -964,6 +966,7 @@ test.describe('other issues', () => {
       // When a tie goes, so does the menu that hangs on it. The keys rest for a moment then.
       await button(page, `More about the tie to ${id}`).click()
       await page.getByRole('menuitem', { name: 'Take it away' }).click()
+      await expect(page.getByRole('menu')).toHaveCount(0)
     }
     await expectCalls(page, ['untie', 'parent', 'TST-2'], ['untie', 'blocks', 'TST-35'], ['untie', 'child', 'TST-5'])
     await expect(page.getByText('Belongs to')).toHaveCount(0)
@@ -1042,7 +1045,12 @@ test('another issue takes nothing along: not an open field, not what is typed, n
 
 test('after something is done by the keys, the focus stays near it', async ({ page }) => {
   await open(page, 'stuck')
-  const pick = (name: string) => page.getByRole('menuitem', { name }).press('Enter')
+  /** Chooses a line of the open menu by the keys, and waits until that menu has closed: the
+      next one has lines of the same name. */
+  const pick = async (name: string) => {
+    await page.getByRole('menuitem', { name }).press('Enter')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+  }
   // Your flag comes off: its button is gone, and the menu that puts it on again has the focus.
   await button(page, 'Take it off').press('Enter')
   await expect(button(page, 'More about TST-21')).toBeFocused()
@@ -1201,6 +1209,7 @@ test('the menu of the issue, and files that are dropped on the page', async ({ p
   for (const name of ['Copy as Markdown', 'Copy a name for its branch', 'Move it to another team…', 'Put your flag on it', 'Put it in the trash']) {
     await button(page, 'More about TST-14').click()
     await page.getByRole('menuitem', { name }).click()
+    await expect(page.getByRole('menu')).toHaveCount(0)
   }
   await expectCalls(page, ['copy as Markdown'], ['copy the branch'], ['move to another team'], ['edit', { field: 'flagged', from: false, to: true }], ['trash'])
   await expect(page.locator('.issue-flagged')).toContainText('Flagged by you')

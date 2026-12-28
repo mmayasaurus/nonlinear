@@ -95,12 +95,12 @@ const ask = (more: Partial<Parameters<typeof Ask>[0]>) => (
   </On>
 )
 
-const fieldAsk = (more: { title?: string; about?: string; answers?: ReactNode; with?: ReactNode }) => (
+// What stands with its field comes from the screen, which sees to those texts itself.
+const fieldAsk = (more: { title?: string; about?: string; answers?: ReactNode }) => (
   <On>
     {(anchor) => (
       <FieldAsk title={more.title ?? 'What shows it?'} about={more.about ?? 'A line'} answers={() => more.answers ?? <Button>Tick it</Button>} anchor={anchor} isOpen>
         <Field label="What you saw" hideLabel />
-        {more.with}
       </FieldAsk>
     )}
   </On>
@@ -246,7 +246,6 @@ export const places: Record<string, Words> = {
   'FieldAsk, title': (text) => fieldAsk({ title: text }),
   'FieldAsk, what it is about': (text) => fieldAsk({ about: text }),
   'FieldAsk, answers': (text) => fieldAsk({ answers: text }),
-  'FieldAsk, beside the field': (text) => fieldAsk({ with: text }),
   'PageHead, title': (text) => <PageHead title={text} />,
   'PageHead, a page': (text) => <PageHead title="Usage" tabs={[{ id: 'one', name: text, href: '#one' }]} page="one" />,
   'PageHead, at the right': (text) => <PageHead title="Usage">{text}</PageHead>,
