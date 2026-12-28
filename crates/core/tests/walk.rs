@@ -121,6 +121,7 @@ impl World {
             folder,
             session: names_the_run.then(|| program.run.clone()),
             program_run: None,
+            settings: None,
         })
         .unwrap()
     }

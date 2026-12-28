@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 
-use super::{CALLS, UNKNOWN, is_undone};
+use super::{CALLS, UNKNOWN, held_after, is_undone};
 
 #[test]
 fn no_call_is_there_twice_and_each_refusal_says_something() {
@@ -57,4 +57,65 @@ fn a_step_that_takes_back_itself_ends_no_look_at_the_history() {
             (13, false)
         ]
     );
+}
+
+/// Two decisions were made in steps 1 and 2, taken back, and done again. Then the second one was
+/// taken back by its own line. Whether it holds is said by the last step about it, and not by
+/// what came of the step that somebody happens to look at.
+#[test]
+fn the_last_step_about_a_decision_says_whether_it_holds() {
+    let conn = history(&[
+        (1, None),
+        (2, None),
+        (3, Some(2)),
+        (4, Some(1)),
+        (5, Some(4)),
+        (6, Some(3)),
+        (7, Some(2)),
+    ]);
+    let held = |step, at| held_after(&conn, step, at).unwrap();
+    for (at, first, second) in [
+        (1, true, false),
+        (2, true, true),
+        (3, true, false),
+        (4, false, false),
+        (5, true, false),
+        (6, true, true),
+        (7, true, false),
+    ] {
+        for step in [1, 4, 5] {
+            assert_eq!(held(step, at), first, "step {step} after {at}");
+        }
+        for step in [2, 3, 6, 7] {
+            assert_eq!(held(step, at), second, "step {step} after {at}");
+        }
+    }
+    // Nobody has taken back step 6 itself.
+    assert!(!is_undone(&conn, 6).unwrap());
+}
+
+/// As with `is_undone`, there is an answer whatever a damaged database says.
+#[test]
+fn a_decision_that_takes_back_itself_ends_no_look_at_it() {
+    let (says, said) = mpsc::channel();
+    thread::spawn(move || {
+        let conn = history(&[(3, Some(3)), (5, Some(7)), (7, Some(5)), (9, Some(4))]);
+        for step in [3, 5, 7, 9, 11] {
+            says.send(held_after(&conn, step, 20).unwrap()).unwrap();
+        }
+    });
+    let answers = (0..5).map(|_| said.recv_timeout(Duration::from_secs(10)));
+    assert_eq!(answers.filter(Result::is_ok).count(), 5);
+}
+
+/// A history of steps with one event each, and which step each of them takes back.
+fn history(steps: &[(i64, Option<i64>)]) -> Connection {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch("CREATE TABLE events(id INTEGER PRIMARY KEY, step INTEGER, undoes INTEGER)")
+        .unwrap();
+    for (step, undoes) in steps {
+        let sql = "INSERT INTO events VALUES (?1, ?1, ?2)";
+        conn.execute(sql, (step, undoes)).unwrap();
+    }
+    conn
 }

@@ -127,6 +127,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         Err("Somebody new can't be taken back. Retire them instead."),
     ),
     ("add_label_to_team", Err(NEW)),
+    ("add_account", Err(ACCOUNT)),
     ("add_project", Err(NEW)),
     (
         "add_status",
@@ -156,6 +157,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("cut_off", Err(OWN)),
     ("finish_emptying", Err(OWN)),
     ("forget_old_replies", Err(OWN)),
+    ("note_hooks", Err(HOOKS)),
     ("note_watched", Err(OWN)),
     ("replace_keys", Err(OWN)),
     ("run_cleared", Err(OWN)),
@@ -171,6 +173,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
 ];
 
 const NEW: &str = "Something new can't be taken back. Put it in the trash instead.";
+const ACCOUNT: &str = "A new account can't be taken back. It stays in the list, and its folder with it. Choose \
+     another one for each agent that is on it.";
+const HOOKS: &str = "This can't be taken back here, because it is in the settings of another program. Add or take \
+     away the hooks on the page about the crew instead.";
 const SETTING: &str = "A setting can't be taken back. Set it to what it was instead.";
 const OWN: &str = "This can't be taken back, because it wasn't a change to anything of yours.";
 const UNKNOWN: &str = "This can't be taken back.";
@@ -343,7 +349,7 @@ pub(crate) fn verdict_on(
 /// Whether a step was taken back, and nobody took that back since. The last one who did
 /// either decides. A step is only ever taken back by a later one, so this comes to an end
 /// whatever a damaged database says.
-pub(crate) fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError> {
+fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError> {
     let mut statement =
         conn.prepare("SELECT max(step) FROM events WHERE undoes = ?1 AND step > ?1")?;
     let (mut at, mut undone) = (step, false);
@@ -352,6 +358,30 @@ pub(crate) fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError>
         undone = !undone;
     }
     Ok(undone)
+}
+
+/// Whether the decision that a step is about held right after the step `at`. The step can have
+/// made it, taken it back or done it again: all of those are about the same decision, and the
+/// last one of them says whether it holds. One that was made later didn't hold then.
+///
+/// `is_undone` can't say that. It only knows what came of one step, and somebody can take back
+/// a decision by its own line although another step has done it again.
+pub(crate) fn held_after(conn: &Connection, step: i64, at: i64) -> Result<bool, CoreError> {
+    // Up to the step that made it, and from there down to all that are about it. `UNION` leaves
+    // out what was found already, so both come to an end in a damaged database too.
+    let sql = "WITH RECURSIVE
+                 up(step, undoes) AS (
+                   SELECT step, undoes FROM events WHERE id = ?1
+                   UNION SELECT it.step, it.undoes FROM up
+                   JOIN events it ON it.id = up.undoes),
+                 about_it(step, holds) AS (
+                   SELECT min(step), 1 FROM up
+                   UNION SELECT it.step, NOT holds FROM about_it
+                   JOIN events it ON it.undoes = about_it.step)
+               SELECT holds FROM about_it WHERE step <= ?2 ORDER BY step DESC LIMIT 1";
+    let mut statement = conn.prepare_cached(sql)?;
+    let held = statement.query_row([step, at], |r| r.get(0)).optional()?;
+    Ok(held.unwrap_or(false))
 }
 
 #[cfg(test)]

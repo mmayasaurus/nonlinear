@@ -193,7 +193,7 @@ docs/notes/stage-9b-trial.md, docs/notes/stage-9b-results.md
 
 **Interfaces. Produces:**
 ```rust
-pub enum When { EntersTriage, Filed, Becomes(String), Changed(Field), BeginsToFit, GotStuck, LostItsAgent { times: u8 }, SentBack { times: u8 }, Commented(Whom), Answered,
+pub enum When { EntersTriage, Filed, Becomes(String), Changed(Field), BeginsToFit, GotStuck, LostItsAgent { times: u8 }, SentBack { times: u8 }, Commented(Whom), Answered,                            // Whom takes a person, too (9f). A rule of one's own never runs in somebody else's Nonlinear
   PullMerged, ChecksFailed, ProjectBecomes(String), UpdateOut, CycleEnds, ReleaseOut, TargetNear, TargetMissed, FactDue, Clock(Repeat), OnlyByHand }
 pub enum Effect { /* 9a's */ Tell(String), Relate { kind: String, to: String }, EndSnooze }           // Task 5 adds `File`
 pub struct Would { pub at: Ms, pub issue: String, pub changes: Vec<(Field, Value, Value)>, pub said: Vec<String> }
@@ -307,7 +307,7 @@ twenty_thousand_issues_in_under_half_a_second()           // and one that is ask
 ### Task 11: Dashboards
 **Files:** Create: `crates/core/src/dashboards.rs`, `NNNN_dashboards.sql`, `web/src/screens/dashboards/`. Modify: `trash.rs`, `favorites.rs`. Test: `crates/core/tests/dashboards.rs`, `web/tests/dashboards.spec.ts`. **Waits for:** Task 10
 
-**Interfaces. Produces:** `dashboards(id, team_id NULL, name, only_if, position, trashed_at)`, `dashboard_tiles(id, dashboard_id, name, question, shown_as CHECK(shown_as IN ('chart','table','number')), wide, position)`; `OwnerOp::{SaveDashboard, SaveTile}`; `Op::Dashboard { name }`; `What::Dashboard(i64)`; `TrashKind::Dashboard`.
+**Interfaces. Produces:** `dashboards(id, whose, team_id NULL, project_id NULL, name, only_if, position, trashed_at)`, `dashboard_tiles(id, dashboard_id, name, question, shown_as CHECK(shown_as IN ('chart','table','number')), wide, position)`; `OwnerOp::{SaveDashboard, SaveTile}`; `Op::Dashboard { name }`; `What::Dashboard(i64)`; `TrashKind::Dashboard`.
 - [ ] **Step 1: Write the failing tests:** `the_filter_of_the_page_and_of_a_tile_both_count`; `a_tile_whose_project_is_in_the_trash_says_so_and_the_others_go_on`; `a_question_from_a_newer_version_is_shown_as_not_known_and_never_saved_over`; `undo_brings_a_tile_back`; `an_agent_reads_one_by_name`; and in the browser: "Add to a dashboard" from any insight; tiles are moved and made wider with the mouse and by keyboard; every tile opens its insight; one new event brings the page up to date within two seconds, without anything jumping; 24 tiles over 20,000 issues are there within two seconds, each as soon as it is ready; it prints on paper.
 - [ ] **Step 2: Run, implement as drawn, run.** Expected: 5 passed in the core. **Commit.** `git commit -m "core, web: put insights together on a page"`
 
@@ -323,7 +323,7 @@ OwnerOp::{CorrectHours { issue, who: Option<String>, day, minutes: i32, why }, T
 // hour_notes(id, issue_id, crew_id NULL, day, minutes, why, at, taken_back_at)     crew_id NULL: the owner's own time, which nobody measures
 ```
 - [ ] **Step 1: Write the failing tests:** `a_minute_is_counted_once` (three issues, one session; the sum of the parts is the length of the session); `two_agents_on_two_issues_are_two_hours`; `sleep_and_a_clock_that_was_set_are_left_out` (as `time_spent` does); `work_past_midnight_is_split_at_midnight`; `a_correction_stands_beside_what_was_measured` (never over it; it needs a reason); `less_than_nothing_is_refused`; `checks_stand_apart`; `the_sum_is_the_sum_of_the_lines_to_the_minute`; `the_csv_opens_in_numbers_and_starts_no_formula` (a title that begins with `=`, `+`, `-` or `@`); `an_issue_that_changed_projects_counts_where_it_was_that_day`.
-- [ ] **Step 2: Run, implement, run.** Expected: 10 passed. On an issue the number of 1a stays ("An agent had it for 3 hours"); in reports it is "Worked", as the table says. **Commit.** `git commit -m "core, non: report hours, each minute once, with corrections beside them"`
+- [ ] **Step 2: Run, implement, run.** Expected: 10 passed. On an issue the number of 1a stays ("An agent had it for 3 hours"); in reports it is "Worked", as the table says. In a shared project (9f) hours never go along by themselves. They have a tick of their own, off: "They can see how long you and your agents worked." **Commit.** `git commit -m "core, non: report hours, each minute once, with corrections beside them"`
 
 ### Task 13: Core and `non`: reports by the day, the week and the cycle
 **Files:** Create: `crates/core/src/reports.rs`, `crates/wire/src/report.rs`, `NNNN_reports.sql`. Modify: `store.rs` (`tick`), `inbox.rs`, `to_tell.rs`, `crates/non/src/reports.rs`. Test: `crates/core/tests/reports.rs`. **Waits for:** Task 9, and 9a's Tasks 10, 12 and 15
@@ -337,7 +337,7 @@ OwnerOp::{SaveReportPlan, ReportNow { kind, of, from, to }};  Op::{Reports, Repo
 // report_plans(…, next_at, trashed_at)   reports(id, plan_id NULL, kind, of, from_event, to_event, from_at, to_at, counted, form, words, words_by, at)
 ```
 - [ ] **Step 1: Write the failing tests:** `a_report_holds_exactly_its_days` (the first and last minute; both clock changes); `two_in_a_row_leave_nothing_out_and_tell_nothing_twice`; `a_week_says_what_changed_since_the_last` ("12 finished, 4 more than the week before", and nothing if the week before isn't whole); `a_day_on_which_nothing_happened_makes_none`; `the_mac_was_off_on_monday` (made when it wakes, for the right days); `a_cycle_says_planned_added_done_and_moved_on`; `the_report_is_there_at_its_time_and_the_words_come_when_they_come` (nobody waits for an agent; after a day without words it says "No words were written"); `an_agent_writes_words_and_no_number`; `an_old_report_says_what_it_said` (an issue reopened later; one emptied from the trash: "1 was emptied since"); `it_copies_as_markdown_with_links_that_work_here_only`.
-- [ ] **Step 2: Run, implement, run.** Expected: 10 passed. The marker word of 1b's Task 5 is looked for once more, with a report over an emptied issue. On the phone a report is one line in the inbox with its kind and days, never its content in a notice. **Commit.** `git commit -m "core, non: make reports for a day, a week and a cycle"`
+- [ ] **Step 2: Run, implement, run.** Expected: 10 passed. The marker word of 1b's Task 5 is looked for once more, with a report over an emptied issue. A report can be shared or sent as one more `Thing` (9e, Task 10b), without its hours unless they are ticked. On the phone a report is one line in the inbox with its kind and days, never its content in a notice. **Commit.** `git commit -m "core, non: make reports for a day, a week and a cycle"`
 
 ### Task 14: Web: time and reports
 **Files:** Create: `web/src/screens/{time,reports}/`. Test: `web/tests/{time,reports}.spec.ts`. **Waits for:** Tasks 1 (second group), 12, 13
@@ -417,6 +417,8 @@ Together with 9f: targets in working days with each person's days off; stages of
 Automations and loops, scheduled or set off by an event, with trial runs: Tasks 2, 5, 6, and 19 for those that start an agent. Response-time targets: 7, 8. Insights: 9, 10. Dashboards: 11. Releases and release pipelines: 15, 17. Changelog written from finished work: 16, 17. Time tracking, reports: 12, 14. Daily standups, cycle and progress reports: 13, 14. Hill charts: 18. Required fields and rules before an issue moves: 3, 6. From stage 3: words in commits and rules for each branch: 4, 6.
 
 **Document automations** need documents, so they come after stage 7: a page that changed, a page whose "checked until" day has passed. They are two more lines in `When` and one in `Effect`. Until then `FactDue` does the same for the shared brain.
+
+**When a project is shared** (9f, Task 7b): its dashboards go along. Who may make automations there: nobody but its owner at first, "It changes issues while nobody looks."
 
 ## What this plan leaves for later
 Automations set off by chat programs, webhooks and other services, and connectors that they may use (9e). A changelog, a roadmap or a report that somebody outside can open (9d). Insights over projects and initiatives instead of issues: when three projects run beside each other for a quarter. Everything of this stage on the phone, but for the lines in its inbox. Alerts when a number passes a limit: `Clock` with a filter does most of it. Asking for an insight in one's own words: the orchestrator does that with `non insight` (6a). Money for each hour: Nonlinear knows no prices, and 1b already says what paid keys would have cost.
