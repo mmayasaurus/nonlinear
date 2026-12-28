@@ -87,7 +87,7 @@ const history: PastLine[] = [
   past(9, 'agent-a', 'issue.priority', 'Urgent', 'High', true),
   past(14, 'agent-a', 'issue.description', wrote, `${wrote} The database decides who was first, so it also holds when the app closes halfway.`, true),
   past(17, 'agent-a', 'proof.add', null, 'A claim is saved even if the app closes mid-way', false),
-  past(19, 'agent-a', 'issue.labels', null, 'Database', false, { undone: true }),
+  past(19, 'agent-a', 'issue.label', null, 'Database', false, { undone: true }),
   past(20, 'agent-a', 'claim.start', null, null, false),
   past(24, 'system', 'issue.status', 'In progress', 'To do', false),
   past(68, 'owner', 'issue.priority', 'High', 'Urgent', true),

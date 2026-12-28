@@ -1,5 +1,7 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { isLong, isOf, pastInWords, whyNotUndone, type PastLine } from './past.ts'
+import { hasValues, isLong, isOf, pastInWords, whyNotUndone, type PastLine } from './past.ts'
 
 const line = (what: string, more: Partial<PastLine> = {}): PastLine => ({
   event: 1, at: 0, by: 'agent-a', issue: 'TST-14', what, before: null, after: null, can_undo: false, outside: false, ...more,
@@ -16,12 +18,27 @@ describe('what happened, in words', () => {
   })
 
   test('tells what came from what went', () => {
-    expect(says('issue.labels', { after: 'Database' })).toBe('agent-a added a label')
-    expect(says('issue.labels', { before: 'Database' })).toBe('agent-a took off a label')
-    expect(says('issue.labels', { after: 'Database, Small' })).toBe('agent-a added labels')
-    expect(says('issue.labels', { before: 'Small', after: 'Database' })).toBe('agent-a changed the labels')
-    expect(says('issue.flagged', { after: 'Flagged' })).toBe('agent-a flagged it')
-    expect(says('issue.flagged', { before: 'Flagged' })).toBe('agent-a took the flag off')
+    expect(says('issue.label', { after: 'Size › Big' })).toBe('agent-a added a label')
+    expect(says('issue.label', { before: 'Size › Big' })).toBe('agent-a took off a label')
+    expect(says('issue.label', { after: 'Database, Small' })).toBe('agent-a added labels')
+    expect(says('issue.label', { before: 'Size › Big', after: 'Size › Small' })).toBe('agent-a changed the label')
+    expect(says('issue.flag', { after: 'Flagged' })).toBe('agent-a flagged it')
+    expect(says('issue.flag', { before: 'Flagged' })).toBe('agent-a took the flag off')
+    expect(says('issue.stuck', { after: 'No idea.' })).toBe('agent-a said that it is stuck')
+    expect(says('issue.stuck', { before: 'No idea.' })).toBe('agent-a said that it isn’t stuck any more')
+    expect(says('issue.project', { before: 'Look and feel', after: 'Browser version' })).toBe('agent-a moved it to another project')
+    expect(says('issue.project', { before: 'Look and feel' })).toBe('agent-a took it out of its project')
+    expect(says('issue.project', { after: 'Look and feel' })).toBe('agent-a put it into a project')
+  })
+
+  test('says in plain words what is set on something that is no issue', () => {
+    expect(says('status.rename')).toBe('agent-a changed the name of a status')
+    expect(says('status.hidden')).toBe('agent-a changed whether a status is shown')
+    expect(says('label.pick_one')).toBe('agent-a changed how many labels of a group an issue can have')
+    expect(says('brain.check_again_on')).toBe('agent-a changed the day on which an entry of the shared brain is checked again')
+    expect(says('brain.checked_by')).toBe('agent-a changed who checks an entry of the shared brain')
+    expect(says('team.agents_check')).toBe('agent-a changed how the work of a team is checked')
+    expect(says('team.proof_rules')).toBe('agent-a changed the proof that the work of a team needs')
   })
 
   test('names what isn’t an issue', () => {
@@ -50,10 +67,51 @@ test('a description stands below its line, and a title in it', () => {
   expect(isLong(line('issue.description', { before: 'Gone' }))).toBe(false)
 })
 
+test('what went into the trash shows no value that it has since, and a new priority shows both', () => {
+  expect(hasValues(line('issue.trash', { before: 'Try a second layout' }))).toBe(false)
+  expect(hasValues(line('label.put_back', { after: 'Maybe later' }))).toBe(false)
+  expect(hasValues(line('issue.priority', { before: 'High', after: 'Medium' }))).toBe(true)
+  expect(hasValues(line('claim.start'))).toBe(false)
+})
+
 test('why something can’t be undone is said once for all that have it, and not for what can be', () => {
   expect(whyNotUndone([line('claim.start'), line('proof.add'), line('issue.create')])).toEqual([
     'Claims, answers, checks and what was shown to work can’t be undone, because an agent went on from there.',
     'What is new can’t be undone. Put it in the trash instead.',
   ])
   expect(whyNotUndone([line('issue.priority', { can_undo: true }), line('claim.start', { undone: true })])).toEqual([])
+})
+
+/** What the core writes down for itself, and nobody looks for in a history. */
+const bookkeeping = [
+  'ask.told', 'backup.told', 'board.renumber', 'claim.ask_handoff', 'claim.told', 'session.clear', 'session.lapse',
+  'session.run', 'session.run_end', 'session.take_over', 'session.watch', 'trash.finished',
+]
+/** Between quotes in the core and two words with a dot, but no kind of event: as in the core's
+    own test, `crates/core/tests/changes.rs`. */
+const noKinds = ['a.b', 's.kind', 'cs.kind']
+
+/** Every kind of event that the core writes, by its sources, found as the core's own test finds
+    them: everything between quotes that is two words with a dot between them. */
+function kindsOfTheCore(): string[] {
+  const sources = join(import.meta.dirname, '../../../../crates/core/src')
+  const found = new Set<string>()
+  for (const name of readdirSync(sources)) {
+    // These two only read events, and the tests are no part of the core.
+    if (!name.endsWith('.rs') || name === 'changes.rs' || name === 'history.rs' || name.endsWith('_tests.rs')) continue
+    for (const quoted of readFileSync(join(sources, name), 'utf8').split('"')) {
+      if (/^[a-z_]+\.[a-z_]+$/.test(quoted) && !/\.(?:db|rs|lock|txt)$/.test(quoted)) found.add(quoted)
+    }
+  }
+  return [...found].filter((kind) => !noKinds.includes(kind)).sort()
+}
+
+test('every kind of event that the core writes has words, or is bookkeeping', () => {
+  const kinds = kindsOfTheCore()
+  // As many as there were when this was written, so that it can't pass by finding none.
+  expect(kinds.length).toBeGreaterThanOrEqual(39)
+  expect(kinds).toEqual(expect.arrayContaining(['issue.label', 'issue.flag', 'issue.stuck', 'status.rename']))
+  const without = kinds.filter((what) => says(what, { after: 'X' }) === 'agent-a changed something' && !bookkeeping.includes(what))
+  // A new kind needs its words in past.ts, or a place among the bookkeeping here.
+  expect(without).toEqual([])
 })

@@ -20,15 +20,15 @@ export function whoDid(by: string): string {
 /** Fields that are called what they are, after "changed the". */
 const plain = [
   'title', 'description', 'type', 'area', 'status', 'priority', 'estimate', 'project', 'owners', 'labels', 'name',
-  'goal', 'color', 'lead', 'health', 'agreement', 'orchestrator', 'state', 'group', 'strengths', 'account', 'teams',
+  'goal', 'color', 'lead', 'health', 'agreement', 'orchestrator', 'state', 'group', 'label', 'strengths', 'account',
+  'teams',
 ]
 /** Those that are called something else. */
 const others: Record<string, string> = {
   due_on: 'due date', parent: 'issue above it', proof_level: 'proof it needs', touches: 'files it touches',
   done_means: 'lines of “Done means”', order: 'place in the column', position: 'place', starts_on: 'first day',
-  shown_name: 'name', proof_rules: 'proof that work needs', agents_check: 'way work is checked',
-  repos: 'repositories', hidden: 'way it is shown', pick_one: 'number of labels it allows', portrait: 'face',
-  family: 'AI', text: 'words', body: 'words', checked_by: 'agent that checks it', check_again_on: 'day to check it again',
+  shown_name: 'name', rename: 'name', repos: 'repositories', portrait: 'face', family: 'AI', text: 'words',
+  body: 'words',
 }
 
 /** What isn't an issue, as it is called after "of" or before "in the trash". */
@@ -43,8 +43,6 @@ const deeds: Record<string, string> = {
   'issue.relate': 'tied it to another issue',
   'issue.unrelate': 'untied it from another issue',
   'issue.team': 'moved it to another team',
-  'issue.project': 'moved it to another project',
-  'issue.not_stuck': 'said that it isn’t stuck any more',
   'claim.start': 'claimed it',
   'claim.end': 'let it go',
   'claim.override': 'claimed it although it is blocked',
@@ -78,6 +76,15 @@ const deeds: Record<string, string> = {
   'session.start': 'signed on',
   'session.continue': 'came back',
   'session.end': 'signed off',
+  'clock.gap': 'saw the clock of this Mac jump',
+  'requests.forget': 'cleared away its copies of old replies',
+  // What is set on something that is no issue, where "the … of a …" would be no sentence.
+  'status.hidden': 'changed whether a status is shown',
+  'label.pick_one': 'changed how many labels of a group an issue can have',
+  'brain.check_again_on': 'changed the day on which an entry of the shared brain is checked again',
+  'brain.checked_by': 'changed who checks an entry of the shared brain',
+  'team.agents_check': 'changed how the work of a team is checked',
+  'team.proof_rules': 'changed the proof that the work of a team needs',
 }
 
 /** What happened, as a sentence without its end: "You changed the priority". */
@@ -90,8 +97,13 @@ export function pastInWords({ what, by, before, after }: Pick<PastLine, 'what' |
   const it = thing === 'issue' ? 'it' : things[thing]
   if (it !== undefined && deed === 'trash') return `${who} put ${it} in the trash`
   if (it !== undefined && deed === 'put_back') return `${who} took ${it} out of the trash`
-  if (what === 'issue.flagged') return after === null ? `${who} took the flag off` : `${who} flagged it`
-  if (what === 'issue.labels' && (before === null) !== (after === null)) {
+  if (what === 'issue.flag') return after === null ? `${who} took the flag off` : `${who} flagged it`
+  if (what === 'issue.stuck') return after === null ? `${who} said that it isn’t stuck any more` : `${who} said that it is stuck`
+  if (what === 'issue.project') {
+    if (after === null) return `${who} took it out of its project`
+    return before === null ? `${who} put it into a project` : `${who} moved it to another project`
+  }
+  if (what === 'issue.label' && (before === null) !== (after === null)) {
     const several = (after ?? before ?? '').includes(', ')
     return after === null
       ? `${who} took off ${several ? 'labels' : 'a label'}`
@@ -101,6 +113,13 @@ export function pastInWords({ what, by, before, after }: Pick<PastLine, 'what' |
   // A newer server may know more. It is better to say little than something wrong.
   if (field === undefined || it === undefined) return `${who} changed something`
   return thing === 'issue' ? `${who} changed the ${field}` : `${who} changed the ${field} of ${it}`
+}
+
+/** Whether a line shows what was there and what is there since. Where something went into the
+    trash or came out of it, its words say all of it: "nothing" isn't what is there since. */
+export function hasValues({ what, before, after }: Pick<PastLine, 'what' | 'before' | 'after'>): boolean {
+  const deed = what.split('.')[1] ?? ''
+  return deed !== 'trash' && deed !== 'put_back' && (before !== null || after !== null)
 }
 
 /** Texts of several sentences. They stand below their line, and not in it. */

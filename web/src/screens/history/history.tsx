@@ -10,7 +10,7 @@ import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
-import { isLong, isOf, pastInWords, whyNotUndone, type PastLine, type Whose } from './past.ts'
+import { hasValues, isLong, isOf, pastInWords, whyNotUndone, type PastLine, type Whose } from './past.ts'
 import './history.css'
 
 /** Something the history belongs to, and where it is. */
@@ -158,7 +158,7 @@ function Past({ line, issue, ownerName, face, statusKind, onUndo, isUndoing, off
   const { by, at, what, before, after, can_undo, undone, outside } = line
   const words = pastInWords(line)
   const long = isLong(line)
-  const has = !long && (before !== null || after !== null)
+  const has = !long && hasValues(line)
   return (
     <li className="past-line" data-key={line.event}>
       {by === 'system' ? (
@@ -228,7 +228,7 @@ function Value({ what, text, statusKind }: { what: string; text: string; statusK
     <>
       {level !== undefined && <PriorityMark level={level} size={15} silent />}
       {kind !== undefined && <StatusMark kind={kind} size={16} silent />}
-      {what === 'issue.labels' && <Icon name="tag" size={15} />}
+      {what === 'issue.label' && <Icon name="tag" size={15} />}
       <Words>{text}</Words>
     </>
   )
