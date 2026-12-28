@@ -36,21 +36,22 @@ export function Statuses(props: StatusesProps) {
   const [isAdding, setAdding] = useState(false)
   const { statuses } = team
   const list = useRef<HTMLDivElement>(null)
-  /** The status that was moved here last, until its line stands where it was put. */
-  const moved = useRef<number>(undefined)
-  // Its line is put somewhere else on the page, and loses the focus by that. Whoever moved it with
-  // the keys goes on from its handle.
-  useEffect(() => {
-    if (moved.current === undefined) return
-    const handle = list.current?.querySelector<HTMLElement>(`[data-key="${String(moved.current)}"] .team-grip`)
-    moved.current = undefined
-    const focus = requestAnimationFrame(() => {
-      if (document.activeElement === document.body) handle?.focus()
-    })
-    return () => {
-      cancelAnimationFrame(focus)
-    }
-  }, [statuses])
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(
+    () => () => {
+      clearTimeout(settling.current)
+    },
+    [],
+  )
+  // The list gives the focus to the line that was moved. Until then it is on the mark that shows
+  // where the line would go. If that mark goes away only after it, as on a slow Mac, nothing has
+  // the focus, and the next key would go nowhere.
+  const keepFocus = (status: number) => {
+    clearTimeout(settling.current)
+    settling.current = setTimeout(() => {
+      if (document.activeElement === document.body) list.current?.querySelector<HTMLElement>(`[data-key="${String(status)}"]`)?.focus()
+    }, 150)
+  }
   const { dragAndDropHooks } = useDragAndDrop({
     isDisabled: off !== undefined,
     getItems: (keys) => [...keys].map((key) => ({ 'text/plain': statuses.find(({ id }) => id === key)?.name ?? '' })),
@@ -60,7 +61,7 @@ export function Statuses(props: StatusesProps) {
       const status = Number(one)
       const place = placeAfterDrop(statuses, status, Number(key), dropPosition)
       if (!place) return
-      moved.current = status
+      keepFocus(status)
       edit([{ what: { status }, changes: [{ field: 'position', ...place }] }]).catch(quietly)
     },
   })

@@ -49,6 +49,7 @@ test.describe('My issues', () => {
     await page.getByRole('menuitemcheckbox', { name: /Urgent/ }).click()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menu')).toHaveCount(1)
+    await expect(page.getByRole('searchbox', { name: 'Filter by' })).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menu')).toHaveCount(0)
     await expect(page.getByText('1 of 2 issues')).toBeVisible()
@@ -534,8 +535,9 @@ test.describe('teams', () => {
     await expect(ask).toContainText('1 issue: open')
     await away(page)
     await ask.getByRole('button', { name: 'Put it in the trash' }).click()
-    // The last one went, so the window leads to the next.
-    await expect(page.getByText('There is no team yet')).toBeVisible()
+    // It was the only one. The window leads to its first page, and says how to add another.
+    await expect(page.getByRole('link', { name: 'Add a team' }).first()).toBeVisible()
+    await expect.poll(() => new URL(page.url()).pathname).not.toContain('/team/')
     await message(page, 'Wool is in the trash.').getByRole('button', { name: 'Undo' }).click()
     await expect(button(page, 'Wool, go to another team')).toBeVisible()
     expect((await basics(nonlinear)).projects).toHaveLength(1)
@@ -575,7 +577,22 @@ test.describe('teams', () => {
     await page.keyboard.press('ArrowUp')
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await names())?.slice(-2)).toEqual(['Canceled', 'Duplicate'])
-    expect(await page.evaluate(() => document.activeElement?.closest('.team-line')?.textContent)).toContain('Canceled')
+    await expect(line(page, 'Canceled')).toBeFocused()
+    // Downwards it is this line that the page puts somewhere else.
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.team-list [data-drop-target]')).toHaveCount(1)
+    await page.keyboard.press('ArrowDown')
+    // On a slow Mac the focus can be lost a moment after the drop: that is made to happen here.
+    await page.evaluate(() => {
+      const lose = () => {
+        ;(document.activeElement as HTMLElement).blur()
+      }
+      addEventListener('keyup', () => setTimeout(lose, 70), { capture: true, once: true })
+    })
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await names())?.slice(-2)).toEqual(['Duplicate', 'Canceled'])
+    await expect(line(page, 'Canceled')).toBeFocused()
 
     await button(page, 'Add a status').click()
     await field(page, 'Name').fill('Trying it out')
