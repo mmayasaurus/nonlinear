@@ -29,6 +29,7 @@ Each stage ends with something the owner can use. The order in the design still 
 | [More AI programs](2026-12-27-more-ai-programs.md): Kimi, Grok, Muse, GLM and DeepSeek beside Claude, Codex and Gemini, added on 2026-12-27 | planned, not drawn yet. Its first task needs nothing of the rest: Grok also runs the hooks that are in Claude Code. Each program can be used before its trial with a real account, and says so. Where an account is at risk by a company's own words stands there too, in one table, and so do "Sign in with ChatGPT" (chats on the plan without Codex, after a trial of one answer) and the choice whether agents may sign in for you |
 | [Where it runs](2026-12-27-where-it-runs.md), added on 2026-12-27 | planned and decided. How things get to the phone and to other people: Cloudflare, Supabase, a server of one's own, straight to the Mac; later a home on a server |
 | [Where work is saved](2026-12-27-where-work-is-saved.md), added on 2026-12-27 | planned and decided. Places in a cloud, backups there, a copy in one's own database |
+| [Finding things](2026-12-27-finding-things.md), added on 2026-12-27 | planned, not drawn yet. Search by words and by meaning, a map of the pages, a map of the code, for the owner and for agents, all on this Mac. Its first task tries whether it is better at all, and can come any time |
 
 **Planned doesn't mean decided.** Each plan has a part "What only the owner can decide", or names such points at the task that needs them, with a recommendation. The drawings that are approved, and what the owner decided with them, are in [the guide to the drawings](../../mockups/README.md).
 
@@ -59,6 +60,7 @@ lane K     OpenRouter first, after I's tasks 3 to 5 (limits, Keychain): sign in,
 lane L     tools and skills: A after 1b ▸ B beside 12b ▸ C with 6c ▸ D
 lane M     13's Task 1 after 1b's 9 to 18b and before its 19 ▸ 13's part two after 1b's 20 ▸ its part three last
            2's 10b (the part for guided ways) after 13's Task 1 and 1b's screens, long before the rest of 2 ▸ its 10d, and the walks that others owe
+lane N     finding things: the trial any time ▸ issues, decisions and comments after 1b's 20 ▸ pages with 7a's 4 to 6, folders with 7b ▸ the map of the code after 11a ▸ code by meaning
 later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each other;  10
            12a ▸ "Automatic" (6c);  12b ▸ instructions (6c);  6b ▸ 6c ▸ 6d, with 11a's 3 and 4 and 9c's 2 to 4 before 6d
            9e's 9 and 10, and 12a ▸ 9e's 10b and 10c;  2, 7 and 12a ▸ 9f's 6b ▸ the first half of its part two ▸ 9g;  10 ▸ 9f's 13b
