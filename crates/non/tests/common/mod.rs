@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::testing::{built, owner_ctx};
 use nonlinear_core::{Home, Store, SystemClock};
 use nonlinear_server::{Log, Places, Settings, Window, listen, serve_until};
 use nonlinear_wire::{SERVER_FILE, ServerFile, name_key};
@@ -312,10 +312,15 @@ pub struct Said {
     pub err: String,
 }
 
+/// Where `non` is. Every test that starts it asks here, see [`built`].
+pub fn program() -> &'static str {
+    built(env!("CARGO_BIN_EXE_non"))
+}
+
 /// `non` with an empty environment, so that nothing of whoever runs the tests has
 /// a say: no agent's name, no data folder and no proxy.
 pub fn non(home: &Path, folder: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_non"));
+    let mut command = Command::new(program());
     command
         .env_clear()
         .env("HOME", folder)
@@ -434,7 +439,7 @@ impl Agent<'_> {
 
     /// Types a line that `non` itself told somebody to type, in a shell.
     pub fn types(&self, line: &str) -> String {
-        let non = Path::new(env!("CARGO_BIN_EXE_non")).parent().unwrap();
+        let non = Path::new(program()).parent().unwrap();
         let mut shell = Command::new("/bin/sh");
         for (name, value) in self.command(&[]).get_envs() {
             if let Some(value) = value {

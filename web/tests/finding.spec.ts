@@ -65,6 +65,8 @@ test('the command menu closes after a choice, and leads outside only through the
   await expect(button(page, 'The command menu')).toBeFocused()
 
   await keys(page, 'Enter')
+  // The server's lines come a moment later and push this one down, so wait for all of them.
+  await expect(page.getByRole('menuitem')).toHaveCount(7)
   await page.getByRole('menuitem', { name: 'Read about it' }).click()
   await expect(status(page)).toContainText('This would open https://example.com/help')
   await expect(page.getByRole('dialog')).toHaveCount(0)

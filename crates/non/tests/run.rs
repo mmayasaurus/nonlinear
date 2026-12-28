@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use common::events::claude;
 use common::fake::{Answer, Fake, Seen};
-use common::{Agent, Said, Team, again, in_time, non, run, to_start, until_read};
+use common::{Agent, Said, Team, again, in_time, non, program, run, to_start, until_read};
 use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::{Pid, getsid};
 use nonlinear_core::testing::owner_ctx;
@@ -373,7 +373,7 @@ fn everything_finds_a_data_folder_that_was_named_by_a_part_of_its_path() {
     let id = team.issue("One");
     // From the agent's folder, as somebody may have typed it.
     let folders = a.with("NONLINEAR_HOME", "../../data");
-    let non = env!("CARGO_BIN_EXE_non");
+    let non = program();
     let text = team.real(&format!(
         r#"echo "$NONLINEAR_HOME"; cd / && '{non}' claim {id} > /dev/null"#
     ));
@@ -393,7 +393,7 @@ fn what_the_program_claims_stays_for_the_next_run() {
     let team = Team::new();
     let a = agent(&team, "agent-a");
     let id = team.issue("One");
-    let non = env!("CARGO_BIN_EXE_non");
+    let non = program();
     let claims = team.real(&format!("'{non}' claim {id} && '{non}' whoami"));
     let said = says(&a, &[], &claims);
     assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
@@ -476,7 +476,7 @@ fn whatever_ends_the_program_nothing_is_left_that_lies() {
         let ready = a.folder.join("ready");
         let text = format!(
             "'{}' claim {} >/dev/null && echo yes > '{}'; exec sleep 600",
-            env!("CARGO_BIN_EXE_non"),
+            program(),
             team.real(&id),
             ready.display()
         );
@@ -511,7 +511,7 @@ fn a_script_starts_its_agent_again_after_a_crash_and_it_goes_on() {
         let start = claude(name).starts(&a.folder, "startup").to_string();
         fs::write(a.folder.join(name), start).unwrap();
     }
-    let non = env!("CARGO_BIN_EXE_non");
+    let non = program();
     let hook = format!("'{non}' hook --program claude");
     // The first one is ended hard, right after it has claimed something.
     fs::write(
@@ -824,7 +824,7 @@ fn a_run_inside_of_another_finds_the_owners_own_folder_again() {
     let team = Team::new();
     let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
     let one = on_account(&a, "Codex for a", AiProgram::Codex);
-    let non = env!("CARGO_BIN_EXE_non");
+    let non = program();
     let inside = format!(
         "{FOLDERS}; exec '{non}' run --agent '{}' -- /bin/sh -c '{FOLDERS}'",
         team.real("agent-b")
@@ -1442,10 +1442,7 @@ fn a_hook_inside_goes_with_the_run_around_it() {
     let a = agent(&team, "agent-a");
     let start = claude("run-1").starts(&a.folder, "startup").to_string();
     fs::write(a.folder.join("start.json"), start).unwrap();
-    let text = format!(
-        "'{}' hook --program claude < start.json",
-        env!("CARGO_BIN_EXE_non")
-    );
+    let text = format!("'{}' hook --program claude < start.json", program());
     let said = says(&a.with("TMPDIR", a.folder.to_str().unwrap()), &[], &text);
     assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
     let answer: Value = serde_json::from_str(&said.out).unwrap();
