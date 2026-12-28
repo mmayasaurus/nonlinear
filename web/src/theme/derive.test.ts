@@ -94,6 +94,10 @@ test('a color that stands in what was changed wins over the one that is worked o
   expect(derive(fleece, own)).toMatchObject({ card: '#eeeeee', mut: '#333333', well: '#f4eff9' })
 })
 
+test('however a color is written, it is the same color', () => {
+  expect(derive(fleece, { panel: '#FBF7FF', prog: '#EDB23A' })).toEqual(derive(fleece, { panel: '#fbf7ff', prog: '#edb23a' }))
+})
+
 test('when somebody changes a color, what was worked out from the old one goes away', () => {
   const own: Own = Object.freeze({
     side: '#101010', panel: '#202020', ink: '#f0f0f0', acc: '#c0c0c0', prog: '#e0b04a',

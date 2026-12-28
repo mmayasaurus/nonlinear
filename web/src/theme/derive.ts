@@ -9,6 +9,9 @@ export type Own = Partial<Colors>
     itself and not by the name of the side: somebody can choose a white page for the dark one. */
 export const isDark = (color: string) => contrast('#ffffff', color) > contrast('#000000', color)
 
+/** What words on a button of this color are written in. One of the two always has 4.5 to 1. */
+export const wordsOn = (color: string) => (isDark(color) ? '#ffffff' : '#000000')
+
 interface WorkedOut {
   from: readonly Color[]
   how: (colors: Colors) => string
@@ -21,7 +24,7 @@ const workedOut: Partial<Record<Color, WorkedOut>> = {
   mut: { from: ['ink', 'panel'], how: ({ panel, ink }) => mixed(panel, ink, 0.26) },
   line: { from: ['panel', 'ink'], how: ({ panel, ink }) => mixed(ink, panel, 0.15) },
   sel: { from: ['side', 'ink'], how: ({ side, ink }) => mixed(ink, side, 0.1) },
-  onacc: { from: ['acc'], how: ({ acc }) => (isDark(acc) ? '#ffffff' : '#000000') },
+  onacc: { from: ['acc'], how: ({ acc }) => wordsOn(acc) },
   soft: { from: ['panel', 'acc'], how: ({ panel, acc }) => mixed(acc, panel, 0.13) },
   ask: { from: ['acc'], how: ({ acc }) => acc },
 }
@@ -32,10 +35,12 @@ export const chosen: readonly Color[] = colors.filter((color) => !(color in work
 /** All the colors of one side: those of the theme, and over them what was changed. Only what
     hangs on a changed color is worked out anew. So another accent doesn't move the cards. */
 export function derive(base: Colors, own: Own): Colors {
-  const all: Colors = { ...base, ...own }
+  const all = Object.fromEntries(
+    colors.map((color) => [color, (own[color] ?? base[color]).toLowerCase()]),
+  ) as Colors
   for (const color of colors) {
     const rule = workedOut[color]
-    if (rule && !(color in own) && rule.from.some((one) => one in own)) all[color] = rule.how(all)
+    if (rule && !own[color] && rule.from.some((one) => own[one])) all[color] = rule.how(all)
   }
   return all
 }

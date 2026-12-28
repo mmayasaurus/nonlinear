@@ -57,8 +57,10 @@ export const rules: readonly Rule[] = [
 ]
 
 /** How well the two colors of a rule can be told apart. Never rounded: 4.499 is not enough. */
-export function has({ text, on, share = 1, onShare = 1, over = on }: Rule, colors: Colors): number {
-  return contrast(mixed(colors[text], colors[over], share), mixed(colors[on], colors[over], onShare))
+export function has({ text, on, share, onShare, over = on }: Rule, colors: Colors): number {
+  const seen = (color: Color, much?: number) =>
+    much === undefined ? colors[color] : mixed(colors[color], colors[over], much)
+  return contrast(seen(text, share), seen(on, onShare))
 }
 
 /** Every rule that these colors don't keep, and what they have instead. */
