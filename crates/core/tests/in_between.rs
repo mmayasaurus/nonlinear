@@ -2458,7 +2458,8 @@ fn when_an_issue_was_finished_again_since_a_move_stays_unless_the_owner_is_asked
     let (id, there, event, first) = finished_and_moved();
     drag(&b, &there, released, None).unwrap();
     let second = finished(&there);
-    assert!(second > first);
+    // That is still the same end.
+    assert_eq!(second, first);
     b.clock.advance(1000);
     let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(finished(&id), first);
