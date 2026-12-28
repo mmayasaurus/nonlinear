@@ -576,6 +576,9 @@ test.describe('the crew', () => {
     await changing.end()
     await expect(row(page, 'agent-z')).toBeVisible()
     await expect(dialog(page)).toHaveCount(0)
+    // A second one would have waited for the first, and gone after it.
+    await rested(page)
+    expect(sent.count('edit')).toBe(1)
 
     // Whoever writes on in it keeps it, and it can be sent then.
     const again = await hold(page, 'edit')
