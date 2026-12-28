@@ -17,6 +17,8 @@ class SignIns {
   /** By `keyOf`. */
   #open: ReadonlySet<string> = new Set()
   readonly #listeners = new Set<() => void>()
+  /** Of the last answer: the answer itself, and whose program didn't say how it is signed in. */
+  #last: { accounts: readonly AccountView[]; unknown: ReadonlySet<string> } = { accounts: [], unknown: new Set() }
   /** On their way to the Mac: a second press opens no second Terminal. */
   readonly asked = new Set<string>()
 
@@ -28,6 +30,19 @@ class SignIns {
   readonly begin = (key: string) => { this.#set(new Set([...this.#open, key])) }
   readonly end = (keys: readonly string[]) => {
     if (keys.some((key) => this.#open.has(key))) this.#set(new Set([...this.#open].filter((key) => !keys.includes(key))))
+  }
+  /** One is over as soon as its line says anything else than that somebody has to sign in. That
+      a program didn't say it counts only the second time in a row: on a busy Mac it can be late
+      once. Antigravity never says it once somebody is signed in. */
+  readonly hear = (accounts: readonly AccountView[]) => {
+    const unknown = new Set(accounts.filter((one) => stateOf(one).is === 'unknown').map(keyOf))
+    const { accounts: last, unknown: before } = this.#last
+    this.#last = { accounts, unknown: accounts === last ? before : unknown }
+    const isOver = (one: AccountView) => {
+      const { is } = stateOf(one)
+      return is === 'unknown' ? accounts !== last && before.has(keyOf(one)) : is !== 'paid' && is !== 'out'
+    }
+    this.end(accounts.filter(isOver).map(keyOf))
   }
   #set(to: ReadonlySet<string>) {
     this.#open = to
@@ -42,14 +57,14 @@ function signInsOf(store: Store): SignIns {
   return those
 }
 
-/** Opening a program's own sign-in, and which of them are open. One is over as soon as its line
-    says anything else than that somebody has to sign in, or with "Never mind". */
+/** Opening a program's own sign-in, and which of them are open. One is over when its program
+    says so, see `hear`, or with "Never mind". */
 export function useSignIns(accounts: readonly AccountView[] | undefined) {
   const store = useStore()
   const those = signInsOf(store)
   const open = useSyncExternalStore(those.subscribe, those.open)
   useEffect(() => {
-    those.end((accounts ?? []).filter((one) => !['paid', 'out'].includes(stateOf(one).is)).map(keyOf))
+    if (accounts) those.hear(accounts)
   }, [those, accounts, open])
   const signIn = useCallback((account: ToSignIn) => {
     const key = keyOf(account)

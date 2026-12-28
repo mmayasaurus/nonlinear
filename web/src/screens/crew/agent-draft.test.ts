@@ -125,6 +125,17 @@ test('each thing goes over what stood in its own field when it was begun, and no
   expect(asItWas({ 'agent 4 name': { from: 'agent-d', text: 'x' } }, now)).toEqual(now)
 })
 
+test('what is written as it was goes along too, if it is another one by now: then the server asks', () => {
+  // Codex, then somebody else took Claude, and Codex was chosen again.
+  const kept = { 'agent 3 account': { from: 'Codex', text: 'Codex' }, 'agent 3 name': { from: 'agent-c', text: 'agent-c' } }
+  const now = { ...was, account: 'Claude, account 1', family: 'Claude' }
+  const base = asItWas(kept, now)
+  const shown = shownOf(kept, base, { faces, accounts: [plan, paid] })
+  expect(toSend(shown, base, [plan, paid], now).changes).toEqual([{ field: 'account', from: 'Codex', to: 'Codex' }])
+  // Nobody has changed it: then there is nothing to send.
+  expect(toSend(shown, asItWas(kept, was), [plan, paid], was).changes).toEqual([])
+})
+
 test('whatever an agent is comes back from what is kept of it', () => {
   const other = { ...was, name: 'Other', strengths: 'Other', portrait: 'sheep-brown', account: 'Other', teams: ['WEB'], teams_in_trash: ['BIN'] }
   const all = [

@@ -105,9 +105,12 @@ function Form(props: AgentFormProps) {
   const faces = faceNames.filter((face) => !taken.includes(face))
   const usual = unwritten(now, { faces, accounts })
   const shown = shownOf(writing.drafts, was, { faces, accounts })
+  const before = unwritten(was, { faces, accounts })
   const write = (part: FormPart, text: string) => {
-    // Put back by hand to what is there: then nothing is written.
-    if (text === usual[part]) writing.throwAway(draft(part))
+    // Put back by hand to what is there: then nothing is written. While it is being saved, what
+    // was sent shows as if it were there. That stays a draft until the yes: after a no it is
+    // nowhere else.
+    if (text === usual[part] && (!isSaving || text === before[part])) writing.throwAway(draft(part))
     else writing.write(draft(part), text, now && standsAs(now)[part], kindOfPart(part))
   }
 
@@ -125,7 +128,7 @@ function Form(props: AgentFormProps) {
   const hasIt = now !== undefined && shown.account === (now.account ?? NO_ACCOUNT)
   const lacks = !isKnown && !hasIt ? (known ? 'Choose what it runs on first' : 'Not before your AI programs have answered') : isGone ? 'Not while it is retired' : undefined
   const send = (from: CrewView | undefined) => {
-    const { agent, changes } = toSend(shown, from, accounts)
+    const { agent, changes } = toSend(shown, from, accounts, now)
     const sent = WRITTEN.map((part) => [part, writing.drafts[draft(part)]?.text] as const)
     // How the server has it after a yes. Whoever has written on goes on from there.
     const next = from && { ...from, ...Object.fromEntries((changes ?? []).map(({ field, to }) => [field, to])) }
@@ -285,7 +288,7 @@ function Form(props: AgentFormProps) {
           was={was}
           changed={changed}
           inTrashNow={inTrashNow}
-          mine={toSend(shown, was, accounts).changes?.find(({ field }) => field === changed.field)?.to as ChangedMeanwhile['there']}
+          mine={toSend(shown, was, accounts, now).changes?.find(({ field }) => field === changed.field)?.to as ChangedMeanwhile['there']}
           onTheirs={() => {
             onChosen?.()
             if (changed.field !== 'family') writing.throwAway(draft(changed.field))

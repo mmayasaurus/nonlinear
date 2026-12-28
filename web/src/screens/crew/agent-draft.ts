@@ -135,8 +135,9 @@ export function shownOf(
 
 /** What goes to the server: a new agent as a whole, or for one that is there only what is
     different from `was`, see `asItWas`. So nothing is put back
-    that somebody else changed meanwhile, and the server can tell if it was the same thing. */
-export function toSend(shown: Shown, was: CrewView | undefined, accounts: readonly AccountView[]): { agent: NewCrew; changes: Change[] | null } {
+    that somebody else changed meanwhile, and the server can tell if it was the same thing.
+    `now`: the agent as it is by now. */
+export function toSend(shown: Shown, was: CrewView | undefined, accounts: readonly AccountView[], now = was): { agent: NewCrew; changes: Change[] | null } {
   const label = shown.account === NO_ACCOUNT ? null : shown.account
   const account = accounts.find((one) => one.label === label)
   // Whoever runs on an account is of its family. That follows only when the account is chosen
@@ -150,5 +151,5 @@ export function toSend(shown: Shown, was: CrewView | undefined, accounts: readon
     account_label: label,
     teams: shown.isLimited ? [...shown.only] : [],
   }
-  return { agent, changes: was ? agentChanges(was, agent, !shown.isLimited) : null }
+  return { agent, changes: was ? agentChanges(was, agent, !shown.isLimited, now) : null }
 }
