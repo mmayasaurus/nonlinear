@@ -708,6 +708,7 @@ fn whatever_is_said_about_a_worktree_has_no_path_in_it() {
         Why::Git,
         Why::Silent,
         Why::System,
+        Why::WatchLimit,
         Why::Crash,
     ] {
         let said = why.to_string();
@@ -744,4 +745,158 @@ fn remote_linux_disks_are_refused_and_local_ones_pass() {
     ] {
         assert!(!is_local_linux(remote), "{remote:#x}");
     }
+}
+
+#[test]
+fn a_new_folder_on_linux_finds_files_written_before_it_was_watched() {
+    let mut b = Bench::new(QUIET, |_| ());
+    let tree = b.tree.clone();
+    let created =
+        |name: &str| Event::new(EventKind::Create(CreateKind::Folder)).add_path(tree.join(name));
+    // On macOS, folder creation events stay ignored (FSEvents already delivers every file).
+    let mac = Shared::default();
+    mac.note_event(
+        Path::new(ROOT),
+        &Event::new(EventKind::Create(CreateKind::Folder)).add_path(Path::new(ROOT).join("src/a")),
+        false,
+    );
+    assert_eq!(mac.state().take(), Batch::default());
+
+    // On Linux, a folder creation event is queued for one scan.
+    let linux = Shared::default();
+    linux.note_event(
+        Path::new(ROOT),
+        &Event::new(EventKind::Create(CreateKind::Folder)).add_path(Path::new(ROOT).join("src/a")),
+        true,
+    );
+    assert_ne!(linux.state().take(), Batch::default());
+
+    // Empty new folder is no sign of life.
+    fs::create_dir(b.tree.join("empty")).unwrap();
+    let before = b.of("last_heard");
+    b.clock.advance(1);
+    b.shared().note_event(&b.tree, &created("empty"), true);
+    b.looks();
+    assert_eq!(b.of("last_heard"), before);
+
+    // Ignored new folder (and nested worktree/repository) is no sign of life.
+    fs::create_dir_all(b.tree.join("target/debug")).unwrap();
+    fs::write(b.tree.join("target/debug/main.o"), "obj").unwrap();
+    b.shared().note_event(&b.tree, &created("target"), true);
+    b.looks();
+    assert_eq!(b.of("last_heard"), before);
+
+    fs::create_dir_all(b.tree.join("clone/.git")).unwrap();
+    fs::write(b.tree.join("clone/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(b.tree.join("clone/main.rs"), "fn main() {}").unwrap();
+    b.shared().note_event(&b.tree, &created("clone"), true);
+    b.looks();
+    assert_eq!(b.of("last_heard"), before);
+
+    // A symlink in place of a new folder is never followed outside the worktree.
+    // Name the link `*.log` so the link itself is ignored by `.gitignore`, while a file
+    // inside `outside` would count if the scan followed the link.
+    let outside = b.tree.with_file_name("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("secret.rs"), "outside").unwrap();
+    symlink(&outside, b.tree.join("linked.log")).unwrap();
+    b.shared().note_event(&b.tree, &created("linked.log"), true);
+    b.looks();
+    assert_eq!(b.of("last_heard"), before);
+
+    // A new nested folder with a real source file counts as a sign of life even when only
+    // the parent directory creation was reported. Create the files first and drain any
+    // native macOS events before advancing the clock so only the folder scan can report it.
+    fs::create_dir_all(b.tree.join("src/deep/er")).unwrap();
+    fs::write(b.tree.join("src/deep/er/x.rs"), "fn f() {}").unwrap();
+    b.looks();
+    b.clock.advance(1);
+    let now = b.clock.now();
+    b.shared().note_event(&b.tree, &created("src/deep"), true);
+    b.rounds_until("a sign from a new folder", |b| b.of("last_heard") == now);
+    assert!(b.is_watched());
+}
+
+#[test]
+fn running_out_of_system_watches_ends_the_watch_and_logs_without_crashing() {
+    let limit = notify::Error::new(notify::ErrorKind::MaxFilesWatch);
+    assert_eq!(watch_error(&limit), Why::WatchLimit);
+    assert_eq!(watch_error(&notify::Error::generic("other")), Why::System);
+
+    let mut b = Bench::new(QUIET, |_| ());
+    b.has_little_time_left();
+    b.works();
+    assert_eq!(b.limit(), QUIET);
+
+    // When inotify runs out of watches at runtime, the watch stops cleanly, frees its
+    // watches, logs once, and gives the agent the longer limit.
+    b.shared().note_error(&limit);
+    b.rounds_until("the watch to stop on limit", |b| !b.is_watched());
+    assert_eq!(b.limit(), QUIET_UNSEEN);
+    let lines = b.lines.lock().unwrap().clone();
+    let said = lines
+        .iter()
+        .filter(|line| line.contains("limit on watched folders was reached"))
+        .count();
+    assert_eq!(said, 1, "{lines:?}");
+}
+
+#[test]
+fn scanning_new_folders_stays_bounded_and_skips_links_and_own_folders() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().join("tree");
+    let outside = dir.path().join("outside");
+    fs::create_dir_all(root.join("src/deep/er")).unwrap();
+    fs::write(root.join("src/deep/er/x.rs"), "").unwrap();
+    fs::write(root.join("src/deep/.DS_Store"), "").unwrap();
+    fs::create_dir_all(root.join("src/deep/own")).unwrap();
+    fs::write(root.join("src/deep/own/db"), "").unwrap();
+    fs::create_dir_all(root.join("src/deep/ignored")).unwrap();
+    fs::write(root.join("src/deep/ignored/skip.rs"), "").unwrap();
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("secret.rs"), "").unwrap();
+    symlink(&outside, root.join("src/deep/out-link")).unwrap();
+    fs::create_dir_all(root.join("many")).unwrap();
+    for number in 0..(IN_ONE_FOLDER + 5) {
+        fs::write(root.join(format!("many/{number}.rs")), "").unwrap();
+    }
+
+    let mut batch = Batch {
+        files: vec![PathBuf::from("src/deep/er/x.rs")],
+        missed: BTreeSet::new(),
+        folders: [
+            PathBuf::from("src/deep"),
+            PathBuf::from("src/deep/er"),
+            PathBuf::from("gone"),
+            PathBuf::from("many"),
+        ]
+        .into(),
+    };
+    let own = [root.join("src/deep/own")];
+    let apart = [PathBuf::from("src/deep/ignored")].into();
+    scan_new_folders(&root, &mut batch, &own, &apart);
+
+    assert!(batch.folders.is_empty());
+    // Existing file isn't duplicated, symlink entry counts without walking into `outside`,
+    // and own/ignored/.DS_Store entries are skipped.
+    assert_eq!(
+        batch
+            .files
+            .iter()
+            .filter(|file| **file == Path::new("src/deep/er/x.rs"))
+            .count(),
+        1
+    );
+    assert!(batch.files.contains(&PathBuf::from("src/deep/out-link")));
+    assert!(
+        !batch
+            .files
+            .iter()
+            .any(|file| file.to_string_lossy().contains("secret")
+                || file.to_string_lossy().contains("own")
+                || file.to_string_lossy().contains("ignored")
+                || file.to_string_lossy().contains(".DS_Store"))
+    );
+    // More than `IN_ONE_FOLDER` files in one new folder marks the folder missed.
+    assert_eq!(batch.missed, [PathBuf::from("many")].into());
 }

@@ -4,7 +4,7 @@
 //! The rounds only take what those threads have found, and are the only ones here
 //! that touch the database.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::fmt;
 use std::fs;
@@ -26,7 +26,7 @@ use tokio::sync::Notify;
 use crate::door::App;
 use crate::git::Git;
 use crate::jobs;
-use crate::work::{Found, can_count, has_submodules, judge};
+use crate::work::{Found, can_count, has_submodules, is_repository, judge};
 
 /// How long is waited after the first of several changes. One save is often a few of
 /// them, and a build is thousands.
@@ -103,6 +103,7 @@ enum Why {
     Git,
     Silent,
     System,
+    WatchLimit,
     Crash,
 }
 
@@ -120,7 +121,14 @@ impl fmt::Display for Why {
             Why::Elsewhere => "it is on another computer's disk, where changes can go unseen",
             Why::Git => "git isn't there, takes too long, or can't say what it ignores in it",
             Why::Silent => "its disk doesn't answer",
-            Why::System => "macOS can't watch it",
+            Why::System => {
+                if cfg!(target_os = "macos") {
+                    "macOS can't watch it"
+                } else {
+                    "the system can't watch it"
+                }
+            }
+            Why::WatchLimit => "the system's limit on watched folders was reached",
             Why::Crash => "of a mistake in Nonlinear",
         })
     }
@@ -489,11 +497,19 @@ struct State {
     submodules: bool,
     /// Something happened to the worktree itself.
     look: bool,
+    /// The watcher stopped working at runtime, e.g. Linux ran out of inotify watches.
+    failed: Option<Why>,
     /// Files that have changed since git was last asked, by folder.
     changed: BTreeMap<PathBuf, BTreeSet<OsString>>,
+    /// New folders reported on Linux, scanned once after inotify watches them so files
+    /// written before the new watch was installed aren't missed.
+    folders: BTreeSet<PathBuf>,
     /// How many those are, and when the first one came.
     count: usize,
     first: Option<Instant>,
+    /// When the first new folder of this batch came, so it gets its own gathering pause
+    /// before being scanned.
+    folder_first: Option<Instant>,
     /// Folders in which something else changed since then, and nobody knows what.
     missed: BTreeSet<PathBuf>,
     /// When that could have been work, if nothing has shown since that the agent is there.
@@ -530,13 +546,21 @@ impl Shared {
     /// Takes in what the system says. It comes on the system's own thread, thousands of
     /// times during a build.
     fn note(&self, root: &Path, event: &Event) {
+        self.note_event(root, event, cfg!(target_os = "linux"));
+    }
+
+    fn note_event(&self, root: &Path, event: &Event, scan_new_folders: bool) {
         // Then some were left out, and all that it names is the folder they were in.
         let missed = event.need_rescan();
-        // Git knows no folders, only the files in them.
+        let new_folder =
+            scan_new_folders && matches!(event.kind, EventKind::Create(CreateKind::Folder));
+        // Git knows no folders, only the files in them. On Linux inotify can miss files
+        // written into a brand-new folder before that folder is watched, so those folders
+        // are scanned once after watching them.
         let folder = matches!(
             event.kind,
             EventKind::Create(CreateKind::Folder) | EventKind::Remove(RemoveKind::Folder)
-        );
+        ) && !new_folder;
         let mut state = self.state();
         for path in &event.paths {
             let inside = match path.strip_prefix(root) {
@@ -561,6 +585,11 @@ impl Shared {
             }
             if missed {
                 state.miss(inside);
+            } else if new_folder {
+                state.keep_folder(inside);
+                if state.folder_first.is_none() {
+                    state.folder_first = Some(Instant::now());
+                }
             } else {
                 state.keep(inside);
             }
@@ -569,6 +598,15 @@ impl Shared {
                 self.woken.notify_all();
             }
         }
+    }
+
+    fn note_error(&self, error: &notify::Error) {
+        let mut state = self.state();
+        if matches!(error.kind, notify::ErrorKind::MaxFilesWatch) {
+            state.failed = Some(Why::WatchLimit);
+        }
+        state.look = true;
+        self.woken.notify_all();
     }
 
     /// Waits until there is something to do, and gives back what changed, if anything did.
@@ -581,7 +619,11 @@ impl Shared {
                 return None;
             }
             let now = Instant::now();
-            let due = state.first.map(|first| not_before.max(first + GATHERING));
+            let ready = match (state.first, state.folder_first) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (a, b) => a.or(b),
+            };
+            let due = ready.map(|first| not_before.max(first + GATHERING));
             if due.is_some_and(|due| due <= now) {
                 return Some(state.take());
             }
@@ -615,17 +657,23 @@ impl State {
         self.count += 1;
     }
 
-    fn miss(&mut self, folder: &Path) {
-        // With so many of them it isn't kept any more where it was.
-        let too_many = self.missed.len() >= IN_ALL;
-        let folder = if too_many { Path::new("") } else { folder };
-        if !self.missed.contains(folder) {
-            self.missed.insert(folder.to_owned());
+    fn keep_folder(&mut self, folder: &Path) {
+        if self.folders.contains(folder) {
+            return;
         }
+        if self.folders.len() >= IN_ALL {
+            self.miss(folder);
+            return;
+        }
+        self.folders.insert(folder.to_owned());
+    }
+
+    fn miss(&mut self, folder: &Path) {
+        miss_into(&mut self.missed, folder);
     }
 
     fn take(&mut self) -> Batch {
-        (self.count, self.first) = (0, None);
+        (self.count, self.first, self.folder_first) = (0, None, None);
         let changed = mem::take(&mut self.changed);
         let files = changed.into_iter().flat_map(|(folder, names)| {
             let join = move |name| folder.join(name);
@@ -634,6 +682,7 @@ impl State {
         Batch {
             files: files.collect(),
             missed: mem::take(&mut self.missed),
+            folders: mem::take(&mut self.folders),
         }
     }
 
@@ -659,6 +708,121 @@ struct Batch {
     files: Vec<PathBuf>,
     /// Folders in which something else changed.
     missed: BTreeSet<PathBuf>,
+    /// New folders to inspect once on Linux for files written before their watch began.
+    folders: BTreeSet<PathBuf>,
+}
+
+fn miss_into(missed: &mut BTreeSet<PathBuf>, folder: &Path) {
+    // With so many of them it isn't kept any more where it was.
+    let too_many = missed.len() >= IN_ALL;
+    let folder = if too_many { Path::new("") } else { folder };
+    if !missed.contains(folder) {
+        missed.insert(folder.to_owned());
+    }
+}
+
+/// Walks newly created folders once on Linux so files written before inotify installed
+/// each folder's watch still count. Never follows symlinks, skips ignored and own folders
+/// and nested repositories, and stays within the same bounds as `State::keep`.
+fn scan_new_folders(root: &Path, batch: &mut Batch, own: &[PathBuf], apart: &HashSet<PathBuf>) {
+    let folders = mem::take(&mut batch.folders);
+    if folders.is_empty() {
+        return;
+    }
+    let is_apart = |path: &Path| path.ancestors().any(|above| apart.contains(above));
+    let is_own = |abs: &Path| {
+        own.iter()
+            .any(|own| own.starts_with(root) && abs.starts_with(own))
+    };
+    // `BTreeSet` orders ancestors before descendants, so keep only the highest new folders.
+    let mut queue = VecDeque::new();
+    for folder in folders {
+        if !queue
+            .iter()
+            .any(|above: &PathBuf| folder.starts_with(above))
+        {
+            queue.push_back(folder);
+        }
+    }
+    let mut seen: HashSet<PathBuf> = batch.files.iter().cloned().collect();
+    let mut total = seen.len();
+    let mut dirs_left = IN_ALL;
+    while let Some(rel_dir) = queue.pop_front() {
+        if !can_count(&rel_dir) || is_apart(&rel_dir) {
+            continue;
+        }
+        let abs_dir = root.join(&rel_dir);
+        if is_own(&abs_dir) {
+            continue;
+        }
+        let meta = match fs::symlink_metadata(&abs_dir) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(_) => {
+                miss_into(&mut batch.missed, &rel_dir);
+                continue;
+            }
+        };
+        if !meta.is_dir() || is_repository(&abs_dir) {
+            continue;
+        }
+        if dirs_left == 0 {
+            miss_into(&mut batch.missed, &rel_dir);
+            for rest in queue {
+                miss_into(&mut batch.missed, &rest);
+            }
+            return;
+        }
+        dirs_left -= 1;
+        let entries = match fs::read_dir(&abs_dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(_) => {
+                miss_into(&mut batch.missed, &rel_dir);
+                continue;
+            }
+        };
+        let mut in_this_dir = 0usize;
+        for entry in entries {
+            let Ok(entry) = entry else {
+                miss_into(&mut batch.missed, &rel_dir);
+                break;
+            };
+            let rel = rel_dir.join(entry.file_name());
+            if !can_count(&rel) || is_apart(&rel) {
+                continue;
+            }
+            let abs = entry.path();
+            if is_own(&abs) {
+                continue;
+            }
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                queue.push_back(rel);
+                continue;
+            }
+            if seen.contains(&rel) {
+                continue;
+            }
+            if total >= IN_ALL {
+                miss_into(&mut batch.missed, &rel_dir);
+                for rest in queue {
+                    miss_into(&mut batch.missed, &rest);
+                }
+                return;
+            }
+            if in_this_dir >= IN_ONE_FOLDER {
+                miss_into(&mut batch.missed, &rel_dir);
+                continue;
+            }
+            seen.insert(rel.clone());
+            batch.files.push(rel);
+            in_this_dir += 1;
+            total += 1;
+        }
+    }
 }
 
 /// Watches one worktree until it is told to stop, or can't any longer. Everything that
@@ -686,7 +850,10 @@ fn follow(root: &Path, how: &Watching, shared: &Arc<Shared>, news: &Notify) -> R
 
     let mut not_before = Instant::now();
     let mut forget = Instant::now() + how.remembered;
-    while let Some(batch) = shared.wait(how, not_before) {
+    while let Some(mut batch) = shared.wait(how, not_before) {
+        if let Some(why) = shared.state().failed {
+            return Err(why);
+        }
         // Not every drive that goes away says so.
         place.is_still_there()?;
         // Also when no file has come in: what changes in such a folder isn't even kept, and
@@ -696,7 +863,18 @@ fn follow(root: &Path, how: &Watching, shared: &Arc<Shared>, news: &Notify) -> R
             shared.state().apart.clear();
             forget = Instant::now() + how.remembered;
         }
-        if batch != Batch::default() {
+        if !batch.folders.is_empty() {
+            let (own, apart) = {
+                let state = shared.state();
+                (state.own.clone(), state.apart.clone())
+            };
+            scan_new_folders(root, &mut batch, &own, &apart);
+            if batch.files.iter().any(|file| file.ends_with(".gitignore")) {
+                shared.state().apart.clear();
+                forget = Instant::now() + how.remembered;
+            }
+        }
+        if !batch.files.is_empty() || !batch.missed.is_empty() {
             let found = judge(root, &git, batch.files, how.looks_up);
             let found = found.map_err(|_| Why::Git)?;
             let real_work = found.real_work;
@@ -727,15 +905,19 @@ fn watch(root: &Path, shared: &Arc<Shared>) -> Result<RecommendedWatcher, Why> {
     let (shared, inside) = (Arc::clone(shared), root.to_owned());
     let take_in = move |event: notify::Result<Event>| match event {
         Ok(event) => shared.note(&inside, &event),
-        Err(_) => {
-            shared.state().look = true;
-            shared.woken.notify_all();
-        }
+        Err(error) => shared.note_error(&error),
     };
-    let mut watcher = RecommendedWatcher::new(take_in, config).map_err(|_| Why::System)?;
+    let mut watcher = RecommendedWatcher::new(take_in, config).map_err(|e| watch_error(&e))?;
     let begun = watcher.watch(root, RecursiveMode::Recursive);
-    begun.map_err(|_| Why::System)?;
+    begun.map_err(|e| watch_error(&e))?;
     Ok(watcher)
+}
+
+fn watch_error(error: &notify::Error) -> Why {
+    match error.kind {
+        notify::ErrorKind::MaxFilesWatch => Why::WatchLimit,
+        _ => Why::System,
+    }
 }
 
 /// Which folder is watched. Another one can come to stand in its place.

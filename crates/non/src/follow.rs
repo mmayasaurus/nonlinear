@@ -303,7 +303,7 @@ impl Program {
         let mut fds = [PollFd::new(&self.pidfd, PollFlags::IN)];
         let most = Timespec {
             tv_sec: most.as_secs().try_into().unwrap_or(60),
-            tv_nsec: most.subsec_nanos().try_into().unwrap_or(0),
+            tv_nsec: most.subsec_nanos().into(),
         };
         match poll(&mut fds, Some(&most)) {
             Ok(0) => false,
