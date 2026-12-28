@@ -124,6 +124,9 @@ struct Note {
     /// The earlier backups couldn't come along, and are only in the folder from before.
     #[serde(default)]
     backups_stayed: bool,
+    /// Backups that came along without a check for files still set aside.
+    #[serde(default)]
+    unchecked_backups: usize,
     /// The names of attached files that the backup doesn't have whole. Five at most.
     #[serde(default)]
     missing: Vec<String>,
@@ -333,8 +336,7 @@ impl Store {
         if self.running.has_a_second() {
             return Err(CoreError::Invalid(
                 "Nonlinear is still using the second backup folder. Nothing was changed. \
-                 Wait for it to finish, disconnect that disk, or choose no second folder. \
-                 Then try again."
+                 Wait for it to finish or disconnect that disk. Then try again."
                     .into(),
             ));
         }
@@ -440,6 +442,7 @@ impl Store {
                 .clone()
                 .zip(self.second_choice().ok().and_then(|choice| choice.folder)),
             backups_stayed: false,
+            unchecked_backups: 0,
             missing: Vec::new(),
             more_missing: 0,
             more_missing_now: u32::try_from(missing_now.len().saturating_sub(NAMED))
@@ -462,9 +465,11 @@ impl Store {
         // half is left. They are held meanwhile, as the one that was chosen.
         note.made = made;
         note.brought.writing = note.made.writing.take();
-        let has_the_backups = bring_backups(&self.backups(), &copy, &mut note.brought).is_ok();
-        if !has_the_backups {
-            take_brought_backups(&copy, &note.brought);
+        let brought = bring_backups(&self.backups(), &copy, &mut note.brought);
+        let has_the_backups = brought.is_ok();
+        match brought {
+            Ok(unchecked) => note.unchecked_backups = unchecked,
+            Err(_) => take_brought_backups(&copy, &note.brought),
         }
         note.brought.writing = None;
         at(Step::FilesCopied);
@@ -1279,9 +1284,18 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
             )
         }
     };
+    let unchecked = match note.unchecked_backups {
+        0 => String::new(),
+        n => {
+            let what = if n == 1 { "backup" } else { "backups" };
+            format!(
+                " Nonlinear couldn't check the files set aside for {n} {what}. The folder from before still has them."
+            )
+        }
+    };
     if !is_original(&went.kept_as, note) {
         return format!(
-            "{}{answers} {MISSING_BEFORE} Its name just after the change was \"{BUILD}{}\". \
+            "{}{answers}{unchecked} {MISSING_BEFORE} Its name just after the change was \"{BUILD}{}\". \
              The Finder hides names that begin with a dot.{}",
             WENT_BACK.what,
             note.ending,
@@ -1348,7 +1362,7 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
         "{}{answers} It is as it was {} now. Everything as it was before that is in the folder \"{name}\", \
          beside Nonlinear's data folder, and nothing in it was changed.{hidden} What was done \
          after the backup is only in there. Every claim that was open in the backup was ended, \
-         with a note for whoever had it.{}{missing} {undo}{missing_now} {} The folder is here:",
+         with a note for whoever had it.{}{missing} {undo}{missing_now}{unchecked} {} The folder is here:",
         WENT_BACK.what,
         on_when(went.to, now),
         words_for_the_owner(&note.untold, note.more),

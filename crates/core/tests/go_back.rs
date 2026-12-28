@@ -2498,7 +2498,8 @@ fn a_second_copy_blocks_every_press_before_anything_is_made() {
                         .get_ready_to_go_back(&snapshot.dir)
                         .unwrap_err()
                         .to_string();
-                    for word in ["Wait", "disconnect", "no second folder"] {
+                    assert!(!why.contains("choose no second folder"), "{why}");
+                    for word in ["Wait", "disconnect"] {
                         assert!(why.contains(word), "{why}");
                     }
                     assert!(!p.store.is_going_back());
@@ -3962,6 +3963,95 @@ fn the_next_ordinary_backup_cleans_both_folders_after_the_exchange() {
 }
 
 #[test]
+fn one_bad_backup_does_not_cost_the_others_or_the_second_copy() {
+    let mut p = place();
+    with_second(&p);
+    let chosen = worked(&p.store, p.top.path());
+    let mut bad = Vec::new();
+    for bytes in [&b"broken"[..], b""] {
+        p.clock.advance(61_000);
+        let db = p.store.back_up().unwrap().dir.join("nonlinear.db");
+        fs::write(&db, bytes).unwrap();
+        bad.push((db, bytes.to_vec()));
+    }
+    // The version is readable, but the list of files isn't.
+    p.clock.advance(61_000);
+    let db = p.store.back_up().unwrap().dir.join("nonlinear.db");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch("DROP TABLE chat_files")
+        .unwrap();
+    bad.push((db.clone(), fs::read(db).unwrap()));
+    spare(&p.data.join("backups/set-aside"));
+    let (now, folder) = deferred(&mut p, &chosen);
+    assert_eq!(p.store.snapshots().unwrap().len(), 5);
+    for (db, bytes) in bad {
+        assert_eq!(fs::read(db).unwrap(), bytes);
+    }
+    let text = the_notice(&p.store);
+    assert!(text.contains("files set aside for 3 backups"), "{text}");
+    assert!(text.contains("folder from before still has them"), "{text}");
+    p.store.copy_after_going_back(now.clone(), &folder).unwrap();
+    assert!(
+        folder
+            .join(now.dir.file_name().unwrap())
+            .join("nonlinear.db")
+            .is_file()
+    );
+    goes_back(&mut p, &now);
+    assert_eq!(titles(&p.store), "one, two");
+}
+
+#[test]
+fn a_newer_backup_comes_along_without_guessing_what_it_needs() {
+    let mut p = place();
+    let chosen = p.store.back_up().unwrap();
+    p.clock.advance(61_000);
+    let db = p.store.back_up().unwrap().dir.join("nonlinear.db");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .pragma_update(None, "user_version", 999)
+        .unwrap();
+    let before = fs::read(&db).unwrap();
+    spare(&p.data.join("backups/set-aside"));
+    goes_back(&mut p, &chosen);
+    assert!(fs::read(db).unwrap() == before);
+    let text = the_notice(&p.store);
+    assert!(text.contains("files set aside for 1 backup."), "{text}");
+}
+
+#[test]
+fn an_unusable_set_aside_does_not_cost_the_backups() {
+    for name in ["set-aside/files", "set-aside"] {
+        for link in [true, false] {
+            let mut p = place();
+            let chosen = worked(&p.store, p.top.path());
+            let at = p.data.join("backups").join(name);
+            fs::create_dir_all(at.parent().unwrap()).unwrap();
+            let outside = TempDir::new().unwrap();
+            if link {
+                std::os::unix::fs::symlink(outside.path(), &at).unwrap();
+            } else {
+                fs::write(&at, b"left here").unwrap();
+            }
+            let ready = p.store.get_ready_to_go_back(&chosen.dir).unwrap();
+            assert!(ready.has_the_backups, "{name}, link {link}");
+            assert!(ready.missing.is_empty());
+            let now = ready.backed_up.clone().unwrap();
+            p.close();
+            go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+            p.again();
+            p.store.after_going_back().unwrap();
+            let text = the_notice(&p.store);
+            assert!(text.contains("files set aside for 2 backups"), "{text}");
+            assert_eq!(p.store.snapshots().unwrap().len(), 2);
+            goes_back(&mut p, &now);
+            assert_eq!(titles(&p.store), "one, two");
+        }
+    }
+}
+
+#[test]
 fn a_file_still_set_aside_comes_with_the_backups_that_need_it() {
     use nonlinear_core::testing::{chat_with_file, shown};
     let mut p = place();
@@ -4004,6 +4094,7 @@ fn a_file_still_set_aside_comes_with_the_backups_that_need_it() {
         b"still in files"
     );
     assert!(!top.join("set-aside").exists());
+    assert!(!the_notice(&p.store).contains("files set aside"));
     assert_eq!(p.store.let_go_now()[0].set_aside, 0);
     let opened = p.store.open_backup(&chosen.dir).unwrap();
     assert!(opened.missing.is_empty());

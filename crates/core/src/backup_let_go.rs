@@ -343,13 +343,9 @@ fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, InTheWay> {
 }
 
 /// Only these names can fill a gap when the backups come along.
-pub(crate) fn set_aside_in(aside: &Path) -> io::Result<BTreeSet<String>> {
-    if !crate::backup_opened::is_real_folder(aside) {
-        return Ok(BTreeSet::new());
-    }
-    let files =
-        listed(aside, &Meddle::NOT).map_err(|why| io::Error::other(why.doubt.to_string()))?;
-    Ok(files.named.into_iter().map(|file| file.name).collect())
+pub(crate) fn set_aside_in(aside: &Path) -> Option<BTreeSet<String>> {
+    let files = listed(aside, &Meddle::NOT).ok()?;
+    Some(files.named.into_iter().map(|file| file.name).collect())
 }
 
 /// Whether this is a plain file that the Mac itself put beside another file or folder.

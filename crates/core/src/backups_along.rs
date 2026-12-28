@@ -22,7 +22,7 @@ use crate::backup_let_go::{ASIDE, set_aside_in};
 use crate::backup_make::{DATABASE, open_as_it_is};
 use crate::backup_opened::{Made, is_plain_file, is_real_folder, take_kept_files};
 use crate::files::{copy_kept, files_in_use, is_whole, kept_at, make_folder};
-use crate::store::sync_folder;
+use crate::store::{newest_version, sync_folder};
 
 /// What the folder is called while the backups come.
 pub(crate) const NOT_WHOLE: &str = "backups-not-whole";
@@ -34,15 +34,20 @@ const FILES: &str = "files";
 /// folder with the backups, `copy` the folder that is prepared.
 ///
 /// Either all of them are there afterwards, under the name that backups have, or this
-/// fails. What it had made by then is for `take_brought_backups`.
-pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Result<()> {
+/// fails. What it had made by then is for `take_brought_backups`. On success, says how many
+/// backups couldn't be checked for files still set aside.
+pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Result<usize> {
     let coming = copy.join(NOT_WHOLE);
     let mut new_folder = DirBuilder::new();
     new_folder.mode(0o700);
     new_folder.create(&coming)?;
     let aside = from.join(ASIDE);
-    let mut waiting = set_aside_in(&aside)?;
-    for snapshot in snapshots_in(from).map_err(io::Error::other)? {
+    let snapshots = snapshots_in(from).map_err(io::Error::other)?;
+    let (mut waiting, mut unchecked) = match set_aside_in(&aside) {
+        Some(names) => (names, 0),
+        None => (Default::default(), snapshots.len()),
+    };
+    for snapshot in snapshots {
         let Some(name) = snapshot.dir.file_name() else {
             continue;
         };
@@ -58,8 +63,21 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Re
         // The old folder keeps what was set aside. Bring back just what a backup
         // still needs, even if a damaged file kept it from coming back earlier.
         if !waiting.is_empty() {
-            let db = open_as_it_is(&to.join(DATABASE)).map_err(io::Error::other)?;
-            for file in files_in_use(&db).map_err(io::Error::other)? {
+            // A database we can't read can still be copied, and so can the others.
+            let files = open_as_it_is(&to.join(DATABASE)).ok().and_then(|db| {
+                let version: i64 = db
+                    .query_row("PRAGMA user_version", [], |row| row.get(0))
+                    .ok()?;
+                if !(1..=newest_version()).contains(&version) {
+                    return None;
+                }
+                files_in_use(&db).ok()
+            });
+            let Some(files) = files else {
+                unchecked += 1;
+                continue;
+            };
+            for file in files {
                 let sha = &file.sha;
                 if waiting.remove(sha)
                     && !is_whole(from, sha)
@@ -112,7 +130,8 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Re
         copy.join(BACKUPS),
         RenameFlags::NOREPLACE,
     )?;
-    sync_folder(copy)
+    sync_folder(copy)?;
+    Ok(unchecked)
 }
 
 /// Refuses a link at either end when checked. Another process of the same user
