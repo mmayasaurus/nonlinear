@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react'
-import { offToWrite } from '../../parts/away.ts'
 import { Field } from '../../parts/field.tsx'
 import { NotSavedYet } from './not-saved-yet.tsx'
 import type { Writing } from './store.ts'
@@ -19,12 +18,10 @@ interface SavedTextProps {
 
 /** A text that is saved when its field is left, or with Enter. Until the server has it, it is
     a draft. One that was left half written says so, with the way to save it. While Nonlinear
-    doesn't answer it is saved as soon as that is back. */
+    doesn't answer nothing is sent, and it stays a draft. */
 export function SavedText({ label, writing, must, placeholder, width, off, isSaving }: SavedTextProps) {
   const [isIn, setIn] = useState(false)
   const field = useRef<HTMLInputElement>(null)
-  // Only saving waits while Nonlinear is away: it goes by itself then.
-  const offHere = offToWrite(off)
   const isMissing = must !== undefined && writing.value.trim() === ''
   return (
     <div
@@ -32,7 +29,7 @@ export function SavedText({ label, writing, must, placeholder, width, off, isSav
       onKeyDown={(event) => {
         if (event.key !== 'Enter') return
         event.preventDefault()
-        if (!isMissing && offHere === undefined) writing.saveShown()
+        if (!isMissing && off === undefined) writing.saveShown()
       }}
     >
       <Field
@@ -51,7 +48,7 @@ export function SavedText({ label, writing, must, placeholder, width, off, isSav
         }}
         onBlur={() => {
           setIn(false)
-          if (!isMissing && offHere === undefined) writing.saveTyped()
+          if (!isMissing && off === undefined) writing.saveTyped()
         }}
       />
       {!isMissing && <NotSavedYet {...{ writing, off, isIn, isSaving, field }} />}

@@ -306,7 +306,7 @@ test.describe('what was sent once isn’t sent again', () => {
 })
 
 test.describe('while Nonlinear is away', () => {
-  test('the names of a team and of a status take every letter, say where they are, and are saved once it is back', async ({ nonlinear, openWindow }) => {
+  test('the names of a team and of a status take every letter, say where they are, and can be saved once it is back', async ({ nonlinear, openWindow }) => {
     const general = await openWindow({ path: '/team/TST/settings', mayComplain: true })
     const list = await openWindow({ path: page.statuses, mayComplain: true })
     await field(general, 'Name').fill('Wo')
@@ -323,6 +323,11 @@ test.describe('while Nonlinear is away', () => {
     await general.keyboard.press('Tab')
     await list.keyboard.press('Tab')
     await nonlinear.startAgain()
+    // Nothing goes by itself: it is a draft now, as any other that was left half written.
+    for (const of of [general, list]) {
+      await expect(of.getByText('This isn’t saved yet.')).toBeVisible()
+      await button(of, 'Save it').click()
+    }
     await expect.poll(async () => (await basics(nonlinear)).teams[0]?.name).toBe('Wool')
     await expect.poll(() => statuses(nonlinear)).toContain('Some day')
     await expect(button(list, 'Some day, change its name')).toBeVisible()

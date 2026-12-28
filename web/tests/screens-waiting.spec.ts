@@ -977,7 +977,7 @@ test('another project takes nothing over from the one before, and the day window
   await page.keyboard.type('cs')
   expect(await keysOfThePage(page)).toEqual([])
   await expect(lost(page)).toContainText('Undo covers everybody')
-  await expect(lost(page)).toContainText('new words for a line that was taken away since')
+  await expect(lost(page)).toContainText('new words for a line that isn’t here any more')
   await expect(page.locator('body')).not.toBeFocused()
   await button(page, 'Add a rule').click()
   await page.keyboard.type('Never change the ')

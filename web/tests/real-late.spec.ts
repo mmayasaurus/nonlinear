@@ -619,7 +619,7 @@ test.describe('the list', () => {
 
   test('the trash ends the claim that was asked about', async ({ nonlinear, openWindow }) => {
     const { id } = await claimed(nonlinear)
-    const page = await openWindow()
+    const page = await openWindow({ path: '/team/TST/issues' })
     await trash(page, id)
     await expect(page.locator('.toast')).toContainText(`${id} is in the trash.`)
     await expect(row(page, id)).toHaveCount(0)
@@ -627,7 +627,7 @@ test.describe('the list', () => {
 
   test('and no other: if somebody else has it by then, nothing goes and that is said', async ({ nonlinear, openWindow }) => {
     const { id, agent } = await claimed(nonlinear)
-    const page = await openWindow({ mayComplain: true })
+    const page = await openWindow({ path: '/team/TST/issues', mayComplain: true })
     const held = await hold(page, '"trash":[')
     await trash(page, id)
     await held.isHeld()
@@ -645,7 +645,7 @@ test.describe('the list', () => {
     const [first, second] = [await file(nonlinear.call, 'Dye the wool', { status, priority: 1 }), await file(nonlinear.call, 'Card the fleece', { status, priority: 2 })]
     // What is done goes out of sight.
     await nonlinear.call({ window: { set_pref: { key: 'view.team-1', value: { filter: [], groupBy: 'status', sortBy: 'priority', show: ['number'], finished: 'none' } } } })
-    const page = await openWindow({ mayComplain: true })
+    const page = await openWindow({ path: '/team/TST/issues', mayComplain: true })
     await expect(row(page, second)).toBeVisible()
     // Keys rest for a moment after the list has come.
     await page.waitForTimeout(500)
@@ -676,7 +676,7 @@ test.describe('the list', () => {
 test.describe('a long list', () => {
   test.use({ issues: 300 })
   test('whoever comes back from an issue is where they were, far down', async ({ openWindow }) => {
-    const page = await openWindow()
+    const page = await openWindow({ path: '/team/TST/issues' })
     const list = page.locator('[data-place]').filter({ has: page.locator('[data-issue]') }).first()
     await expect(row(page, 'TST-1').or(page.locator('[data-issue]')).first()).toBeVisible()
     await list.evaluate((one) => { one.scrollTop = 4_000 })

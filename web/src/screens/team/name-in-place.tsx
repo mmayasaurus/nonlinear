@@ -54,7 +54,6 @@ function Written({ label, writing, isOpen, onOpen, isSaving, off, returnTo }: Om
   const [isIn, setIn] = useState(false)
   const field = useRef<HTMLInputElement>(null)
   const isMissing = writing.value.trim() === ''
-  const offHere = offToWrite(off)
   return (
     <div
       ref={box}
@@ -63,7 +62,7 @@ function Written({ label, writing, isOpen, onOpen, isSaving, off, returnTo }: Om
         // The list around it has keys of its own, and none of them is meant here.
         event.stopPropagation()
         isOurs.current = false
-        if (event.key === 'Enter' && !isMissing && offHere === undefined) writing.saveShown()
+        if (event.key === 'Enter' && !isMissing && off === undefined) writing.saveShown()
         else if (event.key === 'Escape') writing.reset()
         else return
         isOurs.current = true
@@ -87,7 +86,7 @@ function Written({ label, writing, isOpen, onOpen, isSaving, off, returnTo }: Om
         onBlur={() => {
           setIn(false)
           onOpen(false)
-          if (!isMissing && offHere === undefined) writing.saveTyped()
+          if (!isMissing && off === undefined) writing.saveTyped()
         }}
       />
       {!isMissing && <NotSavedYet {...{ writing, off, isSaving, field }} isIn={isIn || isOpen} />}
