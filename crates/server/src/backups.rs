@@ -8,7 +8,9 @@ use std::thread;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use nonlinear_core::{PlaceKind as Kind, Placed, SecondFolder, look_at_place, name_of_place};
+use nonlinear_core::{
+    PlaceKind as Kind, Placed, SecondFolder, Store, look_at_place, name_of_place,
+};
 use nonlinear_wire::{
     BackupsView, BeforeGoingBack, Cloud, FromBefore, Leftover, PlaceKind, PlaceState, SecondPlace,
     Since,
@@ -23,7 +25,7 @@ use crate::refusal::Refusal;
 const DISK: Duration = Duration::from_secs(3);
 
 /// Asks a disk something, and gives up if it doesn't answer in time. Whatever was asked goes
-/// on in a thread of its own then, and nobody hears of it.
+/// on in a thread of its own then. Give it paths only, or it could keep the store open.
 fn within<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (say, said) = mpsc::channel();
     let asked = thread::Builder::new().name("disk".into()).spawn(move || {
@@ -129,14 +131,24 @@ fn second_place(second: SecondFolder, data: PathBuf, cloud: Option<PathBuf>) -> 
 
 /// What a folder would be as the second backup folder.
 pub(crate) fn look_at(app: &App, folder: &Path) -> SecondPlace {
+    look_at_with(app, folder, |path| path.symlink_metadata().is_ok())
+}
+
+fn look_at_with(
+    app: &App,
+    folder: &Path,
+    exists: impl FnOnce(&Path) -> bool + Send + 'static,
+) -> SecondPlace {
     let (asked, data) = (folder.to_owned(), app.store.dir().to_owned());
     let cloud = app.settings.cloud.clone();
-    let (known, store) = (cloud.clone(), Arc::clone(&app.store));
+    let known = cloud.clone();
     let looked = within(move || {
         // Something is there and can't be chosen: said now, and not only when it is chosen.
-        let is_something = asked.symlink_metadata().is_ok();
-        let cant = Some(is_something).filter(|is| *is);
-        let cant = cant.and_then(|_| store.cant_be_second_folder(&asked));
+        let cant = if exists(&asked) {
+            Store::cant_be_second_folder(&data, &asked)
+        } else {
+            None
+        };
         let placed = look_at_place(&asked, None, &data, known.as_deref());
         (placed, cant.map(|why| why.to_string()))
     });
@@ -163,6 +175,25 @@ pub(crate) fn look_at(app: &App, folder: &Path) -> SecondPlace {
         state,
         why,
     }
+}
+
+#[test]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+fn a_disk_that_never_answers_doesnt_hold_the_data_folder() {
+    let b = nonlinear_core::testing::Bench::new();
+    let app = App::new(Arc::new(b.store), 0, crate::door::Settings::default()).unwrap();
+    let (release, wait) = mpsc::channel::<()>();
+    let place = look_at_with(&app, &b.dir.path().join("second"), move |_| {
+        let _ = wait.recv();
+        false
+    });
+    assert!(matches!(place.state, PlaceState::Away));
+    let store = Arc::try_unwrap(app.store)
+        .ok()
+        .expect("the store can close");
+    drop(store.close().unwrap());
+    let _home = nonlinear_core::Home::open(b.dir.path()).unwrap();
+    release.send(()).unwrap();
 }
 
 fn kind_of(kind: Kind) -> PlaceKind {

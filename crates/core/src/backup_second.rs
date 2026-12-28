@@ -64,7 +64,7 @@ impl Store {
         // All of it before the change, which makes everyone else wait: the disk
         // may take long to answer.
         let made = folder
-            .map(|folder| make_own(&self.can_serve(folder)?, self.now()))
+            .map(|folder| make_own(&Self::can_serve(self.dir(), folder)?, self.now()))
             .transpose();
         let own = made.as_ref().ok().cloned().flatten();
         let asked = folder.map(Path::to_string_lossy);
@@ -129,17 +129,17 @@ impl Store {
     /// Why a folder can't be the one for second copies, if it can't: it is the data folder,
     /// in it or around it, the owner's real one, or no folder at all. For whoever shows a
     /// folder before it is chosen. Nothing is made or changed.
-    pub fn cant_be_second_folder(&self, folder: &Path) -> Option<CoreError> {
-        self.can_serve(folder).err()
+    pub fn cant_be_second_folder(data: &Path, folder: &Path) -> Option<CoreError> {
+        Self::can_serve(data, folder).err()
     }
 
     /// Where a folder really is, if backups can be copied into it.
-    fn can_serve(&self, folder: &Path) -> Result<PathBuf, CoreError> {
+    fn can_serve(data: &Path, folder: &Path) -> Result<PathBuf, CoreError> {
         let real = real_data_folder()?;
         let place = outside(folder, &real, SECOND_FOLDER, "Choose a different folder.")?;
         // It is kept as text, so find out now if it can't be.
         text(&place)?;
-        if is_inside(&place, self.dir()) || is_inside(self.dir(), &place) {
+        if is_inside(&place, data) || is_inside(data, &place) {
             return Err(CoreError::Invalid(about_path(
                 "The second backup folder has to be apart from Nonlinear's data folder, neither \
                  in it nor around it, and the one below isn't. Choose a different folder, best on \

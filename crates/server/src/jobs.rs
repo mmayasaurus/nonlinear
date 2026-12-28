@@ -460,6 +460,7 @@ fn backup_job(
         let (store, log, done) = (Arc::clone(store), log.clone(), done.clone());
         let live = Arc::clone(live);
         move || {
+            let before = store.files_may_stay_longer();
             let made = catch_unwind(AssertUnwindSafe(|| make(&store, &live)));
             let crashed = made.is_err();
             let made = made.unwrap_or_else(|_| {
@@ -485,6 +486,9 @@ fn backup_job(
             }
             if crashed || made.is_ok() {
                 tell(&store, &log, Trouble::Backup, crashed);
+            }
+            if store.files_may_stay_longer() != before {
+                live.name(Part::Trash);
             }
             live.name(Part::Backups);
             // Often nobody waits for it.
