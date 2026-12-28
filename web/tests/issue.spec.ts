@@ -346,6 +346,62 @@ test.describe('its texts', () => {
     await expect.poll(async () => (await drafts(page))['title']?.text, SOON).toBe(`${old} at once, please Newer`)
   })
 
+  test('“Try again” sends what stands there now', async ({ page }) => {
+    await open(page, 'page', { save: 'refused' })
+    const say = page.locator('.issue-say')
+    // A new comment, by its note and by the key.
+    await field(page, 'Comment').fill('OLD')
+    await page.keyboard.press('Meta+Enter')
+    await field(page, 'Comment').fill('NEW')
+    await say.getByRole('button', { name: 'Try again' }).click()
+    await expectCalls(page, ['comment', 'OLD'], ['comment', 'NEW'])
+    // The page was away meanwhile, and has to know what was sent.
+    await shows(page, null)
+    await shows(page, 'page')
+    await field(page, 'Comment').press('Meta+Enter')
+    await lastCall(page, ['again', 'comment'])
+    await field(page, 'Comment').fill('NEWER')
+    await page.keyboard.press('Meta+Enter')
+    await lastCall(page, ['comment', 'NEWER'])
+    // An empty field has nothing to try again.
+    await field(page, 'Comment').fill('')
+    await expect(say.getByRole('status')).toBeEmpty()
+
+    // What was seen, for a tick.
+    const third = line(page, 'Done means', 2)
+    await button(page, 'Line 3 isn’t shown yet. Tick it').click()
+    await page.keyboard.type('OLD')
+    await button(page, 'Tick it').click()
+    await button(page, 'Line 3 isn’t shown yet. Tick it').press('Enter')
+    await field(page, 'What you saw').fill('NEW')
+    await button(page, 'Cancel').click()
+    await third.getByRole('button', { name: 'Try again' }).click()
+    await lastCall(page, ['means', { do: 'show', id: 3, line: 3, text: 'NEW', file: null }])
+    // The paths that it changes.
+    const value = button(page, /^It changes: /)
+    const paths = page.locator('[data-place=touches]')
+    const before = ['crates/core/src/claims.rs', 'crates/core/src/store.rs']
+    for (const [add, press] of [['old.ts', 'Save'], ['new.ts', 'Cancel']] as const) {
+      await value.press('Enter')
+      await field(page, 'One path on each line').fill([...before, add].join('\n'))
+      await button(page, press).click()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+    }
+    await paths.getByRole('button', { name: 'Try again' }).click()
+    await lastCall(page, ['edit', { field: 'touches', from: before, to: [...before, 'new.ts'] }])
+    // A title, while its field is open: one press, one change.
+    await button(page, old).click()
+    await page.keyboard.type(' OLD')
+    await page.keyboard.press('Enter')
+    await button(page, `${old} OLD`).click()
+    await field(page, 'Title').fill('NEW')
+    const count = (await calls(page)).length
+    await handPress(page, page.locator('.issue-title-place').getByRole('button', { name: 'Try again' }))
+    await lastCall(page, ['edit', { field: 'title', from: old, to: 'NEW' }])
+    await expect(field(page, 'Title')).toHaveCount(0)
+    expect(await calls(page)).toHaveLength(count + 1)
+  })
+
   test('what is written while the last change is on its way stays, and says what was sent before it', async ({ page }) => {
     await open(page, 'stuck', { save: 'saving' })
     const title = 'Bring issues over from the old tracker'
@@ -365,7 +421,7 @@ test.describe('its texts', () => {
     await expect(page.getByRole('heading', { name: `${title} one two` })).toBeVisible()
     await expect.poll(() => drafts(page), SOON).toEqual({})
 
-    // A comment: whoever writes on after sending keeps that.
+    // A comment: only what was sent goes out of the field. Whoever writes on keeps that.
     await answers(page, 'saving')
     await field(page, 'Comment').fill('First')
     await page.keyboard.press('Meta+Enter')
@@ -373,9 +429,21 @@ test.describe('its texts', () => {
     // While it is on its way it isn't sent a second time.
     await page.keyboard.press('Meta+Enter')
     await lands(page)
-    await expect(field(page, 'Comment')).toHaveValue('First and more')
-    await expect.poll(() => drafts(page), SOON).toEqual({ comment: { from: 'First', text: 'First and more' } })
+    await expect(field(page, 'Comment')).toHaveValue(' and more')
+    // The caret is still where somebody writes.
+    await page.keyboard.type(' yet')
+    await expect(field(page, 'Comment')).toHaveValue(' and more yet')
     await expect.poll(async () => (await calls(page)).slice(2)).toEqual([['comment', 'First']])
+    // "Saved" was about the first one.
+    await expect(page.locator('.issue-say').getByRole('status')).toBeEmpty()
+    // If the text doesn't begin with what was sent any more, all of it stays.
+    await page.keyboard.press('Meta+Enter')
+    await field(page, 'Comment').fill('Now and more')
+    await lands(page)
+    await expect.poll(() => drafts(page), SOON).toMatchObject({ comment: { text: 'Now and more' } })
+    await expect(field(page, 'Comment')).toHaveValue('Now and more')
+    await expect.poll(async () => (await calls(page)).slice(3)).toEqual([['comment', 'and more yet']])
+    await field(page, 'Comment').fill('')
 
     // An answer: a choice sends only the choice, and words beside it are not lost. While it
     // is on its way, nothing more is sent. Kept on this Mac counts as on its way too.
@@ -385,7 +453,61 @@ test.describe('its texts', () => {
     await field(page, 'Or say it your way').press('Meta+Enter')
     await lands(page)
     await expect(part(page, 'You were writing')).toContainText('Ask by date')
-    await expect.poll(async () => (await calls(page)).slice(3)).toEqual([['answer', 2, 'Keep trying']])
+    await expect.poll(async () => (await calls(page)).slice(4)).toEqual([['answer', 2, 'Keep trying']])
+  })
+
+  test('a second change that is sent before the first is saved begins where the first one ends', async ({ page }) => {
+    await open(page, 'page', { save: 'saving' })
+    const title = (from: string, to: string) => ['edit', { field: 'title', from, to }]
+    await button(page, old).click()
+    await page.keyboard.type(' one ')
+    await page.keyboard.press('Enter')
+    // Only looked at, by Esc and by Enter: nothing is sent once more.
+    for (const key of ['Escape', 'Enter']) {
+      await button(page, `${old} one`).click()
+      await expect(field(page, 'Title')).toBeFocused()
+      await page.keyboard.press(key)
+      await expect(field(page, 'Title')).toHaveCount(0)
+      await page.mouse.move(5, 5)
+    }
+    await expectCalls(page, title(old, `${old} one`))
+    // The paths that it changes, and the words of a line.
+    const before = ['crates/core/src/claims.rs', 'crates/core/src/store.rs']
+    const value = button(page, /^It changes: /)
+    for (const add of ['one.ts', 'two.ts']) {
+      await value.press('Enter')
+      await expect(field(page, 'One path on each line')).toBeFocused()
+      await page.keyboard.type(`\n${add}`)
+      await button(page, 'Save').press('Enter')
+      // The window has closed once it is gone and its button has the focus again.
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(value).toBeFocused()
+    }
+    await lastCall(page, ['edit', { field: 'touches', from: [...before, 'one.ts'], to: [...before, 'one.ts', 'two.ts'] }])
+    const words = 'A claim is saved even if the app closes mid-way'
+    for (const [i, now] of [words, `${words} one`].entries()) {
+      await button(page, now).press('Enter')
+      await expect(field(page, 'A line of Done means')).toBeFocused()
+      await page.keyboard.type(i === 0 ? ' one' : ' two')
+      await page.keyboard.press('Enter')
+      await button(page, 'Yes, it still counts').click()
+      await page.mouse.move(5, 5)
+    }
+    await lastCall(page, ['means', { do: 'reword', id: 2, from: `${words} one`, text: `${words} one two`, stillMet: true }])
+
+    // Also if the page was away meanwhile.
+    await shows(page, null)
+    await shows(page, 'page')
+    await button(page, `${old} one`).click()
+    await page.keyboard.type('two')
+    await page.keyboard.press('Enter')
+    await lastCall(page, title(`${old} one`, `${old} one two`))
+    // Back to how it was: that is a change too, because the others are on their way.
+    await page.mouse.move(5, 5)
+    await button(page, `${old} one two`).click()
+    await field(page, 'Title').fill(old)
+    await page.keyboard.press('Enter')
+    await lastCall(page, title(`${old} one two`, old))
   })
 
   test('while Nonlinear doesn’t answer, nothing is sent by a key or by leaving a field, and the words stay', async ({ page }) => {
@@ -629,7 +751,7 @@ test.describe('Done means', () => {
     await expect(means).toContainText('2 of 5 shown to work')
     await expect.poll(() => drafts(page), SOON).toEqual({})
     const add = (text: string, place: string) => ['means', { do: 'add', text, place }]
-    await expectCalls(page, add('It holds for 300', 'new line'), add('And for 400', 'new line 2'), add('And for 400', 'new line 2'))
+    await expectCalls(page, add('It holds for 300', 'new line'), add('And for 400', 'new line 2'), ['again', 'new line 2'])
   })
 
   test('a new line that was refused is mended in its field, and a kept one can always be changed and saved', async ({ page }) => {
@@ -789,6 +911,12 @@ test.describe('Done means', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(second).toContainText('twice over')
     await expect(second.getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
+    // Who only looks at it once more isn't asked again.
+    await second.getByRole('button', { name: 'Go on writing' }).press('Enter')
+    await expect(field(page, 'A line of Done means')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(button(page, 'A claim is saved even if the app closes mid-way twice over')).toBeFocused()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     // While the question is open, somebody says that the line has to be shown again. Then
     // there is nothing to ask about, and "Yes" would be refused.
     await second.getByRole('button', { name: 'Save it' }).click()
@@ -868,6 +996,16 @@ test.describe('what it needs from you', () => {
     await expect(part(page, 'Why it needs a look')).toContainText('Overdue by 2 days')
     await button(page, 'Take it off').click()
     await lastCall(page, ['edit', { field: 'flagged', from: true, to: false }])
+
+    // Whoever writes on after sending keeps only what came after it.
+    await open(page, 'stuck', { save: 'saving' })
+    await field(page, 'Or say it your way').fill('Ask by date')
+    await page.keyboard.press('Meta+Enter')
+    await page.keyboard.type(', or by name')
+    await lands(page)
+    await expect(part(page, 'agent-c is asking')).toHaveCount(0)
+    await expect(part(page, 'You were writing')).toContainText(', or by name')
+    await expect(part(page, 'You were writing')).not.toContainText('Ask by date')
   })
 
   test('a question that is answered elsewhere takes no words along', async ({ page }) => {
@@ -1318,6 +1456,46 @@ test('after something is done by the keys, the focus stays near it', async ({ pa
   await button(page, 'Give it to…').press('Enter')
   await page.getByRole('menuitem', { name: /agent-b/ }).press('Enter')
   await expect(part(page, 'agent-b has this')).toBeFocused()
+})
+
+test('what is on its way takes no second one', async ({ page }) => {
+  await open(page, 'page', { save: 'saving' })
+  const count = async () => (await calls(page)).length
+  // A tick, with the small window open once more by its note.
+  const ring = button(page, 'Line 3 isn’t shown yet. Tick it')
+  await ring.click()
+  await page.keyboard.type('One each')
+  await button(page, 'Tick it').click()
+  await expect(line(page, 'Done means', 2).getByRole('status').filter({ hasText: 'Saving…' })).toBeVisible()
+  await expect(ring).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  // Taking back a tick.
+  const again = page.getByRole('menuitem', { name: 'It has to be shown again' })
+  await button(page, 'More about line 1').press('Enter')
+  await again.press('Enter')
+  await expect(line(page, 'Done means', 0).getByRole('status').filter({ hasText: 'Saving…' })).toBeVisible()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await button(page, 'More about line 1').press('Enter')
+  await expect(again).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  // The end of a claim. Kept on this Mac counts as on its way, also after the page was away.
+  await answers(page, 'only_here')
+  await button(page, 'End claim').click()
+  await button(page, 'End the claim').click()
+  await expect.poll(count, SOON).toBe(3)
+  await shows(page, null)
+  await shows(page, 'page')
+  await page.mouse.move(5, 5)
+  for (const name of [/End claim/, /Give it to…/]) {
+    await part(page, 'agent-a has this').getByRole('button', { name }).press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('menu')).toHaveCount(0)
+  }
+  await ring.press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(await count()).toBe(3)
 })
 
 test('after a no, what an agent does later counts as the agent’s doing, and the keys rest', async ({ page }) => {

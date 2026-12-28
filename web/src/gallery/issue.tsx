@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { draftAfter, type Draft } from '../parts/drafts.ts'
+import { draftAfter, restAfter, type Draft } from '../parts/drafts.ts'
 import { LinksProvider } from '../parts/link.tsx'
 import { answerDraft } from '../parts/question.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
@@ -25,10 +25,10 @@ const from = new URLSearchParams(window.location.search)
 const began = Date.now()
 const refusal = 'agent-a changed the priority just before you. Look at it again.'
 const AWAY = 'Not while Nonlinear doesn’t answer'
-const refused: Saving = { state: 'refused', says: refusal }
-const stays: Record<string, Saving> = {
-  saving: { state: 'saving' },
-  only_here: { state: 'only_here', says: 'Not saved yet. It is kept on this Mac, and saved as soon as Nonlinear answers.' },
+const refused = (sent: string | null): Saving => ({ state: 'refused', sent, says: refusal })
+const stays: Record<string, (sent: string | null) => Saving> = {
+  saving: (sent) => ({ state: 'saving', sent }),
+  only_here: (sent) => ({ state: 'only_here', sent, says: 'Not saved yet. It is kept on this Mac, and saved as soon as Nonlinear answers.' }),
   refused,
 }
 type How = 'yes' | 'saving' | 'only_here' | 'refused'
@@ -127,7 +127,7 @@ function One({ onLook }: { onLook: (look: Look) => void }) {
         for (const land of all) land()
       },
       refuse: () => {
-        setSaving((now) => Object.fromEntries(Object.entries(now).map(([place, one]) => [place, one.state === 'saving' || one.state === 'only_here' ? refused : one])))
+        setSaving((now) => Object.fromEntries(Object.entries(now).map(([place, one]) => [place, one.state === 'saving' || one.state === 'only_here' ? refused(one.sent) : one])))
       },
       quiet: () => {
         setSaving((now) => Object.fromEntries(Object.entries(now).filter(([, { state }]) => state !== 'saved')))
@@ -154,7 +154,7 @@ function One({ onLook }: { onLook: (look: Look) => void }) {
   }
   /** Does it, unless the page is to show how it looks when that takes long or fails. The
       draft goes as the rule has it: only if it still says what was sent. */
-  const does = (place: Place, change?: (now: IssueView) => Partial<IssueView>, then?: () => void) => {
+  const does = (place: Place, change?: (now: IssueView) => Partial<IssueView>, then?: () => void, sent: string | null = null) => {
     const land = () => {
       if (change) setIssue(change)
       then?.()
@@ -168,7 +168,7 @@ function One({ onLook }: { onLook: (look: Look) => void }) {
       return
     }
     waiting.current.set(place, land)
-    setSaving((now) => ({ ...now, [place]: stay }))
+    setSaving((now) => ({ ...now, [place]: stay(sent) }))
   }
   if (!issue || !sample) {
     return (
@@ -214,6 +214,12 @@ function One({ onLook }: { onLook: (look: Look) => void }) {
           return left ? { ...now, [name]: left } : without(now, name)
         })
       },
+      takeOut: (name, sent) => {
+        setDrafts((now) => {
+          const left = restAfter(now[name], sent)
+          return left ? { ...now, [name]: left } : without(now, name)
+        })
+      },
       throwAway: (name) => {
         setDrafts((now) => without(now, name))
       },
@@ -231,16 +237,16 @@ function One({ onLook }: { onLook: (look: Look) => void }) {
     onEdit: (change, then) => {
       note('edit', change)
       if (change.field === 'flagged' && how.current === 'yes') setFlags((now) => (change.to ? [...now, 'flagged'] : now.filter((one) => one !== 'flagged')))
-      does(change.field, (now) => edited(now, change), then)
+      does(change.field, (now) => edited(now, change), then, wordsOf(change))
     },
     onMeans: (change, then) => {
       note('means', change.do === 'show' ? { ...change, file: change.file?.name ?? null } : change)
       const place: Place = change.do === 'add' ? change.place : change.do === 'reword' ? placeOf('line', change.id) : ['show', 'tick', 'untick'].includes(change.do) ? placeOf('tick', change.id) : 'done_means'
-      does(place, (now) => ({ done_means: withLines(now, change) }), then)
+      does(place, (now) => ({ done_means: withLines(now, change) }), then, 'text' in change ? change.text : null)
     },
     onAnswer: (id, answer, then) => {
       note('answer', id, answer)
-      does(answerDraft(id), (now) => ({ asks: now.asks.map((ask) => (ask.id === id ? { ...ask, answer, answered_at: Date.now() } : ask)) }), then)
+      does(answerDraft(id), (now) => ({ asks: now.asks.map((ask) => (ask.id === id ? { ...ask, answer, answered_at: Date.now() } : ask)) }), then, answer)
     },
     onNotStuck: () => {
       note('not stuck')
@@ -249,11 +255,11 @@ function One({ onLook }: { onLook: (look: Look) => void }) {
     },
     onAccept: (text, then) => {
       note('accept', text)
-      does(checkPlace(checkedSince(issue)), () => ({ status: 'Done', status_kind: 'done', finished_at: Date.now() }), then)
+      does(checkPlace(checkedSince(issue)), () => ({ status: 'Done', status_kind: 'done', finished_at: Date.now() }), then, text)
     },
     onSendBack: (text, then) => {
       note('send back', text)
-      does(checkPlace(checkedSince(issue)), () => ({ status: 'To do', status_kind: 'todo' }), then)
+      does(checkPlace(checkedSince(issue)), () => ({ status: 'To do', status_kind: 'todo' }), then, text)
     },
     onComment: (body, then) => {
       note('comment', body)
@@ -263,11 +269,12 @@ function One({ onLook }: { onLook: (look: Look) => void }) {
           comments: [...comments, { id: 100 + comments.length, author: 'owner', kind: 'comment', body, outside: false, at: Date.now(), attachment: null }],
         }),
         then,
+        body,
       )
     },
     onEditComment: (id, before, body, then) => {
       note('edit comment', id, before, body)
-      does(placeOf('comment', id), ({ comments }) => ({ comments: comments.map((one) => (one.id === id ? { ...one, body } : one)) }), then)
+      does(placeOf('comment', id), ({ comments }) => ({ comments: comments.map((one) => (one.id === id ? { ...one, body } : one)) }), then, body)
     },
     onTrashComment: (id) => {
       note('trash comment', id)
@@ -343,6 +350,9 @@ function One({ onLook }: { onLook: (look: Look) => void }) {
     </LinksProvider>
   )
 }
+
+/** The words of a change, as they were sent. */
+const wordsOf = ({ field, to }: Change) => (field === 'touches' ? (to as string[]).join('\n') : typeof to === 'string' ? to : null)
 
 function edited(issue: IssueView, { field, to }: Change): Partial<IssueView> {
   const status = choices.statuses.find(({ id }) => field === 'status' && id === to)

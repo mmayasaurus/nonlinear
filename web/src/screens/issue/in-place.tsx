@@ -7,9 +7,9 @@ import { Markdown } from '../../parts/markdown.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import type { Draft } from '../../parts/drafts.ts'
-import type { Place, Writing } from './props.ts'
+import { isOnItsWay, sentFrom, type Place, type Writing } from './props.ts'
 import { useNeighbor } from './pieces.tsx'
-import { SavingNote } from './saving.tsx'
+import { forget, SavingNote } from './saving.tsx'
 
 const ENDS = ['pointerup', 'pointercancel', 'dragend']
 /** Whether the pointer is pressed at this moment. */
@@ -60,9 +60,14 @@ export function useLeaving(leave: () => void) {
     it: the draft goes with it, unless somebody has written on meanwhile. */
 type Save = (draft: Draft, then: () => void) => unknown
 
+const asItIs = (text: string) => text
+/** As the server keeps what is one line. */
+const trimmed = (text: string) => text.trim()
+
 /** A text that is changed where it stands. It is saved when its field is left, and kept as a
-    draft with each letter before that. */
-export function useInPlace(place: Place, text: string, writing: Writing, onSave: Save) {
+    draft with each letter before that. `isLine`: it is one line, and nothing at its ends
+    counts. */
+export function useInPlace(place: Place, text: string, writing: Writing, isLine: boolean, onSave: Save) {
   const [isWriting, setWriting] = useState(false)
   const off = use(AllOff)
   const back = useRef<HTMLButtonElement>(null)
@@ -81,14 +86,42 @@ export function useInPlace(place: Place, text: string, writing: Writing, onSave:
     }
   }, [isWriting])
 
-  const send = (sent: Draft) =>
-    onSave(sent, () => {
-      writing.putAway(place, sent.text)
+  const clean = isLine ? trimmed : asItIs
+  const isGoing = isOnItsWay(writing, place)
+  const sent = sentFrom(writing, place)
+  /** What was sent from here is just what stands here now. */
+  const isSent = draft !== undefined && sent === clean(draft.text)
+  // While a change is on its way, the next one begins where that one ends.
+  const from = clean(isGoing && sent !== null ? sent : (draft?.from ?? text))
+  /** Something was written here since it was sent. */
+  const isTyped = useRef(false)
+  const write = (now: string) => {
+    isTyped.current = true
+    writing.writeOver(place, now, text)
+  }
+
+  const send = () => {
+    if (!draft) return
+    const { text: written } = draft
+    const isGone = onSave({ from, text: clean(written) }, () => {
+      writing.putAway(place, written)
     })
-  const leave = () => {
-    if (draft && draft.text === draft.from) writing.throwAway(place)
+    if (isGone !== false) isTyped.current = false
+    return isGone
+  }
+  const again = () => {
+    if (!draft || isSent) writing.onAgain(place)
+    else send()
+  }
+  /** `isAsked`: by Enter. Who only looked at a text sends nothing. */
+  const leave = (isAsked = false) => {
+    if (draft && !isGoing && draft.text === draft.from) forget(writing, place)
     // While nothing can be saved, the draft stays, and the note says so.
-    else if (draft && off === undefined && send(draft) === false) return
+    else if (draft && off === undefined) {
+      if (isSent) {
+        if (isAsked && !isGoing) again()
+      } else if ((isAsked || isTyped.current) && send() === false) return
+    }
     setWriting(false)
   }
   const onBlur = useLeaving(leave)
@@ -105,6 +138,8 @@ export function useInPlace(place: Place, text: string, writing: Writing, onSave:
     back,
     field,
     start,
+    /** What a change of it says as its `from`. */
+    from,
     /** For a menu whose line begins the writing: `begin` for the line, `onFocus` for the
         button of the menu. `first` is done before the field opens. */
     fromMenu: (first?: () => void) => ({
@@ -116,16 +151,16 @@ export function useInPlace(place: Place, text: string, writing: Writing, onSave:
         start()
       },
       typed: (letters: string) => {
-        if (off === undefined) writing.writeOver(place, base.current + letters, text)
+        if (off === undefined) write(base.current + letters)
       },
     }),
     stop: () => {
       setWriting(false)
     },
-    save: draft && (() => send(draft)),
-    onChange: (now: string) => {
-      writing.writeOver(place, now, text)
-    },
+    save: draft && send,
+    /** "Try again": sends what stands there now. */
+    again,
+    onChange: write,
     /** For what is around the field. */
     around: {
       onBlur,
@@ -135,7 +170,7 @@ export function useInPlace(place: Place, text: string, writing: Writing, onSave:
         if (event.key !== 'Escape' && !isDone) return
         event.preventDefault()
         goesBack.current = true
-        leave()
+        leave(isDone)
       },
     },
   }
@@ -219,9 +254,9 @@ interface TitleProps {
 const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, ' ')
 
 export function TitleInPlace({ title, outside, writing, onSave }: TitleProps) {
-  const { back, field, ...it } = useInPlace('title', title, writing, ({ from, text }, then) => {
-    if (text.trim() === '') return false
-    onSave(from, text.trim(), then)
+  const { back, field, ...it } = useInPlace('title', title, writing, true, ({ from, text }, then) => {
+    if (text === '') return false
+    onSave(from, text, then)
     return true
   })
   const isEmpty = it.shown.trim() === ''
@@ -251,7 +286,7 @@ export function TitleInPlace({ title, outside, writing, onSave }: TitleProps) {
             <Button
               look="text"
               onPress={() => {
-                writing.throwAway('title')
+                forget(writing, 'title')
                 it.stop()
               }}
             >
@@ -267,7 +302,7 @@ export function TitleInPlace({ title, outside, writing, onSave }: TitleProps) {
         </h1>
       )}
       {outside && <FromOutside />}
-      <SavingNote place="title" writing={writing} isWriting={it.isWriting} onSave={it.save} />
+      <SavingNote place="title" writing={writing} isWriting={it.isWriting} onSave={it.save} onAgain={it.again} />
     </div>
   )
 }
@@ -291,7 +326,7 @@ interface TextProps {
 
 export function TextInPlace({ place, label, text, outside, writing, onSave, none, foot, comment }: TextProps) {
   const [isPreview, setPreview] = useState(false)
-  const { back, field, ...it } = useInPlace(place, text, writing, ({ from, text: now }, then) => {
+  const { back, field, ...it } = useInPlace(place, text, writing, false, ({ from, text: now }, then) => {
     onSave(from, now, then)
   })
   const start = () => {
@@ -313,7 +348,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
     wasPreview.current = isPreview
   }, [isPreview, field])
   const neighbor = useNeighbor()
-  const note = <SavingNote place={place} writing={writing} isWriting={it.isWriting} onSave={it.save} />
+  const note = <SavingNote place={place} writing={writing} isWriting={it.isWriting} onSave={it.save} onAgain={it.again} />
   if (it.isWriting) {
     return (
       <div className="issue-text">

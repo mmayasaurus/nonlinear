@@ -9,7 +9,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
 import { called } from './happened.ts'
 import { Face, useOwnDoing, type People } from './pieces.tsx'
-import type { Writing } from './props.ts'
+import { isOnItsWay, type Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
 
 interface HolderProps {
@@ -62,6 +62,9 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
   /** Whether it was ended or given from here. Then nobody is surprised that the buttons change. */
   const { did, isMine } = useOwnDoing(writing)
   const which = claim ? `${claim.crew} ${String(claim.since)}` : ''
+  /** The end of the claim is on its way, or whoever gets the issue. Until the server has
+      answered, there is no second one. */
+  const isGoing = isOnItsWay(writing, 'claim')
   const close = () => {
     setAsks(null)
   }
@@ -72,7 +75,7 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
       label={`Give ${id} to`}
       width={330}
       returnTo={() => holder.current}
-      button={<Button size="snug">Give it to…</Button>}
+      button={<Button size="snug" isPending={isGoing}>Give it to…</Button>}
       foot={`It then has ${id} beside what it has already. Whoever isn’t on shift can’t be given anything.`}
     >
       <MenuSection title={`Give ${id} to`}>
@@ -140,6 +143,7 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
           <>
             <Button
               size="snug"
+              isPending={isGoing}
               onPress={() => {
                 setAsks({ crew, since, to: null })
               }}
@@ -163,6 +167,7 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
             <>
               <Button
                 look="primary"
+                isPending={isGoing}
                 onPress={() => {
                   close()
                   did('claim', which)

@@ -47,6 +47,16 @@ export function draftAfter(now: Draft | undefined, sent: string): Draft | null {
   return { from: sent, text: now.text }
 }
 
+/** The same for the field of something new, such as a comment, where what was sent is a thing
+    of its own from then on: only the words that were sent go out of the field, and what was
+    written after them stays. If the text doesn't begin with them any more, all of it stays. */
+export function restAfter(now: Draft | undefined, sent: string): Draft | null {
+  if (!now) return null
+  if (!now.text.startsWith(sent)) return now
+  const text = now.text.slice(sent.length)
+  return text.trim() === '' ? null : { from: '', text }
+}
+
 /** What a field shows: the draft, or what stands there. */
 export function textOf({ drafts }: Pick<Drafting, 'drafts'>, name: string, shown = ''): string {
   return drafts[name]?.text ?? shown

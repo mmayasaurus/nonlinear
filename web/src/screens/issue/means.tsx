@@ -18,7 +18,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import { called } from './happened.ts'
 import { useAfterMenu, useInPlace, useLeaving } from './in-place.tsx'
 import { Attach, Goes, Part, quotedText, useNeighbor, useOwnDoing } from './pieces.tsx'
-import { isOnItsWay, newLine, newLineOf, placeOf, type MeansChange, type Place, type To, type Writing } from './props.ts'
+import { isOnItsWay, newLine, newLineOf, placeOf, sentFrom, type MeansChange, type Place, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
 
 interface MeansProps {
@@ -75,9 +75,12 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
   const add = (place: Place) => {
     const text = writing.drafts[place]?.text ?? ''
     if (text.trim() === '' || off !== undefined) return false
-    onMeans({ do: 'add', text: text.trim(), place }, () => {
-      writing.putAway(place, text)
-    })
+    if (sentFrom(writing, place) === text.trim()) writing.onAgain(place)
+    else {
+      onMeans({ do: 'add', text: text.trim(), place }, () => {
+        writing.takeOut(place, text)
+      })
+    }
     setSent((now) => [...without(place)(now), place])
     return true
   }
@@ -193,15 +196,13 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
   const row = useRef<HTMLLIElement>(null)
   /** Whether somebody ticked it here. Its ring goes then, and the line itself gets the focus. */
   const { did, isMine } = useOwnDoing(writing)
-  const tick = placeOf('tick', id)
   const neighbor = useNeighbor()
   const [isTicking, setTicking] = useState(false)
   /** Its new words wait for an answer: does what was shown still count? */
   const [asks, setAsks] = useState(false)
-  const { back, field, ...it } = useInPlace(place, text, writing, (draft, then) => {
-    const now = draft.text.trim()
+  const { back, field, ...it } = useInPlace(place, text, writing, true, ({ from, text: now }, then) => {
     if (now === '') return false
-    if (metAt === null) onMeans({ do: 'reword', id, from: draft.from, text: now, stillMet: null }, then)
+    if (metAt === null) onMeans({ do: 'reword', id, from, text: now, stillMet: null }, then)
     else setAsks(true)
     return true
   })
@@ -231,11 +232,26 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
   const reword = (stillMet: boolean) => {
     setAsks(false)
     const sent = it.shown
-    onMeans({ do: 'reword', id, from: writing.drafts[place]?.from ?? text, text: sent.trim(), stillMet }, () => {
+    onMeans({ do: 'reword', id, from: it.from, text: sent.trim(), stillMet }, () => {
       writing.putAway(place, sent)
     })
   }
   const isEmpty = it.shown.trim() === ''
+  const tick = placeOf('tick', id)
+  /** A tick is on its way, or taking one back. Until the server has answered, there is no
+      second one. */
+  const isGoing = isOnItsWay(writing, tick)
+  const [file, setFile] = useState<File | null>(null)
+  /** The file that was sent with the last tick. */
+  const [sentFile, setSentFile] = useState<File | null>(null)
+  const seen = textOf(writing, tick)
+  const show = () => {
+    did(tick, tick)
+    setSentFile(file)
+    onMeans({ do: 'show', id, line: at + 1, text: seen.trim(), file }, () => {
+      writing.putAway(tick, seen)
+    })
+  }
   const words = <Words>{it.shown}</Words>
   return (
     <li ref={row} data-key={place} tabIndex={-1} className="issue-line">
@@ -245,9 +261,13 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
             line={line}
             at={at}
             writing={writing}
-            onMeans={(change, then) => {
+            isGoing={isGoing}
+            file={file}
+            onFile={setFile}
+            onShow={show}
+            onTick={() => {
               did(tick, tick)
-              onMeans(change, then)
+              onMeans({ do: 'tick', id }, nothing)
             }}
             anchor={row}
             isOpen={isTicking}
@@ -288,18 +308,22 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
           <Shown line={line} to={to} />
           {issue.outside && <FromOutside />}
         </small>
-        <SavingNote place={place} writing={writing} isWriting={it.isWriting || asks} onSave={it.save} onGoOn={it.start} />
-        {/* Once the line is shown, words about what somebody saw have no place here any more. */}
-        {metAt === null && (
-          <SavingNote
-            place={placeOf('tick', id)}
-            writing={writing}
-            isWriting={isTicking}
-            onGoOn={() => {
-              setTicking(true)
-            }}
-          />
-        )}
+        <SavingNote place={place} writing={writing} isWriting={it.isWriting || asks} onSave={it.save} onAgain={it.again} onGoOn={it.start} />
+        {/* Once the line is shown, words about what somebody saw have no place here any more.
+            Then this only says how far taking the tick back is. */}
+        <SavingNote
+          place={tick}
+          writing={writing}
+          isWriting={isTicking || metAt !== null}
+          onAgain={() => {
+            const isSent = file === sentFile && (sentFrom(writing, tick) ?? '') === seen.trim()
+            if (metAt !== null || isSent) writing.onAgain(tick)
+            else show()
+          }}
+          onGoOn={() => {
+            setTicking(true)
+          }}
+        />
       </div>
       <Menu
         label={`Line ${String(at + 1)}`}
@@ -339,6 +363,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
         {metAt !== null && (
           <MenuItem
             icon="undo"
+            isDisabled={isGoing}
             onAction={() => {
               onMeans({ do: 'untick', id }, nothing)
             }}
@@ -431,7 +456,14 @@ function Shown({ line: { met_at: at, by, proof, attachment }, to }: { line: Done
   )
 }
 
-type ShowProps = Pick<LineProps, 'line' | 'at' | 'writing' | 'onMeans'> & {
+type ShowProps = Pick<LineProps, 'line' | 'at' | 'writing'> & {
+  isGoing: boolean
+  file: File | null
+  onFile: (file: File | null) => void
+  /** With words, or a file. */
+  onShow: () => void
+  /** Without either. */
+  onTick: () => void
   /** The whole line: the small window hangs below it, and covers nothing of it. */
   anchor: RefObject<HTMLElement | null>
   isOpen: boolean
@@ -441,14 +473,14 @@ type ShowProps = Pick<LineProps, 'line' | 'at' | 'writing' | 'onMeans'> & {
 
 /** The ring of a line that nobody showed yet. You can do that yourself: with words, with a
     file, or without either. "Cancel" only closes the window: the words stay a draft. */
-function Show({ line: { id, text }, at, anchor, writing, onMeans, isOpen, onOpenChange, returnTo }: ShowProps) {
+function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, onShow, onTick, isOpen, onOpenChange, returnTo }: ShowProps) {
   const place = placeOf('tick', id)
-  const [file, setFile] = useState<File | null>(null)
   const draft = textOf(writing, place)
   return (
     <>
       <MayBeOff
         className="issue-ring"
+        isPending={isGoing}
         aria-label={`Line ${String(at + 1)} isn’t shown yet. Tick it`}
         onPress={() => {
           onOpenChange(true)
@@ -470,18 +502,18 @@ function Show({ line: { id, text }, at, anchor, writing, onMeans, isOpen, onOpen
             <Button
               look="primary"
               isDisabled={draft.trim() === '' && !file}
+              isPending={isGoing}
               onPress={() => {
-                onMeans({ do: 'show', id, line: at + 1, text: draft.trim(), file }, () => {
-                  writing.putAway(place, draft)
-                })
+                onShow()
                 close()
               }}
             >
               Tick it
             </Button>
             <Button
+              isPending={isGoing}
               onPress={() => {
-                onMeans({ do: 'tick', id }, nothing)
+                onTick()
                 close()
               }}
             >
@@ -501,14 +533,14 @@ function Show({ line: { id, text }, at, anchor, writing, onMeans, isOpen, onOpen
           autoFocus
           value={draft}
           onChange={(now) => {
-            if (now === '') writing.throwAway(place)
+            if (now === '') forget(writing, place)
             else writing.write(place, now)
           }}
           end={
             <Attach
               several={false}
               onAttach={([one]) => {
-                setFile(one ?? null)
+                onFile(one ?? null)
               }}
             >
               {file ? 'Attach another one instead' : 'Attach a file'}

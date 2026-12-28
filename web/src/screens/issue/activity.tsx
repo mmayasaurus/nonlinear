@@ -16,8 +16,8 @@ import type { Handoff } from '../../wire/Handoff.ts'
 import { called, type Happened, type OneDay } from './happened.ts'
 import { TextInPlace } from './in-place.tsx'
 import { Attach, Face, Part, useOwnDoing, type People } from './pieces.tsx'
-import { placeOf, type IssuePageProps, type To, type Writing } from './props.ts'
-import { SavingNote } from './saving.tsx'
+import { isOnItsWay, placeOf, sentFrom, type IssuePageProps, type To, type Writing } from './props.ts'
+import { forget, SavingNote } from './saving.tsx'
 
 interface ActivityProps extends Pick<IssuePageProps, 'onComment' | 'onEditComment' | 'onTrashComment' | 'onAttach'> {
   days: readonly OneDay[]
@@ -243,25 +243,19 @@ export function OneFile({ file: { name, outside }, note, href }: { file: Pick<At
 function Say({ writing, onComment, onAttach }: Pick<ActivityProps, 'writing' | 'onComment' | 'onAttach'>) {
   const field = useRef<HTMLTextAreaElement>(null)
   const draft = writing.drafts.comment?.text ?? ''
-  const state = writing.saving['comment']?.state
-  // Kept on this Mac until the server answers counts as on its way too.
-  const isSaving = state === 'saving' || state === 'only_here'
+  const isSaving = isOnItsWay(writing, 'comment')
   const off = use(AllOff)
-  /** The words that were sent last from here. */
-  const sent = useRef<string | null>(null)
   const send = () => {
     // A key sends as little as the button does while nothing can be changed. And the same
     // words are never a second comment: while one is on its way nothing is sent, and after a
-    // no the same words are tried again.
+    // no the same words are tried again. Other words are another comment.
     if (draft.trim() === '' || isSaving || off !== undefined) return
-    if (state === 'refused' && (sent.current === null || sent.current === draft)) {
-      writing.onAgain('comment')
-      return
+    if (sentFrom(writing, 'comment') === draft.trim()) writing.onAgain('comment')
+    else {
+      onComment(draft.trim(), () => {
+        writing.takeOut('comment', draft)
+      })
     }
-    sent.current = draft
-    onComment(draft.trim(), () => {
-      writing.putAway('comment', draft)
-    })
     // The button turns itself off when the field is empty again.
     field.current?.focus()
   }
@@ -282,7 +276,7 @@ function Say({ writing, onComment, onAttach }: Pick<ActivityProps, 'writing' | '
         inputRef={field}
         value={draft}
         onChange={(now) => {
-          if (now === '') writing.throwAway('comment')
+          if (now === '') forget(writing, 'comment')
           else writing.write('comment', now)
         }}
         end={
@@ -294,7 +288,7 @@ function Say({ writing, onComment, onAttach }: Pick<ActivityProps, 'writing' | '
           </>
         }
       />
-      <SavingNote place="comment" writing={writing} isWriting />
+      <SavingNote place="comment" writing={writing} isWriting onAgain={send} />
     </div>
   )
 }

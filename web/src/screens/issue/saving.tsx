@@ -33,7 +33,8 @@ interface NoteProps {
   isWriting?: boolean
   /** Saves what is only here. Without it the server gets it by itself. */
   onSave?: (() => void) | undefined
-  /** "Try again" does this, where the words can have changed since. Else the same is sent. */
+  /** "Try again" does this, where words can have changed since: it sends what stands there
+      now. Without it the same is sent once more. */
   onAgain?: (() => void) | undefined
   /** Opens the field again, where it isn't on the page: "Go on writing". */
   onGoOn?: (() => void) | undefined

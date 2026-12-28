@@ -143,7 +143,8 @@ function OneIssue(props: IssuePageProps) {
                     ask={ask}
                     face={<Face of={ask.crew ?? 'system'} people={people} size={32} />}
                     kept={issue.project === null ? 'team' : 'project'}
-                    writing={writing}
+                    // What is written after an answer was sent is no part of that answer.
+                    writing={{ ...writing, putAway: writing.takeOut }}
                     sending={sendingOf(writing, answerDraft(ask.id))}
                     beside
                     off={off}

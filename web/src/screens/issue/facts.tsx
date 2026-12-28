@@ -15,8 +15,8 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import { useAsked } from '../issues/claim-question.tsx'
 import { Face, type People } from './pieces.tsx'
-import type { Choices, Place, To, Writing } from './props.ts'
-import { SavingNote } from './saving.tsx'
+import { isOnItsWay, sentFrom, type Choices, type Place, type To, type Writing } from './props.ts'
+import { forget, SavingNote } from './saving.tsx'
 
 /** For a change that has no words to put away. */
 const nothing = () => undefined
@@ -112,6 +112,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
     const others = labels.filter((label) => groups.includes(label.group) && own.includes(label.id) && !add.includes(label.id)).map(({ id }) => id)
     return { add, remove: [...new Set([...remove, ...others])] }
   }
+  const touches = useTouches(issue.touches, writing, onEdit)
   const owners: PickerChoice<string>[] = [
     { id: 'owner', name: 'You', icon: <Face of="owner" people={people} size={20} /> },
     ...people.crew.map(({ name }) => ({ id: name, name, icon: <Face of={name} people={people} size={20} /> })),
@@ -251,16 +252,9 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
         onGoOn={() => {
           setTouching(true)
         }}
+        onAgain={touches.again}
       >
-        <Touches
-          touches={issue.touches}
-          writing={writing}
-          isOpen={isTouching}
-          onOpenChange={setTouching}
-          onChange={(from, now, then) => {
-            onEdit({ field: 'touches', from, to: now }, then)
-          }}
-        />
+        <Touches touches={issue.touches} {...touches} isOpen={isTouching} onOpenChange={setTouching} />
       </Fact>
       {spent !== null && (
         <div className="issue-about">
@@ -286,17 +280,19 @@ interface FactProps {
   isWriting?: boolean
   /** Opens its field again, if it has one that isn't on the page. */
   onGoOn?: () => void
+  /** "Try again", where there are words that can have changed since. */
+  onAgain?: () => void
   children: ReactNode
 }
 
-function Fact({ name, place, writing, outside = false, at, isWriting = false, onGoOn, children }: FactProps) {
+function Fact({ name, place, writing, outside = false, at, isWriting = false, onGoOn, onAgain, children }: FactProps) {
   return (
     <div ref={at} className="issue-about" data-place={place}>
       <dt>{name}</dt>
       <dd>
         {children}
         {outside && <Icon name="cloud" size={15} color="mut" label="From outside" />}
-        <SavingNote place={place} writing={writing} isWriting={isWriting} onGoOn={onGoOn} />
+        <SavingNote place={place} writing={writing} isWriting={isWriting} onGoOn={onGoOn} onAgain={onAgain} />
       </dd>
     </div>
   )
@@ -321,15 +317,6 @@ function Due({ issue: { due_on: on, finished_at: finished }, onChange }: { issue
   )
 }
 
-interface TouchesProps {
-  touches: readonly string[]
-  writing: Writing
-  isOpen: boolean
-  onOpenChange: (isOpen: boolean) => void
-  /** `from`: what stood there when the writing began, which an agent may have changed since. */
-  onChange: (from: string[], now: string[], then: () => void) => void
-}
-
 /** Whoever opens the list wants to add to it, so the caret stands behind the last path. One
     and the same function, or it would move the caret with each letter. */
 function caretAtEnd(field: HTMLTextAreaElement | null) {
@@ -338,13 +325,45 @@ function caretAtEnd(field: HTMLTextAreaElement | null) {
 
 const paths = (text: string) => text.split('\n').map((path) => path.trim()).filter((path) => path !== '')
 
-/** Its files, one on each line. It is saved with the button, because a small window closes
-    more easily than a page. "Cancel" only closes it: what was typed stays a draft. */
-function Touches({ touches, writing, isOpen, onOpenChange, onChange }: TouchesProps) {
+/** What is written in the list of its files, one on each line, and what sends it. */
+function useTouches(touches: readonly string[], writing: Writing, onEdit: FactsProps['onEdit']) {
   const shown = touches.join('\n')
   const draft = writing.drafts['touches']
   const text = draft?.text ?? shown
-  const from = draft?.from ?? shown
+  const sent = sentFrom(writing, 'touches')
+  const isGoing = isOnItsWay(writing, 'touches')
+  // While a change is on its way, the next one begins where that one ends.
+  const from = isGoing && sent !== null ? sent : (draft?.from ?? shown)
+  const save = () => {
+    onEdit({ field: 'touches', from: paths(from), to: paths(text) }, () => {
+      writing.putAway('touches', text)
+    })
+  }
+  return {
+    text,
+    save,
+    isSame: paths(text).join('\n') === paths(from).join('\n'),
+    /** "Try again": sends what stands there now. */
+    again: () => {
+      if (!draft || sent === paths(text).join('\n')) writing.onAgain('touches')
+      else save()
+    },
+    onChange: (now: string) => {
+      if (now === from && !isGoing) forget(writing, 'touches')
+      else writing.writeOver('touches', now, shown)
+    },
+  }
+}
+
+type TouchesProps = Omit<ReturnType<typeof useTouches>, 'again'> & {
+  touches: readonly string[]
+  isOpen: boolean
+  onOpenChange: (isOpen: boolean) => void
+}
+
+/** Its files. They are saved with the button, because a small window closes more easily than a
+    page. "Cancel" only closes it: what was typed stays a draft. */
+function Touches({ touches, text, isSame, save, onChange, isOpen, onOpenChange }: TouchesProps) {
   return (
     <span className={touches.length === 0 ? 'issue-value issue-value-none' : 'issue-value'}>
       <FieldAsk
@@ -365,11 +384,9 @@ function Touches({ touches, writing, isOpen, onOpenChange, onChange }: TouchesPr
           <>
             <Button
               look="primary"
-              isDisabled={text === from}
+              isDisabled={isSame}
               onPress={() => {
-                onChange(paths(from), paths(text), () => {
-                  writing.putAway('touches', text)
-                })
+                save()
                 close()
               }}
             >
@@ -388,10 +405,7 @@ function Touches({ touches, writing, isOpen, onOpenChange, onChange }: TouchesPr
           inputRef={caretAtEnd}
           value={text}
           hint="Agents see it when two issues change the same files."
-          onChange={(now) => {
-            if (now === from) writing.throwAway('touches')
-            else writing.writeOver('touches', now, shown)
-          }}
+          onChange={onChange}
         />
       </FieldAsk>
     </span>

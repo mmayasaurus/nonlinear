@@ -38,15 +38,23 @@ export function newLineOf(place: Place): number | null {
   return found ? Number(found[1] ?? 1) : null
 }
 
+/** What was sent: the words, exactly as the call of the page said them, the paths with one on
+    each line, or `null` if the change has none. The page goes by it, because it forgets what
+    it sent when somebody looks at something else and comes back. The store has it in the
+    change that waits in its line. */
+interface Sent {
+  sent: string | null
+}
+
 /** How far the last change of a place has come. Without one nothing is on its way. */
 export type Saving =
-  | { state: 'saving' }
+  | ({ state: 'saving' } & Sent)
   /** The server has it. Take it away again after a moment. */
   | { state: 'saved' }
   /** The server doesn't have it yet. `says`: where it is kept and what happens next. */
-  | { state: 'only_here'; says?: string }
+  | ({ state: 'only_here'; says?: string } & Sent)
   /** `says`: the server's own sentence. What was written is still a draft. */
-  | { state: 'refused'; says: string }
+  | ({ state: 'refused'; says: string } & Sent)
 
 /** Whatever isn't saved, of this issue and of no other. The page keeps none of it by itself,
     so nothing is lost if it closes.
@@ -57,16 +65,30 @@ export type Saving =
     meanwhile keeps that as a draft, with what was sent as its new `from` (`draftAfter` in
     `web/src/parts/drafts.ts` is that rule). So every function of the page that sends
     something written takes a `then`, and that has to be called once the server has it, and
-    not before. */
+    not before.
+
+    A second change of the same text can be sent before the first one is saved. Then its
+    `from` is what the first one sent, and not what stood there before that. By this the line
+    of the store knows that the second follows the first (`#passOn` in `web/src/store/line.ts`),
+    so nobody is asked about a conflict with themselves. If the server says no to the first
+    one, the store gives the second one the `from` of the first by itself. So hand the `from`
+    on as it is. */
 export interface Writing extends Drafting {
   /** Keeps what somebody writes over a text that is there, such as the title. `shown` is what
       stood there when the first letter came. The draft keeps it as its `from`, and a change
       says it as its `from`, so that the server can tell if somebody else changed the text
       meanwhile. The store has it as `write(about, name, text, shown)`. */
   writeOver: (name: string, text: string, shown: string) => void
+  /** `putAway` for something new: a comment, an answer, a new line. Only the words that were
+      sent go out of the field, and what was typed after them stays. `restAfter` in
+      `web/src/parts/drafts.ts` is that rule. Do it to the draft as it is when the server has
+      answered, also if this page is gone by then. */
+  takeOut: (name: string, sent: string) => void
   /** How far the last change of each place has come. */
   saving: Readonly<Partial<Record<Place, Saving>>>
-  /** "Try again", after a refusal: sends the same once more. */
+  /** "Try again", after a refusal, where the words are still those that were sent: sends the
+      same once more. If they aren't, the page sends what stands there now as a new change,
+      and that takes the place of the one that was refused. */
   onAgain: (place: Place) => void
   /** Nothing is to be said about this place any more: what was refused there is given up. */
   onLeave: (place: Place) => void
@@ -79,11 +101,17 @@ export function isOnItsWay({ saving }: Pick<Writing, 'saving'>, place: Place): b
   return state === 'saving' || state === 'only_here'
 }
 
-/** What a part with a form of its own is told about its place. What is kept on this Mac until
-    the server answers is on its way too, as the store has it: nothing is sent a second time. */
-export function sendingOf({ saving }: Pick<Writing, 'saving'>, place: Place): Sending {
+/** The words that were sent from a place and aren't saved: on their way, or refused. */
+export function sentFrom({ saving }: Pick<Writing, 'saving'>, place: Place): string | null {
   const now = saving[place]
-  return { isSaving: isOnItsWay({ saving }, place), refused: now?.state === 'refused' ? now.says : undefined }
+  return now && now.state !== 'saved' ? now.sent : null
+}
+
+/** What a part with a form of its own is told about its place. Nothing is sent a second
+    time while it is on its way. */
+export function sendingOf(writing: Pick<Writing, 'saving'>, place: Place): Sending {
+  const now = writing.saving[place]
+  return { isSaving: isOnItsWay(writing, place), refused: now?.state === 'refused' ? now.says : undefined }
 }
 
 /** The place of a check, by when its work was finished: `check 1766000000000`. It is the
