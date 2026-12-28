@@ -35,8 +35,27 @@ pub enum WindowOp {
     Trash,
     /// Answers `BeforeTrash`, for something that isn't in the trash.
     BeforeTrash(TrashId),
-    /// Keeps what the owner chose.
+    /// What joining the label `from` into the label `into` would do. Answers `Joining`.
+    BeforeJoin { from: i64, into: i64 },
+    /// Keeps what the owner chose, or with `null` nothing any more. `Basics` has it. Not a
+    /// draft: that is kept with `SetDraft`.
     SetPref { key: String, value: Value },
+    /// Keeps a draft: a text that the owner has begun, under a name that begins with `draft.`.
+    /// With `null` it is put away. `there` is the text of the draft that the window believes
+    /// is kept under that name by now, or `null` for none, as an edit says `from`. If
+    /// something else is there, another window has written it, and nothing is saved: the
+    /// answer is a 409 with `{ "draft": key, "now": the draft that is there, or null }` in
+    /// `detail`. `Drafts` has all of them.
+    SetDraft {
+        key: String,
+        there: Option<String>,
+        value: Value,
+    },
+    /// Answers a list of `DraftView`, the one that was saved last at the top.
+    Drafts,
+    /// The same of the drafts with these names, as `Changes` gives them. One that isn't in
+    /// the answer is no more. 1,000 at most.
+    DraftsNamed { keys: Vec<String> },
     /// Who is in the crew, on what each is, and when it was last heard. Answers a list of
     /// `CrewMember`, by name, with a few lines of work for each: see `AgentWork::all`.
     Crew,
@@ -77,6 +96,16 @@ pub enum WindowOp {
     NewWindow { address: String },
     /// Opens the program's own sign-in.
     SignIn { to: SignInTo },
+    /// Answers `GitHubNow`. A page that shows how the link is doing asks this again every 5
+    /// seconds for as long as it is open. That is how the server knows that somebody waits for
+    /// a sign-in, and looks for it more often. When something in the answer changes besides
+    /// the times, `Changes` names the part `teams`.
+    #[serde(rename = "github")]
+    GitHub,
+    /// Answers a list of `RepoChoice`: what whoever is signed in to GitHub can open, whoever
+    /// pushed to last first, 1,000 at most. Those that are archived are left out. GitHub is
+    /// asked for it each time, so it can take a few seconds.
+    ReposToChoose,
     /// Whether Nonlinear starts when the owner logs in: sets it, or with `null` only asks.
     /// Answers how it is now.
     AtLogin { on: Option<bool> },

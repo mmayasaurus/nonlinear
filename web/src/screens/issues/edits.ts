@@ -1,4 +1,5 @@
 import { flagKind } from '../../icons/marks.tsx'
+import { statusSeen } from '../../store/ops.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -20,7 +21,7 @@ const edit = (row: IssueRow, field: Field, from: JsonValue, to: JsonValue): Edit
 export function toStatus(rows: readonly IssueRow[], ids: readonly number[], { teams }: Known): Edit[] {
   return rows.flatMap((row) => {
     const own = teams.find(({ prefix }) => prefix === row.team)?.statuses.find(({ id }) => ids.includes(id))
-    return own && !ids.includes(row.status) ? [edit(row, 'status', row.status, own.id)] : []
+    return own && !ids.includes(row.status) ? [edit(row, 'status', statusSeen(row.status, row.claim), own.id)] : []
   })
 }
 
@@ -81,7 +82,7 @@ export function isAllAsSent(row: IssueRow, edits: readonly Edit[]): boolean {
 // height. Any edit can change updated_at. A move, a claim and the flags have rules below.
 const named = [
   'id', 'team', 'title', 'type', 'area', 'status', 'priority', 'due_on', 'project', 'parent', 'owners', 'labels',
-  'done_means', 'children', 'files', 'comments', 'outside', 'created_at',
+  'done_means', 'children', 'files', 'pulls', 'pulls_in_all', 'comments', 'outside', 'created_at',
 ] as const
 
 /** Whether an issue is by now as it was sent from here, and nobody else changed it in the same

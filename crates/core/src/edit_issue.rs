@@ -4,10 +4,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::board::{by_hand, place_before, set_order, stands_there};
-use crate::claims::status_kind;
+use crate::claims::{as_it_was_shown, status_kind};
 use crate::edit::{Purpose, changed, nobody_knows};
 use crate::edit_events::Said;
-use crate::edit_forms::{Diff, flag, flag_value, lines, object, status, texts};
+use crate::edit_forms::{Diff, flag, flag_value, had, lines, object, status, status_seen, texts};
 use crate::edit_rules::Rule;
 use crate::issues::{
     clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description, is_there,
@@ -89,8 +89,8 @@ pub(crate) fn as_seen(
         let now = now(conn, issue, change.field)?;
         Ok(match change.field {
             // Whoever saw only the number, or only the reason, saw enough.
-            Field::Status if seen.is_number() => {
-                status(seen).map(|then| then.status) == status(&now).map(|then| then.status)
+            Field::Status if seen.is_number() || seen.get("had").is_some() => {
+                status_seen(seen).map(|then| then.status) == status(&now).map(|then| then.status)
             }
             Field::NotStuck if seen.is_string() => now["reason"] == *seen,
             Field::Flagged if seen.is_boolean() => {
@@ -116,6 +116,18 @@ pub(crate) fn as_seen(
         // One that went into the trash since doesn't show, and nobody has changed the parent.
         Field::Parent if let Purpose::TakeBack { event, .. } = purpose => {
             Ok(is_below_it_still(conn, issue.id, event)? || there(to)?)
+        }
+        // Whoever would end a claim by it has to have seen that claim.
+        Field::Status => {
+            if !(there(from)? || there(to)?) {
+                return Ok(false);
+            }
+            // What can't be chosen is refused where it is set, in its own words.
+            let to = status(to).map(|then| status_to_choose(conn, &issue.as_issue(), then.status));
+            if let Some(Ok(to)) = to {
+                as_it_was_shown(conn, issue.id, &to, had(from).as_ref())?;
+            }
+            Ok(true)
         }
         // The owner can have chosen the same level again since this step.
         Field::ProofLevel if let Purpose::TakeBack { event, .. } = purpose => {

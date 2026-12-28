@@ -1,0 +1,306 @@
+import type { Change } from '../wire/Change.ts'
+import type { DoneMeans } from '../wire/DoneMeans.ts'
+import type { Field } from '../wire/Field.ts'
+import type { Had } from '../wire/Had.ts'
+import type { Op } from '../wire/Op.ts'
+import type { What } from '../wire/What.ts'
+import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import { callName } from './calls.ts'
+
+// What a call is about, and what of it can be changed before it is sent.
+
+function placeOf(op: Op) {
+  return typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'place' in op.owner
+    ? op.owner.place
+    : undefined
+}
+
+export function ownerName(op: Op) {
+  return typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'call_owner' in op.owner
+    ? op.owner.call_owner.name
+    : undefined
+}
+
+/** Only the name and the start of the claim belong in a change. */
+export function hadOf(claim: Had | null | undefined): Had | null {
+  return claim ? { crew: claim.crew, since: claim.since } : null
+}
+
+export function statusSeen(status: number, claim: Had | null): JsonValue {
+  return claim ? { status, had: hadOf(claim) } : status
+}
+
+export function statusNumber(value: JsonValue) {
+  return typeof value === 'object' && value && 'status' in value ? value.status : value
+}
+
+export function claimIn(value: JsonValue): Had | null {
+  if (!value || typeof value !== 'object' || !('had' in value)) return null
+  const had = value.had
+  return had && typeof had === 'object' && 'crew' in had && typeof had.crew === 'string' && 'since' in had && typeof had.since === 'number'
+    ? { crew: had.crew, since: had.since }
+    : null
+}
+
+/** A later press can go on from another status. Only the claim seen at that press counts. */
+export function rebase(change: Change, from: JsonValue): Change {
+  if (change.field !== 'status') return { ...change, from }
+  const status = statusNumber(from)
+  return typeof status === 'number' ? { ...change, from: statusSeen(status, claimIn(change.from)) } : change
+}
+
+/** A yes to the claim in a question about a call other than a drag or an edit. */
+export function withClaim(op: Op, id: string, had: Had | null): Op {
+  if (typeof op !== 'object') return op
+  if ('done' in op) return { done: { ...op.done, had } }
+  if ('check' in op) return { check: { ...op.check, had } }
+  if (!('owner' in op) || typeof op.owner !== 'object') return op
+  const { owner } = op
+  if ('end_claim' in owner) return { owner: { end_claim: { ...owner.end_claim, had } } }
+  if ('mark_done' in owner) return { owner: { mark_done: { ...owner.mark_done, had } } }
+  if ('move_to_team' in owner) {
+    const move = owner.move_to_team
+    const claims = had ? { ...move.had, [id]: had } : Object.fromEntries(Object.entries(move.had).filter(([key]) => key !== id))
+    return { owner: { move_to_team: { ...move, had: claims } } }
+  }
+  return op
+}
+
+/** What a call keeps for the owner, and under which name: a choice, or a draft. */
+export function prefOf(op: Op) {
+  if (typeof op !== 'object' || !('window' in op) || typeof op.window !== 'object') return undefined
+  if ('set_pref' in op.window) return op.window.set_pref
+  return 'set_draft' in op.window ? op.window.set_draft : undefined
+}
+
+/** What the name of a draft begins with. The server keeps those apart from the choices. */
+export const DRAFT = 'draft.'
+export const isDraftKey = (key: string) => key.startsWith(DRAFT)
+
+/** The name itself may have dots in it. */
+export function draftPlace(key: string) {
+  const end = key.indexOf('.', DRAFT.length)
+  return { about: key.slice(DRAFT.length, end), name: key.slice(end + 1) }
+}
+
+/** What a draft for one thing is about: `TST-14`, and of anything else `project-7`. */
+export function draftAbout(what: What): string {
+  const [[kind, name] = ['', '']] = Object.entries(what)
+  return kind === 'issue' ? String(name) : `${kind}-${String(name)}`
+}
+
+export const prefThing = (key: string) => `pref ${key}`
+
+// A missing met would let a later proof disappear without another question.
+export function linesShown(lines: readonly DoneMeans[]): JsonValue {
+  return lines.map(({ id, text, met_at, proof, attachment, gone_file }) => {
+    const met: JsonValue = met_at === null ? null : attachment || gone_file || !proof ? {} : { proof }
+    return { id, text, met }
+  })
+}
+
+/** The text of a draft as it is kept. `null` if it is none: nothing is there. */
+export function textOf(value: JsonValue | undefined): string | null {
+  const text = typeof value === 'object' && value !== null && !Array.isArray(value) ? value['text'] : undefined
+  return typeof text === 'string' ? text : null
+}
+
+/** The call that keeps something for the owner. A draft says with it which text its window
+    believes is there, so that it never writes over what another window wrote. */
+export const keeps = (key: string, value: JsonValue, there: string | null): Op =>
+  isDraftKey(key) ? { window: { set_draft: { key, there, value } } } : { window: { set_pref: { key, value } } }
+
+/** What it changes. Of two that change the same thing, one goes after the other. */
+export function thingsOf(op: Op): string[] {
+  const pref = prefOf(op)
+  if (ownerName(op) !== undefined) return ['owner.name']
+  return pref ? [prefThing(pref.key)] : changesOf(op).map(({ what }) => JSON.stringify(what))
+}
+
+/** The issues that look different once this is done. */
+export function issuesOf(op: Op): string[] {
+  return changesOf(op).flatMap(({ what }) => ('issue' in what ? [what.issue] : []))
+}
+
+/** What else of the window looks different once this is done. */
+export function moreOf(op: Op): 'basics' | 'drafts' | undefined {
+  const pref = prefOf(op)
+  if (ownerName(op) !== undefined) return 'basics'
+  if (pref) return isDraftKey(pref.key) ? 'drafts' : 'basics'
+  return changesOf(op).some(({ what }) => !('issue' in what)) ? 'basics' : undefined
+}
+
+/** Each field that it changes, with what it expects to find there. A card that is dragged is a
+    change of its status. */
+export function changesOf(op: Op): { what: What; change: Change }[] {
+  const found: { what: What; change: Change }[] = []
+  eachChange(op, (change, what) => {
+    found.push({ what, change })
+    return change
+  })
+  return found
+}
+
+/** The same call with other changes in it. */
+export function eachChange(op: Op, make: (change: Change, what: What) => Change): Op {
+  const place = placeOf(op)
+  if (place) {
+    const { id, from, status } = place
+    const made = make({ field: 'status', from: statusSeen(from, place.had), to: status }, { issue: id })
+    const number = statusNumber(made.from)
+    return typeof number === 'number' && typeof made.to === 'number'
+      ? { owner: { place: { ...place, from: number, had: claimIn(made.from), status: made.to } } }
+      : op
+  }
+  if (typeof op === 'string') return op
+  // One issue, together with what it waits for.
+  if ('edit_issue' in op) {
+    const { id, changes } = op.edit_issue
+    return { edit_issue: { ...op.edit_issue, changes: changes.map((one) => make(one, { issue: id })) } }
+  }
+  if (!('edit' in op)) return op
+  return { edit: op.edit.map(({ what, changes }) => ({ what, changes: changes.map((one) => make(one, what)) })) }
+}
+
+const isIt = (one: What, other: unknown) => JSON.stringify(one) === JSON.stringify(other)
+
+/** The change that a refusal is about. One call can change the same field of many things, so
+    the field alone doesn't say it. `named` is the thing as the server names it in the words of
+    the call. A server that names none: then the one whose ID its sentence has (`about`), or the
+    only one that changes this field. Nothing if that can't be told. */
+export function changedIn(op: Op, field: Field, named: unknown, about?: string): { what: What; change: Change } | undefined {
+  const all = changesOf(op).filter(({ change }) => change.field === field)
+  if (named !== undefined && named !== null) return all.find(({ what }) => isIt(what, named))
+  return all.find(({ what }) => 'issue' in what && what.issue === about) ?? (all.length === 1 ? all[0] : undefined)
+}
+
+/** The same call without its change of one field of one thing. Nothing if it changes nothing
+    else. A card that is dragged is one change. */
+export function withoutChange(op: Op, about: What, field: Field): Op | undefined {
+  if (typeof op === 'string') return undefined
+  if ('edit_issue' in op) {
+    const { id, changes, blocked_by, not_blocked_by } = op.edit_issue
+    const left = isIt({ issue: id }, about) ? changes.filter((one) => one.field !== field) : changes
+    return left.length + blocked_by.length + not_blocked_by.length > 0 ? { edit_issue: { ...op.edit_issue, changes: left } } : undefined
+  }
+  if (!('edit' in op)) return undefined
+  const edits = op.edit.map(({ what, changes }) => ({ what, changes: isIt(what, about) ? changes.filter((one) => one.field !== field) : changes }))
+  // What named a thing without changing it stays. What changes nothing any more goes.
+  const edit = edits.filter(({ changes }, i) => changes.length > 0 || op.edit[i]?.changes.length === 0)
+  return edit.some(({ changes }) => changes.length > 0) ? { edit } : undefined
+}
+
+/** Fields in which somebody writes sentences. Such a value is worth keeping. */
+const typed: ReadonlySet<Field> = new Set<Field>(['title', 'description', 'goal', 'agreement', 'strengths', 'text', 'body'])
+export const isTyped = (field: Field) => typed.has(field)
+
+/** What the server says is there, in the form in which an edit expects it. Three are others:
+    see `CoreError::Changed` in crates/core/src/error.rs. */
+export function asFrom(field: Field, now: JsonValue): JsonValue {
+  const has = typeof now === 'object' && now !== null && !Array.isArray(now) ? now : undefined
+  switch (field) {
+    case 'status':
+      return has && 'had' in has ? now : statusNumber(now) ?? now
+    case 'flagged':
+      return has ? true : now
+    case 'labels':
+    case 'owners':
+      return null
+    default:
+      return now
+  }
+}
+
+/** Whether nothing of a text is lost if only the other one is kept. Each of its lines stands in
+    there as a line of its own, as the core looks at it, or somebody went on writing behind it.
+    A word that is only a piece of another one there was never written there. */
+export function isKeptIn(kept: string, text: string): boolean {
+  const there = new Set(kept.split('\n').map((line) => line.trim()))
+  if (text.split('\n').every((line) => line.trim() === '' || there.has(line.trim()))) return true
+  const [all, said] = [kept.trimStart(), text.trim()]
+  return all.startsWith(said) && !(/[\p{L}\p{N}]$/u.test(said) && /^[\p{L}\p{N}]/u.test(all.slice(said.length)))
+}
+
+/** One below the other. Those of one line stay one line. */
+export function bothTexts(there: string, mine: string, field: string): string {
+  return field === 'title' ? `${there} ${mine}` : `${there.trimEnd()}\n\n${mine}`
+}
+
+/** What a call has in it. */
+export function insideOf(op: Op): Record<string, JsonValue> {
+  let inside: unknown = op
+  for (const name of ['owner', 'window', callName(op)]) {
+    if (typeof inside === 'object' && inside !== null && name in inside) inside = (inside as Record<string, unknown>)[name]
+  }
+  return typeof inside === 'object' && inside !== null ? (inside as Record<string, JsonValue>) : {}
+}
+
+export interface Written {
+  /** What it was written into: a `Field`, or what the call calls it. */
+  key: string
+  text: string
+}
+
+/** Fields besides the long texts into which somebody writes words of their own. */
+const alsoWritten: ReadonlySet<Field> = new Set<Field>(['name', 'shown_name', 'area', 'family', 'account', 'touches', 'done_means'])
+/** Whether somebody types this field, sentences or a word. */
+export const isWritten = (field: Field) => typed.has(field) || alsoWritten.has(field)
+/** Where a call has something that was picked and not written. Whatever isn't in here counts as
+    written: rather a word too many than one that is lost. */
+const picked: ReadonlySet<string> = new Set([
+  'id', 'ids', 'issue', 'team', 'teams', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
+  'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'seen', 'crew', 'held_by', 'blocked_by', 'not_blocked_by',
+])
+
+/** Every text in a call that somebody would have to write once more if it were gone. */
+export function writtenIn(op: Op): Written[] {
+  const pref = prefOf(op)
+  if (pref) return isDraftKey(pref.key) ? textsIn('text', pref.value, new Set(['from'])) : []
+  const changes = changesOf(op)
+  if (changes.length > 0) {
+    return changes.flatMap(({ change: { field, to } }) =>
+      isTyped(field) || alsoWritten.has(field) ? textsIn(field, to, picked) : [],
+    )
+  }
+  return textsIn('', insideOf(op), picked)
+}
+
+function textsIn(key: string, value: JsonValue, without: ReadonlySet<string>): Written[] {
+  if (typeof value === 'string') return without.has(key) || value.trim() === '' ? [] : [{ key, text: value }]
+  if (Array.isArray(value)) return value.flatMap((one) => textsIn(key, one, without))
+  if (typeof value !== 'object' || value === null) return []
+  // The lines of a list are called by the list.
+  return Object.entries(value).flatMap(([name, one]) =>
+    textsIn(name === 'text' && key !== '' ? key : name, one ?? null, without),
+  )
+}
+
+/** Where each text of a call is kept when the call itself can't be saved: as the draft of its
+    field, or of anything else by the name of the call. */
+export function draftsOf(op: Op): { about: string; name: string; draft: { from: string; text: string } }[] {
+  const changes = changesOf(op)
+  if (changes.length > 0) {
+    return changes.flatMap(({ what, change }) => {
+      const { field, from, to } = change
+      const lines = writtenIn({ edit: [{ what, changes: [change] }] }).map(({ text }) => text)
+      const text = isTyped(field) && typeof to === 'string' ? to : lines.join('\n')
+      return text.trim() === '' ? [] : [{ about: draftAbout(what), name: field, draft: { from: typeof from === 'string' ? from : '', text } }]
+    })
+  }
+  const written = writtenIn(op)
+  const { id, issue } = insideOf(op)
+  const name = callName(op)
+  const about = [id, issue].find((one) => typeof one === 'string') ?? name
+  return written.map(({ key, text }) => ({ about, name: written.length === 1 ? name : `${name}.${key}`, draft: { from: '', text } }))
+}
+
+/** A choice as it is kept, if it is of the kind that is asked for. Else `fallback`: after a
+    change of what a choice holds, an old value could break the screen that reads it. Without
+    `isIt`, the kind is that of `fallback`: a text, a number, yes or no, a list, or anything
+    with names in it. */
+export function asKept<T extends JsonValue>(kept: JsonValue | undefined, fallback: T, isIt?: (value: JsonValue) => value is T): T {
+  if (kept === undefined || kept === null) return fallback
+  const kindOf = (value: JsonValue) => (Array.isArray(value) ? 'list' : value === null ? 'nothing' : typeof value)
+  const fits = isIt ? isIt(kept) : kindOf(kept) === kindOf(fallback)
+  return fits ? (kept as T) : fallback
+}

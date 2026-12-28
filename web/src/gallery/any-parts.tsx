@@ -10,6 +10,7 @@ import { Found } from '../parts/found.tsx'
 import { Keys } from '../parts/keys.tsx'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { Menu, MenuItem, MenuLines, MenuSection, SubMenu } from '../parts/menu.tsx'
+import { NotSavedList, type NotSavedLine } from '../parts/not-saved.tsx'
 import { PageHead } from '../parts/page-head.tsx'
 import { Picker, type PickerChoice } from '../parts/picker.tsx'
 import { Ask, Popup } from '../parts/popup.tsx'
@@ -120,8 +121,14 @@ const choices = (look: 'cards' | 'lines', more: { name?: string; note?: string; 
   />
 )
 
-/** Every place in a part where a text can stand that somebody may have written, each one by
-    itself. A test puts words in there for which the browser takes long. */
+const notSaved = (more: Partial<NotSavedLine>) => (
+  <NotSavedList
+    lines={[{ id: 1, what: 'The title of TST-14', says: 'It is too long.', texts: [], onDrop: nothing, ...more }]}
+    isOpen
+    onClose={nothing}
+  />
+)
+
 const asked: AskView = {
   id: 12, issue: 'TST-14', crew: 'agent-a', question: 'Which one?', choices: ['One'], pick: null, reason: null, meanwhile: null,
   asked_at: 1_766_000_000_000, answer: null, answered_at: null, reported_by: null, reopened_at: null,
@@ -152,6 +159,9 @@ const settings = (line: ReactNode, more: { intro?: string; foot?: string } = {})
   </Settings>
 )
 
+/** Every place in a part where a text can stand that somebody may have written, each one by
+    itself. A test puts words in there for which the browser takes long. The long texts of
+    `BothValues` and `NotSavedList` come in parts, and have tests of their own. */
 export const places: Record<string, Words> = {
   'Button': (text) => <Button>{text}</Button>,
   'Button, in pieces': (text) => <Button>Show {text} again</Button>,
@@ -216,6 +226,10 @@ export const places: Record<string, Words> = {
   'Picker, what is picked': (text) => (
     <Picker label="Pick" none="None" choices={[{ id: 'one', name: text }]} value="one" onChange={nothing} />
   ),
+  'NotSavedList, what it is': (text) => notSaved({ what: text }),
+  'NotSavedList, why': (text) => notSaved({ says: text }),
+  'NotSavedList, the name of a text': (text) =>
+    notSaved({ texts: [{ name: text, text: 'One' }, { name: 'title', text: 'Two' }] }),
   'Picker, nothing picked': (text) => picker({}, { none: text }),
   'Picker, name': (text) => picker({ name: text }, { isOpen: true }),
   'Picker, note': (text) => picker({ note: text }, { isOpen: true }),

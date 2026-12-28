@@ -13,10 +13,11 @@ use crate::edit_issue::one_was_there;
 use crate::issues::{Found, issue_name};
 use crate::label_names::{Label, LabelKey, OWNER_CHECKS, in_group, label_key, parse_label};
 use crate::sizes::LABELS;
-use crate::things::{Thing, begin};
+use crate::things::begin;
+use crate::trash::Binned;
 use crate::undo::Event;
 use crate::views::shown;
-use crate::{Actor, Change, ChangedSince, CoreError, Field, Ms, Tx, What, given_back};
+use crate::{Actor, Change, ChangedSince, CoreError, Field, Ms, TrashKind, Tx, given_back};
 
 /// The labels that a team's issues can have, and those that one issue or project has.
 /// Read once for however many labels it is given.
@@ -59,7 +60,7 @@ impl On {
     pub(crate) fn called(self, conn: &Connection) -> Result<String, CoreError> {
         match self {
             On::Issue(id) => issue_name(conn, id),
-            On::Project(id) => Ok(begin(&Thing::find(conn, &What::Project(id))?.name)),
+            On::Project(id) => Ok(begin(&Binned::numbered(conn, TrashKind::Project, id)?.name)),
         }
     }
 }
@@ -562,7 +563,7 @@ impl Labels {
         Ok(all_come && !self.takes_more_off(&swap, &diff, &seen))
     }
 
-    fn all_come_on(&self, swap: &Swap, diff: &Diff) -> bool {
+    pub(crate) fn all_come_on(&self, swap: &Swap, diff: &Diff) -> bool {
         let stays = |id: i64| self.worn.iter().any(|worn| worn.id == id) && !swap.off.contains(&id);
         let comes = |id: i64| swap.on.iter().any(|wanted| wanted.id == Some(id));
         let mut wanted = diff.add.iter().filter_map(Value::as_i64);

@@ -9,7 +9,9 @@ mod copies;
 mod desk;
 mod door;
 mod downloaded;
+mod gh;
 mod git;
+mod github;
 mod hooks;
 mod jobs;
 mod keyring;
@@ -17,6 +19,7 @@ mod kinds;
 mod listen;
 mod live;
 mod log;
+mod look;
 mod owner;
 mod pages;
 mod program;
@@ -25,6 +28,7 @@ mod refusal;
 mod settings_file;
 mod splice;
 mod turns;
+mod usage;
 mod watch;
 mod window;
 mod work;
@@ -48,11 +52,13 @@ use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 pub use desk::{Answers, AskedOfMac, Desk, MacNotice, NoticeKind, StandIn, Told};
 pub use door::{App, Settings};
 pub use downloaded::mark_as_downloaded;
+pub use github::Asking;
 pub use jobs::{Folder, Jobs};
 pub use listen::{STRANGE, listen};
 pub use log::{Log, quiet_crashes};
 pub use program::run;
 pub use programs::{Places, Program, look, look_at_all};
+pub use usage::{Counted, Source, read_session_files};
 pub use watch::{Watches, Watching};
 pub use window::Window;
 
@@ -153,6 +159,8 @@ pub async fn serve_until(
         task::spawn_blocking(move || app.clear_copies(When::Start))
     };
     let watching = task::spawn(watch_files(Arc::clone(&app), every));
+    // Never waited for: whatever it has begun is GitHub's program, and that is left alone.
+    let asking = task::spawn(github::follow(Arc::clone(&app)));
     let mut working = task::spawn(work(Arc::clone(&app), every));
 
     let ended = tokio::select! {
@@ -171,6 +179,7 @@ pub async fn serve_until(
     app.copies.give_way();
     working.abort();
     watching.abort();
+    asking.abort();
     // First, so that nobody new is sent here. Not even for this is a disk waited
     // for that doesn't answer.
     let tidied = Arc::clone(&store);
