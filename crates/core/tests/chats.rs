@@ -2423,7 +2423,7 @@ fn emptied_the_words_are_gone() {
             &owner_ctx(),
             &format!("draft.chat.{chat}"),
             None,
-            json!(named("draft")),
+            json!({ "from": "", "text": named("draft") }),
             None,
         )
         .unwrap();
@@ -2436,7 +2436,13 @@ fn emptied_the_words_are_gone() {
     asked(&b, stays, "Stays?", "It stays.");
     let draft_of_another = format!("draft.chat.{stays}");
     b.store
-        .set_pref(&owner_ctx(), &draft_of_another, json!("Mine."))
+        .set_draft(
+            &owner_ctx(),
+            &draft_of_another,
+            None,
+            json!({ "from": "", "text": "Mine." }),
+            None,
+        )
         .unwrap();
     assert!(has_the_word(b.dir.path()));
 
