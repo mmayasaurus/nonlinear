@@ -3,6 +3,7 @@
 
 mod asked;
 mod call;
+pub mod carry;
 mod crew;
 mod edit;
 mod hooks;
