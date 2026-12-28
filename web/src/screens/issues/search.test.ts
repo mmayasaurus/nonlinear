@@ -57,3 +57,13 @@ test('an apostrophe is the same whether the keyboard typed it or a text has the 
   // What is marked is what stands there.
   expect(marksIn('Two agents can\u2019t claim', 'can\'t').split(' ')).toEqual(['can\'t', 'can\u2019t'])
 })
+
+test('marks follow the original letters before, inside and after a match', () => {
+  expect(marksIn('😀Über', 'uber')).toBe('uber Über')
+  for (const [sign, folded] of [['😀', '😀'], ['🇦🇹', '🇦🇹'], ['ﬁ', 'fi'], ['ﬃ', 'ffi'], ['I\u0307', 'i'], ['𝕒', 'a']] as const) {
+    expect(marksIn(`${sign}Über!`, 'uber'), sign).toBe('uber Über')
+    expect(marksIn(`Über${sign}`, 'uber'), sign).toBe('uber Über')
+    expect(marksIn(`Ü${sign}ber!`, `u${folded}ber`), sign).toBe(`u${folded}ber Ü${sign}ber`)
+  }
+  expect(marksIn('🇦🇹ﬁle😀ﬁle!', 'file')).toBe('file ﬁle')
+})

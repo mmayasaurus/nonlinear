@@ -95,10 +95,10 @@ export function Issues(props: IssuesProps) {
     [hits, view, today, known, columns],
   )
   const count = (all: readonly Group[]) => all.reduce((sum, group) => sum + group.rows.length, 0)
-  const found = count(groups)
   /** What the view has without the search, and what the place has without the filter too. */
   const [inView, inPlace] = useMemo(() => {
-    const so = { ...view, groupBy: 'nothing' } as const
+    // A match still counts when its team hides the column.
+    const so = { ...view, layout: 'list', groupBy: 'nothing' } as const
     return [count(arrange(rows, so, today, known)), count(arrange(rows, { ...so, filter: [] }, today, known))]
   }, [rows, view, today, known])
   /** What a team keeps off its boards, and nobody has asked for. */
@@ -110,6 +110,7 @@ export function Issues(props: IssuesProps) {
     // Only what the view would show.
     return arrange(its, { ...view, groupBy: 'status' }, today, withHidden(known, () => true)).filter((group) => group.rows.length > 0)
   }, [isBoard, hits, view, today, known, columns])
+  const found = count(groups) + count(hidden)
 
   // What is folded or filtered away isn't there for anything here: it can't be chosen, and
   // nothing changes it. What is only scrolled away is.
@@ -225,7 +226,7 @@ export function Issues(props: IssuesProps) {
       onView({ ...view, filter: [] })
     }
     instead = <Empty title="No issue fits these filters" icon="filter" actions={<Button onPress={showAll}>Show all</Button>} />
-  } else if (found === 0 && hidden.length === 0 && !(isBoard && view.groupBy === 'status')) {
+  } else if (found === 0 && !(isBoard && view.groupBy === 'status')) {
     const showFinished = () => {
       onView({ ...view, finished: 'all' })
     }

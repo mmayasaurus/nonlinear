@@ -28,8 +28,9 @@ export function search(rows: readonly IssueRow[], typed: string): readonly Issue
     also finds "Über", and that has to be marked as it is. */
 export function marksIn(text: string, typed: string): string {
   const words = wordsOf(typed)
-  /** Where in the text each letter of the plain one stands. */
-  const letters: { of: string; from: number; to: number }[] = []
+  // indexOf counts both halves of an emoji. Give each the same place in the original.
+  const letters: { from: number; to: number }[] = []
+  let all = ''
   let at = 0
   for (const sign of text) {
     const to = at + sign.length
@@ -37,10 +38,10 @@ export function marksIn(text: string, typed: string): string {
     const its = plain(sign)
     // An accent that is a sign of its own belongs to the letter before it.
     if (its === '' && last) last.to = to
-    for (const of of its) letters.push({ of, from: at, to })
+    all += its
+    for (let i = 0; i < its.length; i++) letters.push({ from: at, to })
     at = to
   }
-  const all = letters.map(({ of }) => of).join('')
   const written = new Set<string>()
   for (const word of words) {
     for (let i = all.indexOf(word); i >= 0; i = all.indexOf(word, i + word.length)) {

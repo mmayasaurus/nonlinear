@@ -2266,3 +2266,18 @@ for (const layout of ['list', 'board']) {
     expect(wrong).toEqual([])
   })
 }
+
+test('the only match is in a hidden column, both when filtering and when searching', async ({ page }) => {
+  await open(page, { layout: 'board' })
+  await others(page, 'TST-19', 'status', 1)
+  await give(page, { filter: [{ by: 'status', is: true, any: [1] }] })
+  const show = page.getByRole('button', { name: 'Show it' })
+  await expect(page.getByRole('group', { name: 'Filters' })).toContainText('1 of 22 issues')
+  await expect(show).toBeVisible()
+  await expect(page.getByText('No issue fits these filters')).toHaveCount(0)
+  await press(page, 'Search in this view')
+  await searchFor(page).fill('TST-19')
+  await expect(says(page, '1 of 1 issue has “TST-19” in it.')).toBeVisible()
+  await enter(page, 'Show it')
+  await expect(row(page, 'TST-19')).toBeFocused()
+})
