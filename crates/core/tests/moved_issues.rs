@@ -336,7 +336,7 @@ fn a_claim_goes_along_if_its_agent_may_work_there() {
         (
             0,
             "Your claim on OTH-2 ended less than a minute ago: the issue went to another team. \
-             Nobody has it now. If you're still working on it, claim it again."
+             You don't work in that team. Stop working on it."
         )
     );
     // Somebody else's mark is none.
@@ -403,6 +403,52 @@ fn a_claim_goes_along_if_its_agent_may_work_there() {
     assert_eq!(
         line.after.as_deref(),
         Some("The issue went to another team")
+    );
+}
+
+/// What an agent hears of an issue in a team where it can't work never says to claim it
+/// again, because that is refused. Not to a checker either, and not if the issue went
+/// there after the claim had ended.
+#[test]
+fn an_agent_isnt_told_to_claim_an_issue_where_it_doesnt_work() {
+    let b = two_teams();
+    let worker = b.agent("agent-a", "one");
+    let here = agent_in(&b, "agent-b", &["TST"]);
+    let ids = [b.issue("In a check"), b.issue("Left before")];
+    let heard = || b.store.notice_for(here.id).unwrap().unwrap();
+
+    b.store.claim(&worker.ctx(), &ids[0], false, &[]).unwrap();
+    b.store.done(&worker.ctx(), &ids[0], "Built.").unwrap();
+    b.store.claim(&here.ctx(), &ids[0], false, &[]).unwrap();
+    let there = moved(&b, &ids[0], "OTH");
+    let notice = heard();
+    assert_eq!(
+        notice.line,
+        format!(
+            "Your claim on {there} ended less than a minute ago: the issue went to another team. \
+             You don't work in that team. Stop working on it."
+        )
+    );
+    assert!(b.store.claim(&here.ctx(), &there, false, &[]).is_err());
+    b.store.told(here.id, &notice).unwrap();
+
+    b.store.claim(&here.ctx(), &ids[1], false, &[]).unwrap();
+    b.store.end_claim(&owner_ctx(), &ids[1], None).unwrap();
+    let there = moved(&b, &ids[1], "OTH");
+    assert_eq!(
+        heard().line,
+        format!(
+            "Your claim on {there} ended less than a minute ago: the owner ended it. You don't \
+             work in the team OTH, where the issue is now. Stop working on it."
+        )
+    );
+    // Back in a team of its own, it can have it again, and is told so.
+    let back = moved(&b, &there, "TST");
+    let line = heard().line;
+    assert!(
+        line.starts_with(&format!("Your claim on {back} ended"))
+            && line.ends_with("If you're still working on it, claim it again."),
+        "{line}"
     );
 }
 

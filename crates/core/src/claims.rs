@@ -981,6 +981,13 @@ fn how_it_ended(
         reason => what_happened(reason),
     };
     let in_the_trash = !is_there(conn, issue)?;
+    let (team, team_name): (i64, String) = conn.query_row(
+        "SELECT teams.id, prefix FROM issues JOIN teams ON teams.id = issues.team_id
+         WHERE issues.id = ?1",
+        [issue],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let may_not = !may_work_in(conn, crew, team)?;
     // Somebody else may have it by now. Then two could be at work on it, and there is
     // nothing to claim again.
     let has_it = match holder {
@@ -997,6 +1004,13 @@ fn how_it_ended(
         None if checking && status != NEEDS_CHECK => "Nobody has to check it now.".into(),
         // It may have been somebody else who finished or canceled it.
         None if finishes(&status) => "Stop working on it.".into(),
+        // It would be refused if it claimed it there.
+        None if may_not && reason.as_deref() == Some(Ending::AnotherTeam.reason()) => {
+            "You don't work in that team. Stop working on it.".into()
+        }
+        None if may_not => format!(
+            "You don't work in the team {team_name}, where the issue is now. Stop working on it."
+        ),
         None => "Nobody has it now.".into(),
     };
     let mut message = format!(
@@ -1006,8 +1020,8 @@ fn how_it_ended(
     );
     // By what the issue is now, whatever ended the claim.
     let mut to_go_on = "";
-    if holder.is_some() || in_the_trash {
-        // Whoever has it sees to what it needs.
+    if holder.is_some() || in_the_trash || may_not {
+        // Whoever has it, or works there, sees to what it needs.
     } else if status == NEEDS_CHECK {
         message.push_str(" It needs a check.");
         if checking {
