@@ -1,5 +1,7 @@
 //! A backup that Nonlinear made by itself is put into a new folder by hand, as the text for
 //! people says. A server that is started there has everything, and agents go on working on it.
+//! Nobody has an issue there at first: the claims and the sessions are those of the day of the
+//! backup, and the owner is told from when that is.
 //!
 //! The text is about going back in the same folder. Here the folder is a new one, as on another
 //! Mac. So there is nothing to move away first, and nothing there but what the backup has.
@@ -422,6 +424,72 @@ fn all_that_shows(place: &Place) -> BTreeMap<String, Value> {
     all
 }
 
+/// What `non` has to show in the new folder: all that it shows in the old one, but nobody has an
+/// issue. The one that an agent had says why, waits for somebody again, and one notice tells the
+/// owner.
+fn by_the_backup(
+    was: &BTreeMap<String, Value>,
+    is: &BTreeMap<String, Value>,
+    whole: &str,
+) -> BTreeMap<String, Value> {
+    let mut all = was.clone();
+    let asks = all.get_mut("ask list").unwrap().as_array_mut().unwrap();
+    let told = is["ask list"].as_array().unwrap().last().unwrap();
+    let question = told["question"].as_str().unwrap();
+    assert!(
+        question.starts_with("Nonlinear's database was put back from a backup."),
+        "{question}"
+    );
+    asks.push(told.clone());
+
+    let viewed = &is[&format!("view {whole}")];
+    let why = viewed["handoffs"].as_array().unwrap().iter();
+    let why = why.filter_map(|one| one["reason"].as_str());
+    let why: Vec<_> = why
+        .filter(|why| why.contains("in which this claim was still open"))
+        .collect();
+    assert_eq!(why.len(), 1, "{viewed}");
+    for shown in all.values_mut() {
+        nobody_has_it(shown, whole, viewed);
+    }
+    all
+}
+
+/// Wherever the issue is shown, on its own, in a list or beside another one.
+fn nobody_has_it(shown: &mut Value, whole: &str, viewed: &Value) {
+    if let Value::Array(all) = shown {
+        for one in all {
+            nobody_has_it(one, whole, viewed);
+        }
+    } else if let Value::Object(fields) = shown {
+        let named = |field: &str| fields.get(field) == Some(&json!(whole));
+        let is_it = named("id") || (named("issue") && fields.contains_key("title"));
+        if is_it && fields.contains_key("claim") {
+            assert_eq!(fields["claim"]["crew"], "agent-a");
+            for field in ["claim", "updated_at"] {
+                fields[field] = viewed[field].clone();
+            }
+            // The agent's own handoff stays, and has the reason in it now.
+            let why = viewed["handoffs"].as_array().unwrap();
+            let handoffs = fields["handoffs"].as_array_mut().unwrap();
+            assert_eq!(handoffs.len(), why.len());
+            for (one, why) in handoffs.iter_mut().zip(why) {
+                one["reason"] = why["reason"].clone();
+            }
+        }
+        if is_it {
+            for (field, now) in [("status", "To do"), ("status_kind", "todo")] {
+                if let Some(status) = fields.get_mut(field) {
+                    *status = json!(now);
+                }
+            }
+        }
+        for one in fields.values_mut() {
+            nobody_has_it(one, whole, viewed);
+        }
+    }
+}
+
 /// By when it was created, because the time in its name is UTC.
 fn newest_backup(data: &Path) -> PathBuf {
     let backups = fs::read_dir(data.join("backups")).unwrap();
@@ -471,8 +539,17 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
         was.keys().collect::<Vec<_>>(),
         is.keys().collect::<Vec<_>>()
     );
-    for (command, was) in &was {
-        assert_eq!(was, &is[command], "non {command}");
+    let has_to_be = by_the_backup(&was, &is, whole);
+    for (command, was) in &has_to_be {
+        // One issue is in another column of the board now, so the list has it in another place.
+        let by_id = |list: &Value| {
+            let mut list = list.clone();
+            if let (true, Some(all)) = (command == "list", list.as_array_mut()) {
+                all.sort_by_key(|one| one["id"].to_string());
+            }
+            list
+        };
+        assert_eq!(by_id(was), by_id(&is[command]), "non {command}");
     }
     let reader = Agent::at(&new, None);
     for ((file, version), bytes) in files {
@@ -518,7 +595,10 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     // The agents are where they were, and only Nonlinear's data folder is another one.
     let restored = Running::start(&new.top);
     let [a, b] = ["agent-a", "agent-b"].map(|name| Agent::at(&old, Some(name)).with_data_in(&new));
-    assert_eq!(is[&format!("view {whole}")]["claim"]["crew"], "agent-a");
+    // Nobody has the issue, and the agent that had it takes it again.
+    assert_eq!(is[&format!("view {whole}")]["claim"], json!(null));
+    a.ok(&["sign-on"]);
+    a.ok(&["claim", whole]);
     let mine = a.ok(&["mine"]);
     assert_eq!(mine[0]["id"], **whole, "{mine}");
     a.ok(&["comment", whole, "Going on where the backup was made"]);
@@ -551,12 +631,13 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     assert_eq!(next, format!("TST-{}", there.count() + 1));
     restored.stops();
     let look = Look::at(&new.data);
-    fits_together(&look);
+    fits_together(&look, &["went back"]);
     files_are_whole(&look);
 }
 
 /// Every row of the old data is there, also of what `non` doesn't show, and nothing else but what
-/// a start in a new folder makes: new keys for the agents, because no backup has the old ones.
+/// a start in a new folder makes: new keys for the agents, because no backup has the old ones, and
+/// what ends with a backup, which is only the work that was going on.
 fn is_the_same(old: &Look, new: &Look) {
     let rows = |look: &Look, table: &str| {
         let sql = match table {
@@ -574,6 +655,50 @@ fn is_the_same(old: &Look, new: &Look) {
         let rows = statement.query_map([], row).unwrap();
         rows.collect::<Result<Vec<Vec<Cell>>, _>>().unwrap()
     };
+    let columns = |table: &str| {
+        let names = old.conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
+        let names = names.column_names().into_iter().map(str::to_owned);
+        names.collect::<Vec<String>>()
+    };
+    // What ends in a row, and how the old one shows that it was going on.
+    let ends: [(&str, &str, &[&str]); 4] = [
+        (
+            "claims",
+            "SELECT id FROM claims WHERE ended_at IS NULL",
+            &["ended_at", "end_reason", "ended_by", "ended_event"],
+        ),
+        (
+            "sessions",
+            "SELECT id FROM sessions WHERE ended_at IS NULL",
+            &["ended_at", "watched"],
+        ),
+        (
+            "issues",
+            "SELECT issue_id FROM claims WHERE ended_at IS NULL",
+            &["status_id", "board_order", "updated_at"],
+        ),
+        (
+            "handoffs",
+            "SELECT max(handoffs.id) FROM handoffs JOIN claims ON claims.id = claim_id
+             WHERE ended_at IS NULL GROUP BY claim_id",
+            &["reason"],
+        ),
+    ];
+    let count = "SELECT CAST(count(*) AS TEXT) FROM events";
+    let count: usize = old.texts(count)[0].parse().unwrap();
+    let since = new
+        .texts("SELECT kind FROM events ORDER BY id")
+        .split_off(count);
+    let expected = [
+        "crew.key",
+        "crew.key",
+        "claim.end",
+        "issue.status",
+        "session.end",
+        "session.end",
+        "ask.new",
+    ];
+    assert_eq!(since, expected);
     let tables = "SELECT name FROM sqlite_schema
                   WHERE type = 'table' AND name NOT LIKE 'search_%' AND name NOT LIKE 'sqlite_%'";
     for table in old.texts(tables) {
@@ -585,12 +710,29 @@ fn is_the_same(old: &Look, new: &Look) {
             "nothing is in {table}: put something there in `some_of_everything`"
         );
         let more = match &*table {
-            "crew_keys" | "events" => 2,
+            "crew_keys" => 2,
+            // The notice.
+            "asks" => 1,
+            "events" => since.len(),
             _ => 0,
         };
         assert_eq!(is.len(), was.len() + more, "{table}");
+        let mut is = is;
+        if let Some((_, live, may)) = ends.iter().find(|(name, ..)| *name == table) {
+            let mut live = old.conn.prepare(live).unwrap();
+            let live = live.query_map([], |row| row.get(0)).unwrap();
+            let live: Vec<Cell> = live.collect::<Result<_, _>>().unwrap();
+            assert!(!live.is_empty(), "nothing was going on in {table}");
+            let columns = columns(&table);
+            let may = |column: &String| may.contains(&&**column);
+            for (is, was) in is.iter_mut().zip(&was) {
+                for at in (0..columns.len()).filter(|at| may(&columns[*at])) {
+                    if live.contains(&was[0]) {
+                        is[at] = was[at].clone();
+                    }
+                }
+            }
+        }
         assert_eq!(is[..was.len()], was, "{table}");
     }
-    let last = new.texts("SELECT kind FROM events ORDER BY id DESC LIMIT 2");
-    assert_eq!(last, ["crew.key", "crew.key"]);
 }
