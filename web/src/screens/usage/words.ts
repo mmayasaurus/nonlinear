@@ -1,4 +1,5 @@
 import { when } from '../../parts/ago.tsx'
+import { listed } from '../issues/words.tsx'
 import type { Limit, Ms, PlanAccount } from '../usage-and-files.ts'
 
 /** 951_000 -> "951K", 2_100_000 -> "2.1M", 38_000_000 -> "38M". Small numbers as they are. */
@@ -47,12 +48,6 @@ export function took(ms: Ms): string {
 /** For a column: whole hours, "26 hr". */
 export function hours(ms: Ms): string {
   return ms > 0 && ms < HOUR ? 'under 1 hr' : `${String(Math.round(ms / HOUR))} hr`
-}
-
-/** "a", "a and b", "a, b and c". */
-export function listed(names: readonly string[]): string {
-  const last = names.at(-1) ?? ''
-  return names.length < 2 ? last : `${names.slice(0, -1).join(', ')} and ${last}`
 }
 
 export function many(n: number, one: string, more = `${one}s`): string {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { Limit, PlanAccount, PlanAnswer } from '../usage-and-files.ts'
-import { around, big, bigInWords, headline, hours, inBars, isKnown, listed, percent, runsOut, sum, ticks, took } from './words.ts'
+import { around, big, bigInWords, headline, hours, inBars, isKnown, percent, runsOut, sum, ticks, took } from './words.ts'
 
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime()
 const now = at(26, 14, 46)
@@ -26,10 +26,6 @@ test('how long, in two parts at most', () => {
   expect([10_000, 35 * minute, 60 * minute, 160 * minute, 1440 * minute, 27 * 60 * minute, 1439.7 * minute, 47.9 * 60 * minute].map(took)).toEqual(
     ['under 1 min', '35 min', '1 hr', '2 hr 40 min', '1 day', '1 day 3 hr', '1 day', '2 days'])
   expect([0, 10 * minute, 26.4 * 60 * minute].map(hours)).toEqual(['0 hr', 'under 1 hr', '26 hr'])
-})
-
-test('names in a row', () => {
-  expect([[], ['a'], ['a', 'b'], ['a', 'b', 'c']].map(listed)).toEqual(['', 'a', 'a and b', 'a, b and c'])
 })
 
 describe('when it runs out', () => {

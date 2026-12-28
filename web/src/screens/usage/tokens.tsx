@@ -9,13 +9,14 @@ import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { Agent, Counts, NotCounting, Span, Tokens as Counted } from '../usage-and-files.ts'
 import { Goes } from '../goes.tsx'
+import { listed } from '../issues/words.tsx'
 import { DayChart } from './day-chart.tsx'
 import { dayNames } from './days.ts'
 import { Explained } from './explained.tsx'
 import { Narrow } from './narrow.ts'
-import { Numbers } from './numbers.tsx'
+import { NotYet, Numbers } from './numbers.tsx'
 import { Faces } from './plans.tsx'
-import { big, bigInWords, inBars, listed, many, sum, ticks } from './words.ts'
+import { big, bigInWords, inBars, many, sum, ticks } from './words.ts'
 
 export const spans: readonly { id: Span; name: string }[] = [
   { id: '7', name: '7 days' },
