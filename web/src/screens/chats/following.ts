@@ -38,7 +38,9 @@ export function useFollowing(first: number | undefined, sent: number | undefined
     }
     const grown = new ResizeObserver(() => {
       look(at)
-      goTo(at, isAtEnd.current ? at.scrollHeight : at.scrollTop)
+      if (isAtEnd.current) goTo(at, at.scrollHeight)
+      // Even the same place, written anew, would stop a scroll that is still going on.
+      else last.current = { top: at.scrollTop, height: at.scrollHeight }
     })
     grown.observe(at)
     grown.observe(inside)
