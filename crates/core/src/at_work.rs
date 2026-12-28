@@ -166,7 +166,7 @@ fn ties(conn: &Connection, only: Option<i64>, since: Ms) -> Result<Vec<Tie>, Cor
     // last if the clock doesn't.
     let mut statement = conn.prepare(
         "SELECT crew_id, issue_id,
-             CASE WHEN kind = 'work' THEN iif(end_reason = 'finished', 'done', 'let_go')
+             CASE WHEN kind = 'work' THEN iif(end_reason IN ('finished', 'merged'), 'done', 'let_go')
                   ELSE coalesce((SELECT iif(kind = 'check.pass', 'checked', 'sent_back')
                       FROM events WHERE issue_id = claims.issue_id AND id > claims.after_event
                           AND kind IN ('check.pass', 'check.fail')

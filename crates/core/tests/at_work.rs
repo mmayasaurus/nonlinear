@@ -97,6 +97,29 @@ fn its_work_shows_the_pull_requests_of_what_it_has_or_last_had() {
     assert_eq!(pulls(&work(&b, &one)), (vec![], 0));
 }
 
+/// Most work ends like that: nobody has to say `done` any more.
+#[test]
+fn what_was_merged_is_done_and_not_let_go() {
+    let b = Bench::quick();
+    link(&b, "TST", &[REPO]);
+    let one = b.agent("agent-a", "one");
+    let [merged, let_go] = ["merged", "let go"].map(|title| b.issue(title));
+    for (number, id) in (1..).zip([&merged, &let_go]) {
+        claim(&b, &one, id);
+        see_a_pull(&b, REPO, number, id, PullState::Open);
+    }
+    b.store.unclaim(&one.ctx(), &let_go, None).unwrap();
+    see_a_pull(&b, REPO, 1, &merged, PullState::Merged);
+    assert!(work(&b, &one).has.is_empty());
+    let wanted = [(&*merged, Became::Done), (&*let_go, Became::LetGo)];
+    assert_eq!(lately(&work(&b, &one)), wanted);
+    let crew = b.store.crew_at_work().unwrap();
+    assert_eq!(lately(&crew[0].work), wanted);
+    // Work that is sent back isn't done, however it ended.
+    status(&b, &merged, "todo");
+    assert_eq!(lately(&work(&b, &one)), wanted[1..]);
+}
+
 /// As in the row of an issue. One that names two of its issues is one.
 #[test]
 fn its_work_shows_ten_pull_requests_and_says_how_many_there_are() {
