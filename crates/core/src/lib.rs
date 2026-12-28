@@ -33,6 +33,7 @@ mod emptying;
 mod error;
 mod events;
 mod files;
+mod guarded;
 mod history;
 mod history_fields;
 mod home;

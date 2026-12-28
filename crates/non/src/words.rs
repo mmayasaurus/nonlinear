@@ -1,6 +1,8 @@
 //! What `non` says of what came of a command, and which command helps.
 
-use nonlinear_wire::{AskView, ClaimReply, HeldIssue, Me, Outcome, Role, quoted, quoted_from};
+use nonlinear_wire::{
+    AskView, CRASHED, ClaimReply, HeldIssue, Me, Outcome, Role, quoted, quoted_from,
+};
 use serde_json::Value;
 
 use crate::args::Command;
@@ -393,6 +395,26 @@ pub(crate) fn id_of(command: &Command) -> Option<&str> {
         Command::Claim { ids, .. } => ids.first().map(String::as_str),
         _ => None,
     }
+}
+
+/// That a report which was refused is nowhere, if that is known. It can be long, and whoever
+/// wrote it may not have it any more once it has gone on.
+pub(crate) fn not_saved(error: &ClientError, command: &Command) -> Option<String> {
+    let (ClientError::Refused(body), Command::Done { id, text }) = (error, command) else {
+        return None;
+    };
+    if body.message == CRASHED || text.iter().all(|word| word.trim().is_empty()) {
+        return None;
+    }
+    // Whoever lost the issue can still comment on it, but not in the trash.
+    let can_comment = matches!(body.stand_down.as_deref(), Some("claimed" | "claim_ended"))
+        && body.detail["in_the_trash"] != true;
+    Some(match can_comment {
+        true => format!(
+            "Your report wasn't saved. To put it on the issue as a comment: non comment {id} TEXT"
+        ),
+        false => "Your report wasn't saved, so keep it.".into(),
+    })
 }
 
 /// Says why there is no answer, and what that means for what was asked for.

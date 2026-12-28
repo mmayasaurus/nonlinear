@@ -344,7 +344,7 @@ impl Store {
         live.ok_or_else(|| CoreError::NotFound("There's no such session.".into()))
     }
 
-    /// The same for a command that a session's agent gave from this place. Where there are
+    /// The same for a change that a session's agent asked for from this place. Where there are
     /// neither hooks nor a wrapper, only such a command says where the agent is at work.
     /// So the session goes along to another git worktree, and what changes there counts
     /// from now on. Where there is no git, nothing can be watched, and the session stays
