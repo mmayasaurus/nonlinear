@@ -1,5 +1,16 @@
 import { expect, test } from 'vitest'
-import { moveOn, placeOf } from './places.ts'
+import { moveOn, placeOf, staysHere } from './places.ts'
+
+test('Back and Forward return to the place of each visit to the same path', () => {
+  const list = { path: '/team/TST/issues', choices: '', entry: 'list' }
+  const board = { ...list, choices: '?view=board', entry: 'board' }
+  expect(staysHere(board, list, 'back')).toBe(false)
+  expect(staysHere(list, board, 'back')).toBe(false)
+  // Closing a screen over the list leaves the very same entry underneath.
+  expect(staysHere(list, list, 'back')).toBe(true)
+  expect(staysHere(list, board, 'instead')).toBe(true)
+  expect(staysHere(list, board, 'new')).toBe(true)
+})
 
 test('an entry of the history keeps what it was told, and another one has its own', () => {
   placeOf('a').scrolled.set('list', { top: 300, left: 0, rest: 40 })

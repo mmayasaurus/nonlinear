@@ -339,8 +339,7 @@ export const isWritten = (field: Field) => typed.has(field) || alsoWritten.has(f
     written: rather a word too many than one that is lost. */
 const picked: ReadonlySet<string> = new Set([
   'id', 'ids', 'issue', 'team', 'teams', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
-  'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'seen', 'crew', 'held_by', 'blocked_by', 'not_blocked_by',
-  'place', 'does', 'program',
+  'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'place', 'does', 'program', 'seen', 'crew', 'held_by', 'blocked_by', 'not_blocked_by',
 ])
 
 /** Every text in a call that somebody would have to write once more if it were gone. */

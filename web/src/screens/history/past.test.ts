@@ -105,6 +105,14 @@ test('who took back several changes meanwhile is said, or only that somebody did
 describe('what goes back with a line', () => {
   const made = (event: number, step: number | null, more: Partial<PastLine> = {}) => line('issue.priority', { event, step, can_undo: true, ...more })
 
+  test('in the history of one issue a line that stands alone asks first if the same call changed another issue', () => {
+    const one = made(12, 12)
+    const goes = goingBack([one], false)
+    expect(goesWithOthers(goes(one))).toBe(false)
+    expect(goesWithOthers(goes({ ...one, together: 1 }))).toBe(true)
+    expect(goes({ ...one, together: 3 })).toEqual({ others: 0, issues: 3, isCut: true })
+  })
+
   test('one change goes back alone, also if something came along with it', () => {
     const lines = [made(12, 12), made(11, 10), line('claim.end', { event: 10, step: 10 }), made(9, null)]
     for (const isEverything of [true, false]) {
