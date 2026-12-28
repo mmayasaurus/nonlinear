@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::edit::Purpose;
 use crate::edit_events::{Said, name_of};
 use crate::edit_forms::{Diff, object};
+use crate::edit_issue::one_was_there;
 use crate::issues::{Found, issue_name};
 use crate::label_names::{Label, LabelKey, OWNER_CHECKS, in_group, label_key, parse_label};
 use crate::sizes::LABELS;
@@ -519,6 +520,7 @@ impl Labels {
                  comment if nobody has to look."
             )));
         }
+        let was_there = one_was_there(tx, issue.id, &own_looks(tx.conn, issue.id)?)?;
         let added = self.do_swap(tx, On::Issue(issue.id), issue.team, &swap)?;
         let mut said = note_swap(Said::of_issue(issue.id), &added, &swap.off);
         let all_gone = one_goes && !self.worn.iter().any(Worn::is_own_look);
@@ -545,7 +547,11 @@ impl Labels {
                 "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
                 params![level, issue.id],
             )?;
-            said = said.field(Field::ProofLevel, json!(own), json!(level));
+            // As with a change of the level itself, for whoever takes this back.
+            let is_there = one_shows(&own_looks(tx.conn, issue.id)?);
+            said = said
+                .note("own_look", json!(was_there), json!(is_there))
+                .field(Field::ProofLevel, json!(own), json!(level));
         }
         said.save(tx, "issue.label")?;
         Ok(true)

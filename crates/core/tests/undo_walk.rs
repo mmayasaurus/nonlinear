@@ -868,11 +868,13 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
                     || goes_along(asked)
                         .contains(&id_of(all[2], &json!(id.parse::<i64>().unwrap())))
             }
-            // It goes with the label for the owner's own look, and the owner was asked. Or it stays
-            // because that label is on.
+            // It goes with the label for the owner's own look, and the owner was asked. Or it is
+            // the owner's still because that label is on, or again because it came back.
             ["issues", id, "proof_level"] => {
+                let [theirs, now] =
+                    [all[2], all[3]].map(|values| values.get(key) == Some(&json!("owner")));
                 asked_about(id).any(|one| one.field == Some(Field::ProofLevel))
-                    || (looked_at(all[3], id) && all[3].get(key) == Some(&json!("owner")))
+                    || (now && looked_at(all[3], id) && (theirs || !looked_at(all[2], id)))
             }
             // The owner said yes to that. Nobody works on it any more then, so it isn't in progress
             // either. Or it isn't stuck.
@@ -920,7 +922,7 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
     lost
 }
 
-/// Whether an issue has the label "I want to see it", by the number of its row.
+/// Whether an issue has the label "I want to see it" and it shows, by the number of its row.
 fn looked_at(values: &Values, issue: &str) -> bool {
     let is_look = |row: &str| {
         let row: Value = serde_json::from_str(row).unwrap();
@@ -931,6 +933,7 @@ fn looked_at(values: &Values, issue: &str) -> bool {
         row["issue_id"].as_i64() == issue.parse().ok()
             && of("grp").is_null()
             && of("name") == json!("I want to see it")
+            && of("trashed_at") != json!(true)
     };
     let mut worn = values.keys().filter(|key| key[0] == "issue_labels");
     worn.any(|key| is_look(&key[1]))
