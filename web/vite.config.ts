@@ -49,6 +49,11 @@ export default defineConfig(({ mode }) => ({
       outDir: 'node_modules/.gallery',
       rolldownOptions: { input: 'gallery.html' },
     }),
+    // The same with the page that tries out the store: `vite build --mode dev`.
+    ...(mode === 'dev' && {
+      outDir: 'node_modules/.dev',
+      rolldownOptions: { input: 'dev.html' },
+    }),
   },
   preview: { headers: { 'Content-Security-Policy': POLICY } },
   test: {

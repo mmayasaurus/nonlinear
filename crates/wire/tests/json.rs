@@ -2,10 +2,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use nonlinear_wire::{
-    AccountView, AiProgram, Became, BeforeTrash, Call, CopyKind, CrewMember, Emptied, ErrorBody,
-    Flag, FolderId, GoneFile, Health, HistoryLine, HookChange, HookPlace, IssueRow, NextKind, Op,
-    Outcome, OwnerOp, Part, Place, Reply, Rows, ServerFile, ShownInTrash, Sign, SignedIn, ToTrash,
-    Trash, TrashId, TrashKind, Undone, WindowOp, hook_command, is_hook_command,
+    AccountView, AiProgram, BY_ITSELF, Became, BeforeTrash, Call, ChatFind, ChatList, ChatPage,
+    ChatPlace, ChatState, CopyKind, CrewMember, DraftView, Emptied, ErrorBody, Flag, FolderId,
+    GhState, GitHubNow, GoneFile, Health, HistoryLine, HookChange, HookPlace, IssueRow, NewChat,
+    NewChatFile, NextKind, Op, Outcome, OwnerOp, Part, Place, PullState, PullView, Reply,
+    RepoChoice, Rows, ServerFile, ShownInTrash, Sign, SignedIn, ToTrash, Trash, TrashId, TrashKind,
+    Tuning, Undone, WindowOp, hook_command, is_hook_command,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -27,6 +29,12 @@ fn a_call_reads_as_it_is_written() {
         json!({ "claim": { "id": "TST-1", "anyway": false, "with": ["TST-2"] } }),
         json!({ "heard": { "sign": "file_change" } }),
         json!({ "owner": "back_up_now" }),
+        json!({ "window": "drafts" }),
+        json!({ "window": { "drafts_named": { "keys": ["draft.TST-1.comment"] } } }),
+        json!({ "window": { "set_draft": {
+            "key": "draft.TST-1.comment", "there": "Half", "value": { "from": "", "text": "Half a" },
+        } } }),
+        json!({ "window": { "set_draft": { "key": "draft.TST-1.comment", "there": null, "value": null } } }),
         json!({ "owner": { "add_team": { "prefix": "TST", "name": "Test" } } }),
         json!({ "edit": [
             { "what": { "issue": "TST-1" }, "changes": [
@@ -43,8 +51,45 @@ fn a_call_reads_as_it_is_written() {
             "not_blocked_by": [],
         } }),
         json!({ "relate": { "from": "TST-1", "kind": "blocks", "to": "TST-2" } }),
-        json!({ "owner": { "place": { "id": "TST-1", "from": 2, "status": 3, "after": null } } }),
-        json!({ "owner": { "move_to_team": { "ids": ["TST-1"], "team": "OTH" } } }),
+        json!({ "owner": { "place": {
+            "id": "TST-1", "from": 2, "status": 3, "after": null, "had": null,
+        } } }),
+        json!({ "owner": { "place": {
+            "id": "TST-1", "from": 2, "status": 3, "after": "TST-2",
+            "had": { "crew": "agent-a", "since": 1234 },
+        } } }),
+        json!({ "owner": { "mark_done": {
+            "id": "TST-1", "text": "", "had": { "crew": "agent-a", "since": 1234 },
+        } } }),
+        json!({ "owner": { "join_labels": { "from": 1, "into": 2, "seen": null } } }),
+        json!({ "owner": { "join_labels": {
+            "from": 1, "into": 2, "seen": "0123456789abcdef",
+        } } }),
+        json!({ "owner": { "file_issue": { "anyway": true, "issue": {
+            "team": null, "title": "For the window", "description": "", "kind": null,
+            "area": null, "priority": 0, "project": null, "parent": null, "labels": [],
+            "done_means": [], "touches": [], "outside": false, "status": null,
+            "owners": [], "due_on": null, "files": [],
+        } } } }),
+        json!({ "owner": { "call_owner": { "name": "Skipper" } } }),
+        json!({ "owner": { "call_owner": { "name": null } } }),
+        json!({ "window": { "before_join": { "from": 1, "into": 2 } } }),
+        json!({ "create": { "anyway": false, "issue": {
+            "team": "TST", "title": "All at once", "description": "", "kind": null,
+            "area": null, "priority": 0, "project": null, "parent": null, "labels": [],
+            "done_means": [], "touches": [], "outside": false, "status": 3,
+            "owners": ["owner", "agent-a"], "due_on": "2027-01-31",
+            "files": [{ "name": "plan.md", "sha": "ab" }],
+        } } }),
+        json!({ "owner": { "move_to_team": { "ids": ["TST-1"], "team": "OTH", "had": {} } } }),
+        json!({ "owner": { "move_to_team": {
+            "ids": ["TST-1", "TST-2"], "team": "OTH",
+            "had": { "TST-2": { "crew": "agent-a", "since": 1234 } },
+        } } }),
+        json!({ "owner": { "end_claim": { "id": "TST-1", "move_to": null, "had": null } } }),
+        json!({ "owner": { "end_claim": {
+            "id": "TST-1", "move_to": 3, "had": { "crew": "agent-a", "since": 1234 },
+        } } }),
         json!({ "owner": { "undo": { "event": 5 } } }),
         json!({ "owner": { "undo": { "event": 5, "anyway": "0a1b2c3d4e5f6071" } } }),
     ] {
@@ -70,6 +115,32 @@ fn what_can_be_left_out_means_no() {
         panic!("an issue");
     };
     assert!(!anyway && !issue.outside && issue.team.is_none() && blocked_by.is_empty());
+    // It begins where every issue begins, with no owner, no day and no file.
+    assert!(issue.status.is_none() && issue.owners.is_empty());
+    assert!(issue.due_on.is_none() && issue.files.is_empty());
+    // Whoever doesn't say who had an issue saw nobody on its card. That ends no claim.
+    for moved in [
+        json!({ "place": { "id": "TST-1", "from": 2, "status": 3, "after": null } }),
+        json!({ "mark_done": { "id": "TST-1", "text": "" } }),
+        json!({ "end_claim": { "id": "TST-1", "move_to": null } }),
+    ] {
+        let read = from_value(moved).unwrap();
+        let (OwnerOp::Place { had, .. }
+        | OwnerOp::MarkDone { had, .. }
+        | OwnerOp::EndClaim { had, .. }) = read
+        else {
+            panic!("{read:?}");
+        };
+        assert_eq!(had, None);
+    }
+    let to_team = json!({ "move_to_team": { "ids": ["TST-1"], "team": "OTH" } });
+    let OwnerOp::MoveToTeam { had, .. } = from_value(to_team).unwrap() else {
+        panic!("not a move");
+    };
+    assert!(had.is_empty());
+    // And whoever has seen nothing of a join can only ask for one that loses nothing.
+    let join = from_value(json!({ "join_labels": { "from": 1, "into": 2 } })).unwrap();
+    assert!(matches!(join, OwnerOp::JoinLabels { seen: None, .. }));
     let crew = json!({ "add_crew": { "name": "agent-a", "family": "one" } });
     assert!(from_value::<OwnerOp>(crew).is_ok());
     // A yes that doesn't say to what is no yes. Then the owner is asked, as if there were none.
@@ -195,6 +266,7 @@ fn what_would_undo_something_is_never_only_left_out() {
             json!({ "owner": { "place": { "id": "TST-1", "from": 2, "status": 3 } } }),
             "after",
         ),
+        (json!({ "owner": { "call_owner": {} } }), "name"),
     ] {
         let error = serde_json::from_value::<Op>(call.clone()).unwrap_err();
         let missing = format!("missing field `{field}`");
@@ -242,7 +314,9 @@ fn rows_and_what_they_come_with_look_like_this() {
                    { "blocked": { "by": ["TST-2"] } }, { "same_files": { "with": ["TST-3"] } },
                    "flagged" ],
         "done_means": [1, 3], "children": [0, 2], "files": 1, "comments": 4,
-        "due_on": "2026-12-31", "order": -1.5, "outside": false, "created_at": 1,
+        "pulls": [{ "repo": "somebody/something", "number": 7, "state": "draft",
+                    "from_outside": false }],
+        "pulls_in_all": 12, "due_on": "2026-12-31", "order": -1.5, "outside": false, "created_at": 1,
         "updated_at": 2, "finished_at": null,
     });
     let read: IssueRow = from_value(row.clone()).unwrap();
@@ -269,6 +343,12 @@ fn rows_and_what_they_come_with_look_like_this() {
     let read: HistoryLine = from_value(line.clone()).unwrap();
     assert_eq!(to_value(&read).unwrap(), line);
 
+    let draft = json!({
+        "key": "draft.TST-1.comment", "value": { "from": "", "text": "Half a" }, "at": 1,
+    });
+    let read: DraftView = from_value(draft.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), draft);
+
     let copies = [
         CopyKind::Everyday,
         CopyKind::Test,
@@ -283,7 +363,7 @@ fn rows_and_what_they_come_with_look_like_this() {
         to_value(Part::ALL).unwrap(),
         json!([
             "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs",
-            "trash"
+            "drafts", "trash", "chats"
         ])
     );
 }
@@ -292,7 +372,9 @@ fn rows_and_what_they_come_with_look_like_this() {
 #[test]
 fn what_the_page_about_the_crew_gets_looks_like_this() {
     let work = json!({
-        "has": [], "checks": [], "owns": [], "lately": [], "waiting_on_you": 2,
+        "has": [], "checks": [], "owns": [], "lately": [],
+        "pulls": [{ "repo": "somebody/something", "number": 7, "state": "open", "from_outside": false }],
+        "pulls_in_all": 1, "waiting_on_you": 2,
         "held_by": [["TST-1", "a session"]], "all": 30,
     });
     let crew = json!({ "id": 1, "name": "agent-a", "family": "one", "portrait": null,
@@ -416,6 +498,118 @@ fn a_hook_of_nonlinear_is_known_by_its_command() {
 }
 
 #[test]
+fn chats_look_like_this() {
+    fn same<T: Serialize + DeserializeOwned>(all: Value) {
+        for one in all.as_array().unwrap() {
+            let read: T = from_value(one.clone()).unwrap();
+            assert_eq!(&to_value(&read).unwrap(), one);
+        }
+    }
+    let on_an_account = json!({ "account": { "program": "codex", "account": null } });
+    let on_this_mac = json!({ "mac": { "model": 3 } });
+    same::<ChatPlace>(json!([
+        on_an_account,
+        { "account": { "program": "claude", "account": 2 } },
+        on_this_mac,
+    ]));
+    // Neither a path nor an option ever comes from a page.
+    for more in [
+        json!({ "mac": { "model": 3, "folder": "/models" } }),
+        json!({ "account": { "program": "codex", "account": null, "option": "--x" } }),
+        json!({ "account": { "program": "something-else", "account": null } }),
+    ] {
+        assert!(from_value::<ChatPlace>(more).is_err());
+    }
+    same::<NewChat>(json!([{ "place": on_this_mac, "model": "model-a" }]));
+    assert!(
+        from_value::<NewChat>(json!({ "place": on_this_mac, "model": "m", "folder": "/" }))
+            .is_err()
+    );
+    same::<ChatFind>(json!([{ "words": "green yarn", "limit": 0 }]));
+    same::<NewChatFile>(json!([{ "name": "chart.png", "sha": "ab" }]));
+    let row = json!({
+        "id": 12, "name": "Yarn names", "place": on_an_account, "model": "model-a", "used_at": 5,
+        "state": "quiet", "found": null,
+    });
+    same::<ChatList>(json!([{ "chats": [row], "in_trash": 1 }]));
+    same::<ChatState>(json!([
+        "quiet", "writes", "starts",
+        { "waits": { "limit": { "until": null } } },
+        { "waits": { "limit": { "until": 9 } } },
+        { "waits": "sign_in" },
+        { "waits": "no_program" },
+        { "waits": { "problem": "Not enough memory is free." } },
+    ]));
+    same::<ChatPage>(json!([{
+        "chat": row, "tuning": { "effort": "high", "fast": false, "stop": ["a"] },
+        "instructions": "Be short.",
+        "said": [
+            {
+                "id": 1, "by": "owner", "words": "Hello?", "state": "waits", "model": null, "at": 1,
+                "files": [{ "id": 4, "name": "chart.png", "size": 9 }],
+            },
+            {
+                "id": 2, "by": "model", "words": "Hel", "files": [], "state": "coming",
+                "model": "model-a", "at": 2,
+            },
+            {
+                "id": 3, "by": "note", "words": "It went on from a copy.", "files": [],
+                "state": "whole", "model": null, "at": 3,
+            },
+            {
+                "id": 4, "by": "model", "words": "", "files": [], "model": "model-a", "at": 4,
+                "state": { "failed": "The program ended." },
+            },
+            {
+                "id": 5, "by": "model", "words": "", "files": [], "model": "model-a", "at": 4,
+                "state": "stopped",
+            },
+        ],
+        "more": true,
+    }]));
+    assert_eq!(to_value(Tuning::default()).unwrap(), json!({}));
+    assert_eq!(BY_ITSELF, "by_itself");
+}
+
+#[test]
+fn what_is_said_about_github_looks_like_this() {
+    fn same<T: Serialize + DeserializeOwned>(one: Value) {
+        let read: T = from_value(one.clone()).unwrap();
+        assert_eq!(to_value(&read).unwrap(), one);
+    }
+    same::<WindowOp>(json!("github"));
+    same::<WindowOp>(json!("repos_to_choose"));
+    same::<PullView>(json!({
+        "repo": "somebody/something", "number": 7, "state": "open", "from_outside": true,
+        "title": "Say hello", "branch": "tst-12",
+        "url": "https://github.com/somebody/something/pull/7",
+    }));
+    for state in PullState::ALL {
+        assert_eq!(to_value(state).unwrap(), state.word());
+    }
+    let states = [
+        GhState::Fine,
+        GhState::NotThere,
+        GhState::NotSignedIn,
+        GhState::Away { since: 1 },
+        GhState::Waits { until: 2 },
+        GhState::Off,
+    ];
+    assert_eq!(
+        to_value(states).unwrap(),
+        json!([
+            "fine", "not_there", "not_signed_in", { "away": { "since": 1 } },
+            { "waits": { "until": 2 } }, "off"
+        ])
+    );
+    same::<GitHubNow>(json!({
+        "gh": "fine",
+        "repos": [{ "name": "somebody/something", "looked_at": null, "gone": true, "trouble": null }],
+    }));
+    same::<RepoChoice>(json!({ "name": "somebody/something", "private": true, "pushed_at": 5 }));
+}
+
+#[test]
 fn the_trash_and_an_undo_look_like_this() {
     fn same<T: Serialize + DeserializeOwned>(all: Value) {
         for one in all.as_array().unwrap() {
@@ -426,12 +620,12 @@ fn the_trash_and_an_undo_look_like_this() {
     assert_eq!(
         to_value(TrashKind::ALL).unwrap(),
         json!([
-            "issue", "comment", "file", "project", "label", "fact", "crew", "team"
+            "issue", "comment", "file", "project", "label", "fact", "crew", "team", "chat"
         ])
     );
     let holds = json!({
         "open_issues": 1, "finished_issues": 2, "projects": 3, "labels": 4, "files": 5,
-        "versions": 6, "comments": 7, "facts": 8,
+        "versions": 6, "comments": 7, "facts": 8, "messages": 9,
     });
     same::<Trash>(json!([
         {
@@ -442,7 +636,7 @@ fn the_trash_and_an_undo_look_like_this() {
             "items": [{
                 "kind": "comment", "id": "4", "title": "Hm.", "by": "owner", "at": 1,
                 "holds": holds, "on": "TST-1", "author": "agent-a", "fact": null,
-                "project": null, "outside": true,
+                "project": null, "outside": true, "copy_with": [],
             }],
             "in_backups_until": 5, "other_copies": 3, "unfinished": true,
             "files_that_stay": { "sent_again": 1, "maybe_of_a_newer_copy": 2 },
@@ -452,8 +646,10 @@ fn the_trash_and_an_undo_look_like_this() {
         "kind": "team", "id": "TST", "title": "Test", "holds": holds,
         "held": [{
             "id": "TST-1", "title": "An issue", "outside": true, "crew": "agent-a", "check": false,
+            "since": 1234,
         }],
         "nowhere": ["agent-b"], "decisions": [{ "id": 5, "text": "Blue." }], "answer_on": "TST-2",
+        "copy_with": ["codex", "claude"],
     }]));
     same::<Emptied>(json!([{ "removed": 3, "finished": true, "changed_copies": 1 }]));
     let unknown = json!({ "kind": "issue", "id": "TST-1", "and": "more" });
@@ -461,7 +657,7 @@ fn the_trash_and_an_undo_look_like_this() {
     // Who has it only stands there if the owner was shown that somebody does.
     same::<ToTrash>(json!([
         { "kind": "issue", "id": "TST-1" },
-        { "kind": "issue", "id": "TST-1", "held_by": "agent-a" },
+        { "kind": "issue", "id": "TST-1", "held_by": { "crew": "agent-a", "since": 1234 } },
     ]));
     assert!(from_value::<ToTrash>(unknown).is_err());
     same::<ShownInTrash>(json!([{ "kind": "file", "id": "4", "at": 5 }]));

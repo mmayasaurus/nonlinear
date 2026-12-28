@@ -19,13 +19,14 @@ use common::edited::{
 use common::edits::basics;
 use common::kinds::all_kinds;
 use common::{
-    DAY, Step, World, create, led_by, new_issue, newest_event, parts, question, row_id, seed, step,
+    DAY, Step, World, create, led_by, link, new_issue, newest_event, parts, question, row_id,
+    see_a_pull, seed, step,
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     AccountMove, Actor, AiProgram, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow,
-    NewAccount, NewCrew, NewHandoff, Part, ProofFile, QUIET, Report, Rows, Sign, SignOn, Spot,
-    Start, Store, TrashKind, Trouble, WhichAccount,
+    NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows, Sign, SignOn,
+    Spot, Start, Store, TrashKind, Trouble, WhichAccount,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -86,6 +87,24 @@ fn touching(b: &Bench, path: &str) -> String {
 }
 
 // ---- That something changed ----
+
+#[test]
+fn the_newest_event_is_named_as_its_line_of_the_history_names_it() {
+    let b = Bench::quick();
+    b.store
+        .create_issue(&owner_ctx(), new_issue("An issue"), true)
+        .unwrap();
+    let newest = b.store.newest().unwrap();
+    assert_eq!(newest.event, newest_event(&b));
+    let line = &b.store.history(None, None, 1).unwrap()[0];
+    assert_eq!(
+        (newest.event, newest.at, &newest.what),
+        (line.event, line.at, &line.what)
+    );
+    // And when it is asked up to that number, as a window does after a start.
+    let again = &b.store.history(None, Some(newest.event + 1), 1).unwrap()[0];
+    assert_eq!((again.at, &again.what), (newest.at, &newest.what));
+}
 
 #[test]
 fn a_change_is_told_after_it_is_saved_and_never_before() {
@@ -212,6 +231,7 @@ fn signs_of_life_are_no_change() {
             at,
             issues: Vec::new(),
             parts: Vec::new(),
+            drafts: Vec::new(),
             too_many: false
         }
     );
@@ -268,6 +288,25 @@ fn what_was_there_before_the_start_is_not_told() {
 }
 
 // ---- What changed ----
+
+#[test]
+fn putting_an_issue_back_names_both_ends_of_every_link() {
+    let b = Bench::quick();
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    for kind in ["related", "duplicate", "blocks"] {
+        b.store.relate(&owner_ctx(), &one, kind, &two).unwrap();
+        for id in [&one, &two] {
+            trash(&b, TrashKind::Issue, id);
+            let (issues, _) = after(&b, || put_back(&b, TrashKind::Issue, id));
+            assert_eq!(
+                issues,
+                [one.as_str(), two.as_str()],
+                "{kind}, restored {id}"
+            );
+        }
+        b.store.unrelate(&owner_ctx(), &one, kind, &two).unwrap();
+    }
+}
 
 #[test]
 fn changes_name_each_issue_once() {
@@ -357,6 +396,26 @@ fn changes_name_each_issue_once() {
 }
 
 #[test]
+fn the_usual_settings_of_a_mac_model_show_in_chats() {
+    let b = Bench::quick();
+    seed(
+        &b,
+        "seed",
+        "INSERT INTO mac_models(name, added_at) VALUES('model-a', 1)",
+    );
+    let before = parts(&b);
+    let here = nonlinear_core::ChatPlace::Mac { model: 1 };
+    let warm = serde_json::from_value(json!({ "temperature": 0.5 })).unwrap();
+    let (_, told) = after(&b, || {
+        b.store
+            .set_tuning_usual(&owner_ctx(), &here, "model-a", &warm)
+            .unwrap();
+    });
+    assert!(told.contains(&Part::Chats));
+    assert_ne!(before[&Part::Chats], parts(&b)[&Part::Chats]);
+}
+
+#[test]
 fn changes_name_each_part_once() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
@@ -402,6 +461,14 @@ fn changes_name_each_part_once() {
     assert_eq!(backups, part(&[Part::Backups]));
     let pref = parts(&|| b.store.set_pref(&owner_ctx(), "theme", json!(1)).unwrap());
     assert_eq!(pref, part(&[Part::Prefs]));
+    let counting = parts(&|| b.store.count_tokens(&owner_ctx(), true).unwrap());
+    assert_eq!(counting, part(&[Part::Prefs]));
+    // Whoever types saves a draft at each pause. Nobody has to load anything else for that.
+    let draft = |value| common::keep(&b, "draft.TST-1.comment", value);
+    let written = parts(&|| draft(json!({ "from": "", "text": "Hm" })).unwrap());
+    assert_eq!(written, part(&[Part::Drafts]));
+    let away = parts(&|| draft(json!(null)).unwrap());
+    assert_eq!(away, part(&[Part::Drafts]));
     // A sleep is an event, and changes nothing that is shown.
     let slept = parts(&|| {
         b.sleep(DAY);
@@ -494,13 +561,25 @@ fn whoever_missed_that_the_trash_was_emptied_loads_everything() {
 /// The list of those who are retired says how much each of them finished.
 #[test]
 fn what_a_retired_one_finished_is_told_anew() {
+    let says_so = |b: &Bench, a: &Agent, id: &str| {
+        b.store.done(&a.ctx(), id, "It works.").unwrap();
+    };
+    let is_merged = |b: &Bench, _: &Agent, id: &str| {
+        link(b, "TST", &["a/b"]);
+        see_a_pull(b, "a/b", 1, id, PullState::Merged);
+    };
+    told_what_a_retired_one_finished(says_so);
+    told_what_a_retired_one_finished(is_merged);
+}
+
+fn told_what_a_retired_one_finished(finishes: impl Fn(&Bench, &Agent, &str)) {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
     let mut new = new_issue("Theirs");
     new.kind = Some("docs".into());
     let id = create(&b, new);
     claim(&b, &a, &id);
-    b.store.done(&a.ctx(), &id, "It works.").unwrap();
+    finishes(&b, &a, &id);
     let other = b.issue("Nobody's");
     trash(&b, TrashKind::Crew, a.id);
     let finished = || basics(&b).retired[0].finished;
@@ -1036,12 +1115,67 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     an_issue_goes_to_another_team(b, [&ctx(0), &ctx(1)], &mut says);
     all_goes_into_the_trash(b, &ctx(0), &mut says);
 
+    // What GitHub says. The team has the repositories `a/b` and `c/d` by now.
+    let three = b.issue("With a pull request");
+    let see = |state| common::see_a_pull(b, "a/b", 7, &three, state);
+    says(
+        &|| see(PullState::Open),
+        &[
+            ("system", "pull.new", "", "Pull request 7 of a/b is open"),
+            (
+                "system",
+                "issue.status",
+                "To do",
+                "In review, because of pull request 7",
+            ),
+        ],
+    );
+    says(
+        &|| see(PullState::Merged),
+        &[
+            (
+                "system",
+                "pull.change",
+                "",
+                "Pull request 7 of a/b was merged",
+            ),
+            (
+                "system",
+                "issue.status",
+                "In review",
+                "Needs a check, because of pull request 7",
+            ),
+        ],
+    );
+    says(
+        &|| common::see_a_new_name(b, "a/b", "a/c"),
+        &[
+            ("system", "repo.name", "a/b", "a/c"),
+            ("system", "team.repos", "a/b, c/d", "a/c, c/d"),
+        ],
+    );
+
     // What the owner chose, and what Nonlinear does by itself.
     let elsewhere = TempDir::new().unwrap();
     says(
         &|| b.store.set_pref(&owner(), "theme", json!("dark")).unwrap(),
         &[("owner", "pref.set", "", "theme")],
     );
+    let (off, on) = ("Tokens aren't counted", "Tokens are counted");
+    says(
+        &|| b.store.count_tokens(&owner(), true).unwrap(),
+        &[("owner", "tokens.count", off, on)],
+    );
+    // Which one, and never what is in it.
+    for value in [json!({ "from": "", "text": "A secret plan" }), json!(null)] {
+        says(
+            &|| {
+                let key = "draft.TST-1.comment";
+                common::keep(b, key, value.clone()).unwrap();
+            },
+            &[("owner", "draft.set", "", "draft.TST-1.comment")],
+        );
+    }
     let account = NewAccount {
         label: "Second".into(),
         program: AiProgram::Claude,
@@ -1127,6 +1261,91 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("system", "requests.forget", "", &replies),
         ],
     );
+    // Chats with AI models. Each line has the number of the chat, and no word of it.
+    let new = nonlinear_core::NewChat {
+        place: nonlinear_core::ChatPlace::Account {
+            program: nonlinear_core::AiProgram::Codex,
+            account: None,
+        },
+        model: "model-a".into(),
+    };
+    let it = "Chat number 1";
+    says(
+        &|| done(b.store.chat_new(&owner(), &new).unwrap()),
+        &[("owner", "chat.new", "", it)],
+    );
+    says(
+        &|| done(b.store.chat_say(&owner(), 1, "Hello?", &[]).unwrap()),
+        &[("owner", "chat.say", "", it)],
+    );
+    // The server takes the message and saves the words as they come, without a line.
+    let coming = b.store.chat_take(1).unwrap().unwrap();
+    b.store.chat_add(&[(coming, "Hello.".into())]).unwrap();
+    let whole = nonlinear_core::SaidState::Whole;
+    says(
+        &|| done(b.store.chat_said(coming, whole.clone()).unwrap()),
+        &[(
+            "system",
+            "chat.answer",
+            "",
+            "Chat number 1: the answer is there",
+        )],
+    );
+    // The owner asks again, and that answer ends too.
+    let again = std::cell::Cell::new(0);
+    says(
+        &|| again.set(b.store.chat_again(&owner(), 1).unwrap().unwrap()),
+        &[("owner", "chat.again", "", it)],
+    );
+    let stopped = nonlinear_core::SaidState::Stopped;
+    says(
+        &|| done(b.store.chat_said(again.get(), stopped.clone()).unwrap()),
+        &[(
+            "system",
+            "chat.answer",
+            "",
+            "Chat number 1: the answer stopped before its end",
+        )],
+    );
+    says(
+        &|| b.store.chat_rename(&owner(), 1, "Greetings").unwrap(),
+        &[("owner", "chat.name", "", it)],
+    );
+    let high: nonlinear_core::Tuning = serde_json::from_value(json!({ "effort": "high" })).unwrap();
+    says(
+        &|| b.store.chat_tune(&owner(), 1, &high, "Be short.").unwrap(),
+        &[("owner", "chat.tune", "", it)],
+    );
+    says(
+        &|| {
+            b.store
+                .set_tuning_usual(&owner(), &new.place, "model-b", &high)
+                .unwrap();
+        },
+        &[(
+            "owner",
+            "tuning.usual",
+            "",
+            "How new chats with a model are set",
+        )],
+    );
+    says(
+        &|| {
+            b.store
+                .chat_set_model(&owner(), 1, &new.place, "model-b")
+                .unwrap();
+        },
+        &[("owner", "chat.model", "", it)],
+    );
+    says(
+        &|| b.store.trash(&owner(), TrashKind::Chat, "1").unwrap(),
+        &[("owner", "chat.trash", it, "")],
+    );
+    says(
+        &|| b.store.put_back(&owner(), TrashKind::Chat, "1").unwrap(),
+        &[("owner", "chat.put_back", "", it)],
+    );
+
     let sha = b.store.view_issue(two).unwrap().attachments[0].versions[0]
         .sha
         .clone();
@@ -1525,6 +1744,7 @@ fn why_a_claim_ended_is_said_in_words() {
         "owner",
         "moved",
         "finished",
+        "merged",
         "waiting",
         "checked",
         "new status",
@@ -1673,4 +1893,49 @@ proptest! {
             }
         }
     }
+}
+
+/// A draft can be as long as a description, and somebody may have many. So a window is told
+/// which ones changed, and asks for those.
+#[test]
+fn the_drafts_that_changed_are_named() {
+    let b = Bench::quick();
+    let set = |key: &str, value| common::keep(&b, key, value).unwrap();
+    let text = |text: &str| json!({ "from": "", "text": text });
+    set("draft.TST-1.comment", text("One"));
+    let at = newest_event(&b);
+    assert_eq!(since(&b, at).drafts, [""; 0]);
+    set("draft.TST-2.description", text("Two"));
+    set("draft.TST-1.comment", text("One, longer"));
+    set("draft.TST-2.description", json!(null));
+    set("list.height", json!("wide"));
+    let changes = since(&b, at);
+    // Each once, by name. One that was put away is named too: whoever has it takes it off.
+    assert_eq!(
+        changes.drafts,
+        ["draft.TST-1.comment", "draft.TST-2.description"]
+    );
+    assert_eq!(changes.parts, [Part::Prefs, Part::Drafts]);
+    // And only those come back that were asked for and are there.
+    let named = |keys: &[&str]| -> Vec<(String, serde_json::Value)> {
+        let keys: Vec<String> = keys.iter().map(|key| (*key).to_owned()).collect();
+        let found = b.store.drafts_named(&keys).unwrap();
+        found.into_iter().map(|one| (one.key, one.value)).collect()
+    };
+    assert_eq!(
+        named(
+            &changes
+                .drafts
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+        ),
+        [("draft.TST-1.comment".to_owned(), text("One, longer"))]
+    );
+    // What isn't a draft doesn't come by this door.
+    assert_eq!(named(&["list.height", "draft.TST-9.comment"]), []);
+    // When nobody can tell what changed, no draft is named, and all have to be asked for.
+    let everything = since(&b, at + 1_000);
+    assert!(everything.too_many && everything.drafts.is_empty());
+    assert!(everything.parts.contains(&Part::Drafts));
 }

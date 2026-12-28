@@ -59,6 +59,7 @@ test('a day in full, for VoiceOver', () => {
 })
 
 test('what the region says about weeks and about days in numbers', () => {
+  const knowsWeeks = 'getWeekInfo' in Intl.Locale.prototype
   const [month, day, dots] = [
     { isDayFirst: false, hasDots: false }, { isDayFirst: true, hasDots: false }, { isDayFirst: true, hasDots: true },
   ]
@@ -74,7 +75,10 @@ test('what the region says about weeks and about days in numbers', () => {
     ['en-TR', 'mon', undefined],
     ['en-VN', 'mon', day],
     ['en-PE', 'sun', day],
-    ['en-MA', 'sun', day],
+    // A system that knows weeks itself says Monday for Morocco, which is right: WebKit does,
+    // and Node from 24 on. An older Node leaves it to the table of the date package, which
+    // has no line for Morocco, and that means Sunday.
+    ['en-MA', knowsWeeks ? 'mon' : 'sun', day],
     // It really is so there.
     ['en-PR', 'sun', month],
     ['en-PA', 'sun', month],

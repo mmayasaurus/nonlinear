@@ -26,4 +26,9 @@ handoffs: Array<Handoff>,
  * The IDs of the issues it had and has now let go, because it has its own
  * open question on each and has taken this one instead.
  */
-let_go: Array<string>, };
+let_go: Array<string>, 
+/**
+ * The name of the issue's project if it is paused when the agent asks.
+ * The agent may already have the issue when the owner pauses the project.
+ */
+paused_project?: string | null, };

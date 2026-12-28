@@ -448,11 +448,7 @@ fn said(which: WhichAccount, label: &str) -> Value {
 
 /// How an account is written where only a word fits: `claude`, or `claude/7`.
 fn key(which: WhichAccount) -> String {
-    let program = which.program.word();
-    match which.id {
-        Some(id) => format!("{program}/{id}"),
-        None => program.into(),
-    }
+    crate::limits::key(which.program, which.id)
 }
 
 /// A folder keeps its unique name through a rename or a move. Check it while the
@@ -937,7 +933,7 @@ fn is_free(there: Vec<Account>, label: &str, own: Option<WhichAccount>) -> Resul
     }
 }
 
-fn all(conn: &Connection) -> Result<Vec<Account>, CoreError> {
+pub(crate) fn all(conn: &Connection) -> Result<Vec<Account>, CoreError> {
     Ok(Kept::read(conn)?.list())
 }
 

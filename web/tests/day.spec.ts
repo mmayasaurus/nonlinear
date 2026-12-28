@@ -806,6 +806,8 @@ async function pressTwice(page: Page, on: Locator): Promise<number> {
     const began: number[] = []
     Object.assign(window, { began })
     window.addEventListener('pointerdown', () => began.push(performance.now()), true)
+    // A press that is held back never gets as far as the line above.
+    window.addEventListener('nonlinear-press-held', () => began.push(performance.now()))
   })
   for (let i = 0; i < 2; i++) await page.mouse.click(x + width / 2, y + height / 2)
   const [first = 0, second = Infinity] = await page.evaluate(() => (window as unknown as { began: number[] }).began)

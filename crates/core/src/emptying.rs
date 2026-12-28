@@ -37,7 +37,8 @@ use crate::trash::{Binned, in_events, may_use_it, table, word};
 use crate::undo_rules::GONE;
 use crate::views::branch_name;
 use crate::{
-    CoreError, Ctx, Emptied, Field, FilesThatStay, Ms, ShownInTrash, Store, TrashKind, Tx, search,
+    CoreError, Ctx, Emptied, Field, FilesThatStay, Ms, ShownInTrash, Store, TrashKind, Tx,
+    chat_search, search,
 };
 
 /// Where the note is that something has to be finished.
@@ -530,6 +531,9 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
             .collect::<Vec<_>>();
         statement.execute(used.as_slice())?;
     }
+    if going.of(TrashKind::Team).next().is_some() {
+        repositories_of_nobody(tx.conn)?;
+    }
     for (kind, of) in [
         (TrashKind::Issue, "issue"),
         (TrashKind::Comment, "comment"),
@@ -542,6 +546,10 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     // The words of rows that are gone stay in the index until it is built anew.
     tx.conn
         .execute("INSERT INTO search(search) VALUES('rebuild')", [])?;
+    // Chats are found in a table of their own, and its index keeps words in the same way.
+    if going.of(TrashKind::Chat).next().is_some() {
+        chat_search::take_out(tx.conn, &going.list(TrashKind::Chat))?;
+    }
     blank_the_history(tx, &going)?;
     blank_the_replies(tx.conn)?;
     todo.save(tx)?;
@@ -588,6 +596,21 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         TrashKind::Issue,
         "DELETE FROM issue_labels WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        // The branch of a pull request is often called like its issue. One that is about
+        // another issue too stays as it is, because that issue shows it. `pulls.rs` keeps no
+        // words of one that belongs to no issue, so the next look doesn't bring them back.
+        TrashKind::Issue,
+        "UPDATE pull_requests SET title = '', branch = ''
+         WHERE id IN (SELECT pull_id FROM issue_pulls
+                 WHERE issue_id IN (SELECT value FROM json_each(:these)))
+             AND id NOT IN (SELECT pull_id FROM issue_pulls
+                 WHERE issue_id NOT IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM issue_pulls WHERE issue_id IN (SELECT value FROM json_each(:these))",
     ),
     (
         TrashKind::Issue,
@@ -669,6 +692,32 @@ const BLANK: &[(TrashKind, &str)] = &[
         TrashKind::Team,
         "UPDATE statuses SET name = ' ' || id
          WHERE team_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        // Where its model was stays: that is no word of it. The name of the model can be one.
+        TrashKind::Chat,
+        "UPDATE chats SET name = '', named = 0, model = '', tuning = '{}', instructions = '',
+             their_id = NULL, copies = '[]', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Chat,
+        "DELETE FROM chat_files WHERE said_id IN (SELECT id FROM chat_said
+             WHERE chat_id IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Chat,
+        "DELETE FROM chat_said WHERE chat_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        // What the owner had begun to write there, which the window keeps under this name.
+        TrashKind::Chat,
+        "DELETE FROM prefs WHERE key IN
+             (SELECT 'draft.chat.' || value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Team,
+        "DELETE FROM repo_teams WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
 ];
 
@@ -959,6 +1008,47 @@ fn names_in_notices(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// A repository that no team has any more goes with its team, and with it what was known of its
+/// pull requests: all of that is on GitHub. If an issue that stays has one of them, the
+/// repository stays too.
+fn repositories_of_nobody(conn: &Connection) -> Result<(), CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT id FROM repos
+         WHERE NOT EXISTS(SELECT 1 FROM repo_teams
+                 WHERE repo_id = repos.id AND linked_at IS NOT NULL)
+             AND NOT EXISTS(SELECT 1 FROM pull_requests JOIN issue_pulls ON pull_id = pull_requests.id
+                 WHERE repo_id = repos.id)",
+    )?;
+    let repos = statement
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<Vec<i64>, _>>()?;
+    let repos = json!(repos).to_string();
+    // Those that other teams once had.
+    conn.execute(
+        "DELETE FROM repo_teams WHERE repo_id IN (SELECT value FROM json_each(?1))",
+        [&repos],
+    )?;
+    conn.execute(
+        "DELETE FROM pull_commits WHERE pull_id IN (SELECT id FROM pull_requests
+             WHERE repo_id IN (SELECT value FROM json_each(?1)))",
+        [&repos],
+    )?;
+    conn.execute(
+        "DELETE FROM pull_requests WHERE repo_id IN (SELECT value FROM json_each(?1))",
+        [&repos],
+    )?;
+    conn.execute(
+        "DELETE FROM repos WHERE id IN (SELECT value FROM json_each(?1))",
+        [&repos],
+    )?;
+    // Every other event has only its number.
+    blank(
+        conn,
+        "kind = 'repo.name' AND after ->> 'repo' IN (SELECT value FROM json_each(?2))",
+        repos,
+    )
+}
+
 /// The files of what goes, each as it is now. One that something else has too stays all the
 /// same: that is looked at once more right before they go.
 fn its_files(
@@ -967,11 +1057,14 @@ fn its_files(
     going: &Going,
 ) -> Result<BTreeMap<String, i64>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT DISTINCT sha FROM attachment_versions
-         WHERE attachment_id IN (SELECT value FROM json_each(?1))",
+        "SELECT sha FROM attachment_versions
+         WHERE attachment_id IN (SELECT value FROM json_each(?1))
+         UNION SELECT sha FROM chat_files WHERE said_id IN (SELECT id FROM chat_said
+             WHERE chat_id IN (SELECT value FROM json_each(?2)))",
     )?;
+    let lists = [going.list(TrashKind::File), going.list(TrashKind::Chat)];
     let hashes = statement
-        .query_map([going.list(TrashKind::File)], |r| r.get(0))?
+        .query_map(lists, |r| r.get(0))?
         .collect::<Result<Vec<String>, _>>()?;
     let found = hashes.into_iter().filter_map(|sha| {
         let written = written_at(dir, &sha)?;
@@ -1048,13 +1141,19 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         TrashKind::Label,
         TrashKind::Fact,
         TrashKind::Team,
+        // Those of a chat have its number and no word. They go like the others, so that
+        // every line about something that is gone says the same.
+        TrashKind::Chat,
     ] {
         if going.of(kind).next().is_none() {
             continue;
         }
+        // A join and its undo have only numbers. Even after a label is gone,
+        // they still say which earlier joins have to stay as they are.
         let name = in_events(kind);
         let condition = format!(
-            "kind LIKE '{name}.%' AND coalesce(after ->> '{name}', before ->> '{name}')
+            "kind LIKE '{name}.%' AND kind NOT IN ('label.join', 'label.unjoin')
+                 AND coalesce(after ->> '{name}', before ->> '{name}')
                  IN (SELECT value FROM json_each(?2))"
         );
         blank(conn, &condition, going.list(kind))?;
@@ -1071,11 +1170,12 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
 }
 
 /// Saved replies are only copies, for a request that is repeated. Nobody can tell which of
-/// them has something of this in it, so all go that have any words. Whoever repeats such a
-/// request hears that it was done, and it isn't done again.
+/// them has something of this in it, so all go that have any words. A filing keeps only
+/// the issue ID and the event number. Neither gives away what was removed.
 fn blank_the_replies(conn: &Connection) -> Result<(), CoreError> {
     conn.execute(
         "UPDATE requests SET reply = ?1 WHERE reply <> ?1 AND json_type(reply) IN ('object', 'array')
+             AND op <> 'create_issue'
              AND EXISTS(SELECT 1 FROM json_tree(reply) WHERE type = 'text')",
         [GONE],
     )?;

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AiProgram, CrewView, IssueRow, Ms};
+use crate::{AiProgram, CrewView, IssueRow, Ms, PullMark};
 
 /// One of the crew, and what it is doing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -35,6 +35,12 @@ pub struct AgentWork {
     pub owns: Vec<IssueRow>,
     /// The newest first. An issue that it has or checks now isn't in here.
     pub lately: Vec<Lately>,
+    /// The pull requests of the issues that it works on, or was the last to work on, also if
+    /// that was long ago. The first 10 of them, as in the row of an issue. Whoever only checks
+    /// an issue has none of it.
+    pub pulls: Vec<PullMark>,
+    /// How many there are, with those that aren't in `pulls`.
+    pub pulls_in_all: u32,
     /// How many of its questions wait for the owner.
     pub waiting_on_you: u32,
     /// Each issue in `has` and `checks`, by its ID, and the session that has it.

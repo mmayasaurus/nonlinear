@@ -11,14 +11,24 @@
 
 mod common;
 
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
+use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::{
+    Actor, AiProgram, ChatFind, ChatPlace, Ctx, Home, Limit, NewChat, NewChatFile, SaidState,
+    Store, SystemClock, TrashKind, Tuning,
+};
+use nonlinear_server::{Source, read_session_files};
+use rusqlite::types::Value as Cell;
+use rusqlite::{Connection, Row};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 
-use rusqlite::Row;
-use rusqlite::types::Value as Cell;
 use serde_json::{Value, json};
 
 use common::kept::{files_are_whole, fits_together};
@@ -27,6 +37,62 @@ use common::timed::Timed;
 use common::{Agent, Look};
 
 const TEXT: &str = include_str!("../../core/src/before_start_read_me.txt");
+const CHAT_FILE: &str = "The words on the sign are Café and 漢字.";
+
+// Only while the server is away. It has no calls for chats yet.
+fn open(place: &Place) -> Store {
+    let store = Store::open(Home::open(&place.data).unwrap(), Arc::new(SystemClock)).unwrap();
+    store.start_worked().unwrap();
+    store
+}
+
+fn some_chats(place: &Place) {
+    let store = open(place);
+    // There is no call yet to put a model on this Mac or take it away.
+    let sql = "INSERT INTO mac_models(name, folder, added_at, trashed_at)
+               VALUES('local-a', '/models/a', ?1 - 1000, ?1)";
+    store
+        .write(&owner_ctx(), "seed", &sql, |tx| {
+            tx.conn.execute(sql, [tx.now])?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+
+    let new = NewChat {
+        place: ChatPlace::Account {
+            program: AiProgram::ALL[0],
+            account: None,
+        },
+        model: "model-a".into(),
+    };
+    let usual = Tuning(BTreeMap::from([("temperature".into(), json!(0.5))]));
+    store
+        .set_tuning_usual(&owner_ctx(), &new.place, &new.model, &usual)
+        .unwrap();
+    let chat = store.chat_new(&owner_ctx(), &new).unwrap();
+    let (sha, _) = store.save_blob(&owner_ctx(), CHAT_FILE.as_bytes()).unwrap();
+    let file = NewChatFile {
+        name: "sign.txt".into(),
+        sha,
+    };
+    let question = store
+        .chat_say(&owner_ctx(), chat, "What does the sign say?", &[file])
+        .unwrap();
+    let answer = store.chat_take(question).unwrap().unwrap();
+    let refused = store
+        .chat_add(&[(answer, "Café and 漢字.".into())])
+        .unwrap();
+    assert!(refused.is_empty());
+    assert!(store.chat_said(answer, SaidState::Whole).unwrap());
+
+    let other = store.chat_new(&owner_ctx(), &new).unwrap();
+    store
+        .chat_rename(&owner_ctx(), other, "An earlier draft")
+        .unwrap();
+    store
+        .trash(&owner_ctx(), TrashKind::Chat, &other.to_string())
+        .unwrap();
+}
 
 /// What is done here has to be in the text, wherever its lines end.
 fn says(words: &str) {
@@ -52,6 +118,56 @@ struct Made {
     files: BTreeMap<(i64, i64), Vec<u8>>,
 }
 
+/// How full the plans are, and what was read and written, counted from made-up session files.
+/// Nothing asks for any of this yet, so it is put there without a server.
+fn what_nobody_asks_for_yet(place: &Place) {
+    let home = Home::open(&place.data).unwrap();
+    let store = Store::open(home, Arc::new(SystemClock)).unwrap();
+    let limit = Limit {
+        name: "This week".into(),
+        used: 40.0,
+        window: None,
+        full_again: None,
+    };
+    store
+        .save_limits(AiProgram::Claude, None, &[limit])
+        .unwrap();
+
+    let owner = Ctx {
+        actor: Actor::Owner,
+        session: None,
+        request_id: None,
+    };
+    store.count_tokens(&owner, true).unwrap();
+    let programs = place.top.join("sessions of the programs");
+    let sources = [Source {
+        program: AiProgram::Claude,
+        account: None,
+        home: programs.clone(),
+    }];
+    let counts = || read_session_files(&store, &sources, &TimeZone::UTC, &|| false).unwrap();
+    let project = programs.join("projects/one");
+    fs::create_dir_all(&project).unwrap();
+    let answer = |days_ago: i64| {
+        let at = Timestamp::now() - SignedDuration::from_hours(24 * days_ago);
+        json!({
+            "type": "assistant", "sessionId": format!("run-{days_ago}"), "timestamp": at.to_string(),
+            "message": {
+                "id": format!("msg_{days_ago}"), "model": "claude-opus-5-6",
+                "usage": { "input_tokens": 5, "output_tokens": 7 }
+            }
+        })
+    };
+    // One that counts, and one that nobody understands.
+    let odd = json!({ "type": "assistant", "message": { "usage": { "output_tokens": "7" } } });
+    let lines = format!("{}\n{odd}\n", answer(0));
+    fs::write(project.join("new.jsonl"), lines).unwrap();
+    assert_eq!(counts().too_old, 0);
+    // One that came too late, so the sum of its day isn't known.
+    fs::write(project.join("old.jsonl"), format!("{}\n", answer(20))).unwrap();
+    assert_eq!(counts().too_old, 1);
+}
+
 /// Sends a file and attaches it nowhere, as an agent whose `non` is stopped in between.
 fn sends_a_file(server: &Running, content: &str) {
     let mut stream = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
@@ -70,6 +186,32 @@ fn sends_a_file(server: &Running, content: &str) {
     assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
 }
 
+/// A pull request of an issue, with a commit that came later. The finished server asks nobody
+/// about any yet, so this is written beside it, as it would write it.
+fn a_pull_request(server: &Running, place: &Place, id: &str) {
+    let link = json!({ "field": "repos", "from": [], "to": ["somebody/something"] });
+    let edit = json!([{ "what": { "team": "TST" }, "changes": [link] }]);
+    owner(server, json!({ "edit": edit }));
+    let conn = Connection::open(place.data.join(DATABASE)).unwrap();
+    conn.busy_timeout(Duration::from_secs(60)).unwrap();
+    let rows = "
+        BEGIN IMMEDIATE;
+        INSERT INTO repos(id, github_id, name, default_branch)
+            VALUES(1, 5, 'somebody/something', 'main');
+        INSERT INTO repo_teams(team_id, repo_id, linked_at)
+            SELECT id, 1, 1000 FROM teams WHERE prefix = 'TST';
+        INSERT INTO pull_requests(id, repo_id, number, title, branch, state, into_default,
+                commit_id, updated_at, ready_at)
+            VALUES(1, 1, 7, 'Say hello', 'a-branch', 'open', 1, '1234567', 3000, 2000);
+        INSERT INTO pull_commits(pull_id, after, seen_at) VALUES(1, 2000, 3000);
+        COMMIT;";
+    conn.execute_batch(rows).unwrap();
+    let tie = "INSERT INTO issue_pulls(issue_id, pull_id)
+               SELECT issues.id, 1 FROM issues JOIN teams ON teams.id = team_id
+               WHERE prefix || '-' || number = ?1";
+    assert_eq!(conn.execute(tie, [id]).unwrap(), 1);
+}
+
 /// Makes some of everything that Nonlinear keeps.
 fn some_of_everything(server: &Running, place: &Place) -> Made {
     assert_eq!(server.add_team("TST").0, 200);
@@ -86,6 +228,16 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
         agent.ok(&["sign-on"]);
         agent
     });
+    // One of them was there before, in a run that its program had given a name.
+    b.ok(&["sign-off"]);
+    let mut in_a_run = b.command(&["sign-on"]);
+    let signed_on = in_a_run
+        .env("CLAUDE_CODE_SESSION_ID", "run-0")
+        .output()
+        .unwrap();
+    assert!(signed_on.status.success(), "{signed_on:?}");
+    b.ok(&["sign-off"]);
+    b.ok(&["sign-on"]);
     let about = json!([
         { "field": "orchestrator", "from": null, "to": "agent-b" },
         { "field": "labels", "from": null, "to": { "add": ["Kind › Big"], "remove": [] } },
@@ -205,6 +357,7 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
     let event = owner(server, json!({ "edit": edit }))[0].clone();
     owner(server, json!({ "owner": { "undo": { "event": event } } }));
     sends_a_file(server, "nobody has attached this yet");
+    a_pull_request(server, place, &free);
 
     // Last, because this one is still being worked on when the backup is made.
     let file = file.to_string();
@@ -285,6 +438,8 @@ fn newest_backup(data: &Path) -> PathBuf {
 fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     let _timed = Timed::new("restore");
     let old = Place::new();
+    some_chats(&old);
+    what_nobody_asks_for_yet(&old);
     let mut server = Running::start(&old.top);
     server.is_quiet();
     let made = some_of_everything(&server, &old);
@@ -339,6 +494,27 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     restored.stops();
     is_the_same(&Look::at(&old.data), &Look::at(&new.data));
 
+    let chats = |place: &Place| {
+        let store = open(place);
+        let list = store.chats(&ChatFind::default()).unwrap();
+        assert_eq!(list.chats.len(), 1);
+        assert_eq!(list.in_trash, 1);
+        let page = store.chat(list.chats[0].id, None).unwrap();
+        let (_, sha) = store.chat_file(page.said[0].files[0].id).unwrap();
+        assert_eq!(
+            fs::read(store.blob_path(&sha).unwrap()).unwrap(),
+            CHAT_FILE.as_bytes()
+        );
+        let find = ChatFind {
+            words: "漢字".into(),
+            limit: 0,
+        };
+        let found = store.chats(&find).unwrap();
+        assert_eq!(found.chats[0].id, page.chat.id);
+        (list, page, found)
+    };
+    assert_eq!(chats(&old), chats(&new));
+
     // The agents are where they were, and only Nonlinear's data folder is another one.
     let restored = Running::start(&new.top);
     let [a, b] = ["agent-a", "agent-b"].map(|name| Agent::at(&old, Some(name)).with_data_in(&new));
@@ -352,6 +528,11 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     assert!(
         said.err.starts_with(&format!("\"agent-a\" has {whole}, ")),
         "{said:?}"
+    );
+    let shown = &is[&format!("view {free}")]["pulls"][0];
+    assert_eq!(
+        (&shown["number"], &shown["state"]),
+        (&json!(7), &json!("open"))
     );
     // What was in the trash comes back out of it as it was.
     let (trashed, shows) = &made.trashed;
@@ -383,6 +564,8 @@ fn is_the_same(old: &Look, new: &Look) {
             "crew_keys" => "SELECT id, crew_id, hash, created_at FROM crew_keys ORDER BY id",
             // When Nonlinear was last there.
             "settings" => "SELECT * FROM settings WHERE key <> 'last_tick'",
+            // It has only the one column.
+            "token_gaps" => "SELECT day FROM token_gaps ORDER BY day",
             table => &format!("SELECT * FROM {table} ORDER BY 1, 2"),
         };
         let mut statement = look.conn.prepare(sql).unwrap();

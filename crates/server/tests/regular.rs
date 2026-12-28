@@ -417,7 +417,7 @@ fn a_job_that_fails_is_told_once_and_tried_again() {
 #[test]
 fn a_round_after_the_last_step_is_no_trouble() {
     let mut b = Bench::new();
-    b.store.stop_saving();
+    b.store.stop_saving().unwrap();
     assert!(b.round(), "a backup needs nothing to be saved");
     let lines = b.lines.all();
     assert!(
@@ -431,13 +431,17 @@ fn a_round_after_the_last_step_is_no_trouble() {
 fn old_replies_go_by_themselves() {
     let mut b = Bench::new();
     b.round();
-    let replies = |b: &Bench| common::one::<i64>(&b.store, "SELECT count(*) FROM requests");
+    let replies = |b: &Bench| common::one::<i64>(&b.store, "SELECT count(reply) FROM requests");
     assert_eq!(replies(&b), 2);
     for _ in 0..8 {
         b.clock.clock.advance(24 * HOUR);
         b.round();
     }
     assert_eq!(replies(&b), 0);
+    assert_eq!(
+        common::one::<i64>(&b.store, "SELECT count(*) FROM requests"),
+        2
+    );
 }
 
 #[test]

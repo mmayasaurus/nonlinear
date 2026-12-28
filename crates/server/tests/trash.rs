@@ -19,7 +19,7 @@ use common::{Agent, Server, request};
 use futures_util::stream;
 use http_body_util::BodyExt;
 use nonlinear_core::testing::{owner_ctx, shown};
-use nonlinear_core::{CoreError, Home, Limits, Spot, Store, Trouble, UNKNOWN_KEY};
+use nonlinear_core::{CoreError, Home, Limits, Spot, Store, Trouble};
 use nonlinear_server::{AskedOfMac, Jobs};
 use nonlinear_wire::{PLACE_HEADER, Place, TrashId, TrashKind, name_key};
 use rusqlite::Connection;
@@ -132,11 +132,28 @@ async fn whoever_is_retired_while_their_request_arrives_is_nobody_that_is_known(
     let call = request(Method::POST, "/v1/call", Some(&a.key));
     let refused = s.send(call.body(look).unwrap()).await;
     assert_eq!(refused.notice(), None);
-    assert_eq!(refused.refused(401), UNKNOWN_KEY);
+    assert_eq!(refused.stand_down(), Some("retired"));
+    assert_eq!(refused.refused(409), nonlinear_wire::retired("agent-a"));
     let file = request(Method::PUT, "/v1/blobs", Some(&b.key));
     let file = file.body(sent_too_late(&s, 2, b"hello".into())).unwrap();
-    assert_eq!(s.send(file).await.refused(401), UNKNOWN_KEY);
+    assert_eq!(
+        s.send(file).await.refused(409),
+        nonlinear_wire::retired("agent-b")
+    );
     assert_eq!(s.one::<i64>("SELECT count(*) FROM sent_files"), 0);
+}
+
+#[tokio::test]
+async fn a_retired_agent_gets_no_word_about_an_earlier_try() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    let claim = json!({ "claim": { "id": s.issue("one").await } });
+    let call = json!({ "request_id": Uuid::new_v4(), "place": a.place(), "op": claim });
+    let body = sent_too_late(&s, 1, serde_json::to_vec(&call).unwrap());
+    let request = request(Method::POST, "/v1/call", Some(&a.key));
+    let refused = s.send(request.body(body).unwrap()).await;
+    assert_eq!(refused.stand_down(), Some("retired"));
+    assert_eq!(refused.body.get("nothing_done"), None, "{}", refused.body);
 }
 
 /// Whether the disk that every folder called `asleep` is on was asked for something, and
@@ -179,10 +196,10 @@ async fn whoever_is_retired_while_their_folder_is_looked_up_gets_no_file() {
         trashed.unwrap();
     };
     let (refused, ()) = tokio::join!(s.raw(fetch), retire);
-    assert_eq!(refused.status(), 401);
+    assert_eq!(refused.status(), 409);
     let why = refused.into_body().collect().await.unwrap().to_bytes();
     let why: Value = serde_json::from_slice(&why).unwrap();
-    assert_eq!(why["message"], UNKNOWN_KEY);
+    assert_eq!(why["message"], nonlinear_wire::retired("agent-a"));
 }
 
 /// As long as the file still has the key of somebody who is retired, nobody comes back.
@@ -422,7 +439,9 @@ async fn the_jobs_forget_the_folder_of_an_agent_that_has_left() {
     let on = json!({ "sign_on": { "hooked": false, "wrapped": false, "take_over": false } });
     s.call(&agent, on).await.ok();
     s.call(&agent, json!({ "claim": { "id": id } })).await.ok();
-    let goes = json!([{ "kind": "issue", "id": id, "held_by": "agent-a" }]);
+    let since = s.store.view_issue(&id).unwrap().claim.unwrap().since;
+    let held_by = json!({ "crew": "agent-a", "since": since });
+    let goes = json!([{ "kind": "issue", "id": id, "held_by": held_by }]);
     s.call(&s.owner(), json!({ "owner": { "trash": goes } }))
         .await
         .ok();

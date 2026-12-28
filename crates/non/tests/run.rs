@@ -915,11 +915,18 @@ fn a_retired_agent_is_started_on_no_account() {
     let id: i64 = store
         .read(|conn| Ok(conn.query_row(sql, [&name], |r| r.get(0))?))
         .unwrap();
-    let kind = nonlinear_core::TrashKind::Crew;
-    store.trash(&owner_ctx(), kind, &id.to_string()).unwrap();
+    // Retiring through the server takes the key out of the file too.
+    let it = json!({ "kind": "crew", "id": id.to_string() });
+    team.owner(json!({ "owner": { "trash": [it] } }));
     let said = says(&a, &[], "echo ran");
-    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+    assert_eq!((said.code, said.out.as_str()), (Some(2), ""), "{said:?}");
+    assert!(said.err.contains("STAND DOWN"), "{said:?}");
     assert!(said.err.contains("Nothing was started."), "{said:?}");
+    let help = a.does(&["run", "--help"]);
+    assert!(
+        help.contains("2 you are retired or already at work in another run"),
+        "{help}"
+    );
 }
 
 #[test]
@@ -1564,6 +1571,9 @@ fn a_companion_is_heard_after_retirement() {
         let id = sessions(a, "crew_id")[0][0].to_string();
         a.team
             .owner(json!({"owner": {"trash": [{"kind": "crew", "id": id}]}}));
+        let again = says(a, &[], "echo ran");
+        assert_eq!((again.code, again.out.as_str()), (Some(2), ""), "{again:?}");
+        assert!(again.err.contains("STAND DOWN"), "{again:?}");
     });
 }
 

@@ -115,7 +115,7 @@ async fn nothing_goes_on_once_the_data_folder_is_elsewhere() {
         moves: Vec::new(),
     };
     let window = app.settings.window.as_ref().unwrap();
-    let answer = crate::window::answer(&app, window, op, owner_ctx(), None).await;
+    let answer = crate::window::answer(&app, window, op, owner_ctx(), None, &mut None).await;
     assert_eq!(
         answer.unwrap_err().status,
         axum::http::StatusCode::SERVICE_UNAVAILABLE

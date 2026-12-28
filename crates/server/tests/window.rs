@@ -625,10 +625,56 @@ fn a_page_whose_key_is_from_before_hears_what_to_do() {
     ];
     let got = s.send("POST /v1/call", &headers, &s.call_as_json(&json!("whoami")));
     let why = got.refused(401);
+    // In that order: whoever closes it first loses what is only in it.
+    let (copy, close) = (
+        why.find("Copy what isn’t saved"),
+        why.find("close the window"),
+    );
+    assert!(copy.is_some() && copy < close, "{why}");
     assert!(why.contains("open a new one"), "{why}");
 }
 
 // ---- What the window sees ----
+
+#[test]
+fn whatever_the_window_is_told_names_the_newest_event() {
+    let s = open();
+    let id = s.issue("one");
+    let line = |s: &Open| {
+        let lines = s
+            .asks(&json!({ "history": { "issue": null, "limit": 1 } }))
+            .ok();
+        let line = &lines[0];
+        json!({ "event": line["event"], "at": line["at"], "what": line["what"] })
+    };
+    let first = line(&s);
+    assert_eq!(
+        first["event"],
+        common::one::<i64>(&s.store, "SELECT max(id) FROM events")
+    );
+    // Whatever it asks, and what its stream says.
+    assert_eq!(s.window(&json!("whoami")).json()["newest"], first);
+    assert_eq!(s.asks(&json!("basics")).json()["newest"], first);
+    let mut following = s.follow(0);
+    assert_eq!(following.next().unwrap()["newest"], first);
+
+    // The answer to a change names the event of that change already.
+    let edit = json!({ "edit": [{ "what": { "issue": id }, "changes": [
+        { "field": "title", "from": "one", "to": "another" },
+    ] }] });
+    let answer = s.window(&edit).json();
+    let second = line(&s);
+    assert_ne!(second, first);
+    assert_eq!(second["what"], "issue.title");
+    assert_eq!(answer["newest"], second);
+    assert_eq!(following.next().unwrap()["newest"], second);
+
+    // A program hears nothing of it, and what is refused doesn't say it.
+    let program = s.call(&s.owner_key(), &json!("whoami")).json();
+    assert_eq!(program.get("newest"), None);
+    let refused = s.asks(&json!({ "history": { "issue": "TST-9", "limit": 5 } }));
+    assert_eq!((refused.status, refused.json().get("newest")), (404, None));
+}
 
 #[test]
 fn whatever_the_window_asks_for_says_in_which_life_of_the_server_that_is() {
@@ -665,6 +711,54 @@ fn whatever_the_window_asks_for_says_in_which_life_of_the_server_that_is() {
         s.asks(&json!("basics")).ok()["prefs"]["list"]["by"],
         "priority"
     );
+}
+
+/// Two windows with the same draft: the one that doesn't know of the other's text is told
+/// what is there, and nothing is written over.
+#[test]
+fn a_window_that_saves_a_draft_over_another_windows_text_is_told_what_is_there() {
+    let s = open();
+    let key = "draft.TST-1.comment";
+    let set = |there: Value, text: &str| {
+        let value = json!({ "from": "", "text": text });
+        s.asks(&json!({ "set_draft": { "key": key, "there": there, "value": value } }))
+    };
+    assert_eq!(set(json!(null), "Begun in one window").status, 200);
+    let refused = set(json!(null), "Begun in another");
+    assert_eq!(refused.status, 409, "{}", refused.json());
+    assert_eq!(
+        refused.json()["message"],
+        "That draft says something else by now, so nothing was saved. Look at what is there \
+         now, then decide."
+    );
+    assert_eq!(
+        refused.json()["detail"],
+        json!({ "draft": key, "now": { "from": "", "text": "Begun in one window" } })
+    );
+    // It is told with the life of the server, as every answer to the window.
+    assert!(refused.json()["life"].is_string(), "{}", refused.json());
+    assert_eq!(
+        set(json!("Begun in one window"), "Both of them").status,
+        200
+    );
+    assert_eq!(
+        s.asks(&json!("drafts")).ok()[0]["value"]["text"],
+        "Both of them"
+    );
+    // Putting it away says which text is meant, and a no means that it stays.
+    let away = |there: &str| {
+        s.asks(&json!({ "set_draft": { "key": key, "there": there, "value": null } }))
+    };
+    assert_eq!(
+        away("Begun in one window").json()["detail"]["now"]["text"],
+        "Both of them"
+    );
+    assert_eq!(away("Both of them").status, 200);
+    let late = set(json!("Both of them"), "Written on");
+    assert_eq!(late.json()["detail"], json!({ "draft": key, "now": null }));
+    // A draft isn't kept as a choice, where nobody would say what is there.
+    let unasked = json!({ "set_pref": { "key": key, "value": { "from": "", "text": "x" } } });
+    assert_eq!(s.asks(&unasked).status, 400);
 }
 
 #[test]

@@ -101,6 +101,8 @@ impl ClientError {
             // The server looks whether it has answered this request before it makes
             // anybody stand down. So it hasn't, and nothing was done.
             ClientError::Refused(body) if body.stand_down.is_some() => ClientError::Refused(body),
+            // Or it says so itself.
+            ClientError::Refused(body) if body.nothing_done => ClientError::Refused(body),
             unsure if unsure.is_unsure() => unsure,
             error => ClientError::Later(Box::new(error)),
         }
@@ -291,6 +293,14 @@ impl Client {
                 .send(&call[..]);
             reply(answer, patience)
         })
+    }
+
+    /// The name of whoever the owner has retired under this name, as it is kept. Nothing if
+    /// nobody was, or if that can't be found out now.
+    pub(crate) fn retired(&mut self, place: &Place, name: &str) -> Option<String> {
+        let op = Op::Retired { name: name.into() };
+        let reply = self.call(place, op, Duration::ZERO).ok()?;
+        shaped::<Option<String>>(&reply.ok)?
     }
 
     /// Says that a notice was read. It is tried once and briefly, and whatever comes

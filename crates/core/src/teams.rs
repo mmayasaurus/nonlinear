@@ -66,6 +66,11 @@ pub(crate) struct Way {
     pub finished_at: Option<Ms>,
     /// It goes back to where it was. So nobody says anything about the work with it.
     pub back: bool,
+    /// The number of the pull request that moves it, if one does. The history says so.
+    pub pull: Option<u32>,
+    /// Only a claim has ended. Nobody has said anything about the work with it, and the history
+    /// keeps that apart from a status that somebody chose.
+    pub let_go: bool,
 }
 
 impl Store {
@@ -132,8 +137,16 @@ pub(crate) fn only_team(tx: &Tx) -> Result<i64, CoreError> {
                 [],
                 |r| r.get(0),
             )?;
+            let had_one: bool = tx.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM teams WHERE trashed_at IS NOT NULL
+                     AND emptied_at IS NULL)",
+                [],
+                |r| r.get(0),
+            )?;
             if any {
                 "Every team you work in is in the trash. Name another one.".into()
+            } else if had_one {
+                "Every team is in the trash. The owner has to put one back, or add one.".into()
             } else {
                 "There is no team yet. The owner has to add one first.".into()
             }
@@ -273,7 +286,8 @@ pub(crate) fn hand_to_checkers(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     move_issue(tx, issue, claims::NEEDS_CHECK, way)
 }
 
-fn move_issue(tx: &Tx, issue: i64, kind: &str, way: Way) -> Result<(), CoreError> {
+/// Moves an issue to its team's first status of a kind, in this way.
+pub(crate) fn move_issue(tx: &Tx, issue: i64, kind: &str, way: Way) -> Result<(), CoreError> {
     let team: i64 =
         tx.conn
             .query_row("SELECT team_id FROM issues WHERE id = ?1", [issue], |r| {
@@ -305,7 +319,9 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
     if finishes(&from_kind) && !finishes(&to.kind) {
         owned_by_somebody_here(tx, issue)?;
     }
-    let finished = finishes(&to.kind).then(|| way.finished_at.unwrap_or(tx.now));
+    // From one "done" to another, such as "Released", it stays finished since the first one.
+    let stays = was_finished.filter(|_| from_kind == to.kind);
+    let finished = finishes(&to.kind).then(|| way.finished_at.or(stays).unwrap_or(tx.now));
     let order = match way.order {
         Some(order) => order,
         None => top_of(tx.conn, to.id)?,
@@ -333,6 +349,12 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
             status_value(to.id, finished),
         )
         .field(Field::Order, json!(from_order), json!(order));
+    if let Some(pull) = way.pull {
+        said = said.note("pull", Value::Null, json!(pull));
+    }
+    if way.let_go {
+        said = said.note("let_go", Value::Null, json!(true));
+    }
     if let Some(stuck) = stuck {
         said = said.field(Field::NotStuck, json!(stuck), Value::Null);
     }
