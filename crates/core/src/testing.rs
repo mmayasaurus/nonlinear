@@ -2,10 +2,15 @@
 //! controls.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::fs;
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use nonlinear_wire::Place;
 use rusqlite::Connection;
@@ -43,6 +48,75 @@ impl Default for TestClock {
 impl Clock for TestClock {
     fn now(&self) -> Ms {
         self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// How long a first start may take. Nothing is measured while it goes on.
+const FIRST_START: Duration = Duration::from_secs(2 * 60);
+
+/// Writes a shell script that a test or the server starts, such as one in the place of git,
+/// and starts it once. macOS looks at a new script when it is started for the first time. On
+/// a busy Mac that takes seconds, sometimes more than the server waits for an answer. This
+/// first start does nothing: it ends before the first of `lines`. One that is there by that
+/// name is replaced in one step, so a server that runs meanwhile finds the old or the new one.
+pub fn stand_in(script: &Path, lines: &str) {
+    let ends = r#"[ -z "$NONLINEAR_FIRST_START" ] || exit 0"#;
+    // Written under another name: a program that is still open for writing can't be started.
+    let new = script.with_extension("new");
+    fs::write(&new, format!("#!/bin/sh\n{ends}\n{lines}\n")).unwrap();
+    fs::set_permissions(&new, Permissions::from_mode(0o755)).unwrap();
+    let mut first = Command::new(&new);
+    first
+        .env("NONLINEAR_FIRST_START", "1")
+        .stdout(Stdio::null());
+    let ended = first_start(&mut first);
+    assert!(ended.success(), "{}: {ended}", script.display());
+    fs::rename(new, script).unwrap();
+}
+
+/// Gives back a program that cargo has just built, `non` or the server, once it has been
+/// started in this test program. It is new to macOS too. So every test that starts such a
+/// program gets its path from here.
+pub fn built(program: &'static str) -> &'static str {
+    static STARTED: Mutex<BTreeSet<&str>> = Mutex::new(BTreeSet::new());
+    // Held while it starts, so that no other test measures anything meanwhile.
+    let mut started = STARTED.lock().unwrap_or_else(PoisonError::into_inner);
+    if !started.contains(program) {
+        // `non` says its version and the server how it is used. Neither opens anything, and
+        // with no surroundings neither could.
+        let mut first = Command::new(program);
+        first
+            .arg("--version")
+            .env_clear()
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        // Both server builds end in "-server". They report usage with exit code 1.
+        let expected = if program.ends_with("-server") { 1 } else { 0 };
+        let ended = first_start(&mut first);
+        assert_eq!(ended.code(), Some(expected), "{program}: {ended}");
+        started.insert(program);
+    }
+    program
+}
+
+/// Starts a program and waits for its end. It gets nothing to read.
+fn first_start(program: &mut Command) -> ExitStatus {
+    let name = program.get_program().to_string_lossy().into_owned();
+    let mut child = program
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap_or_else(|why| panic!("{name} couldn't be started: {why}"));
+    let since = Instant::now();
+    loop {
+        if let Some(ended) = child.try_wait().expect("how the first start is doing") {
+            return ended;
+        }
+        if since.elapsed() >= FIRST_START {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("waited two minutes for the first start of {name}, which should end at once");
+        }
+        thread::sleep(Duration::from_millis(5));
     }
 }
 
