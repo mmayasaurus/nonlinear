@@ -445,7 +445,9 @@ impl Store {
             return Ok(None);
         };
         if (session.external_id.is_some() || (run.is_none() && session.run_ended_at.is_none()))
-            && (session.command_run == from.program_run || session.program().is_some())
+            && (from.program_run.is_none()
+                || session.command_run == from.program_run
+                || session.program().is_some())
         {
             return Ok(Some(session.id));
         }
@@ -469,7 +471,7 @@ impl Store {
                 return another_run(tx.conn, crew, tx.now, tx.limits, session, from);
             }
             take_run(tx, session, run)?;
-            if session.command_run != from.program_run {
+            if from.program_run.is_some() && session.command_run != from.program_run {
                 tx.conn.execute(
                     "UPDATE sessions SET command_run = ?1 WHERE id = ?2",
                     params![from.program_run, session.id],

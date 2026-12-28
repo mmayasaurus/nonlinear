@@ -395,12 +395,12 @@ fn may_leave_a_note(tx: &Tx, issue: &Found, instead: &str) -> Result<(), CoreErr
     Ok(())
 }
 
-/// Moving an issue by hand from needing a check back to open work says no to
-/// it as a failed check does.
+/// Leaving Needs a check ends the wait. Only a move back to open work
+/// says no to it as a failed check does.
 pub(crate) fn moved_by_hand(tx: &Tx, issue: i64, to: &str) -> Result<(), CoreError> {
-    if status_kind(tx.conn, issue)? == NEEDS_CHECK && to != NEEDS_CHECK && !finishes(to) {
+    if status_kind(tx.conn, issue)? == NEEDS_CHECK && to != NEEDS_CHECK {
         end_wait(tx, issue)?;
-        if proof_level(tx.conn, issue)? == "checks" {
+        if !finishes(to) && proof_level(tx.conn, issue)? == "checks" {
             change_level(tx, issue, "checks", Some("agent"))?;
             touch(tx, issue)?;
         }
@@ -408,13 +408,22 @@ pub(crate) fn moved_by_hand(tx: &Tx, issue: i64, to: &str) -> Result<(), CoreErr
     Ok(())
 }
 
-/// Only the verdict lent the issue this level. A later choice by the owner
-/// stands. Look through Undo in either direction, including an undone choice.
 fn end_wait(tx: &Tx, issue: i64) -> Result<(), CoreError> {
-    if proof_level(tx.conn, issue)? != "owner" {
-        return Ok(());
+    if proof_level(tx.conn, issue)? == "owner"
+        && let Some(own) = before_wait(tx.conn, issue)?
+    {
+        change_level(tx, issue, "owner", own.as_deref())?;
     }
-    let mut changes = tx.conn.prepare(
+    Ok(())
+}
+
+/// The issue's own level before a verdict lent it the owner's. Some(None)
+/// means it followed the team. A later choice stands unless taken back.
+pub(crate) fn before_wait(
+    conn: &Connection,
+    issue: i64,
+) -> Result<Option<Option<String>>, CoreError> {
+    let mut changes = conn.prepare(
         "SELECT step, op IS 'check' AND after ->> '$.fields.proof_level' IS 'owner',
                 before ->> '$.fields.proof_level' FROM events
          WHERE issue_id = ?1 AND kind = 'issue.proof_level' AND undoes IS NULL
@@ -425,17 +434,16 @@ fn end_wait(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         let Some(step) = row.get::<_, Option<i64>>(0)? else {
             break;
         };
-        if !held_after(tx.conn, step, i64::MAX)? {
+        if !held_after(conn, step, i64::MAX)? {
             continue;
         }
         // A failed check can also have a line here. It gave the level back.
         if row.get::<_, bool>(1)? {
-            let own: Option<String> = row.get(2)?;
-            change_level(tx, issue, "owner", own.as_deref())?;
+            return Ok(Some(row.get(2)?));
         }
         break;
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Keep both what the issue asked for and whether it followed the team's rules.
@@ -725,9 +733,12 @@ fn note_work(tx: &Tx, issue: i64) -> Result<(), CoreError> {
 
 /// Any work counts, even a claim long since given up. Compare every run of
 /// this check, but never a previous check of the same issue.
+/// Some commands name only the wrapper. When a program names its own run,
+/// it can check another program's work inside the same wrapper.
 fn same_place(conn: &Connection, claim: i64) -> Result<(bool, bool), CoreError> {
     Ok(conn.query_row(
-        "SELECT coalesce(max(work.run = ours.run), 0),
+        "SELECT coalesce(max(work.run = ours.run OR
+                (ours.wrapper IS NULL AND work.wrapper = ours.run)), 0),
                 coalesce(max(work.folder IN (ours.folder, s.folder)), 0)
          FROM work_places ours JOIN sessions s ON s.id = ours.session_id
          JOIN work_places work ON work.issue_id = ours.issue_id
@@ -761,6 +772,7 @@ fn check_mark(conn: &Connection, claim: &Held) -> Result<Option<&'static str>, C
 
 /// A check that passed: every line is met, and the issue is done.
 fn accept(tx: &Tx, issue: &Found, comment: i64, text: &str) -> Result<(), CoreError> {
+    end_wait(tx, issue.id)?;
     let mut statement = tx.conn.prepare(
         "SELECT id, met_at IS NULL FROM done_means WHERE issue_id = ?1 ORDER BY position, id",
     )?;

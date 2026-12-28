@@ -806,8 +806,7 @@ pub(crate) fn its_own_command(tx: &Tx, session: &str) -> Result<(), CoreError> {
     )?;
     if first != 0 {
         tx.conn.execute(
-            "UPDATE work_places SET by_hook = 0 WHERE by_hook AND claim_id IN
-                 (SELECT id FROM claims WHERE session_id = ?1 AND ended_at IS NULL)",
+            "UPDATE work_places SET by_hook = 0 WHERE by_hook AND session_id = ?1",
             [session],
         )?;
     }
@@ -1139,11 +1138,12 @@ impl Store {
 
 // ---- Starting and ending ----
 
-/// Only a hook placed this shift in the run. Keep the folder and the other runs.
+/// Only a hook placed this shift in the run. A claim may have ended since
+/// then. Keep the folder and the runs a command confirmed.
 pub(crate) fn forget_run(tx: &Tx, session: &str) -> Result<(), CoreError> {
     tx.conn.execute(
-        "UPDATE work_places SET run = NULL, by_hook = 0 WHERE by_hook AND claim_id IN
-             (SELECT id FROM claims WHERE session_id = ?1 AND ended_at IS NULL)",
+        "UPDATE work_places SET run = NULL, wrapper = NULL, by_hook = 0
+         WHERE by_hook AND session_id = ?1",
         [session],
     )?;
     Ok(())
@@ -1168,14 +1168,16 @@ pub(crate) fn note_place(tx: &Tx, session: &str, issue: Option<i64>) -> Result<(
         return Ok(());
     }
     tx.conn.execute(
-        "INSERT INTO work_places(issue_id, session_id, claim_id, run, folder, by_hook)
-         SELECT coalesce(?2, c.issue_id), ?1, c.id, ?3, ?4, s.run_by_hook IS NOT NULL
+        "INSERT INTO work_places(issue_id, session_id, claim_id, run, folder, wrapper, by_hook)
+         SELECT coalesce(?2, c.issue_id), ?1, c.id, ?3, ?4, nullif(s.external_id, ?3),
+                s.run_by_hook IS NOT NULL
          FROM sessions s LEFT JOIN claims c ON c.session_id = s.id AND c.ended_at IS NULL
               AND (?2 IS NULL OR c.issue_id = ?2)
          WHERE s.id = ?1 AND (c.id IS NOT NULL OR ?2 IS NOT NULL)
            AND NOT EXISTS (SELECT 1 FROM work_places p
                WHERE p.issue_id = coalesce(?2, c.issue_id) AND p.session_id = ?1
-                 AND p.claim_id IS c.id AND p.run IS ?3 AND p.folder IS ?4)",
+                 AND p.claim_id IS c.id AND p.run IS ?3 AND p.folder IS ?4
+                 AND p.wrapper IS nullif(s.external_id, ?3))",
         params![session, issue, run, folder],
     )?;
     Ok(())

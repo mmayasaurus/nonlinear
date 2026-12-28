@@ -172,7 +172,7 @@ pub(crate) fn set(
         Field::Priority => ("priority", to.clone()),
         Field::Estimate => ("estimate", to.clone()),
         Field::DueOn => ("due_on", to.clone()),
-        Field::ProofLevel => return set_proof_level(tx, issue, rule, to),
+        Field::ProofLevel => return set_proof_level(tx, issue, rule, change, purpose),
         Field::Project => {
             if let Some(project) = to.as_i64() {
                 in_this_team(tx.conn, project, issue.team, &issue.name)?;
@@ -221,10 +221,26 @@ pub(crate) fn set(
 
 /// The history says which level counted before and which does now. Without one of its own
 /// that is what the team's rules say.
-fn set_proof_level(tx: &Tx, issue: &Thing, rule: &Rule, to: &Value) -> Result<(), CoreError> {
+fn set_proof_level(
+    tx: &Tx,
+    issue: &Thing,
+    rule: &Rule,
+    change: &Change,
+    purpose: Purpose,
+) -> Result<(), CoreError> {
+    let to = &change.to;
     let own = issue.column(tx.conn, "proof_level")?;
     if own == *to {
-        return Ok(());
+        // Choosing the lent level makes it the owner's own. Its history
+        // line has the same value on both sides, also when taken back.
+        let choice = to == "owner"
+            && match purpose {
+                Purpose::Change => crate::proof::before_wait(tx.conn, issue.id)?.is_some(),
+                Purpose::TakeBack { .. } => change.from == *to,
+            };
+        if !choice {
+            return Ok(());
+        }
     }
     let before = proof_level(tx.conn, issue.id)?;
     issue.store(tx, "proof_level", to)?;

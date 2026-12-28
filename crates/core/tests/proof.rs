@@ -1,6 +1,10 @@
 //! Handoffs, proof, checks, done and stuck: when work really counts as done.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
+use common::edits::set;
+use nonlinear_core::Field;
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, CoreError, Ctx, Handoff, IssueView, NewAsk, NewCrew, NewHandoff, NewIssue, Outcome,
@@ -2528,6 +2532,15 @@ fn work_without_a_claim_keeps_its_run_and_folder() {
 
 #[test]
 fn a_run_given_only_by_a_hook_leaves_the_claim_with_the_shift() {
+    check_after_a_hook_guessed_wrong(false);
+}
+
+#[test]
+fn a_run_given_only_by_a_hook_leaves_an_ended_claim_too() {
+    check_after_a_hook_guessed_wrong(true);
+}
+
+fn check_after_a_hook_guessed_wrong(ended: bool) {
     let (b, id, a, z) = two();
     b.store.sign_off(&a.ctx()).unwrap();
     b.store.sign_off(&z.ctx()).unwrap();
@@ -2558,9 +2571,15 @@ fn a_run_given_only_by_a_hook_leaves_the_claim_with_the_shift() {
     b.store.claim(&worker.ctx(), &id, false, &[]).unwrap();
     hook("zero", Report::Ended);
     hook("one", Report::Started(Start::New));
+    if ended {
+        set_status(&b, &id, "needs_check");
+        assert!(view(&b, &id).claim.is_none());
+    }
     let a = sign_in(&b, &a, folder, Some("one"));
-    hook("two", Report::Started(Start::New));
-    b.store.done(&worker.ctx(), &id, "Built.").unwrap();
+    if !ended {
+        hook("two", Report::Started(Start::New));
+        b.store.done(&worker.ctx(), &id, "Built.").unwrap();
+    }
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     assert_eq!(
         b.store.check(&a.ctx(), &id, true, "Seen.").unwrap(),
@@ -2570,6 +2589,62 @@ fn a_run_given_only_by_a_hook_leaves_the_claim_with_the_shift() {
         mark(&view(&b, &id)),
         Some("from the same folder as the work")
     );
+}
+
+#[test]
+fn accepting_a_verdict_ends_the_loan() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    set_status(&b, &id, "todo");
+    assert_eq!(view(&b, &id).own_proof_level, None);
+}
+
+#[test]
+fn moving_to_done_ends_the_loan_and_keeps_checks() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    seed(&b, "UPDATE issues SET proof_level = 'checks'");
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    set_status(&b, &id, "done");
+    set_status(&b, &id, "todo");
+    assert_eq!(view(&b, &id).own_proof_level.as_deref(), Some("checks"));
+}
+
+#[test]
+fn choosing_owner_during_the_loan_keeps_that_level() {
+    for times in 0..=2 {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let owner = || set(&b, &id, Field::ProofLevel, "owner".into(), "owner".into()).unwrap();
+        let mut events = owner();
+        assert_eq!(events.len(), 1);
+        assert!(owner().is_empty());
+        for _ in 0..times {
+            events = b.store.undo(&owner_ctx(), events[0], None).unwrap().events;
+        }
+        set_status(&b, &id, "todo");
+        let expected = (times != 1).then_some("owner");
+        assert_eq!(view(&b, &id).own_proof_level.as_deref(), expected);
+    }
+}
+
+#[test]
+fn taking_back_the_verdict_leaves_the_owners_later_choice() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = one(&b, "SELECT id FROM events WHERE kind = 'check.pass'");
+    set(&b, &id, Field::ProofLevel, "owner".into(), "owner".into()).unwrap();
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    let v = view(&b, &id);
+    assert!(mark(&v).is_none());
+    assert_eq!(v.own_proof_level.as_deref(), Some("owner"));
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    set_status(&b, &id, "todo");
+    assert_eq!(view(&b, &id).own_proof_level.as_deref(), Some("owner"));
 }
 
 #[test]

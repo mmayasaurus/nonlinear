@@ -105,7 +105,7 @@ CREATE INDEX claims_by_issue ON claims(issue_id);             -- how an agent's 
 -- A hook can bring back a run that a command already named. Only a new guess can be lost.
 CREATE TABLE work_places(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues,
   session_id TEXT NOT NULL REFERENCES sessions, claim_id INTEGER REFERENCES claims, run TEXT, folder TEXT,
-  by_hook INTEGER NOT NULL DEFAULT 0) STRICT;
+  wrapper TEXT, by_hook INTEGER NOT NULL DEFAULT 0) STRICT;
 CREATE INDEX places_by_issue ON work_places(issue_id);
 CREATE INDEX places_by_claim ON work_places(claim_id);
 CREATE TABLE comments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues, author TEXT NOT NULL,

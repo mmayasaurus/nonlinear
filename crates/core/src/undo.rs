@@ -22,7 +22,7 @@ use crate::edit_rules::{Kind, changed_by};
 use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
-use crate::issues::{is_there, issue_name};
+use crate::issues::{is_there, issue_name, proof_level};
 use crate::moved_issues::{Moving, move_back};
 use crate::relations::tie_again;
 use crate::retired::is_about_an_owner;
@@ -109,6 +109,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             let_go_first(tx, &Event::read(tx.conn, *id)?)?;
         }
     }
+    let mut keep_level = false;
     for (id, way) in verdict.ways.iter().rev() {
         let event = Event::read(tx.conn, *id)?;
         let purpose = Purpose::TakeBack {
@@ -116,6 +117,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             since: Some(&since),
         };
         match way {
+            Way::Edit(_) if keep_level && event.kind == "issue.proof_level" => {}
             Way::Edit(kind) => {
                 let back = way_back(tx.conn, *kind, &event)?;
                 let before = newest_event(tx.conn)?;
@@ -126,6 +128,12 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 }
             }
             Way::Verdict => {
+                // The owner may have chosen the same level since. Look before
+                // hiding the comment, when the verdict still stands.
+                if let Some(issue) = event.issue {
+                    keep_level = proof_level(tx.conn, issue)? == "owner"
+                        && crate::proof::before_wait(tx.conn, issue)?.is_none();
+                }
                 let comment = event.after["comment"].as_i64().unwrap_or_default();
                 let one = Binned::numbered(tx.conn, crate::TrashKind::Comment, comment)?;
                 if one.since.is_none() {

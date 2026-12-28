@@ -13,7 +13,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::events::claude;
+use common::events::{claude, codex};
 use common::fake::{Answer, Fake, Seen};
 use common::{Agent, Said, Team, again, in_time, non, run, to_start, until_read};
 use nix::sys::signal::{Signal, kill, killpg};
@@ -1334,6 +1334,48 @@ fn a_terminal_that_is_closed_takes_the_program_with_it() {
     until("it is gone", || is_gone(pid));
     // Its companion wasn't in front of the terminal, and could still say so.
     all_over(&a);
+}
+
+#[test]
+fn the_wrapper_alone_identifies_work_when_commands_name_no_program_run() {
+    for inner in [false, true] {
+        let team = Team::new();
+        let a = agent(&team, "agent-a");
+        let _b = agent(&team, "agent-b");
+        let id = team.issue("One");
+        let non = env!("CARGO_BIN_EXE_non");
+        for name in ["one", "two"] {
+            let start = codex(&team.run(name)).starts(&a.folder, "startup");
+            fs::write(a.folder.join(name), start.to_string()).unwrap();
+        }
+        // Only the hooks name the program's own run. A second program has
+        // a start of its own, even though it inherited the wrapper's name.
+        let second = if inner {
+            format!("NONLINEAR_AGENT=agent-b '{non}' hook --program codex < two")
+        } else {
+            String::new()
+        };
+        let script = format!(
+            "set -e
+             '{non}' hook --program codex < one
+             '{non}' claim {id}
+             '{non}' done {id} Built.
+             {second}
+             '{non}' --agent agent-b sign-on
+             '{non}' --agent agent-b claim {id}
+             '{non}' --agent agent-b check {id} --pass Seen."
+        );
+        let said = says(&a.with("TMPDIR", a.folder.to_str().unwrap()), &[], &script);
+        assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+        assert!(said.out.contains("on shift there"), "{said:?}");
+        assert_eq!(said.out.contains("waits for the owner"), !inner, "{said:?}");
+        assert_eq!(said.out.contains("A pass will wait"), !inner, "{said:?}");
+        assert_eq!(
+            said.out.contains("passed, and it is done"),
+            inner,
+            "{said:?}"
+        );
+    }
 }
 
 #[test]

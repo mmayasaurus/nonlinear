@@ -2219,6 +2219,24 @@ fn a_command_names_the_program_in_a_wrapper_before_any_hook() {
 }
 
 #[test]
+fn a_command_by_hand_leaves_the_program_run_and_history_alone() {
+    let b = Bench::quick();
+    let (wrapper, session) = wrapped(&b, agent(&b, "agent-a"), &folder(&b, "here"));
+    let program = wrapper.program("program-1");
+    program.claims(&b.issue("One"));
+    let before = newest(&b);
+    let hand = Run {
+        name: None,
+        ..wrapper
+    };
+    assert_eq!(hand.session().unwrap().as_ref(), Some(&session));
+    assert!(row::<bool>(&b, "command_run IS 'program-1'", &session));
+    assert_eq!(claim_runs(&b, &session), "program-1");
+    assert_eq!(program.session().unwrap(), Some(session));
+    assert_eq!(newest(&b), before);
+}
+
+#[test]
 fn a_refused_window_never_appears_in_the_claim_after_a_shared_clear() {
     let b = Bench::quick();
     let here = folder(&b, "here");
