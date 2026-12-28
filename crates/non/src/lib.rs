@@ -5,12 +5,17 @@ mod args;
 mod client;
 mod commands;
 mod ending;
+mod follow;
+mod hook;
+mod hooks;
 mod identity;
 mod input;
 #[cfg(test)]
 mod mentions_tests;
+mod once;
 mod output;
 mod place;
+mod run;
 mod save;
 mod show;
 mod time;
@@ -26,7 +31,14 @@ use std::sync::{Mutex, PoisonError};
 /// Runs the program and returns its exit code.
 pub fn run() -> ExitCode {
     let given: Vec<OsString> = env::args_os().skip(1).collect();
-    ExitCode::from(run_with(&given, args::wants_json))
+    // These two aren't typed by anybody. They have rules of their own about what they
+    // may print and how they end, so they come before everything that could print.
+    let code = match given.split_first() {
+        Some((first, rest)) if first == hook::NAME && !hook::asks_for_help(rest) => hook::run(rest),
+        Some((first, rest)) if first == follow::NAME => follow::run(rest),
+        _ => run_with(&given, args::wants_json),
+    };
+    ExitCode::from(code)
 }
 
 /// Everything there is to do, all of it where a crash is said in words.

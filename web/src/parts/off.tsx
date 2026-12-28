@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
+import { AnyWords } from './any-words.tsx'
 import './off.css'
 
 /** For every part that can be off. */
@@ -87,7 +88,7 @@ export function useOff(own: string | undefined): Off {
   const why: ReactNode = (
     <>
       <span id={id} hidden>
-        {off}
+        <AnyWords>{off}</AnyWords>
       </span>
       <TooltipTrigger isOpen={shown !== null}>
         <Tooltip
@@ -100,7 +101,7 @@ export function useOff(own: string | undefined): Off {
           }}
           onPointerLeave={hide}
         >
-          {off}
+          <AnyWords>{off}</AnyWords>
         </Tooltip>
       </TooltipTrigger>
     </>

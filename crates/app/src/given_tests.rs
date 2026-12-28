@@ -43,6 +43,17 @@ fn a_port_is_a_whole_number() {
     assert_eq!(PORT, 47321);
 }
 
+/// Never for the owner's own folder, whatever the copy was told.
+#[test]
+fn a_copy_for_tests_may_not_open_every_folder() {
+    let is_allowed = |path: String| Data::Test(path.into()).is_allowed();
+    assert!(is_allowed("/a/data".into()));
+    assert!(!is_allowed(
+        "/a/Library/Application Support/Nonlinear".into()
+    ));
+    assert!(!is_allowed(format!("/a/{}", "long/".repeat(1000))));
+}
+
 /// Two copies on two folders run beside each other, and beside the everyday one.
 #[test]
 fn each_folder_is_an_app_of_its_own() {

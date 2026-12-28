@@ -7,7 +7,9 @@ import {
 import { SwitchButton, SwitchField, type SwitchFieldProps } from 'react-aria-components/Switch'
 import { ToggleButton } from 'react-aria-components/ToggleButton'
 import { Icon } from '../icons/icon.tsx'
+import { AnyWords } from './any-words.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
+import './press.ts'
 import './tick.css'
 
 interface TickProps extends Omit<CheckboxFieldProps, 'className' | 'style' | 'children' | 'aria-label'>, CanBeOff {
@@ -32,7 +34,7 @@ export function Tick({ label, hideLabel = false, off, ...rest }: TickProps) {
         {({ isSelected, isIndeterminate }) => (
           <>
             <TickBox on={isSelected} some={isIndeterminate} />
-            {!hideLabel && label}
+            {!hideLabel && <AnyWords inRow>{label}</AnyWords>}
           </>
         )}
       </CheckboxButton>
@@ -72,7 +74,7 @@ export function Chip({ children, isOn, onChange, off }: ChipProps) {
         }}
       >
         {isOn && <Icon name="check" size={14} />}
-        {children}
+        <AnyWords inRow>{children}</AnyWords>
       </ToggleButton>
       {why}
     </>
@@ -101,7 +103,7 @@ export function Switch({ label, children, off, ...rest }: SwitchProps) {
         <span className="switch-track" aria-hidden="true">
           <span className="switch-knob" />
         </span>
-        {children ?? label}
+        <AnyWords inRow>{children ?? label}</AnyWords>
       </SwitchButton>
       {why}
     </SwitchField>

@@ -1,16 +1,17 @@
 import {
+  use,
   useEffect,
   useRef,
   useState,
   type PointerEvent,
   type ReactElement,
   type ReactNode,
-  type RefObject,
 } from 'react'
 import { Dialog, DialogTrigger, Heading } from 'react-aria-components/Dialog'
 import { Popover, type PopoverProps } from 'react-aria-components/Popover'
 import { Text } from 'react-aria-components/Text'
-import { focusAfter, reasonOf, useHanging, type ReturnTo } from './hanging.ts'
+import { AnyWords } from './any-words.tsx'
+import { reasonOf, useHanging, type Anchor, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { AllOff } from './off.tsx'
 import './pop.css'
@@ -30,7 +31,7 @@ export type Hung = {
     }
   | {
       /** What it hangs on, if no button opens it. */
-      anchor: RefObject<Element | null>
+      anchor: Anchor
       isOpen: boolean
     }
 )
@@ -61,19 +62,29 @@ export function Popup({
   const dialog = useRef<HTMLElement>(null)
   const button = 'button' in of ? of.button : undefined
   const anchor = 'anchor' in of ? of.anchor : undefined
-  const open = useHanging({
+  const { open, restoreFocus } = useHanging({
     on: () => (anchor ? anchor.current : beforeButton.current?.nextElementSibling),
     isOpen,
     onOpenChange,
     isOff: reasonOf(button) !== undefined,
+    returnTo,
     // What somebody has written in a `Field` would be lost.
     stays: () => dialog.current?.querySelector('.field-box') !== null,
+    bring: anchor?.bring,
   })
+  const closeHere = () => {
+    open.onOpenChange(false)
+  }
   const { height, hold } = useHeld()
+  // It can hang in another small window, and then what is off there is off here too.
+  const around = use(AllOff)
   const inside = (
-    <AllOff value={reasonOf(button)}>
+    <AllOff value={reasonOf(button) ?? around}>
       <Dialog ref={dialog} className="popup" aria-label={label}>
-        {({ close }) => (typeof children === 'function' ? children(close) : children)}
+        {({ close }) => (
+          // Without a button, React Aria gives a `close` that does nothing.
+          <AnyWords>{typeof children === 'function' ? children(anchor ? closeHere : close) : children}</AnyWords>
+        )}
       </Dialog>
     </AllOff>
   )
@@ -83,7 +94,7 @@ export function Popup({
     offset: 6,
     style: { width, height },
     onPointerDownCapture: hold,
-    restoreFocus: focusAfter(returnTo),
+    restoreFocus,
   } as const
   if (!('button' in of)) {
     return (
@@ -145,7 +156,7 @@ interface AskProps {
   /** The answers, as `Button`s. Each one also has to close the question. */
   answers: ReactNode
   /** What it is about, on the screen. */
-  anchor: RefObject<Element | null>
+  anchor: Anchor
   isOpen: boolean
   /** It is closed: by Esc, by a press beside it, or because what it hangs on went away.
       That doesn't mean that nobody answered. If an answer takes away what the question hangs
@@ -183,19 +194,19 @@ export function Ask({
     >
       <div className="ask">
         <div className="ask-top">
-          {lead}
+          <AnyWords inRow>{lead}</AnyWords>
           <Heading className="ask-title" level={3}>
             <Words>{title}</Words>
-            {about && <span className="ask-about">{about}</span>}
-            {note && <span className="ask-note">{note}</span>}
+            {about && <span className="ask-about"><AnyWords>{about}</AnyWords></span>}
+            {note && <span className="ask-note"><AnyWords>{note}</AnyWords></span>}
           </Heading>
         </div>
         {children && (
           <Text slot="description" elementType="div" className="ask-text">
-            {children}
+            <AnyWords>{children}</AnyWords>
           </Text>
         )}
-        <div className="ask-answers">{answers}</div>
+        <div className="ask-answers"><AnyWords inRow>{answers}</AnyWords></div>
       </div>
     </Popup>
   )

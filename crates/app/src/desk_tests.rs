@@ -38,6 +38,10 @@ impl Outside for Noted {
         self.note(format!("show {}", path.display()));
         Ok(())
     }
+    fn show_inside(&self, folder: &Path) -> Result<(), String> {
+        self.note(format!("inside {}", folder.display()));
+        Ok(())
+    }
     fn run_in_terminal(&self, program: &Path) -> Result<(), String> {
         let mode = fs::metadata(program).unwrap().permissions().mode() & 0o777;
         let text = fs::read_to_string(program).unwrap();

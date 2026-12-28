@@ -2,8 +2,9 @@ import type { ReactNode } from 'react'
 import { Dialog as Box, Heading } from 'react-aria-components/Dialog'
 import { Modal, ModalOverlay } from 'react-aria-components/Modal'
 import { Text } from 'react-aria-components/Text'
+import { AnyWords } from './any-words.tsx'
 import { IconButton } from './button.tsx'
-import { focusAfter, type ReturnTo } from './hanging.ts'
+import { useFocusBack, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { Scroller } from './scroller.tsx'
 import './dialog.css'
@@ -68,6 +69,7 @@ export function Dialog({
   role = 'dialog',
   stays = false,
 }: DialogProps) {
+  const restoreFocus = useFocusBack(isOpen, returnTo)
   return (
     <ModalOverlay
       className="veil"
@@ -76,7 +78,7 @@ export function Dialog({
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
-      restoreFocus={focusAfter(returnTo)}
+      restoreFocus={restoreFocus}
     >
       <Modal className="dialog-frame" style={{ width }}>
         <Box
@@ -91,7 +93,7 @@ export function Dialog({
               </Heading>
               {sub && (
                 <Text slot="description" elementType="div" className="dialog-sub">
-                  {sub}
+                  <AnyWords>{sub}</AnyWords>
                 </Text>
               )}
             </header>
@@ -103,15 +105,15 @@ export function Dialog({
           )}
           {title ? (
             <Scroller label={title} className="dialog-body">
-              {children}
+              <AnyWords>{children}</AnyWords>
             </Scroller>
           ) : (
-            <div className="dialog-bare">{children}</div>
+            <div className="dialog-bare"><AnyWords inRow>{children}</AnyWords></div>
           )}
           {actions && (
             <footer className="dialog-foot">
-              <div className="dialog-note">{note}</div>
-              {actions}
+              <div className="dialog-note"><AnyWords>{note}</AnyWords></div>
+              <AnyWords inRow>{actions}</AnyWords>
             </footer>
           )}
         </Box>

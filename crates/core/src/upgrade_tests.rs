@@ -11,7 +11,7 @@ use rusqlite_migration::M;
 use tempfile::TempDir;
 
 use super::{MIGRATIONS, Store};
-use crate::{Home, LastLog, Limits, SystemClock};
+use crate::{Home, LastLog, Limits, SystemClock, what_remains};
 
 fn open(dir: &TempDir, steps: &[M]) -> Store {
     let home = Home::open(dir.path()).unwrap();
@@ -53,6 +53,13 @@ fn an_upgrade_keeps_a_copy_of_the_old_database() {
     drop(open(&dir, &steps));
     assert_eq!(tables(&copy), (1, 0));
     assert_eq!(tables(&dir.path().join("nonlinear.db")), (2, 1));
+
+    // That copy alone still says that there was a database, and is a way back to it.
+    let alone = TempDir::new().unwrap();
+    fs::copy(&copy, alone.path().join(copy.file_name().unwrap())).unwrap();
+    let left = what_remains(alone.path());
+    assert!(left.is_something);
+    assert_eq!(left.before_upgrade.as_deref(), Some("before-upgrade-1.db"));
 }
 
 #[test]
