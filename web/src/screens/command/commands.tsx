@@ -3,6 +3,7 @@ import type { IconName } from '../../icons/icons.ts'
 import { PriorityMark, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { capsFor, type Does } from '../../keys.ts'
+import { hasWords, plain } from '../../parts/plain.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { few } from '../issues/claim-question.tsx'
@@ -197,17 +198,6 @@ export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | nul
       ],
     },
   ]
-}
-
-/** Small letters, and no accents: "Café" is found by "cafe", as the server finds it. */
-export function plain(text: string): string {
-  return text.normalize('NFD').replace(/\p{M}+/gu, '').toLocaleLowerCase()
-}
-
-/** Every word that was typed is in it somewhere, in any order. */
-export function hasWords(text: string, typed: string): boolean {
-  const all = plain(text)
-  return plain(typed).split(/\s+/).every((word) => all.includes(word))
 }
 
 /** A line of the menu: something to do, or an issue to open. */

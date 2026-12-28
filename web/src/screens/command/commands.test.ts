@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { anywhere, arrange, canDo, hasWords, lineOfIssue, marksFirst, mayChoose, onIssue, onSeveral, stillTrue, type LastChange, type Line, type OnIssue } from './commands.tsx'
+import { anywhere, arrange, canDo, lineOfIssue, marksFirst, mayChoose, onIssue, onSeveral, stillTrue, type LastChange, type Line, type OnIssue } from './commands.tsx'
 
 const row = (id: string, title: string, more: Partial<IssueRow> = {}): IssueRow => ({
   id, team: 'TST', title, status: 11, status_kind: 'progress', priority: 3, type: null, area: null, project: 1, parent: null,
@@ -168,10 +168,4 @@ test('for several selected issues it offers what their bar offers, and says who 
   const flagged = onSeveral([row('TST-35', 'Compare', { flags: ['flagged'] })], did).commands.find(({ words }) => words === 'Put your flag on it')
   expect(flagged?.off).toBe('Your flag is there already')
   expect(onSeveral(rows, did, 'Not now').commands.filter(({ off }) => off === undefined).map(({ words }) => words)).toEqual(['Copy as Markdown', 'Select none'])
-})
-
-test('typed words find a line whatever the accents and the order', () => {
-  expect(hasWords('Café on the corner', 'corner cafe')).toBe(true)
-  expect(hasWords('Cafe', 'café')).toBe(true)
-  expect(hasWords('Cafe', 'tea')).toBe(false)
 })

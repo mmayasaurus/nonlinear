@@ -1,6 +1,6 @@
+import { hasWords } from '../../parts/plain.ts'
 import type { Hit } from '../../wire/Hit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { hasWords } from '../command/commands.tsx'
 
 /** What was found, and what the window knows about it besides. `file` is a kind too, with the
     file's name as its `title`. The server doesn't find files yet. */
