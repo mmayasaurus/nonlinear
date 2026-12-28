@@ -302,6 +302,10 @@ impl Store {
             if !reports {
                 return is_over(tx, session, at);
             }
+            // The next start may never arrive. The old conversation is over now.
+            if session.run_by_hook.is_some() {
+                claims::forget_run(tx, &session.id)?;
+            }
             tx.conn.execute(
                 "UPDATE sessions SET cleared_at = ?1, cleared_in = ?2 WHERE id = ?3",
                 params![tx.now, at.path().to_str(), session.id],

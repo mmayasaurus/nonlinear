@@ -2453,6 +2453,10 @@ fn a_run_only_a_hook_supposed_is_forgotten_when_it_ends() {
     assert!(row::<bool>(&b, "run_by_hook IS NULL", &session));
     assert!(other.known(START));
     assert!(other.known(Report::Cleared));
+    assert_eq!(claim_runs(&b, &session), "first");
+    // A hook that was on its way mustn't put the old guess back.
+    other.says(Report::Working).unwrap();
+    assert_eq!(claim_runs(&b, &session), "first");
     let next = run.named("next");
     assert!(next.known(CLEAR_START));
     assert!(b.store.heard(&session, Sign::Command).unwrap());

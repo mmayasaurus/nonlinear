@@ -3071,3 +3071,27 @@ fn an_edit_of_the_links_is_still_an_edit() {
     set(&b, &id, Field::Title, json!("One"), json!("Two")).unwrap();
     let _: Value = json!(null);
 }
+
+#[test]
+fn a_checkers_proof_does_not_make_a_merged_claim_work() {
+    for line in [Some(1), None] {
+        let b = bench();
+        let (id, _, second) = taken_over(&b, 1);
+        seed(&b, "seed", "UPDATE sessions SET external_id = 'second'");
+        claim(&b, &second, &id);
+        look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
+        claim(&b, &second, &id);
+        b.store
+            .prove(&second.ctx(), &id, line, "Seen.", None)
+            .unwrap();
+        assert_eq!(
+            b.store.check(&second.ctx(), &id, true, "Good.").unwrap(),
+            nonlinear_core::Outcome::Done
+        );
+        b.store
+            .set_status(&owner_ctx(), &id, "needs_check")
+            .unwrap();
+        let check = b.store.claim(&second.ctx(), &id, false, &[]).unwrap();
+        assert!(!check.pass_waits);
+    }
+}

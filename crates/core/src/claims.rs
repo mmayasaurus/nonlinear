@@ -1245,6 +1245,7 @@ pub(crate) fn note_place(tx: &Tx, session: &str, issue: Option<i64>) -> Result<(
          FROM sessions s LEFT JOIN claims c ON c.session_id = s.id AND c.ended_at IS NULL
               AND (?2 IS NULL OR c.issue_id = ?2)
          WHERE s.id = ?1 AND (c.id IS NOT NULL OR ?2 IS NOT NULL)
+           AND (s.cleared_at IS NULL OR s.run_by_hook IS NULL)
            AND NOT EXISTS (SELECT 1 FROM work_places p
                WHERE p.issue_id = coalesce(?2, c.issue_id) AND p.session_id = ?1
                  AND p.claim_id IS c.id AND p.run IS ?3 AND p.folder IS ?4

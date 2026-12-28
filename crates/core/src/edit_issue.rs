@@ -199,7 +199,9 @@ pub(crate) fn set(
             // Its history line has the same value on both sides, even on undo.
             let choice = to == "owner"
                 && match purpose {
-                    Purpose::Change => crate::proof::before_wait(tx.conn, issue.id)?.is_some(),
+                    Purpose::Change => {
+                        crate::proof::before_wait(tx.conn, issue.id, i64::MAX)?.is_some()
+                    }
                     // A label can also keep the level at owner during undo. Only
                     // repeat a choice if the original line already said owner twice.
                     Purpose::TakeBack { event, .. } => {

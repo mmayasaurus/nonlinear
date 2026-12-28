@@ -376,13 +376,7 @@ impl Verdict {
         // claim to the trash gets its status back. The rest follows the trash itself.
         if is_of_the_trash(&ways) {
             // A label takes its levels back itself, including on issues in the trash.
-            if level.is_some()
-                && !conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM events WHERE id = ?1 AND op = 'check')",
-                    [original_step(conn, step)?],
-                    |r| r.get::<_, bool>(0),
-                )?
-            {
+            if level.is_some() && !was_check(conn, step)? {
                 level = None;
             }
             moved.retain(|(_, issue)| binned.contains(issue));
@@ -471,6 +465,15 @@ pub(crate) fn original_step(conn: &Connection, event: i64) -> Result<Option<i64>
                    JOIN events it ON it.id = up.undoes)
                SELECT min(step) FROM up";
     Ok(conn.prepare_cached(sql)?.query_row([event], |r| r.get(0))?)
+}
+
+/// Whether this step gave a verdict or took one back or put it back.
+pub(crate) fn was_check(conn: &Connection, step: i64) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM events WHERE id = ?1 AND op = 'check')",
+        [original_step(conn, step)?],
+        |r| r.get(0),
+    )?)
 }
 
 /// Whether the decision that a step is about held right after the step `at`. The step can have

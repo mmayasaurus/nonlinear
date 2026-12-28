@@ -2572,15 +2572,20 @@ fn work_without_a_claim_keeps_its_run_and_folder() {
 
 #[test]
 fn a_run_given_only_by_a_hook_leaves_the_claim_with_the_shift() {
-    check_after_a_hook_guessed_wrong(false);
+    check_after_a_hook_guessed_wrong(false, false);
 }
 
 #[test]
 fn a_run_given_only_by_a_hook_leaves_an_ended_claim_too() {
-    check_after_a_hook_guessed_wrong(true);
+    check_after_a_hook_guessed_wrong(true, false);
 }
 
-fn check_after_a_hook_guessed_wrong(ended: bool) {
+#[test]
+fn a_takeover_forgets_a_guess_on_the_ended_shift() {
+    check_after_a_hook_guessed_wrong(true, true);
+}
+
+fn check_after_a_hook_guessed_wrong(ended: bool, take_over: bool) {
     let (b, id, a, z) = two();
     b.store.sign_off(&a.ctx()).unwrap();
     b.store.sign_off(&z.ctx()).unwrap();
@@ -2614,6 +2619,10 @@ fn check_after_a_hook_guessed_wrong(ended: bool) {
     if ended {
         set_status(&b, &id, "needs_check");
         assert!(view(&b, &id).claim.is_none());
+    }
+    if take_over {
+        let next = sign_in(&b, &z, folder, Some("other"));
+        assert_ne!(next.session, worker.session);
     }
     let a = sign_in(&b, &a, folder, Some("one"));
     if !ended {
@@ -2815,4 +2824,76 @@ fn a_later_owner_rule_still_belongs_to_the_team() {
         .check(&owner_ctx(), &id, false, "Try again.")
         .unwrap();
     assert_eq!(view(&b, &id).own_proof_level, None);
+}
+
+#[test]
+fn waiting_ends_when_the_move_to_a_check_is_undone() {
+    use common::edits::{drag, status};
+    let (b, id, a, z) = two();
+    let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+    b.store.resolve(&a.ctx(), &id, "Built.").unwrap();
+    let moved = drag(&b, &id, status(&b, "TST", "needs_check"), None).unwrap();
+    let z = sign_in(&b, &z, b.dir.path(), Some("one"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    assert!(view(&b, &id).owner_accepts);
+    let back = b.store.undo(&owner_ctx(), moved[0], None).unwrap();
+    assert_eq!(view(&b, &id).own_proof_level, None);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert!(view(&b, &id).owner_accepts);
+}
+
+#[test]
+fn putting_a_verdict_back_only_lends_the_level_while_waiting() {
+    for kind in ["todo", "done"] {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let back = b
+            .store
+            .undo(&owner_ctx(), common::newest_event(&b), None)
+            .unwrap();
+        set_status(&b, &id, kind);
+        b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+        let v = view(&b, &id);
+        assert_eq!(v.status_kind, kind);
+        assert_eq!(v.own_proof_level, None);
+        assert_eq!(mark(&v), Some("from the same run as the work"));
+    }
+}
+
+#[test]
+fn taking_back_both_the_verdict_and_the_choice_restores_the_old_level() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = common::newest_event(&b);
+    let choice = set(&b, &id, Field::ProofLevel, "owner".into(), "owner".into()).unwrap();
+    b.store.undo(&owner_ctx(), pass, None).unwrap();
+    assert!(view(&b, &id).owner_accepts);
+    let back = b.store.undo(&owner_ctx(), choice[0], None).unwrap();
+    assert_eq!(view(&b, &id).own_proof_level, None);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert!(view(&b, &id).owner_accepts);
+}
+
+#[test]
+fn a_workers_proof_without_a_claim_keeps_its_new_run() {
+    for line in [None, Some(1)] {
+        let (b, _, a, z) = two();
+        let id = issue_of(&b, "feature", &["One"]);
+        let a = sign_in(&b, &a, b.dir.path(), Some("first"));
+        work(&b, &id, &a);
+        let a = sign_in(&b, &a, b.dir.path(), Some("next"));
+        b.store
+            .prove(&a.ctx(), &id, line, "It works.", None)
+            .unwrap();
+        let z = sign_in(&b, &z, b.dir.path(), Some("next"));
+        let check = b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+        assert!(check.pass_waits);
+        assert_eq!(
+            b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+            needs_check("owner")
+        );
+    }
 }

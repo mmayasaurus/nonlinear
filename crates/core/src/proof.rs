@@ -23,7 +23,7 @@ use crate::sizes::{ATTACH, LONG, PATH, SHORTER, at_most, at_most_if_any};
 use crate::stats_times::{self, Jumps};
 use crate::store::newest_event;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
-use crate::teams::{Way, finishes, first_status, hand_to_checkers, move_to};
+use crate::teams::{Way, first_status, hand_to_checkers, move_to};
 use crate::undo_rules::{events_of_step, held_after};
 use crate::views::shown;
 use crate::{
@@ -98,6 +98,9 @@ impl Store {
                 not_under_check(tx, &issue)?;
             } else {
                 free_or_mine(tx, issue.id)?;
+            }
+            if matches!(tx.ctx.actor, Actor::Crew(_)) && holder(tx.conn, issue.id)?.is_none() {
+                note_work(tx, issue.id)?;
             }
             let words = Some(text).filter(|text| !text.trim().is_empty());
             if words.is_none() && attachment.is_none() {
@@ -455,45 +458,37 @@ fn may_leave_a_note(tx: &Tx, issue: &Found, instead: &str) -> Result<(), CoreErr
     Ok(())
 }
 
-/// Leaving Needs a check ends the wait. Only a move back to open work
-/// says no to it as a failed check does.
-pub(crate) fn moved_by_hand(tx: &Tx, issue: i64, to: &str) -> Result<(), CoreError> {
-    if status_kind(tx.conn, issue)? == NEEDS_CHECK && to != NEEDS_CHECK {
-        end_wait(tx, issue)?;
-        if !finishes(to) && proof_level(tx.conn, issue)? == "checks" {
-            set_proof_level(tx, issue, &json!("agent"))?;
-        }
-    }
-    Ok(())
-}
-
-fn end_wait(tx: &Tx, issue: i64) -> Result<(), CoreError> {
-    if proof_level(tx.conn, issue)? == "owner"
-        && let Some(own) = before_wait(tx.conn, issue)?
+/// A verdict lends its level only for the time the issue waits for a check.
+pub(crate) fn leaving_check(tx: &Tx, issue: i64, from: &str, to: &str) -> Result<(), CoreError> {
+    if from == NEEDS_CHECK
+        && to != NEEDS_CHECK
+        && let Some((_, own)) = before_wait(tx.conn, issue, i64::MAX)?
+        && proof_level(tx.conn, issue)? == "owner"
     {
         set_proof_level(tx, issue, &json!(own))?;
     }
     Ok(())
 }
 
-/// The issue's own level before a verdict lent it the owner's. Some(None)
-/// means it followed the team. A later choice stands unless taken back.
+/// The verdict still in force at that point and the level it replaced.
+/// A later choice stands unless taken back.
 pub(crate) fn before_wait(
     conn: &Connection,
     issue: i64,
-) -> Result<Option<Option<String>>, CoreError> {
+    at: i64,
+) -> Result<Option<(i64, Option<String>)>, CoreError> {
     let mut changes = conn.prepare(
         "SELECT step, op IS 'check' AND after ->> '$.fields.proof_level' IS 'owner',
                 before ->> '$.fields.proof_level', before ->> 'own_look' IS 1 FROM events
-         WHERE issue_id = ?1 AND kind = 'issue.proof_level' AND undoes IS NULL
+         WHERE issue_id = ?1 AND kind = 'issue.proof_level' AND undoes IS NULL AND id <= ?2
          ORDER BY id DESC",
     )?;
-    let mut rows = changes.query([issue])?;
+    let mut rows = changes.query([issue, at])?;
     while let Some(row) = rows.next()? {
         let Some(step) = row.get::<_, Option<i64>>(0)? else {
             break;
         };
-        if !held_after(conn, step, i64::MAX)? {
+        if !held_after(conn, step, at)? {
             continue;
         }
         // A failed check can also have a line here. It gave the level back.
@@ -502,7 +497,7 @@ pub(crate) fn before_wait(
             if !row.get::<_, bool>(3)? && one_shows(&own_looks(conn, issue)?) {
                 break;
             }
-            return Ok(Some(row.get(2)?));
+            return Ok(Some((step, row.get(2)?)));
         }
         break;
     }
@@ -560,12 +555,10 @@ macro_rules! had_the_work {
                   OR EXISTS(SELECT 1 FROM handoffs
                       WHERE handoffs.issue_id = ?1 AND NOT handoffs.automatic
                         AND handoffs.author = 'crew:' || crew.id)
-                  OR EXISTS(SELECT 1 FROM comments
-                      WHERE comments.issue_id = ?1 AND comments.kind = 'proof'
-                        AND comments.author = 'crew:' || crew.id)
-                  OR EXISTS(SELECT 1 FROM done_means
-                      WHERE done_means.issue_id = ?1
-                        AND done_means.author = 'crew:' || crew.id)
+                  OR EXISTS(SELECT 1 FROM events
+                      WHERE events.issue_id = ?1 AND events.kind = 'proof.add'
+                        AND events.actor = 'crew:' || crew.id
+                        AND events.id > after_event AND events.id <= ended_event)
                   OR EXISTS(SELECT 1 FROM issue_pulls
                       WHERE issue_pulls.issue_id = ?1
                         AND issue_pulls.by = 'crew:' || crew.id)))
@@ -878,7 +871,6 @@ fn check_mark(conn: &Connection, claim: &Held) -> Result<Option<&'static str>, C
 
 /// A check that passed: every line is met, and the issue is done.
 fn accept(tx: &Tx, issue: &Found, comment: i64, text: &str) -> Result<(), CoreError> {
-    end_wait(tx, issue.id)?;
     let mut statement = tx.conn.prepare(
         "SELECT id, met_at IS NULL FROM done_means WHERE issue_id = ?1 ORDER BY position, id",
     )?;
@@ -918,7 +910,6 @@ fn send_back(
     if let Some(claim) = checking {
         claims::end(tx, &claim, Ending::Checked, None)?;
     }
-    end_wait(tx, issue.id)?;
     move_to(tx, issue.id, "todo")?;
     let verdict = NewHandoff {
         next: text.into(),

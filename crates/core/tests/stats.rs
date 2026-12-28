@@ -1115,3 +1115,32 @@ fn much_work_is_put_together_quickly() {
     // It is a few hundredths of a second, and the Mac may be busy.
     assert!(took < std::time::Duration::from_secs(5), "{took:?}");
 }
+
+#[test]
+fn emptying_a_waiting_verdict_never_turns_it_into_a_pass() {
+    for undone in [true, false] {
+        let b = Bench::quick();
+        let (one, two) = two(&b);
+        common::seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
+        let id = b.issue("One");
+        claim(&b, &one, &id);
+        done(&b, &one, &id);
+        claim(&b, &two, &id);
+        check(&b, &two, &id, true);
+        let comment = b.store.view_issue(&id).unwrap().comments.last().unwrap().id;
+        if undone {
+            undo(&b, newest_event(&b)).unwrap();
+        } else {
+            trash(&b, TrashKind::Comment, comment);
+        }
+        let before = stats(&b);
+        common::bin::empty(&b, &[(TrashKind::Comment, &comment)]);
+        let after = stats(&b);
+        just(&after.checks.passed, &[]);
+        just(&after.checks.open, &[&id]);
+        assert_eq!(
+            of(&before, "agent-b").checked,
+            of(&after, "agent-b").checked
+        );
+    }
+}

@@ -316,6 +316,7 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
     if to.id == from {
         return Ok(());
     }
+    crate::proof::leaving_check(tx, issue, &from_kind, &to.kind)?;
     if finishes(&from_kind) && !finishes(&to.kind) {
         owned_by_somebody_here(tx, issue)?;
     }

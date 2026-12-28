@@ -35,7 +35,7 @@ use crate::store::{Call, newest_event};
 use crate::things::{Thing, begin};
 use crate::trash::{Binned, let_go_first, put_in, turn_around};
 use crate::undo_ends::{Marks, claims_over, is_a_claim};
-use crate::undo_rules::{Way, events_of_step, verdict_on};
+use crate::undo_rules::{Way, events_of_step, held_after, verdict_on, was_check};
 use crate::views::shown;
 use crate::{
     Actor, Change, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, MovedIssue, Ms, Store, Tx,
@@ -139,6 +139,14 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                     .changes
                     .iter_mut()
                     .find(|one| one.field == Field::ProofLevel);
+                // Putting the verdict back can restore its comment after the wait ended.
+                if let (Some(level), Some(issue)) = (level.as_ref(), event.issue)
+                    && level.to == "owner"
+                    && was_check(tx.conn, event.id)?
+                    && status_kind(tx.conn, issue)? != NEEDS_CHECK
+                {
+                    continue;
+                }
                 if let (Some(level), Some(issue)) = (level, event.issue)
                     && level.to != "owner"
                     && stays_for_the_owner(tx.conn, issue, &event)?
@@ -163,7 +171,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 // hiding the comment, when the verdict still stands.
                 if let Some(issue) = event.issue {
                     keep_level = proof_level(tx.conn, issue)? == "owner"
-                        && crate::proof::before_wait(tx.conn, issue)?.is_none();
+                        && crate::proof::before_wait(tx.conn, issue, i64::MAX)?.is_none();
                 }
                 let comment = event.after["comment"].as_i64().unwrap_or_default();
                 let one = Binned::numbered(tx.conn, crate::TrashKind::Comment, comment)?;
@@ -305,6 +313,16 @@ fn way_back(conn: &Connection, kind: Kind, event: &Event) -> Result<Edit, CoreEr
     for (name, from) in fields {
         let field: Field = serde_json::from_value(json!(name))?;
         let mut to = event.before["fields"][name].clone();
+        // An explicit choice can outlast the verdict that lent the same level.
+        if field == Field::ProofLevel
+            && from == "owner"
+            && to == "owner"
+            && let Some(issue) = event.issue
+            && let Some((pass, prior)) = crate::proof::before_wait(conn, issue, event.id - 1)?
+            && (!held_after(conn, pass, i64::MAX)? || status_kind(conn, issue)? != NEEDS_CHECK)
+        {
+            to = json!(prior);
+        }
         if field == Field::DoneMeans {
             with_their_words(conn, event.issue.unwrap_or_default(), &mut to)?;
         }

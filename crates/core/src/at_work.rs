@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, named_params};
 use crate::claims::{ON_SHIFT, awake_until, quiet_before, working};
 use crate::pulls::pulls_by_crew;
 use crate::rows::{crew, rows_of};
+use crate::undo_rules::held_after;
 use crate::{AgentWork, Became, CoreError, CrewMember, IssueRow, Lately, Ms, Store};
 
 /// How long it is told what became of an issue.
@@ -165,17 +166,17 @@ fn ties(conn: &Connection, only: Option<i64>, since: Ms) -> Result<Vec<Tie>, Cor
     // those that wait for a check or were finished since. The numbers of the events say what came
     // last if the clock doesn't.
     let mut statement = conn.prepare(
-        "SELECT crew_id, issue_id,
-             CASE WHEN kind = 'work' THEN iif(end_reason IN ('finished', 'merged'), 'done', 'let_go')
-                  ELSE coalesce((SELECT iif(kind = 'check.pass', 'checked', 'sent_back')
-                      FROM events WHERE issue_id = claims.issue_id AND id > claims.after_event
-                          AND kind IN ('check.pass', 'check.fail')
-                          AND actor = 'crew:' || claims.crew_id
-                      ORDER BY id LIMIT 1), 'let_go') END,
-             ended_at AS at, coalesce(ended_event, 0) AS event
-         FROM claims WHERE ended_at >= ?2 AND (?1 IS NULL OR crew_id = ?1)
+        "SELECT crew_id, claims.issue_id,
+             CASE WHEN claims.kind = 'work' THEN iif(end_reason IN ('finished', 'merged'), 'done', 'let_go')
+                  ELSE coalesce(verdict.kind, 'let_go') END,
+             ended_at AS at, coalesce(ended_event, 0) AS event, verdict.step
+         FROM claims LEFT JOIN events verdict ON claims.kind = 'check' AND verdict.id = (
+             SELECT id FROM events WHERE issue_id = claims.issue_id AND id > claims.after_event
+                 AND kind IN ('check.pass', 'check.fail') AND actor = 'crew:' || claims.crew_id
+             ORDER BY id LIMIT 1)
+         WHERE ended_at >= ?2 AND (?1 IS NULL OR crew_id = ?1)
          UNION ALL
-         SELECT crew.id, these.id, 'done', events.at, events.id
+         SELECT crew.id, these.id, 'done', events.at, events.id, NULL
          FROM (SELECT id FROM issues WHERE finished_at >= ?2
                UNION SELECT issues.id FROM statuses
                    CROSS JOIN issues ON issues.status_id = statuses.id
@@ -190,8 +191,8 @@ fn ties(conn: &Connection, only: Option<i64>, since: Ms) -> Result<Vec<Tie>, Cor
         let what: String = r.get(2)?;
         let became = match what.as_str() {
             "done" => Became::Done,
-            "checked" => Became::Checked,
-            "sent_back" => Became::SentBack,
+            "check.pass" if held_after(conn, r.get(5)?, i64::MAX)? => Became::Checked,
+            "check.fail" => Became::SentBack,
             _ => Became::LetGo,
         };
         ties.push(Tie {

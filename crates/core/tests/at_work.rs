@@ -756,3 +756,25 @@ fn it_is_known_since_when_there_are_hooks_and_when_one_last_spoke() {
     assert_eq!(b.store.hook_signs().unwrap()["claude"], then + MINUTE);
     assert_eq!(newest_event(&b), before);
 }
+
+#[test]
+fn an_undone_waiting_verdict_leaves_the_check_let_go() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
+    let id = b.issue("One");
+    claim(&b, &a, &id);
+    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+    claim(&b, &z, &id);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let checked = [(id.as_str(), Became::Checked)];
+    assert_eq!(lately(&work(&b, &z)), checked);
+    let back = b.store.undo(&owner_ctx(), newest_event(&b), None).unwrap();
+    let crew = b.store.crew_at_work().unwrap();
+    let checker = crew.iter().find(|one| one.crew.id == z.id).unwrap();
+    assert_eq!(lately(&checker.work), [(id.as_str(), Became::LetGo)]);
+    assert_eq!(checker.work, work(&b, &z));
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(lately(&work(&b, &z)), checked);
+}

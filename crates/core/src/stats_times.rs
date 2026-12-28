@@ -229,9 +229,12 @@ pub(crate) struct Verdict {
 
 /// Every verdict still on record, in order.
 pub(crate) fn verdicts(conn: &Connection) -> Result<Vec<Verdict>, CoreError> {
+    // Emptying the comment takes the verdict's words. Only a deciding pass moved the issue.
     let mut statement = conn.prepare(
         "SELECT id, at, issue_id, actor, kind = 'check.pass',
-                iif(json_valid(after), after ->> 'waits' IS 1, 0), step FROM events
+                kind = 'check.pass' AND step IS NOT NULL AND NOT EXISTS(
+                    SELECT 1 FROM events moved WHERE moved.issue_id = events.issue_id
+                      AND moved.step = events.step AND moved.kind = 'issue.status'), step FROM events
          WHERE kind IN ('check.fail', 'check.pass', 'issue.stuck') AND kind IN ('check.fail', 'check.pass')
          ORDER BY id",
     )?;

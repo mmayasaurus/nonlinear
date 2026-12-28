@@ -1256,6 +1256,7 @@ pub(crate) fn end_all(tx: &Tx, crew: i64) -> Result<(), CoreError> {
 /// Ends a session and its claims. `kind` says why in the history, and `ending`
 /// says it for the claims.
 fn end(tx: &Tx, id: &str, kind: &str, ending: Ending) -> Result<(), CoreError> {
+    claims::forget_run(tx, id)?;
     tx.conn.execute(
         "UPDATE sessions SET ended_at = ?1, watched = 0 WHERE id = ?2",
         params![tx.now, id],
