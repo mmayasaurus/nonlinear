@@ -16,14 +16,14 @@ import type { Link } from '../../wire/Link.ts'
 import type { Op } from '../../wire/Op.ts'
 import { copyLater } from '../copying.ts'
 import { doingNow } from '../crew/words.ts'
-import { MOST, tooBig } from '../files/kinds.ts'
+import { toIssue, useIssueFiles } from '../files/live.ts'
+import { onTheirWay } from '../files/on-their-way.ts'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { MovingTeam } from '../team/moving.tsx'
 import { asRow } from './as-row.ts'
-import { attachFile, useAttaching } from './attaching.ts'
 import { checkedSince, IssuePage } from './issue-page.tsx'
 import { changeMeans } from './means-changes.ts'
 import { useSendsFrom } from './sent.ts'
@@ -167,7 +167,7 @@ function Page({ issue }: { issue: IssueView }) {
   const [typed, setTyped] = useState('')
   const found = useFound(typed)
   const [isMoving, setMoving] = useState(false)
-  const uploads = useAttaching(id, issue.attachments)
+  const uploads = useIssueFiles(id, issue.attachments)
 
   const { saving, send, onAgain, onLeave } = useSendsFrom(id)
   const drafts = useDrafts(id)
@@ -210,8 +210,7 @@ function Page({ issue }: { issue: IssueView }) {
     send('ties', null, { edit: [{ what: { issue: child }, changes: [{ field: 'parent', from, to }] }] })
   }
   const attach = async (file: File) => {
-    if (file.size > MOST) throw new Error(tooBig(file.size))
-    const { id: number, version } = await attachFile(store, id, file)
+    const { id: number, version } = await onTheirWay(store).addOne(file, toIssue(id))
     return { id: number, version }
   }
 

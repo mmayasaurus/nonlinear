@@ -207,14 +207,17 @@ export type Going = {
   name: string
   /** In bytes. */
   size: number
+  /** The number of the file whose next version it becomes. Without it, its name decides. */
+  file?: number
 } & (
   | { state: 'attached' }
   | { state: 'going'; sent: number }
   /** It waits for its turn. `version`: it becomes this one of a file that is there. */
   | { state: 'next'; version: number | null }
   | { state: 'too_big' }
-  /** What the server said, or that it didn't answer. It can be tried again. */
-  | { state: 'refused'; why: string }
+  /** What the server said, or that it didn't answer. It can be tried again. `inTrash`: the file
+      whose version it was to become is there, and is put back first then. */
+  | { state: 'refused'; why: string; inTrash?: boolean }
   /** The owner stopped it, alone or with "Stop all of them". */
   | { state: 'stopped' }
 )

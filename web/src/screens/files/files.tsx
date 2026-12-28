@@ -36,6 +36,9 @@ export interface FilesProps {
   off?: string | undefined
 }
 
+/** What "Try again" does first if the file whose version it is lies in the trash. */
+export const againName = (inTrash: boolean) => (inTrash ? 'Put it back and try again' : 'Try again')
+
 const notAttached = new Set<Going['state']>(['too_big', 'refused', 'stopped'])
 
 /** What stays when the next files come: what is on its way, and what was refused. That can be
@@ -162,7 +165,11 @@ function OnItsWay({ file, onStop, onAgain, onTakeAway, off }: OnItsWayProps) {
         // Other buttons once it is over. The line has the focus when they change. While it is on
         // its way, "Stop" stays the same button, also when its turn comes.
         <Goes key={isLeft ? state : 'on its way'} to={line} className="going-does">
-          {state === 'refused' && <Button size="small" off={off} label={`Try again: ${name}`} onPress={() => { onAgain(key) }}>Try again</Button>}
+          {file.state === 'refused' && (
+            <Button size="small" off={off} label={`${againName(file.inTrash === true)}: ${name}`} onPress={() => { onAgain(key) }}>
+              {againName(file.inTrash === true)}
+            </Button>
+          )}
           {isLeft
             ? <IconButton icon="close" iconSize={15} size={28} label={`Take away the line about ${name}`} onPress={() => { onTakeAway(key) }} />
             : <Button size="small" label={`Stop ${name}`} onPress={() => { onStop(key) }}>Stop</Button>}

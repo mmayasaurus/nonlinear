@@ -6,6 +6,7 @@ import { toast, Toasts } from '../../parts/toast.tsx'
 import { useBasics, useIssue, useNotNow, usePref, useRow, useRows, useStanding, useStore } from '../../store/hooks.tsx'
 import { useChosenLook } from '../../theme/chosen-look.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
+import { onTheirWay } from '../files/on-their-way.ts'
 import { useShortcuts } from '../shortcuts/use-shortcuts.ts'
 import { Around, type AroundAScreen, type ScreenKeys } from './around.ts'
 import { AwayBar, CopyBar } from './bars.tsx'
@@ -307,8 +308,17 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       <Toasts>
         <NotSaved />
       </Toasts>
+      <FilesFromBefore />
     </LinksProvider>
   )
+}
+
+/** Says which files were on their way when this page was loaded again, wherever that was. */
+function FilesFromBefore() {
+  const files = onTheirWay(useStore())
+  const go = useGo()
+  useEffect(() => { files.saysWhatWasLost(go.to) }, [files, go])
+  return null
 }
 
 interface ShownProps {

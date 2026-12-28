@@ -113,6 +113,14 @@ test.describe('AI plans', () => {
     await page.goBack()
     await expect(radio(page, 'By account')).toBeChecked()
     await expect.poll(() => body.evaluate((one) => one.scrollTop)).toBe(90)
+    // And so does the link of the other page. By keys: the pointer hasn't moved since its last press.
+    await page.getByRole('link', { name: 'Work', exact: true }).focus()
+    await page.keyboard.press('Enter')
+    await expect(heading(page, 'The last 7 days')).toBeVisible()
+    await page.getByRole('link', { name: 'AI plans', exact: true }).focus()
+    await page.keyboard.press('Enter')
+    await expect(radio(page, 'By account')).toBeChecked()
+    expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({ days: '7', by: 'account', as: 'table' })
   })
 
   test('a no from the server stands where the button is, and is said also when the page has gone', async ({ nonlinear, openWindow }) => {
@@ -222,7 +230,122 @@ const askedOfMac = (nonlinear: Nonlinear) => {
   return existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Record<string, { name?: string; path?: string }>) : []
 }
 
+const names = async (nonlinear: Nonlinear, id: string) => (await nonlinear.call({ view: { id } })).attachments.map(({ name, versions: { length } }) => `${name} ${String(length)}`)
+/** The lines about files on their way. */
+const going = (page: Page) => page.locator('.files-going li')
+/** Holds back what the window sends of files, until what this gives back is called. */
+const hold = async (page: Page) => {
+  let go: () => void = () => undefined
+  const held = new Promise<void>((resolve) => (go = resolve))
+  await page.route('**/v1/blobs', async (route) => {
+    await held
+    // The page can have been loaded again meanwhile.
+    await route.continue().catch(() => undefined)
+  })
+  return go
+}
+const choose = async (page: Page, press: string, ...files: { name: string; content: string }[]) => {
+  const chooser = page.waitForEvent('filechooser')
+  // A text of the issue has such a button too.
+  await button(page, press).last().click()
+  await (await chooser).setFiles(files.map(({ name, content }) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(content) })))
+}
+const toast = (page: Page, words: string) => page.locator('.toast').filter({ hasText: words })
+
 test.describe('the page of a file', () => {
+  test('a new version goes to the file whose page it is, also if another one has the same name', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    const { id: first } = await attach(nonlinear, id, 'a.txt', 'one')
+    await nonlinear.call({ owner: { trash: [{ kind: 'file', id: String(first) }] } })
+    const { id: second } = await attach(nonlinear, id, 'a.txt', 'another')
+    await nonlinear.call({ owner: { put_back: [{ kind: 'file', id: String(first) }] } })
+    const page = await openWindow({ path: at(id, second) })
+    const other = await openWindow({ path: at(id, first) })
+    await choose(page, 'Add a new version', { name: 'x.txt', content: 'the newest' })
+    await expect(page.getByText('This is version 1. Version 2 is newer.')).toBeVisible()
+    await expect(going(page)).toHaveAttribute('data-state', 'attached')
+    const { attachments } = await nonlinear.call({ view: { id } })
+    expect(attachments.map((one) => [one.id, one.versions.length]).sort()).toEqual([[first, 1], [second, 2]])
+    await expect(versions(other)).toHaveCount(1)
+  })
+
+  test('a file that goes into the trash while its new version is on its way gets it once it is put back', async ({ nonlinear, openWindow }, testInfo) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    const { id: number } = await attach(nonlinear, id, 'a.txt', 'one')
+    const page = await openWindow({ path: at(id, number), mayComplain: true })
+    const go = await hold(page)
+    await choose(page, 'Add a new version', { name: 'a.txt', content: 'two' })
+    await expect(going(page)).toHaveAttribute('data-state', 'going')
+    await nonlinear.call({ owner: { trash: [{ kind: 'file', id: String(number) }] } })
+    await expect(heading(page, 'This file is in the trash')).toBeVisible()
+    go()
+    await expect(going(page)).toContainText(`File number ${String(number)} is in the trash, so it got no new version. Put it back first.`)
+    expect(await names(nonlinear, id)).toEqual([])
+    // It is no warning: its words look like those of any other page.
+    const color = (at: string) => page.locator(at).first().evaluate((one) => getComputedStyle(one).color)
+    expect(await color('.file-not-here h1')).toBe(await color('body'))
+    await expectNothingCutOff(page)
+    await picture(page, testInfo.outputPath('trash-while-sending.png'))
+    await button(page, 'Put it back and try again: a.txt').click()
+    await expect.poll(() => names(nonlinear, id)).toEqual(['a.txt 2'])
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('a.txt')
+    await expect(versions(page).filter({ hasText: 'Version 2' })).toHaveCount(1)
+  })
+
+  test('a file that wasn’t attached is spoken of on the page of another one, and shows on its own', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    const { id: number } = await attach(nonlinear, id, 'a.txt', 'one')
+    await attach(nonlinear, id, 'b.txt', 'b')
+    const page = await openWindow({ path: at(id, number), mayComplain: true })
+    const go = await hold(page)
+    await choose(page, 'Add a new version', { name: 'a.txt', content: 'two' })
+    await page.getByRole('main').getByRole('link', { name: id }).click()
+    // The page of the issue shows it too: there is one line of files for all of them.
+    await expect(going(page)).toHaveAttribute('data-state', 'going')
+    await page.locator('.files-there').getByRole('link', { name: /b\.txt/ }).click()
+    await expect(text(page)).toContainText('b')
+    await expect(going(page)).toHaveCount(0)
+    await nonlinear.stop()
+    go()
+    await expect(toast(page, '“a.txt” wasn’t attached.')).toBeVisible()
+    await nonlinear.startAgain()
+    await page.unroute('**/v1/blobs')
+    await expect(page.locator('.away-bar')).toHaveCount(0)
+    await toast(page, '“a.txt” wasn’t attached.').getByRole('button', { name: 'Try again' }).click()
+    await expect.poll(() => names(nonlinear, id)).toEqual(['a.txt 2', 'b.txt 1'])
+  })
+
+  test('"Try again" doesn’t attach a file twice if Nonlinear had done it and stumbled then', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    const { id: number } = await attach(nonlinear, id, 'a.txt', 'one')
+    const page = await openWindow({ path: at(id, number), mayComplain: true })
+    await page.route('**/v1/call', async (route) => {
+      if (!(route.request().postData() ?? '').includes('"attach"')) return route.fallback()
+      await route.fetch()
+      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ stand_down: null, message: 'Something went wrong.', detail: null, notice: null }) })
+    })
+    await choose(page, 'Add a new version', { name: 'a.txt', content: 'two' })
+    await expect(going(page)).toContainText('Something went wrong.')
+    await expect(page.locator('.not-saved-bar')).toHaveCount(0)
+    await attach(nonlinear, id, 'a.txt', 'three', await nonlinear.asAgent('agent-a'))
+    await page.unroute('**/v1/call')
+    await button(page, 'Try again: a.txt').click()
+    await expect(going(page)).toHaveAttribute('data-state', 'attached')
+    expect(await names(nonlinear, id)).toEqual(['a.txt 3'])
+  })
+
+  test('if the trash can’t be read, the page of a file that is gone says so', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    const page = await openWindow({ path: '/usage', mayComplain: true })
+    await page.route('**/v1/call', async (route) => {
+      if (!/"window":\s*"trash"/.test(route.request().postData() ?? '')) return route.fallback()
+      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ stand_down: null, message: 'The disk is broken.', detail: null, notice: null }) })
+    })
+    await page.goto(nonlinear.address + at(id, 9))
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(`A file of ${id}`)
+    await expect(page.getByText('Nonlinear couldn’t look for it in the trash. The disk is broken.')).toBeVisible()
+  })
+
   test('a version that somebody adds doesn’t take the place of the one that is read', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear, 'Dye the wool')
     const agent = await nonlinear.asAgent('agent-a')
@@ -332,6 +455,8 @@ test.describe('the page of a file', () => {
     await button(other, 'Put it back').focus()
     await other.keyboard.press('Enter')
     for (const window of [page, other]) await expect(window.getByText('2 × 2')).toBeVisible()
+    // The button is gone, and the keys go on from the page.
+    await expect(other.locator('.file-screen[tabindex]')).toBeFocused()
     // Removed for good, while it is open.
     await nonlinear.call({ owner: { trash: [{ kind: 'file', id: String(number) }] } })
     await nonlinear.call({ owner: { empty_trash: [{ kind: 'file', id: String(number), at: (await nonlinear.call({ window: 'trash' })).items[0]?.at ?? 0 }] } })
@@ -359,23 +484,6 @@ test.describe('the page of a file', () => {
 
 test.describe('files on their way to an issue', () => {
   const open = async (page: Page) => { await button(page, 'The files of an issue').click() }
-  const choose = async (page: Page, files: { name: string; content: string }[]) => {
-    const chooser = page.waitForEvent('filechooser')
-    await button(page, 'Attach').click()
-    await (await chooser).setFiles(files.map(({ name, content }) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(content) })))
-  }
-  const names = async (nonlinear: Nonlinear, id: string) => (await nonlinear.call({ view: { id } })).attachments.map(({ name, versions: { length } }) => `${name} ${String(length)}`)
-  const going = (page: Page) => page.locator('.files-going li')
-  /** Holds back what the window sends of files, until what this gives back is called. */
-  const hold = async (page: Page) => {
-    let go: () => void = () => undefined
-    const held = new Promise<void>((resolve) => (go = resolve))
-    await page.route('**/v1/blobs', async (route) => {
-      await held
-      await route.continue()
-    })
-    return go
-  }
 
   test('several go one after the other, a name that is there gets a version, and every window sees them', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear, 'Dye the wool')
@@ -383,7 +491,7 @@ test.describe('files on their way to an issue', () => {
     const page = await openWindow({ shows: 'dev' })
     await open(page)
     const go = await hold(page)
-    await choose(page, [{ name: 'b.txt', content: 'b' }, { name: 'a.txt', content: 'a' }])
+    await choose(page, 'Attach', { name: 'b.txt', content: 'b' }, { name: 'a.txt', content: 'a' })
     await expect(going(page).nth(0)).toHaveAttribute('data-state', 'going')
     await expect(going(page).nth(1)).toContainText('Comes next, as version 2')
     // Somebody leaves the page. They go on, and nothing is said about it.
@@ -410,7 +518,7 @@ test.describe('files on their way to an issue', () => {
     const page = await openWindow({ shows: 'dev', mayComplain: true })
     await open(page)
     const go = await hold(page)
-    await choose(page, [{ name: 'a.txt', content: 'a' }, { name: 'b.txt', content: 'b' }])
+    await choose(page, 'Attach', { name: 'a.txt', content: 'a' }, { name: 'b.txt', content: 'b' })
     await button(page, 'Stop a.txt').click()
     await expect(going(page).nth(0)).toContainText('Stopped, so it isn’t attached')
     go()
@@ -420,7 +528,7 @@ test.describe('files on their way to an issue', () => {
       if (!(route.request().postData() ?? '').includes('"attach"')) return route.fallback()
       return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ stand_down: null, message: 'That name is odd.', detail: null, notice: null }) })
     })
-    await choose(page, [{ name: 'c.txt', content: 'c' }])
+    await choose(page, 'Attach', { name: 'c.txt', content: 'c' })
     const line = going(page).filter({ hasText: 'c.txt' })
     await expect(line).toContainText('That name is odd.')
     // It is said there, and nowhere a second time.
@@ -436,7 +544,7 @@ test.describe('files on their way to an issue', () => {
     const page = await openWindow({ shows: 'dev', mayComplain: true })
     await open(page)
     const go = await hold(page)
-    await choose(page, [{ name: 'a.txt', content: 'a' }])
+    await choose(page, 'Attach', { name: 'a.txt', content: 'a' })
     await expect(going(page)).toHaveAttribute('data-state', 'going')
     await open(page)
     await nonlinear.stop()
@@ -454,6 +562,95 @@ test.describe('files on their way to an issue', () => {
     await page.locator('.toast').getByRole('button', { name: 'Try again' }).click()
     await expect.poll(() => names(nonlinear, id)).toEqual(['a.txt 1'])
     await expect.poll(state).toBe('done')
+  })
+})
+
+test.describe('a page that is loaded again', () => {
+  const lost = '“a.txt” wasn’t attached.'
+
+  test('says which file didn’t get there, only in its own window, and until that is closed', async ({ nonlinear, openWindow }, testInfo) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    const { id: number } = await attach(nonlinear, id, 'a.txt', 'one')
+    const page = await openWindow({ path: at(id, number), mayComplain: true })
+    const other = await openWindow({ path: at(id, number), causes: [/^failed: \/v1\/changes$/] })
+    await expect(text(other)).toContainText('one')
+    const go = await hold(page)
+    await choose(page, 'Add a new version', { name: 'a.txt', content: 'two' })
+    await expect(going(page)).toHaveAttribute('data-state', 'going')
+    await page.reload()
+    await expect(toast(page, lost)).toContainText('This page was loaded again before it was there. Choose it again.')
+    // Whoever is on its page needs no way there.
+    await expect(toast(page, lost).getByRole('button')).toHaveCount(1)
+    await expectNothingCutOff(page)
+    await picture(page, testInfo.outputPath('lost.png'))
+    // Nobody has read it yet.
+    await page.reload()
+    await toast(page, lost).getByRole('button', { name: 'Close' }).click()
+    await other.reload()
+    await page.reload()
+    for (const window of [page, other]) await expect(text(window)).toContainText('one')
+    for (const window of [page, other]) await expect(window.locator('.toast')).toHaveCount(0)
+    go()
+    expect(await names(nonlinear, id)).toEqual(['a.txt 1'])
+  })
+
+  test('leads to the page of a file that was refused, and is quiet about those that got there', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
+    await page.route('**/v1/call', async (route) => {
+      if (!(route.request().postData() ?? '').includes('"a.txt"')) return route.fallback()
+      return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ stand_down: null, message: 'That name is odd.', detail: null, notice: null }) })
+    })
+    await choose(page, 'Attach', { name: 'a.txt', content: 'a' }, { name: 'b.txt', content: 'b' })
+    await expect(going(page)).toHaveText([/That name is odd\./, /Attached/])
+    await page.getByRole('link', { name: 'Usage and stats' }).click()
+    await expect(heading(page, 'Usage and stats')).toBeVisible()
+    await page.reload()
+    await expect(page.locator('.toast')).toHaveCount(1)
+    await toast(page, lost).getByRole('button', { name: 'Go to its page' }).click()
+    await expect(page.getByRole('heading', { name: 'Dye the wool' })).toBeVisible()
+    // It is read now.
+    await page.reload()
+    await expect(page.locator('.files-there li')).toHaveText([/b\.txt/])
+    await expect(page.locator('.toast')).toHaveCount(0)
+  })
+
+  test('a file that was attached in the very moment of the reload is no news', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    const { id: number } = await attach(nonlinear, id, 'a.txt', 'one')
+    const page = await openWindow({ path: at(id, number), mayComplain: true })
+    // The server has it, and its answer never comes.
+    await page.route('**/v1/call', async (route) => {
+      if (!(route.request().postData() ?? '').includes('"attach"')) return route.fallback()
+      await route.fetch()
+    })
+    await choose(page, 'Add a new version', { name: 'a.txt', content: 'two' })
+    await expect.poll(() => names(nonlinear, id)).toEqual(['a.txt 2'])
+    expect(await page.evaluate(() => sessionStorage.getItem('nonlinear.files'))).toContain('a.txt')
+    await page.reload()
+    // It has looked, and says nothing.
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('nonlinear.files'))).toBeNull()
+    await expect(page.locator('.toast')).toHaveCount(0)
+  })
+
+  test('a window that a browser opens twice doesn’t speak for the first one', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    const { id: number } = await attach(nonlinear, id, 'a.txt', 'one')
+    const page = await openWindow({ path: at(id, number), mayComplain: true })
+    const go = await hold(page)
+    await choose(page, 'Add a new version', { name: 'a.txt', content: 'two' })
+    await expect(going(page)).toHaveAttribute('data-state', 'going')
+    const opens = page.waitForEvent('popup')
+    await page.evaluate(() => { window.open(window.location.href) })
+    const second = await opens
+    const notes = () => second.evaluate(() => sessionStorage.getItem('nonlinear.files'))
+    expect(await notes()).toContain('a.txt')
+    await expect(text(second)).toContainText('one')
+    // It sees that the first one is still there, and forgets them.
+    await expect.poll(notes).toBeNull()
+    await expect(second.locator('.toast')).toHaveCount(0)
+    go()
+    await expect.poll(() => names(nonlinear, id)).toEqual(['a.txt 2'])
   })
 })
 

@@ -21,7 +21,7 @@ import type { Proves } from '../usage-and-files.ts'
 import { useContent } from './content.ts'
 import { FilePage, type FilePageProps } from './file-page.tsx'
 import { GoingFiles } from './files.tsx'
-import { useIssueFiles } from './live.ts'
+import { useFileVersions } from './live.ts'
 import { Since } from './said.tsx'
 
 // The page of a file, with what the server has.
@@ -36,7 +36,7 @@ export function FileScreen({ issue: id, words }: ScreenProps) {
   const file = issue.attachments.find((one) => one.id === number)
   return (
     <div className="file-screen" ref={place} tabIndex={-1}>
-      {file ? <OneFile key={file.id} issue={issue} file={file} to={() => place.current} /> : <Gone key={number} issue={issue} number={number} />}
+      {file ? <OneFile key={file.id} issue={issue} file={file} to={() => place.current} /> : <Gone key={number} issue={issue} number={number} to={() => place.current} />}
     </div>
   )
 }
@@ -84,7 +84,7 @@ function OneFile({ issue, file, to }: OneFileProps) {
   const shown = versions.find(({ version }) => version === (chosen === '' ? opened : Number(chosen))) ?? versions[0]
   const here = addressOf(ADDRESS, { issue: issue.id, file: id })
   const versionHref = (version: number) => `${here}?version=${String(version)}`
-  const sending = useIssueFiles(issue.id, issue.attachments)
+  const sending = useFileVersions(issue.id, id, issue.attachments)
   if (!shown) return null
 
   const { version } = shown
@@ -107,10 +107,10 @@ function OneFile({ issue, file, to }: OneFileProps) {
     onOpen: () => { ask('open', { window: { open_file: { id, version } } }, `“${name}” wasn’t opened.`) },
     onShowInFinder: () => { ask('show', { window: { show_in_finder: { id, version } } }, `“${name}” can’t be shown in the Finder.`) },
     onAddVersion: (added) => {
-      // Under the name of this file, whatever the other one is called: that is what makes it a version.
+      // Under the name of this file, whatever the other one is called.
       sending.onAttach([new File([added], name, { type: added.type })])
     },
-    going: <GoingFiles {...sending} going={sending.going.filter((one) => one.name === name)} off={off} />,
+    going: <GoingFiles {...sending} off={off} />,
     more: (
       <MenuItem
         icon="trash"
@@ -142,16 +142,20 @@ function WithContent({ name, shown, page }: { name: string; shown: VersionView; 
 
 /** There is no such file on the issue: it is in the trash, was removed for good, or never was. It
     can have gone while the page was open. */
-function Gone({ issue, number }: { issue: IssueView; number: number | undefined }) {
+function Gone({ issue, number, to }: { issue: IssueView; number: number | undefined; to: () => HTMLElement | null }) {
   const { send, isSaving, refused } = useSend()
   const off = useNotNow()
   const isBuilt = useIsBuilt()
-  const { answer: trash } = useAnswer({ window: 'trash' }, { parts: ['trash'] })
-  if (!trash) return null
-  const there = trash.items.find((one) => one.kind === 'file' && one.id === String(number))
+  const goes = useGoesAway<HTMLDivElement>(to)
+  // A new version can have been on its way when the file went.
+  const sending = useFileVersions(issue.id, number ?? 0, issue.attachments)
+  const { answer: trash, problem } = useAnswer({ window: 'trash' }, { parts: ['trash'] })
+  // The box is there from the beginning, or nobody would see it go, and the focus with it.
+  if (!trash && problem === undefined) return <div className="file-not-here" ref={goes} />
+  const there = trash?.items.find((one) => one.kind === 'file' && one.id === String(number))
   const toIssue = isBuilt('/issue/:issue') && <Button href={addressOf('/issue/:issue', { issue: issue.id })}>{`Go to ${issue.id}`}</Button>
   return (
-    <>
+    <div className="file-not-here" ref={goes}>
       <PageHead title={`A file of ${issue.id}`} />
       <div className="nowhere" role="status">
         {there ? (
@@ -177,10 +181,13 @@ function Gone({ issue, number }: { issue: IssueView; number: number | undefined 
             {there.by === 'owner' ? 'You' : there.by} put “<Words>{there.title}</Words>” there, <Since at={there.at} />. All its versions come back with it.
           </Empty>
         ) : (
-          <Empty icon="file" title={`This file isn’t on ${issue.id}`} actions={toIssue}><WhyNot number={number} issue={issue.id} /></Empty>
+          <Empty icon="file" title={`This file isn’t on ${issue.id}`} actions={toIssue}>
+            {trash ? <WhyNot number={number} issue={issue.id} /> : <>Nonlinear couldn’t look for it in the trash. {problem}</>}
+          </Empty>
         )}
       </div>
-    </>
+      <GoingFiles {...sending} off={off} />
+    </div>
   )
 }
 

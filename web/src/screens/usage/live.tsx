@@ -28,11 +28,17 @@ function useBoth() {
   const [span, onSpan] = useChoice<Span>('days', usual, SPANS)
   const [look, setLook] = useChoice('as', 'chart', ['chart', 'table'])
   const [behind, setBehind] = useKept<Behind | null>('behind', null)
-  const days = span === usual ? '' : `?days=${span}`
+  const [by, onBy] = useChoice<Way>('by', 'agent', wayIds)
+  // What was chosen goes along to the other page, and is still so on the way back. The usual ones
+  // aren't written.
+  const chosen = new URLSearchParams({ ...(span !== usual && { days: span }), ...(look !== 'chart' && { as: look }), ...(by !== 'agent' && { by }) }).toString()
+  const more = chosen === '' ? '' : `?${chosen}`
   // Nothing is a link that would lead nowhere: then only its words are left.
   const issueHref = (id: string) => (isBuilt('/issue/:issue') ? addressOf('/issue/:issue', { issue: id }) : '')
   return {
     isBuilt,
+    by,
+    onBy,
     list: <IssuesBehind behind={behind} issueHref={issueHref} onClose={() => { setBehind(behind && { ...behind, isOpen: false }) }} />,
     props: {
       span,
@@ -40,8 +46,8 @@ function useBoth() {
       issueHref,
       asTable: look === 'table',
       onAsTable: (asTable: boolean) => { setLook(asTable ? 'table' : 'chart') },
-      plansHref: `${addressOf('/usage/:page?')}${days}`,
-      workHref: `${addressOf('/usage/:page?', { page: 'work' })}${days}`,
+      plansHref: `${addressOf('/usage/:page?')}${more}`,
+      workHref: `${addressOf('/usage/:page?', { page: 'work' })}${more}`,
       onShowIssues: (issues: string[], title: string) => { setBehind({ issues, title, isOpen: true }) },
       off: useNotNow(),
     },
@@ -51,8 +57,7 @@ function useBoth() {
 const counts = (on: boolean): Op => ({ window: { count_tokens: { on } } })
 
 function Plans() {
-  const { isBuilt, list, props } = useBoth()
-  const [by, onBy] = useChoice<Way>('by', 'agent', wayIds)
+  const { isBuilt, by, onBy, list, props } = useBoth()
   const { crew } = useBasics()
   const rows = useRows()
   const store = useStore()
