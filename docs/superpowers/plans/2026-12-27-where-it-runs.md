@@ -229,17 +229,16 @@ So there are two programs, and the Rust one does three jobs. The kit holds them 
 
 # What only the owner can decide
 
-**Decided on 2026-12-27:** the order Cloudflare, Supabase, a server of yours, straight to this Mac, then others by the kit. The copy in one's own database is built, too.
+**Decided on 2026-12-27:** the order Cloudflare, Supabase, a server of yours, straight to this Mac, then others by the kit. The copy in one's own database is built, too. Nonlinear may take a key for Cloudflare once, never saved, so that nobody needs Terminal; Terminal stays beside it. Everything that gets connected has a guided walk.
 
 | | Recommendation | If you say nothing |
 |---|---|---|
-| 1. **May Nonlinear take a key for Cloudflare, once,** so that nobody needs Terminal? Until now it was never to touch a sign-in there | Yes. Used once, never saved, and Terminal stays beside it. Supabase needs no such key | Only with Terminal |
-| 2. **Phones scan once more after a move.** You asked that nothing has to be paired again. For Nonlinears that holds. For phones only if their app lies at an address that stays | Accept it. The page says it before the press | As recommended |
-| 3. **With Supabase a phone needs a second place for its app.** Which one do we offer first? | Cloudflare, for the files only: free and not counted. Beside it one's own pages at GitHub | Cloudflare |
-| 4. **May changes in the copy come back?** It is built as a choice, off at first. When? | When somebody asks. The copy to read comes first | When somebody asks |
-| 5. **When is the home on a server built?** | A stage of its own, after 10 and the first half of 9f. The check on Linux comes earlier | As recommended |
-| 6. **A finished container in this project's name?** It hangs on us, and needs a new version whenever something in it has a hole | Yes, with the guide to build it beside it | Only the guide |
-| 7. **The yes for each way** (Tasks 9 and 20) | Asked for each by itself, with what the attack found | It stays "Not yet" |
+| 1. **Phones scan once more after a move.** You asked that nothing has to be paired again. For Nonlinears that holds. For phones only if their app lies at an address that stays | Accept it. The page says it before the press | As recommended |
+| 2. **With Supabase a phone needs a second place for its app.** Which one do we offer first? | Cloudflare, for the files only: free and not counted. Beside it one's own pages at GitHub | Cloudflare |
+| 3. **May changes in the copy come back?** It is built as a choice, off at first. When? | When somebody asks. The copy to read comes first | When somebody asks |
+| 4. **When is the home on a server built?** | A stage of its own, after 10 and the first half of 9f. The check on Linux comes earlier | As recommended |
+| 5. **A finished container in this project's name?** It hangs on us, and needs a new version whenever something in it has a hole | Yes, with the guide to build it beside it | Only the guide |
+| 6. **The yes for each way** (Tasks 9 and 20) | Asked for each by itself, with what the attack found | It stays "Not yet" |
 
 # What can be set
 
@@ -278,6 +277,8 @@ Those of 1b and stage 2 hold, and:
 - **Every length of time has an end that means "Never", "For good" or "No end".** In the code that is `None`, never 0 and never a big number. The days and months of Cloudflare and Supabase aren't meant: they are facts.
 - **On a page a service has its name and says what it does there,** never "the company": "Cloudflare, which passes messages between your phone and this Mac".
 - **No key of a project at Supabase that opens everything** is ever asked for. If somebody pastes one (`sb_secret_`, or the older `service_role`), it is refused before it is saved, with the name of the right one.
+- **Whoever builds something that gets connected brings its walk in the same pull request,** as steps for the one part that all walks use (it comes with stage 2's first walk): what one needs before, one thing to do on each page, a check of each step by Nonlinear itself, what to try if it fails, all fields on one page for whoever knows it, and how to take it away. Somebody who has never done it goes through it once. This plan brings nine: Cloudflare without and with Terminal, Supabase, a server, straight to this Mac by Tailscale and at home, the copy in a database, a storage in a cloud, the place for backups.
+- **What a word means** stands behind the little "i", never in the open.
 - A task that makes a setting brings its row for the table of stage 13. A new package gets its license and documentation read first (`object_store` 0.14.3 is MIT or Apache-2.0).
 
 ## Review Focus
@@ -426,7 +427,7 @@ nothing_it_answers_says_what_kind_of_piece_it_was()
 
 ### Task 4: Cloudflare without Terminal
 
-**Waits for** the owner's answer to question 1, and the trial. **Files:** Create: `crates/server/src/put_up.rs`. Modify: `crates/wire/src/window.rs`, `online/`. Test: `crates/server/tests/put_up.rs` against a stand-in for Cloudflare's calls. **Interfaces, produces:** `WindowOp::{PutUp { account }, TakeDown { account }}`; the key comes through the pane that the app draws, never through the page, as `OnceKey`, a type that can't be printed or saved.
+**Waits for** the trial. The owner has said yes to the key. **Files:** Create: `crates/server/src/put_up.rs`. Modify: `crates/wire/src/window.rs`, `online/`. Test: `crates/server/tests/put_up.rs` against a stand-in for Cloudflare's calls. **Interfaces, produces:** `WindowOp::{PutUp { account }, TakeDown { account }}`; the key comes through the pane that the app draws, never through the page, as `OnceKey`, a type that can't be printed or saved.
 
 - [ ] **Step 1: Write the failing tests:** a marker word as key is in no log, error, event, answer, file, backup or crash; it is gone after the last call, also when one fails; each step can fail and the next try goes on; other programs in that account are named first and never touched; what is put up is byte for byte what `npm run deploy` puts up, with logs and preview addresses off; a new version goes the same way and asks for a new key; "Take it down" takes away only ours, after a yes; at the end stands "Delete the key now", with the link.
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "server: put up the online copy with a key that is used once"`
@@ -502,7 +503,7 @@ two_homes_with_different_carriers_share_both_ways()      // ten things, broken o
 **Files:** Create: `web/src/screens/preferences/how-it-gets-there/`. Modify: `web/src/screens/{project,preferences}/`, the setup of stage 13, `docs/hosting.md`. Test: `web/tests/how-it-gets-there.spec.ts`
 
 - [ ] **Step 1: Draw first,** and get the owner's yes.
-- [ ] **Step 2: Write the failing tests:** the five lines of each way are in sight without a press; a way that hasn't had its yes says "Not yet"; "Another one" takes an address, asks it what it can do, and says in words what won't work over it; how much of the day or the month is used, for Supabase as "about", or "This one has no limit"; Supabase's six steps, each with what one should see, left in the middle and gone on with; "Look whether it works" names the step that is missing; who has moved and who hasn't; "Try it" sends a piece there and back; keyboard, VoiceOver, 960 by 640, light and dark.
+- [ ] **Step 2: Write the failing tests:** the five lines of each way are in sight without a press; a way that hasn't had its yes says "Not yet"; "Another one" takes an address, asks it what it can do, and says in words what won't work over it; how much of the day or the month is used, for Supabase as "about", or "This one has no limit"; each walk of this plan, left in the middle, after a restart, and gone on with; each step is green only after a check that really ran (Supabase: the project answers, the text was pasted and is ours, public access is off, a piece went there and back), and each way in which it can fail has its sentence and the one thing to try first; who has moved and who hasn't; "Try it" sends a piece there and back; keyboard, VoiceOver, 960 by 640, light and dark.
 - [ ] **Step 3: The setup asks two things.** "Where do you want to see it?" with "Only on this Mac" (at first), "On my phone, too", "With other people". Only after one of the last two: "Where should it pass through?" Both of the first two work without Terminal: Cloudflare with the key that is used once, Supabase by pasting one text. "On my phone, too" offers Cloudflare first, because Supabase needs a second place for that.
 - [ ] **Step 4: `docs/hosting.md`,** one part for each way: what you need, each step with what you should see, what it costs, who sees what, how to end it. Somebody who isn't a programmer tries the first one from the page alone. Then the carriers that others wrote: by whom, with which parts, and whether we have read them. **Commit:** `git commit -m "web, docs: choose how it gets to your phone and to other people"`
 
