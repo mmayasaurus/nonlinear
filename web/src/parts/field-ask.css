@@ -1,0 +1,23 @@
+@layer parts {
+  .field-ask {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    margin-top: 9px;
+
+    > .field {
+      width: 100%;
+    }
+    /* What goes with a text of several lines stands below it, inside its box. */
+    .field-box-end:has(textarea) {
+      flex-direction: column;
+      align-items: stretch;
+
+      > .button {
+        align-self: flex-start;
+        margin-left: -8px;
+      }
+    }
+  }
+}
