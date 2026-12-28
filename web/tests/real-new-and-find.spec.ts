@@ -494,6 +494,13 @@ test.describe('Search', () => {
     await page.keyboard.press('Meta+[')
     await expect(search(page)).toHaveValue('dye wools')
     await expect.poll(() => at(page).search).toBe('?words=dye+wools')
+    // Right behind a letter to other words on this screen: the letter doesn't come after them.
+    await page.keyboard.type('x')
+    await page.keyboard.press('Meta+]')
+    await expect(search(page)).toHaveValue('fleece')
+    await page.waitForTimeout(500)
+    await expect(search(page)).toHaveValue('fleece')
+    expect(at(page).search).toBe('?words=fleece')
   })
 
   test('hits that come in leave the mark on its line, and a late answer never takes the place of a newer one', async ({ nonlinear, openWindow }) => {
@@ -702,6 +709,22 @@ test.describe('the last change', () => {
     await expect(ask).toContainText(`Your last change was this: ${second}, you changed the title.`)
     await press(page, 'Undo it', ask)
     await expect.poll(async () => (await there(nonlinear, second)).title).toBe('Card the fleece')
+  })
+
+  test('⌘Z takes back what was just filed, and never an older change instead', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    await edit(nonlinear.call, [id, 'title', 'Dye the wool', 'Dye the wool blue'])
+    const page = await openWindow(start)
+    await openNew(page)
+    await page.keyboard.type('Card the fleece')
+    await page.keyboard.press('Meta+Enter')
+    await expect(toast(page)).toContainText('TST-2 is filed.')
+    await expect(toast(page)).toHaveCount(0, { timeout: 20_000 })
+    await expect(await undoLine(page)).toContainText('TST-2, you filed it')
+    await page.keyboard.press('Escape')
+    await expect(menu(page)).toHaveCount(0)
+    await page.keyboard.press('Meta+z')
+    await expect.poll(() => titles(nonlinear)).toEqual(['Dye the wool blue'])
   })
 
   test('what was taken back in between hides no older change', async ({ nonlinear, openWindow }) => {
@@ -922,6 +945,8 @@ test.describe('the command menu about issues', () => {
     await expect(line(page, /Card the wool/)).toBeVisible()
     await page.keyboard.press('Enter')
     await expect.poll(() => at(page).pathname).toBe('/issue/TST-2')
+    // While the menu goes, no key counts.
+    await expect(page.locator('.veil')).toHaveCount(0)
     await page.keyboard.press('/')
     await expect(search(page)).toBeFocused()
     await page.keyboard.type('wool')

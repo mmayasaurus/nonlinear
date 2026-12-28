@@ -26,6 +26,14 @@ test('a change of this window comes before a newer one from another window', () 
   expect(decide([mine(5)], all([line(9, { issue: 'TST-9' }), line(5, undone)])).last).toMatchObject({ event: 9, isMine: false })
 })
 
+test('a filing of this window goes back too, though the history doesn’t offer it', () => {
+  const filed = { what: 'issue.create', before: null, after: 'Dye the wool', can_undo: false, why_not: 'Put it in the trash.' }
+  expect(decide([mine(4), mine(5)], all([line(5, filed), line(4)])).last).toMatchObject({ event: 5, words: 'TST-1, you filed it' })
+  expect(decide([mine(4), mine(5)], all([line(5, { ...filed, ...undone }), line(4)])).last).toMatchObject({ event: 4 })
+  // One that was filed in another window is no change that a key takes back.
+  expect(decide([], all([line(5, filed), line(4)])).last).toMatchObject({ event: 4 })
+})
+
 test('a change that the history doesn’t show yet counts all the same: ⌘Z comes right behind it', () => {
   expect(decide([mine(4), mine(12, 'TST-1', 'TST-2')], all([line(9)])).last).toEqual({ event: 12, words: 'TST-1 and TST-2, just now', others: 1, issues: ['TST-1', 'TST-2'], isMine: true })
   expect(decide([mine(12)], all([])).last).toMatchObject({ event: 12 })

@@ -30,6 +30,10 @@ export interface Here {
 // back and forth.
 const canGo = ({ can_undo, undone, by, undoes }: HistoryLine) => can_undo && !undone && undoes == null && by === 'owner'
 
+/** The history offers no undo for a filing: it leads to the trash, where one sees what goes along.
+    Whoever has just filed it here knows, and the server takes it back by its event. */
+const canGoFromHere = (line: HistoryLine) => canGo(line) || (line.what === 'issue.create' && canGo({ ...line, can_undo: true }))
+
 function inWords(line: HistoryLine): LastChange {
   const did = knownInWords(line)?.replace(/^You /, 'you ') ?? 'you changed something'
   const words = line.issue === null ? did.charAt(0).toUpperCase() + did.slice(1) : `${line.issue}, ${did}`
@@ -48,7 +52,7 @@ export function decide(mine: readonly Mine[], { lines, isAll }: Here): { last: L
   for (const { event, issues } of mine.toReversed()) {
     const of = { others: Math.max(0, issues.length - 1), issues, isMine: true }
     const its = lines.find((line) => line.event === event)
-    const line = its && lines.find((one) => (one === its || (one.step !== null && one.step === its.step)) && canGo(one))
+    const line = its && lines.find((one) => (one === its || (one.step !== null && one.step === its.step)) && canGoFromHere(one))
     if (line) return { last: { ...inWords(line), event, ...of }, needsMore: false }
     // It is on its way into the history, or further back than what is here.
     const isFurther = !isAll && event < oldest
