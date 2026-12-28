@@ -5401,9 +5401,186 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "AddCompany.dc.html": {
+   "x": 0,
+   "y": 64870,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding an account: whose AI?",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AddCompanyDark.dc.html": {
+   "x": 1520,
+   "y": 64870,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding an account: whose AI?, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "AddCompanySmall.dc.html": {
+   "x": 3040,
+   "y": 64870,
+   "w": 960,
+   "h": 640,
+   "title": "Adding an account: whose AI?, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AddWay.dc.html": {
+   "x": 4080,
+   "y": 64870,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding an account: Sign in or API key",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AddWayDark.dc.html": {
+   "x": 5600,
+   "y": 64870,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding an account: Sign in or API key, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "AddWayOne.dc.html": {
+   "x": 7120,
+   "y": 64870,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding DeepSeek: Sign in is unavailable",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CompanySays.dc.html": {
+   "x": 0,
+   "y": 66000,
+   "w": 1440,
+   "h": 900,
+   "title": "A company\u2019s rule: its four states",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CompanySaysDark.dc.html": {
+   "x": 1520,
+   "y": 66000,
+   "w": 1440,
+   "h": 900,
+   "title": "A company\u2019s rule: its four states, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "AddWayKimi.dc.html": {
+   "x": 3040,
+   "y": 66000,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding Kimi: at first, and with Also by itself picked",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AddWayMuse.dc.html": {
+   "x": 4560,
+   "y": 66000,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding Muse: Contributor mode",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AddWayGlm.dc.html": {
+   "x": 6080,
+   "y": 66000,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding GLM: key of your plan, and Codex or Claude Code",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AddWayOpenAi.dc.html": {
+   "x": 0,
+   "y": 67130,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding OpenAI: three ways",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AddWayOpenAiSmall.dc.html": {
+   "x": 1520,
+   "y": 67130,
+   "w": 960,
+   "h": 640,
+   "title": "Adding OpenAI: three ways, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatGptAccount.dc.html": {
+   "x": 2560,
+   "y": 67130,
+   "w": 1440,
+   "h": 900,
+   "title": "ChatGPT account settings",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatGptFull.dc.html": {
+   "x": 4080,
+   "y": 67130,
+   "w": 1440,
+   "h": 900,
+   "title": "ChatGPT chat: plan or app share used up",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AddWhichProgram.dc.html": {
+   "x": 5600,
+   "y": 67130,
+   "w": 1440,
+   "h": 900,
+   "title": "Choosing a program for DeepSeek",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AddWhichSignIn.dc.html": {
+   "x": 7120,
+   "y": 67130,
+   "w": 1440,
+   "h": 900,
+   "title": "Sign in anew, or use the sign-in on this Mac",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AddNotThere.dc.html": {
+   "x": 8640,
+   "y": 67130,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding an account when the program isn\u2019t on this Mac",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "CanvasAll.dc.html": {
    "x": 0,
-   "y": 65100,
+   "y": 68490,
    "w": 1440,
    "h": 900,
    "title": "All canvases of a project",
@@ -5413,7 +5590,7 @@
   },
   "CanvasEmpty.dc.html": {
    "x": 1520,
-   "y": 65100,
+   "y": 68490,
    "w": 1440,
    "h": 900,
    "title": "An empty canvas, and how one begins",
@@ -5423,7 +5600,7 @@
   },
   "CanvasSketch.dc.html": {
    "x": 3040,
-   "y": 65100,
+   "y": 68490,
    "w": 1440,
    "h": 900,
    "title": "A sketch by hand, and the screen made from it",
@@ -5433,7 +5610,7 @@
   },
   "CanvasMark.dc.html": {
    "x": 0,
-   "y": 66230,
+   "y": 69620,
    "w": 1440,
    "h": 900,
    "title": "Marking a spot, an area and a part, and writing the note",
@@ -5443,7 +5620,7 @@
   },
   "CanvasThread.dc.html": {
    "x": 1520,
-   "y": 66230,
+   "y": 69620,
    "w": 1440,
    "h": 900,
    "title": "The answer to a note, while the screen changes",
@@ -5453,7 +5630,7 @@
   },
   "CanvasMarkDark.dc.html": {
    "x": 3040,
-   "y": 66230,
+   "y": 69620,
    "w": 1440,
    "h": 900,
    "title": "Marking, dark",
@@ -5462,7 +5639,7 @@
   },
   "CanvasWait.dc.html": {
    "x": 4560,
-   "y": 66230,
+   "y": 69620,
    "w": 960,
    "h": 640,
    "title": "An agent waits for the next note, smallest window",
@@ -5472,7 +5649,7 @@
   },
   "CanvasTalk.dc.html": {
    "x": 0,
-   "y": 67360,
+   "y": 70750,
    "w": 1440,
    "h": 900,
    "title": "Talking beside the canvas, with the agent\u2019s work",
@@ -5482,7 +5659,7 @@
   },
   "CanvasTwo.dc.html": {
    "x": 1520,
-   "y": 67360,
+   "y": 70750,
    "w": 1440,
    "h": 900,
    "title": "Two agents at once",
@@ -5492,7 +5669,7 @@
   },
   "CanvasTalkSmall.dc.html": {
    "x": 3040,
-   "y": 67360,
+   "y": 70750,
    "w": 960,
    "h": 640,
    "title": "Talking beside the canvas, smallest window",
@@ -5502,7 +5679,7 @@
   },
   "CanvasVersions.dc.html": {
    "x": 0,
-   "y": 68490,
+   "y": 71880,
    "w": 1440,
    "h": 900,
    "title": "Several versions, and picking one",
@@ -5512,7 +5689,7 @@
   },
   "CanvasChanged.dc.html": {
    "x": 1520,
-   "y": 68490,
+   "y": 71880,
    "w": 1440,
    "h": 900,
    "title": "What changed between two versions",
@@ -5522,7 +5699,7 @@
   },
   "CanvasIssues.dc.html": {
    "x": 3040,
-   "y": 68490,
+   "y": 71880,
    "w": 1440,
    "h": 900,
    "title": "Turn into issues",
@@ -5532,7 +5709,7 @@
   },
   "CanvasTry.dc.html": {
    "x": 4560,
-   "y": 68490,
+   "y": 71880,
    "w": 1440,
    "h": 900,
    "title": "Try it, in a window of its own",
@@ -5542,7 +5719,7 @@
   },
   "CanvasVersionsDark.dc.html": {
    "x": 6080,
-   "y": 68490,
+   "y": 71880,
    "w": 1440,
    "h": 900,
    "title": "Several versions, dark",
@@ -5551,7 +5728,7 @@
   },
   "CanvasGuess.dc.html": {
    "x": 0,
-   "y": 69620,
+   "y": 73010,
    "w": 1440,
    "h": 900,
    "title": "A note that isn\u2019t sure of its place",
@@ -5561,7 +5738,7 @@
   },
   "CanvasLost.dc.html": {
    "x": 1520,
-   "y": 69620,
+   "y": 73010,
    "w": 1440,
    "h": 900,
    "title": "A note that lost its place",
@@ -5571,7 +5748,7 @@
   },
   "CanvasPlace.dc.html": {
    "x": 3040,
-   "y": 69620,
+   "y": 73010,
    "w": 960,
    "h": 640,
    "title": "Putting a note elsewhere, smallest window",
@@ -5581,7 +5758,7 @@
   },
   "CanvasList.dc.html": {
    "x": 0,
-   "y": 70750,
+   "y": 74140,
    "w": 1440,
    "h": 900,
    "title": "The list of all things, for the keyboard and VoiceOver",
@@ -5591,7 +5768,7 @@
   },
   "CanvasIssue.dc.html": {
    "x": 1520,
-   "y": 70750,
+   "y": 74140,
    "w": 1440,
    "h": 900,
    "title": "A canvas on the page of an issue",
@@ -5601,7 +5778,7 @@
   },
   "CanvasListSmall.dc.html": {
    "x": 3040,
-   "y": 70750,
+   "y": 74140,
    "w": 960,
    "h": 640,
    "title": "The list of all things, smallest window",
@@ -5611,7 +5788,7 @@
   },
   "CanvasNoAnswer.dc.html": {
    "x": 0,
-   "y": 71880,
+   "y": 75270,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer",
@@ -5621,7 +5798,7 @@
   },
   "CanvasNoAnswerDark.dc.html": {
    "x": 1520,
-   "y": 71880,
+   "y": 75270,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer, dark",
@@ -5630,7 +5807,7 @@
   },
   "CanvasNoAnswerClose.dc.html": {
    "x": 3040,
-   "y": 71880,
+   "y": 75270,
    "w": 960,
    "h": 640,
    "title": "Closing the window before it is saved, smallest window",
@@ -5640,7 +5817,7 @@
   },
   "Code.dc.html": {
    "x": 0,
-   "y": 73240,
+   "y": 76630,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, live while an agent works",
@@ -5650,7 +5827,7 @@
   },
   "CodeBeside.dc.html": {
    "x": 1520,
-   "y": 73240,
+   "y": 76630,
    "w": 1440,
    "h": 900,
    "title": "One changed file: old and new beside each other",
@@ -5660,7 +5837,7 @@
   },
   "CodeBelow.dc.html": {
    "x": 3040,
-   "y": 73240,
+   "y": 76630,
    "w": 1440,
    "h": 900,
    "title": "One changed file: one below the other",
@@ -5670,7 +5847,7 @@
   },
   "CodeDark.dc.html": {
    "x": 4560,
-   "y": 73240,
+   "y": 76630,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, dark",
@@ -5679,7 +5856,7 @@
   },
   "CodeSmall.dc.html": {
    "x": 6080,
-   "y": 73240,
+   "y": 76630,
    "w": 960,
    "h": 640,
    "title": "The code of an issue, smallest window",
@@ -5689,7 +5866,7 @@
   },
   "CodeNote.dc.html": {
    "x": 0,
-   "y": 74370,
+   "y": 77760,
    "w": 1440,
    "h": 900,
    "title": "Marking lines and writing a note",
@@ -5699,7 +5876,7 @@
   },
   "CodeNotes.dc.html": {
    "x": 1520,
-   "y": 74370,
+   "y": 77760,
    "w": 1440,
    "h": 900,
    "title": "The agent\u2019s answer, right at the lines",
@@ -5709,7 +5886,7 @@
   },
   "CodeAgents.dc.html": {
    "x": 3040,
-   "y": 74370,
+   "y": 77760,
    "w": 1440,
    "h": 900,
    "title": "Several agents at work, beside each other",
@@ -5719,7 +5896,7 @@
   },
   "CodeChat.dc.html": {
    "x": 4560,
-   "y": 74370,
+   "y": 77760,
    "w": 1440,
    "h": 900,
    "title": "A chat beside the code, with the agent\u2019s issues and pull requests",
@@ -5729,7 +5906,7 @@
   },
   "CodeEdit.dc.html": {
    "x": 0,
-   "y": 75500,
+   "y": 78890,
    "w": 1440,
    "h": 900,
    "title": "Writing by hand, while an agent writes in the same file",
@@ -5739,7 +5916,7 @@
   },
   "CodeBoth.dc.html": {
    "x": 1520,
-   "y": 75500,
+   "y": 78890,
    "w": 1440,
    "h": 900,
    "title": "You both changed the same lines",
@@ -5749,7 +5926,7 @@
   },
   "CodeGone.dc.html": {
    "x": 3040,
-   "y": 75500,
+   "y": 78890,
    "w": 1440,
    "h": 900,
    "title": "An agent\u2019s write took your lines out",
@@ -5759,7 +5936,7 @@
   },
   "CodeFind.dc.html": {
    "x": 0,
-   "y": 76630,
+   "y": 80020,
    "w": 1440,
    "h": 900,
    "title": "Finding a file or a word",
@@ -5769,7 +5946,7 @@
   },
   "CodeError.dc.html": {
    "x": 1520,
-   "y": 76630,
+   "y": 80020,
    "w": 1440,
    "h": 900,
    "title": "An error, with its explanation",
@@ -5779,7 +5956,7 @@
   },
   "CodeTerminal.dc.html": {
    "x": 0,
-   "y": 77760,
+   "y": 81150,
    "w": 1440,
    "h": 900,
    "title": "The terminal below",
@@ -5789,7 +5966,7 @@
   },
   "CodeApp.dc.html": {
    "x": 1520,
-   "y": 77760,
+   "y": 81150,
    "w": 1440,
    "h": 900,
    "title": "The running app beside the code",
@@ -5799,7 +5976,7 @@
   },
   "CodeTests.dc.html": {
    "x": 3040,
-   "y": 77760,
+   "y": 81150,
    "w": 1440,
    "h": 900,
    "title": "Tests that ran, in plain words",
@@ -5809,7 +5986,7 @@
   },
   "ShowMe.dc.html": {
    "x": 0,
-   "y": 78890,
+   "y": 82280,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed: in words and pictures",
@@ -5819,7 +5996,7 @@
   },
   "ShowMeDark.dc.html": {
    "x": 1520,
-   "y": 78890,
+   "y": 82280,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed, dark",
@@ -5828,7 +6005,7 @@
   },
   "ShowMeSmall.dc.html": {
    "x": 3040,
-   "y": 78890,
+   "y": 82280,
    "w": 960,
    "h": 640,
    "title": "Show me what changed, smallest window",
@@ -5838,7 +6015,7 @@
   },
   "AskLook.dc.html": {
    "x": 0,
-   "y": 80020,
+   "y": 83410,
    "w": 1440,
    "h": 900,
    "title": "Before a command that only reads",
@@ -5848,7 +6025,7 @@
   },
   "AskSend.dc.html": {
    "x": 1520,
-   "y": 80020,
+   "y": 83410,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out",
@@ -5858,7 +6035,7 @@
   },
   "AskUnknown.dc.html": {
    "x": 3040,
-   "y": 80020,
+   "y": 83410,
    "w": 1440,
    "h": 900,
    "title": "Before a command that Nonlinear can\u2019t explain",
@@ -5868,7 +6045,7 @@
   },
   "AskChanged.dc.html": {
    "x": 4560,
-   "y": 80020,
+   "y": 83410,
    "w": 1440,
    "h": 900,
    "title": "A command that isn\u2019t what it was",
@@ -5878,7 +6055,7 @@
   },
   "AskSendDark.dc.html": {
    "x": 6080,
-   "y": 80020,
+   "y": 83410,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out, dark",
@@ -5887,7 +6064,7 @@
   },
   "AskSendSmall.dc.html": {
    "x": 7600,
-   "y": 80020,
+   "y": 83410,
    "w": 960,
    "h": 640,
    "title": "The part that sends is ticked, smallest window",
@@ -5897,7 +6074,7 @@
   },
   "CodeMain.dc.html": {
    "x": 0,
-   "y": 81150,
+   "y": 84540,
    "w": 1440,
    "h": 900,
    "title": "The main copy, which can only be read",
@@ -5907,7 +6084,7 @@
   },
   "CodeReview.dc.html": {
    "x": 1520,
-   "y": 81150,
+   "y": 84540,
    "w": 1440,
    "h": 900,
    "title": "Reviewing a pull request, with the talks from GitHub",
@@ -5917,7 +6094,7 @@
   },
   "CodeReviewSend.dc.html": {
    "x": 3040,
-   "y": 81150,
+   "y": 84540,
    "w": 1440,
    "h": 900,
    "title": "Before a review is sent",
@@ -6955,6 +7132,24 @@
   "UsageDollarsTable.dc.html",
   "UsageDollarsDark.dc.html",
   "UsageDollarsSmall.dc.html",
+  "AddCompany.dc.html",
+  "AddCompanyDark.dc.html",
+  "AddCompanySmall.dc.html",
+  "AddWay.dc.html",
+  "AddWayDark.dc.html",
+  "AddWayOne.dc.html",
+  "CompanySays.dc.html",
+  "CompanySaysDark.dc.html",
+  "AddWayKimi.dc.html",
+  "AddWayMuse.dc.html",
+  "AddWayGlm.dc.html",
+  "AddWayOpenAi.dc.html",
+  "AddWayOpenAiSmall.dc.html",
+  "ChatGptAccount.dc.html",
+  "ChatGptFull.dc.html",
+  "AddWhichProgram.dc.html",
+  "AddWhichSignIn.dc.html",
+  "AddNotThere.dc.html",
   "CanvasAll.dc.html",
   "CanvasEmpty.dc.html",
   "CanvasSketch.dc.html",
