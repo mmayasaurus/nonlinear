@@ -38,6 +38,8 @@ pub trait Talk: Send {
     fn has_ended(&self) -> bool {
         false
     }
+    /// Never wait for your own reader. It may be calling `end` or waiting for
+    /// the chat lock held here. Going back to a backup waits for `end` to return.
     fn end(self: Box<Self>);
 }
 
