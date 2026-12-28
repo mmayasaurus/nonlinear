@@ -374,12 +374,12 @@ Commands: `non update "Shop"` prints the count and the last update; `non update 
 pub enum Every { Hours(u8), Day, Weekday, Week(Vec<Weekday>), MonthDay(u8), MonthWeekday { nth: i8, weekday: Weekday }, Year { month: u8, day: u8 } }
 pub struct Repeat { pub every: Every, pub each: u8, pub at: String }                        // each 2nd week, "08:00". `Hours` is for 9b's clock only
 pub fn next_after(repeat: &Repeat, from: Date, after: Ms, zone: &TimeZone) -> Ms            // pure; 9b's schedules use it
-OwnerOp::{SaveRepeating { template, team, repeat, first_on, due_after_days }, MakeNow { id }};  What::Repeating(i64)
-// repeats(id, team_id, template_id, repeat, first_on, due_after_days, next_at, last_issue_id, switched_on, trashed_at)
+OwnerOp::{SaveRepeating { template, team, repeat, first_on, due_after_days, turns: Vec<String> }, MakeNow { id }};  What::Repeating(i64)
+// repeats(id, team_id, template_id, repeat, first_on, due_after_days, next_at, last_issue_id, turns, turn, switched_on, trashed_at)      // turns: who has it, one after the other: agents, the owner, with 9f people
 ```
 An existing issue becomes one: its text turns into a template of its own.
-- [ ] **Step 1: Write the failing tests:** `next_after_goes_by_the_calendar` as a table of 40 cases (the 31st in a short month is its last day; each second week over New Year; a time that doesn't exist that night is the next one that does; one that exists twice is the first; another zone); `three_missed_mondays_make_one_issue` (the Mac was off; the reply names the days that were missed); `it_isnt_made_again_while_the_last_one_is_open` (the page says since when; finished: the next one comes at its day); `making_one_and_moving_the_date_is_one_change` (cut off between: neither or both, 200 hard stops); `it_skips_triage_because_the_owner_made_it`; `its_template_in_the_trash_stops_it_and_says_so`; `a_changed_template_counts_from_the_next_one_on`; `the_issue_says_that_it_comes_back_and_when`.
-- [ ] **Step 2: Run, implement, run.** Expected: 8 passed. Differs from Linear on purpose: there a changed template doesn't reach recurring issues, and the next one comes whether or not the last is done. **Commit.** `git commit -m "core: make issues that come back"`
+- [ ] **Step 1: Write the failing tests:** `next_after_goes_by_the_calendar` as a table of 40 cases (the 31st in a short month is its last day; each second week over New Year; a time that doesn't exist that night is the next one that does; one that exists twice is the first; another zone); `three_missed_mondays_make_one_issue` (the Mac was off; the reply names the days that were missed); `it_isnt_made_again_while_the_last_one_is_open` (the page says since when; finished: the next one comes at its day); `making_one_and_moving_the_date_is_one_change` (cut off between: neither or both, 200 hard stops); `it_skips_triage_because_the_owner_made_it`; `its_template_in_the_trash_stops_it_and_says_so`; `a_changed_template_counts_from_the_next_one_on`; `the_issue_says_that_it_comes_back_and_when`; `each_turn_goes_to_the_next_one` (nobody in turn at first; an agent that is resting is passed over and named).
+- [ ] **Step 2: Run, implement, run.** Expected: 9 passed. Differs from Linear on purpose: there a changed template doesn't reach recurring issues, and the next one comes whether or not the last is done. **Commit.** `git commit -m "core: make issues that come back"`
 
 ### Task 13: Core and `non`: voting on an estimate
 **Files:** Create: `crates/core/src/votes.rs`, `NNNN_votes.sql`. Modify: `to_tell.rs`, `store.rs` (`tick`), `crates/non/src/plan.rs`. Test: `crates/core/tests/votes.rs`, `crates/non/tests/votes.rs`. **Waits for:** Task 2
@@ -389,7 +389,7 @@ An existing issue becomes one: its text turns into a template of its own.
 OwnerOp::{AskForVote { ids: Vec<String>, who: Voters, until: Ms }, EndVote { id }};  Op::{Votes, Vote { id: String, size: Option<f64>, why: String }}
 pub enum Voters { Named(Vec<String>), OnShift { how_many: u8 } }                            // OnShift: from different model families first
 pub enum VoteResult { AllSay(f64), Apart { low: Said, high: Said, others: Vec<Said> }, TooFew { said: u8 } }
-// votes(id, issue_id, asked_by, asked_at, until, ended_at)   vote_said(vote_id, crew_id NULL, size, why, at)
+// votes(id, issue_id, asked_by, asked_at, until, ended_at)   vote_said(vote_id, who, size, why, at)      // who: written as an author is, so people can vote with 9f
 ```
 Commands: `non votes`, `non vote TST-12 5 --why "two screens and a table"`, `non vote TST-12 --skip "I don't know this part"`.
 - [ ] **Step 1: Write the failing tests:** `nobody_sees_a_number_before_it_is_over` (view, brief, history, `--json`, the live stream; only "2 of 3 have voted"); `voting_needs_no_claim_and_ends_none`; `asked_agents_hear_at_their_next_action_and_only_once`; `it_ends_at_its_time_with_who_there_is`; `one_vote_each_and_it_can_be_changed_until_the_end`; `a_number_off_the_scale_is_refused_with_the_steps`; `apart_shows_low_and_high_with_reasons_and_no_average`; `the_estimate_is_set_only_by_a_yes` (the owner's, or, for an issue it has, the agent that `edit` already lets); `asking_again_keeps_the_first_round`; `two_names_of_one_session_are_one_vote`.
@@ -460,6 +460,8 @@ Built after everything else, together with 9f, because it needs other people: **
 
 ## The rows of `docs/linear-parity.md` for this stage
 Estimates: Tasks 2 and 7. Issue templates, form templates, recurring issues: 3, 7, 12, 14. Project milestones, dependencies, templates: 3, 8, 11. Project graph: 9, 11. Project and initiative updates, progress reports, updates drafted by an agent: 10, 11, 16. Draft projects: 2, 11. Initiatives, sub-initiatives, initiative properties: 16, 17; team initiatives: 20. Cycles: 15, 17. Triage, triage rules: 4, 5, 7; triage responsibility: one who sorts in 5, turns in 20. Triage suggestions: 6, 7. Planning poker: 13, 14.
+
+**When a project is shared** (9f, Task 7b, `brings`): its milestones, updates, cycle and the templates of its team that fit it go along, by themselves. Rules, suggestions in Triage and drafts of updates don't. Of an initiative, whoever gets some of its projects sees its name and state, and of the others only how many there are. Each task here that adds one of these adds its line there.
 
 ## What this plan leaves for later
 Everything that listens to more than "enters Triage", and running a rule by the clock (9b). Closing issues that nobody touched (9b, off). Counting how good estimates were (9b, insights). Readable numbers for projects, such as `P-TST-3`: when a renamed project was once not found. Rules that ask an AI: an agent that sorts Triage does that already. Triage and updates on the phone (the first time somebody misses them there). Finding words in updates by search. The project's own page as a document (7).

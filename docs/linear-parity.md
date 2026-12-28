@@ -29,7 +29,8 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Earlier versions of a description, to look at and take back | 1b, change by change in the history |
 | Time in each status: sort by it, filter by it, "in review for more than 7 days" | Not planned yet, named for later in 4 |
 | Reminders on an issue, a document or a project. It stays in sight, while snooze hides it | Not planned yet, named for later in 4 |
-| Comment threads that can be settled, comments on a piece of the description | Not planned yet |
+| Comment threads that can be settled | 5 |
+| Comments on a piece of the description | Not planned yet |
 | An issue made out of a comment | 5 |
 | An issue that is named in a text becomes "related" by itself | Not planned yet |
 | Many issues from one pasted list | Not planned yet. 6a makes issues out of pasted notes |
@@ -65,7 +66,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Desktop app | 1b |
 | Mobile app | 2 |
 | Working without internet | 2 |
-| Preferences and profile | 1b |
+| Preferences and profile | 1b, with name, username and picture. A page for each person and each agent, with who can see each part: 9f |
 | Underlined links, Enter sends a comment | Not planned yet |
 | Emoji of your own | Not planned yet, named for later in 4 |
 
@@ -97,6 +98,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Rich text editor with Markdown, tables, code, diagrams, embeds, emoji, mentions | Basic 1b, full 7 |
 | Documents, nested pages, private drafts, callouts | 7 |
 | Editing with an agent, with each author shown and versions kept | 7 |
+| Several people in the same document or issue text at the same time, with their cursors (in Linear since 2023-12-06) | 9g |
 | Sharing a document with someone outside | 9d, as a page behind a link. With somebody who has a Nonlinear, too: as a locked file 9e, live 9f |
 | Document automations | 9b |
 | Bringing documents over from Notion, Confluence and Google Docs | Not planned yet. An export from Notion is named for later in 7 |
@@ -172,7 +174,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Feature | Stage |
 |---|---|
 | Workspace and teams | 1a |
-| Team pages, sub-teams (five levels in Linear, as many as you like here), private teams, sharing one issue from a private team, retired teams | 9f. Beyond Linear: sharing one project, page, file, canvas, room or chat with somebody who has a Nonlinear of their own |
+| Team pages, sub-teams (five levels in Linear, as many as you like here), private teams, sharing one issue from a private team, retired teams | 9f. Beyond Linear: sharing everything, one project, or one page, file, canvas, room or chat with people who have a Nonlinear of their own |
 | Copying a team's settings, announcements | Not planned yet |
 | Members, roles, team owners, invitations, guests | 9f. Agents as crew 1a. The owner is whoever has the Mac, so there is no role for that |
 | Audit log | Recorded from 1a, its own page 9f |
