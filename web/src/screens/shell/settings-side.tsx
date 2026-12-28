@@ -1,9 +1,8 @@
-import { createElement, useId, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react'
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Link } from 'react-aria-components/Link'
 import { Input, SearchField } from 'react-aria-components/SearchField'
 import { Icon } from '../../icons/icon.tsx'
-import { Portrait } from '../../icons/portraits.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Broke } from './broke.tsx'
@@ -14,7 +13,7 @@ import {
   type SettingsGroup,
   type SettingsOther,
 } from './settings-find.ts'
-import { Count, Edge } from './sidebar.tsx'
+import { AgentsOnShift, Count, Edge, RovingLink } from './sidebar.tsx'
 
 export interface WaitingFoot {
   href: string
@@ -80,6 +79,8 @@ export function SettingsSide({
   if (lastCurrent !== current) {
     setLastCurrent(current)
     setFocusedHref(undefined)
+    setQuery('')
+    setActiveHit(0)
   }
 
   const searchRef = useRef<HTMLInputElement>(null)
@@ -88,8 +89,11 @@ export function SettingsSide({
 
   const trimmed = query.trim()
   const isSearching = trimmed !== ''
+  const mark = trimmed.replace(/[-/]+/g, ' ')
   const hits = useMemo(() => findSettings(searchGroups ?? groups, trimmed), [searchGroups, groups, trimmed])
   const safeHit = hits.length === 0 ? -1 : Math.min(activeHit, hits.length - 1)
+  const hitsId = `${idPrefix}-hits`
+  const hitId = (index: number) => `${idPrefix}-hit-${String(index)}`
 
   // All navigable links in the page list, in order, for arrow navigation and roving tabindex.
   const allHrefs = useMemo(
@@ -109,7 +113,7 @@ export function SettingsSide({
   }
 
   const chooseHit = (hit: SettingHit, fromLink: boolean) => {
-    clearSearch()
+    if (hit.href === current) clearSearch()
     onChoose?.(hit, fromLink)
   }
 
@@ -134,10 +138,21 @@ export function SettingsSide({
     }
   }
 
-  const onHitsKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
+  // Runs in capture phase so Enter on a focused hit runs before React Aria Link's press/navigation
+  // moves focus to the new page (which would otherwise cancel `onPress` when the key is held).
+  const onHitsKeyDownCapture = (event: KeyboardEvent<HTMLUListElement>) => {
+    if (event.nativeEvent.isComposing) return
     const links = [...event.currentTarget.querySelectorAll<HTMLElement>('a')]
     const at = links.findIndex((link) => link === document.activeElement)
     if (at < 0) return
+    if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+      const hit = hits[at]
+      if (!hit) return
+      event.preventDefault()
+      event.stopPropagation()
+      chooseHit(hit, false)
+      return
+    }
     const next =
       event.key === 'ArrowDown'
         ? Math.min(links.length - 1, at + 1)
@@ -223,7 +238,13 @@ export function SettingsSide({
             }}
           >
             <Icon name="search" size={15} color="mut" />
-            <Input ref={searchRef} placeholder="Find a setting" onKeyDown={onSearchKeyDown} />
+            <Input
+              ref={searchRef}
+              placeholder="Find a setting"
+              aria-activedescendant={isSearching && safeHit >= 0 ? hitId(safeHit) : undefined}
+              aria-controls={isSearching && hits.length > 0 ? hitsId : undefined}
+              onKeyDown={onSearchKeyDown}
+            />
             {query !== '' && (
               <Pressed className="set-side-find-clear">
                 <Icon name="close" size={13} />
@@ -233,51 +254,54 @@ export function SettingsSide({
         </div>
 
         <div className="set-side-scroll">
-          {isSearching && (
-            <>
-              <div className="set-side-hits" role="group" aria-label="Search results">
-                <p className="set-side-hits-count" role="status">
-                  {hits.length === 0 ? 'Nothing found' : `${String(hits.length)} found`}
-                </p>
-                {hits.length > 0 && (
-                  <ul ref={hitsListRef} className="set-side-hits-list" onKeyDown={onHitsKeyDown}>
-                    {hits.map((hit, index) => {
-                      const isActive = index === safeHit
-                      return (
-                        <li key={hit.key}>
-                          <RovingLink
-                            href={hit.href}
-                            className="set-side-hit"
-                            data-active={isActive || undefined}
-                            aria-current={isActive ? 'true' : undefined}
-                            tabStop={isActive}
-                            onFocus={() => {
-                              setActiveHit(index)
-                            }}
-                            onPress={() => {
-                              chooseHit(hit, true)
-                            }}
-                          >
-                            <span className="set-side-hit-name">
-                              <Title lines={1} found={trimmed}>
-                                {hit.name}
-                              </Title>
-                            </span>
-                            <span className="set-side-hit-way">
-                              <Title lines={1} found={trimmed}>
-                                {hit.way}
-                              </Title>
-                            </span>
-                          </RovingLink>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                )}
-              </div>
-              <hr className="set-side-rule" />
-            </>
-          )}
+          {/* Status stays mounted from the start so screen readers announce result counts when they appear. */}
+          <div
+            className="set-side-hits"
+            role={isSearching ? 'group' : undefined}
+            aria-label={isSearching ? 'Search results' : undefined}
+          >
+            <p className={isSearching ? 'set-side-hits-count' : 'unseen'} role="status">
+              {isSearching ? (hits.length === 0 ? 'Nothing found' : `${String(hits.length)} found`) : ''}
+            </p>
+            {isSearching && hits.length > 0 && (
+              <ul id={hitsId} ref={hitsListRef} className="set-side-hits-list" onKeyDownCapture={onHitsKeyDownCapture}>
+                {hits.map((hit, index) => {
+                  const isActive = index === safeHit
+                  return (
+                    <li key={hit.key}>
+                      <RovingLink
+                        id={hitId(index)}
+                        href={hit.href}
+                        className="set-side-hit"
+                        data-active={isActive || undefined}
+                        aria-current={isActive ? 'true' : undefined}
+                        tabStop={isActive}
+                        onFocus={() => {
+                          setActiveHit(index)
+                        }}
+                        onPress={(event) => {
+                          if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+                          chooseHit(hit, true)
+                        }}
+                      >
+                        <span className="set-side-hit-name">
+                          <Title lines={1} found={mark}>
+                            {hit.name}
+                          </Title>
+                        </span>
+                        <span className="set-side-hit-way">
+                          <Title lines={1} found={mark}>
+                            {hit.way}
+                          </Title>
+                        </span>
+                      </RovingLink>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+          {isSearching && <hr className="set-side-rule" />}
 
           <div
             ref={groupsRef}
@@ -310,8 +334,9 @@ export function SettingsSide({
                             onFocus={() => {
                               setFocusedHref(page.href)
                             }}
-                            onPress={() => {
-                              if (query !== '') clearSearch()
+                            onPress={(event) => {
+                              if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+                              if (page.href === current && query !== '') clearSearch()
                             }}
                           >
                             <Words>{page.name}</Words>
@@ -333,9 +358,6 @@ export function SettingsSide({
                   data-href={other.href}
                   onFocus={() => {
                     setFocusedHref(other.href)
-                  }}
-                  onPress={() => {
-                    if (query !== '') clearSearch()
                   }}
                 >
                   <Icon name={other.icon} size={16} color="mut" />
@@ -365,27 +387,7 @@ export function SettingsSide({
                 )}
               </Link>
             )}
-            {agents.length > 0 && (
-              <ul className="set-side-agents" aria-label="Agents on shift">
-                {agents.map((agent) => (
-                  <li key={agent.id}>
-                    <Link href={agent.href} className="set-side-agent">
-                      <Portrait name={agent.name} face={agent.portrait} size={18} silent />
-                      <span className="set-side-agent-name">
-                        <Title lines={1}>{agent.name}</Title>
-                      </span>
-                      <span
-                        className="set-side-agent-state"
-                        data-loud={agent.loud || undefined}
-                        style={{ color: `var(--${agent.color})` }}
-                      >
-                        {agent.state}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <AgentsOnShift agents={agents} />
           </div>
         )}
       </div>
@@ -393,20 +395,5 @@ export function SettingsSide({
         <Edge width={width} isUsual={isUsual} onWidth={onWidth} />
       )}
     </nav>
-  )
-}
-
-/** A React Aria Link with roving tabIndex: only the current stop in the list is in the Tab
-    order so Tab leaves the list for the page while Arrow keys move across every item. */
-function RovingLink({ tabStop, ...props }: ComponentProps<typeof Link> & { tabStop: boolean }) {
-  return (
-    <Link
-      {...props}
-      render={(domProps) =>
-        'href' in domProps
-          ? createElement('a', { ...domProps, tabIndex: tabStop ? 0 : -1 })
-          : createElement('span', { ...domProps, tabIndex: tabStop ? 0 : -1 })
-      }
-    />
   )
 }

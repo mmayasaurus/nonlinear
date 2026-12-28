@@ -1,10 +1,15 @@
-import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, palettes } from './gallery.ts'
-import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
+import type { Page } from '@playwright/test'
+import { crewPages, crewSearch } from '../src/screens/crew/settings-search.ts'
+import { preferencesPages, preferencesSearch } from '../src/screens/preferences/settings-search.ts'
+import { palettes } from './gallery.ts'
+import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, test } from './nonlinear.ts'
 
-// The settings left list, tried against the gallery: `gallery.html?only=settings`.
+// The settings left list: visual/split/scroll gallery checks (`gallery.html?only=settings`) and
+// real-frame checks against `shell.tsx` (`openWindow({ shows: 'shell' })`) with the real pages.
 
-async function open(page: Page, params: Record<string, string> = {}): Promise<string[]> {
+const shell = { shows: 'shell' } as const
+
+async function openGallery(page: Page, params: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
   page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
@@ -15,13 +20,18 @@ async function open(page: Page, params: Record<string, string> = {}): Promise<st
   return said
 }
 
+const path = (page: Page) => new URL(page.url()).pathname + new URL(page.url()).search
 const nav = (page: Page, name = 'Settings') => page.getByRole('navigation', { name })
+const mainNav = (page: Page) => page.getByRole('navigation', { name: 'Main' })
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, level: 1, exact: true })
 const findBox = (page: Page) => page.getByRole('searchbox', { name: 'Find a setting' })
+const resultsGroup = (page: Page) => page.getByRole('group', { name: 'Search results' })
 
 const looked = process.env['PALETTES'] === 'all'
   ? palettes
   : palettes.filter(({ theme, mode }) => ['fleece light', 'black-sheep dark'].includes(`${theme} ${mode}`))
+
+// ---- Gallery: visual layouts, split areas, small-window scroll, and Tab with foot + edge ----
 
 for (const { theme, mode } of looked) {
   test(`${theme}, ${mode}: settings list views are readable with no barriers or cut-off text`, async ({ page }) => {
@@ -34,7 +44,7 @@ for (const { theme, mode } of looked) {
       ['find', { view: 'prefs', find: 'night' }],
     ] as const) {
       await test.step(label, async () => {
-        const said = await open(page, { theme, mode, ...params })
+        const said = await openGallery(page, { theme, mode, ...params })
         await expectNoBarriers(page)
         await expectNothingCutOff(page, label)
         await expectBigEnough(page)
@@ -46,7 +56,7 @@ for (const { theme, mode } of looked) {
 
 test('SettingsToday shows two groups, no top tabs, "Everything is saved", and the foot strip', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  const said = await open(page)
+  const said = await openGallery(page)
   const side = nav(page, 'Settings')
   await expect(side).toBeVisible()
   await expect(side.getByRole('button', { name: 'Back to app' })).toBeVisible()
@@ -82,7 +92,7 @@ test('SettingsToday shows two groups, no top tabs, "Everything is saved", and th
 
 test('split areas render three groups and the cross-area link from data', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await open(page, { view: 'prefs' })
+  await openGallery(page, { view: 'prefs' })
   const prefs = nav(page, 'Preferences')
   await expect(prefs.getByRole('heading', { level: 2 })).toHaveText(['You', 'This Mac', 'Phones and people'])
   const toCrew = prefs.getByRole('link', { name: 'Crew and accounts', exact: true })
@@ -94,116 +104,39 @@ test('split areas render three groups and the cross-area link from data', async 
   await expect(crew.getByRole('link', { name: 'Preferences', exact: true })).toBeVisible()
 })
 
-test('Find a setting searches pages and settings, focuses the chosen setting, says when nothing matches, and Esc empties first', async ({ page }) => {
+test('SettingsFind in split mode finds settings across areas and updates aria-activedescendant', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await open(page)
-  const search = findBox(page)
-
-  // Search by setting name across pages: Enter opens Appearance and focuses the Font picker.
-  await search.click()
-  await search.fill('font')
-  const results = page.getByRole('group', { name: 'Search results' })
-  await expect(results).toContainText('1 found')
-  await expect(results.getByRole('link', { name: /Font/ })).toBeVisible()
-  await expect(page.locator('.set-side-groups')).toHaveAttribute('data-dimmed', 'true')
-  await search.press('Enter')
-  await expect(heading(page, 'Appearance')).toBeVisible()
-  await expect(search).toHaveValue('')
-  await expect(page.getByRole('button', { name: /Font/ })).toBeFocused()
-
-  // Search by extra words: "dark mode" finds "Light or dark" and focuses its active radio.
-  await search.click()
-  await search.fill('dark mode')
-  await expect(results.getByRole('link', { name: /Light or dark/ })).toBeVisible()
-  await search.press('Enter')
-  await expect(page.getByRole('radiogroup', { name: 'Light or dark' }).getByRole('radio', { checked: true })).toBeFocused()
-
-  // Search for a setting on another page: "your name" opens General and focuses the textbox.
-  await search.click()
-  await search.fill('your name')
-  await search.press('Enter')
-  await expect(heading(page, 'General')).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Your name' })).toBeFocused()
-
-  // Search for a setting on the current page: "cli" focuses "The command non" button.
-  await search.click()
-  await search.fill('cli')
-  await expect(results.getByRole('link', { name: /The command non/ })).toBeVisible()
-  await search.press('Enter')
-  await expect(page.getByRole('button', { name: 'Put it somewhere else…' })).toBeFocused()
-
-  // Nothing found says so, and Clear search empties the field and keeps focus in it.
-  await search.click()
-  await search.fill('xyznothing')
-  await expect(results).toContainText('Nothing found')
-  await page.getByRole('button', { name: 'Clear search' }).click()
-  await expect(search).toHaveValue('')
-  await expect(search).toBeFocused()
-
-  // Esc empties the search first without leaving settings; a second Esc leaves settings.
-  await search.fill('backups')
-  await expect(results).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(search).toHaveValue('')
-  await expect(nav(page, 'Settings')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(heading(page, 'Waiting on you')).toBeVisible()
-})
-
-test('SettingsFind in split mode finds settings across areas and ArrowDown picks the second hit', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await open(page, { view: 'prefs' })
+  await openGallery(page, { view: 'prefs' })
   const search = findBox(page)
   await search.click()
   await search.fill('night')
-  const results = page.getByRole('group', { name: 'Search results' })
+  const results = resultsGroup(page)
   await expect(results).toContainText('3 found')
   const links = results.getByRole('link')
   await expect(links).toHaveCount(3)
+
+  const id0 = await links.nth(0).getAttribute('id')
+  const id1 = await links.nth(1).getAttribute('id')
+  const id2 = await links.nth(2).getAttribute('id')
+  expect(id0).toBeTruthy()
+  await expect(search).toHaveAttribute('aria-activedescendant', id0 ?? '')
   await expect(links.nth(0)).toHaveAttribute('aria-current', 'true')
+
   await search.press('ArrowDown')
+  await expect(search).toHaveAttribute('aria-activedescendant', id1 ?? '')
   await expect(links.nth(1)).toHaveAttribute('aria-current', 'true')
+
   await search.press('ArrowDown')
+  await expect(search).toHaveAttribute('aria-activedescendant', id2 ?? '')
   await expect(links.nth(2)).toHaveAttribute('aria-current', 'true')
+
   await search.press('Enter')
   await expect(heading(page, 'AI accounts')).toBeVisible()
 })
 
-test('Back to app and Esc return to where one was before settings, even after browsing several pages', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await open(page, { from: 'app' })
-  await expect(heading(page, 'Inbox')).toBeVisible()
-  await page.getByRole('button', { name: 'Open settings' }).click()
-  await expect(heading(page, 'General')).toBeVisible()
-
-  const side = nav(page, 'Settings')
-  await side.getByRole('link', { name: 'Appearance', exact: true }).click()
-  await side.getByRole('link', { name: 'AI accounts', exact: true }).click()
-  await side.getByRole('link', { name: 'Hooks', exact: true }).click()
-  await expect(heading(page, 'Hooks')).toBeVisible()
-
-  await side.getByRole('button', { name: 'Back to app' }).click()
-  await expect(heading(page, 'Inbox')).toBeVisible()
-
-  // Same by Esc after visiting multiple pages.
-  await page.getByRole('button', { name: 'Open settings' }).click()
-  await side.getByRole('link', { name: 'Backups', exact: true }).click()
-  await expect(heading(page, 'Backups')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(heading(page, 'Inbox')).toBeVisible()
-
-  // Esc inside "Your name" resets the field instead of leaving settings.
-  await page.getByRole('button', { name: 'Open settings' }).click()
-  const nameField = page.getByRole('textbox', { name: 'Your name' })
-  await nameField.fill('Someone else')
-  await nameField.press('Escape')
-  await expect(nameField).toHaveValue('Owner')
-  await expect(nav(page, 'Settings')).toBeVisible()
-})
-
 test('in the smallest window (960 by 640) the list scrolls by itself and the foot stays', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 640 })
-  const said = await open(page, { view: 'prefs', font: 'lexend' })
+  const said = await openGallery(page, { view: 'prefs', font: 'lexend' })
   await expectNoBarriers(page)
   await expectNothingCutOff(page)
   await expectBigEnough(page)
@@ -236,16 +169,17 @@ test('in the smallest window (960 by 640) the list scrolls by itself and the foo
   expect(said).toEqual([])
 })
 
-test('keyboard arrows walk the list, Tab leaves the list to the page, focus is never lost, and VoiceOver hears Settings', async ({ page }) => {
+test('with foot and edge: arrows walk list and agents, Tab takes four stops to the page, and VoiceOver hears one landmark', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await open(page, { nofoot: '1' })
+  await openGallery(page)
   const side = nav(page, 'Settings')
 
-  // VoiceOver landmark and open page marker.
+  // One landmark "Settings", persistent status, page groups, foot strip, and resize edge.
   await expect(side).toMatchAriaSnapshot(`
     - navigation "Settings":
       - button "Back to app"
       - searchbox "Find a setting"
+      - status
       - group "Preferences":
         - heading "Preferences" [level=2]
         - list:
@@ -264,6 +198,18 @@ test('keyboard arrows walk the list, Tab leaves the list to the page, focus is n
             - link "AI accounts"
           - listitem:
             - link "Hooks"
+      - group "Waiting on you and agents on shift":
+        - link "Waiting on you 4"
+        - list "Agents on shift":
+          - listitem:
+            - link /agent-a/
+          - listitem:
+            - link /agent-c/
+          - listitem:
+            - link /agent-d/
+          - listitem:
+            - link /agent-b/
+      - separator "Width of the sidebar"
   `)
 
   const general = side.getByRole('link', { name: 'General', exact: true })
@@ -285,18 +231,270 @@ test('keyboard arrows walk the list, Tab leaves the list to the page, focus is n
   await page.keyboard.press('Home')
   await expect(general).toBeFocused()
 
-  // Tab leaves the list directly to the page without stepping through every list item.
+  // Tab from the list takes exactly four stops: Waiting on you -> Agents (1 stop) -> Edge -> page.
+  await page.keyboard.press('Tab')
+  await expect(side.getByRole('link', { name: 'Waiting on you 4', exact: true })).toBeFocused()
+
+  await page.keyboard.press('Tab')
+  await expect(side.getByRole('link', { name: /agent-a/ })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(side.getByRole('link', { name: /agent-c/ })).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(side.getByRole('link', { name: /agent-b/ })).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(side.getByRole('link', { name: /agent-a/ })).toBeFocused()
+
+  await page.keyboard.press('Tab')
+  await expect(side.getByRole('separator', { name: 'Width of the sidebar' })).toBeFocused()
+
   await page.keyboard.press('Tab')
   const insideMain = await page.evaluate(() => document.getElementById('content')?.contains(document.activeElement) ?? false)
   expect(insideMain).toBe(true)
+})
 
-  // Enter on a page in the list moves focus into the new screen and never drops it to body.
-  await general.focus()
-  await page.keyboard.press('ArrowDown')
-  await expect(appearance).toBeFocused()
-  await page.keyboard.press('Enter')
+// ---- Real Shell (`shell.tsx`) with real stage 1 pages ----
+
+test('in the real Shell: Tab + Enter (80 ms), pointer click, everyday words, dimmed list Enter, and first-page titles', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/inbox' })
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  await mainNav(page).getByRole('link', { name: 'Preferences' }).click()
+
+  // First page of each area carries its page name in the title and main landmark.
+  await expect(heading(page, 'General')).toBeVisible()
+  await expect(page).toHaveTitle('Preferences: General')
+  await expect(page.getByRole('main')).toHaveAccessibleName('Preferences: General')
+  await expectWellMade(page)
+
+  const side = nav(page, 'Settings')
+  await side.getByRole('link', { name: 'Crew', exact: true }).click()
+  await expect(heading(page, 'Crew')).toBeVisible()
+  await expect(page).toHaveTitle('Crew and accounts: Crew')
+  await expect(page.getByRole('main')).toHaveAccessibleName('Crew and accounts: Crew')
+
+  // Tab from "Find a setting" to a hit on another page, then press Enter with 80 ms hold.
+  await side.getByRole('link', { name: 'Hooks', exact: true }).click()
+  await expect(heading(page, 'Hooks')).toBeVisible()
+  const search = findBox(page)
+  const results = resultsGroup(page)
+  await search.click()
+  await search.fill('font')
+  await expect(results).toContainText('1 found')
+  const fontHit = results.getByRole('link', { name: /Font/ })
+  await expect(search).toHaveAttribute('aria-activedescendant', (await fontHit.getAttribute('id')) ?? '')
+  await page.keyboard.press('Tab')
+  await expect(fontHit).toBeFocused()
+  await page.keyboard.press('Enter', { delay: 80 })
   await expect(heading(page, 'Appearance')).toBeVisible()
-  const activeTag = await page.evaluate(() => document.activeElement?.tagName)
-  expect(activeTag).not.toBe('BODY')
+  expect(path(page)).toBe('/preferences/look')
+  await expect(search).toHaveValue('')
+  await expect(page.getByRole('button', { name: /Font/ })).toBeFocused()
+
+  // Pointer click on a hit ("colour" finds "Theme") empties search and focuses the setting.
+  await search.click()
+  await search.fill('colour')
+  await results.getByRole('link', { name: /Theme/ }).click()
+  await expect(search).toHaveValue('')
+  await expect(page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { checked: true })).toBeFocused()
+
+  // Slash and switch words find settings and move focus there.
+  await search.click()
+  await search.fill('Light/dark')
+  await search.press('Enter')
+  await expect(page.getByRole('radiogroup', { name: 'Light or dark' }).getByRole('radio', { checked: true })).toBeFocused()
+
+  await search.click()
+  await search.fill('an agent is stuck')
+  await search.press('Enter')
+  await expect(heading(page, 'General')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'What your Mac tells you' }).getByRole('switch').first()).toBeFocused()
+
+  // Enter on a dimmed list entry while searching opens the page, empties search, and marks it open.
+  await search.click()
+  await search.fill('backups')
+  await expect(page.locator('.set-side-groups')).toHaveAttribute('data-dimmed', 'true')
+  const hooksLink = side.getByRole('link', { name: 'Hooks', exact: true })
+  await hooksLink.focus()
+  await page.keyboard.press('Enter', { delay: 80 })
+  await expect(heading(page, 'Hooks')).toBeVisible()
+  await expect(search).toHaveValue('')
+  await expect(hooksLink).toHaveAttribute('aria-current', 'page')
+
+  // Nothing found says so, Clear search empties and keeps focus, Esc empties first then leaves.
+  await search.click()
+  await search.fill('xyznothing')
+  await expect(results).toContainText('Nothing found')
+  await page.getByRole('button', { name: 'Clear search' }).click()
+  await expect(search).toHaveValue('')
+  await expect(search).toBeFocused()
+
+  await search.fill('backups')
+  await expect(results).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(search).toHaveValue('')
+  await expect(side).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  expect(path(page)).toBe('/inbox')
+})
+
+test('in the real Shell: ⌘-click on a hit asks for a second window and leaves this window untouched', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/preferences' })
+  await expect(heading(page, 'General')).toBeVisible()
+
+  const asked = () =>
+    page.waitForRequest((request) => request.url().endsWith('/v1/call') && (request.postData() ?? '').includes('new_window'))
+
+  const search = findBox(page)
+  const results = resultsGroup(page)
+  await search.click()
+  await search.fill('font')
+  const fontHit = results.getByRole('link', { name: /Font/ })
+
+  const [request] = await Promise.all([asked(), fontHit.click({ modifiers: ['Meta'] })])
+  expect((request.postDataJSON() as { op: unknown }).op).toEqual({ window: { new_window: { address: '/preferences/look' } } })
+  expect((await request.response())?.ok()).toBe(true)
+
+  // Search stays full, still on General, focus not dropped to body.
+  await expect(search).toHaveValue('font')
+  await expect(heading(page, 'General')).toBeVisible()
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+
+  // Later pressing Appearance in the list focuses the screen as a whole, NOT the Font picker.
+  await nav(page, 'Settings').getByRole('link', { name: 'Appearance', exact: true }).click()
+  await expect(heading(page, 'Appearance')).toBeVisible()
+  await expect(search).toHaveValue('')
   await expect(page.getByRole('main')).toBeFocused()
+})
+
+test('in the real Shell: Your name resets on Esc, keeps settings open while writing, and passes ⌘[ through', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/inbox' })
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  await mainNav(page).getByRole('link', { name: 'Preferences' }).click()
+  await expect(heading(page, 'General')).toBeVisible()
+
+  const nameField = page.getByRole('textbox', { name: 'Your name' })
+  await nameField.fill('Someone else')
+  await nameField.press('Escape')
+  await expect(nameField).toHaveValue('Owner')
+  await expect(nav(page, 'Settings')).toBeVisible()
+
+  // Even when nothing is written, Esc in a writing field on the page does not kick out of settings.
+  await nameField.press('Escape')
+  await expect(nav(page, 'Settings')).toBeVisible()
+
+  // Unused keys like ⌘[ pass through Your name to the window and navigate back.
+  await nameField.press('Meta+[')
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  expect(path(page)).toBe('/inbox')
+})
+
+test('in the real Shell: Back to app and Esc survive a reload via history entry state', async ({ openWindow }) => {
+  // Loading the page again cuts the line on which it hears of changes.
+  const page = await openWindow({ ...shell, path: '/team/TST/issues?view=board', causes: [/^failed: \/v1\/changes$/] })
+  await expect(heading(page, 'All issues of Test')).toBeVisible()
+
+  await mainNav(page).getByRole('link', { name: 'Preferences' }).click()
+  const side = nav(page, 'Settings')
+  await side.getByRole('link', { name: 'Appearance', exact: true }).click()
+  await side.getByRole('link', { name: 'Hooks', exact: true }).click()
+  await expect(heading(page, 'Hooks')).toBeVisible()
+
+  await page.reload()
+  await expect(heading(page, 'Hooks')).toBeVisible()
+  await side.getByRole('button', { name: 'Back to app' }).click()
+  await expect(heading(page, 'All issues of Test')).toBeVisible()
+  expect(path(page)).toBe('/team/TST/issues?view=board')
+
+  // Same with Esc after reload.
+  await mainNav(page).getByRole('link', { name: 'Preferences' }).click()
+  await side.getByRole('link', { name: 'Backups', exact: true }).click()
+  await expect(heading(page, 'Backups')).toBeVisible()
+  await page.reload()
+  await expect(heading(page, 'Backups')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(heading(page, 'All issues of Test')).toBeVisible()
+  expect(path(page)).toBe('/team/TST/issues?view=board')
+})
+
+test('in the real Shell: renamed buttons keep focus via data-setting and missing settings say so', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/preferences?settings=empty' })
+  await expect(heading(page, 'General')).toBeVisible()
+  const search = findBox(page)
+  const messages = page.getByRole('region', { name: 'Messages' })
+
+  // Backups: "Back up now" -> "Try again" gets focus; "Go back to an earlier time" says none yet.
+  await search.click()
+  await search.fill('Back up now')
+  await search.press('Enter')
+  await expect(heading(page, 'Backups')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused()
+
+  await search.click()
+  await search.fill('Go back to an earlier time')
+  await search.press('Enter')
+  await expect(messages).toContainText('There is no backup to go back to yet.')
+
+  // Crew: "Add an agent" -> "Go on writing" gets focus; "Retired" says nobody retired.
+  await search.click()
+  await search.fill('Add an agent')
+  await search.press('Enter')
+  await expect(heading(page, 'Crew')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Go on writing about a new agent' })).toBeFocused()
+
+  await search.click()
+  await search.fill('Retired')
+  await search.press('Enter')
+  await expect(messages).toContainText('Nobody is retired right now.')
+
+  // AI accounts: "Add an account" -> "Go on writing" gets focus; "Ask again" says no account yet.
+  await search.click()
+  await search.fill('Add an account')
+  await search.press('Enter')
+  await expect(heading(page, 'AI accounts')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Go on writing about a new account' })).toBeFocused()
+
+  await search.click()
+  await search.fill('Ask again')
+  await search.press('Enter')
+  await expect(messages).toContainText('There is no account to ask yet.')
+})
+
+test('every search entry beside Preferences and Crew finds a real control on its page', async ({ openWindow }) => {
+  test.slow()
+  const page = await openWindow({ ...shell, path: '/preferences' })
+  await expect(heading(page, 'General')).toBeVisible()
+  const side = nav(page, 'Settings')
+  const search = findBox(page)
+  const results = resultsGroup(page)
+
+  const allPages = [
+    ...Object.entries(preferencesPages).map(([id, name]) => ({
+      name,
+      settings: preferencesSearch[id as keyof typeof preferencesPages].settings ?? [],
+    })),
+    ...Object.entries(crewPages).map(([id, name]) => ({
+      name,
+      settings: crewSearch[id as keyof typeof crewPages].settings ?? [],
+    })),
+  ]
+
+  for (const { name: pageName, settings } of allPages) {
+    await test.step(pageName, async () => {
+      await side.getByRole('link', { name: pageName, exact: true }).click()
+      await expect(heading(page, pageName)).toBeVisible()
+      for (const setting of settings) {
+        await search.click()
+        await search.fill(setting.name)
+        await expect(results.getByRole('link', { name: new RegExp(setting.name) }).first()).toBeVisible()
+        await search.press('Enter')
+        await expect(heading(page, pageName)).toBeVisible()
+        const landed = await page.evaluate(() => {
+          const content = document.getElementById('content')
+          const active = document.activeElement
+          return content !== null && active !== null && active !== content && content.contains(active)
+        })
+        expect(landed, `${pageName} -> ${setting.name}`).toBe(true)
+      }
+    })
+  }
 })

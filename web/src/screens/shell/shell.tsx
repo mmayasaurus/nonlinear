@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NotSaved } from '../../not-saved.tsx'
 import { Button } from '../../parts/button.tsx'
 import { LinksProvider } from '../../parts/link.tsx'
@@ -6,7 +6,7 @@ import { toast, Toasts } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useIssue, useNotNow, usePref, useRow, useRows, useStanding, useStore } from '../../store/hooks.tsx'
 import { useChosenLook } from '../../theme/chosen-look.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
-import { useShortcuts } from '../shortcuts/use-shortcuts.ts'
+import { useShortcuts, WRITING } from '../shortcuts/use-shortcuts.ts'
 import { Around, type AroundAScreen, type ScreenKeys } from './around.ts'
 import { AwayBar, CopyBar } from './bars.tsx'
 import { bringBack } from './bring-back.ts'
@@ -14,11 +14,11 @@ import { Broke } from './broke.tsx'
 import { Nowhere, titleOf } from './nowhere.tsx'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
-import { ChoicesBelow, find, Router, useAddress, useGo } from './router.tsx'
+import { ChoicesBelow, find, keepInEntry, readEntry, Router, useAddress, useGo } from './router.tsx'
 import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
-import { buildSettingsGroups, focusSetting, isSettingsScreen, onShiftFrom, settingsTarget, type ReturnPlace, type SettingHit } from './settings-find.ts'
+import { buildSettingsGroups, focusSetting, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
-import { NARROWEST, Sidebar, WIDEST } from './sidebar.tsx'
+import { NARROWEST, Sidebar, useSmallWindow, WIDEST } from './sidebar.tsx'
 import './shell.css'
 
 // The window around every screen: the bars, the sidebar, the screen that the address names,
@@ -44,19 +44,8 @@ export function Shell(props: ShellProps) {
 /** Under these names the window keeps what the owner chose about itself. */
 const prefs = { width: 'shell.sidebar', team: 'shell.team' } as const
 
-/** A small window, as the drawings have it at 960 by 640: the sidebar is narrower there. */
-const small = '(max-width: 1100px), (max-height: 700px)'
-/** Something on the page where somebody types: Esc belongs to the field first, not to leaving settings. */
-const WRITING =
-  'textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], ' +
-  'input:not([type=checkbox], [type=radio], [type=button], [type=range])'
-function onSize(tell: () => void) {
-  const query = window.matchMedia(small)
-  query.addEventListener('change', tell)
-  return () => {
-    query.removeEventListener('change', tell)
-  }
-}
+/** Name under which the place before settings is kept on the history entry. */
+const BEFORE_SETTINGS = 'beforeSettings'
 
 /** What an address leads to. `/` is where the window begins. */
 function whereTo(built: readonly Built[], known: Known, path: string, home: string | undefined): Leads {
@@ -104,8 +93,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const isSettings = shown.to === 'screen' && isSettingsScreen(shown.screen)
 
   // Remember the last screen outside of settings, so "Back to app" and Esc lead back there even
-  // after looking at several settings pages.
-  const [beforeSettings, setBeforeSettings] = useState<ReturnPlace>()
+  // after looking at several settings pages or reloading.
+  const [beforeSettings, setBeforeSettings] = useState<ReturnPlace | undefined>(() =>
+    readReturnPlace(readEntry(BEFORE_SETTINGS)),
+  )
   if (!isOver && !isSettings && !isAlone && shown.to === 'screen') {
     if (
       beforeSettings?.path !== below.path ||
@@ -115,6 +106,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       setBeforeSettings({ path: below.path, choices: below.choices, step: below.step })
     }
   }
+  useEffect(() => {
+    if (isSettings && !isOver && beforeSettings !== undefined) keepInEntry(BEFORE_SETTINGS, beforeSettings)
+  }, [isSettings, isOver, beforeSettings, address.entry])
   const leaveSettings = () => {
     const move = settingsTarget(beforeSettings, address.step, home)
     if (!move) return
@@ -163,7 +157,13 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   // ---- Where somebody was ----
 
   const main = useRef<HTMLElement>(null)
-  const pendingSetting = useRef<{ href: string; id?: string | undefined; name: string; focusLabel?: string | undefined }>(undefined)
+  const pendingSetting = useRef<{
+    href: string
+    id?: string | undefined
+    name: string
+    focusLabel?: string | undefined
+    ifMissing?: string | undefined
+  }>(undefined)
   const before = useRef({ below, entry: address.entry })
   useLayoutEffect(() => {
     const was = before.current
@@ -178,7 +178,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     if (target && target.href === below.path) {
       if (focusSetting(frame, target)) return
       const id = requestAnimationFrame(() => {
-        if (!focusSetting(frame, target) && !frame.contains(document.activeElement)) frame.focus()
+        if (focusSetting(frame, target)) return
+        if (!frame.contains(document.activeElement)) frame.focus()
+        toast({ text: target.ifMissing ?? `${target.name} isn’t on this page right now.` })
       })
       return () => {
         cancelAnimationFrame(id)
@@ -195,21 +197,24 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     if (hit.href === below.path) {
       pendingSetting.current = undefined
       if (frame) {
-        if (hit.settingId !== undefined && focusSetting(frame, { id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel })) return
+        if (hit.settingId !== undefined) {
+          if (focusSetting(frame, { id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel })) return
+          toast({ text: hit.ifMissing ?? `${hit.name} isn’t on this page right now.` })
+        }
         frame.focus()
       }
       return
     }
     pendingSetting.current =
       hit.settingId !== undefined
-        ? { href: hit.href, id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel }
+        ? { href: hit.href, id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel, ifMissing: hit.ifMissing }
         : undefined
     if (!fromLink) go.to(hit.href)
   }
 
   // ---- Its width ----
 
-  const isSmall = useSyncExternalStore(onSize, () => window.matchMedia(small).matches)
+  const isSmall = useSmallWindow()
   const usual = isSmall ? 224 : 236
   const [keptWidth, keepWidth] = usePref<number>(prefs.width, 0)
   const [dragged, setDragged] = useState<number>()

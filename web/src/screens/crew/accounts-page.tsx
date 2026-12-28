@@ -51,8 +51,8 @@ export function AccountsPage({
     <CrewScreen
       page="accounts"
       action={isWritingAnAccount(writing.drafts)
-        ? <Button icon="write" onPress={onAdd} off={off} label="Go on writing about a new account">Go on writing</Button>
-        : <Button icon="plus" onPress={onAdd} off={off}>Add an account</Button>}
+        ? <Button data-setting="add-account" icon="write" onPress={onAdd} off={off} label="Go on writing about a new account">Go on writing</Button>
+        : <Button data-setting="add-account" icon="plus" onPress={onAdd} off={off}>Add an account</Button>}
     >
       {accounts.length === 0 ? (
         <div className="crew-empty">
@@ -67,7 +67,7 @@ export function AccountsPage({
           foot={
             <span className="settings-asked">
               {askedAt === null ? 'Not asked yet.' : <span>Asked <HeardAt at={askedAt} />.</span>}
-              <Button look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Ask again</Button>
+              <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Ask again</Button>
             </span>
           }
         >

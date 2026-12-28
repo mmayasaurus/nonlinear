@@ -1,8 +1,10 @@
 import type { IconName } from '../../icons/icons.ts'
-import { hasWords, plain } from '../../parts/plain.ts'
+import { plain } from '../../parts/plain.ts'
 import type { Color } from '../../theme/palettes.ts'
 import type { CrewMember } from '../../wire/CrewMember.ts'
+import { crewSearch } from '../crew/settings-search.ts'
 import { doingNow } from '../crew/words.ts'
+import { preferencesSearch } from '../preferences/settings-search.ts'
 import { addressOf, type Built } from './screen.ts'
 
 // Data and search logic for the settings left list. Kept separate from the React view so every
@@ -20,6 +22,14 @@ export interface SettingEntry {
   words?: readonly string[] | undefined
   /** Optional element label on the page to focus, when it differs from `name`. */
   focusLabel?: string | undefined
+  /** Plain-English message shown if this setting isn't on the page today (e.g. no backups yet). */
+  ifMissing?: string | undefined
+}
+
+/** Searchable metadata standing beside one page of a settings area. */
+export interface SettingsPageMeta {
+  words?: readonly string[]
+  settings?: readonly SettingEntry[]
 }
 
 /** One page in a group of the settings list. */
@@ -55,6 +65,7 @@ export interface SettingHit {
   href: string
   settingId?: string | undefined
   focusLabel?: string | undefined
+  ifMissing?: string | undefined
 }
 
 /** One agent on shift shown in the foot strip of the settings list. */
@@ -75,88 +86,37 @@ export interface ReturnPlace {
   step: number | undefined
 }
 
-interface PageMeta {
-  words?: readonly string[]
-  settings?: readonly SettingEntry[]
+/** Searchable words and settings beside each area's pages, in the order shown in SettingsToday. */
+export const pageCatalog: Readonly<Record<string, Readonly<Record<string, SettingsPageMeta>>>> = {
+  '/preferences/:page?': preferencesSearch,
+  '/crew/:page?': crewSearch,
 }
 
-/** Searchable words and settings beside each page of the stage 1 settings screens. */
-export const pageCatalog: Readonly<Record<string, Readonly<Record<string, PageMeta>>>> = {
-  '/preferences/:page?': {
-    general: {
-      words: ['preferences', 'settings', 'mac'],
-      settings: [
-        { id: 'your-name', name: 'Your name', words: ['owner', 'profile', 'call you', 'username'] },
-        { id: 'start-by-itself', name: 'Start by itself', words: ['login', 'log in', 'startup', 'launch', 'boot', 'mac starts'] },
-        { id: 'command-non', name: 'The command non', words: ['cli', 'terminal', 'path', 'command line', 'install'] },
-        { id: 'tell-me', name: 'Tell me on the Mac', words: ['notices', 'notifications', 'alerts', 'stuck', 'check', 'asks', 'finished', 'pull request'] },
-      ],
-    },
-    look: {
-      words: ['look', 'display', 'visual', 'style'],
-      settings: [
-        { id: 'theme', name: 'Theme', words: ['colors', 'palette', 'fleece', 'black sheep', 'indigo', 'madder'] },
-        { id: 'light-or-dark', name: 'Light or dark', words: ['dark mode', 'light mode', 'scheme', 'like my mac', 'match this mac'] },
-        { id: 'font', name: 'Font', words: ['typeface', 'text', 'atkinson', 'lexend', 'literata', 'reading'] },
-        { id: 'row-height', name: 'Height of a row', words: ['row height', 'roomy', 'compact', 'tight', 'density'] },
-      ],
-    },
-    backups: {
-      words: ['backup', 'restore', 'copies', 'snapshots', 'data'],
-      settings: [
-        { id: 'back-up-now', name: 'Back up now', words: ['save', 'copy', 'snapshot'] },
-        { id: 'where-backups-are', name: 'Where your backups are', words: ['folder', 'finder', 'icloud', 'second folder', 'disk', 'cloud'] },
-        { id: 'earlier-time', name: 'Go back to an earlier time', words: ['restore', 'look inside', 'hourly', 'daily', 'monthly', 'older'] },
-      ],
-    },
-  },
-  '/crew/:page?': {
-    crew: {
-      words: ['agents', 'who is there', 'shift', 'members'],
-      settings: [
-        { id: 'add-agent', name: 'Add an agent', words: ['new agent', 'create agent', 'sign on', 'hire'] },
-        { id: 'retired', name: 'Retired', words: ['bring back', 'inactive', 'former'] },
-      ],
-    },
-    accounts: {
-      words: ['sign in', 'login', 'plans', 'paid key', 'claude', 'codex', 'gemini', 'glm', 'antigravity'],
-      settings: [
-        { id: 'add-account', name: 'Add an account', words: ['new account', 'sign in', 'claude', 'codex', 'gemini', 'glm'] },
-        { id: 'ask-again', name: 'Ask again', words: ['refresh', 'check', 'status', 'signed in'] },
-      ],
-    },
-    hooks: {
-      words: ['signs', 'settings.json', 'hooks.json', 'claude', 'codex', 'glm'],
-      settings: [
-        {
-          id: 'manage-hooks',
-          name: 'Add or take away hooks',
-          words: ['claude', 'codex', 'glm', 'approve', 'terminal', 'signs', 'busy'],
-          focusLabel: 'Hooks',
-        },
-      ],
-    },
-  },
-}
-
-/** Order of the shared settings groups on the first day (SettingsToday). */
-const todayOrder = ['/preferences/:page?', '/crew/:page?'] as const
+const catalogOrder = Object.keys(pageCatalog)
 
 /** Whether a built screen uses the settings left list instead of the main sidebar. */
 export function isSettingsScreen(screen: Built): boolean {
-  return screen.settings === true || todayOrder.some((address) => address === screen.address)
+  return screen.settings === true
 }
 
-/** Builds the SettingsToday groups from whichever settings screens are built in the window. */
+/** Builds the settings groups from every built screen marked `settings: true`. */
 export function buildSettingsGroups(offered: readonly Built[]): SettingsGroup[] {
+  const rank = (address: string) => {
+    const at = catalogOrder.indexOf(address)
+    return at < 0 ? catalogOrder.length : at
+  }
+  const screens = offered
+    .filter(isSettingsScreen)
+    .map((screen, order) => ({ screen, order }))
+    .sort((a, b) => rank(a.screen.address) - rank(b.screen.address) || a.order - b.order)
+
   const groups: SettingsGroup[] = []
-  for (const address of todayOrder) {
-    const screen = offered.find((line) => line.address === address)
-    if (!screen?.pages) continue
+  for (const { screen } of screens) {
+    if (!screen.pages) continue
     const entries = Object.entries(screen.pages)
     if (entries.length === 0) continue
     const [first] = entries[0] ?? []
-    const meta = pageCatalog[address] ?? {}
+    const meta = pageCatalog[screen.address] ?? {}
     const pages: SettingsPageItem[] = entries.map(([id, name]) => ({
       id,
       name,
@@ -169,11 +129,27 @@ export function buildSettingsGroups(offered: readonly Built[]): SettingsGroup[] 
   return groups
 }
 
+/** Normalizes text for settings search: lowercase without accents, `-` and `/` as spaces, and
+    British "colour" matched as "color". */
+function normalize(text: string): string {
+  return plain(text)
+    .replace(/[-/]+/g, ' ')
+    .replace(/colour/g, 'color')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** Whether every typed word appears somewhere in `text`, in any order. */
+function matches(text: string, words: readonly string[]): boolean {
+  const all = normalize(text)
+  return words.every((word) => all.includes(word))
+}
+
 /** Finds pages and settings matching all typed words, direct name matches first. */
 export function findSettings(groups: readonly SettingsGroup[], query: string): SettingHit[] {
-  const typed = query.trim()
-  if (typed === '') return []
-  const needle = plain(typed)
+  const needle = normalize(query)
+  if (needle === '') return []
+  const words = needle.split(' ')
   const ranked: { rank: number; order: number; hit: SettingHit }[] = []
   let order = 0
 
@@ -181,12 +157,12 @@ export function findSettings(groups: readonly SettingsGroup[], query: string): S
     for (const page of group.pages) {
       const pageOwn = [page.name, ...(page.words ?? [])].join(' ')
       const pageAll = [pageOwn, group.title].join(' ')
-      if (hasWords(pageAll, typed)) {
-        const rank = plain(page.name).startsWith(needle)
+      if (matches(pageAll, words)) {
+        const rank = normalize(page.name).startsWith(needle)
           ? 0
-          : hasWords(page.name, typed)
+          : matches(page.name, words)
             ? 1
-            : hasWords(pageOwn, typed)
+            : matches(pageOwn, words)
               ? 3
               : 4
         ranked.push({
@@ -205,14 +181,14 @@ export function findSettings(groups: readonly SettingsGroup[], query: string): S
               : page.name
         const settingOwn = [setting.name, setting.way ?? '', ...(setting.words ?? [])].join(' ')
         const settingAll = [settingOwn, page.name, ...(page.words ?? []), group.title].join(' ')
-        if (!hasWords(settingAll, typed)) continue
-        const rank = plain(setting.name).startsWith(needle)
+        if (!matches(settingAll, words)) continue
+        const rank = normalize(setting.name).startsWith(needle)
           ? 0
-          : hasWords(setting.name, typed)
+          : matches(setting.name, words)
             ? 1
-            : hasWords(setting.way ?? '', typed)
+            : matches(setting.way ?? '', words)
               ? 2
-              : hasWords(settingOwn, typed)
+              : matches(settingOwn, words)
                 ? 3
                 : 4
         ranked.push({
@@ -226,6 +202,7 @@ export function findSettings(groups: readonly SettingsGroup[], query: string): S
             href: page.href,
             settingId: setting.id,
             ...(setting.focusLabel !== undefined && { focusLabel: setting.focusLabel }),
+            ...(setting.ifMissing !== undefined && { ifMissing: setting.ifMissing }),
           },
         })
       }
@@ -233,6 +210,16 @@ export function findSettings(groups: readonly SettingsGroup[], query: string): S
   }
 
   return ranked.sort((a, b) => a.rank - b.rank || a.order - b.order).map(({ hit }) => hit)
+}
+
+/** Validates a `ReturnPlace` stored in the current history entry's state. */
+export function readReturnPlace(raw: unknown): ReturnPlace | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const { path, choices, step } = raw as Record<string, unknown>
+  if (typeof path !== 'string' || !/^\/(?!\/)/.test(path)) return undefined
+  if (typeof choices !== 'string') return undefined
+  if (step !== undefined && typeof step !== 'number') return undefined
+  return { path, choices, step }
 }
 
 /** Where "Back to app" and Esc lead: back in history to the screen before settings when safely

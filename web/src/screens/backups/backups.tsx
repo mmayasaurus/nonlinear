@@ -99,7 +99,7 @@ export function Backups({
               </>
             )}
           </p>
-          <Button look={failed === null ? 'secondary' : 'primary'} isPending={isRunning} onPress={onBackUp} off={off}>
+          <Button data-setting="back-up-now" look={failed === null ? 'secondary' : 'primary'} isPending={isRunning} onPress={onBackUp} off={off}>
             {failed === null ? 'Back up now' : 'Try again'}
           </Button>
         </div>
@@ -148,7 +148,7 @@ export function Backups({
         )}
 
         {groups.length > 0 && (
-          <section className="backups-times" aria-label="Go back to an earlier time">
+          <section className="backups-times" data-setting="earlier-time" aria-label="Go back to an earlier time">
             <h2>Go back to an earlier time</h2>
             <p>Look inside first. Nothing changes until you say so.</p>
             <div className="backups-box">

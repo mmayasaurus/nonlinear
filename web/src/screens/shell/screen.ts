@@ -275,14 +275,14 @@ export function teamOf({ team, issue }: At, teams: readonly TeamView[]): TeamVie
 }
 
 /** What a screen is called, with what it shows. */
-export function nameOf({ name, pages }: Screen, at: At, row?: IssueRow): string {
+export function nameOf({ name, pages, settings }: Screen, at: At, row?: IssueRow): string {
   let own = 'This screen'
   try {
     own = typeof name === 'string' ? name : name({ ...at, row })
   } catch {
     // A name that can't be made takes no window down: the screen itself says what it shows.
   }
-  const page = at.page !== undefined && pages && at.page !== Object.keys(pages)[0] ? pages[at.page] : undefined
+  const page = at.page !== undefined && pages && (settings || at.page !== Object.keys(pages)[0]) ? pages[at.page] : undefined
   return page === undefined ? own : `${own}: ${page}`
 }
 

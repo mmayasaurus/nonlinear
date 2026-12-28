@@ -1,7 +1,8 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { createElement, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { Icon } from '../../icons/icon.tsx'
 import { Logo, ProjectMark } from '../../icons/marks.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
@@ -11,6 +12,7 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { Broke } from './broke.tsx'
 import { addressOf, entryOf, type Built } from './screen.ts'
+import type { OnShiftAgent } from './settings-find.ts'
 
 // The sidebar: the team, what needs the owner, the places of the team and its projects, and at
 // the bottom what belongs to the whole of Nonlinear. It shows an entry only for a screen that
@@ -21,6 +23,20 @@ import { addressOf, entryOf, type Built } from './screen.ts'
 export const NARROWEST = 212
 export const WIDEST = 380
 const STEP = 16
+
+/** A small window, as the drawings have it at 960 by 640: the sidebar is narrower there. */
+const SMALL_WINDOW = '(max-width: 1100px), (max-height: 700px)'
+function onSmallWindow(tell: () => void) {
+  const query = window.matchMedia(SMALL_WINDOW)
+  query.addEventListener('change', tell)
+  return () => {
+    query.removeEventListener('change', tell)
+  }
+}
+
+export function useSmallWindow(): boolean {
+  return useSyncExternalStore(onSmallWindow, () => window.matchMedia(SMALL_WINDOW).matches)
+}
 
 export interface SidebarProps {
   /** The screens that are built. */
@@ -266,5 +282,89 @@ export function Edge({ width, isUsual, onWidth }: Pick<SidebarProps, 'width' | '
         onWidth(undefined, true)
       }}
     />
+  )
+}
+
+/** A React Aria Link with roving tabIndex: only the current stop in a list is in the Tab order
+    so Tab leaves the list while Arrow keys move across every item. */
+export function RovingLink({ tabStop, ...props }: ComponentProps<typeof Link> & { tabStop: boolean }) {
+  return (
+    <Link
+      {...props}
+      render={(domProps) =>
+        'href' in domProps
+          ? createElement('a', { ...domProps, tabIndex: tabStop ? 0 : -1 })
+          : createElement('span', { ...domProps, tabIndex: tabStop ? 0 : -1 })
+      }
+    />
+  )
+}
+
+/** Agents currently on shift, shown at the foot of a sidebar. All agents share one stop for Tab,
+    with Up/Down/Home/End moving between them. */
+export function AgentsOnShift({ agents }: { agents: readonly OnShiftAgent[] }) {
+  const [focusedId, setFocusedId] = useState<number>()
+  if (agents.length === 0) return null
+  const tabId = focusedId !== undefined && agents.some(({ id }) => id === focusedId) ? focusedId : agents[0]?.id
+
+  const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
+    const links = [...event.currentTarget.querySelectorAll<HTMLElement>('a[data-agent-id]')]
+    const at = links.findIndex((link) => link === document.activeElement)
+    if (at < 0) return
+    const next =
+      event.key === 'ArrowDown'
+        ? Math.min(links.length - 1, at + 1)
+        : event.key === 'ArrowUp'
+          ? Math.max(0, at - 1)
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? links.length - 1
+              : -1
+    if (next < 0) return
+    event.preventDefault()
+    const dest = links[next]
+    if (!dest) return
+    const id = Number(dest.dataset['agentId'])
+    if (!Number.isNaN(id)) setFocusedId(id)
+    dest.focus()
+    dest.scrollIntoView({ block: 'nearest' })
+  }
+
+  return (
+    <ul
+      className="set-side-agents"
+      aria-label="Agents on shift"
+      onKeyDown={onKeyDown}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(undefined)
+      }}
+    >
+      {agents.map((agent) => (
+        <li key={agent.id}>
+          <RovingLink
+            href={agent.href}
+            className="set-side-agent"
+            tabStop={agent.id === tabId}
+            data-agent-id={agent.id}
+            onFocus={() => {
+              setFocusedId(agent.id)
+            }}
+          >
+            <Portrait name={agent.name} face={agent.portrait} size={18} silent />
+            <span className="set-side-agent-name">
+              <Title lines={1}>{agent.name}</Title>
+            </span>
+            <span
+              className="set-side-agent-state"
+              data-loud={agent.loud || undefined}
+              style={{ color: `var(--${agent.color})` }}
+            >
+              {agent.state}
+            </span>
+          </RovingLink>
+        </li>
+      ))}
+    </ul>
   )
 }

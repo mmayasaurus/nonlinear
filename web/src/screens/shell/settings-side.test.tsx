@@ -1,17 +1,24 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
+import { fonts } from '../../theme/fonts.ts'
+import { themes } from '../../theme/palettes.ts'
 import type { AgentWork } from '../../wire/AgentWork.ts'
 import type { CrewMember } from '../../wire/CrewMember.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { screens } from '../all.ts'
+import { Backups } from '../backups/backups.tsx'
+import { AccountsPage } from '../crew/accounts-page.tsx'
+import { CrewPage } from '../crew/crew-page.tsx'
 import { CrewScreen } from '../crew/head.tsx'
 import { PreferencesHead } from '../preferences/head.tsx'
+import { tellings } from '../preferences/telling.ts'
 import type { Built } from './screen.ts'
 import {
   buildSettingsGroups,
   findSettings,
   isSettingsScreen,
   onShiftFrom,
+  readReturnPlace,
   settingsTarget,
   type SettingsGroup,
 } from './settings-find.ts'
@@ -74,11 +81,19 @@ test('buildSettingsGroups makes the two groups of SettingsToday in order, with e
     ['AI accounts', '/crew/accounts'],
     ['Hooks', '/crew/hooks'],
   ])
-  // Only built screens appear.
+  // Only built screens with `settings: true` appear, and no address fallback makes a non-settings screen count.
   const onlyPrefs = buildSettingsGroups(todayBuilt.filter(({ address }) => address === '/preferences/:page?'))
   expect(onlyPrefs.map(({ title }) => title)).toEqual(['Preferences'])
   expect(todayBuilt.every(isSettingsScreen)).toBe(true)
   expect(isSettingsScreen({ address: '/inbox', name: 'Inbox', screen: Nothing })).toBe(false)
+  expect(isSettingsScreen({ address: '/preferences/:page?', name: 'Preferences', screen: Nothing })).toBe(false)
+  const custom: Built = { address: '/extra/:page?', name: 'Extra', settings: true, pages: { one: 'One' }, screen: Nothing }
+  expect(isSettingsScreen(custom)).toBe(true)
+  expect(buildSettingsGroups([...todayBuilt, custom]).map(({ title }) => title)).toEqual([
+    'Preferences',
+    'Crew and accounts',
+    'Extra',
+  ])
 })
 
 test('findSettings finds pages and settings by name, way, and extra words, with direct names first', () => {
@@ -109,6 +124,70 @@ test('findSettings finds pages and settings by name, way, and extra words, with 
     ['Urgent still comes through', 'Phones, Notices at night', '/preferences/phones'],
     ['Quiet hours', 'AI accounts, More options', '/crew/accounts'],
   ])
+
+  // Every switch in `tellings`, every font in `fonts`, and every theme in `themes` is found automatically.
+  for (const { name } of tellings) {
+    expect(findSettings(groups, name).some((hit) => hit.settingId === 'tell-me'), name).toBe(true)
+  }
+  for (const { name } of fonts) {
+    expect(findSettings(groups, name).some((hit) => hit.settingId === 'font'), name).toBe(true)
+  }
+  for (const { name } of themes) {
+    expect(findSettings(groups, name).some((hit) => hit.settingId === 'theme'), name).toBe(true)
+  }
+
+  // Everyday words, `-` and `/` as spaces, and "colour" for "color".
+  for (const [query, expectedId] of [
+    ['an agent is stuck', 'tell-me'],
+    ['somebody finished an issue', 'tell-me'],
+    ['sent back', 'tell-me'],
+    ['merged', 'tell-me'],
+    ['trouble', 'tell-me'],
+    ['needs somebody', 'tell-me'],
+    ['answer', 'tell-me'],
+    ['sound', 'tell-me'],
+    ['inter', 'font'],
+    ['nunito', 'font'],
+    ['shantell', 'font'],
+    ['mac font', 'font'],
+    ['font size', 'font'],
+    ['text size', 'font'],
+    ['dark theme', 'light-or-dark'],
+    ['Light/dark', 'light-or-dark'],
+    ['colour', 'theme'],
+    ['start at login', 'start-by-itself'],
+    ['autostart', 'start-by-itself'],
+    ['log-in', 'start-by-itself'],
+    ['external disk', 'where-backups-are'],
+    ['money', 'add-account'],
+    ['api key', 'add-account'],
+  ] as const) {
+    const hits = findSettings(groups, query)
+    expect(hits.some((hit) => hit.settingId === expectedId), query).toBe(true)
+  }
+
+  // Conditional settings carry a plain-English message for when they aren't on the page today.
+  expect(findSettings(groups, 'Go back to an earlier time')[0]?.ifMissing).toBe('There is no backup to go back to yet.')
+  expect(findSettings(groups, 'Retired')[0]?.ifMissing).toBeTruthy()
+  expect(findSettings(groups, 'Ask again')[0]?.ifMissing).toBeTruthy()
+})
+
+test('readReturnPlace reads a valid ReturnPlace from history state and ignores malformed values', () => {
+  expect(readReturnPlace({ path: '/inbox', choices: '?view=board', step: 2 })).toEqual({
+    path: '/inbox',
+    choices: '?view=board',
+    step: 2,
+  })
+  expect(readReturnPlace({ path: '/waiting', choices: '', step: undefined })).toEqual({
+    path: '/waiting',
+    choices: '',
+    step: undefined,
+  })
+  expect(readReturnPlace(null)).toBeUndefined()
+  expect(readReturnPlace({})).toBeUndefined()
+  expect(readReturnPlace({ path: 'http://evil', choices: '', step: 1 })).toBeUndefined()
+  expect(readReturnPlace({ path: '/inbox', choices: 123, step: 1 })).toBeUndefined()
+  expect(readReturnPlace({ path: '/inbox', choices: '', step: 'bad' })).toBeUndefined()
 })
 
 test('settingsTarget returns to where one was before settings, or to the first screen', () => {
@@ -183,6 +262,9 @@ test('SettingsSide renders SettingsToday with Settings landmark, current page, r
   expect(html).not.toContain('<section')
   expect(html).not.toContain('role="region"')
   expect(html).toContain('role="group"')
+  // Status region stays mounted even before anyone types in "Find a setting".
+  expect(html).toContain('role="status"')
+  expect(html).not.toContain('aria-activedescendant')
   expect(html).toContain('Back to app')
   expect(html).toContain('Find a setting')
   expect(html).toContain('Preferences')
@@ -192,13 +274,15 @@ test('SettingsSide renders SettingsToday with Settings landmark, current page, r
   expect(html).toMatch(/href="\/preferences\/look"[^>]*tabindex="0"/)
   expect(html).toMatch(/href="\/preferences"[^>]*tabindex="-1"/)
   expect(html).not.toMatch(/href="\/preferences"[^>]*aria-current="page"/)
-  // Quiet awareness strip at the foot.
+  // Quiet awareness strip at the foot: agents share one roving Tab stop.
   expect(html).toContain('Waiting on you')
   expect(html).toContain('>4<')
   expect(html).toContain('agent-a')
   expect(html).toContain('Working')
   expect(html).toContain('agent-b')
   expect(html).toContain('Stuck')
+  expect(html).toMatch(/data-agent-id="1"[^>]*tabindex="0"/)
+  expect(html).toMatch(/data-agent-id="2"[^>]*tabindex="-1"/)
 })
 
 test('SettingsSide renders split areas with a heading, three groups, cross-area link, and search states', () => {
@@ -229,6 +313,10 @@ test('SettingsSide renders split areas with a heading, three groups, cross-area 
   )
   expect(found).toContain('3 found')
   expect(found).not.toContain('<section')
+  // Active hit is exposed via aria-activedescendant and aria-controls on the search input.
+  expect(found).toMatch(/aria-activedescendant="[^"]+-hit-0"/)
+  expect(found).toMatch(/aria-controls="[^"]+-hits"/)
+  expect(found).toMatch(/id="[^"]+-hit-0"/)
   expect(found).toContain('Notices at ')
   expect(found).toContain('Quiet hours')
   expect(found).toContain('data-dimmed="true"')
@@ -277,5 +365,58 @@ test('PreferencesHead and CrewScreen show the page name with no top tabs', () =>
   const hooks = renderToStaticMarkup(<CrewScreen page="hooks">Body</CrewScreen>)
   expect(hooks).toContain('<h1>Hooks</h1>')
   expect(hooks).not.toContain('<nav')
+})
+
+test('buttons whose labels change keep stable data-setting attributes', () => {
+  const emptyDrafts = { drafts: {}, write: () => undefined, putAway: () => undefined, throwAway: () => undefined }
+  const backupFailed = renderToStaticMarkup(
+    <Backups
+      snapshots={[]}
+      bytes={0}
+      failed="The disk is full."
+      second={null}
+      leftover={null}
+      isRunning={false}
+      onBackUp={() => undefined}
+      onShowInFinder={() => undefined}
+      onChooseSecond={() => undefined}
+      onTakeAway={() => undefined}
+      onLookInside={() => undefined}
+    />,
+  )
+  expect(backupFailed).toContain('Try again')
+  expect(backupFailed).toContain('data-setting="back-up-now"')
+
+  const crewWriting = renderToStaticMarkup(
+    <CrewPage
+      members={[]}
+      retired={[]}
+      accounts={[]}
+      links={{ issue: () => '', pull: () => '', agent: () => '', questions: () => '', accounts: '/crew/accounts' }}
+      writing={{ ...emptyDrafts, drafts: { 'new name': { from: '', text: 'agent-x' } } }}
+      onAdd={() => undefined}
+      onChange={() => undefined}
+      onShowSignOn={() => undefined}
+      onRetire={() => undefined}
+      onBringBack={() => undefined}
+    />,
+  )
+  expect(crewWriting).toContain('Go on writing')
+  expect(crewWriting).toContain('data-setting="add-agent"')
+
+  const accountsWriting = renderToStaticMarkup(
+    <AccountsPage
+      accounts={[]}
+      crew={[]}
+      writing={{ ...emptyDrafts, drafts: { 'account name': { from: '', text: 'Claude 2' } } }}
+      askedAt={null}
+      onAdd={() => undefined}
+      onSignIn={() => undefined}
+      onNeverMind={() => undefined}
+      onAskAgain={() => undefined}
+    />,
+  )
+  expect(accountsWriting).toContain('Go on writing')
+  expect(accountsWriting).toContain('data-setting="add-account"')
 })
 

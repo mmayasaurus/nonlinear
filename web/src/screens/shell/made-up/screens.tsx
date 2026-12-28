@@ -11,11 +11,14 @@ import { Words } from '../../../parts/long-words.tsx'
 import { Segments } from '../../../parts/segments.tsx'
 import { toast } from '../../../parts/toast.tsx'
 import { useDrafts, useIssue, useNotNow, useRows } from '../../../store/hooks.tsx'
+import { crewPages } from '../../crew/settings-search.ts'
+import { preferencesPages } from '../../preferences/settings-search.ts'
 import { useKept, useScreenKeys } from '../around.ts'
 import { Head } from '../head.tsx'
 import { useChoice } from '../router.tsx'
 import { addressOf, type AlwaysProps, type Line, type ScreenProps } from '../screen.ts'
 import { real } from './real.tsx'
+import { MadeUpCrew, MadeUpPreferences } from './settings.tsx'
 
 /** What goes wrong on purpose, for the tests: `?breaks=count` at the first address. */
 const asked = new URLSearchParams(window.location.search)
@@ -225,21 +228,6 @@ function withPages(address: string, title: string, pages: Readonly<Record<string
   }
 }
 
-/** A settings page in the left-list shell: page name at the top, no top tabs. */
-function settingsPage(pages: Readonly<Record<string, string>>, fallback: string) {
-  return function SettingsPage({ page }: ScreenProps) {
-    const name = pages[page ?? ''] ?? fallback
-    return (
-      <>
-        <Head title={name} />
-        <div className="made-up">
-          <p>The page “{name}”.</p>
-        </div>
-      </>
-    )
-  }
-}
-
 /** A screen that stands over the one below, as "New issue" does. */
 function NewIssue({ close }: ScreenProps) {
   const { drafts, write } = useDrafts('new')
@@ -277,8 +265,6 @@ function Shortcuts({ isOpen, onClose }: AlwaysProps) {
 
 const settings = { general: 'General', statuses: 'Statuses', labels: 'Labels' }
 const ofProject = { issues: 'Issues', brain: 'Shared brain' }
-const ofCrew = { crew: 'Crew', accounts: 'AI accounts', hooks: 'Hooks' }
-const ofPreferences = { general: 'General', look: 'Appearance', backups: 'Backups' }
 
 /** As ../../all.ts will be once screens are built: some lines have a screen, and "My issues"
     and "Usage and stats" have none yet. */
@@ -318,8 +304,8 @@ const all: readonly Line[] = [
     icon: 'crew',
     key: 'crew',
     settings: true,
-    pages: ofCrew,
-    screen: settingsPage(ofCrew, 'Crew and accounts'),
+    pages: crewPages,
+    screen: MadeUpCrew,
   },
   {
     address: '/preferences/:page?',
@@ -327,8 +313,8 @@ const all: readonly Line[] = [
     place: 'foot',
     icon: 'display',
     settings: true,
-    pages: ofPreferences,
-    screen: settingsPage(ofPreferences, 'Preferences'),
+    pages: preferencesPages,
+    screen: MadeUpPreferences,
   },
   { address: '/projects/new', is: 'new-project', name: 'Add a project', over: true, makes: true, screen: NewProject },
   { address: '/pieces', name: 'In pieces', screen: InPieces },

@@ -3,11 +3,10 @@ import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
+import { preferencesPages, type PreferencesPage } from './settings-search.ts'
 import './preferences.css'
 
-export type PreferencesPage = 'general' | 'look' | 'backups'
-
-const names: Record<PreferencesPage, string> = { general: 'General', look: 'Appearance', backups: 'Backups' }
+export type { PreferencesPage }
 
 /** Whether what was changed here has arrived. */
 export type Saving = 'saved' | 'saving' | 'failed'
@@ -34,7 +33,7 @@ export function PreferencesHead({ on, saving, written }: PreferencesHeadProps) {
     </strong>
   )
   return (
-    <PageHead title={names[on]}>
+    <PageHead title={preferencesPages[on]}>
       {(saving ?? written) && (
         <span className="prefs-saved" role="status">
           {/* A change that failed goes first: nothing else says so, and a field shows by itself

@@ -200,7 +200,7 @@ test('each screen has an address and a title, and the focus is where it begins',
   // A page of a screen, a place of the team, a project, an issue.
   await entry(page, 'Crew and accounts').click()
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'AI accounts' }).click()
-  await expect(page.getByText('The page “AI accounts”.')).toBeVisible()
+  await expect(heading(page, 'AI accounts')).toBeVisible()
   expect(path(page)).toBe('/crew/accounts')
   await expect(page).toHaveTitle('Crew and accounts: AI accounts')
   await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'AI accounts' })).toHaveAttribute('aria-current', 'page')

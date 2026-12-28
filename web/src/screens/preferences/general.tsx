@@ -128,6 +128,21 @@ export function Preferences({
   )
 }
 
+/** Key handling for "Your name": plain Enter saves a non-empty name, Esc resets when something
+    was written, and every other key (including ⌘[ and Esc when nothing was written) passes on. */
+export function onNameKeyDown(
+  event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; continuePropagation: () => void },
+  name: Pick<Writing, 'value' | 'isWritten' | 'saveShown' | 'reset'>,
+) {
+  if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.altKey && name.value.trim() !== '') {
+    name.saveShown()
+  } else if (event.key === 'Escape' && name.isWritten) {
+    name.reset()
+  } else {
+    event.continuePropagation()
+  }
+}
+
 function Name({ name, refused, off }: { name: Writing; refused: string | null; off: string | undefined }) {
   // The draft is the store's, so nothing of it is kept here.
   const isEmpty = name.value.trim() === ''
@@ -143,9 +158,8 @@ function Name({ name, refused, off }: { name: Writing; refused: string | null; o
         if (!isEmpty) name.saveTyped()
       }}
       // A key that an input method takes never gets here.
-      onKeyDown={({ key }) => {
-        if (key === 'Enter' && !isEmpty) name.saveShown()
-        if (key === 'Escape') name.reset()
+      onKeyDown={(event) => {
+        onNameKeyDown(event, name)
       }}
       error={
         isEmpty && name.isWritten ? (
