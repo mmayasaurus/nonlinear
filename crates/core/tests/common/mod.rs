@@ -38,6 +38,21 @@ pub fn seed(b: &Bench, kind: &str, sql: &str) {
         .unwrap();
 }
 
+/// Keeps a choice, or a draft over whatever is there by then: for tests that aren't about
+/// two windows with the same draft.
+pub fn keep(
+    b: &Bench,
+    key: &str,
+    value: serde_json::Value,
+) -> Result<(), nonlinear_core::CoreError> {
+    if !key.starts_with("draft.") {
+        return b.store.set_pref(&owner_ctx(), key, value);
+    }
+    let there = b.store.drafts_named(&[key.to_owned()])?;
+    let text = there.first().and_then(|draft| draft.value["text"].as_str());
+    b.store.set_draft(&owner_ctx(), key, text, value, None)
+}
+
 pub fn new_issue(title: &str) -> NewIssue {
     NewIssue {
         team: Some("TST".into()),
@@ -124,6 +139,7 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Labels => format!("{:?}", basics.labels),
             Part::Crew => format!("{:?} {:?}", basics.crew, basics.retired),
             Part::Prefs => format!("{:?}", basics.prefs),
+            Part::Drafts => format!("{:?}", b.store.drafts().unwrap()),
             Part::Asks => format!("{:?}", b.store.open_asks().unwrap()),
             // With the names that stand for its numbers.
             Part::Brain => rows(

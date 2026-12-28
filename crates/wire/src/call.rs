@@ -12,8 +12,8 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    Change, Edit, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
-    ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
+    Change, Edit, ListFilter, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
+    Notice, ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -423,6 +423,24 @@ pub struct Reply {
     /// than before has to load everything anew.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub life: Option<String>,
+    /// Only for the window: the newest event that the data had when this was answered. A
+    /// window keeps the newest one that it was ever told. When the server was started
+    /// anew, it asks for the history up to that number: if the event there is another
+    /// one, or none, this is other data than the window has shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newest: Option<Newest>,
+}
+
+/// The newest event of the data, with what its line of the history says too: an event of
+/// the same number in other data was at another time, or is of another kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Newest {
+    /// The event's number. 0 if nothing has happened yet.
+    pub event: i64,
+    pub at: Ms,
+    /// The kind of event, such as `issue.status`. Empty if there is none.
+    pub what: String,
 }
 
 /// What the server says of a crash of its own. Then nobody knows what was done.

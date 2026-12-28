@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 import { App } from './App.tsx'
 
-test('the page says its name in one heading', () => {
-  expect(renderToStaticMarkup(<App />)).toBe('<main><h1>Nonlinear</h1></main>')
+test('without a key the page says in plain words how to get in', () => {
+  const html = renderToStaticMarkup(<App store={undefined} locale="en-US" />)
+  expect(html).toContain('<h1>Nonlinear</h1>')
+  expect(html).toContain('Open the app')
 })

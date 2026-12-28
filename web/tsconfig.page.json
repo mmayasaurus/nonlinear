@@ -21,6 +21,6 @@
     // The types of a package may name others that we don't have. That is not ours to mend.
     "skipLibCheck": true
   },
-  "include": ["src"],
+  "include": ["src", "public"],
   "exclude": ["src/**/*.test.*"]
 }

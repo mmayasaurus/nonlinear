@@ -41,6 +41,17 @@ impl Store {
         before: Option<i64>,
         limit: u32,
     ) -> Result<Vec<HistoryLine>, CoreError> {
+        self.history_at(issue, before, limit)
+            .map(|(lines, _)| lines)
+    }
+
+    /// The newest event in the same snapshot, even for the history of just one issue.
+    pub fn history_at(
+        &self,
+        issue: Option<&str>,
+        before: Option<i64>,
+        limit: u32,
+    ) -> Result<(Vec<HistoryLine>, crate::Newest), CoreError> {
         at_once(limit as usize, "lines of the history")?;
         self.read(|conn| {
             let before = before.unwrap_or(i64::MAX);
@@ -50,7 +61,7 @@ impl Store {
                            LEFT JOIN issues ON issues.id = issue_id
                            LEFT JOIN teams ON teams.id = team_id";
             let last = "ORDER BY events.id DESC LIMIT";
-            match issue {
+            let history = match issue {
                 Some(issue) => {
                     let issue = find_issue(conn, issue)?.id;
                     let sql = format!("{columns} WHERE issue_id = ?1 AND events.id < ?2 {last} ?3");
@@ -60,7 +71,8 @@ impl Store {
                     let sql = format!("{columns} WHERE events.id < ?1 {last} ?2");
                     lines(conn, &sql, params![before, limit])
                 }
-            }
+            }?;
+            Ok((history, crate::changes::newest(conn)?))
         })
     }
 }
@@ -282,7 +294,7 @@ fn words(
             1 => "1 reply older than 7 days".into(),
             _ => format!("{replies} replies older than 7 days"),
         }),
-        "pref.set" => text("pref"),
+        "draft.set" | "pref.set" => text("pref"),
         "trash.empty" => removed_words(side),
         "trash.finished" => number("files").map(|_| {
             let at_work = "in the name of a folder where an agent is still at work";

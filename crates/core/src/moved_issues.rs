@@ -15,6 +15,7 @@ use crate::labels::{
     Labels, On, Worn, one_shows, own_level, own_looks, owner_comes_along, put_on, take_off,
     those_that_show,
 };
+use crate::prefs::take_drafts_along;
 use crate::retired::owned_by_somebody_here;
 use crate::sizes::changed_at_once;
 use crate::store::newest_event;
@@ -180,6 +181,8 @@ fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Res
         params![issue.name, issue.id],
     )?;
     touch(tx, issue.id)?;
+    // What the owner has begun to write for it goes along, there and back.
+    take_drafts_along(tx, &issue.name, to.id)?;
     // All that is needed to put it back.
     tx.event(
         "issue.team",
