@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.2, 1.3, 1.6 (points 4 and 5), 2.1, 2.4, 2.6 to 2.9 and 2.13 (stage 10). It builds on `2026-12-26-stage-2-the-phone.md` (the online copy, sealing, order, the post office on the Mac), Task 2 of `2026-12-26-stage-9e-connections.md` (reach) and `2026-12-26-stage-3-github-in-full.md` (pull requests).
 
-**In plain words, for the owner:** some agents don't run on your Mac but on their company's computers. Today they can't see your board. After this stage you press "Let a cloud agent in", choose which of your agents it is and which team it may see, and get a piece of text, the ticket. You paste it into that company's settings page. From then on that agent can take issues from that one team and report back. It can never do what is yours, it can't mark anybody's work as checked, and one press ends the ticket. While your Mac sleeps, it can't take new issues, but what it wants to tell you waits. **You need this only if a project of yours really uses agents in the cloud.** Nothing goes on the internet for it until it has been attacked by an agent who didn't build it, and until you have said a yes of its own. The yes for the phone doesn't count for this.
+**In plain words, for the owner:** some agents don't run on your Mac but on their company's computers. Today they can't see your board. After this stage you press "Let a cloud agent in", choose which of your agents it is and which team it may see, and get a piece of text, the ticket. You paste it into that company's settings page. From then on that agent can take issues from that one team and report back. It can never do what is yours. At first it can't mark anybody's work as checked, and what it learns waits for your yes; both can be set at its ticket. One press ends the ticket. While your Mac sleeps, it can't take new issues, but what it wants to tell you waits. **You need this only if a project of yours really uses agents in the cloud.** Nothing goes on the internet for it until it has been attacked by an agent who didn't build it, and until you have said a yes of its own. The yes for the phone doesn't count for this.
 
 # The short design
 
@@ -35,8 +35,8 @@ A container is the computer in the cloud that a company lends an agent for a pie
 |---|---|---|---|
 | Somebody who has read the ticket (a hostile package in the container, a page that talked the agent into showing it, somebody with the settings page) | Come in as that agent from anywhere | The ticket is only one half. The other, the door key, isn't in the container, so what was read there can't be used from elsewhere. A ticket is for one agent, one or a few teams, and seven days. At most two containers at once. The first one from a ticket needs the owner's yes. Every new one is a line in the inbox. The Mac counts what it does and stops at a day's measure | **Inside that container, or with both halves: until it is noticed, they read the open work of those teams and act as that agent.** So the page says: give a ticket only teams whose words could be in a stranger's hands |
 | The same | Do what is the owner's, or check work | What a cloud agent may ask for is a type, `CloudOp`. The rest can't be put into words | Nothing known |
-| The same | Spread to the Mac: write a comment, handoff or fact that a *local* agent reads and follows. That agent runs with the owner's rights | All that comes from the cloud is outside text for agents on the Mac, marked "from the cloud". Facts for the shared brain wait for the owner's or a local agent's yes. Files carry the Mac's mark for downloads and are never opened by themselves | An agent that follows a text although it is marked. **This is the worst thing that can happen here,** and the attack in Task 12 tries it first |
-| The same | Make a mess: a thousand issues, comments, claims | A day's measure for each ticket: 300 changes, 20 new issues, 20 files, 30 claims. One press on "Undo what it did since" (stage 5) | A small mess |
+| The same | Spread to the Mac: write a comment, handoff or fact that a *local* agent reads and follows. That agent runs with the owner's rights | All that comes from the cloud is outside text for agents on the Mac, marked "from the cloud". Facts for the shared brain wait for the owner's or a local agent's yes, unless the owner has set "At once" at that ticket; then they carry the mark "from the cloud" in every brief. Files carry the Mac's mark for downloads and are never opened by themselves | An agent that follows a text although it is marked. **This is the worst thing that can happen here,** and the attack in Task 12 tries it first |
+| The same | Make a mess: a thousand issues, comments, claims | A day's measure for each ticket, at first 300 changes, 20 new issues, 20 files, 30 claims. One press on "Undo what it did since" (stage 5) | A small mess |
 | A text in the repository or an issue | Talk the cloud agent into sending the board's words elsewhere | The company's own list of allowed addresses, which the setup text asks to keep short. What the agent never got it can't send: only its teams, no paths, no names of accounts | The words of those teams, if the owner allowed "all addresses" there |
 | The online copy, or whoever reads it | Repeat, leave out, swap, keep yesterday's | Stage 2's order: every container has counters of its own, and each message is sealed with its head. A container that was set back to an earlier state is known by it and has to come in anew | It learns that there are cloud agents, when they work and how much |
 | A stranger with the address | Use up the day's allowance | As in stage 2: refused before anything is read; the Mac slows down and says so | A day without phone and cloud agents, at no cost |
@@ -61,7 +61,7 @@ A container is the computer in the cloud that a company lends an agent for a pie
 | **`non`, sealed, through the online copy** *(my pick)* | No new door. The same command and rules as for all. Nobody in between can read | The Mac must be awake for a claim. Up to 10 seconds for an answer | **Yes** |
 | Tools at an address on the internet (a remote MCP server), as Linear has | Nothing to install, works for agents that can't start a program | The online copy would have to read and write plain text, know rules and hold keys. That undoes stage 2 | No |
 | Through GitHub: issues or comments as letters | Every cloud agent can reach it already | In a public repository everybody reads along. Slow, and a claim isn't safe there | No |
-| A tunnel to the Mac | Simple | The Mac is on the internet | Never |
+| A tunnel to the Mac | Simple | The Mac is on the internet | Not here. The owner can open such a door for what they tick (9e, Task 15b) |
 
 | Where the ticket lies | | |
 |---|---|---|
@@ -82,10 +82,10 @@ The object that holds the boxes is already counted as awake all day in stage 2 (
 
 ## What it won't do
 
-- **Start an agent in the cloud.** The owner does that where they always do, or the company's own schedule. (The runner of stage 6 could learn it later. It would use the same plan.)
+- **Start an agent in the cloud.** The owner does that where they always do, or the company's own schedule. (With an API key it can be started from Nonlinear: see [API keys, and agents in the cloud](2026-12-27-api-keys-and-cloud-agents.md), part B. Those runs have no ticket and see nothing of the board, so they need neither this plan's way in nor its online copy.)
 - **Make an agent wait for the Mac.** It is told in one sentence and works on.
 - **Hold a claim for somebody who asks while the Mac sleeps.** Whoever wants to be sure starts the agent while the Mac is awake. An agent keeps what it had.
-- **Let anybody in who isn't the owner's own agent.** Other people are 9f.
+- **Let anybody in who isn't the owner's own agent.** Other people, and their agents, are 9f, Task 13b.
 - **Work without its address.** Both companies let one choose which addresses an agent reaches. Ours has to be on that list, and it is the only one that this stage needs.
 
 # What only the owner can decide
@@ -95,9 +95,25 @@ The object that holds the boxes is already counted as awake all day in stage 2 (
 | 1. Is it built at all? | **Only if one of your projects uses agents in the cloud.** If all your agents run on the Mac, this gives you nothing but one more thing to look after | It isn't built. Such a project stays where it is |
 | 2. The yes to go live (Task 13) | Asked at the end, with what the attack found. It doesn't follow from any other yes | It never goes live |
 | 3. Which team does a cloud agent see? | One, whose words wouldn't hurt if a stranger read them. A public project is ideal | None is chosen beforehand. You have to pick |
-| 4. How long does a ticket live? | Seven days. Then you make a new one, which takes a minute | Seven days, 30 at most |
-| 5. May it write facts into the shared brain, or check others' work? | Facts wait for a yes. Checking: no | As recommended |
+| 4. How long does a ticket live? | Seven days. Then you make a new one, which takes a minute. Any other time, or no end, is there | Seven days |
+| 5. May it write facts into the shared brain, or check others' work? | Facts wait for a yes. Checking: not at first | As recommended |
 | 6. May it start by itself at night? | Yes, after its first stay had your yes. A line in the inbox tells you | As recommended |
+
+# What can be set
+
+The first choice is in bold. Rights are in sight, on or off; the rest is folded under "More options". All stand at the ticket, under "Cloud agents".
+
+| Setting | Choices | What can go wrong | Task |
+|---|---|---|---|
+| This ticket is good for | **7 days** / another number / No end | "Whoever gets hold of the ticket can act as this agent until it ends." In sight | 3 |
+| How much it may do in a day | **300 changes, 20 new issues, 20 files, 30 claims,** each any number or "No limit" | "A misled agent can make a bigger mess before you see it." | 3 |
+| Containers at once | **2** / another number | | 3 |
+| A stay ends after its last sign | **After 12 hours** / another number / Never by itself | "One that is gone keeps its issues until you end it." | 3 |
+| May check others' work | **No** / Yes | "Nobody on this Mac has seen what it ran." In sight | 3 |
+| Facts for the shared brain | **After my yes** / At once | "Every agent reads them before it starts." In sight | 3, 6 |
+| Past a blocking issue, with a word why | **No** / Yes | "It may build on something that isn't done." | 3 |
+| Tickets at once, and the share of the online copy for them | **4 tickets, and together 40% of the day's count,** so that the phones keep their part / any other number and share, or no limit | "Your phone can then be late." | 4 |
+| Free or Paid at Cloudflare | | | [Where it runs](2026-12-27-where-it-runs.md) |
 
 # The build plan
 
@@ -105,6 +121,7 @@ The object that holds the boxes is already counted as awake all day in stage 2 (
 
 Those of stage 2 and 9e hold, with these additions:
 
+- **No limit of our own stops the owner** (design 2.1, rule 12). The settings stand under "What can be set", and the task named there tests each choice beside the tests that it lists. "No end" and "No limit" are `None`.
 - **Nothing goes live before Task 13.** Until then a test build speaks to `127.0.0.1` only. The stand-ins are `wrangler dev --local` and a container on this Mac or in CI.
 - **Its own review and its own yes.** A change to `online/`, to sealing or to `CloudOp` after that needs Tasks 2 and 12 again for the change.
 - **The ticket and the door key are keys.** Not in the database (only its hash), a log, a commit, an error message or a picture. `scripts/check-private.sh` refuses `nlt1.` followed by letters: Task 3 builds that, before there is a first ticket.
@@ -186,7 +203,7 @@ It waits for: stage 2, live and in use for some weeks; 9e's Task 2 (reach); stag
 pub enum CloudOp { Whoami, SignOn { .. }, SignOff, Heard, Next { .. }, List(ListFilter), Areas { .. }, Mine, View { .. }, Comments { .. }, File { .. },
   Search { .. }, Brief { .. }, Claim { issues: Vec<String> }, Unclaim { .. }, Comment { .. }, Handoff { .. }, Attach { .. }, Prove { .. },
   Ask(NewAsk), Stuck { .. }, Create { .. }, Edit(Vec<Edit>), Relate { .. }, Unrelate { .. }, Resolve { .. }, Done { .. }, Suggest { .. } }
-// Not in it: Check, AskAnswered, Learn (it becomes Suggest), `--anyway` past a blocking issue, everything of the owner's and the window's
+// Not in it: AskAnswered, everything of the owner's and the window's. In it, and refused at first by the ticket's settings: Check, Learn (else it becomes Suggest), `--anyway` past a blocking issue
 impl CloudOp { pub fn waits(&self) -> bool }                          // may it be done later, without an answer?
 pub struct CloudCall { pub request_id: Uuid, pub wanted_until: Option<Ms>, pub got: u64, pub op: CloudOp }
 Store::hello(&self, ticket: i64, noted: &[Hash], key: &PublicKey, program: &str) -> Result<Hello, CoreError>;     // NeedsYes, Come(stay), Full, Ended
@@ -198,8 +215,8 @@ a_cloud_agent_can_do_what_is_on_its_list_and_nothing_else()     // each `CloudOp
 it_gets_no_word_of_another_team()                               // the test of 9e's Task 2, with a stay
 no_folder_account_or_name_of_somebody_on_shift_is_in_an_answer()
 one_issue_two_agents_one_claim()                                // cloud against Mac, 1,000 times
-the_first_stay_waits_for_a_yes_and_a_no_ends_the_ticket()       the_third_stay_at_once_is_refused()
-the_days_measure_stops_it_and_says_until_when()                 // changes, new issues, files, claims; looking has one too (3,000)
+the_first_stay_waits_for_a_yes_and_a_no_ends_the_ticket()       the_third_stay_at_once_is_refused()       // two is the number at first
+the_days_measure_stops_it_and_says_until_when()                 // each number as it was set, and "No limit"; changes, new issues, files, claims; looking has one too (3,000)
 an_ended_ticket_ends_its_stays_and_gives_back_their_claims()    // each with a handoff written from the log
 an_ended_ticket_stays_ended_after_an_old_backup()               // `noted`, the hashes in the Keychain
 a_call_and_its_effect_are_one_change()                          // 200 hard stops
@@ -211,7 +228,7 @@ no_clock_runs_while_the_mac_sleeps_for_cloud_agents_either()
 ### Task 4: The online copy: kinds of boxes, and a request that waits
 **Files:** Modify: `online/src/{boxes,worker}.ts`, `online/wrangler.jsonc`. Test: `online/test/{boxes,waiting}.test.ts`. **Interfaces, produces:** a column `boxes.kind` (`phone`, `person`, `ticket`, `stay`); how many of each may be open: 3, 10, 4, 4; `GET /v1/box/{box}/after/{series}/{n}?wait=20`; the file `/non-linux-x64` (and `-arm64`), which is static and doesn't count.
 
-- [ ] **Step 1: Write the failing tests:** a waiting request ends the moment something is there, or after 20 seconds with "nothing"; if the Mac hasn't looked for more than 20 seconds it ends at once and says so, and a Mac that was only quiet for 15 counts as there; 8 waiting ones don't delay a phone; a ticket's box takes a hello and nothing else, of 4 KB at most, and gives only the answer to it; a stay's box is gone a day after it was closed; the fifth ticket is refused, and phones still pair; cloud boxes together may use 40% of the day's count, then they are told "used up", and phones go on; nothing that this program stores or answers tells a claim from a comment; everything that stage 2 tests still holds, unchanged.
+- [ ] **Step 1: Write the failing tests:** a waiting request ends the moment something is there, or after 20 seconds with "nothing"; if the Mac hasn't looked for more than 20 seconds it ends at once and says so, and a Mac that was only quiet for 15 counts as there; 8 waiting ones don't delay a phone; a ticket's box takes a hello and nothing else, of 4 KB at most, and gives only the answer to it; a stay's box is gone a day after it was closed; the fifth ticket is refused as it is at first, with the number and where to set it, and phones still pair; cloud boxes together may use 40% of the day's count, then they are told "used up", and phones go on; nothing that this program stores or answers tells a claim from a comment; everything that stage 2 tests still holds, unchanged.
 - [ ] **Step 2: Run, implement, run.** Still under 400 lines, still no rule of ours in it. **Commit:** `git commit -m "online: boxes for cloud agents, and requests that wait"`
 
 ### Task 5: `non` away from the Mac
@@ -236,7 +253,7 @@ the_non_for_the_mac_has_no_way_to_the_internet()         // looks into the built
 **Files:** Create: `crates/core/src/from_the_cloud.rs`. Modify: `views.rs`, `brief_parts.rs`, `brain.rs` (`brain.waits`), `asks.rs`, `files.rs`, `crates/server/src/downloaded.rs`, `crates/non/src/show.rs`. Test: `crates/core/tests/from_the_cloud.rs`. **Interfaces, produces:** `outside` holds for what was written in a stay, with the reason `FromTheCloud`; `WindowOp::Suggestions`, `Op::TakeSuggestion { id }` for local crew.
 
 - [ ] **Step 1: Write the failing tests:** title, text, comment, handoff, question, proof, branch, file name and suggestion of a cloud agent are marked in every place where an agent on the Mac reads them (`view`, `comments`, `brief`, `search`, `next`, the line at the end of a reply); the owner sees the small cloud; a suggestion is in no brief before its yes, and says afterwards who gave it; a local agent can say yes to it, one in the cloud can't; a change by the owner to such a text takes the mark away only from what the owner wrote; a file from there has the Mac's download mark when it is opened or saved; an issue filed in the cloud isn't offered by `non next` on the Mac before the owner or a local agent has looked, if the team wants that (usual: yes).
-- [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "core, non: mark what agents in the cloud write"`
+- [ ] **Step 2: Run, implement, run.** A file that was made in the cloud comes home first, marked, and goes from there to the project's place, if it has one ([Where work is saved](2026-12-27-where-work-is-saved.md)). An agent in the cloud never gets a key to a place. **Commit:** `git commit -m "core, non: mark what agents in the cloud write"`
 
 ### Task 7: The Mac's side
 **Files:** Create: `crates/server/src/cloud/{hello,calls}.rs`. Modify: `crates/server/src/phone/{post,safe}.rs`, `crates/wire/src/window.rs`. Test: `crates/server/tests/cloud.rs`, with the online copy of stage 2 that can be told to lie. **Interfaces, produces:** `WindowOp::{CloudAgents, MakeTicket(NewTicket), YesThatsMyAgent, NoItIsnt, EndTicket, EndStay}`; `post::pace` takes the stays along: 5 seconds while one was heard of in the last 15 minutes.
@@ -251,6 +268,19 @@ the_non_for_the_mac_has_no_way_to_the_internet()         // looks into the built
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "server, non: set up an agent in the cloud with one text"`
 
 ### Task 9: The page on the Mac
+**The walk `cloud-agent`,** in the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter `Agents`. `Connection` gets `CloudAgent`. The page has no other steps than these.
+
+| Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|
+| First: one of the ways out has to work (`first` as in the phone's walk) | Its last step, again | |
+| 1. Which agent, which one team, for how long | The choice. No team is set | |
+| 2. Paste the variables and the text at the company, for the program that you use | You say so | That company has no place for a secret of the network. The page says so, with the other way and its sentence |
+| 3. Put our address on the list that an agent may reach there | You say so | It was put there without the first part of its name. The page has the whole line to copy |
+| 4. Start the agent there. "Is that your agent?" with the same digits | Its first message has come, and the press here | Nothing comes: the address isn't on the list, or the text wasn't run. Its last line there says which |
+| 5. Nothing to do: it looks at one issue | It got an answer | The Mac was asleep. It goes on when it wakes |
+
+**Taking it away** ("End it") ends the ticket and its stays at once and names the issues that come back. The variables at the company stay until they are removed there, with the button to that page.
+
 **Files:** Create: `web/src/screens/cloud/`. Modify: `web/src/screens/{crew,inbox,issue,security}/`. Test: `web/tests/cloud.spec.ts`
 
 - [ ] **Step 1: Draw first,** light and dark, and get the owner's yes: no ticket yet, with what it is for; a new one (which agent, which team, how long, with the sentence about a stranger's hands); the text to paste, shown once, step by step for each program; "Is that your agent?" with the digits; one ticket with its stays and what they did today; the day's measure reached; ended.
@@ -286,7 +316,7 @@ the_non_for_the_mac_has_no_way_to_the_internet()         // looks into the built
 
 ## What this plan leaves for later
 
-An open line in place of asking every 5 seconds (stage 6 brings it for the chat; the same line would answer a claim in a second). Starting a cloud agent from Nonlinear. Telling the owner when a ticket is used from a network it never came from: the online copy knows that, and today it says nothing about it. Agents of other people. Other companies' clouds, each with its own try as in Task 1.
+An open line in place of asking every 5 seconds (stage 6 brings it for the chat; the same line would answer a claim in a second). Starting a cloud agent on the owner's plan from Nonlinear; on an API key it is part B of [the plan for keys](2026-12-27-api-keys-and-cloud-agents.md). Giving such a run a ticket too, or tools that the Mac answers over the line that it opened itself: only after this plan's threat model has looked at it. Telling the owner when a ticket is used from a network it never came from: the online copy knows that, and today it says nothing about it. Agents of other people. Other companies' clouds, each with its own try as in Task 1.
 
 ## Read for this plan, on 2026-12-26
 

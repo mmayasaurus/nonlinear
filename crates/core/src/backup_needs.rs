@@ -22,8 +22,9 @@ use rusqlite::{Connection, OpenFlags};
 use crate::backup_keep::{OF_THE_MAC, PARTIAL, holds_only, take_away_copy};
 use crate::backup_let_go::{ASIDE, BackupFolder, LetGoStep, Meddle};
 use crate::backup_make::{DATABASE, open_as_it_is};
-use crate::before_start::{COPIES, is_unfinished, unfinished_folder};
+use crate::before_start::{COPIES, TEXT_NAME, is_unfinished, unfinished_folder};
 use crate::brief::shown_safely;
+use crate::guarded;
 use crate::remains::BEFORE_UPGRADE;
 use crate::store::newest_version;
 use crate::{CoreError, Store};
@@ -445,7 +446,7 @@ impl Reader<'_> {
                 fs::copy(from, to).map_err(cant)?;
             }
             let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-            let conn = Connection::open_with_flags(&new, flags);
+            let conn = guarded::open(&new, flags);
             asked(&conn.map_err(|_| Doubt::CantRead(copy))?, copy)
         };
         let needs = read();
@@ -459,7 +460,7 @@ impl Reader<'_> {
 /// The database of every backup in a backup folder. Everything in the folder has to be
 /// something that is known: one thing that isn't is a doubt, because it may be a backup that
 /// somebody kept under another name, or one that is on its way there.
-pub(crate) fn backups_in(top: &Path, meddle: &Meddle) -> Result<Vec<PathBuf>, InTheWay> {
+fn backups_in(folder: BackupFolder, top: &Path, meddle: &Meddle) -> Result<Vec<PathBuf>, InTheWay> {
     let mut found = Vec::new();
     for entry in fs::read_dir(top).map_err(|_| Doubt::CantLook)? {
         let entry = entry.map_err(|_| Doubt::CantLook)?;
@@ -468,7 +469,11 @@ pub(crate) fn backups_in(top: &Path, meddle: &Meddle) -> Result<Vec<PathBuf>, In
         let is = |doubt| InTheWay::named(doubt, &name, Among::Backups);
         // Says what the entry itself is, so a link is never taken for what it leads to.
         let kind = entry.file_type().map_err(|_| is(Doubt::CantLook))?;
-        if kind.is_file() && is_the_macs(&name.to_string_lossy()) {
+        // The second folder has the steps for beginning again beside its backups.
+        if kind.is_file()
+            && ((folder == BackupFolder::Second && name == TEXT_NAME)
+                || is_the_macs(&name.to_string_lossy()))
+        {
             continue;
         }
         if !kind.is_dir() {
@@ -579,7 +584,7 @@ impl Store {
         let mut needed = BTreeSet::new();
         let mut there = BTreeSet::new();
         let kinds = [
-            (backups_in(top, meddle)?, CopyOf::Backup),
+            (backups_in(folder, top, meddle)?, CopyOf::Backup),
             (before_a_start(dir)?, CopyOf::BeforeAStart),
             (before_an_upgrade(dir)?, CopyOf::BeforeAnUpgrade),
         ];

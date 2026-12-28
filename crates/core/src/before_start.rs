@@ -18,6 +18,7 @@ use crate::backup_keep::take_away_copy;
 use crate::backup_make::{DATABASE, is_sound};
 use crate::error::{about_path, damaged, damaged_before_start, disk_words, is_damaged};
 use crate::files::make_folder;
+use crate::guarded;
 use crate::home::{INDEX, JOURNAL, LOG};
 use crate::made_here::{has_all_it_had, is_only_ours, is_untouched, note_what_it_holds};
 use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version, rename_in, sync_folder};
@@ -38,8 +39,8 @@ pub(crate) const COPIES: &str = "before-start";
 /// The text beside the copies, which says for people how to use them, and its name. It names
 /// steps and files, so whoever changes what a copy has or what a start does changes it too. A
 /// test follows it.
-const TEXT: &str = include_str!("before_start_read_me.txt");
-const TEXT_NAME: &str = "READ ME.txt";
+pub(crate) const TEXT: &str = include_str!("before_start_read_me.txt");
+pub(crate) const TEXT_NAME: &str = "READ ME.txt";
 /// How many copies stay.
 const STAY: usize = 20;
 /// How often both files are copied at most until nobody has changed them meanwhile, and how
@@ -221,7 +222,7 @@ fn beside_others(database: &Path) -> Result<Connection, CoreError> {
 /// journal.
 fn open(database: &Path) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    Connection::open_with_flags(database, flags)
+    guarded::open(database, flags)
 }
 
 /// Keeps a copy of the database as it is now, and of the log if that has something in it.
@@ -235,7 +236,7 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
     make_folder(&home.dir, &copies)?;
     // Its name is only safe from a power cut once the folder it is in is synced.
     sync_folder(&home.dir)?;
-    take_away_unfinished(&copies);
+    take_away_unfinished(&copies, true);
     let (highest, mut numbers) = numbered(&copies, is_only_ours)?;
     if let Some(newest) = numbers.iter().max() {
         // A start that is refused later, as when its port is taken, leaves both files as
@@ -328,21 +329,21 @@ fn clear_what_was_left(home: &Home) {
     let copies = home.dir.join(COPIES);
     // No link is followed.
     if fs::symlink_metadata(&copies).is_ok_and(|found| found.is_dir()) {
-        take_away_unfinished(&copies);
+        take_away_unfinished(&copies, true);
     }
 }
 
-/// Takes away what a start has left that was itself cut off, which can be a copy or a file.
-/// If anything else is in such a folder, it stays.
-fn take_away_unfinished(copies: &Path) {
-    for entry in fs::read_dir(copies).into_iter().flatten().flatten() {
+/// Only in before-start can an unfinished copy have such a name. In the second backup
+/// folder only the text can, and a folder with that name may be a backup kept by hand.
+pub(crate) fn take_away_unfinished(folder: &Path, also_copies: bool) {
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
         if !entry.file_name().to_str().is_some_and(is_unfinished) {
             continue;
         }
         // Says what the entry itself is, so no link is followed. There is nothing to do
         // about a failure but to leave it.
         let _ = match entry.file_type() {
-            Ok(kind) if kind.is_dir() => take_away_copy(&entry.path()),
+            Ok(kind) if also_copies && kind.is_dir() => take_away_copy(&entry.path()),
             Ok(kind) if kind.is_file() => fs::remove_file(entry.path()),
             _ => Ok(()),
         };

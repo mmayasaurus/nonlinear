@@ -21,7 +21,7 @@ use crate::backup_notices::{
     self as notices, DAMAGED, FAILED, NO_SECOND, NOT_COPIED, UNREACHABLE, no_longer_applies, raise,
     told_otherwise, works_again,
 };
-use crate::backup_second::{Choice, is_there, kept_choice};
+use crate::backup_second::{Choice, explain, is_there, kept_choice};
 use crate::error::{ToGoBackTo, about_path, damaged, is_damaged};
 use crate::files::{copy_kept, make_folder};
 use crate::store::{SYSTEM, copy_database};
@@ -442,6 +442,8 @@ impl Store {
         match make(&order, |db| copy_file(&from, db, top), written) {
             Ok(made) => {
                 clear_old(top, now, &made.snapshot.dir);
+                // The backup counts without them.
+                let _ = explain(top);
                 Second::Copied(made)
             }
             Err(error) => Second::Failed(error),

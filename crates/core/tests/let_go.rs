@@ -308,6 +308,27 @@ fn each_backup_folder_goes_by_its_own_backups() {
 }
 
 #[test]
+fn writing_the_steps_in_the_second_folder_never_clears_a_backup() {
+    let b = Bench::new();
+    let (_keep, second) = second_folder(&b);
+    let (sha, first) = only_the_first_backup_needs(&b, b"kept by hand");
+    // Only the text, never a folder, can be left unfinished under such a name here.
+    let theirs = second.join(".nonlinear-unfinished-0123456789abcdefghijklmnopqrstuv");
+    fs::rename(second.join(first.dir.file_name().unwrap()), &theirs).unwrap();
+    fs::remove_file(second.join("READ ME.txt")).unwrap();
+    let left = second.join(".nonlinear-unfinished-vutsrqponmlkjihgfedcba9876543210");
+    fs::write(&left, b"unfinished steps").unwrap();
+
+    let all = the_first_backup_goes(&b, &first);
+    assert!(theirs.join("nonlinear.db").is_file());
+    assert!(!left.exists());
+    assert!(second.join("READ ME.txt").is_file());
+    assert_eq!(doubt(&all, BackupFolder::Second), None);
+    assert_eq!(place(&second, &sha), "kept");
+    can_be_put_back_whole(&theirs);
+}
+
+#[test]
 fn what_only_the_database_itself_needs_stays() {
     let b = Bench::new();
     let content = b"attached again since the last backup";
