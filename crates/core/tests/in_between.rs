@@ -2991,6 +2991,91 @@ fn the_owners_label_comes_out_of_the_trash_with_its_level() {
     }
 }
 
+#[test]
+fn taking_back_a_label_return_asks_about_the_owners_level_chosen_again() {
+    for by_undo in [false, true] {
+        let b = Bench::quick();
+        let id = b.issue("One");
+        look(&b, &id, true);
+        let label = look_of(&b, "TST");
+        trash(&b, TrashKind::Label, label);
+        let gone = newest_event(&b);
+        set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+        let back = if by_undo {
+            undo_anyway(&b, gone).unwrap().events[0]
+        } else {
+            put_back(&b, TrashKind::Label, label);
+            newest_event(&b)
+        };
+        set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+        set(&b, &id, Field::ProofLevel, json!("agent"), json!("owner")).unwrap();
+        if by_undo {
+            trash(&b, TrashKind::Issue, &id);
+        }
+        let (over, _) = asked(&b, back);
+        assert_eq!(
+            level_asked(&over),
+            [[Some("owner"), Some("agent"), Some("owner")]]
+        );
+        assert_eq!(over[0].what, id);
+        assert!(over[0].at.is_some());
+        let undone = undo_anyway(&b, back).unwrap();
+        assert_eq!(undone.over, over);
+        if by_undo {
+            put_back(&b, TrashKind::Issue, &id);
+        }
+        assert_eq!(pair(&b, &id), (false, Some("agent".into())));
+    }
+}
+
+#[test]
+fn a_label_return_keeps_the_choice_from_before_the_trash_after_an_undo() {
+    for by_undo in [false, true] {
+        let b = Bench::quick();
+        let id = b.issue("One");
+        look(&b, &id, true);
+        set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+        let label = look_of(&b, "TST");
+        trash(&b, TrashKind::Label, label);
+        let gone = newest_event(&b);
+        let change = set(&b, &id, Field::ProofLevel, json!("agent"), json!("checks")).unwrap();
+        let back = undo(&b, change[0]).unwrap().events[0];
+        if by_undo {
+            let again = undo(&b, back).unwrap().events[0];
+            let (over, _) = asked(&b, gone);
+            assert_eq!(
+                level_asked(&over),
+                [[Some("checks"), Some("owner"), Some("owner")]]
+            );
+            undo(&b, again).unwrap();
+            undo(&b, gone).unwrap();
+        } else {
+            put_back(&b, TrashKind::Label, label);
+        }
+        assert_eq!(pair(&b, &id), (true, Some("agent".into())));
+    }
+}
+
+#[test]
+fn taking_back_a_label_return_after_taking_back_the_later_choice_needs_no_question() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    look(&b, &id, true);
+    let label = look_of(&b, "TST");
+    trash(&b, TrashKind::Label, label);
+    set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+    put_back(&b, TrashKind::Label, label);
+    let back = newest_event(&b);
+    let change = set(&b, &id, Field::ProofLevel, json!("owner"), json!("checks")).unwrap();
+    undo(&b, change[0]).unwrap();
+    let gone = undo(&b, back).unwrap().events[0];
+    assert_eq!(pair(&b, &id), (false, Some("agent".into())));
+    // Bringing the label back again would leave this choice alone.
+    set(&b, &id, Field::ProofLevel, json!("agent"), json!("owner")).unwrap();
+    undo(&b, gone).unwrap();
+    assert_eq!(pair(&b, &id), by_the_owner());
+}
+
 /// The label went into the trash a long time ago. Nobody has changed
 /// the levels since, so only the time to look that up counts here.
 #[test]
@@ -3059,6 +3144,101 @@ fn the_owners_label_out_of_the_trash_after_a_level_was_taken_back() {
     assert_eq!(pair(&b, &id), (false, None));
     put_back(&b, TrashKind::Label, label);
     only_the_owner_passes(&b, &id);
+}
+
+/// The undo took off the hidden label and changed the level on a separate
+/// line. Taking that undo back puts the label on where it can be seen.
+#[test]
+fn taking_back_a_hidden_label_removal_after_the_label_returns() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let on = look(&b, &id, true);
+    trash(&b, TrashKind::Label, look_of(&b, "TST"));
+    let gone = newest_event(&b);
+    set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+    let off = undo_anyway(&b, on).unwrap().events[0];
+    assert_eq!(pair(&b, &id), (false, None));
+    undo(&b, gone).unwrap();
+    undo(&b, off).unwrap();
+    only_the_owner_passes(&b, &id);
+}
+
+#[test]
+fn taking_back_a_hidden_label_removal_restores_a_choice_from_before_the_trash() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let on = look(&b, &id, true);
+    set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+    trash(&b, TrashKind::Label, look_of(&b, "TST"));
+    let gone = newest_event(&b);
+    let off = undo_anyway(&b, on).unwrap().events[0];
+    undo(&b, gone).unwrap();
+    undo(&b, off).unwrap();
+    assert_eq!(pair(&b, &id), (true, Some("agent".into())));
+}
+
+#[test]
+fn the_question_names_the_level_that_will_come_back_with_the_label() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let on = look(&b, &id, true);
+    let label = look_of(&b, "TST");
+    trash(&b, TrashKind::Label, label);
+    set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+    let off = undo_anyway(&b, on).unwrap().events[0];
+    put_back(&b, TrashKind::Label, label);
+    set(&b, &id, Field::ProofLevel, json!(null), json!("checks")).unwrap();
+    let (over, _) = asked(&b, off);
+    assert_eq!(
+        level_asked(&over),
+        [[Some("checks"), Some("owner"), Some("owner")]]
+    );
+    undo_anyway(&b, off).unwrap();
+    only_the_owner_passes(&b, &id);
+}
+
+#[test]
+fn taking_back_a_label_addition_asks_about_the_level_chosen_again() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let on = look(&b, &id, true);
+    set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+    set(&b, &id, Field::ProofLevel, json!("agent"), json!("owner")).unwrap();
+    let (over, _) = asked(&b, on);
+    assert_eq!(level_asked(&over), [[Some("owner"), None, Some("owner")]]);
+    undo_anyway(&b, on).unwrap();
+    assert_eq!(pair(&b, &id), (false, None));
+}
+
+/// The first choice was made beside the label. A later one made without
+/// it can't take that choice's place when the label comes back.
+#[test]
+fn a_choice_after_the_label_left_isnt_the_one_made_beside_it() {
+    for (by_move, by_hand) in [(true, true), (false, true), (false, false)] {
+        let b = two_teams();
+        let id = b.issue("One");
+        look(&b, &id, true);
+        set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+        let off = if by_move {
+            let event = moved(&b, &id);
+            trash(&b, TrashKind::Label, look_of(&b, "OTH"));
+            event
+        } else {
+            look(&b, &id, false)
+        };
+        let now = if by_hand {
+            set(&b, &id, Field::ProofLevel, json!("agent"), json!("checks")).unwrap();
+            Some("checks")
+        } else {
+            look(&b, &id, true);
+            look(&b, &id, false);
+            None
+        };
+        let (over, _) = asked(&b, off);
+        assert_eq!(level_asked(&over), [[now, Some("owner"), Some("owner")]]);
+        undo_anyway(&b, off).unwrap();
+        only_the_owner_passes(&b, &id);
+    }
 }
 
 /// The label left the issue while hidden. It comes out of the trash first and
@@ -3281,6 +3461,24 @@ fn of_two_labels_for_the_owners_look_the_last_one_takes_the_level() {
     undo_anyway(&b, event).unwrap();
     assert_eq!(b.store.view_issue(&id).unwrap().labels.len(), 2);
     only_the_owner_passes(&b, &id);
+
+    // Taking the move back again should give back the choice made beside
+    // the visible label, even if the other one is out of the trash by then.
+    let (b, id, [own, every], _) = bench();
+    look(&b, &id, false);
+    set(&b, &id, Field::ProofLevel, json!(null), json!("agent")).unwrap();
+    let event = moved(&b, &id);
+    look(&b, &id, true);
+    let home = undo_anyway(&b, event).unwrap().events[0];
+    by_number(&b, &id, own, true);
+    by_number(&b, &id, every, true);
+    trash(&b, TrashKind::Label, every);
+    set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+    assert_eq!(pair(&b, &id), (true, Some("agent".into())));
+    let there = undo_anyway(&b, home).unwrap().events[0];
+    put_back(&b, TrashKind::Label, every);
+    undo(&b, there).unwrap();
+    assert_eq!(pair(&b, &id), (true, Some("agent".into())));
 }
 
 /// An agent can still work on something in a team that it isn't in any more. A move there and

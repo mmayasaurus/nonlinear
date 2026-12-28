@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::edit::Purpose;
@@ -15,7 +15,8 @@ use crate::label_names::{Label, LabelKey, OWNER_CHECKS, in_group, label_key, par
 use crate::sizes::LABELS;
 use crate::things::{Thing, begin};
 use crate::undo::Event;
-use crate::{Actor, Change, CoreError, Field, Tx, What, given_back};
+use crate::views::shown;
+use crate::{Actor, Change, ChangedSince, CoreError, Field, Ms, Tx, What, given_back};
 
 /// The labels that a team's issues can have, and those that one issue or project has.
 /// Read once for however many labels it is given.
@@ -174,25 +175,91 @@ pub(crate) fn own_level(conn: &Connection, issue: i64) -> Result<Option<String>,
     Ok(conn.query_row(sql, [issue], |r| r.get(0))?)
 }
 
-/// The last change of level while this label was in the trash, up to the
-/// moment it returns or the edit or move that took it off the issue.
-///
-/// An edit can put the label on and choose a level in the same step. An undo
-/// gives back what was there *before* the step it takes back. Don't go by what
-/// shows halfway through that undo, before a label comes off or a move goes back.
-pub(crate) const CHANGED_IN_TRASH: &str =
-    "SELECT issues.id, issues.proof_level, it.step != gone.step, it.actor, it.at
-     FROM issues, events gone, events it
-     WHERE gone.id = (SELECT max(id) FROM events WHERE id < ?2
-         AND kind IN ('label.trash', 'label.put_back') AND after ->> 'label' = ?1)
-       AND gone.kind = 'label.trash'
-       AND it.id = (SELECT max(id) FROM events WHERE issue_id = issues.id
-           AND id > gone.id AND id < ?2 AND after -> 'fields' -> 'proof_level' IS NOT NULL)
-       AND NOT (it.op IS 'edit' AND it.after ->> 'own_look' IS 1)
-       AND NOT EXISTS (SELECT 1 FROM events original
-           WHERE original.issue_id = issues.id AND original.id >= it.undoes
-             AND original.step = it.undoes AND original.before ->> 'own_look' IS 1
-             AND original.before -> 'fields' -> 'proof_level' IS NOT NULL)";
+/// When the label went into the trash, if it was still there at this point.
+pub(crate) fn in_trash_since(
+    conn: &Connection,
+    label: i64,
+    before: i64,
+) -> Result<Option<(i64, i64)>, CoreError> {
+    let sql = "SELECT id, step FROM events WHERE kind = 'label.trash'
+               AND id = (SELECT max(id) FROM events WHERE id < ?2
+                   AND kind IN ('label.trash', 'label.put_back') AND after ->> 'label' = ?1)";
+    Ok(conn
+        .query_row(sql, [label, before], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?)
+}
+
+pub(crate) struct LevelChange {
+    pub step: i64,
+    pub beside_label: bool,
+    pub chosen: bool,
+    by: String,
+    at: Ms,
+}
+
+impl LevelChange {
+    pub(crate) fn question(
+        self,
+        conn: &Connection,
+        issue: i64,
+        now: Option<String>,
+        back: Option<String>,
+    ) -> Result<ChangedSince, CoreError> {
+        Ok(ChangedSince {
+            what: issue_name(conn, issue)?,
+            field: Some(Field::ProofLevel),
+            called: Field::ProofLevel.called().into(),
+            now,
+            back,
+            by: Some(shown(conn, self.by)?),
+            at: Some(self.at),
+            also: None,
+        })
+    }
+}
+
+/// Follow an undo back to the choice it restored. A move or a label can
+/// bring a level on the way back without having changed it on the way there.
+pub(crate) fn level_since(
+    conn: &Connection,
+    issue: i64,
+    after: i64,
+    mut before: i64,
+) -> Result<Option<LevelChange>, CoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT it.step, it.actor, it.at, it.op IS 'edit' AND it.after ->> 'own_look' IS 1,
+                original.step, original.before ->> 'own_look' IS 1,
+                it.op IS 'edit' AND it.kind = 'issue.proof_level'
+         FROM events it LEFT JOIN events original ON original.id = (
+             SELECT min(id) FROM events WHERE issue_id = ?1 AND id >= it.undoes
+               AND step = it.undoes AND before -> 'fields' -> 'proof_level' IS NOT NULL)
+         WHERE it.id = (SELECT max(id) FROM events WHERE issue_id = ?1
+             AND id > ?2 AND id < ?3 AND after -> 'fields' -> 'proof_level' IS NOT NULL)",
+    )?;
+    let mut beside_label = false;
+    loop {
+        let mut rows = statement.query([issue, after, before])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        // Go by what showed before the step, never halfway through its undo.
+        beside_label |= row.get::<_, bool>(5)?;
+        if let Some(step) = row.get::<_, Option<i64>>(4)?
+            && step > after
+            && step < before
+        {
+            before = step;
+            continue;
+        }
+        return Ok(Some(LevelChange {
+            step: row.get(0)?,
+            by: row.get(1)?,
+            at: row.get(2)?,
+            beside_label: beside_label || row.get(3)?,
+            chosen: row.get(6)?,
+        }));
+    }
+}
 
 pub(crate) fn changed_in_trash(
     conn: &Connection,
@@ -200,8 +267,10 @@ pub(crate) fn changed_in_trash(
     label: i64,
     before: i64,
 ) -> Result<bool, CoreError> {
-    let sql = format!("SELECT EXISTS({CHANGED_IN_TRASH} AND issues.id = ?3)");
-    Ok(conn.query_row(&sql, params![label, before, issue], |r| r.get(0))?)
+    let Some((gone, _)) = in_trash_since(conn, label, before)? else {
+        return Ok(false);
+    };
+    Ok(level_since(conn, issue, gone, before)?.is_some_and(|change| !change.beside_label))
 }
 
 /// Whether the owner's level has to come with that label when an undo puts it on again.
@@ -216,6 +285,13 @@ pub(crate) fn owner_comes_along(
 ) -> Result<bool, CoreError> {
     let changed = event.before["fields"].get(name_of(Field::ProofLevel));
     let level = changed.or(event.before.get("own_level"));
+    // A later level replaces the one in the history. Keep it only if it
+    // was chosen beside another visible label.
+    if let Some(change) = level_since(conn, issue, event.id, i64::MAX)?
+        && change.step > event.id
+    {
+        return Ok(!change.beside_label);
+    }
     if level.is_none_or(|level| level == "owner") {
         return Ok(true);
     }
