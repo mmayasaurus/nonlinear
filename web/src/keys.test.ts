@@ -124,6 +124,13 @@ test('a keyboard that writes other letters counts by the place of its keys', () 
   expect(readKey({ ...press('с'), code: 'KeyC' }, at('page')).does).toBe('new')
   expect(readKey({ ...press('⇧Ы'), code: 'KeyS' }, at('issue')).does).toBeUndefined()
   expect(isKeyFor('command', { ...press('⌘λ'), code: 'KeyK' })).toBe(true)
+  // Hebrew, Arabic, Persian, Thai and Hindi letters are neither big nor small.
+  expect(readKey({ ...press('⌘ל'), code: 'KeyK' }, at('page')).does).toBe('command')
+  for (const [key, code, does] of [['ד', 'KeyS', 'status'], ['ش', 'KeyA', 'owner'], ['س', 'KeyS', 'status'], ['ห', 'KeyS', 'status'], ['म', 'KeyC', 'new']] as const) {
+    expect(readKey({ ...press(key), code }, at('issue')).does, key).toBe(does)
+  }
+  // A sign that only goes with a letter is no letter by itself: it stays what it is.
+  expect(readKey({ ...press('\u093e'), code: 'KeyA' }, at('issue')).does).toBeUndefined()
   // G, and then the key where W is.
   const begun = readKey({ ...press('п'), code: 'KeyG' }, at('page')).begun
   expect(readKey({ ...press('ц'), code: 'KeyW' }, at('page', { begun })).does).toBe('waiting')

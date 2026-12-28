@@ -157,11 +157,12 @@ const onlyHeld = new Set(['Shift', 'Meta', 'Alt', 'Control', 'CapsLock', 'Fn'])
 /** The Latin letter that a key has by its place on the keyboard: `KeyK` is K. */
 const placed = /^Key([A-Z])$/
 
-/** What a key says. A keyboard for Russian or Greek gives a letter that no shortcut has, also
-    with ⌘. Then the place of the key counts, as it does in the menus of the Mac. A keyboard
-    that gives Latin letters in other places, such as a French one, counts by its letters. */
+/** What a key says. A keyboard for Russian, Hebrew or Thai gives a letter that no shortcut has,
+    also with ⌘. Then the place of the key counts, as it does in the menus of the Mac. A
+    keyboard that gives Latin letters in other places, such as a French one, counts by its
+    letters. */
 function said({ key, code }: KeyPress): string {
-  const isOther = key.length === 1 && key.toLowerCase() !== key.toUpperCase() && !/[a-z]/i.test(key.normalize('NFD'))
+  const isOther = key.length === 1 && /\p{L}/u.test(key) && !/[a-z]/i.test(key.normalize('NFD'))
   return (isOther && placed.exec(code)?.[1]) || key
 }
 
