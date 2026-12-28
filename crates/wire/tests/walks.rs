@@ -1,0 +1,402 @@
+//! The guided ways, as the files that hold them have to be. Whoever writes one puts it into the
+//! folder, and everything here goes through it.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+use nonlinear_wire::{Ask, AskForm, CheckSaid, Go, MacPane, StepCheck, Walk};
+use serde_json::{Value, from_value, json, to_value};
+
+/// Every walk there is, with the text of its file. So far that is only the made-up one.
+fn files() -> Vec<(String, Value)> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/walks");
+    let mut all = Vec::new();
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|end| end == "json") {
+            let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
+            all.push((
+                name,
+                serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap(),
+            ));
+        }
+    }
+    assert!(!all.is_empty(), "There is no walk to look at.");
+    all
+}
+
+fn walks() -> Vec<Walk> {
+    files()
+        .into_iter()
+        .map(|(name, file)| {
+            from_value(file).unwrap_or_else(|why| panic!("{name}.json can't be read: {why}"))
+        })
+        .collect()
+}
+
+/// The made-up one, with something in it changed.
+fn changed(change: impl FnOnce(&mut Value)) -> Result<Walk, serde_json::Error> {
+    let (_, mut file) = files()
+        .into_iter()
+        .find(|(name, _)| name == "made-up")
+        .unwrap();
+    change(&mut file);
+    from_value(file)
+}
+
+/// The name of a step: the first sentence of what one does, without its point.
+fn name_of(does: &str) -> &str {
+    does.split_once(". ")
+        .map_or(does, |(name, _)| name)
+        .trim_end_matches('.')
+}
+
+/// What a walk lacks, in one sentence each.
+fn lacks(walk: &Walk) -> Vec<String> {
+    let mut lacks = Vec::new();
+    let mut asked = BTreeSet::new();
+    let mut steps = BTreeSet::new();
+    let is_empty = |text: &str| text.trim().is_empty();
+    for (what, text) in [
+        ("title", &walk.title),
+        ("what one gets", &walk.gets),
+        ("what it costs", &walk.costs),
+        ("what ends", &walk.away.ends),
+        ("what stays", &walk.away.stays),
+    ] {
+        if is_empty(text) {
+            lacks.push(format!("no {what}"));
+        }
+    }
+    if walk.steps.is_empty() {
+        lacks.push("no steps".to_owned());
+    }
+    for step in &walk.steps {
+        let id = &step.id;
+        if !steps.insert(id) {
+            lacks.push(format!("{id}: two steps are called that"));
+        }
+        if is_empty(&step.does) {
+            lacks.push(format!("{id}: no sentence that says what one does"));
+        }
+        // It stands in the list at the left, in the smallest window too.
+        if name_of(&step.does).chars().count() > 40 {
+            lacks.push(format!("{id}: its first sentence is too long for a name"));
+        }
+        if is_empty(&step.see) {
+            lacks.push(format!("{id}: nothing that one should see"));
+        }
+        match &step.check {
+            StepCheck::Looks(name) if is_empty(name) => lacks.push(format!("{id}: no check")),
+            StepCheck::YouSay(why) if is_empty(why) => {
+                lacks.push(format!("{id}: not why only the person can know"));
+            }
+            StepCheck::Looks(_) | StepCheck::YouSay(_) => {}
+        }
+        if step.fails.last().is_none_or(|last| last.kind != "other") {
+            lacks.push(format!("{id}: the last failure isn't \"other\""));
+        }
+        for fail in &step.fails {
+            if [&fail.words, &fail.probably, &fail.try_first]
+                .iter()
+                .any(|text| is_empty(text))
+            {
+                lacks.push(format!("{id}: the failure {} lacks a sentence", fail.kind));
+            }
+        }
+        for ask in &step.asks {
+            // What was answered is kept by this name for the whole walk.
+            if !asked.insert(&ask.id) {
+                lacks.push(format!("{id}: {} is asked twice", ask.id));
+            }
+            if matches!(&ask.form, AskForm::Choice(from) if from.len() == 1) {
+                lacks.push(format!("{id}: {} has only one choice", ask.id));
+            }
+        }
+    }
+    lacks
+}
+
+#[test]
+fn every_walk_can_be_read_and_every_step_has_all_it_needs() {
+    for walk in walks() {
+        assert_eq!(lacks(&walk), Vec::<String>::new(), "{}", walk.id);
+    }
+    for (name, file) in files() {
+        assert_eq!(file["id"], name, "The file is called as its walk.");
+    }
+
+    // And each of these is found.
+    for (break_it, says) in [
+        (json!({ "does": "" }), "no sentence that says what one does"),
+        (
+            json!({ "does": "Open the page with all the programs of this account and look at it. Then go on." }),
+            "too long for a name",
+        ),
+        (json!({ "see": " " }), "nothing that one should see"),
+        (json!({ "check": { "looks": "" } }), "no check"),
+        (
+            json!({ "check": { "you_say": "" } }),
+            "not why only the person can know",
+        ),
+        (json!({ "fails": [] }), "the last failure isn't"),
+        (
+            json!({ "asks": [
+                { "id": "key", "name": "A key", "form": "secret" },
+            ] }),
+            "key is asked twice",
+        ),
+        (json!({ "id": "paste-key" }), "two steps are called that"),
+    ] {
+        let walk = changed(|file| {
+            for (field, value) in break_it.as_object().unwrap() {
+                file["steps"][0][field] = value.clone();
+            }
+        })
+        .unwrap();
+        let lacks = lacks(&walk);
+        assert!(
+            lacks.iter().any(|one| one.contains(says)),
+            "{says}: {lacks:?}"
+        );
+    }
+    // Without a chapter it isn't read at all, nor with a word that nobody knows.
+    assert!(changed(|file| drop(file.as_object_mut().unwrap().remove("chapter"))).is_err());
+    assert!(changed(|file| file["hints"] = json!("One more")).is_err());
+}
+
+/// Where the buttons of a walk lead.
+fn addresses(walk: &Walk) -> Vec<&Go> {
+    let steps = walk.steps.iter().filter_map(|step| step.go.as_ref());
+    steps.chain(walk.away.go.as_ref()).collect()
+}
+
+fn is_right(go: &Go) -> bool {
+    match go {
+        Go::Page(address) => {
+            address
+                .strip_prefix("https://")
+                .is_some_and(|rest| rest.starts_with(|first: char| first.is_ascii_alphanumeric()))
+                && !address.contains(|sign: char| sign.is_whitespace() || sign == '@')
+        }
+        Go::Mac(MacPane::Notices) => true,
+        Go::Here(address) => address.starts_with('/') && !address.starts_with("//"),
+    }
+}
+
+/// The other half of `every_button_has_an_address_and_every_check_and_act_is_there` of the plan
+/// needs the hosts of a company and the work of a walk. Both come with the first real walk.
+#[test]
+fn every_button_leads_to_an_address_that_is_safe() {
+    for walk in walks() {
+        for go in addresses(&walk) {
+            assert!(is_right(go), "{}: {go:?}", walk.id);
+        }
+    }
+    for wrong in [
+        json!({ "page": "http://cloud.example.com/" }),
+        json!({ "page": "https://" }),
+        json!({ "page": "https://cloud.example.com@other.example/" }),
+        json!({ "page": "javascript:alert(1)" }),
+        json!({ "here": "https://cloud.example.com/" }),
+        json!({ "here": "//cloud.example.com/" }),
+    ] {
+        let walk = changed(|file| file["steps"][0]["go"] = wrong.clone()).unwrap();
+        assert!(!addresses(&walk).into_iter().all(is_right), "{wrong}");
+    }
+}
+
+/// The walks that can't be gone through, because each needs another one of them first. `first`
+/// is one out of each list, so a walk is open once each list has one that is.
+fn stuck(walks: &[Walk]) -> Vec<&str> {
+    let mut open = BTreeSet::new();
+    loop {
+        let before = open.len();
+        for walk in walks {
+            let has_one = |any: &Vec<String>| any.iter().any(|id| open.contains(id.as_str()));
+            if walk.first.iter().all(has_one) {
+                open.insert(walk.id.as_str());
+            }
+        }
+        if open.len() == before {
+            break;
+        }
+    }
+    let ids = walks.iter().map(|walk| walk.id.as_str());
+    ids.filter(|id| !open.contains(id)).collect()
+}
+
+#[test]
+fn what_has_to_come_first_goes_in_no_circle() {
+    assert_eq!(stuck(&walks()), Vec::<&str>::new());
+
+    let needs = |id: &str, first: Value| {
+        changed(|file| {
+            file["id"] = json!(id);
+            file["first"] = first;
+        })
+        .unwrap()
+    };
+    let circle = [
+        needs("one", json!([["two"]])),
+        needs("two", json!([["one"]])),
+        needs("three", json!([])),
+    ];
+    assert_eq!(stuck(&circle), ["one", "two"]);
+    // Another way in is enough.
+    let way_out = [
+        needs("one", json!([["two", "three"]])),
+        needs("two", json!([["one"]])),
+        needs("three", json!([])),
+    ];
+    assert_eq!(stuck(&way_out), Vec::<&str>::new());
+    // One that nobody made counts as missing.
+    assert_eq!(stuck(&[needs("one", json!([["gone"]]))]), ["one"]);
+}
+
+/// That no field for it is in the page is in `web/tests/walk.spec.ts`. Here: what the page gets
+/// says only that there is a secret, and has no place for one.
+#[test]
+fn a_secret_is_only_ever_asked_for_by_the_app() {
+    let secret = Ask {
+        id: "key".to_owned(),
+        name: "One-time key".to_owned(),
+        form: AskForm::Secret,
+    };
+    assert_eq!(
+        to_value(&secret).unwrap(),
+        json!({ "id": "key", "name": "One-time key", "form": "secret" })
+    );
+    for more in ["value", "typed", "secret"] {
+        let mut with = to_value(&secret).unwrap();
+        with[more] = json!("abc");
+        assert!(from_value::<Ask>(with).is_err(), "{more}");
+    }
+    assert!(from_value::<AskForm>(json!({ "secret": "abc" })).is_err());
+}
+
+/// Minutes are measured by somebody who goes through it. Without a day nobody did.
+fn is_guessed(walk: &Walk) -> bool {
+    let is_day = |on: &String| {
+        let parts: Vec<&str> = on.split('-').collect();
+        let digits = |text: &str| text.bytes().all(|one| one.is_ascii_digit());
+        parts.iter().map(|part| part.len()).eq([4, 2, 2]) && parts.into_iter().all(digits)
+    };
+    match &walk.went_through {
+        None => walk.minutes.is_some(),
+        Some(on) => !is_day(on) || walk.minutes == Some(0),
+    }
+}
+
+#[test]
+fn nothing_is_guessed() {
+    for walk in walks() {
+        assert!(!is_guessed(&walk), "{}", walk.id);
+    }
+    for (minutes, went_through, guessed) in [
+        (json!(6), json!("2026-12-15"), false),
+        (json!(null), json!("2026-12-15"), false),
+        (json!(6), json!(null), true),
+        (json!(6), json!("last week"), true),
+        (json!(0), json!("2026-12-15"), true),
+    ] {
+        let walk = changed(|file| {
+            file["minutes"] = minutes.clone();
+            file["went_through"] = went_through.clone();
+        })
+        .unwrap();
+        assert_eq!(is_guessed(&walk), guessed, "{minutes} {went_through}");
+    }
+}
+
+/// Every text in there, however deep.
+fn texts(of: &Value) -> Vec<&str> {
+    match of {
+        Value::String(text) => vec![text],
+        Value::Array(all) => all.iter().flat_map(texts).collect(),
+        Value::Object(all) => all.values().flat_map(texts).collect(),
+        Value::Null | Value::Bool(_) | Value::Number(_) => Vec::new(),
+    }
+}
+
+/// The words that make somebody feel small, and the sentence that says nothing.
+fn talks_down(text: &str) -> Option<&'static str> {
+    let small = text.to_lowercase().replace('’', "'");
+    let padded: String = small
+        .chars()
+        .map(|sign| {
+            if sign.is_alphanumeric() || sign == '\'' {
+                sign
+            } else {
+                ' '
+            }
+        })
+        .collect();
+    let has = |word: &str| format!(" {padded} ").contains(&format!(" {word} "));
+    [
+        "simply",
+        "just",
+        "easy",
+        "easily",
+        "beginner",
+        "don't worry",
+    ]
+    .into_iter()
+    .find(|word| has(word))
+    .or_else(|| {
+        let says = "something went wrong";
+        (small.trim().trim_end_matches('.') == says).then_some(says)
+    })
+}
+
+#[test]
+fn no_word_that_talks_down() {
+    for (name, file) in files() {
+        for text in texts(&file) {
+            assert_eq!(talks_down(text), None, "{name}: {text}");
+        }
+    }
+    for wrong in [
+        "Simply paste it.",
+        "It’s easy.",
+        "Don’t worry, it stays here.",
+        "Something went wrong.",
+    ] {
+        assert!(talks_down(wrong).is_some(), "{wrong}");
+    }
+    assert_eq!(talks_down("Adjust the size. The greasy spoon."), None);
+    assert_eq!(
+        talks_down("Something went wrong at Example Cloud: the disk is full."),
+        None
+    );
+}
+
+/// What a look can answer. The page and the server both go by these words.
+#[test]
+fn a_look_says_one_of_four_things() {
+    for (said, text) in [
+        (
+            CheckSaid::Works {
+                found: "Your account".to_owned(),
+            },
+            json!({ "works": { "found": "Your account" } }),
+        ),
+        (CheckSaid::NotYet, json!("not_yet")),
+        (
+            CheckSaid::Failed {
+                kind: "no_right".to_owned(),
+                theirs: Some("403".to_owned()),
+            },
+            json!({ "failed": { "kind": "no_right", "theirs": "403" } }),
+        ),
+        (
+            CheckSaid::CantTell("There is no internet.".to_owned()),
+            json!({ "cant_tell": "There is no internet." }),
+        ),
+    ] {
+        assert_eq!(to_value(&said).unwrap(), text);
+        assert_eq!(from_value::<CheckSaid>(text).unwrap(), said);
+    }
+}

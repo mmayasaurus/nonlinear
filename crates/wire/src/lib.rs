@@ -22,6 +22,7 @@ mod types_tests;
 mod undone;
 mod usage;
 mod views;
+mod walk;
 mod window;
 mod words;
 
@@ -74,6 +75,7 @@ pub use views::{
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
     NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot, VersionView,
 };
+pub use walk::{Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk};
 pub use window::{AiProgram, MacShows, SignInTo, ToldInPage, WindowOp};
 // What the screens asked for.
 pub use asked::{Filed, NewFile};

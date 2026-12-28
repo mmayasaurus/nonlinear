@@ -1,0 +1,64 @@
+{
+  "id": "made-up",
+  "title": "Set up Example Cloud",
+  "chapter": "phone",
+  "company": "Example Cloud",
+  "gets": "See your work on your phone, also while this Mac sleeps.\nEverything is locked on this Mac first. Example Cloud can’t read a word of it.",
+  "costs": "Nothing on the free plan. It needs no card.",
+  "have_ready": ["An account at Example Cloud, or an email address to make one", "Your web browser"],
+  "minutes": null,
+  "first": [],
+  "steps": [
+    {
+      "id": "sign-in",
+      "does": "Sign in at Example Cloud. An account with nothing else in it is best.",
+      "see": "The page “Overview”, with the name of your account at the top.",
+      "go": { "page": "https://cloud.example.com/overview" },
+      "picture": null,
+      "asks": [],
+      "check": { "you_say": "An account without a card looks the same from here as one with a card." },
+      "can_do": null,
+      "fails": [
+        { "kind": "other", "words": "You couldn’t sign in.", "probably": "Example Cloud wants to see that it’s you.", "try_first": "Look for a mail from Example Cloud, and press the link in it." }
+      ]
+    },
+    {
+      "id": "paste-key",
+      "does": "Paste the key. Nonlinear looks whether it works, uses it once and forgets it.",
+      "see": "The name of your account, below the key.",
+      "go": { "page": "https://cloud.example.com/keys" },
+      "picture": "key",
+      "asks": [
+        { "id": "key", "name": "One-time key", "form": "secret" },
+        { "id": "plan", "name": "Your plan there", "form": { "choice": ["Free", "Paid"] } }
+      ],
+      "check": { "looks": "key_opens" },
+      "can_do": null,
+      "fails": [
+        { "kind": "no_right", "words": "Example Cloud refused this key. The key itself is right, but it may not change programs.", "probably": "The key was made with “Read” in place of “Edit”.", "try_first": "Open the page with the keys, make a new one with “Edit”, and paste that." },
+        { "kind": "other", "words": "Example Cloud said no.", "probably": "Nonlinear doesn’t know this answer.", "try_first": "Read what it said below, and look again in a minute." }
+      ]
+    },
+    {
+      "id": "put-up",
+      "does": "Put it up. This Mac does it after one press.",
+      "see": "One program called `example-carry`, and nothing else changed.",
+      "go": { "page": "https://cloud.example.com/programs" },
+      "picture": "programs",
+      "asks": [],
+      "check": { "looks": "is_up" },
+      "can_do": "put_up",
+      "fails": [
+        { "kind": "other", "words": "It isn’t up yet.", "probably": "The internet was gone for a moment.", "try_first": "Press “Do it for me” once more. Nothing is done twice." }
+      ]
+    }
+  ],
+  "beside": [],
+  "away": {
+    "ends": "Your phone hears nothing new from this Mac.",
+    "stays": "The program `example-carry` and your account at Example Cloud stay as they are.",
+    "go": { "page": "https://cloud.example.com/programs" },
+    "does": "Take `example-carry` away on that page."
+  },
+  "went_through": null
+}
