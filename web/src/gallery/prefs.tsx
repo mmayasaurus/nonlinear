@@ -195,6 +195,7 @@ const inTrash: InTrash = {
   other_copies: Number(asked.get('copies') ?? '0'),
   unfinished: false,
   files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: 0 },
+  files_may_stay_longer: [],
 }
 /** What the made-up server says with `&refuses`. */
 const noRoom = 'There is no room on the disk to do this safely. Free up some space, then try again.'
@@ -274,8 +275,9 @@ const screens: Record<string, () => ReactElement> = {
       }}
     />
   ),
-  // A disk that is unplugged every evening: its newest copy is under a day old.
-  BackupsAwayToday: () => <Kept second={{ kind: 'disk', name: 'Old photos', lastCopy: now - 23 * HOUR, state: 'away' }} />,
+  // A disk that is unplugged every evening: its newest copy is under a day old. The page goes by
+  // the real clock there, so this does too: `now` is 2:30 in the afternoon, whatever time it is.
+  BackupsAwayToday: () => <Kept second={{ kind: 'disk', name: 'Old photos', lastCopy: Date.now() - 23 * HOUR, state: 'away' }} />,
   GoBackHalfway: () => (
     <Back
       since={{ issues: 0, comments: 0, others: 0 }}
@@ -772,6 +774,7 @@ function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptyin
             items,
             unfinished: nothing,
             files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: nothing ? 2 : 0 },
+            files_may_stay_longer: [],
           }}
           onPutBack={(item) => {
             note(`put back ${item.kind} ${item.id}`)
