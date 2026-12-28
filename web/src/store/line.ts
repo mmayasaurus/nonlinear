@@ -646,11 +646,12 @@ export class Line {
         const { valueNow, listNow } = this.#around
         const changes = changesOf(op)
         const send = (lists: readonly (JsonValue | undefined)[]) => {
+          // changesOf walks in this same order. An edit_issue makes a new what on each walk.
+          let at = 0
           this.#again(
             one,
             eachChange(op, (change, what) => {
-              const at = changes.findIndex((other) => other.change === change && other.what === what)
-              const now = lists[at] ?? valueNow(what, change.field)
+              const now = lists[at++] ?? valueNow(what, change.field)
               return now === undefined ? change : { ...change, from: asFrom(change.field, now) }
             }),
           )

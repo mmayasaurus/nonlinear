@@ -606,6 +606,43 @@ test('a question shows what is there now also where that is nothing, and for wha
   await expect(bar(page)).toHaveCount(0)
 })
 
+test('the proof level changes again while the question is open', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  await nonlinear.call({ edit: change('proof_level', null, 'agent') })
+  await edit(page, change('proof_level', null, 'owner'))
+  const both = page.getByRole('alertdialog')
+  await expect(both.getByRole('button', { name: /^Keep agent/ })).toBeVisible()
+  // The issue goes back to the team's rules. The level of its own is now empty.
+  await nonlinear.call({ edit: change('proof_level', 'agent', null) })
+  await expect(both.getByRole('button', { name: /^Keep none/ })).toBeVisible()
+  await expect(both).toContainText('It was changed again while you were looking.')
+  await both.getByRole('button', { name: /^Change it to owner/ }).click()
+  await expect.poll(async () => (await issue(nonlinear)).own_proof_level).toBe('owner')
+  await expect(bar(page)).toHaveCount(0)
+})
+
+test('Save it again uses the new list of files for edit_issue', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { touches } = await issue(nonlinear)
+  let refused = false
+  await page.route('**/v1/call', (route) => {
+    if (refused || !JSON.stringify(route.request().postDataJSON()).includes('"edit_issue"')) return route.continue()
+    refused = true
+    return route.fulfill({ status: 400, json: { message: 'Try again.', detail: null } })
+  })
+  await page.evaluate(({ id, from }) => {
+    const { store } = window as unknown as { store: Store }
+    store.call({ edit_issue: { id, changes: [{ field: 'touches', from, to: ['mine.rs'] }], blocked_by: [], not_blocked_by: [] } }).catch(() => undefined)
+  }, { id: free, from: touches })
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  await nonlinear.call({ edit: change('touches', touches, ['other.rs']) })
+  await list(page).getByRole('button', { name: 'Save it again' }).click()
+  await expect.poll(async () => (await issue(nonlinear)).touches).toEqual(['mine.rs'])
+  await expect(bar(page)).toHaveCount(0)
+})
+
 test('a question about a project shows what is there now, also if that changes while it is open', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)

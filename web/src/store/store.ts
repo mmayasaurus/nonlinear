@@ -158,6 +158,38 @@ const KEPT = 30
 
 const place = { program: 'window', folder: '/', worktree: null, session: null }
 
+// Field covers other things too. Leaving those out makes a new field need a place here.
+type IssueField = Exclude<Field,
+  | 'name' | 'goal' | 'color' | 'lead' | 'starts_on' | 'health' | 'agreement' | 'orchestrator'
+  | 'shown_name' | 'state' | 'proof_rules' | 'agents_check' | 'repos' | 'hidden' | 'position'
+  | 'group' | 'pick_one' | 'portrait' | 'family' | 'strengths' | 'account' | 'teams' | 'text'
+  | 'checked_by' | 'check_again_on' | 'body'
+>
+
+/** A question goes by the issue's page. A row may be gone two weeks after it was finished.
+    Only the row has the order and the flag, and finished rows show no flags. */
+const issueValues = {
+  title: (view) => view.title,
+  description: (view) => view.description,
+  type: (view) => view.type,
+  area: (view) => view.area,
+  status: (view, row, basics) => row?.status ?? basics?.teams.find(({ prefix }) => prefix === view.team)
+    ?.statuses.find(({ name }) => name === view.status)?.id,
+  priority: (view) => view.priority,
+  estimate: (view) => view.estimate,
+  due_on: (view) => view.due_on,
+  project: (view) => view.project,
+  parent: (view) => view.parent,
+  proof_level: (view) => view.own_proof_level,
+  touches: (view) => view.touches,
+  owners: (view) => view.owners,
+  labels: (view) => view.labels,
+  done_means: (view) => linesShown(view.done_means),
+  order: (_, row) => row?.order,
+  flagged: (_, row) => row?.finished_at === null ? row.flags.includes('flagged') : undefined,
+  not_stuck: (view) => view.stuck,
+} satisfies Record<IssueField, (view: IssueView, row: IssueRow | undefined, basics: Basics | undefined) => JsonValue | undefined>
+
 export class Store {
   readonly #carrier: Carrier
   readonly #patience: Patience
@@ -920,8 +952,10 @@ export class Store {
     return this.#loads + 1
   }
 
-  /** Only where a row has it as an edit names it. Of the lines of "done means" it has two
-      numbers, and of the owners their names. */
+  /** What the question shows and its answer expects, without any changes still on their way. */
+  readonly issueValue = (field: Field, view: IssueView): JsonValue | undefined =>
+    field in issueValues ? issueValues[field as IssueField](view, this.#rows.get(view.id), this.#basics) : undefined
+
   /** What a field of a row is now, in the form in which an edit names it. Nothing for what a row
       doesn't have, such as the description. */
   readonly valueNow = (what: What, field: Field): JsonValue | undefined => this.#valueNow(what, field)
@@ -956,7 +990,7 @@ export class Store {
     if (!('issue' in what) || (field !== 'done_means' && field !== 'touches')) return undefined
     return this.#look({ view: { id: what.issue } }).then(({ ok }) => {
       const view = ok as unknown as IssueView
-      return field === 'touches' ? view.touches : linesShown(view.done_means)
+      return issueValues[field](view)
     })
   }
 
