@@ -7,7 +7,7 @@ use crate::common::bin::{empty, trashed};
 use crate::common::edits::{add, change_it, edit, edit_and_say_yes, new_project, remove};
 use crate::common::newest_event;
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{CoreError, Field, NewLabel, TrashKind, What};
+use nonlinear_core::{ChangedSince, CoreError, Field, NewLabel, TrashKind, What};
 use proptest::prelude::*;
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -71,6 +71,12 @@ fn worn(b: &Bench) -> BTreeSet<(String, i64)> {
         }
         Ok(all)
     }).unwrap()
+}
+
+/// Whether a question is about something in the trash, and says so.
+fn is_in_the_trash(one: &ChangedSince) -> bool {
+    let so = format!("{} is in the trash. ", one.what);
+    one.also.as_ref().is_some_and(|also| also.starts_with(&so))
 }
 
 fn walk(start: [u8; 6], acts: &[Act]) {
@@ -207,7 +213,13 @@ fn walk(start: [u8; 6], acts: &[Act]) {
                             join.lines.extend(back.events);
                             join.lines.extend(again.events);
                         }
-                        Err(CoreError::ChangedSince { .. }) if loses => assert_eq!(worn(&b), after),
+                        // Something in the trash can have two labels whose group allows only one
+                        // by now. Then the owner is asked, also where the join itself cost nothing.
+                        Err(CoreError::ChangedSince { changed, .. })
+                            if loses || changed.iter().all(is_in_the_trash) =>
+                        {
+                            assert_eq!(worn(&b), after);
+                        }
                         Err(why) => panic!("{why:?}"),
                     }
                 }
@@ -418,6 +430,21 @@ fn an_older_join_repeated_after_a_newer_one() {
             Undo(0, 0, true),
             Undo(1, 0, true),
             Undo(0, 0, true),
+        ],
+    );
+}
+
+#[test]
+fn two_labels_in_the_trash_whose_group_allows_one_by_now() {
+    use Act::*;
+    walk(
+        [0, 0, 0, 0, 0, 9],
+        &[
+            Trash(5, false),
+            Group(3, 1),
+            Group(0, 1),
+            Join(2, 1),
+            Join(3, 0),
         ],
     );
 }
