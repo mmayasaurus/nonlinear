@@ -8,7 +8,7 @@ import { NotSavedBar, NotSavedList } from './parts/not-saved.tsx'
 import { toast } from './parts/toast.tsx'
 import { useAnswer, useBasics, useRow, useStore, useUnshown } from './store/hooks.tsx'
 import { nameOfChange, nameOfField, nameOfKey, nameOfValue } from './store/named.ts'
-import { changesOf, isTyped, writtenIn } from './store/ops.ts'
+import { changesBlockers, changesOf, isTyped, writtenIn } from './store/ops.ts'
 import { same } from './store/shown.ts'
 import type { Unsaved } from './store/store.ts'
 import { words } from './store/words.ts'
@@ -21,7 +21,7 @@ import type { JsonValue } from './wire/serde_json/JsonValue.ts'
 
 /** Something short that the server refused. What was there is back already, and the reason is
     all that is left to say. */
-const isOnlySaid = ({ state, op }: Unsaved) => state === 'refused' && writtenIn(op).length === 0
+const isOnlySaid = ({ state, op }: Unsaved) => state === 'refused' && !changesBlockers(op) && writtenIn(op).length === 0
 
 /** Somebody writes, or answers something. A question that came up now would take the keys away
     from them. */

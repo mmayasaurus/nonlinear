@@ -1449,6 +1449,7 @@ async fn what_the_window_shows() {
 
     let write = WindowOp::SetDraft {
         key: "draft.TST-1.comment".into(),
+        copied_to: None,
         there: None,
         value: json!({ "from": "", "text": "Hm" }),
     };
@@ -1667,6 +1668,7 @@ async fn the_window_can_save_three_full_texts_in_one_draft() {
         let text = letter.repeat(nonlinear_wire::MAX_TEXT);
         let write = WindowOp::SetDraft {
             key: "draft.TST-1.description".into(),
+            copied_to: None,
             there,
             value: json!({ "from": from, "text": text }),
         };

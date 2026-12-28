@@ -285,11 +285,11 @@ export class Listed implements Carrier {
         return this.#remember(call, null)
       }
       if ('set_draft' in op.window) {
-        const { key, there, value } = op.window.set_draft
+        const { key, there, value, copied_to } = op.window.set_draft
         const now = this.drafts.get(key)?.value ?? null
         // What is there already is no change, whatever anybody believes.
         if (JSON.stringify(now) === JSON.stringify(value)) return this.#remember(call, null)
-        if (textOf(now) !== there) {
+        if (textOf(now) !== there || (copied_to && textOf(this.drafts.get(copied_to[0])?.value) !== copied_to[1])) {
           throw this.#no(409, 'That draft says something else by now, so nothing was saved. Look at what is there now, then decide.', { draft: key, now })
         }
         if (value === null) this.drafts.delete(key)
