@@ -86,6 +86,7 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 | Publish an update | **I do** / also agents | "It then says something in your name." | The table "What agents may change" (made in the core with 1b), in sight. Task 10 |
 | Votes are shown | **When the vote is over** / At once | "Whoever votes later follows the first." | At the vote, folded. Task 13 |
 | "If it goes on like this" needs | **3 whole weeks** / fewer | "A guess from one week is often wrong." | At the graph, folded. Task 9 |
+| What a rule may do | **Everything its owner can, but empty the trash** | "Nobody looks at it then." and three more, each at the thing itself | At the rule. Task 4 |
 | How many teams deep a rule may hand on | **3** / another number | "A mistake that goes round in circles stops later." | At the rule, folded. Task 4 |
 | A vote ends after; Triage puts away until | a time, a day, or **No end** where one says nothing | | Where it is chosen. Tasks 5 and 13 |
 
@@ -248,7 +249,7 @@ pub enum Effect { Set(Field, Value), Comment(String), ToTeam(String), LeaveTriag
 pub(crate) fn follow(tx: &Tx) -> Result<(), CoreError>                 // called by Store::write, after the change and before it is saved
 impl Store { pub fn rule_clashes(&self, team: Option<&str>) -> Result<Vec<Clash>, CoreError>; }
 ```
-How it works: `Tx::event` remembers which issues got which kind of change. `follow` asks each rule that listens, top to bottom, with the row as it is now. Each rule runs in a savepoint, as `transact` already uses one. Today `access.rs` lets the actor `system` change no issue, so `edit` gets a `Purpose::Rule(id)`: it may do what the owner may, less what the test `a_rule_cant_do_what_no_one_may` lists. What it changes is written with the actor `system` and `{"rule": id}` beside the value, under the same request, so one undo takes back all of it. What a rule changes can set off others, three steps deep. An undo sets off nothing. A rule that found nothing to do leaves no row, so no change is ever without its event.
+How it works: `Tx::event` remembers which issues got which kind of change. `follow` asks each rule that listens, top to bottom, with the row as it is now. Each rule runs in a savepoint, as `transact` already uses one. Today `access.rs` lets the actor `system` change no issue, so `edit` gets a `Purpose::Rule(id)`: it may do what the owner may. For four things the page says one sentence before the rule is saved: Done ("Nobody looks at it then."), a line accepted without proof ("Nothing shows that it works."), into the trash ("You can take it back until the trash is emptied.") and an answer to an agent ("It hears this as from your rule."). The history and the agent read which rule it was. Only emptying the trash stays with the owner's own hand. What it changes is written with the actor `system` and `{"rule": id}` beside the value, under the same request, so one undo takes back all of it. What a rule changes can set off others, three steps deep. An undo sets off nothing. A rule that found nothing to do leaves no row, so no change is ever without its event.
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 rules_run_from_top_to_bottom_and_the_upper_one_wins()      // for the same field in one go; `rule_clashes` names both beforehand
@@ -259,11 +260,12 @@ a_rule_that_fails_twice_in_a_row_is_told_once()            // one inbox line, no
 two_rules_that_wake_each_other_end()                       // after three steps; both are switched off, the inbox names both
 to_another_team_and_back_ends()                            // the other team's rules run too; at most three moves
 nothing_from_outside_leaves_triage_by_a_rule()             // and none sets its owner, project or proof level; labels the team has are fine
-a_rule_cant_do_what_no_one_may()                           // no Done, no proof, no answer, no trash: refused when it is saved
+a_rule_can_do_what_its_owner_can_and_says_what_it_skips()  // Done, "accepted without proof", into the trash, an answer: saved after one sentence each
+a_rule_never_empties_the_trash()                           // the one thing that nobody could take back: refused when it is saved
 a_hundred_rules_and_five_hundred_issues_in_one_change()    // under 500 ms on the test Mac; the number is written down
 a_rule_whose_project_is_in_the_trash_sleeps_and_says_so();  the_same_request_twice_runs_rules_once()
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 13 passed. **This task is also attacked by a fresh agent:** the database, a loop, outside text.
+- [ ] **Step 2: Run, implement, run.** Expected: 14 passed. **This task is also attacked by a fresh agent:** the database, a loop, outside text.
 - [ ] **Step 3: Commit.** `git commit -m "core: let the owner's rules follow a change, inside the same change"`
 
 ### Task 5: Core and `non`: Triage

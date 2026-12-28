@@ -331,7 +331,7 @@ pub struct MadeKey { pub app: i64, pub key: Option<String> }        // None for 
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit:** `git commit -m "web: add the page for connections"`
 
 ### Task 7: Webhooks: remembering and sending
-**Files:** Create: `crates/core/src/webhooks.rs`, `webhooks.sql`, `crates/server/src/outbox/{send,where_to,sign,forms}.rs`. Modify: `jobs.rs`. Test: `crates/core/tests/webhooks.rs`, `crates/server/tests/outbox.rs` (a real small receiver that can fail, wait, forward and lie). **Interfaces, produces:** table `webhooks(id, name, goes, shown, form, kinds, team_id, words, told_up_to, fails_since, next_at, last_answer, stopped, made_at, trashed_at)`; the address and the secret `whsec_…` are in the Keychain under its number.
+**Files:** Create: `crates/core/src/webhooks.rs`, `webhooks.sql`, `crates/server/src/outbox/{send,where_to,sign,forms}.rs`. Modify: `jobs.rs`. Test: `crates/core/tests/webhooks.rs`, `crates/server/tests/outbox.rs` (a real small receiver that can fail, wait, forward and lie). **Interfaces, produces:** table `webhooks(id, item, name, goes, shown, form, kinds, team_id, words, told_up_to, fails_since, next_at, last_answer, stopped, made_at, trashed_at)`; the address and the secret `whsec_…` are in the Keychain under a random word that its row keeps (`item`), never under its number: numbers come again after a backup was put back.
 ```rust
 pub enum Goes { ThisMac, Internet }      pub enum Form { Standard, Slack, Discord, MsTeams }
 pub fn where_to(url: &str, goes: Goes, found: &[IpAddr], anyway: &Anyway) -> Result<SocketAddr, NotThere>;      // pure. `Anyway { private, open }`: the owner's two ticks for this one address
