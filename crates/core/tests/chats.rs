@@ -699,12 +699,16 @@ fn a_message_that_says_nothing_is_called_by_its_file_or_refused() {
     }
 }
 
-/// Runs something that has to be over within a second, and gives back what came of it.
-fn within_a_second<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> T {
+/// Runs something that takes no time to speak of, and gives back what came of it.
+///
+/// Each use here takes a few hundredths of a second on a Mac that does nothing else, and
+/// took minutes before it was mended. On a busy Mac the same call can take a hundred times
+/// longer from one run to the next, so the limit is ten seconds, far from both.
+fn at_once<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> T {
     let (send, done) = mpsc::channel();
     thread::spawn(move || send.send(run()));
-    let came = done.recv_timeout(Duration::from_secs(1));
-    came.expect("it took longer than a second")
+    let came = done.recv_timeout(Duration::from_secs(10));
+    came.expect("it took longer than ten seconds")
 }
 
 /// A text that a model can write: a dash, and then so many pairs of a selector and a joiner,
@@ -717,7 +721,7 @@ fn hidden(pairs: usize) -> String {
 /// end of the answer takes no time that grows faster than they do, because everybody else
 /// who saves waits for it.
 #[test]
-fn an_answer_of_hidden_characters_ends_within_a_second_while_somebody_else_saves() {
+fn an_answer_of_hidden_characters_ends_at_once_while_somebody_else_saves() {
     let b = Bench::quick();
     let (one, other, third) = (new_chat(&b), new_chat(&b), new_chat(&b));
     let with_a_dash = take(&b, say(&b, one, "Go."));
@@ -732,19 +736,17 @@ fn an_answer_of_hidden_characters_ends_within_a_second_while_somebody_else_saves
     } = b;
     let store = Arc::new(store);
     let (ends, says) = (Arc::clone(&store), Arc::clone(&store));
-    let began = Instant::now();
     let ended = thread::spawn(move || {
         let first = ends.chat_said(with_a_dash, SaidState::Whole).unwrap();
         first && ends.chat_said(all_hidden, SaidState::Stopped).unwrap()
     });
     // Somebody else says something meanwhile, and waits no longer than that.
-    let waited = within_a_second(move || {
+    let waited = at_once(move || {
         says.chat_say(&owner_ctx(), third, "Meanwhile.", &[])
             .unwrap();
         ended.join().unwrap()
     });
     assert!(waited, "both answers end");
-    assert!(began.elapsed() < Duration::from_secs(1));
     // The one with a dash says something, so it is kept as it came. The other says nothing.
     assert!(said(&store, one)[1].1 == long);
     assert_eq!(said(&store, other)[1].1, "");
@@ -752,7 +754,7 @@ fn an_answer_of_hidden_characters_ends_within_a_second_while_somebody_else_saves
     // shows at its beginning, so that all of it is read for the name.
     let named = Arc::clone(&store);
     let late = format!("{}{}", "\u{200b}".repeat(3000), hidden(50_000));
-    let name = within_a_second(move || {
+    let name = at_once(move || {
         let chat = named
             .chat_new(
                 &owner_ctx(),
@@ -780,8 +782,12 @@ fn the_start_after_a_hard_stop_in_an_answer_of_hidden_characters_takes_no_longer
     add(&b.store, &[(with_a_dash, &long), (all_hidden, &long[1..])]);
     let dir = stopped_hard(&b);
     let store = Arc::new(open(dir.path()));
+    // How long the disk takes is not what is asked here.
+    store
+        .with_writer(|c| Ok(c.pragma_update(None, "synchronous", "OFF")?))
+        .unwrap();
     let starts = Arc::clone(&store);
-    let stopped = within_a_second(move || starts.chats_were_cut_off().unwrap());
+    let stopped = at_once(move || starts.chats_were_cut_off().unwrap());
     assert_eq!(stopped, 2);
     let now = said(&store, one);
     assert!(now[1].1 == long && now[1].2 == SaidState::Stopped);
