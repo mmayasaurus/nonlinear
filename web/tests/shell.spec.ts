@@ -123,7 +123,13 @@ test('the sidebar has an entry only for a screen that is built, and no key and n
   await expect(heading(page, 'Waiting on you')).toBeVisible()
   expect(path(page)).toBe('/waiting')
 
-  const other = await openWindow({ ...shell, path: '/mine' })
+  const other = await openWindow({ ...shell, path: '/mine?without=/crew/:page?' })
+  // The letter after G is used up, also if it leads nowhere: C alone would open "New issue".
+  await expect(entry(other, 'Crew and accounts')).toHaveCount(0)
+  await other.getByRole('main').focus()
+  await keys(other, 'g', 'c')
+  await longAfter(other, 5)
+  await expect(other.getByRole('dialog')).toHaveCount(0)
   await expect(other.getByRole('heading', { name: 'Nothing is at this address' })).toBeVisible()
   await expect(other.getByText('Nonlinear has no screen at /mine.')).toBeVisible()
 })

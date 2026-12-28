@@ -541,7 +541,7 @@ That is all that has to be written: no test asks for a list without screens. The
    settings of a team, "Add a team" and "Add a project" show as soon as those have a screen.
 2. If an address or `pages` changed: `MAKE_ADDRESSES=1 npx vitest run src/screens/shell/screen.test.ts`,
    and commit `addresses.txt`. Then the tests of the server that read it:
-   `cargo test -p nonlinear-server --features pages address`.
+   `cargo test -p nonlinear-server --features pages --lib -- pages_tests window_tests`.
 3. `npm run e2e -- tests/shell.spec.ts`, and a browser test of the screen's own.
 
 What the window does for a screen, and what the screen does itself:
