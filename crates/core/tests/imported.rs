@@ -223,7 +223,7 @@ fn one_team_leaves_the_others_as_they_were() {
     assert_eq!(b.issue("Next"), "TST-2");
 }
 #[test]
-fn a_batch_that_breaks_a_rule_is_refused_whole_and_names_the_record() {
+fn a_bad_record_is_named_and_the_rest_of_the_batch_is_saved() {
     for title in ["two\nlines", "hide\u{202e}", ""] {
         let b = Bench::empty();
         let mut data = batch();
@@ -233,11 +233,11 @@ fn a_batch_that_breaks_a_rule_is_refused_whole_and_names_the_record() {
         bad.number = 8;
         bad.aliases.clear();
         data.issues.push(bad);
-        let error = b.store.import(&owner_ctx(), data).unwrap_err();
-        assert!(error.to_string().contains("bad-record"), "{error}");
-        assert!(b.store.basics(CopyKind::Test).unwrap().teams.is_empty());
-        assert!(b.store.search("Vanishingtitle", 10).unwrap().is_empty());
-        assert_eq!(b.store.changes_since(0).unwrap().at, 0);
+        let r = b.store.import(&owner_ctx(), data).unwrap();
+        assert!(r.warnings.iter().any(|w| w.contains("bad-record")), "{r:?}");
+        assert_eq!(b.store.view_issue(ID).unwrap().title, "Vanishingtitle");
+        assert!(b.store.view_issue("TST-8").is_err());
+        assert_eq!(newest_event(&b), 1);
     }
 }
 #[test]
@@ -596,7 +596,7 @@ fn a_late_page_does_not_create_another_default_status() {
     );
 }
 #[test]
-fn two_labels_in_a_group_and_an_unknown_parent_leave_no_rows() {
+fn two_labels_in_a_group_and_an_unknown_parent_leave_no_partial_edit() {
     let b = Bench::empty();
     let mut data = batch();
     data.labels[0].group = Some("Group".into());
@@ -607,14 +607,17 @@ fn two_labels_in_a_group_and_an_unknown_parent_leave_no_rows() {
         ..data.labels[0].clone()
     });
     data.issues[0].labels.push("m".into());
-    assert!(b.store.import(&owner_ctx(), data.clone()).is_err());
+    let r = b.store.import(&owner_ctx(), data.clone()).unwrap();
+    assert!(r.warnings.iter().any(|w| w.contains("one label")));
+    assert!(b.store.view_issue(ID).is_err());
     data.issues[0].labels.pop();
     data.parents.push(ParentIn {
         child: data.issues[0].theirs.clone(),
         parent: Some("unknown".into()),
     });
-    assert!(b.store.import(&owner_ctx(), data).is_err());
-    assert_eq!(b.store.changes_since(0).unwrap().at, 0);
+    let r = b.store.import(&owner_ctx(), data).unwrap();
+    assert!(r.warnings.iter().any(|w| w.contains("missing issue")));
+    assert!(b.store.view_issue(ID).unwrap().parent.is_none());
 }
 
 #[test]
@@ -645,7 +648,12 @@ fn a_parent_can_come_later_and_a_circle_is_refused() {
         child: data.issues[1].theirs.clone(),
         parent: Some("i".into()),
     });
-    assert!(b.store.import(&owner_ctx(), data).is_err());
+    let r = b.store.import(&owner_ctx(), data).unwrap();
+    assert!(
+        r.warnings
+            .iter()
+            .any(|w| w.contains("circle") && w.contains(ID) && w.contains("TST-8"))
+    );
     assert_eq!(newest_event(&b), 1);
 }
 
@@ -775,7 +783,10 @@ fn a_later_import_cannot_take_an_old_id() {
     data.issues[0].theirs = "later".into();
     data.issues[0].number = 2;
     data.issues[0].aliases.clear();
-    assert!(b.store.import(&owner_ctx(), data).is_err());
+    let at = newest_event(&b);
+    let r = b.store.import(&owner_ctx(), data).unwrap();
+    assert_eq!(newest_event(&b), at);
+    assert!(r.warnings.iter().any(|w| w.contains("later")));
     assert_eq!(b.store.view_issue("TST-2").unwrap().id, ID);
 }
 
@@ -1124,7 +1135,16 @@ fn past_lines_are_shortened_at_the_comment_limit() {
 fn a_history_heading_cannot_break_a_line() {
     let mut d = batch();
     d.history[0].what = "two\nlines".into();
-    assert!(Bench::empty().store.import(&owner_ctx(), d).is_err());
+    let b = Bench::empty();
+    let r = b.store.import(&owner_ctx(), d).unwrap();
+    assert!(r.warnings.iter().any(|w| w.contains("history")));
+    assert!(
+        !b.store
+            .history(Some(ID), None, 10)
+            .unwrap()
+            .iter()
+            .any(|h| h.imported)
+    );
 }
 
 #[test]
@@ -1137,7 +1157,19 @@ fn imported_colors_are_hex_colors() {
             &mut d.labels[0].color
         };
         *color = Some("not a color".into());
-        assert!(Bench::empty().store.import(&owner_ctx(), d).is_err());
+        let b = Bench::empty();
+        let r = b.store.import(&owner_ctx(), d).unwrap();
+        assert!(r.warnings.iter().any(|w| w.contains("color")));
+        assert!(
+            b.store
+                .ours(
+                    if project { "project" } else { "label" },
+                    if project { "p" } else { "l" },
+                    1
+                )
+                .unwrap()
+                .is_none()
+        );
     }
 }
 
@@ -1222,7 +1254,15 @@ fn a_circle_of_blocks_is_refused() {
             kind: "blocks".into(),
         });
     }
-    assert!(Bench::empty().store.import(&owner_ctx(), d).is_err());
+    let b = Bench::empty();
+    let r = b.store.import(&owner_ctx(), d).unwrap();
+    assert!(
+        r.warnings
+            .iter()
+            .any(|w| w.contains(ID) && w.contains("TST-8"))
+    );
+    assert_eq!(b.store.view_issue("TST-8").unwrap().blocked_by, [ID]);
+    assert!(b.store.view_issue(ID).unwrap().blocked_by.is_empty());
 }
 
 #[test]
@@ -1625,4 +1665,671 @@ fn a_new_issue_of_an_emptied_team_takes_its_comments_with_it() {
     let r = b.store.import(&owner_ctx(), d).unwrap();
     assert_eq!(r.changed, 1, "{r:?}");
     assert!(r.warnings.iter().any(|w| w.contains("reply")));
+}
+
+fn two_issues() -> Batch {
+    let mut d = batch();
+    d.issues.push(IssueIn {
+        theirs: "j".into(),
+        number: 8,
+        aliases: vec![],
+        ..d.issues[0].clone()
+    });
+    d
+}
+
+fn ties() -> Batch {
+    Batch {
+        source: "test".into(),
+        parents: vec![ParentIn {
+            child: "i".into(),
+            parent: Some("j".into()),
+        }],
+        relations: vec![RelationIn {
+            theirs: "tie".into(),
+            from: "i".into(),
+            to: "j".into(),
+            kind: "blocks".into(),
+        }],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_trashed_label_and_project_are_tried_again_after_put_back() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = with_project();
+    d.issues[0].project = None;
+    d.issues[0].labels.clear();
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let x = s.basics(CopyKind::Test).unwrap();
+    let (l, p) = (x.labels[0].id, x.projects[0].id);
+    trash(&b, TrashKind::Label, l);
+    trash(&b, TrashKind::Project, p);
+    d.issues[0].title = "New words".into();
+    d.issues[0].labels.push("l".into());
+    d.issues[0].project = Some("p".into());
+    d.comments[0].body = "Later".into();
+    let r = s.import(&owner_ctx(), d.clone()).unwrap();
+    for kind in ["label", "project"] {
+        assert!(
+            r.warnings
+                .iter()
+                .any(|w| w.contains(kind) && w.contains("trash")),
+            "{r:?}"
+        );
+    }
+    let v = s.view_issue(ID).unwrap();
+    assert_eq!(v.title, "New words");
+    assert_eq!(v.comments[0].body, "Later");
+    assert!(v.labels.is_empty() && v.project.is_none());
+    assert_eq!(s.import(&owner_ctx(), d.clone()).unwrap().changed, 0);
+    common::bin::put_back(&b, TrashKind::Label, l);
+    common::bin::put_back(&b, TrashKind::Project, p);
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let v = s.view_issue(ID).unwrap();
+    assert_eq!(v.labels, ["Small"]);
+    assert_eq!(v.project, Some(p));
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 0);
+}
+
+#[test]
+fn a_project_retries_a_trashed_label() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = with_project();
+    d.issues[0].labels.clear();
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let id = s.basics(CopyKind::Test).unwrap().labels[0].id;
+    trash(&b, TrashKind::Label, id);
+    d.projects[0].labels = vec!["l".into()];
+    d.projects[0].goal = "More".into();
+    let r = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!(r.changed, 1);
+    assert!(r.warnings.iter().any(|w| w.contains("label")));
+    common::bin::put_back(&b, TrashKind::Label, id);
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
+    assert_eq!(
+        s.read(
+            |c| Ok(c.query_row("SELECT count(*) FROM project_labels", [], |r| r
+                .get::<_, i64>(0))?)
+        )
+        .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn a_trashed_endpoint_waits_for_both_ties() {
+    let b = Bench::empty();
+    let s = &b.store;
+    s.import(&owner_ctx(), two_issues()).unwrap();
+    trash(&b, TrashKind::Issue, "TST-8");
+    let r = s.import(&owner_ctx(), ties()).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (0, 2), "{r:?}");
+    assert!(r.warnings.iter().all(|w| w.contains("trash")));
+    common::bin::put_back(&b, TrashKind::Issue, "TST-8");
+    assert_eq!(s.import(&owner_ctx(), ties()).unwrap().changed, 2);
+    assert_eq!(s.view_issue(ID).unwrap().parent.as_deref(), Some("TST-8"));
+    assert_eq!(s.view_issue("TST-8").unwrap().blocked_by, [ID]);
+}
+
+#[test]
+fn local_circles_name_both_ends_and_leave_the_rest() {
+    let b = Bench::empty();
+    let s = &b.store;
+    s.import(&owner_ctx(), two_issues()).unwrap();
+    set(&b, "TST-8", Field::Parent, json!(null), json!(ID)).unwrap();
+    s.relate(&owner_ctx(), "TST-8", "blocks", ID).unwrap();
+    let mut d = ties();
+    d.comments = batch().comments;
+    d.comments[0].body = "More".into();
+    let r = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (1, 2), "{r:?}");
+    assert!(
+        r.warnings
+            .iter()
+            .all(|w| w.contains(ID) && w.contains("TST-8")),
+        "{r:?}"
+    );
+    assert_eq!(s.view_issue(ID).unwrap().comments[0].body, "More");
+    set(&b, "TST-8", Field::Parent, json!(ID), json!(null)).unwrap();
+    s.unrelate(&owner_ctx(), "TST-8", "blocks", ID).unwrap();
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 2);
+}
+
+#[test]
+fn a_trashed_team_keeps_its_issues_and_children_as_they_were() {
+    let b = loaded();
+    let s = &b.store;
+    trash(&b, TrashKind::Team, "TST");
+    let mut d = batch();
+    d.issues[0].title = "Later".into();
+    d.comments[0].body = "New".into();
+    d.history[0].what = "More".into();
+    let r = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!(r.changed, 0, "{r:?}");
+    common::bin::put_back(&b, TrashKind::Team, "TST");
+    assert_eq!(s.view_issue(ID).unwrap().title, "Vanishingtitle");
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 3);
+}
+
+#[test]
+fn added_and_renamed_statuses_are_never_taken_over() {
+    for added in [true, false] {
+        let b = loaded();
+        let s = &b.store;
+        let id = if added {
+            s.add_status(&owner_ctx(), "TST", "Ours", "todo").unwrap()
+        } else {
+            let team = &s.basics(CopyKind::Test).unwrap().teams[0];
+            let old = team.statuses.iter().find(|x| x.kind == "review").unwrap();
+            common::edits::change_it(
+                &b,
+                What::Status(old.id),
+                Field::Name,
+                json!(old.name),
+                json!("Ours"),
+            )
+            .unwrap();
+            old.id
+        };
+        let mut d = batch();
+        d.statuses.push(StatusIn {
+            theirs: "later".into(),
+            team: "t".into(),
+            kind: if added { "todo" } else { "review" }.into(),
+            name: "Ours".into(),
+            position: 55,
+        });
+        let r = s.import(&owner_ctx(), d.clone()).unwrap();
+        let team = &s.basics(CopyKind::Test).unwrap().teams[0];
+        let other = s.ours("status", "later", team.id).unwrap().unwrap();
+        assert_ne!(id, other);
+        assert!(team.statuses.iter().any(|x| x.id == id && x.name == "Ours"));
+        assert!(
+            team.statuses
+                .iter()
+                .any(|x| x.id == other && x.name == "Ours 2")
+        );
+        assert!(r.warnings.iter().any(|w| w.contains("later")), "{r:?}");
+        assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 0);
+    }
+}
+
+#[test]
+fn a_matching_name_does_not_rename_a_local_status_of_another_kind() {
+    let b = loaded();
+    let s = &b.store;
+    let id = s.add_status(&owner_ctx(), "TST", "Local", "todo").unwrap();
+    let mut d = batch();
+    d.statuses.push(StatusIn {
+        theirs: "later".into(),
+        team: "t".into(),
+        kind: "review".into(),
+        name: "Local".into(),
+        position: 10,
+    });
+    let r = s.import(&owner_ctx(), d).unwrap();
+    let team = &s.basics(CopyKind::Test).unwrap().teams[0];
+    assert!(
+        team.statuses
+            .iter()
+            .any(|x| x.id == id && x.name == "Local")
+    );
+    assert!(r.warnings.iter().any(|w| w.contains("later")));
+}
+
+#[test]
+fn the_raw_copy_remembers_an_emptied_teams_new_records() {
+    let b = loaded();
+    let s = &b.store;
+    trash(&b, TrashKind::Team, "TST");
+    empty(&b, &[(TrashKind::Team, &"TST")]);
+    let keep = |kind, id, v| {
+        s.keep_raw(&owner_ctx(), &page(kind, vec![(id, v)]))
+            .unwrap()
+    };
+    assert_eq!(keep("issues", "j", json!({"id":"j","team":{"id":"t"}})), 1);
+    assert_eq!(
+        keep(
+            "projects",
+            "p",
+            json!({"id":"p","teams":{"nodes":[{"id":"t"}]}})
+        ),
+        1
+    );
+    assert_eq!(
+        keep("comments", "later", json!({"id":"later","issueId":"j"})),
+        1
+    );
+    assert_eq!(
+        keep("project updates", "u", json!({"id":"u","projectId":"p"})),
+        1
+    );
+    assert_eq!(
+        keep(
+            "projects",
+            "shared",
+            json!({"id":"shared","teams":{"nodes":[{"id":"t"},{"id":"live"}]}})
+        ),
+        0
+    );
+}
+
+#[test]
+fn later_batches_remember_an_issue_of_an_emptied_team() {
+    let b = loaded();
+    let s = &b.store;
+    trash(&b, TrashKind::Team, "TST");
+    empty(&b, &[(TrashKind::Team, &"TST")]);
+    let mut d = two_issues();
+    d.issues.remove(0);
+    d.comments.clear();
+    d.history.clear();
+    s.import(&owner_ctx(), d).unwrap();
+    let mut d = batch();
+    d.teams.clear();
+    d.statuses.clear();
+    d.labels.clear();
+    d.issues.clear();
+    d.links.clear();
+    d.people[0].name = "agent-b".into();
+    d.comments[0].issue = "j".into();
+    d.history[0].issue = "j".into();
+    let r = s.import(&owner_ctx(), d).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (1, 2), "{r:?}");
+    assert!(r.warnings.iter().all(|w| w.contains("removed")), "{r:?}");
+}
+
+#[test]
+fn local_only_fields_do_not_stop_source_updates() {
+    let b = loaded();
+    common::edits::change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Repos,
+        json!([]),
+        json!(["somebody/something"]),
+    )
+    .unwrap();
+    set(&b, ID, Field::Touches, json!([]), json!(["src/a.rs"])).unwrap();
+    let mut d = batch();
+    d.teams[0].name = "Later".into();
+    d.issues[0].title = "More".into();
+    let r = b.store.import(&owner_ctx(), d).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (2, 0), "{r:?}");
+    assert_eq!(b.store.view_issue(ID).unwrap().title, "More");
+    assert_eq!(
+        b.store.basics(CopyKind::Test).unwrap().teams[0].name,
+        "Later"
+    );
+}
+
+#[test]
+fn protected_records_find_their_newest_edit_by_index() {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use std::sync::{Arc, Mutex};
+    let b = loaded();
+    let s = &b.store;
+    common::edits::change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Name,
+        json!("Test"),
+        json!("Here"),
+    )
+    .unwrap();
+    s.comment(&owner_ctx(), ID, "Later").unwrap();
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let out = Arc::clone(&heard);
+    s.with_writer(|c| {
+        Ok(c.trace_v2(
+            TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(move |e: TraceEvent<'_>| {
+                if let TraceEvent::Stmt(stmt, _) = e {
+                    let sql = stmt.sql();
+                    if sql.contains("FROM events") && sql.contains("team.name") {
+                        out.lock().unwrap().push(sql.into_owned());
+                    }
+                }
+            }),
+        )?)
+    })
+    .unwrap();
+    let mut d = batch();
+    d.teams[0].name = "There".into();
+    let r = s.import(&owner_ctx(), d).unwrap();
+    let plans: Vec<_> = heard
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|q| common::plan(&b, q, Some(1)))
+        .collect();
+    assert!(
+        plans.iter().any(|p| p.contains("edits_of_team")),
+        "{plans:?}"
+    );
+    assert_eq!(r.warnings.len(), 1);
+    assert_eq!(s.basics(CopyKind::Test).unwrap().teams[0].name, "Here");
+}
+
+#[test]
+fn a_returning_team_takes_the_lead_before_emptying() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = with_project();
+    d.teams.push(TeamIn {
+        theirs: "o".into(),
+        prefix: "TST2".into(),
+        name: "Second".into(),
+        highest: 0,
+    });
+    d.projects[0].teams.push("o".into());
+    s.import(&owner_ctx(), d).unwrap();
+    let p = s.view_issue(ID).unwrap().project;
+    trash(&b, TrashKind::Team, "TST2");
+    trash(&b, TrashKind::Team, "TST");
+    common::bin::put_back(&b, TrashKind::Team, "TST2");
+    empty(&b, &[(TrashKind::Team, &"TST")]);
+    assert_eq!(s.projects(&owner_ctx()).unwrap()[0].team, "TST2");
+    assert_eq!(s.projects(&owner_ctx()).unwrap()[0].id, p.unwrap());
+}
+
+#[test]
+fn comments_follow_updates_and_document_contents_through_emptying() {
+    let b = Bench::empty();
+    let s = &b.store;
+    s.import(&owner_ctx(), with_project()).unwrap();
+    let p = s.view_issue(ID).unwrap().project.unwrap();
+    let comments = page(
+        "comments",
+        vec![
+            ("c1", json!({"id":"c1","projectUpdateId":"u"})),
+            ("c2", json!({"id":"c2","documentContentId":"content"})),
+        ],
+    );
+    s.keep_raw(&owner_ctx(), &comments).unwrap();
+    s.keep_raw(
+        &owner_ctx(),
+        &page(
+            "project updates",
+            vec![("u", json!({"id":"u","project":{"id":"p"}}))],
+        ),
+    )
+    .unwrap();
+    s.keep_raw(
+        &owner_ctx(),
+        &page(
+            "documents",
+            vec![(
+                "doc",
+                json!({"id":"doc","documentContentId":"content","issue":{"id":"i"}}),
+            )],
+        ),
+    )
+    .unwrap();
+    trash(&b, TrashKind::Project, p);
+    empty(&b, &[(TrashKind::Project, &p)]);
+    assert!(s.raw("comments").unwrap().is_empty());
+    assert_eq!(s.keep_raw(&owner_ctx(), &comments).unwrap(), 2);
+}
+
+#[test]
+fn one_bad_record_of_each_kind_leaves_the_good_ones() {
+    for what in [
+        "team", "status", "label", "person", "project", "issue", "comment", "history", "file",
+        "parent", "relation",
+    ] {
+        let b = Bench::empty();
+        let s = &b.store;
+        let mut d = with_project();
+        match what {
+            "team" => d.teams.push(TeamIn {
+                theirs: "bad".into(),
+                prefix: "!".into(),
+                ..d.teams[0].clone()
+            }),
+            "status" => d.statuses.push(StatusIn {
+                theirs: "bad".into(),
+                kind: "unknown".into(),
+                ..d.statuses[0].clone()
+            }),
+            "label" => d.labels.push(LabelIn {
+                theirs: "bad".into(),
+                name: "".into(),
+                ..d.labels[0].clone()
+            }),
+            "person" => d.people.push(PersonIn {
+                theirs: "bad".into(),
+                name: "a".repeat(1001),
+            }),
+            "project" => d.projects.push(ProjectIn {
+                theirs: "bad".into(),
+                ..Default::default()
+            }),
+            "issue" => d.issues.push(IssueIn {
+                theirs: "bad".into(),
+                number: 8,
+                aliases: vec![],
+                owners: vec![By::System],
+                ..d.issues[0].clone()
+            }),
+            "comment" => d.comments.push(CommentIn {
+                theirs: "bad".into(),
+                by: By::Crew(777),
+                ..d.comments[0].clone()
+            }),
+            "history" => d.history.push(PastIn {
+                theirs: "bad".into(),
+                what: "bad\nline".into(),
+                ..d.history[0].clone()
+            }),
+            "file" => d.files.push(FileIn {
+                theirs: "bad".into(),
+                issue: "i".into(),
+                name: "file".into(),
+                sha: "0".repeat(64),
+                by: By::Owner,
+                at: 1,
+                outside: false,
+            }),
+            "parent" => d.parents.push(ParentIn {
+                child: "bad".into(),
+                parent: Some("i".into()),
+            }),
+            _ => d.relations.push(RelationIn {
+                theirs: "bad".into(),
+                from: "i".into(),
+                to: "i".into(),
+                kind: "blocks".into(),
+            }),
+        }
+        let r = s.import(&owner_ctx(), d).unwrap();
+        assert!(r.warnings.iter().any(|w| w.contains("bad")), "{what} {r:?}");
+        assert_eq!(s.view_issue(ID).unwrap().comments.len(), 1);
+        assert!(s.view_issue("TST-8").is_err());
+        assert_eq!(newest_event(&b), 1);
+    }
+}
+
+#[test]
+fn a_refused_replacement_rolls_back_only_that_record() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = two_issues();
+    d.relations = ties().relations;
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    d.issues[0].title = "Partial".into();
+    d.issues[0].owners.push(By::Crew(777));
+    d.relations[0].kind = "unknown".into();
+    d.comments[0].body = "Later".into();
+    let r = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!((r.changed, r.warnings.len()), (1, 2), "{r:?}");
+    let v = s.view_issue(ID).unwrap();
+    assert_eq!(v.title, "Vanishingtitle");
+    assert_eq!(v.comments[0].body, "Later");
+    assert!(s.search("Partial", 5).unwrap().is_empty());
+    assert_eq!(s.view_issue("TST-8").unwrap().blocked_by, [ID]);
+    d.issues[0].owners.clear();
+    d.relations[0].kind = "related".into();
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 2);
+}
+
+#[test]
+fn a_trashed_file_waits_for_put_back() {
+    let b = loaded();
+    let s = &b.store;
+    let (sha, _) = s.save_blob(&owner_ctx(), &b"first"[..]).unwrap();
+    let mut d = batch();
+    d.files.push(FileIn {
+        theirs: "f".into(),
+        issue: "i".into(),
+        name: "file".into(),
+        sha,
+        by: By::Owner,
+        at: 1,
+        outside: false,
+    });
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let id = s.view_issue(ID).unwrap().attachments[0].id;
+    trash(&b, TrashKind::File, id);
+    d.files[0].name = "new".into();
+    let r = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!(r.changed, 0);
+    assert!(r.warnings.iter().any(|w| w.contains("trash")));
+    common::bin::put_back(&b, TrashKind::File, id);
+    assert_eq!(s.view_issue(ID).unwrap().attachments[0].name, "file");
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
+}
+
+#[test]
+fn a_wrong_raw_id_is_counted_and_never_saved_under_either_id() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let p = page(
+        "comments",
+        vec![("bad", json!({"id":"other"})), ("ok", json!({"id":"ok"}))],
+    );
+    assert_eq!(s.keep_raw(&owner_ctx(), &p).unwrap(), 1);
+    assert_eq!(s.raw("comments").unwrap(), [p.records[1].clone()]);
+}
+
+#[test]
+fn a_lost_transaction_stops_the_whole_import() {
+    let b = Bench::empty();
+    let s = &b.store;
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    s.write(&owner_ctx(), "test", &0, |tx| {
+        tx.conn.execute_batch(
+            "CREATE TEMP TRIGGER stop_copy BEFORE INSERT ON labels
+         BEGIN SELECT raise(ROLLBACK, 'test'); END",
+        )?;
+        tx.event("test", None, json!(null), json!(null))
+    })
+    .unwrap();
+    let later = Arc::new(AtomicBool::new(false));
+    let saw = Arc::clone(&later);
+    s.with_writer(|c| {
+        Ok(c.trace_v2(
+            TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(move |e: TraceEvent<'_>| {
+                if let TraceEvent::Stmt(stmt, _) = e
+                    && stmt.sql().contains("INSERT INTO people")
+                {
+                    saw.store(true, Ordering::Relaxed);
+                }
+            }),
+        )?)
+    })
+    .unwrap();
+    let why = s.import(&owner_ctx(), batch()).unwrap_err().to_string();
+    assert!(
+        !why.contains("savepoint") && why.contains("nothing was saved"),
+        "{why}"
+    );
+    assert_eq!(
+        s.read(|c| Ok(c.query_row("SELECT count(*) FROM people", [], |r| r.get::<_, i64>(0))?))
+            .unwrap(),
+        0
+    );
+    assert_eq!(newest_event(&b), 1);
+    assert!(!later.load(Ordering::Relaxed));
+}
+
+#[test]
+fn a_project_skipped_with_its_team_leaves_a_later_issue_unassigned() {
+    let b = loaded();
+    let s = &b.store;
+    trash(&b, TrashKind::Team, "TST");
+    empty(&b, &[(TrashKind::Team, &"TST")]);
+    let mut d = with_project();
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    d.projects.clear();
+    d.teams[0].theirs = "live".into();
+    d.teams[0].prefix = "TST2".into();
+    d.statuses[0].team = "live".into();
+    d.labels.clear();
+    d.issues[0].theirs = "other".into();
+    d.issues[0].team = "live".into();
+    d.issues[0].aliases.clear();
+    d.issues[0].labels.clear();
+    let r = s.import(&owner_ctx(), d).unwrap();
+    assert!(
+        r.warnings
+            .iter()
+            .any(|w| w.contains("project") && w.contains("removed")),
+        "{r:?}"
+    );
+    assert_eq!(s.view_issue("TST2-7").unwrap().project, None);
+}
+
+#[test]
+fn a_skipped_raw_parent_also_removes_comments_that_came_first() {
+    let b = loaded();
+    let s = &b.store;
+    trash(&b, TrashKind::Team, "TST");
+    empty(&b, &[(TrashKind::Team, &"TST")]);
+    let comments = page(
+        "comments",
+        vec![("early", json!({"id":"early","issueId":"late"}))],
+    );
+    s.keep_raw(&owner_ctx(), &comments).unwrap();
+    assert_eq!(
+        s.keep_raw(
+            &owner_ctx(),
+            &page("issues", vec![("late", json!({"id":"late","teamId":"t"}))])
+        )
+        .unwrap(),
+        1
+    );
+    assert!(s.raw("comments").unwrap().is_empty());
+    assert_eq!(s.keep_raw(&owner_ctx(), &comments).unwrap(), 1);
+}
+
+#[test]
+fn an_id_skipped_for_good_stays_away_under_another_team_too() {
+    let b = loaded();
+    let s = &b.store;
+    trash(&b, TrashKind::Team, "TST");
+    empty(&b, &[(TrashKind::Team, &"TST")]);
+    let mut d = with_project();
+    d.issues[0].theirs = "new".into();
+    d.issues[0].aliases.clear();
+    d.issues[0].labels.clear();
+    d.labels.clear();
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    d.teams[0].theirs = "live".into();
+    d.teams[0].prefix = "TST2".into();
+    d.statuses[0].team = "live".into();
+    d.projects[0].teams = vec!["live".into()];
+    d.issues[0].team = "live".into();
+    s.import(&owner_ctx(), d).unwrap();
+    assert!(s.projects(&owner_ctx()).unwrap().is_empty());
+    assert!(s.view_issue("TST2-7").is_err());
 }

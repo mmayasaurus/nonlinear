@@ -618,6 +618,17 @@ pub(crate) fn take_out(tx: &Tx, one: &Binned) -> Result<(), CoreError> {
         }
         TrashKind::Team => {
             team = Some(one.id);
+            // The lead could have gone into the trash while every other
+            // team was there too. Now there is somebody to take over.
+            let leads = conn.prepare(
+                "SELECT DISTINCT p.team_id FROM project_teams m JOIN projects p ON p.id=m.project_id
+                 JOIN teams t ON t.id=p.team_id WHERE m.team_id=?1 AND t.trashed_at IS NOT NULL
+                 AND p.emptied_at IS NULL")?
+                .query_map([one.id], |r| r.get::<_,i64>(0))?
+                .collect::<Result<Vec<_>,_>>()?;
+            for lead in leads {
+                pass_projects(conn, lead, false)?;
+            }
             for (table, on) in [
                 ("issues", On::Issue as fn(i64) -> On),
                 ("projects", On::Project),

@@ -1068,18 +1068,45 @@ fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
             gone.insert(of.into(), ids);
         }
     }
-    if gone.is_empty() {
-        return Ok(());
+    let mut pending = vec![];
+    for (kind, ids) in gone {
+        for id in ids {
+            pending.push((kind.clone(), id));
+        }
     }
-    let mut find = conn.prepare(
+    forget_raw(conn, &mut Removed::new(), pending)
+}
+
+// A document's comments name its content, which has its own ID.
+fn dropped(kind: &str, id: &str, value: &Value) -> Vec<(String, String)> {
+    let mut ids = vec![(kind.trim_end_matches('s').to_owned(), id.to_owned())];
+    if kind == "documents"
+        && let Some(content) = value["documentContentId"].as_str()
+    {
+        ids.push(("document content".into(), content.into()));
+    }
+    ids
+}
+
+// A later page can name an update before we know the project it belongs
+// to. Follow the same index here and at emptying, one generation at a time.
+pub(crate) fn forget_raw(
+    conn: &Connection,
+    gone: &mut Removed,
+    mut pending: Vec<(String, String)>,
+) -> Result<(), CoreError> {
+    let mut find = conn.prepare_cached(
         "SELECT kind,id,json FROM linear_raw WHERE (kind,id) IN
            (SELECT kind,id FROM linear_refs WHERE parent=?1)",
     )?;
-    let mut changed = BTreeMap::new();
-    for (of, ids) in &gone {
-        for id in ids {
+    while !pending.is_empty() {
+        let mut changed = BTreeMap::new();
+        for (of, id) in std::mem::take(&mut pending) {
+            if !gone.entry(of.clone()).or_default().insert(id.clone()) {
+                continue;
+            }
             conn.prepare_cached("INSERT OR IGNORE INTO linear_removed VALUES(?1,?2)")?
-                .execute((of, id))?;
+                .execute((&of, &id))?;
             let mut rows = find.query([id])?;
             while let Some(row) = rows.next()? {
                 changed.insert(
@@ -1088,14 +1115,30 @@ fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
                 );
             }
         }
-    }
-    for ((kind, id), text) in changed {
-        let mut value = serde_json::from_str(&text)?;
-        if !keep_record(conn, &kind, &id, &mut value, &gone, None)? {
-            conn.execute("DELETE FROM linear_raw WHERE kind=?1 AND id=?2", (kind, id))?;
+        for ((kind, id), text) in changed {
+            let mut value = serde_json::from_str(&text)?;
+            if !keep_record(conn, &kind, &id, &mut value, gone, None)? {
+                pending.extend(dropped(&kind, &id, &value));
+                conn.execute("DELETE FROM linear_raw WHERE kind=?1 AND id=?2", (kind, id))?;
+            }
         }
     }
     Ok(())
+}
+
+pub(crate) fn keep_fetched(
+    conn: &Connection,
+    kind: &str,
+    id: &str,
+    value: &Value,
+    gone: &mut Removed,
+    at: Ms,
+) -> Result<bool, CoreError> {
+    if keep_record(conn, kind, id, &mut value.clone(), gone, Some(at))? {
+        return Ok(true);
+    }
+    forget_raw(conn, gone, dropped(kind, id, value))?;
+    Ok(false)
 }
 
 pub(crate) type Removed = BTreeMap<String, HashSet<String>>;
@@ -1112,7 +1155,7 @@ pub(crate) fn removed_records(conn: &Connection) -> Result<Removed, CoreError> {
 
 // Record each reference where we check it. Otherwise emptying and a later
 // page can disagree about which words go with an issue.
-pub(crate) fn keep_record(
+fn keep_record(
     conn: &Connection,
     kind: &str,
     id: &str,
@@ -1128,7 +1171,27 @@ pub(crate) fn keep_record(
     if has(kind.trim_end_matches('s'), id) {
         return Ok(false);
     }
+    // A project still belongs to the teams that remain.
+    if kind == "projects"
+        && let Some(teams) = v
+            .get_mut("teams")
+            .and_then(|t| t.get_mut("nodes"))
+            .and_then(Value::as_array_mut)
+        && !teams.is_empty()
+    {
+        teams.retain(|t| !t["id"].as_str().is_some_and(|id| has("team", id)));
+        if teams.is_empty() {
+            return Ok(false);
+        }
+    }
     let mut about = |of: &str, id: &Value| id.as_str().is_some_and(|id| has(of, id));
+    if about("team", &v["team"]["id"])
+        || about("team", &v["teamId"])
+        || about("project update", &v["projectUpdateId"])
+        || about("document content", &v["documentContentId"])
+    {
+        return Ok(false);
+    }
     let mut hangs = |v: &Value| {
         [&v["issueId"], &v["issue"]["id"], &v["relatedIssue"]["id"]]
             .iter()

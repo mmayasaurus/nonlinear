@@ -156,6 +156,11 @@ CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT
 -- With no id given, NEW.id is undefined here (-1 in practice), which the CHECK keeps out of the table.
 CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FROM events WHERE id = NEW.id)
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
+-- Look up the newest local edit without reading unrelated events on every import.
+CREATE INDEX edits_of_team ON events(after ->> 'team') WHERE kind='team.name';
+CREATE INDEX edits_of_status ON events(after ->> 'status') WHERE kind GLOB 'status.*';
+CREATE INDEX edits_of_label ON events(after ->> 'label') WHERE kind GLOB 'label.*';
+CREATE INDEX edits_of_project ON events(after ->> 'project') WHERE kind GLOB 'project.*';
 CREATE INDEX events_by_time ON events(at DESC,id DESC);
 CREATE INDEX issue_time ON events(issue_id,at DESC,id DESC);
 CREATE INDEX events_by_issue ON events(issue_id) WHERE issue_id IS NOT NULL;  -- the history of one issue

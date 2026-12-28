@@ -26,9 +26,12 @@ fn a_page_and_its_place_are_kept_together() {
     page.records[0].1["number"] = json!(3);
     page.records[1].1["id"] = json!("wrong");
     page.done = true;
-    assert!(s.keep(&page).is_err());
-    assert_eq!(s.get(page.kind, "a").unwrap().unwrap()["number"], 5);
-    assert!(!s.marks().unwrap()[&(page.kind, "p".into())].done);
+    // A malformed record is skipped. Its previous copy stays as it was.
+    page.records[1].1["number"] = json!(10);
+    s.keep(&page).unwrap();
+    assert_eq!(s.get(page.kind, "b").unwrap().unwrap()["number"], 1);
+    assert!(s.get(page.kind, "wrong").unwrap().is_none());
+    assert!(s.marks().unwrap()[&(page.kind, "p".into())].done);
     page.records.pop();
     s.keep(&page).unwrap();
     assert_eq!(s.records(page.kind).unwrap().len(), 2);
