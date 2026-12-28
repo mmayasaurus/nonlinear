@@ -2660,6 +2660,31 @@ test('what a screen asked for before the window had loaded is asked again, so it
   await until('the newer answer', () => (store.answered({ view: { id: 'TST-1' } }).answer as { title?: string } | undefined)?.title === 'Changed meanwhile')
 })
 
+test('a window that began again many times has as little to clear away at its end as one that did so once', async () => {
+  /** Breaks so many times, and says how many timers the window stops when it is closed. */
+  const stoppedAtTheEnd = async (breaks: number) => {
+    const server = one()
+    const store = await open(server, { first: 1, longest: 1 })
+    let broke = 0
+    store.subscribe(() => {
+      if (store.standing().is !== 'away') return
+      broke += 1
+      throw new Error('A screen broke.')
+    })
+    server.goAway()
+    await until('so many breaks', () => broke >= breaks)
+    const stopped = vi.spyOn(globalThis, 'clearTimeout')
+    store.close()
+    const calls = stopped.mock.calls.length
+    stopped.mockRestore()
+    return calls
+  }
+  const [many, few] = [await stoppedAtTheEnd(40), await stoppedAtTheEnd(2)]
+  expect(many).toBe(few)
+  // The try that was still to come is stopped.
+  expect(few).toBeGreaterThan(0)
+})
+
 test('if drawing breaks while the changes are followed, the window stays, with what isn’t saved, and goes on by itself', async () => {
   const server = one()
   const store = await open(server)

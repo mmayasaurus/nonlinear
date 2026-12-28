@@ -245,6 +245,8 @@ export class Store {
   #stream: AbortController | undefined
   #wake: (() => void) | undefined
   readonly #ends: (() => void)[] = []
+  /** The next try of following the changes, after one that broke. */
+  #again: ReturnType<typeof setTimeout> | undefined
 
   /** The carrier comes from outside, and has to: the phone brings another one (stage 2), and so
       do the tests. */
@@ -331,12 +333,11 @@ export class Store {
       } catch {
         // It was the drawing that broke. Whoever reads the standing still gets it.
       }
-      const again = setTimeout(() => {
+      // One timer, however often this happens: `close` stops the one that is still to come.
+      clearTimeout(this.#again)
+      this.#again = setTimeout(() => {
         this.#run()
       }, this.#patience.longest)
-      this.#ends.push(() => {
-        clearTimeout(again)
-      })
     })
   }
 
@@ -399,6 +400,7 @@ export class Store {
     this.#goes()
     this.#closed = true
     for (const end of this.#ends.splice(0)) end()
+    clearTimeout(this.#again)
     this.#stream?.abort()
     this.#wake?.()
   }
