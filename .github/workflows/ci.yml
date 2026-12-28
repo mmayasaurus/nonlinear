@@ -255,8 +255,16 @@ jobs:
           node-version-file: online/.node-version
           package-manager-cache: false
       - run: npm ci
+      - run: npm run style
       - run: npm run types
       - run: npm test
+      # web/scripts/licenses.ts uses spdx-satisfies from web/node_modules.
+      - run: npm ci
+        working-directory: web
+      - run: npm run licenses
+      - run: rustup toolchain install
+      - run: online/test/kit.sh
+        working-directory: .
 
   # A job skipped before its matrix expands would lose the two check names.
   e2e:

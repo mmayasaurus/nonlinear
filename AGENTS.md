@@ -133,11 +133,15 @@ If you changed something under `online/`, also run these there. `npm ci` comes f
 `online/.node-version` says which Node.
 
 ```sh
+npm run style
 npm run types
 npm test
+npm run licenses
 ```
 
-`npm test` starts `workerd` on `127.0.0.1`, so run it outside a command sandbox. To run
+`npm test` starts `workerd` on `127.0.0.1`, so run it outside a command sandbox. It sets
+`CLOUDFLARE_CF_FETCH_ENABLED=false` so nothing contacts Cloudflare. `npm run licenses`
+uses `web/scripts/licenses.ts` and expects `web/node_modules` installed. To run
 `carry-kit` against local `wrangler dev` on this Mac, run `online/test/kit.sh` from the
 repository root (outside a command sandbox too). Nothing asks for a Cloudflare account.
 

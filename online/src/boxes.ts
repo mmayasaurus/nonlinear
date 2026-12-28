@@ -1,261 +1,1532 @@
 import { DurableObject } from "cloudflare:workers";
 
-export interface Env { BOXES: DurableObjectNamespace<Boxes>; MAC_DOOR: string; }
-type Door = { hash: string; may: "take" | "put" | "both" };
+export interface Env {
+  BOXES: DurableObjectNamespace<Boxes>;
+  MAC_DOOR: string;
+}
+
+type DoorPermission = "take" | "put" | "both";
+type Door = {
+  hash: string;
+  may: DoorPermission;
+};
 type Mark = [number, number];
-type Head = { mailbox: string; way: "to_phone" | "to_mac" | "to_all"; series: number; n: number; piece: Mark; fresh: boolean };
-type Box = { doors: Door[]; until: number | null; closed: number | null; appAt: string | null; taken: Mark; fresh: Mark; top: Mark; mail: number; down: number; looking: Map<string, { active: number; ended: number }> };
-const PIECE = 614_400, WAITING = 6_291_456, FRAMES = 4096, PLACES = 1000, STORED = 536_870_912, BESIDE = 1_048_576;
-const TOGETHER = 4 * PIECE, PATIENCE = TOGETHER + BESIDE, LOOKED = 30_000, CLOSED_FOR = 30 * 86_400_000, DAY = 86_400_000;
-const WAIT_MOST = 60, NUM = 9_007_199_254_740_991, REQS_DAY = 100_000, ROWS_DAY = 100_000;
-const HEX64 = /^[0-9a-f]{64}$/, PLAIN = /^(?:0|[1-9][0-9]*)$/, DIGITS = /^[0-9]+$/;
-const ORIGIN = /^https?:\/\/([A-Za-z0-9.\-:\[\]]{1,299})$/, TOK = /"(?:\\.|[^"\\])*"|[{}\[\],:]|[^\s{}\[\],:]+/g;
-const enc = new TextEncoder(), dec = new TextDecoder("utf-8", { fatal: true }), BASE: Record<string, string> = { nonlinear: "1", "cache-control": "no-store" };
-export const isHex64 = (s: unknown): s is string => typeof s === "string" && HEX64.test(s);
-export const parseNum = (s: string): number | null => (PLAIN.test(s) && Number(s) <= NUM ? Number(s) : null);
-export const eq64 = (a: string, b: string) => { if (a.length !== 64 || b.length !== 64) return false; let d = 0; for (let i = 0; i < 64; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
-const isInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v);
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const cmp = (a: Mark, b: Mark) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]);
-export const empty404 = () => new Response(null, { status: 404, headers: BASE });
-const noBody = (extra?: Record<string, string>) => new Response(null, { status: 204, headers: extra ? { ...BASE, ...extra } : BASE });
-const jsonRes = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...BASE, "content-type": "application/json" } });
-const bad = (why: string) => jsonRes({ why }, 400);
-const binRes = (body: Uint8Array) => new Response(body, { status: 200, headers: { ...BASE, "content-type": "application/octet-stream" } });
-const withCors = (res: Response, o: string | null) => {
-  if (!o || res.status === 404) return res;
-  const h = new Headers(res.headers); h.set("access-control-allow-origin", o); h.set("access-control-expose-headers", "nonlinear");
-  return new Response(res.body, { status: res.status, headers: h });
+type FrameHead = {
+  mailbox: string;
+  way: "to_phone" | "to_mac" | "to_all";
+  series: number;
+  n: number;
+  piece: [number, number];
+  fresh: boolean;
+};
+type LookingEntry = {
+  active: number;
+  ended: number;
+};
+type BoxState = {
+  doors: Door[];
+  until: number | null;
+  closed: number | null;
+  appAt: string | null;
+  taken: Mark;
+  fresh: Mark;
+  top: Mark | null;
+  mailLoaded: boolean;
+  mailBytes: number;
+  mailCount: number;
+  looking: Map<string, LookingEntry>;
+};
+type BoxRow = {
+  place: string;
+  doors: ArrayBuffer;
+  until: number | null;
+  closed: number | null;
+  app_at: string | null;
+  taken_series: number;
+  taken_n: number;
+  fresh_series: number;
+  fresh_n: number;
+};
+type MetaRow = {
+  home_at: number | null;
+  strangers: number;
+  day_end: number;
+  day_reqs: number;
+  reqs: string;
+  saved_at: number;
 };
 
-async function readBody(req: Request, most: number, report = most): Promise<Uint8Array | Response> {
-  if (!req.body) return new Uint8Array(0);
-  const rd = req.body.getReader(), lim = Math.max(PATIENCE, most), parts: Uint8Array[] = []; let total = 0;
-  try {
-    for (let r = await rd.read(); !r.done; r = await rd.read()) {
-      total += r.value.byteLength;
-      if (total > lim) { await rd.cancel().catch(() => {}); return jsonRes({ most: report }, 413); }
-      if (total <= most) parts.push(r.value); else parts.length = 0;
-    }
-  } catch { return bad("Not all of it arrived. Send it again."); }
-  if (total > most) return jsonRes({ most: report }, 413);
-  const out = new Uint8Array(total); for (let off = 0, i = 0; i < parts.length; i++) { out.set(parts[i]!, off); off += parts[i]!.byteLength; }
-  return out;
-}
-export const drain = async (req: Request) => { if (req.body && !req.bodyUsed) await readBody(req, 0); };
+const MAX_PIECE_BYTES = 614_400;
+const MAX_WAITING_BYTES = 6_291_456;
+const MAX_FRAMES = 4096;
+const MAX_PLACES = 1000;
+const MAX_STORED_BYTES = 536_870_912;
+const MAX_BESIDE_BYTES = 1_048_576;
+const MAX_TOGETHER_BYTES = 4 * MAX_PIECE_BYTES;
+const MAX_PATIENCE_BYTES = MAX_TOGETHER_BYTES + MAX_BESIDE_BYTES;
+const LOOKING_WINDOW_MS = 30_000;
+const DAY_MS = 86_400_000;
+const META_FLUSH_INTERVAL_MS = 60_000;
+const BODY_TIMEOUT_MS = 60_000;
+const MAX_WAIT_SECONDS = 60;
+const MAX_SAFE_NUMBER = 9_007_199_254_740_991;
+const REQUESTS_PER_DAY = 100_000;
+const ROWS_PER_DAY = 100_000;
 
-function parseHead(b: Uint8Array): Head | null {
-  const len = b.length >= 2 ? (b[0]! << 8) | b[1]! : 1001;
-  if (len > 1000 || b.length < 2 + len) return null;
-  let s: string, h: unknown; try { s = dec.decode(b.subarray(2, 2 + len)); h = JSON.parse(s); } catch { return null; }
-  if (!isObj(h)) return null;
-  const toks = s.match(TOK) ?? [], seen = new Set<string>();
-  for (let i = 0, d = 0; i < toks.length; i++) {
-    const t = toks[i]!; if (t === "{" || t === "[") d++; else if (t === "}" || t === "]") d--;
-    else if (d === 1 && toks[i + 1] === ":") {
-      const k = JSON.parse(t) as string;
-      if (seen.has(k) || (/^(v|series|n)$/.test(k) && !PLAIN.test(toks[i + 2] ?? "")) || (k === "piece" && (!PLAIN.test(toks[i + 3] ?? "") || !PLAIN.test(toks[i + 5] ?? "")))) return null;
-      seen.add(k);
-    }
-  }
-  const { v, mailbox, way, series, n, piece, fresh } = h, [p, of] = Array.isArray(piece) && piece.length === 2 ? (piece as [unknown, unknown]) : [-1, -1];
-  return v === 1 && isHex64(mailbox) && (way === "to_phone" || way === "to_mac" || way === "to_all") && isInt(series) && series >= 0 && series <= NUM && isInt(n) && n >= 1 && n <= NUM && typeof fresh === "boolean" && isInt(p) && isInt(of) && p >= 1 && p <= of && of <= 65535 && p <= n ? { mailbox, way, series, n, piece: [p, of], fresh } : null;
+const HEX_64 = /^[0-9a-f]{64}$/;
+const PLAIN_NUMBER = /^(?:0|[1-9][0-9]*)$/;
+const DIGITS_ONLY = /^[0-9]+$/;
+const ORIGIN_PATTERN = /^https?:\/\/([A-Za-z0-9.\-:\[\]]{1,299})$/;
+const JSON_TOKENS = /"(?:\\.|[^"\\])*"|[{}\[\],:]|[^\s{}\[\],:]+/g;
+
+// Patterns kept in one place so they can be checked against Cloudflare's limit error texts.
+const DAY_LIMIT_PATTERNS = [
+  /\b(daily|free\s*tier)\b.*\b(limit|quota)\b/i,
+  /\b(limit|quota)\b.*\b(daily|free\s*tier)\b/i,
+  /\bexceeded\b.*\b(daily|free\s*tier|rows?\s+(read|written))\b/i,
+  /\brows?\s+(read|written)\b.*\b(exceeded|limit|quota)\b/i,
+  /\b1027\b/,
+];
+
+const textEncoder = new TextEncoder();
+// ignoreBOM: true keeps UTF-8 BOM bytes so JSON.parse rejects BOM-prefixed heads with 400.
+const textDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const BASE_HEADERS: Record<string, string> = {
+  nonlinear: "1",
+  "cache-control": "no-store",
+};
+
+const CREATE_SCHEMA_SQL = [
+  "CREATE TABLE IF NOT EXISTS boxes (",
+  "  place TEXT PRIMARY KEY,",
+  "  doors BLOB NOT NULL,",
+  "  until INTEGER,",
+  "  closed INTEGER,",
+  "  app_at TEXT,",
+  "  taken_series INTEGER NOT NULL,",
+  "  taken_n INTEGER NOT NULL,",
+  "  fresh_series INTEGER NOT NULL,",
+  "  fresh_n INTEGER NOT NULL",
+  ") WITHOUT ROWID;",
+  "CREATE TABLE IF NOT EXISTS frames (",
+  "  place TEXT NOT NULL,",
+  "  way INTEGER NOT NULL,",
+  "  series INTEGER NOT NULL,",
+  "  n INTEGER NOT NULL,",
+  "  fresh INTEGER NOT NULL,",
+  "  bytes BLOB NOT NULL,",
+  "  at INTEGER NOT NULL,",
+  "  PRIMARY KEY (place, way, series, n)",
+  ") WITHOUT ROWID;",
+  "CREATE TABLE IF NOT EXISTS meta (",
+  "  id INTEGER PRIMARY KEY,",
+  "  home_at INTEGER,",
+  "  strangers INTEGER NOT NULL,",
+  "  day_end INTEGER NOT NULL,",
+  "  day_reqs INTEGER NOT NULL,",
+  "  reqs TEXT NOT NULL,",
+  "  saved_at INTEGER NOT NULL",
+  ") WITHOUT ROWID",
+].join("\n");
+
+let workerBodyTimeoutMs = BODY_TIMEOUT_MS;
+
+export function setWorkerBodyTimeoutMs(ms: number): void {
+  workerBodyTimeoutMs = ms;
 }
 
-function bundle(first: unknown, frames: Uint8Array[]): Uint8Array {
-  const parts = [enc.encode(JSON.stringify(first)), ...frames], out = new Uint8Array(parts.reduce((s, p) => s + 4 + p.length, 0)), view = new DataView(out.buffer);
-  for (let off = 0, i = 0; i < parts.length; i++) { view.setUint32(off, parts[i]!.length, false); out.set(parts[i]!, off + 4); off += 4 + parts[i]!.length; }
-  return out;
+export function getWorkerBodyTimeoutMs(): number {
+  return workerBodyTimeoutMs;
 }
 
-function unbundle(buf: Uint8Array) {
-  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength), parts: Uint8Array[] = [];
-  for (let off = 0; off < buf.length; ) {
-    if (off + 4 > buf.length || parts.length > FRAMES) return null;
-    const len = view.getUint32(off, false); if (off + 4 + len > buf.length) return null;
-    parts.push(buf.subarray(off + 4, off + 4 + len)); off += 4 + len;
-  }
-  let first: unknown; try { first = parts.length ? JSON.parse(dec.decode(parts[0]!)) : null; } catch { return null; }
-  if (!isObj(first)) return null;
-  const frames = parts.slice(1), frameBytes = frames.reduce((s, f) => s + f.length, 0);
-  return { first, frames, beside: buf.length - frameBytes, frameBytes };
+export function isHex64(value: unknown): value is string {
+  return typeof value === "string" && HEX_64.test(value);
 }
 
-const makeBox = (doors: Door[], until: number | null, closed: number | null, appAt: string | null, taken: Mark = [0, 0], fresh: Mark = [0, 0]): Box =>
-  ({ doors, until, closed, appAt, taken, fresh, top: [0, 0], mail: 0, down: 0, looking: new Map() });
-export class Boxes extends DurableObject<Env> {
-  now: () => number = () => Date.now();
-  private sql: SqlStorage; private boxes = new Map<string, Box>(); private waiters = new Map<string, Set<() => void>>(); private reqs = new Map<string, number>();
-  private stored = 0; private homeAt: number | null = null; private strangers = 0; private lastPlace = ""; dayEnd = 0; dayReqs = 0;
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env); this.sql = ctx.storage.sql;
-    this.sql.exec("CREATE TABLE IF NOT EXISTS boxes(place TEXT PRIMARY KEY,doors BLOB NOT NULL,until INTEGER,closed INTEGER,app_at TEXT,taken_series INTEGER NOT NULL,taken_n INTEGER NOT NULL,fresh_series INTEGER NOT NULL,fresh_n INTEGER NOT NULL) WITHOUT ROWID;CREATE TABLE IF NOT EXISTS frames(place TEXT NOT NULL,way INTEGER NOT NULL,series INTEGER NOT NULL,n INTEGER NOT NULL,fresh INTEGER NOT NULL,bytes BLOB NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(place,way,series,n)) WITHOUT ROWID");
-    for (const r of this.sql.exec<{ place: string; doors: ArrayBuffer; until: number | null; closed: number | null; app_at: string | null; taken_series: number; taken_n: number; fresh_series: number; fresh_n: number }>("SELECT * FROM boxes"))
-      this.boxes.set(r.place, makeBox(JSON.parse(dec.decode(new Uint8Array(r.doors))) as Door[], r.until, r.closed, r.app_at, [r.taken_series, r.taken_n], [r.fresh_series, r.fresh_n]));
-    for (const r of this.sql.exec<{ place: string; way: number; b: number }>("SELECT place,way,SUM(LENGTH(bytes)) AS b FROM frames GROUP BY place,way")) { const b = this.boxes.get(r.place); if (b) { if (r.way === 1) b.mail = r.b; else b.down = r.b; this.stored += r.b; } }
-    for (const [p, b] of this.boxes) if (b.closed === null && b.down > 0) { const t = this.sql.exec<{ series: number; n: number }>("SELECT series,n FROM frames WHERE place=? AND way=0 ORDER BY series DESC,n DESC LIMIT 1", p).toArray()[0]; if (t) b.top = [t.series, t.n]; }
-  }
-  private may = (b: Box, hash: string, need: "take" | "put" | "any") => b.doors.some((d) => eq64(d.hash, hash) && (need === "any" || d.may === "both" || d.may === need));
-  private has = (p: string, w: number, s: number, n: number) => this.sql.exec("SELECT 1 FROM frames WHERE place=? AND way=? AND series=? AND n=?", p, w, s, n).toArray().length > 0;
-  private del = (q: string, ...a: unknown[]) => this.sql.exec<{ l: number }>(q, ...a).toArray().reduce((s, r) => s + r.l, 0);
-  private wake = (p: string) => { const s = this.waiters.get(p); this.waiters.delete(p); s?.forEach((fn) => fn()); };
-  private stranger = (req: Request) => { this.strangers++; return drain(req).then(empty404); };
-  private sweep(now: number) {
-    for (const [p, b] of this.boxes) if ((b.until !== null && b.until <= now) || (b.closed !== null && b.closed + CLOSED_FOR <= now)) {
-      this.sql.exec("DELETE FROM frames WHERE place=?", p); this.sql.exec("DELETE FROM boxes WHERE place=?", p);
-      this.stored -= b.mail + b.down; this.boxes.delete(p); this.reqs.delete(p); this.wake(p);
-    }
-  }
-  private count(now: number, isHome: boolean, hash: string, place: string | null, kind: string): Response | null {
-    if (now >= this.dayEnd) { this.dayEnd = (Math.floor(now / DAY) + 1) * DAY; this.dayReqs = 0; this.reqs.clear(); }
-    if (this.dayReqs >= REQS_DAY && !(isHome && (kind === "about" || kind === "PUT" || kind === "DELETE"))) return jsonRes({ until: this.dayEnd }, 429);
-    this.dayReqs++;
-    if (place) this.reqs.set(place, (this.reqs.get(place) ?? 0) + 1);
-    else if (kind === "about" && !isHome) for (const [p, b] of this.boxes) if (this.may(b, hash, "any")) this.reqs.set(p, (this.reqs.get(p) ?? 0) + 1);
+export function parseWholeNumber(text: string): number | null {
+  if (!PLAIN_NUMBER.test(text)) {
     return null;
   }
-  override async fetch(req: Request): Promise<Response> {
-    const url = new URL(req.url), seg = url.pathname.split("/").slice(1), m = req.method;
-    const hash = req.headers.get("x-nl-hash") ?? "", isHome = req.headers.get("x-nl-home") === "1", now = this.now(), place = seg[2] ?? "";
-    this.sweep(now);
-    if (m === "OPTIONS") {
-      const box = this.boxes.get(place), o = req.headers.get("origin");
-      return !box || !o || box.appAt !== o ? this.stranger(req) : noBody({ "access-control-allow-origin": o, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "Authorization, Content-Type" });
+  const value = Number(text);
+  return value <= MAX_SAFE_NUMBER ? value : null;
+}
+
+/** Compares two 64-character hex strings without short-circuiting on the first mismatch. */
+export function equalHash64(first: string, second: string): boolean {
+  if (first.length !== 64 || second.length !== 64) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < 64; i++) {
+    diff |= first.charCodeAt(i) ^ second.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function isSafeInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function compareMarks(left: Mark, right: Mark): number {
+  if (left[0] !== right[0]) {
+    return left[0] - right[0];
+  }
+  return left[1] - right[1];
+}
+
+function nextMidnightUtc(now: number): number {
+  return (Math.floor(now / DAY_MS) + 1) * DAY_MS;
+}
+
+export function empty404(): Response {
+  return new Response(null, { status: 404, headers: BASE_HEADERS });
+}
+
+function empty204(extraHeaders?: Record<string, string>): Response {
+  const headers = extraHeaders ? { ...BASE_HEADERS, ...extraHeaders } : BASE_HEADERS;
+  return new Response(null, { status: 204, headers });
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...BASE_HEADERS, "content-type": "application/json" },
+  });
+}
+
+function badRequest(why: string): Response {
+  return jsonResponse({ why }, 400);
+}
+
+function binaryResponse(body: Uint8Array): Response {
+  return new Response(body, {
+    status: 200,
+    headers: { ...BASE_HEADERS, "content-type": "application/octet-stream" },
+  });
+}
+
+function applyCors(response: Response, allowedOrigin: string | null): Response {
+  // Never reveal CORS headers on a 404 refusal.
+  if (!allowedOrigin || response.status === 404) {
+    return response;
+  }
+  const headers = new Headers(response.headers);
+  headers.set("access-control-allow-origin", allowedOrigin);
+  headers.set("access-control-expose-headers", "nonlinear");
+  return new Response(response.body, { status: response.status, headers });
+}
+
+/** Recognizes Cloudflare or SQLite errors that mean the daily free-tier allowance ran out. */
+export function isDayUsedUp(error: unknown): boolean {
+  if (typeof error === "object" && error !== null) {
+    const details = error as { status?: unknown; code?: unknown };
+    if (details.status === 429 || details.code === 1027) {
+      return true;
     }
-    if (m === "GET" && seg[1] === "about") {
-      if (isHome) this.homeAt = now; else if (![...this.boxes.values()].some((b) => this.may(b, hash, "any"))) return this.stranger(req);
-      const lim = this.count(now, isHome, hash, null, "about"); if (lim) return lim;
-      return jsonRes({ speaks: [1], program: "nonlinear-online", version: "0.1.0", parts: ["box", "app", "wait"], ...(isHome && this.reqs.size ? { requests_today: Object.fromEntries(this.reqs) } : {}), limits: { piece: PIECE, frames: FRAMES, waiting: WAITING, places: PLACES, lines: null, stored: STORED, allowance: [{ of: "requests", most: REQS_DAY, used: null, ends_at: this.dayEnd }, { of: "rows", most: ROWS_DAY, used: null, ends_at: this.dayEnd }] } });
-    }
-    if (m === "PUT" || m === "DELETE" || (m === "POST" && seg[1] === "exchange")) {
-      this.homeAt = now; const lim = this.count(now, true, hash, null, m === "POST" ? "exchange" : m);
-      if (lim) { await drain(req); return lim; }
-      return m === "PUT" ? this.open(req, place) : m === "DELETE" ? this.close(req, place) : this.exchange(req);
-    }
-    const need = m === "POST" ? "put" : "take", box = this.boxes.get(place), o = req.headers.get("origin");
-    if (!box || (need === "put" && box.closed !== null) || !this.may(box, hash, need)) return this.stranger(req);
-    const cors = o === null ? null : box.appAt !== null && o === box.appAt ? o : ORIGIN.exec(o)?.[1] === (req.headers.get("host") ?? url.host) ? null : "bad";
-    if (cors === "bad") return this.stranger(req);
-    const lim = this.count(now, isHome, hash, place, need); if (lim) { await drain(req); return withCors(lim, cors); }
-    return withCors(m === "POST" ? await this.putMail(req, place, hash) : await this.after(req, url, place, [parseNum(seg[4]!)!, parseNum(seg[5]!)!], now, hash, box), cors);
   }
-  private async open(req: Request, place: string): Promise<Response> {
-    const raw = await readBody(req, BESIDE); if (raw instanceof Response) return raw;
-    let body: unknown; try { body = JSON.parse(dec.decode(raw)); } catch { body = null; }
-    if (!isObj(body) || !Array.isArray(body.doors)) return bad("That doesn't say how the place should be.");
-    if (body.kind !== "box") return bad("This carrier has only boxes.");
-    if (!body.doors.every((d) => isObj(d) && isHex64(d.hash) && (d.may === "take" || d.may === "put" || d.may === "both")) || (body.until != null && !isInt(body.until))) return bad("That doesn't say how the place should be.");
-    if (body.app_at != null && (typeof body.app_at !== "string" || !ORIGIN.test(body.app_at))) return bad("app_at isn't an address such as https://app.example.");
-    const doors = (body.doors as Door[]).map((d) => ({ hash: d.hash, may: d.may })), until = (body.until ?? null) as number | null, appAt = (body.app_at ?? null) as string | null;
-    this.sweep(this.now()); const cur = this.boxes.get(place);
-    if (cur) {
-      if (cur.closed !== null) return bad("This place was closed. Open another one.");
-      this.sql.exec("UPDATE boxes SET doors=?,until=?,app_at=? WHERE place=?", enc.encode(JSON.stringify(doors)), until, appAt, place);
-      cur.doors = doors; cur.until = until; cur.appAt = appAt;
-      for (const k of [...cur.looking.keys()]) if (!this.may(cur, k, "take")) cur.looking.delete(k);
-      this.wake(place);
-    } else if (this.boxes.size >= PLACES) return jsonRes({}, 507);
-    else { this.sql.exec("INSERT INTO boxes VALUES(?,?,?,NULL,?,0,0,0,0)", place, enc.encode(JSON.stringify(doors)), until, appAt); this.boxes.set(place, makeBox(doors, until, null, appAt)); }
-    return noBody();
+  let text = "";
+  if (error instanceof Error) {
+    text = error.message;
+  } else if (typeof error === "string") {
+    text = error;
   }
-  private async close(req: Request, place: string): Promise<Response> {
-    const raw = await readBody(req, PIECE); if (raw instanceof Response) return raw;
-    const h = raw.length ? parseHead(raw) : null;
-    if (raw.length && (!h || h.mailbox !== place || h.way !== "to_phone")) return bad("The last frame doesn't belong to this place.");
-    const at = this.now(); this.sweep(at); const box = this.boxes.get(place); if (!box || box.closed !== null) return noBody();
-    const next = this.stored - (box.mail + box.down) + raw.length; if (next > STORED) return jsonRes({}, 507);
-    this.ctx.storage.transactionSync(() => {
-      this.sql.exec("DELETE FROM frames WHERE place=?", place);
-      if (h) { this.sql.exec("INSERT INTO frames VALUES(?,0,?,?,?,?,?)", place, h.series, h.n, h.fresh ? 1 : 0, raw, at); this.sql.exec("UPDATE boxes SET closed=? WHERE place=?", at, place); }
-      else this.sql.exec("DELETE FROM boxes WHERE place=?", place);
-    });
-    this.stored = next;
-    if (h) { box.closed = at; box.mail = 0; box.down = raw.length; box.top = [h.series, h.n]; } else { this.boxes.delete(place); this.reqs.delete(place); }
-    this.wake(place); return noBody();
+  return DAY_LIMIT_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+/** Turns runtime or database errors into a carrier 429 or 503 without leaking fault details. */
+export function errorResponse(error: unknown, now: number): Response {
+  if (isDayUsedUp(error)) {
+    return jsonResponse({ until: nextMidnightUtc(now) }, 429);
   }
-  private async putMail(req: Request, place: string, hash: string): Promise<Response> {
-    const raw = await readBody(req, PIECE); if (raw instanceof Response) return raw;
-    const at = this.now(); this.sweep(at); const box = this.boxes.get(place), h = parseHead(raw);
-    if (!box || box.closed !== null || !this.may(box, hash, "put")) return this.stranger(req);
-    if (!h || h.mailbox !== place || h.way !== "to_mac") return bad("That isn't a frame to the home for this place.");
-    if (cmp([h.series, h.n], box.taken) <= 0 || this.has(place, 1, h.series, h.n)) return jsonRes({ taken: "before" });
-    if (box.mail + raw.length > WAITING || this.stored + raw.length > STORED) return jsonRes({}, 507);
-    this.sql.exec("INSERT INTO frames VALUES(?,1,?,?,?,?,?)", place, h.series, h.n, h.fresh ? 1 : 0, raw, at);
-    box.mail += raw.length; this.stored += raw.length; return jsonRes({ taken: "new" });
+  return jsonResponse({ error: "Temporarily unavailable. Try again later." }, 503);
+}
+
+/**
+ * Reads a request body up to `most` bytes, draining extra bytes up to patience so the caller
+ * receives the HTTP refusal instead of a reset connection. Stops after `timeoutMs`.
+ */
+async function readBody(
+  request: Request,
+  most: number,
+  reportedMost = most,
+  timeoutMs = BODY_TIMEOUT_MS,
+): Promise<Uint8Array | Response> {
+  if (!request.body) {
+    return new Uint8Array(0);
   }
-  private async exchange(req: Request): Promise<Response> {
-    const raw = await readBody(req, PATIENCE, TOGETHER); if (raw instanceof Response) return raw;
-    const up = unbundle(raw); if (!up) return bad("That isn't a bundle, or a part of it is missing.");
-    if (up.beside > BESIDE || up.frameBytes > TOGETHER) return jsonRes({ most: TOGETHER }, 413);
-    const marks = (v: unknown) => v === undefined ? [] : !Array.isArray(v) || !v.every((x) => isObj(x) && isHex64(x.place) && isInt(x.series) && isInt(x.n) && x.n >= 0 && x.n <= NUM) ? null : (v as Array<{ place: string; series: number; n: number }>).filter((x) => x.series >= 0).map((x) => ({ place: x.place, mark: [x.series, x.n] as Mark }));
-    const taken = marks(up.first.taken), again = marks(up.first.send_again); if (!taken || !again) return bad("That isn't a bundle, or a part of it is missing.");
-    const at = this.now(), notTaken: Array<{ frame: number; why: string }> = [], woken = new Set<string>(); this.sweep(at);
-    this.ctx.storage.transactionSync(() => {
-      for (const t of taken) {
-        const b = this.boxes.get(t.place); if (!b || b.closed !== null || cmp(t.mark, b.taken) <= 0) continue;
-        const g = this.del("DELETE FROM frames WHERE place=? AND way=1 AND (series,n)<=(?,?) RETURNING LENGTH(bytes) AS l", t.place, t.mark[0], t.mark[1]);
-        this.sql.exec("UPDATE boxes SET taken_series=?,taken_n=? WHERE place=?", t.mark[0], t.mark[1], t.place); b.taken = t.mark; b.mail -= g; this.stored -= g;
+  const reader = request.body.getReader();
+  const patienceLimit = Math.max(MAX_PATIENCE_BYTES, most);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timedOut = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), timeoutMs);
+  });
+
+  try {
+    for (;;) {
+      const next = await Promise.race([reader.read(), timedOut]);
+      if (next === "timeout") {
+        await reader.cancel().catch(() => {});
+        return badRequest("It took too long to arrive. Send it again.");
       }
-      for (const a of again) { const b = this.boxes.get(a.place); if (b && b.closed === null) { const g = this.del("DELETE FROM frames WHERE place=? AND way=1 AND series=? AND n=? RETURNING LENGTH(bytes) AS l", a.place, a.mark[0], a.mark[1]); b.mail -= g; this.stored -= g; } }
-      for (let i = 0; i < up.frames.length; i++) {
-        const f = up.frames[i]!, h = parseHead(f), b = h ? this.boxes.get(h.mailbox) : undefined;
-        if (!h || (b && b.closed === null && h.way !== "to_phone")) { notTaken.push({ frame: i, why: "misfit" }); continue; }
-        if (!b || b.closed !== null) { notTaken.push({ frame: i, why: "no_place" }); continue; }
-        const mark: Mark = [h.series, h.n]; if (cmp(mark, b.fresh) < 0 || this.has(h.mailbox, 0, h.series, h.n)) continue;
-        if (f.length > PIECE || this.stored + f.length > STORED) { notTaken.push({ frame: i, why: f.length > PIECE ? "too_big" : "full" }); continue; }
-        this.sql.exec("INSERT INTO frames VALUES(?,0,?,?,?,?,?)", h.mailbox, h.series, h.n, h.fresh ? 1 : 0, f, at);
-        b.down += f.length; this.stored += f.length; if (cmp(mark, b.top) > 0) b.top = mark;
-        if (h.fresh) {
-          const [p, of] = h.piece, firstN = h.n - p + 1, firstMark: Mark = [h.series, firstN];
-          const rows = of === 1 ? null : this.sql.exec<{ n: number; fresh: number; h: ArrayBuffer }>("SELECT n,fresh,substr(bytes,1,1002) AS h FROM frames WHERE place=? AND way=0 AND series=? AND n BETWEEN ? AND ?", h.mailbox, h.series, firstN, firstN + of - 1).toArray();
-          const whole = rows === null || (rows.length === of && rows.every((r) => { const rh = r.fresh === 1 ? parseHead(new Uint8Array(r.h)) : null; return rh !== null && rh.piece[0] === r.n - firstN + 1 && rh.piece[1] === of; }));
-          if (whole && cmp(firstMark, b.fresh) > 0) {
-            const g = this.del("DELETE FROM frames WHERE place=? AND way=0 AND (series,n)<(?,?) RETURNING LENGTH(bytes) AS l", h.mailbox, h.series, firstN);
-            this.sql.exec("UPDATE boxes SET fresh_series=?,fresh_n=? WHERE place=?", h.series, firstN, h.mailbox); b.fresh = firstMark; b.down -= g; this.stored -= g;
-          }
+      if (next.done) {
+        break;
+      }
+      total += next.value.byteLength;
+      if (total > patienceLimit) {
+        await reader.cancel().catch(() => {});
+        return jsonResponse({ most: reportedMost }, 413);
+      }
+      if (total <= most) {
+        chunks.push(next.value);
+      } else {
+        chunks.length = 0;
+      }
+    }
+  } catch {
+    return badRequest("Not all of it arrived. Send it again.");
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (total > most) {
+    return jsonResponse({ most: reportedMost }, 413);
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
+
+export async function drain(request: Request, timeoutMs = workerBodyTimeoutMs): Promise<void> {
+  if (request.body && !request.bodyUsed) {
+    await readBody(request, 0, 0, timeoutMs);
+  }
+}
+
+/** Parses and validates a frame's open JSON head, rejecting duplicate keys and float integers. */
+function parseHead(bytes: Uint8Array): FrameHead | null {
+  if (bytes.length < 2) {
+    return null;
+  }
+  const headLength = (bytes[0]! << 8) | bytes[1]!;
+  if (headLength > 1000 || bytes.length < 2 + headLength) {
+    return null;
+  }
+
+  let headText: string;
+  let parsed: unknown;
+  try {
+    headText = textDecoder.decode(bytes.subarray(2, 2 + headLength));
+    parsed = JSON.parse(headText);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) {
+    return null;
+  }
+
+  // JSON.parse accepts duplicate keys and float forms like 7.0; scan top-level tokens directly.
+  const tokens = headText.match(JSON_TOKENS) ?? [];
+  const seenKeys = new Set<string>();
+  let depth = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (token === "{" || token === "[") {
+      depth++;
+    } else if (token === "}" || token === "]") {
+      depth--;
+    } else if (depth === 1 && tokens[i + 1] === ":") {
+      const key = JSON.parse(token) as string;
+      if (seenKeys.has(key)) {
+        return null;
+      }
+      if ((key === "v" || key === "series" || key === "n") && !PLAIN_NUMBER.test(tokens[i + 2] ?? "")) {
+        return null;
+      }
+      if (key === "piece") {
+        const firstPart = tokens[i + 3] ?? "";
+        const secondPart = tokens[i + 5] ?? "";
+        if (!PLAIN_NUMBER.test(firstPart) || !PLAIN_NUMBER.test(secondPart)) {
+          return null;
         }
-        woken.add(h.mailbox);
       }
-    });
-    for (const p of woken) this.wake(p);
-    const ids = [...this.boxes.keys()].sort(), turns = ids.filter((id) => this.boxes.get(id)!.mail > 0).map((p) => ({ p, q: this.sql.exec<{ series: number; n: number; len: number }>("SELECT series,n,LENGTH(bytes) AS len FROM frames WHERE place=? AND way=1 ORDER BY series,n LIMIT ?", p, FRAMES + 1).toArray() })).filter((t) => t.q.length > 0);
-    const skip = this.lastPlace ? turns.findIndex((t) => t.p > this.lastPlace) : -1; if (skip > 0) turns.push(...turns.splice(0, skip));
-    const mail: Uint8Array[] = []; let bytes = 0, more = false;
-    while (turns.length) {
-      const t = turns.shift()!, r = t.q.shift()!;
-      if (mail.length === FRAMES || (bytes + r.len > TOGETHER && mail.length > 0)) { more = true; break; }
-      bytes += r.len; this.lastPlace = t.p;
-      mail.push(new Uint8Array(this.sql.exec<{ bytes: ArrayBuffer }>("SELECT bytes FROM frames WHERE place=? AND way=1 AND series=? AND n=?", t.p, r.series, r.n).one().bytes));
-      if (t.q.length) turns.push(t);
+      seenKeys.add(key);
     }
-    return binRes(bundle({ now: at, looking: ids.filter((id) => [...this.boxes.get(id)!.looking.values()].some((l) => l.active > 0 || l.ended + LOOKED > at)), strangers: this.strangers, not_taken: notTaken, more }, mail));
   }
-  private async after(req: Request, url: URL, place: string, from: Mark, now: number, hash: string, first: Box): Promise<Response> {
-    const rw = url.searchParams.get("wait") ?? "", waitEnd = now + (DIGITS.test(rw) ? Math.min(Number(rw), WAIT_MOST) : 0) * 1000;
-    const entry = url.searchParams.get("looking") === "1" ? (first.looking.get(hash) ?? first.looking.set(hash, { active: 0, ended: 0 }).get(hash)!) : null;
-    if (entry) entry.active++; else first.looking.delete(hash);
+
+  const { v, mailbox, way, series, n, piece, fresh } = parsed;
+  if (v !== 1 || !isHex64(mailbox)) {
+    return null;
+  }
+  if (way !== "to_phone" && way !== "to_mac" && way !== "to_all") {
+    return null;
+  }
+  if (!isSafeInt(series) || series < 0 || series > MAX_SAFE_NUMBER) {
+    return null;
+  }
+  if (!isSafeInt(n) || n < 1 || n > MAX_SAFE_NUMBER) {
+    return null;
+  }
+  if (typeof fresh !== "boolean" || !Array.isArray(piece) || piece.length !== 2) {
+    return null;
+  }
+  const [pieceIndex, pieceCount] = piece as [unknown, unknown];
+  if (!isSafeInt(pieceIndex) || !isSafeInt(pieceCount)) {
+    return null;
+  }
+  if (pieceIndex < 1 || pieceIndex > pieceCount || pieceCount > 65535 || pieceIndex > n) {
+    return null;
+  }
+  return {
+    mailbox,
+    way,
+    series,
+    n,
+    piece: [pieceIndex, pieceCount],
+    fresh,
+  };
+}
+
+function packBundle(first: unknown, frames: Uint8Array[]): Uint8Array {
+  const parts = [textEncoder.encode(JSON.stringify(first)), ...frames];
+  let totalBytes = 0;
+  for (const part of parts) {
+    totalBytes += 4 + part.length;
+  }
+  const output = new Uint8Array(totalBytes);
+  const view = new DataView(output.buffer);
+  let offset = 0;
+  for (const part of parts) {
+    view.setUint32(offset, part.length, false);
+    output.set(part, offset + 4);
+    offset += 4 + part.length;
+  }
+  return output;
+}
+
+type Unbundled = {
+  first: Record<string, unknown>;
+  frames: Uint8Array[];
+  beside: number;
+  frameBytes: number;
+};
+
+function unpackBundle(buffer: Uint8Array): Unbundled | null {
+  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  const parts: Uint8Array[] = [];
+  let offset = 0;
+  while (offset < buffer.length) {
+    if (offset + 4 > buffer.length || parts.length > MAX_FRAMES) {
+      return null;
+    }
+    const partLength = view.getUint32(offset, false);
+    if (offset + 4 + partLength > buffer.length) {
+      return null;
+    }
+    parts.push(buffer.subarray(offset + 4, offset + 4 + partLength));
+    offset += 4 + partLength;
+  }
+  if (parts.length === 0) {
+    return null;
+  }
+
+  let first: unknown;
+  try {
+    first = JSON.parse(textDecoder.decode(parts[0]!));
+  } catch {
+    return null;
+  }
+  if (!isRecord(first)) {
+    return null;
+  }
+
+  const frames = parts.slice(1);
+  let frameBytes = 0;
+  for (const frame of frames) {
+    frameBytes += frame.length;
+  }
+  return {
+    first,
+    frames,
+    beside: buffer.length - frameBytes,
+    frameBytes,
+  };
+}
+
+function createBoxState(
+  doors: Door[],
+  until: number | null,
+  closed: number | null,
+  appAt: string | null,
+  taken: Mark = [0, 0],
+  fresh: Mark = [0, 0],
+  top: Mark | null = null,
+  mailLoaded = false,
+): BoxState {
+  return {
+    doors,
+    until,
+    closed,
+    appAt,
+    taken,
+    fresh,
+    top,
+    mailLoaded,
+    mailBytes: 0,
+    mailCount: 0,
+    looking: new Map(),
+  };
+}
+
+type MailMarkEntry = {
+  place: string;
+  mark: Mark;
+};
+
+function parseMarkList(value: unknown): MailMarkEntry[] | null {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const entries: MailMarkEntry[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || !isHex64(item.place) || !isSafeInt(item.series) || !isSafeInt(item.n)) {
+      return null;
+    }
+    if (item.n < 0 || item.n > MAX_SAFE_NUMBER) {
+      return null;
+    }
+    // Negative series are accepted and ignored to match the Rust carrier.
+    if (item.series >= 0) {
+      entries.push({ place: item.place, mark: [item.series, item.n] });
+    }
+  }
+  return entries;
+}
+
+export class Boxes extends DurableObject<Env> {
+  now: () => number = () => Date.now();
+  databaseSize: () => number = () => this.sql.databaseSize;
+  bodyTimeoutMs = BODY_TIMEOUT_MS;
+  dayEnd = 0;
+  dayReqs = 0;
+
+  private sql: SqlStorage;
+  private boxes = new Map<string, BoxState>();
+  private waiters = new Map<string, Set<() => void>>();
+  private requestsByPlace = new Map<string, number>();
+  private homeAt: number | null = null;
+  private strangers = 0;
+  private lastPlace = "";
+  private loaded = false;
+  private metaSavedAt = -Infinity;
+  private metaDirty = false;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(CREATE_SCHEMA_SQL);
+    this.load();
+  }
+
+  /** Reloads box metadata and the single meta row without scanning the frames table. */
+  load(): void {
+    const previousLooking = new Map<string, Map<string, LookingEntry>>();
+    for (const [place, box] of this.boxes) {
+      if (box.looking.size > 0) {
+        previousLooking.set(place, box.looking);
+      }
+    }
+
+    this.boxes.clear();
+    this.requestsByPlace.clear();
+    this.homeAt = null;
+    this.strangers = 0;
+    this.dayEnd = 0;
+    this.dayReqs = 0;
+    this.metaSavedAt = -Infinity;
+    this.metaDirty = false;
+
+    for (const row of this.sql.exec<BoxRow>("SELECT * FROM boxes")) {
+      const doors = JSON.parse(textDecoder.decode(new Uint8Array(row.doors))) as Door[];
+      const box = createBoxState(
+        doors,
+        row.until,
+        row.closed,
+        row.app_at,
+        [row.taken_series, row.taken_n],
+        [row.fresh_series, row.fresh_n],
+        null,
+        false,
+      );
+      const savedLooking = previousLooking.get(row.place);
+      if (savedLooking) {
+        box.looking = savedLooking;
+      }
+      this.boxes.set(row.place, box);
+    }
+
+    const meta = this.sql
+      .exec<MetaRow>(
+        "SELECT home_at, strangers, day_end, day_reqs, reqs, saved_at FROM meta WHERE id = 1",
+      )
+      .toArray()[0];
+    if (meta) {
+      this.homeAt = meta.home_at;
+      this.strangers = meta.strangers;
+      this.dayEnd = meta.day_end;
+      this.dayReqs = meta.day_reqs;
+      this.metaSavedAt = meta.saved_at;
+      const counts = JSON.parse(meta.reqs) as Record<string, number>;
+      for (const [place, count] of Object.entries(counts)) {
+        if (this.boxes.has(place)) {
+          this.requestsByPlace.set(place, count);
+        }
+      }
+    }
+    this.loaded = true;
+  }
+
+  private reloadAfterFault(): void {
+    this.loaded = false;
+    try {
+      this.load();
+    } catch {
+      // Leave loaded false so the next call retries once storage recovers.
+    }
+  }
+
+  /** Loads mail count and bytes for one box by primary key prefix (place, way = 1). */
+  private ensureMailCounts(place: string, box: BoxState): void {
+    if (box.mailLoaded) {
+      return;
+    }
+    const row = this.sql
+      .exec<{ count: number; bytes: number }>(
+        "SELECT COUNT(*) AS count, COALESCE(SUM(LENGTH(bytes)), 0) AS bytes " +
+          "FROM frames WHERE place = ? AND way = 1",
+        place,
+      )
+      .one();
+    box.mailCount = row.count;
+    box.mailBytes = row.bytes;
+    box.mailLoaded = true;
+  }
+
+  /** Persists the single meta row at most once per minute, and only on authenticated calls. */
+  private flushMeta(now: number): void {
+    if (!this.metaDirty || now - this.metaSavedAt < META_FLUSH_INTERVAL_MS) {
+      return;
+    }
+    this.sql.exec(
+      "INSERT OR REPLACE INTO meta VALUES (1, ?, ?, ?, ?, ?, ?)",
+      this.homeAt,
+      this.strangers,
+      this.dayEnd,
+      this.dayReqs,
+      JSON.stringify(Object.fromEntries(this.requestsByPlace)),
+      now,
+    );
+    this.metaSavedAt = now;
+    this.metaDirty = false;
+  }
+
+  private hasPermission(box: BoxState, keyHash: string, need: "take" | "put" | "any"): boolean {
+    return box.doors.some(
+      (door) =>
+        equalHash64(door.hash, keyHash) &&
+        (need === "any" || door.may === "both" || door.may === need),
+    );
+  }
+
+  private hasFrame(place: string, way: number, series: number, n: number): boolean {
+    const rows = this.sql
+      .exec(
+        "SELECT 1 FROM frames WHERE place = ? AND way = ? AND series = ? AND n = ?",
+        place,
+        way,
+        series,
+        n,
+      )
+      .toArray();
+    return rows.length > 0;
+  }
+
+  private deleteFrames(query: string, ...args: unknown[]): { count: number; bytes: number } {
+    const rows = this.sql.exec<{ len: number }>(query, ...args).toArray();
+    let bytes = 0;
+    for (const row of rows) {
+      bytes += row.len;
+    }
+    return { count: rows.length, bytes };
+  }
+
+  private wakeWaiters(place: string): void {
+    const listeners = this.waiters.get(place);
+    this.waiters.delete(place);
+    if (!listeners) {
+      return;
+    }
+    for (const notify of listeners) {
+      notify();
+    }
+  }
+
+  private rejectStranger(request: Request): Promise<Response> {
+    this.strangers++;
+    this.metaDirty = true;
+    return drain(request, this.bodyTimeoutMs).then(empty404);
+  }
+
+  /** Removes boxes whose explicit `until` time has passed. */
+  private sweepExpired(now: number): void {
+    for (const [place, box] of this.boxes) {
+      if (box.until === null || box.until > now) {
+        continue;
+      }
+      try {
+        this.ctx.storage.transactionSync(() => {
+          this.sql.exec("DELETE FROM frames WHERE place = ?", place);
+          this.sql.exec("DELETE FROM boxes WHERE place = ?", place);
+        });
+      } catch (error) {
+        this.reloadAfterFault();
+        throw error;
+      }
+      this.boxes.delete(place);
+      if (this.requestsByPlace.delete(place)) {
+        this.metaDirty = true;
+      }
+      this.wakeWaiters(place);
+    }
+  }
+
+  private countRequest(
+    now: number,
+    isHome: boolean,
+    keyHash: string,
+    place: string | null,
+    kind: string,
+  ): Response | null {
+    if (now >= this.dayEnd) {
+      this.dayEnd = nextMidnightUtc(now);
+      this.dayReqs = 0;
+      this.requestsByPlace.clear();
+      this.metaDirty = true;
+    }
+    // Keep about, PUT, and DELETE open for the home so it can inspect and close a busy door.
+    const isHomeEscape = isHome && (kind === "about" || kind === "PUT" || kind === "DELETE");
+    if (this.dayReqs >= REQUESTS_PER_DAY && !isHomeEscape) {
+      return jsonResponse({ until: this.dayEnd }, 429);
+    }
+    this.dayReqs++;
+    this.metaDirty = true;
+    if (place) {
+      this.requestsByPlace.set(place, (this.requestsByPlace.get(place) ?? 0) + 1);
+    } else if (kind === "about" && !isHome) {
+      for (const [boxPlace, box] of this.boxes) {
+        if (this.hasPermission(box, keyHash, "any")) {
+          this.requestsByPlace.set(boxPlace, (this.requestsByPlace.get(boxPlace) ?? 0) + 1);
+        }
+      }
+    }
+    return null;
+  }
+
+  override async fetch(request: Request): Promise<Response> {
+    try {
+      if (!this.loaded) {
+        this.load();
+      }
+      return await this.handle(request);
+    } catch (error) {
+      await drain(request, this.bodyTimeoutMs).catch(() => {});
+      return errorResponse(error, this.now());
+    }
+  }
+
+  private async handle(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const segments = url.pathname.split("/").slice(1);
+    const method = request.method;
+    const keyHash = request.headers.get("x-nl-hash") ?? "";
+    const isHome = request.headers.get("x-nl-home") === "1";
+    const now = this.now();
+    const place = segments[2] ?? "";
+    this.sweepExpired(now);
+
+    if (method === "OPTIONS") {
+      return this.handlePreflight(request, place);
+    }
+    if (method === "GET" && segments[1] === "about") {
+      return this.handleAbout(request, isHome, keyHash, now);
+    }
+    if (method === "PUT" || method === "DELETE" || (method === "POST" && segments[1] === "exchange")) {
+      return this.handleHomeCall(request, method, place, keyHash, now);
+    }
+    return this.handleDoorCall(request, url, method, segments, place, isHome, keyHash, now);
+  }
+
+  private handlePreflight(request: Request, place: string): Response | Promise<Response> {
+    const box = this.boxes.get(place);
+    const origin = request.headers.get("origin");
+    if (!box || !origin || box.appAt !== origin) {
+      return this.rejectStranger(request);
+    }
+    return empty204({
+      "access-control-allow-origin": origin,
+      "access-control-allow-methods": "GET, POST",
+      "access-control-allow-headers": "Authorization, Content-Type",
+    });
+  }
+
+  private handleAbout(
+    request: Request,
+    isHome: boolean,
+    keyHash: string,
+    now: number,
+  ): Response | Promise<Response> {
+    if (isHome) {
+      this.homeAt = now;
+      this.metaDirty = true;
+    } else {
+      const knowsDoor = [...this.boxes.values()].some((box) =>
+        this.hasPermission(box, keyHash, "any"),
+      );
+      if (!knowsDoor) {
+        return this.rejectStranger(request);
+      }
+    }
+    const limited = this.countRequest(now, isHome, keyHash, null, "about");
+    if (limited) {
+      return limited;
+    }
+    this.flushMeta(now);
+
+    const extraHomeFields =
+      isHome && this.requestsByPlace.size > 0
+        ? { requests_today: Object.fromEntries(this.requestsByPlace) }
+        : {};
+    return jsonResponse({
+      speaks: [1],
+      program: "nonlinear-online",
+      version: "0.1.0",
+      parts: ["box", "app", "wait"],
+      ...extraHomeFields,
+      limits: {
+        piece: MAX_PIECE_BYTES,
+        frames: MAX_FRAMES,
+        waiting: MAX_WAITING_BYTES,
+        places: MAX_PLACES,
+        lines: null,
+        stored: MAX_STORED_BYTES,
+        allowance: [
+          { of: "requests", most: REQUESTS_PER_DAY, used: null, ends_at: this.dayEnd },
+          { of: "rows", most: ROWS_PER_DAY, used: null, ends_at: this.dayEnd },
+        ],
+      },
+    });
+  }
+
+  private async handleHomeCall(
+    request: Request,
+    method: string,
+    place: string,
+    keyHash: string,
+    now: number,
+  ): Promise<Response> {
+    this.homeAt = now;
+    this.metaDirty = true;
+    const callKind = method === "POST" ? "exchange" : method;
+    const limited = this.countRequest(now, true, keyHash, null, callKind);
+    if (limited) {
+      await drain(request, this.bodyTimeoutMs);
+      return limited;
+    }
+
+    let response: Response;
+    if (method === "PUT") {
+      response = await this.openPlace(request, place);
+    } else if (method === "DELETE") {
+      response = await this.closePlace(request, place);
+    } else {
+      response = await this.exchange(request);
+    }
+    if (response.status === 200 || response.status === 204) {
+      this.flushMeta(this.now());
+    }
+    return response;
+  }
+
+  private async handleDoorCall(
+    request: Request,
+    url: URL,
+    method: string,
+    segments: string[],
+    place: string,
+    isHome: boolean,
+    keyHash: string,
+    now: number,
+  ): Promise<Response> {
+    const need = method === "POST" ? "put" : "take";
+    const box = this.boxes.get(place);
+    if (!box || (need === "put" && box.closed !== null) || !this.hasPermission(box, keyHash, need)) {
+      return this.rejectStranger(request);
+    }
+
+    const origin = request.headers.get("origin");
+    const host = request.headers.get("host") ?? url.host;
+    let allowedOrigin: string | null = null;
+    if (origin !== null) {
+      if (box.appAt !== null && origin === box.appAt) {
+        allowedOrigin = origin;
+      } else if (ORIGIN_PATTERN.exec(origin)?.[1] !== host) {
+        return this.rejectStranger(request);
+      }
+    }
+
+    const limited = this.countRequest(now, isHome, keyHash, place, need);
+    if (limited) {
+      await drain(request, this.bodyTimeoutMs);
+      return applyCors(limited, allowedOrigin);
+    }
+
+    let response: Response;
+    if (method === "POST") {
+      response = await this.putMail(request, place, keyHash);
+    } else {
+      const fromMark: Mark = [parseWholeNumber(segments[4]!)!, parseWholeNumber(segments[5]!)!];
+      response = await this.readAfter(request, url, place, fromMark, now, keyHash, box);
+    }
+    if (response.status === 200 || response.status === 204) {
+      this.flushMeta(this.now());
+    }
+    return applyCors(response, allowedOrigin);
+  }
+
+  private async openPlace(request: Request, place: string): Promise<Response> {
+    const raw = await readBody(request, MAX_BESIDE_BYTES, MAX_BESIDE_BYTES, this.bodyTimeoutMs);
+    if (raw instanceof Response) {
+      return raw;
+    }
+
+    let body: unknown = null;
+    try {
+      body = JSON.parse(textDecoder.decode(raw));
+    } catch {
+      body = null;
+    }
+    if (!isRecord(body) || !Array.isArray(body.doors)) {
+      return badRequest("That doesn't say how the place should be.");
+    }
+    if (body.kind !== "box") {
+      return badRequest("This carrier has only boxes.");
+    }
+
+    const doorsValid = body.doors.every(
+      (door) =>
+        isRecord(door) &&
+        isHex64(door.hash) &&
+        (door.may === "take" || door.may === "put" || door.may === "both"),
+    );
+    if (!doorsValid || (body.until != null && !isSafeInt(body.until))) {
+      return badRequest("That doesn't say how the place should be.");
+    }
+    if (body.app_at != null && (typeof body.app_at !== "string" || !ORIGIN_PATTERN.test(body.app_at))) {
+      return badRequest("app_at isn't an address such as https://app.example.");
+    }
+
+    const doors: Door[] = (body.doors as Door[]).map((door) => ({
+      hash: door.hash,
+      may: door.may,
+    }));
+    const until = (body.until ?? null) as number | null;
+    const appAt = (body.app_at ?? null) as string | null;
+    const doorsBlob = textEncoder.encode(JSON.stringify(doors));
+
+    this.sweepExpired(this.now());
+    const existing = this.boxes.get(place);
+    if (existing) {
+      if (existing.closed !== null) {
+        return badRequest("This place was closed. Open another one.");
+      }
+      this.sql.exec(
+        "UPDATE boxes SET doors = ?, until = ?, app_at = ? WHERE place = ?",
+        doorsBlob,
+        until,
+        appAt,
+        place,
+      );
+      existing.doors = doors;
+      existing.until = until;
+      existing.appAt = appAt;
+      for (const lookingKey of [...existing.looking.keys()]) {
+        if (!this.hasPermission(existing, lookingKey, "take")) {
+          existing.looking.delete(lookingKey);
+        }
+      }
+      this.wakeWaiters(place);
+      return empty204();
+    }
+
+    if (this.boxes.size >= MAX_PLACES) {
+      return jsonResponse({}, 507);
+    }
+    this.sql.exec(
+      "INSERT INTO boxes VALUES (?, ?, ?, NULL, ?, 0, 0, 0, 0)",
+      place,
+      doorsBlob,
+      until,
+      appAt,
+    );
+    const created = createBoxState(doors, until, null, appAt, [0, 0], [0, 0], [0, 0], true);
+    this.boxes.set(place, created);
+    return empty204();
+  }
+
+  private async closePlace(request: Request, place: string): Promise<Response> {
+    const raw = await readBody(request, MAX_PIECE_BYTES, MAX_PIECE_BYTES, this.bodyTimeoutMs);
+    if (raw instanceof Response) {
+      return raw;
+    }
+
+    const lastHead = raw.length > 0 ? parseHead(raw) : null;
+    if (raw.length > 0 && (!lastHead || lastHead.mailbox !== place || lastHead.way !== "to_phone")) {
+      return badRequest("The last frame doesn't belong to this place.");
+    }
+
+    const at = this.now();
+    this.sweepExpired(at);
+    const box = this.boxes.get(place);
+    // On an already-closed box, another frame changes nothing; an empty DELETE removes it.
+    if (!box || (box.closed !== null && lastHead !== null)) {
+      return empty204();
+    }
+
+    if (lastHead && this.databaseSize() + raw.length > MAX_STORED_BYTES) {
+      const currentBytes = this.sql
+        .exec<{ bytes: number }>(
+          "SELECT COALESCE(SUM(LENGTH(bytes)), 0) AS bytes FROM frames WHERE place = ?",
+          place,
+        )
+        .one().bytes;
+      if (this.databaseSize() - currentBytes + raw.length > MAX_STORED_BYTES) {
+        return jsonResponse({}, 507);
+      }
+    }
+
+    try {
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("DELETE FROM frames WHERE place = ?", place);
+        if (lastHead) {
+          this.sql.exec(
+            "INSERT INTO frames VALUES (?, 0, ?, ?, ?, ?, ?)",
+            place,
+            lastHead.series,
+            lastHead.n,
+            lastHead.fresh ? 1 : 0,
+            raw,
+            at,
+          );
+          this.sql.exec("UPDATE boxes SET closed = ? WHERE place = ?", at, place);
+        } else {
+          this.sql.exec("DELETE FROM boxes WHERE place = ?", place);
+        }
+      });
+    } catch (error) {
+      this.reloadAfterFault();
+      throw error;
+    }
+
+    if (lastHead) {
+      box.closed = at;
+      box.mailLoaded = true;
+      box.mailBytes = 0;
+      box.mailCount = 0;
+      box.top = [lastHead.series, lastHead.n];
+    } else {
+      this.boxes.delete(place);
+      if (this.requestsByPlace.delete(place)) {
+        this.metaDirty = true;
+      }
+    }
+    this.wakeWaiters(place);
+    return empty204();
+  }
+
+  private async putMail(request: Request, place: string, keyHash: string): Promise<Response> {
+    const raw = await readBody(request, MAX_PIECE_BYTES, MAX_PIECE_BYTES, this.bodyTimeoutMs);
+    if (raw instanceof Response) {
+      return raw;
+    }
+
+    const at = this.now();
+    this.sweepExpired(at);
+    // Re-check door permissions after awaiting the body in case the home revoked them mid-upload.
+    const box = this.boxes.get(place);
+    if (!box || box.closed !== null || !this.hasPermission(box, keyHash, "put")) {
+      return this.rejectStranger(request);
+    }
+
+    const head = parseHead(raw);
+    if (!head || head.mailbox !== place || head.way !== "to_mac") {
+      return badRequest("That isn't a frame to the home for this place.");
+    }
+    if (
+      compareMarks([head.series, head.n], box.taken) <= 0 ||
+      this.hasFrame(place, 1, head.series, head.n)
+    ) {
+      return jsonResponse({ taken: "before" });
+    }
+
+    this.ensureMailCounts(place, box);
+    if (
+      box.mailCount >= MAX_FRAMES ||
+      box.mailBytes + raw.length > MAX_WAITING_BYTES ||
+      this.databaseSize() + raw.length > MAX_STORED_BYTES
+    ) {
+      return jsonResponse({}, 507);
+    }
+
+    this.sql.exec(
+      "INSERT INTO frames VALUES (?, 1, ?, ?, ?, ?, ?)",
+      place,
+      head.series,
+      head.n,
+      head.fresh ? 1 : 0,
+      raw,
+      at,
+    );
+    box.mailCount++;
+    box.mailBytes += raw.length;
+    return jsonResponse({ taken: "new" });
+  }
+
+  private async exchange(request: Request): Promise<Response> {
+    const raw = await readBody(
+      request,
+      MAX_PATIENCE_BYTES,
+      MAX_TOGETHER_BYTES,
+      this.bodyTimeoutMs,
+    );
+    if (raw instanceof Response) {
+      return raw;
+    }
+
+    const uploaded = unpackBundle(raw);
+    if (!uploaded) {
+      return badRequest("That isn't a bundle, or a part of it is missing.");
+    }
+    if (uploaded.beside > MAX_BESIDE_BYTES || uploaded.frameBytes > MAX_TOGETHER_BYTES) {
+      return jsonResponse({ most: MAX_TOGETHER_BYTES }, 413);
+    }
+
+    const takenList = parseMarkList(uploaded.first.taken);
+    const sendAgainList = parseMarkList(uploaded.first.send_again);
+    if (!takenList || !sendAgainList) {
+      return badRequest("That isn't a bundle, or a part of it is missing.");
+    }
+
+    const at = this.now();
+    const notTaken: Array<{ frame: number; why: string }> = [];
+    const wokenPlaces = new Set<string>();
+    this.sweepExpired(at);
+    const baseSize = this.databaseSize();
+    let netDelta = 0;
+
+    try {
+      this.ctx.storage.transactionSync(() => {
+        netDelta -= this.applyTakenMarks(takenList);
+        netDelta -= this.applySendAgainMarks(sendAgainList);
+        this.applyOutgoingFrames(uploaded.frames, at, baseSize, netDelta, notTaken, wokenPlaces);
+      });
+    } catch (error) {
+      this.reloadAfterFault();
+      throw error;
+    }
+
+    for (const place of wokenPlaces) {
+      this.wakeWaiters(place);
+    }
+    return this.buildExchangeResponse(at, notTaken);
+  }
+
+  private applyTakenMarks(takenList: MailMarkEntry[]): number {
+    let freedBytes = 0;
+    for (const entry of takenList) {
+      const box = this.boxes.get(entry.place);
+      if (!box || box.closed !== null || compareMarks(entry.mark, box.taken) <= 0) {
+        continue;
+      }
+      const gone = this.deleteFrames(
+        "DELETE FROM frames WHERE place = ? AND way = 1 AND (series, n) <= (?, ?) " +
+          "RETURNING LENGTH(bytes) AS len",
+        entry.place,
+        entry.mark[0],
+        entry.mark[1],
+      );
+      this.sql.exec(
+        "UPDATE boxes SET taken_series = ?, taken_n = ? WHERE place = ?",
+        entry.mark[0],
+        entry.mark[1],
+        entry.place,
+      );
+      box.taken = entry.mark;
+      if (box.mailLoaded) {
+        box.mailBytes -= gone.bytes;
+        box.mailCount -= gone.count;
+      }
+      freedBytes += gone.bytes;
+    }
+    return freedBytes;
+  }
+
+  private applySendAgainMarks(sendAgainList: MailMarkEntry[]): number {
+    let freedBytes = 0;
+    for (const entry of sendAgainList) {
+      const box = this.boxes.get(entry.place);
+      if (!box || box.closed !== null) {
+        continue;
+      }
+      const gone = this.deleteFrames(
+        "DELETE FROM frames WHERE place = ? AND way = 1 AND series = ? AND n = ? " +
+          "RETURNING LENGTH(bytes) AS len",
+        entry.place,
+        entry.mark[0],
+        entry.mark[1],
+      );
+      if (box.mailLoaded) {
+        box.mailBytes -= gone.bytes;
+        box.mailCount -= gone.count;
+      }
+      freedBytes += gone.bytes;
+    }
+    return freedBytes;
+  }
+
+  private applyOutgoingFrames(
+    frames: Uint8Array[],
+    at: number,
+    baseSize: number,
+    initialDelta: number,
+    notTaken: Array<{ frame: number; why: string }>,
+    wokenPlaces: Set<string>,
+  ): void {
+    let netDelta = initialDelta;
+    for (let index = 0; index < frames.length; index++) {
+      const frame = frames[index]!;
+      const head = parseHead(frame);
+      const box = head ? this.boxes.get(head.mailbox) : undefined;
+      if (!head || (box && box.closed === null && head.way !== "to_phone")) {
+        notTaken.push({ frame: index, why: "misfit" });
+        continue;
+      }
+      if (!box || box.closed !== null) {
+        notTaken.push({ frame: index, why: "no_place" });
+        continue;
+      }
+      const mark: Mark = [head.series, head.n];
+      if (compareMarks(mark, box.fresh) < 0 || this.hasFrame(head.mailbox, 0, head.series, head.n)) {
+        continue;
+      }
+      if (frame.length > MAX_PIECE_BYTES) {
+        notTaken.push({ frame: index, why: "too_big" });
+        continue;
+      }
+      if (Math.max(0, baseSize + netDelta) + frame.length > MAX_STORED_BYTES) {
+        notTaken.push({ frame: index, why: "full" });
+        continue;
+      }
+
+      this.sql.exec(
+        "INSERT INTO frames VALUES (?, 0, ?, ?, ?, ?, ?)",
+        head.mailbox,
+        head.series,
+        head.n,
+        head.fresh ? 1 : 0,
+        frame,
+        at,
+      );
+      netDelta += frame.length;
+      if (box.top !== null && compareMarks(mark, box.top) > 0) {
+        box.top = mark;
+      }
+      if (head.fresh) {
+        netDelta -= this.pruneBeforeFreshWhole(box, head);
+      }
+      wokenPlaces.add(head.mailbox);
+    }
+  }
+
+  /** Clears older to_phone frames once every piece of a fresh whole is present and fresh. */
+  private pruneBeforeFreshWhole(box: BoxState, head: FrameHead): number {
+    const [pieceIndex, pieceCount] = head.piece;
+    const firstN = head.n - pieceIndex + 1;
+    const firstMark: Mark = [head.series, firstN];
+    let isWholeComplete = true;
+
+    if (pieceCount > 1) {
+      const rows = this.sql
+        .exec<{ n: number; fresh: number; headBytes: ArrayBuffer }>(
+          "SELECT n, fresh, substr(bytes, 1, 1002) AS headBytes FROM frames " +
+            "WHERE place = ? AND way = 0 AND series = ? AND n BETWEEN ? AND ?",
+          head.mailbox,
+          head.series,
+          firstN,
+          firstN + pieceCount - 1,
+        )
+        .toArray();
+      isWholeComplete =
+        rows.length === pieceCount &&
+        rows.every((row) => {
+          if (row.fresh !== 1) {
+            return false;
+          }
+          const pieceHead = parseHead(new Uint8Array(row.headBytes));
+          return (
+            pieceHead !== null &&
+            pieceHead.piece[0] === row.n - firstN + 1 &&
+            pieceHead.piece[1] === pieceCount
+          );
+        });
+    }
+
+    if (!isWholeComplete || compareMarks(firstMark, box.fresh) <= 0) {
+      return 0;
+    }
+    const gone = this.deleteFrames(
+      "DELETE FROM frames WHERE place = ? AND way = 0 AND (series, n) < (?, ?) " +
+        "RETURNING LENGTH(bytes) AS len",
+      head.mailbox,
+      head.series,
+      firstN,
+    );
+    this.sql.exec(
+      "UPDATE boxes SET fresh_series = ?, fresh_n = ? WHERE place = ?",
+      head.series,
+      firstN,
+      head.mailbox,
+    );
+    box.fresh = firstMark;
+    return gone.bytes;
+  }
+
+  private buildExchangeResponse(
+    at: number,
+    notTaken: Array<{ frame: number; why: string }>,
+  ): Response {
+    const sortedPlaces = [...this.boxes.keys()].sort();
+    const turns: Array<{ place: string; queue: Array<{ series: number; n: number; len: number }> }> =
+      [];
+
+    for (const place of sortedPlaces) {
+      const box = this.boxes.get(place)!;
+      if (box.closed !== null || (box.mailLoaded && box.mailCount === 0)) {
+        continue;
+      }
+      const queue = this.sql
+        .exec<{ series: number; n: number; len: number }>(
+          "SELECT series, n, LENGTH(bytes) AS len FROM frames " +
+            "WHERE place = ? AND way = 1 ORDER BY series, n LIMIT ?",
+          place,
+          MAX_FRAMES + 1,
+        )
+        .toArray();
+      if (queue.length === 0) {
+        box.mailLoaded = true;
+        box.mailCount = 0;
+        box.mailBytes = 0;
+      } else {
+        turns.push({ place, queue });
+      }
+    }
+
+    // Rotate so the next exchange begins just after the last place that got a turn.
+    const skip = this.lastPlace ? turns.findIndex((turn) => turn.place > this.lastPlace) : -1;
+    if (skip > 0) {
+      turns.push(...turns.splice(0, skip));
+    }
+
+    const mail: Uint8Array[] = [];
+    let totalBytes = 0;
+    let more = false;
+    while (turns.length > 0) {
+      const turn = turns.shift()!;
+      const nextItem = turn.queue.shift()!;
+      if (mail.length === MAX_FRAMES || (totalBytes + nextItem.len > MAX_TOGETHER_BYTES && mail.length > 0)) {
+        more = true;
+        break;
+      }
+      totalBytes += nextItem.len;
+      this.lastPlace = turn.place;
+      const frameRow = this.sql
+        .exec<{ bytes: ArrayBuffer }>(
+          "SELECT bytes FROM frames WHERE place = ? AND way = 1 AND series = ? AND n = ?",
+          turn.place,
+          nextItem.series,
+          nextItem.n,
+        )
+        .one();
+      mail.push(new Uint8Array(frameRow.bytes));
+      if (turn.queue.length > 0) {
+        turns.push(turn);
+      }
+    }
+
+    const lookingPlaces = sortedPlaces.filter((place) => {
+      const box = this.boxes.get(place)!;
+      return [...box.looking.values()].some(
+        (entry) => entry.active > 0 || entry.ended + LOOKING_WINDOW_MS > at,
+      );
+    });
+    return binaryResponse(
+      packBundle(
+        {
+          now: at,
+          looking: lookingPlaces,
+          strangers: this.strangers,
+          not_taken: notTaken,
+          more,
+        },
+        mail,
+      ),
+    );
+  }
+
+  private async readAfter(
+    request: Request,
+    url: URL,
+    place: string,
+    fromMark: Mark,
+    now: number,
+    keyHash: string,
+    initialBox: BoxState,
+  ): Promise<Response> {
+    const rawWait = url.searchParams.get("wait") ?? "";
+    const waitSeconds = DIGITS_ONLY.test(rawWait) ? Math.min(Number(rawWait), MAX_WAIT_SECONDS) : 0;
+    const waitEnd = now + waitSeconds * 1000;
+
+    let lookingEntry: LookingEntry | null = null;
+    if (url.searchParams.get("looking") === "1") {
+      lookingEntry = initialBox.looking.get(keyHash) ?? { active: 0, ended: 0 };
+      initialBox.looking.set(keyHash, lookingEntry);
+      lookingEntry.active++;
+    } else {
+      initialBox.looking.delete(keyHash);
+    }
+
     try {
       for (;;) {
-        const at = this.now(); this.sweep(at); const box = this.boxes.get(place);
-        if (!box || !this.may(box, hash, "take")) return this.stranger(req);
-        const frames: Uint8Array[] = []; let more = false;
-        if (box.closed !== null) { const last = this.sql.exec<{ bytes: ArrayBuffer }>("SELECT bytes FROM frames WHERE place=? AND way=0 LIMIT 1", place).toArray()[0]; if (last) frames.push(new Uint8Array(last.bytes)); }
-        else if (box.down > 0 && cmp(from, box.top) < 0) {
-          const cur = this.sql.exec<{ bytes: ArrayBuffer }>("SELECT bytes FROM frames WHERE place=? AND way=0 AND (series,n)>(?,?) ORDER BY series,n", place, from[0], from[1]);
-          for (let bytes = 0, row = cur.next(); !row.done; row = cur.next()) {
-            const f = new Uint8Array(row.value.bytes); bytes += f.length;
-            if (frames.length === FRAMES || (bytes > TOGETHER && frames.length > 0)) { more = true; cur.close(); break; }
-            frames.push(f);
-          }
+        const at = this.now();
+        this.sweepExpired(at);
+        const box = this.boxes.get(place);
+        if (!box || !this.hasPermission(box, keyHash, "take")) {
+          return this.rejectStranger(request);
         }
-        if (frames.length || at >= waitEnd || req.signal.aborted) return binRes(bundle({ now: at, home_at: this.homeAt, more }, frames));
-        await new Promise<void>((resolve) => {
-          const done = () => { clearTimeout(t); req.signal.removeEventListener("abort", done); this.waiters.get(place)?.delete(done); resolve(); };
-          const t = setTimeout(done, Math.max(0, (box.until !== null ? Math.min(waitEnd, box.until) : waitEnd) - at));
-          req.signal.addEventListener("abort", done, { once: true });
-          (this.waiters.get(place) ?? this.waiters.set(place, new Set()).get(place)!).add(done);
-        });
+
+        const { frames, more } = this.selectFramesAfter(place, box, fromMark);
+        if (frames.length > 0 || at >= waitEnd || request.signal.aborted) {
+          return binaryResponse(packBundle({ now: at, home_at: this.homeAt, more }, frames));
+        }
+
+        // Stop waiting at once if the runtime delivers abort on request.signal. Local workerd
+        // and wrangler dev do not propagate client disconnects to DO request.signal, so the
+        // timer still bounds every wait to at most the requested duration (up to 60 seconds).
+        const stopAt = box.until !== null ? Math.min(waitEnd, box.until) : waitEnd;
+        await this.waitForChange(request, place, Math.max(0, stopAt - at));
       }
-    } finally { if (entry) { entry.active--; entry.ended = this.now(); } }
+    } finally {
+      if (lookingEntry) {
+        lookingEntry.active--;
+        lookingEntry.ended = this.now();
+      }
+    }
+  }
+
+  private selectFramesAfter(
+    place: string,
+    box: BoxState,
+    fromMark: Mark,
+  ): { frames: Uint8Array[]; more: boolean } {
+    const frames: Uint8Array[] = [];
+    let more = false;
+    if (box.closed !== null) {
+      const last = this.sql
+        .exec<{ bytes: ArrayBuffer }>(
+          "SELECT bytes FROM frames WHERE place = ? AND way = 0 LIMIT 1",
+          place,
+        )
+        .toArray()[0];
+      if (last) {
+        frames.push(new Uint8Array(last.bytes));
+      }
+      return { frames, more };
+    }
+
+    if (box.top !== null && compareMarks(fromMark, box.top) >= 0) {
+      return { frames, more };
+    }
+
+    const cursor = this.sql.exec<{ series: number; n: number; bytes: ArrayBuffer }>(
+      "SELECT series, n, bytes FROM frames " +
+        "WHERE place = ? AND way = 0 AND (series, n) > (?, ?) ORDER BY series, n",
+      place,
+      fromMark[0],
+      fromMark[1],
+    );
+    let totalBytes = 0;
+    let highestMark: Mark | null = null;
+    for (let row = cursor.next(); !row.done; row = cursor.next()) {
+      const frame = new Uint8Array(row.value.bytes);
+      totalBytes += frame.length;
+      if (frames.length === MAX_FRAMES || (totalBytes > MAX_TOGETHER_BYTES && frames.length > 0)) {
+        more = true;
+        cursor.close();
+        break;
+      }
+      highestMark = [row.value.series, row.value.n];
+      frames.push(frame);
+    }
+
+    if (!more) {
+      if (highestMark !== null) {
+        if (box.top === null || compareMarks(highestMark, box.top) > 0) {
+          box.top = highestMark;
+        }
+      } else if (box.top === null) {
+        box.top = fromMark;
+      }
+    }
+    return { frames, more };
+  }
+
+  private waitForChange(request: Request, place: string, delayMs: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        request.signal.removeEventListener("abort", done);
+        this.waiters.get(place)?.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, delayMs);
+      request.signal.addEventListener("abort", done, { once: true });
+      let listeners = this.waiters.get(place);
+      if (!listeners) {
+        listeners = new Set();
+        this.waiters.set(place, listeners);
+      }
+      listeners.add(done);
+    });
   }
 }

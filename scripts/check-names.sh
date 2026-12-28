@@ -46,7 +46,7 @@ for place in crates/* crates/app/* crates/app/pages/* web/* online/*; do
     crates/app | crates/app/pages) ;; # what is in them comes one by one
     crates/app/gen | crates/app/binaries | crates/app/pages/licenses.html) ;;
     web/node_modules | web/dist | web/test-results | web/playwright-report) ;;
-    online/node_modules | online/.wrangler | online/.claude) ;;
+    online/node_modules | online/.wrangler) ;;
     *) places+=("$place") ;;
   esac
 done

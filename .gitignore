@@ -22,6 +22,7 @@ docs/mockups/static/
 # The online copy's packages and local state
 /online/node_modules/
 /online/.wrangler/
+/online/.dev.vars
 /online/*.tsbuildinfo
 
 # What building the app makes

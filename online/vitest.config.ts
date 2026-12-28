@@ -19,5 +19,6 @@ export default defineConfig({
   ],
   test: {
     include: ["test/**/*.test.ts"],
+    globalSetup: ["./test/no-cf-fetch.mjs"],
   },
 });

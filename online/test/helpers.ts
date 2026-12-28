@@ -166,3 +166,38 @@ export async function measureRows<T>(fn: () => Promise<T>): Promise<{ result: T;
 export function bearer(key: string): Record<string, string> {
   return { authorization: `Bearer ${key}` };
 }
+
+export async function waitUntilWaiting(place: string, expected = 1): Promise<void> {
+  const deadline = Date.now() + 4000;
+  while (Date.now() < deadline) {
+    const count = await runInDurableObject(mainStub(), (obj) => {
+      const waiters = (obj as unknown as { waiters: Map<string, Set<() => void>> }).waiters;
+      return waiters.get(place)?.size ?? 0;
+    });
+    if (count >= expected) return;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error(`Timed out waiting for ${expected} waiter(s) on ${place}`);
+}
+
+export function trackedStream(totalBytes: number, chunkSize = 16_384) {
+  let sent = 0;
+  let finished = false;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (sent >= totalBytes) {
+        finished = true;
+        controller.close();
+        return;
+      }
+      const n = Math.min(chunkSize, totalBytes - sent);
+      controller.enqueue(new Uint8Array(n));
+      sent += n;
+    },
+  });
+  return {
+    stream,
+    bytesRead: () => sent,
+    isFinished: () => finished,
+  };
+}

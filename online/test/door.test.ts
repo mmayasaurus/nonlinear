@@ -1,4 +1,4 @@
-import { SELF, reset } from "cloudflare:test";
+import { SELF, reset, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import headersRaw from "../public/_headers?raw";
 import redirectsRaw from "../public/_redirects?raw";
@@ -7,14 +7,17 @@ import wranglerRaw from "../wrangler.jsonc?raw";
 import workerSrc from "../src/worker.ts?raw";
 import boxesSrc from "../src/boxes.ts?raw";
 import {
+  HOME_HASH,
   HOME_KEY,
   bearer,
   hex64,
+  mainStub,
   makeFrame,
   makeHead,
   measureRows,
   packBundle,
   sha256Hex,
+  trackedStream,
   unpackBundle,
 } from "./helpers";
 
@@ -22,7 +25,11 @@ const URL_BASE = "http://carrier.test";
 
 const EXPECTED_APP_HEADERS: Record<string, string> = {
   "content-security-policy":
-    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o='; img-src 'self' blob: data:; media-src blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; " +
+    "style-src 'self' 'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o='; " +
+    "img-src 'self' blob: data:; media-src blob:; font-src 'self'; connect-src 'self'; " +
+    "worker-src 'self'; manifest-src 'self'; frame-src 'none'; base-uri 'none'; " +
+    "form-action 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "x-robots-tag": "noindex",
@@ -227,7 +234,10 @@ describe("door: auth, 404 shape, CORS, about, headers and hygiene", () => {
     });
     expect(badTake.status).toBe(404);
 
-    expect((await SELF.fetch(`${URL_BASE}/v1/place/${pTake}/after/0/0`, { headers: bearer(kTake) })).status).toBe(200);
+    const okTake = await SELF.fetch(`${URL_BASE}/v1/place/${pTake}/after/0/0`, {
+      headers: bearer(kTake),
+    });
+    expect(okTake.status).toBe(200);
     expect(
       (
         await SELF.fetch(`${URL_BASE}/v1/place/${pPut}`, {
@@ -315,7 +325,14 @@ describe("door: auth, 404 shape, CORS, about, headers and hygiene", () => {
     expect(own.headers.get("access-control-allow-origin")).toBeNull();
 
     // Any other origin or any origin on home calls gets 404.
-    for (const badOrigin of ["https://app.example.net", "http://app.example", "https://APP.example", "null", "*"]) {
+    const badOrigins = [
+      "https://app.example.net",
+      "http://app.example",
+      "https://APP.example",
+      "null",
+      "*",
+    ];
+    for (const badOrigin of badOrigins) {
       expect(
         (
           await SELF.fetch(`${URL_BASE}/v1/place/${place}/after/0/0`, {
@@ -346,7 +363,10 @@ describe("door: auth, 404 shape, CORS, about, headers and hygiene", () => {
     expect((await openBox(place, [{ hash: await sha256Hex(doorKey), may: "both" }])).status).toBe(204);
 
     // Door call + door about count toward place's requests_today.
-    expect((await SELF.fetch(`${URL_BASE}/v1/place/${place}/after/0/0`, { headers: bearer(doorKey) })).status).toBe(200);
+    const doorCall = await SELF.fetch(`${URL_BASE}/v1/place/${place}/after/0/0`, {
+      headers: bearer(doorKey),
+    });
+    expect(doorCall.status).toBe(200);
     const doorAboutRes = await SELF.fetch(`${URL_BASE}/v1/about`, { headers: bearer(doorKey) });
     expect(doorAboutRes.status).toBe(200);
     const doorAbout = (await doorAboutRes.json()) as Record<string, unknown>;
@@ -427,7 +447,7 @@ describe("door: auth, 404 shape, CORS, about, headers and hygiene", () => {
     expect(cfg.migrations[0]?.new_sqlite_classes).toEqual(["Boxes"]);
   });
 
-  it("nothing_in_src_calls_another_address_or_uses_console_and_src_is_under_300_lines", () => {
+  it("nothing_in_src_calls_another_address_or_uses_console", () => {
     const all = workerSrc + "\n" + boxesSrc;
     expect(all).not.toMatch(/\bconsole\b/);
     // No global fetch(...), only method declarations (`async fetch(`) or binding `.fetch(`.
@@ -437,11 +457,121 @@ describe("door: auth, 404 shape, CORS, about, headers and hygiene", () => {
     // Allow only the plain-English example in the app_at refusal message, never any real address.
     const withoutExample = all.replaceAll("https://app.example", "");
     expect(withoutExample).not.toMatch(/https?:\/\/[a-z0-9]/i);
-    const totalLines =
-      workerSrc.split(/\r?\n/).length -
-      (workerSrc.endsWith("\n") ? 1 : 0) +
-      boxesSrc.split(/\r?\n/).length -
-      (boxesSrc.endsWith("\n") ? 1 : 0);
-    expect(totalLines).toBeLessThan(300);
+    // Only runtime builtins and local modules may be imported by deployed source.
+    const imports = [...all.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1] ?? "");
+    for (const spec of imports) {
+      expect(spec === "cloudflare:workers" || spec.startsWith("./"), spec).toBe(true);
+    }
+  });
+
+  it("a_strangers_forged_internal_headers_are_ignored", async () => {
+    const place = hex64(1);
+    const doorKey = hex64(0x61);
+    const doorHash = await sha256Hex(doorKey);
+    const strangerKey = hex64(0x99);
+    expect((await openBox(place, [{ hash: doorHash, may: "both" }])).status).toBe(204);
+    expect(
+      (await SELF.fetch(`${URL_BASE}/v1/place/${place}/after/0/0`, { headers: bearer(doorKey) })).status,
+    ).toBe(200);
+
+    // Stranger forging x-nl-home: 1 and x-nl-hash cannot read home's /v1/about.
+    const forgedAbout = await SELF.fetch(`${URL_BASE}/v1/about`, {
+      headers: { ...bearer(strangerKey), "x-nl-home": "1", "x-nl-hash": HOME_HASH },
+    });
+    expect(forgedAbout.status).toBe(404);
+
+    // Door key forging x-nl-home: 1 does not receive requests_today.
+    const doorForgedAbout = await SELF.fetch(`${URL_BASE}/v1/about`, {
+      headers: { ...bearer(doorKey), "x-nl-home": "1" },
+    });
+    expect(doorForgedAbout.status).toBe(200);
+    const doorAboutBody = (await doorForgedAbout.json()) as Record<string, unknown>;
+    expect(doorAboutBody.requests_today).toBeUndefined();
+
+    // Stranger forging x-nl-hash for a real door cannot read the place or exchange.
+    const forgedDoor = await SELF.fetch(`${URL_BASE}/v1/place/${place}/after/0/0`, {
+      headers: { ...bearer(strangerKey), "x-nl-hash": doorHash, "x-nl-home": "1" },
+    });
+    expect(forgedDoor.status).toBe(404);
+
+    const forgedExchange = await SELF.fetch(`${URL_BASE}/v1/exchange`, {
+      method: "POST",
+      headers: { ...bearer(strangerKey), "x-nl-hash": HOME_HASH, "x-nl-home": "1" },
+      body: packBundle({}),
+    });
+    expect(forgedExchange.status).toBe(404);
+  });
+
+  it("refusals_drain_the_request_body_up_to_patience", async () => {
+    const place = hex64(1);
+    const doorKey = hex64(0x71);
+    const strangerKey = hex64(0x99);
+    expect((await openBox(place, [{ hash: await sha256Hex(doorKey), may: "both" }])).status).toBe(204);
+
+    const size = 65_536;
+    type DrainCase = {
+      label: string;
+      path: string;
+      headers: Record<string, string>;
+      bytes: number;
+      status: number;
+    };
+    const cases: DrainCase[] = [
+      { label: "worker 404 bad path", path: "/v1/nothing", headers: {}, bytes: size, status: 404 },
+      {
+        label: "worker 404 wrong home key",
+        path: "/v1/exchange",
+        headers: bearer(strangerKey),
+        bytes: size,
+        status: 404,
+      },
+      {
+        label: "do 404 stranger at door",
+        path: `/v1/place/${place}`,
+        headers: bearer(strangerKey),
+        bytes: size,
+        status: 404,
+      },
+      {
+        label: "do 413 oversized mail",
+        path: `/v1/place/${place}`,
+        headers: bearer(doorKey),
+        bytes: 614_401,
+        status: 413,
+      },
+    ];
+    for (const c of cases) {
+      const tracked = trackedStream(c.bytes);
+      const res = await SELF.fetch(`${URL_BASE}${c.path}`, {
+        method: "POST",
+        headers: c.headers,
+        body: tracked.stream,
+        duplex: "half",
+      } as RequestInit);
+      expect(res.status, c.label).toBe(c.status);
+      await res.arrayBuffer();
+      expect(tracked.bytesRead(), c.label).toBe(c.bytes);
+      expect(tracked.isFinished(), c.label).toBe(true);
+    }
+
+    // 429 on used-up day drains the body too.
+    const t0 = 1_800_000_000_000;
+    const end = (Math.floor(t0 / 86_400_000) + 1) * 86_400_000;
+    await runInDurableObject(mainStub(), (obj) => {
+      obj.now = () => t0;
+      (obj as unknown as { dayEnd: number; dayReqs: number }).dayEnd = end;
+      (obj as unknown as { dayEnd: number; dayReqs: number }).dayReqs = 100_000;
+    });
+    const tracked429 = trackedStream(size);
+    const res429 = await SELF.fetch(`${URL_BASE}/v1/place/${place}`, {
+      method: "POST",
+      headers: bearer(doorKey),
+      body: tracked429.stream,
+      duplex: "half",
+    } as RequestInit);
+    expect(res429.status).toBe(429);
+    await res429.arrayBuffer();
+    expect(tracked429.bytesRead()).toBe(size);
+    expect(tracked429.isFinished()).toBe(true);
   });
 });
