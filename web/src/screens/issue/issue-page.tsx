@@ -25,8 +25,8 @@ import { TextInPlace, TitleInPlace } from './in-place.tsx'
 import { Means } from './means.tsx'
 import { IssueMenu } from './menu.tsx'
 import { Attach, Face, Part, quotedText, type People } from './pieces.tsx'
-import { checkPlace, newest, sendingOf, type IssuePageProps, type To, type TwoTexts, type Writing } from './props.ts'
-import { between, SavingNote, ThrowAway } from './saving.tsx'
+import { checkPlace, isOnItsWay, newest, sendingOf, type IssuePageProps, type To, type TwoTexts, type Writing } from './props.ts'
+import { between, placeAgain, SavingNote, ThrowAway } from './saving.tsx'
 import { BelongsTo, FirstTies, Ties } from './ties.tsx'
 import { Why } from './why.tsx'
 import './issue.css'
@@ -48,7 +48,13 @@ function OneIssue(props: IssuePageProps) {
   const { page, top, isDown } = useScrolled()
   // If it goes while somebody types in it, the rest of the word isn't for what comes instead.
   const all = useGoesAway<HTMLDivElement>()
-  const throwAway = useThrowAway({ ...writing, write: writing.writeOver, between })
+  const throwAway = useThrowAway({
+    ...writing,
+    write: writing.writeOver,
+    between,
+    isOnItsWay: (place) => isOnItsWay(writing, place),
+    placeAgain: (place, taken) => placeAgain(writing, place, taken),
+  })
   const aside = useRef<HTMLElement>(null)
   const { rows, known } = useMemo(() => {
     const { row, known } = asRow(issue, flags, choices, crew)

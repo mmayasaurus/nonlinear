@@ -18,7 +18,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import { called } from './happened.ts'
 import { useAfterMenu, useInPlace, useLeaving } from './in-place.tsx'
 import { Attach, Goes, Part, quotedText, useNeighbor, useOwnDoing } from './pieces.tsx'
-import { isOnItsWay, newLine, newLineOf, placeOf, sentFrom, type MeansChange, type Place, type To, type Writing } from './props.ts'
+import { freeLine, isOnItsWay, newLineOf, placeOf, sentFrom, type MeansChange, type Place, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
 
 interface MeansProps {
@@ -57,12 +57,7 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
   // It is a line of the list now, and no field any more.
   if (held !== null && isComing(held)) setHeld(null)
   /** The first place that nothing stands in. */
-  const free = (but?: Place) => {
-    for (let count = 1; ; count++) {
-      const place = newLine(count)
-      if (place !== but && place !== held && !writing.drafts[place] && !writing.saving[place]) return place
-    }
-  }
+  const free = (but?: Place) => freeLine(writing, (place) => place === but || place === held)
   const without = (place: Place) => (now: readonly Place[]) => now.filter((one) => one !== place)
   /** Its field is closed. What stands in it stays, and an empty one goes. */
   const close = (place: Place) => {

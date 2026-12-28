@@ -32,6 +32,15 @@ export function newLine(count: number): Place {
   return count === 1 ? 'new line' : `new line ${String(count)}`
 }
 
+/** The first place for a new line that is free: nothing stands in it, and nothing is said
+    about it. `isTaken`: what else is no place for it. */
+export function freeLine({ drafts, saving }: Pick<Writing, 'drafts' | 'saving'>, isTaken: (place: Place) => boolean): Place {
+  for (let count = 1; ; count++) {
+    const place = newLine(count)
+    if (!isTaken(place) && !drafts[place] && !saving[place]) return place
+  }
+}
+
 /** Which new line a place is, counted from 1. Nothing for any other place. */
 export function newLineOf(place: Place): number | null {
   const found = /^new line(?: (\d+))?$/.exec(place)

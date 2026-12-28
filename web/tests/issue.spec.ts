@@ -484,6 +484,96 @@ test.describe('its texts', () => {
     await expect(mine.getByRole('button', { name: 'Save it' })).toBeVisible()
   })
 
+  /** New lines of "Done means", for the tests of Undo. */
+  const newLines = (page: Page) => {
+    const means = part(page, 'Done means')
+    const fields = field(page, 'A new line of Done means')
+    const values = () => fields.evaluateAll((all) => all.map((one) => (one as HTMLInputElement).value))
+    return {
+      means,
+      values,
+      /** Writes one, until the page says this about it, and closes the field for the next. */
+      write: async (text: string, says = 'Not saved.') => {
+        await page.mouse.move(5, 5)
+        await button(page, 'Add a line').click()
+        await page.keyboard.type(text)
+        // The keys rest for a moment after the line before it went away.
+        await expect(async () => {
+          await page.keyboard.press('Enter')
+          await expect(means.getByRole('status').filter({ hasText: says })).toHaveCount(1, { timeout: 200 })
+        }).toPass(SOON)
+        await page.keyboard.press('Escape')
+        await expect.poll(values, SOON).toEqual(says === 'Not saved.' ? [text] : [])
+      },
+      throwAway: async () => {
+        await means.getByRole('button', { name: 'Throw mine away' }).press('Enter')
+        await expect(fields).toHaveCount(0)
+      },
+    }
+  }
+
+  test('Undo brings each new line back as a line of its own', async ({ page }) => {
+    await open(page, 'page', { save: 'refused' })
+    const { values, write, throwAway } = newLines(page)
+    // Two are thrown away, one after the other from the same place, and a third one is written
+    // there.
+    await write('It works offline')
+    await throwAway()
+    await write('It works on a plane')
+    await throwAway()
+    await write('It works on a train')
+    await button(page, 'Undo that').click()
+    await expect.poll(values, SOON).toEqual(['It works on a train', 'It works offline', 'It works on a plane'])
+    await expect.poll(() => drafts(page), SOON).toMatchObject({ 'new line': { text: 'It works on a train' }, 'new line 2': { text: 'It works offline' }, 'new line 3': { text: 'It works on a plane' } })
+  })
+
+  test('Undo brings a new line back also while an empty one is open', async ({ page }) => {
+    await open(page, 'page', { save: 'refused' })
+    const { values, write, throwAway } = newLines(page)
+    await write('It works offline')
+    await throwAway()
+    await page.mouse.move(5, 5)
+    await button(page, 'Add a line').click()
+    await expect.poll(values, SOON).toEqual([''])
+    await button(page, 'Undo that').click()
+    await expect.poll(values, SOON).toEqual(['It works offline'])
+    await expect.poll(() => drafts(page), SOON).toMatchObject({ 'new line': { text: 'It works offline' } })
+  })
+
+  test('what Undo brings back is no part of a new line that is on its way', async ({ page }) => {
+    await open(page, 'page', { save: 'refused' })
+    const { means, values, write, throwAway } = newLines(page)
+    await write('OLD')
+    await throwAway()
+    await answers(page, 'saving')
+    await write('NEW', 'Saving…')
+    await button(page, 'Undo that').click()
+    await expect.poll(values, SOON).toEqual(['OLD'])
+    await lands(page)
+    await expect(means).toContainText('of 4 shown to work')
+    await expect.poll(async () => Object.values(await drafts(page)).map(({ text }) => text), SOON).toEqual(['OLD'])
+  })
+
+  test('what Undo brings back is no part of a comment that is on its way', async ({ page }) => {
+    await open(page, 'page', { save: 'refused' })
+    const say = page.locator('.issue-say')
+    await field(page, 'Comment').fill('OLD')
+    await page.keyboard.press('Meta+Enter')
+    await say.getByRole('button', { name: 'Throw mine away' }).press('Enter')
+    await expect(field(page, 'Comment')).toBeFocused()
+    await answers(page, 'saving')
+    await page.keyboard.type('NEW')
+    await page.keyboard.press('Meta+Enter')
+    await expect(say.getByRole('status')).toContainText('Saving…')
+    await button(page, 'Undo that').click()
+    await expect(field(page, 'Comment')).toHaveValue('NEW\n\nOLD')
+    // Once it is saved, only what was brought back is there, and is sent alone.
+    await lands(page)
+    await expect(field(page, 'Comment')).toHaveValue('OLD')
+    await field(page, 'Comment').press('Meta+Enter')
+    await expectCalls(page, ['comment', 'OLD'], ['comment', 'NEW'], ['comment', 'OLD'])
+  })
+
   test('what is written while the last change is on its way stays, and says what was sent before it', async ({ page }) => {
     await open(page, 'stuck', { save: 'saving' })
     const title = 'Bring issues over from the old tracker'

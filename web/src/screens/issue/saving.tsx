@@ -4,7 +4,7 @@ import { Button } from '../../parts/button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { newLineOf, sentFrom, type Place, type Writing } from './props.ts'
+import { freeLine, newLineOf, sentFrom, type Place, type Writing } from './props.ts'
 
 /** What a note says. */
 type Says = { state: 'saving' | 'saved' } | { state: 'only_here'; says?: string } | { state: 'refused'; says: string }
@@ -115,8 +115,17 @@ export const ThrowAway = createContext<(place: Place) => void>(() => undefined)
 /** What goes between two texts that come back to the same place. */
 export function between(place: string): string {
   if (place === 'touches') return '\n'
-  // These are one line each.
-  return place === 'title' || place.startsWith('line ') || newLineOf(place) !== null ? ' ' : '\n\n'
+  // These are one line each. A new line never comes back to the place of another one.
+  return place === 'title' || place.startsWith('line ') ? ' ' : '\n\n'
+}
+
+/** Where a text goes that comes back, if its place is for one thing only: each new line of
+    "Done means" is a line of its own, and never a part of another one. So it goes to its own
+    place, or to the next one that is free. `taken`: places that others came back to just now. */
+export function placeAgain(writing: Writing, place: Place, taken: readonly Place[]): Place | null {
+  if (newLineOf(place) === null) return null
+  const isFree = !taken.includes(place) && !writing.drafts[place] && !writing.saving[place]
+  return isFree ? place : freeLine(writing, (one) => taken.includes(one))
 }
 
 /** Nothing is written in a field any more, or just what stood there before. Then a no from the

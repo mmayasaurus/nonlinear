@@ -21,6 +21,8 @@ test('of something new, only the words that were sent go out of the field', () =
   expect(restAfter({ from: '', text: 'first' }, 'first')).toBeNull()
   expect(restAfter(undefined, 'first')).toBeNull()
   expect(restAfter({ from: '', text: 'first, and more' }, 'first')).toEqual({ from: '', text: ', and more' })
+  // What kept the two apart isn't needed any more. A space at the beginning of a line stays.
+  expect(restAfter({ from: '', text: 'first\n \n  second\n\nthird' }, 'first')).toEqual({ from: '', text: '  second\n\nthird' })
   // A line that is still empty is nothing that somebody wrote.
   expect(restAfter({ from: '', text: 'first \n' }, 'first')).toBeNull()
   // Whoever changed the beginning keeps all of it.
