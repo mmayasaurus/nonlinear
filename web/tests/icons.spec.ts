@@ -1,0 +1,112 @@
+import { expect, test, type Page } from '@playwright/test'
+import { enter, openGallery } from './gallery.ts'
+
+// Stamp cuts its marks out in the color of the ground, which whatever has a ground of its own says
+// as `--ko`. If that is wrong, the marks are too, and "All issues" looks like "To do".
+
+/** Every icon and mark that can be seen, and those that stand on another color than `--ko` says. */
+function grounds(page: Page) {
+  return page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i'))
+    const plain = (color: string) => {
+      probe.style.color = color
+      return getComputedStyle(probe).color
+    }
+    let count = 0
+    const wrong = new Set<string>()
+    for (const mark of document.querySelectorAll('svg.mark:not(.grip)')) {
+      if (!mark.checkVisibility() || mark.getBoundingClientRect().width === 0) continue
+      count++
+      let on = mark.parentElement
+      while (on && getComputedStyle(on).backgroundColor === 'rgba(0, 0, 0, 0)') on = on.parentElement
+      const ground = on ? getComputedStyle(on).backgroundColor : 'none'
+      const says = plain(getComputedStyle(mark).getPropertyValue('--ko'))
+      if (says !== ground) wrong.add(`${mark.parentElement?.className ?? ''}: ${says}, but on ${on?.className ?? ''} it is ${ground}`)
+    }
+    probe.remove()
+    return { count, wrong: [...wrong] }
+  })
+}
+
+test('every icon in every set, on every ground, light and dark', async ({ page }) => {
+  const said = await openGallery(page, { only: 'icons' })
+  const seen = await page.evaluate(() => {
+    const names = document.querySelectorAll('.icon-sheet:first-of-type .icon-sheet-names > span + span').length
+    const rows = [...document.querySelectorAll<HTMLElement>('.icon-sheet-row[data-set]')]
+    const cut = [...document.querySelectorAll<SVGGElement>('.icon-sheet-ground g[stroke="var(--ko)"]')]
+    return {
+      names,
+      rows: rows.length,
+      full: rows.filter((row) => row.querySelectorAll('svg').length === names).length,
+      sizes: [...new Set([...document.querySelectorAll('.icon-sheet-row svg')].map((one) => one.getBoundingClientRect().width))],
+      cut: cut.length,
+      cutWrong: cut.filter((one) => {
+        const ground = one.closest('.icon-sheet-ground')
+        return !ground || getComputedStyle(one).stroke !== getComputedStyle(ground).backgroundColor
+      }).length,
+    }
+  })
+  expect(seen.names).toBeGreaterThanOrEqual(62)
+  // Light and dark, eight grounds, three sets, three sizes.
+  expect(seen.rows).toBe(2 * 8 * 3 * 3)
+  expect(seen.full).toBe(seen.rows)
+  expect(seen.sizes).toEqual([16, 18, 24])
+  expect(seen.cut).toBeGreaterThan(500)
+  expect(seen.cutWrong).toBe(0)
+  expect((await grounds(page)).wrong).toEqual([])
+  expect(said).toEqual([])
+})
+
+// In this theme no two grounds have the same color.
+const look = { theme: 'fleece', mode: 'dark', icons: 'stamp' }
+
+const pages = [
+  { name: 'the parts', least: 100 },
+  { name: 'a list of issues', only: 'issues', least: 50 },
+  { name: 'a board', only: 'issues', layout: 'board', least: 30 },
+  { name: 'questions and checks', only: 'shared', least: 5 },
+] as const
+for (const { name, least, ...where } of pages) {
+  test(`what is cut out of an icon has the color of what lies behind it: ${name}`, async ({ page }) => {
+    const said = await openGallery(page, { ...look, ...where })
+    const { count, wrong } = await grounds(page)
+    expect(count).toBeGreaterThan(least)
+    expect(wrong).toEqual([])
+    expect(said).toEqual([])
+  })
+}
+
+test('the same for what opens over the page, and for what is pointed at', async ({ page }) => {
+  const said = await openGallery(page, look)
+  let count = 0
+  const expectRight = async (inside: string) => {
+    await expect(page.locator(inside).first()).toBeVisible()
+    count += await page.locator(inside).locator('svg.mark').count()
+    expect((await grounds(page)).wrong, inside).toEqual([])
+  }
+  await page.getByRole('button', { name: 'Search', exact: true }).first().hover()
+  await expectRight('.icon-button[data-hovered]')
+  expect(count).toBe(1)
+
+  await enter(page, 'Filter')
+  await expect(page.getByRole('searchbox', { name: 'Filter by' })).toHaveAttribute('aria-activedescendant')
+  await expectRight('.pop')
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Overdue' })).toBeVisible()
+  await expectRight('.pop')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('searchbox', { name: 'Filter by' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  expect(count).toBeGreaterThan(10)
+
+  for (const name of ['Both values, short', 'All that isn’t saved', 'The command menu']) {
+    await page.getByRole('button', { name, exact: true }).click()
+    await expectRight('.dialog-frame')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.veil')).toHaveCount(0)
+  }
+  await page.getByRole('button', { name: 'Seven that stay', exact: true }).click()
+  await page.getByRole('button', { name: 'Something was refused', exact: true }).click()
+  await expectRight('.toasts')
+  expect(said).toEqual([])
+})
