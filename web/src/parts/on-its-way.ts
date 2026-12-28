@@ -42,8 +42,14 @@ export function checkOnItsWay(unsaved: readonly UnsavedOp[], issue: string): Che
   return undefined
 }
 
-/** Whether this very thing is on its way: the same comment, or the same rule. */
+/** The field takes more letters while the first comment waits for an answer. */
+export function commentOnItsWay(unsaved: readonly UnsavedOp[], issue: string): boolean {
+  return going(unsaved).some((op) => typeof op === 'object' && 'comment' in op && op.comment.id === issue)
+}
+
+/** A comment goes by its issue. Other calls, such as adding a rule, go by what was sent. */
 export function isOnItsWay(unsaved: readonly UnsavedOp[], op: Op): boolean {
+  if (typeof op === 'object' && 'comment' in op) return commentOnItsWay(unsaved, op.comment.id)
   const named = JSON.stringify(op)
   return going(unsaved).some((one) => JSON.stringify(one) === named)
 }

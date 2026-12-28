@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Disk image: install Nonlinear</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+.t-fleece-l{--side:#EEF0F0;--panel:#FFFFFF;--card:#FFFFFF;--well:#F5F7F7;--ink:#1D2226;--mut:#596067;--line:#DCE1E2;--sel:#DDE3E6;--acc:#2E4A86;--onacc:#FFFFFF;--soft:#E6EBF6;--prog:#936000;--rev:#2B68AA;--merg:#7A4A86;--done:#2C7447;--stuck:#B3372F;--ask:#2E4A86;--ko:var(--panel)}
+.t-fleece-d{--side:#15181B;--panel:#1C2023;--card:#252A2E;--well:#181C1F;--ink:#ECEFF1;--mut:#A5AEB5;--line:#343B40;--sel:#2D3439;--acc:#9DB7EE;--onacc:#131A2A;--soft:#28324A;--prog:#E0B04A;--rev:#8DB8E8;--merg:#CBA5D6;--done:#86C29A;--stuck:#F2938A;--ask:#9DB7EE;--ko:var(--panel)}
+.t-sheep-l{--side:#E9E6E4;--panel:#FDFCFC;--card:#FFFFFF;--well:#F3F1F0;--ink:#231E1B;--mut:#625953;--line:#D9D3CF;--sel:#DAD4D0;--acc:#3A2F29;--onacc:#FFFFFF;--soft:#E8E3E0;--prog:#835500;--rev:#2B5F99;--merg:#744280;--done:#2A6B42;--stuck:#A93028;--ask:#2B5F99;--ko:var(--panel)}
+.t-sheep-d{--side:#1A1817;--panel:#211F1D;--card:#2A2725;--well:#1D1B19;--ink:#EFECE8;--mut:#ABA49D;--line:#3A3633;--sel:#35312E;--acc:#B9CDE3;--onacc:#16202B;--soft:#2D353E;--prog:#E0B04A;--rev:#8DB8E8;--merg:#CBA5D6;--done:#86C29A;--stuck:#F2938A;--ask:#B9CDE3;--ko:var(--panel)}
+.t-indigo-l{--side:#E4E9F6;--panel:#FBFCFF;--card:#FFFFFF;--well:#F0F3FB;--ink:#16213F;--mut:#505D7F;--line:#CFD8EC;--sel:#D2DBF1;--acc:#263F85;--onacc:#FFFFFF;--soft:#E1E8F8;--prog:#835400;--rev:#235E9E;--merg:#70418A;--done:#256A43;--stuck:#AD2F2A;--ask:#263F85;--ko:var(--panel)}
+.t-indigo-d{--side:#111B36;--panel:#172445;--card:#1F2E55;--well:#142040;--ink:#EDF1FB;--mut:#A9B6D6;--line:#2E3F6B;--sel:#263862;--acc:#EDF1FB;--onacc:#14203F;--soft:#293B66;--prog:#F0C566;--rev:#8FC1F5;--merg:#D6B3E8;--done:#8CD0A8;--stuck:#FFA598;--ask:#EDF1FB;--ko:var(--panel)}
+.t-madder-l{--side:#F1DFDC;--panel:#FDF8F7;--card:#FFFFFF;--well:#F8ECEA;--ink:#3A1A1A;--mut:#75504D;--line:#E4CCC8;--sel:#E8CDC8;--acc:#9C2F2C;--onacc:#FFFFFF;--soft:#F6DEDA;--prog:#875900;--rev:#2C5F97;--merg:#7A4277;--done:#2C6A43;--stuck:#B02A22;--ask:#2C5F97;--ko:var(--panel)}
+.t-madder-d{--side:#241112;--panel:#2E1718;--card:#3A1F20;--well:#291415;--ink:#F8ECEA;--mut:#CDA9A5;--line:#523031;--sel:#482829;--acc:#F4C4BC;--onacc:#351415;--soft:#4A2A2B;--prog:#E8B95A;--rev:#9CC3EE;--merg:#D9B3E3;--done:#93CCA5;--stuck:#FF8F82;--ask:#9CC3EE;--ko:var(--panel)}
+.nl a{color:inherit;text-decoration:none}.nl button,.nl input{font:inherit;color:inherit}
+.nl a:hover,.nl button:hover{filter:brightness(.97)}
+.nl ::placeholder{color:var(--mut);opacity:1}
+.nl :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+</style>
+</helmet>
+<div class="nl {{t}}" style="font-family: 'Atkinson Hyperlegible Next', 'Segoe UI', system-ui, sans-serif; font-size: 14px; line-height: 1.4; color: var(--ink); background: var(--side); box-sizing: border-box; position: relative; height: 100vh; overflow: hidden; display: flex; background: var(--sel)">
+<svg width="0" height="0" aria-hidden="true" style="position: absolute"></svg>
+<div style="position: absolute; inset: 0 0 auto; height: 28px; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; gap: 18px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 13px"><strong>Finder</strong><span style="color: var(--mut)">File</span><span style="color: var(--mut)">Edit</span><span style="color: var(--mut)">View</span><span style="color: var(--mut)">Go</span><span style="color: var(--mut)">Window</span><span style="color: var(--mut)">Help</span><span style="margin-left: auto; font-variant-numeric: tabular-nums">Fri Dec 18 &nbsp; 2:47 PM</span></div><div aria-hidden="true" style="position: absolute; right: 34px; top: 54px; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 108px"><div style="border-radius: 12px; box-shadow: 0 4px 14px rgba(10, 14, 20, .09)"><svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true" style="display: block"><rect x="6" y="7" width="44" height="42" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.4"></rect><path d="M12 37h32" stroke="var(--line)" stroke-width="1.4" stroke-linecap="round"></path><circle cx="15" cy="43" r="2" fill="var(--mut)"></circle><rect x="21" y="42" width="18" height="2" rx="1" fill="var(--line)"></rect><path d="M18 27c2.4-7.2 5.2-7.8 6.9-3.5 1.7 4.4 4.2 5.4 6.2.8.6-1.4 1.6-2.8 3.2-3.6" fill="none" stroke="var(--acc)" stroke-width="2.4" stroke-linecap="round"></path></svg></div><span style="font-size: 13px; font-weight: 600; text-align: center; white-space: nowrap">Nonlinear 0.2.0</span></div><section aria-label="Nonlinear 0.2.0 disk image" style="position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%); width: 680px; height: 420px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; box-shadow: 0 24px 68px rgba(10, 14, 20, .24); display: flex; flex-direction: column"><div style="flex: none; height: 42px; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; border-bottom: 1px solid var(--line); background: var(--well); --ko: var(--well)"><span aria-hidden="true" style="display: flex; gap: 8px; width: 80px"><span style="width: 12px; height: 12px; border-radius: 6px; background: var(--line)"></span><span style="width: 12px; height: 12px; border-radius: 6px; background: var(--line)"></span><span style="width: 12px; height: 12px; border-radius: 6px; background: var(--line)"></span></span><h1 style="flex: 1; margin: 0; text-align: center; font-size: 14px; font-weight: 700">Nonlinear 0.2.0</h1><span style="width: 80px"></span></div><div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 36px 40px 32px; background: var(--panel); --ko: var(--panel)"><div style="display: flex; align-items: center; justify-content: center; gap: 38px"><div style="display: flex; flex-direction: column; align-items: center; gap: 11px; width: 152px"><svg class="t-fleece-l" width="128" height="128" viewBox="0 0 1024 1024" role="img" aria-label="Nonlinear" style="flex: none; display: block"><defs><linearGradient id="g-c128-100" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color: var(--card)"></stop><stop offset="1" style="stop-color: var(--sel)"></stop></linearGradient><filter id="soft-c128-100" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="14"></feGaussianBlur></filter><clipPath id="in-c128-100"><path d="M642.2 100.0C723.4 100.0 763.9 100.0 807.6 113.8C855.3 131.2 892.8 168.7 910.2 216.4C924.0 260.1 924.0 300.6 924.0 381.8L924.0 642.2C924.0 723.4 924.0 763.9 910.2 807.6C892.8 855.3 855.3 892.8 807.6 910.2C763.9 924.0 723.4 924.0 642.2 924.0L381.8 924.0C300.6 924.0 260.1 924.0 216.4 910.2C168.7 892.8 131.2 855.3 113.8 807.6C100.0 763.9 100.0 723.4 100.0 642.2L100.0 381.8C100.0 300.6 100.0 260.1 113.8 216.4C131.2 168.7 168.7 131.2 216.4 113.8C260.1 100.0 300.6 100.0 381.8 100.0Z"></path></clipPath></defs><path d="M642.2 112.0C723.4 112.0 763.9 112.0 807.6 125.8C855.3 143.2 892.8 180.7 910.2 228.4C924.0 272.1 924.0 312.6 924.0 393.8L924.0 654.2C924.0 735.4 924.0 775.9 910.2 819.6C892.8 867.3 855.3 904.8 807.6 922.2C763.9 936.0 723.4 936.0 642.2 936.0L381.8 936.0C300.6 936.0 260.1 936.0 216.4 922.2C168.7 904.8 131.2 867.3 113.8 819.6C100.0 775.9 100.0 735.4 100.0 654.2L100.0 393.8C100.0 312.6 100.0 272.1 113.8 228.4C131.2 180.7 168.7 143.2 216.4 125.8C260.1 112.0 300.6 112.0 381.8 112.0Z" fill="var(--ink)" opacity=".2" filter="url(#soft-c128-100)"></path><path d="M642.2 100.0C723.4 100.0 763.9 100.0 807.6 113.8C855.3 131.2 892.8 168.7 910.2 216.4C924.0 260.1 924.0 300.6 924.0 381.8L924.0 642.2C924.0 723.4 924.0 763.9 910.2 807.6C892.8 855.3 855.3 892.8 807.6 910.2C763.9 924.0 723.4 924.0 642.2 924.0L381.8 924.0C300.6 924.0 260.1 924.0 216.4 910.2C168.7 892.8 131.2 855.3 113.8 807.6C100.0 763.9 100.0 723.4 100.0 642.2L100.0 381.8C100.0 300.6 100.0 260.1 113.8 216.4C131.2 168.7 168.7 131.2 216.4 113.8C260.1 100.0 300.6 100.0 381.8 100.0Z" fill="url(#g-c128-100)"></path><defs><linearGradient id="brass-c128-100" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color: color-mix(in srgb, var(--prog) 74%, var(--card))"></stop><stop offset="1" style="stop-color: color-mix(in srgb, var(--prog) 88%, var(--ink))"></stop></linearGradient><clipPath id="at-c128-100"><path d="M0 0H751.0V1024H0Z"></path></clipPath></defs><path d="M723 233Q730 219 737 233L775 556Q779.0 616 779.0 741.0A49.0 49.0 0 0 1 681.0 741.0Q681.0 616 685 556ZM709.0 617.6a21.0 21.0 0 0 1 42 0V739.6a21.0 21.0 0 0 1 -42 0Z" fill="url(#brass-c128-100)" fill-rule="evenodd"></path><g clip-path="url(#at-c128-100)"><path d="M286.0 742.0C286.0 560.0 278.0 296.0 386.0 296.0C500.0 296.0 560.0 668.0 780.0 668.0" fill="none" stroke="var(--acc)" stroke-width="64" stroke-linecap="round" stroke-linejoin="round" ></path></g><path d="M641.3 103.0C721.8 103.0 762.1 103.0 805.4 116.7C852.8 133.9 890.1 171.2 907.3 218.6C921.0 261.9 921.0 302.2 921.0 382.7L921.0 641.3C921.0 721.8 921.0 762.1 907.3 805.4C890.1 852.8 852.8 890.1 805.4 907.3C762.1 921.0 721.8 921.0 641.3 921.0L382.7 921.0C302.2 921.0 261.9 921.0 218.6 907.3C171.2 890.1 133.9 852.8 116.7 805.4C103.0 762.1 103.0 721.8 103.0 641.3L103.0 382.7C103.0 302.2 103.0 261.9 116.7 218.6C133.9 171.2 171.2 133.9 218.6 116.7C261.9 103.0 302.2 103.0 382.7 103.0Z" fill="none" stroke="color-mix(in srgb, var(--mut) 45%, var(--card))" stroke-width="6" opacity="0.5"></path></svg><span style="font-size: 15px; font-weight: 600; color: var(--ink); white-space: nowrap">Nonlinear</span></div><svg width="88" height="40" viewBox="0 0 88 40" role="img" aria-label="Drag to Applications" style="flex: none; margin-bottom: 24px"><path d="M10 20H72" fill="none" stroke="var(--acc)" stroke-width="3.2" stroke-linecap="round"></path><path d="M60 9L74 20L60 31" fill="none" stroke="var(--acc)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><div style="display: flex; flex-direction: column; align-items: center; gap: 11px; width: 152px"><svg width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Applications folder" style="flex: none; display: block">
+<defs>
+<linearGradient id="fld-back" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" style="stop-color: color-mix(in srgb, var(--rev) 68%, var(--card))"></stop>
+  <stop offset="1" style="stop-color: color-mix(in srgb, var(--rev) 82%, var(--ink))"></stop>
+</linearGradient>
+<linearGradient id="fld-front" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" style="stop-color: color-mix(in srgb, var(--rev) 44%, var(--card))"></stop>
+  <stop offset="1" style="stop-color: color-mix(in srgb, var(--rev) 74%, var(--card))"></stop>
+</linearGradient>
+<filter id="fld-sh" x="-16%" y="-16%" width="132%" height="136%"><feGaussianBlur stdDeviation="2.6"></feGaussianBlur></filter>
+</defs>
+<rect x="14" y="40" width="100" height="71" rx="11" fill="var(--ink)" opacity=".15" filter="url(#fld-sh)"></rect>
+<path d="M14 30c0-6 4.5-10 10-10h22c4 0 6.5 1.8 9.2 5l4.4 5H104c6 0 10 4.5 10 10v56c0 6-4.5 10-10 10H24c-5.5 0-10-4-10-10V30z" fill="url(#fld-back)"></path>
+<rect x="12" y="37" width="104" height="71" rx="11" fill="url(#fld-front)" stroke="color-mix(in srgb, var(--rev) 55%, var(--ink))" stroke-opacity=".22" stroke-width="1.5"></rect>
+<path d="M22 40h84" stroke="var(--card)" stroke-opacity=".45" stroke-width="1.5" stroke-linecap="round"></path>
+<g fill="none" stroke="color-mix(in srgb, var(--rev) 62%, var(--ink))" stroke-opacity=".55" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M64 53L48 91"></path>
+  <path d="M64 53L80 91"></path>
+  <path d="M51 81h26"></path>
+</g>
+<g transform="translate(15 80)">
+  <rect x="0" y="0" width="24" height="24" rx="6" fill="var(--card)" stroke="var(--line)" stroke-width="1.4"></rect>
+  <path d="M6.5 17.5c1-5.5 4.2-8.2 9.8-8.4m0 0l-3.4-3.2m3.4 3.2l-3.2 3.4" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+</g>
+</svg><span style="font-size: 15px; font-weight: 600; color: var(--ink); white-space: nowrap">Applications</span></div></div><p style="margin: 30px 0 0; font-size: 15px; line-height: 1.45; color: var(--mut)">Drag Nonlinear into Applications to install it.</p></div></section><div aria-label="Dock" style="position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 9px 11px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); box-shadow: 0 10px 28px rgba(10, 14, 20, .14); display: flex; gap: 10px"><span style="width: 48px; height: 48px; border-radius: 12px; background: var(--line)"></span><span style="width: 48px; height: 48px; border-radius: 12px; background: var(--line)"></span><span style="width: 48px; height: 48px; border-radius: 12px; background: var(--line)"></span><span style="width: 48px; height: 48px; border-radius: 12px; background: var(--line)"></span><span style="width: 48px; height: 48px; border-radius: 12px; background: var(--line)"></span><span style="width: 48px; height: 48px; border-radius: 12px; background: var(--line)"></span><span style="width: 48px; height: 48px; border-radius: 12px; background: var(--line)"></span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme": {"editor": "enum", "options": ["Fleece", "Black Sheep", "Indigo", "Madder"], "default": "Fleece"}, "mode": {"editor": "enum", "options": ["Light", "Dark"], "default": "Light"}, "icons": {"editor": "enum", "options": ["Pencil", "Stamp", "Yarn"], "default": "Pencil"}, "$preview": {"width": 1440, "height": 900}}'>
+class Component extends DCLogic {
+
+renderVals() {
+const theme = this.props.theme ?? 'Fleece';
+const set = this.props.icons ?? 'Pencil';
+const mode = this.props.mode ?? 'Light';
+const t = 't-' + ({"Fleece": "fleece", "Black Sheep": "sheep", "Indigo": "indigo", "Madder": "madder"}[theme] || 'fleece') + '-' + (mode === 'Dark' ? 'd' : 'l');
+const k = {"Pencil": "p", "Stamp": "s", "Yarn": "y"}[set] || 'p';
+return { t, i: {} };
+}
+}
+</script>
+</body>
+</html>

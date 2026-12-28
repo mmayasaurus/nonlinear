@@ -6,6 +6,7 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { useRestsForNewWords } from '../crew/rests.ts'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
 import './backups.css'
@@ -42,6 +43,7 @@ export interface GoBackProps {
 /** Before Nonlinear goes back to a backup: what is lost, and what is kept. */
 export function GoBack({ isOpen, to, since, keptAs, working, state, onClose, onGoBack, off }: GoBackProps) {
   const at = useClock((now) => when(to, now, 'at'))
+  const { begins, isStill } = useRestsForNewWords(JSON.stringify([to, at, since, working, keptAs, state]))
   const isGoing = state === 'goes'
   return (
     <Dialog
@@ -62,8 +64,9 @@ export function GoBack({ isOpen, to, since, keptAs, working, state, onClose, onG
           </Button>
           <Button
             look="primary"
+            onPressStart={begins}
             onPress={() => {
-              if (since !== null) onGoBack(since)
+              if (since !== null && isStill()) onGoBack(since)
             }}
             isPending={isGoing}
             isDisabled={since === null}

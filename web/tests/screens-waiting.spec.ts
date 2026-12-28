@@ -698,24 +698,29 @@ test('a comment from the Inbox says where it goes, is sent once, and stays if it
   // The field takes letters while it is on its way, and they are a new draft.
   await expect(write).toBeFocused()
   await page.keyboard.type(' Then stop.')
-  await page.keyboard.press('Meta+Enter')
+  await option(page, /agent-d sent it back/).click()
+  await option(page, /agent-c is stuck/).click()
+  await expect(write).toHaveValue('Try one page only. Then stop.')
+  await expect(working(page)).toHaveCount(1)
+  await write.press('Meta+Enter')
   await expect(sent(page)).toHaveText([JSON.stringify({ comment: { id: 'TST-21', body: 'Try one page only.' } })])
   // The answer comes, and takes only what it was for: the new words are still there.
   await meanwhile(page, 'answers')
   await expect(working(page)).toHaveCount(0)
-  await expect(write).toHaveValue('Try one page only. Then stop.')
+  await expect(write).toHaveValue(' Then stop.')
   await expect(write).toBeFocused()
   // Another line is looked at while the next one is on its way. It doesn't go out again.
   await meanwhile(page, 'holds')
   await page.keyboard.press('Meta+Enter')
   await option(page, /agent-d sent it back/).click()
   await option(page, /agent-c is stuck/).click()
-  await expect(write).toHaveValue('Try one page only. Then stop.')
+  await expect(write).toHaveValue(' Then stop.')
   await expect(working(page)).toHaveCount(1)
   await write.press('Meta+Enter')
   await meanwhile(page, 'answers')
   await expect(write).toHaveValue('')
   await expect(sent(page)).toHaveCount(2)
+  await expect(sent(page).last()).toHaveText(JSON.stringify({ comment: { id: 'TST-21', body: 'Then stop.' } }))
   await write.click()
   await page.keyboard.type('Try one page only. Then stop.')
 
@@ -744,6 +749,42 @@ test('My issues has each issue once, and Enter opens one', async ({ page }) => {
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#TST-21$/)
+})
+
+test('an agent takes the issue away that has the focus in My issues: the next one gets it, and the Enter for the old one opens nothing', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'MyIssues')
+  await page.clock.pauseAt(Date.now() + 60_000)
+  const issue = (id: string) => page.getByRole('grid', { name: 'My issues' }).getByRole('row', { name: new RegExp(id) })
+  await issue('TST-18').focus()
+  await page.clock.runFor(1000)
+  await meanwhile(page, 'mine-gone')
+  await until(page, () => expect(issue('TST-18')).toHaveCount(0, { timeout: 100 }))
+  await until(page, () => expect(page.locator('[data-issue]:focus')).toHaveCount(1, { timeout: 100 }))
+  const next = await page.locator('[data-issue]:focus').getAttribute('data-issue')
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(100)
+  expect(new URL(page.url()).hash).toBe('')
+  // After a pause the keys are the owner's again.
+  await page.clock.runFor(500)
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`#${next ?? 'none'}$`))
+})
+
+test('whoever takes the last flag off an issue in My issues goes on at the next one', async ({ page }) => {
+  await open(page, 'MyIssues')
+  const issue = (id: string) => page.getByRole('grid', { name: 'My issues' }).getByRole('row', { name: new RegExp(id) })
+  await issue('TST-21').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(issue('TST-21').getByRole('button', { name: /more, show all/ })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Take it off' }).press('Enter')
+  await expect(issue('TST-21')).toHaveCount(0)
+  await expect(page.locator('[data-issue]:focus')).toHaveCount(1)
+  // Their own press took it away, so the next key is heard at once.
+  const next = await page.locator('[data-issue]:focus').getAttribute('data-issue')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`#${next ?? 'none'}$`))
 })
 
 test('how to work here is changed in its place, Cancel keeps the words, and nothing of an agent’s is written over', async ({ page }) => {
@@ -943,12 +984,20 @@ test('another project takes nothing over from the one before, and the day window
   await expect(lost(page)).toContainText('Undo covers everybody')
   await expect(lost(page)).toContainText('new words for a line that was taken away since')
   await expect(page.locator('body')).not.toBeFocused()
+  await lookAway(page)
+  await expect(lost(page)).toContainText('Undo covers everybody')
+  await expect(button(page, 'Copy it')).toBeVisible()
+  await button(page, 'Throw mine away').click()
+  await expect(lost(page)).toHaveCount(0)
+  await button(page, 'Undo that').click()
+  await expect(lost(page)).toContainText('Undo covers everybody')
   await button(page, 'Add a rule').click()
   await page.keyboard.type('Never change the ')
   await meanwhile(page, 'other-project')
   await page.keyboard.type('database by hand')
   await expect(page.getByRole('textbox')).toHaveCount(0)
   await expect(page.locator('.agreement')).toHaveText('Of the other project. Keep it calm.')
+  await expect(lost(page)).toHaveCount(0)
   await expect(page.locator('body')).not.toBeFocused()
   await expect(sent(page)).toHaveCount(0)
   await button(page, 'Look and feel').click()
@@ -1079,8 +1128,9 @@ test('each setting of a project is saved at once, a text when its field is left,
     edit(what, 'state', 'started', 'paused'),
     edit(what, 'priority', 3, 1),
     // Screens and Database are of one group that takes one label: the other one goes with it.
-    edit(what, 'labels', null, { add: [2], remove: [1] }),
-    edit(what, 'labels', null, { add: [3], remove: [] }),
+    // What was shown goes along, so that the server can ask if another one came meanwhile.
+    edit(what, 'labels', { add: [1], remove: [] }, { add: [2], remove: [1] }),
+    edit(what, 'labels', { add: [2], remove: [] }, { add: [3], remove: [] }),
     edit(what, 'lead', 'agent-e', 'agent-b'),
   ])
   await expect(notSaved(page)).toHaveCount(0)
@@ -1114,6 +1164,25 @@ test('the end of a project can be chosen before the server has its beginning', a
   await page.keyboard.press('Enter')
   await expect(button(page, /From, to/)).toContainText('December 3 to December 30')
   await expect(sent(page)).toHaveText([edit({ project: 3 }, 'starts_on', '2026-12-01', '2026-12-03'), edit({ project: 3 }, 'due_on', null, '2026-12-30')])
+})
+
+test('when the lead goes, its name can still be copied or put away after another visit', async ({ page }) => {
+  await open(page, 'ProjectSettings')
+  const name = field(page, 'What it is called here')
+  await name.fill('A local name')
+  await expect(lost(page)).toHaveCount(0)
+  await meanwhile(page, 'lead-gone')
+  await expect(name).toHaveCount(0)
+  await expect(lost(page)).toContainText('A local name')
+  await lookAway(page)
+  await expect(lost(page)).toContainText('A local name')
+  await expect(button(page, 'Copy it')).toBeVisible()
+  await button(page, 'Throw mine away').click()
+  await expect(lost(page)).toHaveCount(0)
+  await button(page, 'Undo that').click()
+  await expect(lost(page)).toContainText('A local name')
+  await meanwhile(page, 'other-project')
+  await expect(lost(page)).toHaveCount(0)
 })
 
 test('a setting that isn’t saved says so with a way to save it, and another project takes nothing over', async ({ page }) => {

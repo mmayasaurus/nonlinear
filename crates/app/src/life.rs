@@ -51,6 +51,21 @@ impl Life {
         Some(self.number)
     }
 
+    /// Takes the server of this start out, for whoever stops it to begin another start at
+    /// once. Nothing if it isn't the one that counts and runs.
+    pub fn take_to_start_again(&mut self, number: u64) -> Option<Running> {
+        if self.number != number {
+            return None;
+        }
+        match std::mem::replace(&mut self.now, Now::NotYet) {
+            Now::Running(running) => Some(running),
+            other => {
+                self.now = other;
+                None
+            }
+        }
+    }
+
     /// Whether the server of this start is the one that counts, and hasn't stopped.
     pub fn is_served_by(&self, number: u64) -> bool {
         self.number == number && matches!(self.now, Now::Starting { .. } | Now::Running(_))

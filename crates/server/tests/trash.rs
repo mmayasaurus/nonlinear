@@ -64,7 +64,22 @@ async fn whoever_is_retired_has_no_key_and_whoever_comes_back_a_new_one() {
     undo(events).await;
     assert_eq!(there(), None);
     assert!(!opens(&s, &second).await);
-    s.call(&owner, retired("put_back", 1)).await.ok();
+    let request = Uuid::new_v4();
+    let reply = s.repeat(&owner, request, retired("put_back", 1)).await.ok();
+    assert_eq!(
+        reply["needs_account"],
+        json!([{ "id": 1, "name": "agent-a" }])
+    );
+    // A repeat gets the same answer even if somebody has chosen one since.
+    let usual = nonlinear_wire::WhichAccount {
+        program: nonlinear_wire::AiProgram::Claude,
+        id: None,
+    };
+    s.store.move_crew(&owner_ctx(), &[1], usual).unwrap();
+    assert_eq!(
+        s.repeat(&owner, request, retired("put_back", 1)).await.ok(),
+        reply
+    );
     let third = there().unwrap();
     assert!(opens(&s, &third).await && !opens(&s, &second).await);
     // Nobody else hears of any of it.
