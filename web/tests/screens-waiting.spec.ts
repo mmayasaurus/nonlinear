@@ -1115,8 +1115,9 @@ test('each setting of a project is saved at once, a text when its field is left,
     edit(what, 'state', 'started', 'paused'),
     edit(what, 'priority', 3, 1),
     // Screens and Database are of one group that takes one label: the other one goes with it.
-    edit(what, 'labels', null, { add: [2], remove: [1] }),
-    edit(what, 'labels', null, { add: [3], remove: [] }),
+    // What was shown goes along, so that the server can ask if another one came meanwhile.
+    edit(what, 'labels', { add: [1], remove: [] }, { add: [2], remove: [1] }),
+    edit(what, 'labels', { add: [2], remove: [] }, { add: [3], remove: [] }),
     edit(what, 'lead', 'agent-e', 'agent-b'),
   ])
   await expect(notSaved(page)).toHaveCount(0)

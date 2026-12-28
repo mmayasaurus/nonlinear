@@ -83,8 +83,9 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
     const next = pickedLabels(labels, to, has.now)
     const { add, remove } = onAndOff(has.now, next)
     if (off !== undefined || add.length + remove.length === 0) return
-    // Only what changes: so two who add a label at once both keep theirs.
-    send([{ field: 'labels', from: null, to: { add, remove } }], has.sent(next))
+    // Only what changes: so two who add a label at once both keep theirs. What was shown goes
+    // along: a label of the same group that came meanwhile is asked about.
+    send([{ field: 'labels', from: { add: [...has.now], remove: [] }, to: { add, remove } }], has.sent(next))
   }
   const pickDays = (to: Range) => {
     const changes: Change[] = []

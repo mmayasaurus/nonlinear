@@ -1409,8 +1409,9 @@ test.describe('at the right', () => {
       ['edit', { field: 'priority', from: 1, to: 2 }],
       ['edit', { field: 'status', from: 3, to: 4 }],
       ['edit', { field: 'type', from: 'Bug', to: null }],
-      ['edit', { field: 'labels', from: null, to: { add: [3], remove: [] } }],
-      ['edit', { field: 'labels', from: null, to: { add: [4], remove: [3] } }],
+      // What was shown goes along, so that the server can ask if another one came meanwhile.
+      ['edit', { field: 'labels', from: { add: [1], remove: [] }, to: { add: [3], remove: [] } }],
+      ['edit', { field: 'labels', from: { add: [1, 3], remove: [] }, to: { add: [4], remove: [3] } }],
     )
     await expect(button(page, 'Database and 1 more Labels')).toBeVisible()
 
