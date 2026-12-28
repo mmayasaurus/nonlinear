@@ -661,6 +661,38 @@ test('an arrow that goes on while the keys rest begins the pause again: a key af
   await typesOn(page)
 })
 
+test('two arrows more than 0.3 seconds apart after an agent’s change are still one run: the second one begins the pause again', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await looksAt(page, 'TST-17')
+  await others(page, 'TST-23', 'status', 7)
+  await until(page, () => expect(row(page, 'TST-23')).toHaveCount(0, { timeout: 100 }))
+  await page.clock.runFor(60)
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'TST-19')
+  // By now the change is older than a pause. The arrows were counted from where the list stood before it.
+  await page.clock.runFor(350)
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'TST-35')
+  await page.clock.runFor(40)
+  await typesOn(page)
+})
+
+test('a second change a quarter of a second after the first doesn’t make the first one forgotten', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await looksAt(page, 'TST-17')
+  // An agent finishes the card below. Then another one moves a card between two other columns.
+  await others(page, 'TST-23', 'status', 7)
+  await until(page, () => expect(row(page, 'TST-23')).toHaveCount(0, { timeout: 100 }))
+  await page.clock.runFor(250)
+  await others(page, 'TST-12', 'status', 4)
+  await until(page, () => expect(column(page, 'In progress').locator('[data-issue="TST-12"]')).toHaveCount(1, { timeout: 100 }))
+  await page.clock.runFor(30)
+  // The arrow was for TST-23. The first change is still younger than a pause.
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'TST-19')
+  await typesOn(page)
+})
+
 test('the arrow to the side, where the column between has just gone with its last card: what is typed after it does nothing', async ({ page }) => {
   await still(page, { layout: 'board' })
   await give(page, { groupBy: 'priority' })
