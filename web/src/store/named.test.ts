@@ -64,6 +64,9 @@ test('what a change is about, in words', () => {
 
 test('whatever somebody wrote is found in a call, and nothing else is', () => {
   const texts = (op: Op) => writtenIn(op).map(({ key, text }) => [nameOfKey(key), text])
+  // Nobody wrote any of this: a place for hooks, and the mark of a file.
+  expect(texts({ window: { change_hooks: { place: 'codex', does: 'add', seen: 'a1b2' } } })).toEqual([])
+  expect(texts({ window: { add_account: { label: 'Codex, account 2', program: 'codex', own_key: false } } })).toEqual([['label', 'Codex, account 2']])
   expect(texts({ edit: [issue('TST-1', 'priority')] })).toEqual([])
   expect(
     texts({
