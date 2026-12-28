@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 
+use crate::shell::from_a_shell;
 use crate::{AiProgram, for_a_shell};
 
 /// The command of `non` that a program runs.
@@ -27,38 +28,27 @@ pub fn hook_command(program: AiProgram, non: &str, home: Option<&str>) -> String
     )
 }
 
-/// Whether this is such a command for this program, of whichever `non` and data folder.
+/// Whether this is such a command for this program, of whichever `non` and data folder. Each
+/// word of it has to be written as `hook_command` writes it. Anything else is a command of
+/// somebody's own, and what is taken out here is gone from their settings.
 pub fn is_hook_command(program: AiProgram, command: &str) -> bool {
     let end = format!(" {HOOK} --program {}{QUIETLY}", program.word());
     let Some(before) = command.strip_suffix(&end) else {
         return false;
     };
-    // Nothing but the data folder comes before it, and its path is one word. Anything else
-    // is a command of somebody's own.
     let non = match before.strip_prefix(HOME) {
-        Some(home) => match home.split_at(end_of_word(home)) {
-            (_, rest) if rest.starts_with(' ') => &rest[1..],
-            _ => return false,
-        },
+        // The data folder ends at the first space that isn't inside of its quotes.
+        Some(rest) => {
+            let ends = rest.match_indices(' ').map(|(at, _)| rest.split_at(at));
+            let mut words = ends.filter(|(home, _)| from_a_shell(home).is_some());
+            match words.next() {
+                Some((_, non)) => &non[1..],
+                None => return false,
+            }
+        }
         None => before,
     };
-    let name = non.strip_suffix('\'').unwrap_or(non);
-    end_of_word(non) == non.len() && (name == "non" || name.ends_with("/non"))
-}
-
-/// Where the first word ends that `for_a_shell` has written.
-fn end_of_word(text: &str) -> usize {
-    let mut quoted = false;
-    let mut chars = text.char_indices();
-    while let Some((at, c)) = chars.next() {
-        match c {
-            '\'' => quoted = !quoted,
-            '\\' if !quoted => drop(chars.next()),
-            ' ' if !quoted => return at,
-            _ => {}
-        }
-    }
-    text.len()
+    from_a_shell(non).is_some_and(|non| non == "non" || non.ends_with("/non"))
 }
 
 /// Each event with the command that belongs in its list, in the order in which they come. None

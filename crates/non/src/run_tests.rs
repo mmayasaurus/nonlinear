@@ -102,6 +102,14 @@ fn the_owners_own_folder_comes_back_after_the_account() {
     let none = [(KEPT, "/custom/codex")];
     let first = [to("CODEX_HOME", one), gone(KEPT)];
     assert_eq!(changes(codex, Some(one), &none)[..2], first);
+    // Beside the accounts, however somebody writes that.
+    let beside = [("CODEX_HOME", "/home/accounts/../my-codex")];
+    let first = [
+        to("CODEX_HOME", one),
+        to(KEPT, "/home/accounts/../my-codex"),
+    ];
+    assert_eq!(changes(codex, Some(one), &beside)[..2], first);
+    assert!(changes(None, None, &beside).is_empty());
     // An account's folder is never the owner's own.
     let odd = [("CODEX_HOME", one), (KEPT, two)];
     let away = [gone("CODEX_HOME"), gone(KEPT)];

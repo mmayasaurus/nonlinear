@@ -8,7 +8,7 @@ use std::env;
 use std::ffi::OsString;
 use std::io::{self, IsTerminal};
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf, absolute};
+use std::path::{Component, Path, PathBuf, absolute};
 use std::process::{self, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -410,7 +410,11 @@ fn folders(
     let said = runs_on.and_then(|runs_on| runs_on.all.as_deref());
     let is_an_accounts = |folder: &OsString| {
         let mut all = said.into_iter().chain(usual);
-        all.any(|all| Path::new(folder).starts_with(all))
+        // One that goes up again isn't in there, however it begins. No account's does.
+        all.any(|all| {
+            let rest = Path::new(folder).strip_prefix(all);
+            rest.is_ok_and(|rest| !rest.components().any(|part| part == Component::ParentDir))
+        })
     };
     let mut changes = Vec::new();
     let names = AiProgram::ALL
