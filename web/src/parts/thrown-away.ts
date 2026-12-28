@@ -67,10 +67,14 @@ export function useThrowAway(writing: Throwing): (name: string) => void {
     for (const name of new Set(together.map((one) => one.name))) {
       const [first, ...others] = together.filter((one) => one.name === name).map(({ draft }) => draft)
       if (!first) continue
-      const stands = drafts[name]?.text ?? ''
-      const since = stands.trim() === '' ? [] : [stands]
+      const stands = drafts[name]
+      const isGoing = isOnItsWay?.(name) ?? false
+      // A field that says again what stood there before has no newer words. While another text
+      // is on its way it has: that takes the other one back.
+      const isNewer = stands && stands.text.trim() !== '' && (isGoing || stands.text.trim() !== stands.from.trim())
+      const since = isNewer ? [stands.text] : []
       const old = [first, ...others].map(({ text }) => text)
-      const all = isOnItsWay?.(name) ? [...since, ...old] : [...old, ...since]
+      const all = isGoing ? [...since, ...old] : [...old, ...since]
       write(name, all.join(between?.(name) ?? '\n\n'), first.from)
     }
   }

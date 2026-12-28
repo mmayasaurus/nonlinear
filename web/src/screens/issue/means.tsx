@@ -581,15 +581,17 @@ function NewLine({ place, writing, isNew, onAdd, onHold, onLeave, onClose }: New
   const [isIn, setIn] = useState(false)
   /** Esc leaves the field without sending what is in it. */
   const isClosing = useRef(false)
-  const isTyped = useRef(false)
+  /** What was typed here last and isn't sent. What Undo brings back into the field is no
+      part of that: nobody asked to send it. */
+  const typed = useRef<string | null>(null)
   const add = () => {
-    isTyped.current = false
+    typed.current = null
     onAdd()
   }
   const onBlur = useLeaving(() => {
     setIn(false)
     if (isClosing.current) isClosing.current = false
-    else onLeave(isTyped.current)
+    else onLeave(typed.current === draft)
   })
   return (
     <li
@@ -625,7 +627,7 @@ function NewLine({ place, writing, isNew, onAdd, onHold, onLeave, onClose }: New
           autoFocus={isNew}
           value={draft}
           onChange={(now) => {
-            isTyped.current = true
+            typed.current = now
             if (now === '') forget(writing, place)
             else writing.write(place, now)
           }}

@@ -93,10 +93,11 @@ export function useInPlace(place: Place, text: string, writing: Writing, isLine:
   const isSent = draft !== undefined && sent === clean(draft.text)
   // While a change is on its way, the next one begins where that one ends.
   const from = clean(isGoing && sent !== null ? sent : (draft?.from ?? text))
-  /** Something was written here since it was sent. */
-  const isTyped = useRef(false)
+  /** What was typed here last and isn't sent. If something else stands here by now, Undo
+      brought words back: nobody asked to save those, so leaving the field doesn't. */
+  const typed = useRef<string | null>(null)
   const write = (now: string) => {
-    isTyped.current = true
+    typed.current = now
     writing.writeOver(place, now, text)
   }
 
@@ -106,7 +107,7 @@ export function useInPlace(place: Place, text: string, writing: Writing, isLine:
     const isGone = onSave({ from, text: clean(written) }, () => {
       writing.putAway(place, written)
     })
-    if (isGone !== false) isTyped.current = false
+    if (isGone !== false) typed.current = null
     return isGone
   }
   const again = () => {
@@ -122,7 +123,7 @@ export function useInPlace(place: Place, text: string, writing: Writing, isLine:
     else if (draft && off === undefined) {
       if (isSent) {
         if (isAsked && !isGoing) again()
-      } else if ((isAsked || isTyped.current) && send() === false) return
+      } else if ((isAsked || typed.current === draft.text) && send() === false) return
     }
     setWriting(false)
   }

@@ -552,6 +552,81 @@ test.describe('its texts', () => {
     await expect.poll(() => drafts(page), SOON).toMatchObject({ 'new line': { text: 'It works offline' } })
   })
 
+  test('what Undo brings back into an open field isn’t saved by leaving it: a new line', async ({ page }) => {
+    await open(page, 'page', { save: 'refused' })
+    const { means, values, write, throwAway } = newLines(page)
+    const elsewhere = part(page, 'Activity').getByRole('heading', { name: 'Activity' })
+    const add = (text: string, place = 'new line') => ['means', { do: 'add', text, place }]
+    await write('THROWN')
+    await throwAway()
+    // A letter, and it is taken away again. Then the thrown words come into this field.
+    await page.mouse.move(5, 5)
+    await button(page, 'Add a line').click()
+    await page.keyboard.type('x')
+    await page.keyboard.press('Backspace')
+    await button(page, 'Undo that').click()
+    await expect.poll(values, SOON).toEqual(['THROWN'])
+    await elsewhere.click()
+    await expect(means.getByRole('button', { name: 'Save it' })).toBeVisible()
+    await expectCalls(page, add('THROWN'))
+    // Whoever writes on in it means it, and leaving it saves it as always.
+    await field(page, 'A new line of Done means').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' twice')
+    await elsewhere.click()
+    await expectCalls(page, add('THROWN'), add('THROWN twice'))
+  })
+
+  test('what Undo brings back into an open field isn’t saved by leaving it: a title', async ({ page }) => {
+    await open(page, 'page', { save: 'refused' })
+    const title = page.locator('.issue-title-place')
+    const elsewhere = part(page, 'Activity').getByRole('heading', { name: 'Activity' })
+    await button(page, old).click()
+    await field(page, 'Title').fill('THROWN')
+    await page.keyboard.press('Enter')
+    const all: unknown[][] = [['edit', { field: 'title', from: old, to: 'THROWN' }]]
+    const throwAway = async () => {
+      await title.getByRole('button', { name: 'Throw mine away' }).press('Enter')
+      await expect(button(page, old)).toBeVisible()
+      await page.mouse.move(5, 5)
+      await button(page, old).click()
+      await expect(field(page, 'Title')).toBeFocused()
+      await page.keyboard.press('End')
+    }
+    const text = async () => (await drafts(page))['title']?.text
+    // A letter, and it is taken away again: the title that stands there is nothing newer.
+    await throwAway()
+    await page.keyboard.type('x')
+    await page.keyboard.press('Backspace')
+    await expect.poll(text, SOON).toBe(old)
+    await button(page, 'Undo that').click()
+    await expect.poll(text, SOON).toBe('THROWN')
+    await elsewhere.click()
+    await expect(field(page, 'Title')).toHaveCount(0)
+    await expect(title.getByRole('button', { name: 'Save it' })).toBeVisible()
+    await expectCalls(page, ...all)
+    // Newer words are there: both stay as a draft, and nobody asked to save them as one.
+    await throwAway()
+    await page.keyboard.type(' at once')
+    await button(page, 'Undo that').click()
+    await expect.poll(text, SOON).toBe(`THROWN ${old} at once`)
+    await elsewhere.click()
+    await expect(field(page, 'Title')).toHaveCount(0)
+    await expectCalls(page, ...all)
+    await title.getByRole('button', { name: 'Save it' }).click()
+    await expectCalls(page, ...all, ['edit', { field: 'title', from: old, to: `THROWN ${old} at once` }])
+    // The title that stood there before is newer once another one is on its way: it takes that
+    // one back.
+    await throwAway()
+    await answers(page, 'saving')
+    await page.keyboard.type(' or not')
+    await page.keyboard.press('Enter')
+    await button(page, `${old} or not`).click()
+    await field(page, 'Title').fill(old)
+    await button(page, 'Undo that').click()
+    await expect.poll(text, SOON).toBe(`${old} THROWN ${old} at once`)
+  })
+
   test('what Undo brings back is no part of a new line that is on its way', async ({ page }) => {
     await open(page, 'page', { save: 'refused' })
     const { means, values, write, throwAway } = newLines(page)
