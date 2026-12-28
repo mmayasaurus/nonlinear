@@ -61,6 +61,13 @@ test('every icon in every set, on every ground, light and dark', async ({ page }
 const look = { theme: 'fleece', mode: 'dark', icons: 'stamp' }
 /** What only Stamp draws: a filled shape, or a thick line. */
 const stamped = 'svg.mark g:is([stroke-width="1.3"], [stroke-width="2.9"])'
+/** A page that takes no look from its address would show the usual one, where a card and the page
+    have the same color, and nothing would ever be wrong. */
+const open = async (page: Page, where: Record<string, string> = {}) => {
+  const said = await openGallery(page, { ...look, ...where })
+  await expect(page.locator('html')).toHaveAttribute('data-theme', `${look.theme}-${look.mode}`)
+  return said
+}
 
 const pages = [
   { name: 'the parts', least: 100 },
@@ -70,7 +77,7 @@ const pages = [
 ] as const
 for (const { name, least, ...where } of pages) {
   test(`what is cut out of an icon has the color of what lies behind it: ${name}`, async ({ page }) => {
-    const said = await openGallery(page, { ...look, ...where })
+    const said = await open(page, where)
     const { count, wrong } = await grounds(page)
     expect(count).toBeGreaterThan(least)
     expect(wrong).toEqual([])
@@ -81,7 +88,7 @@ for (const { name, least, ...where } of pages) {
 
 for (const layout of ['list', 'board']) {
   test(`the same while issues are chosen, and while somebody searches: ${layout}`, async ({ page }) => {
-    const said = await openGallery(page, { ...look, only: 'issues', layout })
+    const said = await open(page, { only: 'issues', layout })
     await page.locator('[data-issue="TST-21"]').focus()
     await page.keyboard.press('x')
     await expect(page.getByRole('toolbar').locator(stamped).first()).toBeVisible()
@@ -95,7 +102,7 @@ for (const layout of ['list', 'board']) {
 }
 
 test('the same for what opens over the page, and for what is pointed at', async ({ page }) => {
-  const said = await openGallery(page, look)
+  const said = await open(page)
   // What opens hangs on the page itself, and has the set of what opened it all the same.
   const expectRight = async (inside: string) => {
     await expect(page.locator(inside).locator(stamped).first()).toBeVisible()
