@@ -3076,12 +3076,14 @@ fn trouble_after_a_backup_that_worked_is_told_at_once() {
 fn a_second_folder_that_stays_away_is_told_only_once() {
     let b = quick();
     let chosen = TempDir::new().unwrap();
-    let own = second(&b, chosen.path());
+    let disk = chosen.path().join("disk");
+    fs::create_dir(&disk).unwrap();
+    second(&b, &disk);
     let away = chosen.path().join("away");
     let gone = || {
-        fs::rename(&own, &away).unwrap();
+        fs::rename(&disk, &away).unwrap();
         b.store.back_up().unwrap();
-        fs::rename(&away, &own).unwrap();
+        fs::rename(&away, &disk).unwrap();
         open_notices(&b, UNREACHABLE).len()
     };
     b.store.back_up().unwrap();
@@ -3104,7 +3106,9 @@ fn a_second_folder_that_stays_away_is_told_only_once() {
     // Another folder is another matter.
     heard(&b, UNREACHABLE);
     let place = TempDir::new().unwrap();
-    let other = second(&b, place.path());
+    let other = place.path().join("disk");
+    fs::create_dir(&other).unwrap();
+    second(&b, &other);
     // Choosing it was the owner's doing, and that the notice is over is not.
     let by = "SELECT count(*) FROM events WHERE kind = 'ask.over' AND actor";
     assert!(live(&b, &format!("{by} = 'system'")) > 0);
@@ -3125,11 +3129,13 @@ fn a_second_folder_that_stays_away_is_told_only_once() {
 fn a_second_folder_that_is_away_is_told_once_its_newest_copy_is_over_a_day_old() {
     let b = quick();
     let chosen = TempDir::new().unwrap();
-    let own = second(&b, chosen.path());
+    let disk = chosen.path().join("disk");
+    fs::create_dir(&disk).unwrap();
+    second(&b, &disk);
     let away = chosen.path().join("away");
     let told = || open_notices(&b, UNREACHABLE).len();
     b.store.back_up().unwrap();
-    fs::rename(&own, &away).unwrap();
+    fs::rename(&disk, &away).unwrap();
     // For a day, nothing.
     for _ in 0..24 {
         b.clock.advance(HOUR);
@@ -3145,11 +3151,11 @@ fn a_second_folder_that_is_away_is_told_once_its_newest_copy_is_over_a_day_old()
     assert_eq!(told(), 1, "one notice, however long it is away");
 
     // It comes back: that is over, and the day begins anew with the copy that worked.
-    fs::rename(&away, &own).unwrap();
+    fs::rename(&away, &disk).unwrap();
     b.clock.advance(HOUR);
     b.store.back_up().unwrap();
     assert_eq!(told(), 0);
-    fs::rename(&own, &away).unwrap();
+    fs::rename(&disk, &away).unwrap();
     b.clock.advance(DAY);
     b.store.back_up().unwrap();
     assert_eq!(told(), 0);
@@ -3168,8 +3174,10 @@ fn a_second_folder_that_never_got_a_copy_is_told_a_day_after_it_was_chosen() {
     b.store.back_up().unwrap();
     b.clock.advance(3 * DAY);
     let chosen = TempDir::new().unwrap();
-    let own = second(&b, chosen.path());
-    fs::rename(&own, chosen.path().join("away")).unwrap();
+    let disk = chosen.path().join("disk");
+    fs::create_dir(&disk).unwrap();
+    second(&b, &disk);
+    fs::rename(&disk, chosen.path().join("away")).unwrap();
     let told = || open_notices(&b, UNREACHABLE).len();
     b.store.back_up().unwrap();
     assert_eq!(told(), 0);
@@ -3261,7 +3269,9 @@ fn if_the_notice_cant_be_saved_the_first_error_is_given() {
             .unwrap();
     };
     let chosen = TempDir::new().unwrap();
-    let own = second(&b, chosen.path());
+    let disk = chosen.path().join("disk");
+    fs::create_dir(&disk).unwrap();
+    let own = second(&b, &disk);
     read_only(true);
     let error = b
         .store
@@ -3274,7 +3284,7 @@ fn if_the_notice_cant_be_saved_the_first_error_is_given() {
 
     // The second folder's trouble would be told nowhere else. While it has only been away
     // for less than a day, there is none to tell.
-    fs::rename(&own, chosen.path().join("moved")).unwrap();
+    fs::rename(&disk, chosen.path().join("moved")).unwrap();
     b.store.back_up().unwrap();
     b.clock.advance(DAY + 1000);
     let error = b.store.back_up().unwrap_err().to_string();
@@ -3284,7 +3294,7 @@ fn if_the_notice_cant_be_saved_the_first_error_is_given() {
         3,
         "the first copy is kept"
     );
-    fs::rename(chosen.path().join("moved"), &own).unwrap();
+    fs::rename(chosen.path().join("moved"), &disk).unwrap();
 
     // So would a second copy that takes too long.
     let own = fs::canonicalize(own).unwrap();

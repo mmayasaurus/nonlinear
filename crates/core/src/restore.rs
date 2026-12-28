@@ -31,8 +31,8 @@ pub struct Restored {
 }
 
 /// Makes a data folder out of a snapshot, given by its own folder or by the
-/// database in it. The new one may not exist yet, or has to be empty. Either all
-/// of it is made, or nothing.
+/// database in it. The new one may not exist yet, or has to be empty. Only a
+/// checked copy gets its name. Changed or unknown files beside it stay.
 ///
 /// Attachments that can't be brought back don't stop it: the issues matter more
 /// than one picture.
@@ -169,17 +169,22 @@ impl Filling<'_> {
     ) -> Result<Vec<String>, CoreError> {
         let failed = |error| write_failed(self.above, error);
         if let Some(first) = first {
-            crate::before_start::unfinished(self.build, first.bytes)
+            let file = crate::before_start::unfinished(self.build, first.bytes)
                 .and_then(|file| {
                     file.persist_noclobber(self.build.join(first.name))
                         .map_err(|e| e.error)
                 })
                 .map_err(failed)?;
+            if first.name == crate::go_back::NOTE {
+                made.writing = Some(std::sync::Arc::new(file));
+            }
         }
         let new = self.build.join(DATABASE);
         new_file(&new).map_err(failed)?;
-        copy_file(self.db, &new, self.above)?;
+        let copied_all = copy_file(self.db, &new, self.above);
+        // Even a failed copy left a file that we created.
         made.record(self.build, &new).map_err(failed)?;
+        copied_all?;
         copied(self.build);
         if Checked::open(&new).is_none_or(|new| new.version != self.copy.version) {
             return Err(CoreError::Internal(about_path(
@@ -209,7 +214,7 @@ pub(crate) const BUILD: &str = ".restoring-";
 /// Makes all of a data folder out of a snapshot, in a new folder beside the data folder that
 /// it is for, and leaves it there under the name that such a folder has until it counts.
 /// Gives back where it is. `first` is in it before anything else, so that no such folder is
-/// ever without it. Either all of it is made, or nothing.
+/// ever without it. After a failure only recorded, unchanged files can go.
 pub(crate) fn build_beside(
     snapshot: &Path,
     data: &Path,
@@ -424,7 +429,11 @@ fn take_apart(build: &Path, made: &Made, extra: Option<&Extra>) {
     if let Some(extra) = extra {
         let path = build.join(extra.name);
         if crate::backup_opened::is_plain_file(&path)
-            && fs::read(&path).is_ok_and(|bytes| bytes == extra.bytes)
+            && fs::read_dir(build).is_ok_and(|mut entries| {
+                entries.all(|one| one.is_ok_and(|e| e.file_name() == extra.name))
+            })
+            && fs::read(&path)
+                .is_ok_and(|bytes| bytes.split(|b| *b == b'\n').next() == Some(extra.bytes))
         {
             let _ = fs::remove_file(path);
         }

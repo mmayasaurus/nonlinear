@@ -396,3 +396,61 @@ fn closing_does_not_adopt_a_change_made_while_the_copy_was_open() {
     close_backup(&folder).unwrap();
     assert!(fs::read(db).unwrap().ends_with(b"mine"));
 }
+
+#[test]
+fn a_hard_stop_while_looking_leaves_no_sqlite_files() {
+    const LOOK: &str = "OPENED_FOR_TEST";
+    if let Some(folder) = std::env::var_os(LOOK).map(PathBuf::from) {
+        let _copy = open_in(
+            folder.parent().unwrap(),
+            folder.file_name().unwrap().to_str().unwrap(),
+        );
+        assert!(folder.join("nonlinear.db-wal").is_file());
+        assert!(folder.join("nonlinear.db-shm").is_file());
+        // Leave SQLite no chance to tidy up.
+        std::process::exit(0);
+    }
+    let p = place();
+    let snapshot = backed_up(&p);
+    for changed in [false, true] {
+        let folder = p.store.open_backup(&snapshot.dir).unwrap().folder;
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "a_hard_stop_while_looking_leaves_no_sqlite_files",
+            ])
+            .env(LOOK, &folder)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(folder.join("nonlinear.db-wal").exists());
+        if changed {
+            for name in ["nonlinear.db-wal", "nonlinear.db-shm"] {
+                fs::write(folder.join(name), "mine").unwrap();
+            }
+            assert_eq!(close_backup(&folder).unwrap().unwrap().others, 2);
+            for name in ["nonlinear.db-wal", "nonlinear.db-shm"] {
+                assert_eq!(fs::read(folder.join(name)).unwrap(), b"mine");
+            }
+        } else {
+            assert_eq!(close_backup(&folder).unwrap(), None);
+            assert!(!folder.exists());
+        }
+    }
+}
+
+#[test]
+fn reconnecting_a_disk_does_not_change_file_marks() {
+    let p = place();
+    let folder = p.store.open_backup(&backed_up(&p).dir).unwrap().folder;
+    let path = folder.join(".opened-by-nonlinear");
+    let mut note: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for mark in note["made"].as_object_mut().unwrap().values_mut() {
+        // Earlier notes began each mark with the disk number.
+        if mark.as_array().unwrap().len() == 7 {
+            mark[0] = serde_json::json!(12345);
+        }
+    }
+    fs::write(path, note.to_string()).unwrap();
+    assert_eq!(close_backup(&folder).unwrap(), None);
+}

@@ -164,7 +164,9 @@ fn an_older_backup_says_nothing_of_the_files_once_a_newer_one_counts() {
         let first = made(&[&sha]);
         let copied = Second::Copied(made(&[]));
         let tells = || {
-            b.store.tell(&first, 0, 0, Some(&choice), copied).unwrap();
+            b.store
+                .tell(&first, Some(0), 0, Some(&choice), copied)
+                .unwrap();
         };
         while_it_waits(&b.store, tells, || {
             thread::sleep(SOON);
@@ -188,12 +190,16 @@ fn what_came_of_a_folder_concerns_nobody_once_another_is_chosen() {
         let first = made(&[]);
         // An earlier one found that the folder lacks a file.
         let lacks = Second::Copied(made(&["0123"]));
-        b.store.tell(&first, 0, 0, Some(&choice), lacks).unwrap();
+        b.store
+            .tell(&first, Some(0), 0, Some(&choice), lacks)
+            .unwrap();
         if chosen {
             choose(&b, disk.path());
         }
         let failed = Second::Failed(crate::CoreError::Invalid("gone".into()));
-        b.store.tell(&first, 0, 0, Some(&choice), failed).unwrap();
+        b.store
+            .tell(&first, Some(0), 0, Some(&choice), failed)
+            .unwrap();
         assert_eq!(told(&b).len(), usize::from(!chosen), "{:?}", told(&b));
         let known = b.store.read(Lacking::of).unwrap().all();
         assert_eq!(known.len(), usize::from(!chosen), "{known:?}");
@@ -205,7 +211,7 @@ fn what_came_of_a_folder_concerns_nobody_once_another_is_chosen() {
         };
         let before = told(&b);
         b.store
-            .tell(&first, 0, 0, Some(&none), Second::NotChosen)
+            .tell(&first, Some(0), 0, Some(&none), Second::NotChosen)
             .unwrap();
         assert_eq!(told(&b), before);
     }
@@ -221,7 +227,11 @@ fn what_came_of_a_folder_concerns_nobody_once_another_is_chosen() {
         thread::scope(|s| {
             s.spawn(|| choose(&b, disk.path()));
             thread::sleep(SOON);
-            s.spawn(|| b.store.tell(&first, 0, 0, Some(&choice), failed).unwrap());
+            s.spawn(|| {
+                b.store
+                    .tell(&first, Some(0), 0, Some(&choice), failed)
+                    .unwrap()
+            });
         });
     };
     while_it_waits(&b.store, both, || thread::sleep(3 * SOON));
@@ -347,4 +357,39 @@ fn a_second_copy_is_never_made_of_another_folders_backup() {
 
     swapped.put_back(&b);
     assert!(matches!(copy(), Second::Copied(_)));
+}
+
+#[test]
+fn only_a_newer_copy_of_the_current_choice_moves_the_clock() {
+    let b = Bench::new();
+    let disk = TempDir::new().unwrap();
+    choose(&b, disk.path());
+    let old = b.store.second_choice().unwrap();
+    choose(&b, disk.path());
+    let current = b.store.second_choice().unwrap();
+    let latest = || b.store.second_folder().unwrap().unwrap().last_copy;
+    b.store.note_second_copy(&current, 20).unwrap();
+    b.store.note_second_copy(&current, 10).unwrap();
+    assert_eq!(latest(), Some(20));
+    b.store.note_second_copy(&old, 30).unwrap();
+    assert_eq!(latest(), Some(20));
+}
+
+#[test]
+fn the_copy_after_going_back_does_not_clear_a_warning_about_the_restored_files() {
+    let b = Bench::new();
+    let disk = TempDir::new().unwrap();
+    let folder = choose(&b, disk.path());
+    let snapshot = b.store.backup_of_now().unwrap().snapshot;
+    drop(b.store);
+    let store = Store::open(crate::Home::open(b.dir.path()).unwrap(), b.clock).unwrap();
+    store.start_worked().unwrap();
+    let choice = store.second_choice().unwrap();
+    store
+        .tell(&made(&["0123"]), Some(0), 0, Some(&choice), Second::Away)
+        .unwrap();
+    let before = store.read(Lacking::of).unwrap();
+    assert!(!before.all().is_empty());
+    store.copy_after_going_back(snapshot, &folder).unwrap();
+    assert_eq!(store.read(Lacking::of).unwrap(), before);
 }

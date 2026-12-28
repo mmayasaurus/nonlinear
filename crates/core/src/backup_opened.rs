@@ -7,9 +7,10 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io;
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -36,7 +37,13 @@ const MANY: usize = 10_000;
 /// never by looking around afterwards. Only paths found on disk are looked up here:
 /// a name in a note is never an instruction to open that path.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
-pub(crate) struct Made(BTreeMap<PathBuf, [i64; 7]>);
+#[serde(transparent)]
+pub(crate) struct Made {
+    pub(crate) files: BTreeMap<PathBuf, [i64; 7]>,
+    /// While preparing a restore, append to the note that we just made.
+    #[serde(skip)]
+    pub(crate) writing: Option<Arc<File>>,
+}
 
 fn marks(path: &Path) -> io::Result<[i64; 7]> {
     let m = fs::symlink_metadata(path)?;
@@ -44,7 +51,8 @@ fn marks(path: &Path) -> io::Result<[i64; 7]> {
         return Err(io::ErrorKind::InvalidData.into());
     }
     Ok([
-        m.dev().cast_signed(),
+        // Older notes put the disk number here. It changes on reconnect.
+        0,
         m.ino().cast_signed(),
         m.len().cast_signed(),
         m.mtime(),
@@ -57,15 +65,23 @@ fn marks(path: &Path) -> io::Result<[i64; 7]> {
 impl Made {
     pub(crate) fn record(&mut self, folder: &Path, path: &Path) -> io::Result<()> {
         let name = path.strip_prefix(folder).map_err(io::Error::other)?;
-        self.0.insert(name.to_owned(), marks(path)?);
+        let mark = marks(path)?;
+        self.files.insert(name.to_owned(), mark);
+        if let Some(file) = &self.writing {
+            // One write per file, through the handle that made the note. A stop
+            // can cut off the last line without spoiling any earlier one.
+            let brought = folder.ends_with(crate::backups_along::NOT_WHOLE);
+            let line = serde_json::to_string(&(brought, name, mark))?;
+            file.as_ref().write_all(format!("\n{line}").as_bytes())?;
+        }
         Ok(())
     }
 
     pub(crate) fn unchanged(&self, folder: &Path, path: &Path) -> bool {
         path.strip_prefix(folder)
             .ok()
-            .and_then(|name| self.0.get(name))
-            .is_some_and(|then| marks(path).as_ref().ok() == Some(then))
+            .and_then(|name| self.files.get(name))
+            .is_some_and(|then| marks(path).is_ok_and(|now| now[1..] == then[1..]))
     }
 }
 
@@ -80,6 +96,10 @@ struct Note {
     upgrades: Vec<Held>,
     #[serde(default)]
     made: Made,
+    #[serde(default)]
+    opening: bool,
+    #[serde(default)]
+    index: Option<Held>,
 }
 
 /// A copy of a backup that was made to look into.
@@ -130,6 +150,8 @@ impl Store {
             of: found.at,
             upgrades: Vec::new(),
             made: Made::default(),
+            opening: false,
+            index: None,
         })?;
         let extra = Extra {
             name: NOTE,
@@ -207,6 +229,21 @@ pub(crate) fn filled(folder: &Path, made: Made) -> io::Result<()> {
     write_note(folder, &note)
 }
 
+/// Only SQLite may create the two files while opening a fresh copy. Never
+/// claim a file that was already beside it.
+pub(crate) fn before_opening(folder: &Path) -> bool {
+    let Some(mut note) = note_in(folder) else {
+        return false;
+    };
+    if !note.made.unchanged(folder, &folder.join(DATABASE)) {
+        return false;
+    }
+    note.opening = [LOG, INDEX].iter().all(|name| {
+        matches!(fs::symlink_metadata(folder.join(name)), Err(e) if e.kind() == ErrorKind::NotFound)
+    });
+    write_note(folder, &note).is_ok()
+}
+
 /// Check before SQLite folds in the log. A change that was already there
 /// cannot be credited to the close.
 pub(crate) fn unchanged_database(folder: &Path) -> bool {
@@ -218,10 +255,17 @@ pub(crate) fn unchanged_database(folder: &Path) -> bool {
 pub(crate) fn record_database(folder: &Path) {
     if let Some(mut note) = note_in(folder) {
         let path = folder.join(DATABASE);
-        if let Some(old) = note.made.0.get(Path::new(DATABASE))
-            && marks(&path).is_ok_and(|now| now[..2] == old[..2])
+        if let Some(old) = note.made.files.get(Path::new(DATABASE))
+            && marks(&path).is_ok_and(|now| now[1] == old[1])
             && note.made.record(folder, &path).is_ok()
         {
+            if note.opening {
+                let _ = note.made.record(folder, &folder.join(LOG));
+                if note.made.record(folder, &folder.join(INDEX)).is_ok() {
+                    note.index = Held::read(folder, INDEX).ok();
+                }
+                note.opening = false;
+            }
             // If the note can't be saved the copy stays.
             let _ = write_note(folder, &note);
         }
@@ -313,6 +357,18 @@ pub fn close_backup(folder: &Path) -> Result<Option<Stayed>, CoreError> {
             folder,
         )));
     };
+    // Closing the last mapping of SQLite’s index can change its status time
+    // even after a hard stop. Check the same file, time, length and contents.
+    let index = folder.join(INDEX);
+    if let Some(old) = note.made.files.get(Path::new(INDEX))
+        && marks(&index).is_ok_and(|now| now[1..5] == old[1..5])
+        && note
+            .index
+            .as_ref()
+            .is_some_and(|held| held.matches(folder, INDEX))
+    {
+        take_file(&index);
+    }
     // The note goes last. Until then a start that finds the folder goes on with it.
     take_what_nonlinear_put(folder, &note.made, &note.upgrades);
     let _ = fs::remove_dir(folder.join(FOR_OTHERS));

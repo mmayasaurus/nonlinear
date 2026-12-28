@@ -463,7 +463,9 @@ fn nothing_but_what_going_back_prepared_is_ever_taken_away() {
     // What the owner put into the one that was prepared stays, with the folder.
     fs::write(left.join("mine.txt"), "mine").unwrap();
     assert!(!take_away_leftover(&left).unwrap());
-    assert_eq!(fs::read_dir(&left).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(&left).unwrap().count(), 2);
+    assert!(left.join(".going-back").is_file());
+    assert_eq!(p.store.left_by_going_back()[0].folder, left);
     assert_eq!(all_in(&p.data), whole);
 }
 
@@ -828,8 +830,7 @@ fn an_old_backup_whose_time_is_up(p: &Place) -> Snapshot {
     chosen
 }
 
-/// The backup of now is made first, and every backup takes away the old ones whose time is
-/// up. Never the one that Nonlinear is going back to.
+/// Making the backup of now leaves even the oldest backups alone.
 #[test]
 fn the_backup_of_now_never_takes_away_the_backup_that_was_chosen() {
     let mut p = place();
@@ -2151,7 +2152,10 @@ fn a_start_finds_one_whole_folder(top: &Path) -> bool {
         let stayed = store.take_away_what_going_back_left().unwrap();
         if let Some(copy) = left.first() {
             assert_eq!(before, [copy.folder.file_name().unwrap().to_str().unwrap()]);
-            assert!(!copy.folder.join(".going-back").exists());
+            assert_eq!(
+                copy.folder.join(".going-back").exists(),
+                copy.folder.exists()
+            );
             assert_eq!(
                 stayed,
                 if copy.folder.exists() {
@@ -2195,24 +2199,7 @@ fn stopped_hard_at_any_step_there_is_one_whole_data_folder_and_the_next_start_sa
     for step in STEPS {
         let (top, to) = a_folder_to_go_back_in();
         let name = format!("{step:?}");
-        let mut child = starts_to_go_back(top.path(), &to, &name);
-        let since = Instant::now();
-        while !reached(top.path(), &name) {
-            assert!(
-                child.try_wait().unwrap().is_none(),
-                "{name}: it ended by itself"
-            );
-            assert!(
-                since.elapsed() < Duration::from_secs(120),
-                "{name}: too long"
-            );
-            thread::sleep(Duration::from_millis(2));
-        }
-        // No orderly end: nothing that it still held in memory is written.
-        child.kill().unwrap();
-        child.wait().unwrap();
-        assert!(!reached(top.path(), "Done"));
-
+        stop_at(top.path(), &to, &name);
         let from_the_backup = a_start_finds_one_whole_folder(top.path());
         let changed = matches!(step, Step::InPlace | Step::Named);
         assert_eq!(from_the_backup, changed, "{name}");
@@ -2317,7 +2304,7 @@ fn an_upload_that_finishes_during_the_pause_is_refused() {
 }
 
 #[test]
-fn a_late_second_copy_cannot_keep_changes_paused_or_start_a_restore() {
+fn a_second_copy_blocks_every_press_before_anything_is_made() {
     let p = place();
     let snapshot = p.store.back_up().unwrap();
     let disk = TempDir::new().unwrap();
@@ -2325,31 +2312,73 @@ fn a_late_second_copy_cannot_keep_changes_paused_or_start_a_restore() {
         .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
         .unwrap();
     let second = p.store.second_folder().unwrap().unwrap().own;
-    let (started, entered) = std::sync::mpsc::channel();
-    let (release, wait) = std::sync::mpsc::channel();
-    let store = p.store.clone();
-    let preparing = thread::spawn(move || {
-        store.get_ready_to_go_back_with_disk(&snapshot.dir, Duration::from_secs(2), move |folder| {
-            if folder.starts_with(&second) {
-                started.send(()).unwrap();
-                let _ = wait.recv_timeout(Duration::from_secs(8));
+    p.store
+        .back_up_with(|copy| {
+            if copy.starts_with(&second) {
+                for _ in 0..2 {
+                    let why = p
+                        .store
+                        .get_ready_to_go_back(&snapshot.dir)
+                        .unwrap_err()
+                        .to_string();
+                    for word in ["Wait", "disconnect", "no second folder"] {
+                        assert!(why.contains(word), "{why}");
+                    }
+                    assert!(!p.store.is_going_back());
+                    assert_eq!(p.store.snapshots().unwrap().len(), 2);
+                    assert!(beside(p.top.path()).is_empty());
+                    issue(&p.store, "after");
+                }
             }
         })
-    });
-    entered.recv_timeout(Duration::from_secs(30)).unwrap();
-    let refused = preparing.join().unwrap();
-    assert!(refused.is_err());
-    assert!(!p.store.is_going_back());
+        .unwrap();
+    assert_eq!(titles(&p.store), "after, after");
+    p.store
+        .get_ready_to_go_back(&snapshot.dir)
+        .unwrap()
+        .give_up();
+}
+
+#[test]
+fn going_back_leaves_the_second_copy_for_the_next_start() {
+    let mut p = place();
+    let disk = TempDir::new().unwrap();
+    p.store
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .unwrap();
+    let second = p.store.second_folder().unwrap().unwrap().own;
+    let snapshot = p.store.back_up().unwrap();
+    let before = all_in(&second);
+    p.clock.advance(61000);
     issue(&p.store, "after");
-    assert_eq!(p.store.snapshots().unwrap().len(), 2);
-    release.send(()).unwrap();
-    let since = Instant::now();
-    while Arc::strong_count(&p.store) > 1 {
-        assert!(since.elapsed() < Duration::from_secs(30));
-        thread::sleep(Duration::from_millis(10));
-    }
-    assert!(beside(p.top.path()).is_empty());
-    assert_eq!(titles(&p.store), "after");
+    goes_back(&mut p, &snapshot);
+    assert!(
+        all_in(&second) == before,
+        "the old store asked the second disk"
+    );
+    let text = the_notice(&p.store);
+    assert!(
+        text.contains("second folder") && text.contains("yet"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_missing_folder_on_a_connected_disk_is_reported_at_once() {
+    let p = place();
+    let disk = TempDir::new().unwrap();
+    p.store
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .unwrap();
+    let second = p.store.second_folder().unwrap().unwrap().own;
+    p.store.back_up().unwrap();
+    fs::rename(second, disk.path().join("moved")).unwrap();
+    p.store.back_up().unwrap();
+    assert!(
+        notices(&p.store)
+            .iter()
+            .any(|n| n.contains("can't be reached"))
+    );
 }
 
 #[test]
@@ -2454,14 +2483,15 @@ fn a_file_in_place_of_the_second_folder_is_reported_at_once() {
 fn going_back_keeps_the_latest_copy_time_for_the_same_folder() {
     let mut p = place();
     let top = TempDir::new().unwrap();
+    let disk = top.path().join("disk");
+    fs::create_dir(&disk).unwrap();
     p.store
-        .set_second_backup_folder(&owner_ctx(), Some(top.path()))
+        .set_second_backup_folder(&owner_ctx(), Some(&disk))
         .unwrap();
-    let own = p.store.own_folders().unwrap().pop().unwrap();
     let first = p.store.back_up().unwrap();
     p.clock.advance(3 * 86400000);
     p.store.back_up().unwrap();
-    fs::rename(&own, top.path().join("moved")).unwrap();
+    fs::rename(&disk, top.path().join("moved")).unwrap();
     p.clock.advance(61000);
     goes_back(&mut p, &first);
     p.clock.advance(3600000);
@@ -2490,10 +2520,12 @@ fn a_late_copy_to_the_old_folder_cannot_set_the_new_folders_clock() {
         .back_up_with(|copy| {
             if copy.starts_with(&one) {
                 p.clock.advance(60000);
-                let two = choose(new.path());
+                let disk = new.path().join("disk");
+                fs::create_dir(&disk).unwrap();
+                choose(&disk);
                 p.clock.advance(4 * 3600000);
                 store.back_up().unwrap();
-                fs::rename(&two, new.path().join("moved")).unwrap();
+                fs::rename(&disk, new.path().join("moved")).unwrap();
             }
         })
         .unwrap();
@@ -2541,4 +2573,150 @@ fn a_replacement_for_the_waiting_folder_does_not_get_moved() {
     .unwrap();
     assert_eq!(fs::read(waiting.join("mine")).unwrap(), b"mine");
     holds_what_was_before(&moved);
+    let store = open_with(p.top.path(), p.clock);
+    assert!(nonlinear_core::folder_before_restore(&p.data).is_err());
+    store.after_going_back().unwrap();
+    assert!(store.folders_from_before().unwrap().is_empty());
+    assert!(p.data.join(".going-back").is_file());
+    let words = the_notice(&store);
+    assert!(words.contains("isn't where it was"), "{words}");
+    assert!(!words.contains("The folder is here"), "{words}");
+    fs::rename(&waiting, p.top.path().join("other")).unwrap();
+    fs::rename(&moved, &waiting).unwrap();
+    store.after_going_back().unwrap();
+    let kept = store.folders_from_before().unwrap();
+    holds_what_was_before(&kept[0].folder);
+    assert!(!p.data.join(".going-back").exists());
+}
+
+fn stop_at(top: &Path, to: &Snapshot, name: &str) {
+    let mut child = starts_to_go_back(top, to, name);
+    let since = Instant::now();
+    while !reached(top, name) {
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "{name}: it ended by itself"
+        );
+        assert!(
+            since.elapsed() < Duration::from_secs(120),
+            "{name}: too long"
+        );
+        thread::sleep(Duration::from_millis(2));
+    }
+    // No orderly end: nothing that it still held in memory is written.
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(!reached(top, "Done"));
+}
+
+#[test]
+fn reconnecting_the_disk_does_not_hide_the_folder_from_before() {
+    let (top, to) = a_folder_to_go_back_in();
+    stop_at(top.path(), &to, "InPlace");
+    let path = top.path().join("data/.going-back");
+    let mut note: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    note["original"][0] = json!(0);
+    fs::write(path, note.to_string()).unwrap();
+    assert!(a_start_finds_one_whole_folder(top.path()));
+}
+
+// Run twice with the same new test path, reconnecting the disk between runs.
+#[test]
+#[ignore = "needs an APFS disk that can be disconnected"]
+fn reconnect_a_real_disk_after_the_exchange() {
+    let top = PathBuf::from(env::var_os("GO_BACK_DISK").unwrap());
+    if !top.exists() {
+        fs::create_dir(&top).unwrap();
+        let store = open_with(&top, Arc::new(SystemClock));
+        store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+        let to = worked(&store, &top);
+        drop(store);
+        fs::create_dir(top.join("steps")).unwrap();
+        stop_at(&top, &to, "InPlace");
+    } else {
+        assert!(reached(&top, "InPlace"));
+        let note: Value =
+            serde_json::from_slice(&fs::read(top.join("data/.going-back")).unwrap()).unwrap();
+        assert_ne!(
+            note["original"][0],
+            json!(fs::metadata(&top).unwrap().dev())
+        );
+        assert!(a_start_finds_one_whole_folder(&top));
+    }
+}
+
+#[test]
+fn a_stop_before_the_note_is_rewritten_keeps_the_file_records() {
+    let (top, to) = a_folder_to_go_back_in();
+    stop_at(top.path(), &to, "FilesCopied");
+    let store = open_with(top.path(), Arc::new(SystemClock));
+    let left = store.left_by_going_back().remove(0).folder;
+    assert!(left.join("nonlinear.db").exists());
+    assert!(left.join("backups").is_dir());
+    assert!(take_away_leftover(&left).unwrap());
+    assert!(!left.exists());
+}
+
+#[test]
+fn what_stays_is_listed_without_another_notice() {
+    let p = place();
+    let to = p.store.back_up().unwrap();
+    drop(p.store.get_ready_to_go_back(&to.dir).unwrap());
+    let left = p.store.left_by_going_back().remove(0).folder;
+    fs::write(left.join("mine"), "mine").unwrap();
+    p.store.after_going_back().unwrap();
+    assert!(
+        notices(&p.store)
+            .iter()
+            .any(|n| n.starts_with(NOT_GONE_BACK))
+    );
+    assert_eq!(
+        p.store.take_away_what_going_back_left().unwrap(),
+        std::slice::from_ref(&left)
+    );
+    p.store.after_going_back().unwrap();
+    assert_eq!(p.store.left_by_going_back().len(), 1);
+    assert!(
+        !notices(&p.store)
+            .iter()
+            .any(|n| n.starts_with(NOT_GONE_BACK))
+    );
+    assert_eq!(fs::read(left.join("mine")).unwrap(), b"mine");
+}
+
+#[test]
+fn a_note_that_cannot_be_saved_gives_up_the_copy() {
+    let p = place();
+    let to = worked(&p.store, p.top.path());
+    for write in [1, 2] {
+        let why = p
+            .store
+            .get_ready_with_failed_note(&to.dir, write)
+            .unwrap_err()
+            .to_string();
+        assert!(why.contains("nothing was changed"), "{why}");
+        assert!(beside(p.top.path()).is_empty(), "write {write}");
+        assert!(!p.store.is_going_back());
+    }
+}
+
+#[test]
+fn the_choice_and_the_exchange_both_skip_names_used_before() {
+    let mut p = place();
+    let to = p.store.back_up().unwrap();
+    let first = p.store.would_be_kept_as();
+    let occupied = p.top.path().join(&first);
+    fs::create_dir(&occupied).unwrap();
+    goes_back(&mut p, &to);
+    let old = p.store.folders_from_before().unwrap().remove(0);
+    assert_eq!(old.name, format!("{first} (2)"));
+    fs::rename(old.folder, p.top.path().join("moved")).unwrap();
+    assert_eq!(p.store.would_be_kept_as(), format!("{first} (3)"));
+    fs::rename(&occupied, p.top.path().join("also moved")).unwrap();
+    let ready = p.store.get_ready_to_go_back(&to.dir).unwrap();
+    assert_eq!(ready.kept_as, first);
+    fs::create_dir(&occupied).unwrap();
+    p.close();
+    let went = go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    assert_eq!(went.kept_as, p.top.path().join(format!("{first} (3)")));
 }

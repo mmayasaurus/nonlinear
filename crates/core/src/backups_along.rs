@@ -20,7 +20,7 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 
 use crate::backup_keep::{BACKUPS, snapshots_in, take_away_brought};
-use crate::backup_make::DATABASE;
+use crate::backup_make::{DATABASE, new_file};
 use crate::backup_opened::{Made, is_plain_file, is_real_folder, take_kept_files};
 use crate::store::sync_folder;
 
@@ -46,8 +46,12 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Re
         };
         let to = coming.join(name);
         new_folder.create(&to)?;
-        copy_plain(&snapshot.dir.join(DATABASE), &to.join(DATABASE))?;
-        made.record(&coming, &to.join(DATABASE))?;
+        copy_plain(
+            &snapshot.dir.join(DATABASE),
+            &to.join(DATABASE),
+            &coming,
+            made,
+        )?;
         sync_folder(&to)?;
     }
     let files = from.join(FILES);
@@ -72,8 +76,7 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Re
                     .is_some_and(|name| is_hex(name, 64));
                 if named && is_plain_file(&file.path()) {
                     let path = to.join(file.file_name());
-                    copy_plain(&file.path(), &path)?;
-                    made.record(&coming, &path)?;
+                    copy_plain(&file.path(), &path, &coming, made)?;
                 }
             }
             sync_folder(&to)?;
@@ -95,11 +98,14 @@ pub(crate) fn bring_backups(from: &Path, copy: &Path, made: &mut Made) -> io::Re
 
 /// Copies one plain file to a place where nothing is yet, and has it on the disk. A link is
 /// never followed.
-fn copy_plain(from: &Path, to: &Path) -> io::Result<()> {
+fn copy_plain(from: &Path, to: &Path, coming: &Path, made: &mut Made) -> io::Result<()> {
     if !is_plain_file(from) {
         return Err(io::Error::other("it isn't a plain file"));
     }
-    fs::copy(from, to)?;
+    new_file(to)?;
+    let copied = fs::copy(from, to);
+    made.record(coming, to)?;
+    copied?;
     File::open(to)?.sync_all()
 }
 

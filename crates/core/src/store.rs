@@ -162,7 +162,7 @@ impl Store {
         // Looked for only once, even if the rest is tried again. By then the first try
         // may have added to the log, and it would no longer be as it was found.
         let mut found = None;
-        let unchanged = crate::backup_opened::unchanged_database(&home.dir);
+        let unchanged = crate::backup_opened::before_opening(&home.dir);
         let open = || {
             if found.is_none() {
                 found = Some(before_start::look(&home, migrations.len(), clock.now())?);

@@ -144,3 +144,58 @@ fn a_replacement_database_in_a_failed_restore_stays() {
         fs::read(top.join(name).join("nonlinear.db")).is_ok_and(|bytes| bytes == b"mine")
     }));
 }
+
+#[test]
+fn a_failed_database_copy_is_recorded_even_when_it_cannot_finish() {
+    let (_b, made) = bench();
+    let place = TempDir::new().unwrap();
+    let copy = super::Checked::open(&made.join(super::DATABASE)).unwrap();
+    // The source disappeared between the check and the copy.
+    let missing = made.join("gone");
+    let filling = super::Filling {
+        build: place.path(),
+        above: place.path(),
+        db: &missing,
+        copy: &copy,
+        top: made.parent().unwrap(),
+        files: &[],
+        failed_check: "The copy failed.",
+    };
+    let mut files = super::Made::default();
+    assert!(filling.fill(None, &|_| (), &mut files).is_err());
+    assert!(files.unchanged(place.path(), &place.path().join(super::DATABASE)));
+}
+
+#[test]
+fn a_database_cut_short_by_the_disk_leaves_no_hidden_copy() {
+    const SOURCE: &str = "NONLINEAR_TEST_LIMITED_COPY";
+    if let Some(source) = std::env::var_os(SOURCE) {
+        let place = TempDir::new().unwrap();
+        let target = place.path().join("data");
+        let note = super::Extra {
+            name: crate::go_back::NOTE,
+            bytes: b"{}",
+        };
+        let why = super::build_beside(Path::new(&source), &target, "01234567", &note).unwrap_err();
+        assert!(names(place.path()).is_empty(), "{why}");
+        return;
+    }
+    let (_b, made) = bench();
+    assert!(fs::metadata(made.join(super::DATABASE)).unwrap().len() > 65536);
+    // As in the trash tests, only this child runs out of space partway through a file.
+    let run = std::process::Command::new("/bin/sh")
+        .args(["-c", r#"trap '' XFSZ; ulimit -f 64; exec "$@""#, "sh"])
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "restore::restore_tests::a_database_cut_short_by_the_disk_leaves_no_hidden_copy",
+        ])
+        .env(SOURCE, &made)
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stdout)
+    );
+}

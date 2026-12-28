@@ -4,12 +4,12 @@
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, mpsc};
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 
 use rusqlite::{Connection, OptionalExtension, params};
-use std::time::Duration;
 
 use crate::backup_files::{Lacking, tell_of_files};
 use crate::backup_keep::{
@@ -79,6 +79,10 @@ impl Drop for Held<'_> {
 }
 
 impl Running {
+    pub(crate) fn has_a_second(&self) -> bool {
+        !lock(&self.second).is_empty()
+    }
+
     /// Whether a backup has the first backup folder now.
     pub(crate) fn is_busy(&self) -> bool {
         matches!(self.first.try_lock(), Err(TryLockError::WouldBlock))
@@ -211,37 +215,40 @@ impl Store {
         Ok(made.snapshot)
     }
 
-    /// Only the second copy may outlive the wait. It has neither the pause
-    /// nor anything that can prepare or start a restore.
-    pub(crate) fn backup_of_now(
-        self: &Arc<Self>,
-        wait: Duration,
-        written: impl Fn(&Path) + Send + 'static,
-    ) -> Result<Made, CoreError> {
-        let now = self.now();
-        let (made, number) = self.begin_backup(now, &written)?;
-        if self
-            .second_choice()
-            .is_ok_and(|choice| choice.folder.is_none())
-        {
-            self.second_step(&made, number, now, &written)?;
-            return Ok(made);
+    /// No thread of the old server may still hold the data folder at the exchange.
+    pub(crate) fn backup_of_now(&self) -> Result<Made, CoreError> {
+        self.begin_backup(self.now(), &|_| ()).map(|(made, _)| made)
+    }
+
+    /// The new server can copy the backup from just before the exchange. Only
+    /// the original choice may receive it, and only a listed backup is read.
+    pub fn copy_after_going_back(
+        &self,
+        snapshot: Snapshot,
+        folder: &Path,
+    ) -> Result<Snapshot, CoreError> {
+        let choice = self.second_choice()?;
+        if choice.folder.as_deref() != Some(folder) {
+            return Err(CoreError::Invalid(
+                "The second folder changed. Check where backups go.".into(),
+            ));
         }
-        let (send, done) = mpsc::channel();
-        let store = self.clone();
-        let stopped = || {
-            CoreError::Internal(
-            "The backup on this Mac was saved, but the second copy didn't finish in time. Check its disk and try again.".into())
+        let _held = self.hold_backup(snapshot.at);
+        if !self.snapshots()?.contains(&snapshot) {
+            return Err(CoreError::NotFound(
+                "The backup to copy is missing. Check the folder from before.".into(),
+            ));
+        }
+        let checked =
+            crate::backup_make::Checked::open(&snapshot.dir.join(DATABASE)).ok_or_else(damaged)?;
+        let first = Made {
+            snapshot,
+            version: checked.version,
+            missing: BTreeSet::new(),
         };
-        std::thread::Builder::new()
-            .name("second backup".into())
-            .spawn(move || {
-                let result = store.second_step(&made, number, now, &written);
-                drop(store);
-                let _ = send.send(result.map(|()| made));
-            })
-            .map_err(|_| stopped())?;
-        done.recv_timeout(wait).map_err(|_| stopped())?
+        drop(checked);
+        self.copy_to_choice(&first, None, first.snapshot.at, &|_| (), choice)?;
+        Ok(first.snapshot)
     }
 
     fn begin_backup(&self, now: Ms, written: &dyn Fn(&Path)) -> Result<(Made, u64), CoreError> {
@@ -293,14 +300,30 @@ impl Store {
     ) -> Result<(), CoreError> {
         let choice = match self.second_choice() {
             Ok(choice) => choice,
-            Err(error) => return self.tell(first, number, now, None, Second::Failed(error)),
+            Err(error) => return self.tell(first, Some(number), now, None, Second::Failed(error)),
         };
+        self.copy_to_choice(first, Some(number), now, written, choice)
+    }
+
+    fn copy_to_choice(
+        &self,
+        first: &Made,
+        number: Option<u64>,
+        now: Ms,
+        written: &dyn Fn(&Path),
+        choice: Choice,
+    ) -> Result<(), CoreError> {
         let Some(top) = &choice.folder else {
             return self.tell(first, number, now, Some(&choice), Second::NotChosen);
         };
         // Before anything asks that disk. If it never answers, an earlier backup
         // is still waiting for it, and this one must not start to.
         let place = self.running.begin(top, now);
+        // Register first. Either going back sees us or we see its pause
+        // before asking a disk that can keep the store open indefinitely.
+        if self.is_going_back() {
+            return Ok(());
+        }
         let second = if place.is_some() {
             self.second_copy(top, first, now, written)
         } else {
@@ -388,7 +411,9 @@ impl Store {
             return Err(damaged());
         }
         let made = self.copy_checked(&conn, now, written)?;
-        self.clear_own(now, &made.snapshot.dir);
+        if !self.is_going_back() {
+            self.clear_own(now, &made.snapshot.dir);
+        }
         Ok(made)
     }
 
@@ -425,9 +450,16 @@ impl Store {
 
     /// Copies the snapshot that was just checked to the second folder.
     fn second_copy(&self, top: &Path, first: &Made, now: Ms, written: &dyn Fn(&Path)) -> Second {
+        // Only a missing parent can mean the disk is away. If our own
+        // folder alone disappeared, waiting a day won't bring it back.
+        let missing = |path: &Path| matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == ErrorKind::NotFound);
         match std::fs::symlink_metadata(top) {
             Ok(found) if found.is_dir() => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Second::Away,
+            Err(error)
+                if error.kind() == ErrorKind::NotFound && top.parent().is_some_and(missing) =>
+            {
+                return Second::Away;
+            }
             _ => return Second::Failed(CoreError::Invalid(UNREACHABLE.text())),
         }
         let order = Order {
@@ -487,7 +519,7 @@ impl Store {
     fn tell(
         &self,
         first: &Made,
-        number: u64,
+        number: Option<u64>,
         now: Ms,
         choice: Option<&Choice>,
         second: Second,
@@ -504,8 +536,9 @@ impl Store {
                 Second::Busy(_) | Second::Away | Second::Failed(_) if concerns => None,
                 _ => Some(&none),
             };
-            // A newer one knows better about the attachments.
-            if self.running.made.load(Ordering::SeqCst) == number {
+            // Only the newest backup of this data can speak for its files.
+            // A copy from before going back has no number in this run.
+            if number == Some(self.running.made.load(Ordering::SeqCst)) {
                 tell_of_files(tx, &first.missing, missing_there)?;
             }
             if concerns {
