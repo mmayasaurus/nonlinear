@@ -108,6 +108,7 @@ export default {
       // Re-emit a clean empty 404 so Worker and DO refusals are byte-for-byte identical.
       return response.status === 404 ? empty404() : response;
     } catch (error) {
+      // If the Durable Object could not start, app_at is unknown, so no CORS header can be added.
       return errorResponse(error, Date.now());
     }
   },

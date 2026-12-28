@@ -1,6 +1,6 @@
 import { SELF, env, evictDurableObject, reset, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { Boxes, isDayUsedUp } from "../src/boxes";
+import { Boxes, errorResponse, isDayUsedUp } from "../src/boxes";
 import worker from "../src/worker";
 import {
   HOME_HASH,
@@ -1109,7 +1109,241 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     expect(w429.headers.get("nonlinear")).toBe("1");
     expect(w429.headers.get("cache-control")).toBe("no-store");
     const wBody429 = (await w429.json()) as { until?: number };
-    expect(typeof wBody429.until).toBe("number");
+    expect(wBody429.until === undefined || typeof wBody429.until === "number").toBe(true);
+  });
+
+  it("omits_until_on_429_fault_in_first_three_hours_after_midnight_utc", async () => {
+    const midnightUtc = Math.floor(1_800_000_000_000 / DAY) * DAY;
+    const usedUp = new Error("Exceeded allowed rows read in Durable Objects free tier.");
+
+    // At 00:00, 00:05, and 02:59:59.999 UTC, until is omitted so callers retry within an hour.
+    for (const offsetMs of [0, 5 * 60_000, 3 * 3_600_000 - 1]) {
+      const res = errorResponse(usedUp, midnightUtc + offsetMs);
+      expect(res.status).toBe(429);
+      expect(await res.json()).toEqual({});
+    }
+
+    // At 03:00:00 UTC and later, until names the next midnight UTC.
+    const atThreeHours = errorResponse(usedUp, midnightUtc + 3 * 3_600_000);
+    expect(atThreeHours.status).toBe(429);
+    expect(await atThreeHours.json()).toEqual({ until: midnightUtc + DAY });
+
+    // End-to-end inside the DO five minutes after midnight UTC.
+    await setClock(midnightUtc + 5 * 60_000);
+    const place = hex64(1);
+    const key = hex64(0xd1);
+    expect((await openBox(place, [{ hash: await sha256Hex(key), may: "both" }])).status).toBe(204);
+    await runInDurableObject(mainStub(), (_obj, state) => {
+      const orig = state.storage.sql.exec.bind(state.storage.sql);
+      state.storage.sql.exec = ((q: string, ...a: unknown[]) => {
+        if (q.startsWith("INSERT INTO frames")) {
+          throw new Error("Exceeded allowed rows written in Durable Objects free tier.");
+        }
+        return orig(q, ...a);
+      }) as SqlStorage["exec"];
+    });
+    const res = await putMail(place, key, makeFrame(makeHead(place, "to_mac", 0, 1)));
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({});
+  });
+
+  it("fault_keeps_higher_counts_and_meta_write_fault_does_not_fail_done_work", async () => {
+    const t0 = 1_800_000_000_000;
+    await setClock(t0);
+    const place = hex64(1);
+    const key = hex64(0xd2);
+    const strangerKey = hex64(0x99);
+    expect((await openBox(place, [{ hash: await sha256Hex(key), may: "both" }])).status).toBe(204);
+
+    // Within the same minute (no meta write yet): 5 strangers, 2 phone polls, advance 45s.
+    for (let i = 0; i < 5; i++) {
+      const s = await after(place, strangerKey);
+      expect(s.status).toBe(404);
+      await s.arrayBuffer();
+    }
+    for (let i = 0; i < 2; i++) {
+      const p = await after(place, key);
+      expect(p.status).toBe(200);
+      await p.arrayBuffer();
+    }
+    await setClock(t0 + 45_000);
+
+    // Fault inside an exchange transaction triggers reloadAfterFault.
+    await runInDurableObject(mainStub(), (_obj, state) => {
+      const orig = state.storage.sql.exec.bind(state.storage.sql);
+      state.storage.sql.exec = ((q: string, ...a: unknown[]) => {
+        if (q.startsWith("INSERT INTO frames")) {
+          state.storage.sql.exec = orig;
+          throw new Error("transient fault");
+        }
+        return orig(q, ...a);
+      }) as SqlStorage["exec"];
+    });
+    const failed = await exchange({}, [makeFrame(makeHead(place, "to_phone", 1, 1))]);
+    expect(failed.status).toBe(503);
+    await failed.arrayBuffer();
+
+    // Higher counts from before the fault must survive reloadAfterFault.
+    const checkEx = await exchange();
+    expect(checkEx.status).toBe(200);
+    const exBody = unpackBundle<{ strangers: number }>(new Uint8Array(await checkEx.arrayBuffer()));
+    expect(exBody.first.strangers).toBe(5);
+
+    const checkAfter = await after(place, key);
+    expect(checkAfter.status).toBe(200);
+    const afterBody = unpackBundle<{ home_at: number | null }>(
+      new Uint8Array(await checkAfter.arrayBuffer()),
+    );
+    expect(afterBody.first.home_at).toBe(t0 + 45_000);
+
+    const aboutRes = await SELF.fetch(`${URL_BASE}/v1/about`, { headers: bearer(HOME_KEY) });
+    const about = (await aboutRes.json()) as { requests_today?: Record<string, number> };
+    expect(about.requests_today?.[place]).toBe(3);
+
+    // Now advance past 60s and make only the meta write fail on a mail put.
+    await setClock(t0 + 70_000);
+    await runInDurableObject(mainStub(), (_obj, state) => {
+      const orig = state.storage.sql.exec.bind(state.storage.sql);
+      state.storage.sql.exec = ((q: string, ...a: unknown[]) => {
+        if (q.startsWith("INSERT OR REPLACE INTO meta")) {
+          state.storage.sql.exec = orig;
+          throw new Error("meta write fault");
+        }
+        return orig(q, ...a);
+      }) as SqlStorage["exec"];
+    });
+    const mail = makeFrame(makeHead(place, "to_mac", 0, 1));
+    const putRes = await putMail(place, key, mail);
+    expect(putRes.status).toBe(200);
+    expect(await putRes.json()).toEqual({ taken: "new" });
+
+    // The very next call writes the meta row (no need to wait another minute).
+    const { rows } = await measureRows(async () => {
+      const okEx = await exchange();
+      expect(okEx.status).toBe(200);
+      const got = unpackBundle(new Uint8Array(await okEx.arrayBuffer())).frames;
+      expect(got).toEqual([mail]);
+    });
+    expect(rows.written).toBe(1);
+
+    // After eviction, that saved meta row is loaded cleanly.
+    await evictDurableObject(mainStub());
+    const afterRestart = await exchange();
+    const restartBody = unpackBundle<{ strangers: number }>(
+      new Uint8Array(await afterRestart.arrayBuffer()),
+    );
+    expect(restartBody.first.strangers).toBe(5);
+  });
+
+  it("door_fault_429_and_503_carry_cors_headers_when_app_at_is_known", async () => {
+    const app = "https://app.example";
+    const place = hex64(1);
+    const key = hex64(0xd3);
+    const hash = await sha256Hex(key);
+    const openRes = await SELF.fetch(`${URL_BASE}/v1/place/${place}`, {
+      method: "PUT",
+      headers: { ...bearer(HOME_KEY), "content-type": "application/json" },
+      body: JSON.stringify({ kind: "box", doors: [{ hash, may: "both" }], app_at: app }),
+    });
+    expect(openRes.status).toBe(204);
+
+    // 503 from a DB fault on POST at a door carries ACAO and expose-headers.
+    await runInDurableObject(mainStub(), (_obj, state) => {
+      const orig = state.storage.sql.exec.bind(state.storage.sql);
+      state.storage.sql.exec = ((q: string, ...a: unknown[]) => {
+        if (q.startsWith("INSERT INTO frames")) {
+          state.storage.sql.exec = orig;
+          throw new Error("disk fault");
+        }
+        return orig(q, ...a);
+      }) as SqlStorage["exec"];
+    });
+    const res503 = await SELF.fetch(`${URL_BASE}/v1/place/${place}`, {
+      method: "POST",
+      headers: { ...bearer(key), origin: app },
+      body: makeFrame(makeHead(place, "to_mac", 0, 1)),
+    });
+    expect(res503.status).toBe(503);
+    expect(res503.headers.get("access-control-allow-origin")).toBe(app);
+    expect(res503.headers.get("access-control-expose-headers")).toBe("nonlinear");
+    expect(res503.headers.get("nonlinear")).toBe("1");
+    expect(await res503.text()).toBe("{}");
+
+    // 429 from a daily-limit fault on GET after at a door carries ACAO too.
+    await runInDurableObject(mainStub(), (obj, state) => {
+      // Force top = null so selectFramesAfter queries SQLite.
+      obj.load();
+      const orig = state.storage.sql.exec.bind(state.storage.sql);
+      state.storage.sql.exec = ((q: string, ...a: unknown[]) => {
+        if (q.startsWith("SELECT series, n, bytes FROM frames")) {
+          state.storage.sql.exec = orig;
+          throw new Error("Exceeded allowed rows read in Durable Objects free tier.");
+        }
+        return orig(q, ...a);
+      }) as SqlStorage["exec"];
+    });
+    const res429 = await SELF.fetch(`${URL_BASE}/v1/place/${place}/after/0/0`, {
+      headers: { ...bearer(key), origin: app },
+    });
+    expect(res429.status).toBe(429);
+    expect(res429.headers.get("access-control-allow-origin")).toBe(app);
+    expect(res429.headers.get("access-control-expose-headers")).toBe("nonlinear");
+    expect(res429.headers.get("nonlinear")).toBe("1");
+  });
+
+  it("more_pages_all_twelve_600kb_pieces_across_restarts", { timeout: 30_000 }, async () => {
+    const place = hex64(1);
+    const key = hex64(0xd4);
+    expect((await openBox(place, [{ hash: await sha256Hex(key), may: "both" }])).status).toBe(204);
+
+    // 12 pieces of 600,000 bytes (4 fit in one 4 * 614,400 answer, so 3 pages of 4).
+    const allFrames = Array.from({ length: 12 }, (_, idx) =>
+      makeFrameOfSize(makeHead(place, "to_phone", 1, idx + 1), 600_000, (idx + 1) & 0xff),
+    );
+    for (let start = 0; start < 12; start += 4) {
+      const res = await exchange({}, allFrames.slice(start, start + 4));
+      expect(res.status).toBe(200);
+      await res.arrayBuffer();
+    }
+
+    // Pass 1: one cold start, then page through while awake (catches setting box.top when more=true).
+    await evictDurableObject(mainStub());
+    const awakeReceived: Uint8Array[] = [];
+    const awakeMore: boolean[] = [];
+    for (let afterN = 0, page = 0; page < 4; page++) {
+      const res = await after(place, key, afterN === 0 ? 0 : 1, afterN);
+      expect(res.status).toBe(200);
+      const { first, frames } = unpackBundle<{ more: boolean }>(
+        new Uint8Array(await res.arrayBuffer()),
+      );
+      awakeMore.push(first.more);
+      awakeReceived.push(...frames);
+      afterN += frames.length;
+    }
+    expect(awakeMore).toEqual([true, true, false, false]);
+    expect(awakeReceived.length).toBe(12);
+
+    // Pass 2: evict before every question so each page comes from a cold start.
+    const received: Uint8Array[] = [];
+    const seenMore: boolean[] = [];
+    for (let afterN = 0, page = 0; page < 4; page++) {
+      await evictDurableObject(mainStub());
+      const res = await after(place, key, afterN === 0 ? 0 : 1, afterN);
+      expect(res.status).toBe(200);
+      const { first, frames } = unpackBundle<{ more: boolean }>(
+        new Uint8Array(await res.arrayBuffer()),
+      );
+      seenMore.push(first.more);
+      received.push(...frames);
+      afterN += frames.length;
+    }
+
+    expect(seenMore).toEqual([true, true, false, false]);
+    expect(received.length).toBe(12);
+    for (let i = 0; i < 12; i++) {
+      expect(awakeReceived[i]).toEqual(allFrames[i]);
+      expect(received[i]).toEqual(allFrames[i]);
+    }
   });
 
   it("only_cloudflares_own_words_mean_that_the_day_is_used_up", () => {

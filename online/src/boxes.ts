@@ -66,6 +66,7 @@ const MAX_TOGETHER_BYTES = 4 * MAX_PIECE_BYTES;
 const MAX_PATIENCE_BYTES = MAX_TOGETHER_BYTES + MAX_BESIDE_BYTES;
 const LOOKING_WINDOW_MS = 30_000;
 const DAY_MS = 86_400_000;
+const AFTER_MIDNIGHT_GRACE_MS = 3 * 3_600_000;
 const META_FLUSH_INTERVAL_MS = 60_000;
 const BODY_TIMEOUT_MS = 60_000;
 const MAX_WAIT_SECONDS = 60;
@@ -230,6 +231,12 @@ export function isDayUsedUp(error: unknown): boolean {
 /** Turns runtime or database errors into a carrier 429 or 503 without leaking fault details. */
 export function errorResponse(error: unknown, now: number): Response {
   if (isDayUsedUp(error)) {
+    const sinceMidnightUtc = ((now % DAY_MS) + DAY_MS) % DAY_MS;
+    // Cloudflare's block can linger past midnight UTC; omit until for three hours so callers
+    // ask again within an hour instead of waiting almost a full day.
+    if (sinceMidnightUtc < AFTER_MIDNIGHT_GRACE_MS) {
+      return jsonResponse({}, 429);
+    }
     return jsonResponse({ until: nextMidnightUtc(now) }, 429);
   }
   return jsonResponse({}, 503);
@@ -589,11 +596,50 @@ export class Boxes extends DurableObject<Env> {
   }
 
   private reloadAfterFault(): void {
+    const savedHomeAt = this.homeAt;
+    const savedStrangers = this.strangers;
+    const savedDayEnd = this.dayEnd;
+    const savedDayReqs = this.dayReqs;
+    const savedRequestsByPlace = new Map(this.requestsByPlace);
+
     this.loaded = false;
     try {
       this.load();
     } catch {
       // Leave loaded false so the next call retries once storage recovers.
+      return;
+    }
+
+    // Keep the higher in-memory counts when they are ahead of the last periodic meta save.
+    if (savedHomeAt !== null && (this.homeAt === null || savedHomeAt > this.homeAt)) {
+      this.homeAt = savedHomeAt;
+      this.metaDirty = true;
+    }
+    if (savedStrangers > this.strangers) {
+      this.strangers = savedStrangers;
+      this.metaDirty = true;
+    }
+    if (savedDayEnd > this.dayEnd) {
+      this.dayEnd = savedDayEnd;
+      this.dayReqs = savedDayReqs;
+      this.requestsByPlace.clear();
+      for (const [place, count] of savedRequestsByPlace) {
+        if (this.boxes.has(place)) {
+          this.requestsByPlace.set(place, count);
+        }
+      }
+      this.metaDirty = true;
+    } else if (savedDayEnd === this.dayEnd && savedDayEnd > 0) {
+      if (savedDayReqs > this.dayReqs) {
+        this.dayReqs = savedDayReqs;
+        this.metaDirty = true;
+      }
+      for (const [place, count] of savedRequestsByPlace) {
+        if (this.boxes.has(place) && count > (this.requestsByPlace.get(place) ?? 0)) {
+          this.requestsByPlace.set(place, count);
+          this.metaDirty = true;
+        }
+      }
     }
   }
 
@@ -619,17 +665,22 @@ export class Boxes extends DurableObject<Env> {
     if (!this.metaDirty || now - this.metaSavedAt < META_FLUSH_INTERVAL_MS) {
       return;
     }
-    this.sql.exec(
-      "INSERT OR REPLACE INTO meta VALUES (1, ?, ?, ?, ?, ?, ?)",
-      this.homeAt,
-      this.strangers,
-      this.dayEnd,
-      this.dayReqs,
-      JSON.stringify(Object.fromEntries(this.requestsByPlace)),
-      now,
-    );
-    this.metaSavedAt = now;
-    this.metaDirty = false;
+    try {
+      this.sql.exec(
+        "INSERT OR REPLACE INTO meta VALUES (1, ?, ?, ?, ?, ?, ?)",
+        this.homeAt,
+        this.strangers,
+        this.dayEnd,
+        this.dayReqs,
+        JSON.stringify(Object.fromEntries(this.requestsByPlace)),
+        now,
+      );
+      this.metaSavedAt = now;
+      this.metaDirty = false;
+    } catch {
+      // Leave metaDirty true and metaSavedAt unchanged so finished work still answers ok and
+      // the next call retries writing the meta row.
+    }
   }
 
   private hasPermission(box: BoxState, keyHash: string, need: "take" | "put" | "any"): boolean {
@@ -742,6 +793,7 @@ export class Boxes extends DurableObject<Env> {
       return await this.handle(request);
     } catch (error) {
       await drain(request, this.bodyTimeoutMs).catch(() => {});
+      // Before door auth succeeds, app_at is unknown, so no CORS header can be added here.
       return errorResponse(error, this.now());
     }
   }
@@ -886,23 +938,28 @@ export class Boxes extends DurableObject<Env> {
       }
     }
 
-    const limited = this.countRequest(now, isHome, keyHash, place, need);
-    if (limited) {
-      await drain(request, this.bodyTimeoutMs);
-      return applyCors(limited, allowedOrigin);
-    }
+    try {
+      const limited = this.countRequest(now, isHome, keyHash, place, need);
+      if (limited) {
+        await drain(request, this.bodyTimeoutMs);
+        return applyCors(limited, allowedOrigin);
+      }
 
-    let response: Response;
-    if (method === "POST") {
-      response = await this.putMail(request, place, keyHash);
-    } else {
-      const fromMark: Mark = [parseWholeNumber(segments[4]!)!, parseWholeNumber(segments[5]!)!];
-      response = await this.readAfter(request, url, place, fromMark, now, keyHash, box);
+      let response: Response;
+      if (method === "POST") {
+        response = await this.putMail(request, place, keyHash);
+      } else {
+        const fromMark: Mark = [parseWholeNumber(segments[4]!)!, parseWholeNumber(segments[5]!)!];
+        response = await this.readAfter(request, url, place, fromMark, now, keyHash, box);
+      }
+      if (response.status === 200 || response.status === 204) {
+        this.flushMeta(this.now());
+      }
+      return applyCors(response, allowedOrigin);
+    } catch (error) {
+      await drain(request, this.bodyTimeoutMs).catch(() => {});
+      return applyCors(errorResponse(error, this.now()), allowedOrigin);
     }
-    if (response.status === 200 || response.status === 204) {
-      this.flushMeta(this.now());
-    }
-    return applyCors(response, allowedOrigin);
   }
 
   private async openPlace(request: Request, place: string): Promise<Response> {
