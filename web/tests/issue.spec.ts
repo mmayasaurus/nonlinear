@@ -302,12 +302,14 @@ test.describe('its texts', () => {
     expect(await drafts(page)).toEqual({ comment: { from: 'First', text: 'First and more' } })
     expect((await calls(page)).slice(2)).toEqual([['comment', 'First']])
 
-    // An answer: a choice sends only the choice, and words beside it are not lost.
-    await answers(page, 'yes')
+    // An answer: a choice sends only the choice, and words beside it are not lost. While it
+    // is on its way, nothing more is sent.
     await field(page, 'Or say it your way').fill('Ask by date')
     await button(page, /^Keep trying/).click()
+    await field(page, 'Or say it your way').press('Meta+Enter')
+    await lands(page)
     await expect(part(page, 'You were writing')).toContainText('Ask by date')
-    expect((await calls(page)).at(-1)).toEqual(['answer', 2, 'Keep trying'])
+    expect((await calls(page)).slice(3)).toEqual([['answer', 2, 'Keep trying']])
   })
 
   test('while Nonlinear doesn’t answer, nothing is sent by a key or by leaving a field, and the words stay', async ({ page }) => {
