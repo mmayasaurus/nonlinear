@@ -112,6 +112,9 @@ struct Note {
     /// because the database was damaged.
     #[serde(default)]
     of_now: Option<Ms>,
+    /// Answers whose last words couldn't be saved in the damaged database.
+    #[serde(default)]
+    unsaved_answers: usize,
     /// The exact snapshot and the second folder chosen before the exchange.
     #[serde(default)]
     second: Option<(Snapshot, PathBuf)>,
@@ -366,13 +369,26 @@ impl Store {
         let now = self.now();
         let mut missing_now = Vec::new();
         // The last half second of an answer may still be waiting in memory.
-        self.chat_save().map_err(|why| refused(&why))?;
-        let backed_up = match self.backup_of_now() {
+        let mut unsaved_answers = 0;
+        let backup = match self.chat_save() {
+            Ok(_) => self.backup_of_now(),
+            Err(why) => {
+                unsaved_answers = self.answers_waiting();
+                Err(why)
+            }
+        };
+        let backed_up = match backup {
             Ok(made) => {
                 if !made.missing.is_empty() {
-                    let files = self
-                        .read(|conn| Ok(crate::files::files_in_use(conn)?))
-                        .map_err(|why| refused(&why))?;
+                    // Ask the copy. The live database may no longer be readable.
+                    let files = Checked::open(&made.snapshot.dir.join(DATABASE))
+                        .and_then(|copy| copy.files().ok())
+                        .ok_or_else(|| {
+                            refused(&CoreError::Internal(
+                                "The new backup couldn't be read. Check the disk and try again."
+                                    .into(),
+                            ))
+                        })?;
                     let mut missing = files
                         .into_iter()
                         .filter(|file| made.missing.contains(&file.sha))
@@ -407,6 +423,7 @@ impl Store {
             untold: Vec::new(),
             more: 0,
             of_now: backed_up.as_ref().map(|made| made.at),
+            unsaved_answers,
             second: backed_up
                 .clone()
                 .zip(self.second_choice().ok().and_then(|choice| choice.folder)),
@@ -560,10 +577,10 @@ impl Store {
                 "UPDATE chats SET their_id = NULL WHERE their_id IS NOT NULL",
                 [],
             )?;
-            // News from between the backup and going back can still turn up on GitHub.
+            // Even a backup made after another restore needs a fresh start for GitHub.
             tx.conn.execute(
-                "INSERT OR REPLACE INTO settings VALUES('pulls.after_restore', ?1)",
-                [tx.now],
+                "INSERT OR REPLACE INTO settings VALUES('pulls.restore_event', -1)",
+                [],
             )?;
             // Only the new start can leave a mark for this copy.
             Lacking::set_pending(tx, None)
@@ -641,6 +658,17 @@ impl Store {
                 }
                 if is_named {
                     remember_from_before(tx, went, note)?;
+                }
+                // Include news from while the old server was stopping. A later start may
+                // still have the note if the folder couldn't get its name.
+                if tx.conn.execute(
+                    "UPDATE settings SET value = ?1 WHERE key = 'pulls.restore_event' AND value = '-1'",
+                    [crate::store::newest_event(tx.conn)?],
+                )? != 0 {
+                    tx.conn.execute(
+                        "INSERT OR REPLACE INTO settings VALUES('pulls.after_restore', ?1)",
+                        [tx.now],
+                    )?;
                 }
             }
             if !unheard.is_empty() {
@@ -1220,9 +1248,18 @@ const MISSING_BEFORE: &str = "The folder with everything from before isn't where
     Look for it in the Finder. Keep both folders if another one has taken its place.";
 
 fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
+    let answers = match note.unsaved_answers {
+        0 => String::new(),
+        n => {
+            let what = if n == 1 { "answer" } else { "answers" };
+            format!(
+                " Nonlinear couldn't save the last words of {n} chat {what}. Ask again if you still need them."
+            )
+        }
+    };
     if !is_original(&went.kept_as, note) {
         return format!(
-            "{} {MISSING_BEFORE} Its name just after the change was \"{BUILD}{}\". \
+            "{}{answers} {MISSING_BEFORE} Its name just after the change was \"{BUILD}{}\". \
              The Finder hides names that begin with a dot.{}",
             WENT_BACK.what,
             note.ending,
@@ -1286,7 +1323,7 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
         "The backup doesn't have these attached files whole, so they are missing now",
     );
     let text = format!(
-        "{} It is as it was {} now. Everything as it was before that is in the folder \"{name}\", \
+        "{}{answers} It is as it was {} now. Everything as it was before that is in the folder \"{name}\", \
          beside Nonlinear's data folder, and nothing in it was changed.{hidden} What was done \
          after the backup is only in there. Every claim that was open in the backup was ended, \
          with a note for whoever had it.{}{missing} {undo}{missing_now} {} The folder is here:",

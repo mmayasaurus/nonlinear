@@ -93,16 +93,7 @@ pub(crate) fn follow(tx: &Tx, changed: &Changed) -> Result<Option<Followed>, Cor
     if !is_early && from != "review" {
         return Ok(None);
     }
-    // Going back is the owner's choice of where every issue belongs.
-    let restored = tx
-        .conn
-        .query_row(
-            "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'pulls.after_restore'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let by_hand = moved_by_hand(tx.conn, issue)?.max(restored);
+    let by_hand = moved_by_hand(tx.conn, issue)?;
     let is_newer = |at: Option<Ms>| at.is_some_and(|at| by_hand.is_none_or(|then| at > then));
     let all = those_that_count(tx.conn, issue, by_hand)?;
     let has = |what: Counts| all.iter().any(|(counts, _)| *counts == what);
@@ -195,13 +186,22 @@ pub(crate) const MOVED: &str = "(events.kind = 'issue.status' OR events.kind = '
 /// agents are gone right after they opened their pull request, and that says nothing about the
 /// work.
 fn moved_by_hand(conn: &Connection, issue: i64) -> Result<Option<Ms>, CoreError> {
+    // Going back chooses the status of every issue then in the backup. History
+    // numbers keep their order even when the clock is set back. Until the first
+    // start has recorded the exchange, no news can move an issue.
     let sql = format!(
-        "SELECT at FROM events WHERE issue_id = ?1 AND actor <> 'system' AND {MOVED}
-             AND after ->> 'let_go' IS NULL
+        "SELECT CASE WHEN kind <> 'issue.create' THEN at END, id FROM events
+         WHERE issue_id = ?1 AND actor <> 'system'
+             AND ({MOVED} AND after ->> 'let_go' IS NULL OR kind = 'issue.create')
+         UNION ALL
+         SELECT CASE WHEN value = '-1' THEN ?2 ELSE
+             (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'pulls.after_restore') END,
+             CASE WHEN value = '-1' THEN ?2 ELSE CAST(value AS INTEGER) END
+             FROM settings WHERE key = 'pulls.restore_event'
          ORDER BY id DESC LIMIT 1"
     );
-    let at = conn.query_row(&sql, [issue], |r| r.get(0));
-    Ok(at.optional()?)
+    let at = conn.query_row(&sql, [issue, Ms::MAX], |r| r.get(0));
+    Ok(at.optional()?.flatten())
 }
 
 /// How each pull request that finishes an issue counts, and its number, in the repositories that
@@ -209,7 +209,8 @@ fn moved_by_hand(conn: &Connection, issue: i64) -> Result<Option<Ms>, CoreError>
 ///
 /// A merge into the main branch only counts if it is newer than what somebody did by hand. An
 /// older one has had its effect, or came too late for it. And none can finish an issue that was
-/// filed after it.
+/// filed after it. Filing is the first choice of status. A later choice replaces that
+/// time even if the clock was set back.
 fn those_that_count(
     conn: &Connection,
     issue: i64,
@@ -221,7 +222,7 @@ fn those_that_count(
          FROM issue_pulls JOIN pull_requests ON pull_requests.id = pull_id
          WHERE issue_id = ?1 AND kind = 'finishes'
              AND (pull_requests.state <> 'merged' OR NOT into_default
-                 OR merged_at > max(coalesce(?2, 0),
+                 OR merged_at > coalesce(?2,
                      (SELECT created_at FROM issues WHERE issues.id = ?1)))",
     )?;
     let mut rows = statement.query(params![issue, by_hand])?;

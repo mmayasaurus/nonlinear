@@ -523,6 +523,26 @@ impl<'a> Look<'a> {
     /// Saves what nobody is shown, and gives back the repository's number here.
     fn note(&self, tx: &Tx) -> Result<i64, CoreError> {
         let conn = tx.conn;
+        if let Some(ahead) = self.repo.ahead {
+            // A jump forward on this Mac also moves the times we get from GitHub.
+            // Move the boundary by the same amount, only if the jump fits since
+            // going back. A small difference can just be how long the answer took.
+            let previous = crate::claims::kept_time(conn, "pulls.ahead")?;
+            if let Some(previous) = previous {
+                let jump = ahead.saturating_sub(previous);
+                if jump > tx.limits.gap {
+                    conn.execute(
+                        "UPDATE settings SET value = value + ?1 WHERE key = 'pulls.after_restore'
+                             AND value + ?1 <= ?2",
+                        [jump, tx.now],
+                    )?;
+                }
+            }
+            conn.execute(
+                "INSERT OR REPLACE INTO settings VALUES('pulls.ahead', ?1)",
+                [ahead],
+            )?;
+        }
         let row = RepoRow::from(self.repo, 0, self.row.as_ref());
         let id = match &self.row {
             Some(was) => {

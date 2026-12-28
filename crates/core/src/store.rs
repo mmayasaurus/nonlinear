@@ -486,6 +486,7 @@ impl Store {
     pub(crate) fn write_anew(&self) -> Result<(), CoreError> {
         let run = || {
             let writer = self.to_save()?;
+            self.takes_changes()?;
             // SQLite builds the new one among its temporary things, and it is as large as the
             // old one.
             writer.pragma_update(None, "temp_store", "FILE")?;

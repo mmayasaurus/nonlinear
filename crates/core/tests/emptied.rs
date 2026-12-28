@@ -1642,3 +1642,85 @@ fn who_put_a_fact_in_the_trash_is_still_known_without_its_issue() {
     assert_eq!(trashed(&b).len(), 1);
     assert_eq!(by(), before);
 }
+
+#[test]
+fn neither_a_repeat_nor_a_round_finishes_emptying_during_the_pause() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let backup = b.store.back_up().unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let ctx = owner_ctx();
+    let reader = reads_on(&b);
+    assert!(!b.store.empty_trash(&ctx, &one).unwrap().finished);
+    drop(reader);
+    let store = Arc::new(b.store);
+    let ready = store.get_ready_to_go_back(&backup.dir).unwrap();
+    let heard = heard_by_the_writer(&store);
+    let repeated = store.empty_trash(&ctx, &one).unwrap();
+    assert_eq!(repeated.removed, 1);
+    assert!(!repeated.finished);
+    assert!(!store.finish_emptying().unwrap());
+    assert!(store.has_traces().unwrap());
+    assert!(
+        !heard
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|sql| sql.contains("secure_delete") || sql.contains("VACUUM"))
+    );
+    ready.give_up();
+    assert!(store.finish_emptying().unwrap());
+    assert!(!store.has_traces().unwrap());
+}
+
+#[test]
+fn a_pause_during_the_rewrite_leaves_the_finish_for_later() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let backup = b.store.back_up().unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let (tell, wait) = std::sync::mpsc::channel();
+    let store = Arc::new(b.store);
+    let weak = Arc::downgrade(&store);
+    let listen = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event
+            && statement.sql() == "VACUUM"
+        {
+            let store = weak.upgrade().unwrap();
+            tell.send(()).unwrap();
+            let since = std::time::Instant::now();
+            while !store.is_going_back() && since.elapsed().as_secs() < 10 {
+                std::thread::yield_now();
+            }
+        }
+    };
+    store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
+        .unwrap();
+    let other = store.clone();
+    let empty = std::thread::spawn(move || other.empty_trash(&owner_ctx(), &one));
+    wait.recv_timeout(std::time::Duration::from_secs(60))
+        .unwrap();
+    let ready = store.get_ready_to_go_back(&backup.dir).unwrap();
+    assert!(!empty.join().unwrap().unwrap().finished);
+    assert!(store.has_traces().unwrap());
+    ready.give_up();
+}
+
+#[test]
+fn daily_cleanup_rechecks_the_pause_before_removing_a_file() {
+    let b = Bench::quick();
+    let backup = b.store.back_up().unwrap();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"Mine"[..]).unwrap();
+    let path = b.store.blob_path(&sha).unwrap();
+    b.clock.advance(DAY);
+    let store = Arc::new(b.store);
+    let ready = store.get_ready_to_go_back(&backup.dir).unwrap();
+    store.forget_unattached().unwrap();
+    assert!(path.exists());
+    ready.give_up();
+    store.forget_unattached().unwrap();
+    assert!(!path.exists());
+}

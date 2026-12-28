@@ -2423,7 +2423,7 @@ fn emptied_the_words_are_gone() {
             &owner_ctx(),
             &format!("draft.chat.{chat}"),
             None,
-            json!(named("draft")),
+            json!({"from": "", "text": named("draft")}),
             None,
         )
         .unwrap();

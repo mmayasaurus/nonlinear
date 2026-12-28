@@ -711,23 +711,7 @@ fn a_damaged_database_is_no_reason_not_to_go_back() {
     let mut p = place();
     let snapshot = worked(&p.store, p.top.path());
     p.close();
-    // One page of the database is blanked: the one that the comments begin on.
-    let file = p.data.join("nonlinear.db");
-    let (page, size): (usize, usize) = {
-        let conn = rusqlite::Connection::open(&file).unwrap();
-        let page = "SELECT rootpage FROM sqlite_schema WHERE name = 'comments'";
-        let page: i64 = conn.query_row(page, [], |row| row.get(0)).unwrap();
-        let size: i64 = conn
-            .query_row("PRAGMA page_size", [], |row| row.get(0))
-            .unwrap();
-        (
-            usize::try_from(page).unwrap(),
-            usize::try_from(size).unwrap(),
-        )
-    };
-    let mut content = fs::read(&file).unwrap();
-    content[(page - 1) * size..page * size].fill(0);
-    fs::write(&file, &content).unwrap();
+    let (page, size) = damage(&p, "comments");
     p.again();
     let refused = p.store.back_up().unwrap_err();
     assert!(refused.is_damage(), "{refused}");
@@ -2136,7 +2120,23 @@ fn the_one_that_goes_back() {
         }
         fs::write(top.join("steps").join(&step), "").unwrap();
     };
-    let store = open_with(&top, Arc::new(SystemClock));
+    let store = if reached(&top, "sign-in") {
+        let clock = Arc::new(TestClock::new());
+        clock.advance(SystemClock.now() - clock.now());
+        let store = open_with(&top, clock);
+        let id = chat(&store);
+        let said = store.chat_say(&owner_ctx(), id, "Question", &[]).unwrap();
+        let answer = store.chat_take(said).unwrap().unwrap();
+        store.chat_add(&[(answer, "One".into())]).unwrap();
+        store.chat_add(&[(answer, " two".into())]).unwrap();
+        assert_eq!(
+            one::<String>(&store, "SELECT words FROM chat_said WHERE state = 'coming'"),
+            "One"
+        );
+        store
+    } else {
+        open_with(&top, Arc::new(SystemClock))
+    };
     let ready = store.get_ready_to_go_back_with(&to, at).unwrap();
     // As the server does it: it stops, and its store is closed.
     drop(store);
@@ -2323,10 +2323,37 @@ fn stopped_hard_at_any_step_there_is_one_whole_data_folder_and_the_next_start_sa
     for step in STEPS {
         let (top, to) = a_folder_to_go_back_in();
         let name = format!("{step:?}");
+        // The GitHub program keeps its own sign-in outside Nonlinear. Stand in
+        // for it with a made-up token, and check the database's key names too.
+        let sign_in = top.path().join("steps/sign-in");
+        let token = Uuid::new_v4();
+        fs::write(&sign_in, token.as_bytes()).unwrap();
+        let word = open_with(top.path(), Arc::new(SystemClock))
+            .word_for_names()
+            .unwrap();
         stop_at(top.path(), &to, &name);
+        let store = open_with(top.path(), Arc::new(SystemClock));
+        assert_eq!(store.word_for_names().unwrap(), word);
+        let now = store
+            .snapshots()
+            .unwrap()
+            .into_iter()
+            .find(|s| s.dir != to.dir)
+            .unwrap();
+        let db = rusqlite::Connection::open(now.dir.join("nonlinear.db")).unwrap();
+        let words: String = db
+            .query_row(
+                "SELECT words FROM chat_said WHERE state = 'coming'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(words, "One two", "{name}");
+        drop((db, store));
         let from_the_backup = a_start_finds_one_whole_folder(top.path());
         let changed = matches!(step, Step::InPlace | Step::Named);
         assert_eq!(from_the_backup, changed, "{name}");
+        assert!(fs::read(sign_in).unwrap() == token.as_bytes(), "{name}");
     }
 }
 
@@ -3434,4 +3461,197 @@ fn going_back_starts_no_new_answer_during_the_pause() {
     is_told_to_wait(p.store.chat_take(said), "beginning an answer");
     ready.give_up();
     assert!(p.store.chat_take(said).unwrap().is_some());
+}
+
+#[test]
+fn after_the_clock_goes_back_github_can_move_new_and_hand_moved_issues() {
+    let mut p = place();
+    let (mut repo, mut pull) = linked(&p);
+    let old = p.store.back_up().unwrap();
+    p.clock.advance(86_400_000);
+    goes_back(&mut p, &old);
+    p.clock.advance(-86_390_000);
+    p.store
+        .set_status(&owner_ctx(), &pull.branch, "progress")
+        .unwrap();
+    let new = issue(&p.store, "second");
+    p.clock.advance(2000);
+    pull.created_at = p.clock.now();
+    pull.updated_at = p.clock.now();
+    repo.answered_at = p.clock.now();
+    let mut merged = pull.clone();
+    merged.number = 2;
+    merged.branch = new;
+    merged.state = nonlinear_core::PullState::Merged;
+    merged.merged_at = Some(p.clock.now());
+    assert_eq!(p.store.saw_pulls(&repo, &[pull, merged]).unwrap().len(), 2);
+}
+
+#[test]
+fn github_uses_the_corrected_clock_also_for_a_restored_issue() {
+    let mut p = place();
+    let (mut repo, mut pull) = linked(&p);
+    let old = p.store.back_up().unwrap();
+    p.clock.advance(86_400_000);
+    goes_back(&mut p, &old);
+    p.clock.advance(-86_390_000);
+    p.store.tick().unwrap();
+    repo.answered_at = p.clock.now();
+    assert!(
+        p.store
+            .saw_pulls(&repo, &[pull.clone()])
+            .unwrap()
+            .is_empty()
+    );
+    p.clock.advance(2000);
+    pull.number = 2;
+    pull.created_at = p.clock.now();
+    pull.updated_at = p.clock.now();
+    repo.answered_at = p.clock.now();
+    assert_eq!(p.store.saw_pulls(&repo, &[pull]).unwrap().len(), 1);
+}
+
+#[test]
+fn github_waits_for_the_exchange_even_the_second_time() {
+    let mut p = place();
+    let (mut repo, mut pull) = linked(&p);
+    let old = p.store.back_up().unwrap();
+    p.clock.advance(61_000);
+    goes_back(&mut p, &old);
+    p.clock.advance(61_000);
+    let next = p.store.back_up().unwrap();
+    let ready = p.store.get_ready_to_go_back(&next.dir).unwrap();
+    p.clock.advance(2000);
+    pull.created_at = p.clock.now();
+    pull.updated_at = p.clock.now();
+    p.close();
+    go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    p.again();
+    p.store.after_going_back().unwrap();
+    p.clock.advance(86_400_000);
+    repo.answered_at = p.clock.now();
+    assert!(
+        p.store
+            .saw_pulls(&repo, &[pull.clone()])
+            .unwrap()
+            .is_empty()
+    );
+    pull.number = 2;
+    pull.created_at = p.clock.now();
+    pull.updated_at = p.clock.now();
+    assert_eq!(p.store.saw_pulls(&repo, &[pull]).unwrap().len(), 1);
+}
+
+fn damage(p: &Place, table: &str) -> (usize, usize) {
+    // One page of the database is blanked: the first one of the table.
+    let file = p.data.join("nonlinear.db");
+    let (page, size): (usize, usize) = {
+        let conn = rusqlite::Connection::open(&file).unwrap();
+        let page = "SELECT rootpage FROM sqlite_schema WHERE name = ?1";
+        let page: i64 = conn.query_row(page, [table], |row| row.get(0)).unwrap();
+        let size: i64 = conn
+            .query_row("PRAGMA page_size", [], |row| row.get(0))
+            .unwrap();
+        (
+            usize::try_from(page).unwrap(),
+            usize::try_from(size).unwrap(),
+        )
+    };
+    let mut content = fs::read(&file).unwrap();
+    content[(page - 1) * size..page * size].fill(0);
+    fs::write(&file, &content).unwrap();
+    (page, size)
+}
+
+#[test]
+fn a_damaged_database_with_a_chat_in_memory_can_go_back() {
+    let mut p = place();
+    let old = p.store.back_up().unwrap();
+    let id = chat(&p.store);
+    let said = p.store.chat_say(&owner_ctx(), id, "Question", &[]).unwrap();
+    let answer = p.store.chat_take(said).unwrap().unwrap();
+    p.close();
+    let (page, size) = damage(&p, "chat_said");
+    p.again();
+    // Begin the half second in which words wait in memory.
+    p.store.chat_add(&[]).unwrap();
+    p.store.chat_add(&[(answer, "Waiting".into())]).unwrap();
+    assert!(p.store.chat_save().unwrap_err().is_damage());
+    let ready = p.store.get_ready_to_go_back(&old.dir).unwrap();
+    assert!(ready.backed_up.is_none());
+    p.close();
+    let went = go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    let kept = fs::read(went.kept_as.join("nonlinear.db")).unwrap();
+    assert!(kept[(page - 1) * size..page * size].iter().all(|b| *b == 0));
+    p.again();
+    p.store.after_going_back().unwrap();
+    let words = the_notice(&p.store);
+    assert!(
+        words.contains("couldn't save the last words of 1 chat answer"),
+        "{words}"
+    );
+}
+
+#[test]
+fn a_broken_live_reader_cannot_hide_what_the_backup_of_now_is_missing() {
+    let mut p = place();
+    let old = p.store.back_up().unwrap();
+    let id = issue(&p.store, "one");
+    let (sha, _) = p.store.save_blob(&owner_ctx(), &b"some words"[..]).unwrap();
+    p.store.attach(&owner_ctx(), &id, "mine.txt", &sha).unwrap();
+    fs::rename(p.store.blob_path(&sha).unwrap(), p.top.path().join("moved")).unwrap();
+    // The backup uses its own connection. Only the reader asked afterwards sees damage.
+    let broken = p.top.path().join("broken.db");
+    fs::write(&broken, b"broken database").unwrap();
+    p.store
+        .with_reader(|conn| {
+            *conn = rusqlite::Connection::open(&broken)?;
+            Ok(())
+        })
+        .unwrap();
+    goes_back(&mut p, &old);
+    assert!(the_notice(&p.store).contains("mine.txt"));
+}
+
+#[test]
+fn setting_only_the_mac_clock_forward_does_not_make_an_old_pull_new() {
+    let mut p = place();
+    let (mut repo, mut pull) = linked(&p);
+    let old = p.store.back_up().unwrap();
+    p.clock.advance(60_000);
+    goes_back(&mut p, &old);
+    // GitHub still has its own time. The server measures the difference at each look.
+    repo.answered_at = p.clock.now() + 1000;
+    p.clock.advance(86_401_000);
+    repo.ahead = Some(86_400_000);
+    assert!(
+        p.store
+            .saw_pulls(&repo, &[pull.clone()])
+            .unwrap()
+            .is_empty()
+    );
+    p.clock.advance(2000);
+    repo.answered_at += 2000;
+    pull.number = 2;
+    pull.created_at = repo.answered_at;
+    pull.updated_at = repo.answered_at;
+    assert_eq!(p.store.saw_pulls(&repo, &[pull]).unwrap().len(), 1);
+}
+
+#[test]
+fn github_can_finish_an_issue_filed_while_the_clock_was_ahead() {
+    let mut p = place();
+    let (mut repo, mut pull) = linked(&p);
+    p.clock.advance(86_400_000);
+    pull.branch = issue(&p.store, "second");
+    let old = p.store.back_up().unwrap();
+    goes_back(&mut p, &old);
+    p.clock.advance(-86_390_000);
+    p.store.tick().unwrap();
+    p.clock.advance(2000);
+    repo.answered_at = p.clock.now();
+    pull.state = nonlinear_core::PullState::Merged;
+    pull.merged_at = Some(p.clock.now());
+    pull.updated_at = p.clock.now();
+    assert_eq!(p.store.saw_pulls(&repo, &[pull]).unwrap().len(), 1);
 }

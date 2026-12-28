@@ -252,7 +252,11 @@ pub(crate) async fn answer(
     call: Arrived,
     link: Option<&Link>,
 ) -> Result<Answered, Refusal> {
-    if let Err(refusal) = can_change(app, call.needs) {
+    // An agent's work waits for its turn before we say what an earlier try did.
+    if let Err(refusal) = can_change(app, call.needs)
+        && (app.is_only_looked_at()
+            || !matches!((caller, call.needs), (Caller::Crew(_), Needs::Works)))
+    {
         // Only a stored request may pass the pause. The store checks the
         // operation and input before returning the answer. Calls that act
         // outside the store must never run just because an ID was reused.
@@ -345,6 +349,12 @@ fn work_on(
                 request_id: Some(call.request_id),
             },
         };
+        if matches!((caller, needs), (Caller::Crew(_), Needs::Works))
+            && let Err(refusal) = can_change(app, needs)
+            && !app.store.has_answered(&asked.ctx)?
+        {
+            return Err(refusal);
+        }
         let session = match visitor {
             // Signing on again needs to know where it is, too.
             Err(why) if matches!(op, Ok(Op::SignOn { .. })) => return Err(why),

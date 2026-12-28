@@ -3268,3 +3268,24 @@ async fn without_a_window_there_is_no_page_and_nothing_to_follow() {
         s.call(&owner, json!({ "window": op })).await.refused(403);
     }
 }
+
+#[tokio::test]
+async fn the_pause_says_whether_an_agents_request_changed_anything() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    let id = s.issue("one").await;
+    let claim = json!({"claim":{"id":id}});
+    let request = Uuid::new_v4();
+    let first = s.repeat(&a, request, claim.clone()).await.ok();
+    let backup = s.store.back_up().unwrap();
+    let ready = s.store.get_ready_to_go_back(&backup.dir).unwrap();
+    let other = json!({"comment":{"id":id,"body":"new"}});
+    let refused = s.call(&a, other.clone()).await;
+    assert_eq!(refused.status, 503);
+    assert_eq!(refused.body["nothing_done"], true, "{}", refused.body);
+    assert_eq!(s.repeat(&a, request, claim).await.ok(), first);
+    let reused = s.repeat(&a, request, other).await;
+    assert_ne!(reused.status, 200);
+    assert!(reused.body.get("nothing_done").is_none());
+    ready.give_up();
+}

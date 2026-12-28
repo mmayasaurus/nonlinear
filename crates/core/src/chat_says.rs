@@ -322,6 +322,10 @@ impl Store {
         lock(&self.chat_words).closing = true;
     }
 
+    pub(crate) fn answers_waiting(&self) -> usize {
+        lock(&self.chat_words).words.len()
+    }
+
     /// Saves the words that still wait, whatever the time, and does nothing if none do. The
     /// server calls it half a second after words that `chat_add` didn't save, and whoever
     /// stops saving calls it too. Gives back what `chat_add` does.

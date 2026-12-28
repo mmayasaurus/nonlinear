@@ -67,7 +67,7 @@ impl Jobs {
             return Folder::Moved;
         }
         // A backup that is looked into stays as it was.
-        if self.app.is_only_looked_at() {
+        if self.app.is_only_looked_at() || self.app.store.is_going_back() {
             return Folder::InPlace;
         }
         self.job("housekeeping", Trouble::Housekeeping, |app| {
@@ -88,14 +88,16 @@ impl Jobs {
         };
         self.finish_emptying(now);
         self.look_at_the_backups(now);
-        if is_due(self.last_clearing, now, DAY) {
-            self.last_clearing = Some(now);
+        if is_due(self.last_clearing, now, DAY) && !self.app.store.is_going_back() {
             self.job("clearing old replies", Trouble::OldReplies, |app| {
                 app.store.forget_old_replies()
             });
             // The owner doesn't know of any of them, so only the log has it if that fails.
             let name = "clearing away files that nobody attached";
             attempt(&self.app, name, true, |store| store.forget_unattached());
+            if !self.app.store.is_going_back() {
+                self.last_clearing = Some(now);
+            }
         }
         self.last_round = Some(now);
         Folder::InPlace
@@ -134,7 +136,10 @@ impl Jobs {
         // Anything else leaves what the owner was told. A server that has just
         // started doesn't know how long the Mac has been awake without a backup.
 
-        if is_due(self.newest, now, HOUR) && is_due(self.last_backup, now, HOUR) {
+        if is_due(self.newest, now, HOUR)
+            && is_due(self.last_backup, now, HOUR)
+            && !store.is_going_back()
+        {
             self.last_backup = Some(now);
             self.backup = Some(back_up(store, log, &self.app.live));
         }
@@ -203,6 +208,10 @@ enum Went<T> {
 }
 
 fn try_it<T>(app: &App, name: &str, work: impl FnOnce(&App) -> Result<T, CoreError>) -> Went<T> {
+    // Going back can begin between two jobs in the same round.
+    if app.store.is_going_back() {
+        return Went::Nowhere;
+    }
     let log = &app.settings.log;
     match catch_unwind(AssertUnwindSafe(|| work(app))) {
         Ok(Ok(value)) => Went::Well(value),
@@ -263,7 +272,9 @@ pub(crate) fn none_just_made(store: &Store) -> Result<(), CoreError> {
 /// Tells the owner about trouble, or that it is over. If that can't be saved
 /// either, the log has it.
 pub(crate) fn tell(store: &Store, log: &Log, trouble: Trouble, there: bool) {
-    telling(store, log, || store.tell_trouble(trouble, there));
+    if !store.is_going_back() {
+        telling(store, log, || store.tell_trouble(trouble, there));
+    }
 }
 
 /// Saves that Nonlinear is there, as each round does. To be called before `server.json` says
@@ -406,6 +417,9 @@ fn attempt(
     work: impl FnOnce(&Store) -> Result<(), CoreError>,
 ) -> bool {
     let (store, log) = (&app.store, &app.settings.log);
+    if store.is_going_back() {
+        return true;
+    }
     let done = catch_unwind(AssertUnwindSafe(|| work(store)));
     match &done {
         Ok(Ok(())) => return true,
