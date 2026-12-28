@@ -5364,3 +5364,52 @@ test('after an uncertain change a conflict on the hook file gives no proof about
   await until('the conflict', () => store.unsaved()[0]?.says === 'The file changed.')
   expect(store.unsaved()[0]?.mayBeDone).toBe(true)
 })
+
+test('after going back, a new edit starts with the draft that is there in the backup', async () => {
+  const server = one()
+  const key = 'draft.TST-1.comment'
+  server.drafts.set(key, { key, value: { from: '', text: 'Later' }, at: 5 })
+  const store = await open(server)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  store.write('TST-1', 'comment', 'Only here')
+  store.saveDrafts()
+  server.comeBack('two', { rows: [row('TST-1')], at: 40 })
+  server.drafts.set(key, { key, value: { from: '', text: 'Earlier' }, at: 2 })
+  await until('back', () => store.standing().is === 'here')
+  expect(server.names()).not.toContain('set_draft')
+  const held = store.unsaved().find(({ says }) => says === words.otherData)
+  expect(held?.canDrop).toBe(true)
+  held?.drop()
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Earlier')
+  store.write('TST-1', 'comment', 'Earlier and more')
+  store.saveDrafts()
+  await until('the new edit', () => server.names().includes('set_draft'))
+  expect(server.sent.find(({ op }) => JSON.stringify(op).includes('set_draft'))?.op).toEqual({
+    window: { set_draft: { key, there: 'Earlier', value: { from: '', text: 'Earlier and more' } } },
+  })
+})
+
+test('after going back a field shows the draft of the backup, and the words from before stay in the list', async () => {
+  const server = one()
+  const key = 'draft.TST-1.comment'
+  server.drafts.set(key, { key, value: { from: '', text: 'Later' }, at: 5 })
+  const store = await open(server)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  store.write('TST-1', 'comment', 'Only here')
+  server.comeBack('two', { rows: [row('TST-1')], at: 40 })
+  server.drafts.set(key, { key, value: { from: '', text: 'Earlier' }, at: 2 })
+  await until('back', () => store.standing().is === 'here')
+  // Whoever goes on writing sees what the backup had, so nothing is written over unseen.
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Earlier')
+  store.write('TST-1', 'comment', 'Earlier and more')
+  store.saveDrafts()
+  await until('the draft there', () => draftOn(server, key) === 'Earlier and more')
+  expect(server.sent.filter(({ op }) => JSON.stringify(op).includes('set_draft'))).toMatchObject([
+    { op: { window: { set_draft: { key, there: 'Earlier' } } } },
+  ])
+  expect(store.unsaved()).toMatchObject([
+    { op: { window: { set_draft: { key, value: { text: 'Only here' } } } }, state: 'only_here', says: words.otherData },
+  ])
+})

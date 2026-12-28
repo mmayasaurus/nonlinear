@@ -75,7 +75,10 @@ pub use views::{
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
     NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot, VersionView,
 };
-pub use window::{AiProgram, MacShows, SignInTo, ToldInPage, WindowOp};
+pub use window::{
+    AiProgram, BackupsView, BeforeGoingBack, Cloud, FromBefore, GO_BACK_PAGE, KeptCopies, Leftover,
+    MacShows, PlaceKind, PlaceState, SecondPlace, SignInTo, Since, ToldInPage, WindowOp,
+};
 // What the screens asked for.
 pub use asked::{Filed, NewFile};
 pub use edit::{Had, Joining};
