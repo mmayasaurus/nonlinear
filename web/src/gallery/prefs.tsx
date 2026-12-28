@@ -114,7 +114,7 @@ const past = (
   more: Partial<PastLine> = {},
 ): PastLine => ({
   event: 100_000 - minutesAgo, at: minusMinutes(minutesAgo), by, issue: 'TST-14', what, before, after, can_undo,
-  step: null, undone: false, outside: false, ...more,
+  step: null, together: 0, undone: false, undone_by: null, why_not: null, outside: false, ...more,
 })
 const wrote = 'Two agents can take the same issue at the same moment. Make it one step: the first agent gets the issue and the second is told who has it.'
 const history: PastLine[] = [
@@ -126,7 +126,7 @@ const history: PastLine[] = [
   past(20, 'agent-a', 'claim.start', null, null, false),
   past(24, 'system', 'issue.status', 'In progress', 'To do', false),
   // One call set the priority of twenty issues. The other nineteen aren't on this page.
-  past(68, 'owner', 'issue.priority', 'High', 'Urgent', true, { step: 99_920, together: 20 }),
+  past(68, 'owner', 'issue.priority', 'High', 'Urgent', true, { step: 99_920, together: 19 }),
   past(110, 'agent-b', 'claim.end', null, 'It needs somebody who knows the database', false),
   past(127, 'agent-b', 'claim.start', null, null, false),
   past(24 * 60 + 5, 'agent-b', 'comment.add', null, 'The same as in the old tracker, see there.', false, { outside: true }),
@@ -170,10 +170,10 @@ const issues: Record<string, { title: string; href: string }> = {
 }
 
 const holds: Holds = {
-  open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0,
+  open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
 }
 const thrown = (kind: TrashItem['kind'], id: string, title: string, at: number, more: Partial<TrashItem>): TrashItem => ({
-  kind, id, title, by: 'owner', at, holds, on: null, author: null, fact: null, project: null, outside: false, ...more,
+  kind, id, title, by: 'owner', at, holds, on: null, author: null, fact: null, project: null, outside: false, copy_with: [], ...more,
 })
 const inTrash: InTrash = {
   items: [
@@ -619,7 +619,7 @@ function Past({ all = false, loading = false, agents = false, of }: { all?: bool
   const [known, setKnown] = useState(wait === 0)
   // An agent takes back what one call did to twenty issues. A test says when.
   useSaid('undone-elsewhere', () => {
-    setLines((now) => now.map((one) => (one.together === undefined ? one : { ...one, can_undo: false, undone: true, undone_by: 'agent-a' })))
+    setLines((now) => now.map((one) => (one.together === 0 ? one : { ...one, can_undo: false, undone: true, undone_by: 'agent-a' })))
   })
   return (
     <Around>

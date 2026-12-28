@@ -4,11 +4,11 @@ import type { TrashItem } from '../../wire/TrashItem.ts'
 import { calledInTrash, heldInWords, keptElsewhere, keyOf, stillThere } from './thrown.ts'
 
 const nothing: Holds = {
-  open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0,
+  open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
 }
 const item = (more: Partial<TrashItem>, holds: Partial<Holds> = {}): TrashItem => ({
   kind: 'issue', id: 'TST-16', title: 'A title', by: 'owner', at: 1, on: null, author: null, fact: null, project: null,
-  outside: false, ...more, holds: { ...nothing, ...holds },
+  outside: false, copy_with: [], ...more, holds: { ...nothing, ...holds },
 })
 
 test('each kind says what it is, and what goes with it', () => {
@@ -26,6 +26,7 @@ test('each kind says what it is, and what goes with it', () => {
   expect(heldInWords(item({ kind: 'team' }, { projects: 2, open_issues: 9, labels: 3, facts: 1 }))).toBe(
     'Team with 2 projects, 9 issues, 3 labels and 1 entry of the shared brain',
   )
+  expect(heldInWords(item({ kind: 'chat' }, { messages: 12, files: 1 }))).toBe('Chat with 1 file and 12 messages')
   expect(heldInWords(item({ kind: 'fact', fact: 'learned', author: 'agent-b' }))).toBe(
     'Learned by agent-b, in the shared brain',
   )

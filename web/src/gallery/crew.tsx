@@ -164,7 +164,7 @@ type Open =
 
 /** Somebody who hasn't done anything yet. */
 const fresh = (crew: CrewView): CrewMember => ({
-  crew, on_shift: false, working: false, last_heard: null,
+  crew: { ...crew, on_shift: false }, working: false, last_heard: null,
   work: { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [], all: 0 },
 })
 /** Everybody who ever was in the crew, by number, because of a retired one the server says less. */
@@ -266,7 +266,7 @@ function Window({ place }: { place: string }) {
     // An agent arrives in the crew, as the store says it by itself.
     on('gallery-joins', (name) => {
       setCrew(({ members, retired }) => ({
-        members: [...members, fresh({ id: 200 + members.length, name, family: 'Claude', portrait: null, strengths: '', account: null, teams: [], teams_in_trash: [] })],
+        members: [...members, fresh({ id: 200 + members.length, name, family: 'Claude', portrait: null, strengths: '', account: null, teams: [], teams_in_trash: [], on_shift: false })],
         retired,
       }))
     })
@@ -356,7 +356,7 @@ function Window({ place }: { place: string }) {
                 onAdd={({ account_label: account, ...agent }, then) => {
                   did('add', { ...agent, account })
                   send(() => {
-                    const saved = { ...agent, account, id: 100 + crew.members.length, teams_in_trash: [] }
+                    const saved = { ...agent, account, id: 100 + crew.members.length, teams_in_trash: [], on_shift: false }
                     setCrew(({ members, retired }) => ({ members: [...members, fresh(saved)], retired }))
                     then()
                     // Asked at that moment: the new agent has its line by then.

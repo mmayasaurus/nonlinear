@@ -44,8 +44,8 @@ export function WorkStrip(props: WorkStripProps) {
 }
 
 function Strip({ member, links, saidOf, statusName, onClose }: WorkStripProps) {
-  const { crew, on_shift, last_heard, work } = member
-  const now = doingNow(work, on_shift)
+  const { crew, last_heard, work } = member
+  const now = doingNow(work, crew.on_shift)
   const line = (row: IssueRow, note: ReactNode, some: Partial<LineProps> = {}) => (
     <Line key={row.id} row={row} note={note} href={links.issue(row.id)} pullHref={links.pull} saidOf={saidOf} statusName={statusName?.(row)} {...some} />
   )
@@ -63,7 +63,7 @@ function Strip({ member, links, saidOf, statusName, onClose }: WorkStripProps) {
               <Words>{crew.name}</Words> <small>{crew.family}</small>
             </h2>
             <p>
-              <Heard word={now.word} color={now.color} isOnShift={on_shift} at={last_heard} />
+              <Heard word={now.word} color={now.color} isOnShift={crew.on_shift} at={last_heard} />
             </p>
           </div>
           {onClose && (
@@ -84,7 +84,7 @@ function Strip({ member, links, saidOf, statusName, onClose }: WorkStripProps) {
         )}
         {isIdle && (
           <Empty title={`${crew.name} has nothing now`}>
-            {on_shift
+            {crew.on_shift
               ? 'It can take one by itself. You can also make it the owner of one.'
               : 'It can take one when it is back. Until then you can make it the owner of one.'}
           </Empty>

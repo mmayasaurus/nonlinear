@@ -2,31 +2,25 @@ import { dayAt } from '../../parts/days.ts'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
 import { counted } from '../said/said.ts'
 
-/** A line of the history, with what the server doesn't say yet: `undone_by` and `together`.
-    Without them the page says only what it knows. */
-export type PastLine = HistoryLine & {
-  /** Who took it back, as in `by`. */
-  undone_by?: string
-  /** How many changes the same call made, this one among them. An undo takes back all of
-      them, also those that aren't on this page. */
-  together?: number
-}
+/** A line of the history, as the server gives it. */
+export type PastLine = HistoryLine
 
 /** What goes back with a line. */
 export interface GoesWith {
   /** How many other changes, as far as anybody can tell here. */
   others: number
-  /** `others` is all of them. If not, nobody may say a number. */
-  isAll: boolean
-  /** Some of them surely aren't among the lines that are here. */
+  /** How many other issues they are about. */
+  issues: number
+  /** Some of them surely aren't among the lines that are here. Then nobody may say how many
+      changes there are. */
   isCut: boolean
 }
 
-/** Says of each of these lines what goes back with it. The server may say how many changes a
-    call made. If it doesn't, the lines tell: the first event of a call gives all of them its
-    number, and they stand one after the other. So in the history of everything a call is here
-    as a whole if its first line is. In the history of one issue the changes of other issues are
-    missing, and nobody can tell how many those are. */
+/** Says of each of these lines what goes back with it. The first event of a call gives all of
+    them its number, and they stand one after the other. So in the history of everything a call
+    is here as a whole if its first line is. In the history of one issue the changes of other
+    issues are missing. The server says how many issues those are (`together`), and not how
+    many changes. */
 export function goingBack(lines: readonly PastLine[], isEverything: boolean): (line: PastLine) => GoesWith {
   const steps = new Map<number, PastLine[]>()
   for (const line of lines) {
@@ -36,13 +30,12 @@ export function goingBack(lines: readonly PastLine[], isEverything: boolean): (l
     else steps.set(line.step, [line])
   }
   return ({ event, step, together, can_undo }) => {
-    if (together !== undefined) return { others: Math.max(together - 1, 0), isAll: true, isCut: false }
-    if (step === null || !can_undo) return { others: 0, isAll: true, isCut: false }
+    if (step === null || !can_undo) return { others: 0, issues: 0, isCut: false }
     const its = steps.get(step) ?? []
     // What only came along, such as a claim that ended, is no change to take back.
     const others = its.filter((one) => one.can_undo && one.event !== event).length
-    const isCut = !its.some((one) => one.event === step)
-    return { others, isCut, isAll: !isCut && (isEverything || others === 0) }
+    const isCut = !its.some((one) => one.event === step) || (!isEverything && together > 0)
+    return { others, issues: together, isCut }
   }
 }
 
@@ -51,8 +44,8 @@ export const goesWithOthers = ({ others, isCut }: GoesWith) => others > 0 || isC
 
 /** Whether every change that goes back with this line is among those that are here. */
 export function isAllHere(line: PastLine, lines: readonly PastLine[], goesWith: (line: PastLine) => GoesWith): boolean {
-  const { others, isAll } = goesWith(line)
-  return isAll && lines.filter((one) => one.step === line.step && one.can_undo).length === others + 1
+  const { others, isCut } = goesWith(line)
+  return !isCut && lines.filter((one) => one.step === line.step && one.can_undo).length === others + 1
 }
 
 /** What stands above the issues that several changes are about, or instead of them. `count` is
@@ -76,9 +69,8 @@ export function inSteps<L extends Pick<PastLine, 'step' | 'by'>>(lines: readonly
 }
 
 /** What to say when somebody else has taken it back while the owner was asked about it. */
-export function takenBackBy({ undone_by: by, together }: Pick<PastLine, 'undone_by' | 'together'>): string {
-  const these = together === undefined ? 'these changes' : `these ${String(together)} changes`
-  return by === undefined ? `T${these.slice(1)} were taken back already.` : `${whoDid(by)} took ${these} back already.`
+export function takenBackBy({ undone_by: by }: Pick<PastLine, 'undone_by'>): string {
+  return by === null ? 'These changes were taken back already.' : `${whoDid(by)} took these changes back already.`
 }
 
 /** The lines of each day together, in their order. A clock that goes back over midnight and on
@@ -130,7 +122,7 @@ const others: Record<string, string> = {
 const things: Record<string, string> = {
   project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
-  attachment: 'a file',
+  attachment: 'a file', chat: 'a chat',
 }
 
 const deeds: Record<string, string> = {
@@ -178,6 +170,13 @@ const deeds: Record<string, string> = {
   'backup.failed': 'couldn’t make a backup',
   'backup.not_copied': 'couldn’t copy a backup to the second folder',
   'backup.second_folder': 'chose the second backup folder',
+  'chat.new': 'began a chat',
+  'chat.say': 'wrote in a chat',
+  'chat.answer': 'kept the answer in a chat',
+  'chat.again': 'asked for another answer in a chat',
+  'chat.model': 'went on with another AI model in a chat',
+  'chat.tune': 'changed how a chat is answered',
+  'tuning.usual': 'changed how new chats are answered',
   'trash.empty': 'emptied things out of the trash for good',
   'session.start': 'signed on',
   'session.continue': 'came back',

@@ -24,6 +24,7 @@ export function heldInWords({ kind, holds, on, author, fact, project }: TrashIte
     holds.projects > 0 && counted(holds.projects, 'project'),
     issues > 0 && counted(issues, 'issue'),
     holds.files > 0 && counted(holds.files, 'file'),
+    holds.messages > 0 && counted(holds.messages, 'message'),
     holds.comments > 0 && counted(holds.comments, 'comment'),
     holds.labels > 0 && counted(holds.labels, 'label'),
     holds.facts > 0 && `${counted(holds.facts, 'entry', 'entries')} of the shared brain`,
@@ -39,6 +40,8 @@ export function heldInWords({ kind, holds, on, author, fact, project }: TrashIte
       return `Team${inside}`
     case 'crew':
       return `Agent${inside}`
+    case 'chat':
+      return `Chat${inside}`
     case 'file':
       return `File${there}${holds.versions > 1 ? `, ${counted(holds.versions, 'version')}` : ''}`
     case 'comment':

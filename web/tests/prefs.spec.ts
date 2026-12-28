@@ -523,16 +523,16 @@ test('the history has an Undo only for what can be taken back, says why not for 
 
 test('an undo that takes back more than its line says so, and asks first with the issues that it is about', async ({ page }) => {
   await openStill(page, 'History', { wait: '100' })
-  const line = page.locator('.past-line').filter({ hasText: 'with 19 others' })
+  const line = page.locator('.past-line').filter({ hasText: 'with 19 other issues' })
   const key = (await line.getAttribute('data-key')) ?? ''
-  const all = line.getByRole('button', { name: 'Undo all 20: You changed the priority, with 19 others' })
-  await expect(all).toHaveText('Undo all 20')
+  const all = line.getByRole('button', { name: 'Undo all: You changed the priority, with 19 other issues' })
+  await expect(all).toHaveText('Undo all')
   await all.focus()
   await page.keyboard.press('Enter')
-  const ask = page.getByRole('alertdialog', { name: 'Undo all 20 changes?' })
+  const ask = page.getByRole('alertdialog', { name: 'Undo all of these changes?' })
   // Until it is known which issues they are, nobody can say yes.
   await expect(ask).toContainText('Looking up which issues they are about…')
-  await expect(ask.getByRole('button', { name: 'Undo all 20' })).toBeDisabled()
+  await expect(ask.getByRole('button', { name: 'Undo all' })).toBeDisabled()
   await page.keyboard.press('Enter')
   await page.clock.runFor(110)
   await expect(ask).toContainText('They are about 20 issues:')
@@ -553,12 +553,12 @@ test('an undo that takes back more than its line says so, and asks first with th
   await expect(all).toBeFocused()
 
   await page.keyboard.press('Enter')
-  await ask.getByRole('button', { name: 'Undo all 20' }).focus()
+  await ask.getByRole('button', { name: 'Undo all' }).focus()
   await page.keyboard.press('Enter')
   await expect(ask).toHaveCount(0)
   expect(await asked(page)).toEqual([`undo ${key}`])
   await page.clock.runFor(110)
-  // What takes it back is a line of its own, and says "with 19 others" too.
+  // What takes it back is a line of its own, and says "with 19 other issues" too.
   const taken = page.locator(`.past-line[data-key="${key}"]`)
   await expect(taken).toContainText('Taken back')
   await expect(taken).toBeFocused()
@@ -569,7 +569,7 @@ test('an undo that takes back more than its line says so, and asks first with th
   await openStill(page, 'History')
   await all.focus()
   await page.keyboard.press('Enter')
-  await ask.getByRole('button', { name: 'Undo all 20' }).focus()
+  await ask.getByRole('button', { name: 'Undo all' }).focus()
   await page.evaluate(() => window.dispatchEvent(new Event('undone-elsewhere')))
   await expect(ask).toHaveCount(0)
   // The keys rest: what somebody was about to press was meant for the question.
@@ -577,7 +577,7 @@ test('an undo that takes back more than its line says so, and asks first with th
   expect(isHeld).toBe(true)
   await page.keyboard.press('Enter')
   await page.clock.runFor(50)
-  await expect(page.getByText('agent-a took these 20 changes back already.')).toBeVisible()
+  await expect(page.getByText('agent-a took these changes back already.')).toBeVisible()
   await expect(taken).toBeFocused()
   expect(await asked(page)).toEqual([])
 
@@ -587,7 +587,7 @@ test('an undo that takes back more than its line says so, and asks first with th
   await page.keyboard.press('Enter')
   await expect(ask).toBeVisible()
   await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
-  await ask.getByRole('button', { name: 'Undo all 20' }).focus()
+  await ask.getByRole('button', { name: 'Undo all' }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
   expect(await asked(page)).toEqual([])
