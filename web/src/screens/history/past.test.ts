@@ -49,6 +49,8 @@ describe('what happened, in words', () => {
     expect(says('issue.trash')).toBe('agent-a put it in the trash')
     expect(says('attachment.put_back')).toBe('agent-a took a file out of the trash')
     expect(says('label.color')).toBe('agent-a changed the color of a label')
+    expect(says('chat.name', { by: 'owner', after: 'Chat number 3' })).toBe('You changed the name of a chat')
+    expect(says('chat.trash', { by: 'owner' })).toBe('You put a chat in the trash')
   })
 
   test('says little about what it doesn’t know, and never the name of the event', () => {

@@ -130,7 +130,7 @@ const others: Record<string, string> = {
 const things: Record<string, string> = {
   project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
-  attachment: 'a file',
+  attachment: 'a file', chat: 'a chat',
 }
 
 const deeds: Record<string, string> = {
@@ -178,6 +178,13 @@ const deeds: Record<string, string> = {
   'backup.failed': 'couldn’t make a backup',
   'backup.not_copied': 'couldn’t copy a backup to the second folder',
   'backup.second_folder': 'chose the second backup folder',
+  'chat.new': 'began a chat',
+  'chat.say': 'wrote in a chat',
+  'chat.answer': 'kept the answer in a chat',
+  'chat.again': 'asked for another answer in a chat',
+  'chat.model': 'went on with another AI model in a chat',
+  'chat.tune': 'changed how a chat is answered',
+  'tuning.usual': 'changed how new chats are answered',
   'trash.empty': 'emptied things out of the trash for good',
   'session.start': 'signed on',
   'session.continue': 'came back',

@@ -170,10 +170,10 @@ const issues: Record<string, { title: string; href: string }> = {
 }
 
 const holds: Holds = {
-  open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0,
+  open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
 }
 const thrown = (kind: TrashItem['kind'], id: string, title: string, at: number, more: Partial<TrashItem>): TrashItem => ({
-  kind, id, title, by: 'owner', at, holds, on: null, author: null, fact: null, project: null, outside: false, ...more,
+  kind, id, title, by: 'owner', at, holds, on: null, author: null, fact: null, project: null, outside: false, copy_with: [], ...more,
 })
 const inTrash: InTrash = {
   items: [
