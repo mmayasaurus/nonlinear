@@ -6432,9 +6432,705 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "WalkBefore.dc.html": {
+   "x": 0,
+   "y": 86340,
+   "w": 1440,
+   "h": 900,
+   "title": "Walk: before you begin",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WalkStep.dc.html": {
+   "x": 1520,
+   "y": 86340,
+   "w": 1440,
+   "h": 900,
+   "title": "Walk: one step on its own page",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WalkFailed.dc.html": {
+   "x": 3040,
+   "y": 86340,
+   "w": 1440,
+   "h": 900,
+   "title": "Walk: a step whose check failed",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WalkDone.dc.html": {
+   "x": 4560,
+   "y": 86340,
+   "w": 1440,
+   "h": 900,
+   "title": "Walk: done, with Delete the key now",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WalkBeforeDark.dc.html": {
+   "x": 6080,
+   "y": 86340,
+   "w": 1440,
+   "h": 900,
+   "title": "Walk: before you begin, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "WalkFailedDark.dc.html": {
+   "x": 7600,
+   "y": 86340,
+   "w": 1440,
+   "h": 900,
+   "title": "Walk: a step whose check failed, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "WalkFailedSmall.dc.html": {
+   "x": 9120,
+   "y": 86340,
+   "w": 960,
+   "h": 640,
+   "title": "Walk: a step whose check failed, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WalkOneSheet.dc.html": {
+   "x": 0,
+   "y": 87470,
+   "w": 1440,
+   "h": 900,
+   "title": "Walk: I know how this works, all fields on one sheet",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WalkAsk.dc.html": {
+   "x": 1520,
+   "y": 87470,
+   "w": 1440,
+   "h": 900,
+   "title": "Walk: Ask an agent beside a failed step",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WalkHalfDone.dc.html": {
+   "x": 3040,
+   "y": 87470,
+   "w": 1440,
+   "h": 900,
+   "title": "Walk: returning to a half-done walk",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WalkConnectHere.dc.html": {
+   "x": 4560,
+   "y": 87470,
+   "w": 1440,
+   "h": 900,
+   "title": "Walk: where something is missing, connect a phone",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WalkAskDark.dc.html": {
+   "x": 6080,
+   "y": 87470,
+   "w": 1440,
+   "h": 900,
+   "title": "Walk: Ask an agent beside a failed step, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "WalkOneSheetSmall.dc.html": {
+   "x": 7600,
+   "y": 87470,
+   "w": 960,
+   "h": 640,
+   "title": "Walk: all fields on one sheet, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WalkAskSmall.dc.html": {
+   "x": 8640,
+   "y": 87470,
+   "w": 960,
+   "h": 640,
+   "title": "Walk: Ask an agent beside a failed step, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DiskImage.dc.html": {
+   "x": 0,
+   "y": 88600,
+   "w": 1440,
+   "h": 900,
+   "title": "Disk image: drag Nonlinear into Applications",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AppWrongPlace.dc.html": {
+   "x": 1520,
+   "y": 88600,
+   "w": 1440,
+   "h": 900,
+   "title": "Opened from the wrong place",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "VersionNew.dc.html": {
+   "x": 3040,
+   "y": 88600,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences, Version: a new version is available",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "VersionNewDark.dc.html": {
+   "x": 4560,
+   "y": 88600,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences, Version: a new version is available, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "VersionDownloading.dc.html": {
+   "x": 6080,
+   "y": 88600,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences, Version: downloading an update",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "VersionReady.dc.html": {
+   "x": 7600,
+   "y": 88600,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences, Version: ready to put in while 3 agents work",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "VersionReadyDark.dc.html": {
+   "x": 9120,
+   "y": 88600,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences, Version: ready to put in while 3 agents work, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "VersionSettings.dc.html": {
+   "x": 0,
+   "y": 89730,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences, Version: all four settings",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "VersionSettingsSmall.dc.html": {
+   "x": 1520,
+   "y": 89730,
+   "w": 960,
+   "h": 640,
+   "title": "Preferences, Version: all four settings, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "VersionOlder.dc.html": {
+   "x": 2560,
+   "y": 89730,
+   "w": 1440,
+   "h": 900,
+   "title": "Go back to an older version",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LeaveMac.dc.html": {
+   "x": 4080,
+   "y": 89730,
+   "w": 1440,
+   "h": 900,
+   "title": "Take Nonlinear off this Mac",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LeaveMacDark.dc.html": {
+   "x": 5600,
+   "y": 89730,
+   "w": 1440,
+   "h": 900,
+   "title": "Take Nonlinear off this Mac, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "LeaveMacSmall.dc.html": {
+   "x": 7120,
+   "y": 89730,
+   "w": 960,
+   "h": 640,
+   "title": "Take Nonlinear off this Mac, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ReportTrouble.dc.html": {
+   "x": 8160,
+   "y": 89730,
+   "w": 1440,
+   "h": 900,
+   "title": "Report trouble",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TeamProofChecks.dc.html": {
+   "x": 0,
+   "y": 90860,
+   "w": 1440,
+   "h": 900,
+   "title": "How much proof a team wants: GitHub checks count",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PullOutside.dc.html": {
+   "x": 1520,
+   "y": 90860,
+   "w": 1440,
+   "h": 900,
+   "title": "A pull request from outside, on its issue",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PullOutsideDark.dc.html": {
+   "x": 3040,
+   "y": 90860,
+   "w": 1440,
+   "h": 900,
+   "title": "A pull request from outside, on its issue, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "PullThreadsAccount.dc.html": {
+   "x": 4560,
+   "y": 90860,
+   "w": 1440,
+   "h": 900,
+   "title": "Comments that wait for an answer: from your account",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PullIssueFixed.dc.html": {
+   "x": 6080,
+   "y": 90860,
+   "w": 1440,
+   "h": 900,
+   "title": "A pull request on its issue: no file in conflict, manual link and unlink",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MergeWhoFixed.dc.html": {
+   "x": 7600,
+   "y": 90860,
+   "w": 1440,
+   "h": 900,
+   "title": "Merging: who may, and what GitHub can enforce",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GitHubLimitFixed.dc.html": {
+   "x": 9120,
+   "y": 90860,
+   "w": 1440,
+   "h": 900,
+   "title": "GitHub: hourly allowance used up",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RepoSyncFull.dc.html": {
+   "x": 0,
+   "y": 91990,
+   "w": 1440,
+   "h": 900,
+   "title": "A repository: trust, public titles, sync and more options",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RepoSyncFullDark.dc.html": {
+   "x": 1520,
+   "y": 91990,
+   "w": 1440,
+   "h": 900,
+   "title": "A repository: trust, public titles, sync and more options, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "RepoSyncFullSmall.dc.html": {
+   "x": 3040,
+   "y": 91990,
+   "w": 960,
+   "h": 640,
+   "title": "A repository: trust, public titles, sync and more options, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WorktreesAuto.dc.html": {
+   "x": 4080,
+   "y": 91990,
+   "w": 1440,
+   "h": 900,
+   "title": "Finished worktrees: automatic clearing, quiet time and Take it away anyway",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WorktreesAutoDark.dc.html": {
+   "x": 5600,
+   "y": 91990,
+   "w": 1440,
+   "h": 900,
+   "title": "Finished worktrees: automatic clearing, quiet time and Take it away anyway, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "WorktreesAutoSmall.dc.html": {
+   "x": 7120,
+   "y": 91990,
+   "w": 960,
+   "h": 640,
+   "title": "Finished worktrees: automatic clearing, quiet time and Take it away anyway, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MoveStoppedAnyway.dc.html": {
+   "x": 8160,
+   "y": 91990,
+   "w": 1440,
+   "h": 900,
+   "title": "The move from Linear: Wait or Move anyway",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ToolsUpdated.dc.html": {
+   "x": 0,
+   "y": 93120,
+   "w": 1440,
+   "h": 900,
+   "title": "Tools and skills, updated",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ToolOpenTwoGroups.dc.html": {
+   "x": 1520,
+   "y": 93120,
+   "w": 1440,
+   "h": 900,
+   "title": "A tool, opened: two permission groups",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ToolAddChecked.dc.html": {
+   "x": 3040,
+   "y": 93120,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding an unchecked tool in the pane",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ToolChanged.dc.html": {
+   "x": 4560,
+   "y": 93120,
+   "w": 1440,
+   "h": 900,
+   "title": "A connected tool whose description changed",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ToolOpenTwoGroupsDark.dc.html": {
+   "x": 6080,
+   "y": 93120,
+   "w": 1440,
+   "h": 900,
+   "title": "A tool, opened: two permission groups, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "ToolsUpdatedSmall.dc.html": {
+   "x": 7600,
+   "y": 93120,
+   "w": 960,
+   "h": 640,
+   "title": "Tools and skills, updated, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ToolOpenTwoGroupsSmall.dc.html": {
+   "x": 8640,
+   "y": 93120,
+   "w": 960,
+   "h": 640,
+   "title": "A tool, opened: two permission groups, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MayToolPane.dc.html": {
+   "x": 0,
+   "y": 94250,
+   "w": 1440,
+   "h": 900,
+   "title": "Pane approval for a changing tool action",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MaySignInPane.dc.html": {
+   "x": 1520,
+   "y": 94250,
+   "w": 1440,
+   "h": 900,
+   "title": "Pane approval for another app\u2019s sign-in",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MaySignInMore.dc.html": {
+   "x": 3040,
+   "y": 94250,
+   "w": 1440,
+   "h": 900,
+   "title": "Pane approval: three reads, finished agent, Never ask me for this",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SignInTrouble.dc.html": {
+   "x": 4560,
+   "y": 94250,
+   "w": 1440,
+   "h": 900,
+   "title": "Sign-in trouble: two end states in the pane",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AddSkillOdd.dc.html": {
+   "x": 6080,
+   "y": 94250,
+   "w": 1440,
+   "h": 900,
+   "title": "Bringing skills in: odd skills first",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MayToolPaneDark.dc.html": {
+   "x": 7600,
+   "y": 94250,
+   "w": 1440,
+   "h": 900,
+   "title": "Pane approval for a changing tool action, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "MaySignInPaneDark.dc.html": {
+   "x": 9120,
+   "y": 94250,
+   "w": 1440,
+   "h": 900,
+   "title": "Pane approval for another app\u2019s sign-in, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "SettingsGeneral.dc.html": {
+   "x": 0,
+   "y": 95380,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences: General (with left list)",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SettingsGeneralDark.dc.html": {
+   "x": 1520,
+   "y": 95380,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences: General, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "SettingsGeneralSmall.dc.html": {
+   "x": 3040,
+   "y": 95380,
+   "w": 960,
+   "h": 640,
+   "title": "Preferences: General, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SettingsNotices.dc.html": {
+   "x": 4080,
+   "y": 95380,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences: Notices",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SettingsAppearance.dc.html": {
+   "x": 5600,
+   "y": 95380,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences: Appearance",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SettingsSeeWhat.dc.html": {
+   "x": 0,
+   "y": 96510,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences: Who can see what",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SettingsSeeWhatSmall.dc.html": {
+   "x": 1520,
+   "y": 96510,
+   "w": 960,
+   "h": 640,
+   "title": "Preferences: Who can see what, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CrewList.dc.html": {
+   "x": 2560,
+   "y": 96510,
+   "w": 1440,
+   "h": 900,
+   "title": "Crew and accounts: Who is there (with left list)",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CrewListSmall.dc.html": {
+   "x": 4080,
+   "y": 96510,
+   "w": 960,
+   "h": 640,
+   "title": "Crew and accounts: Who is there, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CrewAccounts.dc.html": {
+   "x": 0,
+   "y": 97640,
+   "w": 1440,
+   "h": 900,
+   "title": "Crew and accounts: AI accounts (with Hooks card)",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CrewAccountsDark.dc.html": {
+   "x": 1520,
+   "y": 97640,
+   "w": 1440,
+   "h": 900,
+   "title": "Crew and accounts: AI accounts, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "CrewRules.dc.html": {
+   "x": 3040,
+   "y": 97640,
+   "w": 1440,
+   "h": 900,
+   "title": "Crew and accounts: Rules (with Rules | Instructions and What protects you)",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SettingsFind.dc.html": {
+   "x": 4560,
+   "y": 97640,
+   "w": 1440,
+   "h": 900,
+   "title": "Finding a setting: night",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SettingsBeside.dc.html": {
+   "x": 6080,
+   "y": 97640,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences beside the sidebar (comparison)",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SettingsToday.dc.html": {
+   "x": 7600,
+   "y": 97640,
+   "w": 1440,
+   "h": 900,
+   "title": "Settings on the first day (stage 1)",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "CanvasAll.dc.html": {
    "x": 0,
-   "y": 86570,
+   "y": 99000,
    "w": 1440,
    "h": 900,
    "title": "All canvases of a project",
@@ -6444,7 +7140,7 @@
   },
   "CanvasEmpty.dc.html": {
    "x": 1520,
-   "y": 86570,
+   "y": 99000,
    "w": 1440,
    "h": 900,
    "title": "An empty canvas, and how one begins",
@@ -6454,7 +7150,7 @@
   },
   "CanvasSketch.dc.html": {
    "x": 3040,
-   "y": 86570,
+   "y": 99000,
    "w": 1440,
    "h": 900,
    "title": "A sketch by hand, and the screen made from it",
@@ -6464,7 +7160,7 @@
   },
   "CanvasMark.dc.html": {
    "x": 0,
-   "y": 87700,
+   "y": 100130,
    "w": 1440,
    "h": 900,
    "title": "Marking a spot, an area and a part, and writing the note",
@@ -6474,7 +7170,7 @@
   },
   "CanvasThread.dc.html": {
    "x": 1520,
-   "y": 87700,
+   "y": 100130,
    "w": 1440,
    "h": 900,
    "title": "The answer to a note, while the screen changes",
@@ -6484,7 +7180,7 @@
   },
   "CanvasMarkDark.dc.html": {
    "x": 3040,
-   "y": 87700,
+   "y": 100130,
    "w": 1440,
    "h": 900,
    "title": "Marking, dark",
@@ -6493,7 +7189,7 @@
   },
   "CanvasWait.dc.html": {
    "x": 4560,
-   "y": 87700,
+   "y": 100130,
    "w": 960,
    "h": 640,
    "title": "An agent waits for the next note, smallest window",
@@ -6503,7 +7199,7 @@
   },
   "CanvasTalk.dc.html": {
    "x": 0,
-   "y": 88830,
+   "y": 101260,
    "w": 1440,
    "h": 900,
    "title": "Talking beside the canvas, with the agent\u2019s work",
@@ -6513,7 +7209,7 @@
   },
   "CanvasTwo.dc.html": {
    "x": 1520,
-   "y": 88830,
+   "y": 101260,
    "w": 1440,
    "h": 900,
    "title": "Two agents at once",
@@ -6523,7 +7219,7 @@
   },
   "CanvasTalkSmall.dc.html": {
    "x": 3040,
-   "y": 88830,
+   "y": 101260,
    "w": 960,
    "h": 640,
    "title": "Talking beside the canvas, smallest window",
@@ -6533,7 +7229,7 @@
   },
   "CanvasVersions.dc.html": {
    "x": 0,
-   "y": 89960,
+   "y": 102390,
    "w": 1440,
    "h": 900,
    "title": "Several versions, and picking one",
@@ -6543,7 +7239,7 @@
   },
   "CanvasChanged.dc.html": {
    "x": 1520,
-   "y": 89960,
+   "y": 102390,
    "w": 1440,
    "h": 900,
    "title": "What changed between two versions",
@@ -6553,7 +7249,7 @@
   },
   "CanvasIssues.dc.html": {
    "x": 3040,
-   "y": 89960,
+   "y": 102390,
    "w": 1440,
    "h": 900,
    "title": "Turn into issues",
@@ -6563,7 +7259,7 @@
   },
   "CanvasTry.dc.html": {
    "x": 4560,
-   "y": 89960,
+   "y": 102390,
    "w": 1440,
    "h": 900,
    "title": "Try it, in a window of its own",
@@ -6573,7 +7269,7 @@
   },
   "CanvasVersionsDark.dc.html": {
    "x": 6080,
-   "y": 89960,
+   "y": 102390,
    "w": 1440,
    "h": 900,
    "title": "Several versions, dark",
@@ -6582,7 +7278,7 @@
   },
   "CanvasGuess.dc.html": {
    "x": 0,
-   "y": 91090,
+   "y": 103520,
    "w": 1440,
    "h": 900,
    "title": "A note that isn\u2019t sure of its place",
@@ -6592,7 +7288,7 @@
   },
   "CanvasLost.dc.html": {
    "x": 1520,
-   "y": 91090,
+   "y": 103520,
    "w": 1440,
    "h": 900,
    "title": "A note that lost its place",
@@ -6602,7 +7298,7 @@
   },
   "CanvasPlace.dc.html": {
    "x": 3040,
-   "y": 91090,
+   "y": 103520,
    "w": 960,
    "h": 640,
    "title": "Putting a note elsewhere, smallest window",
@@ -6612,7 +7308,7 @@
   },
   "CanvasList.dc.html": {
    "x": 0,
-   "y": 92220,
+   "y": 104650,
    "w": 1440,
    "h": 900,
    "title": "The list of all things, for the keyboard and VoiceOver",
@@ -6622,7 +7318,7 @@
   },
   "CanvasIssue.dc.html": {
    "x": 1520,
-   "y": 92220,
+   "y": 104650,
    "w": 1440,
    "h": 900,
    "title": "A canvas on the page of an issue",
@@ -6632,7 +7328,7 @@
   },
   "CanvasListSmall.dc.html": {
    "x": 3040,
-   "y": 92220,
+   "y": 104650,
    "w": 960,
    "h": 640,
    "title": "The list of all things, smallest window",
@@ -6642,7 +7338,7 @@
   },
   "CanvasNoAnswer.dc.html": {
    "x": 0,
-   "y": 93350,
+   "y": 105780,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer",
@@ -6652,7 +7348,7 @@
   },
   "CanvasNoAnswerDark.dc.html": {
    "x": 1520,
-   "y": 93350,
+   "y": 105780,
    "w": 1440,
    "h": 900,
    "title": "A canvas while Nonlinear doesn\u2019t answer, dark",
@@ -6661,7 +7357,7 @@
   },
   "CanvasNoAnswerClose.dc.html": {
    "x": 3040,
-   "y": 93350,
+   "y": 105780,
    "w": 960,
    "h": 640,
    "title": "Closing the window before it is saved, smallest window",
@@ -6671,7 +7367,7 @@
   },
   "Code.dc.html": {
    "x": 0,
-   "y": 94710,
+   "y": 107140,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, live while an agent works",
@@ -6681,7 +7377,7 @@
   },
   "CodeBeside.dc.html": {
    "x": 1520,
-   "y": 94710,
+   "y": 107140,
    "w": 1440,
    "h": 900,
    "title": "One changed file: old and new beside each other",
@@ -6691,7 +7387,7 @@
   },
   "CodeBelow.dc.html": {
    "x": 3040,
-   "y": 94710,
+   "y": 107140,
    "w": 1440,
    "h": 900,
    "title": "One changed file: one below the other",
@@ -6701,7 +7397,7 @@
   },
   "CodeDark.dc.html": {
    "x": 4560,
-   "y": 94710,
+   "y": 107140,
    "w": 1440,
    "h": 900,
    "title": "The code of an issue, dark",
@@ -6710,7 +7406,7 @@
   },
   "CodeSmall.dc.html": {
    "x": 6080,
-   "y": 94710,
+   "y": 107140,
    "w": 960,
    "h": 640,
    "title": "The code of an issue, smallest window",
@@ -6720,7 +7416,7 @@
   },
   "CodeNote.dc.html": {
    "x": 0,
-   "y": 95840,
+   "y": 108270,
    "w": 1440,
    "h": 900,
    "title": "Marking lines and writing a note",
@@ -6730,7 +7426,7 @@
   },
   "CodeNotes.dc.html": {
    "x": 1520,
-   "y": 95840,
+   "y": 108270,
    "w": 1440,
    "h": 900,
    "title": "The agent\u2019s answer, right at the lines",
@@ -6740,7 +7436,7 @@
   },
   "CodeAgents.dc.html": {
    "x": 3040,
-   "y": 95840,
+   "y": 108270,
    "w": 1440,
    "h": 900,
    "title": "Several agents at work, beside each other",
@@ -6750,7 +7446,7 @@
   },
   "CodeChat.dc.html": {
    "x": 4560,
-   "y": 95840,
+   "y": 108270,
    "w": 1440,
    "h": 900,
    "title": "A chat beside the code, with the agent\u2019s issues and pull requests",
@@ -6760,7 +7456,7 @@
   },
   "CodeEdit.dc.html": {
    "x": 0,
-   "y": 96970,
+   "y": 109400,
    "w": 1440,
    "h": 900,
    "title": "Writing by hand, while an agent writes in the same file",
@@ -6770,7 +7466,7 @@
   },
   "CodeBoth.dc.html": {
    "x": 1520,
-   "y": 96970,
+   "y": 109400,
    "w": 1440,
    "h": 900,
    "title": "You both changed the same lines",
@@ -6780,7 +7476,7 @@
   },
   "CodeGone.dc.html": {
    "x": 3040,
-   "y": 96970,
+   "y": 109400,
    "w": 1440,
    "h": 900,
    "title": "An agent\u2019s write took your lines out",
@@ -6790,7 +7486,7 @@
   },
   "CodeFind.dc.html": {
    "x": 0,
-   "y": 98100,
+   "y": 110530,
    "w": 1440,
    "h": 900,
    "title": "Finding a file or a word",
@@ -6800,7 +7496,7 @@
   },
   "CodeError.dc.html": {
    "x": 1520,
-   "y": 98100,
+   "y": 110530,
    "w": 1440,
    "h": 900,
    "title": "An error, with its explanation",
@@ -6810,7 +7506,7 @@
   },
   "CodeTerminal.dc.html": {
    "x": 0,
-   "y": 99230,
+   "y": 111660,
    "w": 1440,
    "h": 900,
    "title": "The terminal below",
@@ -6820,7 +7516,7 @@
   },
   "CodeApp.dc.html": {
    "x": 1520,
-   "y": 99230,
+   "y": 111660,
    "w": 1440,
    "h": 900,
    "title": "The running app beside the code",
@@ -6830,7 +7526,7 @@
   },
   "CodeTests.dc.html": {
    "x": 3040,
-   "y": 99230,
+   "y": 111660,
    "w": 1440,
    "h": 900,
    "title": "Tests that ran, in plain words",
@@ -6840,7 +7536,7 @@
   },
   "ShowMe.dc.html": {
    "x": 0,
-   "y": 100360,
+   "y": 112790,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed: in words and pictures",
@@ -6850,7 +7546,7 @@
   },
   "ShowMeDark.dc.html": {
    "x": 1520,
-   "y": 100360,
+   "y": 112790,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed, dark",
@@ -6859,7 +7555,7 @@
   },
   "ShowMeSmall.dc.html": {
    "x": 3040,
-   "y": 100360,
+   "y": 112790,
    "w": 960,
    "h": 640,
    "title": "Show me what changed, smallest window",
@@ -6869,7 +7565,7 @@
   },
   "AskLook.dc.html": {
    "x": 0,
-   "y": 101490,
+   "y": 113920,
    "w": 1440,
    "h": 900,
    "title": "Before a command that only reads",
@@ -6879,7 +7575,7 @@
   },
   "AskSend.dc.html": {
    "x": 1520,
-   "y": 101490,
+   "y": 113920,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out",
@@ -6889,7 +7585,7 @@
   },
   "AskUnknown.dc.html": {
    "x": 3040,
-   "y": 101490,
+   "y": 113920,
    "w": 1440,
    "h": 900,
    "title": "Before a command that Nonlinear can\u2019t explain",
@@ -6899,7 +7595,7 @@
   },
   "AskChanged.dc.html": {
    "x": 4560,
-   "y": 101490,
+   "y": 113920,
    "w": 1440,
    "h": 900,
    "title": "A command that isn\u2019t what it was",
@@ -6909,7 +7605,7 @@
   },
   "AskSendDark.dc.html": {
    "x": 6080,
-   "y": 101490,
+   "y": 113920,
    "w": 1440,
    "h": 900,
    "title": "Before a command that sends something out, dark",
@@ -6918,7 +7614,7 @@
   },
   "AskSendSmall.dc.html": {
    "x": 7600,
-   "y": 101490,
+   "y": 113920,
    "w": 960,
    "h": 640,
    "title": "The part that sends is ticked, smallest window",
@@ -6928,7 +7624,7 @@
   },
   "CodeMain.dc.html": {
    "x": 0,
-   "y": 102620,
+   "y": 115050,
    "w": 1440,
    "h": 900,
    "title": "The main copy, which can only be read",
@@ -6938,7 +7634,7 @@
   },
   "CodeReview.dc.html": {
    "x": 1520,
-   "y": 102620,
+   "y": 115050,
    "w": 1440,
    "h": 900,
    "title": "Reviewing a pull request, with the talks from GitHub",
@@ -6948,7 +7644,7 @@
   },
   "CodeReviewSend.dc.html": {
    "x": 3040,
-   "y": 102620,
+   "y": 115050,
    "w": 1440,
    "h": 900,
    "title": "Before a review is sent",
@@ -8091,6 +8787,77 @@
   "ChatBroughtDark.dc.html",
   "ChatBroughtSmall.dc.html",
   "ChatsNoneBring.dc.html",
+  "WalkBefore.dc.html",
+  "WalkStep.dc.html",
+  "WalkFailed.dc.html",
+  "WalkDone.dc.html",
+  "WalkBeforeDark.dc.html",
+  "WalkFailedDark.dc.html",
+  "WalkFailedSmall.dc.html",
+  "WalkOneSheet.dc.html",
+  "WalkAsk.dc.html",
+  "WalkHalfDone.dc.html",
+  "WalkConnectHere.dc.html",
+  "WalkAskDark.dc.html",
+  "WalkOneSheetSmall.dc.html",
+  "WalkAskSmall.dc.html",
+  "DiskImage.dc.html",
+  "AppWrongPlace.dc.html",
+  "VersionNew.dc.html",
+  "VersionNewDark.dc.html",
+  "VersionDownloading.dc.html",
+  "VersionReady.dc.html",
+  "VersionReadyDark.dc.html",
+  "VersionSettings.dc.html",
+  "VersionSettingsSmall.dc.html",
+  "VersionOlder.dc.html",
+  "LeaveMac.dc.html",
+  "LeaveMacDark.dc.html",
+  "LeaveMacSmall.dc.html",
+  "ReportTrouble.dc.html",
+  "TeamProofChecks.dc.html",
+  "PullOutside.dc.html",
+  "PullOutsideDark.dc.html",
+  "PullThreadsAccount.dc.html",
+  "PullIssueFixed.dc.html",
+  "MergeWhoFixed.dc.html",
+  "GitHubLimitFixed.dc.html",
+  "RepoSyncFull.dc.html",
+  "RepoSyncFullDark.dc.html",
+  "RepoSyncFullSmall.dc.html",
+  "WorktreesAuto.dc.html",
+  "WorktreesAutoDark.dc.html",
+  "WorktreesAutoSmall.dc.html",
+  "MoveStoppedAnyway.dc.html",
+  "ToolsUpdated.dc.html",
+  "ToolOpenTwoGroups.dc.html",
+  "ToolAddChecked.dc.html",
+  "ToolChanged.dc.html",
+  "ToolOpenTwoGroupsDark.dc.html",
+  "ToolsUpdatedSmall.dc.html",
+  "ToolOpenTwoGroupsSmall.dc.html",
+  "MayToolPane.dc.html",
+  "MaySignInPane.dc.html",
+  "MaySignInMore.dc.html",
+  "SignInTrouble.dc.html",
+  "AddSkillOdd.dc.html",
+  "MayToolPaneDark.dc.html",
+  "MaySignInPaneDark.dc.html",
+  "SettingsGeneral.dc.html",
+  "SettingsGeneralDark.dc.html",
+  "SettingsGeneralSmall.dc.html",
+  "SettingsNotices.dc.html",
+  "SettingsAppearance.dc.html",
+  "SettingsSeeWhat.dc.html",
+  "SettingsSeeWhatSmall.dc.html",
+  "CrewList.dc.html",
+  "CrewListSmall.dc.html",
+  "CrewAccounts.dc.html",
+  "CrewAccountsDark.dc.html",
+  "CrewRules.dc.html",
+  "SettingsFind.dc.html",
+  "SettingsBeside.dc.html",
+  "SettingsToday.dc.html",
   "CanvasAll.dc.html",
   "CanvasEmpty.dc.html",
   "CanvasSketch.dc.html",
