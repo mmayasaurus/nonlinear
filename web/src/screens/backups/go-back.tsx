@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
-import { StatusMark } from '../../icons/marks.tsx'
 import { useClock, when } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { Refused } from '../said/refused.tsx'
 import { counted, listed } from '../said/said.ts'
 import './backups.css'
 
@@ -85,14 +85,7 @@ export function GoBack({ isOpen, to, since, keptAs, working, state, onClose, onG
           </Line>
         )}
       </ul>
-      {typeof state === 'object' && (
-        <p className="go-back-failed" role="alert">
-          <StatusMark kind="stuck" silent />
-          <span>
-            <strong>It didn’t work, and nothing was changed.</strong> <Words>{state.failed}</Words>
-          </span>
-        </p>
-      )}
+      {typeof state === 'object' && <Refused what="It didn’t work, and nothing was changed.">{state.failed}</Refused>}
     </Dialog>
   )
 }

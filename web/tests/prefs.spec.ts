@@ -72,7 +72,7 @@ const pages = [
 ]
 const dialogs = [
   'TellMe', 'TellMeOff', 'GoBack', 'GoBackCounting', 'GoBackFailed', 'KeptCopies',
-  'HistoryChanged', 'HistoryChangedText', 'HistoryChangedMany', 'TrashEmpty',
+  'HistoryChanged', 'HistoryChangedText', 'HistoryChangedMany', 'HistoryChangedClaim', 'HistoryChangedStuck', 'TrashEmpty',
 ]
 
 // The usual theme each time, and all of them with `THEMES=all`. That takes about four minutes.
@@ -232,14 +232,83 @@ test('the history of everything names the issue of each line, and shows whose li
   await expect(lines).toHaveCount(8)
 })
 
-test('what has changed since is shown beside the old value, and Esc keeps what is there', async ({ page }) => {
-  await open(page, 'HistoryChanged')
-  const ask = page.getByRole('alertdialog', { name: 'The priority has changed since then' })
-  await expect(ask.getByRole('button', { name: /^Keep Medium/ })).toBeVisible()
-  await expect(ask.getByRole('button', { name: /^Put back Urgent/ })).toBeVisible()
+test('what has changed since is shown beside the old value, each answer does what it says, and Esc keeps what is there', async ({ page }) => {
+  // What each answer of each form of the question asks for. The mark of what was shown goes
+  // with a yes, so that the server can tell if it is another list by then.
+  const forms = [
+    ['HistoryChanged', 'The priority of TST-14 has changed since then', /^Keep Medium/, /^Put back Urgent/],
+    ['HistoryChangedText', 'The description of TST-14 has changed since then', 'Keep what’s there', 'Put back the old one'],
+    ['HistoryChangedMany', '2 things have changed since then', 'Keep what’s there', 'Put it back anyway'],
+  ] as const
+  for (const [show, title, keep, putBack] of forms) {
+    const ask = page.getByRole('alertdialog', { name: title })
+    await open(page, show)
+    await ask.getByRole('button', { name: keep }).click()
+    await expect(ask, show).toHaveCount(0)
+    expect(await asked(page), show).toEqual(['keep'])
+    await open(page, show)
+    await ask.getByRole('button', { name: putBack }).click()
+    await expect(ask, show).toHaveCount(0)
+    expect(await asked(page), show).toEqual(['put back mark-1'])
+  }
+  // Several: each line names its issue, and who would lose something is said.
+  await open(page, 'HistoryChangedMany')
+  const many = page.getByRole('alertdialog', { name: '2 things have changed since then' })
+  await expect(many.getByRole('listitem')).toContainText(['TST-14, priority', 'TST-21, due date', 'TST-23, claim'])
+  await expect(many).toContainText('agent-a would lose the issue that it works on.')
   await page.keyboard.press('Escape')
-  await expect(ask).toHaveCount(0)
+  await expect(many).toHaveCount(0)
+  expect(await asked(page)).toEqual(['keep'])
   await expectNotSaid(page, 'It would be taken back anyway.')
+})
+
+test('the question before an undo makes sense for a claim and for "stuck", and is off, busy or refused like any other', async ({ page }) => {
+  // A claim that began since: nobody "set it to agent-a", and nothing "goes back to none".
+  await open(page, 'HistoryChangedClaim')
+  const claim = page.getByRole('alertdialog', { name: 'Something has changed since then' })
+  await expect(claim).toContainText('If you go on, a claim ends.')
+  await expect(claim.getByRole('listitem')).toHaveText(['TST-1, claimagent-a works on TST-1 by now, and that would end.'])
+  await expect(claim).not.toContainText(/set it to|Go back to none|Now:/)
+
+  await open(page, 'HistoryChangedStuck')
+  const stuck = page.getByRole('alertdialog', { name: 'Something has changed since then' })
+  await expect(stuck.getByRole('listitem')).toHaveText(['TST-1, stuckNow: stuck, “The build fails on this Mac”. Before: not stuck.'])
+  await expect(stuck).toContainText('If you go on, what is there now is written over.')
+
+  // While Nonlinear doesn't answer, no yes is sent. A no still closes it.
+  for (const [show, putBack] of [['HistoryChanged', /^Put back Urgent/], ['HistoryChangedText', 'Put back the old one'], ['HistoryChangedMany', 'Put it back anyway']] as const) {
+    await open(page, show, { off: '' })
+    await page.getByRole('alertdialog').getByRole('button', { name: putBack }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('tooltip'), show).toHaveText('Not while Nonlinear doesn’t answer')
+    expect(await asked(page), show).toEqual([])
+  }
+
+  // While it works on it, it can't be pressed again, and Esc doesn't close it. A no from
+  // the server is said in its words, and the question stays.
+  await openStill(page, 'HistoryChangedMany', { wait: '200', refuses: '' })
+  const many = page.getByRole('alertdialog')
+  const anyway = many.getByRole('button', { name: 'Put it back anyway' })
+  await anyway.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(many).toBeVisible()
+  await expect(many.getByRole('button', { name: 'Keep what’s there' })).toBeDisabled()
+  expect(await asked(page)).toEqual(['put back mark-1'])
+  await page.clock.runFor(210)
+  await expect(many.getByRole('alert')).toHaveText('It wasn’t taken back. TST-14 is in the trash by now. Put it back first.')
+  await expect(anyway).toBeFocused()
+
+  // The list is another one by now: it is a new question, and Enter is no answer to it.
+  await page.evaluate(() => window.dispatchEvent(new Event('changed-again')))
+  await expect(many.getByRole('listitem').first()).toContainText('Now: Low.')
+  await expect(anyway).not.toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(210)
+  expect(await asked(page)).toEqual(['put back mark-1'])
+  await anyway.click()
+  expect(await asked(page)).toEqual(['put back mark-1', 'put back mark-2'])
 })
 
 test('nothing in the trash is ticked at first, and only what is ticked goes, after the word', async ({ page }) => {

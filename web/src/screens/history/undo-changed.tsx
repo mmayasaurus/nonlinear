@@ -7,14 +7,17 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { Field } from '../../wire/Field.ts'
+import { Refused } from '../said/refused.tsx'
 import { whoDid } from './past.ts'
 import './history.css'
 
 /** Something that has changed again since the change that is to be taken back. As the core
-    says it: `ChangedSince` in `crates/wire/src/undone.rs`. */
+    says it: `ChangedSince` in `crates/wire/src/undone.rs`. This goes when `web/src/wire/` has it. */
 export interface ChangedSince {
   /** An issue's ID, or what the thing is and its name. */
   what: string
+  /** `null` for the team of an issue, for a claim that began since and would end, and for what
+      came into a project or a team since. `called` is `claim` or `contents` then. */
   field: Field | null
   /** What a sentence calls it, after "the". */
   called: string
@@ -31,18 +34,35 @@ export interface UndoChangedProps {
   isOpen: boolean
   /** Everything that has changed since. At least one. */
   since: readonly ChangedSince[]
+  /** The mark of this list, as the server gave it with its no: `shown` in the `detail` of the
+      refusal. A yes brings it back, and the server writes nothing over if the list is another
+      one by then. */
+  shown: string
   ownerName: string
   faceOf: (name: string) => string | null
   /** Nothing is taken back. Esc does the same. */
   onKeep: () => void
-  /** Takes it back anyway. */
-  onPutBack: () => void
+  /** Takes it back anyway: the undo again, with this mark as its `anyway`. */
+  onPutBack: (shown: string) => void
+  /** The yes is on its way. Nothing closes the question meanwhile. */
+  isGoing?: boolean
+  /** Why the server said no to the yes, in its words. The question stays. */
+  refused?: string | null
+  off?: string | undefined
 }
 
 /** It has moved on since. Both values are shown, and nothing is written over by itself. */
-export function UndoChanged({ since, ownerName, faceOf, ...rest }: UndoChangedProps) {
+export function UndoChanged(props: UndoChangedProps) {
+  // Another list is another question: no answer of the old one has the focus then, so Enter
+  // can't say yes to what nobody has read.
+  return <Asked key={props.shown} {...props} />
+}
+
+function Asked({ since, ownerName, faceOf, ...rest }: UndoChangedProps) {
   const one = since.length === 1 ? since[0] : undefined
-  return one?.by == null ? (
+  // One value that somebody set has two answers. A claim that would end, "stuck" and what
+  // only goes along have no value to go back to, and are said as a list.
+  return one?.by == null || one.field === null || one.field === 'not_stuck' ? (
     <Several since={since} {...rest} />
   ) : (
     <One one={one} by={one.by} ownerName={ownerName} faceOf={faceOf} {...rest} />
@@ -51,17 +71,41 @@ export function UndoChanged({ since, ownerName, faceOf, ...rest }: UndoChangedPr
 
 type OneProps = Omit<UndoChangedProps, 'since'> & { one: ChangedSince; by: string }
 
-function One({ one: { field, called, now, back, at, also }, by, ownerName, faceOf, isOpen, onKeep, onPutBack }: OneProps) {
+function One({
+  one: { what, field, called, now, back, at, also }, by, ownerName, faceOf, isOpen, shown, onKeep, onPutBack,
+  isGoing = false, refused = null, off,
+}: OneProps) {
   const time = useClock((clock) => (at === null ? '' : ` ${when(at, clock, 'at')}`))
   const who = whoDid(by)
   const more = also === null ? '' : ` ${also}`
-  const about = { title: `The ${called} has changed since then`, isOpen, onClose: onKeep }
+  const no = refused !== null && <Refused what="It wasn’t taken back.">{refused}</Refused>
+  const about = {
+    // A question names what it is about: it also comes from the history of everything.
+    title: `The ${called} of ${what} has changed since then`,
+    isOpen,
+    onClose: () => {
+      if (!isGoing) onKeep()
+    },
+  }
+  const keep = { onPress: onKeep, isDisabled: isGoing }
+  const putBack = {
+    onPress: () => {
+      onPutBack(shown)
+    },
+    isPending: isGoing,
+    off,
+  }
   const isLong = [now, back].some((value) => value !== null && (value.length > 60 || value.includes('\n')))
   if (isLong) {
     return (
       <BothValues
         {...about}
-        sub={`Pick the one that stays. The other one is kept in the history.${more}`}
+        sub={
+          <>
+            <Words>{`Pick the one that stays. The other one is kept in the history.${more}`}</Words>
+            {no}
+          </>
+        }
         texts={[
           {
             title: 'There now',
@@ -73,7 +117,7 @@ function One({ one: { field, called, now, back, at, also }, by, ownerName, faceO
             note: `${who} wrote it${time}`,
             text: now ?? '',
             press: 'Keep what’s there',
-            onPress: onKeep,
+            ...keep,
           },
           {
             title: 'Before',
@@ -81,7 +125,7 @@ function One({ one: { field, called, now, back, at, also }, by, ownerName, faceO
             note: 'What was there before the change',
             text: back ?? '',
             press: 'Put back the old one',
-            onPress: onPutBack,
+            ...putBack,
           },
         ]}
       />
@@ -91,19 +135,24 @@ function One({ one: { field, called, now, back, at, also }, by, ownerName, faceO
   return (
     <BothValues
       {...about}
-      sub={<Words>{`${who} ${did}${time}.${more}`}</Words>}
+      sub={
+        <>
+          <Words>{`${who} ${did}${time}.${more}`}</Words>
+          {no}
+        </>
+      }
       answers={[
         {
           press: now === null ? 'Keep it without one' : `Keep ${now}`,
           note: 'It stays as it is now.',
           ...markOf(field, now),
-          onPress: onKeep,
+          ...keep,
         },
         {
           press: back === null ? 'Go back to none' : `Put back ${back}`,
           note: 'What it was before the change.',
           ...markOf(field, back),
-          onPress: onPutBack,
+          ...putBack,
         },
       ]}
     />
@@ -115,8 +164,29 @@ function markOf(field: Field | null, value: string | null): { icon?: ReactElemen
   return level === undefined ? {} : { icon: <PriorityMark level={level} size={20} silent /> }
 }
 
-/** Several things, or only something that would go with it. */
-function Several({ isOpen, since, onKeep, onPutBack }: Omit<UndoChangedProps, 'ownerName' | 'faceOf'>) {
+const isClaim = ({ field, called }: ChangedSince) => field === null && called === 'claim'
+/** It has a value that would be written over. */
+const isValue = ({ field, by }: ChangedSince) => field !== null && by !== null
+
+/** What is there now and what would be there again, if those can be said side by side. */
+function valuesOf(one: ChangedSince): string | undefined {
+  const { field, now, back, also } = one
+  if (isClaim(one)) {
+    // The core's own sentence says who works on it. Without one, this much is known.
+    return also !== null || now === null ? undefined : `${whoDid(now)} works on it by now, and that would end.`
+  }
+  if (field === 'not_stuck') {
+    const stuck = (why: string | null) => (why === null ? 'not stuck' : `stuck, “${why}”`)
+    return `Now: ${stuck(now)}. Before: ${stuck(back)}.`
+  }
+  if (now === null && back === null) return undefined
+  return `Now: ${now ?? 'nothing'}. Before: ${back ?? 'nothing'}.`
+}
+
+/** Several things, a claim that would end, or only something that would go with it. */
+function Several({
+  isOpen, since, shown, onKeep, onPutBack, isGoing = false, refused = null, off,
+}: Omit<UndoChangedProps, 'ownerName' | 'faceOf'>) {
   const changed = since.filter(({ by, also }) => by !== null || also === null)
   const title =
     changed.length === 0
@@ -124,40 +194,64 @@ function Several({ isOpen, since, onKeep, onPutBack }: Omit<UndoChangedProps, 'o
       : changed.length === 1
         ? 'Something has changed since then'
         : `${String(changed.length)} things have changed since then`
+  const [writes, ends] = [since.some(isValue), since.some(isClaim)]
+  const then = writes
+    ? ends
+      ? 'what is there now is written over, and a claim ends'
+      : 'what is there now is written over'
+    : ends
+      ? 'a claim ends'
+      : 'this happens as well'
   return (
     <Dialog
       title={title}
-      sub="Nothing was taken back yet. If you go on, what is there now is written over. It stays in the history."
+      sub={`Nothing was taken back yet. If you go on, ${then}. All of it stays in the history.`}
       isOpen={isOpen}
-      onClose={onKeep}
+      onClose={() => {
+        if (!isGoing) onKeep()
+      }}
       role="alertdialog"
       stays
       actions={
         <>
-          <Button onPress={onKeep}>Keep what’s there</Button>
-          <Button onPress={onPutBack}>Put it back anyway</Button>
+          <Button onPress={onKeep} isDisabled={isGoing}>
+            Keep what’s there
+          </Button>
+          <Button
+            onPress={() => {
+              onPutBack(shown)
+            }}
+            isPending={isGoing}
+            off={off}
+          >
+            Put it back anyway
+          </Button>
         </>
       }
     >
       <ul className="past-since">
-        {since.map(({ what, called, now, back, also }) => (
-          <li key={`${what} ${called}`}>
-            <strong>
-              <Words>{`${what}, ${called}`}</Words>
-            </strong>
-            {(now !== null || back !== null) && (
-              <span>
-                <Words>{`Now: ${now ?? 'nothing'}. Before: ${back ?? 'nothing'}.`}</Words>
-              </span>
-            )}
-            {also !== null && (
-              <span>
-                <Words>{also}</Words>
-              </span>
-            )}
-          </li>
-        ))}
+        {since.map((one) => {
+          const values = valuesOf(one)
+          return (
+            <li key={`${one.what} ${one.called}`}>
+              <strong>
+                <Words>{`${one.what}, ${one.called}`}</Words>
+              </strong>
+              {values !== undefined && (
+                <span>
+                  <Words>{values}</Words>
+                </span>
+              )}
+              {one.also !== null && (
+                <span>
+                  <Words>{one.also}</Words>
+                </span>
+              )}
+            </li>
+          )
+        })}
       </ul>
+      {refused !== null && <Refused what="It wasn’t taken back.">{refused}</Refused>}
     </Dialog>
   )
 }

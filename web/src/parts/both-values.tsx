@@ -15,6 +15,12 @@ interface Value {
   onPress: () => void
   /** Whose it is and since when, such as "agent-a set it 1 minute ago". */
   note: ReactNode
+  /** Why this answer can't be given now, such as "Not while Nonlinear doesn’t answer". */
+  off?: string | undefined
+  /** This answer is on its way. It keeps the focus, and can't be pressed again. */
+  isPending?: boolean
+  /** The other answer is on its way. */
+  isDisabled?: boolean
 }
 
 interface LongValue extends Value {
@@ -61,8 +67,8 @@ export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValue
     return (
       <Dialog {...window} sub={sub} width={460}>
         <div className="both-answers">
-          {values.answers.map(({ press, onPress, note, icon }) => (
-            <Answer key={press} icon={icon} note={note} onPress={onPress}>
+          {values.answers.map(({ press, onPress, note, icon, off, isPending, isDisabled }) => (
+            <Answer key={press} icon={icon} note={note} onPress={onPress} off={off} isPending={isPending} isDisabled={isDisabled}>
               {press}
             </Answer>
           ))}
@@ -77,7 +83,7 @@ export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValue
   return (
     <Dialog {...window} sub={sub ?? usual} width={860}>
       <div className="both-texts">
-        {texts.map(({ title: name, face, note, text, press, onPress }, side) => (
+        {texts.map(({ title: name, face, note, text, press, onPress, off, isPending, isDisabled }, side) => (
           <section key={press} className="both-text" aria-label={name}>
             <header>
               {face}
@@ -92,7 +98,9 @@ export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValue
               text={text}
               pieces={pieces?.[side as 0 | 1] ?? [{ text, differs: false }]}
             />
-            <Button onPress={onPress}>{press}</Button>
+            <Button onPress={onPress} off={off} isPending={isPending} isDisabled={isDisabled}>
+              {press}
+            </Button>
           </section>
         ))}
       </div>

@@ -237,6 +237,22 @@ const screens: Record<string, () => ReactElement> = {
       ]}
     />
   ),
+  HistoryChangedClaim: () => (
+    <Changed
+      since={[{
+        what: 'TST-1', field: null, called: 'claim', now: 'agent-a', back: null, by: 'agent-a', at: minusMinutes(77),
+        also: 'agent-a works on TST-1 by now, and that would end.',
+      }]}
+    />
+  ),
+  HistoryChangedStuck: () => (
+    <Changed
+      since={[{
+        what: 'TST-1', field: 'not_stuck', called: 'stuck', now: 'The build fails on this Mac', back: null, by: 'agent-a',
+        at: minusMinutes(77), also: null,
+      }]}
+    />
+  ),
   Trash: () => <Bin />,
   TrashNothing: () => <Bin nothing />,
   TrashEmpty: () => <Bin emptying />,
@@ -435,19 +451,54 @@ function Past({ all = false }: { all?: boolean }) {
 }
 
 function Changed({ since }: { since: ChangedSince[] }) {
+  const [shown, setShown] = useState({ since, mark: 'mark-1' })
+  const [isGoing, setIsGoing] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+  // Somebody changes it once more while the question is open. A test says when.
+  useEffect(() => {
+    const listening = new AbortController()
+    window.addEventListener(
+      'changed-again',
+      () => {
+        setShown({ since: since.map((one) => (one.now === null ? one : { ...one, now: 'Low' })), mark: 'mark-2' })
+        setRefused(null)
+      },
+      listening,
+    )
+    return () => {
+      listening.abort()
+    }
+  }, [since])
   return (
     <Over page={<h1 className="around-title">History</h1>}>
       {(isOpen, close) => (
         <UndoChanged
           isOpen={isOpen}
-          since={since}
+          since={shown.since}
+          shown={shown.mark}
           ownerName="Fred"
           faceOf={nobodysFace}
-          onKeep={close}
-          onPutBack={() => {
+          onKeep={() => {
+            note('keep')
             close()
-            say('It would be taken back anyway.')()
           }}
+          onPutBack={(mark) => {
+            note(`put back ${mark}`)
+            setRefused(null)
+            setIsGoing(true)
+            server(() => {
+              setIsGoing(false)
+              if (asked.has('refuses')) {
+                setRefused('TST-14 is in the trash by now. Put it back first.')
+                return
+              }
+              close()
+              say('It would be taken back anyway.')()
+            })
+          }}
+          isGoing={isGoing}
+          refused={refused}
+          off={off}
         />
       )}
     </Over>

@@ -171,16 +171,4 @@
       margin-top: 2px;
     }
   }
-  .go-back-failed {
-    display: flex;
-    gap: 11px;
-    margin-top: 8px;
-    padding: 10px 12px;
-    border: 1px solid var(--stuck);
-    border-radius: 9px;
-
-    > .mark {
-      flex: none;
-    }
-  }
 }
