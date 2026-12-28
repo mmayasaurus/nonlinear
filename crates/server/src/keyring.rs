@@ -10,7 +10,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nonlinear_core::{
     Actor, CantUse, CoreError, Ctx, Edit, Field, Moved, NewCrew, Store, ToTrash, TrashId,
-    TrashKind, Undone, What, key_hash, new_key, same_hash,
+    TrashKind, Undone, What, key_hash, new_key, same_hash, wait_for_the_disk,
 };
 use nonlinear_wire::{CREW_FILE, CopyKind, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile};
 
@@ -444,9 +444,9 @@ fn write_private(store: &Store, name: &str, bytes: &[u8]) -> Result<(), Unsaved>
     file.as_file()
         .set_permissions(Permissions::from_mode(0o600))?;
     file.write_all(bytes)?;
-    file.as_file().sync_all()?;
+    wait_for_the_disk(file.as_file())?;
     file.persist(dir.join(name)).map_err(|error| error.error)?;
-    File::open(dir)?.sync_all()?;
+    wait_for_the_disk(&File::open(dir)?)?;
     Ok(())
 }
 
