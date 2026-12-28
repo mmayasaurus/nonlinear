@@ -312,6 +312,7 @@ export class Store {
         listNow: this.#listNow,
         keepDraft: this.#keepDraft,
         isAnswered: this.#isAnswered,
+        putAside: this.#putAside,
         saved: this.#fieldSaved,
         putAway: this.putAway,
         believed: this.#believed,
@@ -774,7 +775,16 @@ export class Store {
       stream?.abort()
       return false
     }
-    this.#line.loaded(number)
+    // A temporary fault leaves the old answer visible until that particular read succeeds.
+    const failed = [...this.#asked.values()].filter((one) => one.watchers.size > 0 && one.retry !== undefined)
+    this.#line.loaded(number, (op) => {
+      if (failed.length === 0) return false
+      const issues = issuesOf(op)
+      const part = moreOf(op)
+      const parts = part && part !== 'basics' ? [part] : []
+      return failed.some((one) => (part === 'asks' && isView(one.op)) ||
+        goesBy(one, (id) => issues.some((issue) => this.#calledNow(issue) === this.#calledNow(id)), issues.length > 0, parts))
+    })
     if (drafts || keys.length > 0) this.#takeAlong()
     // Where this window writes nothing of its own any more, what the server says counts again.
     for (const key of [...this.#over.keys()]) {
@@ -857,7 +867,11 @@ export class Store {
     for (const [old] of unwatched.slice(0, Math.max(0, unwatched.length - KEPT))) this.#asked.delete(old)
     return () => {
       asked.watchers.delete(mine)
-      if (asked.watchers.size === 0) clearTimeout(asked.retry)
+      if (asked.watchers.size === 0 && asked.retry !== undefined) {
+        clearTimeout(asked.retry)
+        this.#old.parts = true
+        this.#reloadSoon()
+      }
     }
   }
 
@@ -1020,7 +1034,11 @@ export class Store {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
     const there = this.#draftNow(key)
     if (!there || there.text.trim() === '') this.#setDraft(key, draft)
-    else if (!isKeptIn(there.text, draft.text, name)) this.#setDraft(key, { from: there.from, text: bothTexts(there.text, draft.text, name) })
+    else if (!isKeptIn(there.text, draft.text, name)) {
+      const text = bothTexts(there.text, draft.text, name)
+      this.#setDraft(key, { from: there.from, text })
+      this.#joined.set(key, { text, mine: draft.text, theirs: there.text })
+    }
   }
 
   /** Somebody answered the question about two texts of a field. The text that was asked about
@@ -1036,15 +1054,27 @@ export class Store {
     const joined = this.#joined.get(key)
     const onlyTheseTwo = kept && joined?.mine === asked && joined.theirs === shown && joined.text === there?.text
     const hasNewer = there !== undefined && !onlyTheseTwo && there.text !== asked && there.text.trim() !== ''
-    if (hasNewer && there.from !== shown) this.#setDraft(key, { from: shown, text: there.text })
+    // The store had put my text below the draft of another window. Only mine was asked about.
+    if (kept && !onlyTheseTwo && joined?.mine === asked && joined.text === there?.text) {
+      this.#setDraft(key, { from: shown, text: joined.theirs })
+      this.#saveDraft(key)
+      this.#joined.delete(key)
+    } else if (hasNewer && there.from !== shown) this.#setDraft(key, { from: shown, text: there.text })
     if (!kept) return
     if (there && !hasNewer) this.#putAway(key)
+    // A late draft under the old ID could otherwise bring the discarded words back.
+    const old = `${DRAFT}${about}.${field}`
+    if (old !== key && this.#draftNow(old)?.text === asked && !this.#line.isHeldBack(old)) this.#putAway(old)
     // Still in the field, as a part of what was written since.
-    if (hasNewer && isKeptIn(there.text, asked)) return
+    if (hasNewer && isKeptIn(this.#draftNow(key)?.text ?? '', asked)) return
+    this.#putAside(what, field, asked, shown)
+  }
+
+  readonly #putAside = (what: What, field: Field, asked: string, shown: string) => {
     const undo = () => {
       this.#thereNow(what, field, shown).then(
         (now) => {
-          this.#keepDraft(about, field, { from: now, text: asked })
+          this.#keepDraft(draftAbout(what), field, { from: now, text: asked })
         },
         () => undefined,
       )

@@ -1183,10 +1183,10 @@ test('two missing event numbers cannot identify an author', async ({ nonlinear, 
 })
 
 test('a new answer takes the refused one out of Not saved while the old question is still on screen', async ({ nonlinear, openWindow }) => {
-  const agent = await nonlinear.asAgent('agent-a')
-  const ask = await agent.call({ ask: { issue: free, question: 'Which day?', choices: [], pick: null, reason: null, meanwhile: null } })
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)
+  const agent = await nonlinear.asAgent('agent-a')
+  const ask = await agent.call({ ask: { issue: free, question: 'Which day?', choices: [], pick: null, reason: null, meanwhile: null } })
   await page.evaluate(() => {
     const { store } = window as unknown as { store: Store }
     store.watch('ask_list', { parts: ['asks'] })
@@ -1215,10 +1215,12 @@ test('a new answer takes the refused one out of Not saved while the old question
     await expect(list(page)).toHaveCount(0)
     await expect(bar(page)).toHaveCount(0)
     expect(await questions()).toContainEqual(expect.objectContaining({ id: ask }))
-    await expect(page.getByRole('list', { name: 'Not saved' })).toContainText('said: Saved')
+    await expect(page.getByRole('list', { name: 'Not saved' })).toBeEmpty()
+    await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.unsaved().map(({ state }) => state))).toEqual(['said'])
   } finally {
     letGo()
   }
   await expect.poll(questions).not.toContainEqual(expect.objectContaining({ id: ask }))
+  await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.unsaved().length)).toBe(0)
   await expect(page.getByRole('list', { name: 'Not saved' })).toBeEmpty()
 })

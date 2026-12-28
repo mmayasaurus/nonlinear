@@ -149,6 +149,8 @@ export function choiceOf(op: Op): string | undefined {
 export function thingsOf(op: Op, choice = choiceOf(op)): string[] {
   if (choice !== undefined) return [choice]
   const pref = prefOf(op)
+  // Its blockers are no field, and one that changes only those has to wait for its turn too.
+  if (typeof op === 'object' && 'edit_issue' in op) return [JSON.stringify({ issue: op.edit_issue.id })]
   return pref ? [prefThing(pref.key)] : changesOf(op).map(({ what }) => JSON.stringify(what))
 }
 
