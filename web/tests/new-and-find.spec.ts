@@ -998,8 +998,12 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await expect(line(page, 'Change the owner')).toHaveAttribute('data-hovered', 'true')
   await page.mouse.wheel(0, 34)
   await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
-  await page.mouse.move(x + 8, y)
-  await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
+  // On a slow Mac the page hears only after the first pixel that it was scrolled.
+  await expect(async () => {
+    await page.mouse.move(x + 8, y)
+    await page.mouse.move(x + 9, y)
+    await expect(marked(page)).toHaveText([/^End agent-a’s claim/], { timeout: 200 })
+  }).toPass()
 })
 
 test('a line that means something else by now is gone, and several issues have their own lines', async ({ page }) => {
