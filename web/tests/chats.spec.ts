@@ -1,0 +1,541 @@
+import { expect, test, type Page } from '@playwright/test'
+import { expectNoBarriers, heldIn, MOST, palettes } from './gallery.ts'
+import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
+
+// Chats with made-up models and no server: `gallery.html?only=chats`. Everything is done with
+// the keys alone, unless a test is about the pointer.
+
+const BIG = { width: 1440, height: 900 }
+const SMALL = { width: 960, height: 640 }
+
+async function open(page: Page, hash: string, look: Record<string, string> = {}): Promise<string[]> {
+  const said: string[] = []
+  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+  const query = new URLSearchParams({ only: 'chats', mode: 'light', ...look })
+  // Another place after the # alone wouldn't load it anew.
+  await page.goto('about:blank')
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}#${hash}`)
+  await expect(page.getByRole('main')).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  return said
+}
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+const press = async (page: Page, name: string | RegExp) => {
+  await button(page, name).focus()
+  await page.keyboard.press('Enter')
+}
+const tell = (page: Page, what: string, detail?: string) =>
+  page.evaluate(([name, more]) => window.dispatchEvent(new CustomEvent(name ?? '', { detail: more })), [what, detail])
+/** What the page was asked to do, by its handlers. */
+const did = (page: Page) => page.evaluate(() => (window as unknown as { did?: unknown[] }).did ?? [])
+/** The made-up server says yes, or says no with these words. Only with `wait`. */
+const answer = (page: Page, no?: string) => tell(page, 'gallery-answer', no)
+const chat = (page: Page, name: string) => page.getByRole('region', { name: `Chat: ${name}` })
+const field = (page: Page) => page.getByRole('textbox', { name: /^Write to/ })
+const choose = async (page: Page, name: string, line: string | RegExp) => {
+  await press(page, `More about ${name}`)
+  await page.getByRole('menuitem', { name: line }).focus()
+  await page.keyboard.press('Enter')
+}
+const which = (page: Page) => page.getByRole('searchbox', { name: 'Which model?' })
+const option = (page: Page, name: string | RegExp) => page.getByRole('option', { name })
+/** How far it is from the end of what was said, in pixels. */
+const toEnd = (page: Page) =>
+  page.getByRole('group', { name: 'What was said' }).evaluate((one) => Math.round(one.scrollHeight - one.scrollTop - one.clientHeight))
+
+// ---------------------------------------------------------------- A new chat
+
+test('Enter in “New chat” starts the model that was used last', async ({ page }) => {
+  const said = await open(page, 'chats/second')
+  await press(page, 'New chat')
+  await expect(which(page)).toBeFocused()
+  await expect(option(page, /^GPT-6.3-Astra/)).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('dialog', { name: 'New chat' })).toContainText('Start GPT-6.3-Astra')
+  await page.keyboard.press('Enter')
+  await expect(chat(page, 'New chat')).toBeVisible()
+  expect(await did(page)).toEqual([['new', { model: 5, tuning: null, isTab: false }]])
+  expect(said).toEqual([])
+})
+
+test('typing finds a model by its name, its account and its company, and the arrows choose', async ({ page }) => {
+  await open(page, 'chats')
+  await press(page, 'New chat')
+  for (const [typed, count] of [['gemma', 1], ['account 2', 2], ['anthropic', 4], ['openai', 1], ['gpu-box', 1]] as const) {
+    await which(page).fill(typed)
+    await expect(page.getByRole('option')).toHaveCount(count)
+  }
+  await which(page).fill('anthropic')
+  await expect(page.getByRole('option')).toHaveCount(4)
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('option', { selected: true })).toHaveText(/Sonnet 5.6/)
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([['new', { model: 2, tuning: null, isTab: false }]])
+})
+
+test('what isn’t there is said, and Enter starts nothing', async ({ page }) => {
+  await open(page, 'chats')
+  await press(page, 'New chat')
+  await which(page).pressSequentially('nobody')
+  await expect(page.getByText('No model is found for “nobody”.')).toBeVisible()
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([])
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('an account that isn’t signed in stands last, and its line signs in', async ({ page }) => {
+  await open(page, 'chats')
+  await press(page, 'New chat')
+  const last = page.getByRole('option').last()
+  await expect(last).toContainText('Gemini, in Antigravity')
+  await expect(last).toContainText('Not signed in')
+  await which(page).fill('google')
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([['sign in', { account: { program: 'antigravity', account: null } }]])
+})
+
+test('each limit of a plan says what is left, the tightest first, or that nobody knows', async ({ page }) => {
+  await open(page, 'chats')
+  await press(page, 'New chat')
+  const group = (name: string) => page.getByRole('group', { name })
+  await expect(group('Claude, account 1')).toContainText(/This week, all models: 38% left.*5 hours: 88% left/)
+  await expect(group('Claude, account 2')).toContainText('What is left: Not known')
+  await expect(group('Codex')).toContainText('This week: 9% left')
+  await expect(group('Ollama')).toContainText('Costs money by use')
+})
+
+test('“Work in a project” is there, off, and says that it comes later', async ({ page }) => {
+  await open(page, 'chats')
+  await press(page, 'New chat')
+  const work = page.getByRole('radio', { name: /Work in a project/ })
+  await expect(work).toBeDisabled()
+  await expect(page.getByRole('dialog')).toContainText('Comes later')
+})
+
+test('a model is set before its chat begins, and a no stands in the window', async ({ page }) => {
+  await open(page, 'chats', { wait: '1' })
+  await press(page, 'New chat')
+  await press(page, 'Medium')
+  await page.getByRole('slider', { name: 'Effort' }).focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Escape')
+  await expect(button(page, 'High')).toBeVisible()
+  await button(page, 'New chat').last().focus()
+  await page.keyboard.press('Enter')
+  await answer(page, 'All programs are busy. Close one, and try again.')
+  await expect(page.getByRole('dialog', { name: 'New chat' })).toContainText('Not started. All programs are busy. Close one, and try again.')
+  expect(await did(page)).toEqual([['new', { model: 5, tuning: { effort: 'high' }, isTab: false }]])
+})
+
+test('nothing is open yet: one press starts a chat, and without a model it says where they come from', async ({ page }) => {
+  await open(page, 'chats')
+  await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()
+  await press(page, /^Gemma 27B/)
+  await expect(chat(page, 'New chat')).toBeVisible()
+  await open(page, 'chats', { none: '1' })
+  await press(page, 'Every model…')
+  await expect(page.getByText('There is no model yet.')).toBeVisible()
+})
+
+// ---------------------------------------------------------------- Talking
+
+test('Enter sends the words, Shift and Enter makes a line, and the draft goes once the server has it', async ({ page }) => {
+  const said = await open(page, 'chats/second', { wait: '1' })
+  await field(page).focus()
+  await page.keyboard.type('One')
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.type('Two')
+  await page.keyboard.press('Enter')
+  await expect(field(page)).toHaveValue('One\nTwo')
+  // A second Enter is no second message.
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([['say', { words: 'One\nTwo', files: [] }]])
+  await answer(page, 'The Mac’s disk is full. Make room, and send it again.')
+  await expect(chat(page, 'A second opinion')).toContainText('Not sent. The Mac’s disk is full. Make room, and send it again. What you wrote is still here.')
+  await expect(field(page)).toHaveValue('One\nTwo')
+  await page.keyboard.press('Enter')
+  await answer(page)
+  await expect(field(page)).toHaveValue('')
+  await expect(field(page)).toBeFocused()
+  await expect(page.locator('.said-owner').last()).toContainText('One\nTwo')
+  expect(said).toEqual([])
+})
+
+test('the words appear as they come, what is finished gets its format, and Stop keeps what had come', async ({ page }) => {
+  await open(page, 'chats/writes')
+  const last = page.locator('.said-model').last()
+  await tell(page, 'gallery-words', '\n\n**Bold** words, and\n\nthe *next* par')
+  await expect(last.locator('strong')).toHaveText('Bold')
+  // This one can still change.
+  await expect(last.locator('.said-coming')).toHaveText('the *next* par')
+  await expect(last).toHaveAttribute('aria-busy', 'true')
+  await press(page, 'Stop')
+  await expect(last.locator('em')).toHaveText('next')
+  await expect(page.getByRole('status').filter({ hasText: 'Stopped here' })).toContainText('What had come is kept.')
+  await expect(field(page)).toBeFocused()
+  await press(page, 'Ask again')
+  expect(await did(page)).toEqual(['stop', 'ask again'])
+})
+
+test('the page follows the words only while it is at the end', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await open(page, 'chats/writes')
+  for (let i = 0; i < 30; i++) await tell(page, 'gallery-words', `\n\nPart ${String(i)} of it.`)
+  await expect.poll(() => toEnd(page)).toBe(0)
+  await page.getByRole('group', { name: 'What was said' }).hover()
+  await page.mouse.wheel(0, -400)
+  await expect.poll(() => toEnd(page)).toBeGreaterThan(200)
+  const top = () => page.getByRole('group', { name: 'What was said' }).evaluate((one) => one.scrollTop)
+  await expect(async () => {
+    const before = await top()
+    await page.evaluate(() => new Promise(requestAnimationFrame))
+    expect(await top()).toBe(before)
+  }).toPass()
+  const before = await top()
+  await tell(page, 'gallery-words', '\n\nMore of it.\n\nAnd more.')
+  await expect(page.getByText('And more.')).toBeAttached()
+  expect(await top()).toBe(before)
+  // At the end again it goes along again.
+  await page.getByRole('group', { name: 'What was said' }).focus()
+  await page.keyboard.press('End')
+  await expect.poll(() => toEnd(page)).toBe(0)
+  await tell(page, 'gallery-words', '\n\nThe very last.\n\nOne.')
+  await expect(page.getByText('The very last.')).toBeInViewport()
+})
+
+test('older messages come in above, and what one reads stays where it is', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await open(page, 'chats/old')
+  const list = page.getByRole('group', { name: 'What was said' })
+  await list.evaluate((one) => { one.scrollTop = 0 })
+  const first = page.getByText('Question 1: which color is that?')
+  const at = async () => Math.round((await first.boundingBox())?.y ?? 0)
+  const button_ = button(page, 'Show what was said before')
+  const [before, height] = [await at(), (await button_.boundingBox())?.height ?? 0]
+  await button_.click()
+  await expect(page.getByText('Older words 1')).toBeAttached()
+  await expect(button_).toHaveCount(0)
+  // The button itself has gone from above it.
+  expect(Math.abs((await at()) - before)).toBeLessThanOrEqual(height + 20)
+})
+
+for (const [what, text] of [
+  ['many short parts', Array.from({ length: 2_500 }, (_, i) => `Part ${String(i)} has a **word** in bold and \`some code\` in it, and more.\n\n`).join('')],
+  ['one line of 200 KB', 'word '.repeat(40_000)],
+] as const) {
+  test(`an answer of 200 KB doesn’t make the page stand still: ${what}`, async ({ page }) => {
+    await open(page, 'chats/writes')
+    // It comes in 50 pieces, as fast as the page takes them.
+    const longest = await page.evaluate(async (all) => {
+      let longest = 0
+      const size = Math.ceil(all.length / 50)
+      for (let at = 0; at < all.length; at += size) {
+        const began = performance.now()
+        window.dispatchEvent(new CustomEvent('gallery-words', { detail: all.slice(at, at + size) }))
+        await new Promise(requestAnimationFrame)
+        await new Promise((done) => setTimeout(done))
+        longest = Math.max(longest, performance.now() - began)
+      }
+      return longest
+    }, text)
+    console.log(`    ${what}: ${String(Math.round(longest))} ms at the most`)
+    expect(longest).toBeLessThan(MOST)
+    await expect.poll(() => toEnd(page)).toBeLessThan(5)
+    await tell(page, 'gallery-end')
+    await expect(page.locator('.said-coming')).toHaveCount(0)
+    await expect(field(page)).toBeEditable()
+  })
+}
+
+test('an answer with code, a table, HTML and a picture is only text with a format', async ({ page }) => {
+  await open(page, 'chats/code')
+  const last = page.locator('.said-model').last()
+  await expect(last.locator('pre')).toContainText('fn claims() -> usize {')
+  await expect(last.getByRole('table')).toBeVisible()
+  await expect(last.locator('img')).toHaveCount(0)
+  await expect(last).toContainText('is only text')
+})
+
+test('copying an answer gives its Markdown', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: (text: string) => { (window as unknown as { copied: string }).copied = text; return Promise.resolve() } },
+    })
+  })
+  await open(page, 'chats/code')
+  await press(page, 'Copy the answer')
+  await expect(page.getByText('Copied')).toBeVisible()
+  const copied = await page.evaluate(() => (window as unknown as { copied: string }).copied)
+  expect(copied).toContain('Three things, and then you are **done**:')
+  expect(copied).toContain('| agent-a | yes |')
+})
+
+test('VoiceOver hears an answer once, when it is whole', async ({ page }) => {
+  await open(page, 'chats/writes')
+  const heard = page.locator('.chat > [role=status]')
+  await tell(page, 'gallery-words', 'Deep Kale,')
+  await expect(page.locator('.said-coming')).toContainText('Deep Kale,')
+  await expect(heard).toHaveText('')
+  await tell(page, 'gallery-words', ' **Rain Barrel**.')
+  await tell(page, 'gallery-end')
+  await expect(heard).toHaveText(/^Gemma 27B: Moss Hour,.* Juniper, Deep Kale, Rain Barrel\.$/)
+})
+
+// ---------------------------------------------------------------- Files
+
+test('files go along, one can be left out, and what a model doesn’t take is said before sending', async ({ page }) => {
+  await open(page, 'chats/charts')
+  await press(page, 'Leave out numbers.csv')
+  await expect(page.getByRole('list', { name: 'Goes along' }).getByRole('listitem')).toHaveCount(1)
+  await field(page).focus()
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([['say', { words: 'And like this?', files: ['chart-2.png'] }]])
+
+  await open(page, 'chats/yarn')
+  const here = chat(page, 'Which name fits')
+  await expect(here).toContainText('Gemma 27B reads text only. The picture can’t go along.')
+  await field(page).focus()
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([])
+  await press(page, 'Leave the picture out')
+  await expect(field(page)).toBeFocused()
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([['say', { words: 'Which of them fits this one?', files: [] }]])
+})
+
+test('a picture that is pasted into the line goes along, and a text stays a text', async ({ page }) => {
+  await open(page, 'chats/second')
+  await field(page).focus()
+  const paste = (words?: string) =>
+    page.evaluate((text) => {
+      const data = new DataTransfer()
+      if (text === undefined) data.items.add(new File(['x'], 'shot.png', { type: 'image/png' }))
+      else data.setData('text/plain', text)
+      return document.activeElement?.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }))
+    }, words)
+  expect(await paste()).toBe(false)
+  await expect(page.getByRole('list', { name: 'Goes along' })).toContainText('.png')
+  expect(await paste('words')).toBe(true)
+  await expect(page.getByRole('list', { name: 'Goes along' }).getByRole('listitem')).toHaveCount(1)
+})
+
+// ---------------------------------------------------------------- When something comes in between
+
+const troubles: [string, string, string, string[]][] = [
+  ['runs', 'How a claim runs out', 'Stopped here', ['Go on', 'Ask again']],
+  ['letter', 'Thank-you letter', '“This week, all models” of Claude, account 2 is used up', ['Go on with another model…']],
+  ['phone', 'Colors for the phone', 'Codex isn’t signed in any more', ['Sign in…', 'Go on with another model…']],
+  ['stuck', 'Warm grays', 'Gemma 27B can’t go on yet', ['Try again', 'Its settings…', 'Go on with another model…']],
+  ['missing', 'Without its program', 'Codex isn’t on this Mac', ['Try again', 'Go on with another model…']],
+  ['failed', 'One that failed', 'Opus 5.6 couldn’t finish', ['Ask again', 'Go on with another model…']],
+  ['unsent', 'One that wasn’t sent', 'Not sent yet', ['Send it now', 'Go on with another model…']],
+  ['notes', 'Release notes', 'gpu-box doesn’t answer', ['Try again', 'Go on with another model…']],
+  ['line', 'Error wording', 'Waits for gpu-box. Next up.', ['Cancel']],
+]
+for (const [name, title, says, actions] of troubles) {
+  test(`${says}: it says so where the answer would go on, and what can be done`, async ({ page }) => {
+    await open(page, `chats/${name}`)
+    const card = chat(page, title).locator('.halt')
+    await expect(card).toContainText(says)
+    await expect(card.getByRole('button')).toHaveText(actions)
+  })
+}
+
+test('while nothing can be sent, what was written stays, and the button says why', async ({ page }) => {
+  await open(page, 'chats/letter')
+  await field(page).focus()
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([])
+  await expect(field(page)).toHaveValue('Warmer, please. She knitted it herself.')
+  await button(page, 'Send').focus()
+  await expect(page.getByRole('tooltip')).toHaveText('Not before the plan starts again')
+})
+
+test('a chat goes on with another model, and what was written stays', async ({ page }) => {
+  await open(page, 'chats/letter')
+  await press(page, 'Go on with another model…')
+  await which(page).fill('gemma')
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  await expect(button(page, /^Model: Gemma 27B/)).toBeVisible()
+  await expect(field(page)).toHaveValue('Warmer, please. She knitted it herself.')
+  await expect(field(page)).toBeFocused()
+  expect(await did(page)).toEqual([['model', 6]])
+})
+
+test('a model that is starting says so, and one can write already', async ({ page }) => {
+  await open(page, 'chats/starts')
+  const here = chat(page, 'Names for yarns')
+  await expect(here).toContainText('Gemma 27B is starting')
+  await expect(here).toContainText('Last time that took 25 seconds.')
+  await expect(here).toContainText('Waits until it’s ready')
+  await expect(field(page)).toBeEditable()
+})
+
+test('the line below says where the words go, and never more than somebody knows', async ({ page }) => {
+  const foot = page.locator('.chat-foot')
+  for (const [name, says] of [
+    ['second', 'Just talks. It can’t open files or run anything. Counts toward your plan.'],
+    ['stuck', 'Stays on this Mac. Just talks, and costs nothing.'],
+    ['checklist', 'Runs on gpu-box. What you write goes there. Just talks. It can’t open files or run anything.'],
+    ['notes', 'Runs on gpu-box. What you write goes there. Nothing goes anywhere else while it’s away.'],
+    ['money', 'Runs at Ollama. What you write goes there, and it counts toward your account there. Just talks. It can’t open files or run anything. Costs money by use.'],
+  ] as const) {
+    await open(page, `chats/${name}`)
+    await expect(foot).toHaveText(says)
+  }
+  // Only what the server says today.
+  await open(page, 'chats/stuck', { plain: '1' })
+  await expect(foot).toHaveText('Runs on this Mac. Just talks, and costs nothing.')
+})
+
+// ---------------------------------------------------------------- The menu
+
+test('a chat is renamed where its name stands, and a no keeps what was written', async ({ page }) => {
+  const said = await open(page, 'chats/second', { wait: '1' })
+  await choose(page, 'A second opinion', 'Rename')
+  const name = page.getByRole('textbox', { name: 'Name of this chat' })
+  await expect(name).toBeFocused()
+  await page.keyboard.type('Who wins')
+  await page.keyboard.press('Enter')
+  await answer(page, 'That name is too long. Make it shorter.')
+  await expect(page.getByText('Not renamed. That name is too long. Make it shorter.')).toBeVisible()
+  await expect(name).toHaveValue('Who wins')
+  await name.press('Enter')
+  await answer(page)
+  await expect(page.getByRole('heading', { name: 'Who wins' })).toBeVisible()
+  await expect(button(page, 'More about Who wins')).toBeFocused()
+  expect(said).toEqual([])
+})
+
+test('Esc takes the old name back', async ({ page }) => {
+  await open(page, 'chats/second')
+  await choose(page, 'A second opinion', 'Rename')
+  await page.getByRole('textbox', { name: 'Name of this chat' }).fill('Something else')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('heading', { name: 'A second opinion' })).toBeVisible()
+  expect(await did(page)).toEqual([])
+})
+
+test('to the trash and back', async ({ page }) => {
+  await open(page, 'chats/second')
+  await choose(page, 'A second opinion', 'Move to the trash')
+  await expect(chat(page, 'A second opinion')).toHaveCount(0)
+  await expect(page.getByText('“A second opinion” is in the trash')).toBeVisible()
+  await press(page, 'Put it back')
+  await expect(chat(page, 'A second opinion')).toBeVisible()
+  expect(await did(page)).toEqual([['trash', 1], ['put back', 1]])
+})
+
+test('“Make an issue from this” hands on the words and saves nothing, and another model is asked in a chat of its own', async ({ page }) => {
+  await open(page, 'chats/second')
+  await choose(page, 'A second opinion', 'Make an issue from this')
+  await choose(page, 'A second opinion', 'Ask another model too…')
+  await which(page).fill('gemma')
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([
+    ['issue', { title: 'A second opinion', description: '> And if the first one stops answering?\n\nGPT-6.3-Astra:\n\nThen its claim should run out by itself, and the next one gets it.' }],
+    ['ask too', 6],
+  ])
+})
+
+// ---------------------------------------------------------------- Finding one
+
+test('a chat is found by its words, and Enter opens it', async ({ page }) => {
+  const said = await open(page, 'chats/second')
+  await press(page, 'All chats')
+  await expect(page.getByRole('option').first()).toContainText('Open')
+  await page.keyboard.type('green yarn')
+  await expect(page.getByRole('listbox', { name: 'Chats with “green yarn”' }).getByRole('option')).toHaveCount(3)
+  await expect(page.locator('.find-line mark').first()).toHaveText('green')
+  await expect(page.getByRole('dialog')).toContainText('3 chats. 1 more is in the trash.')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(chat(page, 'Names for yarns')).toBeVisible()
+  expect(said).toEqual([])
+})
+
+test('until the answer is here it says that it is searching, and Enter opens nothing', async ({ page }) => {
+  await open(page, 'chats/second', { wait: '1' })
+  await press(page, 'All chats')
+  await page.keyboard.type('g')
+  await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Searching…')
+  await page.keyboard.press('Enter')
+  expect(await did(page)).toEqual([])
+})
+
+// ---------------------------------------------------------------- Everywhere
+
+test('two chats beside each other are two: each has its own words', async ({ page }) => {
+  await open(page, 'chats/second,runs')
+  await chat(page, 'A second opinion').getByRole('textbox').fill('Only here')
+  await expect(chat(page, 'How a claim runs out').getByRole('textbox')).toHaveValue('')
+  const ids = await page.evaluate(() => [...document.querySelectorAll('[id]')].map(({ id }) => id))
+  expect(new Set(ids).size).toBe(ids.length)
+})
+
+test('while Nonlinear doesn’t answer, nothing is sent, and one can still read and copy', async ({ page }) => {
+  await open(page, 'chats/second', { off: '1' })
+  await button(page, 'Send').focus()
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(button(page, 'Copy the answer').first()).toBeEnabled()
+  await press(page, 'More about A second opinion')
+  await expect(page.getByRole('menuitem', { name: /Rename/ })).toHaveAttribute('aria-disabled', 'true')
+})
+
+test('Tab gets from what was said to all that can be done in a chat', async ({ page }) => {
+  await open(page, 'chats/runs')
+  await button(page, 'More about How a claim runs out').focus()
+  const seen: string[] = []
+  for (let i = 0; i < 9; i++) {
+    await page.keyboard.press('Tab')
+    seen.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? ''))
+  }
+  expect(seen).toEqual(['What was said', 'Copy the answer', 'Go on', 'Ask again', 'Write to GPT-6.3-Astra', 'Model: GPT-6.3-Astra, Medium', 'Add a file', ...seen.slice(7)])
+})
+
+const screens: [string, string, ((page: Page) => Promise<void>)?][] = [
+  ['nothing open', 'chats'],
+  ['two chats', 'chats/checklist,notes'],
+  ['four that stopped', 'chats/runs+phone,letter+stuck'],
+  ['files', 'chats/charts,yarn'],
+  ['code and words that come', 'chats/code,writes'],
+  ['waiting', 'chats/starts,line'],
+  ['a new chat', 'chats/second', (page) => press(page, 'New chat')],
+  ['finding one', 'chats/second', (page) => press(page, 'All chats')],
+]
+for (const [name, hash, does] of screens) {
+  test(`${name}: no barriers in the smallest window with the widest font, nothing cut off, all big enough`, async ({ page }) => {
+    await page.setViewportSize(SMALL)
+    const said = await open(page, hash, { font: 'lexend' })
+    await does?.(page)
+    const inside = does ? '.dialog-frame' : undefined
+    await expectNoBarriers(page, inside)
+    await expectNothingCutOff(page, name)
+    await expectBigEnough(page, inside)
+    expect(said).toEqual([])
+    expect(heldIn(said)).toEqual([])
+  })
+}
+
+test('a chat stands in 320 pixels, also with a very long name', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  for (const name of ['notes', 'charts', 'code', 'stuck', 'letter', 'money']) {
+    await open(page, `alone/${name}`)
+    await expectNothingCutOff(page, name)
+    await expectBigEnough(page)
+  }
+  await open(page, 'alone/long')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})
+
+test('every theme, light and dark, can be read', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  for (const look of palettes) {
+    await open(page, 'chats/runs+phone,yarn+stuck', { theme: look.theme, mode: look.mode })
+    await expectNoBarriers(page)
+  }
+})

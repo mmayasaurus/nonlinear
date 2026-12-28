@@ -1,0 +1,62 @@
+@layer screens {
+  .mac-model {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+    padding: 22px 40px 40px;
+
+    > div {
+      display: flex;
+      flex-direction: column;
+      gap: 17px;
+      max-width: 780px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 10px;
+
+      > div {
+        flex: 1 1 300px;
+      }
+      h1 {
+        font-size: 21px;
+      }
+      p {
+        margin-top: 3px;
+        color: var(--mut);
+      }
+    }
+    section > h2 {
+      margin-bottom: 3px;
+      font-size: 15px;
+    }
+  }
+
+  .mac-model-back {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .mac-model-waits,
+  .mac-model-always {
+    display: flex;
+    gap: 10px;
+    padding: 11px 14px;
+    border-radius: 9px;
+    background: var(--well);
+    font-size: 13px;
+    line-height: 1.5;
+    --ko: var(--well);
+
+    .mark {
+      flex: none;
+    }
+  }
+}

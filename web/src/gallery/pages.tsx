@@ -4,6 +4,7 @@ import { AnyBoth } from './any-both.tsx'
 import { AnyParts } from './any-parts.tsx'
 import { AnyTexts } from './any-texts.tsx'
 import { asked } from './asked.ts'
+import { ChatScreens } from './chats.tsx'
 import { CrewScreens } from './crew.tsx'
 import { Gallery } from './gallery.tsx'
 import { IssueGallery } from './issue.tsx'
@@ -23,6 +24,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   issues: { about: 'All issues: the list and the board', show: () => <Issues /> },
   issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
+  chats: { about: 'Chats: one or several, a new one, finding one, and how a model is set', show: () => <ChatScreens /> },
   usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },
   waiting: { about: 'Waiting on you, Inbox, My issues, How to work here, teams and projects', show: () => <WaitingList /> },

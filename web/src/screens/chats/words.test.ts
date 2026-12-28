@@ -1,0 +1,136 @@
+import { expect, test } from 'vitest'
+import type { AccountView } from '../../wire/AccountView.ts'
+import type { ChatPage } from '../../wire/ChatPage.ts'
+import type { ChatPlace } from '../../wire/ChatPlace.ts'
+import type { ChatSetting } from '../../wire/ChatSetting.ts'
+import type { ModelView } from '../../wire/ModelView.ts'
+import {
+  asNumber, inPicker, inSmallWindow, issueFrom, modelOf, numberTrouble, setOf, stepOf, tuningWords, whatIsLeft, whereItRuns, withNews,
+  type ChatAccount,
+} from './words.ts'
+
+const at = (program: 'claude' | 'codex' | 'antigravity', account: number | null = null): ChatPlace => ({ account: { program, account } })
+const model = (id: number, name: string, place: ChatPlace, can: ChatSetting[] = []): ModelView => ({ id, name, place, can, usual: {}, note: null })
+const account = (label: string, program: AccountView['program'], some: Partial<AccountView> = {}): ChatAccount => ({
+  account: {
+    id: null, label, program, family: label, signed_in: 'plan', installed: true, version: null, own_folder: false, own_key: false,
+    guide: null, at_work: [], held: null, sign_out_warning: null, ...some,
+  },
+  limits: null,
+})
+const accounts = [
+  account('Gemini, in Antigravity', 'antigravity', { signed_in: 'no' }),
+  account('Claude, account 1', 'claude'),
+  account('Claude, account 2', 'claude', { id: 7 }),
+  account('Codex', 'codex'),
+]
+const models = [
+  model(1, 'Model A', at('claude')), model(2, 'Model A', at('claude', 7)), model(3, 'Model B', at('codex')),
+  model(4, 'Small One', { mac: { model: 1 } }), model(5, 'Big One', { mac: { model: 2 } }),
+]
+const more = { 5: { runs: { is: 'on_computer', computer: 'box-a' } } } as const
+const shown = (typed: string) => {
+  const { groups, off } = inPicker(models, accounts, more, typed)
+  return [...groups.map((group) => `${group.name}: ${group.models.map(({ id }) => id).join(' ')}`), ...off.map((one) => `${one.why}: ${one.account.account.label}`)]
+}
+
+test('the picker has the models by account, then this Mac, then other computers, and whoever isn’t signed in last', () => {
+  expect(shown('')).toEqual(['Claude, account 1: 1', 'Claude, account 2: 2', 'Codex: 3', 'On this Mac: 4', 'box-a: 5', 'sign_in: Gemini, in Antigravity'])
+})
+
+test('typing finds by model, account and company', () => {
+  expect(shown('model a claude')).toEqual(['Claude, account 1: 1', 'Claude, account 2: 2'])
+  expect(shown('account 2')).toEqual(['Claude, account 2: 2'])
+  expect(shown('OPENAI')).toEqual(['Codex: 3'])
+  expect(shown('google')).toEqual(['sign_in: Gemini, in Antigravity'])
+  expect(shown('box')).toEqual(['box-a: 5'])
+  expect(shown('nothing like it')).toEqual([])
+})
+
+test('an account with a paid key has no models here, and one with a key of the owner’s own has', () => {
+  const off = (some: Partial<AccountView>) => inPicker(models, [account('Codex', 'codex', some)], {}, 'codex').off.map(({ why }) => why)
+  expect(off({ signed_in: 'paid_key' })).toEqual(['paid_key'])
+  expect(off({ signed_in: 'paid_key', own_key: true })).toEqual([])
+  expect(off({ signed_in: 'no', installed: false })).toEqual(['no_program'])
+  expect(off({ signed_in: { unknown: 'It didn’t say.' } })).toEqual([])
+})
+
+test('what is left of a plan: the tightest first, and nothing that nobody knows', () => {
+  const limit = (name: string, used: number, full_again: number | null = null) => ({ name, used, full_again, runs_out: null })
+  const left = (...limits: ReturnType<typeof limit>[]) => whatIsLeft({ at: 0, limits }, 1000).map((one) => `${one.name} ${String(one.left)}`)
+  expect(left(limit('5 hours', 12), limit('This week', 91), limit('Over', 80, 500))).toEqual(['This week 9', '5 hours 88'])
+  expect(left(limit('A', 104), limit('B', 99.7), limit('C', NaN))).toEqual(['A 0', 'B 1'])
+  expect(whatIsLeft(null, 0)).toEqual([])
+})
+
+test('nobody says that words stay on this Mac unless they do', () => {
+  expect(whereItRuns({ mac: { model: 1 } }).runs).toBe('Runs on this Mac.')
+  expect(whereItRuns({ mac: { model: 1 } }, { is: 'shut_in' }).runs).toBe('Stays on this Mac.')
+  expect(whereItRuns({ mac: { model: 1 } }, { is: 'at_company', company: 'Ollama' })).toMatchObject({ isMoney: true })
+})
+
+test('a chat finds its model by its name and its place', () => {
+  expect(modelOf({ place: at('claude', 7), model: 'Model A' }, models)?.id).toBe(2)
+  expect(modelOf({ place: { mac: { model: 9 } }, model: 'Small One' }, models)).toBeUndefined()
+})
+
+const step = (value: string) => ({ value, label: value })
+const can: ChatSetting[] = [
+  { steps: { name: 's', label: 'Effort', steps: [step('Low'), step('High')], usual: 'Low' } },
+  { switch: { name: 'f', label: 'Fast', says: '', on: false } },
+  { pick: { name: 'p', label: 'Answers', says: '', choices: [step('Short'), step('Long')], usual: 'Long' } },
+  { number: { name: 'n', label: 'One', says: '', from: 0, to: 2, usual: 1 } },
+  { number: { name: 'm', label: 'Two', says: '', from: 0, to: 200, usual: 64 } },
+  { words: { name: 'w', label: 'Stops at', says: '', usual: '' } },
+]
+
+test('the button says how the model is set, and a value that isn’t on the list counts as none', () => {
+  expect(tuningWords(can, {})).toBe('Low')
+  expect(tuningWords(can, { s: 'High', f: true, p: 'Short' })).toBe('High, Fast, Short')
+  expect(tuningWords(can, { s: 'Gone', f: 'yes', p: 3 })).toBe('Low')
+  const sets = [{ id: 'c', name: 'Careful', tuning: { n: 0.2 } }, { id: 'n', name: 'Normal', tuning: { n: 1 } }]
+  expect(tuningWords(can, {}, sets)).toBe('Low, Normal')
+  expect(setOf(can, { n: 0.3 }, sets)).toBeUndefined()
+  expect(tuningWords([], {})).toBe('')
+})
+
+test('the small window has the first number, and says how many more there are', () => {
+  const { small, more: others } = inSmallWindow(can)
+  expect(small.map(({ name }) => name)).toEqual(['s', 'f', 'p', 'n'])
+  expect(others).toBe(2)
+})
+
+test('a number outside of its limits says what they are', () => {
+  expect(numberTrouble('3', { from: 0, to: 2 })).toBe('A number from 0 to 2.')
+  expect(numberTrouble('', { from: 0, to: 48_000 })).toBe('A number from 0 to 48,000.')
+  expect(numberTrouble('1.2', { from: 0, to: 2 })).toBeUndefined()
+  expect([asNumber('48,000'), asNumber('-1.5'), asNumber('1e3'), asNumber('a')]).toEqual([48_000, -1.5, undefined, undefined])
+  expect(stepOf({ from: 0, to: 1, usual: 0.95 })).toBe(0.01)
+  expect(stepOf({ from: 0, to: 2, usual: 1 })).toBe(0.02)
+  expect(stepOf({ from: 0, to: 200, usual: 64 })).toBe(2)
+  expect(stepOf({ from: 0, to: 48_000, usual: 100 })).toBe(500)
+})
+
+const page: ChatPage = {
+  chat: { id: 1, name: 'A chat', place: at('codex'), model: 'Model B', used_at: 0, state: 'writes', found: null },
+  tuning: {}, instructions: '', more: false, limit: null,
+  said: [
+    { id: 1, by: 'owner', words: 'One?\nTwo?', files: [], state: 'whole', model: null, at: 0 },
+    { id: 2, by: 'model', words: 'Yes', files: [], state: 'coming', model: 'Model B', at: 0 },
+  ],
+}
+
+test('news go behind what is there, and a gap is noticed', () => {
+  const news = (piece: number, words: string, whole = false) => ({ chat: 1, said: 2, piece, words, whole })
+  expect(withNews(page, news(3, ', no'), 2)?.said[1]?.words).toBe('Yes, no')
+  expect(withNews(page, news(4, ', no'), 2)).toBeNull()
+  expect(withNews(page, news(9, 'All of it', true), 2)?.said[1]?.words).toBe('All of it')
+  expect(withNews(page, { chat: 1, said: 3, piece: 0, words: '', whole: true }, undefined)).toBeNull()
+  expect(withNews(page, { chat: 2, state: 'quiet' }, undefined)).toBe(page)
+  expect(withNews(page, { chat: 1, state: 'quiet' }, undefined)?.chat.state).toBe('quiet')
+})
+
+test('an issue from a chat begins with the last question and its answer', () => {
+  expect(issueFrom(page)).toEqual({ title: 'A chat', description: '> One?\n> Two?\n\nModel B:\n\nYes' })
+  expect(issueFrom({ ...page, said: [] })).toEqual({ title: 'A chat', description: '' })
+})

@@ -1,0 +1,74 @@
+@layer screens {
+  .chats {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .chats-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 52px;
+    padding: 9px 12px 9px 18px;
+    border-bottom: 1px solid var(--line);
+    background: var(--side);
+    --ko: var(--side);
+
+    h1 {
+      font-size: 17px;
+    }
+  }
+
+  .chats-tabs {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .chats-open {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+
+  .chats-no {
+    padding: 0 28px 28px;
+    text-align: center;
+  }
+
+  .first-chat {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    min-height: 0;
+    padding: 28px;
+    overflow: auto;
+
+    > div {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      width: 440px;
+      max-width: 100%;
+    }
+    h2 {
+      font-size: 21px;
+    }
+    p {
+      margin-bottom: 10px;
+      font-size: 15px;
+      line-height: 1.5;
+    }
+    .choice {
+      padding: 11px 15px;
+    }
+    .button {
+      margin-top: 7px;
+      font-size: 14px;
+    }
+  }
+}

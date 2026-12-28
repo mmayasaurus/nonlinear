@@ -1,0 +1,169 @@
+import { use, useRef, type ReactNode } from 'react'
+import { FileTrigger } from 'react-aria-components/FileTrigger'
+import { InputContext } from 'react-aria-components/Input'
+import { Icon } from '../../icons/icon.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
+import { textOf, type Drafting } from '../../parts/drafts.ts'
+import { Field } from '../../parts/field.tsx'
+import { useNextLine } from '../../parts/lines.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { AllOff } from '../../parts/off.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import { isTextPaste, pastedFiles } from '../files/drop.tsx'
+import { WORDS, type ChatDoes, type ChatSaving, type GoingAlong } from './props.ts'
+import { bytes } from './said.tsx'
+
+interface WriteProps {
+  /** The model. */
+  to: string
+  writing: Drafting
+  files: readonly GoingAlong[]
+  saving: ChatSaving
+  /** An answer is on its way, so there is something to stop. */
+  isBusy: boolean
+  /** Why nothing can be sent now. What is written stays. */
+  notNow: string | undefined
+  /** This model takes no pictures. */
+  noPictures: boolean
+  /** The model and how it is set. */
+  tune: ReactNode
+  /** Where the words go, what the model can do and what it costs. */
+  foot: ReactNode
+  /** Another chat with a model that takes pictures. */
+  onAskOther: () => void
+  onSent: () => void
+  does: Pick<ChatDoes, 'onSay' | 'onStop' | 'onAddFiles' | 'onLeaveOut'>
+}
+
+/** The line to write in, with what goes along above it. */
+export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, tune, foot, onAskOther, onSent, does }: WriteProps) {
+  const field = useRef<HTMLTextAreaElement>(null)
+  const around = use(AllOff)
+  const text = textOf(writing, WORDS)
+  const isSaving = saving.say?.isSaving ?? false
+  const pictures = noPictures ? files.filter(({ isPicture }) => isPicture) : []
+  const isEmpty = text.trim() === '' && files.length === 0
+  const held = files.some(({ state }) => state !== 'here')
+  const why =
+    notNow ??
+    (pictures.length > 0 ? `${to} reads text only` : undefined) ??
+    (files.some(({ state }) => state === 'sending') ? 'Not before the files are here' : held ? 'Leave out the file that didn’t get here' : undefined)
+
+  const send = () => {
+    // A key sends as little as the button does.
+    if (isEmpty || isSaving || why !== undefined || around !== undefined) return
+    does.onSay(text, () => { writing.putAway(WORDS, text) })
+    onSent()
+    // The button turns itself off when the field is empty again.
+    field.current?.focus()
+  }
+
+  return (
+    <div
+      className="chat-write"
+      onPaste={(event) => {
+        const pasted = [...event.clipboardData.files]
+        if (pasted.length === 0 || around !== undefined || isTextPaste(event.target, event.clipboardData)) return
+        event.preventDefault()
+        does.onAddFiles(pastedFiles(pasted))
+      }}
+    >
+      {pictures.length > 0 && (
+        <div className="chat-cannot" role="status">
+          <strong><Words>{to}</Words> reads text only.</strong> {pictures.length === 1 ? 'The picture can’t go along.' : 'The pictures can’t go along.'}
+          <div>
+            <Button size="snug" onPress={onAskOther}>Ask another model too…</Button>
+            <Button
+              size="snug"
+              onPress={() => {
+                for (const { key } of pictures) does.onLeaveOut(key)
+                field.current?.focus()
+              }}
+            >
+              {pictures.length === 1 ? 'Leave the picture out' : 'Leave the pictures out'}
+            </Button>
+          </div>
+        </div>
+      )}
+      <Files files={files} noPictures={noPictures} onLeaveOut={does.onLeaveOut} />
+      <div
+        onKeyDown={(event) => {
+          // Shift and Enter make a new line, as everywhere where one talks.
+          if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.target !== field.current) return
+          event.preventDefault()
+          send()
+        }}
+      >
+        <Field
+          label={`Write to ${to}`}
+          hideLabel
+          placeholder={`Write to ${to}`}
+          lines={1}
+          inputRef={field}
+          value={text}
+          onChange={(now) => {
+            if (now === '') writing.throwAway(WORDS)
+            else writing.write(WORDS, now)
+          }}
+          end={
+            <>
+              {tune}
+              <AddFile onAdd={does.onAddFiles} />
+              {isBusy && (
+                <Button size="medium" label="Stop" isPending={saving.act?.isSaving ?? false} onPress={() => { does.onStop(); field.current?.focus() }}>
+                  <span className="chat-stop" />
+                </Button>
+              )}
+              {(!isBusy || !isEmpty) && (
+                <Button look="primary" label="Send" icon="send" isDisabled={isEmpty && why === undefined} isPending={isSaving} off={why} onPress={send}>
+                  {null}
+                </Button>
+              )}
+            </>
+          }
+        />
+      </div>
+      <Refused isKept>{saving.say?.refused}</Refused>
+      <div className="chat-foot">{foot}</div>
+    </div>
+  )
+}
+
+/** Opens the Mac's window to choose files. Its hidden input is one of React Aria's, and inside a
+    `Field` it would take the field's text for its own. So it is told that there is none. */
+function AddFile({ onAdd }: { onAdd: (files: File[]) => void }) {
+  return (
+    <InputContext value={null}>
+      <FileTrigger
+        allowsMultiple
+        onSelect={(files) => {
+          if (files?.length) onAdd([...files])
+        }}
+      >
+        <IconButton icon="clip" label="Add a file" size={28} />
+      </FileTrigger>
+    </InputContext>
+  )
+}
+
+function Files({ files, noPictures, onLeaveOut }: { files: readonly GoingAlong[]; noPictures: boolean; onLeaveOut: (key: string) => void }) {
+  const list = useNextLine()
+  if (files.length === 0) return null
+  return (
+    <ul ref={list} className="chat-along" aria-label="Goes along">
+      {files.map(({ key, name, size, isPicture, state }) => {
+        const isWrong = typeof state === 'object' || (noPictures && isPicture)
+        return (
+          <li key={key} data-key={key} data-wrong={isWrong || undefined}>
+            <Icon name={isWrong ? 'blocked' : isPicture ? 'proof' : 'text'} size={16} />
+            <span>
+              <strong><Words>{name}</Words></strong>{' '}
+              {state === 'sending' ? 'On its way…' : typeof state === 'object' ? <Words>{state.refused}</Words> : noPictures && isPicture ? 'can’t go along' : isPicture ? 'picture' : bytes(size)}
+            </span>
+            <IconButton icon="close" iconSize={12} label={`Leave out ${name}`} size={26} onPress={() => { onLeaveOut(key) }} />
+          </li>
+        )
+      })}
+    </ul>
+  )
+}

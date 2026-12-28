@@ -1,0 +1,151 @@
+import { useState } from 'react'
+import { Autocomplete } from 'react-aria-components/Autocomplete'
+import { ListBox, ListBoxItem } from 'react-aria-components/ListBox'
+import { Input, SearchField } from 'react-aria-components/SearchField'
+import { Icon } from '../../icons/icon.tsx'
+import { When } from '../../parts/ago.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
+import { Keys } from '../../parts/keys.tsx'
+import { useVirtualLines } from '../../parts/lines.ts'
+import { TextLink } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Title } from '../../parts/title.tsx'
+import type { ChatList } from '../../wire/ChatList.ts'
+import type { ChatRow } from '../../wire/ChatRow.ts'
+import { chatName, placeIcon } from './words.ts'
+import './find.css'
+import './pick.css'
+
+export interface FindChatProps {
+  /** What is typed, each time it changes, and '' when it opens. */
+  onSearch: (words: string) => void
+  /** What was found, and for which words. Until the answer to what is typed now is here, the old
+      one stays, and it says that it is searching. */
+  found: { words: string; list: ChatList }
+  /** The chats that stand on the page already. */
+  open: ReadonlySet<number>
+  onOpen: (chat: ChatRow, isTab: boolean) => void
+  /** Chats can stand beside each other here, so it says how one becomes a tab. */
+  hasTabs?: boolean
+  /** The address of the trash. */
+  trash: string
+  onClose: () => void
+  returnTo?: ReturnTo
+}
+
+/** Every chat, the one that was used last first, and finding one by its name or its words. */
+export function FindChat(props: FindChatProps) {
+  return (
+    <Dialog label="All chats" width={700} isOpen onClose={props.onClose} close={null} {...(props.returnTo && { returnTo: props.returnTo })}>
+      <Inside {...props} />
+    </Dialog>
+  )
+}
+
+function Inside({ onSearch, found, open, onOpen, hasTabs = false, trash }: FindChatProps) {
+  const [typed, setTyped] = useState('')
+  const { chats, in_trash: inTrash } = found.list
+  const words = typed.trim()
+  const isSearching = found.words.trim() !== words
+  const has = (key: string) => chats.some(({ id }) => String(id) === key)
+  const lines = useVirtualLines(typed, has)
+  const [went, setWent] = useState<string | null>(null)
+  const isOpened = (key: string, isTab: boolean) => {
+    const one = chats.find(({ id }) => String(id) === key)
+    // What was found for other words isn't what somebody is waiting for.
+    if (one && !isSearching) onOpen(one, isTab)
+  }
+  const count = `${String(chats.length)} ${chats.length === 1 ? 'chat' : 'chats'}`
+  return (
+    <div
+      className="pick"
+      onFocusCapture={(event) => {
+        lines.onFocusCapture(event)
+        const key = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[role=option]')?.dataset['key'] : undefined
+        if (key !== undefined) setWent(key)
+      }}
+      onKeyDownCapture={(event) => {
+        lines.onKeyDownCapture(event)
+        if (event.key !== 'Enter' || event.isDefaultPrevented() || !(event.target instanceof HTMLInputElement)) return
+        event.preventDefault()
+        event.stopPropagation()
+        const key = went !== null && has(went) ? went : String(chats[0]?.id ?? '')
+        isOpened(key, event.shiftKey && hasTabs)
+      }}
+    >
+      <Autocomplete
+        inputValue={typed}
+        onInputChange={(now) => {
+          setTyped(now)
+          setWent(null)
+          onSearch(now)
+        }}
+      >
+        <SearchField className="pick-search" aria-label="Find a chat by its words" autoFocus>
+          <Icon name="search" size={18} />
+          <Input
+            placeholder="Find a chat by its words"
+            onKeyDownCapture={(event) => {
+              if (event.key === 'Backspace') event.stopPropagation()
+            }}
+          />
+          <Keys press={['Esc']} />
+        </SearchField>
+        {chats.length > 0 ? (
+          <ListBox
+            key={`${typed}\n${found.words}`}
+            aria-label={words === '' ? 'All chats' : `Chats with “${words}”`}
+            className="find-lines"
+            autoFocus="first"
+            onAction={(key) => { isOpened(String(key), false) }}
+          >
+            {chats.map((chat) => <Line key={chat.id} chat={chat} words={found.words.trim()} isOpen={open.has(chat.id)} />)}
+          </ListBox>
+        ) : (
+          <p className="pick-nothing">
+            {isSearching ? 'Searching…' : words === '' ? 'There is no chat yet.' : <>No chat has “<Words>{words}</Words>” in it.</>}
+          </p>
+        )}
+      </Autocomplete>
+      <div className="find-foot">
+        <span role="status">
+          {isSearching ? 'Searching…' : `${count}.`}
+          {!isSearching && inTrash > 0 && (
+            <> {inTrash === 1 ? '1 more is' : `${String(inTrash)} more are`} in the <TextLink href={trash}>trash</TextLink>.</>
+          )}
+        </span>
+        <Keys press={['⏎']} /> opens it
+        {hasTabs && <><Keys press={['⇧', '⏎']} /> as a tab</>}
+      </div>
+    </div>
+  )
+}
+
+const states = { writes: 'Writing', starts: 'Starting' } as const
+
+function Line({ chat, words, isOpen }: { chat: ChatRow; words: string; isOpen: boolean }) {
+  const { id, place, model, used_at: at, state, found } = chat
+  const doing = typeof state === 'object' ? 'Waits for something' : state === 'quiet' ? undefined : states[state]
+  const says = [isOpen && 'Open', doing].filter(Boolean).join(', ')
+  return (
+    <ListBoxItem id={String(id)} textValue={chatName(chat)} className="find-line">
+      <Icon {...placeIcon(place)} />
+      <div className="find-words">
+        <span className="find-name">
+          <Title found={words}>{chatName(chat)}</Title>
+          {says !== '' && <span className="find-state">{says}</span>}
+        </span>
+        {found !== null && (
+          <span className="find-found">
+            <Title found={words} lines={1}>{found}</Title>
+          </span>
+        )}
+      </div>
+      <div className="find-when">
+        <When at={at} />
+        <span><Words>{model}</Words></span>
+      </div>
+    </ListBoxItem>
+  )
+}

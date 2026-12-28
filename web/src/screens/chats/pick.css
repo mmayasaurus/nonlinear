@@ -1,0 +1,238 @@
+@layer screens {
+  /* A line to search with, a list below it, and what it leads to beside that. */
+  .pick {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    container-type: inline-size;
+  }
+
+  .pick-search {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 52px;
+    padding: 0 18px;
+    border-bottom: 1px solid var(--line);
+    font-size: 16px;
+
+    > .mark {
+      flex: none;
+      color: var(--mut);
+    }
+    input {
+      flex: 1;
+      width: 100%;
+      min-width: 0;
+      height: 50px;
+      outline: none;
+
+      &::-webkit-search-cancel-button {
+        display: none;
+      }
+    }
+  }
+
+  .pick-both {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+
+  .pick-left {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 200px;
+  }
+
+  .pick-lines {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    min-width: 0;
+    padding: 9px 10px 12px;
+    overflow: auto;
+    outline: none;
+  }
+
+  .pick-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 12px;
+    padding: 4px 10px 5px;
+    color: var(--mut);
+    font-size: 13px;
+
+    > strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+  }
+
+  .pick-left-of {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    margin-left: auto;
+    text-align: right;
+  }
+  .pick-group [data-little] {
+    color: var(--prog);
+    font-weight: 600;
+  }
+
+  .pick-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 34px;
+    padding: 3px 10px;
+    border-radius: 7px;
+    font-weight: 500;
+    cursor: default;
+    outline: none;
+    scroll-margin-block: 34px 9px;
+
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-selected] {
+      background: var(--sel);
+      font-weight: 600;
+      --ko: var(--sel);
+    }
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    .mark {
+      flex: none;
+    }
+  }
+  .pick-name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .pick-note {
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 400;
+    text-align: right;
+  }
+  .pick-line[data-selected] .pick-note {
+    color: var(--ink);
+  }
+
+  .pick-offs {
+    padding-top: 9px;
+    border-top: 1px solid var(--line);
+  }
+  .pick-off {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    font-size: 13px;
+  }
+  .pick-state {
+    color: var(--prog);
+    font-weight: 600;
+  }
+  .pick-sign-in {
+    color: var(--acc);
+    font-weight: 600;
+  }
+  .pick-off[data-selected] > span {
+    color: var(--ink);
+  }
+
+  .pick-nothing {
+    padding: 18px 20px;
+    color: var(--mut);
+    overflow-wrap: anywhere;
+  }
+
+  .pick-right {
+    flex: 0 0 292px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px 16px;
+    border-left: 1px solid var(--line);
+    overflow: auto;
+
+    .button {
+      flex: none;
+      height: auto;
+      min-height: 34px;
+      padding-block: 5px;
+      white-space: normal;
+    }
+    .choice {
+      padding: 11px 12px;
+    }
+    @container (max-width: 740px) {
+      flex-basis: 258px;
+    }
+  }
+
+  .pick-says {
+    line-height: 1.45;
+
+    h2 {
+      margin-bottom: 3px;
+      font-size: 15px;
+    }
+  }
+
+  .pick-where {
+    display: flex;
+    gap: 9px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--well);
+    font-size: 13px;
+    line-height: 1.45;
+    --ko: var(--well);
+
+    > .mark {
+      flex: none;
+      margin-top: 2px;
+    }
+    > div {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .pick-room {
+    flex: 1;
+  }
+
+  .pick-how {
+    flex: 1;
+    text-align: left;
+
+    & + .mark {
+      rotate: 90deg;
+      color: var(--mut);
+    }
+  }
+
+  .pick-keys {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+}
