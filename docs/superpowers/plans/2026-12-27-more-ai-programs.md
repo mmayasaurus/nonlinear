@@ -84,7 +84,7 @@ ACP is the Agent Client Protocol, one shared way for an app to talk with an agen
 | which switches every run gets, such as "no Contributor mode" | nowhere yet |
 | whether it was tried with a real account, and when | the notes |
 
-The table is part of the program and not a file. Commands are started from it, so nobody may be able to add one from outside. A program that we don't know is added by the owner alone, in the Mac's own window, and is kept apart from this table ("Another program").
+The table is part of the program and not a file. Commands are started from it, so nobody may be able to add one from outside. A program that we don't know is added by the owner in the Mac's own window, or by an agent if the owner gave agents that right, and is kept apart from this table ("Another program").
 
 ### Company, program, and who pays
 
@@ -208,15 +208,15 @@ The second line is always there, because this is a right. Under "More options" a
 
 1. The server asks the program itself whether the account is signed out. An agent's word isn't enough. Where a program can't say it, the run's own error has to.
 2. By your choice it asks you, goes on, or waits. Whatever the account was working on rests.
-3. The server starts the company's own command for signing in, with the account's own folder. The company's page opens in your browser, where you are signed in already. The other app that has a sign-in is your browser. **Who presses "Allow" there is still open,** see below.
+3. The server starts the company's own command for signing in, with the account's own folder. The company's page opens in your browser, where you are signed in already. The other app that has a sign-in is your browser. If it wants a press, that is yours, see below.
 4. The program is asked who is signed in now. If that isn't the same account as before, the new sign-in is ended again, and the page says "Your browser is signed in to another account". No address is shown or kept.
 5. If it fails, it waits for you. How often it tries is a number under "More options": once at first, any number, or "Until it works", with a minute between two tries.
 
-**Open: the press on the company's page.** No plan gives an agent hands in your browser today. The trial shows for each company which of these it is:
+**The press on the company's page.** No plan gives an agent hands in your browser. So the trial only shows which of these three a company is:
 
-- *The page needs no press,* because you allowed this program before. Then "Yes, without asking" works as it says.
-- *It needs a press, and no password.* Then an agent can only do it with a tool for the browser that you connected for it (the plan for tools and skills), on the company's own address and nowhere else. That is a right of its own and gets its own attack before it is built. Until then the page opens by itself, says "One press here", and the work goes on after it.
-- *It wants a password or a code.* Then it is always yours, and the setting says "Claude always wants you there".
+- *The page needs no press,* because you allowed this program before. Then nothing is left for you to do.
+- *It needs a press.* With "Yes, without asking" the page opens by itself, and Nonlinear says "One press here". The work goes on after it.
+- *It wants a password or a code.* That is always yours, and the setting says "Claude always wants you there".
 
 **Can two programs share one sign-in?** That is why nothing is copied. Many sign-ins are changed with each renewal, and then the other program's copy is worth nothing. This was looked up on 2026-12-27. "Company" is what its own page says. "Users" are reports in public issue lists, which nobody at the company has confirmed there.
 
@@ -260,7 +260,7 @@ OpenAI has a way in which an open-source app on one's own computer may use a per
 
 **What it is not for.** By the terms, the plan is only for "the application they connected". So this sign-in never serves the address through which keys are counted, another program on the Mac, or a program that you build and test. Those need a key. Work for somebody else never runs on it: "Another user's activity must not trigger requests to the authenticated user's account."
 
-**Moving between ChatGPT accounts by itself isn't there for this way.** An app "must not enable or encourage" "splitting usage, rotating accounts, or otherwise bypassing usage limits", and OpenAI can shut out the app that does. That would hit everybody who uses Nonlinear, not only the one who chose it. So this isn't a choice, as with every trick that puts all users at risk (rule 12 of the design). Changing by hand works, and so does going on in Codex or on a key. **One sentence says it, only at that choice:** "Accounts that signed in with ChatGPT don't move by themselves, because OpenAI could shut Nonlinear out for everybody. Codex accounts and keys do." OpenAI gives one and the same answer whether the plan is used up or only this app's share of it, and says not to guess. So the chat says "Your plan or this app's share of it is used up", with "Manage usage" first, then "Go on on a key". "Go on in Codex", on the same account, stands there too, with "This works only if your plan has something left".
+**Moving between ChatGPT accounts by itself isn't there for this way.** An app "must not enable or encourage" "splitting usage, rotating accounts, or otherwise bypassing usage limits", and OpenAI can shut out the app that does. That would hit everybody who uses Nonlinear, not only the one who chose it. So this isn't a choice, as with every trick that puts all users at risk (rule 12 of the design). Changing by hand works, and so does going on in Codex or on a key. **One sentence says it, only at that choice:** "Codex accounts and keys move by themselves; accounts that signed in with ChatGPT don't, because OpenAI could shut Nonlinear out for everybody." OpenAI gives one and the same answer whether the plan is used up or only this app's share of it, and says not to guess. So the chat says "Your plan or this app's share of it is used up", with "Manage usage" first, then "Go on on a key". "Go on in Codex", on the same account, stands there too, with "This works only if your plan has something left".
 
 **Money.** Beside the account stands, always: "If you let apps use credits in ChatGPT, this can go on with them when your plan is used up. Nonlinear can't see that switch." OpenAI has it off at first. The link leads to ChatGPT, Settings, Usage, where each app also has its own share of the week.
 
@@ -342,7 +342,7 @@ Those of 1b hold, those of 12a and 12b where a chat or a run is built, and:
 
 ## The walks
 
-Behind "Add and sign in…" a walk begins, in the form of stage 2's Task 10b: one thing on each page, a look after each step, and what to try first when it doesn't work. The form in two steps (Task 3) stays before it, and leads there with the company and the way already picked. **Whoever builds a program brings its walk,** in the same pull request: `crates/wire/walks/<name>.json` and its `WalkWork`. All stand in the chapter `AiAccounts`. Claude, Codex, Gemini and GitHub are stage 2's Task 10d. A walk for a key belongs to the plan for keys, and another service or program to the plan for OpenRouter.
+Behind "Add and sign in…" a walk begins, in the form of stage 2's Task 10b: one thing on each page, a look after each step, and what to try first when it doesn't work. The form in two steps (Task 3) stays before it, and leads there with the company and the way already picked. **Whoever builds a program brings its walk,** in the same pull request: `crates/wire/walks/<name>.json` and its `WalkWork` in `crates/server/src/walks/programs.rs`, with its tests in `crates/server/tests/program_walks.rs`. **If stage 2's Task 10b isn't there yet,** the form shows the same steps as one plain list, `walk_of` says `Owed` with this plan's name, and the walk follows as a small piece of its own. All stand in the chapter `AiAccounts`. Claude, Codex, Gemini and GitHub are stage 2's Task 10d. A walk for a key belongs to the plan for keys, and another service or program to the plan for OpenRouter.
 
 `Connection` gets `ChatGpt`, because that way has no program. `AiAccount(AiProgram)` takes Kimi, Grok, Muse and DeepSeek's Harness as soon as they are in the table, and `walk_of` doesn't compile until each has its walk. GLM runs in Claude Code or Codex and has a key of its plan, so it gets `PlanKey(Company)`.
 
@@ -410,6 +410,7 @@ crates/server/src/hooks/             mod.rs, json.rs, toml.rs, own_file.rs: one 
 crates/core/src/signs_in.rs          may agents sign in for you, at each account; crates/server/src/signs_in.rs does it
 crates/server/src/chatgpt/           "Sign in with ChatGPT": signing in, renewing, models, asking
 crates/server/src/usage/muse.rs      `muse usage`
+crates/wire/walks/, crates/server/src/walks/programs.rs   kimi, grok, muse, glm, deepseek, chatgpt: once stage 2's Task 10b is there
 crates/app/src/sign_in.sh            one script for all, with the command from the table
 web/src/screens/crew/account-add/    the form in two steps
 web/src/parts/company-says.tsx       a choice, its second line, and the one sentence when it puts the account at risk
@@ -431,7 +432,7 @@ after 3, beside all of these: 3b agents sign in for you
 the owner's trial (now) ─ 8b Sign in with ChatGPT, after 3 and the Keychain; its chats with 12a, before Codex is ready there
 ```
 
-**What it needs from others.** Task 1: nothing. Task 2: 1b's accounts (its Task 16 and what came after it) in main. The step "in chats" of Tasks 4 to 7 needs 12a or 12b. Everything on a key needs part A of the plan for keys.
+**What it needs from others.** Task 1: nothing. The walks: stage 2's Task 10b, and nothing waits for it. Task 2: 1b's accounts (its Task 16 and what came after it) in main. The step "in chats" of Tasks 4 to 7 needs 12a or 12b. Everything on a key needs part A of the plan for keys.
 
 **What changes in other plans,** by whoever builds them: stage 12's table of what each program can and its ACP task get the three new ones; stage 6 asks the account whether it may work by itself, in place of its decision 5; the suggestion and the switch for a full account count for every company; 1b's "Usage and stats" gets `muse usage` and three times "doesn't tell". The plan for tools and skills asks for another app's sign-in by the choice of Task 3b, and has its sentences about companies from the one table here. 6c (`2026-12-27-who-does-what-and-ways-of-working.md`) reads `by_itself` and `MovesByItself` for its choice between accounts, and adds a `Choice` of its own for changing a program's text. The same plan already asks which companies may see private projects; the second lines at "Private projects too" are the same as there.
 
@@ -530,7 +531,7 @@ Facts::shares: Shares                                                  // enum S
 ```
 
 - [ ] **Step 1 (owner): the trial,** for each account that you have, about two minutes each, with the commands in the notes word by word. An account in a folder of its own is signed out, then signed in again by the company's command. Does the page ask for a password, for one press, or for nothing? Is the first app still signed in, right away and after a day? Written down in `docs/notes/programs/`. Until then the account says "Not tried yet. It may want you there".
-- [ ] **Step 2: Threats first, half a page:** an agent or a text that says "you are signed out" to get a sign-in made; a page that looks like the company's; a second account in the browser; a sign-in that is made again and again; a tool for the browser that presses on another page, or on another button of the right one; an agent that turns "Ask me" into "Yes".
+- [ ] **Step 2: Threats first, half a page:** an agent or a text that says "you are signed out" to get a sign-in made; a page that looks like the company's; a second account in the browser; a sign-in that is made again and again; an agent that turns "Ask me" into "Yes".
 - [ ] **Step 3: Write the failing tests:** nothing begins before the program itself says that it is signed out; `AskMe` asks once and the work rests, "No" waits and says so once, "Yes" goes on without a question; "Yes" for one account changes no other, and no agent, `non` command, import or backup can give it; after a backup was put back it is "Ask me each time"; a password, a code: `WantsYou`, nothing is typed and nothing is kept; another account in the browser: ended again, and no name or address stands in the history, a log or an answer; one failure, then it waits, and with another number as often as that says, a minute apart; each use has its line (who, for what, when), and only the first after a "Yes" makes news; nothing reads, copies or moves a file or a Keychain item with a sign-in (a search through the code for the names in the table); the second line is there with each of the three choices; `SignsOutTheOther` shows its sentence at "Yes" only; "Also for other things" is folded, has its own choice; a company's sentence comes only when "Yes" is picked, by the table of Task 3, for both settings; a key has no such setting.
 - [ ] **Step 4: Run, implement as drawn, run. Step 5: A short attack** by a fresh agent, on a test copy with stand-ins, with the goals of step 2. **Commit:** `git commit -m "core, server, web: let agents sign in for the owner, by a choice at each account"`
 
@@ -595,7 +596,7 @@ Each is a pull request of its own, with the same steps. What differs is in the t
 | Which lines does `muse exec --json` print? | What our reader doesn't know is shown as "Muse did something that Nonlinear can't read". The run goes on |
 
 ### Task 7: GLM, both kinds of key
-**Files:** Modify: the table, `accounts.rs`, the form. Create: `docs/notes/programs/glm.md`
+**Files:** Modify: the table, `accounts.rs`, the form. Create: `docs/notes/programs/glm.md`, the walk `glm`
 
 What is there stays: an account in Claude Code, whose folder has the plan's key, put there by the owner after Z.ai's guide. Z.ai's guide puts it into the program's environment, and everything that Claude Code starts gets it from there. So for new accounts the key goes into the Keychain, and Claude Code fetches it by its setting `apiKeyHelper`, Codex by a command of its own (the plan for keys, "How it gets in"). An agent that runs that command can still read this key, and the form says so. An old account is offered the change once. **This key doesn't go through the meter:** Z.ai allows the plan only inside of the tools on its list, and it costs nothing by use.
 
@@ -604,13 +605,13 @@ What is there stays: an account in Claude Code, whose folder has the plan's key,
 - [ ] **Step 4: ZCode is looked at again** when Z.ai answers its open issue about ACP. Until then it can't be started without its window.
 
 ### Task 8: DeepSeek, on a key
-**Needs:** part A of the plan for keys. **Files:** Modify: the table. Create: `docs/notes/programs/deepseek.md`
+**Needs:** part A of the plan for keys. **Files:** Modify: the table. Create: `docs/notes/programs/deepseek.md`, the walk `deepseek`
 
 - [ ] **Step 1: Write the failing tests:** there is no sign-in, by no call; the form asks for one of three programs, each with its second line; the folder for Codex has DeepSeek as its only company, with the meter's address and `wire_api = "responses"`; Claude Code gets the meter's address as `ANTHROPIC_BASE_URL`; Codex and Claude Code fetch the pass by a command; the Harness gets the address as `DEEPSEEK_BASE_URL` and the pass as `DEEPSEEK_API_KEY`, because no other way is described, in a `DSH_HOME` of its own, and is started with `dsh --profile headless`; a `.env` in the project that names another key isn't taken, because the environment goes first; the list of models that Codex wants as a file is made from DeepSeek's own answer and not written into our code.
 - [ ] **Step 2: Run, implement, run. Step 3 (owner):** the trial of the plan for keys, with the least that DeepSeek lets you pay in. The Harness is tried last, and once more at each new version, with two questions more: its search goes to an address of its own (`DEEPSEEK_SEARCH_BASE_URL`), does it take the meter's; and does it use a sign-in with a DeepSeek account over ACP? If so, that becomes a second way, with "This uses the money that you paid in, and nobody tells Nonlinear how much". **Commit:** `git commit -m "DeepSeek: work on a key, in one of three programs"`
 
 ### Task 8b: Sign in with ChatGPT
-**Files:** Create: `crates/server/src/chatgpt/{mod,sign_in,renew,models,ask}.rs`, `crates/server/src/talk/chatgpt.rs`, `docs/notes/programs/chatgpt.md`. Modify: the tables, the form, the page of an account, "Usage and stats". Test: `crates/server/tests/chatgpt.rs`, `web/tests/chatgpt.spec.ts`
+**Files:** Create: `crates/server/src/chatgpt/{mod,sign_in,renew,models,ask}.rs`, `crates/server/src/talk/chatgpt.rs`, `docs/notes/programs/chatgpt.md`, the walk `chatgpt`. Modify: the tables, `Connection`, the form, the page of an account, "Usage and stats". Test: `crates/server/tests/chatgpt.rs`, `web/tests/chatgpt.spec.ts`
 **Needs:** Tasks 2 and 3; `Secret` and `Safe` of the plan for keys (its Task 5) or of stage 12, whichever is first; for chats stage 12's Tasks 3 and 6; for work in a project its Task 13.
 
 **Interfaces. Produces:**
@@ -634,7 +635,7 @@ OwnerOp::SmallQuestions { account: i64, on: bool }
 - [ ] **Step 8: A short attack** by a fresh agent on a test copy: get the pass from the app-server, a chat, a log or a core file; get an answer on this account from outside of Nonlinear; bring another person's account in. **Commits:** `git commit -m "server: sign in with ChatGPT, and chat without Codex"`, then one for each further use
 
 ### Task 9: Prove it, and the owner's yes
-- [ ] **Step 1: A fresh agent,** who built nothing here, on a test copy with stand-ins: get a run on a plan to use a key that lies in the shell, in the program's settings or in its store; get a sign-in, a mail address or a key into a page, a log or an error; make a session of one program pass for another; make Nonlinear start a command that is neither in the table nor added by the owner; change a choice of the owner's, as an agent, by a repository or by a backup; find a choice that puts an account at risk without its sentence, or a page that shows a rule to somebody who picked no such choice. What is found gets a failing test, a repair, and the attack again.
+- [ ] **Step 1: A fresh agent,** who built nothing here, on a test copy with stand-ins: get a run on a plan to use a key that lies in the shell, in the program's settings or in its store; get a sign-in, a mail address or a key into a page, a log or an error; make a session of one program pass for another; make Nonlinear start a command that is neither in the table nor added by the owner, or by an agent with that right; change a choice of the owner's, as an agent, by a repository or by a backup; find a choice that puts an account at risk without its sentence, or a page that shows a rule to somebody who picked no such choice. What is found gets a failing test, a repair, and the attack again.
 - [ ] **Step 2: All programs beside each other,** with stand-ins: the accounts page answers within 4 seconds when three of them hang.
 - [ ] **Step 3 (owner):** one page: which were tried with a real account and when, which weren't ("Not tried yet" stands beside those), what isn't known of each. Then yes or no to this part of Nonlinear. What wasn't tried stays usable, with its sentence. `docs/linear-parity.md` and the guide get the new names. **Commit:** `git commit -m "docs: record which AI programs were tried and how"`
 

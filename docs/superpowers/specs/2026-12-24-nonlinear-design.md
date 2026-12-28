@@ -160,7 +160,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 | API keys for all these companies, if you want them, and work that runs only on API, or on the plan first and then on API | On this Mac: right after the second part of stage 12. In the company's cloud: stage 10. The plan is `2026-12-27-api-keys-and-cloud-agents.md` |
 | Chats with every model, online, on this Mac or on your other computers, several on the screen, to move and resize, with tabs | Stage 12, first part, right after 1b |
 | Chats on a ChatGPT plan without Codex on the Mac *(2026-12-27)* | With the first part of stage 12, after a trial of one sign-in and one answer. The plan is `2026-12-27-more-ai-programs.md` |
-| Conversations are kept as long as you want, also when a program takes its own away after 30 days *(2026-12-27)* | Stage 12, end of the first part: on this Mac or in another folder. In a cloud with the plan for where Nonlinear runs |
+| Conversations are kept as long as you want, also when a program takes its own away after 30 days *(2026-12-27)* | Stage 12, end of the first part: on this Mac or in another folder. In a cloud with the plan for where work is saved |
 | Those chats working in a project, with the hooks; one of your own models, here or on another computer of yours, as one of the crew (at first under an agent's supervision, a setting) or as a helper that an agent asks | Stage 12, second part |
 | Notices and flags in the app | Stage 1. On the phone: stage 2 |
 | Public GitHub repo, pull requests as we build, a license | Before stage 1 starts |

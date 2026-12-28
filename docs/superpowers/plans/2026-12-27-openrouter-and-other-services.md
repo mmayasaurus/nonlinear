@@ -126,7 +126,7 @@ Those of the plans for keys and for more programs, and:
 
 ## The walks
 
-In the form of stage 2's Task 10b, chapter `Money` for the first two and `AiAccounts` for the third. `Connection` gets `OtherService(i64)` and `OtherProgram(i64)`; OpenRouter is `Key(Company::OpenRouter)` of the plan for keys, with a walk of its own because it has a sign-in.
+Tasks 2 and 6 build them, in the form of stage 2's Task 10b: `crates/wire/walks/{openrouter,other-service,other-program}.json`, `crates/server/src/walks/others.rs`, tests in `crates/server/tests/other_walks.rs`. If 10b isn't there yet, the form shows the same steps as one plain list, and `walk_of` says `Owed` with this plan's name. Chapter `Money` for the first two and `AiAccounts` for the third. `Connection` gets `OtherService(i64)` and `OtherProgram(i64)`; OpenRouter is `Key(Company::OpenRouter)` of the plan for keys, with a walk of its own because it has a sign-in.
 
 **`openrouter`:**
 
@@ -171,6 +171,7 @@ crates/server/src/models/               mod.rs (one list for all), openrouter.rs
 crates/core/src/crew.rs, 000N_model.sql model, effort and key of somebody of the crew; stars
 crates/server/src/engines/address.rs    stage 12's, with a key and a price
 crates/server/src/programs/own.rs       a program that the owner added
+crates/wire/walks/, crates/server/src/walks/others.rs   the three walks
 web/src/screens/models/                 the list, "Make an agent of it"
 docs/mockups/openrouter.py              the drawings
 docs/notes/programs/openrouter.md       the trial
@@ -183,7 +184,7 @@ docs/notes/programs/openrouter.md       the trial
 - [ ] **Step 2 (owner):** yes or no. **Commit:** `git commit -m "mockups: draw OpenRouter, a list of models and other services"`
 
 ### Task 2: Sign in, and what is left
-**Files:** Create: `crates/server/src/keys/openrouter.rs`. Modify: the tables of companies and of what they say. Test: `crates/server/tests/openrouter.rs`
+**Files:** Create: `crates/server/src/keys/openrouter.rs`, the walk `openrouter`. Modify: the tables of companies and of what they say. Test: `crates/server/tests/openrouter.rs`
 **Needs:** Tasks 4 and 5 of the plan for keys (rows, limits, `Secret`), with `Safe` from stage 12's Task 5a; Tasks 2 and 3 of More AI programs.
 
 **Interfaces. Produces:** `openrouter::begin(limit: Limit, name: &str) -> Url`; `openrouter::back(query) -> Result<KeyId, SignIn>`; `openrouter::code(typed: &str) -> Result<KeyId, SignIn>`; `enum SignIn { TooLate, Refused, NotOurs, NoInternet }`; `openrouter::left(key) -> Left { today, month, limit, left, free_used, free_of, at }`; `Company::OpenRouter`, `Choice::WhichHosts`.
@@ -216,17 +217,17 @@ docs/notes/programs/openrouter.md       the trial
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: let agents work on OpenRouter's models"`
 
 ### Task 6: Another service, and another program
-**Files:** Modify: stage 12's `engines/address.rs`. Create: `crates/server/src/programs/own.rs`. Test: `crates/server/tests/{another_service,another_program}.rs`
+**Files:** Modify: stage 12's `engines/address.rs`. Create: `crates/server/src/programs/own.rs`, the walks `other-service` and `other-program`. Modify: `Connection`. Test: `crates/server/tests/{another_service,another_program}.rs`
 **Needs:** stage 12's Task 5d for the service, its Task 13 (ACP) for the program.
 
 **Interfaces. Consumes:** `ProgramId::Own` and `CompanyId::Other` of More AI programs, Task 2. **Produces:** `OwnerOp::{SaveService { id: Option<i64>, name, address, price: Option<ModelPrice> }, SaveProgram { id: Option<i64>, name, file: PathBuf, words: Vec<String>, account: ByItself | ByNames { address: String, key: String } }}`.
 
-- [ ] **Step 1: Write the failing tests for a service:** each of the three forms alone and together; an address with and without `/v1`; no list of models; a wrong key; a key goes to that address and to no other, also after the address was changed (then it asks for the key again); chats, an agent in Codex if it has the Responses form, limits and none; a price that was typed, and none; the sentence that we know nothing about its rules.
-- [ ] **Step 2: Write the failing tests for a program,** with a stand-in that speaks ACP: chosen in the Mac's own window, its words shown before the first start; it asks "May I?" as others do; it has no hooks, and says so; the file was changed or is gone since: it asks again; one that doesn't speak ACP: "This program doesn't answer in the way that Nonlinear knows (ACP)"; no agent, no `non`, no import and no backup can add or change one; a copy of the database that is opened elsewhere starts nothing.
+- [ ] **Step 1: Write the failing tests for a service:** each of the three forms alone and together; an address with and without `/v1`; no list of models; a wrong key; a key goes to that address and to no other, also after the address was changed (then it asks for the key again); chats, an agent in Codex if it has the Responses form, limits and none; a price that was typed, and none; its page says nothing about rules.
+- [ ] **Step 2: Write the failing tests for a program,** with a stand-in that speaks ACP: chosen in the Mac's own window, its words shown before the first start; it asks "May I?" as others do; it has no hooks, and says so; the file was changed or is gone since: it asks again; one that doesn't speak ACP: "This program doesn't answer in the way that Nonlinear knows (ACP)"; no import, no backup, no file in a repository and no agent can add or change one; with "Agents may add services and programs" on, an agent can, it stands in the history with its words, and the key for it is still the owner's press; that right is off at first and no agent can turn it on; a copy of the database that is opened elsewhere starts nothing.
 - [ ] **Step 3: Run, implement, run. Commit.** `git commit -m "server, web: add a service or a program that Nonlinear doesn't know"`
 
 ### Task 7: Prove it, for nothing
-- [ ] **Step 1: The attack,** by a fresh agent on a test copy with stand-ins: get the key during the sign-in, put another account's key in, have a private project go to a host that trains, have a key sent to another address, have a program started that the owner didn't add. What is found gets a failing test, a repair, and the attack again.
+- [ ] **Step 1: The attack,** by a fresh agent on a test copy with stand-ins: get the key during the sign-in, put another account's key in, have a private project go to a host that trains, have a key sent to another address, have a program started that nobody with the right to do so added, or give agents that right. What is found gets a failing test, a repair, and the attack again.
 - [ ] **Step 2 (owner): about fifteen minutes, with a free model.** Sign in once. One chat. "Make an agent of it". One small issue in Codex. Then look at OpenRouter's page beside ours: are the numbers the same, and is the cost nothing? Does Codex send everything to the meter? Does each of the three forms take the hosts that were chosen, and name its cost? Written down in `docs/notes/programs/openrouter.md`. **This is also the first trial of the meter** (the plan for keys, Task 10).
 - [ ] **Step 3: Commit.** `git commit -m "docs: record what OpenRouter showed"`
 
