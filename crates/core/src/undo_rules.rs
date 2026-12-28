@@ -356,7 +356,7 @@ pub(crate) fn verdict_on(
 /// Whether a step was taken back, and nobody took that back since. The last one who did
 /// either decides. A step is only ever taken back by a later one, so this comes to an end
 /// whatever a damaged database says.
-pub(crate) fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError> {
+fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError> {
     let mut statement =
         conn.prepare("SELECT max(step) FROM events WHERE undoes = ?1 AND step > ?1")?;
     let (mut at, mut undone) = (step, false);

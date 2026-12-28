@@ -1041,6 +1041,42 @@ fn a_line_goes_with_an_undo_and_comes_back_when_that_is_taken_back() {
     assert_eq!(row(&b, &id).flags, [Flag::Stuck]);
 }
 
+/// A decision can be taken back and done again by several lines of the history. Whichever the
+/// owner takes, the inbox says what the issue says.
+#[test]
+fn a_line_is_there_as_long_as_what_it_is_about_holds() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    let said = b.store.stuck(&a.ctx(), &id, Some("The import stops."));
+    let said = said.unwrap()[0];
+    let undo = |event: i64| -> i64 {
+        let undone = b.store.undo(&owner_ctx(), event, None).unwrap();
+        *undone.events.first().expect("something changed")
+    };
+    let holds = || {
+        let stuck = row(&b, &id).flags == [Flag::Stuck];
+        assert_eq!(numbers(&b).1, u32::from(stuck));
+        assert_eq!(lines(&b, HAPPENED).len(), usize::from(stuck));
+        stuck
+    };
+    assert!(holds());
+    let again = undo(undo(said));
+    assert!(holds());
+    // By its own line again, though the line that did it again is there too.
+    let off = undo(said);
+    assert!(!holds());
+    let on = undo(off);
+    assert!(holds());
+    // And by the line that did it again first, though others came after that.
+    let off = undo(again);
+    assert!(!holds());
+    undo(off);
+    assert!(holds());
+    undo(on);
+    assert!(!holds());
+}
+
 /// The owner drags work that waits for their check somewhere else, and takes that back. It
 /// waits again as before, so its line is open again, and a notice that wasn't shown yet
 /// comes after all.

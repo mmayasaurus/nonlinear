@@ -25,7 +25,7 @@ use crate::claims::{NEEDS_CHECK, quiet_before};
 use crate::issues::level_of;
 use crate::sizes::{at_once, changed_at_once};
 use crate::store::newest_event;
-use crate::undo_rules::{is_undone, step_of};
+use crate::undo_rules::{held_after, step_of};
 use crate::views::{issue_view, owner_accepts, shown};
 use crate::{
     Actor, CoreError, Ctx, InboxFilter, InboxKind, InboxLine, InboxPage, Ms, Numbers, ReadLines,
@@ -197,6 +197,13 @@ pub(crate) fn said_in_this_change(tx: &Tx, issue: i64) -> Result<Option<i64>, Co
 
 // ---- Taking back ----
 
+/// Whether what a step did isn't so any more. A step can be taken back by its own line and by
+/// the line of any later one about the same decision, so this asks about the decision: does it
+/// hold now as it did right after the step?
+fn is_taken_back(conn: &Connection, step: i64) -> Result<bool, CoreError> {
+    Ok(held_after(conn, step, step)? != held_after(conn, step, i64::MAX)?)
+}
+
 /// Counts the lines anew that are about something of this step, or of a step that it took
 /// back, and so on down to what somebody did first. A line about what was taken back
 /// isn't shown, and comes back when that is done again. A wait that one of these steps
@@ -237,7 +244,7 @@ pub(crate) fn count_anew(tx: &Tx, step: i64) -> Result<(), CoreError> {
         let mut holds = Vec::new();
         for event in about {
             let taken_back = match step_of(tx.conn, event)?.flatten() {
-                Some(step) => is_undone(tx.conn, step)?,
+                Some(step) => is_taken_back(tx.conn, step)?,
                 // Nobody asked for it, so nobody can take it back.
                 None => false,
             };
@@ -260,7 +267,7 @@ pub(crate) fn count_anew(tx: &Tx, step: i64) -> Result<(), CoreError> {
     }
     // What is done again ends the wait by itself, like the first time.
     for step in seen {
-        if !is_undone(tx.conn, step)? {
+        if !is_taken_back(tx.conn, step)? {
             continue;
         }
         // Not if the same thing waits in a newer line already: that one is the wait of
