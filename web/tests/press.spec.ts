@@ -323,6 +323,27 @@ test.describe('with a finger', () => {
   // So high that nothing has to scroll: the places stay the same.
   test.use({ hasTouch: true, viewport: { width: 1280, height: 2400 } })
 
+  test('a second tap on blank ground leaves the menu open', async ({ page }) => {
+    const said = await openStill(page, { only: 'press' })
+    const opens = button(page, 'Open a menu')
+    const box = await opens.boundingBox()
+    if (!box) throw new Error('The button is missing.')
+    const x = Math.round(box.x + box.width / 2)
+    const top = Math.round(box.y)
+    await page.touchscreen.tap(x, top + 4)
+    await page.clock.runFor(200)
+    const menu = page.getByRole('menu')
+    await expect(menu).toBeVisible()
+    // Just above the button, outside the menu and within ten pixels of the first tap.
+    await page.touchscreen.tap(x, top - 4)
+    await page.clock.runFor(600)
+    await expect(menu).toBeVisible()
+    expect(heldIn(said)).toEqual([expect.stringMatching(/^twice:\s*$/)])
+    await page.touchscreen.tap(x, top - 4)
+    await page.clock.runFor(300)
+    await expect(menu).toBeHidden()
+  })
+
   test('a button that changes under a finger loses the press', async ({ page }) => {
     const said = await openStill(page, { only: 'press' })
     const same = page.locator('.gallery-row', { hasText: 'The same element with other words' }).getByRole('button')

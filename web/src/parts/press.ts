@@ -81,7 +81,7 @@ let began: Under | undefined
 /** Whether the first half of a double press was on something that takes one. */
 let wasOnOne = false
 /** The last tap of a finger. Nothing says what comes up under a finger that isn't there. */
-let tapped: { at: number; place: Place; under: Under } | undefined
+let tapped: { at: number; place: Place; under: Under; takesOne: boolean } | undefined
 let watching: MutationObserver | undefined
 
 /** The line of a list that this is, or that it stands in. React Aria writes it there. */
@@ -208,10 +208,10 @@ function onDown(event: PointerEvent) {
   const takesOne = now.one !== null && !now.one.matches(LINES) && !now.one.closest('[data-again]')
   if (event.pointerType === 'touch') {
     const before = tapped
-    tapped = { at: time, place: at, under: now }
+    tapped = { at: time, place: at, under: now, takesOne }
     const isNear = before !== undefined && time - before.at < SEEN && apart(before.place, at) <= MOVED
     if (now.one && ((isNear && !isSame(before.under, now)) || isResting(time, at))) hold(event, 'came up', now)
-    else if (takesOne && isNear && time - before.at <= DOUBLE) hold(event, 'twice', now)
+    else if (isNear && time - before.at <= DOUBLE && (takesOne || (before.takesOne && !now.one))) hold(event, 'twice', now)
     else if (now.one) began = now
     return
   }
