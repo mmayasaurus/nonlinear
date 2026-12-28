@@ -179,8 +179,24 @@ test('a name is a draft until the server has it: a no, an empty name and a serve
   await name.fill('agent-a')
   await name.press('Enter')
   await expect(name).toHaveValue('agent-a')
-  await expect(page.getByText('It wasn’t saved. An agent is called that already. Take another name.')).toBeVisible()
+  const no = page.getByText('It wasn’t saved. An agent is called that already. Take another name.')
+  await expect(no).toBeVisible()
   await expect(saved).toHaveText('Your name wasn’t saved')
+  // That was said of this name, and not of the next one that somebody types.
+  await name.press('End')
+  await page.keyboard.type('b')
+  await expect(saved).toHaveText('Your name isn’t saved yet')
+  await expect(no).toHaveCount(0)
+
+  // The page beside it doesn't say "saved" either.
+  await open(page, 'PreferencesLook', { written: '' })
+  await expect(saved).toHaveText('Your name wasn’t saved')
+
+  // A switch that wasn't saved is said first: nothing else on the page says so.
+  await open(page, 'Preferences', { saving: 'failed' })
+  await name.fill('Owner B')
+  await expect(name).toHaveValue('Owner B')
+  await expect(saved).toHaveText('The last change wasn’t saved')
 })
 
 test('each switch of Preferences sets what it says, and all of them are off while nothing answers', async ({ page }) => {

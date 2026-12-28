@@ -14,13 +14,18 @@ const names: Record<PreferencesPage, string> = { general: 'General', look: 'Appe
 /** Whether what was changed here has arrived. */
 export type Saving = 'saved' | 'saving' | 'failed'
 
+/** Something that is written and that the server doesn't have, by its name: "Your name". */
+export interface Written {
+  what: string
+  wasRefused: boolean
+}
+
 interface PreferencesHeadProps {
   on: PreferencesPage
   pages: PreferencesPages
   saving?: Saving | undefined
-  /** Something that is written on this page and that the server doesn't have, by its name:
-      "Your name". "Everything is saved" isn't true beside it. */
-  written?: { what: string; wasRefused: boolean } | undefined
+  /** What is written on any page of Preferences. "Everything is saved" isn't true beside it. */
+  written?: Written | undefined
 }
 
 /** The head of Preferences, with its three pages. */
@@ -40,7 +45,11 @@ export function PreferencesHead({ on, pages, saving, written }: PreferencesHeadP
     <PageHead title="Preferences" tabs={tabs} page={on}>
       {(saving ?? written) && (
         <span className="prefs-saved" role="status">
-          {written ? (
+          {/* A change that failed goes first: nothing else says so, and a field shows by itself
+              what is written in it. */}
+          {saving === 'failed' ? (
+            failed('The last change wasn’t saved')
+          ) : written ? (
             written.wasRefused ? failed(`${written.what} wasn’t saved`) : `${written.what} isn’t saved yet`
           ) : (
             <>
@@ -51,7 +60,6 @@ export function PreferencesHead({ on, pages, saving, written }: PreferencesHeadP
                 </>
               )}
               {saving === 'saving' && 'Saving…'}
-              {saving === 'failed' && failed('The last change wasn’t saved')}
             </>
           )}
         </span>

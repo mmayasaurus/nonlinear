@@ -40,8 +40,9 @@ export interface PreferencesProps {
   /** What the agents call the owner: `useField` of the store for it. An empty name is never
       sent from here. */
   name: Writing
-  /** Why the server didn't take the name that is written, in its words. */
-  nameRefused?: string | null
+  /** The name that the server didn't take, as it was sent, and why, in its words. It is said
+      only as long as that name stands in the field. */
+  nameRefused?: { name: string; why: string } | null
   /** `null`: the Mac hasn't said yet. */
   atLogin: boolean | null
   onAtLogin: (on: boolean) => void
@@ -63,17 +64,18 @@ export function Preferences({
   pages, saving, name, nameRefused = null, atLogin, onAtLogin, non, onMoveNon, tells, onTell, mac, onMac, off,
 }: PreferencesProps) {
   const switches = useRef<HTMLDivElement>(null)
+  const refused = name.isWritten && nameRefused?.name === name.value ? nameRefused.why : null
   return (
     <div className="prefs">
       <PreferencesHead
         on="general"
         pages={pages}
         saving={saving}
-        written={name.isWritten ? { what: 'Your name', wasRefused: nameRefused !== null } : undefined}
+        written={name.isWritten ? { what: 'Your name', wasRefused: refused !== null } : undefined}
       />
       <PreferencesColumn label="Preferences, General">
         <Setting name="Your name" hint="Your agents call you this.">
-          <Name name={name} refused={nameRefused} off={off} />
+          <Name name={name} refused={refused} off={off} />
         </Setting>
         <Setting name="Start by itself" hint="Then your agents can use it before you open it.">
           <div className="prefs-switches">
@@ -150,7 +152,7 @@ function Name({ name, refused, off }: { name: Writing; refused: string | null; o
       error={
         isEmpty && name.isWritten ? (
           'Your agents have to call you something. Write a name.'
-        ) : refused !== null && name.isWritten ? (
+        ) : refused !== null ? (
           <>
             It wasn’t saved. <Words>{refused}</Words>
           </>

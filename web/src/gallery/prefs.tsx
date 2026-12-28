@@ -821,6 +821,9 @@ function Back({ closed = false, ...props }: Pick<GoBackProps, 'since'> & Partial
   )
 }
 
+/** Whether what was changed in Preferences has arrived: `&saving=failed`. */
+const saving = asked.get('saving') === 'failed' ? 'failed' : 'saved'
+
 function General({ mac: first }: { mac: MacNotices }) {
   const off = useAway()
   // The Mac allows notices from some moment on. A test says when.
@@ -835,7 +838,7 @@ function General({ mac: first }: { mac: MacNotices }) {
   // As the store keeps a field: what is written is a draft until the server has taken it.
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
-  const [refused, setRefused] = useState<string | null>(null)
+  const [refused, setRefused] = useState<{ name: string; why: string } | null>(null)
   const save = () => {
     if (draft === null || isAway) return
     if (draft.trim() === name) {
@@ -846,7 +849,7 @@ function General({ mac: first }: { mac: MacNotices }) {
     setRefused(null)
     server(() => {
       if (asked.has('refuses')) {
-        setRefused('An agent is called that already. Take another name.')
+        setRefused({ name: draft, why: 'An agent is called that already. Take another name.' })
         return
       }
       setName(draft.trim())
@@ -860,7 +863,7 @@ function General({ mac: first }: { mac: MacNotices }) {
     <Around>
       <Preferences
         pages={pages}
-        saving="saved"
+        saving={saving}
         name={{
           value: draft ?? name,
           onChange: setDraft,
@@ -909,7 +912,8 @@ function Looks() {
     <Around>
       <PreferencesLook
         pages={pages}
-        saving="saved"
+        saving={saving}
+        written={asked.has('written') ? { what: 'Your name', wasRefused: true } : undefined}
         look={look ?? shownLook}
         onLook={(to) => {
           note('look', to)

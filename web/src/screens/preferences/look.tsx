@@ -6,13 +6,15 @@ import { Segments } from '../../parts/segments.tsx'
 import { fonts } from '../../theme/fonts.ts'
 import type { Look } from '../../theme/look.ts'
 import { themes } from '../../theme/palettes.ts'
-import { PreferencesColumn, PreferencesHead, Setting, type PreferencesPages, type Saving } from './head.tsx'
+import { PreferencesColumn, PreferencesHead, Setting, type PreferencesPages, type Saving, type Written } from './head.tsx'
 
 export type RowHeight = 'roomy' | 'compact'
 
 export interface PreferencesLookProps {
   pages: PreferencesPages
   saving: Saving
+  /** The owner's name, if it is written on the first page and the server doesn't have it. */
+  written: Written | undefined
   look: Look
   /** Give it back at once, and to `useLook` too: the page wears it while it is saved. */
   onLook: (look: Look) => void
@@ -22,10 +24,10 @@ export interface PreferencesLookProps {
 }
 
 /** Preferences, how the app looks. */
-export function PreferencesLook({ pages, saving, look, onLook, rowHeight, onRowHeight, off }: PreferencesLookProps) {
+export function PreferencesLook({ pages, saving, written, look, onLook, rowHeight, onRowHeight, off }: PreferencesLookProps) {
   return (
     <div className="prefs">
-      <PreferencesHead on="look" pages={pages} saving={saving} />
+      <PreferencesHead on="look" pages={pages} saving={saving} written={written} />
       <PreferencesColumn label="Preferences, Appearance">
         <Setting name="Theme" hint="Every theme has a light and a dark side.">
           <Themes
