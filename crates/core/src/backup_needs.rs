@@ -5,9 +5,7 @@
 //! Whatever can't be placed or read is a doubt, and with one doubt nothing is known: such a
 //! copy may need everything. Nothing here ever turns a failure into "it needs nothing".
 //!
-//! A database of version 1 names its files in `attachment_versions.sha`, and nowhere else.
-//! Whoever adds a version that names one in another place has to read that here too, for every
-//! version that can still be in a backup.
+//! The same tables feed backups and this check. See `files::file_tables`.
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
@@ -24,6 +22,7 @@ use crate::backup_let_go::{ASIDE, BackupFolder, LetGoStep, Meddle};
 use crate::backup_make::{DATABASE, open_as_it_is};
 use crate::before_start::{COPIES, TEXT_NAME, is_unfinished, unfinished_folder};
 use crate::brief::shown_safely;
+use crate::files::{FileTable, file_tables};
 use crate::guarded;
 use crate::remains::BEFORE_UPGRADE;
 use crate::store::newest_version;
@@ -287,11 +286,15 @@ fn hashes(names: impl IntoIterator<Item = String>) -> Option<Vec<Hash>> {
     Some(found.into_iter().collect())
 }
 
-/// How a database of version 1 is asked for the files that it names: once by its table, and
-/// once by the index of that table. Each has every name.
-const FROM_THE_TABLE: &str = "SELECT sha FROM attachment_versions NOT INDEXED ORDER BY +sha";
-const FROM_THE_INDEX: &str =
-    "SELECT sha FROM attachment_versions INDEXED BY versions_by_sha ORDER BY sha";
+fn from_table(source: FileTable) -> String {
+    let (table, _) = source.names();
+    format!("SELECT sha FROM {table} NOT INDEXED ORDER BY +sha")
+}
+
+fn from_index(source: FileTable) -> String {
+    let (table, index) = source.names();
+    format!("SELECT sha FROM {table} INDEXED BY {index} ORDER BY sha")
+}
 
 fn names(conn: &Connection, sql: &str) -> rusqlite::Result<Vec<String>> {
     let mut all = conn.prepare(sql)?;
@@ -303,7 +306,8 @@ fn names(conn: &Connection, sql: &str) -> rusqlite::Result<Vec<String>> {
 /// backup, so by the index, which has the names in order: the table would have to be read
 /// whole and sorted each time.
 fn named_in(conn: &Connection) -> rusqlite::Result<Option<Vec<Hash>>> {
-    Ok(hashes(names(conn, FROM_THE_INDEX)?))
+    let version = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    read_names(conn, version, false)
 }
 
 /// Every file that a copy of this version names, or nothing if nobody can say.
@@ -318,19 +322,28 @@ fn named_in(conn: &Connection) -> rusqlite::Result<Option<Vec<Hash>>> {
 /// of the two folders) and when it is put back (`restore.rs`, the backup and the new copy).
 /// A copy from before a start is checked before it is kept if it has a log, and a copy from
 /// before an upgrade never: nobody puts those back but by hand.
-///
-/// Whoever adds a version in which a database names a file in another place adds it here,
-/// and keeps the versions before it: backups of them stay for a year. A version that is
-/// missing here is a doubt, so nothing goes until it is added.
 fn named_by(conn: &Connection, version: i64) -> rusqlite::Result<Option<Vec<Hash>>> {
-    match version {
-        1 => {
-            let table = names(conn, FROM_THE_TABLE)?;
-            let same = table == names(conn, FROM_THE_INDEX)?;
-            Ok(same.then(|| hashes(table)).flatten())
-        }
-        _ => Ok(None),
+    read_names(conn, version, true)
+}
+
+fn read_names(conn: &Connection, version: i64, check: bool) -> rusqlite::Result<Option<Vec<Hash>>> {
+    // A new version must say where it keeps files before anything can go.
+    if !matches!(version, 1 | 2) {
+        return Ok(None);
     }
+    let mut all = Vec::new();
+    for &source in file_tables(conn, version)? {
+        let indexed = names(conn, &from_index(source))?;
+        if check && indexed != names(conn, &from_table(source))? {
+            return Ok(None);
+        }
+        // Only emptied attachment versions keep a row with no hash.
+        if source == FileTable::Chats && indexed.iter().any(String::is_empty) {
+            return Ok(None);
+        }
+        all.extend(indexed);
+    }
+    Ok(hashes(all))
 }
 
 /// What a connection to a copy says that the copy needs.
@@ -460,9 +473,16 @@ impl Reader<'_> {
 /// The database of every backup in a backup folder. Everything in the folder has to be
 /// something that is known: one thing that isn't is a doubt, because it may be a backup that
 /// somebody kept under another name, or one that is on its way there.
-fn backups_in(folder: BackupFolder, top: &Path, meddle: &Meddle) -> Result<Vec<PathBuf>, InTheWay> {
+fn backups_in(
+    folder: BackupFolder,
+    top: &Path,
+    meddle: &Meddle,
+) -> Result<Option<Vec<PathBuf>>, InTheWay> {
     let mut found = Vec::new();
     for entry in fs::read_dir(top).map_err(|_| Doubt::CantLook)? {
+        if !(meddle.keep_going)() {
+            return Ok(None);
+        }
         let entry = entry.map_err(|_| Doubt::CantLook)?;
         let name = entry.file_name();
         let path = entry.path();
@@ -498,7 +518,7 @@ fn backups_in(folder: BackupFolder, top: &Path, meddle: &Meddle) -> Result<Vec<P
         }
         found.push(path.join(DATABASE));
     }
-    Ok(found)
+    Ok(Some(found))
 }
 
 /// What the Mac itself puts beside files: how a folder is shown, and on some disks a file
@@ -573,7 +593,7 @@ impl Store {
         top: &Path,
         known: &Known,
         meddle: &Meddle,
-    ) -> Result<BTreeSet<Hash>, InTheWay> {
+    ) -> Result<Option<BTreeSet<Hash>>, InTheWay> {
         let dir = self.dir();
         let reader = Reader {
             known,
@@ -583,13 +603,19 @@ impl Store {
         };
         let mut needed = BTreeSet::new();
         let mut there = BTreeSet::new();
+        let Some(backups) = backups_in(folder, top, meddle)? else {
+            return Ok(None);
+        };
         let kinds = [
-            (backups_in(folder, top, meddle)?, CopyOf::Backup),
+            (backups, CopyOf::Backup),
             (before_a_start(dir)?, CopyOf::BeforeAStart),
             (before_an_upgrade(dir)?, CopyOf::BeforeAnUpgrade),
         ];
         for (copies, copy) in kinds {
             for db in copies {
+                if !(meddle.keep_going)() {
+                    return Ok(None);
+                }
                 let needs = reader.needs(&db, copy).map_err(|doubt| {
                     // A backup and a copy from before a start are called as their folders.
                     let (name, among) = match copy {
@@ -606,9 +632,12 @@ impl Store {
         }
         // Whoever keeps another copy of the database, such as a copy of a backup beside the
         // data folder that is looked into, adds it here for as long as it is there.
+        if !(meddle.keep_going)() {
+            return Ok(None);
+        }
         needed.extend(self.named_now()?);
         known.keep_only_those_of(top, dir, &there);
-        Ok(needed)
+        Ok(Some(needed))
     }
 
     /// What the database that is open names at this moment.

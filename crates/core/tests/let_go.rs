@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use common::bin::{attach, empty, open, trash};
-use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::testing::{Bench, chat_with_file, owner_ctx};
 use nonlinear_core::{
     BackupFolder, CopyOf, Doubt, LetGo, LetGoStep, Meddle, Ms, Snapshot, TrashKind, restore_into,
 };
@@ -129,6 +129,130 @@ fn only_the_first_backup_needs(b: &Bench, content: &[u8]) -> (String, Snapshot) 
     (sha, first)
 }
 
+#[test]
+fn a_chat_alone_can_need_a_file_in_the_backup_folder() {
+    let b = Bench::new();
+    let content = b"only the open database names this";
+    let (_, sha) = chat_with_file(&b.store, content);
+    let top = backups(&b);
+    plant(&kept(&top, &sha), content);
+    assert_eq!(doubt(&b.store.let_go_now(), BackupFolder::First), None);
+    assert_eq!(place(&top, &sha), "kept");
+}
+
+fn only_a_chat_in_the_first_backup(b: &Bench, content: &[u8]) -> (String, Snapshot) {
+    let (chat, sha) = chat_with_file(&b.store, content);
+    trash(b, TrashKind::Chat, chat);
+    let first = back_up(b);
+    let trash = b.store.trashed().unwrap();
+    assert!(trash.in_backups_until.is_some());
+    assert!(trash.files_may_stay_longer.is_empty(), "{trash:?}");
+    b.clock.advance(MINUTE);
+    empty(b, &[(TrashKind::Chat, &chat)]);
+    back_up(b);
+    assert!(!kept(b.dir.path(), &sha).exists());
+    (sha, first)
+}
+
+#[test]
+fn a_chat_in_the_trash_keeps_its_file_until_its_last_backup_goes() {
+    let b = Bench::new();
+    let (sha, first) = only_a_chat_in_the_first_backup(&b, b"only a chat");
+    let top = backups(&b);
+    assert_eq!(place(&top, &sha), "kept");
+    can_be_put_back_whole(&first.dir);
+    the_first_backup_goes(&b, &first);
+    assert_eq!(place(&top, &sha), "aside");
+    b.clock.advance(DAY);
+    back_up(&b);
+    assert_eq!(place(&top, &sha), "gone");
+}
+
+#[test]
+fn cleanup_can_stop_between_files_and_continue_at_the_next_backup() {
+    let b = Bench::new();
+    let top = backups(&b);
+    let files = [b"one", b"two"].map(|content| {
+        let sha = hash(content);
+        plant(&kept(&top, &sha), content);
+        sha
+    });
+    let count = |where_now| {
+        files
+            .iter()
+            .filter(|sha| place(&top, sha) == where_now)
+            .count()
+    };
+    b.store
+        .back_up_with_cleanup(|| count("aside") == 0)
+        .unwrap();
+    assert_eq!(count("aside"), 1);
+    assert_eq!(count("kept"), 1);
+    back_up(&b);
+    b.clock.advance(DAY);
+    b.store.back_up_with_cleanup(|| count("gone") == 0).unwrap();
+    assert_eq!(count("gone"), 1);
+    assert_eq!(count("aside"), 1);
+    back_up(&b);
+    assert_eq!(count("gone"), 2);
+}
+
+#[test]
+fn a_pause_while_reading_copies_never_uses_a_short_list_of_files() {
+    let b = Bench::new();
+    let (sha, _) = only_the_first_backup_needs(&b, b"a file of the first backup");
+    let top = backups(&b);
+    let other = hash(b"a spare");
+    plant(&kept(&top, &other), b"a spare");
+    // Ask for fresh reads, even though the backups were just made.
+    for folder in backups_in(&top) {
+        set_time(&folder.join("nonlinear.db"), DAY);
+    }
+    let reads = std::cell::Cell::new(0);
+    let before = |_, step| {
+        if step == LetGoStep::CopyRead {
+            reads.set(reads.get() + 1);
+        }
+    };
+    b.store.let_go_with(&Meddle {
+        keep_going: &|| reads.get() == 0,
+        before: &before,
+        ..Meddle::NOT
+    });
+    assert_eq!(reads.get(), 1);
+    assert_eq!(place(&top, &sha), "kept");
+    assert_eq!(place(&top, &other), "kept");
+    back_up(&b);
+    assert_eq!(place(&top, &sha), "kept");
+    assert_eq!(place(&top, &other), "aside");
+}
+
+#[test]
+fn stopping_while_listing_files_keeps_the_last_warning() {
+    let b = Bench::new();
+    let top = backups(&b);
+    plant(&kept(&top, &hash(b"unchanged")), b"changed");
+    back_up(&b);
+    let warning = b.store.files_may_stay_longer();
+    assert!(!warning.is_empty());
+    let listed = std::cell::Cell::new(0);
+    let look = |path: &Path| {
+        if path == top.join("files") {
+            listed.set(listed.get() + 1);
+        }
+        false
+    };
+    b.store
+        .back_up_meddled(&Meddle {
+            only_by_name: &look,
+            keep_going: &|| listed.get() < 2,
+            ..Meddle::NOT
+        })
+        .unwrap();
+    assert_eq!(listed.get(), 2);
+    assert_eq!(b.store.files_may_stay_longer(), warning);
+}
+
 /// One more file that only a backup of that first hour needs.
 fn one_more_that_goes_with_it(b: &Bench, content: &[u8]) -> String {
     let (file, sha) = attached(b, content);
@@ -180,7 +304,10 @@ fn plant(place: &Path, content: &[u8]) {
 fn named_in(db: &Path) -> BTreeSet<String> {
     let conn = Connection::open(db).unwrap();
     let mut all = conn
-        .prepare("SELECT sha FROM attachment_versions WHERE sha <> ''")
+        .prepare(
+            "SELECT sha FROM attachment_versions WHERE sha <> ''
+                  UNION SELECT sha FROM chat_files",
+        )
         .unwrap();
     all.query_map([], |row| row.get(0))
         .unwrap()
@@ -732,11 +859,20 @@ fn in_doubt_nothing_goes_and_nothing_that_is_aside_is_touched() {
 /// table alone, the file that it really needs would go.
 #[test]
 fn a_copy_whose_table_and_index_name_other_files_is_no_witness() {
+    damaged_names(only_the_first_backup_needs);
+}
+
+#[test]
+fn a_chat_file_must_agree_with_its_index_too() {
+    damaged_names(only_a_chat_in_the_first_backup);
+}
+
+fn damaged_names(first_backup: fn(&Bench, &[u8]) -> (String, Snapshot)) {
     let mut doubts = 0;
     let mut at = 0;
     loop {
         let b = Bench::new();
-        let (sha, first) = only_the_first_backup_needs(&b, b"named twice in each copy");
+        let (sha, first) = first_backup(&b, b"named twice in each copy");
         // Somebody keeps the first backup under a name of their own, and it gets damaged.
         let theirs = backups(&b).join("kept by hand");
         fs::create_dir(&theirs).unwrap();

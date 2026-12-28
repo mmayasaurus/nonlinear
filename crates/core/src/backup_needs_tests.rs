@@ -1,7 +1,8 @@
 //! What only the inside of `backup_needs.rs` can reach.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use super::{FROM_THE_INDEX, FROM_THE_TABLE, hashes, named_by};
+use super::{from_index, from_table, hashes, named_by};
+use crate::files::FILE_TABLES;
 use crate::store::newest_version;
 use crate::testing::Bench;
 
@@ -19,14 +20,14 @@ fn the_table_and_its_index_are_really_asked_apart() {
             })
             .unwrap()
     };
-    let table = plan(FROM_THE_TABLE);
-    assert!(table.starts_with("SCAN attachment_versions"), "{table}");
-    assert!(!table.contains("INDEX"), "{table}");
-    let index = plan(FROM_THE_INDEX);
-    assert_eq!(
-        index,
-        "SCAN attachment_versions USING COVERING INDEX versions_by_sha"
-    );
+    for &source in FILE_TABLES {
+        let (name, by_sha) = source.names();
+        let table = plan(&from_table(source));
+        assert!(table.starts_with(&format!("SCAN {name}")), "{table}");
+        assert!(!table.contains("INDEX"), "{table}");
+        let index = plan(&from_index(source));
+        assert_eq!(index, format!("SCAN {name} USING COVERING INDEX {by_sha}"));
+    }
 }
 
 /// Nobody knows here where a database of a version to come names its files.
@@ -35,7 +36,7 @@ fn a_version_that_nobody_wrote_down_names_nothing_that_can_be_believed() {
     let b = Bench::new();
     let named = |version| b.store.read(|conn| Ok(named_by(conn, version)?)).unwrap();
     assert_eq!(named(1), Some(Vec::new()));
-    assert_eq!(named(2), None);
+    assert_eq!(named(newest_version() + 1), None);
     assert_eq!(named(0), None);
 }
 
@@ -62,5 +63,39 @@ fn every_version_that_a_backup_can_have_is_written_down() {
             named.is_ok_and(|named| named.is_some()),
             "version {version}"
         );
+    }
+}
+
+#[test]
+fn every_column_that_can_name_a_file_is_known() {
+    let b = Bench::new();
+    let columns = b
+        .store
+        .read(|conn| {
+            let mut sql = conn.prepare(
+                "SELECT t.name || '.' || c.name FROM sqlite_schema t, pragma_table_info(t.name) c
+                 WHERE t.type = 'table' AND (c.name LIKE '%sha%' OR c.name LIKE '%hash%'
+                 OR c.name LIKE '%digest%' OR c.name LIKE '%file%' OR c.name LIKE '%blob%'
+                 OR c.name LIKE '%checksum%') ORDER BY 1",
+            )?;
+            Ok(sql
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?)
+        })
+        .unwrap();
+    for column in columns {
+        match column.as_str() {
+            "crew_keys.hash" | "requests.input_hash" => (),
+            // An upload alone is kept only in the live folder.
+            "sent_files.sha" => (),
+            // Where a reading of usage left off in another program's file.
+            "token_files.file" => (),
+            _ => assert!(
+                column.strip_suffix(".sha").is_some_and(|table| FILE_TABLES
+                    .iter()
+                    .any(|source| source.names().0 == table)),
+                "{column}"
+            ),
+        }
     }
 }

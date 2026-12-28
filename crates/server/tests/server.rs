@@ -2261,6 +2261,8 @@ async fn of_two_runs_that_claim_at_once_one_stands_down() {
 async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
     let s = Server::new();
     let (owner, now) = (s.owner(), json!({ "owner": "back_up_now" }));
+    let content = b"madeupcontent of a file that goes";
+    let (sha, _) = s.store.save_blob(&owner_ctx(), &content[..]).unwrap();
     let new = NewIssue {
         team: Some("TST".into()),
         title: "With a file".into(),
@@ -2274,12 +2276,18 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: vec![nonlinear_core::NewFile {
+            name: "madeupname.txt".into(),
+            sha: sha.clone(),
+        }],
     };
     let issue = s.store.create_issue(&owner_ctx(), new, true).unwrap();
-    let content = b"madeupcontent of a file that goes";
-    let (sha, _) = s.store.save_blob(&owner_ctx(), &content[..]).unwrap();
-    let file = s.store.attach(&owner_ctx(), &issue, "madeupname.txt", &sha);
-    let file = file.unwrap().id.to_string();
+    let file = s.store.view_issue(&issue).unwrap().attachments[0]
+        .id
+        .to_string();
     s.call(&owner, now.clone()).await.ok();
     // Only that first backup has it.
     s.clock.advance(MINUTE);

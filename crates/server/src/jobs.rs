@@ -410,7 +410,10 @@ pub(crate) fn back_up(
         let (store, log, done) = (Arc::clone(store), log.clone(), done.clone());
         let live = Arc::clone(live);
         move || {
-            let made = catch_unwind(AssertUnwindSafe(|| store.back_up()));
+            let made = catch_unwind(AssertUnwindSafe(|| {
+                // When going back to a backup is available, ask takes_changes here too.
+                store.back_up_with_cleanup(|| !live.is_over())
+            }));
             let crashed = made.is_err();
             let made = made.unwrap_or_else(|_| {
                 let mut said =

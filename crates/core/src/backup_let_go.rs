@@ -216,8 +216,10 @@ pub enum LetGoStep {
     CopyRead,
 }
 
-/// What a test can change about a look at the files.
+/// When to stop looking at files, and what a test can change along the way.
 pub struct Meddle<'a> {
+    /// A stop leaves the rest for the next backup.
+    pub keep_going: &'a dyn Fn() -> bool,
     /// Says of a path that it is on the disk only by its name. Nobody can make such a file for
     /// a test.
     pub only_by_name: &'a dyn Fn(&Path) -> bool,
@@ -231,6 +233,7 @@ pub struct Meddle<'a> {
 impl Meddle<'_> {
     /// Nothing is changed.
     pub const NOT: Meddle<'static> = Meddle {
+        keep_going: &|| true,
         only_by_name: &|_| false,
         before: &|_, _| (),
         as_on_another_disk: false,
@@ -292,6 +295,9 @@ fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, InTheWay> {
         }
     }
     for part in fs::read_dir(&files).map_err(|_| Doubt::CantLook)? {
+        if !(meddle.keep_going)() {
+            return Ok(all);
+        }
         let part = part.map_err(|_| Doubt::CantLook)?;
         let begins = part.file_name();
         let begins = begins.to_string_lossy();
@@ -306,6 +312,9 @@ fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, InTheWay> {
             continue;
         }
         for entry in fs::read_dir(part.path()).map_err(|_| Doubt::CantLook)? {
+            if !(meddle.keep_going)() {
+                return Ok(all);
+            }
             let entry = entry.map_err(|_| Doubt::CantLook)?;
             if is_the_macs_own(&entry) {
                 continue;
@@ -576,6 +585,9 @@ impl Round<'_> {
     /// waits.
     fn look_at_what_is_aside(&mut self, there: &[Named]) -> Result<(), Doubt> {
         for named in there {
+            if !(self.meddle.keep_going)() {
+                break;
+            }
             self.before_each()?;
             if self.needed.contains(&named.hash) {
                 self.bring_back(named);
@@ -655,6 +667,9 @@ impl Round<'_> {
     /// What is kept and that nobody needs is set aside.
     fn set_aside_what_nobody_needs(&mut self, here: &[Named]) -> Result<(), Doubt> {
         for named in here {
+            if !(self.meddle.keep_going)() {
+                break;
+            }
             if self.needed.contains(&named.hash) {
                 continue;
             }
@@ -733,12 +748,15 @@ impl Store {
         top: &Path,
         known: &Known,
         meddle: &Meddle,
-    ) -> LetGo {
+    ) -> Option<LetGo> {
+        if !(meddle.keep_going)() {
+            return None;
+        }
         let mut out = LetGo::of(folder);
         // A folder that isn't there, as on a disk that isn't connected, is left alone and
         // tried again after the next backup.
         let Some(this) = fs::symlink_metadata(top).ok().filter(Metadata::is_dir) else {
-            return out;
+            return Some(out);
         };
         let in_place = || {
             let still = fs::symlink_metadata(top);
@@ -747,11 +765,11 @@ impl Store {
         };
         if !in_place() {
             out.stopped_by(Doubt::Moved.into());
-            return out;
+            return Some(out);
         }
         if meddle.is_only_by_name(top, &this) {
             out.stopped_by(Doubt::OnlyByName(CopyOf::Backup).into());
-            return out;
+            return Some(out);
         }
         let aside = top.join(ASIDE);
         let all = listed(top, meddle).and_then(|here| Ok((here, listed(&aside, meddle)?)));
@@ -759,18 +777,21 @@ impl Store {
             Ok(all) => all,
             Err(why) => {
                 out.stopped_by(why);
-                return out;
+                return Some(out);
             }
         };
+        if !(meddle.keep_going)() {
+            return None;
+        }
         // Without a file there is nothing to ask the copies for, and that takes long.
         if here.named.is_empty() && there.named.is_empty() {
-            return out;
+            return Some(out);
         }
         let needed = match self.needed_in(folder, top, known, meddle) {
-            Ok(needed) => needed,
+            Ok(needed) => needed?,
             Err(why) => {
                 out.stopped_by(why);
-                return out;
+                return Some(out);
             }
         };
         (meddle.before)(folder, LetGoStep::Known);
@@ -792,7 +813,9 @@ impl Store {
         if let Err(doubt) = done {
             round.out.stopped_by(doubt.into());
         }
-        round.finish()
+        let out = round.finish();
+        // A partial look can't clear the last warning in the trash.
+        (meddle.keep_going)().then_some(out)
     }
 }
 

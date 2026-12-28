@@ -34,3 +34,20 @@ fn a_crash_while_forgetting_what_was_told_is_one_line_and_nothing_else() {
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].ends_with(words), "{lines:?}");
 }
+
+#[test]
+fn when_the_server_stops_the_backup_leaves_its_files_alone() {
+    let b = nonlinear_core::testing::Bench::new();
+    let store = Arc::new(b.store);
+    let live = Arc::new(crate::live::Live::new().unwrap());
+    let sha = "0".repeat(64);
+    let dir = b.dir.path().join("backups/files/00");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(&sha), b"changed").unwrap();
+    live.end();
+    super::back_up(&store, &Log::new(|_| ()), &live)
+        .recv()
+        .unwrap()
+        .unwrap();
+    assert!(store.files_may_stay_longer().is_empty());
+}

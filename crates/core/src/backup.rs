@@ -138,6 +138,26 @@ impl Store {
         self.back_up_in_steps(&|_| (), &Meddle::NOT)
     }
 
+    /// Makes the backup as usual. Only the look at what can go may stop between files.
+    pub fn back_up_with_cleanup(
+        &self,
+        keep_going: impl Fn() -> bool,
+    ) -> Result<Snapshot, CoreError> {
+        // Once interrupted, never resume with what was read before the pause.
+        let stopped = std::cell::Cell::new(false);
+        let more = || {
+            stopped.set(stopped.get() || !keep_going());
+            !stopped.get()
+        };
+        self.back_up_in_steps(
+            &|_| (),
+            &Meddle {
+                keep_going: &more,
+                ..Meddle::NOT
+            },
+        )
+    }
+
     /// What the backups since the last call did with the attached files that no copy of the
     /// database needs any more, one for each look at a backup folder. For the log: none of
     /// it names a folder or a file.
@@ -234,12 +254,15 @@ impl Store {
     /// Looks at the files of the backups in the data folder, unless a backup is being written
     /// there just now. That one looks itself when it is done.
     fn let_go_in_the_first(&self, meddle: &Meddle) -> Option<LetGo> {
+        if !(meddle.keep_going)() {
+            return None;
+        }
         let (top, known) = (self.backups(), &self.running.known);
         // Before the lock. The first time after a start every copy of the database is read
         // whole, which can take minutes, and nobody who wants a backup should wait for that.
         self.read_ahead(BackupFolder::First, &top, known, meddle);
         let _only_one = hold(&self.running.first)?;
-        Some(self.let_go_in(BackupFolder::First, &top, known, meddle))
+        self.let_go_in(BackupFolder::First, &top, known, meddle)
     }
 
     /// Looks at the files of the backups in the second folder, unless a copy is being written
@@ -247,12 +270,15 @@ impl Store {
     /// taken: the first time after a start that takes long, and a backup that comes
     /// meanwhile would get no second copy.
     fn let_go_in_the_second(&self, top: &Path, meddle: &Meddle) -> Option<LetGo> {
+        if !(meddle.keep_going)() {
+            return None;
+        }
         let known = &self.running.known;
         self.read_ahead(BackupFolder::Second, top, known, meddle);
         let place = self.running.begin(top, self.now())?;
         // It is no copy, so nobody may call it late.
         place.has_ended();
-        Some(self.let_go_in(BackupFolder::Second, top, known, meddle))
+        self.let_go_in(BackupFolder::Second, top, known, meddle)
     }
 
     /// Makes the first copy and tells what came of it. Gives it back with its

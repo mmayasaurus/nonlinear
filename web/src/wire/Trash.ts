@@ -8,8 +8,9 @@ import type { TrashItem } from "./TrashItem.ts";
 export type Trash = { items: Array<TrashItem>, 
 /**
  * Until when the backups that are there now still have what is removed for good today,
- * words and files. `null` if there is no backup. No event tells that this is another day
- * by now.
+ * including messages and files in chats. `null` if there is no backup. No event tells
+ * that this is another day by now. A file that another chat or attachment still uses
+ * stays. Copies a program keeps outside Nonlinear are not counted.
  *
  * The words go with the last backup that has them. What was in a file is set aside in
  * the backup folder then, for a day, and that day is counted in here. It goes with the
