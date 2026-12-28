@@ -556,9 +556,16 @@ test('the Inbox has what may need a look first, and nothing that waits for an an
   await expect(lines.first()).toContainText('Bring issues over from another tracker, and')
   expect((await lines.first().boundingBox())?.height).toBeLessThan(90)
   // The claim ends while the owner is in the empty field. The field goes, and the focus doesn't.
+  // A comment that was sent before says nothing about whose doing that is: the keys rest.
   await lines.first().click()
   await field(page, 'Write to agent-c').click()
+  await page.keyboard.type('Stop')
+  await page.keyboard.press('Meta+Enter')
+  await expect(field(page, 'Write to agent-c')).toHaveValue('')
+  await hearsKeys(page)
   await meanwhile(page, 'claim-ends')
+  await page.keyboard.type('cs')
+  expect(await keysOfThePage(page)).toEqual([])
   await expect(page.locator('.opened').getByRole('textbox')).toHaveCount(0)
   await expect(page.locator('body')).not.toBeFocused()
   // Nobody has this one, so there is nobody to write to.
@@ -595,7 +602,8 @@ test('a long Inbox draws only what is in sight, and a line that goes by itself l
 })
 
 test('a comment from the Inbox says where it goes, is sent once, and stays if its line or the server goes', async ({ page }) => {
-  await open(page, 'Inbox', { slow: WHILE })
+  await open(page, 'Inbox')
+  await meanwhile(page, 'holds')
   await expect(page.getByText('agent-c reads it at its next step. It is kept on the issue as a comment.')).toBeVisible()
   const write = field(page, 'Write to agent-c')
   await write.click()
@@ -608,8 +616,24 @@ test('a comment from the Inbox says where it goes, is sent once, and stays if it
   await page.keyboard.type(' Then stop.')
   await page.keyboard.press('Meta+Enter')
   await expect(sent(page)).toHaveText([JSON.stringify({ comment: { id: 'TST-21', body: 'Try one page only.' } })])
+  // The answer comes, and takes only what it was for: the new words are still there.
+  await meanwhile(page, 'answers')
+  await expect(working(page)).toHaveCount(0)
   await expect(write).toHaveValue('Try one page only. Then stop.')
   await expect(write).toBeFocused()
+  // Another line is looked at while the next one is on its way. It doesn't go out again.
+  await meanwhile(page, 'holds')
+  await page.keyboard.press('Meta+Enter')
+  await option(page, /agent-d sent it back/).click()
+  await option(page, /agent-c is stuck/).click()
+  await expect(write).toHaveValue('Try one page only. Then stop.')
+  await expect(working(page)).toHaveCount(1)
+  await write.press('Meta+Enter')
+  await meanwhile(page, 'answers')
+  await expect(write).toHaveValue('')
+  await expect(sent(page)).toHaveCount(2)
+  await write.click()
+  await page.keyboard.type('Try one page only. Then stop.')
 
   await meanwhile(page, 'fails')
   await page.keyboard.press('Meta+Enter')

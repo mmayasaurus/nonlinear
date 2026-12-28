@@ -9,6 +9,7 @@ import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
 import { flagWords } from '../../parts/flag-words.ts'
 import { useGoesAway, useSentIt } from '../../parts/hanging.ts'
+import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { TextLink } from '../../parts/link.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -16,6 +17,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { Op } from '../../wire/Op.ts'
 import { flagsOf } from '../issues/flags.ts'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
@@ -25,7 +27,7 @@ import './inbox.css'
 /** The name of the draft of a comment, among the drafts of its issue. */
 export const COMMENT = 'comment'
 
-export interface InboxProps extends Pick<FromStore, 'useSend' | 'useDrafts' | 'useAllDrafts' | 'write'> {
+export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useAllDrafts' | 'write'> {
   lines: readonly InboxLine[]
   /** When the owner was here before. It has to stay the same for as long as this visit lasts,
       or the lines would go to another place while they are read. */
@@ -187,7 +189,7 @@ function NewsMark({ kind }: { kind: InboxKind }) {
   }
 }
 
-function Shown({ line, crew, row: rowOf, hrefOf, today, onGive, off, useSend, useDrafts }: InboxProps & { line: InboxLine }) {
+function Shown({ line, crew, row: rowOf, hrefOf, today, onGive, off, useSend, useUnsaved, useDrafts }: InboxProps & { line: InboxLine }) {
   const row = rowOf(line.issue)
   const says = sayInbox(line)
   // Only who has the issue is told about a comment on it.
@@ -224,7 +226,7 @@ function Shown({ line, crew, row: rowOf, hrefOf, today, onGive, off, useSend, us
           })}
         </div>
       )}
-      {(has !== undefined || textOf(writing, COMMENT) !== '') && <Writes issue={line.issue} has={has} writing={writing} off={off} useSend={useSend} />}
+      {(has !== undefined || textOf(writing, COMMENT) !== '') && <Writes issue={line.issue} has={has} writing={writing} off={off} useSend={useSend} useUnsaved={useUnsaved} />}
       <div className="opened-acts">
         <Button icon="mine" href={hrefOf(line.issue)}>{`Open ${line.issue}`}</Button>
         {onGive && row?.finished_at === null && (
@@ -243,7 +245,7 @@ function Shown({ line, crew, row: rowOf, hrefOf, today, onGive, off, useSend, us
   )
 }
 
-interface WritesProps extends Pick<InboxProps, 'useSend' | 'off'> {
+interface WritesProps extends Pick<InboxProps, 'useSend' | 'useUnsaved' | 'off'> {
   issue: string
   /** Who has the issue now, and reads it. */
   has: string | undefined
@@ -252,18 +254,22 @@ interface WritesProps extends Pick<InboxProps, 'useSend' | 'off'> {
 
 /** A comment on the issue of a line. It is a draft of that issue until the server has it, and
     the field takes letters while one is on its way. */
-function Writes({ issue, has, writing, off, useSend }: WritesProps) {
+function Writes({ issue, has, writing, off, useSend, useUnsaved }: WritesProps) {
   const sending = useSend()
   const text = textOf(writing, COMMENT)
+  const op: Op = { comment: { id: issue, body: text.trim() } }
+  // Also if it was sent before somebody looked at another line and came back.
+  const isGoing = isOnItsWay(useUnsaved(), op) || sending.isSaving
   const field = useRef<HTMLTextAreaElement>(null)
-  const sentIt = useSentIt(sending.isSaving)
+  const sentIt = useSentIt(isGoing)
   // The field goes when nobody has the issue any more and nothing is written.
   const box = useGoesAway<HTMLDivElement>(undefined, sentIt.isOwn)
   const write = () => {
-    if (off !== undefined || sending.isSaving || text.trim() === '') return
+    if (off !== undefined || isGoing || text.trim() === '') return
     sentIt.sent()
-    sending.send({ comment: { id: issue, body: text.trim() } }, () => {
-      sentIt.taken()
+    // It isn't said here that the server took it: the field stays, and what goes on in it
+    // later has nothing to do with this one.
+    sending.send(op, () => {
       writing.putAway(COMMENT, text)
     })
     // The button turns itself off once the field is empty, and would lose the focus.
@@ -290,7 +296,7 @@ function Writes({ issue, has, writing, off, useSend }: WritesProps) {
           sentIt.typed()
           writing.write(COMMENT, now)
         }}
-        end={<Button icon="send" isDisabled={text.trim() === ''} isPending={sending.isSaving} off={off} keys="⌘ Enter" onPress={write}>Send</Button>}
+        end={<Button icon="send" isDisabled={text.trim() === ''} isPending={isGoing} off={off} keys="⌘ Enter" onPress={write}>Send</Button>}
       />
       <Refused isKept>{sending.refused}</Refused>
       <p className="opened-note">
