@@ -217,10 +217,12 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     let its = names
         .iter()
         .find(|name| name_key(name) == name_key(said_here));
-    let name = its.or(names.first()).or(named.as_ref())?;
-    let signed_in = client.sign_in(Some(name), Duration::ZERO).ok()?;
-    if signed_in != SignedIn::Crew {
-        return None;
+    let first = its.or(names.first()).or(named.as_ref())?;
+    let mut name = first;
+    // A name can have gone from the crew since the hook asked whose run it is.
+    let mut others = names.iter().filter(|other| *other != first);
+    while client.sign_in(Some(name), Duration::ZERO).ok()? != SignedIn::Crew {
+        name = others.next()?;
     }
     // After a clear the start has a new name. If only commands named the agents
     // here, that start cannot find them. Leave their shifts for the next command,
@@ -228,7 +230,7 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     let report = if report == Report::Cleared
         && place.program_run.is_none()
         && !names.is_empty()
-        && its.is_none()
+        && its != Some(name)
     {
         Report::Ended
     } else {

@@ -636,6 +636,15 @@ async fn the_read_only_key_can_read_but_not_change() {
     assert_eq!(s.one::<i64>("SELECT count(*) FROM events"), before);
 }
 
+async fn finish_claimed(s: &Server, id: &str) {
+    let claim = s.store.view_issue(id).unwrap().claim.unwrap();
+    let had = json!({ "crew": claim.crew, "since": claim.since });
+    let done = json!({ "id": id, "text": "Fine.", "had": had });
+    s.call(&s.owner(), json!({ "owner": { "mark_done": done } }))
+        .await
+        .ok();
+}
+
 /// An answer can get lost on its way, and then the same request comes again. If that is
 /// refused, whoever sent it has to know whether the first one changed anything.
 #[tokio::test]
@@ -656,8 +665,7 @@ async fn a_refusal_says_when_no_earlier_try_was_done() {
     let claim = json!({ "claim": { "id": other } });
     let request = Uuid::new_v4();
     let first = s.repeat(&a, request, claim.clone()).await.ok();
-    let mark_done = json!({ "owner": { "mark_done": { "id": other, "text": "Fine." } } });
-    s.call(&s.owner(), mark_done).await.ok();
+    finish_claimed(&s, &other).await;
     assert_eq!(s.repeat(&a, request, claim).await.ok(), first);
     // Under its number something else is refused, and that says nothing about the first.
     let comment = json!({ "comment": { "id": other, "body": "Hm." } });
@@ -689,8 +697,7 @@ async fn forgetting_a_reply_does_not_mean_the_claim_was_never_made() {
     let claim = json!({ "claim": { "id": id } });
     let request = Uuid::new_v4();
     let first = s.repeat(&a, request, claim.clone()).await.ok();
-    let done = json!({ "owner": { "mark_done": { "id": id, "text": "Fine." } } });
-    s.call(&s.owner(), done).await.ok();
+    finish_claimed(&s, &id).await;
     s.clock.advance(7 * 24 * 60 * MINUTE);
     s.store.forget_old_replies().unwrap();
     assert_eq!(s.repeat(&a, request, claim.clone()).await.ok(), first);

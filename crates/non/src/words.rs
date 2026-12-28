@@ -447,7 +447,10 @@ pub(crate) fn not_saved(error: &ClientError, command: &Command) -> Option<String
     let (ClientError::Refused(body), Command::Done { id, text }) = (error, command) else {
         return None;
     };
-    if body.message == CRASHED || text.iter().all(|word| word.trim().is_empty()) {
+    if !body.nothing_done
+        || body.message == CRASHED
+        || text.iter().all(|word| word.trim().is_empty())
+    {
         return None;
     }
     // Whoever lost the issue can still comment on it, but not in the trash.
@@ -499,8 +502,18 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
         ClientError::Unclear(why) if changes => Failed::new(format!("{why}\n{}", unsure())),
         ClientError::Unclear(why) => Failed::new(why),
         ClientError::Later(error) => {
+            let answered = matches!(*error, ClientError::Refused(_));
             let mut failed = failed(*error, command);
-            if changes {
+            if changes && failed.stand_down.as_deref() == Some(nonlinear_wire::RETIRED) {
+                failed.message.push_str(
+                    "\nIt isn't known whether the earlier request went through. Ask the owner to check.",
+                );
+            } else if changes {
+                if answered {
+                    failed
+                        .message
+                        .insert_str(0, "This answer is only about the last try.\n");
+                }
                 failed.message.push_str(&format!(
                     "\nIt was sent before that, though, and no answer came. {}",
                     unsure()
@@ -514,7 +527,8 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
                 hint = Some("To sign on: non sign-on".into());
             }
             Failed {
-                stand_down: body.stand_down,
+                stand_down: body.stand_down.map(Into::into),
+                nothing_done: body.nothing_done,
                 message: body.message,
                 detail: body.detail,
                 notice: body.notice.map(Box::new),

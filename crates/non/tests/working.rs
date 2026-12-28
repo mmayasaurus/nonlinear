@@ -377,6 +377,12 @@ fn a_question_says_nothing_of_who_has_the_issue() {
     }
 }
 
+fn shown(team: &Team, id: &str) -> Value {
+    let issue = team.owner(json!({ "view": { "id": id } }));
+    let claim = &issue["claim"];
+    json!({ "crew": claim["crew"], "since": claim["since"] })
+}
+
 #[test]
 fn a_refusal_says_which_command_helps() {
     let team = Team::new();
@@ -387,8 +393,7 @@ fn a_refusal_says_which_command_helps() {
     b.does(&["sign-on"]);
     let crew = b.ok(&["whoami"])["crew"].clone();
     // And had seen who has it.
-    let shown = team.owner(json!({ "view": { "id": id } }));
-    let had = json!({ "crew": "agent-a", "since": shown["claim"]["since"] });
+    let had = shown(&team, &id);
     let end = json!({ "id": id, "move_to": crew, "had": had });
     team.owner(json!({ "owner": { "end_claim": end } }));
     let why = a.fails(2, &["done", &id, "It works"]);
@@ -428,8 +433,7 @@ fn an_agent_whose_issue_went_into_the_trash_is_told_to_do_something_else() {
     let id = team.issue("One");
     a.does(&["claim", &id]);
     // The owner saw who has it, and since when.
-    let shown = team.owner(json!({ "view": { "id": id } }));
-    let held_by = json!({ "crew": "agent-a", "since": shown["claim"]["since"] });
+    let held_by = shown(&team, &id);
     let one = json!({ "kind": "issue", "id": id, "held_by": held_by });
     let events = team.owner(json!({ "owner": { "trash": [one] } }));
     // Nobody can comment on it there either.
@@ -463,7 +467,8 @@ fn an_agent_whose_claim_the_owner_ended_is_told_to_ask_first() {
     let a = team.agent("agent-a");
     let id = team.issue("One");
     a.does(&["claim", &id]);
-    team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": null } } }));
+    let end = json!({ "id": id, "move_to": null, "had": shown(&team, &id) });
+    team.owner(json!({ "owner": { "end_claim": end } }));
     let ended = "Your claim on TST-1 ended less than a minute ago: the owner ended it. Nobody \
                  has it now. Ask the owner before you claim it again.";
     // Its report can still go on the issue, which needs no claim.
@@ -528,7 +533,8 @@ fn an_agent_whose_issue_the_owner_finished_hears_it_when_it_comments() {
     let a = team.agent("agent-a");
     let id = team.issue("One");
     a.does(&["claim", &id]);
-    team.owner(json!({ "owner": { "mark_done": { "id": id, "text": "It is fine." } } }));
+    let done = json!({ "id": id, "text": "It is fine.", "had": shown(&team, &id) });
+    team.owner(json!({ "owner": { "mark_done": done } }));
     let said = a.does(&["comment", &id, "Half of it."]);
     assert_eq!(
         last(&said),
@@ -555,7 +561,7 @@ fn an_agent_that_was_retired_is_told_to_stand_down() {
     let name = nonlinear_wire::name_key(&team.real("agent-a"));
     let crew = team.server.store.crew_keys_by_name().unwrap();
     let (crew, _) = crew.into_iter().find(|(_, key)| *key == name).unwrap();
-    let it = json!({ "kind": "crew", "id": crew.to_string() });
+    let it = json!({ "kind": "crew", "id": crew.to_string(), "had": { &id: shown(&team, &id) } });
     team.owner(json!({ "owner": { "trash": [it] } }));
     let stand_down = "\"agent-a\" was retired by the owner. STAND DOWN: stop working. If that is \
                       a mistake, tell the owner; they can bring \"agent-a\" back.\n";
@@ -578,6 +584,7 @@ fn an_agent_that_was_retired_is_told_to_stand_down() {
     let said = unknown.fails(1, &["--agent", "agent-x", "next"]);
     assert!(said.contains("Check how it is spelled"), "{said}");
     // Once the owner has brought it back, it goes on.
+    let it = json!({ "kind": "crew", "id": crew.to_string() });
     team.owner(json!({ "owner": { "put_back": [it] } }));
     a.does(&["sign-on"]);
     a.does(&["claim", &id]);

@@ -237,6 +237,44 @@ fn a_run_of_somebody_whose_key_isnt_there_gets_no_word() {
     }
 }
 
+#[test]
+fn a_shared_hook_can_use_the_other_agents_key() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path();
+    fs::write(home.join("keys.json"), r#"{"AGENT-B":"key-of-b"}"#).unwrap();
+    fs::write(home.join("read.key"), "read").unwrap();
+    let fake = Fake::on(home, |seen| {
+        if seen.json()["op"] == "whose_run" {
+            Answer::ok(json!(["agent-a", "agent-b"]))
+        } else {
+            Answer::ok(json!({"known": false, "issues": []}))
+        }
+    });
+    let session = claude("run-1");
+    for (event, report) in [
+        (session.starts(home, "startup"), json!({"started": "new"})),
+        (session.ends(home, "other"), json!("ended")),
+        // The next start will look for agent-a. Don't leave agent-b waiting for it.
+        (session.ends(home, "clear"), json!("ended")),
+    ] {
+        let mut command = non(home, home);
+        command
+            .env("NON_TEST_LONGEST", "60")
+            .env("TMPDIR", home)
+            .env("NONLINEAR_AGENT", "agent-a")
+            .args(["hook", "--program", "claude"]);
+        let said = run(command, Some(event.to_string().as_bytes()));
+        assert_eq!(
+            (said.code, said.out.as_str(), said.err.as_str()),
+            (Some(0), "", "")
+        );
+        let asked = fake.asked();
+        let last = asked.last().unwrap();
+        assert_eq!(last.json()["op"], json!({"run": report}));
+        assert_eq!(last.header("authorization"), Some("Bearer key-of-b"));
+    }
+}
+
 /// The owner pastes a text that says the agent's name, and nothing in the folder or around
 /// the program does. The agent signs on with `--agent`, from inside its program. From then
 /// on its hooks count for it, by the run that its shift belongs to.
