@@ -343,7 +343,9 @@ The owner hasn't said yes to these yet. They are for any number of people. No dr
 | The people you share with, and one of them: three easy choices, and the table by kind behind its own line | `People`, `PeopleDark`, `Person`, `PersonMore` |
 | The window as one person gets it | `SeeAsThey` |
 | Who has what in one project, with nine people | `ProjectPeople` |
-| A room with people and agents, adding somebody, and what a person may ask your agents | `RoomPeople`, `RoomPeopleDark`, `RoomAdd`, `RoomRights` |
+| A room with people and agents: somebody asks an agent of the owner's and gets its answer, and somebody answers a question that an agent asked | `RoomPeople`, `RoomPeopleDark` |
+| Adding a person, and bringing in an agent of one's own | `RoomAdd`, `RoomAddAgent` |
+| Who can talk to one agent in a room, and the step of its own that lets others give it work | `RoomRights`, `RoomRightsWork` |
 | A conversation in a shared project that stays with you | `OnlyMe` |
 
 - **A person or an agent.** A person's face is the first letter of their name on a color of their own (`face`). An agent's face is a picture. So the two can't be mixed up at any size, and not without color either.
@@ -354,7 +356,11 @@ The owner hasn't said yes to these yet. They are for any number of people. No dr
 - **Faces fold up.** Four are shown, then "and 5 more". A list of people can be searched.
 - **The people are in one table**, `GETS` in `together.py`. Every drawing takes what somebody gets from it, so the same person gets the same on every page. Fred is the owner. The other eight are not in `AV` of `kit.py`, which holds the agents, so the check of sample names doesn't know them.
 - **Three easy choices** for one person: "Only what I pick", "Whole projects", "As much as possible". A new person starts at the first. `Person` shows Nora, who has whole projects. The table by kind is behind "More options". The third choice names its edge: "Everything that has no “Only me”."
-- **In a room**, what a person may ask your agents is "No" at first. The sentence about the plan stands beside the choice, not behind a press.
+- **In a room everybody can talk to every agent there**, whoever's agent it is, from the start. So the people in the list have no line about agents. Each agent says whose it is and what it does now, and an agent of the owner's says "Everybody can talk to it", with "Change". One small line says that answering others uses the owner's plan.
+- **An answer for somebody else** has one quiet line under it ("Jacob answered Tomas."). **A question that an agent asked in the room** and that somebody else answered says "Nora answered for you.", and the answer says whom it answered.
+- **Giving an agent work is a step of its own**, off at first (`whotalks`): for everybody in the room or for the ones that are ticked. What it means stands there while it is off, and "May I?" still comes to the owner. No rule of a company is said there: what the companies say about it is looked up before it is built.
+- **An agent that runs in another app** (Niddy, in Antigravity) has the quiet line "It could tell what it knows from elsewhere."
+- **Whoever brings in an agent** reads right there: "Everybody in this room can talk to it and answer its questions. That uses your plan."
 - `PageTogetherSmall` leaves out the tree of pages and the column at the right. The faces above the text stay.
 - The new tab "People" stands on Preferences (`prefs`) and on a project (`ProjectPeople`). The approved heads don't have it yet.
 

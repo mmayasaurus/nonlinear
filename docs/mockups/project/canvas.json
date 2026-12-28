@@ -4355,18 +4355,38 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "RoomRights.dc.html": {
+  "RoomAddAgent.dc.html": {
    "x": 4560,
    "y": 40010,
    "w": 1440,
    "h": 900,
-   "title": "What a person may ask your agents",
+   "title": "Bringing an agent into a room",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomRights.dc.html": {
+   "x": 6080,
+   "y": 40010,
+   "w": 1440,
+   "h": 900,
+   "title": "Who can talk to an agent in a room",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomRightsWork.dc.html": {
+   "x": 7600,
+   "y": 40010,
+   "w": 1440,
+   "h": 900,
+   "title": "Who can talk to an agent, and give it work",
    "page": "later",
    "expand": "fill",
    "is_interactive": true
   },
   "OnlyMe.dc.html": {
-   "x": 6080,
+   "x": 9120,
    "y": 40010,
    "w": 1440,
    "h": 900,
@@ -5813,7 +5833,9 @@
   "RoomPeople.dc.html",
   "RoomPeopleDark.dc.html",
   "RoomAdd.dc.html",
+  "RoomAddAgent.dc.html",
   "RoomRights.dc.html",
+  "RoomRightsWork.dc.html",
   "OnlyMe.dc.html",
   "CanvasAll.dc.html",
   "CanvasEmpty.dc.html",

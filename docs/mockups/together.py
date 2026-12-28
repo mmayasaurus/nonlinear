@@ -9,7 +9,7 @@ from chats import SMALL, UL, purpose
 from daily import CARET, DOWN, boardbody, page
 from needs_you import TICKS, realtick
 from more import tree
-from routing import B, card, changed, column, far, fold, intro, radiogroup, radios
+from routing import B, card, changed, column, far, flip, fold, intro, radiogroup, radios
 from teams import adding
 from screens import H2, MUT
 
@@ -273,68 +273,93 @@ def ProjectPeople():
     return page("Who has what in a project", p, sidebar(p, "board") + main(head + body))
 
 # ------------------------------------------------ People in a room
+# In a room everybody can talk to every agent there, whoever's agent it is: they ask it something and get its answer,
+# and they can answer a question that it asked in the room. Giving it work is a step of its own, and off at first.
 THEIRS = ("Tweed", "Violet skein", "Nora")  # an agent that somebody else brings: its name, its face, whose it is
-ASK = ["No", "Answer questions", "Also work"]  # what a person may ask the owner's agents. The first is how it is at first
-MAYASK = {"Nora": ASK[1], "Tomas": ASK[0]}
+TALK = ["Everybody in this room", "Only I"]  # who can talk to an agent of the owner's in a room. The first is how it is at first
+WORK = "Also give it work"
+OUTSIDE = ["Nothing", "Answer questions", "Also work"]  # what a person may ask the owner's agents outside of rooms
+ELSEWHERE = "It could tell what it knows from elsewhere."  # at an agent that runs in another app
+# the owner's agents in this room: what each does now, in which color, and whether it runs in another app
+OURS = [("Merino", "Working on NON-14", "--mut", False), ("Jacob", "Waiting on you", "--ask", False), ("Niddy", "In Antigravity. Has NON-34", "--mut", True)]
+INROOM = ["Fred", "Nora", "Tomas"]
 def theirs(p, size=36):
     """Somebody else's agent: its own picture, with the small face of its person."""
     name, pic, whose = THEIRS
     return f'<span style="position: relative; flex: none; display: flex; align-self: flex-start">{p.av(pic, size).replace(f"aria-label=\"{pic}\"", f"aria-label=\"{name}, an agent of {whose}\"")}<span style="position: absolute; right: -5px; bottom: -5px; display: flex; border-radius: 6px; box-shadow: 0 0 0 2px var(--ko)">{face(p, whose, round(size * .5))}</span></span>'
-def wrote(p, n, when, text, more=""):
+def wrote(p, n, when, text, more="", sub=""):
     """What a person or somebody else's agent said in a room. One's own agents and oneself are drawn as in every room."""
-    f, sub = (theirs(p), f"an agent of {THEIRS[2]}") if n == THEIRS[0] else (face(p, n, 36), "")
+    f, sub = (theirs(p), f"an agent of {THEIRS[2]}") if n == THEIRS[0] else (face(p, n, 36), sub)
     return f'<li style="position: relative; display: flex; gap: 12px">{f}<div style="flex: 1; min-width: 0"><div style="display: flex; align-items: baseline; gap: 8px"><span style="font-weight: 700">{n}</span>{f"<span style=\"{SMALL}; {MUT}\">{sub}</span>" if sub else ""}<span style="{SMALL}; {MUT}">{when}</span></div><p style="margin: 1px 0 0; max-width: 66ch; font-size: 15px; line-height: 1.5; text-wrap: pretty">{text}</p>{more}</div></li>'
 def inroom(p):
-    """Who is in the room. What each person may ask the owner's agents stands at them, always."""
-    def one(n, sub, more=""):
-        return f'<li style="display: flex; align-items: center; gap: 10px">{face(p, n, 30)}<span style="flex: 1; min-width: 0; line-height: 1.3"><span style="{B}">{"You" if n == "Fred" else n}</span><br><span style="{SMALL}; {MUT}">{sub}</span></span>{more}</li>'
-    change = lambda n: f'<button aria-haspopup="dialog" aria-label="What {n} may ask your agents: {MAYASK[n].lower()}. Change" style="border: 0; padding: 0; background: none; {SMALL}; font-weight: 600; color: var(--acc)">Change</button>'
-    asks = {ASK[0]: "Your agents: no orders", ASK[1]: "Your agents: answer questions", ASK[2]: "Your agents: work, too"}
-    people = one("Fred", "It is your room") + "".join(one(n, asks[MAYASK[n]], change(n)) for n in MAYASK)
-    mine = "".join(rooms.person(p, *m) for m in [("Merino", "Working on NON-14"), ("Jacob", "Waiting on you", "--ask")])
-    other = f'<li style="display: flex; align-items: center; gap: 10px">{theirs(p, 30)}<span style="flex: 1; min-width: 0; line-height: 1.3"><span style="{B}">{THEIRS[0]}</span><br><span style="{SMALL}; {MUT}">an agent of {THEIRS[2]}</span></span></li>'
+    """Who is in the room. People have a line about themselves. Each agent has whose it is and what it does now, and an agent of the owner's has who can talk to it."""
+    def one(n, sub):
+        return f'<li style="display: flex; align-items: center; gap: 10px">{face(p, n, 30)}<span style="flex: 1; min-width: 0; line-height: 1.3"><span style="{B}">{"You" if n == "Fred" else n}</span><br><span style="{SMALL}; {MUT}">{sub}</span></span></li>'
+    def mine(n, does, c, elsewhere):
+        change = f'<a href="RoomRights.dc.html" aria-label="Who can talk to {n} here: everybody in this room. Change" style="{SMALL}; font-weight: 600; color: var(--acc)">Change</a>' if n == "Jacob" else f'<button aria-haspopup="dialog" aria-label="Who can talk to {n} here: everybody in this room. Change" style="border: 0; padding: 0; background: none; {SMALL}; font-weight: 600; color: var(--acc)">Change</button>'
+        more = f'<span style="display: block; {SMALL}; {MUT}">{ELSEWHERE}</span>' if elsewhere else ""
+        return f'<li style="display: flex; gap: 10px">{p.av(n, 30)}<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="{B}">{n}</span> <span style="{SMALL}; {MUT}">{AV[n][0]}</span><span style="display: block; {SMALL}"><span style="{MUT}">Yours.</span> <span style="color: var({c}); {"" if c == "--mut" else B}">{does}</span></span><span style="display: flex; align-items: baseline; gap: 8px; {SMALL}"><span style="flex: 1; min-width: 0">Everybody can talk to it</span>{change}</span>{more}</span></li>'
+    people = one("Fred", "It is your room") + one("Nora", "Here now") + one("Tomas", "Here now")
+    other = f'<li style="display: flex; gap: 10px">{theirs(p, 30)}<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="{B}">{THEIRS[0]}</span><span style="display: block; {SMALL}; {MUT}">{THEIRS[2]}’s. On {THEIRS[2]}’s Mac and plan</span><span style="display: block; {SMALL}">Everybody can talk to it</span></span></li>'
     h = lambda t: f'<h2 style="margin: 0 0 10px; font-size: 14px; font-weight: 700">{t}</h2>'
-    lst = lambda rows: f'<ul style="{UL}; display: flex; flex-direction: column; gap: 11px">{rows}</ul>'
+    lst = lambda rows, gap=11: f'<ul style="{UL}; display: flex; flex-direction: column; gap: {gap}px">{rows}</ul>'
     add = f'<a href="RoomAdd.dc.html" style="{SEC}; align-self: flex-start">{p.ic("plus", 16)}Add somebody</a>'
-    note = f'<p style="margin: 0; padding-top: 16px; border-top: 1px solid var(--line); {SMALL}; line-height: 1.5; {MUT}">{THEIRS[0]} works on {THEIRS[2]}’s Mac and plan. What you write is news for it, and no order.</p>'
-    return f'<aside aria-label="In this room" style="--ko: var(--panel); flex: 0 0 286px; box-sizing: border-box; padding: 18px 16px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px; overflow: hidden">{add}<section>{h(f"People, {len(MAYASK) + 1}")}{lst(people)}</section><section>{h("Agents, 3")}{lst(mine + other)}</section>{note}</aside>'
+    note = f'<p style="margin: 0; padding-top: 14px; border-top: 1px solid var(--line); {SMALL}; line-height: 1.5; {MUT}">When your agents answer others, that uses your plan.</p>'
+    return f'<aside aria-label="In this room" style="--ko: var(--panel); flex: 0 0 286px; box-sizing: border-box; padding: 18px 16px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px; overflow: hidden">{add}<section>{h(f"People, {len(INROOM)}")}{lst(people)}</section><section>{h(f"Agents, {len(OURS) + 1}")}{lst("".join(mine(*m) for m in OURS) + other, 13)}</section>{note}</aside>'
 def roompage(p, over=""):
+    """Tomas asks an agent of the owner's and gets its answer. Nora answers a question that another one of them asked in this room."""
     items = [rooms.day("Today"),
-             wrote(p, "Nora", "2:02 PM", "I’ve read the plan for the move. Where do the labels end up?"),
-             rooms.msg(p, "Jacob", "2:03 PM", "On the page “How Linear sends issues”. 14 of the 60 labels come along.", rooms.note(p, "comment", "Jacob answered, because Nora may ask your agents questions.")),
-             wrote(p, THEIRS[0], "2:05 PM", "I can match the labels on Nora’s side while the import runs."),
-             rooms.msg(p, "Fred", "2:08 PM", "Good. Tomas, can you read that page before 4:00?"),
+             wrote(p, "Tomas", "2:02 PM", "@Jacob, how many of the 60 labels come along?"),
+             rooms.msg(p, "Jacob", "2:03 PM", "14 of them. The others are on the page “How Linear sends issues”.", rooms.note(p, "comment", "Jacob answered Tomas.")),
+             rooms.msg(p, "Merino", "2:05 PM", "A question before I go on: does a claim end after 30 quiet minutes, or after 60?", rooms.note(p, "check", "Nora answered for you.", c="--done")),
+             wrote(p, "Nora", "2:06 PM", "After 30. The page “How claims work” says so.", sub="answered Merino"),
+             wrote(p, THEIRS[0], "2:07 PM", "I can match the labels on Nora’s side while the import runs."),
+             rooms.msg(p, "Fred", "2:08 PM", "Thanks, Nora. Tomas, can you read that page before 4:00?"),
              wrote(p, "Tomas", "2:10 PM", "Yes. I’ll leave my comments on it."),
              f'<li role="status" style="display: flex; align-items: center; gap: 8px; {SMALL}; {MUT}">{face(p, "Nora", 20)}Nora is writing</li>']
-    body = rooms.talk(p, items, "Write to everybody in this room", "3 people and 3 agents read it. To reach one agent at its next step, write @ and the name.")
+    body = rooms.talk(p, items, "Write to everybody in this room", f"{len(INROOM)} people and {len(OURS) + 1} agents read it. To reach one agent at its next step, write @ and the name.", gap=17)
     return rooms.side(p, "board") + main(rooms.head_(p, "room") + f'<div style="flex: 1; min-height: 0; display: flex">{body}{inroom(p)}</div>') + over
 def RoomPeople(mode="Light"):
     p = Page()
     return page("A room with people and agents", p, roompage(p), mode=mode)
-def RoomAdd():
-    """People and agents in one list, people first. What the new one can read is asked each time."""
+def whotalks(p, n, work=False, some=(), short=False):
+    """Who can talk to one agent of the owner's in this room, and, as a step of its own, whether they can also give it work.
+    `work`: that step is turned on. `some`: only these people may, else everybody there. `short`: the sentence stands above already."""
+    who = f'<div style="display: flex; align-items: center; gap: 12px"><span style="{B}">Who can talk to it</span>{radios(p, f"Who can talk to {n} here", TALK[0], *TALK)}</div>' if short else radiogroup(f"Who can talk to {n} here", purpose(True, TALK[0], "They ask it something and get its answer, and they can answer its questions. That uses your plan."), purpose(False, TALK[1], "It answers nobody else in this room."), side=True)
+    means = "It then does on your Mac what they write: changing files, starting programs, taking an issue."
+    ticks = "".join(f'<label style="display: inline-flex; align-items: center; gap: 8px; min-height: 28px; margin-right: 18px; font-weight: 500">{realtick(p, x in some, size=17)}{x}</label>' for x in INROOM[1:])
+    whom = f'<div style="margin-top: 10px">{radiogroup("Who can give it work", purpose(not some, "Everybody in this room", "Also whoever comes in later."), purpose(bool(some), "Only the ones I tick", "", f"<div style=\"display: flex; flex-wrap: wrap; margin-top: 2px\">{ticks}</div>"), side=True)}<p style="margin: 9px 2px 0; {SMALL}; line-height: 1.5; {MUT}">“May I?” still comes to you, whoever gave it the work.</p></div>' if work else ""
+    step = f'<div style="padding: 12px 14px 13px; border: 1px solid var(--line); border-radius: 10px"><div style="display: flex; align-items: flex-start; gap: 12px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="{B}">{WORK}</span><span style="display: block; {SMALL}; margin-top: 2px; {"" if work else MUT}">{means}{"" if work else " For everybody here, or for the ones you tick."}</span></span><span style="flex: none; margin: -5px -8px 0 0">{flip(work, WORK)}</span></div>{whom}</div>'
+    return who + step
+def RoomAdd(agent=False):
+    """People and agents in one list, people first. What a person can read is asked each time. `agent`: one's own agent is brought in, and who can talk to it stands right there."""
     p = Page()
-    new = "Ines"
+    new = "Shetland" if agent else "Ines"
     def one(i, f, n, sub, on=False):
         return f'<li style="{"border-top: 1px solid var(--line)" if i else ""}{"; background: var(--soft); --ko: var(--soft)" if on else ""}"><label style="display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 14px 0 13px">{realtick(p, on, size=18)}{f}<span style="flex: 1; min-width: 0; {B}">{n}</span><span style="{SMALL}; {MUT}">{sub}</span></label></li>'
     h = lambda t: f'<li style="padding: 7px 14px 6px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}; {B}">{t}</li>'
-    rows = h("People").replace("border-top: 1px solid var(--line); ", "") + one(0, face(p, new, 26), new, summary(new).capitalize() + " so far", True) + one(1, face(p, "Ravi", 26), "Ravi", "1 page so far") + one(2, face(p, "Emeka", 26), "Emeka", "Gets all of this project")
-    rows += f'<li style="border-top: 1px solid var(--line)"><button style="{QUIET}; gap: 7px; margin: 5px 6px; color: var(--ink)">{p.ic("plus", 16)}Invite somebody</button></li>'
-    rows += h("Agents") + one(0, p.av("Shetland", 26), "Shetland", "Yours") + one(1, p.av("Weld", 26), "Weld", "Yours")
+    if agent:
+        rows = h("Agents").replace("border-top: 1px solid var(--line); ", "") + one(0, p.av("Shetland", 26), "Shetland", "Yours", True)
+        typed = find("Find a person or an agent", 300).replace(f"{MUT}\">Find a person or an agent", "\">She")
+        below = f'<div style="display: flex; flex-direction: column; gap: 10px"><p style="margin: 0; line-height: 1.5; text-wrap: pretty"><strong>Everybody in this room can talk to it and answer its questions.</strong> That uses your plan.</p>{whotalks(p, new, short=True)}</div>'
+    else:
+        rows = h("People").replace("border-top: 1px solid var(--line); ", "") + one(0, face(p, new, 26), new, summary(new).capitalize() + " so far", True) + one(1, face(p, "Ravi", 26), "Ravi", "1 page so far") + one(2, face(p, "Emeka", 26), "Emeka", "Gets all of this project")
+        rows += f'<li style="border-top: 1px solid var(--line)"><button style="{QUIET}; gap: 7px; margin: 5px 6px; color: var(--ink)">{p.ic("plus", 16)}Invite somebody</button></li>'
+        rows += h("Agents") + one(0, p.av("Shetland", 26), "Shetland", "Yours") + one(1, p.av("Weld", 26), "Weld", "Yours")
+        typed = find("Find a person or an agent", 300)
+        since = radiogroup(f"What {new} can read", purpose(True, "From now on", "Only what is written after this."), purpose(False, "From the start", "Everything in this room. It is looked through first, and what that finds waits for you."), side=True)
+        below = f'<div><h3 style="margin: 0 0 7px; font-size: 14px; font-weight: 700">What can {new} read?</h3>{since}</div>'
     lst = f'<ul aria-label="Who to add" style="{UL}; border: 1px solid var(--line); border-radius: 10px; overflow: hidden">{rows}</ul>'
-    since = radiogroup(f"What {new} can read", purpose(True, "From now on", "Only what is written after this."), purpose(False, "From the start", "Everything in this room. It is looked through first, and what that finds waits for you."), side=True)
-    body = f'<div style="padding: 14px 20px 19px; display: flex; flex-direction: column; gap: 14px">{find("Find a person or an agent", 300)}{lst}<div><h3 style="margin: 0 0 7px; font-size: 14px; font-weight: 700">What can {new} read?</h3>{since}</div></div>'
-    d = dialog("Add somebody to this room", 580, title("Add somebody to this room") + body + footer(f"You can take somebody out at any time. What they have read stays theirs.", "Cancel", f'<button style="{PRIM}">Add {new}</button>'))
-    return page("Adding somebody to a room", p, roompage(p, veil(d, 70)), extra_css=TICKS)
-def RoomRights():
-    """What a person may ask the owner's agents. At first nothing, and the price of more stands beside the choice."""
+    body = f'<div style="padding: 14px 20px 19px; display: flex; flex-direction: column; gap: 14px">{typed}{lst}{below}</div>'
+    d = dialog("Add somebody to this room", 580, title("Add somebody to this room") + body + footer("You can take it out at any time." if agent else "You can take somebody out at any time. What they have read stays theirs.", "Cancel", f'<button style="{PRIM}">Add {new}</button>'))
+    return page("Bringing an agent into a room" if agent else "Adding somebody to a room", p, roompage(p, veil(d, 110 if agent else 70)), extra_css=TICKS)
+def RoomRights(work=False):
+    """It belongs to an agent: who can talk to it in this room. Giving it work is a step of its own below, off at first."""
     p = Page()
-    n = "Tomas"
-    three = radiogroup(f"What {n} may ask your agents", purpose(MAYASK[n] == ASK[0], ASK[0], f"What {n} writes is news for your agents, and no order."), purpose(MAYASK[n] == ASK[1], ASK[1], "An agent reads, answers, and changes nothing."), purpose(MAYASK[n] == ASK[2], ASK[2], f"An agent does what {n} asks, as far as it may do that for you."))
-    costs = f'<p style="margin: 0 2px; line-height: 1.5; text-wrap: pretty"><strong>The second and the third use your plan,</strong> and what {n} writes is then an order for your agent.</p>'
-    body = f'<div style="padding: 15px 20px 19px; display: flex; flex-direction: column; gap: 14px">{three}{costs}</div>'
-    d = dialog(f"What may {n} ask your agents?", 560, title(f"What may {n} ask your agents?", "In this room.") + body + footer("You can change this at any time.", "Cancel", f'<button style="{PRIM}">Save</button>'))
-    return page("What a person may ask your agents", p, roompage(p, veil(d, 150)))
+    n = "Jacob"
+    body = f'<div style="padding: 15px 20px 19px; display: flex; flex-direction: column; gap: 12px">{whotalks(p, n, work, ("Nora",) if work else ())}</div>'
+    d = dialog(f"Who can talk to {n} here?", 580, title(f"Who can talk to {n} here?", "In this room. Each of your agents has its own.") + body + footer("You can change this at any time.", "Cancel", f'<button style="{PRIM}">Save</button>'))
+    return page("Who can talk to an agent, and give it work" if work else "Who can talk to an agent in a room", p, roompage(p, veil(d, 120 if work else 170)), extra_css=TICKS)
 
 # ------------------------------------------------ Only me
 def OnlyMe():
@@ -349,5 +374,5 @@ def OnlyMe():
 W = [[("PageTogether", "A page with several people in it", PageTogether, False), ("PageTogetherDark", "A page with several people in it, dark", lambda: PageTogether(mode="Dark"), False), ("PageTogetherSmall", "A page with several people in it, small window", lambda: PageTogether(True), True)],
      [("PageAlone", "The line is gone", PageAlone, False), ("PageBack", "Connected again, and joined", lambda: PageAlone(True), False), ("PageSince", "Since you were last here", PageSince, False), ("CanvasTogether", "A canvas with several people on it", CanvasTogether, False)],
      [("People", "People", People, False), ("PeopleDark", "People, dark", lambda: People("Dark"), False), ("Person", "One person", Person, False), ("PersonMore", "One person, with the table by kind", lambda: Person(True), False), ("SeeAsThey", "See it as they do", SeeAsThey, False), ("ProjectPeople", "Who has what in a project", ProjectPeople, False)],
-     [("RoomPeople", "A room with people and agents", RoomPeople, False), ("RoomPeopleDark", "A room with people and agents, dark", lambda: RoomPeople("Dark"), False), ("RoomAdd", "Adding somebody to a room", RoomAdd, False), ("RoomRights", "What a person may ask your agents", RoomRights, False), ("OnlyMe", "A conversation in a project that is shared", OnlyMe, False)]]
+     [("RoomPeople", "A room with people and agents", RoomPeople, False), ("RoomPeopleDark", "A room with people and agents, dark", lambda: RoomPeople("Dark"), False), ("RoomAdd", "Adding somebody to a room", RoomAdd, False), ("RoomAddAgent", "Bringing an agent into a room", lambda: RoomAdd(True), False), ("RoomRights", "Who can talk to an agent in a room", RoomRights, False), ("RoomRightsWork", "Who can talk to an agent, and give it work", lambda: RoomRights(True), False), ("OnlyMe", "A conversation in a project that is shared", OnlyMe, False)]]
 WP = [[("PhonePage", "A page with several people in it", PhonePage, phone.SIZE)]]
