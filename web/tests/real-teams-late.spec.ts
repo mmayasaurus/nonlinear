@@ -329,7 +329,20 @@ test.describe('while Nonlinear is away', () => {
     for (const of of [general, list]) await expect(of.getByRole('main').getByText(/Kept only|isn’t saved/)).toHaveCount(0)
   })
 
-  test('a name that a new page finds half written says so, with a button that saves it', async ({ nonlinear, openWindow }) => {
+  test('a field in a window that is over hears that it was left, and says that its words aren’t saved', async ({ nonlinear, openWindow }) => {
+    const of = await openWindow({ path: '/team/TST/settings', mayComplain: true })
+    await field(of, 'Name').fill('Wool')
+    await isKept(nonlinear, 'Wool')
+    await nonlinear.stop()
+    await nonlinear.startAgain({ key: `nlw_${'b'.repeat(43)}` })
+    await expect(of.getByRole('status', { name: 'This window can’t save anything any more' })).toBeVisible()
+    await expect(field(of, 'Name')).toBeFocused()
+    await of.keyboard.press('Tab')
+    await expect(of.getByText('This isn’t saved yet.')).toBeVisible()
+    await expect(field(of, 'Name')).toHaveValue('Wool')
+  })
+
+  test('a name that a new page finds half written says so, with a button that saves it',async ({ nonlinear, openWindow }) => {
     await label(nonlinear, 'Old idea')
     const general = await openWindow({ path: '/team/TST/settings', mayComplain: true })
     const list = await openWindow({ path: page.labels, mayComplain: true })
@@ -410,6 +423,22 @@ test.describe('words whose place has gone', () => {
     await expect(lost(of)).toContainText('Blue, I thi')
     // It is there itself, too, with what was answered.
     await expect(of.getByRole('option', { name: /Blue or green/ })).toContainText('Green.')
+  })
+
+  test('words for an old question that come from another window wait until the window knows that question', async ({ nonlinear, openWindow }) => {
+    const agent = await nonlinear.asAgent('agent-a')
+    const issue = await file(nonlinear.call, 'Dye the wool')
+    const id = await ask(agent, issue, 'Blue or green?')
+    await nonlinear.call({ owner: { answer: { ask: id, answer: 'Green.' } } })
+    const of = await openWindow({ path: '/waiting', mayComplain: true })
+    await expect(of.getByText('Nothing waits for you')).toBeVisible()
+    const held = await hold(of, `{"view":{"id":"${issue}"}}`, { times: 9 })
+    await nonlinear.call({ window: { set_draft: { key: `draft.${issue}.answer ${String(id)}`, copied_to: null, there: null, value: { from: '', text: 'Blue, I thi' } } } })
+    // It asks the issue for that question, so it has the words by now.
+    await held.isHeld()
+    await expect(lost(of)).toHaveCount(0)
+    held.go('on')
+    await expect(lost(of)).toContainText('as an answer to “Blue or green?”, which is over')
   })
 
   test('the name of a label or a group that has gone is still there to read, after a reload too', async ({ nonlinear, openWindow }) => {
