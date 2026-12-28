@@ -1709,6 +1709,30 @@ for (const when of ['before', 'after'] as const) {
   })
 }
 
+for (const then of ['goes on writing', 'sends it'] as const) {
+  test(`the server takes the half of a word along by itself, and whoever wrote it ${then}: it is nobody else’s`, async () => {
+    const server = one()
+    const store = await open(server)
+    server.byHand.add('set_draft')
+    store.write('TST-1', 'comment', 'Hello th')
+    await until('the draft to be on its way', () => server.held.length === 1)
+    const [first] = server.held
+    server.byHand.clear()
+    // As the server does it, here by another window: what it had under the old ID has the new one.
+    const other = await open(server)
+    other.write('OTH-1', 'comment', 'Hello th')
+    await until('it to be there', () => server.drafts.has('draft.OTH-1.comment'))
+    await learnsTheNewId(server, store)
+    store.write('TST-1', 'comment', 'Hello there')
+    if (then === 'sends it') store.putAway('TST-1', 'comment', 'Hello there')
+    first?.answer()
+    const left = () => [...server.drafts].map(([key, { value }]) => [key, (value as { text?: string }).text])
+    const wanted = then === 'sends it' ? [] : [['draft.OTH-1.comment', 'Hello there']]
+    await until('only the whole to be left', () => !store.hasUnsaved() && JSON.stringify(left()) === JSON.stringify(wanted))
+    expect(store.drafts('OTH-1').drafts['comment']?.text).toBe(then === 'sends it' ? undefined : 'Hello there')
+  })
+}
+
 test('a draft that was taken along and sent doesn’t come back from under the old ID', async () => {
   const server = one()
   const store = await open(server)

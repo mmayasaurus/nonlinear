@@ -228,8 +228,9 @@ export class Store {
   /** What this window sent as the draft of a key, the last ones. */
   readonly #wrote = new Map<string, readonly string[]>()
   /** Drafts under an old ID whose words this window took along to the ID of now, by their key:
-      all that they were. Under the old one the server can still get, or give, an earlier half. */
-  readonly #tookAlong = new Map<string, ReadonlySet<string>>()
+      all that they were. Under the old one the server can still get, or give, an earlier half.
+      `isOver`: this window has sent or thrown away what became of them. */
+  readonly #tookAlong = new Map<string, { texts: ReadonlySet<string>; isOver: boolean }>()
   /** Files that are on their way to the server. */
   #files = 0
   /** What isn't saved and isn't in the line, by numbers that no call of the line has. */
@@ -1286,14 +1287,14 @@ export class Store {
       if (!place || !draft) continue
       clearTimeout(timer)
       this.#typing.delete(key)
-      this.#takeOne(key, place, draft)
+      this.#takeOne(key, place, draft, true)
     }
     // What was sent and has no answer yet is still a draft that a field shows. It doesn't wait for
     // the answer: the next letter would begin anew.
     for (const key of [...this.#seen.prefs.keys()]) {
       const place = this.#tookAlong.has(key) ? undefined : places(key)
       const draft = place && asDraft(this.#line.newestOf(key)?.value)
-      if (place && draft) this.#takeOne(key, place, draft)
+      if (place && draft) this.#takeOne(key, place, draft, true)
     }
     for (const { key, value } of this.#draftsSaid) {
       const [place, draft] = [places(key), asDraft(value)]
@@ -1303,7 +1304,9 @@ export class Store {
       // The save asks for this draft again. Only the copy read back from the server
       // lets us put the old one away, even if another window made the copy.
       const saved = asDraft(this.#saidDraft(to))
-      if (this.#tookAlong.get(key)?.has(draft.text)) {
+      const took = this.#tookAlong.get(key)
+      // Unless the ID of now has nothing, and nobody here did that: then this is the only copy.
+      if (took?.texts.has(draft.text) && (saved || took.isOver || this.#typing.has(to) || this.#line.newestOf(to))) {
         // Its words went along already, and somebody may have written on, or sent them.
         // The old one stays until the new one is safe, and that needn't wait for a pause.
         this.#saveDraft(to)
@@ -1321,16 +1324,36 @@ export class Store {
         }
         continue
       }
-      this.#takeOne(key, place, draft)
+      this.#takeOne(key, place, draft, false)
       // Nobody is typing this one: there is no pause to wait for.
       this.#saveDraft(to)
     }
   }
 
   /** Takes one along to the ID of now. */
-  #takeOne(key: string, { about, name }: { about: string; name: string }, draft: Draft) {
-    this.#tookAlong.set(key, new Set([...(this.#wrote.get(key) ?? []), draft.text]))
-    this.#keepDraft(about, name, draft)
+  #takeOne(key: string, { about, name }: { about: string; name: string }, draft: Draft, isMine: boolean) {
+    const wrote = [...(this.#wrote.get(key) ?? []), ...(isMine ? [draft.text] : [])]
+    this.#tookAlong.set(key, { texts: new Set([...wrote, draft.text]), isOver: false })
+    if (!wrote.includes(draft.text)) {
+      this.#keepDraft(about, name, draft)
+      return
+    }
+    const to = `${DRAFT}${about}.${name}`
+    // The server takes along what it has, too, and that can be an earlier half of the same.
+    const half = wrote.lastIndexOf(this.#draftNow(to)?.text ?? '')
+    if (half < 0) this.#keepDraft(about, name, draft)
+    else if (half < wrote.lastIndexOf(draft.text)) this.#setDraft(to, draft)
+  }
+
+  /** Whether a text under the ID of now is what this window wrote itself under an old one. */
+  #isOwnHalf(key: string, text: string): boolean {
+    return [...this.#tookAlong].some(([old]) => this.#isOldOf(old, key) && this.#wrote.get(old)?.includes(text) === true)
+  }
+
+  /** Whether a draft had this key before its issue got the ID of the other one. */
+  #isOldOf(old: string, key: string): boolean {
+    const [was, is] = [draftPlace(old), draftPlace(key)]
+    return old !== key && was.name === is.name && this.#calledNow(was.about) === is.about
   }
 
   /** A draft as it is at this moment, with the last letter. */
@@ -1372,8 +1395,10 @@ export class Store {
     // What this window has by now: the last letter, or a newer text that waits to be sent.
     const typing = this.#typing.get(key)
     const [here, theirs] = [asDraft(typing ? typing.value : mine), asDraft(now)]
+    // It is no other window's: the server took it along when the issue went to another team.
+    const isOwn = theirs !== undefined && this.#isOwnHalf(key, theirs.text)
     const both = (): Draft | undefined => {
-      if (!here || !theirs || theirs.text.trim() === '') return here
+      if (!here || !theirs || theirs.text.trim() === '' || isOwn) return here
       if (isKeptIn(theirs.text, here.text)) return undefined
       if (isKeptIn(here.text, theirs.text)) return here
       return { from: theirs.from, text: bothTexts(theirs.text, here.text, draftPlace(key).name) }
@@ -1382,7 +1407,10 @@ export class Store {
     clearTimeout(typing?.timer)
     this.#typing.delete(key)
     this.#line.passed(key)
-    if (!kept) return
+    if (!kept) {
+      if (isOwn && !here) this.#putAway(key)
+      return
+    }
     this.#setDraft(key, kept)
     if (here && theirs && kept !== here) this.#joined.set(key, { text: kept.text, mine: here.text, theirs: theirs.text })
     this.#saveDraft(key)
@@ -1448,6 +1476,7 @@ export class Store {
   #setDraft(key: string, value: Draft | null) {
     // Somebody writes there anew, as after the issue went back.
     if (value) this.#tookAlong.delete(key)
+    for (const [old, took] of this.#tookAlong) if (this.#isOldOf(old, key)) this.#tookAlong.set(old, { ...took, isOver: value === null })
     clearTimeout(this.#typing.get(key)?.timer)
     const save = () => {
       this.#saveDraft(key)
