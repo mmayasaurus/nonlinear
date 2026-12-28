@@ -192,7 +192,7 @@ impl Limits {
     /// Until when nobody may ask, if that isn't over.
     fn until(&mut self, now: Ms) -> Option<Ms> {
         // One that is further ahead than any wait can be comes from a clock that was set back.
-        let holds = |until: &Ms| (now..=now + DAY).contains(until) && *until > now;
+        let holds = |until: &Ms| (now..=now.saturating_add(DAY)).contains(until) && *until > now;
         self.used_up.retain(|_, until| holds(until));
         self.pause = self.pause.filter(holds);
         self.used_up.values().copied().chain(self.pause).max()
@@ -206,7 +206,8 @@ impl Limits {
             let wait = reset.saturating_mul(1000).saturating_sub(theirs);
             let name = answer.header("x-ratelimit-resource").unwrap_or_default();
             // One second more, because it is given in whole ones.
-            let until = now + (wait.max(0) + 1000).min(DAY);
+            let wait = wait.max(0).saturating_add(1000).min(DAY);
+            let until = now.saturating_add(wait);
             self.used_up.insert((name.to_owned(), reset), until);
         }
     }
@@ -220,11 +221,11 @@ impl Limits {
                 let (before, over) = self.unclear;
                 let times = if now - over > HOUR { 0 } else { before };
                 let wait = (MINUTE << times.min(6)).min(HOUR);
-                self.unclear = (times.saturating_add(1), now + wait);
+                self.unclear = (times.saturating_add(1), now.saturating_add(wait));
                 wait
             }
         };
-        self.pause = Some(now + wait);
+        self.pause = Some(now.saturating_add(wait));
     }
 }
 

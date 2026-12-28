@@ -48,6 +48,30 @@ fn an_answer_is_worth_something_only_right_after_it_was_asked_for() {
     assert!(!is_stale(-HOUR, second));
 }
 
+/// However odd what GitHub says is, and whatever the clocks say.
+#[test]
+fn no_time_goes_over_the_end() {
+    let used_up = |date: &str| {
+        let largest = i64::MAX;
+        refusal(&format!(
+            "Date: {date}\r\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Resource: core\r\n\
+             X-RateLimit-Reset: {largest}"
+        ))
+    };
+    let mut limits = Limits::default();
+    limits.note(&used_up("Thu, 01 Jan 1970 00:00:00 GMT"), NOW);
+    assert_eq!(limits.until(NOW), Some(NOW + DAY));
+    // Nobody waits for a time that can't be told, but nothing breaks either.
+    let end = Ms::MAX - 5;
+    let mut limits = Limits::default();
+    limits.note(&used_up("Sun, 27 Dec 2026 01:00:00 GMT"), end);
+    limits.refused(&refusal("Retry-After: 3600"), end);
+    assert_eq!(limits.until(end), Some(Ms::MAX));
+    let mut limits = Limits::default();
+    limits.refused(&refusal("X-Nothing: 1"), end);
+    assert_eq!(limits.until(end), Some(Ms::MAX));
+}
+
 #[test]
 fn no_answer_can_ask_for_more_than_a_day() {
     for seconds in ["86401", "10000000", "9223372036854775807"] {
