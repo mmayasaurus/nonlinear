@@ -7,7 +7,7 @@ import { Ask } from '../../parts/popup.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { endings, type Ending } from './ends.ts'
+import { confirmed, endings, type Ending } from './ends.ts'
 import { finishes } from './flags.ts'
 import type { Known } from './view.ts'
 import { Face, statusOf, whoName } from './words.tsx'
@@ -80,7 +80,7 @@ export function ClaimQuestion({ rows, shown, known, onEdit, returnTo, off, child
           on={asked.on}
           onAnswer={(isYes) => {
             setAsked(null)
-            if (isYes) onEdit(asked.edits)
+            if (isYes) onEdit(confirmed(edits, ends))
           }}
         />
       )}
@@ -91,7 +91,7 @@ export function ClaimQuestion({ rows, shown, known, onEdit, returnTo, off, child
 /** What the question is about, for telling whether it still is: who has which of them, and how
     many would change. */
 function whoHas(ends: readonly Ending[], edits: readonly Edit[]): string {
-  return `${ends.map(({ row, crew }) => `${row.id} ${crew}`).join(', ')} of ${String(edits.length)}`
+  return `${ends.map(({ row, crew }) => `${row.id} ${crew} ${String(row.claim?.since)}`).join(', ')} of ${String(edits.length)}`
 }
 
 function goneSaid(edits: readonly Edit[], rows: readonly IssueRow[]): string {

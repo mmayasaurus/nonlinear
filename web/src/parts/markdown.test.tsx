@@ -1069,6 +1069,9 @@ test('what only looks like code is counted like anything else', () => {
 })
 
 test('a list that people really write is never too much', () => {
+  // This asks how much a text may have, so the clock stands still. On a busy computer the
+  // parser would run out of time instead.
+  vi.spyOn(performance, 'now').mockReturnValue(9_000_000)
   const list = Array.from({ length: 12 }, (_, i) => `${'  '.repeat(i)}- level ${String(i)}`).join('\n')
   expect(drawn(list)).not.toContain('markdown-written')
   const names = `| Name | What it does |\n|---|---|\n${'| `name` | It does **this**, see [here](https://example.com/a) |\n'.repeat(60)}`

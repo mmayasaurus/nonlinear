@@ -4,6 +4,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::slice;
 
 use common::asked::{undo, undo_anyway};
@@ -108,9 +109,12 @@ fn an_issue_that_is_named_by_its_old_id_and_its_new_one_goes_once() {
     let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let old = b.issue("Moves");
-    let moved = b
-        .store
-        .move_to_team(&owner_ctx(), slice::from_ref(&old), "OTH");
+    let moved = b.store.move_to_team(
+        &owner_ctx(),
+        slice::from_ref(&old),
+        "OTH",
+        &b.shown_all(slice::from_ref(&old)),
+    );
     let new = moved.unwrap().issues.remove(0).to;
     let before = all_there_is(&b);
     let both = these(&[(TrashKind::Issue, &old), (TrashKind::Issue, &new)]);
@@ -508,9 +512,12 @@ fn a_claim_that_began_since_only_ends_once_the_owner_knows() {
             b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
             let (id, a) = (b.issue("One"), agent_in(b, "agent-a", &["OTH"]));
             dragged(b, &id, "progress");
-            let moved = b
-                .store
-                .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH");
+            let moved = b.store.move_to_team(
+                &owner_ctx(),
+                slice::from_ref(&id),
+                "OTH",
+                &b.shown_all(slice::from_ref(&id)),
+            );
             let (event, there) = (newest_event(b), moved.unwrap().issues.remove(0).to);
             b.store.claim(&a.ctx(), &there, false, &[]).unwrap();
             (event, there, id, a, false)
@@ -791,7 +798,12 @@ fn an_issue_that_is_opened_again_belongs_to_nobody_who_is_retired() {
         let both = add(json!(["owner", "agent-a", "agent-z"]));
         set(&b, &id, Field::Owners, json!(null), both).unwrap();
         if way == "a move is taken back" {
-            let moved = b.store.move_to_team(&owner_ctx(), &[id], "OTH");
+            let moved = b.store.move_to_team(
+                &owner_ctx(),
+                std::slice::from_ref(&id),
+                "OTH",
+                &b.shown_all(std::slice::from_ref(&id)),
+            );
             id = moved.unwrap().issues.remove(0).to;
         }
         let team = &id[..3];
@@ -1144,7 +1156,12 @@ fn a_team_goes_with_what_came_in_since_only_once_the_owner_knows() {
     let back = back.events[0];
 
     let filed = file("Filed since");
-    let moved = b.store.move_to_team(&owner(), &[moves], "OTH");
+    let moved = b.store.move_to_team(
+        &owner(),
+        std::slice::from_ref(&moves),
+        "OTH",
+        &b.shown_all(std::slice::from_ref(&moves)),
+    );
     let moved = moved.unwrap().issues.remove(0).to;
     put_back(&b, TrashKind::Issue, &by_itself);
     let project = theirs("New");
@@ -1159,9 +1176,12 @@ fn a_team_goes_with_what_came_in_since_only_once_the_owner_knows() {
     ]);
     b.store.trash_all(&owner(), &to_trash(&away)).unwrap();
     b.store.put_all_back(&owner(), &away).unwrap();
-    let left = b
-        .store
-        .move_to_team(&owner(), slice::from_ref(&stays), "TST");
+    let left = b.store.move_to_team(
+        &owner(),
+        slice::from_ref(&stays),
+        "TST",
+        &b.shown_all(slice::from_ref(&stays)),
+    );
     left.unwrap();
     b.store.undo(&owner(), newest_event(&b), None).unwrap();
     assert!(b.store.view_issue(&stays).is_ok());
@@ -1917,7 +1937,9 @@ fn whatever_can_be_taken_back_answers_with_its_events() {
     let calls: [(&str, &dyn Fn() -> Vec<i64>); 9] = [
         ("edit", &|| store.edit(&owner(), &title).unwrap()),
         ("place", &|| {
-            store.place(&owner(), &one, todo, review, None).unwrap()
+            store
+                .place(&owner(), &one, todo, review, None, None)
+                .unwrap()
         }),
         ("relate", &|| {
             store.relate(&owner(), &one, "blocks", &two).unwrap()
@@ -1937,7 +1959,12 @@ fn whatever_can_be_taken_back_answers_with_its_events() {
         }),
         ("move_to_team", &|| {
             let moved = store
-                .move_to_team(&owner(), std::slice::from_ref(&one), "OTH")
+                .move_to_team(
+                    &owner(),
+                    std::slice::from_ref(&one),
+                    "OTH",
+                    &Default::default(),
+                )
                 .unwrap();
             assert_eq!(moved.issues[0].to, "OTH-1");
             moved.events
@@ -1985,7 +2012,12 @@ fn whatever_can_be_taken_back_answers_with_its_events() {
         [0; 0]
     );
     let there = store
-        .move_to_team(&owner(), std::slice::from_ref(&one), "TST")
+        .move_to_team(
+            &owner(),
+            std::slice::from_ref(&one),
+            "TST",
+            &Default::default(),
+        )
         .unwrap();
     assert_eq!((there.events, there.issues), (vec![], vec![]));
 }
@@ -2075,7 +2107,12 @@ fn whatever_comes_back_with_two_labels_of_a_group_for_one_is_refused() {
 
 /// The issue moves to the team OTH. Gives back the number of the event.
 fn moved(b: &Bench, id: &str) -> i64 {
-    let moved = b.store.move_to_team(&owner_ctx(), &[id.to_owned()], "OTH");
+    let moved = b.store.move_to_team(
+        &owner_ctx(),
+        &[id.to_owned()],
+        "OTH",
+        &b.shown_all(&[id.to_owned()]),
+    );
     moved.unwrap().events[0]
 }
 
@@ -2276,7 +2313,10 @@ fn why_an_issue_was_stuck_comes_back_when_the_way_back_of_a_move_is_taken_back()
             b.store.set_status(&owner_ctx(), id, kind).unwrap();
         };
         to(&id, "canceled");
-        let moved = b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+        // Nobody has it, so nobody was shown.
+        let nobody = Default::default();
+        let moved = b.store.move_to_team(&owner_ctx(), &[id], "OTH", &nobody);
+        let moved = moved.unwrap();
         to("OTH-1", "todo");
         let a = b.agent("agent-a", "one");
         b.store.stuck(&a.ctx(), "OTH-1", Some("Hm.")).unwrap();
@@ -2363,9 +2403,9 @@ fn when_an_issue_was_finished_again_since_a_move_stays_unless_the_owner_is_asked
         let id = b.issue("An issue");
         let first = to(&id, "done");
         b.clock.advance(1000);
-        let moved = b
-            .store
-            .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH");
+        let moved =
+            b.store
+                .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH", &BTreeMap::new());
         let moved = moved.unwrap();
         let there = moved.issues[0].to.clone();
         assert_eq!(finished(&there), first);
@@ -2387,7 +2427,9 @@ fn when_an_issue_was_finished_again_since_a_move_stays_unless_the_owner_is_asked
     to(&there, "todo");
     let second = to(&there, "done");
     let on = [there.clone()];
-    b.store.move_to_team(&owner_ctx(), &on, "THI").unwrap();
+    b.store
+        .move_to_team(&owner_ctx(), &on, "THI", &BTreeMap::new())
+        .unwrap();
     undo_anyway(&b, event).unwrap();
     assert_eq!(finished(&id), second);
 
@@ -2404,7 +2446,9 @@ fn when_an_issue_was_finished_again_since_a_move_stays_unless_the_owner_is_asked
     // The same, and then it went on to a third team. So the question is only about the team.
     let (id, there, event, first) = finished_and_moved();
     to(&there, "canceled");
-    b.store.move_to_team(&owner_ctx(), &[there], "THI").unwrap();
+    b.store
+        .move_to_team(&owner_ctx(), &[there], "THI", &BTreeMap::new())
+        .unwrap();
     undo_anyway(&b, event).unwrap();
     assert_eq!(finished(&id), first);
 
@@ -2414,7 +2458,8 @@ fn when_an_issue_was_finished_again_since_a_move_stays_unless_the_owner_is_asked
     let (id, there, event, first) = finished_and_moved();
     drag(&b, &there, released, None).unwrap();
     let second = finished(&there);
-    assert!(second > first);
+    // That is still the same end.
+    assert_eq!(second, first);
     b.clock.advance(1000);
     let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(finished(&id), first);
@@ -3006,7 +3051,9 @@ fn a_level_that_goes_with_a_later_part_of_the_step_isnt_said_to_stay() {
     look(&b, "OTH-1", false);
     let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(pair(&b, &id), by_the_owner());
-    b.store.move_to_team(&owner_ctx(), &[id], "THR").unwrap();
+    b.store
+        .move_to_team(&owner_ctx(), &[id], "THR", &BTreeMap::new())
+        .unwrap();
     assert_eq!(pair(&b, "THR-1"), by_the_owner());
 
     let undone = undo_anyway(&b, undone.events[0]).unwrap();

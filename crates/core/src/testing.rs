@@ -2,7 +2,7 @@
 //! controls.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -21,8 +21,8 @@ use crate::backup_make::DATABASE;
 pub use crate::disk::nothing_waits_for_the_disk;
 use crate::edit::{Purpose, edit_in};
 use crate::{
-    Actor, Clock, CoreError, Ctx, Edit, Home, Ms, NewCrew, NewIssue, ShownInTrash, SignOn, Spot,
-    Store, TrashId, Tx,
+    Actor, Clock, CoreError, Ctx, Edit, Had, Home, Ms, NewCrew, NewIssue, Rows, ShownInTrash,
+    SignOn, Spot, Store, TrashId, Tx,
 };
 
 /// A clock that moves only when told to.
@@ -205,10 +205,31 @@ impl Bench {
             done_means: Vec::new(),
             touches: Vec::new(),
             outside: false,
+            status: None,
+            owners: Vec::new(),
+            due_on: None,
+            files: Vec::new(),
         };
         self.store
             .create_issue(&owner_ctx(), new, true)
             .expect("an issue")
+    }
+
+    /// Who has an issue, as its card shows it: what the owner sends along with a change that
+    /// ends the claim.
+    pub fn shown(&self, id: &str) -> Option<Had> {
+        let page = self.store.rows(Rows::These(vec![id.into()])).ok()?;
+        let claim = page.rows.first()?.claim.clone()?;
+        Some(Had {
+            crew: claim.crew,
+            since: claim.since,
+        })
+    }
+
+    /// The same for several issues, by their IDs. Those that nobody has are left out.
+    pub fn shown_all(&self, ids: &[String]) -> BTreeMap<String, Had> {
+        let shown = |id: &String| Some((id.clone(), self.shown(id)?));
+        ids.iter().filter_map(shown).collect()
     }
 
     /// Time passes in 30-second steps, with the housekeeping running.

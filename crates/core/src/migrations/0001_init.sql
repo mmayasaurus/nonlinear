@@ -199,3 +199,60 @@ CREATE INDEX issues_of_pull ON issue_pulls(pull_id);
 -- nowhere, so whoever had the issue then may have pushed them.
 CREATE TABLE pull_commits(pull_id INTEGER NOT NULL REFERENCES pull_requests, after INTEGER NOT NULL, seen_at INTEGER NOT NULL) STRICT;
 CREATE INDEX commits_of_pull ON pull_commits(pull_id);
+-- ---- Usage and stats ----
+--
+-- Readings: nobody decides them, so none of these has an event. No word of a conversation, no path and no account's
+-- name is ever in here.
+CREATE TABLE limit_readings(account TEXT NOT NULL,             -- the program, and behind a slash the number of its account,
+  name TEXT NOT NULL, used REAL NOT NULL,                     -- if that isn't the usual one. used: in percent
+  window_minutes INTEGER, full_again INTEGER, at INTEGER NOT NULL, PRIMARY KEY(account, name, at)) STRICT, WITHOUT ROWID;
+-- Who checked something, and which issues were stuck. Whoever asks for it has to name the same three kinds.
+CREATE INDEX work_events ON events(kind) WHERE kind IN ('check.fail', 'check.pass', 'issue.stuck');
+-- Whose an answer was is asked for each one, also long after the claim has ended.
+CREATE INDEX claims_by_session ON claims(session_id);
+-- Which runs a session ever was. It forgets the name of a run once that has ended, and only then is it counted.
+CREATE TABLE session_runs(run TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES sessions,
+  PRIMARY KEY(run, session_id)) STRICT, WITHOUT ROWID;
+CREATE TRIGGER runs_of_new AFTER INSERT ON sessions BEGIN
+  INSERT OR IGNORE INTO session_runs SELECT NEW.external_id, NEW.id WHERE NEW.external_id IS NOT NULL;
+  INSERT OR IGNORE INTO session_runs SELECT NEW.program_run, NEW.id WHERE NEW.program_run IS NOT NULL;
+END;
+CREATE TRIGGER runs_of_known AFTER UPDATE OF external_id, program_run ON sessions
+  WHEN NEW.external_id IS NOT OLD.external_id OR NEW.program_run IS NOT OLD.program_run BEGIN
+  INSERT OR IGNORE INTO session_runs SELECT NEW.external_id, NEW.id WHERE NEW.external_id IS NOT NULL;
+  INSERT OR IGNORE INTO session_runs SELECT NEW.program_run, NEW.id WHERE NEW.program_run IS NOT NULL;
+END;
+-- The folders in which an AI program keeps its session files. account: as in limit_readings. key: a hash of the path.
+CREATE TABLE token_folders(id INTEGER PRIMARY KEY, program TEXT NOT NULL, account TEXT NOT NULL, key TEXT NOT NULL UNIQUE,
+  read_at INTEGER,                                            -- when all of it was read the last time. None: not once yet
+  sure_from TEXT,                                             -- from this day on a day without a number had nothing
+  settled INTEGER,                                            -- every answer from before then is counted already
+  is_away INTEGER NOT NULL DEFAULT 0,                         -- it wasn't there the last time, or a part of it, and may come back
+  left_at INTEGER) STRICT;                                    -- since when no account has it any more, so nobody looks into it
+-- How far each file was read, and what the lines after that go by. file: which of the program's folders it is in, and a hash
+-- of its place in there.
+CREATE TABLE token_files(folder_id INTEGER NOT NULL REFERENCES token_folders, file TEXT NOT NULL,
+  read_to INTEGER NOT NULL, tail INTEGER NOT NULL,            -- tail: a hash of the last bytes before that
+  changed_at INTEGER NOT NULL, state TEXT NOT NULL,           -- changed_at: in nanoseconds
+  unread_to INTEGER,                                          -- it couldn't be read, and can have something in it up to then
+  skipped TEXT,                                               -- why it is never read. No day waits for it
+  PRIMARY KEY(folder_id, file)) STRICT, WITHOUT ROWID;
+-- Lines that nobody understood. id: a hash of the line. So one counts once, whatever file it is found in.
+CREATE TABLE token_odd(id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES token_folders) STRICT;
+-- What a run read and wrote on a day, by the owner's calendar. account: as in limit_readings, also once it was removed.
+-- folder_id: where it was read. model: empty if it isn't known. crew_id and issue_id: who it was and what they had claimed
+-- then, or 0.
+CREATE TABLE token_days(id INTEGER PRIMARY KEY, program TEXT NOT NULL, run TEXT NOT NULL, day TEXT NOT NULL,
+  account TEXT NOT NULL, folder_id INTEGER NOT NULL REFERENCES token_folders, model TEXT NOT NULL,
+  crew_id INTEGER NOT NULL, issue_id INTEGER NOT NULL,
+  input INTEGER NOT NULL, output INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL,
+  UNIQUE(program, run, day, account, folder_id, model, crew_id, issue_id)) STRICT;
+CREATE INDEX token_days_by_day ON token_days(day);
+-- Days with an answer that came so late that nobody can tell whether it was counted before. So their sums aren't known.
+CREATE TABLE token_gaps(day TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
+-- The newest answers one by one, because the files hold many of them several times. id: a hash of the name that the program
+-- gave the answer.
+CREATE TABLE token_answers(id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES token_folders, at INTEGER NOT NULL,
+  counted_in INTEGER NOT NULL REFERENCES token_days, input INTEGER NOT NULL, output INTEGER NOT NULL,
+  cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL) STRICT;
+CREATE INDEX answers_by_folder_and_time ON token_answers(folder_id, at);  -- old names go one folder at a time

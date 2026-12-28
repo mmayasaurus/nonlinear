@@ -16,6 +16,7 @@ use rusqlite::{Connection, Params, Row, named_params};
 use crate::claims::{NEEDS_CHECK, quiet_before};
 use crate::issues::{find_issue, level_of};
 use crate::overlaps::same_files_now;
+use crate::owner_name::owner_name;
 use crate::prefs::all_prefs;
 use crate::pulls::pulls_of;
 use crate::sizes::at_once;
@@ -111,6 +112,7 @@ impl Store {
                 retired: retired(conn, now - MONTH)?,
                 prefs,
                 unread,
+                owner_name: owner_name(conn)?,
                 copy,
                 at: newest_event(conn)?,
             })
@@ -408,7 +410,7 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
 }
 
 /// By team, then by name.
-fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError> {
+pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError> {
     let sql = "SELECT project_id, label_id FROM project_labels
                JOIN labels ON labels.id = label_id
                WHERE trashed_at IS NULL ORDER BY label_id";

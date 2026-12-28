@@ -35,6 +35,8 @@ pub enum WindowOp {
     Trash,
     /// Answers `BeforeTrash`, for something that isn't in the trash.
     BeforeTrash(TrashId),
+    /// What joining the label `from` into the label `into` would do. Answers `Joining`.
+    BeforeJoin { from: i64, into: i64 },
     /// Keeps what the owner chose, or with `null` nothing any more. `Basics` has it. Not a
     /// draft: that is kept with `SetDraft`.
     SetPref { key: String, value: Value },

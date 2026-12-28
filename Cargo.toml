@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# The Claude app can leave an empty folder of its own there, and Cargo would take it for a crate.
+exclude = ["crates/.claude"]
 
 [workspace.package]
 version = "0.1.0"

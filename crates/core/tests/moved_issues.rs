@@ -25,7 +25,9 @@ fn two_teams() -> Bench {
 
 fn move_to(b: &Bench, ids: &[&str], team: &str) -> Result<Vec<MovedIssue>, CoreError> {
     let ids: Vec<String> = ids.iter().map(|id| (*id).into()).collect();
-    let moved = b.store.move_to_team(&owner_ctx(), &ids, team)?;
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), &ids, team, &b.shown_all(&ids))?;
     Ok(moved.issues)
 }
 
@@ -584,7 +586,10 @@ fn all_of_them_move_or_none() {
     );
     let all = ids.to_vec();
     let refused = |ids: &[String], team: &str| {
-        nothing_changes(&b, &owner_ctx(), |ctx| b.store.move_to_team(ctx, ids, team)).to_string()
+        nothing_changes(&b, &owner_ctx(), |ctx| {
+            b.store.move_to_team(ctx, ids, team, &b.shown_all(ids))
+        })
+        .to_string()
     };
     assert_eq!(refused(&all, "OTH"), "TST-3 is in the trash.");
     assert_eq!(
@@ -595,11 +600,14 @@ fn all_of_them_move_or_none() {
     with_a_slip.push("TST-99".into());
     assert_eq!(refused(&with_a_slip, "OTH"), "There is no issue TST-99.");
     let error = nothing_changes(&b, &a.ctx(), |ctx| {
-        b.store.move_to_team(ctx, &all[..2], "OTH")
+        b.store
+            .move_to_team(ctx, &all[..2], "OTH", &b.shown_all(&all[..2]))
     });
     assert!(matches!(error, CoreError::Forbidden(_)), "{error:?}");
     let many = vec!["TST-1".to_owned(); 1001];
-    let many = b.store.move_to_team(&owner_ctx(), &many, "OTH");
+    let many = b
+        .store
+        .move_to_team(&owner_ctx(), &many, "OTH", &b.shown_all(&many));
     assert!(invalid(many).starts_with("At most 1,000 things can be changed at once."));
 
     // One that is there already stays as it is, and one that is named twice moves once.
@@ -642,9 +650,10 @@ fn what_the_owner_began_to_write_comes_back_with_an_issue_whose_move_is_undone()
     let b = two_teams();
     b.issue("The first");
     set_draft(&b, "draft.TST-1.comment", draft("", "About the first"));
+    let ids = ["TST-1".to_owned()];
     let there = b
         .store
-        .move_to_team(&owner_ctx(), &["TST-1".to_owned()], "OTH")
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
         .unwrap();
     let keys = || {
         drafts(&b)
@@ -864,9 +873,10 @@ fn a_draft_at_the_new_id_that_cant_be_read_stays_and_the_one_that_comes_stays_to
         set_draft(&b, &key, draft("Was", &format!("My {name}")));
     }
     let at = newest_event(&b);
+    let ids = ["TST-1".to_owned()];
     let there = b
         .store
-        .move_to_team(&owner_ctx(), &["TST-1".to_owned()], "OTH")
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
         .unwrap();
     // As a window is shown them: what can't be read is shown as it is.
     let after = [

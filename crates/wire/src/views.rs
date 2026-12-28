@@ -127,6 +127,8 @@ pub struct HeldIssue {
     pub crew: String,
     /// It is claimed to check the work, not to do it.
     pub check: bool,
+    /// When that claim began. With `crew` this is the `Had` that says which claim was shown.
+    pub since: Ms,
 }
 
 /// Another issue that touches some of the same files.
@@ -441,6 +443,10 @@ pub struct Me {
     pub teams_in_trash: Vec<String>,
     /// The session that the request comes from.
     pub session: Option<Shift>,
+    /// What the agents call the owner, if the owner has said so. For everybody who asks,
+    /// because the owner is the same for all of them.
+    #[serde(default)]
+    pub owner_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -142,6 +142,13 @@ fn changed_words(what: &str, field: Field, now: &Value) -> String {
     if let Some(losing) = losing_words(now) {
         return format!("{losing} So nothing was saved yet. Say that you know it, then try again.");
     }
+    // Somebody has it who wasn't shown, and this would take it from them.
+    if let (Field::Status, Some(crew)) = (field, now["had"]["crew"].as_str()) {
+        return format!(
+            "{crew} has {what} by now, and this would end that claim. So nothing was saved. Look \
+             at who has it now, then decide."
+        );
+    }
     format!(
         "{} has another {} by now, so nothing was saved. Look at what is there now, then decide.",
         begin(what),

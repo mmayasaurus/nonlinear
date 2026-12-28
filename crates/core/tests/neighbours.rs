@@ -323,15 +323,21 @@ fn only_what_was_chosen_goes() {
                 [REMOVED; 2]
             );
         }
-        // An ID by itself is no more than that. Whoever repeats the request gets it again.
+        // Filing saves only the issue ID and the events for undo. Both must stay.
         let replies = before.iter().filter(|(row, _)| row.0 == "requests");
-        let replies = replies.map(|(row, reply)| {
-            let reply: Value = serde_json::from_str(text(&reply["reply"])).unwrap();
-            (row.1.clone(), reply)
-        });
-        let (words, others): (Vec<_>, Vec<_>) = replies.partition(|(_, reply)| has_words(reply));
-        assert!(others.iter().any(|(_, reply)| *reply == json!(two.issue)));
-        let words: Vec<String> = words.into_iter().map(|(id, _)| id).collect();
+        let mut words = Vec::new();
+        let mut found = false;
+        for (row, request) in replies {
+            let reply = text(&request["reply"]);
+            if text(&request["op"]) == "create_issue" {
+                let filed: nonlinear_core::Filed = serde_json::from_str(reply).unwrap();
+                found |= filed.id == two.issue;
+                assert_eq!(&after[row], request, "{kind:?}");
+            } else if has_words(&serde_json::from_str(reply).unwrap()) {
+                words.push(row.1.clone());
+            }
+        }
+        assert!(found, "{}", two.issue);
         assert_eq!(of("requests"), words, "{kind:?}");
 
         // Another issue has the same file, and the other team has one of its own.

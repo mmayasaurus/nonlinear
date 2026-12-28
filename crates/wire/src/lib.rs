@@ -19,6 +19,7 @@ mod trash;
 #[cfg(all(test, feature = "types"))]
 mod types_tests;
 mod undone;
+mod usage;
 mod views;
 mod window;
 mod words;
@@ -57,12 +58,20 @@ pub use trash::{
     ToTrash, Trash, TrashId, TrashItem, TrashKind,
 };
 pub use undone::{ChangedSince, HadIt, Undone};
+pub use usage::{
+    AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts, HowLong, IssueTokens,
+    KnownLimits, Lasted, Limit, LimitView, ModelTokens, OtherTokens, ProgramTokens, ProjectStats,
+    StuckTimes, TokenDay, Tokens, Took, WorkDay, WorkStats,
+};
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
     NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot, VersionView,
 };
 pub use window::{AiProgram, MacShows, SignInTo, ToldInPage, WindowOp};
+// What the screens asked for.
+pub use asked::{Filed, NewFile};
+pub use edit::{Had, Joining};
 pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK};
 
 /// UTC milliseconds.

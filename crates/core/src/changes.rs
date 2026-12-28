@@ -145,6 +145,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "label.color" | "label.create" | "label.group" | "label.name" | "label.pick_one" => {
             (&[Part::Labels], Others::None)
         }
+        // Each issue and project that it changed has a line of its own.
+        "label.join" | "label.unjoin" => (&[Part::Labels], Others::None),
         "project.add"
         | "project.agreement"
         | "project.color"
@@ -176,6 +178,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             ],
             Others::Named,
         ),
+        // The owner's own line there.
+        "owner.name" => (&[Part::Crew], Others::None),
         "brain.add" | "brain.check_again_on" | "brain.checked_by" | "brain.text" => {
             (&[Part::Brain], Others::None)
         }
@@ -184,7 +188,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Asks], Others::None)
         }
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
-        "pref.set" => (&[Part::Prefs], Others::None),
+        "pref.set" | "tokens.count" => (&[Part::Prefs], Others::None),
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
         "claim.ask_handoff" | "claim.told" | "clock.gap" | "requests.forget" | "session.watch" => {

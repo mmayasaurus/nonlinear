@@ -244,6 +244,30 @@ Code in `web/src/` runs in the window, so it can't use anything of Node. If
 TypeScript says that it doesn't know `process` or `node:fs` there, find another
 way. Don't add Node's types to `web/tsconfig.page.json`.
 
+## Usage and stats
+
+- **Never open the session files of whoever works on this Mac,** not even to look at their
+  form. Tests make files up. What is known of the form, and from where, stands at the top of
+  `crates/server/src/usage/claude.rs` and `codex.rs`. If a line has another form, it is counted
+  as "not understood" and never as a number.
+- **Only numbers, days, the names of models and those of runs** get from there into the
+  database, a log or an error. An error of `serde_json` has words of the line in it, so none is
+  passed on. `crates/server/tests/usage.rs` looks for a word of a made-up conversation in every
+  file of the data folder.
+- An answer counts once, by the name that the program gave it. So whoever finds a new kind of
+  line asks first by which name its answers go, and whether the same ones stand elsewhere too.
+- Whoever has them read gives `read_session_files` all of `Source::all` each time. A folder that
+  isn't among them is taken for one that no account has any more, and later days don't wait for it.
+- What was counted goes by the number of an account and not by its name. So a number is never
+  given a second time, also not after an account was removed.
+- `Jumps` in `crates/core/src/stats_times.rs` is the one way to leave sleep out of the time that
+  somebody had an issue. It goes by the order of the history, because a clock can be wrong.
+- A session forgets the name of its run once that has ended. `session_runs` keeps it, and two
+  triggers fill that, so nobody has to think of it.
+- Whoever looks for `check.pass`, `check.fail` or `issue.stuck` in all of the history names all
+  three kinds in one `IN`, in the order that the index `work_events` has them in. Otherwise
+  SQLite reads the whole history.
+
 ## Packages for the window
 
 - Exact versions only, and `web/package-lock.json` is committed.
@@ -344,9 +368,10 @@ however long the server is away. If the server says no, it breaks with a `Refuse
   ```tsx
   await store.edit([{ what: { issue: 'TST-14' }, changes: [{ field: 'priority', from: 2, to: 1 }] }])
   ```
-- `place`: a card that was dragged. It shows there at once.
+- `place`: a card that was dragged. It shows there at once. `had` is who had the issue when it
+  was picked up, or `null`: the server ends no claim that nobody was shown, and the window asks then.
   ```tsx
-  await store.place({ id: 'TST-14', from: 3, status: 4, after: 'TST-9' })
+  await store.place({ id: 'TST-14', from: 3, status: 4, after: 'TST-9', had: { crew: 'agent-a', since } })
   ```
 - `call`: anything else. One call is never done twice, however often the connection breaks.
   After seven days a repeat gives a `Refused` with `detail.done` and when it was done.

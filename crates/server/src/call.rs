@@ -116,6 +116,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::Trash(_)) => ("trash", Owner),
         Op::Owner(OwnerOp::PutBack(_)) => ("put back", Owner),
         Op::Owner(OwnerOp::EmptyTrash(_)) => ("empty trash", Owner),
+        Op::Owner(OwnerOp::JoinLabels { .. }) => ("join labels", Owner),
+        Op::Owner(OwnerOp::FileIssue { .. }) => ("file issue", Owner),
+        Op::Owner(OwnerOp::CallOwner { .. }) => ("call owner", Owner),
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
@@ -124,6 +127,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
+        Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Sets),
         Op::Window(WindowOp::SetDraft { .. }) => ("set draft", Sets),
         Op::Window(WindowOp::Drafts) => ("drafts", Shows),
@@ -601,7 +605,12 @@ impl Asked<'_> {
                 text,
                 attachment,
             } => value(store.prove(ctx, &id, line, &text, attachment)),
-            Op::Check { id, pass, text } => value(store.check(ctx, &id, pass, &text)),
+            Op::Check {
+                id,
+                pass,
+                text,
+                had,
+            } => value(store.check_as_shown(ctx, &id, pass, &text, had.as_ref())),
             Op::Ask(new) => value(store.ask(ctx, new)),
             Op::AskList => value(store.open_asks()),
             Op::AskAnswered { issue, answer } => {
@@ -623,7 +632,10 @@ impl Asked<'_> {
             Op::Relate { from, kind, to } => value(store.relate(ctx, &from, &kind, &to)),
             Op::Unrelate { from, kind, to } => value(store.unrelate(ctx, &from, &kind, &to)),
             Op::Resolve { id, text } => value(store.resolve(ctx, &id, &text)),
-            Op::Done { id, text } => value(store.done(ctx, &id, &text)),
+            Op::Done { id, text, had } => match self.caller {
+                Caller::Window => value(store.mark_done(ctx, &id, &text, had.as_ref())),
+                _ => value(store.done(ctx, &id, &text)),
+            },
             Op::Learn {
                 kind,
                 text,
@@ -682,14 +694,21 @@ impl Asked<'_> {
                 from,
                 status,
                 after,
-            } => value(store.place(ctx, &id, from, status, after.as_deref())),
-            OwnerOp::MoveToTeam { ids, team } => value(store.move_to_team(ctx, &ids, &team)),
+                had,
+            } => value(store.place(ctx, &id, from, status, after.as_deref(), had.as_ref())),
+            OwnerOp::MoveToTeam { ids, team, had } => {
+                value(store.move_to_team(ctx, &ids, &team, &had))
+            }
             OwnerOp::AddCrew(new) => value(keys.add_crew(store, ctx, new)),
             OwnerOp::RenameCrew { id, name } => value(keys.rename_crew(store, ctx, id, &name)),
             OwnerOp::Answer { ask, answer } => value(store.answer(ctx, ask, &answer)),
             OwnerOp::RejectReport { ask } => value(store.reject_report(ctx, ask)),
-            OwnerOp::EndClaim { id, move_to } => value(store.end_claim(ctx, &id, move_to)),
-            OwnerOp::MarkDone { id, text } => value(store.done(ctx, &id, &text)),
+            OwnerOp::EndClaim { id, move_to, had } => {
+                value(store.end_claim(ctx, &id, move_to, had.as_ref()))
+            }
+            OwnerOp::MarkDone { id, text, had } => {
+                value(store.mark_done(ctx, &id, &text, had.as_ref()))
+            }
             OwnerOp::Undo { event, anyway } => {
                 value(keys.undo(store, ctx, event, anyway.as_deref()))
             }
@@ -709,6 +728,15 @@ impl Asked<'_> {
                 }
                 value(Ok(emptied))
             }
+            OwnerOp::JoinLabels { from, into, seen } => {
+                value(store.join_labels(ctx, from, into, seen.as_deref()))
+            }
+            OwnerOp::FileIssue {
+                issue,
+                anyway,
+                blocked_by,
+            } => value(store.file(ctx, issue, anyway, &blocked_by)),
+            OwnerOp::CallOwner { name } => value(store.call_owner(ctx, name.as_deref())),
             OwnerOp::SetSecondBackupFolder { folder } => {
                 value(store.set_second_backup_folder(ctx, folder.as_deref()))
             }

@@ -572,6 +572,7 @@ impl Ready {
             }
             Command::Done { id, text } => {
                 let op = Op::Done {
+                    had: None,
                     id: id.clone(),
                     text: text.join(" "),
                 };
@@ -656,6 +657,7 @@ impl Ready {
                     (None, None) => return Err(Failed::new("Say --pass TEXT or --fail TEXT.")),
                 };
                 let op = Op::Check {
+                    had: None,
                     id: id.clone(),
                     pass,
                     text: text.clone(),
@@ -796,6 +798,10 @@ impl Ready {
                 done_means: done_means.clone(),
                 touches: touches.clone(),
                 outside: false,
+                status: None,
+                owners: Vec::new(),
+                due_on: None,
+                files: Vec::new(),
             },
             anyway: *anyway,
             blocked_by: blocked_by.clone(),

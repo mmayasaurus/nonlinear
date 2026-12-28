@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, named_params, params};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::access::find_to_change;
@@ -18,13 +19,14 @@ use crate::claims::{
 use crate::edit_events::Said;
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
 use crate::sizes::{ATTACH, LONG, PATH, SHORTER, at_most, at_most_if_any};
+use crate::stats_times::{self, Jumps};
 use crate::store::newest_event;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
 use crate::teams::{Way, finishes, first_status, hand_to_checkers, move_to};
 use crate::undo_rules::events_of_step;
 use crate::views::shown;
 use crate::{
-    Actor, CoreError, Ctx, Field, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx,
+    Actor, CoreError, Ctx, Field, Had, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx,
 };
 
 /// How many versions a refusal lists.
@@ -122,7 +124,40 @@ impl Store {
     /// An agent says that its work is done, or the owner that an issue is. An
     /// agent's work that needs a check then waits until somebody else has done it.
     pub fn done(&self, ctx: &Ctx, id: &str, text: &str) -> Result<Outcome, CoreError> {
-        self.write(ctx, "done", &(id, text), |tx| {
+        self.finish(ctx, &(id, text), id, text, None)
+    }
+
+    /// The owner says that an issue is done, from where they see who has it. `had` is who
+    /// that was, or nobody. This ends the claim on it. So if somebody else has it by now,
+    /// nothing happens, and the refusal says who. Owner only.
+    pub fn mark_done(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        text: &str,
+        had: Option<&Had>,
+    ) -> Result<Outcome, CoreError> {
+        // Checked here because a repeated request never reaches the change.
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner marks an issue as done. When your own work is done, say so \
+                 with done."
+                    .into(),
+            ));
+        }
+        self.finish(ctx, &(id, text, had), id, text, Some(had))
+    }
+
+    /// What `done` does. `shown` is who had the issue when the owner saw it, if they say.
+    fn finish(
+        &self,
+        ctx: &Ctx,
+        asked: &impl Serialize,
+        id: &str,
+        text: &str,
+        shown: Option<Option<&Had>>,
+    ) -> Result<Outcome, CoreError> {
+        self.write(ctx, "done", asked, |tx| {
             let issue = find_to_change(tx, id)?;
             not_finished(tx, &issue)?;
             let says = !text.trim().is_empty();
@@ -138,6 +173,9 @@ impl Store {
                     add_comment(tx, issue.id, "resolution", text, None)?;
                 }
                 let done = first_status(tx.conn, issue.team, "done")?;
+                if let Some(had) = shown {
+                    claims::as_it_was_shown(tx.conn, issue.id, &done, had)?;
+                }
                 by_hand(tx, issue.id, &done, Way::default())?;
                 return Ok(Outcome::Done);
             }
@@ -184,8 +222,20 @@ impl Store {
     /// The verdict of whoever checks an issue. The owner's
     /// needs no claim.
     pub fn check(&self, ctx: &Ctx, id: &str, pass: bool, text: &str) -> Result<Outcome, CoreError> {
+        self.check_as_shown(ctx, id, pass, text, None)
+    }
+
+    /// The owner can overrule a checker only after seeing that very claim.
+    pub fn check_as_shown(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        pass: bool,
+        text: &str,
+        had: Option<&Had>,
+    ) -> Result<Outcome, CoreError> {
         let fits = at_most(LONG, text, "What a check found", ATTACH);
-        self.write(ctx, "check", &(id, pass, text), |tx| {
+        self.write(ctx, "check", &(id, pass, text, had), |tx| {
             fits?;
             let issue = find_to_change(tx, id)?;
             if status_kind(tx.conn, issue.id)? != NEEDS_CHECK {
@@ -210,6 +260,11 @@ impl Store {
             };
             if text.trim().is_empty() {
                 return Err(CoreError::Invalid("Say what you found.".into()));
+            }
+            if tx.ctx.actor == Actor::Owner
+                && let Some(claim) = holder(tx.conn, issue.id)?
+            {
+                claims::was_shown(tx.conn, &claim, had)?;
             }
             if pass {
                 accept(tx, &issue, text)?;
@@ -274,31 +329,29 @@ impl Store {
         self.read(|conn| {
             let issue = find_issue(conn, id)?;
             let now = awake_until(conn, self.now(), self.limits())?;
-            // Only what was recorded while a claim was live, from its place in the
-            // history to where it ended.
-            let mut jumps = conn.prepare(
-                "SELECT coalesce(sum((after ->> 'to') - (after ->> 'from')), 0) FROM events
-                 WHERE kind = 'clock.gap' AND id > ?1 AND id <= ?2",
-            )?;
             let mut statement = conn.prepare(
                 "SELECT started_at, ended_at, after_event, ended_event FROM claims
                  WHERE issue_id = ?1 AND kind = 'work'",
             )?;
+            let claims: Vec<stats_times::Held> = statement
+                .query_map([issue.id], |r| {
+                    Ok(stats_times::Held {
+                        time: (r.get(0)?, r.get::<_, Option<Ms>>(1)?.unwrap_or(now)),
+                        after_event: r.get(2)?,
+                        ended_event: r.get(3)?,
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            // Only what was recorded while somebody worked on it.
+            let ends = |claim: &stats_times::Held| claim.ended_event.unwrap_or(i64::MAX);
+            let first = claims.iter().map(|claim| claim.after_event).min();
+            let last = claims.iter().map(ends).max();
+            let jumps = Jumps::of(conn, first.unwrap_or(0), last.unwrap_or(0))?;
             let mut spent = 0;
-            let claims = statement.query_map([issue.id], |r| {
-                Ok((
-                    r.get::<_, Ms>(0)?,
-                    r.get::<_, Option<Ms>>(1)?,
-                    r.get::<_, i64>(2)?,
-                    r.get::<_, Option<i64>>(3)?,
-                ))
-            })?;
-            for claim in claims {
-                let (start, end, after, until) = claim?;
-                let end = end.unwrap_or(now);
-                let jumped: Ms =
-                    jumps.query_row([after, until.unwrap_or(i64::MAX)], |r| r.get(0))?;
-                spent += (end - start - jumped).max(0);
+            for claim in &claims {
+                let stretches = jumps.between(claim).into_iter();
+                let long: Ms = stretches.map(|one| one.time.1 - one.time.0).sum();
+                spent += long.max(0);
             }
             Ok(spent)
         })
