@@ -1134,22 +1134,17 @@ fn without_an_answer_from_git_nothing_counts_as_watched() {
     let place = Place::new();
     place.script("fails", "exit 128\n");
     place.script("hangs", "echo $$ > \"$ASKED/pid\"\nexec sleep 1000\n");
-    for (name, git) in [
-        ("missing", place.top.join("no-such-git")),
-        ("fails", place.top.join("fails")),
-        ("hangs", place.top.join("hangs")),
-    ] {
+    let gives_up = |name: &str, git: PathBuf, patience: u64| {
         let clock = Arc::default();
         let s = Running::start(&place, &clock, |watching| {
             watching.git = git;
-            // Even on a busy computer it has begun by then.
-            watching.patience = Duration::from_secs(5);
+            watching.patience = Duration::from_secs(patience);
             // Long enough that it isn't tried again.
             watching.between = LONG;
         });
         let tree = place.worktree(name);
         let a = s.at_work(name, &tree);
-        until("it to be given up", || {
+        until(&format!("{name} to be given up"), || {
             s.says("git isn't there, takes too long") == 1
         });
         // The server goes on meanwhile.
@@ -1162,9 +1157,21 @@ fn without_an_answer_from_git_nothing_counts_as_watched() {
         assert_eq!(s.heard(&a), before, "{name}");
         s.store.sign_off(&a.ctx()).unwrap();
         s.stop();
-    }
-    // One that never answers isn't left behind.
-    let pid = fs::read_to_string(place.top.join("asked/pid")).unwrap();
+    };
+    gives_up("missing", place.top.join("no-such-git"), 5);
+    gives_up("fails", place.top.join("fails"), 5);
+    // One that hangs has to have begun, or nothing hung. The server counts its patience from
+    // when it starts the script, and a very busy Mac can take longer than that to begin it.
+    // So a round only counts if the script has written its number down, and the next one has
+    // more patience.
+    let pid = [5, 20, 40].into_iter().find_map(|patience| {
+        let name = format!("hangs-{patience}");
+        gives_up(&name, place.top.join("hangs"), patience);
+        let pid = fs::read_to_string(place.top.join("asked/pid")).unwrap_or_default();
+        pid.ends_with('\n').then_some(pid)
+    });
+    let pid = pid.expect("the stand-in that hangs never began");
+    // It isn't left behind either.
     let there = Command::new("/bin/kill").args(["-0", pid.trim()]).output();
     assert!(!there.unwrap().status.success());
 }
