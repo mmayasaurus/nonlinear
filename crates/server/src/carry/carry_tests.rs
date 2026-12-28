@@ -13,6 +13,13 @@ use super::*;
 const MONTH: Ms = 30 * 24 * 60 * 60 * 1000;
 const NOW: Ms = 1_798_400_000_000;
 
+fn reply_at(now: Ms) -> Down {
+    Down {
+        now,
+        ..Down::default()
+    }
+}
+
 fn month(used: Option<u64>) -> CarrierLimits {
     let allowance = |of, most| Allowance {
         of,
@@ -30,7 +37,7 @@ fn month(used: Option<u64>) -> CarrierLimits {
 }
 
 fn every(looking: u32, limits: &CarrierLimits) -> f64 {
-    step_every(looking, 4096, Some(0.5), limits, NOW).as_secs_f64()
+    step_every(looking, 4096, Some(0.5), limits, &reply_at(NOW)).as_secs_f64()
 }
 
 #[test]
@@ -43,6 +50,36 @@ fn a_month_lasts_with_the_times_of_the_table() {
 }
 
 #[test]
+fn the_carrier_sets_the_pace_even_when_the_mac_is_an_hour_out() {
+    for offset in [-3_600_000, 3_600_000] {
+        let reply = reply_at(NOW + offset);
+        let mut limits = month(Some(1_000_000));
+        limits.allowance.truncate(1);
+        limits.allowance[0].ends_at = reply.now + 30_000;
+        assert_eq!(
+            step_every(5, 4096, Some(0.5), &limits, &reply),
+            Duration::from_secs(30)
+        );
+    }
+}
+
+#[test]
+fn the_carriers_day_counts_even_when_the_mac_is_an_hour_out() {
+    for offset in [-3_600_000, 3_600_000] {
+        let reply = reply_at(NOW + offset);
+        let mut limits = month(None);
+        limits.allowance[0].ends_at = reply.now + 30_000;
+        limits.allowance[1].ends_at = reply.now;
+        let mut used = Used::default();
+        used.count(Of::Messages, 1, &limits, &reply);
+        used.count(Of::Out, 10, &limits, &reply);
+        let filled = used.fill_in(&limits);
+        assert_eq!(filled.allowance[0].used, Some(1));
+        assert_eq!(filled.allowance[1].used, Some(0));
+    }
+}
+
+#[test]
 fn it_slows_down_as_a_month_is_used_up_and_waits_once_it_is() {
     let mut last = 0.0;
     for used in [0, 500_000, 900_000] {
@@ -50,14 +87,25 @@ fn it_slows_down_as_a_month_is_used_up_and_waits_once_it_is() {
         assert!(time > last, "{used}: {time}");
         last = time;
     }
-    assert_eq!(every(5, &month(Some(1_000_000))), MONTH as f64 / 1000.0);
+    assert_eq!(every(5, &month(Some(1_000_000))), 3600.0);
+}
+
+#[test]
+fn even_one_step_left_never_puts_off_the_next_check_for_more_than_an_hour() {
+    assert_eq!(every(5, &month(Some(999_994))), 3600.0);
+    let mut far = month(Some(1_000_000));
+    far.allowance[0].ends_at = Ms::MAX;
+    assert_eq!(every(5, &far), 3600.0);
 }
 
 #[test]
 fn without_an_end_or_with_nobody_there_nothing_is_slowed_down() {
     assert_eq!(every(5, &CarrierLimits::default()), 0.0);
-    assert_eq!(step_every(5, 4096, None, &month(None), NOW), Duration::ZERO);
-    let over = step_every(5, 4096, Some(0.5), &month(None), NOW + MONTH);
+    assert_eq!(
+        step_every(5, 4096, None, &month(None), &reply_at(NOW)),
+        Duration::ZERO
+    );
+    let over = step_every(5, 4096, Some(0.5), &month(None), &reply_at(NOW + MONTH));
     assert_eq!(over, Duration::ZERO);
 }
 
@@ -65,8 +113,8 @@ fn without_an_end_or_with_nobody_there_nothing_is_slowed_down() {
 fn we_count_only_where_the_carrier_doesnt_and_anew_each_month() {
     let mut used = Used::default();
     let ours = month(None);
-    used.count(Of::Messages, 6, &ours, NOW);
-    used.count(Of::Messages, 6, &ours, NOW + 1);
+    used.count(Of::Messages, 6, &ours, &reply_at(NOW));
+    used.count(Of::Messages, 6, &ours, &reply_at(NOW + 1));
     let of = |used: &Used, limits: &CarrierLimits| {
         let filled = used.fill_in(limits).allowance;
         filled.iter().map(|it| it.used.unwrap()).collect::<Vec<_>>()
@@ -75,12 +123,12 @@ fn we_count_only_where_the_carrier_doesnt_and_anew_each_month() {
     assert_eq!(of(&used, &month(Some(3))), [3, 3]);
     let mut next = ours;
     next.allowance[0].ends_at += MONTH;
-    used.count(Of::Messages, 1, &next, NOW + MONTH);
+    used.count(Of::Messages, 1, &next, &reply_at(NOW + MONTH));
     assert_eq!(of(&used, &next), [1, 0]);
 }
 
 /// What comes of an address where this is said to everything.
-fn from(answer: &'static str) -> CarryError {
+fn call(answer: &'static str) -> (CarryError, Vec<String>) {
     let there = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", there.local_addr().unwrap());
     let said = thread::spawn(move || {
@@ -92,11 +140,36 @@ fn from(answer: &'static str) -> CarryError {
             heard.extend(byte);
         }
         stream.write_all(answer.as_bytes()).unwrap();
+        String::from_utf8(heard)
+            .unwrap()
+            .lines()
+            .filter_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                key.eq_ignore_ascii_case("User-Agent")
+                    .then(|| value.trim().to_owned())
+            })
+            .collect()
     });
     let carrier = OverHttp::new(&address, Some(PATIENCE)).unwrap();
     let error = carrier.about(&DoorKey::random().unwrap()).unwrap_err();
-    said.join().unwrap();
-    error
+    (error, said.join().unwrap())
+}
+
+fn from(answer: &'static str) -> CarryError {
+    call(answer).0
+}
+
+#[test]
+fn the_user_agent_names_only_the_program_version_and_repository() {
+    let (_, agents) = call("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+    assert_eq!(
+        agents,
+        [concat!(
+            "Nonlinear/",
+            env!("CARGO_PKG_VERSION"),
+            " (+https://github.com/mmayasaurus/nonlinear)"
+        )]
+    );
 }
 
 #[test]
@@ -119,6 +192,8 @@ fn what_isnt_a_carrier_is_told_from_one_that_says_no() {
     assert_eq!(from(day), CarryError::UsedUp { until: None });
     let cut = "HTTP/1.1 200 OK\r\nnonlinear: 1\r\nContent-Length: 14\r\n\r\n{";
     assert_eq!(from(cut), CarryError::NotThere);
+    let fault = "HTTP/1.1 503 Service Unavailable\r\nnonlinear: 1\r\nContent-Length: 2\r\n\r\n{}";
+    assert_eq!(from(fault), CarryError::NotThere);
 }
 
 #[test]
@@ -146,9 +221,9 @@ fn a_day_and_a_month_can_end_together() {
         day.ends_at -= 1;
         limits.allowance.push(day);
         let mut used = Used::default();
-        used.count(Of::Messages, 7, &limits, NOW);
+        used.count(Of::Messages, 7, &limits, &reply_at(NOW));
         limits.allowance[2].ends_at += 1;
-        used.count(Of::Messages, 1, &limits, NOW + MONTH - 1);
+        used.count(Of::Messages, 1, &limits, &reply_at(NOW + MONTH - 1));
         let filled = used.fill_in(&limits);
         assert_eq!(filled.allowance[0].used, Some(8));
         assert_eq!(filled.allowance[2].used, Some(1));
@@ -231,9 +306,30 @@ fn removing_an_earlier_allowance_keeps_the_later_count() {
     day.ends_at -= 1;
     limits.allowance.insert(0, day);
     let mut used = Used::default();
-    used.count(Of::Messages, 7, &limits, NOW);
+    used.count(Of::Messages, 7, &limits, &reply_at(NOW));
     limits.allowance.remove(0);
     assert_eq!(used.fill_in(&limits).allowance[0].used, Some(7));
-    used.count(Of::Messages, 1, &limits, NOW + MONTH - 1);
+    used.count(Of::Messages, 1, &limits, &reply_at(NOW + MONTH - 1));
     assert_eq!(used.fill_in(&limits).allowance[0].used, Some(8));
+}
+
+#[tokio::test]
+async fn a_line_never_holds_up_a_short_call() {
+    let carrier = OverHttp::new("http://127.0.0.1:1", None).unwrap();
+    let reached = Arc::new(Reached::new(Arc::new(carrier)));
+    let line = reached.clone();
+    let (started, start) = oneshot::channel();
+    let (end, wait) = channel();
+    let task = tokio::spawn(async move {
+        line.line(move |_| {
+            started.send(()).unwrap();
+            wait.recv().map_err(|_| CarryError::NotThere)
+        })
+        .await
+    });
+    start.await.unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(1), reached.ask(|_| Ok(()))).await;
+    end.send(()).unwrap();
+    task.await.unwrap().unwrap();
+    assert_eq!(result.unwrap(), Ok(()));
 }

@@ -32,6 +32,8 @@ fn now_is(phone: &KeyHash) -> PlaceNow {
             hash: phone.clone(),
             may: May::Both,
             most: None,
+            first: None,
+            person: None,
         }],
         until: None,
         app_at: None,
@@ -62,12 +64,33 @@ impl Try {
 }
 
 #[test]
-fn what_a_closed_place_still_gives_is_gone_after_30_days() {
+fn a_lost_phone_can_ask_for_the_last_frame_years_later() {
     let mut t = new();
     let last = t.frame(Way::ToPhone, 1);
-    t.boxes.empty(&t.home, &t.place, Some(last), 1000).unwrap();
-    assert_eq!(t.gives(1000 + CLOSED_FOR - 1), Ok(1));
-    assert_eq!(t.gives(1000 + CLOSED_FOR), Err(No::Nobody));
+    t.boxes.empty(&t.home, &t.place, Some(last)).unwrap();
+    assert_eq!(t.gives(5 * 366 * 24 * 60 * 60 * 1000), Ok(1));
+}
+
+#[test]
+fn closing_twice_after_a_lost_answer_keeps_one_last_frame_until_expiry() {
+    let mut t = new();
+    let mut place = now_is(&t.phone);
+    let end = 366 * 24 * 60 * 60 * 1000;
+    place.until = Some(end);
+    t.boxes.place(&t.home, t.place.clone(), place).unwrap();
+    let last = t.frame(Way::ToPhone, 1);
+    for frame in [last.clone(), last.clone(), t.frame(Way::ToPhone, 2)] {
+        t.boxes.empty(&t.home, &t.place, Some(frame)).unwrap();
+        assert_eq!(t.boxes.homes[&t.home].stored, last.len());
+        let (answer, _) = t
+            .boxes
+            .after(&t.phone, &t.place, Mark::default(), 1000)
+            .unwrap();
+        assert_eq!(answer.frames.as_slice(), std::slice::from_ref(&last));
+    }
+    assert_eq!(t.gives(end - 1), Ok(1));
+    assert_eq!(t.gives(end), Err(No::Nobody));
+    assert_eq!(t.boxes.homes[&t.home].stored, 0);
 }
 
 #[test]
@@ -110,7 +133,7 @@ fn a_home_neither_sees_nor_changes_the_places_of_another() {
     let as_it_is = now_is(&other);
     let opened = t.boxes.place(&other, t.place.clone(), as_it_is);
     assert_eq!(opened, Err(No::Nobody));
-    let closed = t.boxes.empty(&other, &t.place, None, 5);
+    let closed = t.boxes.empty(&other, &t.place, None);
     assert_eq!(closed, Err(No::Nobody));
     let down = t.boxes.exchange(&t.home, Up::default(), 5).unwrap();
     assert_eq!(down.mail, [mail]);
@@ -292,17 +315,18 @@ fn stored_counts_each_frame_once_until_it_goes() {
         .put(&t.phone, &t.place, t.frame(Way::ToMac, 2))
         .unwrap();
     t.boxes
-        .empty(&t.home, &t.place, Some(step.clone()), 0)
+        .empty(&t.home, &t.place, Some(step.clone()))
         .unwrap();
-    t.boxes.empty(&t.home, &t.place, None, 0).unwrap();
     assert_eq!(t.boxes.homes[&t.home].stored, step.len());
-    t.boxes.sweep(CLOSED_FOR);
+    t.boxes.empty(&t.home, &t.place, None).unwrap();
+    t.boxes.empty(&t.home, &t.place, None).unwrap();
+    assert_eq!(t.gives(0), Err(No::Nobody));
     assert_eq!(t.boxes.homes[&t.home].stored, 0);
     t.boxes
         .place(&t.home, t.place.clone(), now_is(&t.phone))
         .unwrap();
     t.boxes.put_down(&t.home, step).unwrap();
-    t.boxes.empty(&t.home, &t.place, None, 0).unwrap();
+    t.boxes.empty(&t.home, &t.place, None).unwrap();
     assert_eq!(t.boxes.homes[&t.home].stored, 0);
 }
 
@@ -313,22 +337,20 @@ fn a_last_frame_must_fit_in_place_of_what_goes() {
     t.boxes.limits.stored = Some(last.len());
     t.boxes.put_down(&t.home, last.clone()).unwrap();
     t.boxes
-        .empty(&t.home, &t.place, Some(last.clone()), 0)
+        .empty(&t.home, &t.place, Some(last.clone()))
         .unwrap();
+    let closed = t.place;
     t.place = PlaceId::random().unwrap();
     t.boxes
         .place(&t.home, t.place.clone(), now_is(&t.phone))
         .unwrap();
     for _ in 0..2 {
         let next = t.frame(Way::ToPhone, 2);
-        assert_eq!(
-            t.boxes.empty(&t.home, &t.place, Some(next), 1),
-            Err(No::Full)
-        );
+        assert_eq!(t.boxes.empty(&t.home, &t.place, Some(next)), Err(No::Full));
         assert_eq!(t.boxes.homes[&t.home].stored, last.len());
         assert_eq!(t.gives(1), Ok(0));
     }
-    t.boxes.sweep(CLOSED_FOR);
+    t.boxes.empty(&t.home, &closed, None).unwrap();
     t.boxes
         .put(&t.phone, &t.place, t.frame(Way::ToMac, 1))
         .unwrap();
@@ -344,4 +366,140 @@ fn a_door_taken_away_between_checks_cant_start_looking() {
     let _looking = t.boxes.looks(&t.place, &t.phone, true);
     let down = t.boxes.exchange(&t.home, Up::default(), 1).unwrap();
     assert!(down.looking.is_empty());
+}
+
+#[test]
+fn twenty_in_any_second_and_the_pace_doubles_at_half_a_day() {
+    use crate::rooms::Live;
+    use nonlinear_wire::carry::News;
+    let mut live = Live::default();
+    live.limits.per_day = Some(40);
+    let people: Vec<_> = (0..26).map(|_| PlaceId::random().unwrap()).collect();
+    for (i, person) in people.iter().enumerate() {
+        let ms = match i {
+            0..=1 => 100,
+            2..=3 => 200,
+            4..=5 => 300,
+            6..=9 => 500,
+            10..=24 => 1250,
+            _ => 2500,
+        };
+        assert_eq!(
+            live.send(person, person, &mut 0, 0, 100, 100),
+            News::Pace {
+                ms: if i >= 19 { ms * 2 } else { ms },
+                accepted: i < 20
+            }
+        );
+    }
+    assert!(matches!(
+        live.send(&people[0], &people[0], &mut 0, 0, 1099, 1099),
+        News::Pace {
+            accepted: false,
+            ..
+        }
+    ));
+    assert!(matches!(
+        live.send(&people[1], &people[1], &mut 0, 0, 1100, 1100),
+        News::Pace { accepted: true, .. }
+    ));
+    assert_eq!(live.today(1101).values().sum::<u64>(), 21);
+    assert!(live.today(86400000).is_empty());
+}
+
+#[test]
+fn a_reader_can_only_send_a_look_once_a_second() {
+    use crate::rooms::Live;
+    use nonlinear_wire::carry::News;
+    let person = PlaceId::random().unwrap();
+    let mut live = Live::default();
+    let mut turn = 0;
+    assert_eq!(
+        live.send(&person, &person, &mut turn, 1000, 100, 100),
+        News::Pace {
+            ms: 1000,
+            accepted: true
+        }
+    );
+    assert_eq!(
+        live.send(&person, &person, &mut turn, 1000, 1099, 1099),
+        News::Wait {
+            ms: 1000,
+            place: None
+        }
+    );
+    assert!(matches!(
+        live.send(&person, &person, &mut turn, 1000, 2098, 2098),
+        News::Wait {
+            ms: 1,
+            place: Some(_)
+        }
+    ));
+    assert!(matches!(
+        live.send(&person, &person, &mut turn, 1000, 2099, 2099),
+        News::Pace { accepted: true, .. }
+    ));
+}
+
+#[test]
+fn a_step_shares_its_bytes_with_the_lane() {
+    let mut t = new();
+    let f = t.frame(Way::ToPhone, 1);
+    t.boxes.put_down(&t.home, f).unwrap();
+    let stored = &t.boxes.places[&t.place]
+        .down
+        .frames
+        .values()
+        .next()
+        .unwrap()
+        .1;
+    let sent = stored.clone();
+    assert_eq!(stored.0.as_ptr(), sent.0.as_ptr());
+}
+
+#[test]
+fn setting_the_clock_back_does_not_stop_a_room() {
+    use crate::rooms::Live;
+    let mut live = Live::default();
+    let id = PlaceId::random().unwrap();
+    live.send(&id, &id, &mut 0, 0, 100, 3_600_100);
+    assert!(matches!(
+        live.send(&id, &id, &mut 0, 0, 200, 200),
+        nonlinear_wire::carry::News::Pace { accepted: true, .. }
+    ));
+}
+
+#[test]
+fn early_wait_has_a_ceiling_and_a_fresh_start() {
+    use nonlinear_wire::carry::News;
+    let id = PlaceId::random().unwrap();
+    let mut live = crate::rooms::Live::default();
+    let mut now = 0;
+    let mut turn = 0;
+    for expected in [1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000, 1000] {
+        assert!(matches!(
+            live.send(&id, &id, &mut turn, 100, now, now),
+            News::Pace { accepted: true, .. }
+        ));
+        assert_eq!(
+            live.send(&id, &id, &mut turn, 100, now, now),
+            News::Wait {
+                place: None,
+                ms: expected
+            }
+        );
+        now += expected as i64;
+        if now == 183000 {
+            now += 300000;
+        }
+    }
+    live.limits.early_wait = None;
+    live.send(&id, &id, &mut turn, 100, now, now);
+    assert!(matches!(
+        live.send(&id, &id, &mut turn, 100, now, now),
+        News::Pace {
+            accepted: false,
+            ..
+        }
+    ));
 }

@@ -130,7 +130,10 @@ impl KeyRing {
         if read {
             return Ok(Some(Caller::ReadOnly));
         }
-        Ok(crew?.map(Caller::Crew))
+        if let Some(id) = crew? {
+            return Ok(Some(Caller::Crew(id)));
+        }
+        Ok(store.companion_for_key(key)?.map(Caller::Companion))
     }
 
     /// Adds a crew member and puts its key into the file. The key goes nowhere
@@ -224,7 +227,7 @@ impl KeyRing {
         store: &Store,
         ctx: &Ctx,
         these: &[TrashId],
-    ) -> Result<Vec<i64>, CoreError> {
+    ) -> Result<nonlinear_wire::CameBack, CoreError> {
         const DONE: &str = "The agent is back in the crew, but its new key couldn't be saved in \
                             keys.json.";
         let kinds = these.iter().map(|one| one.kind);

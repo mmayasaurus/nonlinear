@@ -37,8 +37,9 @@ pub use chats::{
     ChatWait, NewChat, NewChatFile, SaidBy, SaidState, Tuning,
 };
 pub use crew::{
-    AccountView, Accounts, AgentWork, Became, CrewMember, HookChange, HookDoes, HookPlace,
-    HookedPart, Lately, NewAccount, RunsOn, SignedIn,
+    AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AtWorkOn, Became, CrewMember,
+    CrewName, HookChange, HookDoes, HookPlace, HookedPart, Lately, NewAccount, RunsOn, SignedIn,
+    UsualSignIn, WhichAccount,
 };
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
@@ -59,8 +60,8 @@ pub use server_file::{
 pub use shell::for_a_shell;
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
 pub use trash::{
-    BeforeTrash, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds, RetiredView, ShownInTrash,
-    ToTrash, Trash, TrashId, TrashItem, TrashKind,
+    BeforeTrash, CameBack, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds, RetiredView,
+    ShownInTrash, ToTrash, Trash, TrashId, TrashItem, TrashKind,
 };
 pub use undone::{ChangedSince, HadIt, Undone};
 pub use usage::{
@@ -77,7 +78,7 @@ pub use window::{AiProgram, MacShows, SignInTo, ToldInPage, WindowOp};
 // What the screens asked for.
 pub use asked::{Filed, NewFile};
 pub use edit::{Had, Joining};
-pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK};
+pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK, RETIRED, retired};
 
 /// UTC milliseconds.
 pub type Ms = i64;

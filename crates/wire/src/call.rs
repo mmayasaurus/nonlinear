@@ -65,13 +65,13 @@ pub struct Place {
     /// tells the two apart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program_run: Option<String>,
-    /// Which settings the program read that ran a hook. Only a hook says this. It shows
-    /// which of the owner's files works, and is kept nowhere.
+    /// A hook says which settings worked. A companion signing on late says that
+    /// the program started on its usual sign-in. The path is kept nowhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<SettingsOf>,
 }
 
-/// The folder in which a program finds its settings, as its hooks say it.
+/// The folder in which a program finds its settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
@@ -119,6 +119,16 @@ pub enum Op {
     /// Also fine for an agent that is off shift already. Refused for one that is
     /// still on shift somewhere else.
     SignOff,
+    /// Whose run the one in the call's place is, for a hook that finds no name where it
+    /// runs. Answers the name of the crew member on shift in exactly this run, a list
+    /// of their names if several share it, or `null`. The folder says nothing here.
+    WhoseRun,
+    /// Whether the owner has retired somebody of this name. Answers their name as it is
+    /// kept, or `null`. An agent that was retired has no key to ask with, and its name is
+    /// in no file any more, so `non` asks this before it calls a name unknown.
+    Retired {
+        name: String,
+    },
     /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
     Next {
         area: Option<String>,
@@ -399,7 +409,7 @@ pub enum OwnerOp {
     /// of the events that can be taken back.
     Trash(Vec<ToTrash>),
     /// Puts all of these back where they were, or none. A crew member that comes back gets a
-    /// new key. Answers what `Trash` does.
+    /// new key. Answers `CameBack`.
     PutBack(Vec<TrashId>),
     /// Removes exactly these from the trash for good, or none if one of them went there again
     /// since it was shown. Answers `Emptied`.
@@ -514,6 +524,10 @@ pub struct ErrorBody {
     /// As in `Reply`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub life: Option<String>,
+    /// No earlier try of this agent's request changed anything. The server checks
+    /// the history too, because saved replies go after seven days.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nothing_done: bool,
 }
 
 /// A yes that doesn't say what it is a yes to counts for nothing, so whoever sends one is asked.

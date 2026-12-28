@@ -17,14 +17,15 @@ use common::{Agent, Server, request};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
-    Accounts, AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
-    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, CrewMember, DraftView, Edit, Emptied,
-    Field, Filed, GhState, GitHubNow, Had, HeldIssue, HistoryLine, Hit, HookChange, HookDoes,
-    HookPlace, IssueView, Joining, ListFilter, MacShows, Me, MovedToTeam, NewAccount, NewAsk,
-    NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op,
-    Outcome, OwnerOp, Part, ProjectLine, ProofFile, RepoChoice, Report, Reported, Role, Rows,
-    RowsPage, RunsOn, Saved, ShownInTrash, Sign, SignInTo, Start, ToTrash, Trash, TrashId,
-    TrashItem, TrashKind, Undone, What, WindowOp,
+    AccountMove, AccountRemoved, Accounts, AiProgram, AskView, Attached, AttachedFile, BackedUp,
+    Basics, BeforeTrash, Change, ChangedSince, Changes, ClaimReply, CommentView, CopyKind,
+    CrewMember, DraftView, Edit, Emptied, Field, Filed, GhState, GitHubNow, Had, HeldIssue,
+    HistoryLine, Hit, HookChange, HookDoes, HookPlace, IssueView, Joining, ListFilter, MacShows,
+    Me, MovedToTeam, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue, NewLabel,
+    NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, ProjectLine, ProofFile,
+    RepoChoice, Report, Reported, Role, Rows, RowsPage, RunsOn, Saved, ShownInTrash, Sign,
+    SignInTo, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WhichAccount,
+    WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -56,6 +57,8 @@ fn seen_by(op: &Op) -> fn() {
         }
         Op::Learn { .. } => what_is_learned,
         Op::Run(_) => what_is_said_about_a_run,
+        Op::WhoseRun => whose_run_it_is,
+        Op::Retired { .. } => who_was_retired,
         Op::Edit(_) => what_is_changed,
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
@@ -91,6 +94,9 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::WorkOf { .. }
             | WindowOp::Accounts
             | WindowOp::AddAccount(_)
+            | WindowOp::RenameAccount { .. }
+            | WindowOp::RemoveAccount { .. }
+            | WindowOp::MoveCrew { .. }
             | WindowOp::Hooks
             | WindowOp::HookChange { .. }
             | WindowOp::ChangeHooks { .. } => which_account_and_which_hooks,
@@ -795,6 +801,70 @@ async fn a_file_from_sending_it_to_showing_it() {
     );
 }
 
+/// The key that only looks is enough to ask, and only the run says whose it is.
+#[tokio::test]
+async fn whose_run_it_is() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    let _: String = ask(&s, &a, sign_on()).await;
+    let reader = s.reader().at(&s.folder("elsewhere"));
+    let whose = async |who: &Agent| -> Option<String> { ask(&s, who, Op::WhoseRun).await };
+    assert_eq!(
+        whose(&reader.run("run-1")).await.as_deref(),
+        Some("agent-a")
+    );
+    // Not in the agent's own folder either.
+    assert_eq!(whose(&reader.at(&a.folder).run("run-2")).await, None);
+    assert_eq!(whose(&reader.at(&a.folder)).await, None);
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM sessions"), 1);
+    let b = s.agent("agent-b").await.run("run-1");
+    let _: String = ask(&s, &b, sign_on()).await;
+    let names: Vec<String> = ask(&s, &reader.run("run-1"), Op::WhoseRun).await;
+    assert_eq!(names, ["agent-a", "agent-b"]);
+    let () = ask(&s, &b, Op::SignOff).await;
+    // In a run that `non run` named, the program's own name is asked about too. Another
+    // program in that run is nobody.
+    let b = b.run("wrapper-1");
+    let inside = async |who: &Agent, own: &str, op: Op| -> Value {
+        let mut place = who.place();
+        place["program_run"] = json!(own);
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
+        let answer = s.post(&who.key, serde_json::to_vec(&call).unwrap()).await;
+        answer.ok()
+    };
+    let start = Op::Run(Report::Started(Start::New));
+    inside(&b, "program-1", start).await;
+    let wrapper = reader.run("wrapper-1");
+    let whose = inside(&wrapper, "program-1", Op::WhoseRun).await;
+    assert_eq!(whose, json!("agent-b"));
+    let whose = inside(&wrapper, "program-2", Op::WhoseRun).await;
+    assert_eq!(whose, Value::Null);
+}
+
+/// The key that only looks is enough to ask: whoever was retired has no other.
+#[tokio::test]
+async fn who_was_retired() {
+    let s = Server::new();
+    let (_, _) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    let reader = s.reader();
+    let asks = async |name: &str| -> Option<String> {
+        let name = name.into();
+        ask(&s, &reader, Op::Retired { name }).await
+    };
+    assert_eq!(asks("agent-a").await, None);
+    let it = TrashId {
+        kind: TrashKind::Crew,
+        id: "1".into(),
+    };
+    let _: Vec<i64> = owner(&s, OwnerOp::Trash(vec![it.clone().into()])).await;
+    // As it is kept, however it is written. Nobody else is, and nobody that never was.
+    assert_eq!(asks("AGENT-A").await.as_deref(), Some("agent-a"));
+    assert_eq!(asks("agent-b").await, None);
+    assert_eq!(asks("agent-x").await, None);
+    let _: nonlinear_wire::CameBack = owner(&s, OwnerOp::PutBack(vec![it])).await;
+    assert_eq!(asks("agent-a").await, None);
+}
+
 #[tokio::test]
 async fn what_is_said_about_a_run() {
     let s = Server::new();
@@ -1396,7 +1466,7 @@ async fn who_works_here() {
         family: "one".into(),
         portrait: Some("a cat".into()),
         strengths: "Seeing in the dark".into(),
-        account_label: Some("first".into()),
+        account_label: Some("Claude".into()),
         teams: vec!["OTH".into()],
     };
     let number: i64 = owner(&s, OwnerOp::AddCrew(new)).await;
@@ -1405,7 +1475,7 @@ async fn who_works_here() {
     assert_eq!(text("family"), "one");
     assert_eq!(text("portrait"), "a cat");
     assert_eq!(text("strengths"), "Seeing in the dark");
-    assert_eq!(text("account_label"), "first");
+    assert_eq!(text("account_label"), "Claude");
     let agent = |key: String| Agent { key, ..s.owner() };
     let me: Me = ask(&s, &agent(s.key_of("agent-a")), Op::Whoami).await;
     assert_eq!(me.family.as_deref(), Some("one"));
@@ -1580,8 +1650,10 @@ async fn what_goes_away() {
     };
     let next = s.call(&a, serde_json::to_value(next).unwrap()).await;
     assert_eq!((next.status, next.stand_down()), (409, Some("claim_ended")));
-    let events: Vec<i64> = ask(&s, &window, Op::Owner(OwnerOp::PutBack(these(&[one])))).await;
-    assert_eq!(events.len(), 1);
+    let back: nonlinear_wire::CameBack =
+        ask(&s, &window, Op::Owner(OwnerOp::PutBack(these(&[one])))).await;
+    assert_eq!(back.events.len(), 1);
+    assert!(back.needs_account.is_empty());
     assert_eq!(there().await, [two]);
     // Exactly as the list has it.
     let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
@@ -1871,6 +1943,7 @@ async fn which_account_and_which_hooks() {
         label: "Second".into(),
         program: AiProgram::Claude,
         own_key: true,
+        usual: false,
     };
     let id: i64 = ask(&s, &window, Op::Window(WindowOp::AddAccount(new))).await;
     let accounts: Accounts = ask(&s, &window, Op::Window(WindowOp::Accounts)).await;
@@ -1921,6 +1994,38 @@ async fn which_account_and_which_hooks() {
     let list: Vec<HookPlace> = ask(&s, &window, Op::Window(WindowOp::Hooks)).await;
     assert!(!list[0].added && list[1].added);
     assert!(!home.join(".claude/settings.json").exists());
+
+    // Another name, another account for the agent, and then it goes.
+    let second = WhichAccount {
+        program: AiProgram::Claude,
+        id: Some(id),
+    };
+    let rename = WindowOp::RenameAccount {
+        account: second,
+        label: "Another".into(),
+    };
+    let events: Vec<i64> = ask(&s, &window, Op::Window(rename)).await;
+    assert_eq!(events.len(), 1);
+    let usual = WhichAccount { id: None, ..second };
+    let to = |account| WindowOp::MoveCrew {
+        crew: vec![crew],
+        account,
+    };
+    let events: Vec<i64> = ask(&s, &window, Op::Window(to(usual))).await;
+    assert_eq!(events.len(), 1);
+    let _: Vec<i64> = ask(&s, &window, Op::Window(to(second))).await;
+    let remove = WindowOp::RemoveAccount {
+        account: second,
+        moves: vec![AccountMove {
+            crew,
+            account: usual,
+        }],
+    };
+    // It works with a key, so its program isn't asked. And this Mac has no Trash.
+    let removed: AccountRemoved = ask(&s, &window, Op::Window(remove)).await;
+    assert!(removed.left.unwrap().contains("the Mac's Trash"));
+    let runs_on: RunsOn = ask(&s, &a, Op::RunsOn).await;
+    assert_eq!(runs_on.label.as_deref(), Some("Claude"));
 }
 
 #[tokio::test]

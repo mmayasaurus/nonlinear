@@ -32,7 +32,8 @@ Read these before you change anything. The project owner is "the owner".
   "last heard from" times, readings of usage (how much of an AI plan is used,
   and tokens by day), what the program notes for itself (which files were
   sent, how far the emptying of the trash has come, that the name of a folder
-  goes with that once its agent has left, what it knows of a repository on
+  goes with that once its agent has left, what is left of a removed
+  account’s folder, what it knows of a repository on
   GitHub that nobody is shown, such as the newest commit of a pull request, the
   word for names in the Keychain if a database has none, that it took a message
   of a chat to send it, and what an AI program calls its own copy of a chat), and
@@ -79,6 +80,13 @@ A script that a test or the server starts, such as one in the place of git, is w
 
 `check-private.sh` skips itself, and says so, on a computer with no private word list.
 If a list is set up but can't be read, it fails.
+
+To check the kit against 24 broken carriers, run this in a build folder of your own.
+It builds a temporary copy and tries one fault at a time.
+
+```sh
+cargo test -p nonlinear-carry-kit -j 4 --locked --test kit the_kit_notices_each_break_on_a_line -- --ignored
+```
 
 After a change to how a start or a stop works, also stop the real program hard
 many times, at other moments than usual:
@@ -196,6 +204,20 @@ nowhere else: in no file, database, log, answer or message.
 - Whoever starts one takes the names in `crates/wire/src/paid.rs` out of its environment: those
   in `PAID` always, and those of `before_the_folder` if the account has a folder of its own. It is
   asked through `ask` in `programs.rs`, or it could outlive the server.
+- The crew points to an account by its name. So whatever renames one or takes one out changes the
+  crew in the same step, those who are retired too, and the history of somebody's account has the
+  account's number as well: taking something back leads to the account, whatever it is called by
+  now. Compare names with `name_key`, never in SQL. A number never comes a second time.
+- A program stays on the account that it was started on, whatever its agent is given meanwhile. So a
+  session notes the account when its run begins (`sessions.account`), and an account can't be
+  removed while a run is on it.
+- The folder of an account has its sign-in and its old conversations. It is never deleted.
+  `crates/server/src/removed.rs` is the only code that takes one away: first the list changes, then
+  the program itself signs out in that folder, then the Mac puts it into its Trash. The store
+  remembers it until then, and the next start goes on. A usual sign-in only goes out of the list:
+  nobody signs out of it, and its folder isn't touched.
+- Whoever starts a program in the folder of an account holds `Asked::alone`, or does it in `ask` of
+  `accounts.rs`. Otherwise it could write into a folder that has just gone, and make a new one.
 - The settings of these programs hold other things of the owner's. Only lines of our own
   ever leave `crates/server/src/hooks.rs`, and nothing is written before the owner has seen
   those lines and said yes. Only `crates/server/src/settings_file.rs` writes there: the program

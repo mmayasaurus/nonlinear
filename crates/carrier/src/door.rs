@@ -46,7 +46,8 @@ const DAY: Ms = 24 * 60 * 60 * 1000;
 
 pub(crate) struct App {
     boxes: Mutex<Boxes>,
-    settings: Settings,
+    pub(crate) stopped: tokio::sync::watch::Sender<bool>,
+    pub(crate) settings: Settings,
     strangers: AtomicU64,
     /// How many requests this day has had, and when it ends.
     day: Mutex<(u64, Ms)>,
@@ -57,6 +58,7 @@ impl App {
         let boxes = Boxes::new(settings.homes.clone(), settings.limits.clone());
         App {
             boxes: Mutex::new(boxes),
+            stopped: tokio::sync::watch::Sender::new(false),
             settings,
             strangers: AtomicU64::new(0),
             day: Mutex::new((0, 0)),
@@ -64,14 +66,18 @@ impl App {
     }
 
     /// The boxes as they are now, without those whose time is over.
-    fn boxes(&self) -> MutexGuard<'_, Boxes> {
+    pub(crate) fn boxes(&self) -> MutexGuard<'_, Boxes> {
         let mut boxes = lock(&self.boxes);
         boxes.sweep(now());
         boxes
     }
 
+    pub(crate) fn refused(&self) {
+        self.strangers.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// The day so far.
-    fn day(&self) -> MutexGuard<'_, (u64, Ms)> {
+    pub(crate) fn day(&self) -> MutexGuard<'_, (u64, Ms)> {
         let mut day = lock(&self.day);
         if now() >= day.1 {
             *day = (0, (now() / DAY + 1) * DAY);
@@ -100,7 +106,13 @@ impl App {
     }
 
     fn about(&self, key: &KeyHash) -> About {
-        let mut parts = vec![CarrierPart::Box, CarrierPart::Wait];
+        let mut parts = vec![
+            CarrierPart::Box,
+            CarrierPart::Wait,
+            CarrierPart::Log,
+            CarrierPart::Line,
+            CarrierPart::Room,
+        ];
         if self.settings.app.is_some() {
             parts.push(CarrierPart::App);
         }
@@ -114,7 +126,17 @@ impl App {
                 ends_at: day.1,
             });
         }
+        if !self.settings.homes.contains(key) {
+            for allowance in &mut limits.allowance {
+                allowance.used = None;
+            }
+        }
+        let (live, live_today) = self.boxes().live_today(key, now());
         About {
+            numbered: true,
+            measured: true,
+            live_today,
+            live,
             requests_today: self.boxes().requests_today(key, day.1),
             speaks: vec![CARRY],
             program: "nonlinear-carrier".into(),
@@ -129,7 +151,7 @@ fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn now() -> Ms {
+pub(crate) fn now() -> Ms {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     since.map_or(0, |since| {
         Ms::try_from(since.as_millis()).unwrap_or(Ms::MAX)
@@ -206,7 +228,19 @@ impl Wants {
 }
 
 pub(crate) async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
-    let (parts, mut body) = request.into_parts();
+    let (mut parts, mut body) = request.into_parts();
+    if parts.method == Method::GET
+        && parts
+            .uri
+            .path_and_query()
+            .is_some_and(|path| path.as_str() == "/v1/line")
+        && let Some(mut reply) = crate::boxes::lines::upgrade(&app, &mut parts).await
+    {
+        let headers = reply.headers_mut();
+        headers.insert(CARRY_HEADER, HeaderValue::from(CARRY));
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        return reply;
+    }
     let path = parts.uri.path();
     if !path.starts_with("/v1/")
         && matches!(parts.method, Method::GET | Method::HEAD)
@@ -221,7 +255,7 @@ pub(crate) async fn door(State(app): State<Arc<App>>, request: Request) -> Respo
     };
     let mut answer = answer.unwrap_or_else(refusal);
     if answer.status() == StatusCode::NOT_FOUND {
-        app.strangers.fetch_add(1, Ordering::Relaxed);
+        app.refused();
         // Whatever was found out about a page until then isn't said.
         page = None;
     }
@@ -278,7 +312,7 @@ async fn answer(
         Wants::Close(place) => {
             let last = read(body, piece, app).await?;
             let last = (!last.is_empty()).then(|| Frame(last.into()));
-            app.boxes().empty(&key, &place, last, now())?;
+            app.boxes().empty(&key, &place, last)?;
             Ok(nothing())
         }
         Wants::Put(place) => {
@@ -361,7 +395,7 @@ fn is_named(app: &App, place: &PlaceId, origin: &HeaderValue) -> bool {
 }
 
 /// Whether the page came from here.
-fn is_own(origin: &HeaderValue, headers: &HeaderMap) -> bool {
+pub(crate) fn is_own(origin: &HeaderValue, headers: &HeaderMap) -> bool {
     let origin = origin.to_str().ok();
     let origin = origin.and_then(|origin| Some(origin.split_once("://")?.1));
     origin.is_some() && origin == headers.get(HOST).and_then(|host| host.to_str().ok())
@@ -513,6 +547,8 @@ mod tests {
                 hash: key.hash(),
                 may: May::Take,
                 most: None,
+                first: None,
+                person: None,
             }],
             until: None,
             app_at: Some("https://app.example".into()),
@@ -559,6 +595,8 @@ mod tests {
                 hash: key.hash(),
                 may: May::Take,
                 most: None,
+                first: None,
+                person: None,
             }],
             until: None,
             app_at: None,

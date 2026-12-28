@@ -71,22 +71,33 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
   watched INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL, last_moved INTEGER NOT NULL,
   expires_at INTEGER NOT NULL, ended_at INTEGER,
   by_itself INTEGER NOT NULL DEFAULT 0, program_run TEXT, program_heard INTEGER, cleared_at INTEGER, cleared_in TEXT,
-  run_ended_at INTEGER, run_before TEXT, took_over INTEGER NOT NULL DEFAULT 0) STRICT;
+  run_by_hook INTEGER,
+  run_ended_at INTEGER, run_before TEXT, took_over INTEGER NOT NULL DEFAULT 0,
+  account TEXT, companion_heard INTEGER, companion_key INTEGER REFERENCES crew_keys) STRICT;
 -- by_itself: nobody signed on, so it ends with its last claim.
 -- program_run: in a wrapper, whose name for the run is external_id, the program's own.
 -- program_heard: when a hook of that program last said something, or of the one whose run this is. Empty once it has
 -- said that it ended.
 -- cleared_at: its conversation was cleared then, and goes on under another name.
 -- cleared_in: the worktree or folder that this was said from. The agent may have gone there since the session began.
+-- run_by_hook: empty unless only a hook has said that this run is this agent's, and no command of its own has come
+-- since. Then: when it was last heard from before that, or 0 if that hook began it. A sign-on by hand of somebody
+-- else from the same run takes the run away from it.
 -- run_ended_at: nobody works in it since then. It is open for its claims, until the next run.
 -- run_before: the run that was at work here until the start of another one took its place, by the name that its own
 -- hooks give. It gets the place back once nobody else is at work here any more.
 -- took_over: it began when a command that named no run took over, and no run has taken it on since. Whoever typed
 -- that may have hooks, and the first one that comes from there counts.
+-- account: the AI account that its agent had when the run began, such as claude or claude/7. The agent can have been
+-- given another one since, and its program is still on this one.
+-- companion_key: the number of the key in use when non run signed on. Only its companion can still report after retirement.
+-- companion_heard: when non run last said that the program which it started runs. Empty once that has ended, and for
+-- what it didn't start. It goes on after the session has ended: whoever signs off can leave the program open.
 CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
   kind TEXT NOT NULL CHECK(kind IN ('work','check')), crew_id INTEGER NOT NULL REFERENCES crew,
   session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,
   last_moved INTEGER NOT NULL, expires_at INTEGER NOT NULL, handoff_asked_at INTEGER, ended_at INTEGER, end_reason TEXT,
+  ended_by TEXT,                                              -- who ended it, written as the actor of an event is
   -- Where the history and the comments stood when it started and ended, for what goes by order and not by the clock.
   after_event INTEGER NOT NULL DEFAULT 0, after_comment INTEGER NOT NULL DEFAULT 0, ended_event INTEGER,
   told_event INTEGER) STRICT;                                 -- the last move to another team that its agent has heard of
@@ -94,7 +105,9 @@ CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;
 -- What every write, tick and sign looks up. Without what has ended, it stays quick as that piles up.
 CREATE INDEX live_claims_by_session ON claims(session_id) WHERE ended_at IS NULL;
 CREATE INDEX live_claims_by_expiry ON claims(expires_at) WHERE ended_at IS NULL;
+CREATE INDEX sessions_by_run ON sessions(external_id) WHERE external_id IS NOT NULL;
 CREATE INDEX live_sessions_by_crew ON sessions(crew_id) WHERE ended_at IS NULL;
+CREATE INDEX open_companions ON sessions(companion_heard) WHERE companion_heard IS NOT NULL;
 CREATE INDEX claims_by_issue ON claims(issue_id);             -- how an agent's last claim on an issue ended
 CREATE TABLE comments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues, author TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'comment' CHECK(kind IN ('comment','resolution','proof')), body TEXT NOT NULL,
@@ -152,6 +165,7 @@ CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT
 -- With no id given, NEW.id is undefined here (-1 in practice), which the CHECK keeps out of the table.
 CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FROM events WHERE id = NEW.id)
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
+CREATE INDEX events_by_request ON events(request_id) WHERE request_id IS NOT NULL;  -- after a reply was forgotten
 CREATE INDEX events_by_issue ON events(issue_id) WHERE issue_id IS NOT NULL;  -- the history of one issue
 -- When a question on an issue was last answered, which `next` looks up.
 CREATE INDEX answers_by_issue ON events(issue_id) WHERE kind IN ('ask.answer', 'ask.report');
@@ -211,7 +225,8 @@ CREATE TABLE limit_readings(account TEXT NOT NULL,             -- the program, a
 -- Who checked something, and which issues were stuck. Whoever asks for it has to name the same three kinds.
 CREATE INDEX work_events ON events(kind) WHERE kind IN ('check.fail', 'check.pass', 'issue.stuck');
 -- Whose an answer was is asked for each one, also long after the claim has ended.
-CREATE INDEX claims_by_session ON claims(session_id);
+-- Usage looks back to when it was sent. For a sign of life SQLite prefers the smaller live index.
+CREATE INDEX claims_by_session ON claims(session_id, started_at);
 -- Which runs a session ever was. It forgets the name of a run once that has ended, and only then is it counted.
 CREATE TABLE session_runs(run TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES sessions,
   PRIMARY KEY(run, session_id)) STRICT, WITHOUT ROWID;

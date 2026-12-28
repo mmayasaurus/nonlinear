@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use nonlinear_wire::as_seen;
 use nonlinear_wire::carry::{
-    About, CARRY, CARRY_HEADER, DoorKey, Down, Frame, Frames, Mark, No, PlaceId, PlaceNow,
-    PutAnswer, Taken, Up, bundle, unbundle,
+    ANSWER_MOST, About, CARRY, CARRY_HEADER, DoorKey, Down, Frame, Frames, Mark, No, PlaceId,
+    PlaceNow, PutAnswer, Taken, Up, bundle, unbundle,
 };
 use serde::de::DeserializeOwned;
 use ureq::Agent;
@@ -13,8 +13,6 @@ use ureq::http::{Method, Request};
 
 use super::{Asking, Carrier, CarryError};
 
-/// The longest answer that is read. A carrier isn't trusted, so it can't fill the memory.
-const ANSWER_MOST: u64 = 64 * 1024 * 1024;
 /// So much of what something else said is shown.
 const SHOWN: usize = 300;
 
@@ -61,7 +59,11 @@ impl OverHttp {
             .proxy(None)
             .max_redirects(0)
             .http_status_as_error(false)
-            .user_agent(concat!("Nonlinear/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!(
+                "Nonlinear/",
+                env!("CARGO_PKG_VERSION"),
+                " (+https://github.com/mmayasaurus/nonlinear)"
+            ))
             .build();
         Ok(OverHttp {
             address: address.into(),
@@ -97,13 +99,7 @@ impl OverHttp {
             .build();
         let mut answer = self.agent.run(request).map_err(|_| CarryError::NotThere)?;
         let status = answer.status().as_u16();
-        let speaks = answer.headers().get(CARRY_HEADER);
-        let speaks = speaks.and_then(|speaks| {
-            let numbers = speaks.to_str().ok()?.split(',');
-            numbers
-                .map(|number| number.trim().parse::<u32>().ok())
-                .collect::<Option<Vec<u32>>>()
-        });
+        let headers = answer.headers().clone();
         let body = answer.body_mut().with_config().limit(ANSWER_MOST);
         let body = match body.read_to_vec() {
             Ok(body) => body,
@@ -113,27 +109,49 @@ impl OverHttp {
             }
             Err(_) => return Err(CarryError::NotThere),
         };
-        match speaks {
-            Some(speaks) if speaks.contains(&CARRY) => (),
-            Some(speaks) => return Err(CarryError::OtherVersion(speaks)),
-            // Whoever carries the carrier says this too, and in words of its own.
-            None if status == 429 => return Err(CarryError::UsedUp { until: None }),
-            None => return Err(strange(status, &body)),
-        }
-        let no = || serde_json::from_slice::<No>(&body).unwrap_or_default();
-        Err(match status {
-            200 | 204 => return Ok(body),
-            400 => CarryError::Refused(shown(no().why.unwrap_or_default().as_bytes())),
-            404 => CarryError::NotOurs,
-            413 => match no().most {
-                Some(most) => CarryError::TooBig { most },
-                None => strange(status, &body),
-            },
-            429 => CarryError::UsedUp { until: no().until },
-            507 => CarryError::Full,
-            _ => strange(status, &body),
-        })
+        response(status, &headers, body, false)
     }
+}
+
+pub(super) fn response(
+    status: u16,
+    headers: &ureq::http::HeaderMap,
+    body: Vec<u8>,
+    upgrade: bool,
+) -> Result<Vec<u8>, CarryError> {
+    if headers.get_all(CARRY_HEADER).iter().count() > 1 {
+        return Err(strange(status, &body));
+    }
+    let speaks = headers.get(CARRY_HEADER);
+    let speaks = speaks.and_then(|speaks| {
+        let numbers = speaks.to_str().ok()?.split(',');
+        numbers
+            .map(|number| number.trim().parse::<u32>().ok())
+            .collect::<Option<Vec<u32>>>()
+    });
+    match speaks {
+        Some(speaks) if speaks.contains(&CARRY) => (),
+        Some(speaks) => return Err(CarryError::OtherVersion(speaks)),
+        // Whoever carries the carrier says this too, and in words of its own.
+        None if status == 429 => return Err(CarryError::UsedUp { until: None }),
+        None => return Err(strange(status, &body)),
+    }
+    let no = || serde_json::from_slice::<No>(&body).unwrap_or_default();
+    Err(match status {
+        101 if upgrade => return Ok(body),
+        200 | 204 if !upgrade => return Ok(body),
+        400 => CarryError::Refused(shown(no().why.unwrap_or_default().as_bytes())),
+        404 => CarryError::NotOurs,
+        413 => match no().most {
+            Some(most) => CarryError::TooBig { most },
+            None => strange(status, &body),
+        },
+        429 => CarryError::UsedUp { until: no().until },
+        // A fault of its own. Nobody knows whether it was done, so it is asked again.
+        503 => CarryError::NotThere,
+        507 => CarryError::Full,
+        _ => strange(status, &body),
+    })
 }
 
 fn strange(status: u16, body: &[u8]) -> CarryError {
@@ -157,6 +175,14 @@ fn unread<T: DeserializeOwned>(body: &[u8]) -> Result<(T, Vec<Frame>), CarryErro
 }
 
 impl Carrier for OverHttp {
+    fn line(
+        &self,
+        doors: &[nonlinear_wire::carry::AtDoor],
+        origin: Option<&str>,
+    ) -> Result<Box<dyn super::Line>, CarryError> {
+        super::line::open(&self.address, self.patience, doors, origin)
+    }
+
     fn about(&self, key: &DoorKey) -> Result<About, CarryError> {
         json(&self.send(Method::GET, "about", key, Vec::new(), 0)?)
     }

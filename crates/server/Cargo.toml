@@ -13,10 +13,11 @@ workspace = true
 pages = ["dep:rust-embed"]
 
 [dependencies]
+tokio-tungstenite = { workspace = true }
 nonlinear-core = { path = "../core" }
 nonlinear-wire = { path = "../wire" }
 axum = { workspace = true }
-futures-util = { workspace = true }
+futures-util = { workspace = true, features = ["sink"] }
 http-body-util = { workspace = true }
 jiff = { workspace = true }
 # Says which home folder an account really has, whatever HOME says.

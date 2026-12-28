@@ -1,3 +1,4 @@
+import type { AccountRemoved } from '../wire/AccountRemoved.ts'
 import type { Accounts } from '../wire/Accounts.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { Attached } from '../wire/Attached.ts'
@@ -5,6 +6,7 @@ import type { AttachedFile } from '../wire/AttachedFile.ts'
 import type { BackedUp } from '../wire/BackedUp.ts'
 import type { Basics } from '../wire/Basics.ts'
 import type { BeforeTrash } from '../wire/BeforeTrash.ts'
+import type { CameBack } from '../wire/CameBack.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
 import type { CommentView } from '../wire/CommentView.ts'
@@ -43,6 +45,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   whoami: Me
   /** Only an agent's program asks this. */
   runs_on: RunsOn
+  whose_run: string | string[] | null
+  retired: string | null
   sign_on: string
   sign_off: null
   next: NextItem[]
@@ -96,7 +100,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   mark_done: Outcome
   undo: Undone
   trash: number[]
-  put_back: number[]
+  put_back: CameBack
   empty_trash: Emptied
   file_issue: Filed
   join_labels: number[]
@@ -120,7 +124,10 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   crew: CrewMember[]
   work_of: CrewMember
   accounts: Accounts
-  add_account: number
+  add_account: number | null
+  rename_account: number[]
+  move_crew: number[]
+  remove_account: AccountRemoved
   hooks: HookPlace[]
   hook_change: HookChange
   change_hooks: null
@@ -155,6 +162,8 @@ export type Kind = 'looks' | 'changes' | 'once'
 const kinds = {
   whoami: 'looks',
   runs_on: 'looks',
+  whose_run: 'looks',
+  retired: 'looks',
   sign_on: 'changes',
   sign_off: 'changes',
   next: 'looks',
@@ -231,6 +240,9 @@ const windowKinds = {
   work_of: 'looks',
   accounts: 'looks',
   add_account: 'changes',
+  rename_account: 'changes',
+  move_crew: 'changes',
+  remove_account: 'changes',
   hooks: 'looks',
   hook_change: 'looks',
   // A second one finds the lines as they should be, and that counts as done.

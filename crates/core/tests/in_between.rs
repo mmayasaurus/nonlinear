@@ -561,8 +561,8 @@ fn a_claim_that_began_since_only_ends_once_the_owner_knows() {
         assert_eq!(
             words,
             format!(
-                "The claim of {now_called} has changed since then, so nothing was saved. {who} \
-                 Look at what is there now, then decide."
+                "Taking this back would change more than that, so nothing was saved. {who} Look \
+                 at what is there now, then decide."
             ),
             "{way}"
         );
@@ -628,9 +628,9 @@ fn that_an_issue_is_stuck_since_only_ends_once_the_owner_knows() {
     assert_eq!((&changed[0], &*changed[1].called), (&stuck, "claim"));
     assert_eq!(
         words,
-        "2 things have changed since then, so nothing was saved. TST-1 is stuck by now, and \
-         wouldn't be any more. agent-a works on TST-1 by now, and that would end. Look at what \
-         is there now, then decide."
+        "Taking this back would change more than that, so nothing was saved. TST-1 is stuck by \
+         now, and wouldn't be any more. agent-a works on TST-1 by now, and that would end. Look \
+         at what is there now, then decide."
     );
     let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(
@@ -1057,7 +1057,7 @@ fn a_project_goes_with_what_came_in_since_only_once_the_owner_knows() {
     let goes_and_comes_back = || {
         let it = these(&[(TrashKind::Project, &project)]);
         b.store.trash_all(&owner_ctx(), &to_trash(&it)).unwrap();
-        b.store.put_all_back(&owner_ctx(), &it).unwrap()[0]
+        b.store.put_all_back(&owner_ctx(), &it).unwrap().events[0]
     };
     let back = goes_and_comes_back();
 
@@ -1468,6 +1468,20 @@ fn rulings(b: &Bench) -> Vec<Ruled> {
             [
                 "The owner does the checks",
                 "Agents check each other's work",
+            ],
+        ),
+        // How much proof is needed: "owner" keeps every agent from taking a check.
+        (
+            What::Team("OTH".into()),
+            Field::ProofRules,
+            [
+                json!({ "*": "agent", "chore": "checks", "docs": "checks" }),
+                json!({ "*": "owner" }),
+                json!({ "*": "agent" }),
+            ],
+            [
+                "everything else: owner",
+                "everything else: agent, chore: checks, docs: checks",
             ],
         ),
     ]
@@ -1955,7 +1969,7 @@ fn whatever_can_be_taken_back_answers_with_its_events() {
         }),
         ("put_back", &|| {
             store.trash_all(&owner(), &to_trash(&this)).unwrap();
-            store.put_all_back(&owner(), &this).unwrap()
+            store.put_all_back(&owner(), &this).unwrap().events
         }),
         ("move_to_team", &|| {
             let moved = store

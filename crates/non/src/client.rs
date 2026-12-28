@@ -98,9 +98,10 @@ impl ClientError {
     /// The same, of a try that came after another one was sent and its answer lost.
     fn after_a_loss(self) -> ClientError {
         match self {
-            // The server looks whether it has answered this request before it makes
-            // anybody stand down. So it hasn't, and nothing was done.
-            ClientError::Refused(body) if body.stand_down.is_some() => ClientError::Refused(body),
+            // A stand-down can come before the server looks up the first try.
+            ClientError::Refused(body) if body.nothing_done || body.detail["done"] == true => {
+                ClientError::Refused(body)
+            }
             unsure if unsure.is_unsure() => unsure,
             error => ClientError::Later(Box::new(error)),
         }
@@ -139,6 +140,8 @@ pub(crate) struct Client {
     until: Option<Instant>,
     /// The name in the form that names are compared in.
     name: Option<String>,
+    /// For the lifetime of a run, even if somebody else gets the name.
+    run_key: Option<String>,
     open: Option<Open>,
 }
 
@@ -199,6 +202,7 @@ impl Client {
             last_look: PAUSE,
             until: None,
             name: None,
+            run_key: None,
             open: None,
         }
     }
@@ -244,6 +248,30 @@ impl Client {
         self.again(wait, |_, open, _| Ok(Some(open.signed_in)))
     }
 
+    /// Even while the server is away the agent can still have a key here.
+    pub(crate) fn local_crew_key(&mut self, name: &str) -> Option<String> {
+        self.name = Some(name_key(name));
+        let (key, who) = self.key().ok()?;
+        (who == SignedIn::Crew).then_some(key)
+    }
+
+    /// The launcher looks up the key once. Keep it even after a new connection.
+    pub(crate) fn for_run(
+        &mut self,
+        name: &str,
+        key: &mut Option<String>,
+        wait: Duration,
+    ) -> Result<bool, ClientError> {
+        if key.is_none() {
+            if self.sign_in(Some(name), wait)? != SignedIn::Crew {
+                return Ok(false);
+            }
+            *key = self.open.as_ref().map(|open| open.key.clone());
+        }
+        self.run_key.clone_from(key);
+        Ok(true)
+    }
+
     /// Asks for something. If the connection breaks before there is an answer, it is
     /// sent again as the same request, which never does it twice.
     pub(crate) fn call(
@@ -264,6 +292,14 @@ impl Client {
                 .send(&call[..]);
             reply(answer, patience)
         })
+    }
+
+    /// The name of whoever the owner has retired under this name, as it is kept. Nothing if
+    /// nobody was, or if that can't be found out now.
+    pub(crate) fn retired(&mut self, place: &Place, name: &str) -> Option<String> {
+        let op = Op::Retired { name: name.into() };
+        let reply = self.call(place, op, Duration::ZERO).ok()?;
+        shaped::<Option<String>>(&reply.ok)?
     }
 
     /// Says that a notice was read. It is tried once and briefly, and whatever comes
@@ -372,29 +408,38 @@ impl Client {
         let agent = self.agent.clone();
         let (patience, all) = (self.patience, self.until);
         let mut until = self.after(wait);
-        let mut sent = false;
+        let mut sent_as = None;
+        let mut same_key = true;
         let told = |error: ClientError, sent| if sent { error.after_a_loss() } else { error };
         loop {
+            let sent = sent_as.is_some();
             let running = match self.open(until).map_err(|error| told(error, sent))? {
                 None => false,
                 Some(open) => {
-                    let done = go(&agent, open, shortened(patience, all));
+                    let mut done = go(&agent, open, shortened(patience, all));
+                    // The server checks only this agent's tries. The same name can
+                    // belong to somebody else by the time the key is read again.
+                    if let Some(key) = &sent_as {
+                        same_key &= key == &open.key;
+                    }
+                    if !same_key && let Err(ClientError::Refused(body)) = &mut done {
+                        body.nothing_done = false;
+                    }
                     if let Some(done) = done.map_err(|error| told(error, sent))? {
                         return Ok(done);
                     }
-                    self.open = None;
+                    sent_as = self.open.take().map(|open| open.key);
                     // The first try may have taken long, and a server that was there
                     // gets the whole time to come back. But only once.
                     if !sent {
                         until = self.after(wait);
                     }
-                    sent = true;
                     true
                 }
             };
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Err(match sent {
+                return Err(match sent_as.is_some() {
                     true => ClientError::Lost { running },
                     false => ClientError::NotRunning,
                 });
@@ -440,6 +485,9 @@ impl Client {
 
     /// The key to use, and whose it is.
     fn key(&self) -> Result<(String, SignedIn), ClientError> {
+        if let Some(key) = &self.run_key {
+            return Ok((key.clone(), SignedIn::Crew));
+        }
         let read = |file: &str| {
             let path = self.home.join(file);
             // A link could lead to somebody else's.

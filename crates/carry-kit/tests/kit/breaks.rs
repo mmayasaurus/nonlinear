@@ -25,6 +25,9 @@ enum Fault {
     ShortSeries,
     OneStep,
     ForgetClose,
+    LoseOnRetry,
+    ReopenAfterStop,
+    IgnoreClosedExpiry,
     FullBeforeDuplicate,
     ShortSteps,
     ShortMail,
@@ -34,6 +37,8 @@ enum Fault {
     SlowSend,
     LateSend,
     WakeOne,
+    LeakCount,
+    SlowMissing,
 }
 
 struct Broken {
@@ -45,11 +50,41 @@ struct Broken {
 }
 
 impl Carrier for Broken {
+    fn line(
+        &self,
+        doors: &[nonlinear_wire::carry::AtDoor],
+        origin: Option<&str>,
+    ) -> Result<Box<dyn nonlinear_server::carry::Line>, CarryError> {
+        if self.fault == Fault::SlowMissing
+            && doors.iter().any(|door| {
+                !self
+                    .marks
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m.place == door.place)
+            })
+        {
+            thread::sleep(Duration::from_millis(70));
+        }
+        self.carrier.line(doors, origin)
+    }
+
     fn about(&self, key: &DoorKey) -> Result<About, CarryError> {
-        self.carrier.about(key)
+        let mut about = self.carrier.about(key)?;
+        if self.fault == Fault::LeakCount {
+            about.live_today.insert(PlaceId::random().unwrap(), 1);
+        }
+        Ok(about)
     }
 
     fn place(&self, home: &DoorKey, place: &PlaceId, now: &PlaceNow) -> Result<(), CarryError> {
+        if self.fault == Fault::SlowMissing {
+            self.marks.lock().unwrap().push(MailMark {
+                place: place.clone(),
+                mark: Mark::default(),
+            });
+        }
         self.carrier.place(home, place, now)
     }
 
@@ -60,6 +95,23 @@ impl Carrier for Broken {
         last: Option<&Frame>,
     ) -> Result<(), CarryError> {
         if self.fault == Fault::ForgetClose {
+            return Ok(());
+        }
+        if matches!(self.fault, Fault::LoseOnRetry | Fault::IgnoreClosedExpiry)
+            && let Some(frame) = last
+        {
+            let mut marks = self.marks.lock().unwrap();
+            let mark = Mark::from(&frame.head().unwrap());
+            if self.fault == Fault::LoseOnRetry
+                && marks.iter().any(|m| m.place == *place && m.mark == mark)
+            {
+                return Err(CarryError::NotOurs);
+            }
+            self.carrier.empty(home, place, last)?;
+            marks.push(MailMark {
+                place: place.clone(),
+                mark,
+            });
             return Ok(());
         }
         self.carrier.empty(home, place, last)
@@ -125,7 +177,14 @@ impl Carrier for Broken {
         how: &Asking,
     ) -> Result<Frames, CarryError> {
         use Fault::*;
-        let mut got = self.carrier.after(key, place, from, how)?;
+        let answer = self.carrier.after(key, place, from, how);
+        if self.fault == IgnoreClosedExpiry
+            && matches!(answer, Err(CarryError::NotOurs))
+            && self.marks.lock().unwrap().iter().any(|m| m.place == *place)
+        {
+            return Ok(Frames::default());
+        }
+        let mut got = answer?;
         match self.fault {
             TakeDown | ReleaseDown => {
                 let marks = self.marks.lock().unwrap();
@@ -173,6 +232,9 @@ impl Carrier for Broken {
             return self.carrier.put(key, place, frame);
         };
         let mark = Mark::from(&head);
+        if self.fault == ReopenAfterStop && self.restarted.load(Ordering::Relaxed) {
+            return Ok(Taken::New);
+        }
         let mut marks = self.marks.lock().unwrap();
         let named = marks.iter().any(|it| it.place == *place && it.mark == mark);
         match self.fault {
@@ -236,6 +298,39 @@ fn try_fault(fault: Fault, name: &str) -> Result<(), Stop> {
     };
     let check = CHECKS.iter().find(|(it, _)| *it == name).unwrap().1;
     check(&kit)
+}
+
+#[test]
+fn the_kit_repeats_the_close_after_a_lost_answer() {
+    let result = try_fault(
+        Fault::LoseOnRetry,
+        "a_closed_place_gives_only_its_last_frame",
+    );
+    assert_eq!(result, Err(Stop::from(CarryError::NotOurs)));
+}
+
+#[test]
+fn the_kit_checks_both_the_last_frame_and_the_shut_door_after_a_stop() {
+    let result = try_fault(
+        Fault::ReopenAfterStop,
+        "a_closed_box_stays_closed_after_a_hard_stop",
+    );
+    assert!(
+        matches!(result, Err(Stop::Wrong(ref why)) if why.contains("new mail after a stop")),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn the_kit_checks_the_expiry_of_a_closed_box() {
+    let result = try_fault(
+        Fault::IgnoreClosedExpiry,
+        "an_unpaired_place_goes_by_itself",
+    );
+    assert!(
+        matches!(result, Err(Stop::Wrong(ref why)) if why.contains("a closed box at its end")),
+        "{result:?}"
+    );
 }
 
 const WAIT: &str = "everybody_who_waits_hears_of_a_frame";
@@ -317,4 +412,19 @@ fn a_phone_can_get_just_one_step_at_a_time() {
     ] {
         assert_eq!(try_fault(Fault::OneStep, name), Ok(()), "{name}");
     }
+}
+
+#[test]
+fn the_kit_catches_a_count_at_another_door() {
+    let result = try_fault(Fault::LeakCount, "a_line_hears_nothing_from_another_room");
+    assert!(matches!(result,Err(Stop::Wrong(why)) if why.contains("counts")));
+}
+
+#[test]
+fn the_kit_catches_a_slower_refusal_for_a_missing_place() {
+    let result = try_fault(
+        Fault::SlowMissing,
+        "the_first_message_must_fit_every_door_and_origin",
+    );
+    assert!(matches!(result,Err(Stop::Wrong(why)) if why.contains("time")));
 }

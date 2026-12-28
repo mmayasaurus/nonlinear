@@ -8,7 +8,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
 use nonlinear_wire::{
-    BackedUp, Call, Newest, Op, OwnerOp, Place, SettingsOf, WindowOp, is_readable_line,
+    BackedUp, Call, Newest, Op, OwnerOp, Place, Report, SettingsOf, WindowOp, is_readable_line,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -77,6 +77,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Search { .. } => ("search", Looks),
         Op::Brief { .. } => ("brief", Looks),
         Op::AskList => ("ask list", Looks),
+        Op::WhoseRun => ("whose run", Looks),
+        Op::Retired { .. } => ("retired", Looks),
         Op::SignOn { .. } => ("sign on", Shift),
         Op::SignOff => ("sign off", Shift),
         Op::Heard { .. } => ("heard", Shift),
@@ -138,6 +140,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::WorkOf { .. }) => ("work of", Shows),
         Op::Window(WindowOp::Accounts) => ("accounts", Shows),
         Op::Window(WindowOp::AddAccount(_)) => ("add account", Sets),
+        Op::Window(WindowOp::RenameAccount { .. }) => ("rename account", Sets),
+        Op::Window(WindowOp::RemoveAccount { .. }) => ("remove account", Sets),
+        Op::Window(WindowOp::MoveCrew { .. }) => ("move crew", Sets),
         Op::Window(WindowOp::Hooks) => ("hooks", Shows),
         Op::Window(WindowOp::HookChange { .. }) => ("hook change", Shows),
         Op::Window(WindowOp::ChangeHooks { .. }) => ("change hooks", Sets),
@@ -164,6 +169,7 @@ pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
         | (Caller::Owner, Needs::Looks | Needs::Works | Needs::Shift | Needs::Owner)
         | (Caller::Crew(_), Needs::Looks | Needs::Works | Needs::Shift)
         | (Caller::ReadOnly, Needs::Looks) => Ok(()),
+        (Caller::Companion(_), _) => Err(CoreError::UnknownKey.into()),
         (Caller::Crew(_), Needs::Owner) => Err(Refusal::forbidden(
             "Only the owner can do that. If you need it, ask the owner.",
         )),
@@ -261,7 +267,11 @@ pub(crate) async fn answer(
     let turn = match caller {
         // Looking changes nothing, so it waits for nobody.
         Caller::Crew(crew) if call.needs != Needs::Looks => Some(app.turns.wait_for(crew).await),
-        Caller::Crew(_) | Caller::Window | Caller::Owner | Caller::ReadOnly => None,
+        Caller::Crew(_)
+        | Caller::Window
+        | Caller::Owner
+        | Caller::ReadOnly
+        | Caller::Companion(_) => None,
     };
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     let app = Arc::clone(app);
@@ -286,6 +296,21 @@ fn work_on(
         // Again, because it may have waited. So may the agent have been retired since its key
         // was looked at, and then it doesn't get to look at anything either.
         app.in_place()?;
+        if let Caller::Companion(key) = caller {
+            // No ordinary call, hook, notice or session lookup for a retired key.
+            let Ok(Op::Run(report @ (Report::Running | Report::Ended))) = op else {
+                return Err(CoreError::UnknownKey.into());
+            };
+            let place = &call.place;
+            let Some(run) = &place.session else {
+                return Err(CoreError::UnknownKey.into());
+            };
+            if place.program_run.is_some() || place.settings.is_some() || visitor.is_err() {
+                return Err(CoreError::UnknownKey.into());
+            }
+            let reported = app.store.report_after_retirement(key, run, report);
+            return Ok((value(reported)?, None, None));
+        }
         app.store.still_here(caller.actor())?;
         let mut asked = Asked {
             app,
@@ -338,6 +363,19 @@ fn work_on(
         Ok((ok, lost, newest))
     };
     answer().map_err(|refusal| {
+        // Only an agent's changes wait for one another. If the answer was lost,
+        // check both the saved replies and the history before saying nothing changed.
+        let nothing_done = match (caller, needs) {
+            (Caller::Crew(crew), Needs::Works) => app
+                .store
+                .request_changed_nothing(crew, call.request_id)
+                .unwrap_or(false),
+            _ => false,
+        };
+        let refusal = Refusal {
+            nothing_done,
+            ..refusal
+        };
         let broke = refusal.status == StatusCode::INTERNAL_SERVER_ERROR;
         if !broke || app.in_place().is_ok() {
             return refusal;
@@ -478,9 +516,9 @@ impl Asked<'_> {
             // sign of life for the one that is here. Which account an agent runs on is asked
             // before its program is there, and is about no session at all.
             (_, None) | (Ok(Op::SignOn { .. } | Op::Run(_) | Op::RunsOn), _) => Ok(None),
-            // That a notice was read says as little about who is there as the look that
-            // it came with: `non` says so by itself after it has printed one.
-            (Ok(Op::Told { .. }), Some(who)) => visit(store, Needs::Looks, who),
+            // Check that another run isn't answering for this one. The command or hook
+            // that printed the notice already counted. Its receipt says nothing more.
+            (Ok(Op::Told { .. }), Some(who)) => Ok(store.session_to_look(who.crew, &who.spot)?),
             // That it is there is all that is asked for, so it is noted later.
             (Ok(Op::Heard { .. }), Some(who)) => Ok(store.session_for(who.crew, &who.spot)?),
             (_, Some(who)) => visit(store, needs, who),
@@ -543,7 +581,9 @@ impl Asked<'_> {
     fn crew(&self) -> Result<i64, Refusal> {
         match self.caller {
             Caller::Crew(id) => Ok(id),
-            Caller::Window | Caller::Owner | Caller::ReadOnly => Err(not_an_agent()),
+            Caller::Window | Caller::Owner | Caller::ReadOnly | Caller::Companion(_) => {
+                Err(not_an_agent())
+            }
         }
     }
 
@@ -551,6 +591,7 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
             Op::Whoami => value(store.whoami(ctx)),
+            Op::Retired { name } => value(store.retired_name(&name)),
             Op::SignOn {
                 hooked,
                 wrapped,
@@ -563,11 +604,25 @@ impl Asked<'_> {
                 let crew = match self.caller {
                     Caller::Crew(id) => Some(id),
                     // They run on none.
-                    Caller::Window | Caller::Owner | Caller::ReadOnly => None,
+                    Caller::Window | Caller::Owner | Caller::ReadOnly | Caller::Companion(_) => {
+                        None
+                    }
                 };
                 value(Ok(accounts::runs_on(store, places, crew)?))
             }
             Op::SignOff => value(store.sign_off(ctx)),
+            // A run without a name is nobody's.
+            Op::WhoseRun => {
+                let Some(run) = &self.place.session else {
+                    return Ok(Value::Null);
+                };
+                let names = store.names_in_run(run, self.place.program_run.as_deref())?;
+                match names.as_slice() {
+                    [] => Ok(Value::Null),
+                    [name] => value(Ok(name)),
+                    _ => value(Ok(names)),
+                }
+            }
             Op::Next { area, limit } => value(store.next(ctx, area.as_deref(), limit)),
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),

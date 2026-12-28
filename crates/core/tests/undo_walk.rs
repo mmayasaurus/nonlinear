@@ -865,6 +865,7 @@ fn is_in_the_way(b: &Bench, event: i64, why: &str) -> bool {
         " is retired already.",
         // It is in another team by now.
         ", and this team has no such label.",
+        " of another team can't have it.",
         // The group of a label allows only one by now.
         " Let the group allow more than one first.",
         " Let the group allow more than one first, or take the other label off.",
@@ -1828,7 +1829,9 @@ impl Walk {
                             kind: TrashKind::Issue,
                             id,
                         };
-                        b.store.put_all_back(&owner_ctx(), &[one])
+                        b.store
+                            .put_all_back(&owner_ctx(), &[one])
+                            .map(|back| back.events)
                     }
                 };
             }

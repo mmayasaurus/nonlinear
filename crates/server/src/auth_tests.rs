@@ -45,6 +45,7 @@ fn what_holds_for_every_address() {
         Some(Caller::Owner),
         Some(Caller::ReadOnly),
         Some(Caller::Crew(1)),
+        Some(Caller::Companion(1)),
     ];
     for (at, address) in ADDRESSES.into_iter().enumerate() {
         assert_eq!(place(address), at);
