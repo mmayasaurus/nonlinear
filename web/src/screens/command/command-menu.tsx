@@ -10,6 +10,7 @@ import { MOVES } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { MenuItem, MenuLines, MenuSection } from '../../parts/menu.tsx'
 import { hasWords } from '../../parts/plain.ts'
+import { isByWheel, MOVED } from '../../parts/press.ts'
 import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -55,6 +56,11 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
   const [went, setWent] = useState(false)
   /** Whether what gets marked now is somebody's doing: an arrow, or a pointer that moves. */
   const isLed = useRef(false)
+  /** Where the pointer is. */
+  const pointer = useRef<{ x: number; y: number }>(undefined)
+  /** Where it was when the lines moved. Until it is away from there, it went nowhere: a hand
+      that slows down on a line still moves a little, and another line lies there by now. */
+  const slidAt = useRef<{ x: number; y: number }>(undefined)
   /** The line that is marked because somebody went to it. */
   const chosen = useRef<string>(undefined)
   /** The line that VoiceOver has just pressed, or a pointer. */
@@ -65,10 +71,12 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
   // here it was used only if it has moved, wherever on the page that was.
   useLayoutEffect(() => {
     setInteractionModality('keyboard')
-    let before: { x: number; y: number } | undefined
     const look = ({ type, clientX: x, clientY: y, target }: PointerEvent) => {
-      const hasMoved = before !== undefined && (before.x !== x || before.y !== y)
-      if (type === 'pointermove') before = { x, y }
+      const before = pointer.current
+      const slid = slidAt.current
+      if (slid && Math.hypot(slid.x - x, slid.y - y) >= MOVED) slidAt.current = undefined
+      const hasMoved = before !== undefined && (before.x !== x || before.y !== y) && slidAt.current === undefined
+      if (type === 'pointermove') pointer.current = { x, y }
       isLed.current = hasMoved
       setInteractionModality(hasMoved ? 'pointer' : 'keyboard')
       if (hasMoved && target instanceof Node && box.current?.contains(target)) setWent(true)
@@ -76,8 +84,14 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
     // Before React Aria hears of it.
     const kinds = ['pointerout', 'pointerover', 'pointermove'] as const
     for (const kind of kinds) window.addEventListener(kind, look, true)
+    // Whoever scrolls by hand looks at what comes. If the page does it, the lines just move.
+    const onScroll = () => {
+      slidAt.current = isByWheel() ? undefined : pointer.current
+    }
+    window.addEventListener('scroll', onScroll, true)
     return () => {
       for (const kind of kinds) window.removeEventListener(kind, look, true)
+      window.removeEventListener('scroll', onScroll, true)
     }
   }, [])
 
@@ -109,6 +123,12 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
   const fresh = `${typed}\n${sections[0]?.lines[0]?.id ?? ''}`
   const [lines, setLines] = useState(fresh)
   if (!went && lines !== fresh) setLines(fresh)
+
+  // All that says where the lines stand and how high they are.
+  const stand = JSON.stringify(sections.map(({ title, lines }) => [title, lines.map(({ id, command, issue }) => [id, command?.off ?? command?.note, issue?.title])]))
+  useLayoutEffect(() => {
+    slidAt.current = pointer.current
+  }, [stand])
 
   /** What a line does, if it is there now and not off. */
   const does = (id: string): (() => void) | undefined => {
