@@ -633,6 +633,7 @@ fn the_trash_and_an_undo_look_like_this() {
         {
             "items": [], "in_backups_until": null, "other_copies": 0, "unfinished": false,
             "files_that_stay": { "sent_again": 0, "maybe_of_a_newer_copy": 0 },
+            "files_may_stay_longer": [],
         },
         {
             "items": [{
@@ -642,6 +643,7 @@ fn the_trash_and_an_undo_look_like_this() {
             }],
             "in_backups_until": 5, "other_copies": 3, "unfinished": true,
             "files_that_stay": { "sent_again": 1, "maybe_of_a_newer_copy": 2 },
+            "files_may_stay_longer": ["there is something in the way: notes.txt."],
         },
     ]));
     same::<BeforeTrash>(json!([{

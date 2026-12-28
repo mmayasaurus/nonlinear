@@ -617,6 +617,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     fn kind(op: &Op) -> &'static str {
         match op {
             Op::Whoami
+            | Op::LeftOut { .. }
             | Op::SignOn { .. }
             | Op::RunsOn
             | Op::SignOff
@@ -711,7 +712,18 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::AtLogin { .. }
                 | WindowOp::MacShows
                 | WindowOp::AskForNotices
-                | WindowOp::OpenNoticeSettings => "nothing",
+                | WindowOp::OpenNoticeSettings
+                | WindowOp::LookInside { .. }
+                | WindowOp::KeptInCopies
+                | WindowOp::CloseCopy
+                | WindowOp::AskToGoBack
+                | WindowOp::Backups
+                | WindowOp::LookAtFolder { .. }
+                | WindowOp::ShowBackups
+                | WindowOp::ShowFromBefore { .. }
+                | WindowOp::TakeAwayLeftover
+                | WindowOp::BeforeGoingBack { .. }
+                | WindowOp::GoBack { .. } => "nothing",
                 WindowOp::Chats(chat) => match chat {
                     ChatOp::New { .. }
                     | ChatOp::Say { .. }
@@ -766,8 +778,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             _ => assert_eq!(after, before, "{op:?}"),
         }
     }
-    assert_eq!(starts, [39, 40, 41, 42]);
-    assert_eq!(asks, [36]);
+    assert_eq!(starts, [50, 51, 52, 53]);
+    assert_eq!(asks, [47]);
 }
 
 async fn stream(s: &Server, page: &Agent, path: &str) -> Body {
@@ -1781,6 +1793,112 @@ fn start_one(s: &Open) -> i64 {
         .unwrap()
 }
 
+#[test]
+fn going_back_stops_the_answer_before_the_copy_and_calling_it_off_sends_only_what_waited() {
+    let fake = Arc::new(Prepared::default());
+    let s = Open::with(|given| given.talk_with = Some(fake.clone()));
+    let chat = start_one(&s);
+    let old = s.store.back_up().unwrap();
+    s.clock.advance(61_000);
+    fake.prepare(vec![Heard::Words("last words".into())]);
+    s.window(&say(chat, "first")).ok();
+    let open = json!({"chats":{"open":{"chat":chat,"before":null}}});
+    common::open::until_it_answers("last words", || {
+        s.asks(&open).ok()["said"][1]["words"] == "last words"
+    });
+    s.window(&say(chat, "next")).ok();
+    let go = json!({"go_back":{"backup":old.dir}});
+    s.asks(&go).ok();
+    let ready = s.desk.ready_to_go_back().unwrap();
+    assert_eq!(fake.ended(), [chat]);
+    assert_eq!(s.asks(&open).ok()["said"][1]["state"], "stopped");
+    let backup = ready.backed_up.as_ref().unwrap();
+    let db = rusqlite::Connection::open(backup.dir.join("nonlinear.db")).unwrap();
+    let words: String = db
+        .query_row(
+            "SELECT words FROM chat_said WHERE state='stopped'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(words, "last words");
+    drop(db);
+    s.asks(&go).refused(503);
+    s.window(&say(chat, "too late")).refused(503);
+    assert_eq!(s.asks(&json!({"chats":"models"})).ok(), json!([]));
+    assert_eq!(fake.sent().len(), 1);
+    // The Mac can still call it off after the server has answered.
+    ready.give_up();
+    common::open::until("the waiting message", || fake.sent().len() == 2);
+    assert!(
+        fake.sent()[1]
+            .words
+            .ends_with("The owner's new message:\n  next")
+    );
+    assert_eq!(fake.begun(), [chat, chat]);
+}
+
+#[test]
+fn a_refused_backup_lets_a_chat_start_again() {
+    let fake = Arc::new(Prepared::default());
+    let s = Open::with(|given| given.talk_with = Some(fake.clone()));
+    let chat = start_one(&s);
+    s.asks(&json!({"go_back":{"backup":s.store.dir()}}))
+        .refused(404);
+    assert_eq!(fake.ended(), [chat]);
+    s.window(&say(chat, "again")).ok();
+    assert_eq!(fake.sent().len(), 1);
+}
+
+#[test]
+fn the_window_looking_into_a_backup_reads_chats_without_asking_a_program() {
+    let fake = Arc::new(Prepared::default());
+    let s = Open::with(|given| given.talk_with = Some(fake.clone()));
+    let chat = start_one(&s);
+    s.window(&say(chat, "in the copy")).ok();
+    common::open::until("an answer", || {
+        s.store.chat(chat, None).unwrap().said[1].state == SaidState::Whole
+    });
+    let old = s.store.back_up().unwrap();
+    let before = (fake.looks(), fake.begun(), fake.sent().len());
+    s.asks(&json!({"look_inside":{"backup":old.dir}})).ok();
+    let copy = s.desk.windows_of_copies().pop().unwrap();
+    let page = common::open::Sender::page_of(&copy);
+    let list = page
+        .asks(&json!({"chats":{"list":{"words":"","limit":10}}}))
+        .ok();
+    assert_eq!(list["chats"][0]["id"], chat);
+    let open = page
+        .asks(&json!({"chats":{"open":{"chat":chat,"before":null}}}))
+        .ok();
+    assert_eq!(open["said"][0]["words"], "in the copy");
+    for op in ["models", "who_works"] {
+        assert_eq!(page.asks(&json!({"chats":op})).ok(), json!([]));
+    }
+    page.call(&say(chat, "more")).refused(403);
+    assert_eq!((fake.looks(), fake.begun(), fake.sent().len()), before);
+}
+
+#[test]
+fn before_going_back_counts_messages_in_live_chats_separately() {
+    let fake = Arc::new(Prepared::default());
+    let s = Open::with(|given| given.talk_with = Some(fake.clone()));
+    let chat = start_one(&s);
+    let old = s.store.back_up().unwrap();
+    fake.prepare(vec![]);
+    s.window(&say(chat, "first")).ok();
+    s.window(&say(chat, "waiting")).ok();
+    let what = json!({"before_going_back":{"backup":old.dir}});
+    let counted = s.asks(&what).ok()["since"]["counted"].clone();
+    assert_eq!(counted["chat_messages"], 2);
+    assert_eq!(counted["others"], 0);
+    s.window(&json!({"owner":{"trash":[{"kind":"chat","id":chat.to_string()}]}}))
+        .ok();
+    let counted = s.asks(&what).ok()["since"]["counted"].clone();
+    assert_eq!(counted["chat_messages"], 0);
+    assert_eq!(counted["others"], 3);
+}
+
 fn send_without_waiting(s: &Open, op: &Value) -> std::net::TcpStream {
     use std::io::Write;
     let mut stream = s.connect();
@@ -1905,12 +2023,26 @@ fn starting_a_chat_is_no_removal_on_the_accounts_page() {
     slow.account.store(id, Ordering::SeqCst);
     let chat = start_one(&s);
     s.asks(&json!({"chats":{"stop":{"chat":chat}}})).ok();
+    slow.inner.prepare(vec![]);
     slow.wait.store(true, Ordering::SeqCst);
-    let _pending = send_without_waiting(&s, &say(chat, "one"));
+    let pending = send_without_waiting(&s, &say(chat, "one"));
     common::open::until("asking", || slow.asking.load(Ordering::SeqCst));
     let accounts = s.asks(&json!("accounts")).ok();
+    // Taking the same account off must wait for the start, then see the answer.
+    let take_off = send_without_waiting(
+        &s,
+        &json!({"window":{"remove_account":{"account":{"program":"claude","id":id},"moves":[]}}}),
+    );
     slow.wait.store(false, Ordering::SeqCst);
     assert_eq!(accounts["going"], Value::Null);
+    common::open::got(&mut std::io::BufReader::new(pending))
+        .0
+        .ok();
+    let refused = common::open::got(&mut std::io::BufReader::new(take_off))
+        .0
+        .refused(400);
+    assert!(refused.starts_with("Stop "), "{refused}");
+    assert_eq!(s.asks(&json!({"chats":"who_works"})).ok(), json!([chat]));
 }
 
 #[test]

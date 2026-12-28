@@ -88,6 +88,11 @@ impl Live {
         links.values().for_each(Link::is_over);
     }
 
+    /// A backup runs on its own thread and can stop looking between files.
+    pub(crate) fn is_over(&self) -> bool {
+        self.news.borrow().over
+    }
+
     /// Waits until the server stops.
     pub(crate) async fn over(&self) {
         let mut news = self.news.subscribe();

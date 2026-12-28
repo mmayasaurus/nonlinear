@@ -201,7 +201,7 @@ fn if_two_send_the_same_file_the_note_is_about_the_one_that_is_there() {
     let (store, ctx) = (&b.store, &owner_ctx());
     let send = |then: &dyn Fn()| {
         let note = |sha: &str, written| {
-            store.note_sent(ctx, sha, written)?;
+            store.note_sent(ctx, sha, written, false)?;
             then();
             Ok(())
         };
@@ -234,6 +234,35 @@ fn if_two_send_the_same_file_the_note_is_about_the_one_that_is_there() {
     b.clock.advance(24 * 60 * 60_000);
     store.forget_unattached().unwrap();
     assert_eq!(written_at(store.dir(), &sha), None);
+}
+
+#[test]
+fn the_pause_waits_for_an_upload_to_get_its_name() {
+    let b = Bench::new();
+    let store = &b.store;
+    let (tell, done) = channel();
+    thread::scope(|threads| {
+        let note = |sha: &str, written| {
+            store.note_sent(&owner_ctx(), sha, written, false)?;
+            threads.spawn(move || {
+                let (paused, _) = store.take_no_changes().unwrap();
+                assert!(tell.send(paused).is_ok());
+            });
+            let since = std::time::Instant::now();
+            while !store.is_going_back() {
+                assert!(since.elapsed() < Duration::from_secs(10));
+                thread::yield_now();
+            }
+            assert!(matches!(
+                done.recv_timeout(Duration::from_millis(100)),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            ));
+            Ok(())
+        };
+        let (sha, _) = save(store.dir(), &b"sent"[..], 10, &store.naming, note).unwrap();
+        done.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(fs::read(store.blob_path(&sha).unwrap()).unwrap(), b"sent");
+    });
 }
 
 /// A file that a new issue has under several names is read once. Reading it is what takes

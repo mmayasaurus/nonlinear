@@ -1,6 +1,8 @@
 //! What only Nonlinear's own window asks for: the rows that it shows, and the few
 //! things that only the Mac can do. The page itself can't reach the Mac at all.
 
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -147,6 +149,198 @@ pub enum WindowOp {
     AskForNotices,
     /// Opens the Mac's own settings, at the page of Nonlinear.
     OpenNoticeSettings,
+    /// Opens a copy of one of the backups in a window of its own, to look into. `backup` is
+    /// the folder of the backup, exactly as `Snapshot.dir` says it. The backup itself is only
+    /// read. One at a time. Answers `null` once the window is there, which takes a moment for
+    /// a large backup.
+    LookInside { backup: PathBuf },
+    /// Only in the window of a backup: what the owner has unpacked or changed in the folder
+    /// `copies` of that copy. Answers `KeptCopies`. Ask before the window is closed: such
+    /// files stay when the rest of the copy goes.
+    KeptInCopies,
+    /// Only in the window of a backup: closes that window. The copy goes with it.
+    CloseCopy,
+    /// Only in the window of a backup: shows the question about going back to this backup
+    /// in a window of the Nonlinear of every day, at `GO_BACK_PAGE` with the name of the
+    /// backup's folder behind it. Nothing is changed by this.
+    AskToGoBack,
+    /// What is known about the backups. Answers `BackupsView`.
+    Backups,
+    /// What a folder would be as the second backup folder, before it is chosen. Answers
+    /// `SecondPlace`, with no last copy.
+    LookAtFolder { folder: PathBuf },
+    /// Shows the folder with the backups on this Mac in the Finder.
+    ShowBackups,
+    /// Shows one of the folders from before in the Finder. `name` is one of
+    /// `BackupsView.before`, and nothing else is ever shown.
+    ShowFromBefore { name: String },
+    /// Takes away what going back to a backup had prepared when it was cut off, before
+    /// anything was changed. Answers how many of those folders stay, because something else
+    /// is in them.
+    TakeAwayLeftover,
+    /// What going back to one of the backups would mean, for the question before it. `backup`
+    /// is its folder, exactly as `Snapshot.dir` says it. Answers `BeforeGoingBack`.
+    BeforeGoingBack { backup: PathBuf },
+    /// Goes back to one of the backups. A backup of how it is now is made first, and the
+    /// folder with everything as it is now is kept beside the data folder. Answers `null`
+    /// when all is ready: Nonlinear stops then, and starts again from the backup. If it is
+    /// refused, nothing was changed.
+    GoBack { backup: PathBuf },
+}
+
+/// Where the window of the Nonlinear of every day asks whether to go back to a backup. The
+/// name of the backup's folder follows.
+pub const GO_BACK_PAGE: &str = "/preferences/backups?go_back=";
+
+/// What is known about the backups.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct BackupsView {
+    /// Every backup on this Mac, the newest first.
+    pub snapshots: Vec<crate::Snapshot>,
+    /// What all of them take on the disk, with their files.
+    pub bytes: u64,
+    /// The last one didn't work: why and what to do, in words. `null` if it did, or if none
+    /// was tried yet.
+    pub failed: Option<String>,
+    /// The folder that every backup is copied to as well, if one is chosen.
+    pub second: Option<SecondPlace>,
+    /// Whether iCloud Drive is there on this Mac, and where.
+    pub cloud: Cloud,
+    /// What going back to a backup had prepared when it was cut off, before anything was
+    /// changed. It can be taken away.
+    pub leftover: Option<Leftover>,
+    /// The folders with everything as it was before Nonlinear went back to a backup, the
+    /// newest first. They are beside the data folder, and nothing in Nonlinear takes one
+    /// away. `show_from_before` shows one in the Finder.
+    pub before: Vec<FromBefore>,
+    /// A backup is being made now.
+    pub is_running: bool,
+    /// One of them is open to look into.
+    pub is_looked_into: bool,
+}
+
+/// A folder for the second copy of every backup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct SecondPlace {
+    pub kind: PlaceKind,
+    /// Such as "iCloud Drive", or the name of the disk or of the folder.
+    pub name: String,
+    /// The folder that was chosen.
+    pub folder: PathBuf,
+    /// When the newest copy in it was made, as far as that is known.
+    pub last_copy: Option<crate::Ms>,
+    pub state: PlaceState,
+    /// Why it failed and what to do, in words.
+    pub why: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum PlaceKind {
+    /// A folder that is copied to the internet by itself.
+    Cloud,
+    /// A folder on another disk.
+    Disk,
+    Folder,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum PlaceState {
+    Works,
+    /// It works, but it is on the disk where Nonlinear's own backups are.
+    SameDisk,
+    /// The folder isn't there, or its disk doesn't answer.
+    Away,
+    Failed,
+}
+
+/// Whether iCloud Drive is there on this Mac.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum Cloud {
+    /// Its folder is there, at this path.
+    On(PathBuf),
+    Off,
+    /// Nobody may look.
+    Unknown,
+}
+
+/// What going back to a backup had prepared when it was cut off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Leftover {
+    /// What all of it takes on the disk.
+    pub bytes: u64,
+    /// When that was, the last time.
+    pub at: crate::Ms,
+    /// How many times something was left. Taking away takes all of it.
+    pub many: u32,
+}
+
+/// A folder with everything as it was before Nonlinear went back to a backup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct FromBefore {
+    /// The folder's name, such as "Nonlinear before December 27".
+    pub name: String,
+    /// When Nonlinear went back.
+    pub at: crate::Ms,
+    /// Whether a folder of that name is there now. The owner may have moved it.
+    pub is_there: bool,
+}
+
+/// What the owner has to know before Nonlinear goes back to a backup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct BeforeGoingBack {
+    /// When the backup was made.
+    pub to: crate::Ms,
+    /// What happened after that, so it isn't in the backup.
+    pub since: Since,
+    /// What the folder with everything as it is now will be called.
+    pub kept_as: String,
+    /// How many agents have an issue now.
+    pub working: u32,
+}
+
+/// What happened after a backup was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum Since {
+    /// What somebody did. What Nonlinear noted by itself, such as a backup, isn't counted.
+    Counted {
+        /// Issues that were filed since and aren't in the trash now.
+        issues: u32,
+        /// Comments that were written since and aren't in the trash now, on such issues.
+        comments: u32,
+        /// Messages the owner sent in chats that aren't in the trash now.
+        chat_messages: u32,
+        /// Everything else in the history.
+        others: u32,
+    },
+    /// It can't be known: the history of the backup isn't the beginning of the one that is
+    /// here, or it can't be read. That is never "nothing".
+    Unknown,
+}
+
+/// What stays of a copy of a backup when its window is closed, because the owner made it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct KeptCopies {
+    /// The folder `copies` of the copy.
+    pub folder: PathBuf,
+    /// How many files in it aren't as Nonlinear made them. 10,000 at most are counted.
+    pub files: u32,
+    /// How many other things the owner put into the folder of the copy, beside `copies`.
+    /// They keep the folder too.
+    pub others: u32,
 }
 
 /// What the Mac says about notices of Nonlinear.

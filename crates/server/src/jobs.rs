@@ -10,7 +10,6 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::Duration;
 
 use nonlinear_core::{CoreError, Found, LastLog, Ms, Part, Snapshot, Store, Trouble};
 
@@ -19,7 +18,7 @@ use crate::live::Live;
 use crate::log::Log;
 
 /// How long a call that asks for a backup waits for it.
-pub(crate) const WAIT_FOR_BACKUP: Duration = Duration::from_secs(25);
+pub(crate) use nonlinear_core::WAIT_FOR_BACKUP;
 
 const MINUTE: Ms = 60_000;
 const HOUR: Ms = 60 * MINUTE;
@@ -68,7 +67,7 @@ impl Jobs {
             return Folder::Moved;
         }
         // A backup that is looked into stays as it was.
-        if self.app.is_only_looked_at() {
+        if self.app.is_only_looked_at() || self.app.store.is_going_back() {
             return Folder::InPlace;
         }
         self.job("housekeeping", Trouble::Housekeeping, |app| {
@@ -89,14 +88,16 @@ impl Jobs {
         };
         self.finish_emptying(now);
         self.look_at_the_backups(now);
-        if is_due(self.last_clearing, now, DAY) {
-            self.last_clearing = Some(now);
+        if is_due(self.last_clearing, now, DAY) && !self.app.store.is_going_back() {
             self.job("clearing old replies", Trouble::OldReplies, |app| {
                 app.store.forget_old_replies()
             });
             // The owner doesn't know of any of them, so only the log has it if that fails.
             let name = "clearing away files that nobody attached";
             attempt(&self.app, name, true, |store| store.forget_unattached());
+            if !self.app.store.is_going_back() {
+                self.last_clearing = Some(now);
+            }
         }
         self.last_round = Some(now);
         Folder::InPlace
@@ -135,7 +136,10 @@ impl Jobs {
         // Anything else leaves what the owner was told. A server that has just
         // started doesn't know how long the Mac has been awake without a backup.
 
-        if is_due(self.newest, now, HOUR) && is_due(self.last_backup, now, HOUR) {
+        if is_due(self.newest, now, HOUR)
+            && is_due(self.last_backup, now, HOUR)
+            && !store.is_going_back()
+        {
             self.last_backup = Some(now);
             self.backup = Some(back_up(store, log, &self.app.live));
         }
@@ -204,10 +208,14 @@ enum Went<T> {
 }
 
 fn try_it<T>(app: &App, name: &str, work: impl FnOnce(&App) -> Result<T, CoreError>) -> Went<T> {
+    // Going back can begin between two jobs in the same round.
+    if app.store.is_going_back() {
+        return Went::Nowhere;
+    }
     let log = &app.settings.log;
     match catch_unwind(AssertUnwindSafe(|| work(app))) {
         Ok(Ok(value)) => Went::Well(value),
-        Ok(Err(CoreError::Stopping)) => Went::Nowhere,
+        Ok(Err(CoreError::Stopping | CoreError::GoingBack)) => Went::Nowhere,
         Ok(Err(error)) => {
             write_down(&app.store, log, name, &error);
             Went::Wrong
@@ -264,7 +272,9 @@ pub(crate) fn none_just_made(store: &Store) -> Result<(), CoreError> {
 /// Tells the owner about trouble, or that it is over. If that can't be saved
 /// either, the log has it.
 pub(crate) fn tell(store: &Store, log: &Log, trouble: Trouble, there: bool) {
-    telling(store, log, || store.tell_trouble(trouble, there));
+    if !store.is_going_back() {
+        telling(store, log, || store.tell_trouble(trouble, there));
+    }
 }
 
 /// Saves that Nonlinear is there, as each round does. To be called before `server.json` says
@@ -327,6 +337,31 @@ pub(crate) fn tell_what_was_found(app: &App) {
     forget_what_was_told(app);
 }
 
+/// For a start that comes after Nonlinear went back to a backup, or after it was stopped while
+/// it got ready to: gives the folder with everything from before its name, if it doesn't
+/// have it yet, and tells the owner which of the two it was. The claims in a backup that
+/// Nonlinear went back to were ended before it came here. Whatever goes wrong, the server
+/// goes on, and the next start tries again.
+pub(crate) fn say_if_it_went_back(app: &App) {
+    // A backup that is looked into is a copy of its own, and nobody goes back in there.
+    if app.is_only_looked_at() {
+        return;
+    }
+    let log = &app.settings.log;
+    let name = "saying whether Nonlinear went back to a backup";
+    attempt(app, name, true, |store| {
+        if let Some(went) = store.after_going_back()? {
+            log.line("Nonlinear went back to a backup before this start. The owner was told.");
+            if let Some((snapshot, folder)) = went.second {
+                drop(backup_job(&app.store, log, &app.live, move |store, _| {
+                    store.copy_after_going_back(snapshot, &folder)
+                }));
+            }
+        }
+        Ok(())
+    });
+}
+
 /// Takes away the note about what the owner has been told, or tries to. Each round tries it
 /// again. Only the first failure is a line in the log, whether that is at the start or in a
 /// round: at the start there is nothing to forget yet if the owner couldn't be told.
@@ -373,7 +408,7 @@ fn line_about(found: &Found) -> Option<String> {
 
 fn telling(store: &Store, log: &Log, tell: impl FnOnce() -> Result<(), CoreError>) {
     match catch_unwind(AssertUnwindSafe(tell)) {
-        Ok(Ok(())) => {}
+        Ok(Ok(()) | Err(CoreError::GoingBack)) => {}
         Ok(Err(error)) => write_down(store, log, "telling the owner", &error),
         Err(_) => log.line("telling the owner crashed"),
     }
@@ -388,9 +423,12 @@ fn attempt(
     work: impl FnOnce(&Store) -> Result<(), CoreError>,
 ) -> bool {
     let (store, log) = (&app.store, &app.settings.log);
+    if store.is_going_back() {
+        return true;
+    }
     let done = catch_unwind(AssertUnwindSafe(|| work(store)));
     match &done {
-        Ok(Ok(())) => return true,
+        Ok(Ok(()) | Err(CoreError::GoingBack)) => return true,
         _ if !say_so => {}
         Ok(Err(error)) => write_down(store, log, name, error),
         Err(_) => log.line(format!("{name} crashed")),
@@ -411,12 +449,25 @@ pub(crate) fn back_up(
     log: &Log,
     live: &Arc<Live>,
 ) -> Receiver<Result<Snapshot, CoreError>> {
+    backup_job(store, log, live, |store, live| {
+        store.takes_changes()?;
+        store.back_up_with_cleanup(|| !live.is_over() && store.takes_changes().is_ok())
+    })
+}
+
+fn backup_job(
+    store: &Arc<Store>,
+    log: &Log,
+    live: &Arc<Live>,
+    make: impl FnOnce(&Store, &Live) -> Result<Snapshot, CoreError> + Send + 'static,
+) -> Receiver<Result<Snapshot, CoreError>> {
     let (done, made) = mpsc::channel();
     let work = {
         let (store, log, done) = (Arc::clone(store), log.clone(), done.clone());
         let live = Arc::clone(live);
         move || {
-            let made = catch_unwind(AssertUnwindSafe(|| store.back_up()));
+            let before = store.files_may_stay_longer();
+            let made = catch_unwind(AssertUnwindSafe(|| make(&store, &live)));
             let crashed = made.is_err();
             let made = made.unwrap_or_else(|_| {
                 let mut said =
@@ -426,13 +477,24 @@ pub(crate) fn back_up(
                 }
                 Err(CoreError::Internal(said))
             });
+            // Whatever came of the backup: a second copy can have looked at its files all the
+            // same. Only what did something is a line.
+            for went in store.take_let_go() {
+                if went.says_something() {
+                    log.line(went);
+                }
+            }
             match &made {
                 Ok(_) => log.line("backup made"),
+                Err(CoreError::GoingBack) => {}
                 // It has told the owner itself, unless it crashed.
                 Err(error) => write_down(&store, &log, "backup", error),
             }
             if crashed || made.is_ok() {
                 tell(&store, &log, Trouble::Backup, crashed);
+            }
+            if store.files_may_stay_longer() != before {
+                live.name(Part::Trash);
             }
             live.name(Part::Backups);
             // Often nobody waits for it.

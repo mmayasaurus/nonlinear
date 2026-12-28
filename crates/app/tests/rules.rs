@@ -509,7 +509,9 @@ fn apples_notices_are_in_one_file_that_no_try_has() {
 /// There is one way out that asks nobody, and it is for when nobody is there.
 #[test]
 fn nothing_ends_the_app_without_asking() {
-    only_in("exit", &[("app.rs", 1)]);
+    // Those in `desk.rs` are words for the shell in a Terminal window. None of them is a call.
+    only_in("exit", &[("app.rs", 1), ("desk.rs", 3)]);
+    assert!(!sources()["desk.rs"].contains("exit("));
     assert_eq!(with("app.exit(0)")["app.rs"], 1);
     for other in ["abort", "request_restart", "cleanup_before_exit"] {
         only_in(other, &[]);

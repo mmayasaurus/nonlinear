@@ -24,7 +24,6 @@ use nonlinear_wire::{ACCOUNTS_FOLDER, AiProgram, SignedIn, before_the_folder, pa
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 use serde::Deserialize;
-use uuid::Uuid;
 
 /// How long a program may take for one answer.
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -176,10 +175,7 @@ impl Places {
     /// The folder of an account that is to go, by its name. Nothing if that isn't one that
     /// Nonlinear gives: a damaged database mustn't lead anywhere else.
     pub(crate) fn own_folder(&self, name: &str) -> Option<PathBuf> {
-        let (program, number) = name.split_once('-')?;
-        let is_ours = AiProgram::ALL.iter().any(|one| one.word() == program)
-            && Uuid::try_parse(number).is_ok_and(|id| id.simple().to_string() == number);
-        is_ours.then(|| self.accounts.join(name))
+        Account::is_folder_name(name).then(|| self.accounts.join(name))
     }
 }
 

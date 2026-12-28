@@ -64,7 +64,7 @@ The word "hub" stands only in this plan and in the code.
 | Skills: at most eight; what acts by itself in them doesn't work; a skill with a key in its text stays out | **8.** Any number, or all. For each skill: "Use the program's own copy". For one with a key in its text: "Take the key out", "Use the program's own copy" or "That isn't a key" | "All of them cost a little with every message, and some programs then leave out descriptions." · "Then it can run commands when it is opened, as in Terminal." · "The key goes into the Keychain, and its name stands in the text." |
 | A tool on this Mac sees only an empty folder | **An empty folder,** and what you give it: a folder, a setting, a key | "It can read and change what is in there." |
 | Only tools from our list are easy | Any tool by its address or its line | "Nobody here has looked at this one." |
-| The app never asks the official Registry | **Off.** "Search the Registry, too" | "**The Registry's rule:** it isn't meant to be used directly by apps." · "Anybody can publish there." |
+| The app never asks the official Registry | **Off.** "Search the Registry, too" | "Anybody can publish there." *(Note, 2026-12-28: a company's rule stands on screen only where an account can be closed, limited or suspended, and only when the risky choice is picked, then quiet behind "i"; see [One page, several plans](2026-12-28-one-page-several-plans.md).)* |
 | Only you bring in tools and skills, and newer skills wait | **Only you.** Or "Agents may bring in skills", "Take newer ones by themselves". A new tool gives rights, so it keeps one press of yours | "Nobody has read it before an agent goes by it." |
 | What isn't known to be done is never sent again | A button "Send it again" | "It may then be there twice." |
 | Pictures that an answer only names are never loaded | The same choice as for pictures in every text (stage 1b) | "Whoever put it there sees that you looked." |
@@ -519,7 +519,7 @@ eight_accounts_are_looked_at_together_within_6_seconds()
 - [ ] **Step 2: Run, implement, run.** Expected: 10 passed. What was seen is kept in memory only, with its time: "Looked 3 minutes ago". **Commit:** `git commit -m "server: ask each account which tools and skills it has"`
 
 ### Task 4: Web: the page
-**Files:** Create: `web/src/screens/tools/Tools.tsx`. Modify: the tabs of "Crew and accounts", `web/src/gallery/`. Test: `web/tests/tools.spec.ts`
+**Files:** Create: `web/src/screens/tools/Tools.tsx`. Modify: the tabs of "Crew and accounts" (see [One page, several plans](2026-12-28-one-page-several-plans.md): sits under **Tools** in the grouped left list once Crew and accounts passes six sections, waiting for the owner), `web/src/gallery/`. Test: `web/tests/tools.spec.ts`
 
 - [ ] **Step 1: Write the failing tests:** as drawn; one row for each thing with its sentence; opened, a line for each account with what is missing and why; "Check now" says what it does; what needs a hand stands first; "Are these the same?" with two buttons; a tool's name by somebody else goes through `Words`; each section has its own "More options" as in "Easy first", and none stands without a setting in sight above it; until part B is there, "Use it everywhere" opens the second way; no account: one sentence and the way to add one; keyboard, VoiceOver, the smallest window, light and dark.
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "web: show which tools and skills each account has"`

@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -29,6 +29,7 @@ const CHOOSE: &str = "That choice isn't on the list. Look at the models again.";
 #[derive(Default)]
 pub(crate) struct Talks {
     book: Mutex<Book>,
+    ended: Condvar,
     looking: Mutex<()>,
     launching: RwLock<()>,
     pub(crate) news: watch::Sender<()>,
@@ -165,7 +166,12 @@ impl App {
         for chat in chats {
             let gate = self.talks.gate(chat);
             let _one = lock(&gate);
-            result = result.and(stop(self, chat, false));
+            let how = if self.asked.is_over() {
+                Stop::End
+            } else {
+                Stop::Pause
+            };
+            result = result.and(stop(self, chat, how));
         }
         // A program that was still starting has now seen the cancellation and ended.
         drop(
@@ -174,14 +180,29 @@ impl App {
                 .write()
                 .unwrap_or_else(PoisonError::into_inner),
         );
-        self.talks.book().states.clear();
+        // The clock or another start may already have taken a quiet program
+        // out of the list. Its children must have ended before the copy too.
+        let mut book = self.talks.book();
+        while !book.stopping.is_empty() {
+            book = self
+                .talks
+                .ended
+                .wait(book)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        book.states.clear();
+        drop(book);
         self.talks.news.send_replace(());
         result.and(self.store.chat_save().map(|_| ()))
     }
 
-    /// Only if going back was called off. Old messages stay where they were.
+    /// Only presses still in this server's queue can go on.
     pub fn allow_chats(&self) {
-        self.talks.book().paused = false;
+        let mut book = self.talks.book();
+        if !self.asked.is_over() && !self.store.is_going_back() {
+            book.paused = false;
+            book.wake();
+        }
     }
 }
 
@@ -293,7 +314,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             json!(chosen.map(|(id, _)| id))
         }
         ChatOp::Stop { chat } => {
-            stop(app, chat, true)?;
+            stop(app, chat, Stop::Turn)?;
             Value::Null
         }
         ChatOp::Rename { chat, name } => json!(store.chat_rename(ctx, chat, &name)?),
@@ -486,6 +507,7 @@ impl Book {
 fn end_program(app: &App, run: Running) {
     run.program.end();
     app.talks.book().stopping.remove(&run.chat);
+    app.talks.ended.notify_all();
 }
 
 fn changed(app: &App, chat: i64) {
@@ -544,12 +566,21 @@ fn cancel(book: &mut Book, chat: i64) {
     });
 }
 
-fn stop(app: &App, chat: i64, turn: bool) -> Result<(), CoreError> {
+enum Stop {
+    Turn,
+    End,
+    // Keep the queue in case the owner calls off going back.
+    Pause,
+}
+
+fn stop(app: &App, chat: i64, how: Stop) -> Result<(), CoreError> {
     let (ack, receive) = std::sync::mpsc::sync_channel(1);
     let (run, interrupt) = {
         let mut book = app.talks.book();
-        cancel(&mut book, chat);
-        let interrupt = turn
+        if !matches!(how, Stop::Pause) {
+            cancel(&mut book, chat);
+        }
+        let interrupt = matches!(how, Stop::Turn)
             && book.answers.get_mut(&chat).is_some_and(|answer| {
                 if answer.ending.is_some() {
                     return false;
@@ -572,6 +603,7 @@ fn stop(app: &App, chat: i64, turn: bool) -> Result<(), CoreError> {
         {
             let mut book = app.talks.book();
             book.stopping.remove(&chat);
+            app.talks.ended.notify_all();
             book.running.insert(chat, run);
         } else {
             end_program(app, run);
@@ -610,13 +642,13 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             .get(&chat)
             .is_some_and(|r| r.program.has_ended())
         {
-            book.running.remove(&chat)
+            book.take_program(chat)
         } else {
             None
         }
     };
     if let Some(run) = gone {
-        run.program.end();
+        end_program(app, run);
     }
     let new = !talks.book().running.contains_key(&chat);
     // A running program already has its folder. Only a start has to keep
@@ -1016,7 +1048,7 @@ fn refused_words(app: &App, ids: &[i64]) {
             .answers
             .get(&chat)
             .is_some_and(|a| a.id == id)
-            && stop(app, chat, false).is_err()
+            && stop(app, chat, Stop::End).is_err()
         {
             save_failed(app);
         }
@@ -1303,7 +1335,7 @@ impl Talks {
         let _one = lock(&gate);
         // A repeat of Trash can arrive after Put back.
         if matches!(app.store.chat_to_run(chat), Err(CoreError::NotFound(_))) {
-            if stop(app, chat, false).is_err() {
+            if stop(app, chat, Stop::End).is_err() {
                 save_failed(app);
             }
             let mut book = self.book();
@@ -1337,6 +1369,41 @@ fn an_old_choice_cannot_name_a_different_model_after_a_refresh() {
     let refreshed = &book.models;
     assert_eq!(refreshed[1].id, unchanged);
     assert!(book.choice(gone).is_err());
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn going_back_waits_for_a_quiet_program_already_on_its_way_out() {
+    let b = nonlinear_core::testing::Bench::new();
+    let settings = crate::Settings {
+        talk_with: Some(Arc::new(crate::talk::Prepared::default())),
+        ..crate::Settings::default()
+    };
+    let app = Arc::new(App::new(Arc::new(b.store), 1, settings).unwrap());
+    app.talks.refresh(&app, None);
+    let chat = answer(
+        &app,
+        &nonlinear_core::testing::owner_ctx(),
+        ChatOp::New { model: 1 },
+    )
+    .unwrap()
+    .as_i64()
+    .unwrap();
+    // The clock has taken it out of the list but hasn't finished ending it.
+    let run = app.talks.book().take_program(chat).unwrap();
+    let (done, heard) = std::sync::mpsc::channel();
+    thread::scope(|scope| {
+        scope.spawn(|| done.send(app.stop_chats()).unwrap());
+        let since = Instant::now();
+        while !app.talks.book().paused {
+            assert!(since.elapsed() < Duration::from_secs(5));
+            thread::sleep(Duration::from_millis(5));
+        }
+        let early = heard.recv_timeout(Duration::from_secs(1));
+        end_program(&app, run);
+        assert!(early.is_err(), "{early:?}");
+        heard.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+    });
 }
 
 #[test]
