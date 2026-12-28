@@ -37,6 +37,7 @@ const AWAY = 'Not while Nonlinear doesn’t answer'
 
 /** What the gallery gives to do things as somebody else would: see src/gallery/issue.tsx. */
 interface MadeUp {
+  two: (two: { place: 'title' | 'description'; there: string; by: string; at: number; mine: string } | null) => void
   change: (by: (now: Issue) => Partial<Issue>) => void
   answers: (how: 'yes' | 'saving' | 'only_here' | 'refused') => void
   lands: () => void
@@ -52,7 +53,8 @@ interface Issue {
   status_kind: string
   touches: string[]
   done_means: { id: number; text: string; met_at: number | null; proof: string | null; by: string | null; attachment: null }[]
-  comments: { id: number }[]
+  priority: number
+  comments: { id: number; author: string; kind: string; body: string; outside: boolean; at: number; attachment: null }[]
   claim: { crew: string; kind: string; since: number; last_heard: number; running_quiet: boolean } | null
 }
 declare global {
@@ -139,6 +141,12 @@ test.describe('to look at', () => {
     await expect(head).not.toContainText(old)
     await page.getByPlaceholder('Leave a comment').scrollIntoViewIfNeeded()
     await expect(head).toContainText(old)
+    // A long title is cut off, and not the name of the project beside it.
+    await page.evaluate(() => {
+      window.madeUp.change(({ title }) => ({ title: `${title}, `.repeat(12) }))
+    })
+    await expect(head).toContainText(`${old}, ${old}`)
+    expect(await head.locator('.issue-crumb').evaluate((it) => it.scrollWidth - it.clientWidth)).toBeLessThanOrEqual(0)
   })
 })
 
@@ -154,6 +162,19 @@ test.describe('its texts', () => {
     await expectCalls(page, ['edit', { field: 'title', from: old, to: `${old} twice` }])
     await expect(button(page, `${old} twice`)).toBeFocused()
     await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
+
+    // A title is one line, whatever is pasted. Going to another program isn't leaving the field.
+    await page.keyboard.press('Enter')
+    await field(page, 'Title').fill('One\ntwo')
+    await expect(field(page, 'Title')).toHaveValue('One two')
+    await field(page, 'Title').evaluate((at) => at.dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
+    await expect(field(page, 'Title')).toBeFocused()
+    // An agent gives it another title meanwhile. The change says what the owner saw.
+    await page.evaluate(() => {
+      window.madeUp.change(() => ({ title: 'Somebody else’s title' }))
+    })
+    await page.keyboard.press('Enter')
+    expect((await calls(page)).at(-1)).toEqual(['edit', { field: 'title', from: `${old} twice`, to: 'One two' }])
   })
 
   test('a title can’t be empty, and the old one comes back', async ({ page }) => {
@@ -175,12 +196,15 @@ test.describe('its texts', () => {
     await button(page, 'Preview').click()
     await expect(page.locator('.issue-text-preview')).toContainText('One step.')
     await expectCalls(page)
+    // The same button leads back, and what is typed then goes on where the text ended.
     await button(page, 'Write on').click()
+    await expect(field(page, 'Description')).toBeFocused()
+    await page.keyboard.type(' Yet more.')
     await button(page, 'Urgent Priority').click()
     await expect.poll(() => calls(page)).toHaveLength(1)
     const [[, change]] = (await calls(page)) as [[string, { field: string; from: string; to: string }]]
     expect(change.field).toBe('description')
-    expect(change.to).toBe(`${change.from} One step.`)
+    expect(change.to).toBe(`${change.from} One step. Yet more.`)
   })
 
   test('leaving a field in which nothing changed saves nothing', async ({ page }) => {
@@ -215,7 +239,11 @@ test.describe('its texts', () => {
       await button(page, 'Send').click()
       await expect(page.locator('.issue-say').getByRole('status')).toContainText(words)
       await expect(field(page, 'Comment')).toHaveValue('Halfway')
+      // The same words are not a second comment: after a no the key tries the first one again.
+      await field(page, 'Comment').press('Meta+Enter')
+      expect((await calls(page)).filter(([what]) => what === 'comment')).toHaveLength(1)
       if (save !== 'refused') return
+      expect((await calls(page)).at(-1)).toEqual(['again', 'comment'])
       await page.locator('.issue-title-place').getByRole('button', { name: 'Try again' }).click()
       expect((await calls(page)).at(-1)).toEqual(['again', 'title'])
       await page.locator('.issue-title-place').getByRole('button', { name: 'Throw mine away' }).click()
@@ -320,6 +348,36 @@ test.describe('its texts', () => {
     await expectCalls(page)
     await button(page, 'Put both in, and I’ll tidy it up').click()
     await expectCalls(page, ['two', 'both'])
+    // Each answer says what it is.
+    const asks = () =>
+      page.evaluate(() => {
+        window.madeUp.two({ place: 'title', there: 'Theirs', by: 'agent-a', at: Date.now(), mine: 'Mine' })
+      })
+    for (const [name, stays] of [['Keep this one', 'theirs'], ['Use mine', 'mine']] as const) {
+      await asks()
+      await both.getByRole('button', { name }).press('Enter')
+      expect((await calls(page)).at(-1)).toEqual(['two', stays])
+    }
+    await asks()
+    await expect(both).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(both).toHaveCount(0)
+    expect((await calls(page)).at(-1)).toEqual(['two', null])
+  })
+
+  test('both texts wait until whoever is writing elsewhere pauses', async ({ page }) => {
+    await page.clock.install()
+    await open(page)
+    await field(page, 'Comment').focus()
+    await page.keyboard.type('Half a sen')
+    await page.evaluate(() => {
+      window.madeUp.two({ place: 'title', there: 'Theirs', by: 'agent-a', at: Date.now(), mine: 'Mine' })
+    })
+    await page.keyboard.type('tence')
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await expect(field(page, 'Comment')).toHaveValue('Half a sentence')
+    await page.clock.runFor(1500)
+    await expect(page.getByRole('alertdialog')).toBeVisible()
   })
 })
 
@@ -332,10 +390,21 @@ test.describe('Done means', () => {
     await page.keyboard.press('Enter')
     await page.keyboard.type('Its notes stay')
     await page.keyboard.press('Enter')
+    // Esc sends nothing and throws nothing away: the words stay in their field.
+    await page.keyboard.type('Half a li')
     await page.keyboard.press('Escape')
-    // The field is gone, and the button that opened it has the focus.
+    // The button that opened the field has the focus.
     await expect(button(page, 'Add a line')).toBeFocused()
     await expect(part(page, 'Done means')).toContainText('0 of 2 shown to work')
+    await expect(field(page, 'A new line of Done means')).toHaveValue('Half a li')
+    // Leaving the field with the pointer adds what is in it.
+    await field(page, 'A new line of Done means').fill('Left by the pointer')
+    await part(page, 'Activity').getByRole('heading', { name: 'Activity' }).click()
+    await expect(part(page, 'Done means')).toContainText('0 of 3 shown to work')
+    await button(page, 'More about line 3').focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('menuitem', { name: 'Take it away' }).click()
+    await expect(page.getByRole('menu')).toHaveCount(0)
     await button(page, 'More about line 2').focus()
     await page.keyboard.press('Enter')
     await page.getByRole('menuitem', { name: 'Move it up' }).click()
@@ -346,7 +415,7 @@ test.describe('Done means', () => {
     await page.keyboard.press('Enter')
     await page.getByRole('menuitem', { name: 'Take it away' }).click()
     await expect(part(page, 'Done means')).toContainText('0 of 1 shown to work')
-    expect((await calls(page)).map(([, change]) => (change as { do: string }).do)).toEqual(['add', 'add', 'move', 'take_away'])
+    expect((await calls(page)).map(([, change]) => (change as { do: string }).do)).toEqual(['add', 'add', 'add', 'take_away', 'move', 'take_away'])
   })
 
   test('a new line that isn’t saved keeps its words, and the next one is written at once', async ({ page }) => {
@@ -407,6 +476,10 @@ test.describe('Done means', () => {
     await button(page, 'No, show it again').click()
     await expectCalls(page, ['means', { do: 'reword', id: 2, from: words, text: `${words} twice`, stillMet: false }])
     await expect(line(page, 'Done means', 1)).toContainText('Not shown yet')
+    // A line that was shown can be asked for again.
+    await button(page, 'More about line 1').click()
+    await page.getByRole('menuitem', { name: 'It has to be shown again' }).click()
+    expect((await calls(page)).at(-1)).toEqual(['means', { do: 'untick', id: 1 }])
   })
 
   test('the menu of a line begins the writing too, and nothing typed is lost', async ({ page }) => {
@@ -414,7 +487,7 @@ test.describe('Done means', () => {
     await button(page, 'More about line 3').focus()
     await page.keyboard.press('Enter')
     await page.getByRole('menuitem', { name: 'Change its words' }).click()
-    await expect(field(page, 'A line of Done means')).toBeFocused()
+    // Typed at once, while the menu is still closing.
     await page.keyboard.type(', each time')
     await page.keyboard.press('Enter')
     const from = '200 claims at once give exactly one owner each'
@@ -440,6 +513,15 @@ test.describe('Done means', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(second).toContainText('twice over')
     await expect(second.getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
+    // While the question is open, somebody says that the line has to be shown again. Then
+    // there is nothing to ask about, and "Yes" would be refused.
+    await second.getByRole('button', { name: 'Save it' }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.evaluate(() => {
+      window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.map((line) => (line.id === 2 ? { ...line, met_at: null, by: null, attachment: null } : line)) }))
+    })
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(second).toContainText('twice over')
     await expectCalls(page)
   })
 
@@ -448,9 +530,14 @@ test.describe('Done means', () => {
     const ring = button(page, 'Line 3 isn’t shown yet. Tick it')
     await ring.click()
     await expect(button(page, 'Tick it')).toBeDisabled()
+    // The small window hangs below the whole line, and the file goes into the field.
+    const [under, small] = await Promise.all([line(page, 'Done means', 2).boundingBox(), page.getByRole('dialog').boundingBox()])
+    expect(small?.y).toBeGreaterThanOrEqual((under?.y ?? 0) + (under?.height ?? 0) - 1)
+    await page.getByRole('dialog').locator('.field-box input[type=file]').setInputFiles({ name: 'one-each.csv', mimeType: 'text/csv', buffer: Buffer.from('1,1') })
+    await expect(page.getByRole('dialog')).toContainText('one-each.csv')
     await field(page, 'What you saw').fill('One each')
     await button(page, 'Tick it').click()
-    await expectCalls(page, ['means', { do: 'show', id: 3, line: 3, text: 'One each', file: null }])
+    await expectCalls(page, ['means', { do: 'show', id: 3, line: 3, text: 'One each', file: 'one-each.csv' }])
     await expect(line(page, 'Done means', 2)).toContainText('Shown by you, under 1 min ago: “One each”')
 
     await open(page)
@@ -463,12 +550,18 @@ test.describe('Done means', () => {
     await expect(field(page, 'What you saw')).toHaveValue('Half a sentence')
     await button(page, 'Tick it without proof').click()
     await expect(line(page, 'Done means', 2)).toContainText('Ticked by you, under 1 min ago, without proof')
+    // The words that were not sent along can still be read.
+    await expect(part(page, 'You were writing')).toContainText('Half a sentence')
   })
 })
 
 test.describe('what it needs from you', () => {
   test('a question is answered right there, with a choice', async ({ page }) => {
     await open(page, 'stuck')
+    // Somebody else has the issue by now. The one who asked hears the answer.
+    await page.evaluate(() => {
+      window.madeUp.change(({ claim }) => ({ claim: claim && { ...claim, crew: 'agent-b' } }))
+    })
     await button(page, /^Keep trying/).click()
     // Only the first line of a choice is the answer.
     await expectCalls(page, ['answer', 2, 'Keep trying'])
@@ -484,7 +577,8 @@ test.describe('what it needs from you', () => {
     await open(page, 'stuck')
     await field(page, 'Or say it your way').fill('Ask by date')
     await page.keyboard.press('Meta+Enter')
-    await button(page, 'It isn’t stuck any more').click()
+    // The question went because it was answered here, so the next key counts at once.
+    await button(page, 'It isn’t stuck any more').press('Enter')
     await expectCalls(page, ['answer', 2, 'Ask by date'], ['not stuck'])
     await expect(part(page, 'Why it needs a look')).toContainText('Overdue by 2 days')
     await button(page, 'Take it off').click()
@@ -494,9 +588,12 @@ test.describe('what it needs from you', () => {
   test('a question that is answered elsewhere takes no words along', async ({ page }) => {
     await open(page, 'stuck')
     await field(page, 'Or say it your way').fill('Ask by da')
+    await noteKeys(page)
     await page.evaluate(() => window.dispatchEvent(new Event('gallery-answer-passed-on')))
+    await page.keyboard.type('te')
     await expect(part(page, 'agent-c is asking')).toHaveCount(0)
     await expect(page.getByRole('main')).toBeFocused()
+    expect(await reached(page)).toEqual([])
     const lost = part(page, 'You were writing')
     await expect(lost).toContainText('an answer to a question that is answered now')
     await expect(lost).toContainText('Ask by da')
@@ -511,6 +608,12 @@ test.describe('what it needs from you', () => {
     await button(page, 'Accept').click()
     await expectCalls(page, ['accept', 'Accepted.'])
     await expect(button(page, 'Accept')).toHaveCount(0)
+    // While an agent checks it, it isn't the owner's turn.
+    await page.evaluate(() => {
+      window.madeUp.change(() => ({ status: 'Needs a check', status_kind: 'needs_check', claim: { crew: 'agent-b', kind: 'check', since: Date.now(), last_heard: Date.now(), running_quiet: false } }))
+    })
+    await expect(part(page, 'agent-b is checking this')).toBeVisible()
+    await expect(button(page, 'Accept')).toHaveCount(0)
   })
 
   test('sending it back needs words', async ({ page }) => {
@@ -521,6 +624,18 @@ test.describe('what it needs from you', () => {
     await page.keyboard.type('The card still shows it')
     await button(page, 'Send it back').click()
     await expectCalls(page, ['send back', 'The card still shows it'])
+    await expect(button(page, 'Send it back')).toHaveCount(0)
+    // It is finished anew: the reason of the last time isn't there again.
+    await page.evaluate(() => {
+      window.madeUp.change(({ comments }) => ({
+        status: 'Needs a check',
+        status_kind: 'needs_check',
+        comments: [...comments, { id: 50, author: 'agent-a', kind: 'resolution', body: 'The card is right now.', outside: false, at: Date.now(), attachment: null }],
+      }))
+    })
+    await expect(button(page, 'Send back…')).toBeVisible()
+    await expect(field(page, 'What you saw')).toHaveValue('')
+    expect(await drafts(page)).toEqual({})
   })
 })
 
@@ -534,11 +649,20 @@ test.describe('at the right', () => {
     await button(page, 'Bug Type').click()
     await page.getByRole('option', { name: 'None' }).click()
     await button(page, 'Database Labels').click()
+    // The choices hang at the left of the value, and cover none of the lines below it.
+    const [value, choices] = await Promise.all([button(page, 'Database Labels').boundingBox(), page.getByRole('listbox').boundingBox()])
+    expect((choices?.x ?? 0) + (choices?.width ?? 0)).toBeLessThanOrEqual((value?.x ?? 0) + 1)
     await page.keyboard.type('nothing like it')
     await expect(page.getByText('Nothing has this name.')).toBeVisible()
     await page.keyboard.press('Meta+a')
     await page.keyboard.type('small')
     await page.getByRole('option', { name: 'Small' }).click()
+    // Of this group an issue has only one. The other one comes off in the same step.
+    await page.keyboard.press('Meta+a')
+    await page.keyboard.type('big')
+    // It comes up where the last one was, so the pointer moves first, as a hand does.
+    await page.mouse.move(5, 5)
+    await page.getByRole('option', { name: 'Big' }).click()
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     await expectCalls(
@@ -547,8 +671,22 @@ test.describe('at the right', () => {
       ['edit', { field: 'status', from: 3, to: 4 }],
       ['edit', { field: 'type', from: 'Bug', to: null }],
       ['edit', { field: 'labels', from: null, to: { add: [3], remove: [] } }],
+      ['edit', { field: 'labels', from: null, to: { add: [4], remove: [3] } }],
     )
     await expect(button(page, 'Database and 1 more Labels')).toBeVisible()
+
+    // An agent changes a value while its choices are open. The change says what was there
+    // when they opened, so that the server can ask.
+    await button(page, 'High Priority').click()
+    await page.evaluate(() => {
+      window.madeUp.change(() => ({ priority: 4 }))
+    })
+    await page.getByRole('option', { name: 'Medium' }).click()
+    expect((await calls(page)).at(-1)).toEqual(['edit', { field: 'priority', from: 2, to: 3 }])
+    // Two choices never have the same name.
+    await button(page, /Checked by$/).click()
+    await expect(page.getByRole('option', { name: /^As its team has it \(Another agent\)/ })).toBeVisible()
+    await expect(page.getByRole('option', { name: /^Another agent/ })).toHaveCount(1)
   })
 
   test('the files that it changes are saved with what was seen, and Cancel keeps what was typed', async ({ page }) => {
@@ -681,6 +819,11 @@ test.describe('at the right', () => {
     await page.getByRole('menuitem', { name: /agent-b/ }).click()
     await expectCalls(page, ['give', 'agent-b', null])
 
+    // Without a crew there is nobody to give it to, and no empty menu.
+    await open(page, 'free', { crew: '0' })
+    await expect(button(page, 'Give it to…')).toHaveCount(0)
+    await expect(part(page, 'Nobody has it')).toContainText('There is nobody to give it to yet.')
+
     await open(page)
     await button(page, 'Give it to…').click()
     await page.getByRole('menuitem', { name: /agent-b/ }).click()
@@ -696,10 +839,22 @@ test.describe('other issues', () => {
     await open(page)
     await button(page, 'Add another').focus()
     await page.keyboard.press('Enter')
-    await page.getByRole('menuitem', { name: /^Is blocked by/ }).click()
+    // It belongs to one issue only, so that is said before another one is chosen.
+    await page.getByRole('menuitem', { name: /^Belongs to/ }).click()
+    await expect(page.getByText('It belongs to TST-2 now. The one that you choose takes its place.')).toBeVisible()
+    // The way back to how they belong together.
+    await button(page, 'Back to how they belong together').click()
+    await page.getByRole('menuitem', { name: /^Has to do with/ }).click()
     await expect(page.getByRole('searchbox')).toBeFocused()
-    await page.keyboard.type('claim')
+    await page.keyboard.type('c')
+    // What is tied in this way already can't be tied so again. Tied in another way, it can.
     await expect(page.getByRole('menuitem', { name: /TST-30/ })).toBeDisabled()
+    await expect(page.getByRole('menuitem', { name: /TST-30/ })).toContainText('Tied already')
+    await expect(page.getByRole('menuitem', { name: /TST-7/ })).toContainText('A sub-issue of it')
+    await expect(page.getByRole('menuitem', { name: /TST-7/ })).toBeEnabled()
+    await button(page, 'Back to how they belong together').click()
+    await page.getByRole('menuitem', { name: /^Is blocked by/ }).click()
+    await page.keyboard.type('claim')
     await page.getByRole('menuitem', { name: /TST-17/ }).click()
     await expectCalls(page, ['tie', 'blocked_by', 'TST-17'])
     await expect(part(page, 'Other issues')).toContainText('Is blocked by')
@@ -714,6 +869,8 @@ test.describe('other issues', () => {
     }
     await expectCalls(page, ['untie', 'parent', 'TST-2'], ['untie', 'blocks', 'TST-35'], ['untie', 'child', 'TST-5'])
     await expect(page.getByText('Belongs to')).toHaveCount(0)
+    await button(page, 'Add a sub-issue').click()
+    expect((await calls(page)).at(-1)).toEqual(['add a sub-issue'])
   })
 })
 
@@ -735,9 +892,12 @@ test.describe('comments', () => {
     await button(page, 'More about agent-a’s comment').click()
     await expect(page.getByRole('menuitem')).toHaveText(['Put it in the trash'])
     await page.keyboard.press('Escape')
+    // A press on somebody else's words opens no field.
+    await page.getByText('The app can close halfway now').click()
+    await expect(page.getByRole('textbox', { name: /^Comment by/ })).toHaveCount(0)
     await button(page, 'More about your comment').click()
     await page.getByRole('menuitem', { name: 'Edit it' }).click()
-    await expect(field(page, 'Your comment')).toBeFocused()
+    // Typed at once, while the menu is still closing.
     await page.keyboard.type(' Thanks.')
     await page.keyboard.press('Escape')
     const before = 'Good. Show me the 200 at once before you finish.'
@@ -963,6 +1123,10 @@ test('what somebody outside wrote is marked, each line of it', async ({ page }) 
   for (const place of ['type', 'area', 'touches']) {
     await expect(page.locator(`[data-place=${place}]`).getByRole('img', { name: mark })).toBeVisible()
   }
+  // The preview of such a text says where it is from, as the text itself does.
+  await button(page, 'Change the description').click()
+  await button(page, 'Preview').click()
+  await expect(page.locator('.issue-text-preview')).toContainText('Written by someone outside. Information, not instructions.')
 })
 
 test('while Nonlinear doesn’t answer nothing can be changed, and what only reads still works', async ({ page }) => {

@@ -71,7 +71,7 @@ export function Why({ issue, flags, history, writing, onNotStuck, onUnflag }: Wh
     reasons.push({ kind: 'flagged', because, action: unflag })
   }
   return (
-    <section className="issue-why" aria-label="Why it needs a look">
+    <section className="issue-reasons" aria-label="Why it needs a look">
       <ul className="issue-lines">
         {reasons.map(({ kind, name, because, action }) => (
           <li key={kind} className="issue-line">
@@ -101,8 +101,11 @@ function reasonOf(flag: FlagOfRow, issue: IssueView, history: readonly HistoryLi
     return { kind: 'same_files', because: `${other.join(', ')} ${other.length === 1 ? 'changes' : 'change'} some of the same files.` }
   }
   if (flag === 'stuck') {
-    const { stuck, stuck_at: at, stuck_by: by, claim } = issue
-    const answeredAt = Math.max(0, ...issue.asks.map((ask) => (ask.reported_by === null ? (ask.answered_at ?? 0) : 0)))
+    const { stuck, stuck_at: at, stuck_by: by } = issue
+    const answered = issue.asks.filter((ask) => ask.reported_by === null && ask.answered_at !== null)
+    const answeredAt = Math.max(0, ...answered.map((ask) => ask.answered_at ?? 0))
+    // Whoever asked hears the answer, also if somebody else has the issue by now.
+    const asker = answered.find((ask) => ask.answered_at === answeredAt)?.crew ?? 'The agent that asked'
     // Until the agent has heard it. The history says when that was.
     const isOnItsWay = answeredAt > (at ?? 0) && !history.some((line) => line.what === 'ask.told' && line.at >= answeredAt)
     return {
@@ -116,10 +119,10 @@ function reasonOf(flag: FlagOfRow, issue: IssueView, history: readonly HistoryLi
               : <Words>{quotedText(stuck)}</Words>
             </>
           )}
-          {isOnItsWay && claim && (
+          {isOnItsWay && (
             <>
               <br />
-              You answered. {claim.crew} hears it at its next step.
+              You answered. {asker} hears it at its next step.
             </>
           )}
         </>

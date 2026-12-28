@@ -50,6 +50,7 @@ export const choices: Choices = {
 }
 
 export const found: FoundIssue[] = [
+  { id: 'TST-7', title: 'Show a refused claim in the history', status_kind: 'todo', outside: false },
   { id: 'TST-17', title: 'Claims expire when an agent goes quiet', status_kind: 'todo', outside: false },
   { id: 'TST-20', title: 'A claim shows how old it is', status_kind: 'progress', outside: false },
   { id: 'TST-29', title: 'Claim it from my phone, please', status_kind: 'triage', outside: true },

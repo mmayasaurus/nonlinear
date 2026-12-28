@@ -16,7 +16,7 @@ import './issue.css'
 // The page of an issue with made-up issues: `gallery.html?only=issue&show=stuck`. What it is
 // told to do it does here, and notes it for the tests. `save` says how far a change comes:
 // `saving`, `only_here` or `refused`. `off=1`: the server is away. `two=1`: two people
-// changed the description.
+// changed the description. `crew=0`: there is no crew yet.
 //
 // What happens meanwhile, an agent that changes the issue or a server that goes away, comes
 // through `window.madeUp`, which is there for the tests.
@@ -168,7 +168,7 @@ function One() {
     flags,
     history: [...heard, ...sample.history],
     choices,
-    crew,
+    crew: from.get('crew') === '0' ? [] : crew,
     owner: 'Owner',
     spent: sample.spent,
     two,
@@ -216,7 +216,7 @@ function One() {
       does(change.field, (now) => edited(now, change), then)
     },
     onMeans: (change, then) => {
-      note('means', change)
+      note('means', change.do === 'show' ? { ...change, file: change.file?.name ?? null } : change)
       const place: Place = change.do === 'add' ? change.place : change.do === 'reword' ? placeOf('line', change.id) : change.do === 'show' ? placeOf('tick', change.id) : 'done_means'
       does(place, (now) => ({ done_means: withLines(now, change) }), then)
     },

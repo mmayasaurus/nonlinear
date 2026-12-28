@@ -243,11 +243,22 @@ export function OneFile({ file: { name, outside }, note, href }: { file: Pick<At
 function Say({ writing, onComment, onAttach }: Pick<ActivityProps, 'writing' | 'onComment' | 'onAttach'>) {
   const field = useRef<HTMLTextAreaElement>(null)
   const draft = writing.drafts.comment?.text ?? ''
-  const isSaving = writing.saving['comment']?.state === 'saving'
+  const state = writing.saving['comment']?.state
+  // Kept on this Mac until the server answers counts as on its way too.
+  const isSaving = state === 'saving' || state === 'only_here'
   const off = use(AllOff)
+  /** The words that were sent last from here. */
+  const sent = useRef<string | null>(null)
   const send = () => {
-    // A key sends as little as the button does while nothing can be changed.
+    // A key sends as little as the button does while nothing can be changed. And the same
+    // words are never a second comment: while one is on its way nothing is sent, and after a
+    // no the same words are tried again.
     if (draft.trim() === '' || isSaving || off !== undefined) return
+    if (state === 'refused' && (sent.current === null || sent.current === draft)) {
+      writing.onAgain('comment')
+      return
+    }
+    sent.current = draft
     onComment(draft.trim(), () => {
       writing.putAway('comment', draft)
     })

@@ -1,17 +1,18 @@
-import { use, useRef, useState, type FocusEvent } from 'react'
-import { Heading } from 'react-aria-components/Dialog'
+import { use, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Ago } from '../../parts/ago.tsx'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
+import { textOf } from '../../parts/drafts.ts'
+import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
-import type { ReturnTo } from '../../parts/hanging.ts'
+import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { Ask, Popup } from '../../parts/popup.tsx'
+import { Ask } from '../../parts/popup.tsx'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { called } from './happened.ts'
@@ -186,7 +187,28 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
     else setAsks(true)
     return true
   })
-  const { begin, onFocus } = useAfterMenu(it.start)
+  const menu = it.fromMenu()
+  const { begin, onFocus } = useAfterMenu(menu.start, menu.typed, menu.isIn)
+  // The question is about what was shown. If somebody says meanwhile that the line has to be
+  // shown again, there is nothing to ask, and "Yes" would be refused. So it goes, the new
+  // words stay a draft, and the keys rest.
+  const [gone, setGone] = useState(0)
+  if (asks && metAt === null) {
+    setAsks(false)
+    setGone(gone + 1)
+  }
+  // And the window to tick it goes when somebody else shows the line: there is nothing to
+  // tick any more. What was written in it stays a draft.
+  if (isTicking && metAt !== null) {
+    setTicking(false)
+    setGone(gone + 1)
+  }
+  useLayoutEffect(() => {
+    if (gone === 0) return
+    restKeys()
+    // The window took its field along, and the focus with it.
+    if (document.activeElement === document.body) row.current?.focus()
+  }, [gone])
   const reword = (stillMet: boolean) => {
     setAsks(false)
     const sent = it.shown
@@ -208,6 +230,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
               ticked.current = true
               onMeans(change, then)
             }}
+            anchor={row}
             isOpen={isTicking}
             onOpenChange={setTicking}
             returnTo={() => row.current}
@@ -265,7 +288,13 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
         returnTo={neighbor.returnTo}
         button={<IconButton onFocus={onFocus} icon="more" label={`More about line ${String(at + 1)}`} size={28} iconSize={17} />}
       >
-        <MenuItem icon="write" onAction={begin}>
+        <MenuItem
+          icon="write"
+          onAction={() => {
+            menu.note()
+            begin()
+          }}
+        >
           Change its words
         </MenuItem>
         {at > 0 && (
@@ -383,70 +412,42 @@ function Shown({ line: { met_at: at, by, proof, attachment }, to }: { line: Done
   )
 }
 
+type ShowProps = Pick<LineProps, 'line' | 'at' | 'writing' | 'onMeans'> & {
+  /** The whole line: the small window hangs below it, and covers nothing of it. */
+  anchor: RefObject<HTMLElement | null>
+  isOpen: boolean
+  onOpenChange: (isOpen: boolean) => void
+  returnTo: ReturnTo
+}
+
 /** The ring of a line that nobody showed yet. You can do that yourself: with words, with a
-    file, or without either. */
-function Show({
-  line: { id, text },
-  at,
-  writing,
-  onMeans,
-  isOpen,
-  onOpenChange,
-  returnTo,
-}: Pick<LineProps, 'line' | 'at' | 'writing' | 'onMeans'> & { isOpen: boolean; onOpenChange: (isOpen: boolean) => void; returnTo: ReturnTo }) {
+    file, or without either. "Cancel" only closes the window: the words stay a draft. */
+function Show({ line: { id, text }, at, anchor, writing, onMeans, isOpen, onOpenChange, returnTo }: ShowProps) {
   const place = placeOf('tick', id)
   const [file, setFile] = useState<File | null>(null)
-  const draft = writing.drafts[place]?.text ?? ''
+  const draft = textOf(writing, place)
   return (
-    <Popup
-      label="What shows that it works?"
-      side="bottom start"
-      width={520}
-      isOpen={isOpen}
-      onOpenChange={onOpenChange}
-      returnTo={returnTo}
-      button={
-        <MayBeOff className="issue-ring" aria-label={`Line ${String(at + 1)} isn’t shown yet. Tick it`}>
-          <StatusMark kind="todo" size={20} silent />
-        </MayBeOff>
-      }
-    >
-      {(close) => (
-        <div className="ask">
-          <Heading className="ask-title" level={3}>
-            What shows that it works?
-            <span className="ask-about">
-              <Words>{text}</Words>
-            </span>
-          </Heading>
-          <div className="issue-tick">
-            <Field
-              label="What you saw"
-              hideLabel
-              placeholder="What you saw"
-              lines={2}
-              autoFocus
-              value={draft}
-              onChange={(now) => {
-                if (now === '') writing.throwAway(place)
-                else writing.write(place, now)
-              }}
-            />
-            <Attach
-              several={false}
-              onAttach={([one]) => {
-                setFile(one ?? null)
-              }}
-            >
-              {file ? 'Attach another one instead' : 'Attach a file'}
-            </Attach>
-            {file && (
-              <span className="issue-note">
-                <Words>{file.name}</Words>
-              </span>
-            )}
-          </div>
-          <div className="ask-answers">
+    <>
+      <MayBeOff
+        className="issue-ring"
+        aria-label={`Line ${String(at + 1)} isn’t shown yet. Tick it`}
+        onPress={() => {
+          onOpenChange(true)
+        }}
+      >
+        <StatusMark kind="todo" size={20} silent />
+      </MayBeOff>
+      <FieldAsk
+        title="What shows that it works?"
+        about={text}
+        anchor={anchor}
+        isOpen={isOpen}
+        onOpenChange={onOpenChange}
+        returnTo={returnTo}
+        side="bottom start"
+        width={520}
+        answers={(close) => (
+          <>
             <Button
               look="primary"
               isDisabled={draft.trim() === '' && !file}
@@ -470,10 +471,38 @@ function Show({
             <Button look="quiet" onPress={close}>
               Cancel
             </Button>
-          </div>
-        </div>
-      )}
-    </Popup>
+          </>
+        )}
+      >
+        <Field
+          label="What you saw"
+          hideLabel
+          placeholder="What you saw"
+          lines={2}
+          autoFocus
+          value={draft}
+          onChange={(now) => {
+            if (now === '') writing.throwAway(place)
+            else writing.write(place, now)
+          }}
+          end={
+            <Attach
+              several={false}
+              onAttach={([one]) => {
+                setFile(one ?? null)
+              }}
+            >
+              {file ? 'Attach another one instead' : 'Attach a file'}
+            </Attach>
+          }
+        />
+        {file && (
+          <span className="issue-note">
+            <Words>{file.name}</Words>
+          </span>
+        )}
+      </FieldAsk>
+    </>
   )
 }
 

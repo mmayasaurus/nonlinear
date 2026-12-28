@@ -1,4 +1,4 @@
-import { use, useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { use, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { FromOutside } from '../../icons/marks.tsx'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
@@ -46,14 +46,34 @@ export function useInPlace(place: Place, text: string, writing: Writing, onSave:
     else if (draft && off === undefined && send(draft) === false) return
     setWriting(false)
   }
+  const shown = draft?.text ?? text
+  const start = () => {
+    if (off === undefined) setWriting(true)
+  }
+  /** What stood there when a menu began the writing. Letters that come before the field has
+      the focus go after it. */
+  const base = useRef(shown)
   return {
     isWriting,
-    shown: draft?.text ?? text,
+    shown,
     back,
     field,
-    start: () => {
-      if (off === undefined) setWriting(true)
-    },
+    start,
+    /** For a menu whose line begins the writing: `begin` for the line, `onFocus` for the
+        button of the menu. `first` is done before the field opens. */
+    fromMenu: (first?: () => void) => ({
+      note: () => {
+        base.current = shown
+      },
+      start: () => {
+        first?.()
+        start()
+      },
+      typed: (letters: string) => {
+        if (off === undefined) writing.writeOver(place, base.current + letters, text)
+      },
+      isIn: () => field.current !== null && document.activeElement === field.current,
+    }),
     stop: () => {
       setWriting(false)
     },
@@ -81,12 +101,49 @@ export function useInPlace(place: Place, text: string, writing: Writing, onSave:
 }
 
 /** Begins the writing from a line of a menu. A menu that closes gives the focus back to its
-    button, and that would take it from the field again. So the field comes right after that. */
-export function useAfterMenu(start: () => void) {
+    button, and that would take it from the field again. So the field comes right after that.
+
+    Whoever goes on typing meanwhile would lose those letters: the menu or its button gets
+    them. So they are kept from the press on, and `typed` is told all of them each time, until
+    `isIn` says that the field has the focus and hears them itself. */
+export function useAfterMenu(start: () => void, typed: (letters: string) => void, isIn: () => boolean) {
   const waits = useRef(false)
+  const listening = useRef<AbortController>(null)
+  // As they are when a key comes, which is later than when the menu was drawn.
+  const now = useRef({ typed, isIn })
+  useLayoutEffect(() => {
+    now.current = { typed, isIn }
+  })
+  useEffect(() => () => listening.current?.abort(), [])
   return {
     begin: () => {
       waits.current = true
+      listening.current?.abort()
+      const until = new AbortController()
+      listening.current = until
+      let letters = ''
+      // If the field never comes, the keys are the page's again after a moment.
+      const over = setTimeout(() => {
+        until.abort()
+      }, 2_000)
+      until.signal.addEventListener('abort', () => {
+        clearTimeout(over)
+      })
+      window.addEventListener(
+        'keydown',
+        (event) => {
+          if (now.current.isIn()) {
+            until.abort()
+            return
+          }
+          if (event.key.length !== 1 || event.metaKey || event.ctrlKey) return
+          event.preventDefault()
+          event.stopPropagation()
+          letters += event.key
+          now.current.typed(letters)
+        },
+        { capture: true, signal: until.signal },
+      )
     },
     /** For the button of the menu. */
     onFocus: () => {
@@ -186,7 +243,20 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
     setPreview(false)
     it.start()
   }
-  const { begin, onFocus } = useAfterMenu(start)
+  const menu = it.fromMenu(() => {
+    setPreview(false)
+  })
+  const { begin, onFocus } = useAfterMenu(menu.start, menu.typed, menu.isIn)
+  // "Write on" leads back into the field, where the text ended.
+  const wasPreview = useRef(false)
+  useEffect(() => {
+    if (wasPreview.current && !isPreview) {
+      const end = field.current?.value.length ?? 0
+      field.current?.focus()
+      field.current?.setSelectionRange(end, end)
+    }
+    wasPreview.current = isPreview
+  }, [isPreview, field])
   const neighbor = useNeighbor()
   const note = <SavingNote place={place} writing={writing} isWriting={it.isWriting} onSave={it.save} />
   if (it.isWriting) {
@@ -195,7 +265,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
         <div className="issue-text-field" onBlur={it.around.onBlur} onKeyDown={(event) => { it.around.onKeyDown(event) }}>
           {isPreview ? (
             <div className="issue-text-preview">
-              <Markdown text={it.shown} />
+              <Markdown text={it.shown} outside={outside} />
             </div>
           ) : (
             <Field label={label} hideLabel look="bare" lines={2} inputRef={field} value={it.shown} onChange={it.onChange} />
@@ -203,7 +273,9 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
           <div className="issue-text-foot">
             <span>It is saved when you leave this field.</span>
             {foot}
+            {/* One button for both ways, pressed again and again. */}
             <Button
+              again
               look="quiet"
               size="small"
               icon={isPreview ? 'write' : 'text'}
@@ -250,7 +322,13 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
             button={<IconButton ref={back} onFocus={onFocus} icon="more" label={`More about ${comment.whose} comment`} size={28} iconSize={17} />}
           >
             {comment.isMine && (
-              <MenuItem icon="write" onAction={begin}>
+              <MenuItem
+                icon="write"
+                onAction={() => {
+                  menu.note()
+                  begin()
+                }}
+              >
                 Edit it
               </MenuItem>
             )}

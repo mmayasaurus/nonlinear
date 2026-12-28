@@ -20,8 +20,10 @@
     padding: 0 10px 0 18px;
     border-bottom: 1px solid var(--line);
   }
+  /* A long title beside it is cut off, and not this. */
   .issue-crumb {
-    flex: 0 1 auto;
+    flex: none;
+    max-width: 40%;
     overflow: hidden;
     border-radius: 4px;
     padding-block: 4px;
@@ -223,7 +225,7 @@
       cursor: text;
     }
   }
-  .issue-page > .issue-why + .issue-text {
+  .issue-page > .issue-reasons + .issue-text {
     margin-top: 0;
   }
   /* The keys and the pointer find it. It isn't in the way of who only reads. */
@@ -307,7 +309,7 @@
   .issue-lines {
     margin-top: 3px;
   }
-  .issue-why .issue-lines {
+  .issue-reasons .issue-lines {
     margin-top: 0;
   }
   .issue-line {
@@ -383,21 +385,6 @@
   .issue-turned {
     display: flex;
   }
-  .issue-tick {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-    margin-top: 9px;
-
-    > .field {
-      width: 100%;
-    }
-    > .button {
-      margin-left: -6px;
-    }
-  }
-
   /* ---- Other issues ---- */
   .issue-other {
     display: flex;
@@ -700,7 +687,7 @@
     }
   }
 
-  .issue-fact {
+  .issue-about {
     display: flex;
     gap: 10px;
     padding-bottom: 3px;
@@ -729,6 +716,18 @@
     font-family: inherit;
     font-size: inherit;
     font-weight: 500;
+  }
+  /* Who checks it can be a whole sentence, and goes over two lines then. */
+  .issue-about[data-place='proof_level'] .picker-button {
+    height: auto;
+    min-height: 28px;
+    padding-block: 4px;
+    line-height: 1.4;
+    text-align: left;
+
+    .picker-words {
+      white-space: normal;
+    }
   }
   .issue-facts .picker-button[data-none],
   .issue-value-none .button {
@@ -761,7 +760,7 @@
     color: var(--prog);
     font-weight: 600;
   }
-  .issue-fact-only {
+  .issue-about-only {
     font-weight: 500;
   }
 
@@ -800,7 +799,7 @@
       }
     }
     /* Its name needs all the room. */
-    .issue-fact[data-place='project'] .picker-button > .mark {
+    .issue-about[data-place='project'] .picker-button > .mark {
       display: none;
     }
     .issue-facts {

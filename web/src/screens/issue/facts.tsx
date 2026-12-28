@@ -1,5 +1,4 @@
 import { useRef, useState, type ReactNode, type RefObject } from 'react'
-import { Heading } from 'react-aria-components/Dialog'
 import { Icon } from '../../icons/icon.tsx'
 import { LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Day, daysOver, useClock } from '../../parts/ago.tsx'
@@ -9,7 +8,7 @@ import { Field as Line } from '../../parts/field.tsx'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker, type PickerChoice } from '../../parts/picker.tsx'
-import { Popup } from '../../parts/popup.tsx'
+import { FieldAsk } from '../../parts/field-ask.tsx'
 import type { Change } from '../../wire/Change.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
@@ -44,6 +43,21 @@ function onAndOff<T>(before: readonly T[], after: readonly T[]) {
   return { add: after.filter((one) => !before.includes(one)), remove: before.filter((one) => !after.includes(one)) }
 }
 
+/** A value as it was when its choices opened. An agent can change it while they are open, and
+    then the change still says what the owner saw, so that the server can ask about it. */
+function useAsSeen<T>(value: T) {
+  const [seen, setSeen] = useState<{ value: T } | null>(null)
+  return {
+    from: seen ? seen.value : value,
+    onOpenChange: (isOpen: boolean) => {
+      setSeen(isOpen ? { value } : null)
+    },
+  }
+}
+
+/** The lines of the column stay in sight while a value is chosen: its choices hang beside it. */
+const BESIDE = 'left top'
+
 /** What the issue is set to. A press on a value opens the choices. Something that isn't one
     of them can't be typed. */
 export function Facts({ issue, choices, people, spent, to, writing, onEdit }: FactsProps) {
@@ -59,6 +73,14 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
     if (from !== now) onEdit({ field, from, to: now }, nothing)
   }
   /** A text that is one of a few, or nothing. */
+  const seen = {
+    status: useAsSeen(status?.id ?? null),
+    priority: useAsSeen(issue.priority),
+    type: useAsSeen(issue.type),
+    area: useAsSeen(issue.area),
+    project: useAsSeen(issue.project),
+    proof: useAsSeen(issue.own_proof_level),
+  }
   const words = (field: 'type' | 'area', label: string, all: readonly string[]) => {
     const value = issue[field]
     const known = value === null || all.includes(value) ? all : [value, ...all]
@@ -68,15 +90,25 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           label={label}
           look="plain"
           none="None"
+          side={BESIDE}
           {...(known.length > 8 && { search: 'Find one' })}
           choices={[{ id: NONE, name: 'None' }, ...known.map((name) => ({ id: name, name }))]}
           value={value}
+          onOpenChange={seen[field].onOpenChange}
           onChange={(now) => {
-            edit(field, value, now === NONE ? null : now)
+            edit(field, seen[field].from, now === NONE ? null : now)
           }}
         />
       </Fact>
     )
+  }
+  /** A label of a group in which an issue has only one takes the others of it off. The server
+      does that anyway, and the page shows the issue as it will be. */
+  const labelsNow = (now: readonly number[]) => {
+    const { add, remove } = onAndOff(own, now)
+    const groups = labels.filter((label) => add.includes(label.id) && label.pick_one && label.group !== null).map(({ group }) => group)
+    const others = labels.filter((label) => groups.includes(label.group) && own.includes(label.id) && !add.includes(label.id)).map(({ id }) => id)
+    return { add, remove: [...new Set([...remove, ...others])] }
   }
   const owners: PickerChoice<string>[] = [
     { id: 'owner', name: 'You', icon: <Face of="owner" people={people} size={20} /> },
@@ -92,8 +124,11 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           icon={<StatusMark kind={issue.status_kind} silent />}
           choices={shown.map(({ id, name, kind }) => ({ id, name, icon: <StatusMark kind={kind} silent /> }))}
           value={status?.id ?? null}
+          side={BESIDE}
+          onOpenChange={seen.status.onOpenChange}
           onChange={(now) => {
-            if (now !== status?.id) ask([{ what: { issue: issue.id }, changes: [{ field: 'status', from: status?.id ?? null, to: now }] }], statusAt)
+            const from = seen.status.from
+            if (now !== from) ask([{ what: { issue: issue.id }, changes: [{ field: 'status', from, to: now }] }], statusAt)
           }}
         />
       </Fact>
@@ -104,8 +139,10 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           none="No priority"
           choices={priorities.map((level) => ({ id: level, name: priorityName(level), icon: <PriorityMark level={level} silent /> }))}
           value={priorities.find((level) => level === issue.priority) ?? 0}
+          side={BESIDE}
+          onOpenChange={seen.priority.onOpenChange}
           onChange={(now) => {
-            edit('priority', issue.priority, now)
+            edit('priority', seen.priority.from, now)
           }}
         />
       </Fact>
@@ -116,6 +153,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           look="plain"
           none="Nobody"
           search="Find somebody"
+          side={BESIDE}
           choices={owners}
           value={issue.owners}
           onChange={(now) => {
@@ -130,6 +168,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           look="plain"
           none="None"
           search="Find a label"
+          side={BESIDE}
           width={262}
           choices={labels.map((label) => ({
             id: label.id,
@@ -139,7 +178,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           }))}
           value={own}
           onChange={(now) => {
-            onEdit({ field: 'labels', from: null, to: onAndOff(own, now) }, nothing)
+            onEdit({ field: 'labels', from: null, to: labelsNow(now) }, nothing)
           }}
           foot={
             <>
@@ -168,8 +207,10 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
             ...projects.map(({ id, name, color }) => ({ id, name, icon: <ProjectMark color={color} size={17} /> })),
           ]}
           value={issue.project}
+          side={BESIDE}
+          onOpenChange={seen.project.onOpenChange}
           onChange={(now) => {
-            edit('project', issue.project, now === 0 ? null : now)
+            edit('project', seen.project.from, now === 0 ? null : now)
           }}
         />
       </Fact>
@@ -182,7 +223,9 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           choices={[
             {
               id: NONE,
-              name: issue.own_proof_level === null ? levelName(issue.owner_accepts ? 'owner' : issue.proof_level) : 'As in its team',
+              // Never the same name as the choice below it. What its team has is only known
+              // while nothing was chosen for this issue.
+              name: issue.own_proof_level === null ? `As its team has it (${levelName(issue.owner_accepts ? 'owner' : issue.proof_level)})` : 'As its team has it',
               note: 'The rules of its team decide',
             },
             { id: 'checks', name: levels.checks, note: 'Done as soon as each line is shown' },
@@ -190,8 +233,10 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
             { id: 'owner', name: levels.owner, note: 'Only you can say that it is done' },
           ]}
           value={issue.own_proof_level ?? NONE}
+          side={BESIDE}
+          onOpenChange={seen.proof.onOpenChange}
           onChange={(now) => {
-            edit('proof_level', issue.own_proof_level, now === NONE ? null : now)
+            edit('proof_level', seen.proof.from, now === NONE ? null : now)
           }}
         />
       </Fact>
@@ -216,10 +261,10 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
         />
       </Fact>
       {spent !== null && (
-        <div className="issue-fact">
+        <div className="issue-about">
           <dt>Time spent</dt>
           <dd>
-            <span className="issue-fact-only">{spent}</span>
+            <span className="issue-about-only">{spent}</span>
           </dd>
         </div>
       )}
@@ -244,7 +289,7 @@ interface FactProps {
 
 function Fact({ name, place, writing, outside = false, at, isWriting = false, onGoOn, children }: FactProps) {
   return (
-    <div ref={at} className="issue-fact" data-place={place}>
+    <div ref={at} className="issue-about" data-place={place}>
       <dt>{name}</dt>
       <dd>
         {children}
@@ -294,8 +339,8 @@ function Touches({ touches, writing, isOpen, onOpenChange, onChange }: TouchesPr
   const from = draft?.from ?? shown
   return (
     <span className={touches.length === 0 ? 'issue-value issue-value-none' : 'issue-value'}>
-      <Popup
-        label="Which files it changes"
+      <FieldAsk
+        title="Which files it changes"
         side="left top"
         width={360}
         isOpen={isOpen}
@@ -308,45 +353,38 @@ function Touches({ touches, writing, isOpen, onOpenChange, onChange }: TouchesPr
             </span>
           </Button>
         }
-      >
-        {(close) => (
-          <div className="ask">
-            <Heading className="ask-title" level={3}>
-              Which files it changes
-            </Heading>
-            <div className="issue-tick">
-              <Line
-                label="One path on each line"
-                lines={4}
-                autoFocus
-                value={text}
-                hint="Agents see it when two issues change the same files."
-                onChange={(now) => {
-                  if (now === from) writing.throwAway('touches')
-                  else writing.writeOver('touches', now, shown)
-                }}
-              />
-            </div>
-            <div className="ask-answers">
-              <Button
-                look="primary"
-                isDisabled={text === from}
-                onPress={() => {
-                  onChange(paths(from), paths(text), () => {
-                    writing.putAway('touches', text)
-                  })
-                  close()
-                }}
-              >
-                Save
-              </Button>
-              <Button look="quiet" onPress={close}>
-                Cancel
-              </Button>
-            </div>
-          </div>
+        answers={(close) => (
+          <>
+            <Button
+              look="primary"
+              isDisabled={text === from}
+              onPress={() => {
+                onChange(paths(from), paths(text), () => {
+                  writing.putAway('touches', text)
+                })
+                close()
+              }}
+            >
+              Save
+            </Button>
+            <Button look="quiet" onPress={close}>
+              Cancel
+            </Button>
+          </>
         )}
-      </Popup>
+      >
+        <Line
+          label="One path on each line"
+          lines={4}
+          autoFocus
+          value={text}
+          hint="Agents see it when two issues change the same files."
+          onChange={(now) => {
+            if (now === from) writing.throwAway('touches')
+            else writing.writeOver('touches', now, shown)
+          }}
+        />
+      </FieldAsk>
     </span>
   )
 }

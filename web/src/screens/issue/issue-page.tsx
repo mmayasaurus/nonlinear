@@ -295,14 +295,44 @@ function Files({ files, to, writing, onAttach }: { files: readonly FileView[]; t
   )
 }
 
+/** In milliseconds. Whoever is in the middle of a sentence doesn't stop for that long. */
+const PAUSE = 1_000
+
+/** Says yes once nobody is writing: at once, or as soon as no key came for a moment. */
+function usePause(): boolean {
+  const [isPaused, setPaused] = useState(() => {
+    const has = document.activeElement
+    return !(has instanceof HTMLInputElement || has instanceof HTMLTextAreaElement)
+  })
+  useEffect(() => {
+    if (isPaused) return
+    const done = () => {
+      setPaused(true)
+    }
+    let timer = setTimeout(done, PAUSE)
+    const onKey = () => {
+      clearTimeout(timer)
+      timer = setTimeout(done, PAUSE)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [isPaused])
+  return isPaused
+}
+
 /** Two people changed the same text. Both are shown, and none is lost. */
 function Two({ two, people, onTwo }: { two: TwoTexts; people: People; onTwo: IssuePageProps['onTwo'] }) {
   const { place, there, by, at, mine } = two
   const pick = (stays: 'theirs' | 'mine' | 'both' | null) => () => onTwo?.(stays)
+  // It would take the keys of whoever is writing somewhere else. So it waits for a pause.
+  const isPaused = usePause()
   return (
     <BothValues
       title={`${called(by)} changed the ${place} while you were writing`}
-      isOpen
+      isOpen={isPaused}
       onClose={pick(null)}
       {...(place === 'description' && { onBoth: pick('both') })}
       texts={[

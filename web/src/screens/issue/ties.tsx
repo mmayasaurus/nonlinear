@@ -22,6 +22,18 @@ const ties: readonly { kind: TieKind; name: string; note: string }[] = [
   { kind: 'duplicate_of', name: 'Is the same as', note: 'One of the two is enough.' },
   { kind: 'related', name: 'Has to do with', note: 'Whoever works on one should know the other.' },
 ]
+/** How an issue that was found is tied to this one already, said of that issue. */
+const tiedAs: Record<string, string> = {
+  child: 'A sub-issue of it',
+  parent: 'It belongs to this',
+  blocks: 'Blocked by it',
+  blocked_by: 'Blocks it',
+  related: 'Has to do with it',
+  duplicate_of: 'The same as it',
+  duplicated_by: 'The same as it',
+}
+const sameTie = (has: string, how: TieKind | null) => has === how || (has === 'duplicated_by' && how === 'duplicate_of')
+
 const tieName = (kind: string) =>
   ties.find((one) => one.kind === (kind === 'duplicated_by' ? 'duplicate_of' : kind))?.name ?? 'Has to do with'
 
@@ -197,7 +209,8 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
   const [isChoosing, setChoosing] = useState(false)
   const [typed, setTyped] = useState('')
   const at = useRef<HTMLSpanElement>(null)
-  const tied = new Set(issue.links.map((link) => link.issue))
+  const tied = new Map(issue.links.map((link) => [link.issue, link.kind]))
+  const parent = issue.links.find(({ kind }) => kind === 'parent')
   const button = () => at.current?.querySelector('button')
   return (
     <span ref={at} className="issue-tie">
@@ -251,6 +264,8 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
               />
             </span>
             <strong>{`${issue.id} ${how ? tieName(how).toLowerCase() : ''}…`}</strong>
+            {/* An issue belongs to one other issue only. So this is said before one is chosen. */}
+            {how === 'parent' && parent && <span className="issue-note">{`It belongs to ${parent.issue} now. The one that you choose takes its place.`}</span>}
           </div>
         }
         search="Find an issue"
@@ -264,13 +279,26 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
       >
         {(found ?? [])
           .filter(({ id }) => id !== issue.id)
-          .map((one) => (
+          .map((one) => {
+            const has = tied.get(one.id)
+            // Tied in this way already, it can't be tied so again. Tied in another way, it can:
+            // a sub-issue can also block it.
+            const isSame = has !== undefined && sameTie(has, how)
+            const words = isSame ? 'Tied already' : has === undefined ? null : (tiedAs[has] ?? 'Tied already')
+            return (
             <MenuItem
               key={one.id}
               text={`${one.id} ${one.title}`}
               icon={<StatusMark kind={one.status_kind} size={17} />}
-              isDisabled={tied.has(one.id)}
-              right={tied.has(one.id) ? 'Tied already' : one.outside ? <FromOutside /> : undefined}
+              isDisabled={isSame}
+              right={
+                words === null && !one.outside ? undefined : (
+                  <>
+                    {words}
+                    {one.outside && <FromOutside />}
+                  </>
+                )
+              }
               onAction={() => {
                 if (how) onTie(how, one.id)
               }}
@@ -282,7 +310,8 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
                 </span>
               </span>
             </MenuItem>
-          ))}
+            )
+          })}
       </Menu>
     </span>
   )

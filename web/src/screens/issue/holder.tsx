@@ -65,7 +65,8 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
     setAsks(null)
   }
   const isOver = ['done', 'canceled', 'duplicate'].includes(kind)
-  const give = !isOver && kind !== 'needs_check' && (
+  const others = people.crew.filter(({ name }) => name !== claim?.crew)
+  const give = !isOver && kind !== 'needs_check' && others.length > 0 && (
     <Menu
       label={`Give ${id} to`}
       width={330}
@@ -74,10 +75,8 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
       foot={`It then has ${id} beside what it has already. Whoever isn’t on shift can’t be given anything.`}
     >
       <MenuSection title={`Give ${id} to`}>
-        {people.crew
-          .filter(({ name }) => name !== claim?.crew)
-          .map((one) => (
-            <MenuItem
+        {others.map((one) => (
+          <MenuItem
               key={one.name}
               text={one.name}
               icon={<Face of={one.name} people={people} size={24} />}
@@ -98,7 +97,8 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
       </MenuSection>
     </Menu>
   )
-  const why = kind === 'needs_check' ? ONLY_A_CHECK : undefined
+  const nobody = claim ? 'There is nobody else to give it to.' : 'There is nobody to give it to yet.'
+  const why = kind === 'needs_check' ? ONLY_A_CHECK : !isOver && others.length === 0 ? nobody : undefined
   const card = (face: ReactNode, who: string, how: ReactNode, foot: string, acts?: ReactNode, note?: string) => (
     <section ref={holder} tabIndex={-1} className="issue-holder" aria-label={who}>
       <div className="issue-holder-who">
@@ -194,16 +194,16 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
       'Nobody has it now. If you send it back, it goes to To do with your words, for whoever takes it next.',
     )
   }
-  const nobody = (
+  const empty = (
     <span className="issue-nobody">
       <Icon name="nobody" size={26} />
     </span>
   )
-  if (isOver) return alone(nobody, 'Nobody has it', 'It is over', 'To work on it again, give it another status first.')
+  if (isOver) return alone(empty, 'Nobody has it', 'It is over', 'To work on it again, give it another status first.')
   if (kind === 'needs_check') {
-    return alone(nobody, 'Nobody has it', 'It waits for a check', 'An agent that didn’t work on it finds it when it asks what it could do.', undefined, why)
+    return alone(empty, 'Nobody has it', 'It waits for a check', 'An agent that didn’t work on it finds it when it asks what it could do.', undefined, why)
   }
-  return alone(nobody, 'Nobody has it', 'An agent can claim it', 'Agents find it when they ask what they could do. Only one of them can have it.', give)
+  return alone(empty, 'Nobody has it', 'An agent can claim it', 'Agents find it when they ask what they could do. Only one of them can have it.', give || undefined, why)
 }
 
 /** The buttons of whoever has it now. When that changes they go, and the box around them gets
