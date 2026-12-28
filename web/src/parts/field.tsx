@@ -1,4 +1,4 @@
-import { use, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from 'react'
+import { use, useState, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from 'react'
 import {
   FieldError,
   Input,
@@ -70,10 +70,16 @@ export function Field({
   const isAway = (off ?? around) === AWAY
   const { isOff, whileOff, describedBy, why } = useOff(off, isAway)
   const input = { placeholder, onKeyDown: isOff ? holdBack : isAway && lines === undefined ? sendsNothing : undefined }
-  const isOnlyHere = isAway && (rest.value ?? '') !== ''
+  /** Something was written since Nonlinear is away. What stood there before may well be saved. */
+  const [isOnlyHere, setOnlyHere] = useState(false)
+  if (isOnlyHere && !isAway) setOnlyHere(false)
   return (
     <TextField
       {...rest}
+      onChange={(text) => {
+        if (isAway) setOnlyHere(true)
+        rest.onChange?.(text)
+      }}
       {...whileOff}
       {...(isOff && { isReadOnly: true, 'aria-describedby': describedBy })}
       aria-label={hideLabel ? label : undefined}
@@ -104,7 +110,7 @@ export function Field({
           </Text>
         )
       )}
-      {isOnlyHere && (
+      {isOnlyHere && rest.value !== '' && (
         <span className="field-only-here">
           <Lead icon="away" size={14} />
           {ONLY_HERE}

@@ -142,6 +142,9 @@ test('a field never stops taking letters because Nonlinear doesn’t answer, and
   const answers = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-answers')))
   const sent = page.getByRole('status').filter({ hasText: 'It was sent' })
   const beside = (one: Locator) => one.locator('xpath=ancestor::*[contains(@class, "react-aria-TextField") or contains(@class, "field")][last()]').getByText(HERE)
+  // What stands there already may be saved: nobody says anything else of it.
+  await expect(fields(page)['a field']).not.toHaveValue('')
+  await expect(part(page).getByText(HERE)).toHaveCount(0)
   for (const [what, one] of Object.entries(fields(page))) {
     await one.fill('')
     // Nothing is only here while nothing stands there.

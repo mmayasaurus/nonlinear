@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type RefObject } from 'react'
+import { useCallback, useRef, useState } from 'react'
 
 // A board can have a column for each issue that has others below it: hundreds of them. Each list
 // of cards costs time, also an empty one, so only the columns near what is in sight have theirs.
@@ -20,8 +20,8 @@ export interface Near {
   scrolled: Map<string, number>
 }
 
-/** `board`: what scrolls to the side. `ids`: its columns, in their order. */
-export function useNear(board: RefObject<HTMLElement | null>, ids: readonly string[]): Near {
+/** `ids`: the columns, in their order. What they stand in scrolls to the side. */
+export function useNear(ids: readonly string[]): Near {
   const isMany = ids.length > FEW
   const [near, setNear] = useState<ReadonlySet<string> | null>(null)
   const [scrolled] = useState(() => new Map<string, number>())
@@ -41,7 +41,9 @@ export function useNear(board: RefObject<HTMLElement | null>, ids: readonly stri
         setNear(new Set(all.map((one) => (one as HTMLElement).dataset['column'] ?? '')))
       },
       // As much again on either side, so that whoever scrolls or goes on with the keys finds cards.
-      { root: board.current, rootMargin: '0px 100%' },
+      // Without its root the margin would do nothing, and the columns are there before the board has
+      // its ref.
+      { root: column.parentElement, rootMargin: '0px 100%' },
     )
     const its = watching.current
     its.observe(column)
@@ -49,7 +51,7 @@ export function useNear(board: RefObject<HTMLElement | null>, ids: readonly stri
       its.unobserve(column)
       inSight.current.delete(column)
     }
-  }, [board])
+  }, [])
   return { isNear: (id) => !isMany || (near?.has(id) ?? ids.indexOf(id) < FEW), watch, scrolled }
 }
 

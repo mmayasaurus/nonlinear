@@ -35,7 +35,7 @@ test('5,000 rows: the first list is there soon, and one changed row draws one ro
 
 /** How long the same piece of work takes here now, against the Mac on which the limits below were
     measured: 1 there, 2 where all takes twice as long. It is work of the kind that a board is:
-    elements that are made, styled and laid out. Never less than 1. */
+    elements that are made, styled and laid out. */
 const slowness = (page: Page) => page.evaluate((usual) => {
   let best = Infinity
   for (let round = 0; round < 8; round++) {
@@ -51,7 +51,7 @@ const slowness = (page: Page) => page.evaluate((usual) => {
     best = Math.min(best, performance.now() - began)
     box.remove()
   }
-  return Math.max(1, best / usual)
+  return best / usual
 }, USUAL)
 /** In milliseconds. */
 const USUAL = 11
@@ -68,15 +68,15 @@ async function expectSoon(what: string, limit: number, tries: number, once: () =
 
 const keepsView = (nonlinear: Nonlinear, view: object) => nonlinear.call({ window: { set_pref: { key: 'view.team-1', value: { filter: [], groupBy: 'status', sortBy: 'hand', show: ['number', 'priority', 'who'], finished: '2 weeks', ...view } } } })
 
-// Within a second is what was asked for.
-for (const [name, view, layout] of [
-  ['list', {}, 'list'],
-  ['board', {}, 'board'],
-  ['board with 500 columns', { groupBy: 'parent' }, 'board'],
+// Within a second is what was asked for. It takes 300 to 700 ms, and a bit more with 500 columns.
+for (const [name, view, layout, limit] of [
+  ['list', {}, 'list', 800],
+  ['board', {}, 'board', 800],
+  ['board with 500 columns', { groupBy: 'parent' }, 'board', 1_000],
 ] as const) {
   test(`5,000 issues: the window opens on the ${name} within a second, and draws only what is in sight`, async ({ nonlinear, openWindow }) => {
     await keepsView(nonlinear, view)
-    await expectSoon(`the ${name} is there`, 1_000, 8, async () => {
+    await expectSoon(`the ${name} is there`, limit, 8, async () => {
       const page = await openWindow({ path: `/team/TST/issues?view=${layout}` })
       const first = await page.waitForFunction(() => document.querySelector('[data-issue]') !== null && performance.now())
       const ms = Number(await first.jsonValue())
@@ -98,7 +98,7 @@ test('5,000 issues: a card that is carried with the keys goes on at once', async
   await card.focus()
   await page.keyboard.press('Space')
   await expect(page.locator('[data-carried]')).toHaveCount(1)
-  await expectSoon('one step of a card', 60, 5, async () => {
+  await expectSoon('one step of a card', 40, 5, async () => {
     // From the key until all of the board is laid out anew, eight times, and the best of those.
     const ms = await page.evaluate(async () => {
       let best = Infinity

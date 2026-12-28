@@ -58,7 +58,7 @@ export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, hidden, han
   const { around, list } = useRows({ ...props, groups: groups.filter((group) => isColumnOpen(group, open, isNarrow)) }, true)
   const carrying = useCarrying({ hand, props, focusOn })
   const board = useRef<HTMLDivElement>(null)
-  const { isNear, watch, scrolled } = useNear(board, groups.filter((group) => isColumnOpen(group, open, isNarrow)).map(({ id }) => id))
+  const { isNear, watch, scrolled } = useNear(groups.filter((group) => isColumnOpen(group, open, isNarrow)).map(({ id }) => id))
   /** The column that was opened or folded right now. What was pressed for it goes, and with
       it the focus. */
   const turned = useRef<Group>(null)
