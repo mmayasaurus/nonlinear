@@ -204,6 +204,7 @@ for (const size of ['usual', 'least'] as const) {
     await list.evaluate((box) => {
       box.scrollTo(0, 1_000)
     })
+    await expect.poll(() => list.evaluate((box) => box.scrollTop)).toBe(1_000)
     // By the keyboard: right after a scroll a long list takes no press of the pointer.
     const row = page.getByRole('row', { name: /^TST-36 / })
     await row.focus()
@@ -231,9 +232,11 @@ test('a choice of a view is in the address, and is no step of its own on the way
   await entry(page, 'All issues').click()
   await expect(page.getByText('Shown as a list.')).toBeVisible()
   const list = page.locator('[data-place=issues]')
+  await expect(page.getByRole('row').first()).toBeVisible()
   await list.evaluate((box) => {
     box.scrollTo(0, 600)
   })
+  await expect.poll(() => list.evaluate((box) => box.scrollTop)).toBe(600)
   await page.getByRole('radio', { name: 'Board' }).click()
   await expect(page.getByText('Shown as a board.')).toBeVisible()
   expect(path(page)).toBe('/team/TST/issues?view=board')
@@ -820,9 +823,12 @@ test('a screen stays as it is while something stands over it: its choice, what i
   const page = await openWindow({ ...shell, path: '/team/TST/issues?view=board' })
   await expect(page.getByText('Shown as a board.')).toBeVisible()
   const list = page.locator('[data-place=issues]')
+  // Not before the list has its lines: until then there is nothing to scroll.
+  await expect(page.getByRole('row').first()).toBeVisible()
   await list.evaluate((box) => {
     box.scrollTo(0, 500)
   })
+  await expect.poll(() => list.evaluate((box) => box.scrollTop)).toBe(500)
   await page.getByRole('row', { name: /^TST-20 / }).focus()
   await keys(page, 'x')
   const marked = page.locator('output[aria-label=Marked]')
