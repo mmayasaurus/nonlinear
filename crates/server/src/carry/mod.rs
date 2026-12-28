@@ -22,7 +22,6 @@ use nonlinear_wire::carry::{
     About, DoorKey, Down, Frame, Frames, Mark, PlaceId, PlaceNow, Taken, Up,
 };
 use tokio::sync::{Semaphore, oneshot};
-use tokio::task;
 
 pub use over_http::OverHttp;
 pub use pace::step_every;
@@ -115,19 +114,16 @@ type Waits = Box<dyn FnOnce(&dyn Carrier) + Send>;
 /// A carrier, for everything that runs on Tokio. However slow it is, it holds up nobody else.
 pub struct Reached {
     carrier: Arc<dyn Carrier>,
-    /// One call at a time, so that a carrier which never answers takes one shared thread and
-    /// no more.
-    one: Arc<Semaphore>,
-    /// To the thread for what waits longer. It starts with the first such question.
-    waits: Mutex<Option<Sender<Waits>>>,
+    short: Calls,
+    long: Calls,
 }
 
 impl Reached {
     pub fn new(carrier: Arc<dyn Carrier>) -> Reached {
         Reached {
             carrier,
-            one: Arc::new(Semaphore::new(1)),
-            waits: Mutex::new(None),
+            short: Calls::new(),
+            long: Calls::new(),
         }
     }
 
@@ -136,19 +132,10 @@ impl Reached {
         &self,
         what: impl FnOnce(&dyn Carrier) -> Result<T, CarryError> + Send + 'static,
     ) -> Result<T, CarryError> {
-        let turn = Arc::clone(&self.one).acquire_owned().await;
-        let turn = turn.map_err(|_| CarryError::NotThere)?;
-        let carrier = Arc::clone(&self.carrier);
-        let asked = task::spawn_blocking(move || {
-            // Kept until the call is over, also if whoever asked has gone.
-            let _turn = turn;
-            what(carrier.as_ref())
-        });
-        asked.await.unwrap_or(Err(CarryError::NotThere))
+        self.short.ask(&self.carrier, what).await
     }
 
-    /// A question that may be held for longer. It gets the one thread that this carrier has for
-    /// that, and never a shared one. A second question waits for the first.
+    /// A long wait never holds up a short call.
     pub async fn wait_for(
         &self,
         key: DoorKey,
@@ -156,24 +143,53 @@ impl Reached {
         from: Mark,
         how: Asking,
     ) -> Result<Frames, CarryError> {
+        self.long
+            .ask(&self.carrier, move |it| it.after(&key, &place, from, &how))
+            .await
+    }
+}
+
+/// One thread of its own, started on the first call. Even a short call may never end.
+struct Calls {
+    one: Arc<Semaphore>,
+    waits: Mutex<Option<Sender<Waits>>>,
+}
+
+impl Calls {
+    fn new() -> Calls {
+        Calls {
+            one: Arc::new(Semaphore::new(1)),
+            waits: Mutex::new(None),
+        }
+    }
+
+    async fn ask<T: Send + 'static>(
+        &self,
+        carrier: &Arc<dyn Carrier>,
+        what: impl FnOnce(&dyn Carrier) -> Result<T, CarryError> + Send + 'static,
+    ) -> Result<T, CarryError> {
+        // Wait here so a cancelled question leaves nothing in the thread's queue.
+        let turn = Arc::clone(&self.one).acquire_owned().await;
+        let turn = turn.map_err(|_| CarryError::NotThere)?;
         let (answer, answered) = oneshot::channel();
         let question: Waits = Box::new(move |carrier| {
-            // If whoever asked has gone, nobody has to be asked.
+            // Keep the turn until the call ends, even if whoever asked has gone.
+            let _turn = turn;
             if !answer.is_closed() {
-                let _ = answer.send(carrier.after(&key, &place, from, &how));
+                let _ = answer.send(what(carrier));
             }
         });
-        self.waiter()
+        self.waiter(carrier)
             .and_then(|waiter| waiter.send(question).ok())
             .ok_or(CarryError::NotThere)?;
         answered.await.unwrap_or(Err(CarryError::NotThere))
     }
 
-    fn waiter(&self) -> Option<Sender<Waits>> {
+    fn waiter(&self, carrier: &Arc<dyn Carrier>) -> Option<Sender<Waits>> {
         let mut waits = self.waits.lock().unwrap_or_else(PoisonError::into_inner);
         if waits.is_none() {
             let (send, questions) = channel::<Waits>();
-            let carrier = Arc::clone(&self.carrier);
+            let carrier = Arc::clone(carrier);
             let work = move || {
                 for question in questions {
                     question(carrier.as_ref());

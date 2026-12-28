@@ -51,7 +51,7 @@ fn costs(of: Of, looking: u64, step: u64) -> u64 {
 }
 
 fn for_one(allowance: &Allowance, costs: u64, share: f64, now: Ms) -> Duration {
-    let rest = allowance.ends_at - now;
+    let rest = allowance.ends_at.saturating_sub(now);
     if rest <= 0 || costs == 0 {
         return Duration::ZERO;
     }

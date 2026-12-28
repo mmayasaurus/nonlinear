@@ -135,3 +135,91 @@ fn only_a_carrier_on_this_mac_is_spoken_to() {
     assert!(OverHttp::typed("http://carrier.example", None).is_ok());
     assert!(OverHttp::typed("http://a@carrier.example", None).is_err());
 }
+
+#[test]
+fn a_day_and_a_month_can_end_together() {
+    for daily in [100, 1000] {
+        let mut limits = month(None);
+        limits.allowance[0].most = 1000;
+        let mut day = limits.allowance[0].clone();
+        day.most = daily;
+        day.ends_at -= 1;
+        limits.allowance.push(day);
+        let mut used = Used::default();
+        used.count(Of::Messages, 7, &limits, NOW);
+        limits.allowance[2].ends_at += 1;
+        used.count(Of::Messages, 1, &limits, NOW + MONTH - 1);
+        let filled = used.fill_in(&limits);
+        assert_eq!(filled.allowance[0].used, Some(8));
+        assert_eq!(filled.allowance[2].used, Some(1));
+    }
+}
+
+#[test]
+fn a_date_long_past_never_slows_a_step() {
+    let mut limits = month(None);
+    for allowance in &mut limits.allowance {
+        allowance.ends_at = Ms::MIN;
+    }
+    assert_eq!(every(1, &limits), 0.0);
+}
+
+#[test]
+fn a_space_in_an_address_is_reported_before_sending() {
+    assert!(OverHttp::typed("http://exa mple.com", None).is_err());
+}
+
+#[test]
+fn a_silent_carrier_leaves_the_shared_thread_free() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let carrier = OverHttp::new("http://127.0.0.1:1", None).unwrap();
+        let reached = Arc::new(Reached::new(Arc::new(carrier)));
+        let (started, start) = oneshot::channel();
+        let (end, wait) = channel();
+        let call = tokio::spawn(async move {
+            reached
+                .ask(move |_| {
+                    started.send(()).unwrap();
+                    wait.recv().map_err(|_| CarryError::NotThere)
+                })
+                .await
+        });
+        start.await.unwrap();
+        let work = tokio::task::spawn_blocking(|| 42);
+        let got = tokio::time::timeout(Duration::from_secs(1), work).await;
+        end.send(()).unwrap();
+        call.await.unwrap().unwrap();
+        assert_eq!(got.unwrap().unwrap(), 42);
+    });
+}
+
+#[tokio::test]
+async fn timed_out_waits_dont_pile_up() {
+    let carrier = OverHttp::new("http://127.0.0.1:1", None).unwrap();
+    let reached = Reached::new(Arc::new(carrier));
+    // Leave the first question unanswered and see what reaches the thread.
+    let (send, questions) = channel();
+    *reached.long.waits.lock().unwrap() = Some(send);
+    let key = DoorKey::random().unwrap();
+    let place = PlaceId::random().unwrap();
+    for _ in 0..10 {
+        let call = reached.wait_for(
+            key.clone(),
+            place.clone(),
+            Mark::default(),
+            Asking::default(),
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(1), call)
+                .await
+                .is_err()
+        );
+    }
+    let _first = questions.try_recv().unwrap();
+    assert!(questions.try_recv().is_err());
+}

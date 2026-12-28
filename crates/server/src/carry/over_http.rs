@@ -47,7 +47,10 @@ impl OverHttp {
         let name = address.strip_prefix("http://").ok_or(
             "The address has to begin with http://. This version has no https yet.".to_owned(),
         )?;
-        if name.is_empty() || name.contains(['/', '@', '?', '#']) || !name.is_ascii() {
+        if name.is_empty()
+            || name.contains(['/', '@', '?', '#'])
+            || !name.bytes().all(|b| b.is_ascii_graphic())
+        {
             return Err("After http:// comes only a name and maybe a port, such as \
                         http://127.0.0.1:8080."
                 .into());
