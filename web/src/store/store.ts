@@ -940,13 +940,14 @@ export class Store {
   /** What a field says on the server at this moment, as far as the window can find out: by its
       row, or else by the page of its issue. If neither has it, `or`. */
   async #thereNow(what: What, field: Field, or: string): Promise<string> {
-    const ofRow = this.#valueNow(what, field)
-    if (typeof ofRow === 'string') return ofRow
+    // Where nothing is, a field shows an empty text.
+    const shows = (value: JsonValue | undefined) => (value === null ? '' : typeof value === 'string' ? value : undefined)
+    const ofRow = shows(this.#valueNow(what, field))
+    if (ofRow !== undefined) return ofRow
     if (!('issue' in what)) return or
     try {
       const { ok } = await this.#look({ view: { id: what.issue } })
-      const value = typeof ok === 'object' && ok !== null && !Array.isArray(ok) ? ok[field] : undefined
-      return typeof value === 'string' ? value : or
+      return shows(typeof ok === 'object' && ok !== null && !Array.isArray(ok) ? ok[field] : undefined) ?? or
     } catch {
       return or
     }

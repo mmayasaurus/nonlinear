@@ -5,7 +5,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesOf, draftAbout, eachChange, isDraftKey, isTyped, keeps, prefOf, prefThing, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesOf, draftAbout, eachChange, isDraftKey, isTyped, isWritten, keeps, prefOf, prefThing, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -451,15 +451,19 @@ export class Line {
     const { field } = clash
     const now = shown === undefined ? clash.now : shown
     const mine = this.#mineIn(one)
-    const texts =
-      isTyped(field) && typeof now === 'string' && typeof mine?.change.to === 'string' ? { now, mine: mine.change.to } : undefined
-    // Two that aren't texts can't be put into one. Then nothing is decided.
+    const to = mine?.change.to
+    // A text that somebody typed into a field, sentences or a word. Where nothing is, a field
+    // shows an empty one.
+    const typed =
+      isWritten(field) && typeof to === 'string' && (typeof now === 'string' || now === null) ? { now: now ?? '', mine: to } : undefined
+    // Only sentences can be put into one. With anything else, nothing is decided.
+    const texts = typed && isTyped(field) ? typed : undefined
     if (which === 'both' && !texts) return
-    if (mine && texts) this.#around.isAnswered(mine.what, field, { asked: texts.mine, shown: texts.now }, which === 'theirs')
+    if (mine && typed) this.#around.isAnswered(mine.what, field, { asked: typed.mine, shown: typed.now }, which === 'theirs')
     if (which === 'theirs') {
       // Of a list, the lines that somebody wrote: no field shows those, so they are kept as a
       // draft. Of what was only picked, nothing.
-      const written = mine && !texts ? writtenIn({ edit: [{ what: mine.what, changes: [mine.change] }] }) : []
+      const written = mine && !typed ? writtenIn({ edit: [{ what: mine.what, changes: [mine.change] }] }) : []
       const lines = written.map(({ text }) => text).join('\n')
       if (mine && lines !== '') this.#around.keepDraft(draftAbout(mine.what), field, { from: '', text: lines })
       // The question was about one field of one thing. What else the call changes was never

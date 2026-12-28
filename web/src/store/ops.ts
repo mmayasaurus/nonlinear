@@ -163,6 +163,8 @@ export interface Written {
 
 /** Fields besides the long texts into which somebody writes words of their own. */
 const alsoWritten: ReadonlySet<Field> = new Set<Field>(['name', 'shown_name', 'area', 'family', 'account', 'touches', 'done_means'])
+/** Whether somebody types this field, sentences or a word. */
+export const isWritten = (field: Field) => typed.has(field) || alsoWritten.has(field)
 /** Where a call has something that was picked and not written. Whatever isn't in here counts as
     written: rather a word too many than one that is lost. */
 const picked: ReadonlySet<string> = new Set([
