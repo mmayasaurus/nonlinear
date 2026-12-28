@@ -15,7 +15,7 @@ fn key(words: &str) -> Secret {
 }
 
 fn has(safe: &dyn Safe, name: &str) -> Option<String> {
-    let found = safe.get(name).ok().expect("an answer");
+    let found = safe.get(name).expect("an answer");
     found.map(|key| String::from_utf8(key.open().to_vec()).unwrap())
 }
 
