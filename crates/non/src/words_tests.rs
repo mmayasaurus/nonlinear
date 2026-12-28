@@ -105,6 +105,29 @@ fn an_agent_hears_what_the_owner_is_called() {
 }
 
 #[test]
+fn whoever_can_only_read_hears_what_the_owner_is_called_too() {
+    let mut me = Me {
+        role: Role::ReadOnly,
+        crew: None,
+        name: None,
+        family: None,
+        teams: Vec::new(),
+        teams_in_trash: Vec::new(),
+        session: None,
+        owner_name: None,
+    };
+    let show = Show::new(None);
+    let without = whoami(&show, me.clone());
+    assert!(without.contains("so you can only read"));
+    assert!(!without.contains("The owner is called"));
+    me.owner_name = Some("Skipper".into());
+    assert_eq!(
+        whoami(&show, me),
+        format!("{without}\nThe owner is called:\n> Skipper")
+    );
+}
+
+#[test]
 fn a_report_is_only_said_to_be_lost_if_that_is_known() {
     let done = Command::Done {
         id: "TST-1".into(),

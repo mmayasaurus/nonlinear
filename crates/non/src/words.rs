@@ -57,12 +57,18 @@ pub(crate) fn with_option(command: &mut String, name: &str, value: Option<&str>)
 }
 
 pub(crate) fn whoami(show: &Show, me: Me) -> String {
+    let owner = me
+        .owner_name
+        .map(|name| format!("The owner is called:\n{}", quoted("", &name)));
     let Some(name) = me.name.filter(|_| me.role == Role::Crew) else {
-        return format!(
+        let mut lines = vec![
             "You didn't say who you are, or nobody in the crew is called that, so you can only \
-             read.\n{}",
-            nobody().message
-        );
+             read."
+                .into(),
+            nobody().message,
+        ];
+        lines.extend(owner);
+        return lines.join("\n");
     };
     let mut lines = vec![format!("You are \"{name}\".")];
     if let Some(family) = me.family {
@@ -77,9 +83,7 @@ pub(crate) fn whoami(show: &Show, me: Me) -> String {
         ),
         (teams, _) => format!("You can work in: {}.", teams.join(", ")),
     });
-    if let Some(owner) = me.owner_name {
-        lines.push(format!("The owner is called:\n{}", quoted("", &owner)));
-    }
+    lines.extend(owner);
     lines.push(match me.session {
         None => "You aren't on shift. To start: non sign-on".into(),
         Some(shift) => {
