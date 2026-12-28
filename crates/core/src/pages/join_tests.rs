@@ -845,6 +845,19 @@ fn short_words_at_another_spot_are_asked_about() {
     asks([list, other, moved], other, [was, oil, was]);
 }
 
+/// "[x] not now" and "3. not now" are two words, and not three.
+#[test]
+fn a_tick_and_a_number_are_no_words() {
+    for (mark, one, two) in [("- [x]", "- [ ]", "- [ ]"), ("3.", "1.", "2.")] {
+        let rest = format!("{one} close the windows\n{two} lock the front door\n");
+        let base = format!("{rest}{mark} not now\n");
+        let moved = format!("{mark} not now\n{rest}");
+        let reworded = base.replace("not now", "ask Anna");
+        let joined = join(&base, &moved, &reworded);
+        assert_eq!(joined.places.len(), 1, "{joined:?}");
+    }
+}
+
 #[test]
 fn a_piece_that_was_moved_and_changed_is_in_once() {
     let base = "- one two three\n- b\n- c\n- d\n";

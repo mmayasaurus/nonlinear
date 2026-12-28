@@ -297,7 +297,7 @@ windows_line_ends_stay()   a_text_without_a_last_line_end_stays_so()
 an_indent_and_a_list_mark_get_their_old_form_back()  // `keep_spelling`; and it changes nothing if that would change the meaning
 a_text_of_1_mb_is_joined_in_no_time()                // 250 ms, 1 s if one side wrote everything anew; 40 times that in a debug build
 ```
-- [ ] **Step 2: Run them.** `cargo test -p nonlinear-core pages`. Expected: they don't compile. **Step 3: Implement. Step 4: Run them.** Expected: 82 passed. **Step 5: Commit.** `git commit -m "core: join two texts of a page piece by piece"`
+- [ ] **Step 2: Run them.** `cargo test -p nonlinear-core pages`. Expected: they don't compile. **Step 3: Implement. Step 4: Run them.** Expected: 83 passed. **Step 5: Commit.** `git commit -m "core: join two texts of a page piece by piece"`
 
 ### Task 4: Core: writing a page, with nothing lost
 **Files:** Create: `crates/core/src/pages/{write,versions}.rs`, `crates/wire/src/pages.rs`, `NNNN_pages.sql`. Modify: `crates/wire/src/{call,edit}.rs`, `lib.rs`. Test: `crates/core/tests/page_writing.rs`
