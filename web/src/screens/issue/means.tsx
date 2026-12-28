@@ -38,6 +38,7 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
   const isAtWork = met > 0 && !['needs_check', 'done', 'canceled', 'duplicate'].includes(kind)
   // A line can go while somebody writes in it: the next one gets the focus, and the keys rest.
   const list = useNextLine()
+  const adds = useRef<HTMLButtonElement>(null)
   const then = issue.owner_accepts ? '. Then you check it.' : issue.proof_level === 'agent' ? '. Then another agent checks it.' : ''
 
   // Each new line has a place of its own until the server has it. So one can be on its way,
@@ -78,6 +79,7 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
       }
       add={
         <Button
+          ref={adds}
           look="quiet"
           size="small"
           icon="plus"
@@ -123,6 +125,8 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
                   if (place === entry) setEntry(null)
                 }}
                 onClose={() => {
+                  // Before the field goes, so that the focus is never nowhere.
+                  adds.current?.focus()
                   if (place === entry) setEntry(null)
                 }}
               />
@@ -439,6 +443,8 @@ interface NewLineProps {
 function NewLine({ place, writing, isNew, onAdd, onLeave, onClose }: NewLineProps) {
   const draft = writing.drafts[place]?.text ?? ''
   const [isIn, setIn] = useState(false)
+  /** Esc leaves the field without sending what is in it. */
+  const isClosing = useRef(false)
   return (
     <li
       data-key={place}
@@ -449,13 +455,16 @@ function NewLine({ place, writing, isNew, onAdd, onLeave, onClose }: NewLineProp
       onBlur={({ currentTarget, relatedTarget, target }: FocusEvent) => {
         if (document.activeElement === target || currentTarget.contains(relatedTarget)) return
         setIn(false)
-        if (target instanceof HTMLInputElement) onLeave()
+        if (isClosing.current) isClosing.current = false
+        else if (target instanceof HTMLInputElement) onLeave()
       }}
       onKeyDown={(event) => {
         if (!(event.target instanceof HTMLInputElement)) return
         if (event.key === 'Enter') onAdd()
-        else if (event.key === 'Escape') onClose()
-        else return
+        else if (event.key === 'Escape') {
+          isClosing.current = true
+          onClose()
+        } else return
         event.preventDefault()
       }}
     >

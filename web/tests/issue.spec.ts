@@ -245,6 +245,8 @@ test.describe('Done means', () => {
     await page.keyboard.type('Its notes stay')
     await page.keyboard.press('Enter')
     await page.keyboard.press('Escape')
+    // The field is gone, and the button that opened it has the focus.
+    await expect(button(page, 'Add a line')).toBeFocused()
     await expect(part(page, 'Done means')).toContainText('0 of 2 shown to work')
     await button(page, 'More about line 2').focus()
     await page.keyboard.press('Enter')
