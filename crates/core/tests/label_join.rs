@@ -1088,6 +1088,53 @@ fn putting_a_label_back_by_hand_doesnt_take_back_its_join() {
 }
 
 #[test]
+fn replaying_a_join_can_put_it_ahead_of_the_next_one() {
+    let b = Bench::quick();
+    let blue = label(&b, "blue");
+    let small = label_of(&b, Some("TST"), Some("Size"), "small");
+    let everywhere = label_of(&b, None, None, "Everywhere");
+    let id = issue(&b, "One", &[blue]);
+    let first = join(&b, blue, small).unwrap()[0];
+    let second = join(&b, small, everywhere).unwrap()[0];
+    let back = undo(&b, second).unwrap().events[0];
+    let earlier = undo(&b, first).unwrap().events[0];
+    undo(&b, earlier).unwrap();
+    let at = newest_event(&b);
+    assert_eq!(
+        invalid(undo(&b, back)),
+        "The label \"blue\" was joined into \"Size › small\" since then. Take that back first, then this."
+    );
+    assert_eq!((worn(&b, &id), newest_event(&b)), (set_of(&[small]), at));
+}
+
+#[test]
+fn rejoining_a_label_keeps_the_new_group_rule_even_when_it_comes_back_again() {
+    let b = Bench::quick();
+    let everywhere = label_of(&b, None, None, "Everywhere");
+    let good = label_of(&b, None, Some("Mood"), "Good");
+    let bad = label_of(&b, Some("TST"), Some("Mood"), "Bad");
+    let joined = join(&b, bad, everywhere).unwrap()[0];
+    common::edits::change_it(
+        &b,
+        What::Label(good),
+        Field::PickOne,
+        json!(true),
+        json!(false),
+    )
+    .unwrap();
+    let together = common::asked::all(&b);
+    let apart = undo(&b, joined).unwrap().events[0];
+    let both = basics(&b).labels;
+    for id in [good, bad] {
+        assert!(both.iter().any(|label| label.id == id && !label.pick_one));
+    }
+    let again = undo(&b, apart).unwrap().events[0];
+    assert_eq!(common::asked::all(&b), together);
+    undo(&b, again).unwrap();
+    assert_eq!(basics(&b).labels, both);
+}
+
+#[test]
 fn the_last_join_into_the_same_label_goes_back_first() {
     let b = Bench::quick();
     let (a, into, c) = (label(&b, "A"), label(&b, "B"), label(&b, "C"));
