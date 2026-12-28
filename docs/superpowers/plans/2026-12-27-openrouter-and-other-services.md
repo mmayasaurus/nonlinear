@@ -95,7 +95,7 @@ What OpenRouter says stands in the table of [More AI programs](2026-12-27-more-a
 
 **A service** is an address and a key that speak one of three forms: Chat Completions, Responses, Messages. It is the same part as a model on another computer by its address (stage 12, "On your other computers"), with a key and with a price. Its forms are tried with one harmless request each and not guessed. The models come from its list, or their names are typed. What a million tokens cost can be typed too; without it the line says "nobody told". From then on it is like every other company: chats, agents, keys, limits. Its rules aren't on the screen, because we don't know them; the guide says to look at its terms once. One is known: the key of a Z.ai plan put in here shows Z.ai's sentence, by the same table.
 
-**A program** is one that speaks ACP and that we don't know. The owner chooses it in the Mac's own window for files, gives it a name and the words that start it, and says how it gets its account: by itself, or by a key and the names of two variables. It has no hooks of ours, so "Nonlinear hears of it only by its commands and the files it saves". Its words are shown before it is started for the first time. **Only the owner can add one, and the Mac's small window confirms it,** because whatever stands there gets started. No agent, no file in a repository and no text can.
+**A program** is one that speaks ACP and that we don't know. The owner chooses it in the Mac's own window for files, gives it a name and the words that start it, and says how it gets its account: by itself, or by a key and the names of two variables. It has no hooks of ours, so "Nonlinear hears of it only by its commands and the files it saves". Its words are shown before it is started for the first time. **The owner adds one, and the Mac's small window confirms it,** because whatever stands there gets started. An agent can suggest one. "Agents may add services and programs" is a right that you can give, off at first and always in sight: "Then an agent can have any program on this Mac started." A key for it is always your press. A file in a repository or a text from outside never can.
 
 ## The attacks
 
@@ -105,7 +105,7 @@ What OpenRouter says stands in the table of [More AI programs](2026-12-27-more-a
 | A page that calls 127.0.0.1 while a sign-in is under way | To put a key of its own in, so that the work runs on its account | Each sign-in has a word of its own in the address to come back to. The page shows at which account the key is, as far as OpenRouter tells | - |
 | A model or a host that answers with bad intentions | To mislead an agent | What a model says has the rights of its agent and no more, as everywhere | A free model from an unknown host is somebody that you don't know. The line says who runs it |
 | The address of another service | To reach something inside your network, or your key for another company | The rules of stage 12 for addresses: `https`, no redirects, no address at which clouds hand out sign-ins. A key belongs to one address and goes to no other | Whatever the service itself does with what is sent |
-| A repository or an agent that brings "another program" | To have it started | Only the owner adds one | The program can do all that the owner's user can, inside of the fence that the run has |
+| A repository or an agent that brings "another program" | To have it started | Only the owner adds one, unless they gave agents that right. A repository never can | The program can do all that the owner's user can, inside of the fence that the run has |
 
 ## For the owner to decide
 
@@ -123,6 +123,38 @@ Those of the plans for keys and for more programs, and:
 - **Money that OpenRouter names is the number.** Our price list isn't asked there.
 - **No test uses the internet.** A stand-in plays the sign-in page, the list, the three forms, `usage.cost`, 402 (used up) and 429 (too many).
 - **A free model gets no less than a paid one,** and the other way round.
+
+## The walks
+
+In the form of stage 2's Task 10b, chapter `Money` for the first two and `AiAccounts` for the third. `Connection` gets `OtherService(i64)` and `OtherProgram(i64)`; OpenRouter is `Key(Company::OpenRouter)` of the plan for keys, with a walk of its own because it has a sign-in.
+
+**`openrouter`:**
+
+| Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|
+| 1. The limit that goes along, or none, and whether the key ends some day ("Never" at first) | The choice | |
+| 2. "Sign in with OpenRouter" opens its page. Or paste a key, or type the code that it shows | The key came back and lies in the Keychain | The browser couldn't come back to Nonlinear. "Type the code instead" |
+| 3. Nothing: OpenRouter is asked what this key may spend, and for its list of models | Both came. It says "19 of 50 free requests used today", if it tells | A key that was pasted belongs to another company, or was taken away there |
+| 4. Which hosts, and which projects | The choices are saved | OpenRouter's own privacy settings leave no host for a model. Its words say so, and the button leads there |
+
+**`other-service`:**
+
+| Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|
+| 1. Its address, and a key if it wants one | It answers there, with a certificate that the Mac knows | The address is that of the web page. Take the one that its help names for OpenAI's or Anthropic's form, often with `/v1` |
+| 2. Nothing: its list of models | The list came | It has none. Type the name of a model |
+| 3. "Try it": one very short message in each of the three forms. It says before that this can cost a fraction of a cent | Which forms answered | Only one did. That is enough for chats; which agents can use it stands beside it |
+| 4. What a million tokens cost, or "I don't know" | The numbers are saved | |
+
+**`other-program`:**
+
+| Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|
+| 1. Pick the program, and the words that start it for ACP | The file is there and can be started. What will be started is shown word by word, and the Mac's own small window asks | The words are missing: its help names them, often `acp` |
+| 2. How it gets its account: by itself, or a key and the names of two variables | The choice | |
+| 3. Nothing: it is started and asked for its first answer in ACP, which no model sees | It answered, with its name and what it can do | It isn't signed in. Do that in the program itself, then "Look again" |
+
+**"Take this connection away":** OpenRouter's key goes out of the Keychain and stays good there until you take it away on its page of keys, to which the button leads. A service and a program only go out of Nonlinear, and the program itself isn't touched.
 
 ## Review Focus
 

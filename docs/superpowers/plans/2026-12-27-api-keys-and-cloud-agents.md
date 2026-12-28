@@ -69,13 +69,13 @@ Then two steps, in this order. First the server writes the row without a key: na
 
 ### The meter
 
-The companies offer three ways to hand a key to their programs: in the environment, by a command that prints it, or through a gateway. With the first two an agent can read it. The third is made for this, and Anthropic describes what a gateway has to pass on. OpenAI's own GitHub Action does the same with a small program that keeps the key to itself.
+The companies offer three ways to hand a key to their programs: in the environment, by a command that prints it, or through a gateway. With the first two an agent can read the key itself. The third is made for this, and Anthropic describes what a gateway has to pass on. OpenAI's own GitHub Action does the same with a small program that keeps the key to itself.
 
 For a run on a key:
 
 1. The server listens on a port of its own on 127.0.0.1, apart from the port that the window and `non` use. It does so only while such a run lives.
 2. It makes a pass: 32 random bytes, kept in memory only, tied to this run, this key and this issue.
-3. The program gets the meter's address and the pass, a settings folder of its own, and an environment made from a short list. No plan's sign-in is in that folder, so it can't use the plan by mistake either.
+3. The program gets the meter's address, a settings folder of its own, and an environment made from a short list. The pass comes by a command wherever the program knows that ("How it gets in"). No plan's sign-in is in that folder, so it can't use the plan by mistake either.
 4. For each request the meter writes down that it begins, and what it will most likely cost. Is there a limit, then that amount is held against it, in one transaction, and without room the request isn't sent. Without a limit nothing is held and nothing refused.
 5. It sends the request on, unchanged but for the key, and passes the answer back as it comes. The company's own count at the end of the answer takes the place of what was written down.
 
@@ -120,17 +120,36 @@ For a run on a key:
 
 ### The key and the program
 
-**Handing the key over is a choice of its own,** because it is another risk. It is there only for a program that can't be sent to another address. At first it is "Not at all", and the program waits. The other is "Hand it to Muse", and beside it stands: "Muse gets the key itself. An agent may be able to read it, and nothing that Muse spends is counted here. So none of your limits here holds for it. Set one at the company", with the link. Nonlinear hands it over in the way that hides it best: a command that prints it, else a variable for this one program, and where a program can keep it out of the agent's commands (`MUSE_SHELL_DROP_META_API_KEY=1`), that is on.
+**Handing the key over is a choice of its own,** because it is another risk. It is there only for a program that can't be sent to another address. At first it is "Not at all", and the program waits. The other is "Hand it to Muse", and beside it stands: "Muse gets the key itself. An agent may be able to read it, and nothing that Muse spends is counted here. So none of your limits here holds for it. Set one at the company", with the link. Nonlinear hands it over in the way that hides it best ("How it gets in").
 
 **A company that nobody tried** says "Not tried yet. It may not work, and nobody has looked whether all of it goes through Nonlinear's count." It can be used.
 
 **What an agent's pass doesn't open** are the few addresses with which a key can change your account at the company: its keys, members and bills. That isn't work of an agent. If you want one to do it, "Also my account there" is under "More options" of the key.
 
+### How it gets in
+
+**Not through the environment, where a program has another way.** A program hands its environment on to everything that it starts: each command of an agent, each hook, each tool server. So with a key or a pass in there, all of them have it. Claude Code has a switch against that (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`). Seen on 2026-12-27 with 2.1.358: it sets the permission mode back to "default", so an agent can't work.
+
+| Program | How the pass gets in | Does it hand names on to what it starts? |
+|---|---|---|
+| **Claude Code** | **Only by its setting `apiKeyHelper`,** given at the start with `--settings`: a command of ours, `non pass`, that prints it. Claude Code keeps it for five minutes and asks again after a 401 (`code.claude.com/docs/en/settings-reference`). The first line of a run then says `apiKeySource: apiKeyHelper` | Yes, unless the switch above is on, which we don't use (`code.claude.com/docs/en/env-vars`) |
+| **Codex** | By a command too: `model_providers.<name>.auth.command`, asked anew every five minutes. Not `env_key` | Yes, also names with KEY, SECRET and TOKEN, unless `shell_environment_policy` says otherwise (`learn.chatgpt.com/docs/config-file/config-reference`) |
+| **Grok Build** | By a command: `[auth_provider.<name>]`, named at the model (user guide 26). Not `XAI_API_KEY` | Yes, all, as it comes. `shell_environment_policy.ignore_default_excludes = false` takes out names with KEY, SECRET and TOKEN (user guide 18) |
+| **Kimi Code** | No command found. In the settings of this one run's folder (`api_key`), and not by `api_key_env` | Its pages don't say it. Somebody who read its code writes: everything, to commands, hooks and tool servers (`github.com/AISquare-Studio/rlx/pull/972`) |
+| **Muse Code** | No command found on its page about signing in. `META_API_KEY`, or a key stored by `muse auth set` | Yes, unless `MUSE_SHELL_DROP_META_API_KEY=1` is set, and we set it (`dev.meta.ai/docs/muse-code/changelog`, 1.4.21) |
+| **Antigravity** | Only `GEMINI_API_KEY`, with `"modelProvider": "gemini"` (`antigravity.google/docs/gemini-api`) | Its page doesn't say it. Until the trial we take it as yes |
+| **DeepSeek's Harness** | `DEEPSEEK_API_KEY`, or a `.env` in the folder of this one run. We take the folder | For helpers and tool servers its pages describe an environment without sign-ins. About commands we found nothing |
+
+- **What gets in is a pass and not the key,** wherever the count is in between. So where one of these can't keep it to itself, an agent finds a pass that is good for its own run, which it uses anyway. It is worth nothing afterwards.
+- **`non pass` prints only for a run,** and only while it lives. If Task 2 finds that the Mac can tell who asks, then only for the program of that run.
+- **A key itself** goes to a program only by "Hand it to Muse", or as the key of a GLM plan, by the same ways and in the same order: a command, a file of this run, the environment last. Each time the form says that an agent may be able to read it.
+- **A run in another mode than was asked for is stopped at once,** with what the program said. So a change like the one above is seen on the first day.
+
 ### What makes it cost real money
 
 It makes no difference what the credit is: the monthly one of a plan, bought beforehand, or pay as you go. The page says which it is, as far as the company tells, and which is used first. One sentence for each company, always on the key's page:
 
-- **Anthropic:** "If this key belongs to the organization that your plan is linked to, the plan's credit is used first. Real money is taken if you bought credit there or turned on auto-reload. Auto-reload can charge your card even while the plan's credit isn't used up. Nonlinear can't see which of them paid. After the first run, look at your billing page there."
+- **Anthropic:** "If this key belongs to the organization that your plan is linked to, the plan's credit is used first, also for what Nonlinear starts. Real money is taken if you bought credit there or turned on auto-reload. Auto-reload can charge your card even while the plan's credit isn't used up. Nonlinear can't see which of them paid. After the first run, look at your billing page there."
 - **OpenAI, on this Mac:** "This is always real money, also with a ChatGPT plan. Signing in with ChatGPT is included in your plan; this key isn't. The API credit of a ChatGPT plan doesn't count for Codex with a key. When you pay in, auto-reload is on unless you turn it off."
 - **OpenAI, in the cloud:** "If this key belongs to the organization that your ChatGPT Pro plan is linked to, OpenAI says that the plan's API credit counts here. After it, you pay."
 - **Google:** "With billing turned on, this costs money. Without it, it is free, and Google may use what is sent."
@@ -142,6 +161,17 @@ It makes no difference what the credit is: the monthly one of a plan, bought bef
 - **OpenRouter:** "This is credit that you bought there. Models that end in 'free' cost nothing. When it is used up, OpenRouter stops, unless you turned on automatic top-up."
 
 **Codex signed in with ChatGPT stays as it is.** The plan's own use costs nothing extra. Money is taken there only if you bought credits or turned on automatic reload, and stage 6 ends a run before that, unless you turn that on for the account.
+
+### What the credit of a plan covers
+
+Claude's plans Max, Ultra and Team bring a credit for the API each month. Read again on 2026-12-27:
+
+- **What you do for it, once:** link an organization of the Claude Console to the plan, on claude.ai under Settings, Billing. One organization for each plan, and only Anthropic's support can change it later. The key has to be from that organization. No card is needed.
+- **Where it shows:** in the Console under Billing, "Promotional credits", with amount and last day. Nonlinear can't see it. It is used before credit that you bought, ends with each month of the plan, and doesn't roll over. Without other credit, requests simply stop when it is gone.
+- **`claude -p` is covered,** and that is how Nonlinear starts Claude Code for chats, agents and goals: "API credits cover `claude -p` and the Claude Agent SDK when you run them yourself" with a key from the linked organization (`support.claude.com/en/articles/17154008`).
+- **Interactive use isn't covered:** Claude Code in Terminal, in an editor, in the desktop app or on the web. In Nonlinear that is a session that you open by hand in a terminal. Runs that the GitHub Action, an editor's extension or the Claude desktop app start aren't covered either, "even with `-p`".
+- **Not known: whether a run that Nonlinear starts counts as one that "you run yourself".** The page names three starters that don't count. Apps like this one it names neither way. What was seen on one account on that day: runs of `claude -p` with such a key, started from Terminal by a small program, made the credit smaller. Nonlinear can't start runs yet, so its first one on such a key is the answer (Task 10).
+- **Anthropic's page for developers is shorter:** its table says "Claude Code: No" and doesn't name `claude -p` (`platform.claude.com/docs/en/about-claude/api-credits-for-subscribers`). The two pages don't fit together word for word. So the key's page says "Look at your billing page after the first run", and doesn't promise it.
 
 ### What the company does with what is sent
 
@@ -163,12 +193,12 @@ Every company can be used. The table says how well each can be counted. If its p
 | Company | Its program on a key | Sent to the meter by | Ceiling for one request | State |
 |---|---|---|---|---|
 | OpenRouter | Codex, or Claude Code | As OpenAI or Anthropic, by its own pages. Its answers say what they cost | From its list of models | **Tried first,** with a free model. See [OpenRouter and other services](2026-12-27-openrouter-and-other-services.md) |
-| Anthropic | Claude Code | `ANTHROPIC_BASE_URL` | Yes | Tried second, the first with real money |
-| OpenAI | Codex | A company of our own in its settings | Yes | "Not tried yet" until its trial |
+| Anthropic | Claude Code | `ANTHROPIC_BASE_URL`, the pass by `apiKeyHelper` | Yes | Tried second, the first with real money |
+| OpenAI | Codex | A company of our own in its settings, the pass by a command | Yes | "Not tried yet" until its trial |
 | Google | Antigravity | `GOOGLE_GEMINI_BASE_URL` | Yes | "Not tried yet" until its trial |
 | DeepSeek | Codex, Claude Code, or its Harness (`DEEPSEEK_BASE_URL`) | As OpenAI or Anthropic | In Codex yes: its page counts the thinking. In the other two it isn't said | "Not tried yet" until its trial |
-| Moonshot | Kimi Code | `base_url` in its settings, `api_key_env` for the pass | Its page isn't clear. Until it is: the whole window | "Not tried yet" until its trial |
-| xAI | Grok Build | `GROK_XAI_API_BASE_URL`, the pass in `XAI_API_KEY` | Only the whole window | "Not tried yet" until its trial |
+| Moonshot | Kimi Code | `base_url` and the pass in the settings of this one run | Its page isn't clear. Until it is: the whole window | "Not tried yet" until its trial |
+| xAI | Grok Build | `base_url` at the model, the pass by a command | Only the whole window | "Not tried yet" until its trial |
 | Z.ai | Codex or Claude Code | As OpenAI or Anthropic. Which addresses take its new "Standard" keys isn't written anywhere | Not said. Until it is: the whole window | "Not tried yet" until its trial |
 | Meta | Codex, Claude Code or Muse Code | As OpenAI or Anthropic, by Meta's own page. Muse: `endpoint_transport` in its settings, which Meta describes only for two other clouds | Yes: its page counts the thinking | "Not tried yet" until its trial. If Muse can't be sent elsewhere, it works only with "Hand it to Muse" |
 
@@ -176,7 +206,7 @@ Every company can be used. The table says how well each can be counted. If its p
 
 - **The owner chooses, always beforehand.** An agent can have a key as its account. And each issue and each project has one of three settings: **"plan only"** (as it is at first), **"plan first, then API"**, or **"only on API"**. An issue without its own takes the project's, if you or the clock made it. Work that comes back gives its setting to each issue it makes.
 - **"Agents may use this key by themselves"** is a switch of each project, for each key. Off at first, because an agent can make issues, and each one would spend. While it is off, an issue that an agent made stays on the plan and shows "Use the project's setting" for you to press. With it on, such an issue takes the project's setting, an agent may mark one "only on API" itself, take the next one that is, and begin work on the key at a set time, without a press of yours. It works with a limit and without.
-- **"Plan first, then API"** is off until you turn it on for a project or an issue. The work begins on the plan. Only when the program itself says that the plan is used up does that run end, with its note. Then Nonlinear starts a new run on the key in the same worktree, and says so at the issue and once in the Inbox. If it isn't known how much of a plan is left, it stays on the plan and says so, with "Go on on the key" to press. The next piece of work begins on the plan again.
+- **"Plan first, then API"** is off until you turn it on for a project or an issue. The work begins on the plan. Only when the program itself says that the plan is used up does that run end, with its note. Then Nonlinear starts a new run on the key in the same worktree, and says so at the issue and once in the Inbox. Once the plan for who does what is built, it asks all accounts first and waits an hour at first if one of them is full again by then: any time, "Don't wait", or "No end". If it isn't known how much of a plan is left, it stays on the plan and says so, with "Go on on the key" to press. The next piece of work begins on the plan again.
 - **Which key:** one that you name, or **"Choose the key for me"**, the first in the list. That picks only among the keys that you allowed for this project, and only what can do the work: its company has a program for it, your choice about private projects allows it, there is room under all limits. Until the plan for who does what brings the choice between all accounts, the rule is plain: included credit first, the one that ends soonest before the others, and then the cheapest price. The issue says in one line what was taken and why: "Anthropic, work: included credit, ends on 3 January". It is chosen once, when a run starts, and you can change it at the issue.
 - **An issue "only on API"** is offered by `non next` only to a run on that key. That is what you said when you marked it. An agent on a plan that wants it is told so, and with the switch above it goes on with it in a run on the key. Agents that you open in the Claude app run on your plan: that is a fact about the app.
 - **An agent with a plan can do such an issue** if its program fits the key's company. For that one run it works on the key and in the key's settings folder. Its own account stays as it was.
@@ -227,8 +257,8 @@ Those of 1b and 12b hold, with these additions:
 
 - **Everything about keys is off until the first key is in.** No page asks for one, and nothing looks different.
 - **A key is only ever a `Secret`.** That type can't be printed, compared, copied or turned into JSON, and is overwritten when it is dropped. It exists in three places: the request that brings it, the call to `Safe`, and the request to its company. A fourth only for a key that you let be handed over: `Secret::hand_to(self, &mut Start)`, which writes it into the start of that one program and is called in one place.
-- **Never in:** the database, a backup, an export, a log, an error, an event, an answer, an argument, a file, an environment variable. The one exception is the variable or the command for a program that takes no other address, for a key with that choice. The same goes for the token of GitHub, which leaves the Mac only in the request that starts a cloud session.
-- **Three things are the owner's press, always:** a key goes in, a limit changes, a right is given to agents ("Agents may use this key by themselves", "Hand it to …", "Also my account there"). They are confirmed in the Mac's own small window, and no agent, file, text, import or backup can do them. All else about keys an agent may do where it has the right. `non run` keeps taking keys out of the environment of everybody on a plan. Its list (`TAKEN`) doesn't get shorter.
+- **Never in:** the database, a backup, an export, a log, an error, an event, an answer, an argument, a file, an environment variable. The one exception is a key that is handed over: by a command, a file of that one run or a variable, in that order ("How it gets in"). The pass may be in a file of its run, and in a variable only for the programs that take it in no other way. The same goes for the token of GitHub, which leaves the Mac only in the request that starts a cloud session.
+- **Four things are the owner's press, always:** a key goes in, a limit changes, a choice that puts an account at risk (with Meta's key), a right is given to agents ("Agents may use this key by themselves", "Hand it to …", "Also my account there"). They are confirmed in the Mac's own small window, and no agent, file, text, import or backup can do them. All else about keys an agent may do where it has the right. `non run` keeps taking keys out of the environment of everybody on a plan. Its list (`TAKEN`) doesn't get shorter.
 - **The addresses of the companies that we know are built in.** Another service has the one that the owner typed in the window. Else only a test build can be told another one, and only on 127.0.0.1.
 - **No test uses a real key or the internet.** The companies are stand-ins in the test bench. Made-up keys in tests don't look like real ones: `made-up-key-0001`.
 - **The meter changes nothing** in a request but the key and `accept-encoding`, and nothing in an answer. At OpenRouter it adds which hosts the owner chose.
@@ -239,6 +269,43 @@ Those of 1b and 12b hold, with these additions:
 - **A company's rule is never enforced by us,** and is shown only where an account is at risk, when that choice is picked. Nothing about a key is refused because of a company's rule. What isn't done has one of three reasons, and says which: a limit or a choice that the owner set, a fact about a company's program, or keeping the key and the account from others.
 - **No request says that it comes from another program than it does.** The meter leaves the program's name in it as it is. Moonshot forbids to change it.
 - Words on the pages: "key", "limit", "dollars", "only on API", "plan first, then API", "in the cloud". Not "token", "gateway" or "budget".
+
+## The walks
+
+**Every company has one, `key-<company>`,** in the form of stage 2's Task 10b. They stand on the page for keys and in the chapter `Money`; the form for accounts leads there when "API key" is picked. `Connection` gets `Key(CompanyId)`. The same steps for all, and below what differs. The key is typed into a field that the app draws (`Secret`), and the page never has it. No look here asks a model or costs anything.
+
+| Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|
+| 1. A place of its own for Nonlinear at the company, with the company's own limit, where it has that | You say so | You can't find it. "Skip this" is there: a key works without it |
+| 2. Money or credit, if the company wants it before the first use | You say so | It takes a few minutes to arrive |
+| 3. Make a key. "Call it Nonlinear" | You say so | It is shown once. If the page was closed: make a new one, and take the old one away there |
+| 4. Paste it | The company answers with its list of models, one free call | A piece is missing; it belongs to another company, which its first letters may tell; it is the key of a plan. Each has its sentence |
+| 5. The limit for a month, and "No limit" beside it, as under "Limits" | It is saved, after the Mac's own small window | - |
+| 6. What it may be used for: which projects, private ones too, by agents themselves, to test what you build | The choices are saved | - |
+
+| Company | Where | What differs | Most likely goes wrong |
+|---|---|---|---|
+| Anthropic | `platform.claude.com/settings/keys` | Step 1 is a workspace. **One step more, with Max, Ultra or Team:** "Link your plan's credit", below | The key is from an organization that the plan isn't linked to. Then it works, and it is real money |
+| OpenAI | `developers.openai.com/api/docs/quickstart` leads there | Its page wants a phone number that gets a code before the first key | Automatic paying in is on from the start. The step says where to turn it off |
+| Google | Google AI Studio. Its page for keys wasn't read; whoever builds this looks the address up | "Is billing on?" With "No" it is a free key, and step 6 begins with "Public projects only" | Billing is on for another project than the one that the key is from |
+| xAI | `console.x.ai`, "API Keys" | A key belongs to a team there | No credit paid in yet |
+| Moonshot | `platform.kimi.ai/console/api-keys` | At least $1 has to be paid in first | It is a key for `platform.kimi.com`, or one of a Kimi membership |
+| Meta | `dev.meta.ai/help/api-keys/create-api-key` | It wants a way to pay before the first request, sends the bill afterwards, and has no limit that we found. The sentence about its rule on gateways comes here | The region or the team can't use it |
+| Z.ai | Z.ai's page for keys. Only the kind "Standard" | The other kind belongs to a plan and to the walk `glm` | The wrong kind |
+| DeepSeek | `platform.deepseek.com/api_keys` | - | Nothing paid in |
+| OpenRouter | Its walk is in [the plan for OpenRouter](2026-12-27-openrouter-and-other-services.md) | | |
+
+**"Link your plan's credit" (Anthropic):**
+
+| Step | Looked at by | Most likely goes wrong, and what to try first |
+|---|---|---|
+| a. On claude.ai: Settings, Billing, "Link organization". Take the one that the key is from | You say so | It isn't there: the plan is less than 7 days old, or was bought for another account. **It can't be changed afterwards without Anthropic's support,** and the page says that before the button |
+| b. In Anthropic's Console: Billing, "Promotional credits" | You say so. Nonlinear can't see it | The credit comes shortly after the plan is paid |
+| c. After the first real run: did it get smaller there? | You say so, "Yes" or "No, it was real money" | See "What the credit of a plan covers" |
+
+**`cloud-<company>`** comes with part B, chapter `Agents`: a key that is there already (its walk opens if none is); the repository on GitHub and whether its main branch is protected (GitHub is asked); a token for this one repository, typed into the app's own field (GitHub is asked what it opens; most likely it can only read); the limit for a run. `Connection` gets `CompanysCloud(Company)`.
+
+**"Take this connection away"** ends the runs on that key and takes it out of the Keychain. It stays good at the company until you take it away there, and the button leads to that page.
 
 ## Review Focus
 
@@ -304,14 +371,15 @@ B   11 try, threats ─ 12 core ─┬─ 13 GitHub's side ─┬─ 15 the pane
 | Does each program send every request that costs something to the address it was given, and nothing to the company? | What goes around the meter is named on the page as not counted. If nothing comes to the meter, the key has to be handed over |
 | Can the meter tell which program is at the other end of a line on 127.0.0.1, and whether this run started it? | "No limit" gets its second sentence, programs that fetch the pass by a command get a new one every ten minutes, and the threats say what stays possible. **The owner hears this before Task 4** |
 | Do the tools that run at the company, the faster class and jobs in a batch pass through the meter unchanged? What does each answer say about their cost? | It is named on the page as "nobody told" |
-| Does Claude Code take the pass from `ANTHROPIC_AUTH_TOKEN` in the way 12b talks with it? What does `apiKeySource` in the first line say then? | `ANTHROPIC_API_KEY` with the pass as its value |
-| `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` takes away what looks like a secret. Do `non` and the hooks still find what they need? | Without it, and one line more in the threats |
+| Does Claude Code take the pass from `apiKeyHelper`, given with `--settings`, in the way 12b talks with it, and does it ask again after a 401? Seen on 2026-12-27: yes for a key, with `apiKeySource: apiKeyHelper` and the permission mode as asked | Another way without the environment is looked for. Until one is found the account says "Doesn't work on a key with this version of Claude Code", and Codex is offered beside it |
+| Which programs hand their environment on to commands, hooks and tool servers? With a made-up word in it, for each program | What stands in "How it gets in" is corrected |
+| Do Codex and Grok take the pass from a command, also in `codex app-server` and `grok agent stdio`? How often is it asked? | Codex: `env_key`, with that name left out for commands. Grok: the variable, with `ignore_default_excludes = false` |
 | Does each program end its turn at our refusal (400, with `x-should-retry: false`), without ten more tries? | Another number, tried here |
-| Does Kimi Code take the pass from the variable that `api_key_env` names, and send its own searches and page readings nowhere else? | They stay on, and the page says that nobody told what they cost |
-| Does Grok Build with `GROK_XAI_API_BASE_URL`, an empty `GROK_HOME` and the pass in `XAI_API_KEY` send all to the meter, also its search and what it asks beside the work? In which of its three forms? | As in the first line |
+| Does Kimi Code take the pass from the settings of a folder of its own, and send its own searches and page readings nowhere else? | They stay on, and the page says that nobody told what they cost |
+| Does Grok Build with `base_url` at the model and an empty `GROK_HOME` send all to the meter, also its search and what it asks beside the work? In which of its three forms? | As in the first line |
 | Does Muse Code take our address from `endpoint_transport`, and the pass from a command? Its search goes to a service of its own: does `MUSE_WEB_SEARCH_MODE=off` end that? | Muse works only with "Hand it to Muse". Codex and Claude Code are the counted ways |
 | Do DeepSeek and Z.ai work through Codex in the same way as OpenAI, with a stand-in for each? | As in the first line. If it doesn't work at all, the form says what happened |
-| Does Codex work through `model_providers.<name>` with `base_url`, `env_key` and `wire_api = "responses"` in `codex app-server` too, in a `CODEX_HOME` of its own? How does it list its models then? | `codex exec` for runs on a key |
+| Does Codex work through `model_providers.<name>` with `base_url`, `auth.command` and `wire_api = "responses"` in `codex app-server` too, in a `CODEX_HOME` of its own? How does it list its models then? | `codex exec` for runs on a key |
 | Does Antigravity take `"modelProvider": "gemini"` from `--settings`, with `GOOGLE_GEMINI_BASE_URL`, also in `agy acp`? | Its own settings folder, or as in the first line |
 | Which fields and kinds of tools does each program send when it is set up as in Task 7? | From this comes what can be counted, and what "Hold it exactly" refuses |
 | Which requests carry no greatest length for the answer? | Only for "Hold it exactly": the model's own greatest length from the price list, else its whole window |
@@ -422,7 +490,7 @@ A program that you build may ask a model itself. To try it, it needs a key. With
 
 **Where the address stands in the program's code,** the test goes past the meter, and with a pass it fails there. Then there are two ways, and the page of the project says both: your program takes the address from a variable, and you tell Nonlinear the two names once ("In this project: `MY_MODEL_URL` and `MY_MODEL_KEY`"); or the key is handed to the program after a yes of its own, with the sentence "Your program gets the key itself. An agent may be able to read it, and nothing of it is counted here."
 
-**The credit that lies there unused.** Where a Claude account with Max or Ultra is signed in, the page of the keys says once: "Your plan comes with $100 (or $200) a month for this. Claim it at Claude." The button opens Anthropic's page. Afterwards the key's line says on which day it ends. "Not now" puts it away for good.
+**The credit that lies there unused.** Where a Claude account with Max or Ultra is signed in, the page of the keys says once: "Your plan comes with $100 (or $200) a month for keys: for agents, and for what you build. Link it at Claude." The button opens the walk "Link your plan's credit". Afterwards the key's line says on which day it ends. "Not now" puts it away for good.
 
 - [ ] **Step 1: Write the failing tests:** each library that is named above with a variable, started with `--test`, reaches the stand-in by the meter and gets its answer, streamed too; the pass isn't good for an agent's own work, nor an agent's for a test; a real key that lies in the shell under one of these names is replaced and not used; a program whose own `.env` or code goes elsewhere: "Your program asked nobody here. Its address may stand in its code", with the two ways; both of a project's own names are set and no others; the project without the choice: exit 1 with who can turn it on, and nothing started; the agent signs nobody on by it, and its claim stays; the limit for tests stops the tests and not the agent, and "No limit" stops nothing; a test that runs three hours keeps its pass, and one that was stopped loses it within a second; two at once are counted apart; the credit is spoken of only with such an account, once.
 - [ ] **Step 2: Run, implement, run.** The guide gets a page: how to try out what you build. **Commit:** `git commit -m "server, non: let a program that is being built use a key it never sees"`
@@ -433,7 +501,9 @@ A program that you build may ask a model itself. To try it, it needs a key. With
 **Interfaces. Consumes:** `Inside::start_talk(crew, issue, folder)`, `Meter`. **Produces:** `enum RunsOnWhat { Plan, Key(i64) }` in the runner's start (an account of the kind `Pays::ApiKey` carries the key's number); `runner::pays(crew, issue, plan: PlanSays) -> Result<RunsOnWhat, NoStart>`, pure, by the setting of the issue or its project, else the agent's account; `enum PlanSays { Room, UsedUp { until: Option<Ms> }, NotKnown }`; `enum NoStart { OtherCompany, NoKey(KeyState), Full, PublicOnly, NeedsHandingOver }`. The last two name the choice at the key that would change it. "Not tried yet" is a word on the page and no reason not to start.
 
 - [ ] **Step 1: Write the failing tests:**
-  - the program's environment has only names from a list in the code, and in it the pass or the way to it, and never the key; its arguments have neither; the test reads both as another program would;
+  - the program's environment has only names from a list in the code, and never the key; for Claude Code, Codex, Grok and Kimi not the pass either; its arguments have neither; the test reads both as another program would, and once more from a command, a hook and a tool server that the program started;
+  - `non pass` prints the pass of its own run and nothing else: outside of a run, after its end and for another run it says so and prints none;
+  - Claude Code's first line names another source than `apiKeyHelper`, or another permission mode than was asked for: the run ends before its first step, with what it said;
   - **the same program on a plan and on a key, side by side:** a settings folder of the key's own, the meter's address and the pass are the only differences in how it is started; the same tools, also searches at the company, the same length for an answer, the same modes, the same helpers. The test compares both starts for every program and fails for any other difference that isn't in a short list with its reason (a fact about the program);
   - only with "Hold it exactly": the greatest length 16,000, and `--max-budget-usd` as a second wall;
   - **each kind of work once on a key:** a chat that just talks, a conversation in a project, a goal with two workers, a reviewer, the main agent, a helper, work that the clock begins. Where 6 and 9 aren't built yet, the line waits for them;
@@ -448,7 +518,7 @@ A program that you build may ask a model itself. To try it, it needs a key. With
   - "No limit from now on" carries the conversation on at once; "Go on on my plan" begins a new run on the plan with the note, in the same worktree; "Allow more…" carries the conversation on by its number; the same after the new month; a key that is taken away ends its runs within 5 seconds, each with a handoff;
   - quitting, a crash and a sleep: the pass is dead, and going on makes a new one;
   - its helpers count for the same issue;
-  - `non run`, which every program goes through, leaves the pass and the meter's address in the environment only if the server began this run on a key and the address is on 127.0.0.1. All other names of its list still go.
+  - `non run`, which every program goes through, leaves the meter's address in the environment, and the pass for the programs that take it in no other way, only if the server began this run on a key and the address is on 127.0.0.1. All other names of its list still go.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: let an agent do on a key what it does on a plan"`
 
 ### Task 8: Plan only, plan first, or only on API
@@ -462,7 +532,7 @@ A program that you build may ask a model itself. To try it, it needs a key. With
 ### Task 9: Web: keys, limits and dollars
 **Files:** Create: `web/src/screens/keys/`. Modify: the accounts page, the form for an agent, the issue's properties, the chat's head, `usage/`, `docs/guide/for-you.md`. Test: `web/tests/{keys,only-on-key,dollars}.spec.ts`
 
-- [ ] **Step 1: Write the failing browser tests:** without a key there is one line on the accounts page and nothing anywhere else; the field is empty after it was sent, after an error and after going back, and it is never filled by the browser; the key isn't in the page's memory, its address or its storage afterwards; the field for the month has its proposal, and "No limit" is one press beside it, by keyboard too, with its sentence once; the other limits are folded and can each be a number or none; what was spent today and this month stands at the key with a limit and without; raising a limit, taking it away and giving a right open the Mac's own small window, and nothing changes before its press; at the limit the four buttons do what they say; each company has its sentence about real money, always visible, not behind a press; for OpenAI the ways read word for word "Codex: included in your plan" and "OpenAI key: always real money", with "Sign in with ChatGPT: included in your plan" between them once it is built, and a Codex account that is signed in has no limit in dollars, no key and no warning; Google asks whether billing is on; the choice about private projects is there for the three, set to "Public projects only", one press changes it, what it means stands in the second line of "Private projects too" and in no other place; "It can be passed by a little" and "Hold it exactly" say what an agent can't do then; "Hand it to …" is a press of its own, there only for a program that needs it, and says that an agent may read the key; a company that nobody tried says so, with $2 in the field, and can be saved; with "Hold it exactly" a limit that is too small says that nothing would start, and the number; "This is unusual" comes once, and "Go on" ends it for that run; what is used stands beside each limit, also beside the one for all keys; "Choose the key for me" is the first in the list and says what it took and why; the bar has its number in words ("$31 of $200, new month on 14 January"); counted and estimated are told apart; "Raise", "Use again", "Replace" and "Take away" each say what happens; taking one away names the agents and issues that lose it; wherever accounts can be chosen, the keys stand in the same list (chat, agent, issue, project, goal, review, main agent, clock); a key whose company has no program for that work says so; dollars by key, issue and agent stand apart from what the plans gave, and each number opens what is behind it; what is left at OpenRouter, Moonshot and DeepSeek is shown with its age, and nothing in its place at the others; all of it by keyboard, with VoiceOver, small and dark.
+- [ ] **Step 1: Write the failing browser tests:** the walk of each company as under "The walks", each step gone wrong once; without a key there is one line on the accounts page and nothing anywhere else; the field is empty after it was sent, after an error and after going back, and it is never filled by the browser; the key isn't in the page's memory, its address or its storage afterwards; the field for the month has its proposal, and "No limit" is one press beside it, by keyboard too, with its sentence once; the other limits are folded and can each be a number or none; what was spent today and this month stands at the key with a limit and without; raising a limit, taking it away and giving a right open the Mac's own small window, and nothing changes before its press; at the limit the four buttons do what they say; each company has its sentence about real money, always visible, not behind a press; for OpenAI the ways read word for word "Codex: included in your plan" and "OpenAI key: always real money", with "Sign in with ChatGPT: included in your plan" between them once it is built, and a Codex account that is signed in has no limit in dollars, no key and no warning; Google asks whether billing is on; the choice about private projects is there for the three, set to "Public projects only", one press changes it, what it means stands in the second line of "Private projects too" and in no other place; "It can be passed by a little" and "Hold it exactly" say what an agent can't do then; "Hand it to …" is a press of its own, there only for a program that needs it, and says that an agent may read the key; a company that nobody tried says so, with $2 in the field, and can be saved; with "Hold it exactly" a limit that is too small says that nothing would start, and the number; "This is unusual" comes once, and "Go on" ends it for that run; what is used stands beside each limit, also beside the one for all keys; "Choose the key for me" is the first in the list and says what it took and why; the bar has its number in words ("$31 of $200, new month on 14 January"); counted and estimated are told apart; "Raise", "Use again", "Replace" and "Take away" each say what happens; taking one away names the agents and issues that lose it; wherever accounts can be chosen, the keys stand in the same list (chat, agent, issue, project, goal, review, main agent, clock); a key whose company has no program for that work says so; dollars by key, issue and agent stand apart from what the plans gave, and each number opens what is behind it; what is left at OpenRouter, Moonshot and DeepSeek is shown with its age, and nothing in its place at the others; all of it by keyboard, with VoiceOver, small and dark.
 - [ ] **Step 2: Run, implement as drawn, run.** The guide gets a page: how to get the credit of a plan, how to make a workspace and a key that opens only that, and where the company's own limit is. **Commit:** `git commit -m "web: add keys, their limits and what they cost"`
 
 ### Task 10: Prove it, attack it, and the first dollar
@@ -569,5 +639,6 @@ Official pages only. No account was opened, no key used, no program started.
 - **The five others:** `docs.grok.com/docs/key-information/billing`, `docs.grok.com/docs/resources/faq-api/security`, `docs.grok.com/docs/api-reference` (the greatest length, the cost in the answer), `docs.grok.com/developers/models`; `platform.kimi.ai/docs/` with `agreement/modeluse`, `guide/account-and-payments`, `api`, `api/chat`; `dev.meta.ai/` with `docs/reasoning`, `docs/coding-agents`, `docs/muse-code/cloud-providers`, `help/billing/api-bill`, `legal/commitments`, `legal/terms-of-service`; `docs.z.ai/` with `devpack/tool/codex`, `devpack/notice/api-key-management`, `legal-agreement/terms-of-use`; `api-docs.deepseek.com/` with `quick_start/pricing`, `quick_start/agent_integrations/codex`, `api/create-response`, `api/get-user-balance`; DeepSeek's privacy policy (`cdn.deepseek.com/policies/en-US/`).
 - **The libraries (Task 6b):** the sources of `anthropic-sdk-python`, `anthropic-sdk-typescript`, `openai-python` (README), `openai-node`, `python-genai` (`_base_url.py`), `js-genai` (`_base_url.ts`) and `xai-sdk-python` (`client.py`) on GitHub; `dev.meta.ai/docs/sdks`; `docs.z.ai/guides/develop/python/introduction`; `platform.kimi.ai/docs/api/quickstart`. For DeepSeek no page with a variable was found.
 - **A person's own key in an app like this one:** Anthropic names it the preferred way for other software (`support.claude.com/en/articles/13189465`). OpenAI and Google ask for care and for keys not to be shared. Neither has a page that forbids it or says yes to it.
-- **Tried on this Mac:** a program's environment can be read by another program of the same user, with a made-up word.
+- **Tried on this Mac:** a program's environment can be read by another program of the same user, with a made-up word. Claude Code 2.1.358 with a key by `apiKeyHelper` works in the permission mode that was asked for, and with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` it doesn't.
+- **How a key gets into each program, and the pages of the walks:** the addresses stand in those two tables. Kimi's and the Harness's words on commands are from readers of their code or weren't found.
 - **Not found on any page:** how a program can ask Anthropic, OpenAI or Google for the credit that is left; which addresses take Z.ai's "Standard" keys; whether the greatest length counts the thinking at Moonshot and Z.ai; a limit of one's own at Meta; how Anthropic tells a run that you started from one that an app started; whether the credit counts for a run through a gateway (the key is the same, so it should; Task 10 looks).
