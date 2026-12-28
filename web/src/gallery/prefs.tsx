@@ -164,6 +164,7 @@ const programs: FoundProgram[] = [
 ]
 const quiet = { isGoing: false, error: null }
 const goesOn = (what: unknown) => {
+  note('go', what)
   say(`It would go on with ${JSON.stringify(what)}`)()
 }
 const leaves = say('It would go on without this.')
@@ -333,6 +334,7 @@ const screens: Record<string, () => ReactElement> = {
   StartBackup: () => <Second cloud="on" />,
   StartBackupFolder: () => <Second cloud="unknown" />,
   StartAgent: () => <StartAgent {...quiet} programs={programs} nonAt={null} onGo={goesOn} onLater={leaves} />,
+  StartAgentLate: () => <Late />,
   StartNon: () => <StartAgent {...quiet} programs={programs} nonAt="~/.local/bin/non" onGo={goesOn} onLater={leaves} />,
   BarTest: () => <Copy copy="test" />,
   BarPractice: () => <Copy copy={{ practice: { since: now - 5 * HOUR } }} />,
@@ -459,8 +461,26 @@ function Kept(props: Partial<BackupsProps>) {
   )
 }
 
-function Second({ cloud }: { cloud: 'on' | 'unknown' }) {
+/** Listens for something that a test says: `window.dispatchEvent(new Event(name))`. */
+function useSaid(name: string, then: () => void) {
+  useEffect(() => {
+    const listening = new AbortController()
+    window.addEventListener(name, then, listening)
+    return () => {
+      listening.abort()
+    }
+    // What happens then is the same for as long as the screen is there.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name])
+}
+
+function Second({ cloud: first }: { cloud: 'on' | 'unknown' }) {
   const [folder, setFolder] = useState<ChosenFolder | null>(null)
+  // Somebody turns iCloud Drive off while the step is open.
+  const [cloud, setCloud] = useState<'on' | 'off' | 'unknown'>(first)
+  useSaid('cloud-off', () => {
+    setCloud('off')
+  })
   return (
     <StartBackup
       {...quiet}
@@ -473,6 +493,15 @@ function Second({ cloud }: { cloud: 'on' | 'unknown' }) {
       onLater={leaves}
     />
   )
+}
+
+/** The last step, before it is known which AI programs are on this Mac. */
+function Late() {
+  const [found, setFound] = useState<FoundProgram[]>([])
+  useSaid('programs-found', () => {
+    setFound(programs)
+  })
+  return <StartAgent {...quiet} programs={found} nonAt={null} onGo={goesOn} onLater={leaves} />
 }
 
 /** All four steps, one after the other, as the window shows them. */

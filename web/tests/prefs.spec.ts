@@ -712,24 +712,43 @@ test('nothing in the trash is ticked at first, and only what is ticked goes, aft
   await expect(ask.getByRole('button', { name: 'Remove 1 thing for good' })).toBeEnabled()
 })
 
-test('the first start goes on by Enter, and only the first step can’t be left for later', async ({ page }) => {
+test('the first start goes on by Enter once, loses no letter, and only the first step can’t be left for later', async ({ page }) => {
   await open(page, 'StartYou')
   await expect(page.getByRole('textbox', { name: 'What should your agents call you?' })).toBeFocused()
   await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Do this later' })).toHaveCount(0)
   await page.keyboard.press('Enter')
-  await expectNotSaid(page, /^It would go on with/)
+  expect(await asked(page)).toEqual([])
   await page.keyboard.type(' Fred ')
   await page.keyboard.press('Enter')
-  await expect(page.getByText('It would go on with "Fred"')).toBeVisible()
+  expect(await asked(page)).toEqual(['go "Fred"'])
   for (const show of ['StartTeam', 'StartBackup', 'StartAgent']) {
     await open(page, show)
     await page.getByRole('button', { name: 'Do this later' }).click()
     await expect(page.getByText('It would go on without this.')).toBeVisible()
   }
+
+  // While a step is being saved, Enter sends nothing more, and the field takes no letter:
+  // what is typed then would go with the step, and nobody would see it go.
+  await openStill(page, 'Start', { wait: '200' })
+  const name = page.getByRole('textbox', { name: 'What should your agents call you?' })
+  await page.keyboard.type('Fre')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('d')
+  await expect(name).toHaveValue('Fre')
+  await expect(name).toHaveAttribute('aria-describedby', /.+/)
+  await page.clock.runFor(210)
+  expect(await asked(page)).toEqual(['you "Fre"'])
+  // The step for a second folder has no field. The page has the focus there, not nothing.
+  await page.keyboard.type('Recipes')
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(210)
+  await expect(heading(page, 'A second backup folder')).toBeVisible()
+  await expect(page.getByRole('main')).toBeFocused()
 })
 
-test('what the issues of a team begin with goes by its name, until somebody writes something else', async ({ page }) => {
+test('what the issues of a team begin with goes by its name, a no is said, and a name without Latin letters says what is missing', async ({ page }) => {
   await open(page, 'StartTeam')
   const begins = page.getByRole('textbox', { name: 'What do its issues begin with?' })
   await page.keyboard.type('Recipe book')
@@ -742,30 +761,71 @@ test('what the issues of a team begin with goes by its name, until somebody writ
   await page.getByRole('textbox', { name: 'What is it called?' }).fill('Another name')
   await expect(begins).toHaveValue('TST')
   await page.keyboard.press('Enter')
-  await expect(page.getByText('{"name":"Another name","prefix":"TST"}')).toBeVisible()
+  expect(await asked(page)).toEqual(['go {"name":"Another name","prefix":"TST"}'])
 
   // What a team is stands behind the little "i", and not in the open.
   await expectNotSaid(page, /A team holds projects/)
   await page.getByRole('button', { name: 'What a team is' }).click()
   await expect(page.getByRole('dialog', { name: 'What a team is' })).toHaveText('A team holds projects and issues that belong together.')
+
+  // Nothing of such a name can begin an issue, and the step says so.
+  await open(page, 'StartTeam')
+  await page.keyboard.type('羊毛')
+  await expect(begins).toHaveValue('')
+  await expect(page.getByText('Write what its issues begin with. It takes 1 to 7 letters or digits, and starts with a letter.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
+
+  // The server's no stands in the step, in its words.
+  await open(page, 'StartTeamRefused')
+  await expect(page.getByRole('alert')).toHaveText('There is a team called that already. Take another name.')
 })
 
-test('a second folder is chosen before it is used, and one on the same disk is warned about', async ({ page }) => {
+test('a second folder is what was picked: chosen before it is used, warned about on the same disk, and never iCloud by itself', async ({ page }) => {
   await open(page, 'StartBackupFolder')
-  await expect(page.getByRole('radio', { name: /^Another folder/ })).toBeChecked()
+  const cloud = page.getByRole('radio', { name: /^iCloud Drive/ })
+  const other = page.getByRole('radio', { name: /^Another folder/ })
+  await expect(other).toBeChecked()
   await page.getByRole('button', { name: 'Choose a folder…', exact: true }).click()
   await expect(page.getByText('This folder is on the same disk as the first one. If that disk breaks, both are gone.')).toBeVisible()
   await page.getByRole('button', { name: 'Use this folder' }).click()
-  await expect(page.getByText('{"folder":"/Volumes/Copies/Nonlinear"}')).toBeVisible()
+  expect(await asked(page)).toEqual(['go {"folder":"/Volumes/Copies/Nonlinear"}'])
+
+  // iCloud Drive is on and picked beforehand. Whoever picks a folder gets the folder.
+  await open(page, 'StartBackup')
+  await expect(cloud).toBeChecked()
+  await other.focus()
+  await page.keyboard.press('Space')
+  await page.getByRole('button', { name: 'Choose a folder…', exact: true }).click()
+  await page.getByRole('button', { name: 'Use this folder' }).click()
+  expect(await asked(page)).toEqual(['go {"folder":"/Volumes/Copies/Nonlinear"}'])
+
+  // It is turned off while the step is open: it isn't what is picked any more, and can't be.
+  await open(page, 'StartBackup')
+  await page.evaluate(() => window.dispatchEvent(new Event('cloud-off')))
+  await expect(page.getByText('It is turned off on this Mac')).toBeVisible()
+  await expect(cloud).toBeDisabled()
+  await expect(other).toBeChecked()
+  await expect(page.getByRole('button', { name: 'Use iCloud Drive' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Choose a folder…', exact: true }).click()
+  expect(await asked(page)).toEqual([])
 })
 
-test('the first agent has a name before it is added, and the link for non can be left out', async ({ page }) => {
+test('the first agent is the one that was put together: its name, its face, its AI, and the link for non only if wanted', async ({ page }) => {
   await open(page, 'StartNon')
   await expect(page.getByRole('button', { name: 'Add this agent' })).toBeDisabled()
   await page.keyboard.type('agent-a')
+  await page.getByRole('radiogroup', { name: 'Pick a face' }).getByRole('radio').nth(1).press('Space')
   await page.getByRole('checkbox', { name: /^Let your agents find Nonlinear/ }).press('Space')
   await page.getByRole('button', { name: 'Add agent-a' }).click()
-  await expect(page.getByText('"program":"claude","linkNon":false')).toBeVisible()
+  expect(await asked(page)).toEqual(['go {"name":"agent-a","face":"sheep-brown","program":"claude","linkNon":false}'])
+
+  // The programs on this Mac are found a moment after the step is there. The best is picked then.
+  await open(page, 'StartAgentLate')
+  await page.keyboard.type('agent-b')
+  await expect(page.getByRole('button', { name: 'Add agent-b' })).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event('programs-found')))
+  await page.getByRole('button', { name: 'Add agent-b' }).click()
+  expect(await asked(page)).toEqual(['go {"name":"agent-b","face":"sheep-white","program":"claude","linkNon":false}'])
 })
 
 test('what somebody changed in the copies of a backup is named before its window closes, and each answer does what it says', async ({ page }) => {

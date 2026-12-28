@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Logo, StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -6,6 +6,10 @@ import { Scroller } from '../../parts/scroller.tsx'
 import './welcome.css'
 
 const steps = ['You', 'Your first team', 'A second backup folder', 'Your first agent'] as const
+
+/** Why nothing of a step can be changed while it is being saved: what is typed then would be
+    lost with the step, and nobody would see it go. */
+export const SAVING = 'Not while this is being saved'
 
 /** What every step of the first start has. */
 export interface StepProps {
@@ -35,6 +39,12 @@ interface AroundProps extends StepProps {
 /** One step of the first start, alone in the window. The four of them stand at the left, with
     the marks that issues have too. */
 export function Step({ at, title: head, text, about, children, go, isWaiting = false, isGoing, error, onGo, onLater }: AroundProps) {
+  const main = useRef<HTMLElement>(null)
+  // A step without a field has nothing that takes the focus by itself. Then the page has it,
+  // so that the keys are somewhere, and Enter does nothing yet.
+  useEffect(() => {
+    if (!main.current?.contains(document.activeElement)) main.current?.focus()
+  }, [at])
   return (
     <div className="start">
       <nav aria-label="Setting up">
@@ -52,7 +62,7 @@ export function Step({ at, title: head, text, about, children, go, isWaiting = f
         </ol>
         <p>You can change all of this later.</p>
       </nav>
-      <main tabIndex={-1}>
+      <main tabIndex={-1} ref={main}>
         <Scroller label={head} className="start-scroll">
           <form
             // Each step is new on the page, whoever draws it: its buttons say the same as

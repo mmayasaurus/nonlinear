@@ -10,7 +10,7 @@ import { TickBox } from '../../parts/tick.tsx'
 import type { AiProgram } from '../../wire/AiProgram.ts'
 import { About } from '../said/about.tsx'
 import { isPrefix, prefixFrom } from './prefix.ts'
-import { Step, type StepProps } from './step.tsx'
+import { SAVING, Step, type StepProps } from './step.tsx'
 
 // The first start, one component for each step. What is written stays in the step until its
 // button is pressed. Every step but the first can be left for later.
@@ -33,7 +33,14 @@ export function StartYou({ onGo, ...rest }: StartYouProps) {
         onGo(name.trim())
       }}
     >
-      <Field label="What should your agents call you?" width={300} value={name} onChange={setName} autoFocus />
+      <Field
+        label="What should your agents call you?"
+        width={300}
+        value={name}
+        onChange={setName}
+        autoFocus
+        off={rest.isGoing ? SAVING : undefined}
+      />
     </Step>
   )
 }
@@ -49,6 +56,10 @@ export function StartTeam({ onGo, ...rest }: StartTeamProps) {
   const [own, setOwn] = useState<string | null>(null)
   const prefix = own ?? prefixFrom(name)
   const isOdd = prefix !== '' && !isPrefix(prefix)
+  // A name without Latin letters gives nothing to begin with, and "Continue" would be off
+  // without a word about why.
+  const isMissing = prefix === '' && name.trim() !== ''
+  const saving = rest.isGoing ? SAVING : undefined
   const rule = 'It takes 1 to 7 letters or digits, and starts with a letter.'
   return (
     <Step
@@ -64,7 +75,7 @@ export function StartTeam({ onGo, ...rest }: StartTeamProps) {
       }}
     >
       <div className="start-fields">
-        <Field label="What is it called?" width={300} value={name} onChange={setName} autoFocus />
+        <Field label="What is it called?" width={300} value={name} onChange={setName} autoFocus off={saving} />
         <Field
           label="What do its issues begin with?"
           width={300}
@@ -75,7 +86,8 @@ export function StartTeam({ onGo, ...rest }: StartTeamProps) {
           autoComplete="off"
           spellCheck="false"
           hint={isPrefix(prefix) ? `The first one will be called ${prefix}-1. ${rule}` : rule}
-          error={isOdd ? `That can’t be used. ${rule}` : undefined}
+          error={isOdd ? `That can’t be used. ${rule}` : isMissing ? `Write what its issues begin with. ${rule}` : undefined}
+          off={saving}
         />
       </div>
     </Step>
@@ -101,7 +113,8 @@ export interface StartBackupProps extends StepProps {
 
 export function StartBackup({ cloud, folder, onChooseFolder, onGo, ...rest }: StartBackupProps) {
   const [place, setPlace] = useState<'cloud' | 'folder'>(cloud === 'on' ? 'cloud' : 'folder')
-  const isCloud = place === 'cloud'
+  // iCloud Drive can be turned off while this step is open. Then it isn't what is picked.
+  const isCloud = place === 'cloud' && cloud !== 'off'
   return (
     <Step
       {...rest}
@@ -118,8 +131,9 @@ export function StartBackup({ cloud, folder, onChooseFolder, onGo, ...rest }: St
       <Choices
         label="A second backup folder"
         hideLabel
-        value={place}
+        value={isCloud ? 'cloud' : 'folder'}
         onChange={setPlace}
+        off={rest.isGoing ? SAVING : undefined}
         choices={[
           {
             id: 'cloud',
@@ -194,7 +208,10 @@ const offered: readonly FaceName[] = [
 export function StartAgent({ programs, nonAt, onGo, ...rest }: StartAgentProps) {
   const [face, setFace] = useState<FaceName>('sheep-white')
   const [name, setName] = useState('')
-  const [program, setProgram] = useState<AiProgram | null>(programs[0]?.id ?? null)
+  // Until somebody picks one it is the best that was found, also if the list comes later.
+  const [picked, setPicked] = useState<AiProgram | null>(null)
+  const program = picked ?? programs[0]?.id ?? null
+  const saving = rest.isGoing ? SAVING : undefined
   const [linksNon, setLinksNon] = useState(true)
   const called = name.trim()
   const found = programs.find(({ id }) => id === program)
@@ -216,6 +233,7 @@ export function StartAgent({ programs, nonAt, onGo, ...rest }: StartAgentProps) 
           label="Pick a face"
           value={face}
           onChange={setFace}
+          off={saving}
           choices={offered.map((id) => ({
             id,
             name: faceName(id),
@@ -230,6 +248,7 @@ export function StartAgent({ programs, nonAt, onGo, ...rest }: StartAgentProps) 
           autoComplete="off"
           spellCheck="false"
           autoFocus
+          off={saving}
         />
         <div className="start-program">
           <Picker
@@ -238,7 +257,8 @@ export function StartAgent({ programs, nonAt, onGo, ...rest }: StartAgentProps) 
             look="field"
             none="Choose one"
             value={program}
-            onChange={setProgram}
+            onChange={setPicked}
+            off={saving}
             choices={programs.map(({ id, name: its }) => ({ id, name: its }))}
             hint={found && states[found.state]}
           />
