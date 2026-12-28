@@ -359,6 +359,8 @@ test.describe('⌘Z', () => {
   const priority = async (page: Page, name: string) => {
     await fact(page, 'priority').getByRole('button').click()
     await page.getByRole('option', { name }).click()
+    // No shortcut counts while the list still fades.
+    await expect(page.locator('.pop')).toHaveCount(0)
   }
 
   test('while the last change is on its way it waits for that one, and never takes back the one before', async ({ nonlinear, openWindow }) => {
