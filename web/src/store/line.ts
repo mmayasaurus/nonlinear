@@ -412,7 +412,10 @@ export class Line {
         changesOf(op).some((other) => other.change.field === change.field && same(other.what, what) && follows(other.change, change)),
       ),
     }))
-    const isPassed = heirs.length > 0 && heirs.every(({ next }) => next)
+    // A later field edit takes over none of the changes to what blocks the issue.
+    const issue = typeof one.op === 'object' && 'edit_issue' in one.op ? one.op.edit_issue : undefined
+    const hasTies = issue && issue.blocked_by.length + issue.not_blocked_by.length > 0
+    const isPassed = !hasTies && heirs.length > 0 && heirs.every(({ next }) => next)
     if (how === 'all or nothing' && !isPassed) return false
     for (const { what, change, next } of heirs) {
       if (!next) continue
@@ -486,6 +489,9 @@ export class Line {
       if (this.#all.includes(one)) return undefined
       const fields = changesOf(one.op)
       const pref = prefOf(one.op)
+      // A newer draft may have left the line already. The first send would take its text
+      // as what this older draft was written over.
+      if (pref && 'there' in pref && pref.there !== this.#around.believed(pref.key)) return words.newerChoice
       const newer = this.#all.some(({ key, op }) => key > one.key && (
         (pref && prefOf(op)?.key === pref.key) ||
         changesOf(op).some(({ what, change }) => fields.some((old) => same(old.what, what) && old.change.field === change.field))

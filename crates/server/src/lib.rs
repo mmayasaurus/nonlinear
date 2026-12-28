@@ -28,6 +28,7 @@ mod refusal;
 mod settings_file;
 mod splice;
 mod turns;
+mod usage;
 mod watch;
 mod window;
 mod work;
@@ -57,6 +58,7 @@ pub use listen::{STRANGE, listen};
 pub use log::{Log, quiet_crashes};
 pub use program::run;
 pub use programs::{Places, Program, look, look_at_all};
+pub use usage::{Counted, Source, read_session_files};
 pub use watch::{Watches, Watching};
 pub use window::Window;
 

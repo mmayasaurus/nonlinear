@@ -300,6 +300,10 @@ fn words(
         "label.join" | "label.unjoin" => {
             label_names(conn, &json!([number("label").or(number("into"))]))?
         }
+        "tokens.count" => side["on"].as_bool().map(|on| match on {
+            true => "Tokens are counted".into(),
+            false => "Tokens aren't counted".into(),
+        }),
         "trash.empty" => removed_words(side),
         "trash.finished" => number("files").map(|_| {
             let at_work = "in the name of a folder where an agent is still at work";

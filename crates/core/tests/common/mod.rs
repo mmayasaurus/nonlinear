@@ -680,6 +680,23 @@ pub fn an_edit(b: &Bench, id: &str, which: usize, to: usize, other: &str) -> Opt
 /// Writes down everything that `read` asks from now on. As it is asked, with a `?` for
 /// each value: with the values written in, SQLite can choose another way.
 pub fn listen_to_reading(b: &Bench) -> Arc<Mutex<Vec<String>>> {
+    listen(|write_down| {
+        b.store
+            .with_reader(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?))
+    })
+}
+
+/// The same for everything that is asked in a change.
+pub fn listen_to_writing(b: &Bench) -> Arc<Mutex<Vec<String>>> {
+    listen(|write_down| {
+        b.store
+            .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?))
+    })
+}
+
+fn listen(
+    begin: impl FnOnce(Box<dyn FnMut(TraceEvent<'_>) + Send>) -> Result<(), nonlinear_core::CoreError>,
+) -> Arc<Mutex<Vec<String>>> {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let list = Arc::clone(&heard);
     let write_down = move |event: TraceEvent<'_>| {
@@ -687,9 +704,7 @@ pub fn listen_to_reading(b: &Bench) -> Arc<Mutex<Vec<String>>> {
             list.lock().unwrap().push(statement.sql().into_owned());
         }
     };
-    b.store
-        .with_reader(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?))
-        .unwrap();
+    begin(Box::new(write_down)).unwrap();
     heard
 }
 

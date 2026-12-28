@@ -367,6 +367,22 @@ test('of two edits to one field the last one counts, also if the first is slow o
   }
 })
 
+test.each(['blocked_by', 'not_blocked_by'] as const)('a later title leaves a refused change to %s in the list', async (which) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit_issue')
+  const ties = { id: 'TST-1', blocked_by: [], not_blocked_by: [], [which]: ['TST-2'] }
+  const first = outcome(store.call({ edit_issue: { ...ties, changes: [{ field: 'title', from: 'The issue TST-1', to: 'First' }] } }))
+  const second = store.edit(edit('TST-1', 'title', 'First', 'Second'))
+  held(server).refuse(400, 'Try again.')
+  expect(await first).toBeInstanceOf(Refused)
+  await second
+  expect(server.rows.get('TST-1')?.title).toBe('Second')
+  expect(store.unsaved()).toMatchObject([{ state: 'refused', op: { edit_issue: ties } }])
+  store.unsaved()[0]?.again()
+  expect(held(server).call.op).toMatchObject({ edit_issue: ties })
+})
+
 test('nothing jumps while somebody else changes the same row', async () => {
   const server = one()
   const store = await open(server)
@@ -3197,6 +3213,25 @@ test('undo of letting go leaves a newer priority alone', async () => {
   server.comeBack()
   await latest
   expect(server.rows.get('TST-1')?.priority).toBe(3)
+})
+
+test('undo of letting go leaves a newer draft alone after it has been saved and loaded', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  store.write('TST-1', 'comment', 'First')
+  store.saveDrafts()
+  const undo = store.unsaved()[0]?.drop()
+  store.write('TST-1', 'comment', 'Second')
+  store.saveDrafts()
+  server.comeBack()
+  await until('the replacement to be loaded', () => typeof store.allDrafts()[0]?.at === 'number' && !store.hasUnsaved())
+  const why = undo?.()
+  await until('nothing left to save', () => !store.hasUnsaved())
+  expect(draftOn(server, 'draft.TST-1.comment')).toBe('Second')
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Second')
+  expect(why).toBe(words.newerChoice)
 })
 
 test('watch refuses writes and Mac actions', async () => {
