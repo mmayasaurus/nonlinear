@@ -101,10 +101,9 @@ pub struct Nonlinear {
     about_to_hide: Mutex<BTreeSet<String>>,
     /// The labels of windows whose pages are asked whether they may go.
     asked: Mutex<BTreeSet<String>>,
-    /// Those whose pages said nothing at all when they were asked last. Such a window closes
-    /// when somebody tries again and it says nothing once more: a page that doesn't answer
-    /// can't show what it has either.
-    silent: Mutex<BTreeSet<String>>,
+    /// When each page last said nothing at all. If it stays silent on a second try within
+    /// a minute, its window closes.
+    silent: Mutex<BTreeMap<String, HeldUp>>,
     /// When the windows last held up a Quit.
     held_up: Mutex<HeldUp>,
 }
@@ -991,8 +990,13 @@ impl Nonlinear {
         };
         // A page that said nothing the last time is asked again all the same: it may have been
         // busy then, and have something unsaved by now. Only one that says nothing twice in a
-        // row goes without an answer.
-        let was_silent = lock(&self.silent).remove(label);
+        // row within a minute goes without an answer.
+        let was_silent = leaving::silent_twice(
+            &mut lock(&self.silent),
+            label,
+            matches!(left, Left::Silent),
+            Instant::now(),
+        );
         match left {
             Left::Silent if was_silent => self.let_go(window, hides),
             Left::Done => self.let_go(window, hides),
@@ -1003,9 +1007,7 @@ impl Nonlinear {
                 let _ = window.eval(leaving::script(How::Stayed));
                 let _ = self.bring_into_sight(&window);
             }
-            Left::Silent => {
-                lock(&self.silent).insert(label.to_owned());
-            }
+            Left::Silent => {}
         }
     }
 

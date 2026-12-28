@@ -40,7 +40,7 @@ export interface Unsaved {
   /** It was sent, and nobody knows whether Nonlinear did it. Whoever lets it go is told so. */
   mayBeDone: boolean
   /** Lets it go, if `canDrop`. Gives back what takes that back, for an "Undo". */
-  drop: () => () => void
+  drop: () => () => string | undefined
   /** Ends `changed`. With `theirs`, a text of the owner's is put away and the field shows what
       is there: the window says so, with an Undo. `both` is for two texts only: what is there
       now, and mine below it, to be tidied up by hand. `shown` is what the question showed as
@@ -82,7 +82,7 @@ interface Waiting {
   then: Then[]
 }
 
-type Then = (answer: JsonValue) => void
+type Then = (answer: JsonValue | undefined) => void
 
 interface Tell {
   kept: (answer: JsonValue) => void
@@ -306,7 +306,10 @@ export class Line {
     return this.#hasNoAnswer(one) || this.#all.some((other) => isAhead(other) && this.#hasNoAnswer(other))
   }
 
-  #isKept(one: Waiting, answer: JsonValue) {
+  /** Notices of requests that were done too long ago to give back the answer. */
+  readonly done: string[] = []
+
+  #isKept(one: Waiting, answer: JsonValue | Refused) {
     one.state = 'said'
     delete one.held
     const pref = prefOf(one.op)
@@ -316,11 +319,17 @@ export class Line {
     for (const { what, change } of changesOf(one.op)) this.#around.saved(what, change)
     one.untilLoad = this.#around.askFor(one.op)
     if (one.untilLoad === 0) this.#take(one)
-    for (const { kept } of one.tell.splice(0)) kept(answer)
+    // The form can put its draft away, but a caller waiting for a number can't get one.
+    const expired = answer instanceof Refused
+    if (expired) this.done.push(answer.message)
+    for (const { kept, broken } of one.tell.splice(0)) {
+      if (expired) broken(answer)
+      else kept(answer)
+    }
     // After whoever waits for the answer has heard it, as it was when this hung on the answer.
     for (const then of one.then.splice(0)) {
       queueMicrotask(() => {
-        then(answer)
+        then(expired ? undefined : answer)
       })
     }
     this.#around.draw()
@@ -340,8 +349,12 @@ export class Line {
   }
 
   #isRefused(one: Waiting, why: Refused) {
-    const { field, now, what, draft, changed } = (why.detail ?? {}) as {
-      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown
+    const { field, now, what, draft, changed, done } = (why.detail ?? {}) as {
+      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean
+    }
+    if (done === true) {
+      this.#isKept(one, why)
+      return
     }
     const pref = prefOf(one.op)
     if (pref && why.status === 409 && draft === pref.key && now !== undefined) {
@@ -370,7 +383,8 @@ export class Line {
     // Whoever changed it once more meanwhile wants that, and not this one.
     const isPassed = this.#passOn(one)
     one.untilLoad = this.#around.askFor(one.op)
-    if (isPassed) this.#take(one)
+    const superseded = isDraft(one) && this.#all.some((other) => other.key > one.key && other.things[0] === one.things[0])
+    if (isPassed || superseded) this.#take(one)
     for (const { broken } of one.tell.splice(0)) broken(why)
     this.#around.draw()
     this.send()
@@ -453,18 +467,26 @@ export class Line {
     return !isOnItsWay(one) || !this.#around.isHere()
   }
 
-  #drop(one: Waiting): () => void {
+  #drop(one: Waiting): () => string | undefined {
     if (!this.#canDrop(one)) return () => undefined
     this.#take(one)
     for (const { broken } of one.tell.splice(0)) broken(new Lost(words.letGo))
     this.#around.draw()
     this.send()
     return () => {
-      if (this.#all.includes(one)) return
+      if (this.#all.includes(one)) return undefined
+      const fields = changesOf(one.op)
+      const pref = prefOf(one.op)
+      const newer = this.#all.some(({ key, op }) => key > one.key && (
+        (pref && prefOf(op)?.key === pref.key) ||
+        changesOf(op).some(({ what, change }) => fields.some((old) => same(old.what, what) && old.change.field === change.field))
+      ))
+      if (newer) return words.newerChoice
       // Where it was in the line.
       this.#all = [...this.#all, one].sort((some, other) => some.key - other.key)
       this.#around.draw()
       this.send()
+      return undefined
     }
   }
 
@@ -609,6 +631,9 @@ export class Line {
   #asUnsaved(one: Waiting): Unsaved {
     const { key, op, clash } = one
     const mine = this.#mineIn(one)
+    // What somebody has changed again since, once the window has loaded it after the refusal. Of
+    // an issue the question loads that by itself, together with who it was.
+    const now = clash?.what && !('issue' in clash.what) && one.untilLoad === 0 ? this.#around.valueNow(clash.what, clash.field) : undefined
     return {
       key,
       op,
@@ -616,7 +641,7 @@ export class Line {
       needsYou: one.state === 'refused' || one.state === 'changed' || one.held !== undefined,
       canDrop: this.#canDrop(one),
       mayBeDone: one.unsure || one.mayBeDone === true,
-      ...(clash && { both: { ...clash, mine: mine?.change.to ?? null } }),
+      ...(clash && { both: { ...clash, ...(now !== undefined && { now }), mine: mine?.change.to ?? null } }),
       again: () => {
         const { valueNow, listNow } = this.#around
         const changes = changesOf(op)

@@ -130,6 +130,10 @@ impl From<CoreError> for Refusal {
             CoreError::Invalid(message) | CoreError::CantUse { message, .. } => {
                 Refusal::invalid(message)
             }
+            CoreError::AlreadyDone(message) => Refusal {
+                detail: json!({ "done": true }),
+                ..Refusal::invalid(message)
+            },
             CoreError::Forbidden(message) => Refusal::forbidden(message),
             // The same as at the door, which they had passed.
             CoreError::UnknownKey => unknown_key(Source::Program),

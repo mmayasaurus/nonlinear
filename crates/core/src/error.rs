@@ -55,6 +55,9 @@ pub enum CoreError {
     NotFound(String),
     #[error("{0}")]
     Invalid(String),
+    /// The request was carried out, but its answer is gone.
+    #[error("{0}")]
+    AlreadyDone(String),
     #[error("{0}")]
     Forbidden(String),
     /// Another window has written something else into a draft, so nothing was saved.

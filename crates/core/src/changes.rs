@@ -107,8 +107,7 @@ enum Others {
     ToCheck,
     /// Those in the column of a status, by the status's number.
     Column,
-    /// Those that show something of this one: its parent, those below it and those that it
-    /// blocks.
+    /// Its parent, its children and both ends of every relation shown on its page.
     Around,
     /// Those that have a label, by the label's number.
     Wearing,
@@ -230,27 +229,29 @@ const SINCE: &str = "
         iif(kind = 'draft.set', after ->> 'pref', NULL)
     FROM events WHERE id > ?1";
 
+pub(crate) fn newest(conn: &Connection) -> Result<Newest, CoreError> {
+    let sql = "SELECT id, at, kind FROM events WHERE id = (SELECT max(id) FROM events)";
+    let mut statement = conn.prepare(sql)?;
+    let mut rows = statement.query([])?;
+    Ok(match rows.next()? {
+        Some(row) => Newest {
+            event: row.get(0)?,
+            at: row.get(1)?,
+            what: row.get(2)?,
+        },
+        None => Newest {
+            event: 0,
+            at: 0,
+            what: String::new(),
+        },
+    })
+}
+
 impl Store {
     /// The newest event, with when it was and of which kind it is, as its line of the
     /// history says it. Event 0 if nothing has happened yet.
     pub fn newest(&self) -> Result<Newest, CoreError> {
-        self.read(|conn| {
-            let sql = "SELECT id, at, kind FROM events ORDER BY id DESC LIMIT 1";
-            let mut statement = conn.prepare(sql)?;
-            let mut rows = statement.query([])?;
-            Ok(match rows.next()? {
-                Some(row) => Newest {
-                    event: row.get(0)?,
-                    at: row.get(1)?,
-                    what: row.get(2)?,
-                },
-                None => Newest {
-                    event: 0,
-                    at: 0,
-                    what: String::new(),
-                },
-            })
-        })
+        self.read(newest)
     }
 
     /// Which issues and which other parts changed after this event. It names whatever
@@ -383,8 +384,10 @@ impl Others {
                  CROSS JOIN issues ON issues.parent_id = these.value
                  UNION
                  SELECT relations.to_id FROM json_each(?1) these
-                 CROSS JOIN relations
-                     ON relations.from_id = these.value AND relations.kind = 'blocks'"
+                 CROSS JOIN relations ON relations.from_id = these.value
+                 UNION
+                 SELECT relations.from_id FROM json_each(?1) these
+                 CROSS JOIN relations ON relations.to_id = these.value"
             }
             Others::Wearing => {
                 "SELECT issue_id FROM issue_labels

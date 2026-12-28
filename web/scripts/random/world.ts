@@ -13,6 +13,7 @@ import { textOf } from '../../src/store/ops.ts'
 import type { Call } from '../../src/wire/Call.ts'
 import type { Changes } from '../../src/wire/Changes.ts'
 import type { Edit } from '../../src/wire/Edit.ts'
+import type { IssueView } from '../../src/wire/IssueView.ts'
 import type { IssueRow } from '../../src/wire/IssueRow.ts'
 import type { Newest } from '../../src/wire/Newest.ts'
 import type { Op } from '../../src/wire/Op.ts'
@@ -49,6 +50,10 @@ interface Data {
   /** The first answer of each request that changed something. */
   replies: Map<string, { asked: string; reply: JsonValue }>
   nextIssue: number
+  /** Which issue each ID means that any issue ever had, and the ID that each issue has now. An
+      issue that goes to another team gets another ID, and the old one goes on meaning it. */
+  issueOf: Map<string, number>
+  idOf: Map<number, string>
 }
 
 const copyOf = (data: Data): Data => ({
@@ -60,6 +65,8 @@ const copyOf = (data: Data): Data => ({
   drafts: new Map(data.drafts),
   replies: new Map(data.replies),
   nextIssue: data.nextIssue,
+  issueOf: new Map(data.issueOf),
+  idOf: new Map(data.idOf),
 })
 
 /** A call on its way. `waits`: the page still waits for its answer. */
@@ -71,6 +78,8 @@ export interface Flight {
       reaches a later one: a server that is gone refuses at once. */
   life: number
   waits: boolean
+  /** It was answered already, and the answer is still on its way back. */
+  said?: Reply | Error
   resolve: (reply: Reply) => void
   reject: (why: Error) => void
 }
@@ -118,7 +127,7 @@ export class World {
   constructor(issues: number) {
     this.data = {
       events: [], rows: new Map(), descriptions: new Map(), comments: [], prefs: {}, drafts: new Map(),
-      replies: new Map(), nextIssue: 1,
+      replies: new Map(), nextIssue: 1, issueOf: new Map(), idOf: new Map(),
     }
     for (let i = 0; i < issues; i++) this.agentCreates()
   }
@@ -141,22 +150,72 @@ export class World {
       this.#fail(flight, new Lost('nobody there'))
       return
     }
+    const wasOnItsWay = flight.said !== undefined
+    const said = flight.said ?? this.#say(flight)
+    if (said instanceof Error) {
+      this.#fate(flight, 'refused', said.message)
+      this.#fail(flight, said)
+      return
+    }
+    this.#fate(flight, 'done')
+    const { ok } = said
+    // A late answer can't replace newer rows. After a backup the numbers belong to other data.
+    if (flight.waits && typeof ok === 'object' && ok !== null && 'rows' in ok && typeof ok['at'] === 'number'
+      && (!wasOnItsWay || !this.has(flight.net) || ok['at'] >= flight.net.shownAt)) {
+      flight.net.shownAt = ok['at']
+      flight.net.shown = this.data.events.slice(0, ok['at'])
+    }
+    if (flight.waits) {
+      this.#tell(flight.net)
+      // A view answered before the move and delivered after its answer must not undo that answer.
+      const { op } = flight.call
+      if (wasOnItsWay && typeof op === 'object' && 'view' in op && typeof ok === 'object' && ok !== null && 'id' in ok) {
+        const id = op.view.id
+        const now = this.idNow(id)
+        if (now && ok['id'] !== now && flight.net.moved.get(id) === now) flight.net.lateAfterMove.set(id, now)
+      }
+      if (typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'move_to_team' in op.owner) {
+        for (const id of op.owner.move_to_team.ids) {
+          const now = this.idNow(id)
+          if (now) flight.net.moved.set(id, now)
+        }
+      }
+      this.#asked(flight, true)
+      flight.resolve(said)
+    }
+    flight.waits = false
+  }
+
+  /** What the server says to a call at this moment. */
+  #say(flight: Flight): Reply | Error {
     try {
       const ok = this.#answer(flight)
-      this.#fate(flight, 'done')
-      if (flight.waits && typeof ok === 'object' && ok !== null && 'rows' in ok && typeof ok['at'] === 'number') {
-        flight.net.shownAt = ok['at']
-        flight.net.shown = this.data.events.slice(0, ok['at'])
-      }
-      if (flight.waits) {
-        this.#tell(flight.net)
-        flight.resolve({ ok, notice: null, life: `life-${String(this.life)}`, newest: this.#newest() })
-      }
-      flight.waits = false
+      return { ok, notice: null, life: `life-${String(this.life)}`, newest: this.#newest() }
     } catch (why) {
-      this.#fate(flight, 'refused', why instanceof Error ? why.message : 'odd')
-      this.#fail(flight, why instanceof Error ? why : new Error('odd'))
+      return why instanceof Error ? why : new Error('odd')
     }
+  }
+
+  /** A question is answered now, and the answer is on its way for a while: it arrives with
+      `deliver`, and says what was there now. Not for what changes something. */
+  answerNow(flight: Flight) {
+    if (flight.said !== undefined || kindOf(flight.call.op) === 'changes' || !this.flights.includes(flight)) return
+    if (!this.alive || flight.life !== this.life) return
+    flight.said = this.#say(flight)
+  }
+
+  /** The server runs into a fault with a call, and says so. `done`: it did it all the same. */
+  fault(flight: Flight, done: boolean) {
+    if (!this.alive || flight.life !== this.life) {
+      this.lose(flight, false)
+      return
+    }
+    if (!this.#take(flight)) return
+    if (done) {
+      const said = this.#say(flight)
+      this.#fate(flight, said instanceof Error ? 'refused' : 'done, answer lost', said instanceof Error ? said.message : undefined)
+    } else this.#fate(flight, 'lost on the way')
+    this.#fail(flight, this.#no(500, 'Nonlinear ran into a fault. Look whether what you asked for was done before you ask again.'))
   }
 
   #fate(flight: Flight, fate: World['fates'][number]['fate'], says?: string) {
@@ -186,8 +245,14 @@ export class World {
   }
 
   #fail(flight: Flight, why: Error) {
+    if (flight.waits) this.#asked(flight, why instanceof Refused)
     if (flight.waits) flight.reject(why)
     flight.waits = false
+  }
+
+  /** Notes whether the window heard what it last asked about the page of an issue. */
+  #asked({ call: { op }, net }: Flight, heard: boolean) {
+    if (typeof op === 'object' && 'view' in op) net.heardOf.set(op.view.id, heard)
   }
 
   /** Says to each stream what it hasn't heard, and gives a sign of life. */
@@ -276,14 +341,17 @@ export class World {
   // ---- What agents do, beside the window ----
 
   agentCreates(): string {
-    const id = `TST-${String(this.data.nextIssue++)}`
+    const number = this.data.nextIssue++
+    const id = `TST-${String(number)}`
     this.data.rows.set(id, newRow(id, { title: `Issue ${id} of life ${String(this.life)}` }))
     this.data.descriptions.set(id, '')
+    this.data.issueOf.set(id, number)
+    this.data.idOf.set(number, id)
     this.#event('issue.create', id, null)
     return id
   }
 
-  agentEdits(id: string, field: 'title' | 'priority' | 'status', to: JsonValue) {
+  agentEdits(id: string, field: 'title' | 'priority' | 'status' | 'area', to: JsonValue) {
     const row = this.data.rows.get(id)
     if (!row) return
     this.data.rows.set(id, { ...row, [field]: to })
@@ -294,6 +362,12 @@ export class World {
     if (!this.data.rows.has(id)) return
     this.data.descriptions.set(id, text)
     this.#event('issue.description', id, null)
+  }
+
+  /** The ID that an issue has now, by any that it ever had. */
+  idNow(id: string): string | undefined {
+    const now = this.data.idOf.get(this.data.issueOf.get(id) ?? -1)
+    return now !== undefined && this.data.rows.has(now) ? now : undefined
   }
 
   agentTrashes(id: string) {
@@ -354,7 +428,8 @@ export class World {
     if (typeof op !== 'object') return null
     if ('edit' in op) return this.#edit(op.edit)
     if ('comment' in op) {
-      const { id, body } = op.comment
+      const id = this.idNow(op.comment.id) ?? op.comment.id
+      const { body } = op.comment
       const row = this.data.rows.get(id)
       if (!row) throw this.#no(404, `There is no ${id}.`)
       if (body.trim() === '') throw this.#no(400, 'A comment needs some words.')
@@ -366,15 +441,17 @@ export class World {
       return number
     }
     if ('owner' in op && typeof op.owner === 'object' && 'place' in op.owner) {
-      const { id, from, status } = op.owner.place
+      const { from, status } = op.owner.place
+      const id = this.idNow(op.owner.place.id) ?? op.owner.place.id
       const row = this.data.rows.get(id)
       if (!row) throw this.#no(404, `There is no ${id}.`)
       if (row.status !== from && row.status !== status) {
-        throw this.#no(409, `${id} has another status by now, so nothing was saved.`, { what: id, field: 'status', now: row.status, changed: { issue: id } })
+        throw this.#no(409, `${id} has another status by now, so nothing was saved.`, { what: id, field: 'status', now: row.status, changed: { issue: op.owner.place.id } })
       }
       this.data.rows.set(id, { ...row, status })
       return [this.#event('issue.status', id, null)]
     }
+    if ('owner' in op && typeof op.owner === 'object' && 'move_to_team' in op.owner) return this.#move(op.owner.move_to_team.ids, op.owner.move_to_team.team)
     if ('window' in op && typeof op.window === 'object' && 'set_pref' in op.window) {
       const { key, value } = op.window.set_pref
       if (key.startsWith('draft.')) throw this.#no(400, 'A draft is kept with `set_draft`, which says what its window believes is there.')
@@ -406,11 +483,52 @@ export class World {
     return null
   }
 
+  /** Issues go to another team, and each gets the ID that it has there: the one that it had
+      there before, or the next one. What was begun to be written for it goes along, and nothing
+      of that is written over. */
+  #move(ids: readonly string[], team: string): JsonValue {
+    const moving = ids.map((id) => ({ asked: id, from: this.idNow(id) }))
+    for (const { asked, from } of moving) if (from === undefined) throw this.#no(404, `There is no ${asked}.`)
+    const issues: JsonValue[] = []
+    const events: number[] = []
+    for (const { from = '' } of moving) {
+      const row = this.data.rows.get(from)
+      const issue = this.data.issueOf.get(from)
+      if (!row || issue === undefined || row.team === team) continue
+      const before = [...this.data.issueOf].find(([id, its]) => its === issue && id.startsWith(`${team}-`))?.[0]
+      const to = before ?? `${team}-${String(this.data.nextIssue++)}`
+      this.data.issueOf.set(to, issue)
+      this.data.idOf.set(issue, to)
+      this.data.rows.delete(from)
+      this.data.rows.set(to, { ...row, id: to, team })
+      this.data.descriptions.set(to, this.data.descriptions.get(from) ?? '')
+      this.data.descriptions.delete(from)
+      this.data.comments = this.data.comments.map((one) => (one.issue === from ? { ...one, issue: to } : one))
+      this.#event('issue.move', from, null)
+      events.push(this.#event('issue.move', to, null))
+      for (const [key, draft] of [...this.data.drafts]) {
+        if (!key.startsWith(`draft.${from}.`)) continue
+        const there = `draft.${to}.${key.slice(`draft.${from}.`.length)}`
+        const [kept, comes] = [textOf(this.data.drafts.get(there)?.value ?? null), textOf(draft.value)]
+        const text = kept === null || kept.trim() === '' ? comes : kept.split('\n').includes(comes ?? '') ? kept : `${kept}\n\n${comes ?? ''}`
+        this.data.drafts.delete(key)
+        this.data.drafts.set(there, { key: there, value: { from: '', ...(draft.value as object), text }, at: clock.now() })
+        this.#event('draft.set', null, 'drafts', key)
+        this.#event('draft.set', null, 'drafts', there)
+      }
+      issues.push({ from, to, left_project: null, left_labels: [], hidden_status: null })
+    }
+    return { events, issues }
+  }
+
   /** All of it or nothing: first everything is looked at, then everything is written. */
   #edit(edits: readonly Edit[]): JsonValue {
     const named = new Set<string>()
+    // An empty text and none look the same to whoever saw them.
+    const shown = (value: JsonValue) => JSON.stringify(value === '' ? null : value)
+    const idOf = (what: Edit['what']) => ('issue' in what ? (this.idNow(what.issue) ?? what.issue) : '')
     for (const { what, changes } of edits) {
-      const id = 'issue' in what ? what.issue : ''
+      const id = idOf(what)
       const row = this.data.rows.get(id)
       if (!row) throw this.#no(404, `There is no ${id}.`)
       for (const { field, from, to } of changes) {
@@ -420,14 +538,14 @@ export class World {
           throw this.#no(400, `A title has 1 to ${String(LONGEST_TITLE)} characters.`)
         }
         const now: JsonValue = field === 'description' ? (this.data.descriptions.get(id) ?? '') : ((row as unknown as Record<string, JsonValue>)[field] ?? null)
-        if (JSON.stringify(now) !== JSON.stringify(from) && JSON.stringify(now) !== JSON.stringify(to)) {
+        if (shown(now) !== shown(from) && shown(now) !== shown(to)) {
           throw this.#no(409, `${id} has another ${field} by now, so nothing was saved.`, { what: id, field, now, changed: what })
         }
       }
     }
     const events: number[] = []
     for (const { what, changes } of edits) {
-      const id = 'issue' in what ? what.issue : ''
+      const id = idOf(what)
       for (const { field, to } of changes) {
         const row = this.data.rows.get(id)
         if (!row) continue
@@ -440,18 +558,36 @@ export class World {
     return events
   }
 
+  view(asked: string): IssueView | undefined {
+    const id = this.idNow(asked)
+    const row = id && this.data.rows.get(id)
+    if (!row) return undefined
+    const statusOf = (number: number) => fewBasics.teams[0]?.statuses.find((one) => one.id === number)
+    const status = statusOf(row.status)
+    // The first two issues are related, also after one of them moves.
+    const other = this.data.issueOf.get(row.id) === 1 ? 2 : this.data.issueOf.get(row.id) === 2 ? 1 : 0
+    const link = this.data.rows.get(this.data.idOf.get(other) ?? '')
+    return {
+      id: row.id, team: row.team, title: row.title, description: this.data.descriptions.get(row.id) ?? '', priority: row.priority,
+      type: row.type, stuck: null, stuck_at: null, stuck_by: null, estimate: null, due_on: row.due_on,
+      project: row.project, parent: row.parent, claim: null, needs_owner: false, blocked_by: [], attachments: [],
+      proof_level: 'checks', own_proof_level: null, owner_accepts: false, outside: row.outside, handoffs: [], asks: [],
+      waiting: false, branch_name: '', created_by: 'owner', created_at: row.created_at, updated_at: row.updated_at,
+      area: row.area, status: status?.name ?? '', status_kind: status?.kind ?? '', labels: [], owners: [], done_means: [], touches: [],
+      comments: this.data.comments.filter(({ issue }) => issue === id).map(({ id: number, body }) => ({
+        id: number, body, author: 'owner', kind: 'comment', at: number, outside: false, attachment: null, gone_file: null,
+      })),
+      links: link ? [{ kind: 'related', issue: link.id, title: link.title, status: statusOf(link.status)?.name ?? '', open: link.status !== 4, outside: false }] : [],
+      finished_at: null,
+    }
+  }
+
   #look(op: Op): JsonValue {
     if (typeof op !== 'object') return null
     if ('view' in op) {
-      const { id } = op.view
-      const row = this.data.rows.get(id)
-      if (!row) throw this.#no(404, `There is no ${id}.`)
-      const comments = this.data.comments.filter(({ issue }) => issue === id).map(({ id: number, body }) => ({ id: number, body }))
-      return {
-        id, team: row.team, title: row.title, description: this.data.descriptions.get(id) ?? '', priority: row.priority,
-        status: 'Status todo', status_kind: 'todo', labels: [], owners: [], done_means: [], touches: [], comments,
-        finished_at: null,
-      }
+      const view = this.view(op.view.id)
+      if (!view) throw this.#no(404, `There is no ${op.view.id}.`)
+      return view
     }
     if (!('window' in op)) return null
     const asked = op.window
@@ -538,6 +674,11 @@ export class Net implements Carrier {
   readonly sent: Call[] = []
   /** Its stream stays open and says nothing, as when the Mac has slept. */
   stalled = false
+  /** Whether it got an answer to the last question about the page of an issue that ended, by
+      the ID that it asked with. */
+  heardOf = new Map<string, boolean>()
+  moved = new Map<string, string>()
+  lateAfterMove = new Map<string, string>()
   /** The last event that its stream told it of. */
   heardAt = 0
   /** The newest event of which it got rows, which is what it can show. And all events up to

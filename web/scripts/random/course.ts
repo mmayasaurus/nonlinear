@@ -7,6 +7,8 @@
 
 import { advance, clock, jump, settle } from './clock.ts'
 import { kindOf } from '../../src/store/calls.ts'
+import { changesOf, draftPlace, textOf } from '../../src/store/ops.ts'
+import { same } from '../../src/store/shown.ts'
 import { Store, type Unsaved } from '../../src/store/store.ts'
 import { words } from '../../src/store/words.ts'
 import type { IssueView } from '../../src/wire/IssueView.ts'
@@ -69,7 +71,8 @@ export function tapeOf(seed: number, steps: number): Tape {
 interface Typed {
   token: string
   win: string
-  how: 'title' | 'description' | 'comment' | 'draft'
+  /** `field`: typed into the field of a title or an area, and saved from there. */
+  how: 'title' | 'description' | 'comment' | 'draft' | 'field'
   /** A later text of the same window in the same place replaces it. Nothing for a comment. */
   place: string
   step: number
@@ -115,6 +118,7 @@ interface Win {
 
 export interface Broken {
   rule: 'lost' | 'twice' | 'kept but never there' | 'other data' | 'sent before asking' | 'held back and sent all the same' | 'shown is not what is there' | 'waits' | 'grows' | 'lost at closing' | 'refused at closing' | 'threw' | 'gone from a draft'
+    | 'put away and still in its field' | 'written under an ID of before' | 'posted and still a draft' | 'saved over the wrong text' | 'saved another window’s draft' | 'left without saving' | 'wrong issue in the question'
   what: string
 }
 
@@ -133,7 +137,9 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
   const wins: Win[] = []
   const typed = new Map<string, Typed>()
   const broken: Broken[] = []
-  const sentAsComment = new Set<string>()
+  /** Each draft that somebody sent as a comment, by its text: from which window, for which
+      issue as that window called it, and at which step. */
+  const sentAsComment = new Map<string, { win: Win; about: string; step: number; kept: boolean }>()
   let tokens = 0
   let step = 0
   /** The last step at which the server came back with older data. */
@@ -198,9 +204,12 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     )
   }
 
-  world.onDone = ({ net, op, request, life, sent }) => {
+  world.onDone = ({ net, op, request, life, sent, before }) => {
     const win = wins.find(({ name }) => name === net)
     say(`  the server of start ${String(life)} does for ${net}: ${JSON.stringify(op).slice(0, 110)} (request ${request.slice(-4)})`)
+    // A move can have taken the draft along already. Writing that same draft again
+    // changes nothing and puts no words into the backup that it didn't have.
+    if (before === world.at && typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'set_draft' in op.window) return
     // Not what an edit expects to find: that is what the window showed, whoever typed it.
     for (const token of writtenBy(op)) {
       const one = typed.get(token)
@@ -278,8 +287,13 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
   const isWrite = ({ call }: Flight) => kindOf(call.op) === 'changes'
   const deliverReads = (r: number) => {
     for (const flight of world.flights.filter((one) => !isWrite(one) && !one.net.stalled)) {
-      if (how.trace && process.env['READS'] !== undefined) say(`    ${r < 0.03 ? 'lost' : 'answered'}: ${flight.net.name} ${JSON.stringify(flight.call.op).slice(0, 80)} (sent to start ${String(flight.life)})`)
+      // Now and then one is answered at once and arrives some steps later, after others that
+      // were asked later: answers come in any order.
+      const own = (r * 89 + flight.n * 0.618) % 1
+      const isLate = flight.said === undefined && r >= 0.03 && own < 0.12
+      if (how.trace && process.env['READS'] !== undefined) say(`    ${r < 0.03 ? 'lost' : isLate ? 'answered, and on its way' : 'answered'}: ${flight.net.name} ${JSON.stringify(flight.call.op).slice(0, 80)} (sent to start ${String(flight.life)})`)
       if (r < 0.03) world.lose(flight, false)
+      else if (isLate) world.answerNow(flight)
       else world.deliver(flight)
     }
   }
@@ -296,20 +310,90 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
   }
 
   const act = async (r: number[]) => {
-    const [a = 0, b = 0, c = 0, d = 0, e = 0] = r
+    const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0] = r
     const live = wins.filter(({ isOpen }) => isOpen)
     // Nobody types into a window before it shows anything: <StoreProvider> draws nothing until then.
     const there = live.filter(({ watches }) => watches)
     const win = a < 0.58 ? there[Math.floor(b * there.length)] : live[Math.floor(b * live.length)]
     const ids = win ? win.store.rows().map(({ id }) => id) : []
     const id = ids[Math.floor(c * ids.length)]
-    if (a < 0.14) {
+    if (a < 0.14 && f > 0.7) {
+      // Typed into the field of a title or of an area, and saved from there or left for later.
+      if (!win || id === undefined) return
+      const field = d < 0.5 ? 'title' : 'area'
+      const row = win.store.row(id)
+      const what = { issue: id }
+      const shown = row?.[field] ?? ''
+      if (f > 0.94) {
+        const draft = win.store.drafts(id).drafts[field]
+        if (!draft) return
+        say(`${win.name} leaves the ${field} of ${id}`)
+        const sent = win.store.saveField(what, field, 'typed')
+        const mine = typed.get(draft.text)
+        if (mine?.win === win.name && mine.how === 'field' && !mine.promise && !mine.letGo) {
+          if (sent) follow(mine.token, sent)
+          else if (mine.losses === win.lost.length && draft.text !== draft.from && !win.store.unsaved().some((one) => one.needsYou && writtenBy(one.op).includes(mine.token))) {
+            breaks('left without saving', `${win.name} left ${id}.${field} with ${mine.token} and nothing was sent or said`)
+          }
+        } else sent?.catch(() => undefined)
+        // Leaving submits the words in the field over an intervening title choice.
+        if (sent) for (const old of typed.values()) {
+          if (old.win === win.name && old.place === `${id} ${field}` && old.how === 'title' && !old.letGo) old.letGo = 'the field was submitted'
+        }
+        if (sent && tokensIn(draft.text).some((token) => typed.get(token)?.win !== win.name)) {
+          breaks('saved another window’s draft', `${win.name} sent ${draft.text} on leaving ${id}.${field}`)
+        }
+        return
+      }
+      const place = `${id} ${field}`
+      // Replacing what this window sees also replaces a draft written in another window.
+      for (const old of tokensIn(win.store.drafts(id).drafts[field]?.text)) {
+        const previous = typed.get(old)
+        if (previous?.how === 'field' && previous.promise === undefined) previous.letGo = 'typed over'
+      }
+      const token = type(win, 'field', place)
+      const saves = e < 0.4 ? 'typed' : e < 0.85 ? 'shown' : undefined
+      say(`${win.name} types into the ${field} of ${id}: ${token}, ${saves === undefined ? 'and leaves it there' : saves === 'typed' ? 'and leaves the field' : 'and presses Enter'}`)
+      const first = win.store.drafts(id).drafts[field]?.from ?? shown
+      win.store.write(id, field, token, shown)
+      const sent = saves && win.store.saveField({ issue: id }, field, saves)
+      if (!sent) return
+      follow(token, sent)
+      if (f < 0.82 || !win.store.unsaved().some((one) => !one.needsYou && writtenBy(one.op).includes(token))) return
+      // A second save before the first answer, sometimes back to the starting text.
+      const back = f < 0.88
+      const next = back ? first : type(win, 'field', place)
+      if (back) Object.assign(typed.get(token) ?? {}, { letGo: 'typed back' })
+      say(`${win.name} saves ${id}.${field} again: ${next}`)
+      win.store.write(id, field, next, token)
+      const again = win.store.saveField(what, field, 'shown')
+      if (again && !back) follow(next, again)
+      else again?.catch(() => undefined)
+      const last = win.store.unsaved().flatMap(({ op }) => changesOf(op)).findLast((one) => same(one.what, what) && one.change.field === field)
+      if (last?.change.from !== token || last.change.to !== next) breaks('saved over the wrong text', `${id}.${field} should go from ${token} to ${next}`)
+    } else if (a < 0.14 && f < 0.3 && ids.length > 1) {
+      // The titles of two issues in one call. Either can be the one that somebody else changed.
+      if (!win || id === undefined) return
+      const other = ids[(ids.indexOf(id) + 1 + Math.floor(d * (ids.length - 1))) % ids.length] ?? id
+      const edits = [id, other].map((one) => {
+        const to = type(win, 'title', `${one} title`)
+        return { what: { issue: one }, changes: [{ field: 'title' as const, from: win.store.row(one)?.title ?? '', to }] }
+      })
+      say(`${win.name} titles of ${id} and ${other} at once: ${edits.map(({ changes: [change] }) => String(change?.to)).join(', ')}`)
+      const sent = win.store.edit(edits)
+      for (const token of writtenBy(edits)) follow(token, sent)
+    } else if (a < 0.14) {
       if (!win || id === undefined) return
       const from = win.store.row(id)?.title ?? ''
       let to = type(win, 'title', `${id} title`)
       if (d < 0.12) to = to.padEnd(LONGEST_TITLE + 5, '!')
       say(`${win.name} title of ${id}: ${JSON.stringify(from)} -> ${to.slice(0, 20)}`)
       follow(tokensIn(to)[0] ?? '', win.store.edit([{ what: { issue: id }, changes: [{ field: 'title', from, to }] }]))
+    } else if (a < 0.2 && f < 0.3) {
+      if (!win || id === undefined) return
+      const team = id.startsWith('TST-') ? 'OTH' : 'TST'
+      say(`${win.name} moves ${id} to the team ${team}`)
+      win.store.call({ owner: { move_to_team: { ids: [id], team } } }).catch(() => undefined)
     } else if (a < 0.2) {
       if (!win || id === undefined) return
       if (how.places && d > 0.5) {
@@ -340,7 +424,12 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       say(`${win.name} comment on ${id}: ${body}`)
       follow(body, win.store.call({ comment: { id, body } }))
     } else if (a < 0.44) {
-      if (!win || id === undefined) return
+      if (!win) return
+      // Now and then on one of the two pages that are open, under the ID that the page was
+      // opened with: its issue can be in another team by now.
+      const open = c < 0.5 ? 'TST-1' : 'TST-2'
+      const id = f < 0.35 && win.watches && win.net.heardOf.get(open) === true ? open : ids[Math.floor(c * ids.length)]
+      if (id === undefined) return
       const name = d < 0.7 ? 'comment' : 'description'
       // Half of the time somebody writes on in what the field shows, whichever window wrote
       // that. Else they begin anew, and see what they take out of the field.
@@ -355,25 +444,35 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       const token = type(win, 'draft', `draft.${id}.${name}`, !writesOn)
       const text = writesOn ? `${shown} ${token}` : token
       say(`${win.name} ${writesOn ? 'writes on in' : 'writes'} the draft ${id}.${name}: ${text}`)
+      // Whether the window has heard all that there is to hear about what this issue is called.
+      const asks = world.flights.some((one) => one.net === win.net && (!isWrite(one) || JSON.stringify(one.call.op).includes('move_to_team')))
+      const movedHere = win.net.lateAfterMove.get(id) === world.idNow(id) && win.net.lateAfterMove.has(id)
+      const knows = world.alive && !win.net.stalled && win.store.standing().is === 'here' && win.net.heardAt === world.at && (!asks || (movedHere && win.net.heardOf.get(id) === true)) && win.net.heardOf.get(id) !== false
       win.store.write(id, name, text)
+      const [now, kept] = [world.idNow(id), win.store.allDrafts().find((one) => one.text.includes(token))?.about]
+      if (knows && now !== undefined && kept !== now) {
+        breaks('written under an ID of before', `${token}: ${win.name} wrote it for ${id}, which is ${now}, and keeps it for ${String(kept)}, though it had heard all about that`)
+      }
     } else if (a < 0.48) {
       if (!win) return
       // Nobody presses "Comment" twice for the same words: the form says that it is saving.
       const line = win.store.allDrafts().find(({ name, text }) => name === 'comment' && !sentAsComment.has(text))
       if (!line) return
-      sentAsComment.add(line.text)
+      const form = { win, about: line.about, step, kept: false }
+      sentAsComment.set(line.text, form)
       // They see what the window shows now, and send it into that.
       for (const token of tokensIn(line.text)) Object.assign(typed.get(token) ?? {}, { anew: true })
       const { about, text } = line
       say(`${win.name} sends the draft ${about}.comment as a comment: ${text}`)
       const { store } = win
-      store.call({ comment: { id: about, body: text } }).then(
-        () => {
-          // As AGENTS.md says it: with the text that was sent, and without looking.
-          if (how.plainThen || store.drafts(about).drafts['comment']?.text === text) store.putAway(about, 'comment', text)
-        },
-        () => undefined,
-      )
+      // As a form does it with `useSend`: what is to happen once the comment is posted goes
+      // with the change. The form itself may be long gone by then.
+      const sent = store.send({ comment: { id: about, body: text } }, () => {
+        form.kept = true
+        // As AGENTS.md says it: with the text that was sent, and without looking.
+        if (how.plainThen || store.drafts(about).drafts['comment']?.text === text) store.putAway(about, 'comment', text)
+      })
+      sent.answer.catch(() => undefined)
     } else if (a < 0.5) {
       if (!win) return
       say(`${win.name} chooses list.height`)
@@ -399,9 +498,14 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
         }
         say(`an agent sets the priority of ${about}`)
         world.agentEdits(about, 'priority', Math.floor(e * 5))
+      } else if (d < 0.65 && f < 0.4 && about !== undefined) {
+        say(`an agent sets the area of ${about}`)
+        world.agentEdits(about, 'area', e < 0.3 ? null : `area ${String(world.at)}`)
       } else if (d < 0.65) {
-        say(`an agent describes ${e < 0.5 ? 'TST-1' : 'TST-2'}`)
-        world.agentDescribes(e < 0.5 ? 'TST-1' : 'TST-2', `described by an agent at ${String(world.at)}`)
+        const described = world.idNow(e < 0.5 ? 'TST-1' : 'TST-2')
+        if (described === undefined) return
+        say(`an agent describes ${described}`)
+        world.agentDescribes(described, `described by an agent at ${String(world.at)}`)
       } else if (d < 0.85) {
         if (world.data.rows.size < 9) say(`an agent creates ${world.agentCreates()}`)
       } else if (about !== undefined && world.data.rows.size > 2) {
@@ -415,6 +519,9 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       if (d < 0.75) {
         say(`arrives and is answered: ${flight.net.name} ${JSON.stringify(flight.call.op).slice(0, 90)}`)
         world.deliver(flight)
+      } else if (f < 0.3) {
+        say(`the server runs into a fault${e < 0.5 ? ', and has done it all the same' : ''}: ${flight.net.name} ${JSON.stringify(flight.call.op).slice(0, 90)}`)
+        world.fault(flight, e < 0.5)
       } else {
         say(`${e < 0.5 ? 'is done, and its answer is lost' : 'never arrives'}: ${flight.net.name} ${JSON.stringify(flight.call.op).slice(0, 90)}`)
         world.lose(flight, e < 0.5)
@@ -519,18 +626,37 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     if (one.state === 'changed' && d < 0.6) {
       const which = e < 0.4 ? 'mine' : e < 0.8 ? 'theirs' : 'both'
       say(`${win.name} answers ${which} for ${JSON.stringify(one.both)}`)
+      // The question is about one field of one thing. What else the call changes goes on.
+      const { both } = one
+      const asked = changesOf(one.op).find(({ what, change }) => change.field === both?.field && same(what, both.what))
+      if (both && (!asked || both.mine !== asked.change.to)) {
+        breaks('wrong issue in the question', JSON.stringify(both))
+      }
       one.answer(which)
       if (stillThere()) return
-      for (const token of inIt) {
+      for (const token of which === 'theirs' && asked ? writtenBy(asked.change) : inIt) {
         const text = typed.get(token)
         if (!text) continue
         if (which === 'theirs') text.letGo = 'theirs'
         else text.again = true
+        if (which !== 'theirs' || text.how !== 'field' || !asked) continue
+        // What was typed into a field and lost is out of that field, and Enter doesn't send it
+        // once more over what was just chosen to stay.
+        const about = `${token} (${win.name}, step ${String(text.step)}, the ${asked.change.field} of ${JSON.stringify(asked.what)})`
+        if (hasDraft(win, token)) breaks('put away and still in its field', `${about}: its owner kept what was there, and it still stands in the field`)
+        const before = new Set(win.store.unsaved().map(({ key }) => key))
+        win.store.saveField(asked.what, asked.change.field, 'shown')?.catch(() => undefined)
+        if (win.store.unsaved().some(({ key, op }) => !before.has(key) && writtenBy(op).includes(token))) {
+          breaks('put away and still in its field', `${about}: its owner kept what was there, and Enter sends it again`)
+        }
       }
     } else if (d < 0.8) {
       say(`${win.name} sends again: ${one.state}, ${one.says.slice(0, 60)}`)
       one.again()
-      if (!stillThere()) for (const token of inIt) Object.assign(typed.get(token) ?? {}, { again: true })
+      // After a fault the same request stays in line, now on its way again.
+      if (!win.store.unsaved().some((now) => now.key === one.key && now.needsYou)) {
+        for (const token of inIt) Object.assign(typed.get(token) ?? {}, { again: true })
+      }
     } else {
       say(`${win.name} lets go: ${one.state}, ${one.says.slice(0, 60)}`)
       one.drop()
@@ -619,6 +745,20 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       breaks('gone from a draft', `${one.token} (${one.win}, step ${String(one.step)}, ${one.place}): in no draft, in no comment, and no window says so`)
     }
 
+    // A posted comment must run the form’s callback, however long it took
+    // and whatever was said in between. Not if its owner let the change go, or still has it in
+    // the list, or went back to older data since.
+    for (const [text, { win, about, step: sentAt, kept: wasKept }] of sentAsComment) {
+      if (!win.isOpen || win.store.standing().is !== 'here' || sentAt <= olderAt) continue
+      if (!world.data.comments.some(({ body }) => body === text)) continue
+      const letGo = tokensIn(text).some((token) => typed.get(token)?.letGo === 'let go')
+      const isListed = win.store.unsaved().some(({ op }) => JSON.stringify(op).includes(JSON.stringify(text)))
+      const { drafts, states } = win.store.drafts(about)
+      if (!wasKept && !letGo && !isListed && drafts['comment']?.text === text && states['comment']?.state === 'saved') {
+        breaks('posted and still a draft', `${JSON.stringify(text)} (${win.name}, step ${String(sentAt)}, ${about}): it is a comment, and the field still has it as a draft`)
+      }
+    }
+
     for (const win of wins.filter(({ isOpen }) => isOpen)) {
       const { store, name } = win
       const standing = store.standing().is
@@ -647,29 +787,33 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       }
       for (const id of ['TST-1', 'TST-2']) {
         const view = store.answered({ view: { id } }).answer as unknown as IssueView | undefined
-        const row = world.data.rows.get(id)
-        if (!row) continue
-        const description = world.data.descriptions.get(id)
-        if (!win.watches) continue
-        if (!view) breaks('shown is not what is there', `${name} has nothing about ${id}`)
-        else if (view.title !== row.title || view.description !== description) {
-          breaks('shown is not what is there', `${name} shows ${id} as ${JSON.stringify([view.title, view.description])}, there is ${JSON.stringify([row.title, description])}`)
+        const expected = world.view(id)
+        if (win.watches && !same(view, expected)) {
+          breaks('shown is not what is there', `${name} shows ${id} as ${JSON.stringify(view)}, there is ${JSON.stringify(expected)}`)
         }
       }
       for (const [key, { value }] of world.data.drafts) {
         const text = (value as { text?: string } | null)?.text ?? ''
-        const [, about = '', part = ''] = /^draft\.(.*)\.([^.]*)$/.exec(key) ?? []
-        const seen = store.drafts(about).drafts[part]?.text
+        const { about, name: part } = draftPlace(key)
+        const seen = store.allDrafts().find((line) => line.about === about && line.name === part)?.text
         // Not if the window says that something about this draft isn't saved, such as putting it away.
         const isListed = store.unsaved().some(({ op }) => JSON.stringify(op).includes(JSON.stringify(key)))
         if (seen !== text && !isListed && !tokensIn(seen).some((token) => shows(win, token))) {
           breaks('shown is not what is there', `${name} shows the draft ${key} as ${JSON.stringify(seen)}, there is ${JSON.stringify(text)}`)
         }
       }
-      for (const { about, name: part, text } of store.allDrafts()) {
+      for (const { about, name: part, text, at } of store.allDrafts()) {
         const there = (world.data.drafts.get(`draft.${about}.${part}`)?.value as { text?: string } | undefined)?.text
-        const state = store.drafts(about).states[part]?.state
-        if (state === 'saved' && there !== text) breaks('shown is not what is there', `${name} says that the draft ${about}.${part} is saved as ${JSON.stringify(text)}, there is ${JSON.stringify(there)}`)
+        // allDrafts names the actual key. The field follows the issue to its current ID.
+        if (at !== null && there !== text) breaks('shown is not what is there', `${name} has a saved time for ${about}.${part} but the words differ`)
+        const shown = store.drafts(about)
+        const id = world.idNow(about) ?? about
+        const current = world.data.drafts.get(`draft.${id}.${part}`)?.value
+        // A window opened after a move may know the draft by its own key only.
+        const words = shown.drafts[part]?.text
+        if (shown.states[part]?.state === 'saved' && words !== there && words !== textOf(current)) {
+          breaks('shown is not what is there', `${name} says that the draft ${id}.${part} is saved as ${JSON.stringify(shown.drafts[part])}, there is ${JSON.stringify(current)}`)
+        }
       }
       if (mine.size === 0 && store.pref('list.height') !== world.data.prefs['list.height']) {
         breaks('shown is not what is there', `${name} shows list.height as ${JSON.stringify(store.pref('list.height'))}, there is ${JSON.stringify(world.data.prefs['list.height'])}`)

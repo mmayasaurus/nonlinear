@@ -1634,3 +1634,63 @@ async fn which_account_and_which_hooks() {
     assert!(!list[0].added && list[1].added);
     assert!(!home.join(".claude/settings.json").exists());
 }
+
+#[tokio::test]
+async fn the_window_can_save_three_full_texts_in_one_draft() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let from = "a".repeat(nonlinear_wire::MAX_TEXT);
+    let mut there = None;
+    for letter in ["b", "c"] {
+        let text = letter.repeat(nonlinear_wire::MAX_TEXT);
+        let write = WindowOp::SetDraft {
+            key: "draft.TST-1.description".into(),
+            there,
+            value: json!({ "from": from, "text": text }),
+        };
+        let _: Value = ask(&s, &window, Op::Window(write)).await;
+        there = Some(text);
+    }
+}
+
+#[tokio::test]
+async fn a_repeat_after_a_week_tells_the_window_the_comment_was_saved() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let id = s.issue("One").await;
+    let number = Uuid::new_v4();
+    let op = json!({"comment": {"id": id, "body": "Once."}});
+    s.repeat(&window, number, op.clone()).await.ok();
+    s.clock.advance(8 * 24 * 60 * 60 * 1000);
+    s.store.forget_old_replies().unwrap();
+    let repeat = s.repeat(&window, number, op).await;
+    assert_eq!(repeat.body["detail"]["done"], true);
+    assert!(repeat.refused(400).contains("That was done on"));
+    assert_eq!(s.store.view_issue(&id).unwrap().comments.len(), 1);
+}
+
+#[tokio::test]
+async fn the_view_and_history_each_name_their_own_moment() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let id: String = ask(&s, &window, file(plain("one"), true, &[])).await;
+    let first = s.store.newest().unwrap().event;
+    let store = Arc::clone(&s.store);
+    let issue = id.clone();
+    let writer = std::thread::spawn(move || {
+        for _ in 0..100 {
+            store.comment(&owner_ctx(), &issue, "Another.").unwrap();
+        }
+    });
+    for _ in 0..40 {
+        let view = s.call(&window, json!({"view": {"id": id}})).await.body;
+        let count = i64::try_from(view["ok"]["comments"].as_array().unwrap().len()).unwrap();
+        assert_eq!(view["newest"]["event"], first + count);
+        let history = s
+            .call(
+                &window,
+                json!({"window":{"history":{"issue":id,"limit":1}}}),
+            )
+            .await
+            .body;
+        assert_eq!(history["newest"]["event"], history["ok"][0]["event"]);
+    }
+    writer.join().unwrap();
+}
