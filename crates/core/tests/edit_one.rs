@@ -541,3 +541,50 @@ fn marking_alone_changes_the_time_and_can_be_undone() {
     b.store.undo(&owner_ctx(), again[0], None).unwrap();
     assert!(view(&b, &id).outside);
 }
+
+#[test]
+fn stand_down_comes_before_outside_labels_and_areas() {
+    let b = Bench::quick();
+    let (a, other) = (b.agent("agent-a", "one"), b.agent("agent-b", "one"));
+    let id = b.issue("One");
+    claim(&b, &a, &id);
+    for field in [
+        change(Field::Labels, json!([]), json!({"add":["New"]})),
+        change(Field::Area, json!(null), json!("New")),
+    ] {
+        let title = change(Field::Title, json!("One"), json!("Two"));
+        let error = nothing_changes(&b, &other.ctx(), |ctx| {
+            b.store
+                .edit_issue(ctx, &id, &[title, field], Default::default(), true)
+        });
+        assert!(matches!(error, CoreError::StandDown { .. }), "{error}");
+    }
+}
+
+#[test]
+fn duplicates_cant_form_a_circle_by_either_door() {
+    let b = Bench::quick();
+    let [a, b2, c] = ["One", "Two", "Three"].map(|name| b.issue(name));
+    let tie = |from, to| b.store.relate(&owner_ctx(), from, "duplicate", to).unwrap();
+    tie(&a, &b2);
+    tie(&b2, &c);
+    for edit in [false, true] {
+        let error = nothing_changes(&b, &owner_ctx(), |ctx| {
+            if edit {
+                b.store.edit_issue(
+                    ctx,
+                    &c,
+                    &urgent(),
+                    [(&[], &[]), (&[], &[]), (std::slice::from_ref(&a), &[])],
+                    false,
+                )
+            } else {
+                b.store.relate(ctx, &c, "duplicate", &a)
+            }
+        });
+        assert_eq!(
+            error.to_string(),
+            "That would make a circle: TST-3 is a duplicate of TST-1, which is a duplicate of TST-2, which is a duplicate of TST-3."
+        );
+    }
+}

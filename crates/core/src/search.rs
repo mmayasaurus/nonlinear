@@ -311,6 +311,7 @@ impl Store {
                         let end = crate::asks::question_end(&question, &choices);
                         let by = format!("crew:{asker}");
                         if let Some(answer) = text.strip_suffix(&end) {
+                            let answer = answer.trim_end_matches(end.as_str());
                             let answer = visible(&fact_body(answer, source.as_deref()));
                             let (excerpt, asked) =
                                 crate::snippets::decision(&answer, &visible(&end), &typed)?;

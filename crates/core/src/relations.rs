@@ -168,13 +168,18 @@ fn insert_relation(tx: &Tx, tie: &Tie) -> Result<(), CoreError> {
     if recorded {
         return Ok(());
     }
-    if *kind == "blocks"
-        && let Some(chain) = blocking_chain(tx.conn, to.id, from.id)?
+    if *kind != "related"
+        && let Some(chain) = chain(tx.conn, kind, to.id, from.id)?
     {
-        let mut message = format!("That would make a circle: {} blocks {}", from.name, to.name);
+        let verb = if *kind == "blocks" {
+            "blocks"
+        } else {
+            "is a duplicate of"
+        };
+        let mut message = format!("That would make a circle: {} {verb} {}", from.name, to.name);
         // The chain starts at `to`, which the message has named already.
         for id in &chain[1..] {
-            message.push_str(", which blocks ");
+            message.push_str(&format!(", which {verb} "));
             message.push_str(&issue_name(tx.conn, *id)?);
         }
         message.push('.');
@@ -247,11 +252,16 @@ pub(crate) fn set_relations(
     Ok(())
 }
 
-/// The shortest way from `start` to `end` along "blocks", both included, if
+/// The shortest way from `start` to `end` along one kind of relation, both included, if
 /// there is one. Finished and trashed issues count: either can come back.
-fn blocking_chain(conn: &Connection, start: i64, end: i64) -> Result<Option<Vec<i64>>, CoreError> {
+fn chain(
+    conn: &Connection,
+    kind: &str,
+    start: i64,
+    end: i64,
+) -> Result<Option<Vec<i64>>, CoreError> {
     let mut statement =
-        conn.prepare("SELECT to_id FROM relations WHERE from_id = ?1 AND kind = 'blocks'")?;
+        conn.prepare("SELECT to_id FROM relations WHERE from_id = ?1 AND kind = ?2")?;
     let mut came_from = HashMap::from([(start, None::<i64>)]);
     let mut waiting = VecDeque::from([start]);
     while let Some(issue) = waiting.pop_front() {
@@ -265,7 +275,7 @@ fn blocking_chain(conn: &Connection, start: i64, end: i64) -> Result<Option<Vec<
             chain.reverse();
             return Ok(Some(chain));
         }
-        for next in statement.query_map([issue], |r| r.get::<_, i64>(0))? {
+        for next in statement.query_map((issue, kind), |r| r.get::<_, i64>(0))? {
             let next = next?;
             came_from.entry(next).or_insert_with(|| {
                 waiting.push_back(next);

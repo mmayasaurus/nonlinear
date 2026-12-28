@@ -44,6 +44,7 @@ impl Store {
             let since = newest_event(tx.conn)?;
             let issue = find_issue(tx.conn, id)?;
             if outside {
+                crate::access::may_change(tx, &issue)?;
                 if !changes
                     .iter()
                     .any(|change| matches!(change.field, Field::Title | Field::Description))
@@ -82,14 +83,12 @@ impl Store {
             let events: Vec<i64> = statement
                 .query_map([since, issue.id], |r| r.get(0))?
                 .collect::<Result<_, _>>()?;
-            // Even an unchanged text can confirm an earlier mark. Keep that first
+            // Even an unchanged text can confirm an earlier mark. Keep each
             // confirmation for undo, without repeating the line in the history.
             if outside
                 && !marked
                 && tx.conn.query_row(
-                    "SELECT coalesce((SELECT before<>after FROM events
-                             WHERE issue_id=?1 AND kind='issue.outside'
-                             ORDER BY id DESC LIMIT 1), 0)",
+                    "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND kind='issue.outside')",
                     [issue.id],
                     |row| row.get::<_, bool>(0),
                 )?
