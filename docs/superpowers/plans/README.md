@@ -23,6 +23,7 @@ Each stage ends with something the owner can use. The order in the design still 
 | [12, chats](2026-12-26-stage-12-chats.md) | drawn and approved, planned. Its first part comes right after 1b and doesn't wait for 1c; the second needs a yes of its own. How long conversations are kept is a task at the end of the first |
 | [13, for everybody](2026-12-27-stage-13-for-everybody.md), added on 2026-12-27 | planned. Easy settings early (its Task 1), a download and updates after the first real use, the setup last |
 | 14, add-ons that people build themselves | no plan yet. An extra after everything else, and nothing waits for it. The design has a few lines about it (2.13) |
+| 15, a Windows version, added on 2026-12-28 | no plan yet. After the Mac version is finished and in real use, and nothing waits for it. The design has a few lines about it (2.13). "Where it runs", Task 13 (the core on Linux) prepares it |
 | [Tools and skills](2026-12-27-tools-and-skills.md), added on 2026-12-27 | planned. Part A (what is there) after 1b, part B (tools through Nonlinear) beside 12b, part C (skills) with 6c, part D (suggestions) last. It takes the place of 9e's Task 14 |
 | [API keys, and agents in the cloud](2026-12-27-api-keys-and-cloud-agents.md), added on 2026-12-27 | planned, not drawn yet. Part A (keys, on this Mac) comes after 12b; part B (the company's cloud) is the second half of stage 10. Both need a yes of their own |
 | [OpenRouter and other services](2026-12-27-openrouter-and-other-services.md), added on 2026-12-27 | planned, not drawn yet. The best one to begin with: its trial costs nothing |
@@ -64,7 +65,7 @@ lane N     finding things: trial done ▸ issues, decisions and comments after 1
 later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each other;  10
            12a ▸ "Automatic" (6c);  12b ▸ instructions (6c);  6b ▸ 6c ▸ 6d, with 11a's 3 and 4 and 9c's 2 to 4 before 6d
            9e's 9 and 10, and 12a ▸ 9e's 10b and 10c;  2, 7 and 12a ▸ 9f's 6b ▸ the first half of its part two ▸ 9g;  10 ▸ 9f's 13b
-last       14, add-ons
+last       14, add-ons  ·  15, a Windows version
 ```
 
 ## Rules for working side by side

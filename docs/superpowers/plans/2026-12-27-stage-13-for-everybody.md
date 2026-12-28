@@ -160,7 +160,7 @@ Read on 2026-12-27. The addresses are at the end.
 - An older version can't read a database that a newer one has changed. So going back means the backup from before.
 - Apple writes the name of the membership into the app.
 - There is no computer of ours that could take a report by itself. That is why none is sent.
-- The app needs macOS 14, because the way in which a hidden window stays awake isn't there before (`docs/notes/window-trial.md`). Windows and Linux: the Dock, the notices, the Keychain and the window are made for the Mac.
+- The app needs macOS 14, because the way in which a hidden window stays awake isn't there before (`docs/notes/window-trial.md`). Windows and Linux: the Dock, the notices, the Keychain and the window are made for the Mac. A Windows version is stage 15, after this one.
 - The words of a key are in no file that Nonlinear writes. The Keychain holds them, and Nonlinear never shows one again. A setup file has an empty place with the company's name there.
 
 ## The attacks first
