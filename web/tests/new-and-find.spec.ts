@@ -388,9 +388,13 @@ test('nothing that was typed is lost by a key or a press', async ({ page }) => {
   await expect(newIssue(page)).toHaveCount(0)
   await press(page, 'Write a new issue')
   await expectAll()
-  // To look at it, and back.
+  // To look at it, and back. Enter in the title goes on to the text from there too.
   await newIssue(page).getByRole('button', { name: 'Preview' }).click()
   await expect(newIssue(page).getByText('And say why.')).toBeVisible()
+  await titleOf(page).focus()
+  await page.keyboard.press('Enter')
+  await expect(textOf(page)).toBeFocused()
+  await newIssue(page).getByRole('button', { name: 'Preview' }).click()
   await newIssue(page).getByRole('button', { name: 'Write' }).click()
   // Another team keeps the words.
   await newIssue(page).getByRole('button', { name: /Team/ }).click()
@@ -662,6 +666,14 @@ test('a line that means something else by now is gone, and several issues have t
   await expect(line(page, 'Put it in the trash')).toHaveCount(0)
   await expect(line(page, /^Inbox/)).toHaveCount(1)
   await page.keyboard.press('Escape')
+  await expect(menu(page)).toHaveCount(0)
+  // A title of 500 letters takes two lines above its lines, and pushes none out of sight.
+  await tryThis(page, { row: { title: 'A long title of many words. '.repeat(18) } })
+  await enter(page, 'Find or do something')
+  expect((await menu(page).getByRole('group').first().getByRole('presentation').first().boundingBox())?.height).toBeLessThan(60)
+  await expect(line(page, /^Change the status/)).toBeInViewport({ ratio: 1 })
+  await page.keyboard.press('Escape')
+  await expect(menu(page)).toHaveCount(0)
 
   // Three issues are selected.
   await tryThis(page, { row: {}, several: true })
@@ -717,6 +729,7 @@ test('a press counts for the line on which it began, or for none', async ({ page
   await down()
   await nowFound(page, 'TST-21', 'TST-32', 'TST-35', 'TST-34')
   await expect(menu(page).getByRole('menuitem')).toHaveCount(6)
+  await expect(line(page, /TST-35/)).toContainText('From outside')
   await page.mouse.up()
   await expect(page.getByText('This would open TST-34')).toBeVisible()
   await expect(page.getByText(/^This would open/)).toHaveCount(1)
@@ -821,6 +834,8 @@ test('Search by keyboard alone: the arrows go through what was found, and Esc go
   await page.keyboard.type('z')
   await expect(hits(page)).toHaveCount(200)
   await expect(page.getByText('These are the first 200. Add a word to find the others.')).toBeVisible()
+  // A title of 500 letters takes two lines, and a hit stays about as high as the others.
+  expect((await hits(page).first().boundingBox())?.height).toBeLessThan(110)
   await expect(page.getByRole('status').getByText('More than 200 found')).toHaveCount(1)
 })
 

@@ -50,7 +50,7 @@ export const rows: readonly IssueRow[] = [
   row(14, 'Two agents can’t claim the same issue', 'progress', { claim: claim('agent-a') }),
   row(21, 'Bring issues over from another tracker', 'progress', { claim: claim('agent-b'), flags: ['stuck'] }),
   row(34, 'Match the tracker’s labels and people to ours', 'progress', { claim: claim('agent-a'), flags: ['running_quiet'] }),
-  row(35, 'Compare both sides and list anything missing', 'todo'),
+  row(35, 'Compare both sides and list anything missing', 'todo', { outside: true }),
   row(32, 'Save a full copy of the old tracker first', 'done', { finished_at: opened - 60 * MINUTE }),
 ]
 

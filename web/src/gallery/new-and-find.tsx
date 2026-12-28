@@ -158,7 +158,7 @@ function useTried(): Tried {
 /** What Search finds for these words. */
 function foundFor(words: string, { many, reported = false }: Tried): SearchHit[] {
   const fit = hits.filter((hit) => hasWords(`${titleOf(hit)} ${hit.snippet}`, words))
-  const all = many === undefined ? fit : Array.from({ length: many }, (_, i) => ({ ...hits[0], kind: 'issue', id: `TST-${String(100 + i)}`, row: undefined }) as SearchHit)
+  const all = many === undefined ? fit : Array.from({ length: many }, (_, i) => ({ ...hits[0], kind: 'issue', id: `TST-${String(100 + i)}`, title: 'A long title of many words. '.repeat(18), by: 'somebody-with-a-very-long-name', row: undefined }) as SearchHit)
   return all.map((hit, i) => (i === all.length - 1 ? { ...hit, reported } : hit))
 }
 

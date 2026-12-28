@@ -18,3 +18,10 @@ test('signs are only signs', () => {
     expect(pieces('xyz', typed), typed).toEqual(['xyz'])
   }
 })
+
+test('an accent makes no difference, in the text or in what was typed', () => {
+  expect(pieces('Café on the corner', 'cafe')).toEqual(['', 'Café', ' on the corner'])
+  expect(pieces('A cafe, a CAFÉ', 'café')).toEqual(['A ', 'cafe', ', a ', 'CAFÉ', ''])
+  // A sign of two halves, and a letter that gets longer when it is made small.
+  expect(pieces('İstanbul 😀 café', 'cafe')).toEqual(['İstanbul 😀 ', 'café', ''])
+})
