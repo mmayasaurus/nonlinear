@@ -264,7 +264,13 @@ impl Walk {
     fn can(&self, lines: &[HistoryLine]) -> Vec<i64> {
         let offered = lines.iter().filter(|line| line.can_undo);
         let mut can: Vec<i64> = offered.map(|line| line.event).collect();
-        can.extend(&self.answered);
+        for &event in &self.answered {
+            assert!(
+                !can.contains(&event),
+                "The history offered Undo for filing {event}."
+            );
+            can.push(event);
+        }
         can
     }
 

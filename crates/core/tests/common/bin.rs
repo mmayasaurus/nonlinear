@@ -17,7 +17,7 @@ pub fn issue(id: &str) -> What {
 
 pub fn trash(b: &Bench, kind: TrashKind, id: impl ToString) {
     let id = id.to_string();
-    if kind == TrashKind::Crew {
+    if matches!(kind, TrashKind::Crew | TrashKind::Issue) {
         b.store
             .trash_all(&owner_ctx(), &[seen(b, TrashId { kind, id })])
             .unwrap();

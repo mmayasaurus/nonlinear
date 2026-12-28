@@ -607,25 +607,19 @@ fn an_agent_hears_at_its_next_step_that_its_issue_went_into_the_trash() {
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.store.ask(&a.ctx(), question(&id)).unwrap();
     let (sha, _) = b.store.save_blob(&a.ctx(), &b"A picture"[..]).unwrap();
-    let to_trash = |name: &str| ToTrash {
+    let old = ToTrash {
         kind: TrashKind::Issue,
         id: id.clone(),
         had: Default::default(),
-        held_by: Some(Had {
-            crew: name.into(),
-            since: b.shown(&id).map_or(0, |had| had.since),
-        }),
+        held_by: b.shown(&id),
     };
     // It has another name than the one that the owner was shown.
     b.store.rename_crew(&owner_ctx(), a.id, "agent-b").unwrap();
-    let old = to_trash("agent-a");
     let e = nothing_changes(&b, &owner_ctx(), |ctx| {
         b.store.trash_all(ctx, std::slice::from_ref(&old))
     });
     assert_eq!(held::<()>(Err(e)).1[0].crew, "agent-b");
-    b.store
-        .trash_all(&owner_ctx(), &[to_trash("agent-b")])
-        .unwrap();
+    trash(&b, TrashKind::Issue, &id);
     let lines = b.store.history(None, None, 9).unwrap();
     let why = Some("The issue went into the trash".to_owned());
     assert!(lines.iter().any(|line| line.after == why), "{lines:?}");
