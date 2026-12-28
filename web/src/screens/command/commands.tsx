@@ -156,9 +156,21 @@ export type OnAnywhere =
 export interface LastChange {
   /** Its number in the history, `event` of a `HistoryLine`. */
   event: number
-  /** Which one it was, such as "TST-14, status: To do → In progress". */
+  /** Which one it was, such as "TST-14, status". */
   words: string
+  /** What stood there before and what stands there now, if it changed a value. */
+  values?: readonly [before: string, now: string]
 }
+
+/** So many letters of each value stand in the line, so that the two lines that it may take have
+    room for both. */
+const MOST = 60
+const short = (text: string) => {
+  const letters = Array.from(text)
+  return letters.length > MOST ? `${letters.slice(0, MOST - 1).join('').trimEnd()}…` : text
+}
+/** "TST-14, status: To do → In progress" */
+const changeInWords = ({ words, values }: LastChange) => (values ? `${words}: ${values.map(short).join(' → ')}` : words)
 
 /** What can be done on every screen. `last`: `null` if there is nothing to undo. Another change
     is another line, so the line goes when a newer one comes while the menu is open. */
@@ -171,7 +183,7 @@ export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | nul
   })
   const undo: Command = {
     id: `undo of ${String(last?.event)}`, words: 'Undo the last change', icon: 'undo', caps: capsFor('undo'), changes: true,
-    note: last?.words,
+    note: last ? changeInWords(last) : undefined,
     off: off ?? (last ? undefined : 'There is nothing to undo'),
     onDo: () => {
       if (last) act({ what: 'undo', event: last.event })

@@ -357,7 +357,7 @@ export function NewAndFind() {
           ...anywhere((does) => {
             if (does.what === 'new') openNew()
             else toast({ text: `It would do this: ${does.what}${does.what === 'undo' ? ` ${String(does.event)}` : ''}` })
-          }, tried.last === undefined ? { event: 71, words: 'TST-21, status: To do → In progress' } : tried.last, off),
+          }, tried.last === undefined ? { event: 71, words: 'TST-21, status', values: ['To do', 'In progress'] } : tried.last, off),
         ]}
         found={found}
         onSearch={ask}

@@ -80,13 +80,19 @@ test('“Undo the last change” says which one, takes back only that, and goes 
     if (!undo) throw new Error('The line is missing.')
     return undo
   }
-  const first = undoOf({ event: 7, words: 'TST-21, status: To do → In progress' })
+  const first = undoOf({ event: 7, words: 'TST-21, status', values: ['To do', 'In progress'] })
   expect(first).toMatchObject({ note: 'TST-21, status: To do → In progress', changes: true, off: undefined, caps: ['⌘', 'Z'] })
   first.onDo()
   expect(did).toHaveBeenLastCalledWith({ what: 'undo', event: 7 })
-  const last = { event: 8, words: 'TST-14, title: One → Two' }
+  const last: LastChange = { event: 8, words: 'TST-14, title', values: ['One', 'Two'] }
   expect(words(arrange(stillTrue(anywhere(did, { ...last, event: 7 }), anywhere(did, last)), [], 'undo'))).toEqual([])
   expect(words(arrange(stillTrue(anywhere(did, last), anywhere(did, last)), [], 'undo'))).toEqual(['Undo the last change'])
+  // Each side is shortened by itself, or a long old title would push the new one out of sight.
+  const long = undoOf({ event: 9, words: 'TST-14, title', values: ['Old one. '.repeat(30), `New one. ${'🐑'.repeat(80)}`] }).note as string
+  expect(long).toMatch(/^TST-14, title: Old one\. [^→]*… → New one\. 🐑+…$/u)
+  expect(Array.from(long).length).toBeLessThanOrEqual(15 + 60 + 3 + 60)
+  // Some changes have no two values.
+  expect(undoOf({ event: 10, words: 'TST-14, put in the trash' }).note).toBe('TST-14, put in the trash')
   // There is none.
   expect(undoOf(null).off).toBe('There is nothing to undo')
   expect(undoOf(null, 'Not now').off).toBe('Not now')

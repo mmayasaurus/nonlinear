@@ -1064,7 +1064,7 @@ test('a line that means something else by now is gone, and several issues have t
   await page.keyboard.type('undo')
   await page.keyboard.press('ArrowDown')
   await expect(marked(page)).toHaveText(/^Undo the last change/)
-  await tryThis(page, { last: { event: 72, words: 'TST-14, title: One → Two' } })
+  await tryThis(page, { last: { event: 72, words: 'TST-14, title', values: ['One', 'Two'] } })
   await expect(line(page, /^Undo the last change/)).toHaveCount(0)
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveCount(0)
@@ -1080,14 +1080,17 @@ test('a line that means something else by now is gone, and several issues have t
   // A title of 500 letters takes two lines above its lines, and pushes none out of sight. So
   // does the last change, if it was one of such a title.
   const long = 'A long title of many words. '.repeat(18)
-  await tryThis(page, { row: { title: long }, last: { event: 73, words: `TST-14, title: ${long} → ${long}` } })
+  await tryThis(page, { row: { title: long }, last: { event: 73, words: 'TST-14, title', values: [long, `Another one now. ${long}`] } })
   await enter(page, 'Find or do something')
   expect((await menu(page).getByRole('group').first().getByRole('presentation').first().boundingBox())?.height).toBeLessThan(60)
   await expect(line(page, /^Change the status/)).toBeInViewport({ ratio: 1 })
   const note = line(page, /^Undo the last change/).locator('.pop-note')
-  await expect(note).toContainText('→ A long title')
-  // Two lines of 13 pixels.
-  expect((await note.boundingBox())?.height).toBeLessThan(40)
+  await expect(note).toContainText('TST-14, title: A long title of many words.')
+  await expect(note).toContainText('… → Another one now. A long title')
+  // Two lines of 13 pixels, and all of it stands in them: also what the title is now.
+  const { high, whole } = await note.evaluate((one) => ({ high: one.getBoundingClientRect().height, whole: one.scrollHeight }))
+  expect(high).toBeLessThan(40)
+  expect(whole).toBeLessThanOrEqual(Math.ceil(high))
   await picture(page, 'Command-long-title')
   await page.keyboard.press('Escape')
   await expect(menu(page)).toHaveCount(0)
