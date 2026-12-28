@@ -1,3 +1,4 @@
+import type { Accounts } from '../wire/Accounts.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { Attached } from '../wire/Attached.ts'
 import type { AttachedFile } from '../wire/AttachedFile.ts'
@@ -7,10 +8,13 @@ import type { BeforeTrash } from '../wire/BeforeTrash.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
 import type { CommentView } from '../wire/CommentView.ts'
+import type { CrewMember } from '../wire/CrewMember.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Emptied } from '../wire/Emptied.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
+import type { HookChange } from '../wire/HookChange.ts'
+import type { HookPlace } from '../wire/HookPlace.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Me } from '../wire/Me.ts'
 import type { MacShows } from '../wire/MacShows.ts'
@@ -22,6 +26,7 @@ import type { OwnerOp } from '../wire/OwnerOp.ts'
 import type { ProjectLine } from '../wire/ProjectLine.ts'
 import type { Reported } from '../wire/Reported.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
+import type { RunsOn } from '../wire/RunsOn.ts'
 import type { Trash } from '../wire/Trash.ts'
 import type { Undone } from '../wire/Undone.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
@@ -34,6 +39,8 @@ type Name<O> = O extends string ? O : O extends object ? keyof O : never
 
 interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown> {
   whoami: Me
+  /** Only an agent's program asks this. */
+  runs_on: RunsOn
   sign_on: string
   sign_off: null
   next: NextItem[]
@@ -104,6 +111,13 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   set_draft: null
   drafts: DraftView[]
   drafts_named: DraftView[]
+  crew: CrewMember[]
+  work_of: CrewMember
+  accounts: Accounts
+  add_account: number
+  hooks: HookPlace[]
+  hook_change: HookChange
+  change_hooks: null
   pick_folder: string | null
   save_as: string | null
   open_link: null
@@ -134,6 +148,7 @@ export type Kind = 'looks' | 'changes' | 'once'
 
 const kinds: Record<Exclude<Name<Op>, 'owner' | 'window'>, Kind> = {
   whoami: 'looks',
+  runs_on: 'looks',
   sign_on: 'changes',
   sign_off: 'changes',
   next: 'looks',
@@ -202,6 +217,14 @@ const windowKinds: Record<Name<WindowOp>, Kind> = {
   set_draft: 'changes',
   drafts: 'looks',
   drafts_named: 'looks',
+  crew: 'looks',
+  work_of: 'looks',
+  accounts: 'looks',
+  add_account: 'changes',
+  hooks: 'looks',
+  hook_change: 'looks',
+  // A second one finds the lines as they should be, and that counts as done.
+  change_hooks: 'changes',
   pick_folder: 'once',
   save_as: 'once',
   open_link: 'once',
