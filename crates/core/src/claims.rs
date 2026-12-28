@@ -348,7 +348,8 @@ impl Store {
         live.ok_or_else(|| CoreError::NotFound("There's no such session.".into()))
     }
 
-    /// The same for a command that a session's agent gave from this place. Where there are
+    /// The same for a command that a session's agent gave from this place, whether it
+    /// changes something or only looks. It is the agent's own word. Where there are
     /// neither hooks nor a wrapper, only such a command says where the agent is at work.
     /// So the session goes along to another git worktree, and what changes there counts
     /// from now on. Where there is no git, nothing can be watched, and the session stays
@@ -360,7 +361,7 @@ impl Store {
             moves_to(conn, session, from, awake_until(conn, self.now(), limits)?)
         };
         let Some(crew) = self.read(moves)? else {
-            return self.without_history(|tx| refresh(tx, session, Sign::Command));
+            return self.without_history(|tx| said_itself(tx, session));
         };
         let ctx = Ctx {
             actor: Actor::Crew(crew),
@@ -385,7 +386,7 @@ impl Store {
                         "worktree": worktree }),
                 )?;
             }
-            refresh(tx, session, Sign::Command)
+            said_itself(tx, session)
         })
     }
 
@@ -765,15 +766,22 @@ pub(crate) fn lengthen(tx: &Tx, session: &str) -> Result<(), CoreError> {
 /// hook has put it into any more.
 pub(crate) fn asked(tx: &Tx) -> Result<(), CoreError> {
     match own_session(tx.conn, tx.ctx)? {
-        Some(session) => {
-            its_own_command(tx, session)?;
-            refresh(tx, session, Sign::Command)
-        }
+        Some(session) => said_itself(tx, session),
         None => Ok(()),
     }
 }
 
-/// Notes that a command of a session's own agent has come from it.
+/// A command of a session's own agent has come from it: a sign of life, and the word
+/// that it is the agent itself who is in this run.
+fn said_itself(tx: &Tx, session: &str) -> Result<(), CoreError> {
+    its_own_command(tx, session)?;
+    refresh(tx, session, Sign::Command)
+}
+
+/// Notes that a command of a session's own agent has come from it. One that only looks
+/// is such a command too: it is a sign of life everywhere else, and the start hook itself
+/// tells an agent to read its issue. Whoever reads for hours is at work, and losing an
+/// issue that somebody works on is worse than keeping one for 2 hours too long.
 pub(crate) fn its_own_command(tx: &Tx, session: &str) -> Result<(), CoreError> {
     tx.conn.execute(
         "UPDATE sessions SET run_by_hook = NULL WHERE id = ?1 AND run_by_hook IS NOT NULL",

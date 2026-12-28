@@ -549,20 +549,26 @@ fn a_conversation_that_went_by_the_folder_first_is_its_own_once_it_signs_on() {
 
         typed.does(&["--agent", "agent-a", "sign-on"]);
         let heard: i64 = about(&a, "last_heard");
-        if typed_first == "comment" {
+        if !typed_first.is_empty() {
             // The folder's agent has said something from this conversation itself, so
             // it stays in it. The run has two names then, and its hooks count for neither.
-            assert_eq!(about::<String>(&b, run), team.run("run-2"));
-            assert!(about::<i64>(&b, "last_heard") > last_real);
+            //
+            // A look is such a word as much as a comment is. It is a sign of life
+            // everywhere else, and the start hook itself tells the agent to read its
+            // issue. An agent that reads for hours must not lose the issue to a helper's
+            // sign-on. The price: a conversation that looked before it learned that it
+            // is somebody else leaves both names in the run, and the folder's agent
+            // keeps its issue for 2 hours from that look at most.
+            assert_eq!(about::<String>(&b, run), team.run("run-2"), "{typed_first}");
+            assert!(about::<i64>(&b, "last_heard") > last_real, "{typed_first}");
             assert_eq!(uses_a_tool(&hooks, next), None);
-            assert_eq!(about::<i64>(&a, "last_heard"), heard);
+            assert_eq!(about::<i64>(&a, "last_heard"), heard, "{typed_first}");
             continue;
         }
-        // A look is no word of its own, and changes nothing about that.
         let stands =
             "iif(external_id IS NULL AND NOT hooked AND ended_at IS NULL, 'true', 'false')";
-        assert!(about::<bool>(&b, stands), "{typed_first}");
-        assert_eq!(about::<i64>(&b, "last_heard"), last_real, "{typed_first}");
+        assert!(about::<bool>(&b, stands));
+        assert_eq!(about::<i64>(&b, "last_heard"), last_real);
         assert_ne!(who_has(&b, &id), Value::Null);
         // What the conversation does now is a sign of its own agent, and of nobody else.
         assert_eq!(uses_a_tool(&hooks, next), None);

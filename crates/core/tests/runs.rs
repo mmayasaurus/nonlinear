@@ -2612,6 +2612,58 @@ fn a_run_that_a_hook_brought_to_a_shift_some_other_way_is_taken_away_as_well() {
     assert_eq!(whose.as_deref(), Some("agent-a"));
 }
 
+/// An agent goes on with what it left, in a new conversation, and only reads for hours:
+/// its tools are heard, and all that it types are looks. A look is the agent's own word
+/// as much as a comment is. It is a sign of life everywhere else, and the start hook
+/// itself tells the agent to read its issue. So a helper that signs on from the
+/// conversation after 150 minutes doesn't take the run, and the agent keeps its issue.
+/// From then on the run has two names and its hooks count for neither, so the issue is
+/// free 2 hours after the agent's last look, and no sooner.
+#[test]
+fn an_agent_that_only_looks_keeps_its_issue_when_a_helper_signs_on() {
+    let b = Bench::quick();
+    let here = folder(&b, "here");
+    let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
+    let id = b.issue("One");
+    let before = Run::plain(&b, other, &here, "run-0").of_claude();
+    assert!(before.known(START));
+    before.claims(&id);
+    assert!(before.known(Report::Ended));
+    b.pass(MINUTE);
+    // The start of the next conversation, by the folder's name.
+    let works = Run::plain(&b, other, &here, "run-1").of_claude();
+    assert_eq!(works.says(START).unwrap().issues.len(), 1);
+    // What the server does for a request that only looks.
+    let looks = || {
+        let session = works.session().unwrap().unwrap();
+        b.store.asked_from(&session, &works.spot()).unwrap();
+        session
+    };
+    let mut session = String::new();
+    for _ in 0..15 {
+        b.pass(10 * MINUTE);
+        b.store.tick().unwrap();
+        assert!(says_by_its_run(&b, &works, Report::Working).is_some());
+        session = looks();
+    }
+    let helper = Run::plain(&b, a, &here, "run-1").of_claude();
+    helper.signs_on(false, false).unwrap();
+    b.pass(MINUTE);
+    b.store.tick().unwrap();
+    assert_eq!(holder(&b, &id).as_ref(), Some(&session));
+    assert_eq!(row::<String>(&b, "external_id", &session), "run-1");
+    assert_eq!(b.store.whose_run("run-1", None).unwrap(), None);
+    // Its tools go on, and count for nobody. 1 minute after the last look has passed.
+    let mut held = Vec::new();
+    for _ in 0..13 {
+        b.pass(10 * MINUTE);
+        assert_eq!(says_by_its_run(&b, &works, Report::Working), None);
+        b.store.tick().unwrap();
+        held.push(holder(&b, &id).is_some());
+    }
+    assert_eq!(held, [[true; 11].as_slice(), &[false; 2]].concat());
+}
+
 /// One thing that can happen in a folder where an agent has left an issue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
