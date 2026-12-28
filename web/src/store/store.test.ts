@@ -7,7 +7,7 @@ import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { fewBasics, filing, Listed, row, type Held } from './listed.ts'
-import { asKept, isKeptIn, prefOf, textOf } from './ops.ts'
+import { asKept, isKeptIn, prefOf, textOf, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { Store, type Patience, type PutAway } from './store.ts'
 import { words } from './words.ts'
@@ -5119,18 +5119,88 @@ test.each(['older last', 'newer last'])('Undo after a backup keeps the earlier a
   expect(opsOf(store).map((op) => textOf(prefOf(op)?.value))).toContain('My own words')
 })
 
-test('Undo across a backup refuses the older priority', async () => {
+test.each(['first', 'last'])('Undo keeps restored words through three answers when the oldest comes back %s', async (order) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('answer')
+  const first = outcome(store.call(replyTo('My own words')))
+  held(server).refuse(400, 'Try again.')
+  await first
+  const older = store.unsaved()[0]?.drop()
+  store.call(replyTo('My own words, updated')).catch(() => undefined)
+  store.call(replyTo('Yes')).catch(() => undefined)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  const newer = store.unsaved()[0]?.drop()
+  await loadBackup(server, store)
+  if (order === 'first') {
+    expect(older?.()).toBe(words.newerChoice)
+    expect(store.unsaved()).toHaveLength(1)
+    newer?.()
+  } else {
+    newer?.()
+    expect(older?.()).toBe(words.newerChoice)
+  }
+  expect(opsOf(store).filter((op) => !prefOf(op))).toEqual([replyTo('Yes')])
+  expect(opsOf(store).map((op) => textOf(prefOf(op)?.value))).toContainEqual(expect.stringContaining('My own words'))
+})
+
+const priority = { field: 'priority', from: 0, to: 3 } as const
+const covering: [string, Op][] = [
+  ['priority', change('priority', 0, 3)],
+  ['two fields', { edit: [{ what: { issue: 'TST-1' }, changes: [priority, { field: 'estimate', from: null, to: 2 }] }] }],
+  ['blockers', { edit_issue: { id: 'TST-1', changes: [priority], blocked_by: ['TST-2'], not_blocked_by: [] } }],
+]
+for (const [name, last] of covering) {
+  test.each(['older last', 'newer last'])(`Undo across a backup keeps the newer edit with ${name} (%s)`, async (order) => {
+    const server = one()
+    const store = await open(server)
+    server.goAway()
+    await until('away', () => store.standing().is === 'away')
+    store.call(change('priority', 0, 2)).catch(() => undefined)
+    const older = store.unsaved()[0]?.drop()
+    store.call(last).catch(() => undefined)
+    await loadBackup(server, store)
+    const newer = order === 'newer last' ? store.unsaved()[0]?.drop() : undefined
+    expect(older?.()).toBe(newer ? undefined : words.newerChoice)
+    newer?.()
+    expect(opsOf(store)).toEqual([last])
+  })
+}
+
+test('a newer priority leaves the earlier edit with a title, labels and owners intact', async () => {
   const server = one()
   const store = await open(server)
   server.goAway()
   await until('away', () => store.standing().is === 'away')
-  store.call(change('priority', 0, 2)).catch(() => undefined)
+  const old: Op = { edit: [{ what: { issue: 'TST-1' }, changes: [priority, { field: 'title', from: 'Before', to: 'My title' }] }] }
+  const edits = [old, change('labels', null, [1]), change('owners', null, ['agent-a'])]
+  const undo = edits.map((op) => {
+    store.call(op).catch(() => undefined)
+    return store.unsaved()[0]?.drop()
+  })
+  const next: Op = { edit: [{ what: { issue: 'TST-1' }, changes: [
+    { ...priority, to: 2 }, { field: 'labels', from: null, to: [2] }, { field: 'owners', from: null, to: ['agent-b'] },
+  ] }] }
+  store.call(next).catch(() => undefined)
+  await loadBackup(server, store)
+  for (const restore of undo) expect(restore?.()).toBeUndefined()
+  expect(opsOf(store)).toEqual([next, ...edits])
+})
+
+test('Undo of a hook choice after a backup makes no draft of the place or action', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  const hooks = (does: 'add' | 'take_away'): Op => ({ window: { change_hooks: { place: 'one', does, seen: 'a' } } })
+  store.call(hooks('add')).catch(() => undefined)
   const undo = store.unsaved()[0]?.drop()
-  const last = change('priority', 0, 3)
-  store.call(last).catch(() => undefined)
+  store.call(hooks('take_away')).catch(() => undefined)
   await loadBackup(server, store)
   expect(undo?.()).toBe(words.newerChoice)
-  expect(opsOf(store)).toEqual([last])
+  expect(opsOf(store)).toEqual([hooks('take_away')])
+  expect(writtenIn(hooks('add'))).toEqual([])
 })
 
 test('a comment with a lost reply keeps its number through two backups and an expired reply', async () => {
@@ -5163,6 +5233,7 @@ const withExpectations: [string, Op][] = [
   ['mark_done', { owner: { mark_done: { id: 'TST-1', had: taken, text: 'Done' } } }],
   ['undo', { owner: { undo: { event: 1, anyway: 'shown' } } }],
   ['trash', { owner: { trash: [{ kind: 'issue', id: 'TST-1', held_by: taken }] } }],
+  ['put_back', { owner: { put_back: [{ kind: 'issue', id: 'TST-1' }] } }],
   ['empty_trash', { owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', at: 10 }] } }],
 ]
 test.each(withExpectations)('saving an uncertain %s on a backup makes a new request with the original expectations', async (name, op) => {

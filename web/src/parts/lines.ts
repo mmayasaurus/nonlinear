@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefCallback, type RefObject } from 'react'
+import type { FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { keepBack, lineOf, MOVES, PAUSE, restKeys, type Anchor } from './hanging.ts'
 import { wasPressedOn } from './press.ts'
 import { changedByOthers, isUnseen, type Came, type Change, type ShownLines } from './seen.ts'
@@ -37,6 +38,33 @@ function isNowhere(): boolean {
     finds out if it stops. In what hangs on the page, a menu for example, letters are the list's
     own, because no shortcut counts there. */
 export const lettersAreShortcuts = { disallowTypeAhead: true } as const
+
+/** In an autocomplete the field keeps the focus. React Aria sends a focus event to the
+    marked line too. Each search has its own list, named by the words and filters. */
+export function useVirtualLines(list: string, has: (key: string) => boolean) {
+  const marked = useRef<Came | null>(null)
+  const changes = useRef<Change[]>([])
+  return {
+    onFocusCapture: ({ target }: ReactFocusEvent) => {
+      const key = lineOf(target)
+      if (key === null || !has(key)) return
+      const before = marked.current
+      if (before?.key === key && before.to === list) return
+      const at = performance.now()
+      // Only when the old line went away did the mark pass to its neighbor by itself.
+      // Count that change when the neighbor gets the mark.
+      changes.current = before?.to === list && !has(before.key) ? [{ at, lists: [list] }] : []
+      marked.current = { key, at, from: before?.to ?? null, to: list }
+    },
+    onKeyDownCapture: ({ target, nativeEvent }: ReactKeyboardEvent) => {
+      const line = marked.current
+      if (nativeEvent.key !== 'Enter' || line?.to !== list) return
+      const inField = target instanceof HTMLInputElement && target.type === 'search'
+      if (!inField && !(target instanceof Element && lineOf(target) === line.key)) return
+      if (isUnseen(performance.now(), line, changes.current, [list])) keepBack(nativeEvent)
+    },
+  }
+}
 
 /** For the lists of a screen, one or several beside each other, whose lines agents move while
     somebody uses the keyboard in them. React Aria gives the focus to the neighbor when a line

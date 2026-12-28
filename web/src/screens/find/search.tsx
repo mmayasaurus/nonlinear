@@ -12,6 +12,7 @@ import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Found } from '../../parts/found.tsx'
 import { Keys } from '../../parts/keys.tsx'
+import { useVirtualLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -40,8 +41,9 @@ export function Search({ words, onWords, found, crew, onOpen, onNewIssue, onLeav
   const typed = words.trim()
   const { hits, isSearching, isNothing, isMore } = whatShows(found, words)
   const groups = inGroups(hits, choice)
+  const lines = useVirtualLines(`${choice}\n${words}`, (key) => groups.some((group) => group.hits.some((one) => one.key === key)))
   return (
-    <div className="search">
+    <div className="search" {...lines}>
       <h1 className="unseen">Search</h1>
       <Autocomplete inputValue={words} onInputChange={onWords}>
         <SearchField className="search-line" aria-label="Search everything" autoFocus>
