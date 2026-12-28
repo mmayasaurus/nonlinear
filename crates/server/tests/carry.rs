@@ -6,7 +6,9 @@ mod common;
 
 use std::net::TcpListener;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::thread;
+use std::time::Duration;
 
 use common::Server;
 use nonlinear_server::carry::{Asking, CarryError, OverHttp, Reached};
@@ -14,9 +16,26 @@ use nonlinear_wire::carry::{DoorKey, Mark, PlaceId};
 use serde_json::json;
 use tokio::task::JoinSet;
 
-/// As the server's own, but with so few threads that one carrier too many would show.
+/// Longer than anything here takes, and far shorter than the carriers may stay silent.
+const LONG: Duration = Duration::from_secs(60);
+
 #[test]
 fn fifty_carriers_that_never_answer_hold_up_nobody() {
+    // Whoever is held up can't say so. So it is looked at from outside.
+    let (done, over) = channel();
+    let work = thread::spawn(move || {
+        among_silent_carriers();
+        let _ = done.send(());
+    });
+    match over.recv_timeout(LONG) {
+        // It went on to the end, or broke off and says why itself.
+        Ok(()) | Err(RecvTimeoutError::Disconnected) => work.join().unwrap(),
+        Err(RecvTimeoutError::Timeout) => panic!("somebody was held up"),
+    }
+}
+
+/// As the server's own runtime, but with so few threads that one carrier too many would show.
+fn among_silent_carriers() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(60)
@@ -27,7 +46,7 @@ fn fifty_carriers_that_never_answer_hold_up_nobody() {
         // The system takes these connections, and nobody ever reads from them.
         let silent = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", silent.local_addr().unwrap());
-        let patience = Duration::from_secs(20);
+        let patience = 10 * LONG;
         let mut asked = JoinSet::new();
         for _ in 0..50 {
             let carrier = OverHttp::new(&address, Some(patience)).unwrap();
@@ -52,7 +71,6 @@ fn fifty_carriers_that_never_answer_hold_up_nobody() {
         // Meanwhile a server in the same runtime answers, and so does another carrier's round.
         let server = Server::new();
         let owner = server.owner();
-        let since = Instant::now();
         for n in 0..100 {
             let title = format!("one {n}");
             let made = server
@@ -66,8 +84,6 @@ fn fifty_carriers_that_never_answer_hold_up_nobody() {
         let other = Reached::new(Arc::new(other));
         let got = other.ask(move |it| it.about(&key)).await;
         assert_eq!(got, Err(CarryError::NotThere));
-        let took = since.elapsed();
-        assert!(took < Duration::from_secs(10), "{took:?}");
         // None of them has ended, so all that was while they were waiting.
         assert!(asked.try_join_next().is_none());
     });

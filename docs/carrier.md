@@ -5,10 +5,14 @@ them to the other, for example from somebody's Mac to their phone. It can read n
 page is all that you need to write one, in any language. Then let the kit try it:
 
 ```sh
-CARRY_KIT_KEEPER=<the home's key> cargo run -p nonlinear-carry-kit -- http://127.0.0.1:8080
+cargo run -p nonlinear-carry-kit -- key          # a key for the home, and its fingerprint
+CARRY_KIT_KEEPER=<that key> cargo run -p nonlinear-carry-kit -- http://127.0.0.1:8080
 ```
 
-What the kit doesn't look at isn't promised. It passes when each line says "ok" or "not looked at".
+It passes when each line says "ok" or "not looked at". What it doesn't look at isn't promised. It looks
+at more if you tell it more: `--again <command>` stops your carrier hard and starts it again,
+`--app <folder>` has the files that you hand out, and `--use-up-the-day` lets it use up what is
+left of a day. It opens places of its own and closes them again.
 
 ## The words
 
@@ -28,7 +32,7 @@ milliseconds since 1970, UTC. `null` for a limit or an end means that there is n
 you know of. Never write 0 for that. Every number is at most 2^53 - 1. **Pass over any field that you
 don't know.**
 
-**The home's own key.** Whoever sets up the carrier gives it the fingerprint of the home's key,
+**The home's own key.** It is for the calls marked "home", and opens no door of a place. Whoever sets up the carrier gives it the fingerprint of the home's key,
 before it starts. There must be no moment in which the first caller becomes the home. If the
 carrier serves several homes, each sees and changes only its own places.
 
@@ -45,7 +49,7 @@ carrier serves several homes, each sees and changes only its own places.
 **The 404 that everybody gets.** Its body is empty. It is the answer to: no key, a wrong key, the
 key of another place, a key that may not do this, a place that isn't there, an address that isn't on
 this page, a name or a number of the wrong shape. All of them are the same, byte for byte, headers
-too (only `date` may differ). Look at the shape first, then at the key, and only then at anything
+too. (Only `date` may differ, and what a program in front of yours adds to every answer.) Look at the shape first, then at the key, and only then at anything
 else, so that a stranger costs little and stores nothing. Read and throw away a body of up to four
 times `piece` before you send this answer. Otherwise the connection may break before it arrives.
 
@@ -80,8 +84,8 @@ times `piece` before you send this answer. Otherwise the connection may break be
 - `fresh`: explained at "Exchange".
 
 A frame that isn't like that is refused with 400. **Don't judge the order.** Numbers may be missing
-or come late, and that is for the two sides to sort out. Never write down, answer or guess what kind of piece
-it was.
+or come late, and that is for the two sides to sort out. Never write down, answer or guess what
+kind of piece it was.
 
 ## Several frames in one body
 
@@ -93,7 +97,7 @@ how long it is, the highest byte first. The first part is JSON. Each part after 
 ```
 
 All frames in one bundle together have at most four times `piece` bytes, so a carrier never has to
-hold more than that at once.
+hold more than that at once. Nonlinear reads no answer that is longer than 64 MB.
 
 ## The calls
 
