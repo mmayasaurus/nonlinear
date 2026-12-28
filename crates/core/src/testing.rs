@@ -4,13 +4,14 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use nonlinear_wire::Place;
 use tempfile::TempDir;
 use uuid::Uuid;
 
+use crate::backup_make::DATABASE;
 pub use crate::disk::nothing_waits_for_the_disk;
 use crate::edit::{Purpose, edit_in};
 use crate::{
@@ -62,9 +63,11 @@ impl Bench {
         bench
     }
 
-    /// A bench with nothing in it.
+    /// A bench with nothing in it. The database was there before, as at most starts. A test of
+    /// how one begins opens a folder of its own.
     pub fn empty() -> Bench {
         let dir = TempDir::new().expect("a temporary folder");
+        fs::write(dir.path().join(DATABASE), empty_database()).expect("a database");
         let clock = Arc::new(TestClock::new());
         let home = Home::open(dir.path()).expect("the folder opens");
         let store = Store::open(home, clock.clone()).expect("the store opens");
@@ -177,6 +180,21 @@ impl Bench {
     pub fn sleep(&self, ms: Ms) {
         self.clock.advance(ms);
     }
+}
+
+/// The file of a database that has nothing but its tables. Making one takes longer than most
+/// tests, so each program makes one, when it first needs it, and every bench begins with a copy.
+fn empty_database() -> &'static [u8] {
+    static MADE: OnceLock<Vec<u8>> = OnceLock::new();
+    MADE.get_or_init(|| {
+        let dir = TempDir::new().expect("a temporary folder");
+        let home = Home::open(dir.path()).expect("the folder opens");
+        let store = Store::open(home, Arc::new(TestClock::new())).expect("the store opens");
+        store.start_worked().expect("the start works");
+        // Nothing is left beside it, or a copy of this one file would lack that.
+        store.close().expect("all of it is in the database");
+        fs::read(dir.path().join(DATABASE)).expect("the database")
+    })
 }
 
 /// Each table as one statement, in which `i` counts from 0.

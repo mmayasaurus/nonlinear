@@ -128,8 +128,8 @@ fn copy(finished: &Path, folder: &Path) {
     conn.close().unwrap();
 }
 
-/// Reads and writes each file. A clone, which `fs::copy` makes where it can, waits for the disk:
-/// on a busy one it takes several times as long for files of this size.
+/// Reads and writes each file. A clone, which `fs::copy` makes where it can, isn't faster for files
+/// of this size, and on a busy disk it was slower.
 fn copy_all(from: &Path, to: &Path) {
     DirBuilder::new().mode(0o700).create(to).unwrap();
     for one in fs::read_dir(from).unwrap() {
