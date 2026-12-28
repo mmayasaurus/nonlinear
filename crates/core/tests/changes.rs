@@ -357,6 +357,26 @@ fn changes_name_each_issue_once() {
 }
 
 #[test]
+fn the_usual_settings_of_a_mac_model_show_in_chats() {
+    let b = Bench::quick();
+    seed(
+        &b,
+        "seed",
+        "INSERT INTO mac_models(name, added_at) VALUES('model-a', 1)",
+    );
+    let before = parts(&b);
+    let here = nonlinear_core::ChatPlace::Mac { model: 1 };
+    let warm = serde_json::from_value(json!({ "temperature": 0.5 })).unwrap();
+    let (_, told) = after(&b, || {
+        b.store
+            .set_tuning_usual(&owner_ctx(), &here, "model-a", &warm)
+            .unwrap();
+    });
+    assert!(told.contains(&Part::Chats));
+    assert_ne!(before[&Part::Chats], parts(&b)[&Part::Chats]);
+}
+
+#[test]
 fn changes_name_each_part_once() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");

@@ -148,7 +148,9 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                 let pages = list.chats.iter().map(|chat| b.store.chat(chat.id, None));
                 let pages: Vec<_> = pages.map(Result::unwrap).collect();
                 let usual = rows("SELECT * FROM tuning_usual ORDER BY program, model");
-                format!("{list:?} {pages:?} {usual}")
+                let mac =
+                    rows("SELECT id, usual FROM mac_models WHERE trashed_at IS NULL ORDER BY id");
+                format!("{list:?} {pages:?} {usual} {mac}")
             }
         }
     };

@@ -1729,8 +1729,6 @@ fn an_emptied_text_is_nowhere_in_the_folder() {
         .unwrap();
 }
 
-/// Whoever adds a column with a text in it has to say here what becomes of it, and
-/// `emptying.rs` has to do it.
 fn a_chat() -> nonlinear_core::NewChat {
     nonlinear_core::NewChat {
         place: nonlinear_core::ChatPlace::Account {
@@ -1741,6 +1739,8 @@ fn a_chat() -> nonlinear_core::NewChat {
     }
 }
 
+/// Whoever adds a column with a text in it has to say here what becomes of it, and
+/// `emptying.rs` has to do it.
 #[test]
 fn every_column_with_a_text_is_thought_of() {
     // Each is filled with the word below, by the thing whose row it is in, and has to be
