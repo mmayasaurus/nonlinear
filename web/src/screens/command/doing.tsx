@@ -51,7 +51,7 @@ export function Doing({ what, rows: chosen, onEdit, onEnd }: DoingProps) {
   if (what === 'trash') return <Trash {...{ rows, anchor, onEnd, off }} />
   if (what === 'end-claim') return <EndClaim {...{ was: chosen[0], row: rows[0], anchor, onEnd, off }} />
   return (
-    <ClaimQuestion rows={rows} shown={rows} known={basics} onEdit={onEdit} returnTo={() => null} off={off}>
+    <ClaimQuestion rows={rows} shown={rows} known={basics} onEdit={onEdit} returnTo={anchor.line} off={off}>
       <Choice {...{ what, rows, anchor, off }} known={basics} />
     </ClaimQuestion>
   )
@@ -59,14 +59,16 @@ export function Doing({ what, rows: chosen, onEdit, onEnd }: DoingProps) {
 
 type Anchor = ReturnType<typeof anchorFor>
 
-/** The command menu holds the focus until it has left the page. What opens before that would
-    lose it again at once. */
+/** The command menu holds the focus until it has left the page, and gives it back a picture later.
+    What opens before that would lose it again at once, and wouldn't know where it came from. */
 function useVeilIsGone(): boolean {
   const [isGone, setIsGone] = useState(false)
   useEffect(() => {
     if (isGone) return
+    let left = 3
     let frame = requestAnimationFrame(function look() {
-      if (document.querySelector('.veil') === null) setIsGone(true)
+      if (document.querySelector('.veil') === null) left -= 1
+      if (left === 0 || (left < 3 && document.activeElement !== document.body)) setIsGone(true)
       else frame = requestAnimationFrame(look)
     })
     return () => {
@@ -79,7 +81,7 @@ function useVeilIsGone(): boolean {
 /** It stays when its menu has closed: a choice that ends a claim is asked about after that. */
 function Choice({ what, rows, known, anchor, off }: { what: Changing; rows: readonly IssueRow[]; known: Known; anchor: Anchor; off: string | undefined }) {
   const [isOpen, setIsOpen] = useState(true)
-  return <ChangeMenu {...{ what, rows, known, off, anchor, isOpen }} returnTo={() => null} onOpenChange={setIsOpen} />
+  return <ChangeMenu {...{ what, rows, known, off, anchor, isOpen }} returnTo={anchor.line} onOpenChange={setIsOpen} />
 }
 
 /** In words of the bar for several issues, which asks the same. */
@@ -118,7 +120,7 @@ function Trash({ rows, anchor, onEnd, off }: { rows: readonly IssueRow[]; anchor
       width={348}
       isOpen
       onClose={onEnd}
-      returnTo={() => null}
+      returnTo={anchor.line}
       answers={
         <>
           <Button look="primary" off={off} onPress={go}>Put in the trash</Button>
@@ -162,7 +164,7 @@ function EndClaim({ was, row, anchor, onEnd, off }: { was: IssueRow | undefined;
       width={300}
       isOpen
       onClose={onEnd}
-      returnTo={() => null}
+      returnTo={anchor.line}
       answers={
         <>
           <Button

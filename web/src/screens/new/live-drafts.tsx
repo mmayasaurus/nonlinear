@@ -5,6 +5,7 @@ import { copyLater } from '../copying.ts'
 import { useIsBuilt, useScreenKeys } from '../shell/around.ts'
 import { useAddress, useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
+import { useUndoing } from '../shell/undoing.tsx'
 import { isEmpty } from './draft.ts'
 import { DraftsPage, type DraftOnPage } from './drafts-page.tsx'
 import { draftIn, idOfNew, textsIn } from './kept.ts'
@@ -21,7 +22,9 @@ export function LiveDrafts() {
   const { step } = useAddress()
   const isBuilt = useIsBuilt()
   const store = useStore()
+  const { undoLast } = useUndoing()
   useScreenKeys(() => 'page', (does) => {
+    if (does === 'undo') return undoLast()
     if (does !== 'back') return false
     if (step === 0) go.to('/')
     else go.back()

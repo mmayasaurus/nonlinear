@@ -26,6 +26,11 @@ const hits = (page: Page) => page.getByRole('listbox', { name: 'What was found' 
 const marked = (page: Page) => page.locator('.search-hit[data-focused]')
 const menu = (page: Page) => page.getByRole('dialog', { name: 'Command menu' })
 const line = (page: Page, name: string | RegExp) => menu(page).getByRole('menuitem', { name })
+/** The menu opens at the same place each time, and what comes up under a pointer that rests takes no press. */
+const pick = async (page: Page, name: string | RegExp) => {
+  await page.mouse.move(3, 3)
+  await line(page, name).click()
+}
 const toast = (page: Page) => page.locator('.toast')
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, level: 1 })
 const at = (page: Page) => new URL(page.url())
@@ -485,6 +490,151 @@ test.describe('the command menu', () => {
   })
 })
 
+test.describe('the command menu about issues', () => {
+  const row = (page: Page, id: string) => page.locator(`[data-issue="${id}"]`)
+  /** The list of issues comes with another piece. Until it is in the window, there is no issue to
+      be at, and these wait. */
+  async function openList(openWindow: (how: { path: string; mayComplain: boolean }) => Promise<Page>, path = '/team/TST/issues') {
+    const page = await openWindow({ path, mayComplain: true })
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    test.skip((await page.title()) === 'Nothing here', 'The screens of issues are not in the window yet')
+    return page
+  }
+  /** Keys rest on a line for a moment after somebody else changed the list. */
+  const seen = (page: Page) => page.waitForTimeout(500)
+  /** What was opened before has to be gone: the menu opens over nothing else. */
+  const openMenu = async (page: Page) => {
+    await expect(page.locator('.veil, .pop')).toHaveCount(0)
+    await page.keyboard.press('Meta+k')
+    await expect(menu(page)).toBeVisible()
+  }
+  const has = (nonlinear: Nonlinear, id: string, what: Partial<Awaited<ReturnType<typeof there>>>) => expect.poll(() => there(nonlinear, id)).toMatchObject(what)
+
+  test('one in the list: a choice opens at its line, and what changes it at once needs more than Enter', async ({ nonlinear, openWindow }) => {
+    const [first, second] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the fleece')]
+    const page = await openList(openWindow)
+    await seen(page)
+    await row(page, first).focus()
+    await openMenu(page)
+    await expect(menu(page).getByText(`${first}, Dye the wool`)).toBeVisible()
+    // The first line is marked. It only opens a choice.
+    await page.keyboard.press('Enter')
+    await expect(menu(page)).toHaveCount(0)
+    const statuses = page.getByRole('menu', { name: `Status of ${first}` })
+    await expect(statuses).toBeVisible()
+    await page.mouse.move(3, 3)
+    await statuses.getByRole('menuitemradio', { name: 'In progress' }).click()
+    await has(nonlinear, first, { status: 'In progress' })
+    await expect(row(page, first)).toBeFocused()
+    await toast(page).getByRole('button', { name: 'Undo' }).click()
+    await has(nonlinear, first, { status: 'To do' })
+    // Several labels or owners in one go: that menu stays open.
+    await seen(page)
+    await row(page, first).focus()
+    await openMenu(page)
+    await pick(page, /^Change the owner/)
+    const owners = page.getByRole('menu', { name: `Owners of ${first}` })
+    await page.mouse.move(3, 3)
+    await owners.getByRole('menuitemcheckbox', { name: 'agent-a' }).click()
+    await owners.getByRole('menuitemcheckbox', { name: 'agent-b' }).click()
+    await has(nonlinear, first, { owners: ['agent-a', 'agent-b'] })
+    await page.keyboard.press('Escape')
+    // "trash" and Enter goes nowhere near the issue. By an arrow it asks, and Enter alone says nothing.
+    await seen(page)
+    await row(page, first).focus()
+    await openMenu(page)
+    await page.keyboard.type('put it in the trash')
+    await page.keyboard.press('Enter')
+    await expect(menu(page)).toBeVisible()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    const ask = page.getByRole('dialog', { name: `Put ${first} in the trash?` })
+    await expect(ask).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(row(page, first)).toBeVisible()
+    await press(page, 'Put in the trash', ask)
+    await expect(row(page, first)).toHaveCount(0)
+    await expect(row(page, second)).toBeVisible()
+    await toast(page).filter({ hasText: 'in the trash' }).getByRole('button', { name: 'Undo' }).click()
+    await expect(row(page, first)).toBeVisible()
+  })
+
+  test('the end of a claim asks what the page of the issue asks, and never ends another one', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    const [a, b] = [await nonlinear.asAgent('agent-a'), await nonlinear.asAgent('agent-b')]
+    await a.call({ claim: { id, anyway: false, with: [] } })
+    const page = await openList(openWindow, `/issue/${id}`)
+    await openMenu(page)
+    await pick(page, 'End agent-a’s claim')
+    const ask = page.getByRole('dialog', { name: /^End agent-a’s claim\?/ })
+    await expect(ask).toContainText('The issue goes back to To do, and what agent-a found out stays with it. agent-a is told at its next step.')
+    // Another one takes it over while the question stands there.
+    await a.call({ unclaim: { id, reason: null } })
+    await b.call({ claim: { id, anyway: false, with: [] } })
+    await expect(ask).toHaveCount(0)
+    await expect(toast(page)).toContainText(`agent-a doesn’t have ${id} any more, so nothing was changed.`)
+    await has(nonlinear, id, { claim: expect.objectContaining({ crew: 'agent-b' }) as never })
+    await openMenu(page)
+    await pick(page, 'End agent-b’s claim')
+    await press(page, 'End the claim', page.getByRole('dialog', { name: /^End agent-b’s claim/ }))
+    await has(nonlinear, id, { claim: null, status: 'To do' })
+    // A choice that ends a claim asks as well.
+    await b.call({ claim: { id, anyway: false, with: [] } })
+    await expect(page.getByText('agent-b has this').first()).toBeVisible()
+    await openMenu(page)
+    await pick(page, /^Change the status/)
+    await page.mouse.move(3, 3)
+    await page.getByRole('menuitemradio', { name: 'To do' }).click()
+    await press(page, 'Leave it', page.getByRole('dialog', { name: /agent-b has/ }))
+    await has(nonlinear, id, { claim: expect.objectContaining({ crew: 'agent-b' }) as never })
+  })
+
+  test('several that are selected change together, and in one step back', async ({ nonlinear, openWindow }) => {
+    const [first, second, third] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the fleece'), await file(nonlinear.call, 'Spin the yarn')]
+    const page = await openList(openWindow)
+    await row(page, first).click({ modifiers: ['Meta'] })
+    await row(page, second).click({ modifiers: ['Meta'] })
+    await openMenu(page)
+    await expect(menu(page).getByText(/^2 issues selected: /)).toBeVisible()
+    await pick(page, /^Change the priority/)
+    await page.mouse.move(3, 3)
+    await page.getByRole('menuitemradio', { name: 'High' }).click()
+    for (const [id, priority] of [[first, 2], [second, 2], [third, 0]] as const) await has(nonlinear, id, { priority })
+    await toast(page).filter({ hasText: 'The priority of 2 issues was changed.' }).getByRole('button', { name: 'Undo' }).click()
+    for (const id of [first, second]) await has(nonlinear, id, { priority: 0 })
+    await openMenu(page)
+    await pick(page, /^Put them in the trash/)
+    await press(page, 'Put in the trash', page.getByRole('dialog', { name: /^Put 2 issues in the trash/ }))
+    await expect(row(page, first)).toHaveCount(0)
+    await expect(row(page, second)).toHaveCount(0)
+    await expect(row(page, third)).toBeVisible()
+    await toast(page).filter({ hasText: '2 issues are in the trash.' }).getByRole('button', { name: 'Undo' }).click()
+    await expect(row(page, second)).toBeVisible()
+  })
+
+  test('it finds an issue by its ID and its words, and Search leads to one and back to its line', async ({ nonlinear, openWindow }) => {
+    for (const name of ['Dye the wool', 'Card the wool', 'Spin the wool']) await file(nonlinear.call, name)
+    const page = await openList(openWindow)
+    await openMenu(page)
+    await page.keyboard.type('tst-2')
+    await expect(line(page, /Card the wool/)).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect.poll(() => at(page).pathname).toBe('/issue/TST-2')
+    await page.keyboard.press('/')
+    await expect(search(page)).toBeFocused()
+    await page.keyboard.type('wool')
+    await expect(hits(page)).toHaveCount(3)
+    await page.keyboard.press('ArrowDown')
+    const name = (await marked(page).textContent()) ?? ''
+    await page.keyboard.press('Enter')
+    await expect.poll(() => at(page).pathname).toMatch(/^\/issue\/TST-/)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await page.keyboard.press('Meta+[')
+    await expect(hits(page)).toHaveCount(3)
+    await expect(marked(page)).toHaveText(name)
+  })
+})
+
 test('the list of shortcuts names only keys that do something here, and each does it', async ({ openWindow }) => {
   const page = await openWindow(start)
   await isThere(page)
@@ -560,7 +710,7 @@ for (const { name, ...look } of looks) {
     await expectWell(page, '.dialog')
     await picture(page, testInfo.outputPath('new.png'))
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('listitem')).toHaveCount(2)
+    await expect(page.getByRole('list', { name: 'Drafts' }).getByRole('listitem')).toHaveCount(2)
     await expectWell(page, 'body')
     await picture(page, testInfo.outputPath('drafts.png'))
     await page.keyboard.press('Meta+k')

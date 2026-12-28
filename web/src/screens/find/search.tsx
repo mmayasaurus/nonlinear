@@ -198,11 +198,13 @@ function Line({ hit, words, crew, lineKey, isBackRef }: LineProps) {
         <span className="search-title">
           <Title found={words}>{titleOf(hit)}</Title>
         </span>
-        <span className="search-where">
-          {said !== undefined && `${said}: `}
-          <Found words={words}>{snippet}</Found>
-          {reported && ' An agent passed this on, and you haven’t confirmed it.'}
-        </span>
+        {(snippet !== '' || reported) && (
+          <span className="search-where">
+            {said !== undefined && `${said}: `}
+            <Found words={words}>{snippet}</Found>
+            {reported && ' An agent passed this on, and you haven’t confirmed it.'}
+          </span>
+        )}
       </span>
       {outside && <FromOutside />}
       {kind === 'issue' && flag !== undefined && <Flag kind={flagKind(flag)} />}

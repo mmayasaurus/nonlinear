@@ -19,6 +19,9 @@ export function anchorFor(ids: readonly string[]) {
   let last: Element | null = null
   const isIt = (one: Element | null) => one?.isConnected === true && (!(one instanceof HTMLElement) || one.dataset['issue'] === undefined || ids.includes(one.dataset['issue']))
   return {
+    /** Where the focus goes if what had it before is another element by then, as the line of an
+        issue that went to another group. Nothing if none of the lines is on the page. */
+    line: (): HTMLElement | null => ids.map((id) => document.querySelector<HTMLElement>(`main [data-issue="${CSS.escape(id)}"]`)).find((one) => one !== null) ?? null,
     get current(): Element | null {
       if (isIt(last)) return last
       const main = document.querySelector('main')
