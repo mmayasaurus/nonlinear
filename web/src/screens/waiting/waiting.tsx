@@ -11,6 +11,7 @@ import { TextLink } from '../../parts/link.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
+import { answerOnItsWay, checkOnItsWay } from '../../parts/on-its-way.ts'
 import { askKey, askOfDraft, Question, questionOf } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { checkKey, checkOfDraft, OnlyYou, Verdict } from '../../parts/verdict.tsx'
@@ -36,7 +37,7 @@ export interface AboutIssue {
   hasProject: boolean
 }
 
-export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useDrafts' | 'useAllDrafts' | 'write'> {
+export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useAllDrafts' | 'write'> {
   /** Every question and notice that is open, that an agent answered for the owner, or that was
       over lately. The page sorts them itself. */
   asks: readonly AskView[]
@@ -288,8 +289,9 @@ interface AskingProps extends WaitingProps {
 
 /** One question with its own sending, so that the server's no to it never stands at another
     one. Where it is used it has `key={askKey(ask)}`. */
-function Asking({ ask, was = null, hideWho = false, returnTo, crew, about, off, useSend, useDrafts }: AskingProps) {
+function Asking({ ask, was = null, hideWho = false, returnTo, crew, about, off, useSend, useUnsaved, useDrafts }: AskingProps) {
   const sending = useSend()
+  const onItsWay = answerOnItsWay(useUnsaved(), ask.id)
   // One of Nonlinear's own notices is about no issue: its drafts go under the question itself.
   const writing = useDrafts(ask.issue ?? `ask-${String(ask.id)}`)
   const who = ask.crew ?? 'An agent'
@@ -300,6 +302,7 @@ function Asking({ ask, was = null, hideWho = false, returnTo, crew, about, off, 
       hideWho={hideWho}
       writing={writing}
       sending={sending}
+      onItsWay={onItsWay}
       off={off}
       face={<Portrait name={who} face={faceOf(crew, who)} size={40} silent />}
       about={<IssueLink id={ask.issue} about={about} />}
@@ -313,8 +316,9 @@ function Asking({ ask, was = null, hideWho = false, returnTo, crew, about, off, 
 }
 
 /** One check with its own sending. Where it is used it has `key={checkKey(issue.id, at)}`. */
-function Checking({ issue, at, teams, off, returnTo, useSend, useDrafts }: WaitingProps & { issue: IssueView; at: number; returnTo: ReturnTo }) {
+function Checking({ issue, at, teams, off, returnTo, useSend, useUnsaved, useDrafts }: WaitingProps & { issue: IssueView; at: number; returnTo: ReturnTo }) {
   const sending = useSend()
+  const onItsWay = checkOnItsWay(useUnsaved(), issue.id)
   const writing = useDrafts(issue.id)
   const nameOf = (kind: string) => teams.find(({ prefix }) => prefix === issue.team)?.statuses.find((one) => one.kind === kind && !one.hidden)?.name
   return (
@@ -323,6 +327,7 @@ function Checking({ issue, at, teams, off, returnTo, useSend, useDrafts }: Waiti
       finishedAt={at}
       writing={writing}
       sending={sending}
+      onItsWay={onItsWay}
       off={off}
       names={{ todo: nameOf('todo'), done: nameOf('done') }}
       returnTo={returnTo}
@@ -418,17 +423,21 @@ function Proof({ file, href, picture }: { file: AttachmentView; href: string; pi
 
 /** An agent says that the owner answered in chat. It needs no answer. */
 function Said(props: WaitingProps & { ask: AskView } & Ways) {
-  const { ask, crew, about, off, returnTo, ownLine, useSend } = props
+  const { ask, crew, about, off, returnTo, ownLine, useSend, useUnsaved } = props
   const sending = useSend()
+  const onItsWay = answerOnItsWay(useUnsaved(), ask.id)
+  const isGoing = sending.isSaving || onItsWay !== undefined
   // The server has it, and the page doesn't show so yet. Until then nothing is pressed twice.
   const [isTaken, setTaken] = useState(false)
-  const isBusy = sending.isSaving || isTaken
+  const isBusy = isGoing || isTaken
+  /** The one of the two buttons that was pressed is at work, and the other one is off. */
+  const isOther = (isNo: boolean) => onItsWay !== undefined && (onItsWay.answer === null) !== isNo
   const who = ask.reported_by ?? 'An agent'
   const { asked, more } = questionOf(ask.question)
   // Its buttons go when the server has the answer. With a yes it is over, and the next thing
   // that waits has the focus. With a no it waits again, and its own line has it.
-  const sentIt = useSentIt(sending.isSaving)
-  const isNo = useRef(false)
+  const sentIt = useSentIt(isGoing)
+  const isNo = useRef(onItsWay?.answer === null)
   const acts = useGoesAway<HTMLDivElement>(() => (isNo.current ? ownLine() : returnTo()), sentIt.isOwn)
   const send = (op: Op, no: boolean) => {
     isNo.current = no
@@ -441,7 +450,8 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
   const reject = (words: string) => (
     <Button
       icon="undo"
-      isPending={isBusy}
+      isDisabled={isOther(true)}
+      isPending={isBusy && !isOther(true)}
       off={off}
       onPress={() => {
         send({ owner: { reject_report: { ask: ask.id } } }, true)
@@ -489,7 +499,8 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
       <div ref={acts} className="opened-acts">
         <Button
           icon="check"
-          isPending={isBusy}
+          isDisabled={isOther(false)}
+          isPending={isBusy && !isOther(false)}
           off={off}
           onPress={() => {
             // The same words, now from the owner.
@@ -508,13 +519,15 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
   )
 }
 
-function Notice({ ask, helpWith, off, returnTo, useSend }: WaitingProps & { ask: AskView } & Ways) {
+function Notice({ ask, helpWith, off, returnTo, useSend, useUnsaved }: WaitingProps & { ask: AskView } & Ways) {
   const { what, advice } = noticeOf(ask.question)
   const help = helpWith?.(ask)
   const sending = useSend()
+  const onItsWay = answerOnItsWay(useUnsaved(), ask.id)
+  const isGoing = sending.isSaving || onItsWay !== undefined
   const [isTaken, setTaken] = useState(false)
   // Its buttons go when it is closed. The next thing that waits has the focus then.
-  const sentIt = useSentIt(sending.isSaving)
+  const sentIt = useSentIt(isGoing)
   const acts = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
   return (
     <Opened face={<OurFace />} who="Nonlinear itself has trouble">
@@ -526,7 +539,7 @@ function Notice({ ask, helpWith, off, returnTo, useSend }: WaitingProps & { ask:
         {help?.actions}
         <Button
           look="quiet"
-          isPending={sending.isSaving || isTaken}
+          isPending={isGoing || isTaken}
           off={off}
           onPress={() => {
             sentIt.sent()

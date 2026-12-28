@@ -244,6 +244,7 @@ export const places: Record<string, Words> = {
   'Question, the answer so far': (text) => question({}, { was: text }),
   'Question, about': (text) => question({}, { about: text }),
   'Question, why it was not sent': (text) => question({}, { sending: { isSaving: false, refused: text } }),
+  'Question, own words on their way': (text) => question({}, { onItsWay: { answer: text } }),
   'Refused': (text) => <Refused>{text}</Refused>,
   'Settings, what it is for': (text) => settings(<SettingsLine name="One" />, { intro: text }),
   'Settings, foot': (text) => settings(<SettingsLine name="One" />, { foot: text }),

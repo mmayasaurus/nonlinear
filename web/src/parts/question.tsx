@@ -10,6 +10,7 @@ import { useGoesAway, type ReturnTo, useSentIt } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { Markdown } from './markdown.tsx'
 import { AllOff } from './off.tsx'
+import type { AnswerOnItsWay } from './on-its-way.ts'
 import { Refused } from './refused.tsx'
 import './question.css'
 
@@ -56,6 +57,10 @@ export interface QuestionProps {
       give that `key={askKey(ask)}` where it is used. Else the server's no to one answer
       stands at the next question, and two questions on a page turn each other off. */
   sending: Sending
+  /** The answer that is on its way, as the store knows it: `answerOnItsWay(useUnsaved(), ask.id)`.
+      `sending` forgets it when somebody looks at something else and comes back. Then the
+      question would look as if nothing had been sent, and a second answer would go out. */
+  onItsWay?: AnswerOnItsWay | undefined
   /** Sends the answer, with the `send` of the same `useSend()`:
       `(answer, then) => send({ owner: { answer: { ask: ask.id, answer } } }, then)`.
       `then` has to be called once the server has it, and not before. It puts away what was
@@ -97,22 +102,25 @@ export function askKey({ id, answered_at, reopened_at }: Pick<AskView, 'id' | 'a
   return `${String(id)} ${String(answered_at)} ${String(reopened_at)}`
 }
 
-function Asked({ ask, writing, sending, onAnswer, off, face, about, hideWho = false, kept = 'project', was = null, beside = false, returnTo }: QuestionProps) {
+function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hideWho = false, kept = 'project', was = null, beside = false, returnTo }: QuestionProps) {
   const who = ask.crew ?? 'An agent'
   const name = answerDraft(ask.id)
   const text = textOf(writing, name)
   const field = useRef<HTMLTextAreaElement>(null)
-  const sentIt = useSentIt(sending.isSaving)
+  const isGoing = sending.isSaving || onItsWay !== undefined
+  const sentIt = useSentIt(isGoing)
   const box = useGoesAway<HTMLElement>(returnTo, sentIt.isOwn)
   const allOff = use(AllOff)
   // The server has it, and the page doesn't show so yet. Until then nothing is pressed twice.
   const [isTaken, setTaken] = useState(false)
-  const isBusy = sending.isSaving || isTaken
+  const isBusy = isGoing || isTaken
 
   const { asked, more } = questionOf(ask.question)
   const picked = ask.pick === null ? null : choiceOf(ask.pick).answer
   const before = was === null ? null : choiceOf(was).answer
   const choices = ask.choices.map(choiceOf)
+  const going = onItsWay?.answer ?? null
+  const chosen = going === null ? null : choiceOf(going).answer
   const mayNot = off !== undefined || allOff !== undefined
 
   const choose = (answer: string) => {
@@ -135,7 +143,7 @@ function Asked({ ask, writing, sending, onAnswer, off, face, about, hideWho = fa
     field.current?.focus()
   }
   const markOf = (answer: string) => {
-    const marks = [answer === picked && `${who}’s pick`, answer === before && 'your answer so far'].filter((one) => one !== false)
+    const marks = [answer === picked && `${who}’s pick`, answer === before && 'your answer so far', answer === chosen && 'on its way'].filter((one) => one !== false)
     const [first = '', ...others] = marks
     return marks.length === 0 ? undefined : [first.charAt(0).toUpperCase() + first.slice(1), ...others].join(', and ')
   }
@@ -218,6 +226,12 @@ function Asked({ ask, writing, sending, onAnswer, off, face, about, hideWho = fa
           }
         />
       </div>
+      {/* A choice says so itself, and own words still stand in the field, unless somebody has written on. */}
+      {going !== null && going !== text.trim() && !choices.some(({ answer }) => answer === chosen) && (
+        <p className="question-note">
+          <Words>{`On its way: “${going}”`}</Words>
+        </p>
+      )}
       <Refused isKept={text.trim() !== ''}>{sending.refused}</Refused>
       <p className="question-note">
         <Words>

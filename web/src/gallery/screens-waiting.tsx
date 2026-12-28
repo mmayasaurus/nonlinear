@@ -141,6 +141,8 @@ function useAgent(does: Record<string, () => void>) {
       if (what === 'away') made?.lose()
       else if (what === 'fails') made?.store.fail(true)
       else if (what === 'works') made?.store.fail(false)
+      else if (what === 'holds') made?.store.hold(true)
+      else if (what === 'answers') made?.store.hold(false)
       else does[what]?.()
     }
     window.addEventListener('gallery-do', hear)

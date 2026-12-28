@@ -54,6 +54,22 @@ const notSaved = (page: Page) => page.getByRole('list', { name: 'What isn’t sa
 const lost = (page: Page) => page.getByRole('region', { name: 'You were writing' })
 /** Something that an agent or the server does meanwhile. */
 const meanwhile = (page: Page, what: string) => page.evaluate((does) => window.dispatchEvent(new CustomEvent('gallery-do', { detail: does })), what)
+/** The keys that got to the page itself, where one could be a shortcut. Call `hearsKeys` first. */
+const hearsKeys = (page: Page) =>
+  page.evaluate(() => {
+    const got: string[] = []
+    Object.assign(window, { keysOfThePage: got })
+    window.addEventListener('keydown', ({ key, target }) => {
+      if (target instanceof Element && !target.closest('input, textarea')) got.push(key)
+    })
+  })
+const keysOfThePage = (page: Page) => page.evaluate(() => (window as unknown as { keysOfThePage: string[] }).keysOfThePage)
+/** Something is on its way: its button says so. */
+const working = (page: Page) => page.getByRole('progressbar', { name: 'Working on it' })
+const lookAway = async (page: Page) => {
+  await button(page, 'Look at something else').click()
+  await button(page, 'Come back').click()
+}
 const answer = (ask: number, words: string) => JSON.stringify({ owner: { answer: { ask, answer: words } } })
 const verdict = (pass: boolean, text: string) => JSON.stringify({ check: { id: 'TST-6', pass, text } })
 const edit = (what: object, field: string, from: unknown, to: unknown) => JSON.stringify({ edit: [{ what, changes: [{ field, from, to }] }] })
@@ -218,6 +234,75 @@ test('what is being written stays: beside another thing, on another page, and wh
   await button(page, 'Accept').click()
   await expect(page.locator('.refused')).toContainText('Not sent. Nonlinear isn’t running.')
   await expect(field(page, 'What you saw')).toHaveValue('It works')
+  // What was refused isn't on its way any more, so it can be sent again.
+  await meanwhile(page, 'works')
+  await option(page, new RegExp(question.slice(0, 20))).click()
+  await button(page, 'Answer').click()
+  await expect(sent(page).last()).toHaveText(answer(15, 'Only for an hour'))
+  await expect(page.locator('.passed-on')).toContainText('Only for an hour')
+})
+
+test('what is on its way stays so after a look at something else: it shows what was chosen, and nothing goes out twice', async ({ page }) => {
+  await open(page, 'WaitingAsk')
+  await meanwhile(page, 'holds')
+  const first = option(page, new RegExp(question.slice(0, 20)))
+  await button(page, /^Keep them for a day/).click()
+  await option(page, /The import failed/).click()
+  await field(page, 'Your answer').fill('Hand it over')
+  await page.keyboard.press('Meta+Enter')
+  const all = [answer(15, 'Keep them for a day'), answer(21, 'Hand it over')]
+  await first.click()
+  await expect(button(page, /^Keep them for a day/)).toContainText('Agent-b’s pick, and on its way')
+  await button(page, /^Remove them right away/).click({ force: true })
+  await field(page, own).fill('Only for an hour')
+  await page.keyboard.press('Meta+Enter')
+  await lookAway(page)
+  await option(page, /The import failed/).click()
+  await expect(field(page, 'Your answer')).toHaveValue('Hand it over')
+  await field(page, 'Your answer').press('Meta+Enter')
+  await expect(sent(page)).toHaveText(all)
+  // Whoever writes on still reads what went out.
+  await field(page, 'Your answer').fill('Keep trying')
+  await expect(page.locator('.opened')).toContainText('On its way: “Hand it over”')
+
+  // A check that was sent back shows that, and Accept isn't there to be pressed.
+  await option(page, /Undo anything/).click()
+  await button(page, 'Send back…').click()
+  await field(page, 'What is missing?').fill('The card still shows it.')
+  await button(page, 'Send it back').click()
+  await lookAway(page)
+  await expect(field(page, 'What is missing?')).toHaveValue('The card still shows it.')
+  await expect(field(page, 'What is missing?')).not.toBeFocused()
+  await field(page, 'What is missing?').press('Meta+Enter')
+  all.push(verdict(false, 'The card still shows it.'))
+
+  // The same for an answer that was passed on.
+  await option(page, /OK to remove 3 finished worktrees/).click()
+  await button(page, 'That’s not what I said').click()
+  all.push(JSON.stringify({ owner: { reject_report: { ask: 6 } } }))
+  await first.click()
+  await option(page, /OK to remove 3 finished worktrees/).click()
+  await button(page, 'Yes, I said that').click({ force: true })
+  await button(page, 'That’s not what I said').click({ force: true })
+  await expect(sent(page)).toHaveText(all)
+
+  await meanwhile(page, 'answers')
+  await expect(field(page, 'Your answer')).toBeVisible()
+  await expect(working(page)).toHaveCount(0)
+  await expect(lost(page)).toContainText('Only for an hour')
+  await expect(lost(page)).toContainText('Keep trying')
+  await expect(lost(page)).not.toContainText('The card still shows it.')
+
+  // And for one that is accepted.
+  await meanwhile(page, 'check-anew')
+  await meanwhile(page, 'holds')
+  await option(page, /Undo anything/).click()
+  await button(page, 'Accept').click()
+  await lookAway(page)
+  await expect(button(page, 'Send back…')).toBeDisabled()
+  await button(page, 'Accept').click({ force: true })
+  all.push(verdict(true, 'Accepted.'))
+  await expect(sent(page)).toHaveText(all)
 })
 
 test('an answer comes from an agent while one is written here: the words are kept, and neither keys nor a resting pointer do anything else', async ({ page }) => {
@@ -379,7 +464,12 @@ test('a notice of Nonlinear itself has advice and no field, and what closed by i
   await option(page, /last backup/).click()
   await expect(page.getByText('You answered')).toHaveCount(0)
   await option(page, /second backup/).click()
+  await meanwhile(page, 'holds')
   await button(page, 'Close it for now').click()
+  // It isn't closed a second time by whoever looks at something else and comes back.
+  await lookAway(page)
+  await button(page, 'Close it for now').click({ force: true })
+  await meanwhile(page, 'answers')
   await expect(page.getByRole('option', { name: 'From Nonlinear' })).toHaveCount(0)
   await expect(sent(page)).toHaveText([answer(40, 'You closed it.')])
 })

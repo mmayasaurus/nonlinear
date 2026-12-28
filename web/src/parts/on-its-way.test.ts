@@ -1,0 +1,32 @@
+import { expect, test } from 'vitest'
+import type { Op } from '../wire/Op.ts'
+import { answerOnItsWay, checkOnItsWay, isOnItsWay } from './on-its-way.ts'
+
+const goes = (op: Op) => ({ op, needsYou: false })
+const refused = (op: Op) => ({ op, needsYou: true })
+const answer: Op = { owner: { answer: { ask: 15, answer: 'Keep them' } } }
+const check: Op = { check: { id: 'TST-6', pass: false, text: 'The card' } }
+const comment = (body: string): Op => ({ comment: { id: 'TST-6', body } })
+const others = [goes('whoami'), goes({ owner: 'back_up_now' }), goes({ edit: [] })]
+
+test('an answer is on its way for its own question, and so is the no to one that was passed on', () => {
+  expect(answerOnItsWay([...others, goes(answer)], 15)).toEqual({ answer: 'Keep them' })
+  expect(answerOnItsWay([goes(answer)], 16)).toBeUndefined()
+  expect(answerOnItsWay([goes({ owner: { reject_report: { ask: 15 } } })], 15)).toEqual({ answer: null })
+})
+
+test('a check is on its way for its own issue', () => {
+  expect(checkOnItsWay([...others, goes(comment('Hello')), goes(check)], 'TST-6')).toEqual({ pass: false, text: 'The card' })
+  expect(checkOnItsWay([goes(check)], 'TST-7')).toBeUndefined()
+})
+
+test('a comment is on its way if it is the very same one', () => {
+  expect(isOnItsWay([...others, goes(comment('Hello'))], comment('Hello'))).toBe(true)
+  expect(isOnItsWay([goes(comment('Hello'))], comment('Hello there'))).toBe(false)
+})
+
+test('what the server refused isn’t on its way any more', () => {
+  expect(answerOnItsWay([refused(answer)], 15)).toBeUndefined()
+  expect(checkOnItsWay([refused(check)], 'TST-6')).toBeUndefined()
+  expect(isOnItsWay([refused(comment('Hello'))], comment('Hello'))).toBe(false)
+})

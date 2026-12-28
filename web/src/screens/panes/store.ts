@@ -1,4 +1,5 @@
 import type { Draft, Drafting, DraftState, Sending } from '../../parts/drafts.ts'
+import type { UnsavedOp } from '../../parts/on-its-way.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { Op } from '../../wire/Op.ts'
@@ -41,9 +42,10 @@ export interface DraftLine extends Draft {
   name: string
 }
 
-/** A change that the server doesn't have, as `useUnsaved(about)` of the store lists them. The
-    window says each of them by itself, in its own place. A screen only needs them to know. */
-export interface Unsaved {
+/** A change that the server doesn't have, as `useUnsaved()` of the store lists them. The
+    window says each of them by itself, in its own place. A screen only needs them to know:
+    what is on its way stays so when somebody looks at something else and comes back. */
+export interface Unsaved extends UnsavedOp {
   key: number
   /** `saving`: on its way. `only_here`: it waits. `refused`: the server said no. `changed`:
       somebody else changed the field first. */
@@ -65,8 +67,8 @@ export interface FromStore {
       store shows the new value at once and takes it back if the server says no, and the
       window says so by itself. So a screen may end it in `.catch(() => {})`. */
   edit: (edits: Edit[]) => Promise<unknown>
-  /** `useUnsaved(about)` of the store: what of one thing isn't saved. */
-  useUnsaved: (about: What) => readonly Unsaved[]
+  /** `useUnsaved(about)` of the store: everything that isn't saved, or what of one thing isn't. */
+  useUnsaved: (about?: What) => readonly Unsaved[]
 }
 
 /** What a draft is about if it is no issue, as the store names it: `project-3`. */

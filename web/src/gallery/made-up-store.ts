@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { draftAfter, type Draft, type Drafting } from '../parts/drafts.ts'
 import { aboutOf, type DraftLine, type FromStore, type Send, type Unsaved, type Writing } from '../screens/panes/store.ts'
 import type { Change } from '../wire/Change.ts'
@@ -20,10 +20,6 @@ const none: Readonly<Record<string, Draft>> = {}
 /** Says what the server does with something: nothing if it takes it, or why it doesn't. */
 export type Takes = (op: Op) => string | undefined
 
-interface NotSaved extends Unsaved {
-  abouts: readonly string[]
-}
-
 /** What a made-up store gives: all that the screens take from the store of the window, and
     what the gallery itself shows and sets. */
 export interface MadeUp extends FromStore {
@@ -31,6 +27,9 @@ export interface MadeUp extends FromStore {
   serve: (takes: Takes) => void
   /** Whether the server says no to everything from now on. */
   fail: (fails: boolean) => void
+  /** With `true` the server keeps every answer to itself, and with `false` it gives them. So a
+      test can do something in between, however slow the Mac is. */
+  hold: (holds: boolean) => void
   /** Sends something that `Op` has no word for: `said` goes into the list of what was sent,
       and `does` says whether the server takes it. */
   ask: (said: string, does: () => string | undefined) => Promise<void>
@@ -46,7 +45,13 @@ export function madeUp(): MadeUp {
   let drafts: Record<string, Readonly<Record<string, Draft>>> = {}
   let sent: readonly string[] = []
   let all: readonly DraftLine[] = []
-  let unsaved: readonly NotSaved[] = []
+  let unsaved: readonly Unsaved[] = []
+  /** Those of them that no form shows by itself. */
+  let unshown: readonly Unsaved[] = []
+  /** What was refused and stands in the form that sent it, for as long as that is there. */
+  const shownThere = new Set<number>()
+  /** The answers that the server keeps to itself. */
+  let held: (() => void)[] | undefined
   let last = 0
   const heard = new Set<() => void>()
   /** The fields whose text is on its way. */
@@ -62,6 +67,7 @@ export function madeUp(): MadeUp {
   }
   const changedNow = () => {
     all = Object.entries(drafts).flatMap(([about, of]) => Object.entries(of).map(([name, draft]) => ({ about, name, ...draft })))
+    unshown = unsaved.filter(({ key, needsYou }) => !(needsYou && shownThere.has(key)))
     for (const hear of heard) hear()
   }
   const keep = (about: string, name: string, to: (now: Draft | undefined) => Draft | null) => {
@@ -76,61 +82,79 @@ export function madeUp(): MadeUp {
     const answer = line.then(
       () =>
         new Promise<void>((yes, no) => {
-          setTimeout(() => {
+          const say = () => {
             const why = fails ? AWAY : does()
             if (why === undefined) yes()
             else no(new Error(why))
+          }
+          setTimeout(() => {
+            if (held) held.push(say)
+            else say()
           }, TAKES)
         }),
     )
     line = answer.catch(() => undefined)
     return answer
   }
-  const call = (op: Op) => ask(JSON.stringify(op), () => takes(op))
-  const edit = (edits: Edit[]): Promise<void> => {
+  const setUnsaved = (key: number, to: Unsaved | null) => {
+    unsaved = [...unsaved.filter((one) => one.key !== key), ...(to ? [to] : [])]
+    changedNow()
+  }
+  /** Sends a change. It isn't saved until the server has it, and what the server refused stays
+      so until somebody sends it again. `then` goes with the change, whoever sends it again. */
+  const send = (op: Op, then?: () => void): { key: number; answer: Promise<void> } => {
     const key = ++last
-    const set = (now: NotSaved | null) => {
-      unsaved = [...unsaved.filter((one) => one.key !== key), ...(now ? [now] : [])]
-      changedNow()
+    const again = () => {
+      setUnsaved(key, null)
+      send(op, then).answer.catch(() => undefined)
     }
-    const mine = {
-      key,
-      abouts: edits.map(({ what }) => aboutOf(what)),
-      again: () => {
-        set(null)
-        edit(edits).catch(() => undefined)
-      },
-    }
-    set({ ...mine, state: 'saving', says: 'Saving…' })
-    return call({ edit: edits }).then(
+    setUnsaved(key, { key, op, needsYou: false, state: 'saving', says: 'Saving…', again })
+    const answer = ask(JSON.stringify(op), () => takes(op)).then(
       () => {
-        set(null)
+        setUnsaved(key, null)
+        // Whoever waits for the answer hears of it first, as in the store of the window.
+        if (then) queueMicrotask(then)
       },
       (why: unknown) => {
-        set({ ...mine, state: 'refused', says: why instanceof Error ? why.message : String(why) })
+        setUnsaved(key, { key, op, needsYou: true, state: 'refused', says: why instanceof Error ? why.message : String(why), again })
         throw why
       },
     )
+    return { key, answer }
   }
+  const edit = (edits: Edit[]) => send({ edit: edits }).answer
 
   function useSend(): Send {
-    const [state, setState] = useState<{ isSaving: boolean; refused: string | undefined }>({ isSaving: false, refused: undefined })
+    const [mine, setMine] = useState<{ key: number; refused?: string }>()
     const isOnItsWay = useRef(false)
+    const key = mine?.key
+    useLayoutEffect(() => {
+      if (key === undefined) return
+      shownThere.add(key)
+      return () => {
+        shownThere.delete(key)
+        changedNow()
+      }
+    }, [key])
     return {
-      ...state,
+      isSaving: mine !== undefined && mine.refused === undefined,
+      refused: mine?.refused,
       send: (op, then) => {
         if (isOnItsWay.current) return
         isOnItsWay.current = true
-        setState({ isSaving: true, refused: undefined })
-        call(op).then(
+        // What was refused before is passed by this one.
+        if (key !== undefined) setUnsaved(key, null)
+        const { key: number, answer } = send(op, then)
+        const now = { key: number }
+        setMine(now)
+        answer.then(
           () => {
             isOnItsWay.current = false
-            setState({ isSaving: false, refused: undefined })
-            then?.()
+            setMine((one) => (one === now ? undefined : one))
           },
           (why: unknown) => {
             isOnItsWay.current = false
-            setState({ isSaving: false, refused: why instanceof Error ? why.message : String(why) })
+            setMine((one) => (one === now ? { ...now, refused: why instanceof Error ? why.message : String(why) } : one))
           },
         )
       },
@@ -198,10 +222,10 @@ export function madeUp(): MadeUp {
     }, [about, named, field, shown, draft])
   }
 
-  function useUnsaved(about: What): readonly Unsaved[] {
+  function useUnsaved(about?: What): readonly Unsaved[] {
     const now = useSyncExternalStore(listen, () => unsaved)
-    const named = aboutOf(about)
-    return useMemo(() => now.filter(({ abouts }) => abouts.includes(named)), [now, named])
+    const named = about && aboutOf(about)
+    return useMemo(() => (named === undefined ? now : now.filter(({ op }) => editsOf(op).some(({ what }) => aboutOf(what) === named))), [now, named])
   }
 
   return {
@@ -211,6 +235,11 @@ export function madeUp(): MadeUp {
     fail: (now) => {
       fails = now
     },
+    hold: (holds) => {
+      const all = held ?? []
+      held = holds ? [] : undefined
+      for (const say of all) say()
+    },
     ask,
     edit,
     useSend,
@@ -219,12 +248,14 @@ export function madeUp(): MadeUp {
     useUnsaved,
     useAllDrafts: () => useSyncExternalStore(listen, () => all),
     useSent: () => useSyncExternalStore(listen, () => sent),
-    useNotSaved: () => useSyncExternalStore(listen, () => unsaved),
+    useNotSaved: () => useSyncExternalStore(listen, () => unshown),
     write: (about, name, text) => {
       keep(about, name, (now) => (text === null ? null : { from: now?.from ?? '', text }))
     },
   }
 }
+
+const editsOf = (op: Op): readonly Edit[] => (typeof op === 'object' && 'edit' in op ? op.edit : [])
 
 /** Makes the changes of an edit to something, as a server does: each one only if what it says
     stood there still stands there. Labels and owners name what is put on and taken off. It
