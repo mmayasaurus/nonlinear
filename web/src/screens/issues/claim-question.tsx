@@ -14,8 +14,10 @@ import { Face, statusOf, whoName } from './words.tsx'
 
 export { few }
 
-/** Changes issues, and asks before that ends somebody's claim. The question hangs on `on`. */
-export type ChangeAsked = (edits: Edit[], on: RefObject<Element | null>) => void
+/** Changes issues, and asks before that ends somebody's claim. The question hangs on `on`.
+    `send`: what is done with them after the yes, if that isn't an edit, such as a card that was
+    dragged. It gets them with whom the question named. */
+export type ChangeAsked = (edits: Edit[], on: RefObject<Element | null>, send?: (edits: Edit[]) => void) => void
 
 const Asked = createContext<ChangeAsked | null>(null)
 
@@ -46,7 +48,7 @@ interface QuestionProps {
     them by now, or one of them can't be seen any more, it asks anew about what is left. If
     nobody has any of those, it goes and says so. */
 export function ClaimQuestion({ rows, shown, known, onEdit, returnTo, off, children }: QuestionProps & { children: ReactNode }) {
-  const [asked, setAsked] = useState<{ edits: Edit[]; on: RefObject<Element | null>; who: string } | null>(null)
+  const [asked, setAsked] = useState<{ edits: Edit[]; on: RefObject<Element | null>; send?: ((edits: Edit[]) => void) | undefined; who: string } | null>(null)
   const seen = useMemo(() => new Set(shown.map(({ id }) => id)), [shown])
   const edits = asked ? asked.edits.filter(({ what }) => !('issue' in what) || seen.has(what.issue)) : []
   const ends = asked ? endings(rows, edits, known) : []
@@ -64,10 +66,10 @@ export function ClaimQuestion({ rows, shown, known, onEdit, returnTo, off, child
     if (news.says !== null) toast({ text: news.says })
   }, [news])
 
-  const change: ChangeAsked = (edits, on) => {
+  const change: ChangeAsked = (edits, on, send) => {
     const now = endings(rows, edits, known)
-    if (now.length > 0) setAsked({ edits, on, who: whoHas(now, edits) })
-    else if (edits.length > 0) onEdit(edits)
+    if (now.length > 0) setAsked({ edits, on, send, who: whoHas(now, edits) })
+    else if (edits.length > 0) (send ?? onEdit)(edits)
   }
   return (
     <Asked value={change}>
@@ -80,7 +82,7 @@ export function ClaimQuestion({ rows, shown, known, onEdit, returnTo, off, child
           on={asked.on}
           onAnswer={(isYes) => {
             setAsked(null)
-            if (isYes) onEdit(confirmed(edits, ends))
+            if (isYes) (asked.send ?? onEdit)(confirmed(edits, ends))
           }}
         />
       )}

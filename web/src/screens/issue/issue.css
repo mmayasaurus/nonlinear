@@ -11,6 +11,12 @@
     --ko: var(--panel);
   }
 
+  /* The page in the window: it fills what is there, and scrolls inside. */
+  .issue-screen {
+    flex: 1;
+    min-height: 0;
+  }
+
   .issue-head {
     flex: none;
     display: flex;
@@ -483,12 +489,6 @@
   }
 
   /* ---- Files ---- */
-  .issue-files {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 9px;
-    margin-top: 5px;
-  }
   .issue-file {
     display: inline-flex;
     max-width: 100%;

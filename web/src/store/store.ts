@@ -1509,7 +1509,7 @@ export class Store {
       return true
     }
     return {
-      ...entry, state: 'only_here', says: this.#standing.is === 'over' ? words.over : words.otherData, needsYou: true, canDrop: true,
+      ...entry, first: entry.key, state: 'only_here', says: this.#standing.is === 'over' ? words.over : words.otherData, needsYou: true, canDrop: true,
       answer: () => undefined,
       again: () => {
         if (this.#previous || this.#standing.is === 'over' || !remove()) return

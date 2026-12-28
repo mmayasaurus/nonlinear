@@ -7,6 +7,7 @@ import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { Ask } from '../../parts/popup.tsx'
+import { useBelowToasts } from '../../parts/toast.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { ChangeMenu } from './change-menu.tsx'
 import { few, useAsked } from './claim-question.tsx'
@@ -61,6 +62,7 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
   const box = useRef<HTMLDivElement>(null)
   /** A question about all of them hangs on this. */
   const bar = useRef<HTMLDivElement>(null)
+  useBelowToasts(box)
   const leave = useEffectEvent(onGone)
   useLayoutEffect(() => {
     const { current } = box

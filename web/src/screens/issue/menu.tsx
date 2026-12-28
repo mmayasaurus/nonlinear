@@ -5,7 +5,7 @@ import type { IssuePageProps } from './props.ts'
 
 type IssueMenuProps = Pick<IssuePageProps, 'off' | 'onMoveTeam' | 'onCopyMarkdown' | 'onCopyBranch' | 'onTrash'> & {
   id: string
-  history: string
+  history: string | null
   isFlagged: boolean
   onFlag: (isOn: boolean) => void
 }
@@ -24,12 +24,16 @@ export function IssueMenu({ id, history, isFlagged, onFlag, off, onMoveTeam, onC
         >
           {isFlagged ? 'Take your flag off' : 'Put your flag on it'}
         </MenuItem>
-        <MenuItem icon="away" href={history}>
-          Show the history
-        </MenuItem>
-        <MenuItem icon="folder" off={off} onAction={onMoveTeam}>
-          Move it to another team…
-        </MenuItem>
+        {history !== null && (
+          <MenuItem icon="away" href={history}>
+            Show the history
+          </MenuItem>
+        )}
+        {onMoveTeam && (
+          <MenuItem icon="folder" off={off} onAction={onMoveTeam}>
+            Move it to another team…
+          </MenuItem>
+        )}
         <MenuRule />
         <MenuItem icon="docs" onAction={onCopyMarkdown}>
           Copy as Markdown

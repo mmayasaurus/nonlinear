@@ -117,7 +117,7 @@ function OneFile({ issue, file, to }: OneFileProps) {
         off={off}
         onAction={() => {
           store.call({ owner: { trash: [{ kind: 'file', id: String(id) }] } }).then(
-            (events) => { undoing.changed(`“${name}” is in the trash.`, events) },
+            (events) => { undoing.changed(`“${name}” is in the trash.`, events, [issue.id]) },
             // What was refused is said by the window, with the server's own words.
             () => undefined,
           )
