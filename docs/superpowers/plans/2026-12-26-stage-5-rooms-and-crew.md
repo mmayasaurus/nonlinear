@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Agents and the owner can leave each other messages, without anybody using up a plan by talking. The owner sees who is working, who rests, and whose plan is nearly used up, and can pause new work.
+**Goal:** Agents and the owner can leave each other messages, without anybody using up a plan by talking. The owner sees who is working, who rests, and whose allowance is nearly used up, and can pause new work.
 
 **Architecture:** A message is a row in the database and nothing more. It starts no program and changes no issue. Nonlinear tells an agent that a message is there with one line of its own, by the hooks and replies that exist since 1a. The agent fetches the words itself. How often that line may come is counted in the core, for each agent that hears it. An issue's room is the issue's comments, shown as a room. Resting and "nearly used up" are worked out from the readings that 1b keeps.
 
@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.6, 2.6, 2.8, 2.9 and 2.13 (stage 5). It builds on `2026-12-26-stage-1b-the-window.md` (Tasks 5, 12, 16, 18b), `2026-12-26-stage-12-chats.md` (12a for the page, 12b for running conversations), `2026-12-26-stage-3-github-in-full.md` (Task 10, pausing) and `2026-12-26-stage-8-the-canvas.md` (`non wait`). The look: `docs/mockups/rooms.py`, drawn on the same evening as this plan (`RoomAll`, `RoomProject`, `RoomIssue`, `RoomMakes`, `Shift`); before it `Rooms`, `Crew` and `PhoneRoom` in `screens.py`. Stopping everything is drawn there too, and belongs to stage 6 (its Task 20).
 
-**In plain words, for the owner:** you get a page "Rooms". There is one room for everybody, one for each project, and one for each issue. Agents write there when they need help or know something that others should know. If you write @name, that agent hears of it the next time it does something. All others see it when they look. At first nobody is woken up by an agent, and two agents can't chat all afternoon on your plan: after a few messages Nonlinear stops telling them about each other, and shows you what they don't agree on. How much they may talk, and whether they may wake each other, is up to you. The crew page says who works, who rests until when, and which plan is nearly used up, and it has a pause button.
+**In plain words, for the owner:** you get a page "Rooms". There is one room for everybody, one for each project, and one for each issue. Agents write there when they need help or know something that others should know. If you write @name, that agent hears of it the next time it does something. All others see it when they look. At first nobody is woken up by an agent, and two agents can't chat all afternoon on your plan: after a few messages Nonlinear stops telling them about each other, and shows you what they don't agree on. How much they may talk, and whether they may wake each other, is up to you. The crew page says who works, who rests until when, and which allowance is nearly used up, and it has a pause button.
 
 ## The short design
 
@@ -46,7 +46,7 @@ What costs is **how often** an agent hears something, not how long the message i
 | An agent hears of other agents' messages | 6 times an hour. Several messages at once are one time | The rest waits, and comes together later. This holds for every shape of circle, also with three or ten agents |
 | Two agents back and forth in one room, while nothing else happens there | 3 rounds | The next message is kept, but the other one isn't told. The writer reads: "Saved. agent-b isn't told any more: you two have gone back and forth 3 times and nothing has changed on TST-12. Decide it yourself, or ask the owner." You find it in your inbox |
 | Names in one message | 3. "Everybody" is only for you, and in stage 9f for people whom you let work with your agents | Refused, with a word |
-| An agent whose plan is 90 percent used | hears only you | What is left is for the work |
+| An agent whose active allowance (covering its model) is 90 percent used | hears only you | What is left is for the work |
 | Length | 2,000 characters from an agent, more goes in a file | Refused, with a word |
 
 Your own messages are never held back. A change on the issue (a handoff, a proof, another status) or a word from you starts the rounds anew. A switch on the crew page says how much agents hear of each other. There it also says how often each agent heard and read something today. It can't say how many tokens that took, because no program tells.
@@ -56,7 +56,7 @@ Your own messages are never held back. A change on the issue (a handoff, a proof
 | Setting | Choices | What can go wrong | Where, and which task |
 |---|---|---|---|
 | Talk between agents | **A little** / More / As much as they like / Off | "Each message makes the other agent read its whole conversation again, and that uses its plan." | Crew and accounts, Crew, in sight. Task 3 |
-| The numbers behind it | Times an hour (6; 20 at "More"), rounds (3; 6), names in one message (3), letters (2,000), from how full a plan somebody hears only you (90 percent, or "Never"). None of them has a highest number, and "As much as they like" has none at all | The same | Folded there. Task 3 |
+| The numbers behind it | Times an hour (6; 20 at "More"), rounds (3; 6), names in one message (3), letters (2,000), from how full an allowance somebody hears only you (90 percent used, or "Never"). None of them has a highest number, and "As much as they like" has none at all | The same | Folded there. Task 3 |
 | "Everybody" may be used by | **Only me** / also agents | "One message then uses the plan of everybody who is at work." | The same place, in sight. Task 3 |
 | May an agent's message wake another one? | **No** / Only in the same goal or issue / Yes | "Two agents can keep each other awake until both plans are used up." | The same place, in sight. Task 15 |
 | May an agent's message go into a chat? | **No** / Yes, marked as from an agent | "It starts a turn there, and stands beside your own words." | Beside it, a tick, in sight. Task 15 |
@@ -101,15 +101,15 @@ The strongest hiding place would be the shared brain, because every agent reads 
 - **At first an agent's message never goes into a chat.** What is typed there counts as your word, so only your words go in. If you ticked it, it goes in as what it is, a message from "agent-b", and never as yours. At a chat you see a small line: "agent-b wrote to it in the room of TST-12".
 - **A question for you** (`non ask`) stands in the room of its issue and of its project as well, with its buttons. It is the same question as in "Waiting on you", and is answered in all places at once.
 - **Two agents one-to-one:** under "Between two agents" on "Rooms". You can always read it. Other agents can't.
-- **An account whose "Works by itself" says "Only what I start and follow"** ([More AI programs](2026-12-27-more-ai-programs.md); at first Gemini's and Kimi's plans) hears only of your messages, and agents' messages when it looks. With "Also by itself" it hears like everybody. **One of your own models** (12b) hears you and the agent that looks after it, and names nobody else. With "It works alone" it hears and names like everybody.
+- **An account whose "Works by itself" says "Only what I start and follow"** ([More AI programs](2026-12-27-more-ai-programs.md); at first Kimi's plan and "Sign in with ChatGPT", no longer Google's Antigravity plan since 2026-12-28) hears only of your messages, and agents' messages when it looks. With "Also by itself" it hears like everybody. **One of your own models** (12b) hears you and the agent that looks after it, and names nobody else. With "It works alone" it hears and names like everybody.
 
 ### 6. Who is on shift
 | It says | When | What it does |
 |---|---|---|
 | Working on TST-12, Free, Quiet, Not on shift | As in 1a and 1b | |
-| **Resting. Back at 4:10 PM** | A limit of its account is used up, it is full again within 6 hours, and the agent has given no sign since | It keeps its issues until 30 minutes after the reset. If nobody knows when that is, the usual 30 minutes count |
-| **Out of plan. Back Tuesday** | The same, but for longer, as with the limit of a week | It keeps them too, and beside each stands "Give it to…" (decision 6) |
-| **Plan nearly used up** | 90 percent of a limit is used | It hears only you. `non next` says so: "Take something small." The page proposes who could take over |
+| **Resting. Back at 4:10 PM** | An allowance covering the agent's model is used up, it starts anew within 6 hours, and the agent has given no sign since | It keeps its issues until 30 minutes after that allowance starts anew. If nobody knows when that is, the usual 30 minutes count. Another allowance on the same account (for another model) stays usable |
+| **Out of plan. Back Tuesday** | The same, but for longer, as with a weekly allowance | It keeps them too, and beside each stands "Give it to…" (decision 6) |
+| **Nearly used up** | 90 percent of an allowance covering the agent's model is used (10 percent left) | It hears only you. `non next` says so: "Take something small." The page names which allowance is low and proposes who could take over (including another model on the same account whose allowance still has room) |
 | **Paused** | You pressed it: for all, a team, a project, an account or one agent, until a time or until you go on | No new claims. What somebody has stays theirs, and they work on it and hear messages as before |
 
 All of this goes by the account that you gave the agent on the crew page. If its session is signed in with another one, the numbers are those of the wrong account.
@@ -204,7 +204,7 @@ docs/notes/           stage-5-trial.md stage-5-results.md
 | `notices.rs`, `wire/src/views.rs` (`Notice`) | 1b, canvas (notes), 11a | One kind of notice at a time. New lists in `Notice` have `#[serde(default)]` |
 | `hook.rs`, `help.txt`, `mcp.rs` | canvas, 3, 4 | Additions only. Whoever is last corrects the number of tools in the test |
 | `pause.rs`, `claims.rs`, `next.rs` | 3, 4, 6b | Task 9 after 3 and 4 |
-| `usage/limits.rs`: how much is left | 6b (`room(account)`: 80, 95 and 100 percent, for starting) | One reading, two questions. Whoever is second uses what the first has built |
+| `usage/allowances.rs`: what is left on each allowance | 6b (`room(allowances, ...)`: 80, 95 and 100 percent, for starting) | One reading, two questions. Whoever is second uses what the first has built |
 | `crossSessionInbound` for a session of ours | 6b (its driver refuses messages between sessions too) | In one place, in `talk/claude.rs` |
 | `screens/chats/`, `parts/` | 12b, 6a | Task 12 between them, never beside them |
 
@@ -291,7 +291,7 @@ a_name_is_told_with_the_next_reply_and_marked_when_heard()    // as with answers
 the_line_has_no_word_of_the_message()                         // proptest: any text, any issue title; the line stays the same
 three_messages_are_one_line_and_count_once()
 the_seventh_time_in_an_hour_waits_and_nothing_is_lost()       // and comes, with all the others, when the hour allows
-the_owner_is_always_told_about()                              // also when all six are used, talk is off, or the plan is nearly used up
+the_owner_is_always_told_about()                              // also when all six are used, talk is off, or an allowance is nearly used up
 no_circle_gets_past_six_an_hour()                             // the same for any number that is set, and with "As much as they like" nothing is held back; proptest: 2 to 10 agents that answer whatever they hear, any shape, 8 hours on the test clock
 three_rounds_and_then_it_is_kept_but_not_told()               // the writer reads why; exit 0; the message is in the room
 a_change_on_the_issue_or_a_word_of_the_owner_starts_anew()    // a comment, a "told" and a "read" are no change
@@ -300,7 +300,7 @@ a_message_for_the_holder_goes_to_whoever_has_it_then()        // claimed anew be
 the_owners_comment_tells_the_holder()                         // without a name, as 2.8 says
 one_from_the_owner_is_told_again_once_after_ten_minutes()     // only if it wasn't read
 nearly_used_up_hears_only_the_owner()
-antigravity_and_a_model_of_this_mac_hear_only_who_they_may()  // as in section 5, with each choice at the account and at the model
+only_what_you_start_and_a_model_of_this_mac_hear_only_who_they_may()  // as in section 5, with each choice at the account and at the model (Google's Antigravity plan begins with "Also by itself" since 2026-12-28)
 naming_the_owner_is_news_and_no_question()                    // InboxKind::NamedYou, never in "Waiting on you"; the answer points to `non ask`
 finished_is_said_only_if_a_hook_told_us()                     // without hooks: "Last heard from at 2:10 PM"; a sign after it: working again
 a_reply_finds_its_names_by_the_index()                        // 100,000 names; SQLite's own plan of the question says so, no clock
@@ -387,18 +387,18 @@ a_projects_room_goes_into_the_trash_with_it()        // and comes back with it, 
 - [ ] **Step 2: Implement.** The help says three things to an agent: write when you need help, can answer, or know something that changes others' work; don't write thanks or "on it"; what has to be done is an issue, and what only the owner can say is `non ask`. The line is a statement and no command. Anthropic asks that of hooks, because Claude may take a command that comes in there for an attack (`/docs/en/hooks`).
 - [ ] **Step 3: Run.** Expected: 11 new ones passed, and all of 1a's hook tests. **Step 4: Commit.** `git commit -m "non: write in rooms, read them, and hear of a message by the hooks"`
 
-### Task 8: Resting, and plans that are nearly used up
-**Files:** Create: `crates/core/src/resting.rs`, `crates/wire/src/crew_state.rs`. Modify: `claims.rs`, `next.rs`, `hook.rs`, `hooks.rs`, `wire/src/asked.rs`, `crates/server/src/{jobs,usage/limits}.rs`. Test: `crates/core/tests/resting.rs`, `crates/non/tests/hook.rs`
+### Task 8: Resting, and allowances that are nearly used up
+**Files:** Create: `crates/core/src/resting.rs`, `crates/wire/src/crew_state.rs`. Modify: `claims.rs`, `next.rs`, `hook.rs`, `hooks.rs`, `wire/src/asked.rs`, `crates/server/src/{jobs,usage/allowances}.rs`. Test: `crates/core/tests/resting.rs`, `crates/non/tests/hook.rs`
 **Waits for:** 1b's Task 18b
 
-**Interfaces (produces):**
+**Interfaces (produces):** Consumes `Allowance`, `Holds`, `ForModels`, `AllowanceLeft`, `NotKnownWhy`, `MayBegin` and `may_begin` of stage 1b (Task 18b).
 ```rust
-pub enum PlanLeft { Unknown, Fine, Nearly { used: f64, full_again: Option<Ms> }, Out { full_again: Option<Ms> } }
+pub enum PlanLeft { Unknown(NotKnownWhy), Fine, Nearly { allowance: String, left: AllowanceLeft, starts_anew: Option<Ms> }, Out { allowance: Option<String>, starts_anew: Option<Ms> } }
 pub enum Shift { Working(Vec<String>), Free, Quiet(Vec<String>), Resting { until: Option<Ms>, holds: Vec<String> }, OutOfPlan { until: Ms, holds: Vec<String> }, Off }   // paused stands beside it: `Store::pauses`
-fn plan_left(readings: &[LimitReading], nearly: Option<u8>, now: Ms) -> PlanLeft          // pure; `nearly` from `TalkNumbers`, 90 at first; the tightest limit that still counts
+fn plan_left(allowances: &[Allowance], model: Option<&str>, family: &str, paid_on: bool, nearly: Option<u8>, now: Ms) -> PlanLeft   // pure; `nearly` from `TalkNumbers`, 90 at first; checks every covering `Holds::Together` allowance by itself via `may_begin` (never an average); `Holds::After` never blocks included ones and counts only after an included limit fails and `paid_on` is true
 Store::{shift(crew) -> Shift, rest_claims(now) -> Vec<String>};  Report::OutOfPlan   // from `StopFailure` with `rate_limit`
 ```
-`Report::OutOfPlan` is written down as a reading of 100 percent without a time. The server then asks the program for the time at once (`limits::ask`), also within the 10 minutes. `rest_claims` runs with the clock of the claims, and sets `expires_at` to the reset plus 30 minutes, with one event for each claim and rest. `StopFailure` is one more hook, so `hooks.rs` has one more line. Whoever added the hooks before sees that line on 1b's page and adds it with a press. Until then the readings alone count.
+`Report::OutOfPlan` (a limit reported by a program without saying which allowance) belongs to **the run** (keeping its account and model) and not to a named allowance until the next reading says which one it was. The server asks the program at once (`allowances::ask`), also within the 10 minutes. Until that reading says which allowance was reached, nothing new begins on that account for that model, and the page says `"Google says that a limit is reached. It didn't say which."` (with that account's company name). After the reading arrives, the named allowance is marked and the run's unnamed limit clears. If no reading tells which allowance it was, Nonlinear looks again as for "not known" and never guesses. `rest_claims` runs with the clock of the claims, and sets `expires_at` to `starts_anew` plus 30 minutes, with one event for each claim and rest. `StopFailure` is one more hook, so `hooks.rs` has one more line. Whoever added the hooks before sees that line on 1b's page and adds it with a press. Until then the readings alone count.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -407,15 +407,16 @@ without_a_known_reset_the_usual_rule_counts()
 one_that_gives_a_sign_later_isnt_resting()           // another model, credits, an early reset
 the_reset_passes_and_it_comes_back_by_itself()       // Claude goes on alone: nothing is lost; it doesn't: the claim ends 30 minutes later, with a handoff
 two_agents_on_one_account_rest_each_by_itself()      // one is silent, the other still works
-a_limit_for_one_model_only_counts_for_who_uses_it()  // by the limit's name and the session's model if known, else it only warns
+an_allowance_only_counts_for_models_it_covers()      // by `Allowance.models` (`ForModels`) and `Holds`: a single-model limit or Gemini used up in Antigravity doesn't rest an agent on Claude or OpenAI on the same account; an empty `Holds::After` paid allowance never rests an included plan, and a paid `After` allowance keeps it out of `Out` only when `paid_on` is true
+an_unnamed_limit_belongs_to_the_run_until_the_reading_names_it()   // `Report::OutOfPlan` marks no named allowance; blocks new starts on that account for that model; page says "<Company> says that a limit is reached. It didn't say which."; after a reading naming the allowance, only that one is marked; if no reading tells, looks again as for "not known" and never guesses
 the_mac_slept_over_the_reset()                       // a fresh 30 minutes, as in 2.6
 longer_than_six_hours_is_out_of_plan()               // six at first, any number, or `None`: it never is; and asks once in "Waiting on you", with the issue; nothing moves by itself
 another_account_for_the_agent_ends_the_rest()
-a_reading_older_than_20_minutes_warns_nobody()       // "Unknown", not "Fine"
+a_reading_older_than_20_minutes_warns_nobody()       // `Unknown(NoAnswer)` or `Unknown(NotTold)`, never `Fine` and never a guess
 next_says_take_something_small()                     // Nearly; and offers the same issues as before
 the_hook_reports_it_and_says_nothing()               // StopFailure: no output, exit 0, within 2 seconds; every other error is only a sign of life
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 12 passed. **Step 3: Commit.** `git commit -m "core: let an agent rest without losing its issues"`
+- [ ] **Step 2: Run, implement, run.** Expected: 13 passed. **Step 3: Commit.** `git commit -m "core: let an agent rest without losing its issues"`
 
 ### Task 9: Pausing
 **Files:** Modify: `crates/core/src/pause.rs` (stage 3), `claims.rs`, `next.rs`, `NNNN_pauses.sql`, `wire/src/call.rs`. Test: `crates/core/tests/pause.rs`
@@ -464,7 +465,7 @@ A thread is a comment or a message with the answers below it. "Settled" says tha
 **Files:** Create: `web/src/screens/crew/{State,Pause,TakeBack}.tsx`. Modify: 1b's crew and account pages. Test: `web/tests/crew-states.spec.ts`
 **Waits for:** 3 (for the switch and the numbers of "Talk between agents"), 9, 10, a yes to the drawings
 
-- [ ] **Step 1: Write the failing tests:** the groups of `Shift` (on shift, resting, out of plan, not on shift), each state in words and with its sign, never by color alone, live; "Give it to…" at an issue of somebody out of plan; each account with its limits, the time of the reset and who is on it; "nearly used up" says which issues are in danger and proposes agents who may work there, are free and have room, 1b's "At this speed it runs out today around 3 PM" stands there too; "Move TST-12" uses 1b's way to move a claim, after a question; it never proposes money; pausing from the page, a project, a team and one agent, until a time or until "Go on", with a bar that says so on the board too; the same from the command menu; "Talk between agents" with its three steps, and how often each heard and read something today; "Claude Code's own messages between sessions are on" with the line for its settings, and nothing is changed by us; "Take back since…" with a time, the three lists, nothing done before the press, and one undo; no ranking of agents, as in 1b.
+- [ ] **Step 1: Write the failing tests:** the groups of `Shift` (on shift, resting, out of plan, not on shift), each state in words and with its sign, never by color alone, live; "Give it to…" at an issue of somebody out of plan; each account with each of its allowances as a line of its own (from stage 1b's `Allowance`, tightest first, never an average, "Not known" where not told, and `"Google says that a limit is reached. It didn't say which."` when a run hit an unnamed limit and no reading has named it yet), when each starts anew and who is on it; "nearly used up" names which allowance is low (and says if another allowance on the same account still has room), says which issues are in danger and proposes agents (or another model on the same account) who may work there, are free and have room, 1b's "At this speed it runs out today around 3 PM" stands there too; "Move TST-12" uses 1b's way to move a claim, after a question; it never proposes money; pausing from the page, a project, a team and one agent, until a time or until "Go on", with a bar that says so on the board too; the same from the command menu; "Talk between agents" with its three steps, and how often each heard and read something today; "Claude Code's own messages between sessions are on" with the line for its settings, and nothing is changed by us; "Take back since…" with a time, the three lists, nothing done before the press, and one undo; no ranking of agents, as in 1b.
 - [ ] **Step 2: Run, implement as drawn, run. Step 3: Commit.** `git commit -m "web: show who rests, whose plan runs low, and pause new work"`
 
 ### Task 14: Rooms on the phone

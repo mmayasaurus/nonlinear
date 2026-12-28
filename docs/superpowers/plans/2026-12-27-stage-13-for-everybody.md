@@ -90,7 +90,7 @@ Only those. The approved drawings of later stages (Phones, own colors and fonts,
 | Team: General, Statuses, Labels, GitHub | One name, or one list each | Nothing | Nothing |
 | Team: Proof | Who has to look, for each type of work · agents check each other | Nothing | Nothing. It has six lines to set, although it counts as two rows. You said yes to it as it is |
 | A project's settings | Name · what it is for · state · from, to · who leads it | Mark · priority · labels · what the one who leads it is called here | **"More options (4)"** |
-| Crew and accounts: AI accounts | The accounts · what happens when a Claude account is nearly used up | Nothing | Nothing |
+| Crew and accounts: AI accounts | The accounts with their allowances · what happens when an allowance is nearly used up | Nothing | Nothing |
 | Crew and accounts: Hooks | The programs, each with its hook | Nothing | Nothing |
 | An agent's form | Name · face · which account | What it is good at · which teams | **"More options (2)"** |
 | Usage and stats | Whether tokens are counted | Nothing | Nothing |
@@ -160,7 +160,7 @@ Read on 2026-12-27. The addresses are at the end.
 - An older version can't read a database that a newer one has changed. So going back means the backup from before.
 - Apple writes the name of the membership into the app.
 - There is no computer of ours that could take a report by itself. That is why none is sent.
-- The app needs macOS 14, because the way in which a hidden window stays awake isn't there before (`docs/notes/window-trial.md`). Windows and Linux: the Dock, the notices, the Keychain and the window are made for the Mac.
+- The app needs macOS 14, because the way in which a hidden window stays awake isn't there before (`docs/notes/window-trial.md`). Windows and Linux: the Dock, the notices, the Keychain and the window are made for the Mac. A Windows version is stage 15, after this one.
 - The words of a key are in no file that Nonlinear writes. The Keychain holds them, and Nonlinear never shows one again. A setup file has an empty place with the company's name there.
 
 ## The attacks first
