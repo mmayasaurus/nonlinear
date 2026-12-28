@@ -394,9 +394,10 @@ Each issue has a "Done means" list. Each team sets how much proof each type of i
 | Checks are enough | Nonlinear, when the pull request merges with passing checks | Docs, chores |
 | Another agent | A crew member who never worked on it, from a different model family when one is available | Bugs, features |
 | The owner | The owner only, or with 9f the one person to whom the owner passed this check | Issues labeled "I want to see it" |
-| Nobody | Whoever did it: the agent's word is enough | None. The owner sets it for a type of work: "'Done' then only means that an agent said so." |
 
-**Who does the checking.** A check is claimed like any other work, with the same rules, so two agents never check the same thing. `non next` offers waiting checks before new work, to agents who are allowed to do them, because finishing beats starting. Nonlinear doesn't start an agent just to check something, except in a goal, or where a way of working of the owner's says so. So this uses no usage the owner didn't set in motion. A team can turn this off. *(My call.)* "Who checks" is a switch of the team's: "Another kind of model, if one is there" at first, or "Anybody who didn't do it".
+**Updated on 2026-12-28 (see [One page, several plans](../plans/2026-12-28-one-page-several-plans.md)):** Three proof levels stay (`Checks`, `Another agent`, `You`), and `Checks` counts GitHub's own checks once a repository is linked. "Nobody has to check" is not a fourth level; it is a choice under **"Who checks"** below (`"'Done' then only means that an agent said so."`).
+
+**Who does the checking.** A check is claimed like any other work, with the same rules, so two agents never check the same thing. `non next` offers waiting checks before new work, to agents who are allowed to do them, because finishing beats starting. Nonlinear doesn't start an agent just to check something, except in a goal, or where a way of working of the owner's says so. So this uses no usage the owner didn't set in motion. A team can turn this off. *(My call.)* "Who checks" is a switch of the team's: "Another kind of model, if one is there" at first, or "Anybody who didn't do it", or "Nobody has to check" (updated on 2026-12-28).
 
 An agent can attach proof to its own work, but can't accept it, unless the team lets agents check their own. Work that is finished and that somebody still has to check, merged or not, waits in "Needs a check". The owner can always mark something Done.
 
