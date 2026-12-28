@@ -41,7 +41,10 @@ Read these before you change anything. The project owner is "the owner".
   what was said are read from that event each time. What the owner does makes no
   line. How many things wait is worked out in `crates/core/src/inbox.rs` and nowhere
   else. A kind of event that can make a line, change what one says, or change how
-  many things wait, names `Part::Inbox` in `changes.rs`.
+  many things wait, names `Part::Inbox` in `changes.rs`. Whatever gives, counts or
+  marks lines goes by `whose`, because later other people get lines too. The table
+  has no list of kinds: a new one goes into `InboxKind`, and a version that doesn't
+  know it shows the line plainly.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data
