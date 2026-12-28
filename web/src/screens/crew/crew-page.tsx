@@ -8,6 +8,7 @@ import { Empty } from '../../parts/empty.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Leads } from '../../parts/link.tsx'
+import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
@@ -17,7 +18,7 @@ import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
 import { No } from './no.tsx'
 import type { Account, CrewLinks, CrewMember, RetiredMember } from './types.ts'
-import { doingNow, inARow } from './words.ts'
+import { doingNow } from './words.ts'
 
 export interface CrewPageProps {
   /** In the order in which they stand. */
@@ -191,7 +192,7 @@ function PaidKey({ names, href }: { names: readonly string[]; href: string }) {
       <Icon name="key" size={19} color="stuck" />
       <p>
         <strong>
-          <Words>{inARow(names)}</Words> {names.length === 1 ? 'runs' : 'run'} on a paid key.
+          <Words>{listed(names)}</Words> {names.length === 1 ? 'runs' : 'run'} on a paid key.
         </strong>{' '}
         Each request costs money, and your plan isn’t used.
       </p>

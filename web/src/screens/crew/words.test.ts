@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { Flag } from '../../wire/Flag.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { AgentWork } from './types.ts'
-import { asWord, doingNow, inARow, nameTrouble, someOf, whenRetired } from './words.ts'
+import { asWord, doingNow, nameTrouble, whenRetired } from './words.ts'
 
 const row = (id: string, ...flags: Flag[]) => ({ id, flags }) as IssueRow
 const work = (some: Partial<AgentWork> = {}): AgentWork => ({
@@ -10,17 +10,6 @@ const work = (some: Partial<AgentWork> = {}): AgentWork => ({
 })
 const crew = (id: number, name: string) => ({
   id, name, family: 'Claude', portrait: null, strengths: '', account: null, teams: [],
-})
-
-test('names in a row', () => {
-  expect([[], ['a'], ['a', 'b'], ['a', 'b', 'c']].map(inARow)).toEqual(['', 'a', 'a and b', 'a, b and c'])
-})
-
-test('of many names only three are said, and how many more there are', () => {
-  const ids = (count: number) => Array.from({ length: count }, (_, i) => `TST-${String(i + 1)}`)
-  expect(someOf(ids(3))).toBe('TST-1, TST-2 and TST-3')
-  expect(someOf(ids(4))).toBe('TST-1, TST-2, TST-3 and 1 more')
-  expect(someOf(ids(80))).toBe('TST-1, TST-2, TST-3 and 77 more')
 })
 
 test('when an agent is retired, only what is in progress goes back to To do', () => {

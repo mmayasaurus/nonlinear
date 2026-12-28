@@ -6,6 +6,7 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
@@ -16,7 +17,7 @@ import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
 import { useRestsWhenItChanges } from './rests.ts'
 import type { Account, CrewLinks } from './types.ts'
-import { inARow, programs } from './words.ts'
+import { programs } from './words.ts'
 import './settings.css'
 
 export interface AccountsPageProps {
@@ -110,7 +111,7 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
   // was opened before came to nothing, and the line may not hide that.
   const isOpen = isSigningIn && (is === 'paid' || is === 'out')
   useRestsWhenItChanges(`${is} ${String(isOpen)}`)
-  const who = inARow(users.map((one) => one.name))
+  const who = listed(users.map((one) => one.name))
   const line = {
     name: label,
     faces: users.length > 0 && users.map((one) => <Portrait key={one.id} name={one.name} face={one.portrait} size={26} />),

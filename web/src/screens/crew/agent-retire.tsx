@@ -3,12 +3,13 @@ import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
+import { few } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { No } from './no.tsx'
 import { useRestsForNewWords } from './rests.ts'
 import type { AgentWork } from './types.ts'
-import { someOf, whenRetired } from './words.ts'
+import { whenRetired } from './words.ts'
 import './agent.css'
 
 export interface AgentRetireProps {
@@ -88,19 +89,19 @@ export function AgentRetire({ crew, work, refused, isSaving = false, off, onReti
           )}
           {back.length > 0 && (
             <p>
-              <strong><Words>{`${name} is working on ${someOf(back)}.`}</Words></strong>{' '}
+              <strong><Words>{`${name} is working on ${few(back)}.`}</Words></strong>{' '}
               <Words>{`${back.length === 1 ? 'It goes' : 'They go'} back to To do, with a note on how far ${name} got.`}</Words>
             </p>
           )}
           {stays.length > 0 && (
             <p>
-              <Words>{`${back.length > 0 ? 'It also' : name} has ${someOf(stays)}. ${stays.length === 1 ? 'That one stays where it is, and nobody has it' : 'Those stay where they are, and nobody has them'} then.`}</Words>
+              <Words>{`${back.length > 0 ? 'It also' : name} has ${few(stays)}. ${stays.length === 1 ? 'That one stays where it is, and nobody has it' : 'Those stay where they are, and nobody has them'} then.`}</Words>
             </p>
           )}
           {checks.length > 0 && (
-            <p><Words>{`${back.length + stays.length > 0 ? 'It' : name} is checking ${someOf(checks)}. Somebody else has to do that then.`}</Words></p>
+            <p><Words>{`${back.length + stays.length > 0 ? 'It' : name} is checking ${few(checks)}. Somebody else has to do that then.`}</Words></p>
           )}
-          {owns.length > 0 && <p>{someOf(owns)} {owns.length === 1 ? 'loses its' : 'lose their'} owner.</p>}
+          {owns.length > 0 && <p>{few(owns)} {owns.length === 1 ? 'loses its' : 'lose their'} owner.</p>}
           <p>It can’t sign on any more, from this moment on. Its name stays on everything that it did.</p>
         </div>
       </div>
