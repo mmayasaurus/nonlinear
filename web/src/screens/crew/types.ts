@@ -23,15 +23,16 @@ export interface HookAnswer {
   change: HookChange
 }
 
-/** Where things lead. A page of the window, such as `/issue/TST-14`. */
+/** Where things lead. A page of the window, such as `/issue/TST-14`. Nothing, if that page isn't
+    built yet: then only the words show. */
 export interface CrewLinks {
-  issue: (id: string) => string
+  issue: (id: string) => string | undefined
   /** The page of a pull request at GitHub. */
   pull: (pull: PullMark) => string
   /** The crew page with this agent's work beside the list. */
   agent: (id: number) => string
   /** The questions of this agent, in "Waiting on you". */
-  questions: (crew: CrewView) => string
+  questions: (crew: CrewView) => string | undefined
   crew: string
   accounts: string
   hooks: string

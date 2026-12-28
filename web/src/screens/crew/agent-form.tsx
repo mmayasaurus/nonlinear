@@ -37,7 +37,8 @@ export interface ChangedMeanwhile {
 interface Common {
   crew: readonly CrewView[]
   retired: readonly Pick<RetiredView, 'id' | 'name' | 'portrait'>[]
-  accounts: readonly AccountView[]
+  /** Nothing while the programs are still being asked: that takes a few seconds. */
+  accounts: readonly AccountView[] | undefined
   teams: readonly Pick<TeamView, 'prefix' | 'name'>[]
   /** The page "AI accounts". */
   accountsHref: string
@@ -52,6 +53,9 @@ interface Common {
       nothing. Both are shown, and neither goes without a word. Drop it like `refused`. If it
       comes when the form is closed already, keep it: the form about that agent shows it. */
   changed?: ChangedMeanwhile | undefined
+  /** One of the two values was chosen, so that answer is over: forget it. What was chosen goes on
+      in the form, and "Use mine" sends it at once. */
+  onChosen?: () => void
   /** It is on its way to the server. Set it in the same moment as `onAdd` or `onChange` is
       called: a second press that comes before it would send it twice. */
   isSaving?: boolean
@@ -83,7 +87,8 @@ export function AgentForm(props: AgentFormProps) {
 }
 
 function Form(props: AgentFormProps) {
-  const { crew, retired, accounts, teams, accountsHref, writing, refused, changed: given, isSaving = false, off, onClose } = props
+  const { crew, retired, accounts: known, teams, accountsHref, writing, refused, changed: given, onChosen, isSaving = false, off, onClose } = props
+  const accounts = known ?? []
   // As it was when the form opened. The one that is given goes on changing while it is open.
   const [opened] = useState(props.was)
   const id = opened?.id
@@ -120,7 +125,7 @@ function Form(props: AgentFormProps) {
   const isNowhere = was !== undefined && was.teams.length === 0 && isLimited(was)
   const staysNowhere = isNowhere && shown.isLimited && shown.only.length === 0
   const waits = wanted === '' || trouble !== undefined || (shown.isLimited && shown.only.length === 0 && !staysNowhere)
-  const lacks = shown.account === null ? 'Choose what it runs on first' : isGone ? 'Not while it is retired' : undefined
+  const lacks = shown.account === null ? (known ? 'Choose what it runs on first' : 'Not before your AI programs have answered') : isGone ? 'Not while it is retired' : undefined
   const send = (from: CrewView | undefined) => {
     const { agent, changes } = toSend(shown, from, accounts)
     const sent = WRITTEN.map((part) => [part, writing.drafts[draft(part)]?.text] as const)
@@ -172,13 +177,13 @@ function Form(props: AgentFormProps) {
   ) : was ? undefined : (
     'You can change all of this later.'
   )
-  const known = accounts.map((one) => {
+  const choices = accounts.map((one) => {
     const { is, words } = stateOf(one)
     const note = is === 'paid' ? 'Runs on a paid key. Each request costs money.' : is === 'plan' || is === 'own' ? undefined : words
     return { id: one.label, name: one.label, ...(note !== undefined && { note }) }
   })
   const unknown = shown.account !== null && shown.account !== NO_ACCOUNT && !account
-    ? [{ id: shown.account, name: shown.account, note: 'Nonlinear doesn’t know this account' }]
+    ? [{ id: shown.account, name: shown.account, ...(known && { note: 'Nonlinear doesn’t know this account' }) }]
     : []
   return (
     <Dialog
@@ -221,11 +226,13 @@ function Form(props: AgentFormProps) {
             showLabel
             look="field"
             none="Choose an account"
-            choices={[...known, ...unknown, { id: NO_ACCOUNT, name: 'No account yet', note: 'It can’t start before it has one' }]}
+            choices={[...choices, ...unknown, { id: NO_ACCOUNT, name: 'No account yet', note: 'It can’t start before it has one' }]}
             value={shown.account}
             onChange={(label) => { write('account', label) }}
             hint={account ? (
               <HowItRuns account={account} href={accountsHref} />
+            ) : !known ? (
+              'Asking your AI programs how they are signed in…'
             ) : accounts.length === 0 ? (
               <TextLink href={accountsHref} look="words">Add an account first</TextLink>
             ) : shown.account === null ? (
@@ -275,11 +282,15 @@ function Form(props: AgentFormProps) {
           inTrashNow={inTrashNow}
           mine={toSend(shown, was, accounts).changes?.find(({ field }) => field === changed.field)?.to as ChangedMeanwhile['there']}
           onTheirs={() => {
+            onChosen?.()
             const { field } = changed
             goOnFrom(changed, WRITTEN.some((part) => part !== field && writing.drafts[draft(part)] !== undefined))
             if (field !== 'family') writing.throwAway(draft(field))
           }}
-          onMine={() => { sendIfItCan(goOnFrom(changed)) }}
+          onMine={() => {
+            onChosen?.()
+            sendIfItCan(goOnFrom(changed))
+          }}
         />
       )}
     </Dialog>

@@ -12,7 +12,8 @@ import './agent.css'
 
 export interface AgentSignOnProps {
   crew: CrewView
-  accounts: readonly AccountView[]
+  /** Nothing while the programs are still being asked. */
+  accounts: readonly AccountView[] | undefined
   /** The page "AI accounts". */
   accountsHref: string
   /** It was added a moment ago, and this comes by itself. */
@@ -35,9 +36,10 @@ const copyHere = async (text: string) => {
 
 /** How an agent signs on: what to paste into a new session. If its account has a folder of
     its own, only `non run` starts a session on it. */
-export function AgentSignOn({ crew, accounts, accountsHref, isNew = false, onCopy = copyHere, onClose, returnTo }: AgentSignOnProps) {
+export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false, onCopy = copyHere, onClose, returnTo }: AgentSignOnProps) {
   const [copied, setCopied] = useState<{ text: string; worked: boolean } | null>(null)
   const { name } = crew
+  const accounts = known ?? []
   const account = accounts.find(({ label }) => label === crew.account)
   // It has an account, and nobody here knows it: not loaded yet, called something else now, or
   // taken out. Then no text is right. The one for an ordinary session would run on another account.
@@ -102,7 +104,7 @@ export function AgentSignOn({ crew, accounts, accountsHref, isNew = false, onCop
         )}
         {isUnknown ? (
           <p role="status">
-            <Words>{`Nonlinear doesn’t know the account ${crew.account ?? ''} here. It may have another name now, or be gone. So there is no text to paste yet: a session could start on another account. Choose what ${name} runs on in its menu, under “Change it”.`}</Words>
+            <Words>{!known ? 'Asking your AI programs how they are signed in…' : `Nonlinear doesn’t know the account ${crew.account ?? ''} here. It may have another name now, or be gone. So there is no text to paste yet: a session could start on another account. Choose what ${name} runs on in its menu, under “Change it”.`}</Words>
           </p>
         ) : runs ? (
           <>

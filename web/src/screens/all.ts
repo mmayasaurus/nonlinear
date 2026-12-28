@@ -1,3 +1,4 @@
+import { CrewAndAccounts } from './crew/live.tsx'
 import type { Line } from './shell/screen.ts'
 
 // Every screen of the window, in one list: its address, its name, where its entry stands in the
@@ -50,6 +51,7 @@ export const screens: readonly Line[] = [
     icon: 'crew',
     key: 'crew',
     pages: { crew: 'Crew', accounts: 'AI accounts', hooks: 'Hooks' },
+    screen: CrewAndAccounts,
   },
   {
     address: '/preferences/:page?',

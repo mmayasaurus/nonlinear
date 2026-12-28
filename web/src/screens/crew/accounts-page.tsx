@@ -59,13 +59,20 @@ export function AccountsPage({
     >
       {accounts.length === 0 ? (
         <div className="crew-empty">
-          <Empty icon="key" title="No account yet">
-            Add the first account, and sign in with the program itself.
-          </Empty>
+          {askedAt === null ? (
+            <Empty icon="key" title="Asking your AI programs">
+              Each one says itself how it is signed in. That can take a few seconds.
+            </Empty>
+          ) : (
+            <Empty icon="key" title="No account yet">
+              Add the first account, and sign in with the program itself.
+            </Empty>
+          )}
         </div>
       ) : (
         <Settings
           label="AI accounts"
+          place="accounts"
           intro="Your agents run on these. You sign in with each program itself. Nonlinear never sees your password."
           foot={
             <span className="settings-asked">

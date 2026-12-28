@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { useClock, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import { Empty } from '../../parts/empty.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { CrewScreen } from './head.tsx'
@@ -30,15 +31,21 @@ export function HooksPage({ places, links, onAdd, onTakeAway, onLookAgain, off }
     <CrewScreen page="hooks" links={links}>
       <Settings
         label="Hooks"
+        place="hooks"
         intro="With hooks, a program tells Nonlinear by itself that an agent is busy, so that nobody else is given its issue."
         foot="Antigravity has no hooks here. Nonlinear notices it by its commands and by the files it saves."
       >
+        {places.length === 0 && (
+          <li className="hooks-none">
+            <Empty title="Neither Claude nor Codex was found">Once one of them is on this Mac, it stands here.</Empty>
+          </li>
+        )}
         {places.map((place) => {
           const button = (words: string, look: 'quiet' | 'secondary', onPress: (place: HookPlace) => void) => (
             <Button look={look} off={off} label={`${words} ${place.name}`} onPress={() => { onPress(place) }}>{words}</Button>
           )
           return (
-            <Place key={place.id} place={place} takeAway={button('Take away', 'quiet', onTakeAway)} add={button('Add hooks…', 'secondary', onAdd)} again={button('Look again', 'secondary', onLookAgain)} />
+            <Place key={place.id} place={place} isApart={places.some((one) => one.program === 'codex' && one.in !== place.in)} takeAway={button('Take away', 'quiet', onTakeAway)} add={button('Add hooks…', 'secondary', onAdd)} again={button('Look again', 'secondary', onLookAgain)} />
           )
         })}
       </Settings>
@@ -48,8 +55,17 @@ export function HooksPage({ places, links, onAdd, onTakeAway, onLookAgain, off }
 
 const DAY = 24 * 3_600_000
 
-function Place({ place, takeAway, add, again }: { place: HookPlace; takeAway: ReactNode; add: ReactNode; again: ReactNode }) {
-  const { name, program, added, outdated, last_sign, trouble, file } = place
+interface PlaceProps {
+  place: HookPlace
+  /** The Codex app and Codex in Terminal each have settings of their own. */
+  isApart: boolean
+  takeAway: ReactNode
+  add: ReactNode
+  again: ReactNode
+}
+
+function Place({ place, isApart, takeAway, add, again }: PlaceProps) {
+  const { id, name, program, added, outdated, last_sign, trouble, file } = place
   const by = programs[program].name
   useRestsWhenItChanges(`${String(trouble !== null)} ${String(outdated)} ${String(added)}`)
   // A sign from yesterday doesn't say that it works today.
@@ -81,7 +97,7 @@ function Place({ place, takeAway, add, again }: { place: HookPlace; takeAway: Re
   if (!added) {
     return (
       <SettingsLine mark={<StatusMark kind="todo" silent />} name={name} state="No hooks yet" action={add}>
-        {program === 'codex' && (
+        {program === 'codex' && isApart && (
           <p className="settings-spare">It has settings of its own, apart from {place.in === 'app' ? 'the ones in Terminal' : 'the app’s'}.</p>
         )}
       </SettingsLine>
@@ -90,7 +106,8 @@ function Place({ place, takeAway, add, again }: { place: HookPlace; takeAway: Re
   if (last_sign !== null && isOld) {
     return (
       <SettingsLine mark={<StatusMark kind="todo" silent />} name={name} state={<>No sign since <When at={last_sign} form="at" /></>} action={takeAway}>
-        <p>Start any session of {by}. This line then changes by itself.</p>
+        <p>Start a new session of {by} for one of your agents, and this line changes by itself.</p>
+        <WhyNone id={id} file={file} />
       </SettingsLine>
     )
   }
@@ -109,12 +126,31 @@ function Place({ place, takeAway, add, again }: { place: HookPlace; takeAway: Re
                 : <span>In Codex, type <code>/hooks</code>.</span>}
             </li>
             <li><span>Approve the lines from Nonlinear.</span></li>
-            <li><span>Start any session. This line then changes by itself.</span></li>
+            <li><span>Start a new session for one of your agents. This line then changes by itself.</span></li>
           </ol>
         </>
       ) : (
-        <p>Start any session of {by}. This line then changes by itself.</p>
+        <p>{by} reads new hooks when a session starts. Start a new session for one of your agents, and this line changes by itself.</p>
       )}
+      <WhyNone id={id} file={file} />
     </SettingsLine>
+  )
+}
+
+/** A variable of the owner's shell can keep a sign from coming. */
+function WhyNone({ id, file }: Pick<HookPlace, 'id' | 'file'>) {
+  if (id === 'claude') {
+    return (
+      <p className="settings-spare">
+        None comes from here if <code>CLAUDE_CODE_SUBPROCESS_ENV_SCRUB</code> is set in your Terminal. The hooks do their work all the same.
+      </p>
+    )
+  }
+  // If the app knows of such a folder itself, that one is shown here.
+  if (id !== 'codex' || file !== '~/.codex/hooks.json') return null
+  return (
+    <p className="settings-spare">
+      If <code>CODEX_HOME</code> is set in your Terminal, Codex reads its settings there, and not these.
+    </p>
   )
 }

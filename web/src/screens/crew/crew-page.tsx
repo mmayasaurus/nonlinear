@@ -41,7 +41,8 @@ export interface CrewPageProps {
   onRetire: (crew: CrewView) => void
   onBringBack: (gone: RetiredView) => void
   /** How far that has come, for each agent by its number. `isSaving` is set in the same moment
-      as `onBringBack` is called. A no stands on the line of that agent until it is sent again. */
+      as `onBringBack` is called. A no stands on the line of that agent until it is sent again.
+      Drop it when the agent isn't retired any more: else it stands there the next time. */
   bringingBack?: Readonly<Record<number, Sending>>
   off?: string | undefined
 }
@@ -98,7 +99,7 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
     <CrewScreen page="crew" links={links} action={add}>
       <PaidKey names={members.filter(isPaid).map(({ crew }) => crew.name)} href={links.accounts} />
       <div className="crew-body">
-        <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1}>
+        <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1} data-place="crew">
           <div className="crew-inside">
           <YouWereWriting {...writing} gone={lost} />
           {members.length === 0 ? (
@@ -259,8 +260,13 @@ interface RetiredProps {
 function Retired({ one: { id, name, portrait, since, finished }, sending, onBringBack, off }: RetiredProps) {
   const { isSaving = false, refused } = sending ?? {}
   const isNew = useClock((now) => now - since < 60_000)
+  // The line gets higher with a no, and the last one can stand at the edge.
+  const line = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    if (refused !== undefined) line.current?.scrollIntoView({ block: 'nearest' })
+  }, [refused])
   return (
-    <li className="crew-gone" data-key={`retired ${String(id)}`}>
+    <li className="crew-gone" data-key={`retired ${String(id)}`} ref={line}>
       <span className="crew-gone-face">
         <Portrait name={name} face={portrait} size={38} silent />
       </span>

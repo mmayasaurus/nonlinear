@@ -7,6 +7,10 @@
     }
   }
 
+  .hooks-none {
+    padding: 16px;
+  }
+
   /* Two things to do about one line. */
   .crew-screen .settings-action {
     gap: 8px;
