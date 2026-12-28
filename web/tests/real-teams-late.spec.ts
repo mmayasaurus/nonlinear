@@ -673,6 +673,27 @@ test.describe('words whose place has gone', () => {
     await expect(lost(of)).not.toContainText('Never two at a time.')
   })
 
+  test('a rule that counts everywhere has its own draft in each project, and only the one that is saved goes out', async ({ nonlinear, openWindow }) => {
+    const [id, other] = [await project(nonlinear, 'Look and feel'), await project(nonlinear, 'Claims')]
+    const rule = await nonlinear.call({ learn: { kind: 'rule', text: 'Keep it calm.', source: null, project: null } })
+    const begin = async (of: Page) => {
+      await button(of, /^More about: /).click()
+      await inMenu(of, 'Change its words').click()
+    }
+    const one = await openWindow({ path: `/project/${String(id)}/brain` })
+    await begin(one)
+    await field(one, 'This rule').fill('Only half')
+    await isKept(nonlinear, 'Only half')
+    const two = await openWindow({ path: `/project/${String(other)}/brain` })
+    await begin(two)
+    await expect(field(two, 'This rule')).toHaveValue('Keep it calm.')
+    await field(two, 'This rule').fill('Keep it very calm.')
+    await two.keyboard.press('Meta+Enter')
+    await expect(two.locator('.brain-lines')).toContainText('Keep it very calm.')
+    await expect.poll(async () => (await nonlinear.call({ window: { brain: { project: null, before: null, limit: 10 } } })).lines).toMatchObject([{ id: rule, text: 'Keep it very calm.' }])
+    await isKept(nonlinear, 'Only half')
+  })
+
   test('whoever writes on while a rule is being saved keeps that', async ({ nonlinear, openWindow }) => {
     const id = await project(nonlinear, 'Look and feel')
     const of = await openWindow({ path: `/project/${String(id)}/brain` })

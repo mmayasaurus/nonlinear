@@ -2403,13 +2403,32 @@ test('a line of the shared brain keeps its project across windows and saves as t
   const next = await open(server)
   expect(next.allDrafts()).toMatchObject([{ about: 'fact-4', name: 'text.1', from: 'Old words', text: 'New words' }])
   server.byHand.add('edit')
-  const saved = next.saveField({ fact: 4 }, 'text', 'shown')
+  const saved = next.saveField({ fact: 4 }, 'text', 'shown', 'text.1')
   expect(saved).toBeDefined()
   await until('the edit', () => server.held.length > 0)
   expect(server.sent.at(-1)?.op).toEqual({ edit: [{ what: { fact: 4 }, changes: [{ field: 'text', from: 'Old words', to: 'New words' }] }] })
   held(server).answer([1])
   await saved
   expect(next.allDrafts()).toEqual([])
+})
+
+test('a line that counts in two projects saves the words of the project where somebody saves', async () => {
+  const server = one()
+  const store = await open(server)
+  store.write('fact-4', 'text.1', 'From the first', 'Old words')
+  store.write('fact-4', 'text.2', 'From the second', 'Old words')
+  server.byHand.add('edit')
+  const saved = store.saveField({ fact: 4 }, 'text', 'shown', 'text.2')
+  await until('the edit', () => server.held.length > 0)
+  expect(server.sent.at(-1)?.op).toEqual({ edit: [{ what: { fact: 4 }, changes: [{ field: 'text', from: 'Old words', to: 'From the second' }] }] })
+  // Somebody writes on before the answer comes. Only those words stand on what was saved.
+  store.write('fact-4', 'text.2', 'From the second, and more', 'Old words')
+  held(server).answer([1])
+  await saved
+  expect(store.drafts('fact-4').drafts).toEqual({
+    'text.1': { from: 'Old words', text: 'From the first' },
+    'text.2': { from: 'From the second', text: 'From the second, and more' },
+  })
 })
 
 test('a draft is put away by the text that was sent, so what somebody wrote since stays', async () => {

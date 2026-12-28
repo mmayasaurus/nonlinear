@@ -169,7 +169,7 @@ export function useField(what: What, field: Field, shown: string, draftName: str
   const [draft, state] = [drafts[name], states[name]]
   return useMemo(() => {
     const save = (which: 'typed' | 'shown') => () => {
-      store.saveField(JSON.parse(named) as What, field, which)?.catch(() => {
+      store.saveField(JSON.parse(named) as What, field, which, name)?.catch(() => {
         // The window says that it isn't saved, and why. The text is still in the field.
       })
     }

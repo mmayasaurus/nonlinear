@@ -261,6 +261,9 @@ export class Store {
       last sent, or a question about it answered. Only those are sent when the field is left: a
       draft of yesterday isn't saved because somebody clicked through its field. */
   readonly #typedHere = new Map<string, Draft>()
+  /** Which draft a text was sent from, by what it is about and the text itself, if the draft has
+      another name than the field: an edit names only the field. */
+  readonly #sentFrom = new Map<string, string>()
   /** Different pairs of titles can join to the same text. Keep the two parts
       until somebody writes again, so "Keep theirs" settles only that pair. */
   readonly #joined = new Map<string, { text: string; mine: string; theirs: string }>()
@@ -1071,11 +1074,15 @@ export class Store {
   }
 
   /** The edit names only the field. A line of the shared brain keeps its project in the
-      draft's name too, so its words can be found after the line goes. */
-  #fieldKey(what: What, field: Field) {
+      draft's name too, so its words can be found after the line goes. One that counts in every
+      project can have a draft in each, and then it is the one that `text` was sent from. */
+  #fieldKey(what: What, field: Field, text: string) {
     const about = this.#calledNow(draftAbout(what))
     const key = `${DRAFT}${about}.${field}`
-    if (!('fact' in what) || field !== 'text' || this.#draftNow(key)) return key
+    if (!('fact' in what) || field !== 'text') return key
+    const sent = this.#sentFrom.get(`${about} ${text}`)
+    if (sent !== undefined) return `${DRAFT}${about}.${sent}`
+    if (this.#draftNow(key)) return key
     const name = Object.keys(this.drafts(about).drafts).find((one) => /^text\.\d+$/.test(one))
     return name ? `${DRAFT}${about}.${name}` : key
   }
@@ -1086,7 +1093,7 @@ export class Store {
       as written over what the question showed. */
   readonly #isAnswered = (what: What, field: Field, { asked, shown }: { asked: string; shown: string }, kept: boolean) => {
     const about = draftAbout(what)
-    const key = this.#fieldKey(what, field)
+    const key = this.#fieldKey(what, field, asked)
     // Whatever is in the field was typed before this answer.
     this.#typedHere.delete(key)
     const there = this.#draftNow(key)
@@ -1163,7 +1170,7 @@ export class Store {
   readonly #fieldSaved = (what: What, { field, from, to }: Change) => {
     if (typeof to !== 'string') return
     // Under the ID that the issue has now: that is where `write` keeps it.
-    const key = this.#fieldKey(what, field)
+    const key = this.#fieldKey(what, field, to)
     const draft = this.#draftNow(key)
     if (draft?.text === to) this.#putAway(key)
     else if (draft && draft.from === from) {
@@ -1409,10 +1416,12 @@ export class Store {
       Enter or a button: it sends what the field shows, also a draft from another day. Nothing
       if nothing was written, or if this text is in the line already, on its way or refused. An
       older text of the field that was refused goes: the field says something newer. The draft
-      goes when the server has the text. */
-  readonly saveField = (what: What, field: Field, which: 'typed' | 'shown'): Promise<number[]> | undefined => {
-    const key = this.#fieldKey(what, field)
+      goes when the server has the text. `name` is that of the draft, if it isn't the field's. */
+  readonly saveField = (what: What, field: Field, which: 'typed' | 'shown', name: string = field): Promise<number[]> | undefined => {
+    const about = this.#calledNow(draftAbout(what))
+    const key = `${DRAFT}${about}.${name}`
     const draft = this.#draftNow(key)
+    if (draft && name !== field) this.#sentFrom.set(`${about} ${draft.text}`, name)
     const mine = this.#typedHere.delete(key)
     if (which === 'typed' && !mine) return undefined
     if (!draft) return undefined
@@ -1449,6 +1458,7 @@ export class Store {
     for (const key of [...this.#typing.keys()]) this.#saveDraft(key, true)
     this.#typedHere.clear()
     this.#joined.clear()
+    this.#sentFrom.clear()
     this.#over.clear()
   }
 
