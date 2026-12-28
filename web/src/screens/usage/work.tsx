@@ -15,7 +15,7 @@ import { Narrow } from './narrow.ts'
 import { Count, NotYet, Numbers } from './numbers.tsx'
 import { Person, spans } from './tokens.tsx'
 import { UsageFrame, type UsageLinks } from './usage.tsx'
-import { hours, inBars, many, took } from './words.ts'
+import { hours, inBars, many, took, within } from './words.ts'
 
 export interface UsageWorkProps extends UsageLinks {
   /** Nothing while it comes, as with `stats`. */
@@ -185,7 +185,7 @@ function Facts({ stats, issueHref, onShowIssues }: { stats: WorkStats; issueHref
         <Fact name="How long things waited for you">
           {!waited ? <p>Nothing was asked in this time.</p> : (
             <p>
-              Half of your answers came within <strong>{took(waited.half)}</strong>.
+              Half of your answers came within <strong>{within(waited.half)}</strong>.
               {longest && <> The longest took {took(longest.took)}, for {issue(longest.id)}.</>}
             </p>
           )}
@@ -193,7 +193,7 @@ function Facts({ stats, issueHref, onShowIssues }: { stats: WorkStats; issueHref
         <Fact name="How long an issue takes">
           {!stats.took ? <p>No issue was claimed and finished in this time.</p> : (
             <>
-              <p>Half of them were done within <strong>{took(stats.took.half)}</strong> of being claimed.</p>
+              <p>Half of them were done within <strong>{within(stats.took.half)}</strong> of being claimed.</p>
               {stats.took.longest.length > 0 && <p className="fact-more">The slowest</p>}
               <ul>
                 {stats.took.longest.slice(0, 2).map(({ id, title, took: long }) => (

@@ -399,6 +399,27 @@
     }
   }
 
+  .behind-issue {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-height: 24px;
+    border-radius: 5px;
+
+    > :first-child {
+      align-self: center;
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  .behind-id {
+    flex: none;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
   .behind-says {
     color: var(--mut);
     font-size: 13px;

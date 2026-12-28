@@ -120,6 +120,8 @@ test('what nobody in the crew read stands in its own line, so the table comes to
   const agents = some.agents.map((agent) => ({ ...agent, counts: counts(1500, 800) }))
   const page = says({ ...some, agents, no_agent: counts(400, 100, 7_000, 2) })
   expect(page).toContain('Nobody in the crew 400K 100K 7K 2')
+  // And then it isn't said that all of it was the agents'.
+  expect(page).toContain('Read and written on Claude and Codex: 2.8 million in 7 days')
   expect(page).not.toContain('add up')
 })
 

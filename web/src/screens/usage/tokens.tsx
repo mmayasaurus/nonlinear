@@ -104,8 +104,9 @@ export function Tokens({ tokens, span, onSpan, by, onBy, asTable, onAsTable, onC
 
 /** "Read and written by your agents on Claude and Codex: 16.6 million in 30 days". A day that
     wasn't counted is no day with nothing, so the sum says how many days it is of. */
-function inAll({ days, counted_programs, span }: Counted): string {
-  const who = `Read and written by your agents${counted_programs.length === 0 ? '' : ` on ${listed(counted_programs)}`}`
+function inAll({ days, counted_programs, span, no_agent }: Counted): string {
+  // What the owner's own sessions took is in these numbers too.
+  const who = `Read and written${no_agent ? '' : ' by your agents'}${counted_programs.length === 0 ? '' : ` on ${listed(counted_programs)}`}`
   const all = sum(days.map((day) => day.tokens))
   if (all === null) return who
   const known = days.filter((day) => day.tokens !== null).length

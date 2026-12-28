@@ -87,8 +87,9 @@ fn a_mac(folder: &Path) -> StandIn {
     );
     let mac = StandIn::heard_by(move |what| {
         let file = OpenOptions::new().create(true).append(true).open(&asked);
-        let line = serde_json::to_string(what).unwrap();
-        writeln!(file.unwrap(), "{line}").unwrap();
+        // In one go with its end: two calls can ask at the same moment.
+        let line = serde_json::to_string(what).unwrap() + "\n";
+        file.unwrap().write_all(line.as_bytes()).unwrap();
     });
     mac.prepare(Answers {
         folder: picked.is_dir().then_some(picked),

@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import type { Page } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
@@ -34,6 +35,25 @@ function answers(nonlinear: Nonlinear, count: number, { session = 'session-1', a
 const isCounting = async (nonlinear: Nonlinear) => (await nonlinear.call({ window: { tokens: { days: 7 } } })).is_counting
 
 test.describe('AI plans', () => {
+  test('what a program once said about its limits stands there with its time', async ({ nonlinear, openWindow }) => {
+    // Nobody asks the programs yet, so the reading is put into the database by hand.
+    await nonlinear.stop()
+    const data = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'))
+    const [now, hour] = [Date.now(), 60 * 60_000]
+    data.prepare('INSERT INTO limit_readings(account, name, used, window_minutes, full_again, at) VALUES(?, ?, ?, ?, ?, ?)')
+      .run('claude', '5 hours', 35, 300, now + 2 * hour, now - 20 * 60_000)
+    data.close()
+    await nonlinear.startAgain()
+    const page = await openWindow({ path: '/usage' })
+    const plan = page.locator('.plan').first()
+    await expect(plan).toContainText('5 hours')
+    await expect(plan).toContainText('35% used')
+    await expect(plan).toContainText('Full again')
+    await expect(page.locator('.usage-asked')).toContainText('Asked 20 min')
+    await expect(page.getByText('Your plan has room.')).toBeVisible()
+    await expect(page.getByText('Nonlinear can’t ask Codex how much is left.')).toBeVisible()
+  })
+
   test('counting is turned on by the keyboard, grows by itself in each window, and is stopped again', async ({ nonlinear, openWindow }) => {
     answers(nonlinear, 2)
     const page = await openWindow({ path: '/usage' })
@@ -46,7 +66,7 @@ test.describe('AI plans', () => {
     await expect(tokens(page)).toContainText('~/.claude/projects')
     await button(page, 'Turn on counting tokens').focus()
     await page.keyboard.press('Enter')
-    await expect(tokens(page)).toContainText('Read and written by your agents on Claude and Codex: 3,000 on the')
+    await expect(tokens(page)).toContainText('Read and written on Claude and Codex: 3,000 on the')
     expect(await isCounting(nonlinear)).toBe(true)
     await expect(tokens(page)).toBeFocused()
     const other = await openWindow({ path: '/usage' })
@@ -84,10 +104,15 @@ test.describe('AI plans', () => {
     await expect(radio(page, '7 days')).toBeChecked()
     await expect(radio(page, 'By account')).toBeChecked()
     await expect(page.getByRole('table', { name: 'Read and written, each day' })).toBeVisible()
+    // Going back leads to the same place.
+    await page.setViewportSize({ width: 960, height: 640 })
+    const body = page.locator('[data-place="usage-plans"]')
+    await body.evaluate((one) => { one.scrollTop = 90 })
     await page.getByRole('link', { name: 'Work', exact: true }).click()
     await expect(heading(page, 'The last 7 days')).toBeVisible()
     await page.goBack()
     await expect(radio(page, 'By account')).toBeChecked()
+    await expect.poll(() => body.evaluate((one) => one.scrollTop)).toBe(90)
   })
 
   test('a no from the server stands where the button is, and is said also when the page has gone', async ({ nonlinear, openWindow }) => {
@@ -223,17 +248,51 @@ test.describe('the page of a file', () => {
     await expect(text(page)).toHaveText(/four/)
   })
 
+  test('a new version is added under the name of the file, whatever the other one is called, and shows how far it is', async ({ nonlinear, openWindow }, testInfo) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    const { id: number } = await attach(nonlinear, id, 'notes.txt', 'one\n')
+    const page = await openWindow({ path: at(id, number) })
+    await expect(text(page)).toContainText('one')
+    let go: () => void = () => undefined
+    const held = new Promise<void>((resolve) => (go = resolve))
+    await page.route('**/v1/blobs', async (route) => {
+      await held
+      await route.continue()
+    })
+    const chooser = page.waitForEvent('filechooser')
+    await button(page, 'Add a new version').click()
+    await (await chooser).setFiles({ name: 'notes (1).txt', mimeType: 'text/plain', buffer: Buffer.from('two\n') })
+    await expect(button(page, 'Stop notes.txt')).toBeVisible()
+    await expectNothingCutOff(page)
+    await picture(page, testInfo.outputPath('adding.png'))
+    go()
+    await expect(page.getByText('This is version 1. Version 2 is newer.')).toBeVisible()
+    await expect(versions(page)).toHaveCount(3) // the two versions, and the line that says "Attached"
+    await expect(page.getByText('Attached, 4 bytes')).toBeVisible()
+    const { attachments } = await nonlinear.call({ view: { id } })
+    expect(attachments.map(({ name, versions: all }) => [name, all.length])).toEqual([['notes.txt', 2]])
+  })
+
   test('a copy is saved, opened and shown in the Finder: each press asks the Mac once', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear, 'Dye the wool')
     const { id: number } = await attach(nonlinear, id, 'notes.txt', 'one\n')
     const page = await openWindow({ path: at(id, number) })
     await expect(text(page)).toContainText('one')
+    // A real dialog stays open for a while. This Mac answers at once, so the calls are held back
+    // until each button was pressed twice.
+    let go = () => {}
+    const pressed = new Promise<void>((yes) => { go = yes })
+    await page.route('**/v1/call', async (route) => {
+      await pressed
+      await route.continue()
+    })
     for (const name of ['Save as…', 'Open', 'Show in Finder']) {
       await button(page, name).focus()
       await page.keyboard.press('Enter')
       await page.keyboard.press('Enter')
     }
-    await expect.poll(() => askedOfMac(nonlinear).map((one) => Object.keys(one)[0])).toEqual(['save_as', 'open_file', 'show_in_finder'])
+    go()
+    await expect.poll(() => askedOfMac(nonlinear).map((one) => Object.keys(one)[0]).sort()).toEqual(['open_file', 'save_as', 'show_in_finder'])
     // The dialog was closed, so nothing says that something was saved.
     await expect(page.locator('.toast')).toHaveCount(0)
   })

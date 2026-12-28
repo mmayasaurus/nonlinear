@@ -40,15 +40,18 @@ function Rows({ ids, issueHref }: { ids: string[]; issueHref: (id: string) => st
   return (
     <>
       <ul className="behind">
-        {rows.map(({ id, title, status_kind }) => (
-          <li key={id}>
-            <Leads href={issueHref(id)} className="token-issue">
+        {rows.map(({ id, title, status_kind }) => {
+          const href = issueHref(id)
+          const line = (
+            <>
               <StatusMark kind={status_kind} size={16} />
-              <span className="muted">{id}</span>
+              <span className="behind-id">{id}</span>
               <Title>{title}</Title>
-            </Leads>
-          </li>
-        ))}
+            </>
+          )
+          // Without a page of the issue it is only a line.
+          return <li key={id}>{href === '' ? <span className="behind-issue">{line}</span> : <Leads href={href} className="behind-issue">{line}</Leads>}</li>
+        })}
       </ul>
       {ids.length > MOST && <p className="behind-says">These are the first {MOST.toLocaleString('en-US')} of {ids.length.toLocaleString('en-US')}.</p>}
       {gone > 0 && <p className="behind-says">{many(gone, 'issue')} {gone === 1 ? 'isn’t' : 'aren’t'} here any more.</p>}
