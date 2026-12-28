@@ -100,31 +100,79 @@ def library(repo):
     return [p | {"id": i} for i, p in enumerate(out)]
 
 
+ITEM = re.compile(
+    r"^( *)(?:pub(?:\([a-z ]+\))? |export |default |const |async )*(fn|struct|enum|trait|function|class|interface|type|const) (\w+)")
+
+
+def problems(passages):
+    """Check the cut itself, independently of the search for the end."""
+    for p in passages:
+        lines = p["text"].splitlines()
+        declarations = [m for line in lines if (m := ITEM.match(line))]
+        first = declarations[0]
+        label = f"{p['page']}:{p['name']}"
+        end = lines[-1].partition(" //")[0].rstrip()
+        if first[2] in ("fn", "function"):
+            # A trait signature or an overload need not have a body.
+            opened = any(line.partition(" //")[0].rstrip().endswith("{") for line in lines)
+            if (opened and not end.endswith(("}", "};"))) or (first[2] == "fn" and not end.endswith(("}", ";"))):
+                yield f"{label} has no body"
+        elif first[2] == "const" and end.endswith(("=>", "{", "(", "[")):
+            yield f"{label} has no body"
+        for other in declarations[1:]:
+            if other[1] == first[1]:
+                yield f"{label} also starts {other[3]}"
+
+
 def code(repo):
     """One passage for each function or type of this project: its comment, its first line, its body."""
-    out, item = [], re.compile(
-        r"^( *)(?:pub(?:\([a-z ]+\))? |export |default |const |async )*(fn|struct|enum|trait|function|class|interface|type|const) (\w+)")
+    out = []
     for path in git(repo, "ls-tree", "-r", "--name-only", COMMIT, "--", "crates", "web/src").splitlines():
         if not path.endswith((".rs", ".ts", ".tsx")) or re.search(r"_tests?\.|/tests/|\.test\.", path):
             continue
         lines = git(repo, "show", f"{COMMIT}:{path}").split("\n")
         for i, line in enumerate(lines):
-            found = item.match(line)
-            if not found or (found[2] == "const" and not re.search(r"=> |=>$|function", line)):
+            found = ITEM.match(line)
+            if not found:
                 continue
+            indent, kind, name = found.groups()
+            end = line.partition(" //")[0].rstrip()
+            if kind == "type" and end.endswith(",") and "=" not in end:
+                continue  # A name in a TypeScript import.
+            if kind == "const" and not re.search(r"=>|function", line):
+                if path.endswith(".rs") or not end.endswith(("= (", "= async (")):
+                    continue
+                # An arrow inside JSX does not make the surrounding value a function.
+                close = next((r for r in lines[i + 1:] if r.startswith(indent + ")")), "")
+                if "=>" not in close:
+                    continue
             first, last = i, i
             while first and re.match(r" *(//|#\[|\*|/\*)", lines[first - 1]):
                 first -= 1
-            end = line.partition(" //")[0].rstrip()
-            # In these TypeScript files aliases and arrows often end without a semicolon.
-            inline = end.endswith((";", "}"))
-            if not path.endswith(".rs") and found[2] in ("type", "const"):
-                inline = not end.endswith(("{", "(", "[", "=", "=>", "&", "|", ","))
-            if not inline:
-                closing = (found[1] + "}", found[1] + ")")
-                while last + 1 < len(lines) and not lines[last].startswith(closing) and last - i < 400:
+            if path.endswith(".rs"):
+                # A closing parenthesis may introduce a return type or a where clause.
+                if not end.endswith((";", "}")):
+                    for last in range(i + 1, len(lines)):
+                        if lines[last].startswith(indent + "}"):
+                            break
+                        if lines[last].startswith(indent + ")") and lines[last].rstrip().endswith(";"):
+                            break
+            elif path.startswith("web/src/wire/"):
+                # Generated fields have no indentation. The type ends at its semicolon.
+                while last + 1 < len(lines) and not lines[last].rstrip().endswith(";"):
                     last += 1
-            out.append({"id": len(out), "page": path, "name": found[3], "heads": [], "lang": "code",
+            else:
+                # A parameter list, type or arrow can continue after a closing delimiter.
+                # In these files the body is indented and its end lines up with its start.
+                continued = tuple(indent + c for c in " })]{")
+                while last + 1 < len(lines):
+                    row = lines[last + 1]
+                    if row.strip() and not row.startswith(continued):
+                        break
+                    last += 1
+                while last > i and not lines[last].strip():
+                    last -= 1
+            out.append({"id": len(out), "page": path, "name": name, "heads": [], "lang": "code",
                         "text": "\n".join(lines[first:last + 1])})
     return out
 
@@ -144,6 +192,10 @@ if __name__ == "__main__":
     missing = False
     for out, all_, files in ((sys.argv[2], library(sys.argv[1]), ["questions.jsonl", "for-the-bar.jsonl"]),
                              (sys.argv[3], code(sys.argv[1]), ["code-questions.jsonl"])):
+        if "code-questions.jsonl" in files:
+            for problem in problems(all_):
+                print("Check the cut:", problem, file=sys.stderr)
+                missing = True
         pathlib.Path(out).write_text("".join(json.dumps(p, ensure_ascii=False) + "\n" for p in all_))
         print(len(all_), "passages,", len({p["page"] for p in all_}), "pages,", sum(size(p["text"]) for p in all_), "words")
         for q in [q for file in files for q in questions(file)]:

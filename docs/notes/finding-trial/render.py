@@ -29,8 +29,11 @@ def row(key, values):
     return line(out)
 
 
+with (folder / "code.jsonl").open() as code:
+    count = sum(1 for line in code if line.strip())
 out = ["# Each question, and where its right passage stood", "",
        'The first right passage has to be among the first five. “-” means it was missing from the list. For a question without an answer, only “nothing” counts.', "",
+       f"The word and EmbeddingGemma 2 results for code use {count:,} passages.", "",
        "## With the limits used for the verdict", "",
        "“Today” asks for every word. “Any” uses the 0.69 limit. The numbers 256 and 768 mean EmbeddingGemma 2 alone at that width. In the joined columns **bold** marks a win over those words alone and *italics* a loss. The same limits apply to the code.", ""]
 for title, subset in zip(["The 60 questions", "The 30 about the code"], sets.values()):

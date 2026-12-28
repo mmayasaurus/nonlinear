@@ -21,6 +21,52 @@ class Cut(unittest.TestCase):
             with self.subTest(path=path), patch.object(cut, "git", side_effect=[path, "\n".join(parts)]):
                 self.assertEqual([p["text"] for p in cut.code(".")], parts)
 
+    def test_multiline_signatures(self):
+        for path, parts in [
+            ("crates/lib.rs", ["fn run(\n    n: usize,\n) {\n    use_it(n);\n}",
+                               "fn read(\n    n: usize,\n) -> usize {\n    n\n}",
+                               "fn keep<T>(\n    t: T,\n) -> T\nwhere\n    T: Copy,\n{\n    t\n}",
+                               "    fn declared(\n        &self,\n    );", "    fn next() {}"]),
+            ("web/src/list.ts", ["function label(\n  n: number,\n): string {\n  return String(n)\n}",
+                                 "function show({\n  text,\n}: {\n  text: string\n}) {\n  return text\n}",
+                                 "const read = (\n  n: number,\n): number => {\n  return n\n}",
+                                 "const next = () => 1"]),
+        ]:
+            for part in parts:
+                with self.subTest(part=part), patch.object(cut, "git", side_effect=[path, part + "\n"]):
+                    self.assertEqual([p["text"] for p in cut.code(".")], [part])
+
+    def test_types_arrows_and_real_ends(self):
+        parts = ["type Choice = {\n  id: number\n} & (\n  A | B\n)",
+                 "type Other = A &\n  (\n    B | C\n  )",
+                 "function choose(x: A): B", "function choose(x: A) {\n  return x.b\n}",
+                 "const read = () =>\n  value",
+                 "const list = () => [\n  1,\n]",
+                 "const copy = rows.map((row) => [\n  row,\n])",
+                 "const names = rows.map((row) =>\n  row.name,\n)",
+                 "const next = () => 1"]
+        source = "import {\n  type Row,\n} from './row'\n" + "\n".join(parts)
+        with patch.object(cut, "git", side_effect=["web/src/list.ts", source]):
+            self.assertEqual([p["text"] for p in cut.code(".")], parts)
+
+    def test_generated_type_and_nested_arrow(self):
+        alias = "export type Row = { \n/** A field. */\nid: number, };"
+        jsx = "const view = (\n  <Part run={() => done()} />\n)"
+        with patch.object(cut, "git", side_effect=["web/src/wire/Row.ts\nweb/src/view.tsx", alias, jsx]):
+            self.assertEqual([p["text"] for p in cut.code(".")], [alias])
+
+    def test_audit_names_each_broken_passage(self):
+        rows = [{"page": "lib.rs", "name": "short", "text": "fn short(\n    n: usize,\n) -> usize {"},
+                {"page": "lib.rs", "name": "long", "text": "fn long() {\n    fn nested() {}\n}\nfn next() {}"},
+                {"page": "lib.rs", "name": "good", "text": "fn good() {\n    fn nested() {}\n}"}]
+        rows.append({"page": "view.ts", "name": "lost", "text": "function lost() {\n  return show()"})
+        problems = list(cut.problems(rows))
+        self.assertEqual(len(problems), 3)
+        self.assertIn("lib.rs:short", problems[0])
+        self.assertIn("lib.rs:long", problems[1])
+        self.assertIn("next", problems[1])
+        self.assertIn("view.ts:lost", problems[2])
+
     def test_long_row_without_spaces(self):
         for row in ["日本語" * 450, "本" * 599 + " word 本本本本", "a\t" * 601]:
             parts = cut.pieces(row)

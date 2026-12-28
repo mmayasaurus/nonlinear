@@ -1,8 +1,8 @@
 # Finding by meaning: what a trial showed
 
-**For the owner.** With 768 numbers per passage, the new model took today’s search from 15 right answers to 40 out of 50, and the more forgiving search from 19 to 39. Both kept every answer they already found and said “Nothing fits” for 9 of the 10 questions with no answer. With the model, today’s search found 10 of 15 pieces of code asked for without a name, up from none. The comparison with the code map is still to come. The model takes 310 MB on disk, and the program used up to 713 MB of memory. On this busy Mac, with the load reading blocked, 5,000 short pages would take about 17 minutes to prepare and 5,000 long ones about 30½ hours. The program also runs when it may only touch what it needs. I recommend adding the model to today’s search, and keeping one byte per number.
+**For the owner.** With 768 numbers per passage, the new model took today’s search from 15 right answers to 40 out of 50, and the more forgiving search from 19 to 39. Both kept every answer they already found and said “Nothing fits” for 9 of the 10 questions with no answer. With 768 numbers and today’s words, the latest cut found 10 of 15 pieces of code asked for without a name, up from none. With 256 it found 9. The comparison with the code map is still to come. The model takes 310 MB on disk, and the program used up to 713 MB of memory. On this busy Mac, with the load reading blocked, 5,000 short pages would take about 17 minutes to prepare and 5,000 long ones about 30½ hours. The program also runs when it may only touch what it needs. I recommend adding the model to today’s search, and keeping one byte per number.
 
-Tried on 2026-12-27 and 28, on an Apple M5 Pro with macOS 26.4.1, **on a busy Mac**: other work ran all the time. What counts was written down and committed before the first number (`finding-trial/what-counts.md`), and the rules, source texts and questions stayed the same. The correction to the code passages is described below.
+Tried on 2026-12-27 and 28, on an Apple M5 Pro with macOS 26.4.1, **on a busy Mac**: other work ran all the time. What counts was written down and committed before the first number (`finding-trial/what-counts.md`), and the rules, source texts and questions stayed the same. The two corrections to the code passages are described below.
 
 ## The bar
 
@@ -60,31 +60,52 @@ The limit for "too weak" came from the same 20 other questions each time. At 256
 
 **The trial compared meaning with words alone.** The map above describes pages. To clear the code bar in [Task 11](../superpowers/plans/2026-12-27-finding-things.md#task-11-code-by-meaning-as-a-switch), adding meaning to words **and the code map** must find at least 5 more of the 15 without a name among the first five. That comparison is still open. The switch stays off at first for each folder or repository either way.
 
-**Correction after review.** Some one-line declarations took the code below them into their passages. For example, an empty `take_away` took 103 lines. Cutting the same files again shortened 104 of 3,524 passages (2 Rust, 102 TypeScript including TSX). None was a right passage for any of the 15 questions without a name or the 15 with one. The cutter relies on the indentation and line endings used in these files.
+**Which cut each number uses.** All three cuts use the same source at `6f20fc5a`, questions and rules. The 2,517 prose passages, their 5,417 pieces and the questions stayed identical byte for byte.
 
-The 2,517 prose passages, their 5,417 pieces and the questions were identical byte for byte. Code went from 4,373 pieces to 4,246. We reused 4,144 identical inputs with their saved numbers and asked the same EmbeddingGemma 2 file for the 102 changed inputs on four threads. We counted words, meaning and both joins again at both widths and byte sizes. Places changed for m05, m08, m09 and m10 with the limits, but the same answers were in the first five. The [tables](finding-trial/results.md) give the new places. Apple's model was asked again with the corrected cut too, outside the command sandbox, where the Mac finds it: the same right answers as before, none by itself and 13 with today's words. The places in the two Apple columns of the table and all timings below are from the original cut.
+| Cut | Code passages | Pieces sent to the model | What uses it here |
+|---|---:|---:|---|
+| Original (`00d13a53`) | 3,524 | 4,373 | Timings, Apple's cut-off count and the two Apple columns in [the tables](finding-trial/results.md) |
+| One-line declarations fixed (`c2549695`) | 3,524 | 4,246 | The second Apple comparison and the previous code scores |
+| Signatures and bodies fixed | 3,509 | 4,422 | All current word and EmbeddingGemma 2 scores and places for code |
+
+The first fix shortened 104 passages. None was a designated answer. On **both earlier cuts**, 280 functions stopped at a closing parenthesis on the line that opened the body. Two were designated answers. `refresh_comment` (n08) now has 8 lines instead of 6 and `relate` (m13) has 21 instead of 11.
+
+**What the check found.** [The cutter](finding-trial/cut.py) now names each passage missing a body or containing a second declaration at the same indentation and exits 1. It relies on the layout of these files. The new cut passed both checks.
+
+- Rust signatures now run through the return type and any `where` clause to the body. A trait can end a declaration with a semicolon.
+- TypeScript signatures now include destructured parameters and their types. Three overload signatures for `MenuSection` stand separately from its implementation and have no body of their own.
+- Arrays, calls, arrows with an expression on the next line and types joined with `&` now stop before the next declaration. Generated types end at their semicolon because their fields have no indentation.
+- The old cut mistook 15 names in TypeScript imports for type declarations. They are out.
+
+Compared with the second cut, 311 passages changed beyond trailing whitespace. We reused the saved numbers for 3,882 identical model inputs and asked the same EmbeddingGemma 2 file for 540 inputs on four threads. We counted again at both widths with one and four bytes. Apple's model found none by itself and 13 with today's words on each of the first two cuts. It has not been tried on the third.
 
 | | With a name (15) | Without (15) |
 |---|---|---|
 | Words as today | 13 | 0 |
 | Any word, with the same 0.69 as above | 12 | 0 |
 | Any word, no limit | 13 | 5 |
-| Apple's model, both cuts, all six ways, no bar | 0 | 0 |
-| As today, and Apple's model, both cuts | 13 | 0 |
-| EmbeddingGemma 2 alone, 256 numbers | 15 | 10 |
-| As today, and 256 | 15 | 10 |
+| Apple's model, first two cuts, all six ways, no bar | 0 | 0 |
+| As today, and Apple's model, first two cuts | 13 | 0 |
+| EmbeddingGemma 2 alone, 256 numbers | 15 | 9 |
+| As today, and 256 | 15 | 9 |
 | Any word, and 256 | 15 | 9 |
 | EmbeddingGemma 2 alone, 768 numbers | 15 | 10 |
 | As today, and 768 | 15 | 10 |
-| Any word, and 768 | 14 | 9 |
+| Any word, and 768 | 14 | 10 |
 
-Against words alone, both widths brought 10 more without a name with today's search and 9 more with "any word". Neither join lost a question. With "any word", "is there enough free disk space to copy the database" fell outside the first five at both widths. Apple's model brought none. "Any word" alone brought 5 only without its limit.
+**What changed from the second cut to the third.** The same questions crossed fifth place with one byte and four. The word searches alone kept all their scores. Neither join lost a question that its own word search got right.
+
+- **m06, free space for a database copy.** By meaning alone and with today's words it fell from fourth to sixth at 256 and from fifth to sixth at 768. With "any word" it was already outside the first five.
+- **m13, two issues that are duplicates.** At 768, `relate` went from below the meaning limit to fifth, alone and in both joins. Without the limit it went from 23rd to fifth. At 256 it still missed the limit.
+- **n08, what `refresh_comment` does.** With the body included the right passage stayed first by meaning and in both joins at both widths.
+
+So at 768 today's words with meaning still found 10 without a name, with m13 in place of m06. "Any word" with meaning went from 9 to 10. At 256 today's words with meaning went from 10 to 9 and "any word" with meaning stayed at 9.
 
 ## Why Apple's model fails here
 
 - **It isn't made for this.** Apple's own header says: "For semantic similarity tasks, consider using `NLEmbedding`." That one, for English, was tried too: 3 of 50 by itself, and with its bar it adds nothing.
 - **Everything looks alike to it.** Two passages picked by chance have a likeness of 0.95 of 1 (way 2 below; taking the library's average away, as the judged way does, spreads them out, and helps little). It sorts by language and tone first: "Was tun, wenn es brennt?" finds "Streit im Team", another German page with short orders.
-- **It reads 256 tokens.** A piece of 120 words was too long in 802 of 5,417 cases (code: 818 of 4,373), and the end was cut off.
+- **It reads 256 tokens.** A piece of 120 words was too long in 802 of 5,417 cases (original code cut: 818 of 4,373), and the end was cut off.
 - **The bar had nothing to hold on to.** Right hits and wrong ones have the same likeness. So the best bar on the 20 questions lets nearly nothing through (a likeness of 0.69 in the judged way; that the limit for "any word" is 0.69 too is chance).
 
 ### Looked at afterwards
@@ -119,7 +140,7 @@ Six threads on the processor, one server slot. The command sandbox refused both 
 
 The server used **713 MB** of memory at most (peak resident size). It reported no cut-off input. The estimates use the average time per piece across the whole library. The first question includes opening the model but the Mac may already have held the file in memory. Neither question time includes looking through the table.
 
-**One byte or four.** Rounding each row and question to signed bytes and making each have length one again changed no answer on the 60 questions or the 30 about code. This held at both widths, alone and in both joins. The same plain SQLite table as before, with 200,000 rows of test numbers, gave these results after the server stopped. Times cover comparing all rows and picking the first 50.
+**One byte or four.** On the same prose and the third cut of the code, rounding each row and question to signed bytes and making each have length one again changed no answer on the 60 questions or the 30 about code. This held at both widths, alone and in both joins. The same plain SQLite table as before, with 200,000 rows of test numbers, gave these results after the server stopped. Times cover comparing all rows and picking the first 50.
 
 | Numbers | Bytes each | File | Four scans from SQLite, ms | Three scans held in memory, ms | Load |
 |---|---|---|---|---|---|
@@ -222,7 +243,7 @@ The server warned about the types of two special tokens on loading. The numbers 
 
 ## How to do it again
 
-Use a checkout that includes `6f20fc5a`. To repeat the original Apple run it also needs `00d13a53`. The [rules](finding-trial/what-counts.md), questions and shop pages are beside [the cutter](finding-trial/cut.py). Work from the repository root in a fresh temporary folder. The rerun used Python 3.9.6, NumPy 2.0.2 and SQLite 3.51.0 with FTS5. Keep Python's assertions on. The cutter needs only Python and Git. Use a trusted checkout and the Git on your path. It exits 1 if even one of the listed answers is missing.
+Use a checkout that includes `6f20fc5a`. To repeat the original Apple run it also needs `00d13a53`. The [rules](finding-trial/what-counts.md), questions and shop pages are beside [the cutter](finding-trial/cut.py). Work from the repository root in a fresh temporary folder. The rerun used Python 3.9.6, NumPy 2.0.2 and SQLite 3.51.0 with FTS5. Keep Python's assertions on. The cutter needs only Python and Git. Use a trusted checkout and the Git on your path. It exits 1 for a cut that fails the checks above or if even one listed answer is missing.
 
 For EmbeddingGemma 2, put `llama-server` 1.2.0 on the path and set `MODEL` to the full path of the local file above. [The runner](finding-trial/runme.py) starts it offline on the processor for this run only. It uses four threads and a key through a pipe. The original timing run used six threads. Use only the public trial texts here. This is outside the model's proposed sandbox.
 
@@ -245,7 +266,7 @@ echo "$s/results.md"
 
 [The scorer](finding-trial/score.py) prints the limits, scores by group, wins and losses, and changes with one byte. [The shared rules](finding-trial/judge.py) count the words, choose the limits on the 20 other questions, join the lists and find the first right passage. Both widths use the prose limits for code. The result files in `$s` also hold the places without limits. [The check](finding-trial/validation.py) repeats the products at higher precision.
 
-**Apple, separately.** Use a Mac with the Latin and Japanese contextual models already there and Swift with Natural Language. Run outside a command sandbox. Keep `d` and `s` from above. The steps below use the corrected cut. To reproduce the historical Apple columns instead, use the original cutter at `00d13a53` in the same folder as copies of the questions and shop pages, as shown below.
+**Apple, separately.** Use a Mac with the Latin and Japanese contextual models already there and Swift with Natural Language. Run outside a command sandbox. Keep `d` and `s` from above. The steps below use the third cut, with complete signatures and bodies. To reproduce the historical Apple columns instead, use the original cutter at `00d13a53` in the same folder as copies of the questions and shop pages, as shown below.
 
 ```sh
 a=$(mktemp -d)

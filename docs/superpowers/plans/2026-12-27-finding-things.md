@@ -79,7 +79,7 @@ We found no trial that shows that meaning search makes agents *finish* more work
 
 | Choice | What we learned | Pick |
 |---|---|---|
-| **Who makes the numbers** | [The trial](../../notes/finding-trial.md) found 38 of 50 with 256 numbers and 40 with 768, each joined with today's words. Rounding changed no answer on pages or code | EmbeddingGemma 2, 768 signed bytes per passage. How it gets here is the owner's second decision below |
+| **Who makes the numbers** | [The trial](../../notes/finding-trial.md) found 38 of 50 with 256 numbers and 40 with 768, each joined with today's words. Rounding changed no top-five verdict on pages or on the latest code cut | EmbeddingGemma 2, 768 signed bytes per passage. How it gets here is the owner's second decision below |
 | **Where the numbers lie** | Comparing 200,000 rows and picking 50 took 43 to 47 ms with one byte each, 157 to 218 ms with four | A plain table in a file of its own. Measure again in Task 4 against 50 ms |
 | **What reads code** | **tree-sitter:** no start of anything, many languages, says what is made and used by name only. **ctags:** a program that has to be there. **Only language servers:** exact, and only after a press | tree-sitter |
 | **A model that writes a line about each page** | Better lines, and it uses your plan for each change | No. The first sentence |
@@ -431,7 +431,7 @@ a_text_in_the_code_is_somebodys_words()            // names and comments are quo
 
 ### Task 11: Code by meaning, as a switch
 
-**The [trial](../../notes/finding-trial.md) compared code with words alone.** On the 15 questions without a name, today's words found none and the same words with EmbeddingGemma 2 found 10. With a name they found 13 and 15 respectively. The map measured in Task 1 was for pages. The code bar is still open. Keep the switch **off at first** for each folder or repository, whatever the result.
+**The [trial](../../notes/finding-trial.md) compared code with words alone.** After correcting the signatures, the trial has 3,509 code passages. On the 15 questions without a name, today's words found none. Adding EmbeddingGemma 2 found 10 with 768 numbers and 9 with 256. At 768 the count stayed the same but the duplicate link took the place of the free space check. With a name, today's words found 13 and both widths found 15. With "any word" and 768 the counts were 10 without a name and 14 with one. The map measured in Task 1 was for pages. The code bar is still open. Keep the switch **off at first** for each folder or repository, whatever the result.
 
 **Interfaces — Consumes:** Task 9's places, Task 4's model and Task 3's join. A passage is one function or type with its comment. Put the file and name in the title. Use the same limit for meaning as for pages.
 
