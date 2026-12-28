@@ -13,6 +13,7 @@ import { Finding } from './finding.tsx'
 import { Forms } from './forms.tsx'
 import { Marks } from './marks.tsx'
 import { Menus } from './menus.tsx'
+import { NewAndFind } from './new-and-find.tsx'
 import { Off } from './off.tsx'
 import { WaitingScreens } from './screens-waiting.tsx'
 import { Texts } from './texts.tsx'
@@ -69,6 +70,7 @@ export function Gallery() {
       <NotSaved />
       <WaitingScreens />
       <Texts />
+      <NewAndFind />
     </main>
     <Toasts />
     </LinksProvider>

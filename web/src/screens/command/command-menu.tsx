@@ -1,0 +1,310 @@
+import { use, useLayoutEffect, useRef, useState, type ContextType, type ReactNode, type RefObject } from 'react'
+import { MenuStateContext } from 'react-aria-components/Menu'
+import { setInteractionModality } from 'react-aria/useFocusVisible'
+import { Flag, flagKind, FromOutside, StatusMark } from '../../icons/marks.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
+import { capsFor } from '../../keys.ts'
+import { Button, Lead } from '../../parts/button.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import { Found } from '../../parts/found.tsx'
+import { MOVES } from '../../parts/hanging.ts'
+import { Keys } from '../../parts/keys.tsx'
+import { MenuItem, MenuLines, MenuSection } from '../../parts/menu.tsx'
+import { hasWords } from '../../parts/plain.ts'
+import { isByWheel, MOVED } from '../../parts/press.ts'
+import { Title } from '../../parts/title.tsx'
+import type { CrewView } from '../../wire/CrewView.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import { arrange, canDo, marksFirst, mayChoose, stillTrue, type Command, type CommandGroup } from './commands.tsx'
+import { lineAt, useSteadyPress } from './steady-press.ts'
+import './command-menu.css'
+
+export interface CommandMenuProps {
+  isOpen: boolean
+  onClose: () => void
+  /** What this screen can do first, then what every screen can: `onIssue` or `onSeveral`, then
+      `anywhere`. While the menu is open they stay as they were when it opened: a line that
+      means something else by now goes, and none comes in. */
+  groups: readonly CommandGroup[]
+  /** What is typed, each time it changes, and '' when it opens. */
+  onSearch: (typed: string) => void
+  /** The issues that were found, and for which words. Those for other words are shown only
+      as far as they fit what is typed now. */
+  found: { words: string; issues: readonly IssueRow[] }
+  crew: readonly CrewView[]
+  onOpenIssue: (id: string) => void
+  onSearchEverything: (words: string) => void
+  onNewIssue: (title: string) => void
+  onShortcuts: () => void
+}
+
+/** Do something, or find an issue. */
+export function CommandMenu(props: CommandMenuProps) {
+  const { isOpen, onClose } = props
+  return (
+    <Dialog label="Command menu" width={620} isOpen={isOpen} onClose={onClose} close={null}>
+      <Open {...props} />
+    </Dialog>
+  )
+}
+
+/** It is there only while the menu is open, so it begins anew each time. */
+function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEverything, onNewIssue, onShortcuts }: CommandMenuProps) {
+  const [typed, setTyped] = useState('')
+  const [opened] = useState(groups)
+  const box = useRef<HTMLDivElement>(null)
+  /** An arrow or the pointer went somewhere since the last letter. */
+  const [went, setWent] = useState(false)
+  /** Whether what gets marked now is somebody's doing: an arrow, or a pointer that moves. */
+  const isLed = useRef(false)
+  /** Where the pointer is. */
+  const pointer = useRef<{ x: number; y: number }>(undefined)
+  /** Where it was when the lines moved. Until it is away from there, it went nowhere: a hand
+      that slows down on a line still moves a little, and another line lies there by now. */
+  const slidAt = useRef<{ x: number; y: number }>(undefined)
+  /** The lines as React Aria has them. */
+  const list = useRef<ListState>(null)
+  const isMarked = (id: string) => box.current?.querySelector<HTMLElement>('[role=menuitem][data-focused]')?.dataset['key'] === id
+  /** The line that is marked because somebody went to it. */
+  const chosen = useRef<string>(undefined)
+  /** The line that VoiceOver has just pressed, or a pointer. */
+  const clicked = useRef<string>(undefined)
+  // What comes to lie under a pointer that rests says so as a move does, but at the same place.
+  // This opens over it, a line comes or goes, one gets higher, or they are scrolled. Nobody
+  // chose that line. React Aria marks what the pointer is on if the pointer was used last. So
+  // here it was used only if it has moved, wherever on the page that was.
+  useLayoutEffect(() => {
+    setInteractionModality('keyboard')
+    const look = ({ type, clientX: x, clientY: y, target }: PointerEvent) => {
+      const before = pointer.current
+      // The first word of it since this opened: whatever lies there came up under it.
+      if (!before) slidAt.current = pointer.current = { x, y }
+      const slid = slidAt.current
+      if (slid && Math.hypot(slid.x - x, slid.y - y) >= MOVED) slidAt.current = undefined
+      const hasMoved = before !== undefined && (before.x !== x || before.y !== y) && slidAt.current === undefined
+      if (type === 'pointermove') pointer.current = { x, y }
+      isLed.current = hasMoved
+      setInteractionModality(hasMoved ? 'pointer' : 'keyboard')
+      if (!hasMoved || !(target instanceof Node) || !box.current?.contains(target)) return
+      setWent(true)
+      // React Aria marks a line only when the pointer comes to it, and not for a move within
+      // it. So this does then what React Aria does.
+      const line = lineAt(target)
+      const manager = list.current?.selectionManager
+      if (type !== 'pointermove' || line === undefined || isMarked(line) || !manager || manager.isDisabled(line)) return
+      manager.setFocused(true)
+      manager.setFocusedKey(line)
+    }
+    // Before React Aria hears of it.
+    const kinds = ['pointerout', 'pointerover', 'pointermove'] as const
+    for (const kind of kinds) window.addEventListener(kind, look, true)
+    // Whoever scrolls by hand looks at what comes. If the page does it, the lines just move.
+    const onScroll = () => {
+      slidAt.current = isByWheel() ? undefined : pointer.current
+    }
+    window.addEventListener('scroll', onScroll, true)
+    return () => {
+      for (const kind of kinds) window.removeEventListener(kind, look, true)
+      window.removeEventListener('scroll', onScroll, true)
+    }
+  }, [])
+
+  const words = typed.trim()
+  const fits = ({ id, title }: IssueRow) => hasWords(`${id} ${title}`, words)
+  const issues = words === '' ? [] : found.words.trim() === words ? found.issues : found.issues.filter(fits)
+  const more: Command[] =
+    words === ''
+      ? []
+      : [
+          {
+            id: 'search-everything', words: `Search everything for “${words}”`, icon: 'search',
+            onDo: () => {
+              onSearchEverything(words)
+            },
+          },
+          {
+            id: 'new-called', words: `New issue called “${words}”`, icon: 'write',
+            onDo: () => {
+              onNewIssue(words)
+            },
+          },
+        ]
+  const sections = arrange(stillTrue(opened, groups), issues, words, more)
+  const lineOf = (id: string) => sections.flatMap(({ lines }) => lines).find((line) => line.id === id)
+  // Until somebody goes somewhere, the first line is the one that Enter does, also when the
+  // issues come a moment later and another line is the first. After that the mark stays
+  // where it was put.
+  const fresh = `${typed}\n${sections[0]?.lines[0]?.id ?? ''}`
+  const [lines, setLines] = useState(fresh)
+  if (!went && lines !== fresh) setLines(fresh)
+
+  // All that says where the lines stand and how high they are.
+  const stand = JSON.stringify(sections.map(({ title, lines }) => [title, lines.map(({ id, command, issue }) => [id, command?.off ?? command?.note, issue?.title])]))
+  useLayoutEffect(() => {
+    slidAt.current = pointer.current
+  }, [stand, typed])
+
+  /** What a line does, if it is there now and not off. */
+  const does = (id: string): (() => void) | undefined => {
+    const line = lineOf(id)
+    if (!canDo(line)) return undefined
+    const { issue, command } = line
+    if (!issue) return command.onDo
+    return () => {
+      onOpenIssue(issue.id)
+    }
+  }
+  const act = (id: string) => {
+    const doIt = does(id)
+    if (!doIt) return
+    // First: what it does may open something else.
+    onClose()
+    doIt()
+  }
+  const { around, mayDo, isOn } = useSteadyPress((id) => does(id) !== undefined, act)
+  const choose = (id: string) => () => {
+    const line = lineOf(id)
+    if (!line || !mayDo(id)) return
+    const how = { byPointer: isOn(id) || clicked.current === id, isMarked: isMarked(id), wentTo: chosen.current }
+    if (mayChoose(line, how)) act(id)
+  }
+
+  return (
+    <div
+      ref={box}
+      className="command"
+      {...around}
+      onKeyDownCapture={(event) => {
+        const { key, target } = event
+        // Where one types they are for the words. React Aria would go to the first or the last
+        // line. If the keys are in the list itself, they lead there.
+        if ((key === 'Home' || key === 'End') && target instanceof HTMLInputElement) {
+          event.stopPropagation()
+          return
+        }
+        if (!MOVES.includes(key)) return
+        isLed.current = true
+        // It leads away from the line under the pointer. A hand that only shakes stays there.
+        slidAt.current = pointer.current
+        setWent(true)
+      }}
+      onFocusCapture={({ target }) => {
+        // React Aria sends this to the line that it marks. The focus itself stays where it is
+        // typed.
+        const line = lineAt(target)
+        if (line !== undefined) chosen.current = isLed.current ? line : undefined
+      }}
+      onClickCapture={({ nativeEvent, target }) => {
+        // Enter in the line to search with is a click too, made by React Aria. A real one
+        // comes from a pointer or from VoiceOver, and was aimed at its line.
+        clicked.current = nativeEvent.isTrusted ? lineAt(target) : undefined
+        setTimeout(() => {
+          clicked.current = undefined
+        })
+      }}
+    >
+      <MenuLines
+        label="Commands"
+        search="Find an issue, or say what to do"
+        searchNote={<Keys press={['Esc']} />}
+        filter={false}
+        onSearch={(now) => {
+          setTyped(now)
+          setWent(false)
+          isLed.current = false
+          chosen.current = undefined
+          onSearch(now)
+        }}
+        lines={lines}
+        startsAtFirst={marksFirst(sections)}
+        // `act` closes it. A line that may not do anything leaves it open.
+        onClose={() => undefined}
+        foot={
+          <div className="command-foot">
+            <span>
+              <Keys press={['↑', '↓']} /> Choose
+            </span>
+            <span>
+              <Keys press={['Enter']} /> Do it
+            </span>
+            <Button
+              look="quiet"
+              size="small"
+              icon={<Keys press={capsFor('shortcuts')} />}
+              onPress={() => {
+                onClose()
+                onShortcuts()
+              }}
+            >
+              All shortcuts
+            </Button>
+          </div>
+        }
+      >
+        {sections.map(({ title, icon, isQuiet, lines }) => (
+          <MenuSection key={title} {...(isQuiet ? { label: title } : { title, ...(icon && { icon }) })}>
+            {lines.map(({ id, command: one, issue }) =>
+              issue ? (
+                <MenuItem
+                  key={id}
+                  id={id}
+                  text={`${issue.id} ${issue.title}`}
+                  icon={
+                    <LineLead listRef={list}>
+                      <StatusMark kind={issue.status_kind} size={17} />
+                    </LineLead>
+                  }
+                  right={<About issue={issue} crew={crew} />}
+                  onAction={choose(id)}
+                >
+                  <span className="command-issue">
+                    <span className="command-id">
+                      <Found words={words}>{issue.id}</Found>
+                    </span>
+                    <Title found={words}>{issue.title}</Title>
+                  </span>
+                </MenuItem>
+              ) : (
+                <MenuItem
+                  key={id}
+                  id={id}
+                  text={one.words}
+                  icon={<LineLead listRef={list}><Lead icon={one.icon} size={17} /></LineLead>}
+                  off={one.off}
+                  note={one.note}
+                  right={one.id === 'search-everything' ? 'Comments, files, shared brain' : one.caps && <Keys press={one.caps} />}
+                  onAction={choose(id)}
+                >
+                  {title === 'Not there?' ? one.words : <Found words={words}>{one.words}</Found>}
+                </MenuItem>
+              ),
+            )}
+          </MenuSection>
+        ))}
+      </MenuLines>
+    </div>
+  )
+}
+
+type ListState = NonNullable<ContextType<typeof MenuStateContext>>
+
+/** What goes before the words of a line. It stands in the list, so it can hand out what React
+    Aria knows of the lines. */
+function LineLead({ listRef, children }: { listRef: RefObject<ListState | null>; children: ReactNode }) {
+  const state = use(MenuStateContext)
+  useLayoutEffect(() => {
+    listRef.current = state
+  }, [listRef, state])
+  return <span className="command-lead">{children}</span>
+}
+
+/** That somebody outside wrote it, the first flag, and who has it. */
+function About({ issue: { flags: [flag], claim, outside }, crew }: { issue: IssueRow; crew: readonly CrewView[] }) {
+  return (
+    <>
+      {outside && <FromOutside />}
+      {flag !== undefined && <Flag kind={flagKind(flag)} />}
+      {claim && <Portrait name={claim.crew} face={crew.find(({ name }) => name === claim.crew)?.portrait} size={20} />}
+    </>
+  )
+}

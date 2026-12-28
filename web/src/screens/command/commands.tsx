@@ -1,0 +1,279 @@
+import type { ReactElement } from 'react'
+import type { IconName } from '../../icons/icons.ts'
+import { PriorityMark, ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
+import { capsFor, type Does } from '../../keys.ts'
+import { hasWords, plain } from '../../parts/plain.ts'
+import type { CrewView } from '../../wire/CrewView.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import { few } from '../issues/claim-question.tsx'
+import { toFlagged } from '../issues/edits.ts'
+import type { Changing } from '../issues/rows.ts'
+import { issues as counted, listed, whoName } from '../issues/words.tsx'
+
+/** One thing to do. */
+export interface Command {
+  /** One of its own in the whole menu. It says all that the line means: whose claim ends, and
+      which way a flag goes. So a line that means something else now is another line. */
+  id: string
+  words: string
+  icon: IconName | ReactElement
+  /** Its shortcut, from `keys.ts`. */
+  caps?: readonly string[]
+  /** Why it can't be done now. */
+  off?: string | undefined
+  /** Smaller, below the words. */
+  note?: string | undefined
+  /** It changes something at once, with no choice and no question after it. Typing never
+      marks such a line, and Enter does it only after an arrow or the pointer went to it. */
+  changes?: true
+  onDo: () => void
+}
+
+export interface CommandGroup {
+  title: string
+  /** Before the title: the mark of the issue that the lines are about. */
+  icon?: ReactElement
+  commands: readonly Command[]
+}
+
+/** What somebody chose to do with one issue. It says whose claim it was and which way the flag
+    goes, as the line said it. If that isn't so any more, do nothing. */
+export type OnIssue = { issue: string } & (
+  | { what: 'status' | 'priority' | 'label' | 'owner' | 'history' | 'copy' | 'trash' }
+  | { what: 'end-claim'; whose: string }
+  | { what: 'flag'; on: boolean }
+)
+
+/** What can be done with an issue, on its page or in a list. `off` is for what changes it.
+    Ending a claim, the flag and the trash change it at once, so they are `changes`. Whoever
+    wires this up may still ask first, as the page of an issue does before a claim ends. */
+export function onIssue(
+  issue: IssueRow,
+  crew: readonly CrewView[],
+  act: (does: OnIssue) => void,
+  off?: string,
+): CommandGroup {
+  const { id, title, claim, status_kind, priority, flags } = issue
+  const one = (does: OnIssue, key: string, words: string, icon: Command['icon'], more: Partial<Command> = {}): Command => ({
+    id: `${key} of ${id}`, words, icon, off, ...more,
+    onDo: () => {
+      act(does)
+    },
+  })
+  const opens = (what: 'status' | 'priority' | 'label' | 'owner', words: string, icon: Command['icon']) =>
+    one({ what, issue: id }, what, words, icon, { caps: capsFor(what) })
+  const who = claim && crew.find(({ name }) => name === claim.crew)
+  const isFlagged = flags.includes('flagged')
+  return {
+    title: `${id}, ${title}`,
+    icon: <StatusMark kind={status_kind} size={15} silent />,
+    commands: [
+      opens('status', 'Change the status', <StatusMark kind={status_kind} size={17} silent />),
+      opens('priority', 'Change the priority', <PriorityMark level={priority} silent />),
+      opens('label', 'Add a label', 'tag'),
+      opens('owner', 'Change the owner', 'person'),
+      ...(claim
+        ? [
+            one(
+              { what: 'end-claim', issue: id, whose: claim.crew },
+              `end-claim by ${claim.crew}`,
+              `End ${claim.crew}’s claim`,
+              <Portrait name={claim.crew} face={who?.portrait} size={18} silent />,
+              { changes: true },
+            ),
+          ]
+        : []),
+      one({ what: 'flag', issue: id, on: !isFlagged }, isFlagged ? 'flag off' : 'flag on', isFlagged ? 'Take your flag off' : 'Put your flag on it', 'flag', { changes: true }),
+      one({ what: 'history', issue: id }, 'history', 'Show the history', 'away', { off: undefined }),
+      one({ what: 'copy', issue: id }, 'copy', 'Copy as Markdown', 'docs', { off: undefined }),
+      one({ what: 'trash', issue: id }, 'trash', 'Put it in the trash', 'trash', { changes: true }),
+    ],
+  }
+}
+
+/** What somebody chose to do with several issues. A `Changing` opens the menu of the bar for
+    several, `trash` its question, and `flag` goes through its `ClaimQuestion`. */
+export type OnSeveral = Changing | 'trash' | 'move' | 'flag' | 'copy' | 'none'
+
+const changings: { what: Changing; words: string; icon: IconName | ReactElement; key?: Extract<Does, 'status' | 'priority' | 'label' | 'owner'> }[] = [
+  { what: 'status', words: 'Change the status', icon: <StatusMark kind="progress" size={17} silent />, key: 'status' },
+  { what: 'priority', words: 'Change the priority', icon: <PriorityMark level={2} silent />, key: 'priority' },
+  { what: 'labels', words: 'Add a label', icon: 'tag', key: 'label' },
+  { what: 'project', words: 'Change the project', icon: <ProjectMark color={null} /> },
+  { what: 'owners', words: 'Change the owner', icon: 'person', key: 'owner' },
+]
+
+/** Who has some of them, as the bar for several says it. */
+function claimsSaid(rows: readonly IssueRow[]): string | undefined {
+  const by = new Map<string, string[]>()
+  for (const { id, claim } of rows) if (claim) by.set(claim.crew, [...(by.get(claim.crew) ?? []), id])
+  const claims = [...by].map(([crew, ids]) => ({ crew, ids }))
+  if (claims.length === 0) return undefined
+  const has = claims.length > 3
+    ? `${String(claims.length)} agents have ${counted(claims.flatMap(({ ids }) => ids).length)} of these`
+    : listed(claims.map(({ crew, ids }) => `${whoName(crew)} has ${ids.length > 3 ? counted(ids.length) : listed(ids)}`))
+  const isOne = claims.length === 1 && claims[0]?.ids.length === 1
+  return `${has}. You’re asked before ${isOne ? 'its' : 'a'} claim ends.`
+}
+
+/** What can be done with the issues that are selected: the same as their bar offers, with
+    its words. Only the flag changes them at once. The others open a choice, or the bar's
+    question about the trash. Which issues they are is part of each line, so the lines go
+    when the selection changes while the menu is open. */
+export function onSeveral(rows: readonly IssueRow[], act: (what: OnSeveral, ids: string[]) => void, off?: string): CommandGroup {
+  const ids = rows.map(({ id }) => id)
+  const them = ids.length === 1 ? 'it' : 'them'
+  const claims = claimsSaid(rows)
+  const one = (what: OnSeveral, words: string, icon: Command['icon'], more: Partial<Command> = {}): Command => ({
+    id: `${what} of ${ids.join(' ')}`, words, icon, off, ...more,
+    onDo: () => {
+      act(what, ids)
+    },
+  })
+  return {
+    title: `${counted(ids.length)} selected: ${few(ids)}`,
+    commands: [
+      ...changings.map(({ what, words, icon, key }) => one(what, words, icon, { note: what === 'status' ? claims : undefined, ...(key && { caps: capsFor(key) }) })),
+      one('trash', `Put ${them} in the trash`, 'trash', { note: claims ?? 'You’re asked first.' }),
+      one('move', `Move ${them} to another team…`, 'folder'),
+      one('flag', `Put your flag on ${them}`, 'flag', {
+        changes: true,
+        off: off ?? (toFlagged(rows, true).length === 0 ? 'Your flag is there already' : undefined),
+      }),
+      one('copy', 'Copy as Markdown', 'docs', { off: undefined }),
+      one('none', 'Select none', 'close', { off: undefined, caps: capsFor('back') }),
+    ],
+  }
+}
+
+export type OnAnywhere =
+  | { what: Extract<Does, 'new' | 'search' | 'waiting' | 'inbox' | 'mine' | 'all' | 'crew'> | 'trash' }
+  /** Undo this one, and no newer one that came since. */
+  | { what: 'undo'; event: number }
+
+/** The change that "Undo the last change" takes back. */
+export interface LastChange {
+  /** Its number in the history, `event` of a `HistoryLine`. */
+  event: number
+  /** Which one it was, such as "TST-14, status: To do → In progress". */
+  words: string
+}
+
+/** What can be done on every screen. `last`: `null` if there is nothing to undo. Another change
+    is another line, so the line goes when a newer one comes while the menu is open. */
+export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | null, off?: string): CommandGroup[] {
+  const one = (what: Exclude<OnAnywhere, { what: 'undo' }>['what'], words: string, icon: IconName): Command => ({
+    id: what, words, icon, ...(what !== 'trash' && { caps: capsFor(what) }),
+    onDo: () => {
+      act({ what })
+    },
+  })
+  const undo: Command = {
+    id: `undo of ${String(last?.event)}`, words: 'Undo the last change', icon: 'undo', caps: capsFor('undo'), changes: true,
+    note: last?.words,
+    off: off ?? (last ? undefined : 'There is nothing to undo'),
+    onDo: () => {
+      if (last) act({ what: 'undo', event: last.event })
+    },
+  }
+  return [
+    {
+      title: 'Anywhere',
+      commands: [
+        one('new', 'New issue', 'write'),
+        one('search', 'Search everything', 'search'),
+        undo,
+      ],
+    },
+    {
+      title: 'Go to',
+      commands: [
+        one('waiting', 'Waiting on you', 'waiting'),
+        one('inbox', 'Inbox', 'inbox'),
+        one('mine', 'My issues', 'person'),
+        one('all', 'All issues', 'list'),
+        one('crew', 'Crew and accounts', 'crew'),
+        one('trash', 'Trash', 'trash'),
+      ],
+    },
+  ]
+}
+
+/** A line of the menu: something to do, or an issue to open. */
+export type Line = { id: string; command: Command; issue?: undefined } | { id: string; issue: IssueRow; command?: undefined }
+
+export interface Section {
+  title: string
+  icon?: ReactElement | undefined
+  /** The title is only for VoiceOver. */
+  isQuiet?: true
+  lines: Line[]
+}
+
+const ISSUE = 'issue '
+/** The `id` of the line that opens an issue. */
+export const lineOfIssue = (id: string) => ISSUE + id
+
+/** The groups as they were when the menu opened, with what is so now. A line that isn't
+    there any more is gone: it would mean something else, or nothing. A new one doesn't come
+    in under somebody's hands. */
+export function stillTrue(opened: readonly CommandGroup[], now: readonly CommandGroup[]): CommandGroup[] {
+  const all = new Map(now.flatMap(({ commands }) => commands).map((one) => [one.id, one]))
+  return opened.map((group) => ({ ...group, commands: group.commands.flatMap(({ id }) => all.get(id) ?? []) }))
+}
+
+/** The lines of the menu for what is typed, in the order in which they stand.
+
+    What begins with the typed words stands first, whatever it is: "trash" is the place Trash,
+    and not "Put it in the trash". Then the things to do, because they are there at once, and
+    the issues only after a moment: nothing above them moves when they come. `more` is what
+    to do if it isn't there, and always stands last. */
+export function arrange(groups: readonly CommandGroup[], issues: readonly IssueRow[], typed: string, more: readonly Command[] = []): Section[] {
+  const words = plain(typed.trim())
+  const fit = groups.map(({ title, icon, commands }) => ({
+    title, icon, lines: commands.filter((one) => hasWords(one.words, words)).map((command): Line => ({ id: command.id, command })),
+  }))
+  const found: Line[] = words === '' ? [] : issues.map((issue) => ({ id: lineOfIssue(issue.id), issue }))
+  const begins = ({ command, issue }: Line) =>
+    command ? plain(command.words).startsWith(words) : plain(issue.id).startsWith(words) || plain(issue.title).startsWith(words)
+  const first = words === '' ? [] : [...fit.flatMap(({ lines }) => lines), ...found].filter(begins)
+  const rest = (lines: Line[]) => lines.filter((line) => !first.includes(line))
+  return [
+    { title: 'Begins with what you typed', isQuiet: true as const, lines: first },
+    ...fit.map((group) => ({ ...group, lines: rest(group.lines) })),
+    { title: 'Issues', lines: rest(found) },
+    { title: 'Not there?', lines: more.map((command): Line => ({ id: command.id, command })) },
+  ].filter(({ lines }) => lines.length > 0)
+}
+
+/** Whether the first line is marked when the lines are new: by opening, or by typing. Not if
+    it changes something at once. Then none is marked, and Enter alone does nothing. */
+export function marksFirst(sections: readonly Section[]): boolean {
+  const first = sections[0]?.lines[0]
+  return first !== undefined && first.command?.changes !== true
+}
+
+/** Whether a line does anything now. One that is off doesn't, however it is chosen. */
+export function canDo(line: Line | undefined): line is Line {
+  return line !== undefined && (line.issue !== undefined || line.command.off === undefined)
+}
+
+/** How somebody got to a line. `byPointer`: a press on it, or VoiceOver's. `isMarked`: Enter,
+    and it is the line that is marked. `wentTo`: the `id` of the line to which an arrow or the
+    pointer went since the last letter was typed. That isn't one that only came to lie under a
+    pointer that rests. */
+export interface Chosen {
+  byPointer: boolean
+  isMarked: boolean
+  wentTo: string | undefined
+}
+
+/** Whether a line may be done, chosen like that. A press of the pointer always counts: it
+    was aimed. Enter counts for the marked line only. And if that changes something at once,
+    only after somebody went to that very line: it must never be what typing alone has led to,
+    or what moved. */
+export function mayChoose(line: Line, { byPointer, isMarked, wentTo }: Chosen): boolean {
+  if (byPointer) return true
+  return isMarked && (line.command?.changes !== true || wentTo === line.id)
+}
