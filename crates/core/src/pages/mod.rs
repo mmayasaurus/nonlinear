@@ -6,6 +6,7 @@ mod check;
 mod compare;
 mod draft;
 mod join;
+mod numbers;
 mod pieces;
 mod spelling;
 mod words;

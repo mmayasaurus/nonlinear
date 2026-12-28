@@ -8,9 +8,11 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use super::aside::Posts;
 use super::compare::{
-    Compared, Fate, Origin, Side, Step, plain_ends, property_name, says_enough, with_ends,
+    Compared, Fate, Origin, Side, Step, only_line_end, plain_ends, property_name, quotes,
+    says_enough, with_ends,
 };
 use super::join::{Deed, Joined, LONG, Place, Verdict, Work, numbers_of, version};
+use super::numbers::{Lists, Point};
 use super::pieces::{Piece, PieceKind};
 use super::words::{runs_of, words_of};
 
@@ -140,6 +142,7 @@ impl<'a, 't> Work<'a, 't> {
             .in_order()
             .filter(|&at| chain.nodes[at].is_there)
             .collect();
+        self.begin_lists(&mut chain, &there, &mut places);
         let text = self.write(&chain, &there);
         let mut order = vec![usize::MAX; chain.nodes.len()];
         for (i, &at) in there.iter().enumerate() {
@@ -151,6 +154,50 @@ impl<'a, 't> Work<'a, 't> {
             chain,
             there,
             places,
+        }
+    }
+
+    /// Gives each numbered list the number that it begins with.
+    fn begin_lists(&self, chain: &mut Chain, there: &[usize], places: &mut Vec<DraftPlace>) {
+        if self.lists.iter().flatten().all(Option::is_none) {
+            return;
+        }
+        let points: Vec<Point> = there
+            .iter()
+            .map(|&at| {
+                let node = &chain.nodes[at];
+                Point {
+                    words: &node.words,
+                    kind: node.kind,
+                    parts: [node.base, node.first, node.second],
+                }
+            })
+            .collect();
+        let sides = [&self.sides.base, &self.sides.first, &self.sides.second];
+        let lists = Lists {
+            sides,
+            firsts: &self.lists,
+            compared: [&self.by_first, &self.by_second],
+        };
+        let mut known: HashSet<usize> = places.iter().filter_map(|place| place.node).collect();
+        for beginning in lists.beginnings(&points) {
+            let at = there[beginning.at];
+            if let Some((words, is_second)) = beginning.words {
+                let node = &mut chain.nodes[at];
+                node.words = Cow::Owned(words);
+                node.from_second |= is_second;
+            }
+            // If the words are a place already, both numbers can be seen there.
+            if let Some([base, first, second]) = beginning.clash
+                && known.insert(at)
+            {
+                places.push(DraftPlace {
+                    node: Some(at),
+                    was: spoken(sides[0], &[base]),
+                    first: spoken(sides[1], &[first]),
+                    second: spoken(sides[2], &[second]),
+                });
+            }
         }
     }
 
@@ -431,7 +478,12 @@ pub(super) fn spoken(side: &Side, parts: &[usize]) -> Option<String> {
     for &part in parts {
         if let Some(before) = before {
             let is_next = before + 1 == part;
-            text.push_str(if is_next { side.gaps[part] } else { "\n\n" });
+            let gap = side.gaps[part];
+            if is_next {
+                text.push_str(gap);
+            } else {
+                text.push_str(&only_line_end(gap).unwrap_or("\n").repeat(2));
+            }
         }
         text.push_str(side.parts[part].words);
         before = Some(part);
@@ -709,12 +761,6 @@ fn closeness(hook: &Node, is_start: bool, node: &Node) -> (u8, usize, u8, bool) 
 /// The first row of a table has the line of dashes with it.
 fn is_head(node: &Node) -> bool {
     node.kind == PieceKind::Row && node.words.contains(['\n', '\r'])
-}
-
-/// How many quotes a part lies in.
-fn quotes(words: &str) -> usize {
-    let mark = words.len() - words.trim_start_matches([' ', '\t', '>']).len();
-    words[..mark].matches('>').count()
 }
 
 // ---- Writing it down ----

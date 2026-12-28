@@ -54,12 +54,12 @@ fn a_piece_that_is_gone_is_noticed() {
 fn equal_pieces_are_counted() {
     let table = |rows: [&str; 3]| {
         let rows = rows.map(|row| format!("| {row} |\n"));
-        format!("| who |\n|---|\n{}", rows.concat())
+        format!("| when |\n|---|\n{}", rows.concat())
     };
-    let base = table(["Anna", "Bert", "Cleo"]);
-    let first = table(["-", "Bert", "Cleo"]);
-    let second = table(["Anna", "Bert", "-"]);
-    let right = table(["-", "Bert", "-"]);
+    let base = table(["early", "later", "never"]);
+    let first = table(["-", "later", "never"]);
+    let second = table(["early", "later", "-"]);
+    let right = table(["-", "later", "-"]);
     let wrong = right.replacen("| - |\n", "", 1);
     tells([&base, &first, &second], &right, &wrong);
     // Three equal rows are three.

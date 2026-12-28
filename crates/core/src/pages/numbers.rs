@@ -1,0 +1,189 @@
+//! Where numbered lists begin.
+//!
+//! Markdown counts the points of a list by itself, so their numbers aren't compared with their
+//! words. But the first number says where the list begins, and that is something that somebody
+//! can change. So it is joined here, for each list of the joined text.
+
+use std::collections::{HashMap, HashSet};
+
+use super::compare::{Compared, Origin, Side, number_at, quotes};
+use super::join::version;
+use super::pieces::PieceKind;
+
+/// A part of the joined text, and which part of the base, the first and the second text it is.
+pub(super) struct Point<'a> {
+    pub words: &'a str,
+    pub kind: PieceKind,
+    pub parts: [Option<usize>; 3],
+}
+
+/// What the first point of a list has to say.
+pub(super) struct Beginning {
+    /// Which part of the joined text that is.
+    pub at: usize,
+    /// Its words with the right number, if it has another one, and whether that is the second
+    /// one's.
+    pub words: Option<(String, bool)>,
+    /// If somebody has to look: the point that the list begins with in each text.
+    pub clash: Option<[usize; 3]>,
+}
+
+/// For each part that is a point with a number, the first point of its list.
+pub(super) fn firsts<'w>(parts: impl Iterator<Item = (&'w str, PieceKind)>) -> Vec<Option<usize>> {
+    // For each depth the list that goes on there: its first point, and what its marks look like.
+    let mut open: Vec<Option<(usize, _)>> = Vec::new();
+    let all = parts.enumerate().map(|(at, (words, kind))| {
+        let PieceKind::Item { depth, .. } = kind else {
+            // A row of a table can stand in a point. Then it is indented.
+            if !words.starts_with([' ', '\t']) {
+                open.clear();
+            }
+            return None;
+        };
+        let depth = usize::from(depth);
+        open.resize(depth + 1, None);
+        let first = number_at(words).map(|digits| {
+            let mark = (words[digits.end..].chars().next(), quotes(words));
+            match open[depth] {
+                Some((first, same)) if same == mark => (first, mark),
+                _ => (at, mark),
+            }
+        });
+        open[depth] = first;
+        first.map(|(first, _)| first)
+    });
+    all.collect()
+}
+
+/// The points of each list, by its first one, for each of the three texts.
+type Members = [HashMap<usize, Vec<usize>>; 3];
+
+/// The numbered lists of the three texts.
+pub(super) struct Lists<'s, 't> {
+    pub sides: [&'s Side<'t>; 3],
+    /// `firsts` of each.
+    pub firsts: &'s [Vec<Option<usize>>; 3],
+    /// What the first and the second one did.
+    pub compared: [&'s Compared; 2],
+}
+
+impl Lists<'_, '_> {
+    /// The number of a point, without zeros in front.
+    fn number(&self, text: usize, at: usize) -> &str {
+        let words = self.sides[text].parts[at].words;
+        let digits = number_at(words).map_or("", |digits| &words[digits]);
+        digits.trim_start_matches('0')
+    }
+
+    /// Which part of the base a part of the first or second text was.
+    fn was(&self, text: usize, now: usize) -> Option<usize> {
+        let compared = self.compared[text - 1];
+        match compared.origins[now] {
+            Origin::Same(was) | Origin::Moved(was) => Some(was),
+            Origin::Changed(change) => compared.changes[change].was.first().copied(),
+            Origin::New => None,
+        }
+    }
+
+    /// With which points a list of the joined text begins in the base, the first and the second
+    /// text, as far as this point of it tells. If the point isn't in one of them, the others of its
+    /// list say which list that is.
+    fn begins_with(&self, point: &Point, members: &Members) -> Option<[usize; 3]> {
+        let [base, first, second] = point.parts;
+        let all = |text: usize, list: usize| members[text].get(&list).into_iter().flatten();
+        let list_in = |text: usize, at: Option<usize>| at.and_then(|at| self.firsts[text][at]);
+        let base_of = |text: usize, at: Option<usize>| {
+            at.and_then(|at| self.was(text, at))
+                .or_else(|| all(text, list_in(text, at)?).find_map(|&now| self.was(text, now)))
+        };
+        let base = base
+            .or_else(|| base_of(1, first))
+            .or_else(|| base_of(2, second));
+        let base = list_in(0, base)?;
+        let begin = |text: usize, at: Option<usize>| {
+            list_in(text, at).or_else(|| {
+                all(0, base)
+                    .flat_map(|&was| version(self.compared[text - 1], &[was]))
+                    .find_map(|now| self.firsts[text][now])
+            })
+        };
+        Some([base, begin(1, first)?, begin(2, second)?])
+    }
+
+    /// Whether this side says that its list begins somewhere else. If it begins with a point that
+    /// is as it was, with its number, only those before it were taken out.
+    fn is_changed(&self, text: usize, [base, now]: [usize; 2]) -> bool {
+        let number = self.number(text, now);
+        let had_it = match self.compared[text - 1].origins[now] {
+            Origin::Same(was) | Origin::Moved(was) => number == self.number(0, was),
+            Origin::Changed(_) | Origin::New => false,
+        };
+        number != self.number(0, base) && !had_it
+    }
+
+    /// Where the lists of the joined text begin, if that isn't right yet or has to be asked.
+    pub fn beginnings(&self, points: &[Point]) -> Vec<Beginning> {
+        let own = firsts(points.iter().map(|point| (point.words, point.kind)));
+        let members = [0, 1, 2].map(|text| {
+            let mut members: HashMap<usize, Vec<usize>> = HashMap::new();
+            for (at, first) in self.firsts[text].iter().enumerate() {
+                if let Some(first) = first {
+                    members.entry(*first).or_default().push(at);
+                }
+            }
+            members
+        });
+        let mut done = HashSet::new();
+        let mut all = Vec::new();
+        for (point, first) in points.iter().zip(own) {
+            let Some(at) = first.filter(|at| !done.contains(at)) else {
+                continue;
+            };
+            let Some([base, first, second]) = self.begins_with(point, &members) else {
+                continue;
+            };
+            done.insert(at);
+            let (ours, theirs) = (self.number(1, first), self.number(2, second));
+            let is_ours = self.is_changed(1, [base, first]);
+            let is_theirs = self.is_changed(2, [base, second]);
+            let is_same = ours == theirs;
+            if !is_same && !is_ours && !is_theirs {
+                continue;
+            }
+            let is_second = !is_same && !is_ours;
+            let words = with_number(points, at, if is_second { theirs } else { ours });
+            let is_clash = !is_same && is_ours && is_theirs || words.is_err();
+            let words = words.unwrap_or_default();
+            if is_clash || words.is_some() {
+                all.push(Beginning {
+                    at,
+                    words: words.map(|words| (words, is_second)),
+                    clash: is_clash.then_some([base, first, second]),
+                });
+            }
+        }
+        all
+    }
+}
+
+/// The words of a point with another number, if it has another one. An error if what belongs to
+/// the point would have to stand further in then: "10." is wider than "1."
+fn with_number(points: &[Point], at: usize, number: &str) -> Result<Option<String>, ()> {
+    let point = &points[at];
+    let Some(digits) = number_at(point.words) else {
+        return Ok(None);
+    };
+    let old = &point.words[digits.clone()];
+    if old.trim_start_matches('0') == number {
+        return Ok(None);
+    }
+    let number = if number.is_empty() { "0" } else { number };
+    let is_below = |next: &Point| next.words.starts_with([' ', '\t']);
+    let has_more = point.words.contains(['\n', '\r']) || points.get(at + 1).is_some_and(is_below);
+    if old.len() != number.len() && has_more {
+        return Err(());
+    }
+    let mut words = point.words.to_owned();
+    words.replace_range(digits, number);
+    Ok(Some(words))
+}

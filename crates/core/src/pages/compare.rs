@@ -65,6 +65,22 @@ pub(super) fn plain_ends(words: &str) -> Cow<'_, str> {
     }
 }
 
+/// The lines of a text, each with its end: `\n`, `\r\n` or a lone `\r`.
+pub(super) fn lines_of(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let at = rest.find(['\n', '\r']).unwrap_or(rest.len());
+        let end = match rest.as_bytes().get(at..) {
+            Some([b'\r', b'\n', ..]) => at + 2,
+            Some([_, ..]) => at + 1,
+            _ => at,
+        };
+        let (line, behind) = rest.split_at(end);
+        rest = behind;
+        (!line.is_empty()).then_some(line)
+    })
+}
+
 /// The line end of a text that has only one kind.
 pub(super) fn only_line_end(text: &str) -> Option<&'static str> {
     if !text.contains(['\r', '\n']) {
@@ -73,12 +89,11 @@ pub(super) fn only_line_end(text: &str) -> Option<&'static str> {
     let all = text.matches('\n').count();
     let windows = text.matches("\r\n").count();
     let returns = text.matches('\r').count();
-    if returns == 0 {
-        Some("\n")
-    } else if windows == all && returns == all {
-        Some("\r\n")
-    } else {
-        None
+    match (all, windows, returns) {
+        (_, _, 0) => Some("\n"),
+        (0, _, _) => Some("\r"),
+        _ if windows == all && returns == all => Some("\r\n"),
+        _ => None,
     }
 }
 
@@ -126,8 +141,13 @@ fn mark_at(words: &str) -> usize {
     words.len() - words.trim_start_matches([' ', '\t', '>']).len()
 }
 
+/// How many quotes a part lies in.
+pub(super) fn quotes(words: &str) -> usize {
+    words[..mark_at(words)].matches('>').count()
+}
+
 /// The number of a numbered point.
-fn number_at(words: &str) -> Option<Range<usize>> {
+pub(super) fn number_at(words: &str) -> Option<Range<usize>> {
     let from = mark_at(words);
     let digits = words[from..].bytes().take_while(u8::is_ascii_digit).count();
     (digits > 0).then_some(from..from + digits)
@@ -636,7 +656,9 @@ impl Compared {
     fn find_halves(&mut self, old: &Side, new: &Side) {
         for i in 0..self.changes.len() {
             let Change { was, now, .. } = &self.changes[i];
-            let (was, now) = (was[0], now[0]);
+            let (Some(&was), Some(&now)) = (was.first(), now.first()) else {
+                continue;
+            };
             if !says_enough(&old.parts[was]) && !says_enough(&new.parts[now]) {
                 continue;
             }
@@ -984,6 +1006,6 @@ impl<'t> Look<'t> {
 
 /// What stands before the colon.
 pub(super) fn property_name(words: &str) -> &str {
-    let line = words.lines().next().unwrap_or_default();
+    let line = lines_of(words).next().unwrap_or_default();
     line.split_once(':').map_or(line, |(name, _)| name).trim()
 }

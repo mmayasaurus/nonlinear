@@ -11,7 +11,7 @@ use comrak::nodes::NodeValue;
 use comrak::{Arena, Node, format_xml, parse_document};
 
 use super::compare::{
-    Change, Compared, Names, Origin, Side, compare, only_line_end, plain_ends, with_ends,
+    Change, Compared, Names, Origin, Side, compare, lines_of, only_line_end, plain_ends, with_ends,
 };
 use super::pieces::{PieceKind, cut, options};
 
@@ -41,7 +41,7 @@ pub fn keep_spelling(old: &str, new: &str) -> String {
 const DEEP: usize = 100;
 
 fn is_too_deep(text: &str) -> bool {
-    text.lines().any(|line| {
+    lines_of(text).any(|line| {
         let marks = line.len() - line.trim_start_matches([' ', '\t', '>']).len();
         line[..marks].matches('>').count() > DEEP
     })
@@ -341,7 +341,7 @@ fn in_form_of(model: &str, words: &str) -> Option<String> {
         theirs.indent, ours.digits, theirs.sign, theirs.blanks
     );
     let mut text = lead.clone();
-    let mut lines = words[ours.len()..].split_inclusive('\n');
+    let mut lines = lines_of(&words[ours.len()..]);
     text.push_str(lines.next().unwrap_or_default());
     for line in lines {
         let blanks = line.len() - line.trim_start_matches(' ').len();

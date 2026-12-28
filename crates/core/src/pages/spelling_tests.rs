@@ -124,3 +124,29 @@ fn a_text_with_thousands_of_quotes_in_quotes_stays_as_it_is() {
     let (old, new) = (quotes("-"), quotes("*"));
     assert_eq!(keep_spelling(&old, &new), new);
 }
+
+/// Old Macs ended a line with a return alone.
+#[test]
+fn returns_alone_end_lines_too() {
+    let quotes = |mark: &str| {
+        let lines = (1..700).map(|i| format!("{} {mark} w{i}\r", ">".repeat(i)));
+        lines.collect::<String>()
+    };
+    let (old, new) = (quotes("-"), quotes("*"));
+    assert_eq!(keep_spelling(&old, &new), new);
+    let old = "- one\n\n  more of it\n- two\n".replace('\n', "\r");
+    let new = "* one\n\n    more of it\n* two\n* three\n\n  and more\n";
+    let text = "- one\n\n  more of it\n- two\n- three\n\n  and more\n".replace('\n', "\r");
+    keeps(&old, new, &text);
+    keeps(&old, &new.replace('\n', "\r"), &text);
+}
+
+#[test]
+fn a_list_begins_where_the_new_text_says() {
+    let old = "1.  one\n2.  two\n\nThe end.\n";
+    keeps(
+        old,
+        "5. one\n6. two\n\nThe end.\n",
+        "5. one\n2.  two\n\nThe end.\n",
+    );
+}

@@ -40,6 +40,8 @@ struct Four<'s, 't> {
     parts: [Vec<usize>; TEXTS],
     /// Where each key stands in each text.
     places: Vec<[Vec<usize>; TEXTS]>,
+    /// The first part with each key.
+    samples: Vec<&'s Part<'t>>,
     numbers: HashMap<Key<'t>, usize>,
 }
 
@@ -60,6 +62,7 @@ impl<'s, 't> Four<'s, 't> {
     fn of(sides: [&'s Side<'t>; TEXTS]) -> Self {
         let mut numbers: HashMap<Key<'t>, usize> = HashMap::new();
         let mut places: Vec<[Vec<usize>; TEXTS]> = Vec::new();
+        let mut samples = Vec::new();
         let mut text = 0;
         let parts = sides.map(|side| {
             let all = side.parts.iter().enumerate();
@@ -67,6 +70,7 @@ impl<'s, 't> Four<'s, 't> {
                 let number = *numbers.entry(key(part)).or_insert(places.len());
                 if number == places.len() {
                     places.push(Default::default());
+                    samples.push(part);
                 }
                 places[number][text].push(at);
                 number
@@ -79,17 +83,14 @@ impl<'s, 't> Four<'s, 't> {
             sides,
             parts,
             places,
+            samples,
             numbers,
         }
     }
 
     /// Some part with this key.
-    fn part(&self, key: usize) -> &Part<'t> {
-        let at = |text: usize| self.places[key][text].first();
-        let (text, at) = (0..TEXTS)
-            .find_map(|text| at(text).map(|&at| (text, at)))
-            .unwrap_or((BASE, 0));
-        &self.sides[text].parts[at]
+    fn part(&self, key: usize) -> &'s Part<'t> {
+        self.samples[key]
     }
 
     /// Nothing is gone, nothing is there too often, nothing is back.

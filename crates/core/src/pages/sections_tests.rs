@@ -181,3 +181,94 @@ fn a_list_that_both_work_on_doesnt_give_up_the_page() {
     println!("{all} rounds, {given_up} given up");
     assert!(given_up * 1_000 <= all, "{given_up} of {all}");
 }
+
+/// One numbered list. Each side can say that it begins somewhere else, and can write points anew,
+/// put some in and take some out, with and without counting the others anew. Whoever is the only
+/// one to say where the list begins is right, and if both say something else, there is a place.
+#[test]
+fn a_list_begins_where_somebody_said() {
+    /// A point: its number and its words.
+    type Points = Vec<(usize, String)>;
+    let mut dice = Dice::new("a_list_begins_where_somebody_said");
+    let all = rounds(5_000);
+    let (mut places, mut needless) = (0, 0);
+    for _ in 0..all {
+        let mut pen = Pen { kind: 1, own: 0 };
+        let begin = [0, 1, 1, 1, 7, 9][dice.below(6)];
+        let has_more = dice.one_in(4);
+        let base: Points = (0..2 + dice.below(5))
+            .map(|at| (begin + at, pen.line(&mut dice)))
+            .collect();
+        let mut side = || {
+            let mut points = base.clone();
+            for _ in 0..dice.below(3) {
+                let at = dice.below(points.len());
+                match dice.below(4) {
+                    0 => points[at].1 = pen.line(&mut dice),
+                    1 => points.insert(at, (points[at].0, pen.line(&mut dice))),
+                    _ if points.len() < 2 => {}
+                    _ => drop(points.remove(at)),
+                }
+            }
+            // Whether the points were counted anew, and from where on.
+            let said = dice.one_in(2).then(|| 1 + dice.below(12));
+            if said.is_some() || dice.one_in(2) {
+                let from = said.unwrap_or(begin);
+                let count = if dice.one_in(3) { 1 } else { points.len() };
+                for (at, point) in points.iter_mut().take(count).enumerate() {
+                    point.0 = from + at;
+                }
+            }
+            // If a point has the number that it had, only those before it were taken out.
+            let is_told = !base.contains(&points[0]);
+            (points, said.filter(|&from| from != begin && is_told))
+        };
+        let (first, second) = (side(), side());
+        let end = ["\n", "\r\n", "\r"][dice.below(3)];
+        let write = |points: &Points, last: &str| {
+            let list = points.iter().map(|(number, words)| {
+                let blanks = " ".repeat(number.to_string().len() + 2);
+                let more = if has_more { "\n\nBLANKSmore of it" } else { "" };
+                format!("{number}. {words}{}\n", more.replace("BLANKS", &blanks))
+            });
+            let list: String = list.collect();
+            format!("## The list\n\n{list}\n## The end\n\n{last}\n").replace('\n', end)
+        };
+        let texts = [
+            write(&base, "The end."),
+            write(&first.0, "The end."),
+            write(&second.0, "The very end."),
+        ];
+        let joined = join(&texts[0], &texts[1], &texts[2]);
+        let begins = |text: &str| -> Option<usize> {
+            let mut lines = text.split(['\n', '\r']);
+            lines.find_map(|line| line.split_once(". ")?.0.parse().ok())
+        };
+        let is_clash = matches!((first.1, second.1), (Some(a), Some(b)) if a != b);
+        let is_right = match (first.1, second.1) {
+            // Together they took all points out.
+            _ if begins(&joined.text).is_none() => true,
+            _ if is_clash => false,
+            (Some(said), _) | (None, Some(said)) => begins(&joined.text) == Some(said),
+            // Then only points went or came.
+            (None, None) => true,
+        };
+        let has_place = !joined.places.is_empty();
+        assert!(
+            has_place || is_right,
+            "first {:?}, second {:?}\n{texts:?}\n{joined:?}",
+            first.1,
+            second.1
+        );
+        if end != "\n" {
+            let rest = joined.text.replace(end, "");
+            assert!(!rest.contains(['\n', '\r']), "{texts:?}\n{joined:?}");
+        }
+        assert!(joined.text.contains("The very end."), "{joined:?}");
+        places += u64::from(has_place);
+        needless += u64::from(has_place && (first.1.is_none() || second.1.is_none()));
+    }
+    println!(
+        "{all} rounds, {places} with places, {needless} of them where only one said something"
+    );
+}

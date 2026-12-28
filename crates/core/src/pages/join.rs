@@ -15,6 +15,7 @@ use super::compare::{
     Change, Compared, Fate, Names, Origin, Part, Side, compare, only_line_end, says, says_enough,
     tick, tick_at, with_ends,
 };
+use super::numbers;
 use super::pieces::{PieceKind, pieces};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,7 +148,7 @@ fn whole(base: &str, first: &str, second: &str) -> Joined {
     Joined {
         text: first.to_owned(),
         places: vec![Place {
-            piece: (!first.is_empty()).then_some(0),
+            piece: numbers_of(&pieces(first)).first().copied(),
             was: some(base),
             first: some(first),
             second: some(second),
@@ -278,6 +279,8 @@ pub(super) struct Work<'a, 't> {
     pub movable: HashSet<usize>,
     /// The line end that the first text has everywhere, if it has only one kind.
     pub line_end: Option<&'static str>,
+    /// The numbered lists of the three texts, see `numbers`.
+    pub lists: [Vec<Option<usize>>; 3],
 }
 
 impl<'a, 't> Work<'a, 't> {
@@ -296,6 +299,10 @@ impl<'a, 't> Work<'a, 't> {
             by_second,
             clashes: Vec::new(),
             movable: HashSet::new(),
+            lists: [&sides.base, &sides.first, &sides.second].map(|side| {
+                let parts = side.parts.iter();
+                numbers::firsts(parts.map(|part| (part.words, part.kind)))
+            }),
             line_end: by_weight
                 .into_iter()
                 .find(|text| text.contains(['\r', '\n']))
