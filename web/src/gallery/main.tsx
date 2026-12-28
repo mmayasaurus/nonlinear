@@ -10,6 +10,7 @@ import { Issues } from './issues.tsx'
 import { Lines } from './lines.tsx'
 import { Presses } from './presses.tsx'
 import { Shared } from './shared.tsx'
+import { Screens as UsageAndFiles } from './usage.tsx'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('gallery.html has no element with the id "root".')
@@ -32,6 +33,8 @@ createRoot(root).render(
       <Shared />
     ) : only === 'crew' ? (
       <CrewScreens />
+    ) : only === 'usage' ? (
+      <UsageAndFiles />
     ) : (
       <Gallery />
     )}
