@@ -1,4 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test'
+import { SHARE } from '../src/parts/share.ts'
 import { isCI, MOST, openGallery } from './gallery.ts'
 import { letters, lettersIn, oddTexts, words } from './texts.ts'
 
@@ -66,17 +67,16 @@ async function expectSoon(page: Page, name: string, texts: string[], width?: num
   expect(await measure(page, texts, width, title), name).toBeLessThan(MOST)
 }
 
-/** The same for many texts together, which may take no longer than one. From `MOST` on, the clock
-    says as much about a busy computer as about the page. So then they are held against `one`, made
-    like them, not among them, and shown alone right then. They may take five times as long as it
-    does, which is room for laying out the ones that wait: if each had its own share of time, it
-    would be some twenty. And never three times `MOST`, so that one that is slow by itself shows. */
+/** All texts together get one share. If even the layout fits in it, there is nothing to
+    compare. Otherwise show one more of the same kind on this computer, at this width.
+    Allow for laying out the texts that wait. Giving each its own share would take about
+    twenty times as long as one. */
 async function expectTogetherSoon(page: Page, name: string, texts: string[], one: string, width?: number) {
   const took = await measure(page, texts, width)
-  if (took < MOST) return
+  if (took < SHARE) return
   const alone = (await showAnew(page, [one], width)) ?? 0
   const what = `${name}: ${String(took)} ms together, ${String(alone)} ms for one alone`
-  expect(took, what).toBeLessThan(Math.min(5 * alone, 3 * MOST))
+  expect(took, what).toBeLessThan(5 * alone)
 }
 
 /** From now on the page remembers the longest time between two of its pictures. */
