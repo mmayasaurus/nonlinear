@@ -267,11 +267,15 @@ export class Line {
     one.state = 'sending'
     one.sentAt = Date.now()
     this.#lookLater()
+    // The window has gone over to other data since. A late answer is about what is gone: the
+    // data that is there now doesn't have this, whatever it says, so it stays held back.
+    const isLate = () => one.held === words.otherData
     this.#around.send(one.op, one.id).then(
       ({ ok }) => {
-        this.#isKept(one, ok)
+        if (!isLate()) this.#isKept(one, ok)
       },
       (why: unknown) => {
+        if (isLate()) return
         if (why instanceof Refused && why.status === 401) this.#around.isOver(why)
         // It is stopping, or its folder has moved. Nothing was done.
         else if (why instanceof Refused && why.status !== 503) this.#isRefused(one, why)

@@ -1095,6 +1095,42 @@ test('whoever waits for a change that is let go hears of it', async () => {
   expect(store.row('TST-1')?.title).toBe('The issue TST-1')
 })
 
+test.each([
+  ['a yes', (late: Held) => { late.answer([2]) }],
+  ['a no', (late: Held) => { late.refuse(409, 'It is something else now.', { draft: 'draft.TST-1.comment', now: null }) }],
+])('%s that comes from the old data once there is other data changes nothing about a draft', async (_, says) => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_draft')
+  store.write('TST-1', 'comment', 'Half a sentence')
+  store.saveDrafts()
+  await until('the draft to be on its way', () => server.held.length === 1)
+  // The connection breaks, and this one answer is still on its way.
+  const [late] = server.held.splice(0)
+  if (!late) throw new Error('nothing was sent')
+  server.byHand.clear()
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  server.comeBack('two', { rows: [row('TST-1', { title: 'Of the backup' })], at: 40 })
+  await until('the other data', () => store.standing().is === 'here')
+  const isHeld = () => {
+    expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Half a sentence')
+    expect(store.drafts('TST-1').states['comment']).toEqual({ state: 'only_here', says: words.otherData })
+    expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.otherData, needsYou: true }])
+  }
+  isHeld()
+  says(late)
+  // And all is loaded once more after it.
+  server.change('TST-1', { priority: 3 })
+  await until('the priority', () => store.row('TST-1')?.priority === 3)
+  isHeld()
+  expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
+  // Typing on saves it there in the usual way.
+  store.write('TST-1', 'comment', 'A whole sentence.')
+  await until('the draft', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  expect(store.unsaved()).toEqual([])
+})
+
 test('a change that is held back doesn’t hold up the next one', async () => {
   const server = one()
   const store = await open(server)
