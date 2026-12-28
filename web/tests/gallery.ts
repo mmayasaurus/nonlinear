@@ -16,14 +16,24 @@ export const palettes = themes.flatMap(({ id }) =>
 )
 
 /** What the page prints when a press was held back, see src/parts/press.ts. */
-const HELD = 'A press was held back'
+export const HELD = 'A press was held back'
+
+/** A made-up paste writes nothing. It says whether the field was allowed to take it. */
+export function paste(page: Page, names: string[], at = 'body', words?: string) {
+  return page.evaluate(({ names, at, words }) => {
+    const data = new DataTransfer()
+    for (const name of names) data.items.add(new File(['x'], name, { type: 'image/png' }))
+    if (words !== undefined) data.setData('text/plain', words)
+    return document.querySelector(at)?.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }))
+  }, { names, at, words })
+}
 
 /** A press on what has just come up under a pointer that hasn't moved does nothing, and
     neither does the second half of a double press. A test that presses the same place again
     at once is no different from a hand. So each such press is said here, and nobody has to
     look for long why a click did nothing: move the pointer away first, or let 1.5 seconds go
     by with `page.clock.runFor(1500)`. */
-async function sayHeld(page: Page) {
+export async function sayHeld(page: Page) {
   await page.addInitScript((words) => {
     window.addEventListener('nonlinear-press-held', (event) => {
       const { why, on } = (event as CustomEvent<{ why: string; on: string }>).detail

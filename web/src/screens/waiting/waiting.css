@@ -1,0 +1,167 @@
+@layer screens {
+  .waits-face {
+    display: flex;
+    align-self: flex-start;
+  }
+  .waits-face-over {
+    opacity: 0.6;
+  }
+
+  .waits-words {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .waits-who {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .waits-when {
+    flex: none;
+  }
+
+  .waits-what {
+    margin-top: 1px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .waits-what-over {
+    color: var(--mut);
+    font-weight: 400;
+  }
+
+  .waits-ended {
+    margin-top: 2px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .opened-face {
+    flex: none;
+    display: flex;
+
+    @container screen (max-width: 860px) {
+      .portrait {
+        /* Its size is in its own `style`. */
+        zoom: calc(44 / 52);
+      }
+    }
+  }
+
+  .means {
+    max-width: 660px;
+
+    h3 {
+      font-size: 15px;
+    }
+    ul {
+      margin-top: 3px;
+    }
+    li {
+      display: flex;
+      gap: 11px;
+      padding: 7px 0 8px;
+      border-top: 1px solid var(--line);
+      line-height: 1.4;
+
+      > div {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+    }
+    strong {
+      font-weight: 600;
+    }
+  }
+  .means > .means-by {
+    padding-bottom: 5px;
+  }
+  .means-by,
+  .means-shown {
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .proofs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 12px;
+    max-width: 660px;
+
+    @container screen (max-width: 860px) {
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    }
+  }
+
+  .proof {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--card);
+    overflow: hidden;
+    --ko: var(--card);
+  }
+  .proof-picture {
+    display: grid;
+    place-items: center;
+    height: 150px;
+    background: var(--well);
+    --ko: var(--well);
+
+    @container screen (max-width: 860px) {
+      height: 96px;
+    }
+
+    img {
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      object-fit: cover;
+      object-position: top;
+    }
+  }
+  .proof-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px;
+    border-top: 1px solid var(--line);
+    font-weight: 600;
+
+    .link {
+      min-width: 0;
+      overflow: hidden;
+      text-decoration-color: transparent;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+
+      &[data-hovered] {
+        text-decoration-color: currentcolor;
+      }
+    }
+  }
+
+  .passed-on {
+    max-width: 640px;
+    padding: 14px 18px 15px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--well);
+    --ko: var(--well);
+  }
+  .passed-on-words {
+    margin-top: 4px;
+    font-weight: 600;
+
+    .markdown {
+      font-size: 17px;
+      line-height: 1.45;
+    }
+  }
+}

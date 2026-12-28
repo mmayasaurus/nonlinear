@@ -1,0 +1,268 @@
+import { Fragment, type ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import type { IconName } from '../../icons/icons.ts'
+import { Flag, flagKind, StatusMark } from '../../icons/marks.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
+import { daysOver, Lasting, Overdue, useClock, When, when } from '../../parts/ago.tsx'
+import { IconButton } from '../../parts/button.tsx'
+import { Empty } from '../../parts/empty.tsx'
+import { Leads } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Scroller } from '../../parts/scroller.tsx'
+import type { Color } from '../../theme/palettes.ts'
+import type { CrewMember } from '../../wire/CrewMember.ts'
+import type { Flag as FlagOfRow } from '../../wire/Flag.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { Lately } from '../../wire/Lately.ts'
+import type { PullMark } from '../../wire/PullMark.ts'
+import { counted } from '../said/said.ts'
+import { HeardAt } from './heard.tsx'
+import type { CrewLinks, PullSaid } from './types.ts'
+import { doingNow } from './words.ts'
+import './work-strip.css'
+
+interface WorkStripProps {
+  /** The crew list brings about 20 issues of each agent. `WindowOp::WorkOf` brings all of them, so
+      ask that for the one whose strip is open. As long as some are missing, the strip says so. */
+  member: CrewMember
+  links: Pick<CrewLinks, 'issue' | 'pull' | 'questions'>
+  /** What GitHub says about a pull request. Without it only how far along it is shows. A pull
+      request goes with its issue, never with a name at GitHub. */
+  saidOf?: (pull: PullMark) => PullSaid | undefined
+  /** What a team calls the status of an issue. Without it the mark says its usual name. */
+  statusName?: (row: IssueRow) => string | undefined
+  /** Puts a button to close it at its top. Beside a chat it has none. */
+  onClose?: () => void
+}
+
+/** What an agent is working on: its issues and their pull requests. It is 320 pixels wide
+    wherever it stands: beside the crew, the board, a chat, a room. It shows what it is given,
+    so it is as live as that. */
+export function WorkStrip(props: WorkStripProps) {
+  // Another agent is another strip: it begins at its top, and not where the last one was left.
+  return <Strip key={props.member.crew.id} {...props} />
+}
+
+function Strip({ member, links, saidOf, statusName, onClose }: WorkStripProps) {
+  const { crew, on_shift, last_heard, work } = member
+  const now = doingNow(work, on_shift)
+  const line = (row: IssueRow, note: ReactNode, some: Partial<LineProps> = {}) => (
+    <Line key={row.id} row={row} note={note} href={links.issue(row.id)} pullHref={links.pull} saidOf={saidOf} statusName={statusName?.(row)} {...some} />
+  )
+  const since = ({ claim }: IssueRow) => claim && <>for <Lasting since={claim.since} /></>
+  // As the list says it: what it only owns, it doesn't have now.
+  const isIdle = work.has.length + work.checks.length === 0
+  const shown = work.has.length + work.checks.length + work.owns.length + work.lately.length
+  return (
+    <aside className="work-strip" aria-label={`What ${crew.name} is working on`}>
+      <Scroller className="work-all" label={`What ${crew.name} is working on`}>
+        <header className="work-head">
+          <Portrait name={crew.name} face={crew.portrait} size={40} silent />
+          <div className="work-who">
+            <h2>
+              <Words>{crew.name}</Words> <small>{crew.family}</small>
+            </h2>
+            <p>
+              <Heard word={now.word} color={now.color} isOnShift={on_shift} at={last_heard} />
+            </p>
+          </div>
+          {onClose && (
+            <span className="work-close">
+              <IconButton icon="close" label="Close" size={28} iconSize={15} onPress={onClose} />
+            </span>
+          )}
+        </header>
+        {work.waiting_on_you > 0 && (
+          <Leads href={links.questions(crew)} className="work-asks">
+            <Icon name="waiting" size={17} color="ask" />
+            <span>
+              <Words>{crew.name}</Words> asks you{' '}
+              {work.waiting_on_you === 1 ? 'something' : `${String(work.waiting_on_you)} things`}
+            </span>
+            <span className="work-answer">Answer</span>
+          </Leads>
+        )}
+        {isIdle && (
+          <Empty title={`${crew.name} has nothing now`}>
+            {on_shift
+              ? 'It can take one by itself. You can also make it the owner of one.'
+              : 'It can take one when it is back. Until then you can make it the owner of one.'}
+          </Empty>
+        )}
+        <Part title="Has now">{work.has.map((row) => line(row, since(row), { showsProof: true }))}</Part>
+        <Part title="Is checking">{work.checks.map((row) => line(row, since(row)))}</Part>
+        <Part title="Also owns">{work.owns.map((row) => line(row, null))}</Part>
+        <Part title="In the last day">
+          {work.lately.map(({ row, what, at }) => (
+            // The same issue can be let go and done on one day.
+            <Fragment key={`${row.id} ${what} ${String(at)}`}>{line(row, <Became what={what} at={at} />, { isOver: true })}</Fragment>
+          ))}
+        </Part>
+        {work.all > shown && <p className="work-rest">Only {shown} of {work.all} issues are shown here.</p>}
+      </Scroller>
+    </aside>
+  )
+}
+
+function Heard({ word, color, isOnShift, at }: { word: string; color: Color; isOnShift: boolean; at: number | null }) {
+  if (!isOnShift) return at === null ? 'Hasn’t signed on yet' : <>{word}. <LastHeard at={at} /></>
+  const isPlain = color === 'ink' || color === 'mut'
+  return (
+    <>
+      <span className={isPlain ? undefined : 'work-loud'} style={isPlain ? undefined : { color: `var(--${color})` }}>
+        {word}{at !== null && ','}
+      </span>
+      {at !== null && <> heard from <HeardAt at={at} /></>}
+    </>
+  )
+}
+
+/** "Last heard from at 5:47 PM", and on another day "Last heard from yesterday at 5:47 PM". It
+    isn't the moment when its shift ended: nobody knows that one. */
+function LastHeard({ at }: { at: number }) {
+  const isToday = useClock((now) => when(at, now, 'on') === 'today')
+  return isToday ? <>Last heard from at <When at={at} form="time" /></> : <>Last heard from <When at={at} form="at" /></>
+}
+
+function Part({ title, children }: { title: string; children: readonly ReactNode[] }) {
+  if (children.length === 0) return null
+  return (
+    <section>
+      <h3><Words>{title}</Words></h3>
+      <ul>{children}</ul>
+    </section>
+  )
+}
+
+const became = { done: 'done', let_go: 'let go', checked: 'checked it', sent_back: 'sent it back' }
+
+/** "done at 1:52 PM", and for another day "finished yesterday". */
+function Became({ what, at }: Pick<Lately, 'what' | 'at'>) {
+  const isToday = useClock((now) => when(at, now, 'on') === 'today')
+  if (isToday) return <>{became[what]} at <When at={at} form="time" /></>
+  return <>{what === 'done' ? 'finished' : became[what]} <When at={at} form="on" /></>
+}
+
+interface LineProps {
+  row: IssueRow
+  note: ReactNode
+  href: string
+  pullHref: CrewLinks['pull']
+  saidOf: WorkStripProps['saidOf']
+  statusName?: string | undefined
+  /** How many lines of "done means" are met. */
+  showsProof?: boolean
+  /** Only what became of it. */
+  isOver?: boolean
+}
+
+function Line({ row, note, href, pullHref, saidOf, statusName, showsProof = false, isOver = false }: LineProps) {
+  const [met, of] = row.done_means
+  // "Overdue" comes from the window itself, and stands before the owner's own flag.
+  const others = row.flags.filter((flag) => flag !== 'flagged')
+  return (
+    <li className={isOver ? 'work-line work-over' : 'work-line'}>
+      <StatusMark kind={row.status_kind} {...(statusName !== undefined && { name: statusName })} />
+      <div>
+        <Leads href={href} className="work-issue">
+          <span className="work-title"><Words>{row.title}</Words></span>
+          <span className="work-note">
+            {row.id}
+            {note && <>, {note}</>}
+          </span>
+        </Leads>
+        {others.map((flag) => <Why key={flagKind(flag)} flag={flag} />)}
+        {row.due_on !== null && row.finished_at === null && <Late on={row.due_on} />}
+        {row.flags.includes('flagged') && <Why flag="flagged" />}
+        {showsProof && of > 0 && <Proof met={met} of={of} />}
+        {row.pulls.map((pull) => (
+          <Pull key={`${pull.repo} ${String(pull.number)}`} pull={pull} href={pullHref(pull)} said={saidOf?.(pull)} isOver={isOver} />
+        ))}
+        {row.pulls_in_all > row.pulls.length && (
+          <p className="work-rest">And {counted(row.pulls_in_all - row.pulls.length, 'more pull request')}</p>
+        )}
+      </div>
+    </li>
+  )
+}
+
+/** Why an issue needs a look, in the words that a card has. */
+function Why({ flag }: { flag: FlagOfRow }) {
+  const kind = flagKind(flag)
+  if (typeof flag === 'string') return <Flag kind={kind} />
+  const [words, ids] = 'blocked' in flag ? ['Blocked by', flag.blocked.by] : ['Same files as', flag.same_files.with]
+  return <Flag kind={kind}>{words} {ids.length === 1 ? ids[0] : `${String(ids.length)} issues`}</Flag>
+}
+
+function Late({ on }: { on: string }) {
+  const isLate = useClock((now) => daysOver(on, now) > 0)
+  return isLate ? <Flag kind="overdue"><Overdue on={on} /></Flag> : null
+}
+
+/** How many lines of "done means" are shown to work. With many of them the bits get narrower. */
+function Proof({ met, of }: { met: number; of: number }) {
+  return (
+    <p className="work-proof">
+      <span className="work-bits" aria-hidden="true">
+        {Array.from({ length: of }, (_, i) => <i key={i} data-met={i < met || undefined} />)}
+      </span>
+      {met} of {of} shown to work
+    </p>
+  )
+}
+
+const states = {
+  draft: { name: 'Draft', color: 'mut' },
+  open: { name: 'Open', color: 'rev' },
+  merged: { name: 'Merged', color: 'done' },
+  closed: { name: 'Closed', color: 'mut' },
+} satisfies Record<PullMark['state'], { name: string; color: Color }>
+
+function Pull({ pull: { number, state }, href, said: { checks, comments = 0 } = {}, isOver }: { pull: PullMark; href: string; said: PullSaid | undefined; isOver: boolean }) {
+  const { name, color } = states[state]
+  const says = [checks && checkWords(checks), comments > 0 && commentWords(comments)].filter((one) => one !== false && one !== undefined)
+  // What is over takes one quiet line, unless something about it is still open.
+  if (isOver && says.length === 0) {
+    return (
+      <Leads href={href} className="work-pull-over">
+        <Icon name="pr" size={15} />
+        Pull request {number} is {name.toLowerCase()}
+      </Leads>
+    )
+  }
+  return (
+    <Leads href={href} className="work-pull">
+      <span className="work-pull-head">
+        <Icon name="pr" size={15} color={color} />
+        <strong>Pull request {number}</strong>
+        <span>{name}</span>
+      </span>
+      {says.map(({ icon, words, loud }) => (
+        <span key={icon} className="work-pull-line" {...(loud && { 'data-loud': true, style: { color: `var(--${loud})` } })}>
+          <Icon name={icon} size={15} />
+          {words}
+        </span>
+      ))}
+    </Leads>
+  )
+}
+
+interface Says {
+  icon: IconName
+  words: string
+  loud?: Color
+}
+
+function checkWords({ passed, failed, running }: NonNullable<PullSaid['checks']>): Says | undefined {
+  const all = passed + failed + running
+  if (all === 0) return undefined
+  if (failed > 0) return { icon: 'close', words: `${String(failed)} of ${String(all)} checks failed`, loud: 'stuck' }
+  const still = running === 0 ? '' : `, ${String(running)} ${running === 1 ? 'is' : 'are'} running`
+  return { icon: 'check', words: `${String(passed)} of ${String(all)} checks passed${still}` }
+}
+
+const commentWords = (count: number): Says => ({
+  icon: 'comment',
+  words: `${String(count)} ${count === 1 ? 'comment' : 'comments'} to answer`,
+  loud: 'prog',
+})
