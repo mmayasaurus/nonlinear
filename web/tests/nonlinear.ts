@@ -113,7 +113,11 @@ export class Nonlinear implements Asks {
     mkdirSync(folder, { recursive: true })
     const path = join(folder, name)
     writeFileSync(`${path}.new`, `#!/bin/sh\n[ -z "$NONLINEAR_FIRST_START" ] || exit 0\n${lines}\n`, { mode: 0o755 })
+    const began = Date.now()
     const { status } = spawnSync(`${path}.new`, { env: { NONLINEAR_FIRST_START: '1' } })
+    // On a busy Mac that has taken two minutes, and it says nothing about the test.
+    const info = test.info()
+    if (info.timeout > 0) info.setTimeout(info.timeout + Date.now() - began)
     if (status !== 0) throw new Error(`the program in the place of ${name} can’t be started`)
     renameSync(`${path}.new`, path)
   }

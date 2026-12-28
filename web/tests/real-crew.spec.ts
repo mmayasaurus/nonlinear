@@ -50,6 +50,11 @@ const menu = async (page: Page, agent: string | RegExp, item: string | RegExp) =
 const nameField = (page: Page) => dialog(page).getByRole('textbox', { name: 'Name' })
 const goodAt = (page: Page) => dialog(page).getByRole('textbox', { name: 'Good at' })
 const agentNamed = async (nonlinear: Nonlinear, name: string) => (await nonlinear.call({ window: 'basics' })).crew.find((one) => one.name === name)
+/** Esc, until the window is gone: on a slow Mac the keys can still rest at the first one. */
+const escape = (page: Page) => expect(async () => {
+  if (await dialog(page).count() > 0) await page.keyboard.press('Escape')
+  await expect(dialog(page)).toHaveCount(0, { timeout: 500 })
+}).toPass()
 /** The keys of a page rest for a moment after something took the place of something else. */
 const rested = (page: Page) => page.waitForTimeout(500)
 
@@ -212,6 +217,9 @@ test.describe('the crew', () => {
     await nameField(page).fill('agent-z')
     await button(page, 'Save').click()
     await expect(row(page, 'agent-z')).toBeVisible()
+    // The list shows it at once. The message comes with the yes, as the form goes, and until then
+    // the one of the first change is the last.
+    await expect(dialog(page)).toHaveCount(0)
     await page.locator('.toast').filter({ hasText: 'agent-a was changed.' }).last().getByRole('button', { name: 'Undo' }).click()
     await expect(row(page, 'agent-a')).toBeVisible()
   })
@@ -450,14 +458,15 @@ test.describe('the crew', () => {
     await late.end()
     await expect(page.getByRole('dialog', { name: 'agent-n is in the crew' })).toBeVisible()
     expect((await agentNamed(nonlinear, 'agent-n'))?.strengths).toBe('Knots')
-    await rested(page)
-    await page.keyboard.press('Escape')
+    await escape(page)
     await button(page, 'Go on writing about a new agent').click()
     await expect(goodAt(page)).toHaveValue('Knots and more')
     await expect(nameField(page)).toHaveValue('')
   })
 
   test('two windows choose something for the same agent while the server is gone: the newer choice stays', async ({ nonlinear, openWindow }) => {
+    // The server is started anew in here.
+    test.slow()
     programs(nonlinear)
     const page = await openWindow({ path: '/crew', mayComplain: true })
     const other = await openWindow({ path: '/crew', mayComplain: true })
@@ -488,6 +497,8 @@ test.describe('the crew', () => {
   })
 
   test('two windows write about the same agent: each word goes over what its own field showed', async ({ nonlinear, openWindow }) => {
+    // The server is started anew in here.
+    test.slow()
     const { id = 0, strengths = '' } = (await agentNamed(nonlinear, 'agent-a')) ?? {}
     const page = await openWindow({ path: '/crew', mayComplain: true })
     const other = await openWindow({ path: '/crew', mayComplain: true })
@@ -674,10 +685,7 @@ test.describe('the crew', () => {
     await expect.poll(async () => (await agentNamed(nonlinear, 'agent-a')) === undefined).toBe(true)
     await nonlinear.call({ owner: { put_back: [{ kind: 'crew', id: String(id) }] } })
     for (const one of slow) await one.endAll()
-    await expect(async () => {
-      if (await question.count() > 0) await page.keyboard.press('Escape')
-      await expect(question).toHaveCount(0, { timeout: 500 })
-    }).toPass({ timeout: 10_000 })
+    await escape(page)
     await expect(row(page, 'agent-a')).toBeVisible()
   })
 
@@ -894,6 +902,8 @@ test.describe('AI accounts', () => {
   })
 
   test('the yes to one account closes no form about the next one', async ({ nonlinear, openWindow }) => {
+    // The server is started anew in here.
+    test.slow()
     programs(nonlinear)
     const page = await openWindow({ path: '/crew/accounts', mayComplain: true, causes: [/^info: Web Inspector blocked /] })
     const name = dialog(page).getByRole('textbox', { name: 'What do you want to call it?' })
