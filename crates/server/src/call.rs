@@ -570,10 +570,17 @@ impl Asked<'_> {
             }
             Op::SignOff => value(store.sign_off(ctx)),
             // A run without a name is nobody's.
-            Op::WhoseRun => value(match &self.place.session {
-                Some(run) => store.whose_run(run, self.place.program_run.as_deref()),
-                None => Ok(None),
-            }),
+            Op::WhoseRun => {
+                let Some(run) = &self.place.session else {
+                    return Ok(Value::Null);
+                };
+                let names = store.names_in_run(run, self.place.program_run.as_deref())?;
+                match names.as_slice() {
+                    [] => Ok(Value::Null),
+                    [name] => value(Ok(name)),
+                    _ => value(Ok(names)),
+                }
+            }
             Op::Next { area, limit } => value(store.next(ctx, area.as_deref(), limit)),
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),

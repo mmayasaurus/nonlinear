@@ -13,7 +13,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use nonlinear_wire::{Op, Place, Report, Reported, SettingsOf, Start};
+use nonlinear_wire::{Op, Place, Report, Reported, SettingsOf, Start, for_a_shell, name_key};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -210,16 +210,42 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     // only what is usual there. So the run is asked about first, and the place counts if
     // the run is nobody's.
     let looks = client.sign_in(None, Duration::ZERO).is_ok();
-    let by_run = looks.then(|| by_its_run(&mut client, &place)).flatten();
-    let name = match (by_run, named) {
-        (Some(name), _) => name,
-        (None, named) => {
-            let name = named?;
-            let signed_in = client.sign_in(Some(&name), Duration::ZERO).ok()?;
-            (signed_in == SignedIn::Crew).then_some(name)?
-        }
+    let names = looks
+        .then(|| by_its_run(&mut client, &place))
+        .flatten()
+        .unwrap_or_default();
+    // One key lets the hook report what happened to the whole conversation.
+    // Only the server can tell whether that says anything about one agent.
+    let name = names.first().or(named.as_ref())?;
+    let signed_in = client.sign_in(Some(name), Duration::ZERO).ok()?;
+    if signed_in != SignedIn::Crew {
+        return None;
+    }
+    // After a clear the start has a new name. If the only agent here was
+    // named by a command, that start cannot find it. Leave its shift for the
+    // next command, as at an ordinary end. A wrapper keeps its own name.
+    let report = if report == Report::Cleared
+        && place.program_run.is_none()
+        && names.len() == 1
+        && name_key(said_here) != name_key(name)
+    {
+        Report::Ended
+    } else {
+        report
     };
     let (text, notice) = match client.call(&place, Op::Run(report), Duration::ZERO) {
+        Ok(_) if names.len() > 1 => {
+            if !heard || report != Report::Started(Start::Compacted) {
+                return None;
+            }
+            let who = if names.len() == 2 { "Two" } else { "Several" };
+            let mut text =
+                format!("{who} agents have signed on here. To see your issues, use your name:");
+            for name in names {
+                text.push_str(&format!("\nnon mine --agent {}", for_a_shell(&name)));
+            }
+            (Some(text), None)
+        }
         Ok(reply) => {
             let Reported { known, issues } = shaped(&reply.ok)?;
             // The notice is for another run of the same agent then.
@@ -227,7 +253,7 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
                 return None;
             }
             let text = match report {
-                Report::Started(_) => Some(started(&name, &issues)),
+                Report::Started(_) => Some(started(name, &issues)),
                 Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&issues)),
                 // A notice by itself is no reason to go on, which uses some of the
                 // owner's plan. It comes with the next thing that is said.
@@ -251,16 +277,14 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     Some(())
 }
 
-/// The agent whose run this is, whatever name the place says. The owner may only have told
-/// the agent its name, and then the agent says it with `--agent` in its commands. Those
-/// come from inside its program, so its shift knows which run it belongs to, and the
-/// server says whose shift that is. It never goes by the folder: several sessions can
-/// stand in one. Whoever it finds is signed in.
-fn by_its_run(client: &mut Client, place: &Place) -> Option<String> {
+/// The agents who signed on from the conversation itself, even if the owner
+/// only told them their names and they give them with `--agent`.
+fn by_its_run(client: &mut Client, place: &Place) -> Option<Vec<String>> {
     let whose = client.call(place, Op::WhoseRun, Duration::ZERO).ok()?;
-    let name = shaped::<Option<String>>(&whose.ok)??;
-    let signed_in = client.sign_in(Some(&name), Duration::ZERO).ok()?;
-    (signed_in == SignedIn::Crew).then_some(name)
+    match whose.ok {
+        Value::String(name) => Some(vec![name]),
+        names => shaped(&names),
+    }
 }
 
 /// The name of the agent that a place says, and the folder that says it. It counts if the
