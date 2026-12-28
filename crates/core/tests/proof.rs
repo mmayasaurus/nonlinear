@@ -2159,7 +2159,9 @@ fn a_claim_that_somebody_else_finished_or_checked_was_lost() {
     assert_eq!(hears(&a, &id), None);
     // Another agent checks it, and the owner gives the verdict in its place.
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
-    b.store.check(&owner_ctx(), &id, false, "No").unwrap();
+    b.store
+        .check_as_shown(&owner_ctx(), &id, false, "No", b.shown(&id).as_ref())
+        .unwrap();
     assert_eq!(last_reason(&b).as_deref(), Some("checked"));
     assert_eq!(ended_by(&b).as_deref(), Some("owner"));
     let said = hears(&z, &id).unwrap();

@@ -28,7 +28,7 @@
 
 ## The words
 
-**Carrier:** what passes sealed pieces on. A page never calls it that. **Home:** the Nonlinear that has the board and decides. **Keeper:** the home, as its carrier sees it. **Place:** a box, a log or a room there. **Door key:** a random key to put into a place or take from it. It opens no text.
+**Carrier:** what passes sealed pieces on. A page never calls it that. **Home:** the Nonlinear that has the board and decides. **Place:** a box, a log or a room there. **Door key:** a random key to put into a place or take from it. It opens no text.
 
 ## What you get
 
@@ -90,13 +90,15 @@
 
 | Table | Holds | The home's door | A door that may take | A door that may put | Everybody else |
 |---|---|---|---|---|---|
-| `keeper` | the hash of the home's door key, the plan (Free, Paid, my own server), our version | reads; changes the plan | nothing | nothing | nothing |
+| `home` | the hash of the home's door key, the plan (Free, Paid, my own server), our version | reads; changes the plan | nothing | nothing | nothing |
 | `places` | place, kind, until when, closed | all | its own line | its own line | nothing |
 | `doors` | place, hash of the door key, take or put | all | nothing | nothing | nothing |
-| `frames` | place, direction, series, number, piece, `fresh`, the locked bytes, when | all | reads those of its place that go to it | adds one to its place, toward the home, only the next number, not above the size | nothing |
+| `frames` | place, direction, series, number, piece, `fresh`, the locked bytes, when | all | reads those of its place that go to it | adds one to its place, toward the home, any new mark above what the home has taken, within the size limit | nothing |
 | `channels` | place, the live channel's name (32 random bytes), since when | all | the name for its place | the same | nothing |
 | `turns` | place, turn, the last number, and for each door the random id of its last question with the number that it got | all | asks for the next number in its room | the same | nothing |
 | `realtime.messages` (Supabase's own) | only the rule who may join a live channel | whoever knows a name that stands in `channels` may listen and send | the same | the same | nothing |
+
+`nl_exchange` follows `docs/carrier.md`. It takes turns across places for each home and remembers the last place served. It releases each mark in `send_again` without raising the mark in `taken`. The same frame count limit applies both ways. Only the home gets its places' counts for today from `nl_about`.
 
 **How a device shows who it is.** Three things, as at every carrier: the project's public key, which is no secret and only leads to the door; its *door key*, handed over inside each call and never in an address, of which the database has only the hash. The function puts it where the rules on rows read it, for this one call; and the sealing and signing inside, which only the home and the others judge. **Nobody signs in at Supabase,** and Nonlinear never has the project's secret key.
 
@@ -347,16 +349,16 @@ a stage of its own 13 Linux (with stage 10) ┊ 14 a design first ─ 15 the own
 
 ```
 GET    /v1/about                                 with any door key: About. Without one: the 404 that everybody gets
-PUT    /v1/place/{place}                         keeper: { kind, doors, until, app_at }. Again: as it is now
-DELETE /v1/place/{place}                         keeper: empties it, leaves one last frame if there is one
-POST   /v1/exchange                              keeper: frames up, "taken up to"; back: mail, who is looking, strangers refused
+PUT    /v1/place/{place}                         home: { kind, doors, until, app_at }. Again: as it is now
+DELETE /v1/place/{place}                         home: empties it, leaves one last frame if there is one
+POST   /v1/exchange                              home: frames up, "taken up to"; back: mail, who is looking, strangers refused
 GET    /v1/place/{place}/after/{series}/{n}      a door that may take: frames, and when the home was last here. ?looking= ?wait=
 POST   /v1/place/{place}                         a door that may put: one frame
 ```
 ```rust
-pub struct About { pub speaks: Vec<u32>, pub program: String, pub version: String, pub parts: Vec<CarrierPart>, pub limits: CarrierLimits }
+pub struct About { pub speaks: Vec<u32>, pub program: String, pub version: String, pub parts: Vec<CarrierPart>, pub limits: CarrierLimits, pub requests_today: BTreeMap<PlaceId, u64> }
 pub enum CarrierPart { Box, App, Wait, Log, Line, Room, #[serde(other)] Unknown }          // a newer one doesn't break an older home
-pub struct CarrierLimits { pub piece: Option<u64>, pub waiting: Option<u64>, pub places: Option<u64>, pub lines: Option<u64>, pub stored: Option<u64>, pub allowance: Vec<Allowance> }
+pub struct CarrierLimits { pub piece: Option<u64>, pub frames: Option<usize>, pub waiting: Option<u64>, pub places: Option<u64>, pub lines: Option<u64>, pub stored: Option<u64>, pub allowance: Vec<Allowance> }
 pub struct Allowance { pub of: Of, pub most: u64, pub used: Option<u64>, pub ends_at: Ms }      pub enum Of { Requests, Rows, Messages, Out }   // a day at Cloudflare, a month at Supabase. `used: None`: the home counts. 9f's "Count"
 pub fn step_every(looking: u32, step: u64, share: Option<f32>, limits: &CarrierLimits, now: Ms) -> Duration;                                 // pure, pace.rs: the table "A month on the free plan"
 pub struct PlaceId(String);                    // 32 random bytes as letters. Says nothing, not even whose
@@ -364,9 +366,9 @@ pub enum PlaceKind { Box, Log, Room }          pub struct DoorHash { pub hash: [
 
 pub trait Carrier: Send + Sync {               // crates/server/src/carry/mod.rs. What a home and a Nonlinear that takes part need
   fn about(&self, key: &DoorKey) -> Result<About, CarryError>;
-  fn place(&self, keeper: &DoorKey, place: &PlaceId, as_it_is: &PlaceNow) -> Result<(), CarryError>;
-  fn empty(&self, keeper: &DoorKey, place: &PlaceId, last: Option<&Frame>) -> Result<(), CarryError>;
-  fn exchange(&self, keeper: &DoorKey, up: &Up) -> Result<Down, CarryError>;
+  fn place(&self, home: &DoorKey, place: &PlaceId, as_it_is: &PlaceNow) -> Result<(), CarryError>;
+  fn empty(&self, home: &DoorKey, place: &PlaceId, last: Option<&Frame>) -> Result<(), CarryError>;
+  fn exchange(&self, home: &DoorKey, up: &Up) -> Result<Down, CarryError>;
   fn after(&self, key: &DoorKey, place: &PlaceId, from: Mark, how: &Asking) -> Result<Frames, CarryError>;
   fn put(&self, key: &DoorKey, place: &PlaceId, frame: &Frame) -> Result<Taken, CarryError>;
 }                                              // Task 1b adds `line`
@@ -375,7 +377,7 @@ pub enum CarryError { NotThere, NotOurs, UsedUp { until: Option<Ms> }, TooBig { 
 
 **These calls wait for the network, so none runs on one of Tokio's workers.** Each goes through `spawn_blocking`, as the rounds of stage 2's Task 8 do, and has a time limit, 10 seconds at first as there; for a slow server of one's own it can be longer or have no end ("What can be set"). What waits longer than those 10 seconds, an `after` with `?wait=` and later the line, has one thread of its own for each carrier and never one of the shared ones, so many carriers can't use them up. `crates/carrier` is a server of its own: there a request that waits holds no thread.
 
-**A page from another address** (a phone's app at a second place, a domain of one's own) may speak to a carrier only if the home has named that address: `app_at` of a place, none at first. `docs/carrier.md` says it in full. For the two calls that a page makes (`after`, putting one frame; both name the place) a carrier answers the browser's question beforehand (`OPTIONS`) with exactly that address, `GET` and `POST`, and the headers `Authorization`, which holds the door key, and `Content-Type`; no cookies, never `*`. `about` and the keeper's calls are never opened to a page: what it has to know of its carrier's limits, the home tells it, sealed. From any other address, and for a place that isn't there, the answer is the 404 that everybody gets. An open line has no such question, so there the carrier compares `Origin` itself; a Nonlinear sends none. At Supabase its own interface answers, and the door key is inside the call.
+**A page from another address** (a phone's app at a second place, a domain of one's own) may speak to a carrier only if the home has named that address: `app_at` of a place, none at first. `docs/carrier.md` says it in full. For the two calls that a page makes (`after`, putting one frame; both name the place) a carrier answers the browser's question beforehand (`OPTIONS`) with exactly that address, `GET` and `POST`, and the headers `Authorization`, which holds the door key, and `Content-Type`; no cookies, never `*`. `about` and the home's calls are never opened to a page: what it has to know of its carrier's limits, the home tells it, sealed. From any other address, and for a place that isn't there, the answer is the 404 that everybody gets. An open line has no such question, so there the carrier compares `Origin` itself; a Nonlinear sends none. At Supabase its own interface answers, and the door key is inside the call.
 
 `Frame` is stage 2's (its Task 5). **Of the open head a carrier reads version, place, direction, series, number, piece and `fresh`,** and hands on the rest, so 9f can add its sender. **A log goes to everybody with a door, and its frames say so:** `Way` gets a third word, `ToAll` (Step 5). A box refuses `ToAll`, and a log refuses the other two. In the kit a frame has random bytes in place of sealed text, because a carrier can't tell. `most` is how many messages a second a line may send (9f gives the numbers). `carry-kit <address>` runs everything that `about` names, over the address alone, so a carrier can be written in any language. Each test goes through the trait, so the same ones run over `OverSupabase`.
 
@@ -385,7 +387,7 @@ pub enum CarryError { NotThere, NotOurs, UsedUp { until: Option<Ms> }, TooBig { 
 ```rust
 without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the_same()   // byte for byte, also for a place that isn't there
 a_door_that_may_take_cant_put_and_the_other_way_round()
-only_the_keeper_opens_closes_and_exchanges()
+only_the_home_opens_closes_and_exchanges()
 what_was_taken_in_is_there_after_a_hard_stop()          // the kit is told how to stop and start the carrier; without that it says "not looked at"
 two_puts_of_the_same_number_leave_one()                 fifty_puts_and_exchanges_at_once_lose_none()
 fresh_takes_the_older_ones_away_only_once_its_last_piece_is_there()
@@ -462,13 +464,13 @@ fifty_carriers_that_never_answer_hold_up_nobody()       // the window's calls an
 
 ### Task 4b: Supabase: the tables and their doors
 
-**Waits for** Task 1 and its two trials. **Files:** Create: `supabase/carrier.sql`, `crates/server/src/carry/over_supabase.rs`, `web/src/phone/over_supabase.ts`. Modify: `ci.yml` (a job on Linux with a real Postgres, and one with Supabase's own program for one's computer; its license is read first), `crates/carry-kit/`. Test: the kit, `supabase/test/doors.sql`, `crates/server/tests/over_supabase.rs`. **Interfaces, produces:** the seven functions and seven tables of "Supabase, in full"; `OverSupabase { project: Url, public_key: PublicKeyOfProject }`, which is a `Carrier`; `fn text_to_paste(keeper: &DoorHash, plan: Plan) -> String`, pure: it holds a hash and no key.
+**Waits for** Task 1 and its two trials. **Files:** Create: `supabase/carrier.sql`, `crates/server/src/carry/over_supabase.rs`, `web/src/phone/over_supabase.ts`. Modify: `ci.yml` (a job on Linux with a real Postgres, and one with Supabase's own program for one's computer; its license is read first), `crates/carry-kit/`. Test: the kit, `supabase/test/doors.sql`, `crates/server/tests/over_supabase.rs`. **Interfaces, produces:** the seven functions and seven tables of "Supabase, in full"; `OverSupabase { project: Url, public_key: PublicKeyOfProject }`, which is a `Carrier`; `fn text_to_paste(home: &DoorHash, plan: Plan) -> String`, pure: it holds a hash and no key.
 
 - [ ] **Step 1: Write the failing tests,** first for the doors, each as somebody who has only the public key, and straight at the tables too, not only through the functions:
 ```sql
 nobody_reads_or_writes_a_table_directly                -- every table, every kind of call, as `anon` and `authenticated`
 a_door_sees_its_own_place_and_no_other                 -- 3 homes' worth of made-up places, each door against each row: the table above, cell by cell
-a_door_that_may_put_adds_only_the_next_number          -- not again, not a gap, not the other direction, not above the size, not into a closed place
+a_door_that_may_put_can_fill_a_gap                    -- not again, not below what was taken, not the other direction, not above the size, not into a closed place
 a_door_that_was_taken_away_is_shut_at_the_next_call
 a_wrong_door_and_a_place_that_isnt_there_answer_the_same
 a_function_does_nothing_with_a_strange_search_path     -- names in the script are whole
@@ -495,7 +497,7 @@ Then in Rust and on the page: the whole kit for `box` and `log`; two exchanges a
 
 ### Task 5: A server of yours
 
-**Files:** Modify: `crates/carrier/src/`. Create: `deploy/{Dockerfile,compose.yml,nonlinear-carrier.service}`. Modify: `ci.yml` (built and tested on Linux, both kinds of chip). Test: the kit, `crates/carrier/tests/on_its_own.rs`. **Interfaces, produces:** the program `nonlinear-carrier` with three settings: `CARRIER_FOLDER`, `CARRIER_PORT`, `CARRIER_KEEPERS` (a file with the fingerprints of the homes that may use it, one line each).
+**Files:** Modify: `crates/carrier/src/`. Create: `deploy/{Dockerfile,compose.yml,nonlinear-carrier.service}`. Modify: `ci.yml` (built and tested on Linux, both kinds of chip). Test: the kit, `crates/carrier/tests/on_its_own.rs`. **Interfaces, produces:** the program `nonlinear-carrier` with three settings: `CARRIER_FOLDER`, `CARRIER_PORT`, `CARRIER_HOMES` (a file with the fingerprints of the homes that may use it, one line each).
 
 **Several homes may share one.** Each has only its own places, and whoever runs it learns no more than Cloudflare would.
 

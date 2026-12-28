@@ -224,7 +224,8 @@ CREATE TABLE limit_readings(account TEXT NOT NULL,             -- the program, a
 -- Who checked something, and which issues were stuck. Whoever asks for it has to name the same three kinds.
 CREATE INDEX work_events ON events(kind) WHERE kind IN ('check.fail', 'check.pass', 'issue.stuck');
 -- Whose an answer was is asked for each one, also long after the claim has ended.
-CREATE INDEX claims_by_session ON claims(session_id);
+-- Usage looks back to when it was sent. For a sign of life SQLite prefers the smaller live index.
+CREATE INDEX claims_by_session ON claims(session_id, started_at);
 -- Which runs a session ever was. It forgets the name of a run once that has ended, and only then is it counted.
 CREATE TABLE session_runs(run TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES sessions,
   PRIMARY KEY(run, session_id)) STRICT, WITHOUT ROWID;
