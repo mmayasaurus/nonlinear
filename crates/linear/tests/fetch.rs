@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::sync::{Arc, Mutex};
 
-use nonlinear_linear::stand_in::{Reply, Request, Server, inspect};
+use nonlinear_linear::stand_in::{Reply, Request, Server, Workspace, inspect};
 use nonlinear_linear::{Error, Fetched, Kind, Linear, Mark, Memory, Stop};
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 use serde_json::{Value, json};
@@ -71,7 +71,7 @@ fn nothing_but_queries_is_ever_sent() {
             .map(|k| k.0)
             .collect::<BTreeSet<_>>()
             .len(),
-        27
+        29
     );
     assert_eq!(*sent.lock().unwrap(), files);
     for text in files {
@@ -158,7 +158,7 @@ fn an_issue_with_300_of_everything_has_300() {
 
 #[test]
 fn a_break_goes_on_where_it_stopped() {
-    let mut w = nonlinear_linear::stand_in::Workspace::with(2000, 5000, 20000);
+    let mut w = Workspace::with(2000, 5000, 20000);
     // Give four issues 400 entries each without changing the total.
     for start in [0, 480, 960, 1440] {
         let rows = w.data["issues"].as_array_mut().unwrap();
@@ -290,15 +290,17 @@ fn a_malformed_followup_is_an_error_and_doesnt_advance_the_parent() {
         })
         .unwrap();
         let raw = Memory::default();
-        assert!(matches!(copy(&server.linear(), &raw), Err(Error::Answer)));
-        assert_eq!(
-            raw.count(if operation == "Relations" {
-                Kind::Issue
-            } else {
-                Kind::Project
-            }),
-            0
-        );
+        let result = copy(&server.linear(), &raw).unwrap();
+        let kind = if operation == "Relations" {
+            Kind::Issue
+        } else {
+            Kind::Project
+        };
+        assert_eq!(result.hidden.len(), 1);
+        assert_eq!(result.hidden[0].reason, Error::Answer);
+        assert_eq!(result.hidden[0].kind, kind);
+        assert_eq!(raw.count(kind), 0);
+        assert!(!raw.marks.borrow()[&(kind, "TST".into())].done);
     }
 }
 
@@ -474,7 +476,6 @@ fn a_refused_team_list_names_the_list_and_the_team_problem() {
 
 #[test]
 fn the_team_and_workspace_fields_are_kept() {
-    use nonlinear_linear::stand_in::Workspace;
     let mut w = Workspace::with(2, 1, 1);
     w.data["users"][0]["email"] = json!("mail-one");
     w.data["externalUsers"][0]["email"] = json!("mail-two");
@@ -522,7 +523,6 @@ fn the_team_and_workspace_fields_are_kept() {
 
 #[test]
 fn shared_comments_documents_subscribers_and_project_lists_are_followed() {
-    use nonlinear_linear::stand_in::Workspace;
     let mut w = Workspace::with(1, 1, 1);
     let teams = json!([{"id":"TST"}]);
     let project = json!({"accessibleTeams":teams});
@@ -579,9 +579,7 @@ fn shared_comments_documents_subscribers_and_project_lists_are_followed() {
 
 #[test]
 fn two_teams_share_a_project_and_workspace_lists() {
-    let server = nonlinear_linear::stand_in::Workspace::with(10, 2, 3)
-        .serve()
-        .unwrap();
+    let server = Workspace::with(10, 2, 3).serve().unwrap();
     let raw = Memory::default();
     server
         .linear()
@@ -642,7 +640,7 @@ fn resuming_keeps_changes_on_a_repeated_first_page() {
 
 #[test]
 fn an_issue_can_come_or_go_between_the_two_walks() {
-    let mut w = nonlinear_linear::stand_in::Workspace::with(1, 0, 1);
+    let mut w = Workspace::with(1, 0, 1);
     let server = Server::new(move |r| {
         if r.name == "Histories" {
             w.data["issues"][0]["id"] = json!("new");
@@ -670,44 +668,56 @@ fn an_issue_can_come_or_go_between_the_two_walks() {
 }
 
 #[test]
-fn an_issue_disappears_during_a_longer_list() {
-    for code in [false, true] {
-        let mut w = nonlinear_linear::stand_in::Workspace::with(2, 0, 0);
-        w.data["issues"][0]["attachments"] = json!(
-            (0..15)
-                .map(|i| json!({"id":i.to_string()}))
-                .collect::<Vec<_>>()
-        );
-        let server = Server::new(move |r| {
-            if r.name == "Links" {
-                w.data["issues"].as_array_mut().unwrap().remove(0);
-                if code {
-                    return Reply::error(400, "ENTITY_NOT_FOUND");
+fn a_refused_parent_gets_one_fresh_page_then_only_that_parent_is_named() {
+    for (list, field, query, kind) in [
+        ("issues", "attachments", "Links", Kind::Issue),
+        ("projects", "members", "ProjectMembers", Kind::Project),
+        ("initiatives", "links", "InitiativeLinks", Kind::Initiative),
+        (
+            "documents",
+            "subscribers",
+            "DocumentSubscribers",
+            Kind::Document,
+        ),
+    ] {
+        for gone in [true, false] {
+            let mut w = Workspace::with(1, 0, 0);
+            w.missing_code = "INPUT_ERROR";
+            let mut first = w.data[list][0].clone();
+            first["id"] = json!("missing");
+            first[field] = json!(
+                (0..15)
+                    .map(|i| json!({"id":i.to_string()}))
+                    .collect::<Vec<_>>()
+            );
+            w.data[list].as_array_mut().unwrap().insert(0, first);
+            let server = Server::new(move |r| {
+                if r.name == query {
+                    if !gone {
+                        return Reply::error(400, "INPUT_ERROR");
+                    }
+                    w.data[list].as_array_mut().unwrap().remove(0);
                 }
-                return Reply::json(200, json!({"data":{"issue":null}}));
-            }
-            w.answer(r)
-        })
-        .unwrap();
-        let raw = Memory::default();
-        copy(&server.linear(), &raw).unwrap();
-        assert_eq!(raw.count(Kind::Issue), 1);
-        assert_eq!(
-            server
-                .requests()
-                .iter()
-                .filter(|r| r.name == "Links")
-                .count(),
-            1
-        );
+                w.answer(r)
+            })
+            .unwrap();
+            let raw = Memory::default();
+            let result = copy(&server.linear(), &raw).unwrap();
+            assert_eq!(raw.count(kind), 1, "{query}");
+            assert_eq!(result.hidden.len(), 1);
+            assert_eq!(result.hidden[0].kind, kind);
+            assert_eq!(result.hidden[0].id.as_deref(), Some("missing"));
+            assert_eq!(
+                server.requests().iter().filter(|r| r.name == query).count(),
+                if gone { 1 } else { 2 }
+            );
+        }
     }
 }
 
 #[test]
 fn resuming_requires_the_same_teams() {
-    let server = nonlinear_linear::stand_in::Workspace::with(1, 0, 0)
-        .serve()
-        .unwrap();
+    let server = Workspace::with(1, 0, 0).serve().unwrap();
     let raw = Memory::default();
     let client = server.linear();
     copy(&client, &raw).unwrap();
@@ -778,9 +788,7 @@ fn a_response_over_the_byte_limit_is_halved() {
 fn memory_reads_by_id_and_in_number_order() {
     use nonlinear_linear::RawRead;
     let raw = Memory::default();
-    let server = nonlinear_linear::stand_in::Workspace::with(12, 0, 0)
-        .serve()
-        .unwrap();
+    let server = Workspace::with(12, 0, 0).serve().unwrap();
     server
         .linear()
         .fetch(&["TST".into()], &raw, &|_| {}, &Stop::default())
@@ -816,4 +824,381 @@ fn linked_records_stay_with_their_parent_across_pages() {
         );
         assert_eq!(list["pageInfo"]["hasNextPage"], false);
     }
+}
+
+#[test]
+fn a_missing_label_is_named_and_the_issue_is_kept() {
+    for code in ["ENTITY_NOT_FOUND", "FORBIDDEN", "absent", "null", "once"] {
+        let mut w = Workspace::with(1, 0, 0);
+        w.data["issues"][0]["labelIds"] = json!(["far"]);
+        let mut first = true;
+        if code == "once" {
+            w.data["issueLabels"][1]["id"] = json!("far");
+        }
+        let server = Server::new(move |r| {
+            if r.name == "Label" && code == "once" {
+                if std::mem::take(&mut first) {
+                    return Reply::error(400, "ENTITY_NOT_FOUND");
+                }
+                return w.answer(r);
+            }
+            if r.name == "Label" && code == "null" {
+                return Reply::json(200, json!({"data":{"issueLabel":null}}));
+            }
+            if r.name == "Label" && code != "absent" {
+                return Reply::error(if code == "FORBIDDEN" { 403 } else { 400 }, code);
+            }
+            w.answer(r)
+        })
+        .unwrap();
+        let raw = Memory::default();
+        let result = copy(&server.linear(), &raw).unwrap();
+        assert_eq!(raw.count(Kind::Issue), 1);
+        assert_eq!(result.hidden.len(), 1, "{code}");
+        assert_eq!(result.hidden[0].kind, Kind::Label);
+        assert_eq!(result.hidden[0].id.as_deref(), Some("far"));
+        let resumed = copy(&server.linear(), &raw).unwrap();
+        if code == "once" {
+            assert!(resumed.hidden.is_empty());
+            assert!(
+                raw.records
+                    .borrow()
+                    .contains_key(&(Kind::Label, "far".into()))
+            );
+            continue;
+        }
+        assert_eq!(resumed.hidden.len(), 1);
+        assert!(
+            !raw.marks
+                .borrow()
+                .contains_key(&(Kind::Label, "label:far".into()))
+        );
+    }
+}
+
+#[test]
+fn a_refused_saved_place_restarts_only_that_list() {
+    for (status, code) in [
+        (400, "ENTITY_NOT_FOUND"),
+        (403, "FEATURE_NOT_ACCESSIBLE"),
+        (404, ""),
+        (200, ""),
+    ] {
+        let raw = Memory::default();
+        for (kind, of) in [
+            (Kind::Comment, "TST"),
+            (Kind::Link, "TST-1"),
+            (Kind::History, "TST-1"),
+            (Kind::Relation, "inverse:TST-1"),
+            (Kind::ProjectLink, "p"),
+            (Kind::User, ""),
+            (Kind::Issue, "TST"),
+            (Kind::Project, "TST"),
+            (Kind::Initiative, ""),
+        ] {
+            raw.marks.borrow_mut().insert(
+                (kind, of.into()),
+                Mark {
+                    cursor: Some("old".into()),
+                    done: false,
+                },
+            );
+        }
+        for (kind, id) in [
+            (Kind::Link, "attachments-0-0"),
+            (Kind::History, "h-TST-1-0"),
+            (Kind::Relation, "inverseRelations-0-0"),
+            (Kind::ProjectLink, "externalLinks-0"),
+        ] {
+            raw.records
+                .borrow_mut()
+                .insert((kind, id.into()), json!({"id":id}));
+        }
+        let server = Server::new(move |r| {
+            if r.variables["after"] == "old" {
+                if code.is_empty() {
+                    return Reply::json(status, json!({"data":{}}));
+                }
+                return Reply::error(status, code);
+            }
+            r.sample(1, 21, 1)
+        })
+        .unwrap();
+        let result = copy(&server.linear(), &raw).unwrap();
+        assert!(result.hidden.is_empty(), "{:?}", result.hidden);
+        assert_eq!(
+            server
+                .requests()
+                .iter()
+                .filter(|r| r.variables["after"] == "old")
+                .count(),
+            9
+        );
+        assert_eq!(raw.count(Kind::Link), 21);
+        assert_eq!(raw.count(Kind::History), 21);
+        assert_eq!(raw.count(Kind::Relation), 42);
+        assert_eq!(raw.count(Kind::ProjectLink), 21);
+        assert!(raw.marks.borrow().values().all(|m| m.done));
+    }
+}
+
+#[test]
+fn one_unreadable_shared_list_never_hides_the_next_one() {
+    for (status, code, reason) in [
+        (403, "FEATURE_NOT_ACCESSIBLE", Error::Hidden),
+        (400, "ENTITY_NOT_FOUND", Error::Refused),
+        (404, "", Error::Refused),
+        (200, "", Error::Answer),
+        (500, "", Error::Server),
+    ] {
+        let w = Workspace::with(1, 0, 0);
+        let server = Server::new(move |r| {
+            if r.name == "Customers" {
+                if code.is_empty() {
+                    return Reply::json(status, json!({"data":{}}));
+                }
+                return Reply::error(status, code);
+            }
+            w.answer(r)
+        })
+        .unwrap();
+        let raw = Memory::default();
+        let mut client = server.linear();
+        client.record_waits(0, Default::default());
+        let result = copy(&client, &raw).unwrap();
+        assert_eq!(result.hidden.len(), 1);
+        assert_eq!(result.hidden[0].kind, Kind::Customer);
+        assert_eq!(result.hidden[0].reason, reason);
+        assert_eq!(raw.count(Kind::CustomerNeed), 1);
+        assert!(
+            !raw.marks
+                .borrow()
+                .contains_key(&(Kind::Customer, String::new()))
+        );
+        if status == 500 {
+            assert_eq!(
+                server
+                    .requests()
+                    .iter()
+                    .filter(|r| r.name == "Customers")
+                    .count(),
+                3
+            );
+        }
+    }
+}
+
+#[test]
+fn refused_projects_and_shared_comments_say_what_is_missing() {
+    let server = Server::new(|r| match r.name.as_str() {
+        "Projects" | "SharedComments" => Reply::error(403, "FORBIDDEN"),
+        _ => r.sample(1, 0, 1),
+    })
+    .unwrap();
+    let raw = Memory::default();
+    let result = server
+        .linear()
+        .fetch(
+            &["TST".into(), "ABC".into()],
+            &raw,
+            &|_| {},
+            &Stop::default(),
+        )
+        .unwrap();
+    assert_eq!(raw.count(Kind::Comment), 1);
+    assert_eq!(result.hidden.len(), 3);
+    for (item, team) in result.hidden.iter().zip(["ABC", "TST"]) {
+        assert_eq!(item.kind, Kind::Project);
+        assert_eq!(item.team.as_deref(), Some(team));
+        assert!(item.to_string().contains("links and relations"));
+        assert!(item.to_string().contains(team));
+    }
+    assert_eq!(result.hidden[2].kind, Kind::Comment);
+    assert!(result.hidden[2].to_string().contains("shared"));
+}
+
+#[test]
+fn a_break_with_more_new_links_than_fit_on_the_first_page() {
+    for new in [5, 40] {
+        let workspace = |count| {
+            let mut w = Workspace::with(1, 0, 0);
+            w.data["issues"][0]["attachments"] = json!(
+                (0..count)
+                    .rev()
+                    .map(|i| json!({"id":i.to_string()}))
+                    .collect::<Vec<_>>()
+            );
+            w
+        };
+        let server = workspace(120).serve().unwrap();
+        let raw = Memory::default();
+        let stop = Stop::default();
+        let result = server.linear().fetch(
+            &["TST".into()],
+            &raw,
+            &|p| {
+                if p.kind == Kind::Link && p.records == 100 {
+                    stop.stop();
+                }
+            },
+            &stop,
+        );
+        assert!(matches!(result, Err(Error::Stopped)));
+        assert_eq!(raw.count(Kind::Link), 110);
+        let server = workspace(120 + new).serve().unwrap();
+        copy(&server.linear(), &raw).unwrap();
+        assert_eq!(raw.count(Kind::Link), 120 + new);
+        assert_eq!(
+            server
+                .requests()
+                .iter()
+                .filter(|r| r.name == "Links")
+                .count(),
+            if new == 5 { 1 } else { 2 }
+        );
+    }
+}
+
+#[test]
+fn going_on_refreshes_the_teams_issue_count() {
+    let raw = Memory::default();
+    for n in [3, 9] {
+        let server = Workspace::with(n, 0, 0).serve().unwrap();
+        copy(&server.linear(), &raw).unwrap();
+        assert_eq!(
+            raw.records.borrow()[&(Kind::Team, "TST".into())]["issueCount"],
+            n
+        );
+    }
+}
+
+#[test]
+fn comments_on_descriptions_need_no_other_parent() {
+    let mut w = Workspace::with(1, 0, 0);
+    let project = json!({"accessibleTeams":[{"id":"TST"}]});
+    w.data["comments"] = json!([
+        {"id":"one","documentContent":{"project":project}},
+        {"id":"two","documentContent":{"initiative":{"id":"initiative","teams":[{"id":"TST"}]}}},
+        {"id":"three","documentContent":{"projectMilestone":{"project":project}}},
+        {"id":"other","documentContent":{"project":{"accessibleTeams":[{"id":"ABC"}]}}}
+    ]);
+    let raw = Memory::default();
+    copy(&w.serve().unwrap().linear(), &raw).unwrap();
+    assert_eq!(raw.count(Kind::Comment), 3);
+    assert!(
+        !raw.records
+            .borrow()
+            .contains_key(&(Kind::Comment, "other".into()))
+    );
+}
+
+#[test]
+fn custom_emoji_and_members_of_the_selected_team_are_kept() {
+    let mut w = Workspace::with(1, 0, 0);
+    w.data["emojis"] = json!(
+        (0..251)
+            .map(|i| json!({"id":i.to_string(),"archivedAt":"then","url":"image"}))
+            .collect::<Vec<_>>()
+    );
+    w.data["teams"][0]["memberships"] = json!(
+        (0..251)
+            .map(|i| json!({"id":i.to_string(),"archivedAt":"then","user":{"id":"person-1"}}))
+            .collect::<Vec<_>>()
+    );
+    let raw = Memory::default();
+    copy(&w.serve().unwrap().linear(), &raw).unwrap();
+    assert_eq!(raw.count(Kind::Emoji), 251);
+    assert_eq!(raw.count(Kind::TeamMembership), 251);
+    let rows = raw.records.borrow();
+    assert_eq!(rows[&(Kind::Emoji, "250".into())]["url"], "image");
+    assert_eq!(
+        rows[&(Kind::TeamMembership, "250".into())]["user"]["id"],
+        "person-1"
+    );
+}
+
+#[test]
+fn saved_views_keep_the_order_groups_and_layout() {
+    let mut w = Workspace::with(1, 0, 0);
+    let settings = json!({
+        "layout":"board","issueGrouping":"status","viewOrdering":"priority",
+        "projectLayout":"timeline","projectViewOrdering":"name",
+        "initiativeGrouping":"owner","fieldAssignee":true
+    });
+    w.data["customViews"][0]["viewPreferencesValues"] = settings.clone();
+    let raw = Memory::default();
+    copy(&w.serve().unwrap().linear(), &raw).unwrap();
+    for (key, value) in settings.as_object().unwrap() {
+        assert_eq!(
+            raw.records.borrow()[&(Kind::View, "customViews".into())]["viewPreferencesValues"][key],
+            *value,
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn an_issue_keeps_its_branch_name() {
+    let mut w = Workspace::with(1, 0, 0);
+    w.data["issues"][0]["branchName"] = json!("work");
+    let raw = Memory::default();
+    copy(&w.serve().unwrap().linear(), &raw).unwrap();
+    assert_eq!(
+        raw.records.borrow()[&(Kind::Issue, "TST-1".into())]["branchName"],
+        "work"
+    );
+}
+
+#[test]
+fn a_disabled_project_member_on_the_next_page_is_kept() {
+    let mut w = Workspace::with(1, 0, 0);
+    w.data["projects"][0]["members"] = json!(
+        (0..6)
+            .map(|i| json!({"id":i.to_string(),"active":i<5}))
+            .collect::<Vec<_>>()
+    );
+    let raw = Memory::default();
+    copy(&w.serve().unwrap().linear(), &raw).unwrap();
+    assert_eq!(
+        raw.records.borrow()[&(Kind::Project, "p".into())]["members"]["nodes"][5]["id"],
+        "5"
+    );
+}
+
+#[test]
+fn two_refused_parents_are_each_named_once() {
+    let mut w = Workspace::with(3, 0, 0);
+    for index in 0..2 {
+        w.data["issues"][index]["subscribers"] = json!(
+            (0..6)
+                .map(|i| json!({"id":i.to_string()}))
+                .collect::<Vec<_>>()
+        );
+    }
+    let server = Server::new(move |r| {
+        if r.name == "IssueSubscribers" {
+            return Reply::error(403, "FEATURE_NOT_ACCESSIBLE");
+        }
+        w.answer(r)
+    })
+    .unwrap();
+    let raw = Memory::default();
+    let result = copy(&server.linear(), &raw).unwrap();
+    assert_eq!(raw.count(Kind::Issue), 1);
+    assert_eq!(
+        result
+            .hidden
+            .iter()
+            .map(|h| h.id.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("TST-1"), Some("TST-2")]
+    );
+    assert_eq!(
+        server
+            .requests()
+            .iter()
+            .filter(|r| r.name == "IssueSubscribers")
+            .count(),
+        4
+    );
 }

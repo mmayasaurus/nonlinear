@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Team,
+    TeamMembership,
+    Emoji,
     State,
     Label,
     User,
@@ -73,6 +75,8 @@ impl std::fmt::Display for Kind {
             Self::ProjectLink => "project links",
             Self::ProjectRelation => "project relations",
             Self::InitiativeUpdate => "initiative updates",
+            Self::TeamMembership => "team members",
+            Self::Emoji => "custom emoji",
             Self::Team => "teams",
             Self::State => "states",
             Self::Label => "labels",

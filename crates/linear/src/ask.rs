@@ -19,6 +19,12 @@ mod files;
 #[path = "key.rs"]
 pub(super) mod key;
 
+// Unit tests exercise both a long download and a silent one at this shorter limit.
+const TIMEOUT: Duration = if cfg!(test) {
+    Duration::from_millis(350)
+} else {
+    Duration::from_secs(60)
+};
 const TICK: Duration = Duration::from_millis(100);
 
 #[derive(Default, Clone)]
@@ -62,7 +68,7 @@ impl Linear {
             .proxy(None)
             .max_redirects(0)
             .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(60)))
+            .timeout_global(Some(TIMEOUT))
             .tls_config(
                 TlsConfig::builder()
                     .provider(TlsProvider::NativeTls)
@@ -149,6 +155,7 @@ impl Linear {
         query: Query,
         mut variables: Value,
         first: &mut usize,
+        saved: bool,
         stop: &Stop,
         waiting: &dyn Fn(u64),
     ) -> Result<Value, Error> {
@@ -187,15 +194,6 @@ impl Linear {
                 limited = true;
                 continue;
             }
-            if code("FORBIDDEN") || code("PERMISSION_DENIED") {
-                return Err(Error::Hidden);
-            }
-            if status == 403 {
-                return Err(Error::Answer);
-            }
-            if code("ENTITY_NOT_FOUND") || code("NOT_FOUND") {
-                return Err(Error::Changed);
-            }
             if (500..600).contains(&status) {
                 if retries >= 2 {
                     return Err(Error::Server);
@@ -203,6 +201,20 @@ impl Linear {
                 retries += 1;
                 self.wait(retries, stop)?;
                 continue;
+            }
+            if status == 403 {
+                return if errors.as_array().is_some_and(|items| {
+                    items.iter().any(|e| {
+                        e["extensions"]["code"]
+                            .as_str()
+                            .is_some_and(|s| !s.is_empty())
+                    })
+                }) {
+                    Err(Error::Hidden)
+                } else {
+                    // A firewall can also send a 403.
+                    Err(Error::Answer)
+                };
             }
             let refused = body
                 .get("errors")
@@ -212,7 +224,7 @@ impl Linear {
             }
             // There is no documented code for a query that costs too much.
             // A partial answer is never a page, even if some nodes look whole.
-            if code("INVALID_CURSOR") {
+            if saved || variables["id"].is_string() {
                 return Err(Error::Refused);
             }
             if status == 400 || status == 413 || refused {
@@ -222,7 +234,11 @@ impl Linear {
                 *first = (*first / 2).max(5);
                 continue;
             }
-            return Err(Error::Answer);
+            return Err(if (400..500).contains(&status) {
+                Error::Refused
+            } else {
+                Error::Answer
+            });
         }
     }
 

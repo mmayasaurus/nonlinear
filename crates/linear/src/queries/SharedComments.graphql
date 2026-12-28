@@ -4,6 +4,9 @@ query SharedComments($first: Int!, $after: String, $teams: [ID!]!) {
     { projectUpdate: { project: { accessibleTeams: { some: { id: { in: $teams } } } } } }
     { initiative: { null: false } }
     { initiativeUpdate: { null: false } }
+    { documentContent: { project: { accessibleTeams: { some: { id: { in: $teams } } } } } }
+    { documentContent: { initiative: { teams: { some: { id: { in: $teams } } } } } }
+    { documentContent: { projectMilestone: { project: { accessibleTeams: { some: { id: { in: $teams } } } } } } }
     { documentContent: { document: { or: [
         { team: { id: { in: $teams } } }
         { issue: { team: { id: { in: $teams } } } }
