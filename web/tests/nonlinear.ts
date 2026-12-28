@@ -37,11 +37,9 @@ export class Nonlinear implements Asks {
     this.#process = process
   }
 
-  /** `issues`: how many the bench makes, 5 at least. Without any there are only the team
-      `TST`, `agent-a` and `agent-b`. */
-  static async start(scratch: string, issues = 0): Promise<Nonlinear> {
-    if (issues > 0 && issues < 5) throw new Error('The bench makes 5 issues at least. For fewer, take none and create them.')
-    const { process, there } = await run(scratch, ['new', String(issues)])
+  /** On a copy of a finished folder, which nobody else has. */
+  static async start(scratch: string, finished: string): Promise<Nonlinear> {
+    const { process, there } = await run(scratch, ['copy', finished, join(scratch, 'data')])
     return new Nonlinear(there, process)
   }
 
@@ -131,6 +129,34 @@ export class Nonlinear implements Asks {
   }
 }
 
+/** So long tests get copies of the same finished folder, in milliseconds. All that is in it
+    happened until it was made. After two minutes without a server the core takes it that the Mac
+    was asleep, and counts from anew (`GAP` in crates/core/src/clock.rs). A run takes far longer. */
+const FRESH = 60_000
+
+/** Finished data folders, one for each number of issues, made when a test first needs one. */
+class Finished {
+  #scratch: string
+  #made = new Map<number, { folder: string; at: number }>()
+
+  constructor(scratch: string) {
+    this.#scratch = scratch
+  }
+
+  /** `issues`: how many the bench makes, 5 at least. Without any there are only the team
+      `TST`, `agent-a` and `agent-b`. */
+  async with(issues: number): Promise<string> {
+    if (issues > 0 && issues < 5) throw new Error('The bench makes 5 issues at least. For fewer, take none and create them.')
+    const there = this.#made.get(issues)
+    if (there && Date.now() - there.at < FRESH) return there.folder
+    const { process, there: { folder } } = await run(this.#scratch, ['finish', String(issues)])
+    if (process.exitCode === null) await new Promise((resolve) => process.once('exit', resolve))
+    this.#made.set(issues, { folder, at: Date.now() })
+    if (there) rmSync(there.folder, { recursive: true, force: true })
+    return folder
+  }
+}
+
 async function run(scratch: string, words: string[]): Promise<{ process: ChildProcess; there: There }> {
   if (!existsSync(program)) {
     throw new Error('The server for these tests isn’t built. Run `npm run test-copy` in web/ first.')
@@ -141,7 +167,8 @@ async function run(scratch: string, words: string[]): Promise<{ process: ChildPr
   process.stderr.on('data', (piece: Buffer) => (log = (log + piece.toString()).slice(-4_000)))
   const line = await new Promise<string>((resolve, reject) => {
     createInterface(process.stdout).once('line', resolve)
-    process.once('exit', (code) => {
+    // Not `exit`: that can come before its last line has been read.
+    process.once('close', (code) => {
       reject(new Error(`the test copy ended with ${String(code)}: ${log}`))
     })
   })
@@ -230,15 +257,30 @@ interface Tools {
   openWindow: (how?: OpenWindow) => Promise<Page>
 }
 
-export const test = base.extend<Tools>({
+/** What the tests of one worker share. */
+interface Shared {
+  finished: Finished
+}
+
+async function inScratch(use: (scratch: string) => Promise<void>) {
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'nonlinear-window-')))
+  await use(scratch)
+  rmSync(scratch, { recursive: true, force: true })
+}
+
+export const test = base.extend<Tools, Shared>({
+  finished: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright wants to see what it takes
+    async ({}, use) => inScratch((scratch) => use(new Finished(scratch))),
+    { scope: 'worker' },
+  ],
   issues: [0, { option: true }],
-  nonlinear: async ({ issues }, use) => {
-    const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'nonlinear-window-')))
-    const nonlinear = await Nonlinear.start(scratch, issues)
-    await use(nonlinear)
-    await nonlinear.stop()
-    rmSync(scratch, { recursive: true, force: true })
-  },
+  nonlinear: async ({ issues, finished }, use) =>
+    inScratch(async (scratch) => {
+      const nonlinear = await Nonlinear.start(scratch, await finished.with(issues))
+      await use(nonlinear)
+      await nonlinear.stop()
+    }),
   openWindow: async ({ browser, nonlinear }, use) => {
     const complaints: string[] = []
     const open: Page[] = []

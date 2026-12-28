@@ -16,6 +16,7 @@ use tempfile::{Builder, NamedTempFile};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::access::find_to_change;
+use crate::disk::wait_for_the_disk;
 use crate::error::{about_path, disk_words};
 use crate::issues::{find_issue, issue_name, one_line, touch};
 use crate::sent::is_attached;
@@ -388,7 +389,7 @@ fn unfinished(
         .set_permissions(Permissions::from_mode(0o600))
         .map_err(failed)?;
     let (sha, size) = copy_and_hash(dir, from, copy.as_file_mut(), limit)?;
-    copy.as_file().sync_all().map_err(failed)?;
+    wait_for_the_disk(copy.as_file()).map_err(failed)?;
     Ok((copy, sha, size))
 }
 
@@ -405,7 +406,7 @@ fn finish(dir: &Path, copy: NamedTempFile, sha: &str) -> Result<(), CoreError> {
     // so is each folder above that may be new.
     for folder in [folder.as_path(), &files, dir] {
         File::open(folder)
-            .and_then(|folder| folder.sync_all())
+            .and_then(|folder| wait_for_the_disk(&folder))
             .map_err(failed)?;
     }
     Ok(())

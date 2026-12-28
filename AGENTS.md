@@ -439,7 +439,8 @@ else wrote meanwhile may be written over without a question.
 
 **To test a screen,** take `test` from `web/tests/nonlinear.ts` instead of Playwright's. Each
 test gets a real server with data of its own, and a window opens as in the app. That takes
-about a third of a second. Until the window has its frame, a screen stands in `Dev` of
+about a third of a second: the data is a copy of a finished folder, which is made once a minute
+at most, with its first backup. Nothing there waits for the disk. Until the window has its frame, a screen stands in `Dev` of
 `web/src/dev/main.tsx`, which calls `useChosenLook()` for the looks, and `shows: 'dev'` opens it.
 
 ```ts
@@ -625,8 +626,8 @@ When you build a screen:
   range into the list measures it first, in whole words of 38 and of 20 by chance, in
   four shapes: 48,000 letters in a column of 186 pixels and in one of 100, a title of
   46,400 letters that four links show inside of 32 quotes, and a page of twenty comments
-  of 5,000. The test "the letters of no block of Unicode" in `web/tests/texts.spec.ts`
-  has these shapes.
+  of 5,000. The tests "the letters of no block of Unicode" in `web/tests/texts.spec.ts`
+  have these shapes.
 - **Whatever shows a long text in another way** has to be tried in WebKit first, layout
   included. `web/tests/texts.spec.ts` has the texts for that, and
   `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more. Measure in the

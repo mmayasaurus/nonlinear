@@ -39,6 +39,25 @@ for (const { theme, mode } of palettes) {
     await expectNoBarriers(page, '.pop')
     await page.keyboard.press('Escape')
 
+    // What the server found, and why something is off.
+    await page.getByRole('button', { name: 'Add another' }).click()
+    await page.keyboard.type('claim')
+    await expect(page.locator('.pop mark')).toHaveCount(4)
+    await expectNoBarriers(page, '.pop')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'End claim', exact: true }).hover()
+    await expect(page.getByRole('tooltip')).toBeVisible()
+    // It goes as soon as what the pointer is at can't be seen. So that stays in sight too.
+    await expectNoBarriers(page, '.off-why, [data-off]:hover')
+    await expect(page.getByRole('tooltip')).toBeVisible()
+    expect(said).toEqual([])
+  })
+
+  test(`${theme}, ${mode}: the pickers of a day can be read`, async ({ page }) => {
+    test.slow()
+    const said = await openGallery(page, { theme, mode })
+
     // A day: one is looked at in the month, then something is typed that is none.
     await enter(page, '2026-12-28')
     await page.keyboard.press('Tab')
@@ -55,19 +74,6 @@ for (const { theme, mode } of palettes) {
     await expect(page.locator('.month-day[data-band]')).toHaveCount(39)
     await expectNoBarriers(page, '.pop')
     await page.keyboard.press('Escape')
-
-    // What the server found, and why something is off.
-    await page.getByRole('button', { name: 'Add another' }).click()
-    await page.keyboard.type('claim')
-    await expect(page.locator('.pop mark')).toHaveCount(4)
-    await expectNoBarriers(page, '.pop')
-    await page.keyboard.press('Escape')
-    await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: 'End claim', exact: true }).hover()
-    await expect(page.getByRole('tooltip')).toBeVisible()
-    // It goes as soon as what the pointer is at can't be seen. So that stays in sight too.
-    await expectNoBarriers(page, '.off-why, [data-off]:hover')
-    await expect(page.getByRole('tooltip')).toBeVisible()
     expect(said).toEqual([])
   })
 

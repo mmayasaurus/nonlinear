@@ -207,20 +207,22 @@ test('no text holds the window up, laid out and all', async ({ page }) => {
   await expectSoon(page, 'rare letters and dashes in code', [`\`\`\`\n${many('\u07caTST-14 -\u07caTST-14 - ')}\n\`\`\``], 100)
 })
 
-// Letters that WebKit can't remember from the last word, in columns of any width. Each width is a
-// test of its own: together they took most of a minute, and a slow computer three times that.
+// Letters that WebKit can't remember from the last word, in columns of any width. Not all in one
+// test: together they took most of a minute, and a slow computer three times that.
 for (const width of [700, 300, 100]) {
-  test(`no text of letters in turn holds the window up, in a column of ${String(width)} pixels`, async ({ page }) => {
-    test.slow()
-    await openGallery(page, { only: 'texts' })
-    for (const size of [12, 20, 40, 99]) {
-      for (const length of [49_000, 9_900, 1_600]) {
-        for (const [name, text] of Object.entries(letters(size, length))) {
-          await expectSoon(page, `${name}, ${String(length)}, words of ${String(size)}, ${String(width)} pixels`, [text], width)
+  for (const sizes of [[12, 20], [40, 99]]) {
+    test(`no text of letters in turn holds the window up, in words of ${sizes.join(' and ')}, in a column of ${String(width)} pixels`, async ({ page }) => {
+      test.slow()
+      await openGallery(page, { only: 'texts' })
+      for (const size of sizes) {
+        for (const length of [49_000, 9_900, 1_600]) {
+          for (const [name, text] of Object.entries(letters(size, length))) {
+            await expectSoon(page, `${name}, ${String(length)}, words of ${String(size)}, ${String(width)} pixels`, [text], width)
+          }
         }
       }
-    }
-  })
+    })
+  }
 }
 
 test('no text that names an issue holds the window up, whatever its title is', async ({ page }) => {
@@ -268,10 +270,12 @@ const slowest: Record<string, readonly (readonly [from: number, to: number])[]> 
   'Gujarati': [[0xa80, 0xaff]],
 }
 
-test('the letters of no block of Unicode hold the window up', async ({ page }) => {
+// Four blocks in each test.
+const blocks = Object.entries(slowest)
+for (let at = 0; at < blocks.length; at += 4) test(`the letters of no block of Unicode hold the window up, from ${blocks[at]?.[0] ?? ''} on`, async ({ page }) => {
   test.slow()
   await openGallery(page, { only: 'texts' })
-  for (const [name, parts] of Object.entries(slowest)) {
+  for (const [name, parts] of blocks.slice(at, at + 4)) {
     const from = lettersIn(...parts)
     expect(from.length, name).toBeGreaterThan(10)
     const title = words(from, 38, 46_400)

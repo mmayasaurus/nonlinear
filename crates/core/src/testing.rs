@@ -11,6 +11,7 @@ use nonlinear_wire::Place;
 use tempfile::TempDir;
 use uuid::Uuid;
 
+pub use crate::disk::nothing_waits_for_the_disk;
 use crate::edit::{Purpose, edit_in};
 use crate::{
     Actor, Clock, CoreError, Ctx, Edit, Home, Ms, NewCrew, NewIssue, ShownInTrash, SignOn, Spot,
