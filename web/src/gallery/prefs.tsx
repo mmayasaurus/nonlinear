@@ -278,8 +278,9 @@ const screens: Record<string, () => ReactElement> = {
       }}
     />
   ),
-  // A disk that is unplugged every evening: its newest copy is under a day old.
-  BackupsAwayToday: () => <Kept second={{ kind: 'disk', name: 'Old photos', lastCopy: now - 23 * HOUR, state: 'away' }} />,
+  // A disk that is unplugged every evening: its newest copy is under a day old. By the real clock,
+  // because the page goes by that: from `now` it would be a day old after half past three.
+  BackupsAwayToday: () => <Kept second={{ kind: 'disk', name: 'Old photos', lastCopy: Date.now() - 23 * HOUR, state: 'away' }} />,
   GoBackHalfway: () => (
     <Back
       since={{ issues: 0, comments: 0, others: 0 }}

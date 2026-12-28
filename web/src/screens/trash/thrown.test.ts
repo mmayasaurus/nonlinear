@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Holds } from '../../wire/Holds.ts'
 import type { TrashItem } from '../../wire/TrashItem.ts'
-import { calledInTrash, goesOnlyWith, heldInWords, keptElsewhere, keyOf, stillThere } from './thrown.ts'
+import { calledInTrash, goesOnlyWith, heldInWords, keptElsewhere, keyOf, stillThere, withoutAccount } from './thrown.ts'
 
 const nothing: Holds = {
   open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
@@ -97,4 +97,12 @@ test('what is on an issue or in a team that goes for good, and wasn’t chosen, 
     '“It takes a day” is on TST-16 and goes only together with it. Tick it too, or put it back first.',
   ])
   expect(goesOnlyWith([item({ kind: 'team', id: 'TS', title: 'Other' }), issue], [item({ kind: 'team', id: 'TS', title: 'Other' })])).toEqual([])
+})
+
+test('whoever is back without an AI account is named, with what to do', () => {
+  expect(withoutAccount([])).toBeUndefined()
+  expect(withoutAccount([{ id: 1, name: 'agent-a' }])).toBe('agent-a has no AI account. Choose one under Crew and accounts.')
+  expect(withoutAccount([{ id: 1, name: 'agent-a' }, { id: 2, name: 'agent-b' }])).toBe(
+    'agent-a and agent-b have no AI account. Choose one under Crew and accounts.',
+  )
 })

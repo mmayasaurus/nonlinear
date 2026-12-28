@@ -1,4 +1,5 @@
 import { few, listed } from '../../parts/listed.ts'
+import type { CrewName } from '../../wire/CrewName.ts'
 import type { ShownInTrash } from '../../wire/ShownInTrash.ts'
 import type { Trash } from '../../wire/Trash.ts'
 import type { TrashItem } from '../../wire/TrashItem.ts'
@@ -112,4 +113,11 @@ export function stillThere({ unfinished, files_that_stay: stay }: Pick<Trash, 'u
     newer > 0 &&
       `${files(newer)} ${newer === 1 ? 'stays, because it' : 'stay, because they'} may belong to a newer copy of your data. Nonlinear never removes ${newer === 1 ? 'it' : 'them'} by itself.`,
   ].filter((one) => one !== false)
+}
+
+/** What the owner has to do for those who are back in the crew, and whose account was removed
+    meanwhile. */
+export function withoutAccount(who: readonly CrewName[]): string | undefined {
+  if (who.length === 0) return undefined
+  return `${listed(who.map(({ name }) => name))} ${who.length === 1 ? 'has' : 'have'} no AI account. Choose one under Crew and accounts.`
 }
